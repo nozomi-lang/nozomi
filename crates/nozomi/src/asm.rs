@@ -6,7 +6,6 @@ use crate::{project, read, refused, report, write_out, Work};
 use nozomi_compiler::asm::{assembly, Assembly, Code, Instruction};
 use nozomi_compiler::ast::Span;
 use nozomi_compiler::program::{main_file, same_file};
-use nozomi_compiler::report::line_and_column;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -108,9 +107,8 @@ fn listed(code: &Code, made: &Assembly, is_wanted: impl Fn(&Instruction) -> bool
         }
 
         let from = i.from.iter().find(|at| !is_whole(at)).or(i.from.first()).map(|at| {
-            let (path, source, at) = made.sources.locate(at);
-            let line = line_and_column(source, at.start).0;
-            (path, line, source.lines().nth(line - 1).unwrap_or_default().trim())
+            let path = made.sources.locate(at).0;
+            (path, made.sources.position(at.start).0, made.sources.line(at.start).trim())
         });
 
         if last != Some(from) {

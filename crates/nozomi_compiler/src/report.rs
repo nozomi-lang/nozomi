@@ -84,64 +84,43 @@ pub fn drawn(sources: &Sources, e: &CheckError, level: &str) -> String {
 fn draw(sources: &Sources, e: &CheckError, level: &str) -> (String, usize) {
     let mut out = String::new();
     macro_rules! line { ($($part:tt)*) => { out.push_str(&(format!($($part)*) + "\n")) } }
-    let (path, source, span) = sources.locate(&e.span);
-    let mut e = CheckError { span, ..e.clone() };
+    let path = sources.locate(&e.span).0;
     // A note about another file can't be drawn under this one's lines.
-    let mut elsewhere = Vec::new();
-    e.notes.retain_mut(|(s, note)| {
-        let (other, _, at) = sources.locate(s);
-
-        if other != path {
-            elsewhere.push(format!("{}: {note}", sources.place(s)));
-            return false;
-        }
-
-        *s = at;
-        true
-    });
-    let (line, column) = line_and_column(source, e.span.start);
-    let mut lines: Vec<usize> = vec![line];
-
-    for (s, _) in &e.notes {
-        lines.push(line_and_column(source, s.start).0);
-    }
-
-    let gutter = lines.iter().max().unwrap().to_string().len();
+    let (here, elsewhere): (Vec<_>, Vec<_>) = e.notes.iter().partition(|(s, _)| sources.locate(s).0 == path);
+    let (line, column) = sources.position(e.span.start);
+    let last = here.iter().map(|(s, _)| sources.position(s.start).0).fold(line, usize::max);
+    let gutter = last.to_string().len();
     line!("{level}[{}]: {}", e.code, e.message);
     line!("{:gutter$}--> {path}:{line}:{column}", "");
     line!("{:gutter$} |", "");
-    let mut marks: Vec<(Range<usize>, char, String)> =
-        e.notes.iter().map(|(s, m)| (s.clone(), '-', m.clone())).collect();
-    marks.push((e.span.clone(), '^', e.label.clone().unwrap_or_default()));
+    let mut marks: Vec<(&Range<usize>, char, &str)> = here.iter().map(|(s, m)| (s, '-', m.as_str())).collect();
+    marks.push((&e.span, '^', e.label.as_deref().unwrap_or_default()));
     marks.sort_by_key(|m| m.0.start);
     let mut last_line = 0;
 
     for (span, ch, label) in &marks {
-        let (l, c) = line_and_column(source, span.start);
+        let (l, c) = sources.position(span.start);
 
         if last_line != 0 && l > last_line + 1 {
             line!("...");
         }
 
         if l != last_line {
-            line!("{l:>gutter$} | {}", source.lines().nth(l - 1).unwrap_or(""));
+            line!("{l:>gutter$} | {}", sources.line(span.start));
         }
 
         last_line = l;
-        let width = source[span.start.min(source.len())..span.end.min(source.len())]
-            .lines()
-            .next()
-            .map(|s| s.chars().count())
-            .unwrap_or(1)
-            .max(1);
+        let (_, source, at) = sources.locate(span);
+        let marked = source[at.start.min(source.len())..at.end.min(source.len())].lines().next();
+        let width = marked.map_or(1, |s| s.chars().count().max(1));
         let label = if label.is_empty() { String::new() } else { format!(" {label}") };
         line!("{:gutter$} | {}{}{label}", "", " ".repeat(c - 1), ch.to_string().repeat(width));
     }
 
     line!("{:gutter$} |", "");
 
-    for n in &elsewhere {
-        line!("{:gutter$} = note: {n}", "");
+    for (s, note) in elsewhere {
+        line!("{:gutter$} = note: {}: {note}", "", sources.place(s));
     }
 
     if let Some(h) = &e.help {
@@ -177,5 +156,5 @@ fn changed_line(sources: &Sources, fix: &Fix) -> Option<(usize, String, String)>
         new.replace_range(span.start - start..span.end - start, &e.new);
     }
 
-    Some((line_and_column(source, start).0, source[start..end].to_string(), new))
+    Some((sources.position(first.span.start).0, source[start..end].to_string(), new))
 }

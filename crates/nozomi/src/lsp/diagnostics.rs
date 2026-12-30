@@ -27,6 +27,7 @@ pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEnco
         }
     }
 
+    let mut places = Places::new(&analysis.sources, encoding);
     let mut push = |e: &CheckError, severity: i64| {
         let (path, _, _) = analysis.sources.locate(&e.span);
 
@@ -35,7 +36,7 @@ pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEnco
         }
 
         let uri = path_to_uri(&std_cache.resolve_path(path));
-        let diag = diagnostic_json(&analysis.sources, e, severity, std_cache, encoding);
+        let diag = diagnostic_json(&mut places, e, severity, std_cache);
         by_uri.entry(uri).or_default().push(diag);
     };
 
@@ -50,25 +51,31 @@ pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEnco
     by_uri
 }
 
-pub fn diagnostic_range(
-    sources: &Sources,
-    span: &std::ops::Range<usize>,
+/// Where problems are, as an editor counts. A file can have thousands of them, so its lines are only
+/// looked for once.
+pub struct Places<'a> {
+    sources: &'a Sources,
     encoding: PositionEncoding,
-) -> (String, LspRange) {
-    let (path, text, at) = sources.locate(span);
-    let idx = LineIndex::new(text);
-    (path.to_string(), idx.span_to_range(&at, encoding))
+    /// By file.
+    lines: HashMap<&'a str, LineIndex<'a>>,
 }
 
-pub fn diagnostic_json(
-    sources: &Sources,
-    e: &CheckError,
-    severity: i64,
-    std_cache: &StdCache,
-    encoding: PositionEncoding,
-) -> Json {
-    let (path, range) = diagnostic_range(sources, &e.span, encoding);
-    let uri = path_to_uri(&std_cache.resolve_path(&path));
+impl<'a> Places<'a> {
+    pub fn new(sources: &'a Sources, encoding: PositionEncoding) -> Self {
+        Places { sources, encoding, lines: HashMap::new() }
+    }
+
+    /// The file that a span is in, and its lines there.
+    pub fn range(&mut self, span: &std::ops::Range<usize>) -> (&'a str, LspRange) {
+        let (path, text, at) = self.sources.locate(span);
+        let lines = self.lines.entry(path).or_insert_with(|| LineIndex::new(text));
+        (path, lines.span_to_range(&at, self.encoding))
+    }
+}
+
+pub fn diagnostic_json(places: &mut Places, e: &CheckError, severity: i64, std_cache: &StdCache) -> Json {
+    let (path, range) = places.range(&e.span);
+    let uri = path_to_uri(&std_cache.resolve_path(path));
 
     let message = match &e.label {
         Some(label) if !label.is_empty() && !e.message.contains(label.as_str()) => {
@@ -80,8 +87,8 @@ pub fn diagnostic_json(
     let mut related = Vec::new();
 
     for (note_span, note_msg) in &e.notes {
-        let (note_path, note_range) = diagnostic_range(sources, note_span, encoding);
-        let note_uri = path_to_uri(&std_cache.resolve_path(&note_path));
+        let (note_path, note_range) = places.range(note_span);
+        let note_uri = path_to_uri(&std_cache.resolve_path(note_path));
         related.push(Json::Object(vec![
             (
                 "location".into(),

@@ -334,6 +334,20 @@ impl Sources {
         let line = line_of(at);
         (&f.path, line - line_of(f.start) + 1, at - self.lines[line - 1] + 1)
     }
+    /// The line and column of an offset in its file, as `report::line_and_column` finds them, but
+    /// without reading all that comes before it.
+    pub fn position(&self, offset: usize) -> (usize, usize) {
+        let (_, line, bytes) = self.line_and_column(&(offset..offset));
+        let at = offset.min(self.file(offset).end);
+        let starts = |b: &&u8| !matches!(b, 0x80..=0xBF);
+        (line, self.text.as_bytes()[at + 1 - bytes..at].iter().filter(starts).count() + 1)
+    }
+    /// The line that an offset is in, without its end.
+    pub fn line(&self, offset: usize) -> &str {
+        let (_, _, bytes) = self.line_and_column(&(offset..offset));
+        let end = self.file(offset).end;
+        self.text[offset.min(end) + 1 - bytes..end].lines().next().unwrap_or("")
+    }
 }
 
 /// What a `use` line resolved to.
@@ -3793,7 +3807,7 @@ mod tests {
     #[test]
     fn a_place_has_the_line_and_column_of_its_file() {
         let mut sources = Sources::default();
-        let texts = ["let x = 1\n\nprint x\n", "", "\n\n", "print \"é\"\r\nprint 2"];
+        let texts = ["let x = 1\n\nprint x\n", "", "\n\n", "print \"é\"\r\nprint 2", "é日\n\r\nü"];
 
         for (i, text) in texts.iter().enumerate() {
             let start = sources.add(format!("{i}.nz"), text);
@@ -3803,6 +3817,12 @@ mod tests {
                 let column = at - text.as_bytes()[..at].iter().rposition(|b| *b == b'\n').map_or(0, |last| last + 1);
                 let line = text.as_bytes()[..at].iter().filter(|b| **b == b'\n').count();
                 assert_eq!(found, (&*format!("{i}.nz"), line + 1, column + 1), "{text:?} at {at}");
+
+                if text.is_char_boundary(at) {
+                    let place = crate::report::line_and_column(text, at);
+                    assert_eq!(sources.position(start + at), place, "{text:?} at {at}");
+                    assert_eq!(sources.line(start + at), text.lines().nth(line).unwrap_or(""), "{text:?} at {at}");
+                }
             }
         }
 

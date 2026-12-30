@@ -94,7 +94,7 @@ use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::Release;
-use nozomi_compiler::report::{line_and_column, stopped_at};
+use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
 use report::{build_failed, print_diagnostic};
 use std::collections::BTreeSet;
@@ -589,8 +589,10 @@ fn check(path: &str, source: &str, canonical: bool, json: bool, lint: Option<boo
         changes = nozomi_syntax::format::format_report(source).1;
     }
 
+    let text = Sources::of(path, source);
+
     for change in &changes {
-        let (line, column) = line_and_column(source, change.start);
+        let (line, column) = text.position(change.start);
         let message = format!("`{}` rewrote this region", change.pass);
 
         if json {

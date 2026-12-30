@@ -1,6 +1,6 @@
 //! `textDocument/formatting` and `textDocument/codeAction`.
 
-use crate::lsp::diagnostics::{diagnostic_json, diagnostic_range, SEVERITY_ERROR, SEVERITY_WARNING};
+use crate::lsp::diagnostics::{diagnostic_json, Places, SEVERITY_ERROR, SEVERITY_WARNING};
 use crate::lsp::position::{path_to_uri, LineIndex, LspRange, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::build::Analysis;
@@ -113,6 +113,7 @@ pub fn code_actions(
     }
 
     let mut actions = Vec::new();
+    let mut places = Places::new(&analysis.sources, encoding);
     let problems = analysis
         .errors
         .iter()
@@ -126,8 +127,8 @@ pub fn code_actions(
             continue;
         }
 
-        let (diag_path, diag_range) = diagnostic_range(&analysis.sources, &problem.span, encoding);
-        let mut touches_doc = same_file(&diag_path, &doc_str) && diag_range.overlaps(request_range);
+        let (diag_path, diag_range) = places.range(&problem.span);
+        let mut touches_doc = same_file(diag_path, &doc_str) && diag_range.overlaps(request_range);
 
         let mut edits_by_file: HashMap<String, Vec<Json>> = HashMap::new();
         let mut valid = true;
@@ -145,8 +146,7 @@ pub fn code_actions(
                 break;
             }
 
-            let idx = LineIndex::new(edit_text);
-            let range = idx.span_to_range(&at, encoding);
+            let (_, range) = places.range(&edit.span);
 
             if same_file(edit_path, &doc_str) && range.overlaps(request_range) {
                 touches_doc = true;
@@ -165,7 +165,7 @@ pub fn code_actions(
 
         let is_preferred = fix.applies == Applies::Machine;
         let title = action_title(problem);
-        let diag = diagnostic_json(&analysis.sources, problem, severity, std_cache, encoding);
+        let diag = diagnostic_json(&mut places, problem, severity, std_cache);
         let doc_uri = path_to_uri(doc_path);
 
         let workspace_edit = if supports_document_changes {

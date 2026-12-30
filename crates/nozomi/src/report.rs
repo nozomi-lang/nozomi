@@ -4,7 +4,7 @@ use crate::{explain, paint};
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::link::Sources;
-use nozomi_compiler::report::{diagnostic, drawn, line_and_column, message};
+use nozomi_compiler::report::{diagnostic, drawn, message};
 use std::ops::Range;
 use std::process::ExitCode;
 
@@ -25,10 +25,7 @@ pub fn build_failed(e: BuildError) -> ExitCode {
     match e {
         BuildError::Tool(m) | BuildError::Elsewhere(m) => eprintln!("error: {m}"),
         BuildError::Program(errors, sources) => {
-            for e in &errors {
-                print_error(&sources, e);
-            }
-
+            problems(&sources, &errors, "error");
             count(errors.len());
         }
     }
@@ -41,20 +38,19 @@ pub fn count(n: usize) {
 }
 
 pub fn warnings(sources: &Sources, all: &[CheckError]) {
-    all.iter().for_each(|w| print_problem(sources, w, "warning"));
+    problems(sources, all, "warning");
 
     if !all.is_empty() {
         eprintln!("{} warning{}", all.len(), if all.len() == 1 { "" } else { "s" });
     }
 }
 
-pub fn print_error(sources: &Sources, e: &CheckError) {
-    print_problem(sources, e, "error");
-}
+pub fn problems(sources: &Sources, all: &[CheckError], level: &str) {
+    all.iter().for_each(|e| show(&message(sources, e, level)));
 
-fn print_problem(sources: &Sources, e: &CheckError, level: &str) {
-    show(&message(sources, e, level));
-    explain::remember(e.code, &drawn(sources, e, level));
+    if let Some(last) = all.last() {
+        explain::remember(last.code, &drawn(sources, last, level));
+    }
 }
 
 /// The error or warning as one line of JSON. Lines and columns count from 1, and `start`
@@ -78,8 +74,9 @@ pub fn json(sources: &Sources, e: &CheckError, level: &str) -> String {
 }
 
 fn place(sources: &Sources, span: &Range<usize>) -> String {
-    let (path, source, at) = sources.locate(span);
-    let ((line, column), (end_line, end_column)) = (line_and_column(source, at.start), line_and_column(source, at.end));
+    let (path, _, at) = sources.locate(span);
+    let ((line, column), (end_line, end_column)) =
+        (sources.position(span.start), sources.position(span.start + at.len()));
     let (start, end) = (at.start, at.end);
     format!(
         "\"file\":{},\"line\":{line},\"column\":{column},\"end_line\":{end_line},\"end_column\":{end_column},\"start\":{start},\"end\":{end}",
