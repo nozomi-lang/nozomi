@@ -1,8 +1,8 @@
-3333 66 93 91 Set { items: {1: (), 2: (), 11: (), 12: ()} } Some 98
+3333 66 93 91 {1, 2, 11, 12} Some 98
 [98, 97, 95] Some 90 91 1 4
 67 true true Some 1 2
-true Set { items: {2: ()} }
-Set { items: {"x": (), "a": (), "c": (), "b": ()} } Set { items: {"c": (), "a": (), "b": (), "x": ()} } Set { items: {"a": ()} } Set { items: {"c": (), "b": ()} }
-Set { items: {"x": (), "a": (), "b": (), "c": (), "d": ()} } Set { items: {"a": (), "b": (), "c": (), "d": (), "x": ()} } Set { items: {"a": ()} } Set { items: {"x": ()} } Set { items: {"x": ()} }
-Set { items: {"a": (), "b": (), "c": (), "d": ()} } Set { items: {"b": (), "c": (), "d": ()} }
+true {2}
+{"x", "a", "c", "b"} {"c", "a", "b", "x"} {"a"} {"c", "b"}
+{"x", "a", "b", "c", "d"} {"a", "b", "c", "d", "x"} {"a"} {"x"} {"x"}
+{"a", "b", "c", "d"} {"b", "c", "d"}
 5

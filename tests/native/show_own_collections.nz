@@ -1,0 +1,8 @@
+/// These are called like collections of the library.
+struct Heap deriving Debug
+  items: Vector<u32>
+
+struct Deque deriving Debug
+  front: u32
+
+let main () = print "#{Heap { items: [1, 2] }:?} #{Deque { front: 1 }:?}"

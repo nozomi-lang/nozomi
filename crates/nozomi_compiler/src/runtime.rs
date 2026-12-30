@@ -543,7 +543,35 @@ fn list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
     }
 }
 impl<T: Show> Show for Vector<T> {
-    fn debug(&self, out: &mut String) { out.push('['); list(self.iter(), out); out.push(']') }
+    fn debug(&self, out: &mut String) { show_list(self.iter(), out) }
+}
+pub fn show_list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
+    out.push('[');
+    list(items, out);
+    out.push(']')
+}
+pub fn show_set<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
+    out.push('{');
+    list(items, out);
+    out.push('}')
+}
+/// The entries of a node of a `SortedMap`: those before each key are in a node of their own,
+/// and so are those after the last one.
+pub fn show_node<K: Show, V: Show, N: Show>(keys: &[K], values: &[V], nodes: &[N], out: &mut String) {
+    for i in 0..keys.len().max(nodes.len()) {
+        if i > 0 { out.push_str(", ") }
+
+        if let Some(node) = nodes.get(i) {
+            node.debug(out);
+            if i < keys.len() { out.push_str(", ") }
+        }
+
+        if let (Some(k), Some(v)) = (keys.get(i), values.get(i)) {
+            k.debug(out);
+            out.push_str(": ");
+            v.debug(out);
+        }
+    }
 }
 /// What `{:?}` shows of a `Map`.
 pub fn show_map<K: Show, V: Show>(entries: impl Iterator<Item = (K, V)>, out: &mut String) {

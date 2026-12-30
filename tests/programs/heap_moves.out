@@ -1,5 +1,5 @@
 0 wrong
-Heap { items: [Job { urgency: 9, name: "eat" }, Job { urgency: 9, name: "drink" }, Job { urgency: 3, name: "work" }, Job { urgency: 1, name: "rest" }, Job { urgency: 3, name: "wash" }, Job { urgency: 3, name: "wash" }] }
+[Job { urgency: 9, name: "eat" }, Job { urgency: 9, name: "drink" }, Job { urgency: 3, name: "work" }, Job { urgency: 1, name: "rest" }, Job { urgency: 3, name: "wash" }, Job { urgency: 3, name: "wash" }]
 Some Job { urgency: 9, name: "eat" } 5
 Some Job { urgency: 9, name: "drink" } 4
 Some Job { urgency: 3, name: "work" } 3

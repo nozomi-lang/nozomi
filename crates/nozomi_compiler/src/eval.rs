@@ -476,6 +476,7 @@ impl<'a> Interp<'a> {
                         kind: TypeKind::Struct { fields: s.fields.iter().map(|f| f.0.clone()).collect() },
                         copy: s.deriving.iter().any(|d| d == "Copy"),
                         deriving: s.deriving.clone(),
+                        collection: crate::link::collection(s, &self.library),
                         methods: RefCell::new(HashMap::new()),
                         has_destructor: Cell::new(false),
                     });
@@ -503,6 +504,7 @@ impl<'a> Interp<'a> {
                         kind: TypeKind::Enum { variants },
                         copy: e.deriving.iter().any(|d| d == "Copy"),
                         deriving: e.deriving.clone(),
+                        collection: None,
                         methods: RefCell::new(HashMap::new()),
                         has_destructor: Cell::new(false),
                     });
@@ -583,6 +585,7 @@ impl<'a> Interp<'a> {
                     kind: TypeKind::Builtin,
                     copy: true,
                     deriving: Vec::new(),
+                    collection: None,
                     methods: RefCell::new(HashMap::new()),
                     has_destructor: Cell::new(false),
                 })

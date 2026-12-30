@@ -1,0 +1,51 @@
+use Nozomi.{Deque, Heap, List, SortedMap}
+
+struct Shelf deriving Debug
+  prices: SortedMap<String, f64>
+  seen: Set<u32>
+
+/// `#{x:?}` shows what is in a collection of the library, and not how it is kept.
+let main () =
+  let mut prices = SortedMap.new
+  prices["tea"] = 2.5
+  prices["fig"] = 1.0
+  let mut seen: Set<u32> = Set.new
+  _ = seen.insert 3
+  _ = seen.insert 1
+  print "#{prices:?} #{seen:?}"
+
+  let mut squares: SortedMap<i64, Vector<i64>> = SortedMap.new
+
+  for n in (0i64..200).reversed
+    squares[n] = [n * n]
+
+  print "#{squares:?}"
+  _ = squares.remove 0
+  print "#{squares.len}"
+
+  let mut line: Deque<char> = Deque.new
+  line.push_back 'b'
+  line.push_back 'c'
+  line.push_front 'a'
+  print "#{line:?}"
+
+  let mut heap: Heap<u32> = Heap.new
+  heap.push 1
+  heap.push 5
+  print "#{heap:?}"
+
+  let mut list = List.from ["x", "y", "z"]
+  _ = list.pop_front
+  list.push_front "w"
+  print "#{list:?}"
+
+  let mut sets: Map<String, Set<u32>> = Map.new
+  sets["a"] = seen.clone
+  print "#{sets:?} #{Some seen.clone:?} #{[line]:?}"
+  print "#{Shelf { prices, seen }:?}"
+
+  let none: SortedMap<u32, u32> = SortedMap.new
+  let nobody: Set<String> = Set.new
+  let empty: Deque<u32> = Deque.new
+  let nothing: List<u32> = List.new
+  print "#{none:?} #{nobody:?} #{empty:?} #{nothing:?}"

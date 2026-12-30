@@ -6,6 +6,7 @@ use crate::ast::BinOp;
 use crate::check::{by_int_type, int_range, INTS};
 use crate::eval::{err, refuse, Interp, R};
 use crate::lanes::lanes;
+use crate::link::Collection;
 use crate::value::*;
 use crate::Whole;
 use nozomi_syntax::parser::SELECT;
@@ -229,6 +230,10 @@ pub fn debug(v: &Value) -> String {
                 return duration(u64::try_from(nanos).unwrap_or(0));
             }
 
+            if let Some(shown) = o.ty.collection.and_then(|of| collection(of, fields, &vals)) {
+                return shown;
+            }
+
             let inner: Vec<String> =
                 fields.iter().zip(vals.iter()).map(|(n, v)| format!("{n}: {}", debug(v))).collect();
             format!("{} {{ {} }}", crate::link::short_name(&o.ty.name), inner.join(", "))
@@ -262,6 +267,59 @@ pub fn debug(v: &Value) -> String {
         }
         Value::Func(_) => "<function>".into(),
         Value::Type(t) => format!("<type {}>", t.name),
+    }
+}
+
+/// What `{:?}` shows of a collection of the library: what is in it, as `shown_collection` in
+/// `rust.rs` does.
+fn collection(of: Collection, names: &[String], values: &[Value]) -> Option<String> {
+    let field = |name: &str| names.iter().position(|n| n == name).map(|i| values[i].read());
+    let list = |name: &str| match field(name) {
+        Some(Value::List(items)) => items.borrow().clone(),
+        _ => vec![],
+    };
+    let joined = |items: Vec<String>| items.join(", ");
+
+    match of {
+        Collection::Set => {
+            let Some(Value::Map(items)) = field("items") else { return None };
+            Some(format!("{{{}}}", joined(items.borrow().entries.iter().map(|(k, _)| debug(k)).collect())))
+        }
+        Collection::SortedMap => Some(format!("{{{}}}", debug(&field("root")?))),
+        Collection::SortedNode => {
+            let (keys, values, nodes) = (list("keys"), list("values"), list("nodes"));
+            let mut out = Vec::new();
+
+            for i in 0..keys.len().max(nodes.len()) {
+                out.extend(nodes.get(i).map(debug));
+                out.extend(keys.get(i).zip(values.get(i)).map(|(k, v)| format!("{}: {}", debug(k), debug(v))));
+            }
+
+            Some(joined(out))
+        }
+        Collection::Deque => {
+            let all = list("front").into_iter().rev().chain(list("back"));
+            Some(format!("[{}]", joined(all.map(|v| debug(&v)).collect())))
+        }
+        Collection::Heap => Some(debug(&field("items")?)),
+        Collection::List => {
+            let nodes = list("nodes");
+            let mut at = field("first_place")?;
+            let mut out = Vec::new();
+
+            // The place after the last one is no place.
+            while let Some(Value::Struct(node)) =
+                at.as_whole().and_then(|at| nodes.get(u64::try_from(at).ok()? as usize))
+            {
+                // Its item, and the places before and after it.
+                let node = node.fields.borrow();
+                let Value::Variant(item) = node[0].read() else { break };
+                out.extend(item.fields.borrow().iter().map(debug));
+                at = node[2].read();
+            }
+
+            Some(format!("[{}]", joined(out)))
+        }
     }
 }
 

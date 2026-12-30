@@ -268,6 +268,7 @@ pub struct TypeInfo<'a> {
     pub kind: TypeKind<'a>,
     pub copy: bool,
     pub deriving: Vec<String>,
+    pub collection: Option<crate::link::Collection>,
     pub methods: RefCell<HashMap<String, &'a FnDef>>,
     /// The program gives it an `impl Drop`.
     pub has_destructor: Cell<bool>,

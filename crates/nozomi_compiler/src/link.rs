@@ -89,6 +89,33 @@ pub fn is_duration(name: &str) -> bool {
 pub const STOPPED: &str = "Time.Stopped";
 /// Two of these have a `-`, which gives a `Duration`.
 pub const INSTANT: &str = "Time.Instant";
+/// A collection of the library, which `{:?}` shows as what is in it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Collection {
+    Set,
+    SortedMap,
+    /// A part of a `SortedMap`: its entries, in order.
+    SortedNode,
+    Deque,
+    Heap,
+    List,
+}
+/// Which one this type is. A program can have a `List` of its own, so its place counts.
+pub fn collection(def: &StructDef, library: &[Span]) -> Option<Collection> {
+    if !library.iter().any(|part| part.contains(&def.span.start)) {
+        return None;
+    }
+
+    match def.name.strip_prefix("Nozomi.").unwrap_or(&def.name) {
+        "Set" => Some(Collection::Set),
+        "SortedMap" => Some(Collection::SortedMap),
+        "SortedMap.Node" => Some(Collection::SortedNode),
+        "Deque" => Some(Collection::Deque),
+        "Heap" => Some(Collection::Heap),
+        "List" => Some(Collection::List),
+        _ => None,
+    }
+}
 /// Methods the standard library adds to the built-in types. A file is read
 /// when the program uses the name of one of its methods.
 const STD_METHODS: &[(&str, &str)] = &[

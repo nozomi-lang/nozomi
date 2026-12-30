@@ -8,6 +8,7 @@
 use crate::ast::{BinOp, Span};
 use crate::core::*;
 use crate::dyn_traits::is_dyn;
+use crate::link::Collection;
 use crate::lower::{parse_spec, source_name};
 use crate::ranges::is_simple;
 use crate::rust_crates::{rust_word, RustTy};
@@ -1128,6 +1129,12 @@ impl<'a> Printer<'a> {
                     put!(self, "    fn of(f_nanos: u64) -> Self {{ {name} {{ f_nanos }} }}\n");
                     put!(self, "}}\nimpl nz::Show for {name} {{\n");
                     put!(self, "    fn debug(&self, out: &mut String) {{ nz::Length::debug(*self, out) }}\n}}\n\n");
+                    return;
+                }
+
+                if let Some(of) = t.collection {
+                    let shown = shown_collection(of).replace("self.", &inside);
+                    put!(self, "}}\nimpl{bounds} nz::Show for {name}{args} {{\n    fn debug(&self, out: &mut String) {{ {shown} }}\n}}\n\n");
                     return;
                 }
 
@@ -3904,6 +3911,22 @@ fn is_block_start(of: &Ty, field: &str) -> bool {
     field == "start" && matches!(of, Ty::Named(name, _) if crate::link::BLOCK.contains(&name.as_str()))
 }
 /// What turns such a field into the `*mut T` that the program sees.
+/// How `{:?}` shows a collection of the library: what is in it. `builtins::debug` does the
+/// same for `nozomi run`.
+fn shown_collection(of: Collection) -> &'static str {
+    match of {
+        Collection::Set => "nz::show_set(self.f_items.iter().map(|e| e.0), out)",
+        Collection::SortedMap => "out.push('{'); self.f_root.debug(out); out.push('}')",
+        Collection::SortedNode => "nz::show_node(&self.f_keys, &self.f_values, &self.f_nodes, out)",
+        Collection::Deque => "nz::show_list(self.f_front.iter().rev().chain(self.f_back.iter()), out)",
+        Collection::Heap => "self.f_items.debug(out)",
+        Collection::List => {
+            "let mut at = self.f_first_place;
+        let next = || { let node = self.f_nodes.get(at)?; at = node.f_after; node.f_item.as_ref() };
+        nz::show_list(std::iter::from_fn(next), out)"
+        }
+    }
+}
 fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
     match field {
         _ if nonzero(of) => ".get()",
