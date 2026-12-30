@@ -48,6 +48,15 @@ let longer () =
   let words = ["a", "b"]
   print (give (fun word -> if word.is_empty then hold word else hold words[0]))
 
+/// `pick` can give its parameter back, and `own` is only there in `through`.
+let given_back () =
+  let words = ["a", "b"]
+  let pick = fun (word: &String) -> if word.is_empty then word else &words[0]
+  let through = fun () ->
+    let own = "own".clone
+    pick own
+  print (through ())
+
 let main () =
   changed
   called
@@ -55,3 +64,4 @@ let main () =
   stored
   kept
   longer
+  given_back

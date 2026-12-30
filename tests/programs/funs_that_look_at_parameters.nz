@@ -19,7 +19,25 @@ let older (one: &Person) (all: &Vector<Person>) =
   let of_both = fun (p: &Person) -> if p.age > all[0].age then p else &all[0]
   print (of_both one).name
 
+/// `find` looks at its parameter, so another `fun` can call it with a value of its own.
+let found (all: &Vector<Person>) : &Person =
+  let find = fun (name: &String) -> all.iter.find fun p -> p.name == name
+  let by_start = fun (start: &String) ->
+    let name = "#{start}b"
+    find &name
+  let deep = fun () ->
+    let inner = fun (n: usize) -> find &["Ada", "Bob"][n]
+    inner 0
+  let mut last = &all[0]
+  let keep = fun () ->
+    let name = "Bob".clone
+    if let Some p = find &name then last = p
+  keep ()
+  print "#{(deep ()).is_some} #{last.name}"
+  by_start "Bo" |> .unwrap_or &all[0]
+
 let main () =
   let all = [person "Ada" 36, person "Bob" 40]
   print "#{(ages all).name} #{(followed all).name}"
   older (person "Cy" 50) all
+  print (found all).name

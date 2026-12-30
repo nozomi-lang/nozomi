@@ -9,7 +9,7 @@ use crate::check::CheckError;
 use crate::core::{Closures, Kept, Lending, Ty};
 use crate::fix::{Applies, Fix};
 use crate::lower::no_borrow_to_return;
-use nozomi_syntax::table::{HashSet, New};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
@@ -47,18 +47,26 @@ enum Use {
 /// are called with.
 pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
     let (mut errors, mut closures) = (Vec::new(), Closures::default());
-    let mut known = BTreeMap::new();
+    let called = called_from_inside(graph);
+    let mut only_look = BTreeSet::new();
+    let mut known = None;
 
-    for mut flow in flows(graph) {
+    // The flow of the whole function comes first. A closure doesn't know what is around it, so it is
+    // told what the functions do that it calls.
+    for mut flow in flows(graph).into_iter().rev() {
+        flow.called = called.clone();
+        flow.only_look = only_look;
         flow.find_errors();
-        errors.append(&mut flow.errors);
+        errors.push(flow.errors);
         closures.lending.extend(flow.lending);
 
-        known = flow.closures;
+        only_look = flow.only_look;
+        known.get_or_insert(flow.closures);
     }
 
-    // The flow of the whole function comes last. The others don't know what is around a closure.
-    for (holder, is_kept) in known {
+    let errors = errors.into_iter().rev().flatten().collect();
+
+    for (holder, is_kept) in known.unwrap_or_default() {
         let of = graph.locals[holder].given.as_ref().expect("a closure's parameter");
 
         if is_kept {
@@ -69,6 +77,28 @@ pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
     }
 
     (errors, closures)
+}
+
+/// The values that a closure calls and that are a function from outside of it: which variable has that.
+fn called_from_inside(graph: &Graph) -> HashMap<usize, usize> {
+    let mut all = HashMap::new();
+
+    for body in graph.bodies.iter().filter(|b| b.is_closure) {
+        for node in &body.nodes {
+            match &node.act {
+                Act::Load { to, place } | Act::Borrow { to, place, .. }
+                    if place.path.is_empty()
+                        && place.local < body.locals.start
+                        && matches!(graph.locals[place.local].ty.strip(), Ty::Fn(..)) =>
+                {
+                    all.insert(*to, place.local);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    all
 }
 
 /// The parameters that are functions and that this one has several futures of at once.
@@ -338,6 +368,11 @@ struct Flow<'a> {
     brief: BTreeSet<usize>,
     /// The ones of these that the closure doesn't give back either.
     looked_at: BTreeSet<usize>,
+    /// See `called_from_inside`.
+    called: HashMap<usize, usize>,
+    /// The variables with a function that a closure calls, each with the number of a parameter that
+    /// this function doesn't keep or give back.
+    only_look: BTreeSet<(usize, usize)>,
     /// What each variable that gets another borrow ever holds. See `states_for_rust`.
     ever: BTreeMap<usize, Borrows>,
     /// Do variables keep the borrows of what is gone? To Rust, that is where the mistake is.
@@ -447,6 +482,8 @@ impl<'a> Flow<'a> {
             closures,
             brief,
             looked_at: BTreeSet::new(),
+            called: HashMap::new(),
+            only_look: BTreeSet::new(),
             ever: BTreeMap::new(),
             keeps_ended: false,
             had_by: BTreeMap::new(),
@@ -484,6 +521,7 @@ impl<'a> Flow<'a> {
     fn find_errors(&mut self) {
         self.find_uses();
         let states = self.states_of_closures();
+        self.find_only_look(&states);
         let mut there = self.returned_everywhere(&states);
         self.find_shared(&states, &mut there);
 
@@ -1139,7 +1177,35 @@ impl<'a> Flow<'a> {
     /// Can the result of this function hold a borrow of this argument?
     fn gives_back(&self, state: &State, function: usize, param: usize) -> bool {
         let holders = self.holders(state, function, param);
-        holders.is_empty() || !holders.is_subset(&self.looked_at)
+
+        if holders.is_empty() {
+            return !self.called.get(&function).is_some_and(|&of| self.only_look.contains(&(of, param)));
+        }
+
+        !holders.is_subset(&self.looked_at)
+    }
+    fn find_only_look(&mut self, states: &BlockStates) {
+        let functions: BTreeSet<usize> = self.called.values().copied().collect();
+
+        if functions.is_empty() {
+            return;
+        }
+
+        let (mut all, mut others) = (BTreeSet::new(), BTreeSet::new());
+
+        self.for_each_state(states, |_, state| {
+            for &function in &functions {
+                let given = self.reached(function, state, Borrows::new()).into_iter();
+                let given = given.filter_map(|b| self.locals[self.borrowed(b).0.local].given.as_ref());
+
+                for number in given.map(|g| g.number) {
+                    let found = if self.gives_back(state, function, number) { &mut others } else { &mut all };
+                    found.insert((function, number));
+                }
+            }
+        });
+
+        self.only_look.extend(&all - &others);
     }
     fn find_closures(&self, states: &BlockStates) -> BTreeMap<usize, bool> {
         if !self.has_given {
