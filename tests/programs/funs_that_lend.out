@@ -11,6 +11,9 @@ Eve
 BOB
 BOB
 NOBODY BOB
+NOBODY
+None Some Person { name: "BOB", age: 40 } None
+["BOB"]
 ADA BOB
 2
 ADA

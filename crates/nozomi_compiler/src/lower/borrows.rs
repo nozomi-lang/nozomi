@@ -406,6 +406,7 @@ impl<'a> Lowerer<'a> {
 
         let held = self.tried(|l| {
             l.cx.ret.push(plain.clone());
+            let outer = l.cx.returned.replace((l.cx.ret.len(), Vec::new()));
             let held = l.scoped(|l| match &f.kind {
                 ExprKind::Closure { params: names, body, .. } => {
                     names.iter().zip(params).for_each(|(p, t)| drop(l.pat(p, t)));
@@ -416,7 +417,8 @@ impl<'a> Lowerer<'a> {
                 _ => None,
             });
             l.cx.ret.pop();
-            held
+            let (_, returned) = std::mem::replace(&mut l.cx.returned, outer)?;
+            returned.into_iter().try_fold(held?, |all, t| same(&all, &t?))
         });
 
         if is_number && !held.as_ref().is_some_and(has_mut) {
@@ -445,6 +447,18 @@ impl<'a> Lowerer<'a> {
             }
             _ => Some(self.apply(f, args, Some(plain.clone()), f, None).ty),
         }
+    }
+
+    /// Is this `return` in the closure whose type is looked for? Then its value is only asked
+    /// for what it holds.
+    pub(super) fn is_asked(&mut self, value: E<'a>) -> bool {
+        if !self.cx.returned.as_ref().is_some_and(|(depth, _)| *depth == self.cx.ret.len()) {
+            return false;
+        }
+
+        let held = self.held(value);
+        self.cx.returned.iter_mut().for_each(|(_, all)| all.push(held.clone()));
+        true
     }
 
     /// Lowers something only to see its type.

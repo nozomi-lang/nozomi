@@ -60,6 +60,22 @@ let from_either (people: &Vector<Person>) =
   let (a, b) = (grown people[0], grown people[1])
   print "#{a.name} #{b.name}"
 
+  let early = fun (p: &Person) ->
+    return &nobody if p.age < 38
+    p
+  print (early people[0]).name
+
+  // A `return` can say more about the type than the last value.
+  let older = fun i ->
+    if i < people.len then
+      return Some &people[i] if people[i].age > 38
+    None
+  print "#{older 0:?} #{older 1:?} #{older 2:?}"
+  let over_38 = people.filter_map fun p ->
+    return None if p.age < 38
+    Some &p.name
+  print "#{over_38:?}"
+
   let mut calls = 0u32
   let counted = fun (p: &Person) ->
     calls += 1

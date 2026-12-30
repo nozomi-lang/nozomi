@@ -182,6 +182,7 @@ impl<'a> Lowerer<'a> {
                 let ret = self.cx.ret.last().cloned().unwrap_or(Ty::Unit);
 
                 let v = match value {
+                    Some(v) if self.is_asked(v) => unit(span),
                     Some(v) => {
                         // A closure can run again.
                         if self.cx.ret.len() == 1 {

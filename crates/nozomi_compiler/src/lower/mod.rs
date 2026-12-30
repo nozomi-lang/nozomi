@@ -134,6 +134,9 @@ struct Ctx<'a> {
     vars: HashMap<String, Var>,
     subst: Subst,
     ret: Vec<Ty>,
+    /// What each `return` gives in the closure whose type is looked for, and how many functions
+    /// are around those.
+    returned: Option<(usize, Vec<Option<Ty>>)>,
     self_name: Option<String>,
     /// Inside a `par for`: the variables from outside, which its threads
     /// share.
