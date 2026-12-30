@@ -157,8 +157,12 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
             continue;
         }
 
-        // The rest comes from a Rust crate, or is never there.
-        let is_unknown = |f: &Function| p.holds(&f.ret) && f.lending.returned.is_empty() && !anything(p, f).is_empty();
+        // The rest comes from where the steps don't say it, or is never there.
+        let is_unknown = |f: &Function| {
+            let says_nothing = p.holds(&f.ret) && f.lending.returned.is_empty();
+            let can_be_there = || !f.generics.is_empty() || brings_unseen(p, &f.body, library);
+            says_nothing && can_be_there() && !anything(p, f).is_empty()
+        };
         let more: Vec<usize> = open.iter().copied().filter(|&i| is_unknown(&p.fns[i])).collect();
 
         if !more.is_empty() {
@@ -202,6 +206,28 @@ fn of_any(p: &Program, numbers: &HashMap<String, usize>, f: &Function, method: &
     }
 
     all
+}
+
+/// Does this get a borrow from something that doesn't say where it is from? A crate can do that,
+/// and so can the library's core, which works with pointers.
+fn brings_unseen(p: &Program, e: &Expr, library: &[Span]) -> bool {
+    let is_unseen = match &e.kind {
+        Kind::Rust(f, xs) => {
+            let says = |i: usize| xs.get(i).is_some_and(|x| p.holds(&x.ty));
+            p.holds(&e.ty) && !f.lends.iter().any(|l| says(l.0))
+        }
+        Kind::Call(name, _) => {
+            let says_nothing = |f: &Function| is_core(f, library) && f.lending.returned.is_empty();
+            p.holds(&e.ty) && p.fns.get(name).is_none_or(says_nothing)
+        }
+        Kind::CallValue(..) | Kind::Await(_) | Kind::Scope(..) => p.holds(&e.ty),
+        Kind::Std(name, _) => name.starts_with("ptr."),
+        Kind::InRust { .. } | Kind::C(_) | Kind::Dispatch(..) => true,
+        _ => false,
+    };
+    let mut found = is_unseen;
+    e.parts_ref(&mut |x| found = found || brings_unseen(p, x, library));
+    found
 }
 
 /// Every borrow that a function could return.

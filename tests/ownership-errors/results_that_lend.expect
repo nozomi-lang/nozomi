@@ -1,0 +1,10 @@
+42: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+46: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+50: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+54: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+58: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+62: error[borrow-outlives-value]: `m` doesn't live long enough for this borrow
+67: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+72: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+76: error[borrow-outlives-value]: `o` doesn't live long enough for this borrow
+81: error[borrow-outlives-value]: this value doesn't live long enough for this borrow

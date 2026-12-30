@@ -1,0 +1,40 @@
+/// A result whose type can hold a borrow, and that never does, borrows nothing.
+enum Value deriving Clone
+  | Number i64
+  | Name &String
+
+let count (values: &Vector<Value>) : Value = .Number (i64.truncate_from values.len)
+
+let count_all (values: &Vector<Value>) (rounds: u32) : Value =
+  if rounds == 0 then count values else count_all values (rounds - 1)
+
+let total (values: &Vector<Value>) : Result<Value, String> =
+  let mut sum = Value.Number 0
+
+  for value in values
+    sum = match (&sum, value) with
+      | (.Number a, .Number b) -> .Number (a + b)
+      | _ -> fail "a name"
+
+  Ok sum
+
+let of_name (name: &String) : Value =
+  let values = [Value.Name name, Value.Number 1]
+  count values
+
+let of_names (name: &String) : Value =
+  let values = [Value.Name name, Value.Number 1]
+  count_all values 3
+
+let sum_of (n: i64) : Value =
+  let values = [Value.Number n, Value.Number 2]
+  (total values).unwrap_or (.Number 0)
+
+let show (value: Value) = match value with
+  | .Number n -> print n
+  | .Name name -> print name
+
+let main () =
+  show (of_name "Mio")
+  show (of_names "Nano")
+  show (sum_of 5)

@@ -1,0 +1,85 @@
+/// Functions that give a borrow of what they get, each in another way.
+struct Pair deriving Clone
+  a: &String?
+  b: i64
+
+struct Tool
+  pick: &Pair -> &String?
+
+trait Picks
+  val pick : &self -> &String?
+
+impl Picks for Pair
+  let pick &self : &String? = self.a
+
+struct Own
+  name: String
+
+impl Picks for Own
+  let pick &self : &String? = Some self.name
+
+let of_field (p: &Own) : Pair = Pair { a: Some p.name, b: 1 }
+let of_tool (tool: &Tool) (p: &Pair) : &String? = tool.pick p
+let of_dyn (p: &dyn Picks) : &String? = p.pick
+let of_generic<T: Picks> (p: &T) : &String? = p.pick
+let of_fun (f: () -> &String?) : &String? = f ()
+let of_mut (p: &mut Own) : Pair =
+  p.name.push '!'
+  Pair { a: Some p.name, b: 1 }
+let of_map (m: &Map<String, Own>) : Pair = match m.get "a" with
+  | Some own -> of_field own
+  | None -> Pair { a: None, b: 0 }
+let of_kept (kept: &mut Vector<Pair>) (own: &Own) : Pair =
+  kept.push (of_field own)
+  Pair { a: None, b: 1 }
+let deep (p: &Own) (n: i64) : Pair = if n == 0 then of_field p else deep p (n - 1)
+let of_default (p: &Own) (maybe: &String?) : &String? = Some (maybe.unwrap_or &p.name)
+
+let own () = Own { name: "x".repeat 3 }
+
+let by_a_field () : Pair =
+  let o = own
+  of_field o
+
+let by_a_dyn () : &String? =
+  let o = own
+  of_dyn (dyn &o)
+
+let by_a_type_parameter () : &String? =
+  let o = own
+  of_generic o
+
+let by_a_fun () : &String? =
+  let o = own
+  of_fun fun () -> Some &o.name
+
+let by_a_change () : Pair =
+  let mut o = own
+  of_mut &mut o
+
+let by_a_map () : Pair =
+  let m: Map<String, Own> = Map.new
+  of_map m
+
+let by_a_list () : Vector<Pair> =
+  let mut kept = []
+  let o = own
+  _ = of_kept &mut kept o
+  kept
+
+let by_itself () : Pair =
+  let o = own
+  deep o 3
+
+let by_a_default () : &String? =
+  let o = own
+  of_default o None
+
+let by_a_stored_fun () : &String? =
+  let tool = Tool { pick: fun p -> p.a }
+  let s = "a".repeat 2
+  of_tool tool (Pair { a: Some s, b: 1 })
+
+let main () =
+  print "#{by_a_field.b} #{by_a_dyn.is_some} #{by_a_type_parameter.is_some} #{by_a_fun.is_some}"
+  print "#{by_a_change.b} #{by_a_map.b} #{by_a_list.len} #{by_itself.b} #{by_a_default.is_some} #{by_a_stored_fun.is_some}"
