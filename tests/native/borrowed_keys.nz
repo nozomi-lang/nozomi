@@ -1,0 +1,24 @@
+/// A new key of `counts[task] += 1` is the same borrow, and not a copy of the task.
+use Nozomi.SortedMap
+
+struct Task deriving Eq, Ord, Hash
+  name: String
+
+impl Clone for Task
+  let clone &self =
+    print "copy #{self.name}"
+    Task { name: self.name.clone }
+
+let main () =
+  let tasks = [Task { name: "a" }, Task { name: "b" }, Task { name: "a" }]
+  let mut counts: Map<&Task, usize> = Map.new
+  let mut sorted: SortedMap<&Task, usize> = SortedMap.new
+
+  for task in &tasks
+    counts[task] += 1
+    sorted[task] += 1
+
+  for (task, count) in &counts
+    print "#{task.name} #{count}"
+
+  print "#{sorted.get tasks[1]:?} #{tasks.map .clone |> .len}"

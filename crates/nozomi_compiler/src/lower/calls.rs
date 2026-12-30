@@ -1382,6 +1382,16 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        // A `T` that is a borrow, such as the key of a `Map<&Task, u32>`: its copy borrows the same
+        // value, also if `Task` has a `clone` of its own.
+        if matches!(name, "clone" | "share") && args.is_empty() {
+            let ty = hint.clone().unwrap_or_else(|| self.type_of(site));
+
+            if matches!(&ty, Ty::Ref(to) if *to.strip() == base) {
+                return self.own_as(recv, &ty);
+            }
+        }
+
         if let Ty::Tuple(ts) = &base {
             if let Some(t) = name.parse::<usize>().ok().and_then(|i| ts.get(i)) {
                 let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), t.clone(), &f.span);
