@@ -39,7 +39,7 @@ use crate::rust_crates::{
 use crate::Whole;
 use exhaustive::*;
 use expressions::*;
-pub use hints::nearest;
+pub use hints::{is_written_as_method, nearest};
 use hints::{no_trait, own_word};
 pub use members::{builtin_members, builtin_signature};
 use module::*;

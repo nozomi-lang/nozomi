@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::fix::{Edit, APART};
-use crate::link::is_duration;
+use crate::link::{is_duration, is_method_of_numbers};
 use crate::lower::is_method_step;
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
@@ -171,6 +171,10 @@ impl<'a> Checker<'a> {
                 }
 
                 self.offer_wrapping_operator(f, &argv);
+
+                if let Some((_, first, _)) = argv.first() {
+                    self.offer_method(f, args, first, false);
+                }
 
                 let is_called = self.called_already(f, &ft, args, span);
                 let cuts_where = self.cuts_where(f, &ft, &argv);
@@ -1070,6 +1074,8 @@ impl<'a> Checker<'a> {
                         _ => (step, self.infer(step), Vec::new()),
                     };
 
+                    let given = if let ExprKind::Call(_, args) = &step.kind { &args[..] } else { &[] };
+                    self.offer_method(f, given, &lt, true);
                     argv.insert(0, (None, lt, a.span.clone()));
                     let last = match &step.kind {
                         ExprKind::Call(_, args) => args.last().map(|a| &a.value),
@@ -1738,6 +1744,11 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         }
 
+        let (message, method) = match n.strip_prefix("Math.") {
+            Some(name) => (format!("the module `Math` has no `{name}`"), name),
+            None => (format!("`{n}` is not defined"), n),
+        };
+
         if matches!(n, "assert_eq" | "assert_ne" | "assert_equal" | "debug_assert") {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some("write `assert a == b`: it shows both sides if they differ".into());
@@ -1753,7 +1764,7 @@ impl<'a> Checker<'a> {
 
         let near = self.nearest_name(n);
         let is_variant = self.enums_with.get(n).is_some_and(|enums| enums.len() == 1);
-        let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
+        let e = self.error("unknown-name", span, message);
 
         if is_variant {
             e.help = Some(format!("a variant has a dot before it: `.{n}`"));
@@ -1764,6 +1775,9 @@ impl<'a> Checker<'a> {
         if let Some(m) = near {
             e.help = Some(format!("did you mean `{m}`?"));
             e.fix = Fix::replace(Applies::Maybe, span.clone(), m);
+        } else if is_method_of_numbers(method) {
+            e.help = Some(format!("it is a method of numbers, which has a dot before it: `.{method}`"));
+            e.fix = Fix::replace(Applies::Maybe, span.clone(), format!(".{method}"));
         }
 
         Ty::Error

@@ -2,11 +2,11 @@
 
 use super::expressions::is_int;
 use super::members::{builtin_key, builtin_members, builtin_method};
-use super::{always_fits, con, Checker, Ty, INTS, STD_TRAITS};
+use super::{always_fits, con, Checker, Kind, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
-use crate::ast::{File, Span, Stmt};
-use crate::fix::{Applies, Fix};
-use crate::link::{built_in_methods, STOPPED};
+use crate::ast::{Arg, Expr, ExprKind, File, Span, Stmt};
+use crate::fix::{Applies, Fix, BEFORE_NAME};
+use crate::link::{built_in_methods, is_method_of_numbers, STOPPED};
 
 /// The line that `docs/rust-crates.md` shows.
 const BOTH_RESULTS: &str =
@@ -160,6 +160,13 @@ fn instead(kind: &str, name: &str) -> Option<String> {
     Some(text.into())
 }
 
+/// Is this a function of other languages, `sqrt` or `powf`, that is a method of numbers here?
+pub fn is_written_as_method(name: &str) -> bool {
+    is_method_of_numbers(name)
+        || known_as(name).iter().any(|own| is_method_of_numbers(own))
+        || instead("float", name).is_some()
+}
+
 /// What Nozomi calls a word of another language.
 pub(super) fn own_word(name: &str) -> Option<&'static str> {
     match name {
@@ -226,6 +233,76 @@ impl Checker<'_> {
         }
 
         false
+    }
+
+    /// `sqrt x` is `x.sqrt`. `first` is the value that the method is of, and `is_step` says that
+    /// it stands before a `|>`.
+    pub(super) fn offer_method(&mut self, f: &Expr, args: &[Arg], first: &Ty, is_step: bool) {
+        let ExprKind::Name(name) = &f.kind else { return };
+        let is_unknown = |e: &&mut super::CheckError| e.code == "unknown-name" && e.span == f.span;
+
+        if args.iter().any(|a| a.label.is_some()) || !self.errors.iter_mut().rev().any(|e| is_unknown(&e)) {
+            return;
+        }
+
+        let name = name.strip_prefix("Math.").unwrap_or(name);
+        let mut of = self.resolve(first);
+        let mut given = args.len() + is_step as usize - 1;
+
+        // `pow(x, 2.0)`
+        let tuple = match (args, &of) {
+            ([Arg { value: Expr { kind: ExprKind::Tuple(_), .. }, .. }], Ty::Tuple(all)) if !is_step => all.clone(),
+            _ => vec![],
+        };
+
+        if let [one, rest @ ..] = &tuple[..] {
+            (of, given) = (self.resolve(one), rest.len());
+        }
+
+        let keys: &[&str] = match &of {
+            Ty::Con(tn, _) => &[builtin_key(tn)],
+            Ty::Var(v) if self.vars[*v as usize].kind == Kind::Float => &["float"],
+            Ty::Var(v) if self.vars[*v as usize].kind != Kind::Any => &["int"],
+            Ty::Var(_) | Ty::Error => &["float", "int"],
+            _ => return,
+        };
+
+        let own = [name].into_iter().chain(known_as(name).iter().copied());
+        let found = own.flat_map(|own| keys.iter().map(move |key| (own, *key)));
+        let found = found.filter_map(|(own, key)| Some((own, builtin_method(key, own)?))).next();
+        let hint = found.is_none().then(|| instead(keys[0], name)).flatten();
+        let Some(e) = self.errors.iter_mut().rev().find(is_unknown) else { return };
+
+        let Some((own, signature)) = found else {
+            if hint.is_some() {
+                (e.help, e.fix) = (hint, None);
+            }
+
+            return;
+        };
+
+        let takes = signature.split(" -> ").count() - 2;
+        let others = &["", " a", " a b"][takes.min(2)];
+        let before = if is_step { "x |> " } else { "x" };
+        e.help = Some(format!("it is a method: write `{before}.{own}{others}`"));
+        e.fix = None;
+
+        if given != takes {
+            return;
+        }
+
+        e.fix = match args {
+            // `16.sqrt` says no type.
+            [Arg { value: Expr { kind: ExprKind::Int(_, None), .. }, .. }, ..] if !is_step => None,
+            _ if is_step => Fix::replace(Applies::Machine, f.span.clone(), format!(".{own}")),
+            [first, ..] => {
+                let call = f.span.start..args[args.len() - 1].value.span.end;
+                let mut fix = Fix::replace(Applies::Machine, call, format!("{BEFORE_NAME}{own}"));
+                fix.iter_mut().flat_map(|f| &mut f.edits).for_each(|e| e.from = Some(first.value.span.clone()));
+                fix
+            }
+            [] => None,
+        };
     }
 
     pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<String> {

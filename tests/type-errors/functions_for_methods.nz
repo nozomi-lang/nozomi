@@ -1,0 +1,13 @@
+use Nozomi.Math
+
+/// The program has its own one.
+let floor (x: f64) = x
+
+let main () =
+  let x = 2.0
+  let n = 3i64
+  print (sqrt x)
+  print (Math.sqrt n)
+  print (Math.log x)
+  print (Math.gcd 4 6)
+  print (floor x)

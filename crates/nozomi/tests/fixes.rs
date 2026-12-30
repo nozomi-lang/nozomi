@@ -1952,3 +1952,44 @@ fn a_type_that_is_wrong_already_is_no_word_of_the_compiler() {
     let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
     assert!(err.contains("found `Vector<_>`") && !err.contains("{error}"), "{err}");
 }
+
+/// `sqrt x` and `Math.sqrt x`: a number has them as methods here.
+#[test]
+fn a_function_of_other_languages_becomes_a_method() {
+    let program = |line: &str| {
+        format!(
+            "let half (x: f64) = x / 2.0\n\nlet main () =\n  let x = 2.0\n  let y = 1.5\n  let n = 3i64\n  \
+             print (half x + y + f64.from n)\n  {line}\n"
+        )
+    };
+
+    for (wrong, right) in [
+        ("print (sqrt 2.0)", "print 2.0.sqrt"),
+        ("print (Math.sqrt x)", "print x.sqrt"),
+        ("print sqrt(2.0)", "print 2.0.sqrt"),
+        ("print (Math.pow x 3.0)", "print (x.pow 3.0)"),
+        ("print pow(x, y)", "print (x.pow y)"),
+        ("print (powf (x + y) 2.0)", "print ((x + y).pow 2.0)"),
+        ("print (sqrt (half x) + 1.0)", "print ((half x).sqrt + 1.0)"),
+        ("print (sin x * cos x)", "print (x.sin * x.cos)"),
+        ("print (atan2 (-y) x)", "print ((-y).atan2 x)"),
+        ("print Math.max(n, 2)", "print (n.max 2)"),
+        ("print (abs &n)", "print n.abs"),
+        ("print round(x).floor", "print x.round.floor"),
+        ("print (x |> sqrt)", "print (x |> .sqrt)"),
+        ("print (x |> Math.pow 2.0 |> floor)", "print (x |> .pow 2.0 |> .floor)"),
+        ("let f = fun a -> sqrt a\n  print (f 2.0)", "let f = fun a -> a.sqrt\n  print (f 2.0)"),
+        ("for i in 0..max(n, 4)\n    print i", "for i in 0..(n.max 4)\n    print i"),
+    ] {
+        assert_eq!(fixed("methods", &program(wrong)), program(right), "{wrong}");
+    }
+
+    // A whole number has no root, and a function of the program is left alone.
+    let hints = hints_for("type-errors/functions_for_methods.nz");
+    let expected = [
+        "it is a method: write `x.sqrt`",
+        "write `f64.from x |> .sqrt`",
+        "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",
+    ];
+    assert_eq!(hints, expected);
+}

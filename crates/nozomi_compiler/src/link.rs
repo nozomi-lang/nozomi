@@ -199,6 +199,11 @@ pub fn built_in_methods(of: &str) -> impl Iterator<Item = &'static str> {
     signatures.filter(|(_, takes)| takes.contains("self")).filter_map(|(name, _)| name.split(['<', ' ']).next())
 }
 
+/// Is this a method of integers or of numbers with a point?
+pub fn is_method_of_numbers(name: &str) -> bool {
+    ["Integer", "Float"].iter().any(|of| built_in_methods(of).any(|method| method == name))
+}
+
 /// The modules that need no `use`, and the names that need no module.
 pub fn library_names() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
     let modules = STD.iter().filter(|m| m.1).map(|m| (m.0, None));
@@ -3449,6 +3454,23 @@ impl Linker {
         }
     }
 
+    /// `Math.sqrt x`, as other languages write it. The checker knows which number `x` is.
+    fn is_method_of_math(&mut self, names: &[&str], span: &Span) -> bool {
+        let ["Math", name] = names[..] else { return false };
+
+        if self.own_modules.contains_key("Math") || !crate::check::is_written_as_method(name) {
+            return false;
+        }
+
+        match self.global("Math", span) {
+            Some(Target::Module(m)) => {
+                self.loaded_std.get("Math") == Some(&m) && !self.modules[m].declared.contains_key(name)
+            }
+            Some(_) => false,
+            None => true,
+        }
+    }
+
     fn expr(&mut self, e: &mut Expr) {
         let member = match &e.kind {
             ExprKind::Field(_, name) => name,
@@ -3472,6 +3494,11 @@ impl Linker {
 
         if let Some(names) = self.dotted(e) {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+
+            if self.is_method_of_math(&names, &e.span) {
+                e.kind = ExprKind::Name(names.join("."));
+                return;
+            }
 
             // What isn't found here is the checker's to report.
             match self.path(&names, &e.span) {

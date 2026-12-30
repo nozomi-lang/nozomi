@@ -30,8 +30,12 @@ pub struct Edit {
 /// The new text is the values of the tuple that stands there, one after another.
 pub const APART: &str = "(,)";
 
-/// `1 (a + b)` for `(1, a + b)`.
-fn apart(tuple: &str) -> Option<String> {
+/// Before the name of a method. The value at `from` comes before it, and the rest of what stands
+/// there after it: `x.pow 2` for `pow x 2`.
+pub const BEFORE_NAME: &str = "(.)";
+
+/// `1` and `(a + b)` for `(1, a + b)`.
+fn apart(tuple: &str) -> Option<Vec<String>> {
     let lexed = lex(tuple);
     let has_comment = lexed.trivia.iter().any(|t| t.kind.is_comment());
     let inside = tuple.strip_prefix('(')?.strip_suffix(')').filter(|_| has_parentheses(tuple) && !has_comment)?;
@@ -53,7 +57,33 @@ fn apart(tuple: &str) -> Option<String> {
     values.push(&inside[start..]);
     let values = values.iter().map(|v| v.trim()).filter(|v| !v.is_empty());
     let stands_alone = |v: &str| lex(v).tokens.len() == 1 || is_argument(v.strip_prefix('&').unwrap_or(v));
-    Some(values.map(|v| if stands_alone(v) { v.into() } else { format!("({v})") }).collect::<Vec<_>>().join(" "))
+    Some(values.map(|v| if stands_alone(v) { v.into() } else { format!("({v})") }).collect())
+}
+
+/// `x.pow 2` for `pow x 2`, `pow(x, 2)` and `Math.pow x 2`.
+fn as_method(text: &str, call: &Span, first: &Span, name: &str) -> String {
+    let given = &text[first.clone()];
+    let is_tuple = first.end == call.end && given.starts_with('(');
+    let values = apart(given).filter(|values| is_tuple && values.len() > 1);
+    let touches = !text[..first.start].ends_with([' ', '\n']);
+
+    let (value, rest) = match &values {
+        Some(values) => (values[0].as_str(), format!(" {}", values[1..].join(" "))),
+        None => (given, text[first.end..call.end].to_string()),
+    };
+
+    let value = value.strip_prefix('&').unwrap_or(value).trim_start();
+    let inside = value.get(1..value.len() - 1).map(str::trim).filter(|v| has_parentheses(value) && is_argument(v));
+    let value = inside.unwrap_or(value);
+    let value =
+        if is_argument(value) || lex(value).tokens.len() == 1 { value.to_string() } else { format!("({value})") };
+    let new = format!("{value}.{name}{rest}");
+    let is_one = touches && !rest.is_empty() && is_inside(&text[..call.start], &text[call.end..]);
+    if is_one {
+        format!("({new})")
+    } else {
+        new
+    }
 }
 
 /// Make the fixes that need the text of the program: those that move an
@@ -96,6 +126,9 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         } else if edit.new.ends_with(".from ") {
             let of = &text[edit.span.clone()];
             edit.new += &if is_argument(of) { of.to_string() } else { format!("({of})") };
+        } else if let Some(name) = edit.new.strip_prefix(BEFORE_NAME) {
+            let first = edit.from.take().unwrap_or(edit.span.clone());
+            edit.new = as_method(text, &edit.span, &first, name);
         } else if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
             edit.span = argument(&edit.span);
@@ -111,7 +144,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         let call = error.span.clone();
         error.fix = error.fix.take().and_then(|fix| {
             let span = fix.edits[0].span.clone();
-            let values = apart(&text[span.clone()])?;
+            let values = apart(&text[span.clone()])?.join(" ");
 
             if text[..span.start].ends_with([' ', '\n']) {
                 return Fix::replace(fix.applies, span, values);
