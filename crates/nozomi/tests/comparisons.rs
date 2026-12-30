@@ -2,6 +2,7 @@
 //! formatted, and print what `main.out` says, interpreted and built. Each line of
 //! `main.args` is a run. The five in `tools` have a file each, such as `count.nz`.
 
+use nozomi_compiler::disk::side_by_side;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -55,13 +56,13 @@ fn works(name: &str) {
 #[test]
 fn they_work() {
     let names = ["word_count", "todos", "json", "primes", "expressions", "search", "find_files"];
-    std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
+    side_by_side(&names, |name| works(name));
 }
 
 #[test]
 fn contests_give_the_right_answer() {
     let names = ["billion_rows/simple", "billion_rows/fast"];
-    std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
+    side_by_side(&names, |name| works(name));
 }
 
 /// These print how long they took, and write their answer into a file.
@@ -94,7 +95,7 @@ fn related_posts_are_right() {
 #[test]
 fn tools_print_what_the_system_ones_do() {
     let names = ["tools/count", "tools/sort_lines", "tools/sum", "tools/pick", "tools/columns"];
-    std::thread::scope(|s| names.iter().for_each(|name| drop(s.spawn(|| works(name)))));
+    side_by_side(&names, |name| works(name));
 }
 
 /// Interpreted, built, with one thread, with lanes and in Rust: always the same bytes. As a PNG it
@@ -209,16 +210,10 @@ fn markdown_passes_every_example() {
     let parts: Vec<&str> = spec.split(&format!("{fence} example\n")).skip(1).collect();
     assert_eq!(parts.len(), 652);
 
-    std::thread::scope(|s| {
-        for some in parts.chunks(parts.len().div_ceil(4)) {
-            s.spawn(move || {
-                for part in some {
-                    let (example, _) = part.split_once(fence).unwrap();
-                    let (text, html) = example.split_once("\n.\n").unwrap();
-                    assert_eq!(printed(program, &format!("{text}\n")), html, "{text}");
-                }
-            });
-        }
+    side_by_side(&parts, |part| {
+        let (example, _) = part.split_once(fence).unwrap();
+        let (text, html) = example.split_once("\n.\n").unwrap();
+        assert_eq!(printed(program, &format!("{text}\n")), html, "{text}");
     });
 }
 

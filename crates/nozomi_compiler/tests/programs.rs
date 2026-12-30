@@ -6,12 +6,10 @@
 
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
-use nozomi_compiler::disk::TEST_LIMIT;
+use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
 use nozomi_compiler::eval::{run_checked, Output};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
-use std::sync::Mutex;
 
 /// Runs a program, after `change` has had its way with the text.
 fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(), String> {
@@ -96,22 +94,8 @@ fn programs_in(dir: &str) -> Vec<PathBuf> {
 fn run_all(mut paths: Vec<PathBuf>, change: fn(&str) -> String) {
     paths.sort();
     assert!(!paths.is_empty());
-    // A few at a time.
-    let next = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..8 {
-            s.spawn(|| {
-                while let Some(p) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Err(msg) = run_in_time(p, change) {
-                        failures.lock().unwrap().push(format!("== {}\n{msg}", p.display()));
-                    }
-                }
-            });
-        }
-    });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
+    let run = |p: &PathBuf| run_in_time(p, change).map_err(|msg| format!("== {}\n{msg}", p.display()));
+    let failures: Vec<String> = side_by_side(&paths, run).into_iter().filter_map(Result::err).collect();
     assert!(failures.is_empty(), "{} of {} programs failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
 }
 

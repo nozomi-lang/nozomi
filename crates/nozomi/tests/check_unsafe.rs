@@ -2,9 +2,9 @@
 //! tests need Miri, and pass without checking anything where it isn't
 //! installed.
 
+use nozomi_compiler::disk::side_by_side;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 
 fn nozomi(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().unwrap();
@@ -23,21 +23,10 @@ fn programs(folder: &str) -> Vec<PathBuf> {
     files
 }
 
-/// `check` for every file, ten at a time.
+/// `check` for every file.
 fn for_each(files: Vec<PathBuf>, check: impl Fn(&Path) -> Option<String> + Sync) {
-    let (left, wrong) = (Mutex::new(files), Mutex::new(Vec::new()));
-    std::thread::scope(|s| {
-        for _ in 0..10 {
-            s.spawn(|| loop {
-                let Some(file) = left.lock().unwrap().pop() else { break };
-
-                if let Some(what) = check(&file) {
-                    wrong.lock().unwrap().push(format!("{}:\n{what}", file.display()));
-                }
-            });
-        }
-    });
-    let wrong = wrong.into_inner().unwrap();
+    let wrong = side_by_side(&files, |file| check(file).map(|what| format!("{}:\n{what}", file.display())));
+    let wrong: Vec<String> = wrong.into_iter().flatten().collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

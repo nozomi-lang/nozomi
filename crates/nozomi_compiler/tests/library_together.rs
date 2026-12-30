@@ -5,12 +5,10 @@
 //! These need `rustc`.
 
 use nozomi_compiler::build::{build, BuildError};
-use nozomi_compiler::disk::{for_test, run_new};
+use nozomi_compiler::disk::{for_test, run_new, side_by_side};
 use nozomi_compiler::link::library_modules;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 /// What a program does with a part of the library, and what that prints.
 struct Part {
@@ -238,30 +236,17 @@ fn works_with(uses: &str, main: &Path, parts: &[&Part], work: &Path) -> Result<(
     }
 }
 
-/// Tries each of these programs, a few at a time.
+/// Tries each of these programs.
 fn all_work(programs: &[Vec<&Part>]) {
-    let next = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).min(4);
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                while let Some(parts) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let names: Vec<_> = parts.iter().map(|p| p.name).collect();
-                    let names = names.join("-");
-                    let work = for_test(&format!("together-{names}"));
-
-                    if let Err(e) = works_together(parts, &work) {
-                        failures.lock().unwrap().push(format!("== {names}\n{e}"));
-                    }
-
-                    let _ = std::fs::remove_dir_all(&work);
-                }
-            });
-        }
+    let results = side_by_side(programs, |parts| {
+        let names: Vec<_> = parts.iter().map(|p| p.name).collect();
+        let names = names.join("-");
+        let work = for_test(&format!("together-{names}"));
+        let result = works_together(parts, &work);
+        let _ = std::fs::remove_dir_all(&work);
+        result.map_err(|e| format!("== {names}\n{e}"))
     });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
+    let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), programs.len(), failures.join("\n"));
 }
 

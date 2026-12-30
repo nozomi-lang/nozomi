@@ -1,5 +1,6 @@
 //! `nozomi interface` prints a draft of a module's `.nzi`.
 
+use nozomi_compiler::disk::side_by_side;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -133,11 +134,7 @@ fn a_draft_fits_its_source() {
         let errors: Vec<&str> = errors.lines().filter(|e| e.contains("\"level\":\"error\"") && !is_twice(e)).collect();
         assert!(errors.is_empty(), "{errors:#?}");
     };
-    std::thread::scope(|s| {
-        for part in files.chunks(files.len().div_ceil(8)) {
-            s.spawn(|| part.iter().for_each(fits));
-        }
-    });
+    side_by_side(&files, fits);
 }
 
 #[test]

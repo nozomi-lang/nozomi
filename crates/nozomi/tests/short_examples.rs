@@ -5,6 +5,7 @@
 //! - `x.err` is the whole error. Without a `x.out`, the compiler refuses `x.nz`, and `rustc`
 //!   refuses `x.rs`.
 
+use nozomi_compiler::disk::side_by_side;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,11 +80,7 @@ fn each_does_what_it_shows() {
     let folder = copy("nozomi");
     let all = programs(&folder);
 
-    std::thread::scope(|threads| {
-        for part in all.chunks(all.len().div_ceil(4)) {
-            threads.spawn(|| part.iter().for_each(|program| does_what_it_shows(program)));
-        }
-    });
+    side_by_side(&all, |program| does_what_it_shows(program));
 
     fs::remove_dir_all(folder).unwrap();
 }
@@ -118,24 +115,26 @@ fn does_what_it_shows(program: &Path) {
 #[test]
 fn the_rust_next_to_each_does_the_same() {
     let folder = copy("rust");
+    // Cargo builds only one at a time if each is asked for by itself.
+    run("cargo", &folder, &["build", "--quiet", "--locked", "--bins"]);
 
-    for program in programs(&folder) {
+    side_by_side(&programs(&folder), |program| {
         let name = program.strip_prefix(&folder).unwrap().iter().next().unwrap().to_str().unwrap();
 
-        let Some(shown) = text(&program, "out") else {
+        let Some(shown) = text(program, "out") else {
             let (is_good, _, problem) =
                 run("cargo", &folder, &["check", "--quiet", "--bin", name, "--features", "refused"]);
             assert!(!is_good && problem.contains("error[E"), "{name}: {problem}");
-            continue;
+            return;
         };
 
-        let args = text(&program, "args").unwrap_or_default();
+        let args = text(program, "args").unwrap_or_default();
         let cargo = ["run", "--quiet", "--locked", "--bin", name, "--"];
         let args: Vec<&str> = cargo.into_iter().chain(args.split_whitespace()).collect();
         let (is_good, printed, problem) = run("cargo", &folder, &args);
-        assert_eq!((is_good, printed), (text(&program, "err").is_none(), shown), "{name}: {problem}");
+        assert_eq!((is_good, printed), (text(program, "err").is_none(), shown), "{name}: {problem}");
         assert!(!problem.contains("warning"), "{name}: {problem}");
-    }
+    });
 
     // Without the checks of a debug build, a number that gets too large goes on.
     let (is_good, printed, _) = run("cargo", &folder, &["run", "--quiet", "--release", "--bin", "overflow"]);

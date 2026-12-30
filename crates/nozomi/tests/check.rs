@@ -1,8 +1,8 @@
 //! `nozomi check <file.nz>`: exit 0 and no output for a good file, exit 1
 //! and every error for a broken one.
 
-use nozomi_compiler::disk::for_test;
-use std::path::Path;
+use nozomi_compiler::disk::{for_test, side_by_side};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn check(args: &[&str]) -> (Option<i32>, String, String) {
@@ -12,6 +12,15 @@ fn check(args: &[&str]) -> (Option<i32>, String, String) {
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
+}
+
+/// The programs in a folder of `tests/`.
+fn programs(folder: &str) -> Vec<PathBuf> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests").join(folder);
+    let files = std::fs::read_dir(folder).expect("the folder of programs").map(|file| file.expect("a file").path());
+    let programs: Vec<PathBuf> = files.filter(|file| file.extension().is_some_and(|e| e == "nz")).collect();
+    assert!(!programs.is_empty());
+    programs
 }
 
 fn fixture(name: &str) -> String {
@@ -212,61 +221,43 @@ fn modules_are_checked_in_their_program() {
 /// The interpreter can't run these, so `run` builds them.
 #[test]
 fn run_builds_what_it_has_to() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/native");
+    side_by_side(&programs("native"), |path| {
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("run").arg(path).output().expect("run nozomi");
 
-    for entry in std::fs::read_dir(folder).expect("the folder of programs") {
-        let path = entry.expect("a file").path();
-
-        if path.extension().is_some_and(|e| e == "nz") {
-            let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("run").arg(&path).output().expect("run nozomi");
-
-            if let Ok(error) = std::fs::read_to_string(path.with_extension("err")) {
-                let errors = String::from_utf8_lossy(&out.stderr);
-                assert!(!out.status.success() && errors.contains(error.trim()), "{}: {errors}", path.display());
-                continue;
-            }
-
-            let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
-            assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{}", path.display());
+        if let Ok(error) = std::fs::read_to_string(path.with_extension("err")) {
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && errors.contains(error.trim()), "{}: {errors}", path.display());
+            return;
         }
-    }
+
+        let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{}", path.display());
+    });
 }
 
 /// `run` finds them too, before the program does anything.
 #[test]
 fn run_refuses_ownership_mistakes() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/ownership-errors");
+    side_by_side(&programs("ownership-errors"), |path| {
+        let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
+        let expected = std::fs::read_to_string(path.with_extension("expect")).expect("the errors it should have");
+        assert_eq!((code, stdout.as_str()), (Some(1), ""), "{}", path.display());
 
-    for entry in std::fs::read_dir(folder).expect("the folder of programs") {
-        let path = entry.expect("a file").path();
-
-        if path.extension().is_some_and(|e| e == "nz") {
-            let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
-            let expected = std::fs::read_to_string(path.with_extension("expect")).expect("the errors it should have");
-            assert_eq!((code, stdout.as_str()), (Some(1), ""), "{}", path.display());
-
-            for line in expected.lines() {
-                let error = line.split_once(": ").expect("a line number").1;
-                assert!(stderr.contains(error), "no {error}:\n{stderr}");
-            }
+        for line in expected.lines() {
+            let error = line.split_once(": ").expect("a line number").1;
+            assert!(stderr.contains(error), "{}: no {error}:\n{stderr}", path.display());
         }
-    }
+    });
 }
 
 /// The interpreter can run what `build` can't compile yet.
 #[test]
 fn run_allows_what_cant_be_built_yet() {
-    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/build-errors");
-
-    for entry in std::fs::read_dir(folder).expect("the folder of programs") {
-        let path = entry.expect("a file").path();
-
-        if path.extension().is_some_and(|e| e == "nz") {
-            let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
-            let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
-            assert_eq!((code, stdout), (Some(0), expected), "{}: {stderr}", path.display());
-        }
-    }
+    side_by_side(&programs("build-errors"), |path| {
+        let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
+        let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
+        assert_eq!((code, stdout), (Some(0), expected), "{}: {stderr}", path.display());
+    });
 }
 
 /// Running a program that `run` had to build doesn't compile it again, until

@@ -1,6 +1,7 @@
 //! Warnings: the programs in `tests/lints` have the ones that their `.expect`
 //! files say, and every other program has none.
 
+use nozomi_compiler::disk::side_by_side;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -56,16 +57,9 @@ fn good_programs_have_no_warnings() {
     files.extend(programs(&tests().join("../benches")));
     let modules = std::fs::read_dir(tests().join("modules")).unwrap().map(|m| m.unwrap().path().join("main.nz"));
     files.extend(modules.filter(|f| f.exists()));
-    let size = files.len().div_ceil(8);
-    std::thread::scope(|s| {
-        for part in files.chunks(size) {
-            s.spawn(move || {
-                for file in part {
-                    let (is_good, out) = nozomi(&["lint", file.to_str().unwrap()]);
-                    assert!(is_good && out.is_empty(), "{}:\n{out}", file.display());
-                }
-            });
-        }
+    side_by_side(&files, |file| {
+        let (is_good, out) = nozomi(&["lint", file.to_str().unwrap()]);
+        assert!(is_good && out.is_empty(), "{}:\n{out}", file.display());
     });
 }
 

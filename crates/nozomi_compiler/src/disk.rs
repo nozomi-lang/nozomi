@@ -2,13 +2,15 @@
 //! has a limit in bytes, and what nobody used for the longest time goes first.
 
 use crate::rust_crates::cache;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, SystemTime};
 
 /// All that is outside the folders of projects may take so many bytes together, and so may
@@ -171,6 +173,65 @@ pub fn for_test(name: &str) -> PathBuf {
     fs::create_dir_all(&folder).unwrap();
     FOLDERS.with_borrow_mut(|all| all.push(work));
     folder.canonicalize().unwrap()
+}
+
+/// Does this with each of them for a test, some at the same time, and gives the results in the same
+/// order. One that fails doesn't stop the others.
+pub fn side_by_side<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    // Its threads could wait for the place that this one has.
+    if Place::is_taken_here() {
+        return all.iter().map(work).collect();
+    }
+
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut done = Vec::new();
+
+        loop {
+            let number = next.fetch_add(1, Ordering::Relaxed);
+            let Some(one) = all.get(number) else { return done };
+            let _place = Place::take();
+            done.push((number, catch_unwind(AssertUnwindSafe(|| work(one)))));
+        }
+    };
+
+    let mut done: Vec<_> = std::thread::scope(|threads| {
+        let started: Vec<_> = (0..Place::count().min(all.len())).map(|_| threads.spawn(some)).collect();
+        started.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    done.sort_by_key(|(number, _)| *number);
+    done.into_iter().map(|(_, result)| result.unwrap_or_else(|why| resume_unwind(why))).collect()
+}
+
+/// All tests of a process share so many places, so that they don't start more programs together
+/// than the computer can run.
+struct Place;
+
+static TAKEN: Mutex<usize> = Mutex::new(0);
+static ONE_IS_FREE: Condvar = Condvar::new();
+thread_local!(static HAS_PLACE: Cell<bool> = const { Cell::new(false) });
+
+impl Place {
+    fn count() -> usize {
+        std::thread::available_parallelism().map_or(4, |n| n.get())
+    }
+    fn is_taken_here() -> bool {
+        HAS_PLACE.get()
+    }
+    fn take() -> Place {
+        let taken = TAKEN.lock().unwrap();
+        *ONE_IS_FREE.wait_while(taken, |taken| *taken >= Place::count()).unwrap() += 1;
+        HAS_PLACE.set(true);
+        Place
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        HAS_PLACE.set(false);
+        *TAKEN.lock().unwrap() -= 1;
+        ONE_IS_FREE.notify_one();
+    }
 }
 
 /// Longer than any program of the tests takes, also on a crowded computer.
@@ -400,5 +461,38 @@ pub mod tests {
         let folder = add(&own, "lines/a", 1);
         fs::hard_link(folder.join("a.o"), folder.join("b.o")).unwrap();
         assert_eq!(bytes_in(&folder), 1000);
+    }
+
+    #[test]
+    fn many_side_by_side_keep_their_order_and_the_limit() {
+        let (now, most) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let numbers: Vec<usize> = (0..200).collect();
+        let work = |n: &usize| {
+            most.fetch_max(now.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(1));
+            // One in another waits for nobody.
+            let doubled = side_by_side(&[*n, *n], |n| *n).iter().sum::<usize>();
+            now.fetch_sub(1, Ordering::Relaxed);
+            doubled
+        };
+        let doubled: Vec<usize> = numbers.iter().map(|n| n * 2).collect();
+        std::thread::scope(|threads| {
+            (0..3).for_each(|_| _ = threads.spawn(|| assert_eq!(side_by_side(&numbers, work), doubled)));
+        });
+        assert!(most.into_inner() <= Place::count());
+    }
+
+    #[test]
+    fn one_that_fails_says_so_and_the_others_still_run() {
+        let ran = AtomicUsize::new(0);
+        let work = |n: &usize| {
+            ran.fetch_add(1, Ordering::Relaxed);
+            assert!(*n != 3, "it was {n}");
+        };
+        let why = catch_unwind(AssertUnwindSafe(|| side_by_side(&[1, 2, 3, 4, 5], work))).unwrap_err();
+        assert_eq!(why.downcast_ref::<String>().unwrap(), "it was 3");
+        assert_eq!(ran.into_inner(), 5);
+        // Its place is free again.
+        assert_eq!(side_by_side(&[1; 100], |n| *n).len(), 100);
     }
 }

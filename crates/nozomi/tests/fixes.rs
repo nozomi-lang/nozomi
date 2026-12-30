@@ -2,14 +2,12 @@
 
 use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, side_by_side};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::fix::Applies;
 use nozomi_compiler::link::Sources;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::Mutex;
 
 fn nozomi(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
@@ -1730,19 +1728,9 @@ fn every_safe_fix_solves_its_problem_and_changes_nothing_else() {
     files.retain(|f| f.extension().is_some_and(|e| e == "nz"));
     files.sort();
 
-    let (next, tried, wrong) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                while let Some(file) = files.get(next.fetch_add(1, Relaxed)) {
-                    let (count, problems) = try_safe_fixes(file.to_str().unwrap());
-                    tried.fetch_add(count, Relaxed);
-                    wrong.lock().unwrap().extend(problems);
-                }
-            });
-        }
-    });
-    let (tried, wrong) = (tried.into_inner(), wrong.into_inner().unwrap());
+    let results = side_by_side(&files, |file| try_safe_fixes(file.to_str().unwrap()));
+    let tried: usize = results.iter().map(|(count, _)| count).sum();
+    let wrong: Vec<String> = results.into_iter().flat_map(|(_, problems)| problems).collect();
     assert!(tried > 200, "only {tried} fixes were tried");
     assert!(wrong.is_empty(), "{} of {tried} safe fixes are wrong:\n{}", wrong.len(), wrong.join("\n"));
 }

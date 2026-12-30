@@ -1,5 +1,6 @@
 //! `nozomi types` prints a program with every type written out.
 
+use nozomi_compiler::disk::side_by_side;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -114,18 +115,12 @@ fn its_output_is_the_same_program() {
     let folders = ["tests/programs", "tests/native"].map(|name| std::fs::read_dir(root().join(name)).unwrap());
     let files = folders.into_iter().flatten().map(|f| f.unwrap().path());
     let files: Vec<PathBuf> = files.filter(|f| f.extension().is_some_and(|e| e == "nz")).collect();
-    let files = std::sync::Mutex::new(files.into_iter());
-    std::thread::scope(|s| {
-        for _ in 0..8 {
-            s.spawn(|| loop {
-                let Some(file) = files.lock().unwrap().next() else { break };
-                let path = file.to_str().unwrap();
-                let source = std::fs::read_to_string(path).unwrap();
-                let text = checked(path, build::types(path, &source));
-                checked(path, build::check(path, &text));
-                assert_eq!(checked(path, build::types(path, &text)), text, "{path}");
-            });
-        }
+    side_by_side(&files, |file| {
+        let path = file.to_str().unwrap();
+        let source = std::fs::read_to_string(path).unwrap();
+        let text = checked(path, build::types(path, &source));
+        checked(path, build::check(path, &text));
+        assert_eq!(checked(path, build::types(path, &text)), text, "{path}");
     });
 }
 
