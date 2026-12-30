@@ -443,8 +443,7 @@ impl<'a> Lowerer<'a> {
                 let x = self.local(&core, &f.span);
                 Some(self.call_value(x, args, &f.span).ty)
             }
-            Some(_) => None,
-            None => Some(self.apply(f, args, Some(plain.clone()), f, None).ty),
+            _ => Some(self.apply(f, args, Some(plain.clone()), f, None).ty),
         }
     }
 

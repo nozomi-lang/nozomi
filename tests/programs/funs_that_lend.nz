@@ -96,6 +96,11 @@ let given (people: &Vector<Person>) (names: &Map<String, String>) =
   print "#{a.name} #{b.name}"
   print (pick people first).name
 
+  let trimmed (p: &Person) : &String = p.name.trim
+  let in_names (p: &Person) : &String? = names.get p.name
+  print "#{people.map trimmed:?} #{people.filter_map in_names:?}"
+  print (apply people[0] trimmed)
+
 let in_others (people: &Vector<Person>) =
   let both = fun i -> (&people[i], people[i].age)
   let (p, age) = both 1

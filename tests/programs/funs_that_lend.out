@@ -22,6 +22,8 @@ BOB ["BOB"]
 BOB
 ADA BOB
 ADA
+["ADA", "BOB"] ["Lovelace"]
+ADA
 BOB 40
 ["ADA", "BOB"]
 BOB
