@@ -2863,7 +2863,11 @@ impl Importer {
 
         let is_unsafe = def.is_unsafe;
         let around = bounds_of(data);
-        let mut lends = sig.has("output").map(|to| lends(&inputs, to, &scope.lifetimes, &around)).unwrap_or_default();
+        // What is in a list for a `T: IntoIterator` where `T::Item: Into<Cell<'a>>` can be kept too.
+        let mut with_items = around.clone();
+        with_items.iter_mut().for_each(|(own, bounds)| bounds.extend(bounds_of_items(own, data)));
+        let to = sig.has("output");
+        let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items)).unwrap_or_default();
 
         if is_async {
             // The future holds all that the function gets.
@@ -2872,7 +2876,7 @@ impl Importer {
             lends.dedup();
         }
 
-        let keeps = keeps(&inputs, &scope.lifetimes, &around);
+        let keeps = keeps(&inputs, &scope.lifetimes, &with_items);
         let of_objects: Vec<_> = objects.iter().map(|(own, b)| (own.clone(), vec![*b])).collect();
         let asks = [open.as_slice(), &of_objects, &bounds_of_others(data)].concat();
         let asks = self.asks(&asks, &scope);
@@ -3281,14 +3285,15 @@ impl Importer {
             path.get("path").and_then(Json::str).is_some_and(|p| names.contains(&p.rsplit("::").next().unwrap_or(p)))
         };
 
-        let mut all =
-            home.conversions().filter(|(_, to, _)| to.get("resolved_path").and_then(|p| id(p.get("id")?)) == Some(ty));
+        let makes = |to: &Json| to.get("resolved_path").and_then(|p| id(p.get("id")?)) == Some(ty);
+        let all: Vec<_> = home.conversions().filter(|(_, to, _)| makes(to)).map(|(from, _, imp)| (from, imp)).collect();
 
-        all.any(|(from, _, imp)| match from.get("generic").and_then(Json::str) {
-            // `impl<'a, T: Into<Cow<'a, str>>> From<T> for Span<'a>`
+        all.into_iter().any(|(from, imp)| match from.get("generic").and_then(Json::str) {
+            // `impl<'a, T: Into<Cow<'a, str>>> From<T> for Span<'a>`, or with an `Into<Text>`
+            // that is made from a `String` itself
             Some(own) => bounds_of(imp).iter().filter(|b| b.0 == own).flat_map(|b| &b.1).any(|b| {
-                let of = bound(b).filter(|b| b.trait_ == "Into").and_then(|b| into(&b));
-                of.is_some_and(|of| is_named(&of, &["Cow", "String"]))
+                let Some(b) = bound(b).filter(|b| b.trait_ == "Into") else { return false };
+                into(&b).is_some_and(|of| is_named(&of, &["Cow", "String"])) || self.is_made_from_string(&home, &b)
             }),
             None => from.get("resolved_path").is_some_and(|p| is_named(p, &["String"])),
         })

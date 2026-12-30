@@ -827,9 +827,17 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        // A new text that the result can keep goes to Rust as a `String`.
+        // A new text that the result can keep goes to Rust as a `String`, and so do those of a
+        // new list.
         for (i, (_, a)) in args.iter_mut().enumerate() {
-            let RustTy::Param(name) = &f.params[i + skipped] else { continue };
+            let (name, is_list) = match &f.params[i + skipped] {
+                RustTy::Param(name) => (name, false),
+                RustTy::Iter(item) | RustTy::Vec(item) => match &**item {
+                    RustTy::Param(name) => (name, true),
+                    _ => continue,
+                },
+                _ => continue,
+            };
             let takes_string = f.generics.iter().any(|g| g.name == *name && g.takes_string);
             let is_lent = matches!(types.get(name), Some(RustTy::Ref(false, t)) if matches!(**t, RustTy::Text(_)));
 
@@ -838,8 +846,12 @@ impl<'a> Lowerer<'a> {
             }
 
             let x = self.arg(a, None);
+            let is_text = match &x.ty {
+                Ty::Vector(item) if is_list => **item == Ty::Str,
+                t => *t == Ty::Str,
+            };
 
-            if x.ty == Ty::Str && !is_place(&x) && !matches!(x.kind, Kind::Str(_)) {
+            if is_text && !is_place(&x) && !matches!(x.kind, Kind::Str(_)) {
                 types.insert(name.clone(), RustTy::Text(Text::String));
             }
 

@@ -107,6 +107,14 @@ pub struct Frame<'a> {
 }
 
 impl<'a> Frame<'a> {
+    /// As `Row::new` of `ratatui` takes its cells.
+    pub fn of<T>(titles: T) -> Self
+    where
+        T: IntoIterator,
+        T::Item: Into<Line<'a>>,
+    {
+        Frame { titles: titles.into_iter().map(Into::into).collect() }
+    }
     pub fn title<T: Into<Line<'a>>>(mut self, title: T) -> Self {
         self.titles.push(title.into());
         self

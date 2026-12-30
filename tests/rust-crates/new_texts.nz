@@ -4,6 +4,10 @@ let name_of (n: u32) = "number #{n}"
 
 let framed (n: u32) = Frame.default.title "#{n} of 3" |> .title (name_of n)
 
+let listed (n: u32) = Frame.of ["#{n} of 3", "tea", name_of n]
+
+let counted (n: u32) = Frame.of ((0..n).map fun i -> name_of i)
+
 /// A new text goes into what keeps it. One with a name is only lent.
 let main () =
   let name = "tea"
@@ -12,3 +16,9 @@ let main () =
   print (framed 2).shown
   let moved = name_of 3
   print (Frame.default.title (move moved)).shown
+  print (listed 2).shown
+  print (counted 3).shown
+  let names = [name_of 4, name_of 5]
+  print (Frame.of names).shown
+  print (Frame.of &names).shown
+  print (Frame.of (move names)).shown
