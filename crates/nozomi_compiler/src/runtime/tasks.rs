@@ -659,7 +659,7 @@ pub fn tasks_spawn_isolated<'a, E: 'a, F: 'a>(
     work: impl Future<Output = Result<(), F>> + 'a,
     text: impl FnOnce(F) -> String + 'a,
 ) {
-    tasks.start(work, |_, result| if let Err(e) = result { eprint_isolated(text(e)) })
+    tasks.start(work, |_, result| if let Err(e) = result { eprint(text(e)) })
 }
 
 /// Polls `work` until it has given its result, or was cut and has none.

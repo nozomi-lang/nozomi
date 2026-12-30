@@ -65,19 +65,20 @@ impl<'a> Lowerer<'a> {
 
         if let ("tasks.spawn_isolated", Ty::Future(result)) = (how, &of) {
             let Ty::Result(_, e) = &**result else { unreachable!("it can fail") };
-            args.push(self.log_line(e, span));
+            args.push(self.failed_line(e, span));
         }
 
         ex(Kind::Std(how, args), Ty::Unit, span)
     }
 
-    /// `fun e -> "a task failed: #{e}"`
-    fn log_line(&mut self, e: &Ty, span: &Span) -> Expr {
+    /// `fun e -> "error: a task failed: #{e}"`
+    fn failed_line(&mut self, e: &Ty, span: &Span) -> Expr {
         let name = self.fresh("e");
         self.cx.vars.insert(name.clone(), Var { ty: e.clone(), mutable: false, param: None });
         let shown = self.local(&name, span);
         let shown = self.displayed(shown);
-        let text = ex(Kind::Format(vec![Part::Text("a task failed: ".into()), Part::Hole(shown, None)]), Ty::Str, span);
+        let text =
+            ex(Kind::Format(vec![Part::Text("error: a task failed: ".into()), Part::Hole(shown, None)]), Ty::Str, span);
         let ty = Ty::Fn(vec![e.clone()], bx(Ty::Str));
         ex(Kind::Closure { params: vec![(name, e.clone())], body: bx(text), moves: false }, ty, span)
     }

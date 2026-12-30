@@ -395,6 +395,18 @@ fn with_cores(name: &str, source: &str, cores: usize) -> (String, String) {
 }
 
 #[test]
+fn a_task_that_stops_no_other_says_why_it_failed() {
+    let source = "let async failing () : Result<(), String> = Err \"no luck\"\n\nlet async main () =\n  \
+                  await Task.scope fun tasks ->\n    tasks.spawn_isolated failing\n  print \"end\"\n";
+    let work = for_test("isolated-task");
+    build("isolated.nz", source, &work, &work.join("program"), false).map_err(show).unwrap();
+    let out = run_new(&mut Command::new(work.join("program"))).unwrap();
+    let _ = std::fs::remove_dir_all(&work);
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "error: a task failed: no luck\n");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "end\n");
+}
+
+#[test]
 fn core_channels_work_with_any_number_of_cores() {
     let folder = root().join("tests/native");
     let read = |file: &str| std::fs::read_to_string(folder.join(file)).unwrap();

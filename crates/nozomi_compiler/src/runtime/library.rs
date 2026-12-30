@@ -19,10 +19,6 @@ pub fn exit(code: u8) -> ! {
 pub fn eprint(text: String) {
     eprintln!("{}", &*text)
 }
-/// The error of a task that stops no other one.
-pub fn eprint_isolated(error: String) {
-    eprintln!("[log] {}", &*error)
-}
 
 pub fn message(e: Error) -> std::string::String {
     rust_text(e.0)

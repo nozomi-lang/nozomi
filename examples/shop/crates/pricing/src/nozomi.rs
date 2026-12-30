@@ -10,32 +10,31 @@ pub mod from_rust {
 
     #[inline]
     pub fn bills(orders: &[::orders::Order]) -> ::std::vec::Vec<crate::Bill> {
-        let mut orders = nz::lend_list(orders);
-        let result = super::bills_1(&orders);
+        let result = super::bills_01(nz::List(orders));
         let result = result.into_iter().map(|x| to_rust_Bill_1(x)).collect::<::std::vec::Vec<_>>();
         result
     }
 
     #[inline]
     pub fn euros(cents: u64) -> ::std::string::String {
-        let result = super::euros_2(cents);
+        let result = super::euros_01(cents);
         let result = nz::rust_text(result);
         result
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Shipping_0 {
+enum Shipping_1 {
     V_Free,
     V_Paid(u64),
 }
-impl nz::Show for Shipping_0 {
+impl nz::Show for Shipping_1 {
     fn debug(&self, out: &mut String) {
         match self {
-        Shipping_0::V_Free => {
+        Shipping_1::V_Free => {
         out.push_str("Free");
         }
-        Shipping_0::V_Paid(p0) => {
+        Shipping_1::V_Paid(p0) => {
         out.push_str("Paid");
         out.push_str(" { ");
         out.push_str("cents: ");
@@ -47,14 +46,14 @@ impl nz::Show for Shipping_0 {
     fn compound(&self) -> bool { false }
 }
 
-fn to_rust_Shipping_0(x: Shipping_0) -> crate::Shipping { match x { Shipping_0::V_Free => crate::Shipping::Free, Shipping_0::V_Paid(p0) => crate::Shipping::Paid { cents: p0 }, } }
-fn from_rust_Shipping_0(x: crate::Shipping) -> Shipping_0 { match x { crate::Shipping::Free => Shipping_0::V_Free, crate::Shipping::Paid { cents: p0 } => Shipping_0::V_Paid(p0), } }
+fn to_rust_Shipping_1(x: Shipping_1) -> crate::Shipping { match x { Shipping_1::V_Free => crate::Shipping::Free, Shipping_1::V_Paid(p0) => crate::Shipping::Paid { cents: p0 }, } }
+fn from_rust_Shipping_1(x: crate::Shipping) -> Shipping_1 { match x { crate::Shipping::Free => Shipping_1::V_Free, crate::Shipping::Paid { cents: p0 } => Shipping_1::V_Paid(p0), } }
 
 #[derive(Clone, PartialEq, Eq)]
 struct Bill_1 {
     f_customer: String,
     f_cents: u64,
-    f_shipping: Shipping_0,
+    f_shipping: Shipping_1,
 }
 impl nz::Show for Bill_1 {
     fn debug(&self, out: &mut String) {
@@ -69,17 +68,17 @@ impl nz::Show for Bill_1 {
     }
 }
 
-fn to_rust_Bill_1(x: Bill_1) -> crate::Bill { crate::Bill { customer: nz::rust_text(x.f_customer), cents: x.f_cents, shipping: to_rust_Shipping_0(x.f_shipping), } }
-fn from_rust_Bill_1(x: crate::Bill) -> Bill_1 { Bill_1 { f_customer: nz::text_from(x.customer), f_cents: x.cents, f_shipping: from_rust_Shipping_0(x.shipping), } }
+fn to_rust_Bill_1(x: Bill_1) -> crate::Bill { crate::Bill { customer: nz::rust_text(x.f_customer), cents: x.f_cents, shipping: to_rust_Shipping_1(x.f_shipping), } }
+fn from_rust_Bill_1(x: crate::Bill) -> Bill_1 { Bill_1 { f_customer: nz::text_from(x.customer), f_cents: x.cents, f_shipping: from_rust_Shipping_1(x.shipping), } }
 
-impl Clone for String { fn clone(&self) -> Self { string_clone(self) } }
+impl Clone for String { fn clone(&self) -> Self { string_clone(nz::lend(self)) } }
 impl Drop for String { fn drop(&mut self) { string_drop(self) } }
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialOrd, Ord)]
 struct String {
     f_utf8: Vector<u8>,
 }
 
-impl<T: Clone> Clone for Vector<T> { fn clone(&self) -> Self { vector_clone(self) } }
+impl<T: Clone> Clone for Vector<T> { fn clone(&self) -> Self { vector_clone(nz::lend(self)) } }
 impl<T> Drop for Vector<T> { fn drop(&mut self) { vector_drop(self) } }
 #[derive()]
 struct Vector<T> {
@@ -89,7 +88,7 @@ struct Vector<T> {
 }
 
 impl<T: Clone> Clone for Block<T> { fn clone(&self) -> Self { nz::trap("a `Block` can't be copied: it has a destructor and no `impl Clone`", "") } }
-impl<T> Drop for Block<T> { fn drop(&mut self) { drop_437(self) } }
+impl<T> Drop for Block<T> { fn drop(&mut self) { drop_0771684(self) } }
 #[derive()]
 struct Block<T> {
     f_start: std::ptr::NonNull<T>,
@@ -117,48 +116,55 @@ struct Items<T> {
     items: std::marker::PhantomData<(T,)>,
 }
 
+impl PartialEq for Nozomi_Core_Map_399575 { fn eq(&self, o: &Self) -> bool { eq_0697399(self, o) } }
+impl Eq for Nozomi_Core_Map_399575 {}
 #[derive(Clone)]
-struct Nozomi_Core_Map_6 {
-    f_seed: u64,
-    f_entries: Nozomi_Core_Entries_8,
-    f_tags: Vector<u64>,
-    f_places: Vector<u32>,
+struct Nozomi_Core_Map_399575 {
+    f_entries: Nozomi_Core_Entries_516439,
 }
-impl Nozomi_Core_Map_6 {
-    fn iter(&self) -> impl Iterator<Item = (&String, &u64)> {
+impl Nozomi_Core_Map_399575 {
+    fn iter(&self) -> impl Iterator<Item = (nz::Str<'_>, &'_ u64)> {
         let e = &self.f_entries;
         // SAFETY: these are the entries that are there, and `self` is borrowed as long.
-        nz::places(e.f_end, e.f_gaps, &e.f_gone).map(|i| unsafe { &*e.f_block.f_start.add(i) }).map(|e| (&e.f_key, &e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe { &*e.f_block.f_start.add(i) }).map(|e| (nz::lend(&e.f_key), &e.f_value))
     }
-    fn iter_mut(&mut self) -> impl Iterator<Item = (&String, &mut u64)> {
+    fn iter_mut(&mut self) -> impl Iterator<Item = (nz::Str<'_>, &mut u64)> {
         let e = &self.f_entries;
         // SAFETY: as in `iter`, and each one is lent once.
-        nz::places(e.f_end, e.f_gaps, &e.f_gone).map(|i| unsafe { &mut *e.f_block.f_start.cast_mut().add(i) }).map(|e| (&e.f_key, &mut e.f_value))
+        nz::places(e.f_end, e.gaps()).map(|i| unsafe { &mut *e.f_block.f_start.cast_mut().add(i) }).map(|e| (nz::lend(&e.f_key), &mut e.f_value))
     }
     fn into_iter(self) -> impl Iterator<Item = (String, u64,)> {
         let e = std::mem::ManuallyDrop::new(self.f_entries);
-        let gone = unsafe { std::ptr::read(&e.f_gone) };
-        // SAFETY: nothing else uses or drops what `e` has.
-        unsafe { nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.f_gaps, gone) }.map(|e| (e.f_key, e.f_value,))
+        // SAFETY: nothing else uses or drops what `e` has, and these two free all of it.
+        let _table = unsafe { std::ptr::read(&e.f_table) };
+        unsafe { nz::together(e.f_block.f_start.cast_mut(), e.f_block.f_size, e.f_end, e.gaps()) }.map(|e| (e.f_key, e.f_value,))
     }
 }
-impl Default for Nozomi_Core_Map_6 {
+impl Nozomi_Core_Entries_516439 {
+    fn gaps(&self) -> &[u64] {
+        let words = &self.f_table.f_words;
+        // SAFETY: a table fills all of its words.
+        let words = unsafe { std::slice::from_raw_parts(words.f_start.as_ptr(), words.f_size) };
+        nz::gaps(words, self.f_table.f_last_group)
+    }
+}
+impl Default for Nozomi_Core_Map_399575 {
     fn default() -> Self {
-        let f_block = Block_9 { f_start: std::ptr::dangling(), f_size: 0 };
-        let f_entries = Nozomi_Core_Entries_8 { f_block, f_end: 0, f_gaps: 0, f_gone: nz::vector([]) };
-        Nozomi_Core_Map_6 { f_seed: nz::entropy() as u64, f_entries: f_entries.into(), f_tags: nz::vector([]), f_places: nz::vector([]) }
+        let f_block = Block_778376 { f_start: std::ptr::dangling(), f_size: 0 };
+        let f_table = Nozomi_Core_Table_1 { f_words: Block_785648 { f_start: std::ptr::NonNull::dangling(), f_size: 0 }, f_seed: 0, f_last_group: 0 };
+        Nozomi_Core_Map_399575 { f_entries: Nozomi_Core_Entries_516439 { f_block, f_end: 0, f_table }.into() }
     }
 }
-impl nz::Show for Nozomi_Core_Map_6 {
+impl nz::Show for Nozomi_Core_Map_399575 {
     fn debug(&self, out: &mut String) { nz::show_map(self.iter(), out) }
 }
 
 #[derive(Clone)]
-struct Nozomi_Core_Map_Entry_7 {
+struct Nozomi_Core_Map_Entry_119772 {
     f_key: String,
     f_value: u64,
 }
-impl nz::Show for Nozomi_Core_Map_Entry_7 {
+impl nz::Show for Nozomi_Core_Map_Entry_119772 {
     fn debug(&self, out: &mut String) {
         out.push_str("Entry { ");
         out.push_str("key: ");
@@ -169,40 +175,39 @@ impl nz::Show for Nozomi_Core_Map_Entry_7 {
     }
 }
 
-impl Clone for Nozomi_Core_Entries_8 { fn clone(&self) -> Self { clone_439(self) } }
-impl Drop for Nozomi_Core_Entries_8 { fn drop(&mut self) { drop_438(self) } }
+impl ::std::fmt::Debug for Nozomi_Core_Map_Entry_119772 { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { nz::rust_debug(self, f) } }
+impl Clone for Nozomi_Core_Entries_516439 { fn clone(&self) -> Self { clone_0646928(self) } }
+impl Drop for Nozomi_Core_Entries_516439 { fn drop(&mut self) { drop_0604301(self) } }
 #[derive()]
-struct Nozomi_Core_Entries_8 {
-    f_block: Block_9,
+struct Nozomi_Core_Entries_516439 {
+    f_block: Block_778376,
     f_end: usize,
-    f_gaps: usize,
-    f_gone: Vector<u64>,
+    f_table: Nozomi_Core_Table_1,
 }
-impl nz::Show for Nozomi_Core_Entries_8 {
+impl nz::Show for Nozomi_Core_Entries_516439 {
     fn debug(&self, out: &mut String) {
         out.push_str("Entries { ");
         out.push_str("block: ");
         self.f_block.debug(out);
         out.push_str(", end: ");
         self.f_end.debug(out);
-        out.push_str(", gaps: ");
-        self.f_gaps.debug(out);
-        out.push_str(", gone: ");
-        self.f_gone.debug(out);
+        out.push_str(", table: ");
+        self.f_table.debug(out);
         out.push_str(" }");
     }
 }
 
-unsafe impl Send for Block_9 {}
-unsafe impl Sync for Block_9 {}
-impl Clone for Block_9 { fn clone(&self) -> Self { nz::trap("a `Block` can't be copied: it has a destructor and no `impl Clone`", "") } }
-impl Drop for Block_9 { fn drop(&mut self) { drop_440(self) } }
+impl ::std::fmt::Debug for Nozomi_Core_Entries_516439 { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { nz::rust_debug(self, f) } }
+unsafe impl Send for Block_778376 {}
+unsafe impl Sync for Block_778376 {}
+impl Clone for Block_778376 { fn clone(&self) -> Self { nz::trap("a `Block` can't be copied: it has a destructor and no `impl Clone`", "") } }
+impl Drop for Block_778376 { fn drop(&mut self) { drop_0277951(self) } }
 #[derive()]
-struct Block_9 {
-    f_start: *const Nozomi_Core_Map_Entry_7,
+struct Block_778376 {
+    f_start: *const Nozomi_Core_Map_Entry_119772,
     f_size: usize,
 }
-impl nz::Show for Block_9 {
+impl nz::Show for Block_778376 {
     fn debug(&self, out: &mut String) {
         out.push_str("Block { ");
         out.push_str("start: ");
@@ -213,6 +218,49 @@ impl nz::Show for Block_9 {
     }
 }
 
+impl ::std::fmt::Debug for Block_778376 { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { nz::rust_debug(self, f) } }
+impl Clone for Nozomi_Core_Table_1 { fn clone(&self) -> Self { clone_0274647(self) } }
+#[derive()]
+struct Nozomi_Core_Table_1 {
+    f_words: Block_785648,
+    f_seed: u32,
+    f_last_group: u32,
+}
+impl nz::Show for Nozomi_Core_Table_1 {
+    fn debug(&self, out: &mut String) {
+        out.push_str("Table { ");
+        out.push_str("words: ");
+        self.f_words.debug(out);
+        out.push_str(", seed: ");
+        self.f_seed.debug(out);
+        out.push_str(", last_group: ");
+        self.f_last_group.debug(out);
+        out.push_str(" }");
+    }
+}
+
+impl ::std::fmt::Debug for Nozomi_Core_Table_1 { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { nz::rust_debug(self, f) } }
+unsafe impl Send for Block_785648 {}
+unsafe impl Sync for Block_785648 {}
+impl Clone for Block_785648 { fn clone(&self) -> Self { nz::trap("a `Block` can't be copied: it has a destructor and no `impl Clone`", "") } }
+impl Drop for Block_785648 { fn drop(&mut self) { drop_0935294(self) } }
+#[derive()]
+struct Block_785648 {
+    f_start: std::ptr::NonNull<u64>,
+    f_size: usize,
+}
+impl nz::Show for Block_785648 {
+    fn debug(&self, out: &mut String) {
+        out.push_str("Block { ");
+        out.push_str("start: ");
+        self.f_start.as_ptr().debug(out);
+        out.push_str(", size: ");
+        self.f_size.debug(out);
+        out.push_str(" }");
+    }
+}
+
+impl ::std::fmt::Debug for Block_785648 { fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { nz::rust_debug(self, f) } }
 impl nz::Show for ::orders::Order {
     fn debug(&self, out: &mut String) { use nz::{RustDisplay, RustDebug, RustName}; (&nz::Rusty(self)).debugged("Order", out) }
 }
@@ -221,1327 +269,1661 @@ impl nz::Show for ::orders::Status {
     fn debug(&self, out: &mut String) { use nz::{RustDisplay, RustDebug, RustName}; (&nz::Rusty(self)).debugged("Status", out) }
 }
 
-fn drop_437<T>(mut self_450: &'_ mut Block<T>, ) -> () {
+fn drop_0771684<T>(mut self_1: &'_ mut Block<T>, ) -> () {
 {
-nz::free(((*self_450).f_start.as_ptr()), ((*self_450).f_size), )
+nz::free(((*self_1).f_start.as_ptr()), ((*self_1).f_size), )
 }
 }
 
-fn drop_at_447(mut self_448: &'_ mut Block_9, mut i_449: usize, ) -> () {
+fn len_0336254(mut self_1: &'_ Nozomi_Core_Entries_516439, ) -> usize {
+nz::Num::sub(((*self_1).f_end), gaps_0336254(self_1, ), "std/core/entries.nz:19:19")
+}
+
+fn len_036305(mut self_1: &'_ Nozomi_Core_Map_399575, ) -> usize {
+len_0336254((&((*self_1).f_entries)), )
+}
+
+fn entry_from_0737949<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 Nozomi_Core_Map_399575, mut start_2: usize, ) -> Option<(usize, nz::Str<'r>, u64,)> {
 {
-nz::debug_check((*(&i_449) < *(&((*self_448).f_size))), "std/block.nz:22:5");
-nz::ptr_drop_in_place(nz::ptr_add(((*self_448).f_start.cast_mut()), i_449, ), )
-}
-}
-
-fn drop_438(mut self_445: &'_ mut Nozomi_Core_Entries_8, ) -> () {
+let mut place_3: usize = start_2;
+'loop1: while ((*(&place_3) < *(&(((*self_1).f_entries).f_end))) && is_gap_0277642((&((*self_1).f_entries)), place_3, )) {
 {
-'loop_2: for item_1 in 0_usize..((*self_445).f_end) {
-let mut i_446 = item_1;
-{
-(if (!is_gap_392((&(*self_445)), i_446, )) { {
-drop_at_447((&mut ((*self_445).f_block)), i_446, )
-} })
-};
-}
-
-}
-}
-
-fn clone_439(mut self_442: &'_ Nozomi_Core_Entries_8, ) -> Nozomi_Core_Entries_8 {
-{
-let mut block_443: Block_9 = new_435(len_384((&((*self_442).f_block)), ), );
-'loop_4: for item_3 in 0_usize..((*self_442).f_end) {
-let mut i_444 = item_3;
-{
-(if (!is_gap_392(self_442, i_444, )) { {
-{ let a5 = i_444; let a6 = nz::clone((&(*at_378((&((*self_442).f_block)), i_444, ))), ); write_347((&mut block_443), a5, a6, ) }
-} })
-};
-}
-Nozomi_Core_Entries_8 { f_block: block_443, f_end: ((*self_442).f_end), f_gaps: ((*self_442).f_gaps), f_gone: nz::clone((&((*self_442).f_gone)), ), }
-}
-}
-
-fn drop_440(mut self_441: &'_ mut Block_9, ) -> () {
-{
-nz::free(((*self_441).f_start.cast_mut()), ((*self_441).f_size), )
-}
-}
-
-fn new_435(mut size_436: usize, ) -> Block_9 {
-Block_9 { f_start: nz::alloc::<Nozomi_Core_Map_Entry_7>(size_436, ), f_size: size_436, }
-}
-
-fn new_434() -> Nozomi_Core_Entries_8 {
-Nozomi_Core_Entries_8 { f_block: new_435(0_usize, ), f_end: 0_usize, f_gaps: 0_usize, f_gone: nz::vector::<u64, 0>([]), }
-}
-
-fn new_289() -> Nozomi_Core_Map_6 {
-Nozomi_Core_Map_6 { f_seed: nz::int_from::<u64>(nz::entropy(), "std/core/map.nz:32:29"), f_entries: new_434().into(), f_tags: nz::vector::<u64, 0>([]), f_places: nz::vector::<u32, 0>([]), }
-}
-
-fn hash_319(mut self_432: &'_ Nozomi_Core_Map_6, mut key_433: &'_ String, ) -> u64 {
-(if has_table_342(self_432, ) { nz::hash((&(*key_433)), ((*self_432).f_seed), ) } else { 0_u64 })
-}
-
-fn Nozomi_Core_Eight_equal_421(mut bytes_429: u64, mut byte_430: u64, ) -> u64 {
-{
-let mut difference_431: u64 = (bytes_429 ^ nz::Num::mul(byte_430, 72340172838076673_u64, "std/core/eight.nz:9:28"));
-((nz::Num::sub(nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"), (difference_431 & (!nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"))), "std/core/eight.nz:11:3") & (!difference_431)) & nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"))
-}
-}
-
-fn entry_of_424<'p0: 'r, 'in0: 'r, 'r>(mut self_427: &'p0 Nozomi_Core_Map_6, mut slot_428: usize, ) -> &'r Nozomi_Core_Map_Entry_7 {
-at_374((&((*self_427).f_entries)), nz::int_from::<usize>((*nz::at(&((*self_427).f_places), slot_428, "std/core/map.nz:42:100")), "std/core/map.nz:42:76"), )
-}
-
-fn Nozomi_Core_Eight_without_first_425(mut answer_426: u64, ) -> u64 {
-(answer_426 & nz::Num::sub(answer_426, 1_u64, "std/core/eight.nz:21:45"))
-}
-
-fn find_406(mut self_413: &'_ Nozomi_Core_Map_6, mut key_414: &'_ String, mut hash_415: u64, ) -> Option<usize> {
-{
-(if vector_is_empty((&((*self_413).f_tags)), ) { return <Option<usize>>::None });
-let mut tag_416: u64 = Nozomi_Core_Map_tag_of_360(hash_415, );
-let mut last_417: usize = nz::Num::sub(vector_len((&((*self_413).f_tags)), ), 1_usize, "std/core/map.nz:61:16");
-let mut group_418: usize = (nz::int_from::<usize>(hash_415, "std/core/map.nz:62:21") & last_417);
-let mut step_419: usize = 0_usize;
-'loop_7: loop {
-{
-let mut tags_420: u64 = (*nz::inside(&((*self_413).f_tags), group_418, "std/core/map.nz:68:28"));
-let mut same_422: u64 = Nozomi_Core_Eight_equal_421(tags_420, tag_416, );
-'loop_8: while (*(&same_422) != *(&0_u64)) {
-{
-let mut slot_423: usize = nz::Int::wrap_add(nz::Int::wrap_mul(group_418, 8_usize, "std/core/map.nz:72:20"), Nozomi_Core_Eight_first_224(same_422, ), "std/core/map.nz:72:20");
-(if (*(&((*entry_of_424(self_413, slot_423, )).f_key)) == *(&(*key_414))) { return <Option<usize>>::Some(slot_423, ) });
-let new_9 = Nozomi_Core_Eight_without_first_425(same_422, );
-same_422 = new_9;
+let by2 = 1_usize;
+match &mut place_3 { place3 => *place3 = nz::Fits::add(*place3, by2, "std/core/map.nz:109:7") };
 
 };
 }
-(if (*(&Nozomi_Core_Eight_ascii_357(tags_420, )) != *(&0_u64)) { break 'loop_7 });
-let new_10 = nz::Int::wrap_add(step_419, 1_usize, "std/core/map.nz:77:14");
-step_419 = new_10;
-let new_11 = (nz::Int::wrap_add(group_418, step_419, "std/core/map.nz:78:15") & last_417);
-group_418 = new_11;
-
-};
-}
-<Option<usize>>::None
+(if (*(&place_3) >= *(&(((*self_1).f_entries).f_end))) { return <Option<(usize, nz::Str<'_>, u64,)>>::None });
+let mut entry_4: &Nozomi_Core_Map_Entry_119772 = at_060857((&((*self_1).f_entries)), place_3, );
+<Option<(usize, nz::Str<'_>, u64,)>>::Some((place_3, nz::lend(&((*entry_4).f_key)), (*(&((*entry_4).f_value))), ), )
 }
 }
 
-fn find_in_few_409(mut self_410: &'_ Nozomi_Core_Map_6, mut key_411: &'_ String, ) -> Option<usize> {
+fn get_0977478(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, ) -> Option<u64> {
 {
-'loop_13: for item_12 in 0_usize..(((*self_410).f_entries).f_end) {
-let mut place_412 = item_12;
-{
-(if (*(&((*at_374((&((*self_410).f_entries)), place_412, )).f_key)) == *(&(*key_411))) { return <Option<usize>>::Some(place_412, ) });
-
-};
-}
-<Option<usize>>::None
-}
-}
-
-fn place_of_321(mut self_403: &'_ Nozomi_Core_Map_6, mut key_404: &'_ String, mut hash_405: u64, ) -> Option<usize> {
-{
-(if has_table_342(self_403, ) { <Option<usize>>::Some(nz::int_from::<usize>((*nz::at(&((*self_403).f_places), 'm14: { let mut on_15 = find_406(self_403, (&(*key_404)), hash_405, );
-match (&on_15) {
+'m1: { let mut on2 = place_of_0252253(self_1, nz::Str(&*key_2.0), hash_0953235(self_1, nz::Str(&*key_2.0), ), );
+match (&on2) {
 Some(_) => {
-let Some(b16) = on_15 else { unreachable!() };
-let mut value_407_ = b16;
-break 'm14 value_407_;
+let Some(b3) = on2 else { unreachable!() };
+let mut place_3 = b3;
+break 'm1 <Option<u64>>::Some((*(&((*at_060857((&((*self_1).f_entries)), place_3, )).f_value))), );
 }
 None => {
-break 'm14 return <Option<usize>>::None;
+break 'm1 <Option<u64>>::None;
 }
 _ => unreachable!()
-} }, "std/core/map.nz:48:57")), "std/core/map.nz:48:33"), ) } else { find_in_few_409(self_403, (&(*key_404)), ) })
+} }
 }
 }
 
-fn is_full_339(mut self_402: &'_ Nozomi_Core_Entries_8, ) -> bool {
-(*(&((*self_402).f_end)) == *(&len_384((&((*self_402).f_block)), )))
-}
-
-fn Nozomi_Core_Entries_bit_400(mut i_401: usize, ) -> u64 {
-nz::Int::shl(1_u64, nz::int_from::<u64>(nz::Num::rem(i_401, 64_usize, "std/core/entries.nz:13:42"), "std/core/entries.nz:13:33"), "std/core/entries.nz:13:28")
-}
-
-fn is_gap_392(mut self_398: &'_ Nozomi_Core_Entries_8, mut i_399: usize, ) -> bool {
+fn eq_0697399(mut self_1: &'_ Nozomi_Core_Map_399575, mut other_2: &'_ Nozomi_Core_Map_399575, ) -> bool {
 {
-(((*(&((*self_398).f_gaps)) > *(&0_usize)) && (*(&nz::Num::div(i_399, 64_usize, "std/core/entries.nz:22:22")) < *(&vector_len((&((*self_398).f_gone)), )))) && (*(&((*nz::at(&((*self_398).f_gone), nz::Num::div(i_399, 64_usize, "std/core/entries.nz:22:59"), "std/core/entries.nz:22:59")) & Nozomi_Core_Entries_bit_400(i_399, ))) != *(&0_u64)))
+(if (*(&len_036305(self_1, )) != *(&len_036305(other_2, ))) { return false });
+let mut start_3: usize = 0_usize;
+'loop1: loop {
+{
+let mut let2 = entry_from_0737949(self_1, start_3, );
+if !(matches!((&let2), Some(t3))) { {
+return true;
+
+} }
+let Some(b4) = let2 else { unreachable!() };
+let (b5, b6, b7,) = b4;
+let mut place_4 = b5;
+let mut key_5 = nz::lend(b6);
+let mut value_6 = b7;
+let mut let8 = get_0977478(other_2, nz::Str(&*key_5.0), );
+if !(matches!((&let8), Some(t9))) { {
+return false;
+
+} }
+let Some(b10) = let8 else { unreachable!() };
+let mut same_7 = b10;
+(if (*(&value_6) != *(&same_7)) { return false });
+let new11 = nz::Num::add(place_4, 1_usize, "std/core/map.nz:247:15");
+start_3 = new11;
+
+};
+}
+
 }
 }
 
-fn shift_393(mut self_394: &'_ mut Block_9, mut source_395: usize, mut target_396: usize, mut count_397: usize, ) -> () {
+fn drop_at_0205590(mut self_1: &'_ mut Block_778376, mut i_2: usize, ) -> () {
 {
-nz::debug_check(((*(&nz::Num::add(source_395, count_397, "std/block.nz:42:29")) <= *(&((*self_394).f_size))) && (*(&nz::Num::add(target_396, count_397, "std/block.nz:42:60")) <= *(&((*self_394).f_size)))), "std/block.nz:42:5");
-nz::ptr_copy_from(nz::ptr_add(((*self_394).f_start.cast_mut()), target_396, ), nz::ptr_add(((*self_394).f_start.cast_mut()), source_395, ), count_397, )
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:22:5") });
+nz::ptr_drop_in_place(nz::ptr_add(((*self_1).f_start.cast_mut()), i_2, ), )
 }
 }
 
-fn close_gaps_383(mut self_389: &'_ mut Nozomi_Core_Entries_8, ) -> () {
+fn drop_0604301(mut self_1: &'_ mut Nozomi_Core_Entries_516439, ) -> () {
 {
-let mut end_390: usize = 0_usize;
-'loop_18: for item_17 in 0_usize..((*self_389).f_end) {
-let mut i_391 = item_17;
+'loop2: for item1 in 0_usize..((*self_1).f_end) {
+let mut i_2 = item1;
 {
-(if (!is_gap_392((&(*self_389)), i_391, )) { {
-shift_393((&mut ((*self_389).f_block)), i_391, end_390, 1_usize, );
-let by_19 = 1_usize;
-match &mut end_390 { place_20 => *place_20 = nz::Num::add(*place_20, by_19, "std/core/entries.nz:67:9") };
+(if (!is_gap_0277642((&(*self_1)), i_2, )) { {
+drop_at_0205590((&mut ((*self_1).f_block)), i_2, )
+} })
+};
+}
+
+}
+}
+
+fn clone_0646928(mut self_1: &'_ Nozomi_Core_Entries_516439, ) -> Nozomi_Core_Entries_516439 {
+{
+let mut block_2: Block_778376 = new_0940196(len_0467610((&((*self_1).f_block)), ), );
+'loop2: for item1 in 0_usize..((*self_1).f_end) {
+let mut i_3 = item1;
+{
+(if (!is_gap_0277642(self_1, i_3, )) { {
+{ let a3 = i_3; let a4 = nz::clone((&(*at_0978484((&((*self_1).f_block)), i_3, ))), ); write_0709140((&mut block_2), a3, a4, ) }
+} })
+};
+}
+Nozomi_Core_Entries_516439 { f_block: block_2, f_end: ((*self_1).f_end), f_table: clone_0274647((&((*self_1).f_table)), ), }
+}
+}
+
+fn drop_0277951(mut self_1: &'_ mut Block_778376, ) -> () {
+{
+nz::free(((*self_1).f_start.cast_mut()), ((*self_1).f_size), )
+}
+}
+
+fn clone_0274647(mut self_1: &'_ Nozomi_Core_Table_1, ) -> Nozomi_Core_Table_1 {
+{
+let mut words_2: Block_785648 = new_0200207(len_0789937((&((*self_1).f_words)), ), );
+'loop2: for item1 in 0_usize..len_0789937((&((*self_1).f_words)), ) {
+let mut i_3 = item1;
+{
+{ let a3 = i_3; let a4 = at_0599444((&((*self_1).f_words)), i_3, ); write_0782452((&mut words_2), a3, a4, ) }
+};
+}
+Nozomi_Core_Table_1 { f_words: words_2, f_seed: ((*self_1).f_seed), f_last_group: ((*self_1).f_last_group), }
+}
+}
+
+fn drop_0935294(mut self_1: &'_ mut Block_785648, ) -> () {
+{
+nz::free(((*self_1).f_start.as_ptr()), ((*self_1).f_size), )
+}
+}
+
+fn new_0940196(mut size_1: usize, ) -> Block_778376 {
+Block_778376 { f_start: nz::alloc::<Nozomi_Core_Map_Entry_119772>(size_1, ), f_size: size_1, }
+}
+
+fn new_0956333() -> Nozomi_Core_Entries_516439 {
+Nozomi_Core_Entries_516439 { f_block: new_0940196(0_usize, ), f_end: 0_usize, f_table: none_0274647(), }
+}
+
+fn new_0642238() -> Nozomi_Core_Map_399575 {
+Nozomi_Core_Map_399575 { f_entries: new_0956333().into(), }
+}
+
+fn hash_0953235(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, ) -> u64 {
+{
+(if has_table_0412531(self_1, ) { nz::hash(&nz::Str(&*key_2.0), nz::int_from::<u64>(((((*self_1).f_entries).f_table).f_seed), "std/core/map.nz:29:48"), ) } else { 0_u64 })
+}
+}
+
+fn has_table_0412531(mut self_1: &'_ Nozomi_Core_Map_399575, ) -> bool {
+has_table_0748798((&((*self_1).f_entries)), )
+}
+
+fn find_number_in_few_075039(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, ) -> Option<usize> {
+{
+let mut found_3: usize = (((*self_1).f_entries).f_end);
+'loop2: for item1 in 0_usize..nz::int_min((((*self_1).f_entries).f_end), 8_usize, ) {
+let mut place_4 = item1;
+{
+(if (nz::lend(&((*at_060857((&((*self_1).f_entries)), place_4, )).f_key)) == nz::Str(&*key_2.0)) { {
+let new3 = place_4;
+found_3 = new3;
 
 } })
 };
 }
-let new_21 = end_390;
-((*self_389).f_end) = new_21;
-let new_22 = 0_usize;
-((*self_389).f_gaps) = new_22;
-let new_23 = nz::vector::<u64, 0>([]);
-((*self_389).f_gone) = new_23;
-
+(if (*(&found_3) == *(&(((*self_1).f_entries).f_end))) { <Option<usize>>::None } else { <Option<usize>>::Some(found_3, ) })
 }
 }
 
-fn len_384(mut self_388: &'_ Block_9, ) -> usize {
-((*self_388).f_size)
-}
-
-fn resize_385(mut self_386: &'_ mut Block_9, mut size_387: usize, ) -> () {
+fn find_in_few_075038(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, ) -> Option<usize> {
 {
-let new_24 = nz::resize(((*self_386).f_start.cast_mut()), ((*self_386).f_size), size_387, );
-((*self_386).f_start) = new_24;
-let new_25 = size_387;
-((*self_386).f_size) = new_25;
-
-}
-}
-
-fn resize_370(mut self_381: &'_ mut Nozomi_Core_Entries_8, mut size_382: usize, ) -> () {
+'loop2: for item1 in 0_usize..(((*self_1).f_entries).f_end) {
+let mut place_3 = item1;
 {
-(if (*(&((*self_381).f_gaps)) > *(&0_usize)) { close_gaps_383((&mut (*self_381)), ) });
-(if (*(&size_382) != *(&len_384((&((*self_381).f_block)), ))) { resize_385((&mut ((*self_381).f_block)), size_382, ) })
+(if (nz::lend(&((*at_060857((&((*self_1).f_entries)), place_3, )).f_key)) == nz::Str(&*key_2.0)) { return <Option<usize>>::Some(place_3, ) });
+
+};
+}
+<Option<usize>>::None
 }
 }
 
-fn at_378<'p0: 'r, 'in0: 'r, 'r>(mut self_379: &'p0 Block_9, mut i_380: usize, ) -> &'r Nozomi_Core_Map_Entry_7 {
+fn Nozomi_Core_Eight_equal_01(mut bytes_1: u64, mut byte_2: u64, ) -> u64 {
 {
-nz::debug_check((*(&i_380) < *(&((*self_379).f_size))), "std/block.nz:27:5");
-(&(*nz::ptr_place_mut(nz::ptr_add(((*self_379).f_start.cast_mut()), i_380, ), )))
+let mut difference_3: u64 = (bytes_1 ^ nz::Num::mul(byte_2, 72340172838076673_u64, "std/core/eight.nz:10:28"));
+((nz::Int::wrap_sub(difference_3, 72340172838076673_u64, "std/core/eight.nz:12:3") & (!difference_3)) & 9259542123273814144_u64)
 }
 }
 
-fn at_374<'p0: 'r, 'in0: 'r, 'r>(mut self_376: &'p0 Nozomi_Core_Entries_8, mut i_377: usize, ) -> &'r Nozomi_Core_Map_Entry_7 {
-at_378((&((*self_376).f_block)), i_377, )
+fn Nozomi_Core_Eight_without_first_01(mut answer_1: u64, ) -> u64 {
+(answer_1 & nz::Num::sub(answer_1, 1_u64, "std/core/eight.nz:22:45"))
 }
 
-fn make_room_340(mut self_369: &'_ mut Nozomi_Core_Map_6, ) -> () {
+fn find_0252252(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, mut hash_3: u64, ) -> Option<usize> {
 {
-(if (*(&(((*self_369).f_entries).f_end)) < *(&8_usize)) { return { let a26 = nz::int_max(nz::Num::mul((((*self_369).f_entries).f_end), 2_usize, "std/core/map.nz:168:33"), 4_usize, ); resize_370((&mut ((*self_369).f_entries)), a26, ) } });
-let mut groups_371: usize = (if (*(&nz::Num::mul((((*self_369).f_entries).f_gaps), 4_usize, "std/core/map.nz:169:21")) > *(&(((*self_369).f_entries).f_end))) { vector_len((&((*self_369).f_tags)), ) } else { nz::int_max(nz::Fits::mul(vector_len((&((*self_369).f_tags)), ), 2_usize, "std/core/map.nz:169:86"), 2_usize, ) });
-let mut room_372: u32 = nz::result_expect(nz::int_try_from::<u32>(nz::Num::mul(groups_371, 6_usize, "std/core/map.nz:170:30"), ), { static TEXT: nz::Literal = nz::literal("a Map can't have more than 4 billion entries"); &TEXT.0 }, "std/core/map.nz:170:16");
-{ let a27 = nz::int_from::<usize>(room_372, "std/core/map.nz:171:25"); resize_370((&mut ((*self_369).f_entries)), a27, ) };
-let new_28 = vector_filled(groups_371, 0_u64, );
-((*self_369).f_tags) = new_28;
-let new_29 = vector_filled(nz::Num::mul(groups_371, 8_usize, "std/core/map.nz:173:33"), 0_u32, );
-((*self_369).f_places) = new_29;
-'loop_31: for item_30 in 0_u32..nz::int_truncate_from::<u32>((((*self_369).f_entries).f_end), "std/core/map.nz:175:21") {
-let mut place_373 = item_30;
+let mut table_4: &Nozomi_Core_Table_1 = (&(((*self_1).f_entries).f_table));
+let mut tag_5: u64 = Nozomi_Core_Map_tag_of_01(hash_3, );
 {
-let mut hash_375: u64 = hash_319((&(*self_369)), (&((*at_374((&((*self_369).f_entries)), nz::int_from::<usize>(place_373, "std/core/map.nz:177:52"), )).f_key)), );
-put_343((&mut (*self_369)), hash_375, place_373, )
+let mut last_6: usize = last_0274647(table_4, );
+let mut group_7: usize = (nz::int_from::<usize>(hash_3, "std/core/map.nz:69:23") & last_6);
+let mut step_8: usize = 0_usize;
+'loop1: loop {
+{
+let mut tags_9: u64 = tags_0274647(table_4, group_7, );
+let mut same_10: u64 = Nozomi_Core_Eight_equal_01(tags_9, tag_5, );
+'loop2: while (*(&same_10) != *(&0_u64)) {
+{
+let mut slot_11: usize = nz::Int::wrap_add(nz::Int::wrap_mul(group_7, 8_usize, "std/core/map.nz:79:22"), Nozomi_Core_Eight_first_01(same_10, ), "std/core/map.nz:79:22");
+(if (nz::lend(&((*at_060857((&((*self_1).f_entries)), place_0274647(table_4, slot_11, ), )).f_key)) == nz::Str(&*key_2.0)) { return <Option<usize>>::Some(slot_11, ) });
+let new3 = Nozomi_Core_Eight_without_first_01(same_10, );
+same_10 = new3;
+
+};
+}
+(if (*(&free_in_0274647(tags_9, )) != *(&0_u64)) { break 'loop1 });
+let new4 = nz::Int::wrap_add(step_8, 1_usize, "std/core/map.nz:84:16");
+step_8 = new4;
+let new5 = (nz::Int::wrap_add(group_7, step_8, "std/core/map.nz:85:17") & last_6);
+group_7 = new5;
+
+};
+}
+
+};
+<Option<usize>>::None
+}
+}
+
+fn place_0274647(mut self_1: &'_ Nozomi_Core_Table_1, mut slot_2: usize, ) -> usize {
+nz::int_from::<usize>(nz::ptr_read(place_at_0274647(self_1, slot_2, ), ), "std/core/table.nz:58:50")
+}
+
+fn place_of_0252253(mut self_1: &'_ Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, mut hash_3: u64, ) -> Option<usize> {
+{
+(if (!has_table_0412531(self_1, )) { return find_in_few_075038(self_1, nz::Str(&*key_2.0), ) });
+let mut slot_6: usize = 'm1: { let mut on2 = find_0252252(self_1, nz::Str(&*key_2.0), hash_3, );
+match (&on2) {
+Some(_) => {
+let Some(b3) = on2 else { unreachable!() };
+let mut value_4_ = b3;
+break 'm1 value_4_;
+}
+None => {
+break 'm1 return <Option<usize>>::None;
+}
+_ => unreachable!()
+} };
+<Option<usize>>::Some(place_0274647((&(((*self_1).f_entries).f_table)), slot_6, ), )
+}
+}
+
+fn is_full_0748798(mut self_1: &'_ Nozomi_Core_Entries_516439, ) -> bool {
+(*(&((*self_1).f_end)) == *(&len_0467610((&((*self_1).f_block)), )))
+}
+
+fn bits_of_0274647(mut self_1: &'_ Nozomi_Core_Table_1, mut entry_2: usize, ) -> usize {
+nz::Num::add(nz::Num::add(Nozomi_Core_Table_gaps_at_01(nz::Num::add(last_0274647(self_1, ), 1_usize, "std/core/table.nz:76:61"), ), 1_usize, "std/core/table.nz:76:53"), nz::Num::div(entry_2, 64_usize, "std/core/table.nz:76:83"), "std/core/table.nz:76:53")
+}
+
+fn is_gap_0274647(mut self_1: &'_ Nozomi_Core_Table_1, mut entry_2: usize, ) -> bool {
+{
+{
+((*(&gaps_0274647(self_1, )) > *(&0_u64)) && (*(&nz::Num::rem(nz::Int::shr(at_0599444((&((*self_1).f_words)), bits_of_0274647(self_1, entry_2, ), ), nz::int_from::<u64>(nz::Num::rem(entry_2, 64_usize, "std/core/table.nz:80:73"), "std/core/table.nz:80:64"), "std/core/table.nz:80:24"), 2_u64, "std/core/table.nz:80:24")) == *(&1_u64)))
+}
+}
+}
+
+fn is_gap_0277642(mut self_1: &'_ Nozomi_Core_Entries_516439, mut i_2: usize, ) -> bool {
+(has_table_0748798(self_1, ) && is_gap_0274647((&((*self_1).f_table)), i_2, ))
+}
+
+fn shift_0354298(mut self_1: &'_ mut Block_778376, mut source_2: usize, mut target_3: usize, mut count_4: usize, ) -> () {
+{
+(if cfg!(debug_assertions) { nz::debug_check(((*(&nz::Num::add(source_2, count_4, "std/block.nz:42:29")) <= *(&((*self_1).f_size))) && (*(&nz::Num::add(target_3, count_4, "std/block.nz:42:60")) <= *(&((*self_1).f_size)))), "std/block.nz:42:5") });
+nz::ptr_copy_from(nz::ptr_add(((*self_1).f_start.cast_mut()), target_3, ), nz::ptr_add(((*self_1).f_start.cast_mut()), source_2, ), count_4, )
+}
+}
+
+fn close_gaps_0604301(mut self_1: &'_ mut Nozomi_Core_Entries_516439, ) -> () {
+{
+let mut end_2: usize = 0_usize;
+'loop2: for item1 in 0_usize..((*self_1).f_end) {
+let mut i_3 = item1;
+{
+(if (!is_gap_0277642((&(*self_1)), i_3, )) { {
+shift_0354298((&mut ((*self_1).f_block)), i_3, end_2, 1_usize, );
+let by3 = 1_usize;
+match &mut end_2 { place4 => *place4 = nz::Num::add(*place4, by3, "std/core/entries.nz:65:9") };
+
+} })
+};
+}
+let new5 = end_2;
+((*self_1).f_end) = new5;
+
+}
+}
+
+fn len_0467610(mut self_1: &'_ Block_778376, ) -> usize {
+((*self_1).f_size)
+}
+
+fn resize_0205590(mut self_1: &'_ mut Block_778376, mut size_2: usize, ) -> () {
+{
+let new1 = nz::resize(((*self_1).f_start.cast_mut()), ((*self_1).f_size), size_2, );
+((*self_1).f_start) = new1;
+let new2 = size_2;
+((*self_1).f_size) = new2;
+
+}
+}
+
+fn resize_0220581(mut self_1: &'_ mut Nozomi_Core_Entries_516439, mut size_2: usize, ) -> () {
+{
+(if (*(&gaps_0336254((&(*self_1)), )) > *(&0_usize)) { close_gaps_0604301((&mut (*self_1)), ) });
+(if (*(&size_2) != *(&len_0467610((&((*self_1).f_block)), ))) { resize_0205590((&mut ((*self_1).f_block)), size_2, ) })
+}
+}
+
+fn len_0789937(mut self_1: &'_ Block_785648, ) -> usize {
+((*self_1).f_size)
+}
+
+fn is_none_0274647(mut self_1: &'_ Nozomi_Core_Table_1, ) -> bool {
+(*(&len_0789937((&((*self_1).f_words)), )) == *(&0_usize))
+}
+
+fn none_0274647() -> Nozomi_Core_Table_1 {
+Nozomi_Core_Table_1 { f_words: new_0200207(0_usize, ), f_seed: 0_u32, f_last_group: 0_u32, }
+}
+
+fn new_0200207(mut size_1: usize, ) -> Block_785648 {
+Block_785648 { f_start: nz::start_of(nz::alloc::<u64>(size_1, )), f_size: size_1, }
+}
+
+fn new_0274647(mut groups_1: usize, mut seed_2: u32, ) -> Nozomi_Core_Table_1 {
+{
+let mut size_3: usize = nz::Num::add(nz::Num::add(nz::Num::add(Nozomi_Core_Table_gaps_at_01(groups_1, ), 1_usize, "std/core/table.nz:37:16"), nz::Num::div(nz::Num::mul(groups_1, 6_usize, "std/core/table.nz:37:37"), 64_usize, "std/core/table.nz:37:37"), "std/core/table.nz:37:16"), 1_usize, "std/core/table.nz:37:16");
+let mut words_4: Block_785648 = new_0200207(size_3, );
+'loop2: for item1 in 0_usize..size_3 {
+let mut i_5 = item1;
+{
+{ let a3 = i_5; let a4 = (if (*(&i_5) < *(&groups_1)) { u64::MAX } else { 0_u64 }); write_0782452((&mut words_4), a3, a4, ) }
+};
+}
+Nozomi_Core_Table_1 { f_words: words_4, f_seed: seed_2, f_last_group: nz::int_truncate_from::<u32>(nz::Num::sub(groups_1, 1_usize, "std/core/table.nz:44:55"), "std/core/table.nz:44:37"), }
+}
+}
+
+fn at_0978484<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 Block_778376, mut i_2: usize, ) -> &'r Nozomi_Core_Map_Entry_119772 {
+{
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:27:5") });
+(&(*nz::ptr_place_mut(nz::ptr_add(((*self_1).f_start.cast_mut()), i_2, ), )))
+}
+}
+
+fn at_060857<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 Nozomi_Core_Entries_516439, mut i_2: usize, ) -> &'r Nozomi_Core_Map_Entry_119772 {
+at_0978484((&((*self_1).f_block)), i_2, )
+}
+
+fn make_table_0817527(mut self_1: &'_ mut Nozomi_Core_Map_399575, mut groups_2: usize, mut seed_3: u32, ) -> () {
+{
+let mut room_4: u32 = nz::result_expect(nz::int_try_from::<u32>(nz::Num::mul(groups_2, 6_usize, "std/core/map.nz:226:30"), ), nz::Str("a Map can't have more than 4 billion entries"), "std/core/map.nz:226:16");
+{ let a1 = nz::int_from::<usize>(room_4, "std/core/map.nz:227:25"); resize_0220581((&mut ((*self_1).f_entries)), a1, ) };
+let new2 = none_0274647();
+(((*self_1).f_entries).f_table) = new2;
+let new3 = new_0274647(groups_2, seed_3, );
+(((*self_1).f_entries).f_table) = new3;
+'loop5: for item4 in 0_u32..nz::int_truncate_from::<u32>((((*self_1).f_entries).f_end), "std/core/map.nz:232:21") {
+let mut place_5 = item4;
+{
+let mut hash_6: u64 = hash_0953235((&(*self_1)), nz::lend(&((*at_060857((&((*self_1).f_entries)), nz::int_from::<usize>(place_5, "std/core/map.nz:234:52"), )).f_key)), );
+put_0294938((&mut (*self_1)), hash_6, place_5, )
 };
 }
 
 }
 }
 
-fn has_table_342(mut self_368: &'_ Nozomi_Core_Map_6, ) -> bool {
-(!vector_is_empty((&((*self_368).f_tags)), ))
+fn has_table_0748798(mut self_1: &'_ Nozomi_Core_Entries_516439, ) -> bool {
+(!is_none_0274647((&((*self_1).f_table)), ))
 }
 
-fn Nozomi_Core_Eight_ascii_357(mut bytes_367: u64, ) -> u64 {
-((!bytes_367) & nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"))
+fn Nozomi_Core_Table_gaps_at_01(mut groups_1: usize, ) -> usize {
+nz::Num::mul(groups_1, 5_usize, "std/core/table.nz:31:31")
 }
 
-fn Nozomi_Core_Eight_replace_359(mut bytes_363: u64, mut i_364: usize, mut byte_365: u64, ) -> u64 {
+fn gaps_0274647(mut self_1: &'_ Nozomi_Core_Table_1, ) -> u64 {
+at_0599444((&((*self_1).f_words)), Nozomi_Core_Table_gaps_at_01(nz::Num::add(last_0274647(self_1, ), 1_usize, "std/core/table.nz:75:64"), ), )
+}
+
+fn gaps_0336254(mut self_1: &'_ Nozomi_Core_Entries_516439, ) -> usize {
+(if has_table_0748798(self_1, ) { nz::int_truncate_from::<usize>(gaps_0274647((&((*self_1).f_table)), ), "std/core/entries.nz:18:43") } else { 0_usize })
+}
+
+fn make_room_0925156(mut self_1: &'_ mut Nozomi_Core_Map_399575, ) -> () {
 {
-let mut shift_366: u64 = nz::int_from::<u64>(nz::Num::mul(i_364, 8_usize, "std/core/eight.nz:25:24"), "std/core/eight.nz:25:15");
-((bytes_363 & (!nz::Int::shl(255_u64, shift_366, "std/core/eight.nz:26:14"))) | nz::Int::shl(byte_365, shift_366, "std/core/eight.nz:26:34"))
+(if (*(&(((*self_1).f_entries).f_end)) < *(&8_usize)) { return { let a1 = nz::int_min(nz::int_max(nz::Num::mul((((*self_1).f_entries).f_end), 2_usize, "std/core/map.nz:220:33"), 4_usize, ), 8_usize, ); resize_0220581((&mut ((*self_1).f_entries)), a1, ) } });
+let mut table_2: &Nozomi_Core_Table_1 = (&(((*self_1).f_entries).f_table));
+let mut let2 = (if is_none_0274647(table_2, ) { (0_usize, nz::entropy(), ) } else { (nz::Num::add(last_0274647(table_2, ), 1_usize, "std/core/map.nz:222:78"), ((*table_2).f_seed), ) });
+let (b3, b4,) = let2;
+let mut groups_3 = b3;
+let mut seed_4 = b4;
+{ let a5 = (if (*(&nz::Num::mul(gaps_0336254((&((*self_1).f_entries)), ), 4_usize, "std/core/map.nz:223:25")) > *(&(((*self_1).f_entries).f_end))) { groups_3 } else { nz::int_max(nz::Num::mul(groups_3, 2_usize, "std/core/map.nz:223:83"), 2_usize, ) }); let a6 = seed_4; make_table_0817527((&mut (*self_1)), a5, a6, ) }
 }
 }
 
-fn Nozomi_Core_Map_tag_of_360(mut hash_362: u64, ) -> u64 {
-(nz::int_max(nz::Int::shr(hash_362, 57_u64, "std/core/map.nz:29:33"), 1_u64, ) | 128_u64)
+fn last_0274647(mut self_1: &'_ Nozomi_Core_Table_1, ) -> usize {
+nz::int_from::<usize>(((*self_1).f_last_group), "std/core/table.nz:47:20")
 }
 
-fn put_343(mut self_351: &'_ mut Nozomi_Core_Map_6, mut hash_352: u64, mut place_353: u32, ) -> () {
+fn Nozomi_Core_Eight_from_0xc0_01(mut bytes_1: u64, ) -> u64 {
+((bytes_1 & nz::Int::wrap_mul(bytes_1, 2_u64, "std/core/eight.nz:15:45")) & 9259542123273814144_u64)
+}
+
+fn free_in_0274647(mut tags_1: u64, ) -> u64 {
+Nozomi_Core_Eight_from_0xc0_01(tags_1, )
+}
+
+fn at_0599444(mut self_1: &'_ Block_785648, mut i_2: usize, ) -> u64 {
 {
-let mut last_354: usize = nz::Num::sub(vector_len((&((*self_351).f_tags)), ), 1_usize, "std/core/map.nz:142:16");
-let mut group_355: usize = (nz::int_from::<usize>(hash_352, "std/core/map.nz:143:21") & last_354);
-let mut step_356: usize = 0_usize;
-'loop_32: while (*(&Nozomi_Core_Eight_ascii_357((*nz::inside(&((*self_351).f_tags), group_355, "std/core/map.nz:146:33")), )) == *(&0_u64)) {
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:27:5") });
+(*(&(*nz::ptr_place_mut(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), ))))
+}
+}
+
+fn tags_0274647(mut self_1: &'_ Nozomi_Core_Table_1, mut group_2: usize, ) -> u64 {
+at_0599444((&((*self_1).f_words)), group_2, )
+}
+
+fn write_0782452(mut self_1: &'_ mut Block_785648, mut i_2: usize, mut item_3: u64, ) -> () {
 {
-let new_33 = nz::Int::wrap_add(step_356, 1_usize, "std/core/map.nz:147:14");
-step_356 = new_33;
-let new_34 = (nz::Int::wrap_add(group_355, step_356, "std/core/map.nz:148:15") & last_354);
-group_355 = new_34;
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:12:5") });
+nz::ptr_write(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), item_3, )
+}
+}
+
+fn Nozomi_Core_Eight_replace_01(mut bytes_1: u64, mut i_2: usize, mut byte_3: u64, ) -> u64 {
+{
+let mut shift_4: u64 = nz::int_from::<u64>(nz::Num::mul(i_2, 8_usize, "std/core/eight.nz:28:24"), "std/core/eight.nz:28:15");
+((bytes_1 & (!nz::Int::shl(255_u64, shift_4, "std/core/eight.nz:29:14"))) | nz::Int::shl(byte_3, shift_4, "std/core/eight.nz:29:34"))
+}
+}
+
+fn place_0657302(mut self_1: &'_ Block_785648, mut i_2: usize, ) -> *mut u64 {
+{
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:32:5") });
+nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, )
+}
+}
+
+fn place_at_0274647(mut self_1: &'_ Nozomi_Core_Table_1, mut slot_2: usize, ) -> *mut u32 {
+{
+nz::ptr_add(nz::ptr_cast(place_0657302((&((*self_1).f_words)), nz::Int::wrap_add(last_0274647(self_1, ), 1_usize, "std/core/table.nz:57:47"), ), ), slot_2, )
+}
+}
+
+fn occupy_0274647(mut self_1: &'_ mut Nozomi_Core_Table_1, mut group_2: usize, mut tag_3: u64, mut place_4: u32, ) -> () {
+{
+{
+let mut tags_5: u64 = tags_0274647((&(*self_1)), group_2, );
+let mut i_6: usize = Nozomi_Core_Eight_first_01(free_in_0274647(tags_5, ), );
+{ let a1 = group_2; let a2 = Nozomi_Core_Eight_replace_01(tags_5, i_6, tag_3, ); write_0782452((&mut ((*self_1).f_words)), a1, a2, ) };
+nz::ptr_write(place_at_0274647((&(*self_1)), nz::Int::wrap_add(nz::Int::wrap_mul(group_2, 8_usize, "std/core/table.nz:66:23"), i_6, "std/core/table.nz:66:22"), ), place_4, )
+}
+}
+}
+
+fn Nozomi_Core_Map_tag_of_01(mut hash_1: u64, ) -> u64 {
+nz::Int::shr(hash_1, 57_u64, "std/core/map.nz:18:32")
+}
+
+fn put_0294938(mut self_1: &'_ mut Nozomi_Core_Map_399575, mut hash_2: u64, mut place_3: u32, ) -> () {
+{
+let mut table_4: &mut Nozomi_Core_Table_1 = (&mut (((*self_1).f_entries).f_table));
+{
+let mut last_5: usize = last_0274647((&(*table_4)), );
+let mut group_6: usize = (nz::int_from::<usize>(hash_2, "std/core/map.nz:176:23") & last_5);
+let mut step_7: usize = 0_usize;
+'loop1: while (*(&free_in_0274647(tags_0274647((&(*table_4)), group_6, ), )) == *(&0_u64)) {
+{
+let new2 = nz::Int::wrap_add(step_7, 1_usize, "std/core/map.nz:180:16");
+step_7 = new2;
+let new3 = (nz::Int::wrap_add(group_6, step_7, "std/core/map.nz:181:17") & last_5);
+group_6 = new3;
 
 };
 }
-let mut i_358: usize = Nozomi_Core_Eight_first_224(Nozomi_Core_Eight_ascii_357((*nz::inside(&((*self_351).f_tags), group_355, "std/core/map.nz:150:48")), ), );
-let mut index_361_: usize = group_355;
-let new_35 = Nozomi_Core_Eight_replace_359((*nz::inside(&((*self_351).f_tags), group_355, "std/core/map.nz:151:48")), i_358, Nozomi_Core_Map_tag_of_360(hash_352, ), );
-(*{ let i36 = index_361_; &mut (*nz::inside_mut(&mut ((*self_351).f_tags), i36, "std/core/map.nz:151:15")) }) = new_35;
-let new_37 = place_353;
-(*{ let i38 = nz::Num::add(nz::Num::mul(group_355, 8_usize, "std/core/map.nz:152:17"), i_358, "std/core/map.nz:152:17"); &mut (*nz::at_mut(&mut ((*self_351).f_places), i38, "std/core/map.nz:152:17")) }) = new_37;
-
+{ let a4 = group_6; let a5 = Nozomi_Core_Map_tag_of_01(hash_2, ); let a6 = place_3; occupy_0274647((&mut (*table_4)), a4, a5, a6, ) }
+}
 }
 }
 
-fn write_347(mut self_348: &'_ mut Block_9, mut i_349: usize, mut item_350: Nozomi_Core_Map_Entry_7, ) -> () {
+fn write_0709140(mut self_1: &'_ mut Block_778376, mut i_2: usize, mut item_3: Nozomi_Core_Map_Entry_119772, ) -> () {
 {
-nz::debug_check((*(&i_349) < *(&((*self_348).f_size))), "std/block.nz:12:5");
-nz::ptr_write(nz::ptr_add(((*self_348).f_start.cast_mut()), i_349, ), item_350, )
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:12:5") });
+nz::ptr_write(nz::ptr_add(((*self_1).f_start.cast_mut()), i_2, ), item_3, )
 }
 }
 
-fn push_344(mut self_345: &'_ mut Nozomi_Core_Entries_8, mut item_346: Nozomi_Core_Map_Entry_7, ) -> () {
+fn push_0869404(mut self_1: &'_ mut Nozomi_Core_Entries_516439, mut item_2: Nozomi_Core_Map_Entry_119772, ) -> () {
 {
-{ let a39 = ((*self_345).f_end); let a40 = item_346; write_347((&mut ((*self_345).f_block)), a39, a40, ) };
-let by_41 = 1_usize;
-match &mut ((*self_345).f_end) { place_42 => *place_42 = nz::Num::add(*place_42, by_41, "std/core/entries.nz:28:5") };
+{ let a1 = ((*self_1).f_end); let a2 = item_2; write_0709140((&mut ((*self_1).f_block)), a1, a2, ) };
+let by3 = 1_usize;
+match &mut ((*self_1).f_end) { place4 => *place4 = nz::Num::add(*place4, by3, "std/core/entries.nz:28:5") };
 
 }
 }
 
-fn add_323(mut self_334: &'_ mut Nozomi_Core_Map_6, mut hash_335: u64, mut key_336: String, mut value_337: u64, ) -> usize {
+fn add_0580622(mut self_1: &'_ mut Nozomi_Core_Map_399575, mut hash_2: u64, mut key_3: String, mut value_4: u64, ) -> usize {
 {
-let mut hash_338: u64 = hash_335;
-(if is_full_339((&((*self_334).f_entries)), ) { {
-make_room_340((&mut (*self_334)), );
-let new_43 = hash_319((&(*self_334)), (&key_336), );
-hash_338 = new_43;
+let mut hash_5: u64 = hash_2;
+(if is_full_0748798((&((*self_1).f_entries)), ) { {
+make_room_0925156((&mut (*self_1)), );
+let new1 = hash_0953235((&(*self_1)), nz::lend(&key_3), );
+hash_5 = new1;
 
 } });
-let mut place_341: usize = (((*self_334).f_entries).f_end);
-(if has_table_342((&(*self_334)), ) { { let a44 = hash_338; let a45 = nz::int_truncate_from::<u32>(place_341, "std/core/map.nz:135:42"); put_343((&mut (*self_334)), a44, a45, ) } });
-{ let a46 = Nozomi_Core_Map_Entry_7 { f_key: key_336, f_value: value_337, }; push_344((&mut ((*self_334).f_entries)), a46, ) };
-place_341
+let mut place_6: usize = (((*self_1).f_entries).f_end);
+(if has_table_0412531((&(*self_1)), ) { { let a2 = hash_5; let a3 = nz::int_truncate_from::<u32>(place_6, "std/core/map.nz:164:42"); put_0294938((&mut (*self_1)), a2, a3, ) } });
+{ let a4 = Nozomi_Core_Map_Entry_119772 { f_key: key_3, f_value: value_4, }; push_0869404((&mut ((*self_1).f_entries)), a4, ) };
+place_6
 }
 }
 
-fn at_mut_331<'p0: 'r, 'in0: 'r, 'r>(mut self_332: &'p0 mut Block_9, mut i_333: usize, ) -> &'r mut Nozomi_Core_Map_Entry_7 {
+fn at_mut_0978484<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 mut Block_778376, mut i_2: usize, ) -> &'r mut Nozomi_Core_Map_Entry_119772 {
 {
-nz::debug_check((*(&i_333) < *(&((*self_332).f_size))), "std/block.nz:37:5");
-(&mut (*nz::ptr_place_mut(nz::ptr_add(((*self_332).f_start.cast_mut()), i_333, ), )))
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:37:5") });
+(&mut (*nz::ptr_place_mut(nz::ptr_add(((*self_1).f_start.cast_mut()), i_2, ), )))
 }
 }
 
-fn at_mut_328<'p0: 'r, 'in0: 'r, 'r>(mut self_329: &'p0 mut Nozomi_Core_Entries_8, mut i_330: usize, ) -> &'r mut Nozomi_Core_Map_Entry_7 {
-at_mut_331((&mut ((*self_329).f_block)), i_330, )
+fn at_mut_060857<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 mut Nozomi_Core_Entries_516439, mut i_2: usize, ) -> &'r mut Nozomi_Core_Map_Entry_119772 {
+at_mut_0978484((&mut ((*self_1).f_block)), i_2, )
 }
 
-fn value_at_325<'p0: 'r, 'in0: 'r, 'r>(mut self_326: &'p0 mut Nozomi_Core_Map_6, mut place_327: usize, ) -> &'r mut u64 {
-(&mut ((*at_mut_328((&mut ((*self_326).f_entries)), place_327, )).f_value))
+fn value_at_0730464<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 mut Nozomi_Core_Map_399575, mut place_2: usize, ) -> &'r mut u64 {
+(&mut ((*at_mut_060857((&mut ((*self_1).f_entries)), place_2, )).f_value))
 }
 
-fn entry_292<'p0: 'r, 'in0: 'r, 'r>(mut self_316: &'p0 mut Nozomi_Core_Map_6, mut key_317: &'_ String, mut start_318: u64, ) -> &'r mut u64 {
+fn entry_0697281<'p0: 'r, 'in0: 'r, 'r>(mut self_1: &'p0 mut Nozomi_Core_Map_399575, mut key_2: nz::Str<'_>, mut start_3: u64, mut is_number_4: bool, ) -> &'r mut u64 {
 {
-let mut hash_320: u64 = hash_319((&(*self_316)), (&(*key_317)), );
-let mut place_324: usize = 'm47: { let mut on_48 = place_of_321((&(*self_316)), (&(*key_317)), hash_320, );
-match (&on_48) {
+let mut hash_5: u64 = hash_0953235((&(*self_1)), nz::Str(&*key_2.0), );
+let mut few_numbers_6: bool = (is_number_4 && (!has_table_0412531((&(*self_1)), )));
+let mut found_7: Option<usize> = (if few_numbers_6 { find_number_in_few_075039((&(*self_1)), nz::Str(&*key_2.0), ) } else { place_of_0252253((&(*self_1)), nz::Str(&*key_2.0), hash_5, ) });
+let mut place_10: usize = 'm1: { let mut on2 = found_7;
+match (&on2) {
 Some(_) => {
-let Some(b49) = on_48 else { unreachable!() };
-let mut place_322 = b49;
-break 'm47 place_322;
+let Some(b3) = on2 else { unreachable!() };
+let mut place_9 = b3;
+break 'm1 place_9;
 }
 None => {
-break 'm47 { let a50 = hash_320; let a51 = nz::clone((&(*key_317)), ); let a52 = start_318; add_323((&mut (*self_316)), a50, a51, a52, ) };
+break 'm1 { let a4 = hash_5; let a5 = (nz::Str(&*key_2.0)).own(); let a6 = start_3; add_0580622((&mut (*self_1)), a4, a5, a6, ) };
 }
 _ => unreachable!()
 } };
-value_at_325((&mut (*self_316)), place_324, )
+value_at_0730464((&mut (*self_1)), place_10, )
 }
 }
 
-fn to_vector_293(mut self_312: &'_ Nozomi_Core_Map_6, ) -> Vector<(String, u64,)> {
+fn bill_03(mut customer_1: String, mut cents_2: u64, ) -> Bill_1 {
 {
-let mut pairs_313: Vector<(String, u64,)> = nz::vector::<(String, u64,), 0>([]);
-'loop_54: for item_53 in ((&(*self_312))).iter() {
-let (b55, b56,) = item_53;
-let mut key_314 = b55;
-let mut value_315 = *b56;
-{
-{ let a57 = (nz::clone((&(*key_314)), ), nz::clone((&value_315), ), ); vector_push((&mut pairs_313), a57, ) }
-};
+let mut shipping_4: Shipping_1 = (if (*(&cents_2) < *(&5000_u64)) { {
+let mut field_3_: u64 = 495_u64;
+Shipping_1::V_Paid(field_3_, )
+} } else { Shipping_1::V_Free });
+let mut extra_7: u64 = 'm1: { let mut on2 = shipping_4;
+match (&on2) {
+Shipping_1::V_Free => {
+break 'm1 0_u64;
 }
-pairs_313
-}
-}
-
-fn bill_301(mut customer_306: String, mut cents_307: u64, ) -> Bill_1 {
-{
-let mut shipping_309: Shipping_0 = (if (*(&cents_307) < *(&5000_u64)) { {
-let mut field_308_: u64 = 495_u64;
-Shipping_0::V_Paid(field_308_, )
-} } else { Shipping_0::V_Free });
-let mut extra_311: u64 = 'm58: { let mut on_59 = shipping_309;
-match (&on_59) {
-Shipping_0::V_Free => {
-break 'm58 0_u64;
-}
-Shipping_0::V_Paid(_) => {
-let Shipping_0::V_Paid(b60) = on_59 else { unreachable!() };
-let mut cents_310 = b60;
-break 'm58 cents_310;
+Shipping_1::V_Paid(_) => {
+let Shipping_1::V_Paid(b3) = on2 else { unreachable!() };
+let mut cents_6 = b3;
+break 'm1 cents_6;
 }
 _ => unreachable!()
 } };
-Bill_1 { f_customer: customer_306, f_cents: nz::Num::add(cents_307, extra_311, "pricing.nz:21:27"), f_shipping: shipping_309, }
+Bill_1 { f_customer: customer_1, f_cents: nz::Num::add(cents_2, extra_7, "pricing.nz:21:27"), f_shipping: shipping_4, }
 }
 }
 
-fn bills_1(mut orders_288: &'_ Vector<::orders::Order>, ) -> Vector<Bill_1> {
-let orders_288_items = &orders_288[..];
+fn bills_01(mut orders_1: nz::List<'_, ::orders::Order>, ) -> Vector<Bill_1> {
 {
-let mut sums_290: Nozomi_Core_Map_6 = new_289();
-'loop_62: for item_61 in ((&(*orders_288))).iter() {
-let mut order_291 = item_61;
+let mut sums_2: Nozomi_Core_Map_399575 = new_0642238();
+'loop2: for item1 in (nz::List(&*orders_1.0)).0.iter() {
+let mut order_3 = item1;
 {
-(if (*(&((*order_291).status)) == *(&<::orders::Status>::Open)) { {
-let by_63 = ((*order_291).cents);
-match &mut (*{ let a65 = (&*nz::lend_text(&((&((*order_291).customer)))[..])); let a66 = nz::default::<u64>(); entry_292((&mut sums_290), a65, a66, ) }) { place_64 => *place_64 = nz::Num::add(*place_64, by_63, "pricing.nz:7:35") };
+(if (*(&((*order_3).status)) == *(&<::orders::Status>::Open)) { {
+let by3 = ((*order_3).cents);
+match &mut (*{ let mut lent8: String;
+let a5 = (nz::Str(&((&((*order_3).customer)))[..])); let a6 = nz::default::<u64>(); let a7 = false; entry_0697281((&mut sums_2), a5, a6, a7, ) }) { place4 => *place4 = nz::Num::add(*place4, by3, "pricing.nz:7:35") };
 
 } })
 };
 }
-let mut bills_302: Vector<Bill_1> = nz::items_collect(nz::steps_map((to_vector_293((&sums_290), )).into_iter(), (|mut arg_298_: (String, u64,), | -> Bill_1 { {
-let mut let_67 = arg_298_;
-let (b68, b69,) = let_67;
-let mut customer_299 = b68;
-let mut cents_300 = b69;
-bill_301(customer_299, cents_300, )
+let mut bills_12: Vector<Bill_1> = nz::items_collect(nz::steps_map((sums_2).into_iter(), (|mut arg_9_: (String, u64,), | -> Bill_1 { {
+let mut let9 = arg_9_;
+let (b10, b11,) = let9;
+let mut customer_10 = b10;
+let mut cents_11 = b11;
+bill_03(customer_10, cents_11, )
 } }), ), );
-nz::vector_sort_by((&mut bills_302), (|mut arg_304_: &Bill_1, | -> u64 { {
-let mut bill_305: &Bill_1 = arg_304_;
-((*bill_305).f_cents)
-} }), );
-vector_reverse((&mut bills_302), );
-bills_302
+nz::vector_sort_by((&mut bills_12), (|mut arg_14_: &Bill_1, | -> u64 { {
+let mut bill_15: &Bill_1 = arg_14_;
+((*bill_15).f_cents)
+} }), true);
+vector_reverse((&mut bills_12), );
+bills_12
 }
 }
 
-fn euros_2(mut cents_287: u64, ) -> String {
-{ let mut whole = string_with_capacity(30); let text = &mut whole; text.push_str("€"); match (&nz::Num::div(cents_287, 100_u64, "pricing.nz:23:25")) { v => nz::Show::display(v, text) } text.push_str("."); match (&nz::Num::rem(cents_287, 100_u64, "pricing.nz:23:40")) { v => nz::pad(text, '0', 2, |out| nz::Show::display(v, out)) } whole }
+fn euros_01(mut cents_1: u64, ) -> String {
+{ let mut whole = string_with_capacity(30); let text = &mut whole; text.push_str("€"); match (&nz::Num::div(cents_1, 100_u64, "pricing.nz:23:25")) { v => nz::Show::display(v, text) } text.push_str("."); match (&nz::Num::rem(cents_1, 100_u64, "pricing.nz:23:40")) { v => nz::pad(text, '0', 2, |out| nz::Show::display(v, out)) } whole }
 }
 
-fn string_with_capacity(mut size_286: usize, ) -> String {
-String { f_utf8: vector_with_capacity(size_286, ), }
+fn string_with_capacity(mut size_1: usize, ) -> String {
+String { f_utf8: vector_with_capacity(size_1, ), }
 }
 
-fn string_of_char(mut c_284: char, ) -> String {
+fn string_of_char(mut c_1: char, ) -> String {
 {
-let mut text_285: String = string_with_capacity(4_usize, );
-string_push((&mut text_285), c_284, );
-text_285
+let mut text_2: String = string_with_capacity(4_usize, );
+string_push((&mut text_2), c_1, );
+text_2
 }
 }
 
-fn string_len(mut self_283: &'_ String, ) -> usize {
-vector_len((&((*self_283).f_utf8)), )
+fn string_len(mut self_1: nz::Str<'_>, ) -> usize {
+vector_len(self_1.bytes(), )
 }
 
-fn string_is_empty(mut self_282: &'_ String, ) -> bool {
-vector_is_empty((&((*self_282).f_utf8)), )
+fn string_is_empty(mut self_1: nz::Str<'_>, ) -> bool {
+vector_is_empty(self_1.bytes(), )
 }
 
-fn string_bytes<'p0: 'r, 'in0: 'r, 'r>(mut self_281: &'p0 String, ) -> &'r Vector<u8> {
-(&((*self_281).f_utf8))
+fn string_bytes<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::List<'r, u8> {
+self_1.bytes()
 }
 
-fn string_grow(mut self_278: &'_ mut String, mut more_279: usize, ) -> () {
+fn string_clear(mut self_1: &'_ mut String, ) -> () {
+vector_forget_items((&mut ((*self_1).f_utf8)), )
+}
+
+fn string_pop(mut self_1: &'_ mut String, ) -> Option<char> {
 {
-(if (*(&vector_capacity((&((*self_278).f_utf8)), )) > *(&0_usize)) { {
-return vector_reserve((&mut ((*self_278).f_utf8)), more_279, );
-
-} });
-let mut grown_280: String = string_with_capacity(nz::int_max(nz::int_max(nz::Num::add(string_len((&(*self_278)), ), more_279, "std/core/string.nz:24:41"), nz::Fits::mul(string_len((&(*self_278)), ), 2_usize, "std/core/string.nz:24:63"), ), 16_usize, ), );
-{ let a70 = (&((*self_278).f_utf8)); let a71 = 0_usize; let a72 = string_len((&(*self_278)), ); nz::vector_append((&mut (grown_280.f_utf8)), a70, a71, a72, "std/core/string.nz:25:5") };
-let new_73 = grown_280;
-(*self_278) = new_73;
-
+(if string_is_empty(nz::lend(&(*self_1)), ) { return <Option<char>>::None });
+let mut start_2: usize = string_start_of_last(nz::lend(&(*self_1)), string_len(nz::lend(&(*self_1)), ), );
+let mut c_3: char = string_char_at(nz::lend(&(*self_1)), start_2, );
+vector_shorten((&mut ((*self_1).f_utf8)), start_2, );
+<Option<char>>::Some(c_3, )
 }
 }
 
-fn string_push_str(mut self_276: &'_ mut String, mut text_277: &'_ String, ) -> () {
-{ let a74 = (&(*text_277)); let a75 = 0_usize; let a76 = string_len(text_277, ); string_push_part((&mut (*self_276)), a74, a75, a76, ) }
+fn string_insert(mut self_1: &'_ mut String, mut at_2: usize, mut c_3: char, ) -> () {
+{
+match ((&at_2), (&string_len(nz::lend(&(*self_1)), ))) { (left, right) => if !(*left <= *right) { nz::not_true("at <= self.len", Some([left, right]), "std/core/string.nz:31:12") } };
+if !string_is_edge(nz::lend(&(*self_1)), at_2, ) { nz::not_true("self.is_edge at", None, "std/core/string.nz:32:12") };
+let mut old_len_4: usize = string_len(nz::lend(&(*self_1)), );
+string_push((&mut (*self_1)), c_3, );
+let mut width_5: usize = nz::Num::sub(string_len(nz::lend(&(*self_1)), ), old_len_4, "std/core/string.nz:36:17");
+(if (*(&at_2) != *(&old_len_4)) { {
+'loop2: for item1 in 0_usize..width_5 {
+let mut offset_6 = item1;
+{
+let mut byte_7: u8 = { let a3 = nz::Fits::add(old_len_4, offset_6, "std/core/string.nz:40:44"); nz::vector_remove((&mut ((*self_1).f_utf8)), a3, "std/core/string.nz:40:27") };
+{ let a4 = nz::Fits::add(at_2, offset_6, "std/core/string.nz:42:33"); let a5 = byte_7; nz::vector_insert((&mut ((*self_1).f_utf8)), a4, a5, "std/core/string.nz:42:16") }
+};
+}
+
+} })
+}
+}
+
+fn string_remove(mut self_1: &'_ mut String, mut at_2: usize, ) -> char {
+{
+match ((&at_2), (&string_len(nz::lend(&(*self_1)), ))) { (left, right) => if !(*left < *right) { nz::not_true("at < self.len", Some([left, right]), "std/core/string.nz:46:12") } };
+if !string_is_edge(nz::lend(&(*self_1)), at_2, ) { nz::not_true("self.is_edge at", None, "std/core/string.nz:47:12") };
+let mut c_3: char = string_char_at(nz::lend(&(*self_1)), at_2, );
+let mut width_4: usize = string_width_at(nz::lend(&(*self_1)), at_2, );
+'loop2: for item1 in 0_usize..width_4 {
+{
+nz::drop(nz::vector_remove((&mut ((*self_1).f_utf8)), at_2, "std/core/string.nz:52:18"), );
+
+};
+}
+c_3
+}
+}
+
+fn string_push_str(mut self_1: &'_ mut String, mut text_2: nz::Str<'_>, ) -> () {
+{ let a1 = nz::Str(&*text_2.0); let a2 = 0_usize; let a3 = string_len(text_2, ); string_push_part((&mut (*self_1)), a1, a2, a3, ) }
 }
 
 #[inline(always)]
-fn string_push(mut self_272: &'_ mut String, mut c_273: char, ) -> () {
+fn string_push(mut self_1: &'_ mut String, mut c_2: char, ) -> () {
 {
-let mut code_274: u32 = nz::int_from::<u32>(c_273, "std/core/string.nz:31:16");
-let mut room_275: usize = (if (*(&code_274) < *(&128_u32)) { 1_usize } else { 4_usize });
-(if (*(&nz::Fits::add(string_len((&(*self_272)), ), room_275, "std/core/string.nz:33:8")) > *(&vector_capacity((&((*self_272).f_utf8)), ))) { string_grow((&mut (*self_272)), room_275, ) });
-{
-(if (*(&code_274) < *(&128_u32)) { { let a77 = nz::int_truncate_from::<u8>(code_274, "std/core/string.nz:37:47"); vector_fill_next((&mut ((*self_272).f_utf8)), a77, ) } } else { string_push_wide((&mut (*self_272)), code_274, ) })
-}
-}
-}
-
-fn later_270(mut bits_271: u32, ) -> u8 {
-(nz::int_truncate_from::<u8>((bits_271 & 63_u32), "std/core/string.nz:42:29") | 128_u8)
-}
-
-fn string_push_wide(mut self_268: &'_ mut String, mut code_269: u32, ) -> () {
-{
-{
-(if (*(&code_269) < *(&2048_u32)) { {
-{ let a78 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_269, 6_u32, "std/core/string.nz:47:47"), "std/core/string.nz:47:30") | 192_u8); vector_fill_next((&mut ((*self_268).f_utf8)), a78, ) }
-} } else { (if (*(&code_269) < *(&65536_u32)) { {
-{ let a79 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_269, 12_u32, "std/core/string.nz:49:47"), "std/core/string.nz:49:30") | 224_u8); vector_fill_next((&mut ((*self_268).f_utf8)), a79, ) };
-{ let a80 = later_270(nz::Int::shr(code_269, 6_u32, "std/core/string.nz:50:36"), ); vector_fill_next((&mut ((*self_268).f_utf8)), a80, ) }
+let mut code_3: u32 = nz::int_from::<u32>(c_2, "std/core/string.nz:58:16");
+(if (*(&code_3) < *(&128_u32)) { {
+(if (*(&string_len(nz::lend(&(*self_1)), )) >= *(&(((*self_1).f_utf8).f_block.f_size))) { nz::vector_grow((&mut ((*self_1).f_utf8)), 1_usize, "std/core/string.nz:61:46") });
+{ let a1 = nz::int_truncate_from::<u8>(code_3, "std/core/string.nz:63:34"); vector_fill_next((&mut ((*self_1).f_utf8)), a1, ) }
 } } else { {
-{ let a81 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_269, 18_u32, "std/core/string.nz:52:47"), "std/core/string.nz:52:30") | 240_u8); vector_fill_next((&mut ((*self_268).f_utf8)), a81, ) };
-{ let a82 = later_270(nz::Int::shr(code_269, 12_u32, "std/core/string.nz:53:36"), ); vector_fill_next((&mut ((*self_268).f_utf8)), a82, ) };
-{ let a83 = later_270(nz::Int::shr(code_269, 6_u32, "std/core/string.nz:54:36"), ); vector_fill_next((&mut ((*self_268).f_utf8)), a83, ) }
+string_push_wide((&mut (*self_1)), code_3, )
+} })
+}
+}
+
+fn later_02(mut bits_1: u32, ) -> u8 {
+(nz::int_truncate_from::<u8>((bits_1 & 63_u32), "std/core/string.nz:70:29") | 128_u8)
+}
+
+#[inline(always)]
+fn string_push_wide(mut self_1: &'_ mut String, mut code_2: u32, ) -> () {
+{
+(if (*(&nz::Fits::add(string_len(nz::lend(&(*self_1)), ), 4_usize, "std/core/string.nz:71:8")) > *(&(((*self_1).f_utf8).f_block.f_size))) { nz::vector_grow((&mut ((*self_1).f_utf8)), 4_usize, "std/core/string.nz:71:47") });
+{
+(if (*(&code_2) < *(&2048_u32)) { {
+{ let a1 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_2, 6_u32, "std/core/string.nz:76:47"), "std/core/string.nz:76:30") | 192_u8); vector_fill_next((&mut ((*self_1).f_utf8)), a1, ) }
+} } else { (if (*(&code_2) < *(&65536_u32)) { {
+{ let a2 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_2, 12_u32, "std/core/string.nz:78:47"), "std/core/string.nz:78:30") | 224_u8); vector_fill_next((&mut ((*self_1).f_utf8)), a2, ) };
+{ let a3 = later_02(nz::Int::shr(code_2, 6_u32, "std/core/string.nz:79:36"), ); vector_fill_next((&mut ((*self_1).f_utf8)), a3, ) }
+} } else { {
+{ let a4 = (nz::int_truncate_from::<u8>(nz::Int::shr(code_2, 18_u32, "std/core/string.nz:81:47"), "std/core/string.nz:81:30") | 240_u8); vector_fill_next((&mut ((*self_1).f_utf8)), a4, ) };
+{ let a5 = later_02(nz::Int::shr(code_2, 12_u32, "std/core/string.nz:82:36"), ); vector_fill_next((&mut ((*self_1).f_utf8)), a5, ) };
+{ let a6 = later_02(nz::Int::shr(code_2, 6_u32, "std/core/string.nz:83:36"), ); vector_fill_next((&mut ((*self_1).f_utf8)), a6, ) }
 } }) });
-{ let a84 = later_270(code_269, ); vector_fill_next((&mut ((*self_268).f_utf8)), a84, ) }
+{ let a7 = later_02(code_2, ); vector_fill_next((&mut ((*self_1).f_utf8)), a7, ) }
 }
 }
 }
 
-fn string_width_at(mut self_265: &'_ String, mut at_266: usize, ) -> usize {
+fn string_width_at(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> usize {
 {
-let mut first_267: u8 = (*nz::at(&((*self_265).f_utf8), at_266, "std/core/string.nz:59:27"));
-(if (*(&first_267) < *(&128_u8)) { 1_usize } else { (if (*(&first_267) < *(&224_u8)) { 2_usize } else { (if (*(&first_267) < *(&240_u8)) { 3_usize } else { 4_usize }) }) })
+let mut first_3: u8 = (*nz::at((self_1.bytes().0), at_2, "std/core/string.nz:88:27"));
+(if (*(&first_3) < *(&128_u8)) { 1_usize } else { (if (*(&first_3) < *(&224_u8)) { 2_usize } else { (if (*(&first_3) < *(&240_u8)) { 3_usize } else { 4_usize }) }) })
 }
 }
 
-fn string_char_at(mut self_262: &'_ String, mut at_263: usize, ) -> char {
+fn string_char_at(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> char {
 {
-let mut first_264: u8 = (*nz::at(&((*self_262).f_utf8), at_263, "std/core/string.nz:66:27"));
-(if (*(&first_264) < *(&128_u8)) { nz::char_from(first_264, "std/core/string.nz:67:26") } else { string_wide_char_at(self_262, at_263, ) })
+let mut first_3: u8 = (*nz::at((self_1.bytes().0), at_2, "std/core/string.nz:95:27"));
+(if (*(&first_3) < *(&128_u8)) { nz::char_from(first_3, "std/core/string.nz:96:26") } else { string_wide_char_at(self_1, at_2, ) })
 }
 }
 
-fn later_259(mut i_261: usize, mut self_256: &'_ String, mut at_257: usize, ) -> u32 {
-nz::int_from::<u32>(((*nz::at(&((*self_256).f_utf8), nz::Num::add(at_257, i_261, "std/core/string.nz:72:48"), "std/core/string.nz:72:48")) & 63_u8), "std/core/string.nz:72:28")
+fn later_01(mut i_1: usize, mut self_1: nz::Str<'_>, mut at_2: usize, ) -> u32 {
+nz::int_from::<u32>(((*nz::at((self_1.bytes().0), nz::Num::add(at_2, i_1, "std/core/string.nz:101:48"), "std/core/string.nz:101:48")) & 63_u8), "std/core/string.nz:101:28")
 }
 
-fn string_wide_char_at(mut self_256: &'_ String, mut at_257: usize, ) -> char {
+fn string_wide_char_at(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> char {
 {
-let mut first_258: u32 = nz::int_from::<u32>((*nz::at(&((*self_256).f_utf8), at_257, "std/core/string.nz:71:36")), "std/core/string.nz:71:17");
-let mut code_260: u32 = 'm85: { let mut on_86 = string_width_at(self_256, at_257, );
-match (&on_86) {
+let mut first_3: u32 = nz::int_from::<u32>((*nz::at((self_1.bytes().0), at_2, "std/core/string.nz:100:36")), "std/core/string.nz:100:17");
+let mut code_4: u32 = 'm1: { let mut on2 = string_width_at(self_1, at_2, );
+match (&on2) {
 2 => {
-break 'm85 (nz::Int::shl((first_258 & 31_u32), 6_u32, "std/core/string.nz:74:14") | later_259(1_usize, self_256, at_257, ));
+break 'm1 (nz::Int::shl((first_3 & 31_u32), 6_u32, "std/core/string.nz:103:14") | later_01(1_usize, self_1, at_2, ));
 }
 3 => {
-break 'm85 ((nz::Int::shl((first_258 & 15_u32), 12_u32, "std/core/string.nz:75:14") | nz::Int::shl(later_259(1_usize, self_256, at_257, ), 6_u32, "std/core/string.nz:75:41")) | later_259(2_usize, self_256, at_257, ));
+break 'm1 ((nz::Int::shl((first_3 & 15_u32), 12_u32, "std/core/string.nz:104:14") | nz::Int::shl(later_01(1_usize, self_1, at_2, ), 6_u32, "std/core/string.nz:104:41")) | later_01(2_usize, self_1, at_2, ));
 }
 _ => {
-break 'm85 (((nz::Int::shl((first_258 & 7_u32), 18_u32, "std/core/string.nz:76:14") | nz::Int::shl(later_259(1_usize, self_256, at_257, ), 12_u32, "std/core/string.nz:76:41")) | nz::Int::shl(later_259(2_usize, self_256, at_257, ), 6_u32, "std/core/string.nz:76:60")) | later_259(3_usize, self_256, at_257, ));
+break 'm1 (((nz::Int::shl((first_3 & 7_u32), 18_u32, "std/core/string.nz:105:14") | nz::Int::shl(later_01(1_usize, self_1, at_2, ), 12_u32, "std/core/string.nz:105:41")) | nz::Int::shl(later_01(2_usize, self_1, at_2, ), 6_u32, "std/core/string.nz:105:60")) | later_01(3_usize, self_1, at_2, ));
 }
 _ => unreachable!()
 } };
-nz::result_unwrap(nz::char_try_from(code_260, ), "std/core/string.nz:77:5")
+nz::result_unwrap(nz::char_try_from(code_4, ), "std/core/string.nz:106:5")
 }
 }
 
-fn string_space_at(mut self_253: &'_ String, mut at_254: usize, ) -> bool {
+fn string_space_at(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> bool {
 {
-let mut first_255: u8 = (*nz::at(&((*self_253).f_utf8), at_254, "std/core/string.nz:82:27"));
-(if (*(&first_255) < *(&128_u8)) { ((*(&first_255) == *(&32_u8)) | ((*(&first_255) >= *(&9_u8)) & (*(&first_255) <= *(&13_u8)))) } else { nz::char_is_whitespace(string_wide_char_at(self_253, at_254, ), ) })
+let mut first_3: u8 = (*nz::at((self_1.bytes().0), at_2, "std/core/string.nz:110:27"));
+(if (*(&first_3) < *(&128_u8)) { Nozomi_Core_String_is_space_01(first_3, ) } else { nz::char_is_whitespace(string_wide_char_at(self_1, at_2, ), ) })
 }
 }
 
-fn string_start_of_last(mut self_250: &'_ String, mut end_251: usize, ) -> usize {
+fn string_start_of_last(mut self_1: nz::Str<'_>, mut end_2: usize, ) -> usize {
 {
-let mut at_252: usize = nz::Num::sub(end_251, 1_usize, "std/core/string.nz:88:18");
-'loop_87: while (*(&((*nz::at(&((*self_250).f_utf8), at_252, "std/core/string.nz:90:22")) & 192_u8)) == *(&128_u8)) {
+let mut at_3: usize = nz::Num::sub(end_2, 1_usize, "std/core/string.nz:116:18");
+'loop1: while (*(&((*nz::at((self_1.bytes().0), at_3, "std/core/string.nz:118:22")) & 192_u8)) == *(&128_u8)) {
 {
-let by_88 = 1_usize;
-match &mut at_252 { place_89 => *place_89 = nz::Num::sub(*place_89, by_88, "std/core/string.nz:91:7") };
+let by2 = 1_usize;
+match &mut at_3 { place3 => *place3 = nz::Num::sub(*place3, by2, "std/core/string.nz:119:7") };
 
 };
 }
-at_252
+at_3
 }
 }
 
-fn string_chars(mut self_245: &'_ String, ) -> Vector<char> {
+fn string_chars(mut self_1: nz::Str<'_>, ) -> Vector<char> {
 {
-let mut chars_246: Vector<char> = vector_with_capacity(string_len(self_245, ), );
-let mut at_247: usize = 0_usize;
-'loop_90: while (*(&at_247) < *(&string_len(self_245, ))) {
+let mut chars_2: Vector<char> = vector_with_capacity(string_len(self_1, ), );
+let mut at_3: usize = 0_usize;
+'loop1: while (*(&at_3) < *(&string_len(self_1, ))) {
 {
-let mut width_248: usize = string_width_at(self_245, at_247, );
-let mut c_249: char = (if (*(&width_248) == *(&1_usize)) { nz::char_from((*nz::inside(&((*self_245).f_utf8), at_247, "std/core/string.nz:101:54")), "std/core/string.nz:101:34") } else { string_wide_char_at(self_245, at_247, ) });
-vector_fill_next((&mut chars_246), c_249, );
-let by_91 = width_248;
-match &mut at_247 { place_92 => *place_92 = nz::Num::add(*place_92, by_91, "std/core/string.nz:104:7") };
+let mut width_4: usize = string_width_at(self_1, at_3, );
+let mut c_5: char = (if (*(&width_4) == *(&1_usize)) { nz::char_from((*nz::inside((self_1.bytes().0), at_3, "std/core/string.nz:129:54")), "std/core/string.nz:129:34") } else { string_wide_char_at(self_1, at_3, ) });
+vector_fill_next((&mut chars_2), c_5, );
+let by2 = width_4;
+match &mut at_3 { place3 => *place3 = nz::Num::add(*place3, by2, "std/core/string.nz:132:7") };
 
 };
 }
-chars_246
+chars_2
 }
 }
 
-fn string_part(mut self_241: &'_ String, mut start_242: usize, mut end_243: usize, ) -> String {
+fn string_part<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, mut start_2: usize, mut end_3: usize, ) -> nz::Str<'r> {
+nz::string_part_of(nz::Str(&*self_1.0), start_2, end_3, )
+}
+
+fn string_trim<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::Str<'r> {
 {
-let mut part_244: String = string_with_capacity(nz::Num::sub(end_243, start_242, "std/core/string.nz:110:39"), );
-{ let a93 = (&((*self_241).f_utf8)); let a94 = start_242; let a95 = end_243; nz::vector_append((&mut (part_244.f_utf8)), a93, a94, a95, "std/core/string.nz:111:5") };
-part_244
+let mut start_2: usize = string_spaces_before(self_1, );
+string_part(self_1, start_2, string_end_of_text(self_1, start_2, ), )
 }
 }
 
-fn string_trim(mut self_239: &'_ String, ) -> String {
+fn string_trim_start<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::Str<'r> {
+string_part(self_1, string_spaces_before(self_1, ), string_len(self_1, ), )
+}
+
+fn string_trim_end<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::Str<'r> {
+string_part(self_1, 0_usize, string_end_of_text(self_1, 0_usize, ), )
+}
+
+fn string_spaces_before(mut self_1: nz::Str<'_>, ) -> usize {
 {
-let mut start_240: usize = string_spaces_before(self_239, );
-string_part(self_239, start_240, string_end_of_text(self_239, start_240, ), )
-}
-}
-
-fn string_trim_start(mut self_238: &'_ String, ) -> String {
-string_part(self_238, string_spaces_before(self_238, ), string_len(self_238, ), )
-}
-
-fn string_trim_end(mut self_237: &'_ String, ) -> String {
-string_part(self_237, 0_usize, string_end_of_text(self_237, 0_usize, ), )
-}
-
-fn string_spaces_before(mut self_235: &'_ String, ) -> usize {
+let mut start_2: usize = 0_usize;
+'loop1: while (*(&start_2) < *(&string_len(self_1, ))) {
 {
-let mut start_236: usize = 0_usize;
-'loop_96: while ((*(&start_236) < *(&string_len(self_235, ))) && string_space_at(self_235, start_236, )) {
-{
-let by_97 = string_width_at(self_235, start_236, );
-match &mut start_236 { place_98 => *place_98 = nz::Num::add(*place_98, by_97, "std/core/string.nz:125:7") };
+(if (*(&(*nz::inside((self_1.bytes().0), start_2, "std/core/string.nz:152:20"))) < *(&128_u8)) { {
+(if (!Nozomi_Core_String_is_space_01((*nz::inside((self_1.bytes().0), start_2, "std/core/string.nz:153:39")), )) { break 'loop1 });
+let by2 = 1_usize;
+match &mut start_2 { place3 => *place3 = nz::Fits::add(*place3, by2, "std/core/string.nz:154:9") };
 
-};
-}
-start_236
-}
-}
-
-fn string_end_of_text(mut self_231: &'_ String, mut start_232: usize, ) -> usize {
-{
-let mut end_233: usize = string_len(self_231, );
-'loop_99: while (*(&start_232) < *(&end_233)) {
-{
-let mut last_234: usize = string_start_of_last(self_231, end_233, );
-(if (!string_space_at(self_231, last_234, )) { break 'loop_99 });
-let new_100 = last_234;
-end_233 = new_100;
-
-};
-}
-end_233
-}
-}
-
-fn string_next_word(mut self_227: &'_ String, mut at_228: usize, ) -> Option<(usize, usize,)> {
-{
-let mut start_229: usize = at_228;
-'loop_101: while ((*(&start_229) < *(&string_len(self_227, ))) && string_space_at(self_227, start_229, )) {
-{
-let by_102 = string_width_at(self_227, start_229, );
-match &mut start_229 { place_103 => *place_103 = nz::Num::add(*place_103, by_102, "std/core/string.nz:145:7") };
-
-};
-}
-(if (*(&start_229) == *(&string_len(self_227, ))) { return <Option<(usize, usize,)>>::None });
-let mut end_230: usize = string_skip_letters(self_227, start_229, );
-'loop_104: while ((*(&end_230) < *(&string_len(self_227, ))) && (!string_space_at(self_227, end_230, ))) {
-{
-let new_105 = string_skip_letters(self_227, nz::Num::add(end_230, string_width_at(self_227, end_230, ), "std/core/string.nz:151:31"), );
-end_230 = new_105;
-
-};
-}
-<Option<(usize, usize,)>>::Some((start_229, end_230, ), )
-}
-}
-
-fn Nozomi_Core_Eight_maybe_space_222(mut bytes_226: u64, ) -> u64 {
-((nz::Num::sub(nz::Fits::mul(72340172838076673_u64, 160_u64, "std/core/eight.nz:17:40"), (bytes_226 & (!nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"))), "std/core/eight.nz:17:39") | bytes_226) & nz::Fits::mul(72340172838076673_u64, 128_u64, "std/core/eight.nz:5:25"))
-}
-
-fn Nozomi_Core_Eight_first_224(mut answer_225: u64, ) -> usize {
-nz::int_from::<usize>(nz::Num::div(nz::trailing_zeros(answer_225, ), 8_u32, "std/core/eight.nz:20:46"), "std/core/eight.nz:20:35")
-}
-
-fn string_skip_letters(mut self_219: &'_ String, mut from_220: usize, ) -> usize {
-{
-let mut at_221: usize = from_220;
-'loop_106: while (*(&nz::Num::add(at_221, 8_usize, "std/core/string.nz:159:11")) <= *(&string_len(self_219, ))) {
-{
-let mut spaces_223: u64 = Nozomi_Core_Eight_maybe_space_222(nz::eight_bytes((&((*self_219).f_utf8)), at_221, ), );
-(if (*(&spaces_223) != *(&0_u64)) { return nz::Num::add(at_221, Nozomi_Core_Eight_first_224(spaces_223, ), "std/core/string.nz:161:14") });
-let by_107 = 8_usize;
-match &mut at_221 { place_108 => *place_108 = nz::Fits::add(*place_108, by_107, "std/core/string.nz:162:7") };
-
-};
-}
-at_221
-}
-}
-
-fn string_words(mut self_214: &'_ String, ) -> Vector<String> {
-{
-let mut words_215: Vector<String> = nz::vector::<String, 0>([]);
-let mut at_216: usize = 0_usize;
-'loop_109: loop {
-{
-let mut let_110 = string_next_word(self_214, at_216, );
-if !(matches!((&let_110), Some(t111))) { {
-break 'loop_109;
-
-} }
-let Some(b112) = let_110 else { unreachable!() };
-let (b113, b114,) = b112;
-let mut start_217 = b113;
-let mut end_218 = b114;
-{ let a115 = string_part(self_214, start_217, end_218, ); vector_push((&mut words_215), a115, ) };
-let new_116 = end_218;
-at_216 = new_116;
-
-};
-}
-words_215
-}
-}
-
-fn string_next_line(mut self_210: &'_ String, mut at_211: usize, mut newline_212: &'_ String, ) -> Option<(usize, usize,)> {
-{
-(if (*(&at_211) == *(&string_len(self_210, ))) { return <Option<(usize, usize,)>>::None });
-let mut let_117 = string_find_from(self_210, at_211, (&(*newline_212)), );
-if !(matches!((&let_117), Some(t118))) { {
-return <Option<(usize, usize,)>>::Some((string_len(self_210, ), string_len(self_210, ), ), );
-
-} }
-let Some(b119) = let_117 else { unreachable!() };
-let mut end_213 = b119;
-(if ((*(&at_211) < *(&end_213)) && (*(&(*nz::at(&((*self_210).f_utf8), nz::Fits::sub(end_213, 1_usize, "std/core/string.nz:182:30"), "std/core/string.nz:182:30"))) == *(&13_u8))) { <Option<(usize, usize,)>>::Some((nz::Fits::sub(end_213, 1_usize, "std/core/string.nz:182:56"), nz::Num::add(end_213, 1_usize, "std/core/string.nz:182:65"), ), ) } else { <Option<(usize, usize,)>>::Some((end_213, nz::Num::add(end_213, 1_usize, "std/core/string.nz:182:90"), ), ) })
-}
-}
-
-fn string_lines(mut self_204: &'_ String, ) -> Vector<String> {
-{
-let mut lines_205: Vector<String> = nz::vector::<String, 0>([]);
-let mut newline_206: String = string_of_char('\n', );
-let mut start_207: usize = 0_usize;
-'loop_120: loop {
-{
-let mut let_121 = string_next_line(self_204, start_207, (&newline_206), );
-if !(matches!((&let_121), Some(t122))) { {
-break 'loop_120;
-
-} }
-let Some(b123) = let_121 else { unreachable!() };
-let (b124, b125,) = b123;
-let mut end_208 = b124;
-let mut after_209 = b125;
-{ let a126 = string_part(self_204, start_207, end_208, ); vector_push((&mut lines_205), a126, ) };
-let new_127 = after_209;
-start_207 = new_127;
-
-};
-}
-lines_205
-}
-}
-
-fn string_same_at(mut self_200: &'_ String, mut at_201: usize, mut text_202: &'_ String, ) -> usize {
-{
-'loop_129: for item_128 in 0_usize..string_len(text_202, ) {
-let mut i_203 = item_128;
-{
-(if (*(&(*nz::at(&((*self_200).f_utf8), nz::Num::add(at_201, i_203, "std/core/string.nz:199:29"), "std/core/string.nz:199:29"))) != *(&(*nz::inside(&((*text_202).f_utf8), i_203, "std/core/string.nz:199:50")))) { return i_203 });
-
-};
-}
-string_len(text_202, )
-}
-}
-
-fn string_has_at(mut self_197: &'_ String, mut at_198: usize, mut text_199: &'_ String, ) -> bool {
-(*(&string_same_at(self_197, at_198, (&(*text_199)), )) == *(&string_len(text_199, )))
-}
-
-fn string_starts_with(mut self_195: &'_ String, mut text_196: &'_ String, ) -> bool {
-((*(&string_len(text_196, )) <= *(&string_len(self_195, ))) && string_has_at(self_195, 0_usize, (&(*text_196)), ))
-}
-
-fn string_ends_with(mut self_193: &'_ String, mut text_194: &'_ String, ) -> bool {
-((*(&string_len(text_194, )) <= *(&string_len(self_193, ))) && string_has_at(self_193, nz::Num::sub(string_len(self_193, ), string_len(text_194, ), "std/core/string.nz:206:75"), (&(*text_194)), ))
-}
-
-fn string_find_from(mut self_180: &'_ String, mut start_181: usize, mut text_182: &'_ String, ) -> Option<usize> {
-{
-(if (*(&nz::Num::add(start_181, string_len(text_182, ), "std/core/string.nz:211:20")) > *(&string_len(self_180, ))) { return <Option<usize>>::None });
-(if string_is_empty(text_182, ) { return <Option<usize>>::Some(start_181, ) });
-let mut let_130 = ((*nz::at(&((*text_182).f_utf8), 0_usize, "std/core/string.nz:213:36")), (*nz::inside(&((*text_182).f_utf8), nz::Num::sub(string_len(text_182, ), 1_usize, "std/core/string.nz:213:50"), "std/core/string.nz:213:50")), );
-let (b131, b132,) = let_130;
-let mut first_183 = b131;
-let mut last_184 = b132;
-let mut let_133 = (nz::Num::sub(string_len(text_182, ), 1_usize, "std/core/string.nz:214:30"), nz::Fits::add(nz::Num::sub(string_len(self_180, ), string_len(text_182, ), "std/core/string.nz:214:44"), 1_usize, "std/core/string.nz:214:44"), );
-let (b134, b135,) = let_133;
-let mut to_last_185 = b134;
-let mut places_186 = b135;
-(if (*(&nz::Fits::add(start_181, 16_usize, "std/core/string.nz:215:50")) > *(&places_186)) { return string_find_in_few(self_180, start_181, places_186, (&(*text_182)), ) });
-let mut at_187: usize = start_181;
-let mut effort_188: usize = 0_usize;
-'loop_136: loop {
-{
-'loop_137: while ((*(&nz::Num::add(at_187, 64_usize, "std/core/string.nz:220:13")) <= *(&places_186)) && (!string_may_start(self_180, at_187, to_last_185, first_183, last_184, ))) {
-{
-let by_138 = 64_usize;
-match &mut at_187 { place_139 => *place_139 = nz::Fits::add(*place_139, by_138, "std/core/string.nz:221:9") };
-
-};
-}
-let new_140 = nz::int_min(at_187, nz::Fits::sub(places_186, 16_usize, "std/core/string.nz:224:19"), );
-at_187 = new_140;
-let mut firsts_189: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>((&((*self_180).f_utf8)), at_187, "std/core/string.nz:225:20"), nz::lanes_all::<u8, 16>(first_183, ), );
-let mut lasts_190: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>((&((*self_180).f_utf8)), nz::Num::add(at_187, to_last_185, "std/core/string.nz:226:41"), "std/core/string.nz:226:19"), nz::lanes_all::<u8, 16>(last_184, ), );
-'loop_142: for item_141 in (nz::lanes_each_place((firsts_189 & lasts_190), )).into_iter() {
-let mut i_191 = item_141;
-{
-let mut same_192: usize = string_same_at(self_180, nz::Num::add(at_187, i_191, "std/core/string.nz:229:33"), (&(*text_182)), );
-(if (*(&same_192) == *(&string_len(text_182, ))) { return <Option<usize>>::Some(nz::Num::add(at_187, i_191, "std/core/string.nz:230:21"), ) });
-let by_143 = same_192;
-match &mut effort_188 { place_144 => *place_144 = nz::Num::add(*place_144, by_143, "std/core/string.nz:231:9") };
-
-};
-}
-(if (*(&nz::Fits::add(at_187, 16_usize, "std/core/string.nz:233:16")) == *(&places_186)) { break 'loop_136 });
-let by_145 = 16_usize;
-match &mut at_187 { place_146 => *place_146 = nz::Fits::add(*place_146, by_145, "std/core/string.nz:234:7") };
-(if (*(&effort_188) > *(&nz::Num::add(nz::Num::sub(at_187, start_181, "std/core/string.nz:235:53"), 1000_usize, "std/core/string.nz:235:53"))) { return string_find_steadily(self_180, at_187, (&(*text_182)), ) });
-
-};
-}
-<Option<usize>>::None
-}
-}
-
-fn string_find_in_few(mut self_175: &'_ String, mut start_176: usize, mut places_177: usize, mut text_178: &'_ String, ) -> Option<usize> {
-{
-(if (*(&nz::Num::add(start_176, 8_usize, "std/core/string.nz:240:51")) <= *(&places_177)) { return string_find_in_some(self_175, start_176, places_177, (&(*text_178)), ) });
-'loop_148: for item_147 in start_176..places_177 {
-let mut at_179 = item_147;
-{
-(if string_has_at(self_175, at_179, (&(*text_178)), ) { return <Option<usize>>::Some(at_179, ) });
-
-};
-}
-<Option<usize>>::None
-}
-}
-
-fn string_find_in_some(mut self_165: &'_ String, mut start_166: usize, mut places_167: usize, mut text_168: &'_ String, ) -> Option<usize> {
-{
-let mut let_149 = ((*nz::at(&((*text_168).f_utf8), 0_usize, "std/core/string.nz:249:36")), (*nz::inside(&((*text_168).f_utf8), nz::Num::sub(string_len(text_168, ), 1_usize, "std/core/string.nz:249:50"), "std/core/string.nz:249:50")), );
-let (b150, b151,) = let_149;
-let mut first_169 = b150;
-let mut last_170 = b151;
-let mut at_171: usize = start_166;
-'loop_152: loop {
-{
-let mut firsts_172: nz::Flags<8> = nz::lanes_equal(nz::lanes_load::<u8, 8>((&((*self_165).f_utf8)), at_171, "std/core/string.nz:253:20"), nz::lanes_all::<u8, 8>(first_169, ), );
-let mut lasts_173: nz::Flags<8> = nz::lanes_equal(nz::lanes_load::<u8, 8>((&((*self_165).f_utf8)), nz::Num::sub(nz::Num::add(at_171, string_len(text_168, ), "std/core/string.nz:254:41"), 1_usize, "std/core/string.nz:254:40"), "std/core/string.nz:254:19"), nz::lanes_all::<u8, 8>(last_170, ), );
-'loop_154: for item_153 in (nz::lanes_each_place((firsts_172 & lasts_173), )).into_iter() {
-let mut i_174 = item_153;
-{
-(if string_has_at(self_165, nz::Num::add(at_171, i_174, "std/core/string.nz:257:45"), (&(*text_168)), ) { return <Option<usize>>::Some(nz::Num::add(at_171, i_174, "std/core/string.nz:257:21"), ) });
-
-};
-}
-(if (*(&nz::Num::add(at_171, 8_usize, "std/core/string.nz:259:22")) == *(&places_167)) { return <Option<usize>>::None });
-let new_155 = nz::Num::sub(places_167, 8_usize, "std/core/string.nz:260:12");
-at_171 = new_155;
-
-};
-}
-<Option<usize>>::None
-}
-}
-
-fn string_may_start(mut self_158: &'_ String, mut at_159: usize, mut to_last_160: usize, mut first_161: u8, mut last_162: u8, ) -> bool {
-{
-let mut firsts_163: nz::Flags<64> = nz::lanes_equal(nz::lanes_load::<u8, 64>((&((*self_158).f_utf8)), at_159, "std/core/string.nz:267:18"), nz::lanes_all::<u8, 64>(first_161, ), );
-let mut lasts_164: nz::Flags<64> = nz::lanes_equal(nz::lanes_load::<u8, 64>((&((*self_158).f_utf8)), nz::Num::add(at_159, to_last_160, "std/core/string.nz:268:39"), "std/core/string.nz:268:17"), nz::lanes_all::<u8, 64>(last_162, ), );
-nz::lanes_any((firsts_163 & lasts_164), )
-}
-}
-
-fn string_find_steadily(mut self_151: &'_ String, mut start_152: usize, mut text_153: &'_ String, ) -> Option<usize> {
-{
-let mut again_154: Vector<usize> = nz::vector([0_usize, ]);
-let mut same_155: usize = 0_usize;
-'loop_157: for item_156 in 1_usize..string_len(text_153, ) {
-let mut i_156 = item_156;
-{
-'loop_158: while ((*(&same_155) > *(&0_usize)) && (*(&(*nz::inside(&((*text_153).f_utf8), i_156, "std/core/string.nz:279:35"))) != *(&(*nz::at(&((*text_153).f_utf8), same_155, "std/core/string.nz:279:51"))))) {
-{
-let new_159 = (*nz::at(&again_154, nz::Fits::sub(same_155, 1_usize, "std/core/string.nz:280:22"), "std/core/string.nz:280:22"));
-same_155 = new_159;
-
-};
-}
-(if (*(&(*nz::inside(&((*text_153).f_utf8), i_156, "std/core/string.nz:282:20"))) == *(&(*nz::at(&((*text_153).f_utf8), same_155, "std/core/string.nz:282:36")))) { {
-let by_160 = 1_usize;
-match &mut same_155 { place_161 => *place_161 = nz::Num::add(*place_161, by_160, "std/core/string.nz:282:47") };
-
-} });
-vector_push((&mut again_154), same_155, )
-};
-}
-let new_162 = 0_usize;
-same_155 = new_162;
-'loop_164: for item_163 in start_152..string_len(self_151, ) {
-let mut at_157 = item_163;
-{
-'loop_165: while ((*(&same_155) > *(&0_usize)) && (*(&(*nz::inside(&((*self_151).f_utf8), at_157, "std/core/string.nz:288:35"))) != *(&(*nz::at(&((*text_153).f_utf8), same_155, "std/core/string.nz:288:52"))))) {
-{
-let new_166 = (*nz::at(&again_154, nz::Fits::sub(same_155, 1_usize, "std/core/string.nz:289:22"), "std/core/string.nz:289:22"));
-same_155 = new_166;
-
-};
-}
-(if (*(&(*nz::inside(&((*self_151).f_utf8), at_157, "std/core/string.nz:291:20"))) == *(&(*nz::at(&((*text_153).f_utf8), same_155, "std/core/string.nz:291:37")))) { {
-let by_167 = 1_usize;
-match &mut same_155 { place_168 => *place_168 = nz::Num::add(*place_168, by_167, "std/core/string.nz:291:48") };
-
-} });
-(if (*(&same_155) == *(&string_len(text_153, ))) { return <Option<usize>>::Some(nz::Num::sub(nz::Fits::add(at_157, 1_usize, "std/core/string.nz:292:20"), same_155, "std/core/string.nz:292:19"), ) });
-
-};
-}
-<Option<usize>>::None
-}
-}
-
-fn string_find(mut self_149: &'_ String, mut text_150: &'_ String, ) -> Option<usize> {
-string_find_from(self_149, 0_usize, (&(*text_150)), )
-}
-
-fn string_get(mut self_144: &'_ String, mut range_145: nz::Range<usize>, ) -> Option<String> {
-{
-let mut let_169 = ((range_145).start, (range_145).end, );
-let (b170, b171,) = let_169;
-let mut start_146 = b170;
-let mut end_147 = b171;
-let mut is_inside_148: bool = ((*(&start_146) <= *(&end_147)) && (*(&end_147) <= *(&string_len(self_144, ))));
-(if ((is_inside_148 && string_is_edge(self_144, start_146, )) && string_is_edge(self_144, end_147, )) { <Option<String>>::Some(string_part(self_144, start_146, end_147, ), ) } else { <Option<String>>::None })
-}
-}
-
-fn string_is_edge(mut self_142: &'_ String, mut at_143: usize, ) -> bool {
-((*(&at_143) == *(&string_len(self_142, ))) || (*(&((*nz::at(&((*self_142).f_utf8), at_143, "std/core/string.nz:304:64")) & 192_u8)) != *(&128_u8)))
-}
-
-fn string_contains(mut self_140: &'_ String, mut text_141: &'_ String, ) -> bool {
-nz::option_is_some((&string_find(self_140, (&(*text_141)), )), )
-}
-
-fn string_places_of(mut self_135: &'_ String, mut text_136: &'_ String, ) -> Vector<usize> {
-{
-let mut places_137: Vector<usize> = nz::vector::<usize, 0>([]);
-let mut start_138: usize = 0_usize;
-'loop_172: while (*(&start_138) <= *(&string_len(self_135, ))) {
-{
-let mut let_173 = string_find_from(self_135, start_138, (&(*text_136)), );
-if !(matches!((&let_173), Some(t174))) { {
-break 'loop_172;
-
-} }
-let Some(b175) = let_173 else { unreachable!() };
-let mut at_139 = b175;
-vector_push((&mut places_137), at_139, );
-let new_176 = nz::Num::add(at_139, string_len(text_136, ), "std/core/string.nz:317:15");
-start_138 = new_176;
-(if string_is_empty(text_136, ) { {
-let by_177 = (if (*(&at_139) < *(&string_len(self_135, ))) { string_width_at(self_135, at_139, ) } else { 1_usize });
-match &mut start_138 { place_178 => *place_178 = nz::Num::add(*place_178, by_177, "std/core/string.nz:318:29") };
+} } else { {
+(if (!nz::char_is_whitespace(string_wide_char_at(self_1, start_2, ), )) { break 'loop1 });
+let by4 = string_width_at(self_1, start_2, );
+match &mut start_2 { place5 => *place5 = nz::Num::add(*place5, by4, "std/core/string.nz:157:9") };
 
 } })
 };
 }
-places_137
+start_2
 }
 }
 
-fn string_split(mut self_130: &'_ String, mut separator_131: &'_ String, ) -> Vector<String> {
-{
-(if (*(&string_len(separator_131, )) == *(&1_usize)) { return string_split_at_byte(self_130, (*nz::at(&((*separator_131).f_utf8), 0_usize, "std/core/string.nz:323:46")), ) });
-let mut parts_132: Vector<String> = nz::vector::<String, 0>([]);
-let mut start_133: usize = 0_usize;
-'loop_180: for item_179 in (string_places_of(self_130, (&(*separator_131)), )).into_iter() {
-let mut at_134 = item_179;
-{
-{ let a181 = string_part(self_130, start_133, at_134, ); vector_push((&mut parts_132), a181, ) };
-let new_182 = nz::Num::add(at_134, string_len(separator_131, ), "std/core/string.nz:329:15");
-start_133 = new_182;
-
-};
-}
-{ let a183 = string_part(self_130, start_133, string_len(self_130, ), ); vector_push((&mut parts_132), a183, ) };
-parts_132
-}
+fn Nozomi_Core_String_is_space_01(mut byte_1: u8, ) -> bool {
+((*(&byte_1) == *(&32_u8)) | ((*(&byte_1) >= *(&9_u8)) & (*(&byte_1) <= *(&13_u8))))
 }
 
-fn string_split_at_byte(mut self_122: &'_ String, mut byte_123: u8, ) -> Vector<String> {
+fn string_end_of_text(mut self_1: nz::Str<'_>, mut start_2: usize, ) -> usize {
 {
-let mut parts_124: Vector<String> = vector_with_capacity(nz::int_min(nz::Fits::add(string_len(self_122, ), 1_usize, "std/core/string.nz:338:57"), 8_usize, ), );
-let mut start_125: usize = 0_usize;
-let mut at_126: usize = 0_usize;
-'loop_184: while (*(&nz::Fits::add(at_126, 16_usize, "std/core/string.nz:342:11")) <= *(&string_len(self_122, ))) {
+let mut end_3: usize = string_len(self_1, );
+'loop1: while (*(&start_2) < *(&end_3)) {
 {
-let mut cuts_127: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>((&((*self_122).f_utf8)), at_126, "std/core/string.nz:343:18"), nz::lanes_all::<u8, 16>(byte_123, ), );
-'loop_186: for item_185 in (nz::lanes_each_place(cuts_127, )).into_iter() {
-let mut i_128 = item_185;
-{
-{ let a187 = string_part(self_122, start_125, nz::Num::add(at_126, i_128, "std/core/string.nz:346:37"), ); vector_push((&mut parts_124), a187, ) };
-let new_188 = nz::Num::add(nz::Num::add(at_126, i_128, "std/core/string.nz:347:17"), 1_usize, "std/core/string.nz:347:17");
-start_125 = new_188;
+(if (*(&(*nz::at((self_1.bytes().0), nz::Fits::sub(end_3, 1_usize, "std/core/string.nz:166:20"), "std/core/string.nz:166:20"))) < *(&128_u8)) { {
+(if (!Nozomi_Core_String_is_space_01((*nz::at((self_1.bytes().0), nz::Fits::sub(end_3, 1_usize, "std/core/string.nz:167:39"), "std/core/string.nz:167:39")), )) { break 'loop1 });
+let by2 = 1_usize;
+match &mut end_3 { place3 => *place3 = nz::Fits::sub(*place3, by2, "std/core/string.nz:168:9") };
 
-};
-}
-let by_189 = 16_usize;
-match &mut at_126 { place_190 => *place_190 = nz::Fits::add(*place_190, by_189, "std/core/string.nz:349:7") };
-'loop_191: while (((*(&at_126) >= *(&nz::Num::add(start_125, 64_usize, "std/core/string.nz:351:19"))) && (*(&nz::Fits::add(at_126, 64_usize, "std/core/string.nz:351:33")) <= *(&string_len(self_122, )))) && (!nz::lanes_any(nz::lanes_equal(nz::lanes_load::<u8, 64>((&((*self_122).f_utf8)), at_126, "std/core/string.nz:351:58"), nz::lanes_all::<u8, 64>(byte_123, ), ), ))) {
-{
-let by_192 = 64_usize;
-match &mut at_126 { place_193 => *place_193 = nz::Fits::add(*place_193, by_192, "std/core/string.nz:352:9") };
-
-};
-}
-
-};
-}
-'loop_195: for item_194 in at_126..string_len(self_122, ) {
-let mut end_129 = item_194;
-{
-(if (*(&(*nz::inside(&((*self_122).f_utf8), end_129, "std/core/string.nz:355:20"))) == *(&byte_123)) { {
-{ let a196 = string_part(self_122, start_125, end_129, ); vector_push((&mut parts_124), a196, ) };
-let new_197 = nz::Fits::add(end_129, 1_usize, "std/core/string.nz:357:17");
-start_125 = new_197;
+} } else { {
+let mut last_4: usize = string_start_of_last(self_1, end_3, );
+(if (!nz::char_is_whitespace(string_wide_char_at(self_1, last_4, ), )) { break 'loop1 });
+let new4 = last_4;
+end_3 = new4;
 
 } })
 };
 }
-{ let a198 = string_part(self_122, start_125, string_len(self_122, ), ); vector_push((&mut parts_124), a198, ) };
-parts_124
+end_3
 }
 }
 
-fn string_replace(mut self_116: &'_ String, mut old_117: &'_ String, mut new_118: &'_ String, ) -> String {
+fn string_next_word(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> Option<(usize, usize,)> {
 {
-let mut all_119: String = string_with_capacity(string_len(self_116, ), );
-let mut start_120: usize = 0_usize;
-'loop_200: for item_199 in (string_places_of(self_116, (&(*old_117)), )).into_iter() {
-let mut at_121 = item_199;
+let mut start_3: usize = at_2;
+'loop1: while ((*(&start_3) < *(&string_len(self_1, ))) && string_space_at(self_1, start_3, )) {
 {
-{ let a201 = (&(*self_116)); let a202 = start_120; let a203 = at_121; string_push_part((&mut all_119), a201, a202, a203, ) };
-{ let a204 = (&(*new_118)); string_push_str((&mut all_119), a204, ) };
-let new_205 = nz::Num::add(at_121, string_len(old_117, ), "std/core/string.nz:369:15");
-start_120 = new_205;
+let by2 = string_width_at(self_1, start_3, );
+match &mut start_3 { place3 => *place3 = nz::Num::add(*place3, by2, "std/core/string.nz:181:7") };
 
 };
 }
-{ let a206 = (&(*self_116)); let a207 = start_120; let a208 = string_len(self_116, ); string_push_part((&mut all_119), a206, a207, a208, ) };
-all_119
-}
-}
+(if (*(&start_3) == *(&string_len(self_1, ))) { return <Option<(usize, usize,)>>::None });
+let mut end_4: usize = string_skip_letters(self_1, start_3, );
+'loop4: while ((*(&end_4) < *(&string_len(self_1, ))) && (!string_space_at(self_1, end_4, ))) {
+{
+let new5 = string_skip_letters(self_1, nz::Num::add(end_4, string_width_at(self_1, end_4, ), "std/core/string.nz:187:31"), );
+end_4 = new5;
 
-fn string_push_part(mut self_111: &'_ mut String, mut text_112: &'_ String, mut start_113: usize, mut end_114: usize, ) -> () {
-{
-let mut size_115: usize = nz::Num::sub(end_114, start_113, "std/core/string.nz:375:16");
-(if (*(&nz::Num::add(string_len((&(*self_111)), ), size_115, "std/core/string.nz:376:8")) > *(&vector_capacity((&((*self_111).f_utf8)), ))) { string_grow((&mut (*self_111)), size_115, ) });
-{ let a209 = (&((*text_112).f_utf8)); let a210 = start_113; let a211 = end_114; nz::vector_append((&mut ((*self_111).f_utf8)), a209, a210, a211, "std/core/string.nz:377:5") }
-}
-}
-
-fn string_repeat(mut self_107: &'_ String, mut count_108: usize, ) -> String {
-{
-let mut size_109: usize = nz::Num::mul(string_len(self_107, ), count_108, "std/core/string.nz:380:16");
-let mut all_110: String = string_with_capacity(size_109, );
-(if (*(&count_108) > *(&0_usize)) { { let a212 = (&(*self_107)); string_push_str((&mut all_110), a212, ) } });
-'loop_213: while (*(&string_len((&all_110), )) < *(&size_109)) {
-{
-{ let a214 = nz::int_min(string_len((&all_110), ), nz::Num::sub(size_109, string_len((&all_110), ), "std/core/string.nz:385:40"), ); vector_append_own((&mut (all_110.f_utf8)), a214, ) }
 };
 }
-all_110
+<Option<(usize, usize,)>>::Some((start_3, end_4, ), )
 }
 }
 
-fn string_clone(mut self_106: &'_ String, ) -> String {
-string_part(self_106, 0_usize, string_len(self_106, ), )
+fn Nozomi_Core_Eight_maybe_space_01(mut bytes_1: u64, ) -> u64 {
+((nz::Num::sub(11574427654092267680_u64, (bytes_1 & (!9259542123273814144_u64)), "std/core/eight.nz:18:39") | bytes_1) & 9259542123273814144_u64)
 }
 
-fn string_drop(mut self_105: &'_ mut String, ) -> () {
-vector_forget_items((&mut ((*self_105).f_utf8)), )
+fn Nozomi_Core_Eight_first_01(mut answer_1: u64, ) -> usize {
+nz::int_from::<usize>(nz::Num::div(nz::trailing_zeros(answer_1, ), 8_u32, "std/core/eight.nz:21:46"), "std/core/eight.nz:21:35")
+}
+
+fn string_skip_letters(mut self_1: nz::Str<'_>, mut from_2: usize, ) -> usize {
+{
+let mut at_3: usize = from_2;
+'loop1: while (*(&nz::Num::add(at_3, 8_usize, "std/core/string.nz:195:11")) <= *(&string_len(self_1, ))) {
+{
+let mut spaces_4: u64 = Nozomi_Core_Eight_maybe_space_01(nz::eight_bytes(self_1.bytes(), at_3, ), );
+(if (*(&spaces_4) != *(&0_u64)) { return nz::Num::add(at_3, Nozomi_Core_Eight_first_01(spaces_4, ), "std/core/string.nz:197:14") });
+let by2 = 8_usize;
+match &mut at_3 { place3 => *place3 = nz::Fits::add(*place3, by2, "std/core/string.nz:198:7") };
+
+};
+}
+at_3
+}
+}
+
+fn string_words<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::Borrows<nz::Str<'r>, nz::Str<'static>> {
+{
+let mut words_2: nz::Borrows<nz::Str<'_>, nz::Str<'static>> = nz::borrows::<_, nz::Str<'static>>(nz::vector::<nz::Str<'_>, 0>([]));
+let mut at_3: usize = 0_usize;
+'loop1: loop {
+{
+let mut let2 = string_next_word(self_1, at_3, );
+if !(matches!((&let2), Some(t3))) { {
+break 'loop1;
+
+} }
+let Some(b4) = let2 else { unreachable!() };
+let (b5, b6,) = b4;
+let mut start_4 = b5;
+let mut end_5 = b6;
+{ let a7 = string_part(self_1, start_4, end_5, ); vector_push((&mut words_2), a7, ) };
+let new8 = end_5;
+at_3 = new8;
+
+};
+}
+words_2
+}
+}
+
+fn string_next_line(mut self_1: nz::Str<'_>, mut at_2: usize, mut newline_3: nz::Str<'_>, ) -> Option<(usize, usize,)> {
+{
+(if (*(&at_2) == *(&string_len(self_1, ))) { return <Option<(usize, usize,)>>::None });
+let mut let1 = string_find_from(self_1, at_2, nz::Str(&*newline_3.0), );
+if !(matches!((&let1), Some(t2))) { {
+return <Option<(usize, usize,)>>::Some((string_len(self_1, ), string_len(self_1, ), ), );
+
+} }
+let Some(b3) = let1 else { unreachable!() };
+let mut end_4 = b3;
+(if ((*(&at_2) < *(&end_4)) && (*(&(*nz::at((self_1.bytes().0), nz::Fits::sub(end_4, 1_usize, "std/core/string.nz:218:30"), "std/core/string.nz:218:30"))) == *(&13_u8))) { <Option<(usize, usize,)>>::Some((nz::Fits::sub(end_4, 1_usize, "std/core/string.nz:218:56"), nz::Num::add(end_4, 1_usize, "std/core/string.nz:218:65"), ), ) } else { <Option<(usize, usize,)>>::Some((end_4, nz::Num::add(end_4, 1_usize, "std/core/string.nz:218:90"), ), ) })
+}
+}
+
+fn string_lines<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, ) -> nz::Borrows<nz::Str<'r>, nz::Str<'static>> {
+{
+let mut lines_2: nz::Borrows<nz::Str<'_>, nz::Str<'static>> = nz::borrows::<_, nz::Str<'static>>(nz::vector::<nz::Str<'_>, 0>([]));
+let mut newline_3: String = string_of_char('\n', );
+let mut start_4: usize = 0_usize;
+'loop1: loop {
+{
+let mut let2 = string_next_line(self_1, start_4, nz::lend(&newline_3), );
+if !(matches!((&let2), Some(t3))) { {
+break 'loop1;
+
+} }
+let Some(b4) = let2 else { unreachable!() };
+let (b5, b6,) = b4;
+let mut end_5 = b5;
+let mut after_6 = b6;
+{ let a7 = string_part(self_1, start_4, end_5, ); vector_push((&mut lines_2), a7, ) };
+let new8 = after_6;
+start_4 = new8;
+
+};
+}
+lines_2
+}
+}
+
+fn string_same_at(mut self_1: nz::Str<'_>, mut at_2: usize, mut text_3: nz::Str<'_>, ) -> usize {
+{
+'loop2: for item1 in 0_usize..string_len(text_3, ) {
+let mut i_4 = item1;
+{
+(if (*(&(*nz::at((self_1.bytes().0), nz::Num::add(at_2, i_4, "std/core/string.nz:235:29"), "std/core/string.nz:235:29"))) != *(&(*nz::inside((text_3.bytes().0), i_4, "std/core/string.nz:235:50")))) { return i_4 });
+
+};
+}
+string_len(text_3, )
+}
+}
+
+fn string_has_at(mut self_1: nz::Str<'_>, mut at_2: usize, mut text_3: nz::Str<'_>, ) -> bool {
+(*(&string_same_at(self_1, at_2, nz::Str(&*text_3.0), )) == *(&string_len(text_3, )))
+}
+
+fn string_starts_with(mut self_1: nz::Str<'_>, mut text_2: nz::Str<'_>, ) -> bool {
+((*(&string_len(text_2, )) <= *(&string_len(self_1, ))) && string_has_at(self_1, 0_usize, nz::Str(&*text_2.0), ))
+}
+
+fn string_ends_with(mut self_1: nz::Str<'_>, mut text_2: nz::Str<'_>, ) -> bool {
+((*(&string_len(text_2, )) <= *(&string_len(self_1, ))) && string_has_at(self_1, nz::Fits::sub(string_len(self_1, ), string_len(text_2, ), "std/core/string.nz:242:75"), nz::Str(&*text_2.0), ))
+}
+
+fn string_search_from(mut self_1: nz::Str<'_>, mut start_2: usize, mut text_3: nz::Str<'_>, ) -> Option<usize> {
+{
+(if (*(&start_2) > *(&string_len(self_1, ))) { <Option<usize>>::None } else { string_find_from(self_1, start_2, nz::Str(&*text_3.0), ) })
+}
+}
+
+fn string_find_from(mut self_1: nz::Str<'_>, mut start_2: usize, mut text_3: nz::Str<'_>, ) -> Option<usize> {
+{
+(if (*(&nz::Num::add(start_2, string_len(text_3, ), "std/core/string.nz:251:20")) > *(&string_len(self_1, ))) { return <Option<usize>>::None });
+(if string_is_empty(text_3, ) { return <Option<usize>>::Some(start_2, ) });
+let mut let1 = ((*nz::inside((text_3.bytes().0), 0_usize, "std/core/string.nz:253:36")), (*nz::inside((text_3.bytes().0), nz::Fits::sub(string_len(text_3, ), 1_usize, "std/core/string.nz:253:50"), "std/core/string.nz:253:50")), );
+let (b2, b3,) = let1;
+let mut first_4 = b2;
+let mut last_5 = b3;
+let mut let4 = (nz::Fits::sub(string_len(text_3, ), 1_usize, "std/core/string.nz:254:30"), nz::Fits::add(nz::Fits::sub(string_len(self_1, ), string_len(text_3, ), "std/core/string.nz:254:44"), 1_usize, "std/core/string.nz:254:44"), );
+let (b5, b6,) = let4;
+let mut to_last_6 = b5;
+let mut places_7 = b6;
+(if (*(&nz::Fits::add(start_2, 16_usize, "std/core/string.nz:255:50")) > *(&places_7)) { return string_find_in_few(self_1, start_2, places_7, nz::Str(&*text_3.0), ) });
+(if (*(&nz::Fits::add(start_2, 32_usize, "std/core/string.nz:256:51")) >= *(&places_7)) { return string_find_in_more(self_1, start_2, places_7, nz::Str(&*text_3.0), ) });
+let mut at_8: usize = start_2;
+let mut effort_9: usize = 0_usize;
+'loop7: loop {
+{
+'loop8: while ((*(&nz::Num::add(at_8, 64_usize, "std/core/string.nz:261:13")) <= *(&places_7)) && (!string_may_start(self_1, at_8, to_last_6, first_4, last_5, ))) {
+{
+let by9 = 64_usize;
+match &mut at_8 { place10 => *place10 = nz::Fits::add(*place10, by9, "std/core/string.nz:262:9") };
+
+};
+}
+let new11 = nz::int_min(at_8, nz::Fits::sub(places_7, 16_usize, "std/core/string.nz:265:19"), );
+at_8 = new11;
+let mut firsts_10: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>(self_1.bytes(), at_8, "std/core/string.nz:266:20"), nz::lanes_all::<u8, 16>(first_4, ), );
+let mut lasts_11: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>(self_1.bytes(), nz::Num::add(at_8, to_last_6, "std/core/string.nz:267:41"), "std/core/string.nz:267:19"), nz::lanes_all::<u8, 16>(last_5, ), );
+'loop13: for item12 in (nz::lanes_each_place((firsts_10 & lasts_11), )).into_iter() {
+let mut i_12 = item12;
+{
+let mut same_13: usize = string_same_at(self_1, nz::Num::add(at_8, i_12, "std/core/string.nz:270:33"), nz::Str(&*text_3.0), );
+(if (*(&same_13) == *(&string_len(text_3, ))) { return <Option<usize>>::Some(nz::Num::add(at_8, i_12, "std/core/string.nz:271:21"), ) });
+let by14 = same_13;
+match &mut effort_9 { place15 => *place15 = nz::Num::add(*place15, by14, "std/core/string.nz:272:9") };
+
+};
+}
+(if (*(&nz::Fits::add(at_8, 16_usize, "std/core/string.nz:274:16")) == *(&places_7)) { break 'loop7 });
+let by16 = 16_usize;
+match &mut at_8 { place17 => *place17 = nz::Fits::add(*place17, by16, "std/core/string.nz:275:7") };
+(if (*(&effort_9) > *(&nz::Num::add(nz::Num::sub(at_8, start_2, "std/core/string.nz:276:53"), 1000_usize, "std/core/string.nz:276:53"))) { return string_find_steadily(self_1, at_8, nz::Str(&*text_3.0), ) });
+
+};
+}
+<Option<usize>>::None
+}
+}
+
+fn string_find_in_few(mut self_1: nz::Str<'_>, mut start_2: usize, mut places_3: usize, mut text_4: nz::Str<'_>, ) -> Option<usize> {
+{
+(if (*(&nz::Num::add(start_2, 8_usize, "std/core/string.nz:281:51")) <= *(&places_3)) { return string_find_in_some(self_1, start_2, places_3, nz::Str(&*text_4.0), ) });
+'loop2: for item1 in start_2..places_3 {
+let mut at_5 = item1;
+{
+(if string_has_at(self_1, at_5, nz::Str(&*text_4.0), ) { return <Option<usize>>::Some(at_5, ) });
+
+};
+}
+<Option<usize>>::None
+}
+}
+
+fn string_find_in_some(mut self_1: nz::Str<'_>, mut start_2: usize, mut places_3: usize, mut text_4: nz::Str<'_>, ) -> Option<usize> {
+{
+let mut let1 = ((*nz::at((text_4.bytes().0), 0_usize, "std/core/string.nz:290:36")), (*nz::inside((text_4.bytes().0), nz::Num::sub(string_len(text_4, ), 1_usize, "std/core/string.nz:290:50"), "std/core/string.nz:290:50")), );
+let (b2, b3,) = let1;
+let mut first_5 = b2;
+let mut last_6 = b3;
+let mut at_7: usize = start_2;
+'loop4: loop {
+{
+let mut firsts_8: nz::Flags<8> = nz::lanes_equal(nz::lanes_load::<u8, 8>(self_1.bytes(), at_7, "std/core/string.nz:294:20"), nz::lanes_all::<u8, 8>(first_5, ), );
+let mut lasts_9: nz::Flags<8> = nz::lanes_equal(nz::lanes_load::<u8, 8>(self_1.bytes(), nz::Num::sub(nz::Num::add(at_7, string_len(text_4, ), "std/core/string.nz:295:41"), 1_usize, "std/core/string.nz:295:40"), "std/core/string.nz:295:19"), nz::lanes_all::<u8, 8>(last_6, ), );
+'loop6: for item5 in (nz::lanes_each_place((firsts_8 & lasts_9), )).into_iter() {
+let mut i_10 = item5;
+{
+(if string_has_at(self_1, nz::Num::add(at_7, i_10, "std/core/string.nz:298:45"), nz::Str(&*text_4.0), ) { return <Option<usize>>::Some(nz::Num::add(at_7, i_10, "std/core/string.nz:298:21"), ) });
+
+};
+}
+(if (*(&nz::Num::add(at_7, 8_usize, "std/core/string.nz:300:22")) == *(&places_3)) { return <Option<usize>>::None });
+let new7 = nz::Num::sub(places_3, 8_usize, "std/core/string.nz:301:12");
+at_7 = new7;
+
+};
+}
+<Option<usize>>::None
+}
+}
+
+fn string_find_in_more(mut self_1: nz::Str<'_>, mut start_2: usize, mut places_3: usize, mut text_4: nz::Str<'_>, ) -> Option<usize> {
+{
+let mut let1 = ((*nz::at((text_4.bytes().0), 0_usize, "std/core/string.nz:307:36")), (*nz::inside((text_4.bytes().0), nz::Num::sub(string_len(text_4, ), 1_usize, "std/core/string.nz:307:50"), "std/core/string.nz:307:50")), );
+let (b2, b3,) = let1;
+let mut first_5 = b2;
+let mut last_6 = b3;
+let mut at_7: usize = start_2;
+'loop4: loop {
+{
+let mut firsts_8: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>(self_1.bytes(), at_7, "std/core/string.nz:311:20"), nz::lanes_all::<u8, 16>(first_5, ), );
+let mut lasts_9: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>(self_1.bytes(), nz::Num::sub(nz::Num::add(at_7, string_len(text_4, ), "std/core/string.nz:312:42"), 1_usize, "std/core/string.nz:312:41"), "std/core/string.nz:312:19"), nz::lanes_all::<u8, 16>(last_6, ), );
+'loop6: for item5 in (nz::lanes_each_place((firsts_8 & lasts_9), )).into_iter() {
+let mut i_10 = item5;
+{
+(if string_has_at(self_1, nz::Num::add(at_7, i_10, "std/core/string.nz:315:45"), nz::Str(&*text_4.0), ) { return <Option<usize>>::Some(nz::Num::add(at_7, i_10, "std/core/string.nz:315:21"), ) });
+
+};
+}
+(if (*(&nz::Num::add(at_7, 16_usize, "std/core/string.nz:317:22")) == *(&places_3)) { return <Option<usize>>::None });
+let new7 = nz::Num::sub(places_3, 16_usize, "std/core/string.nz:318:12");
+at_7 = new7;
+
+};
+}
+<Option<usize>>::None
+}
+}
+
+fn string_may_start(mut self_1: nz::Str<'_>, mut at_2: usize, mut to_last_3: usize, mut first_4: u8, mut last_5: u8, ) -> bool {
+{
+let mut firsts_6: nz::Flags<64> = nz::lanes_equal(nz::lanes_load::<u8, 64>(self_1.bytes(), at_2, "std/core/string.nz:325:18"), nz::lanes_all::<u8, 64>(first_4, ), );
+let mut lasts_7: nz::Flags<64> = nz::lanes_equal(nz::lanes_load::<u8, 64>(self_1.bytes(), nz::Num::add(at_2, to_last_3, "std/core/string.nz:326:39"), "std/core/string.nz:326:17"), nz::lanes_all::<u8, 64>(last_5, ), );
+nz::lanes_any((firsts_6 & lasts_7), )
+}
+}
+
+fn string_find_steadily(mut self_1: nz::Str<'_>, mut start_2: usize, mut text_3: nz::Str<'_>, ) -> Option<usize> {
+{
+let mut again_4: Vector<usize> = nz::vector([0_usize, ]);
+let mut same_5: usize = 0_usize;
+'loop2: for item1 in 1_usize..string_len(text_3, ) {
+let mut i_6 = item1;
+{
+'loop3: while ((*(&same_5) > *(&0_usize)) && (*(&(*nz::inside((text_3.bytes().0), i_6, "std/core/string.nz:337:35"))) != *(&(*nz::at((text_3.bytes().0), same_5, "std/core/string.nz:337:51"))))) {
+{
+let new4 = (*nz::at(&again_4, nz::Fits::sub(same_5, 1_usize, "std/core/string.nz:338:22"), "std/core/string.nz:338:22"));
+same_5 = new4;
+
+};
+}
+(if (*(&(*nz::inside((text_3.bytes().0), i_6, "std/core/string.nz:340:20"))) == *(&(*nz::at((text_3.bytes().0), same_5, "std/core/string.nz:340:36")))) { {
+let by5 = 1_usize;
+match &mut same_5 { place6 => *place6 = nz::Num::add(*place6, by5, "std/core/string.nz:340:47") };
+
+} });
+vector_push((&mut again_4), same_5, )
+};
+}
+let new7 = 0_usize;
+same_5 = new7;
+'loop9: for item8 in start_2..string_len(self_1, ) {
+let mut at_7 = item8;
+{
+'loop10: while ((*(&same_5) > *(&0_usize)) && (*(&(*nz::inside((self_1.bytes().0), at_7, "std/core/string.nz:346:35"))) != *(&(*nz::at((text_3.bytes().0), same_5, "std/core/string.nz:346:52"))))) {
+{
+let new11 = (*nz::at(&again_4, nz::Fits::sub(same_5, 1_usize, "std/core/string.nz:347:22"), "std/core/string.nz:347:22"));
+same_5 = new11;
+
+};
+}
+(if (*(&(*nz::inside((self_1.bytes().0), at_7, "std/core/string.nz:349:20"))) == *(&(*nz::at((text_3.bytes().0), same_5, "std/core/string.nz:349:37")))) { {
+let by12 = 1_usize;
+match &mut same_5 { place13 => *place13 = nz::Num::add(*place13, by12, "std/core/string.nz:349:48") };
+
+} });
+(if (*(&same_5) == *(&string_len(text_3, ))) { return <Option<usize>>::Some(nz::Num::sub(nz::Fits::add(at_7, 1_usize, "std/core/string.nz:350:20"), same_5, "std/core/string.nz:350:19"), ) });
+
+};
+}
+<Option<usize>>::None
+}
+}
+
+fn string_find(mut self_1: nz::Str<'_>, mut text_2: nz::Str<'_>, ) -> Option<usize> {
+string_find_from(self_1, 0_usize, nz::Str(&*text_2.0), )
+}
+
+fn string_get<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, mut range_2: nz::Range<usize>, ) -> Option<nz::Str<'r>> {
+{
+let mut let1 = ((range_2).start, (range_2).end, );
+let (b2, b3,) = let1;
+let mut start_3 = b2;
+let mut end_4 = b3;
+let mut is_inside_5: bool = ((*(&start_3) <= *(&end_4)) && (*(&end_4) <= *(&string_len(self_1, ))));
+(if ((is_inside_5 && string_is_edge(self_1, start_3, )) && string_is_edge(self_1, end_4, )) { <Option<nz::Str<'_>>>::Some(string_part(self_1, start_3, end_4, ), ) } else { <Option<nz::Str<'_>>>::None })
+}
+}
+
+fn string_is_edge(mut self_1: nz::Str<'_>, mut at_2: usize, ) -> bool {
+((*(&at_2) == *(&string_len(self_1, ))) || (*(&((*nz::at((self_1.bytes().0), at_2, "std/core/string.nz:362:64")) & 192_u8)) != *(&128_u8)))
+}
+
+fn string_contains(mut self_1: nz::Str<'_>, mut text_2: nz::Str<'_>, ) -> bool {
+nz::option_is_some((&string_find(self_1, nz::Str(&*text_2.0), )), )
+}
+
+fn string_places_of(mut self_1: nz::Str<'_>, mut text_2: nz::Str<'_>, ) -> Vector<usize> {
+{
+let mut places_3: Vector<usize> = nz::vector::<usize, 0>([]);
+let mut start_4: usize = 0_usize;
+'loop1: while (*(&start_4) <= *(&string_len(self_1, ))) {
+{
+let mut let2 = string_find_from(self_1, start_4, nz::Str(&*text_2.0), );
+if !(matches!((&let2), Some(t3))) { {
+break 'loop1;
+
+} }
+let Some(b4) = let2 else { unreachable!() };
+let mut at_5 = b4;
+vector_push((&mut places_3), at_5, );
+let new5 = nz::Num::add(at_5, string_len(text_2, ), "std/core/string.nz:375:15");
+start_4 = new5;
+(if string_is_empty(text_2, ) { {
+let by6 = (if (*(&at_5) < *(&string_len(self_1, ))) { string_width_at(self_1, at_5, ) } else { 1_usize });
+match &mut start_4 { place7 => *place7 = nz::Num::add(*place7, by6, "std/core/string.nz:376:29") };
+
+} })
+};
+}
+places_3
+}
+}
+
+fn string_split<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, mut separator_2: nz::Str<'_>, ) -> nz::Borrows<nz::Str<'r>, nz::Str<'static>> {
+{
+(if (*(&string_len(separator_2, )) == *(&1_usize)) { return nz::borrows::<_, nz::Str<'static>>(string_split_at_byte(self_1, (*nz::inside((separator_2.bytes().0), 0_usize, "std/core/string.nz:381:46")), )) });
+let mut parts_3: nz::Borrows<nz::Str<'_>, nz::Str<'static>> = nz::borrows::<_, nz::Str<'static>>(nz::vector::<nz::Str<'_>, 0>([]));
+let mut start_4: usize = 0_usize;
+'loop2: for item1 in (string_places_of(self_1, nz::Str(&*separator_2.0), )).into_iter() {
+let mut at_5 = item1;
+{
+{ let a3 = string_part(self_1, start_4, at_5, ); vector_push((&mut parts_3), a3, ) };
+let new4 = nz::Num::add(at_5, string_len(separator_2, ), "std/core/string.nz:387:15");
+start_4 = new4;
+
+};
+}
+{ let a5 = string_part(self_1, start_4, string_len(self_1, ), ); vector_push((&mut parts_3), a5, ) };
+parts_3
+}
+}
+
+fn string_split_at_byte<'p0: 'r, 'in0: 'r, 'r>(mut self_1: nz::Str<'p0>, mut byte_2: u8, ) -> nz::Borrows<nz::Str<'r>, nz::Str<'static>> {
+{
+let mut parts_3: nz::Borrows<nz::Str<'_>, nz::Str<'static>> = nz::borrows::<_, nz::Str<'static>>(vector_with_capacity(nz::int_min(nz::Fits::add(string_len(self_1, ), 1_usize, "std/core/string.nz:396:58"), 8_usize, ), ));
+let mut start_4: usize = 0_usize;
+let mut at_5: usize = 0_usize;
+'loop1: while (*(&nz::Fits::add(at_5, 16_usize, "std/core/string.nz:400:11")) <= *(&string_len(self_1, ))) {
+{
+let mut cuts_6: nz::Flags<16> = nz::lanes_equal(nz::lanes_load::<u8, 16>(self_1.bytes(), at_5, "std/core/string.nz:401:18"), nz::lanes_all::<u8, 16>(byte_2, ), );
+'loop3: for item2 in (nz::lanes_each_place(cuts_6, )).into_iter() {
+let mut i_7 = item2;
+{
+{ let a4 = string_part(self_1, start_4, nz::Num::add(at_5, i_7, "std/core/string.nz:404:37"), ); vector_push((&mut parts_3), a4, ) };
+let new5 = nz::Num::add(nz::Num::add(at_5, i_7, "std/core/string.nz:405:17"), 1_usize, "std/core/string.nz:405:17");
+start_4 = new5;
+
+};
+}
+let by6 = 16_usize;
+match &mut at_5 { place7 => *place7 = nz::Fits::add(*place7, by6, "std/core/string.nz:407:7") };
+'loop8: while (((*(&at_5) >= *(&nz::Num::add(start_4, 64_usize, "std/core/string.nz:409:19"))) && (*(&nz::Fits::add(at_5, 64_usize, "std/core/string.nz:409:33")) <= *(&string_len(self_1, )))) && (!nz::lanes_any(nz::lanes_equal(nz::lanes_load::<u8, 64>(self_1.bytes(), at_5, "std/core/string.nz:409:58"), nz::lanes_all::<u8, 64>(byte_2, ), ), ))) {
+{
+let by9 = 64_usize;
+match &mut at_5 { place10 => *place10 = nz::Fits::add(*place10, by9, "std/core/string.nz:410:9") };
+
+};
+}
+
+};
+}
+'loop12: for item11 in at_5..string_len(self_1, ) {
+let mut end_8 = item11;
+{
+(if (*(&(*nz::inside((self_1.bytes().0), end_8, "std/core/string.nz:413:20"))) == *(&byte_2)) { {
+{ let a13 = string_part(self_1, start_4, end_8, ); vector_push((&mut parts_3), a13, ) };
+let new14 = nz::Fits::add(end_8, 1_usize, "std/core/string.nz:415:17");
+start_4 = new14;
+
+} })
+};
+}
+{ let a15 = string_part(self_1, start_4, string_len(self_1, ), ); vector_push((&mut parts_3), a15, ) };
+parts_3
+}
+}
+
+fn string_replace(mut self_1: nz::Str<'_>, mut old_2: nz::Str<'_>, mut new_3: nz::Str<'_>, ) -> String {
+{
+let mut all_4: String = string_with_capacity(string_len(self_1, ), );
+let mut start_5: usize = 0_usize;
+'loop2: for item1 in (string_places_of(self_1, nz::Str(&*old_2.0), )).into_iter() {
+let mut at_6 = item1;
+{
+{ let a3 = nz::Str(&*self_1.0); let a4 = start_5; let a5 = at_6; string_push_part((&mut all_4), a3, a4, a5, ) };
+{ let a6 = nz::Str(&*new_3.0); string_push_str((&mut all_4), a6, ) };
+let new7 = nz::Num::add(at_6, string_len(old_2, ), "std/core/string.nz:427:15");
+start_5 = new7;
+
+};
+}
+{ let a8 = nz::Str(&*self_1.0); let a9 = start_5; let a10 = string_len(self_1, ); string_push_part((&mut all_4), a8, a9, a10, ) };
+all_4
+}
+}
+
+fn string_push_part(mut self_1: &'_ mut String, mut text_2: nz::Str<'_>, mut start_3: usize, mut end_4: usize, ) -> () {
+{
+let mut size_5: usize = nz::Num::sub(end_4, start_3, "std/core/string.nz:433:16");
+(if (*(&nz::Num::add(string_len(nz::lend(&(*self_1)), ), size_5, "std/core/string.nz:434:8")) > *(&(((*self_1).f_utf8).f_block.f_size))) { nz::vector_grow((&mut ((*self_1).f_utf8)), size_5, "std/core/string.nz:434:50") });
+{ let a1 = text_2.bytes(); let a2 = start_3; let a3 = end_4; nz::vector_append((&mut ((*self_1).f_utf8)), a1, a2, a3, "std/core/string.nz:435:5") }
+}
+}
+
+fn string_repeat(mut self_1: nz::Str<'_>, mut count_2: usize, ) -> String {
+{
+let mut size_3: usize = nz::Num::mul(string_len(self_1, ), count_2, "std/core/string.nz:438:16");
+let mut all_4: String = string_with_capacity(size_3, );
+(if (*(&count_2) > *(&0_usize)) { { let a1 = nz::Str(&*self_1.0); string_push_str((&mut all_4), a1, ) } });
+'loop2: while (*(&string_len(nz::lend(&all_4), )) < *(&size_3)) {
+{
+{ let a3 = nz::int_min(string_len(nz::lend(&all_4), ), nz::Num::sub(size_3, string_len(nz::lend(&all_4), ), "std/core/string.nz:443:40"), ); vector_append_own((&mut (all_4.f_utf8)), a3, ) }
+};
+}
+all_4
+}
+}
+
+fn string_clone(mut self_1: nz::Str<'_>, ) -> String {
+{
+let mut copy_2: String = string_with_capacity(string_len(self_1, ), );
+{ let a1 = self_1.bytes(); let a2 = 0_usize; let a3 = string_len(self_1, ); nz::vector_append((&mut (copy_2.f_utf8)), a1, a2, a3, "std/core/string.nz:450:5") };
+copy_2
+}
+}
+
+fn string_drop(mut self_1: &'_ mut String, ) -> () {
+vector_forget_items((&mut ((*self_1).f_utf8)), )
 }
 
 fn vector_new<T>() -> Vector<T> {
 vector_with_capacity(0_usize, )
 }
 
-fn vector_with_capacity<T>(mut size_104: usize, ) -> Vector<T> {
-Vector { f_block: new_4(size_104, ), f_count: 0_usize, items: std::marker::PhantomData }
+fn vector_with_capacity<T>(mut size_1: usize, ) -> Vector<T> {
+Vector { f_block: new_0783555(size_1, ), f_count: 0_usize, items: std::marker::PhantomData }
 }
 
-fn vector_len<T>(mut self_103: &'_ Vector<T>, ) -> usize {
-((*self_103).f_count)
+fn vector_len<T>(mut self_1: nz::List<'_, T>, ) -> usize {
+(nz::List(&*self_1.0).0).len()
 }
 
-fn vector_capacity<T>(mut self_102: &'_ Vector<T>, ) -> usize {
-len_89((&((*self_102).f_block)), )
+fn vector_capacity<T>(mut self_1: nz::List<'_, T>, ) -> usize {
+len_0870869((&((*self_1.whole()).f_block)), )
 }
 
-fn vector_is_empty<T>(mut self_101: &'_ Vector<T>, ) -> bool {
-(*(&((*self_101).f_count)) == *(&0_usize))
+fn vector_is_empty<T>(mut self_1: nz::List<'_, T>, ) -> bool {
+(*(&(nz::List(&*self_1.0).0).len()) == *(&0_usize))
 }
 
-fn vector_push<T>(mut self_99: &'_ mut Vector<T>, mut item_100: T, ) -> () {
+fn vector_push<T>(mut self_1: &'_ mut Vector<T>, mut item_2: T, ) -> () {
 {
-(if (*(&((*self_99).f_count)) == *(&len_89((&((*self_99).f_block)), ))) { { let a215 = Nozomi_Core_Vector_next_size_91(((*self_99).f_count), nz::Num::add(((*self_99).f_count), 1_usize, "std/core/vector.nz:21:82"), ); resize_90((&mut ((*self_99).f_block)), a215, ) } });
-vector_fill_next((&mut (*self_99)), item_100, )
+(if (*(&((*self_1).f_count)) == *(&len_0870869((&((*self_1).f_block)), ))) { { let a1 = Nozomi_Core_Vector_next_size_01(((*self_1).f_count), nz::Num::add(((*self_1).f_count), 1_usize, "std/core/vector.nz:21:82"), ); resize_0493508((&mut ((*self_1).f_block)), a1, ) } });
+{ let a2 = ((*self_1).f_count); let a3 = item_2; write_0993671((&mut ((*self_1).f_block)), a2, a3, ) };
+let new4 = nz::Int::wrap_add(((*self_1).f_count), 1_usize, "std/core/vector.nz:25:18");
+((*self_1).f_count) = new4;
+
 }
 }
 
-fn vector_fill_next<T>(mut self_97: &'_ mut Vector<T>, mut item_98: T, ) -> () {
+fn Nozomi_Core_Vector_next_size_01(mut size_1: usize, mut needed_2: usize, ) -> usize {
+nz::int_max(nz::int_max(needed_2, nz::Num::mul(size_1, 2_usize, "std/core/vector.nz:5:66"), ), 4_usize, )
+}
+
+fn vector_reserve<T>(mut self_1: &'_ mut Vector<T>, mut more_2: usize, ) -> () {
 {
-{ let a216 = ((*self_97).f_count); let a217 = item_98; write_7((&mut ((*self_97).f_block)), a216, a217, ) };
-let by_218 = 1_usize;
-match &mut ((*self_97).f_count) { place_219 => *place_219 = nz::Num::add(*place_219, by_218, "std/core/vector.nz:29:5") };
-
+let mut needed_3: usize = nz::Num::add(((*self_1).f_count), more_2, "std/core/vector.nz:29:18");
+(if (*(&needed_3) <= *(&len_0870869((&((*self_1).f_block)), ))) { return () });
+{ let a1 = Nozomi_Core_Vector_next_size_01(len_0870869((&((*self_1).f_block)), ), needed_3, ); resize_0493508((&mut ((*self_1).f_block)), a1, ) }
 }
 }
 
-fn len_89<T>(mut self_96: &'_ Block<T>, ) -> usize {
-((*self_96).f_size)
-}
-
-fn resize_90<T>(mut self_94: &'_ mut Block<T>, mut size_95: usize, ) -> () {
+fn resize_0493508<T>(mut self_1: &'_ mut Block<T>, mut size_2: usize, ) -> () {
 {
-let new_220 = nz::resize(((*self_94).f_start.as_ptr()), ((*self_94).f_size), size_95, );
-((*self_94).f_start) = nz::start_of(new_220);
-let new_221 = size_95;
-((*self_94).f_size) = new_221;
+let new1 = nz::resize(((*self_1).f_start.as_ptr()), ((*self_1).f_size), size_2, );
+((*self_1).f_start) = nz::start_of(new1);
+let new2 = size_2;
+((*self_1).f_size) = new2;
 
 }
 }
 
-fn Nozomi_Core_Vector_next_size_91(mut size_92: usize, mut needed_93: usize, ) -> usize {
-nz::int_max(nz::int_max(needed_93, nz::Num::mul(size_92, 2_usize, "std/core/vector.nz:5:66"), ), 4_usize, )
-}
-
-fn vector_reserve<T>(mut self_86: &'_ mut Vector<T>, mut more_87: usize, ) -> () {
+fn fit_0493508<T>(mut self_1: &'_ mut Block<T>, mut count_2: usize, ) -> () {
 {
-let mut needed_88: usize = nz::Num::add(((*self_86).f_count), more_87, "std/core/vector.nz:33:18");
-(if (*(&needed_88) <= *(&len_89((&((*self_86).f_block)), ))) { return () });
-{ let a222 = Nozomi_Core_Vector_next_size_91(len_89((&((*self_86).f_block)), ), needed_88, ); resize_90((&mut ((*self_86).f_block)), a222, ) }
+(if (*(&nz::Num::add(count_2, nz::Num::div(((*self_1).f_size), 4_usize, "std/block.nz:59:16"), "std/block.nz:59:8")) < *(&((*self_1).f_size))) { resize_0493508((&mut (*self_1)), count_2, ) })
 }
 }
 
-fn vector_pop<T>(mut self_85: &'_ mut Vector<T>, ) -> Option<T> {
+fn vector_fit<T>(mut self_1: &'_ mut Vector<T>, ) -> () {
+{ let a1 = ((*self_1).f_count); fit_0493508((&mut ((*self_1).f_block)), a1, ) }
+}
+
+fn vector_pop<T>(mut self_1: &'_ mut Vector<T>, ) -> Option<T> {
 {
-(if vector_is_empty((&(*self_85)), ) { return <Option<T>>::None });
-let by_223 = 1_usize;
-match &mut ((*self_85).f_count) { place_224 => *place_224 = nz::Num::sub(*place_224, by_223, "std/core/vector.nz:39:5") };
-<Option<T>>::Some({ let a225 = ((*self_85).f_count); take_21((&mut ((*self_85).f_block)), a225, ) }, )
+(if vector_is_empty(nz::lend(&(*self_1)), ) { return <Option<T>>::None });
+let by1 = 1_usize;
+match &mut ((*self_1).f_count) { place2 => *place2 = nz::Num::sub(*place2, by1, "std/core/vector.nz:38:5") };
+<Option<T>>::Some({ let a3 = ((*self_1).f_count); take_0653420((&mut ((*self_1).f_block)), a3, ) }, )
 }
 }
 
-fn slots_83<T>(mut self_84: &'_ Block<T>, ) -> *mut T {
-((*self_84).f_start.as_ptr())
-}
-
-fn vector_at<'p0: 'r, 'in0: 'r, 'r, T>(mut self_81: &'p0 Vector<T>, mut i_82: usize, ) -> &'r T {
+fn vector_last_mut<'p0: 'r, 'in0: 'r, 'r, T>(mut self_1: &'p0 mut Vector<T>, ) -> Option<&'r mut T> {
 {
-nz::debug_check((*(&i_82) < *(&((*self_81).f_count))), "std/core/vector.nz:45:5");
-(&(*nz::ptr_place_mut(nz::ptr_add(slots_83((&((*self_81).f_block)), ), i_82, ), )))
+(if vector_is_empty(nz::lend(&(*self_1)), ) { return <Option<&mut T>>::None });
+<Option<&mut T>>::Some((&mut (*nz::ptr_place_mut(nz::ptr_add(slots_0823911((&((*self_1).f_block)), ), nz::Num::sub(((*self_1).f_count), 1_usize, "std/core/vector.nz:45:46"), ), ))), )
 }
 }
 
-fn vector_insert<T>(mut self_78: &'_ mut Vector<T>, mut i_79: usize, mut item_80: T, ) -> () {
+fn slots_0823911<T>(mut self_1: &'_ Block<T>, ) -> *mut T {
+((*self_1).f_start.as_ptr())
+}
+
+fn vector_at<'p0: 'r, 'in0: 'r, 'r, T>(mut self_1: nz::List<'p0, T>, mut i_2: usize, ) -> &'r T {
 {
-vector_reserve((&mut (*self_78)), 1_usize, );
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&(nz::List(&*self_1.0).0).len())), "std/core/vector.nz:49:5") });
+(&(*nz::ptr_place_mut(nz::ptr_add(slots_0823911((&((*self_1.whole()).f_block)), ), i_2, ), )))
+}
+}
+
+fn vector_insert<T>(mut self_1: &'_ mut Vector<T>, mut i_2: usize, mut item_3: T, ) -> () {
 {
-{ let a226 = i_79; let a227 = nz::Num::add(i_79, 1_usize, "std/core/vector.nz:56:26"); let a228 = nz::Num::sub(((*self_78).f_count), i_79, "std/core/vector.nz:56:34"); shift_35((&mut ((*self_78).f_block)), a226, a227, a228, ) };
-write_7((&mut ((*self_78).f_block)), i_79, item_80, )
+vector_reserve((&mut (*self_1)), 1_usize, );
+{
+{ let a1 = i_2; let a2 = nz::Num::add(i_2, 1_usize, "std/core/vector.nz:60:26"); let a3 = nz::Num::sub(((*self_1).f_count), i_2, "std/core/vector.nz:60:34"); shift_0552429((&mut ((*self_1).f_block)), a1, a2, a3, ) };
+write_0993671((&mut ((*self_1).f_block)), i_2, item_3, )
 };
-let by_229 = 1_usize;
-match &mut ((*self_78).f_count) { place_230 => *place_230 = nz::Num::add(*place_230, by_229, "std/core/vector.nz:59:5") };
+let by4 = 1_usize;
+match &mut ((*self_1).f_count) { place5 => *place5 = nz::Num::add(*place5, by4, "std/core/vector.nz:63:5") };
 
 }
 }
 
-fn vector_remove<T>(mut self_75: &'_ mut Vector<T>, mut i_76: usize, ) -> T {
+fn vector_remove<T>(mut self_1: &'_ mut Vector<T>, mut i_2: usize, ) -> T {
 {
-let by_231 = 1_usize;
-match &mut ((*self_75).f_count) { place_232 => *place_232 = nz::Num::sub(*place_232, by_231, "std/core/vector.nz:63:5") };
+let by1 = 1_usize;
+match &mut ((*self_1).f_count) { place2 => *place2 = nz::Num::sub(*place2, by1, "std/core/vector.nz:67:5") };
 {
-let mut item_77: T = take_21((&mut ((*self_75).f_block)), i_76, );
-{ let a233 = nz::Num::add(i_76, 1_usize, "std/core/vector.nz:69:24"); let a234 = i_76; let a235 = nz::Num::sub(((*self_75).f_count), i_76, "std/core/vector.nz:69:34"); shift_35((&mut ((*self_75).f_block)), a233, a234, a235, ) };
-item_77
+let mut item_3: T = take_0653420((&mut ((*self_1).f_block)), i_2, );
+{ let a3 = nz::Num::add(i_2, 1_usize, "std/core/vector.nz:73:24"); let a4 = i_2; let a5 = nz::Num::sub(((*self_1).f_count), i_2, "std/core/vector.nz:73:34"); shift_0552429((&mut ((*self_1).f_block)), a3, a4, a5, ) };
+item_3
 }
 }
 }
 
-fn vector_reverse<T>(mut self_73: &'_ mut Vector<T>, ) -> () {
+fn vector_reverse<T>(mut self_1: &'_ mut Vector<T>, ) -> () {
 {
-'loop_237: for item_236 in 0_usize..nz::Num::div(((*self_73).f_count), 2_usize, "std/core/vector.nz:73:17") {
-let mut i_74 = item_236;
+'loop2: for item1 in 0_usize..nz::Num::div(((*self_1).f_count), 2_usize, "std/core/vector.nz:77:17") {
+let mut i_2 = item1;
 {
-{ let a238 = i_74; let a239 = nz::Num::sub(nz::Num::sub(((*self_73).f_count), 1_usize, "std/core/vector.nz:75:27"), i_74, "std/core/vector.nz:75:26"); vector_swap((&mut (*self_73)), a238, a239, ) }
-};
-}
-
-}
-}
-
-fn vector_swap<T>(mut self_68: &'_ mut Vector<T>, mut i_69: usize, mut j_70: usize, ) -> () {
-{
-{
-let mut let_240 = (take_21((&mut ((*self_68).f_block)), i_69, ), take_21((&mut ((*self_68).f_block)), j_70, ), );
-let (b241, b242,) = let_240;
-let mut a_71 = b241;
-let mut b_72 = b242;
-write_7((&mut ((*self_68).f_block)), i_69, b_72, );
-write_7((&mut ((*self_68).f_block)), j_70, a_71, )
-}
-}
-}
-
-fn vector_extend<T>(mut self_66: &'_ mut Vector<T>, mut more_67: &'_ mut Vector<T>, ) -> () {
-{ let a243 = 0_usize; let a244 = (&mut (*self_66)); vector_move_end((&mut (*more_67)), a243, a244, ) }
-}
-
-fn vector_split_off<T>(mut self_63: &'_ mut Vector<T>, mut start_64: usize, ) -> Vector<T> {
-{
-let mut end_65: Vector<T> = vector_new();
-{ let a245 = start_64; let a246 = (&mut end_65); vector_move_end((&mut (*self_63)), a245, a246, ) };
-end_65
-}
-}
-
-fn vector_move_end<T>(mut self_59: &'_ mut Vector<T>, mut start_60: usize, mut to_61: &'_ mut Vector<T>, ) -> () {
-{
-{ let a247 = nz::Num::sub(((*self_59).f_count), start_60, "std/core/vector.nz:95:16"); vector_reserve((&mut (*to_61)), a247, ) };
-'loop_249: for item_248 in start_60..((*self_59).f_count) {
-let mut i_62 = item_248;
-{
-{ let a250 = ((*to_61).f_count); let a251 = take_21((&mut ((*self_59).f_block)), i_62, ); write_7((&mut ((*to_61).f_block)), a250, a251, ) };
-let by_252 = 1_usize;
-match &mut ((*to_61).f_count) { place_253 => *place_253 = nz::Num::add(*place_253, by_252, "std/core/vector.nz:101:7") };
-
+{ let a3 = i_2; let a4 = nz::Num::sub(nz::Num::sub(((*self_1).f_count), 1_usize, "std/core/vector.nz:79:27"), i_2, "std/core/vector.nz:79:26"); vector_swap((&mut (*self_1)), a3, a4, ) }
 };
 }
-let new_254 = start_60;
-((*self_59).f_count) = new_254;
 
 }
 }
 
-fn vector_items<T>(mut self_57: &'_ mut Vector<T>, ) -> Items<T> {
+fn vector_swap<T>(mut self_1: &'_ mut Vector<T>, mut i_2: usize, mut j_3: usize, ) -> () {
 {
-let mut end_58: usize = ((*self_57).f_count);
-let new_255 = 0_usize;
-((*self_57).f_count) = new_255;
-Items { f_block: { let a256 = new_4(0_usize, ); nz::replace((&mut ((*self_57).f_block)), a256, ) }, f_start: 0_usize, f_end: end_58, items: std::marker::PhantomData }
+{
+let mut let1 = (take_0653420((&mut ((*self_1).f_block)), i_2, ), take_0653420((&mut ((*self_1).f_block)), j_3, ), );
+let (b2, b3,) = let1;
+let mut a_4 = b2;
+let mut b_5 = b3;
+write_0993671((&mut ((*self_1).f_block)), i_2, b_5, );
+write_0993671((&mut ((*self_1).f_block)), j_3, a_4, )
+}
 }
 }
 
-fn vector_filled<T: Clone>(mut count_53: usize, mut item_54: T, ) -> Vector<T> {
+fn vector_extend<T>(mut self_1: &'_ mut Vector<T>, mut more_2: &'_ mut Vector<T>, ) -> () {
+{ let a1 = 0_usize; let a2 = (&mut (*self_1)); vector_move_end((&mut (*more_2)), a1, a2, ) }
+}
+
+fn vector_split_off<T>(mut self_1: &'_ mut Vector<T>, mut start_2: usize, ) -> Vector<T> {
 {
-let mut all_55: Vector<T> = vector_with_capacity(count_53, );
-'loop_258: for item_257 in 0_usize..count_53 {
-let mut i_56 = item_257;
+let mut end_3: Vector<T> = vector_new();
+{ let a1 = start_2; let a2 = (&mut end_3); vector_move_end((&mut (*self_1)), a1, a2, ) };
+end_3
+}
+}
+
+fn vector_move_end<T>(mut self_1: &'_ mut Vector<T>, mut start_2: usize, mut to_3: &'_ mut Vector<T>, ) -> () {
 {
-{ let a259 = i_56; let a260 = nz::clone((&item_54), ); write_7((&mut (all_55.f_block)), a259, a260, ) }
+{ let a1 = nz::Num::sub(((*self_1).f_count), start_2, "std/core/vector.nz:99:16"); vector_reserve((&mut (*to_3)), a1, ) };
+'loop3: for item2 in start_2..((*self_1).f_count) {
+let mut i_4 = item2;
+{
+{ let a4 = ((*to_3).f_count); let a5 = take_0653420((&mut ((*self_1).f_block)), i_4, ); write_0993671((&mut ((*to_3).f_block)), a4, a5, ) };
+let by6 = 1_usize;
+match &mut ((*to_3).f_count) { place7 => *place7 = nz::Num::add(*place7, by6, "std/core/vector.nz:105:7") };
+
 };
 }
-let new_261 = count_53;
-(all_55.f_count) = new_261;
-all_55
+let new8 = start_2;
+((*self_1).f_count) = new8;
+
 }
 }
 
-fn vector_slice<T: Clone>(mut self_48: &'_ Vector<T>, mut start_49: usize, mut end_50: usize, ) -> Vector<T> {
+fn vector_items<T>(mut self_1: &'_ mut Vector<T>, ) -> Items<T> {
 {
-let mut part_51: Vector<T> = vector_with_capacity(nz::Num::sub(end_50, start_49, "std/core/vector.nz:124:39"), );
-'loop_263: for item_262 in start_49..end_50 {
-let mut i_52 = item_262;
+let mut end_2: usize = ((*self_1).f_count);
+let new1 = 0_usize;
+((*self_1).f_count) = new1;
+Items { f_block: { let a2 = new_0783555(0_usize, ); nz::replace((&mut ((*self_1).f_block)), a2, ) }, f_start: 0_usize, f_end: end_2, items: std::marker::PhantomData }
+}
+}
+
+fn filled_0480135<T: Clone>(mut size_1: usize, mut item_2: T, ) -> Block<T> {
+Block { f_start: nz::start_of(nz::alloc_filled(size_1, item_2, )), f_size: size_1, items: std::marker::PhantomData }
+}
+
+fn vector_filled<T: Clone>(mut count_1: usize, mut item_2: T, ) -> Vector<T> {
 {
-{ let a264 = nz::Num::sub(i_52, start_49, "std/core/vector.nz:128:31"); let a265 = nz::clone((&(*vector_at(self_48, i_52, ))), ); write_7((&mut (part_51.f_block)), a264, a265, ) }
+(if nz::fills_page((&item_2), count_1, ) { {
+return Vector { f_block: filled_0480135(count_1, item_2, ), f_count: count_1, items: std::marker::PhantomData };
+
+} });
+let mut all_3: Vector<T> = vector_with_capacity(count_1, );
+'loop2: for item1 in 0_usize..count_1 {
+let mut i_4 = item1;
+{
+{ let a3 = i_4; let a4 = nz::clone((&item_2), ); write_0993671((&mut (all_3.f_block)), a3, a4, ) }
 };
 }
-let new_266 = nz::Num::sub(end_50, start_49, "std/core/vector.nz:130:18");
-(part_51.f_count) = new_266;
-part_51
+let new5 = count_1;
+(all_3.f_count) = new5;
+all_3
 }
 }
 
-fn copy_from_43<T>(mut self_44: &'_ mut Block<T>, mut items_45: *mut T, mut target_46: usize, mut count_47: usize, ) -> () {
+fn vector_slice<T: Clone>(mut self_1: nz::List<'_, T>, mut start_2: usize, mut end_3: usize, ) -> Vector<T> {
 {
-nz::debug_check((*(&nz::Num::add(target_46, count_47, "std/block.nz:47:29")) <= *(&((*self_44).f_size))), "std/block.nz:47:5");
-nz::ptr_copy_from(nz::ptr_add(((*self_44).f_start.as_ptr()), target_46, ), items_45, count_47, )
-}
-}
-
-fn vector_append<T: Copy>(mut self_40: &'_ mut Vector<T>, mut items_41: *mut T, mut count_42: usize, ) -> () {
+let mut part_4: Vector<T> = vector_with_capacity(nz::Num::sub(end_3, start_2, "std/core/vector.nz:129:39"), );
+'loop2: for item1 in start_2..end_3 {
+let mut i_5 = item1;
 {
-vector_reserve((&mut (*self_40)), count_42, );
-{ let a267 = items_41; let a268 = ((*self_40).f_count); let a269 = count_42; copy_from_43((&mut ((*self_40).f_block)), a267, a268, a269, ) };
-let by_270 = count_42;
-match &mut ((*self_40).f_count) { place_271 => *place_271 = nz::Num::add(*place_271, by_270, "std/core/vector.nz:139:5") };
-
+{ let a3 = nz::Num::sub(i_5, start_2, "std/core/vector.nz:133:31"); let a4 = nz::clone((&(*vector_at(self_1, i_5, ))), ); write_0993671((&mut (part_4.f_block)), a3, a4, ) }
+};
+}
+let new5 = nz::Num::sub(end_3, start_2, "std/core/vector.nz:135:18");
+(part_4.f_count) = new5;
+part_4
 }
 }
 
-fn shift_35<T>(mut self_36: &'_ mut Block<T>, mut source_37: usize, mut target_38: usize, mut count_39: usize, ) -> () {
+fn copy_from_0741838<T>(mut self_1: &'_ mut Block<T>, mut items_2: *mut T, mut target_3: usize, mut count_4: usize, ) -> () {
 {
-nz::debug_check(((*(&nz::Num::add(source_37, count_39, "std/block.nz:42:29")) <= *(&((*self_36).f_size))) && (*(&nz::Num::add(target_38, count_39, "std/block.nz:42:60")) <= *(&((*self_36).f_size)))), "std/block.nz:42:5");
-nz::ptr_copy_from(nz::ptr_add(((*self_36).f_start.as_ptr()), target_38, ), nz::ptr_add(((*self_36).f_start.as_ptr()), source_37, ), count_39, )
+(if cfg!(debug_assertions) { nz::debug_check((*(&nz::Num::add(target_3, count_4, "std/block.nz:47:29")) <= *(&((*self_1).f_size))), "std/block.nz:47:5") });
+nz::ptr_copy_from(nz::ptr_add(((*self_1).f_start.as_ptr()), target_3, ), items_2, count_4, )
 }
 }
 
-fn vector_append_own<T: Copy>(mut self_32: &'_ mut Vector<T>, mut count_33: usize, ) -> () {
+fn vector_append<T: Copy>(mut self_1: &'_ mut Vector<T>, mut items_2: *mut T, mut count_3: usize, ) -> () {
 {
-let mut more_34: usize = nz::int_min(count_33, ((*self_32).f_count), );
-vector_reserve((&mut (*self_32)), more_34, );
-{ let a272 = 0_usize; let a273 = ((*self_32).f_count); let a274 = more_34; shift_35((&mut ((*self_32).f_block)), a272, a273, a274, ) };
-let by_275 = more_34;
-match &mut ((*self_32).f_count) { place_276 => *place_276 = nz::Num::add(*place_276, by_275, "std/core/vector.nz:147:5") };
+vector_reserve((&mut (*self_1)), count_3, );
+{ let a1 = items_2; let a2 = ((*self_1).f_count); let a3 = count_3; copy_from_0741838((&mut ((*self_1).f_block)), a1, a2, a3, ) };
+let by4 = count_3;
+match &mut ((*self_1).f_count) { place5 => *place5 = nz::Num::add(*place5, by4, "std/core/vector.nz:144:5") };
 
 }
 }
 
-fn vector_forget_items<T: Copy>(mut self_31: &'_ mut Vector<T>, ) -> () {
+fn vector_append_own<T: Copy>(mut self_1: &'_ mut Vector<T>, mut count_2: usize, ) -> () {
 {
-let new_277 = 0_usize;
-((*self_31).f_count) = new_277;
+let mut more_3: usize = nz::int_min(count_2, ((*self_1).f_count), );
+vector_reserve((&mut (*self_1)), more_3, );
+{ let a1 = 0_usize; let a2 = ((*self_1).f_count); let a3 = more_3; shift_0552429((&mut ((*self_1).f_block)), a1, a2, a3, ) };
+let by4 = more_3;
+match &mut ((*self_1).f_count) { place5 => *place5 = nz::Num::add(*place5, by4, "std/core/vector.nz:152:5") };
 
 }
 }
 
-fn vector_contains<T: PartialEq>(mut self_28: &'_ Vector<T>, mut item_29: &'_ T, ) -> bool {
+fn len_0870869<T>(mut self_1: &'_ Block<T>, ) -> usize {
+((*self_1).f_size)
+}
+
+fn vector_fill_next<T: Copy>(mut self_1: &'_ mut Vector<T>, mut item_2: T, ) -> () {
 {
-'loop_279: for item_278 in 0_usize..((*self_28).f_count) {
-let mut i_30 = item_278;
+let mut at_3: usize = ((*self_1).f_count);
+(if cfg!(debug_assertions) { nz::debug_check((*(&at_3) < *(&len_0870869((&((*self_1).f_block)), ))), "std/core/vector.nz:157:5") });
+write_0993671((&mut ((*self_1).f_block)), at_3, item_2, );
+let new1 = nz::Fits::add(at_3, 1_usize, "std/core/vector.nz:160:18");
+((*self_1).f_count) = new1;
+
+}
+}
+
+fn vector_forget_items<T: Copy>(mut self_1: &'_ mut Vector<T>, ) -> () {
 {
-(if (*(&(*vector_at(self_28, i_30, ))) == *(&(*item_29))) { return true });
+let new1 = 0_usize;
+((*self_1).f_count) = new1;
+
+}
+}
+
+fn vector_shorten<T: Copy>(mut self_1: &'_ mut Vector<T>, mut count_2: usize, ) -> () {
+{
+(if cfg!(debug_assertions) { nz::debug_check((*(&count_2) <= *(&((*self_1).f_count))), "std/core/vector.nz:168:5") });
+let new1 = count_2;
+((*self_1).f_count) = new1;
+
+}
+}
+
+fn vector_contains<T: PartialEq>(mut self_1: nz::List<'_, T>, mut item_2: &'_ T, ) -> bool {
+{
+'loop2: for item1 in 0_usize..(nz::List(&*self_1.0).0).len() {
+let mut i_3 = item1;
+{
+(if (*(&(*vector_at(self_1, i_3, ))) == *(&(*item_2))) { return true });
 
 };
 }
@@ -1549,94 +1931,165 @@ false
 }
 }
 
-fn vector_clone<T: Clone>(mut self_27: &'_ Vector<T>, ) -> Vector<T> {
-vector_slice(self_27, 0_usize, ((*self_27).f_count), )
+fn vector_rise<T: PartialOrd>(mut self_1: &'_ mut Vector<T>, mut start_2: usize, ) -> () {
+{
+let mut count_3: usize = nz::replace((&mut ((*self_1).f_count)), 0_usize, );
+{
+let mut item_4: T = take_0653420((&mut ((*self_1).f_block)), start_2, );
+vector_fill_gap((&mut (*self_1)), start_2, item_4, count_3, )
+}
+}
 }
 
-fn vector_drop<T>(mut self_25: &'_ mut Vector<T>, ) -> () {
+fn vector_sink<T: PartialOrd>(mut self_1: &'_ mut Vector<T>, ) -> () {
 {
-'loop_281: for item_280 in 0_usize..((*self_25).f_count) {
-let mut i_26 = item_280;
+let mut count_2: usize = nz::replace((&mut ((*self_1).f_count)), 0_usize, );
 {
-drop_at_17((&mut ((*self_25).f_block)), i_26, )
+let mut item_3: T = take_0653420((&mut ((*self_1).f_block)), 0_usize, );
+let mut last_4: usize = nz::Num::sub(count_2, 1_usize, "std/core/vector.nz:203:18");
+let mut gap_5: usize = 0_usize;
+let mut child_6: usize = 1_usize;
+'loop1: while (*(&child_6) < *(&last_4)) {
+{
+(if (*(&(*at_0653422((&((*self_1).f_block)), nz::Fits::add(child_6, 1_usize, "std/core/vector.nz:208:28"), ))) > *(&(*at_0653422((&((*self_1).f_block)), child_6, )))) { {
+let by2 = 1_usize;
+match &mut child_6 { place3 => *place3 = nz::Fits::add(*place3, by2, "std/core/vector.nz:208:71") };
+
+} });
+shift_0552429((&mut ((*self_1).f_block)), child_6, gap_5, 1_usize, );
+let new4 = child_6;
+gap_5 = new4;
+let new5 = nz::Int::wrap_add(nz::Int::wrap_mul(gap_5, 2_usize, "std/core/vector.nz:212:17"), 1_usize, "std/core/vector.nz:212:17");
+child_6 = new5;
+
+};
+}
+(if (*(&child_6) == *(&last_4)) { {
+shift_0552429((&mut ((*self_1).f_block)), child_6, gap_5, 1_usize, );
+let new6 = child_6;
+gap_5 = new6;
+
+} });
+vector_fill_gap((&mut (*self_1)), gap_5, item_3, count_2, )
+}
+}
+}
+
+fn shift_0552429<T>(mut self_1: &'_ mut Block<T>, mut source_2: usize, mut target_3: usize, mut count_4: usize, ) -> () {
+{
+(if cfg!(debug_assertions) { nz::debug_check(((*(&nz::Num::add(source_2, count_4, "std/block.nz:42:29")) <= *(&((*self_1).f_size))) && (*(&nz::Num::add(target_3, count_4, "std/block.nz:42:60")) <= *(&((*self_1).f_size)))), "std/block.nz:42:5") });
+nz::ptr_copy_from(nz::ptr_add(((*self_1).f_start.as_ptr()), target_3, ), nz::ptr_add(((*self_1).f_start.as_ptr()), source_2, ), count_4, )
+}
+}
+
+fn vector_fill_gap<T: PartialOrd>(mut self_1: &'_ mut Vector<T>, mut start_2: usize, mut item_3: T, mut count_4: usize, ) -> () {
+{
+let mut gap_5: usize = start_2;
+'loop1: while (*(&gap_5) > *(&0_usize)) {
+{
+let mut parent_6: usize = nz::Num::div(nz::Fits::sub(gap_5, 1_usize, "std/core/vector.nz:225:20"), 2_usize, "std/core/vector.nz:225:20");
+(if (*(&item_3) <= *(&(*at_0653422((&((*self_1).f_block)), parent_6, )))) { break 'loop1 });
+shift_0552429((&mut ((*self_1).f_block)), parent_6, gap_5, 1_usize, );
+let new2 = parent_6;
+gap_5 = new2;
+
+};
+}
+write_0993671((&mut ((*self_1).f_block)), gap_5, item_3, );
+let new3 = count_4;
+((*self_1).f_count) = new3;
+
+}
+}
+
+fn vector_clone<T: Clone>(mut self_1: nz::List<'_, T>, ) -> Vector<T> {
+vector_slice(self_1, 0_usize, (nz::List(&*self_1.0).0).len(), )
+}
+
+fn vector_drop<T>(mut self_1: &'_ mut Vector<T>, ) -> () {
+{
+'loop2: for item1 in 0_usize..((*self_1).f_count) {
+let mut i_2 = item1;
+{
+drop_at_0493508((&mut ((*self_1).f_block)), i_2, )
 };
 }
 
 }
 }
 
-fn items_next<T>(mut self_24: &'_ mut Items<T>, ) -> Option<T> {
+fn items_next<T>(mut self_1: &'_ mut Items<T>, ) -> Option<T> {
 {
-(if (*(&((*self_24).f_start)) == *(&((*self_24).f_end))) { return <Option<T>>::None });
-let by_282 = 1_usize;
-match &mut ((*self_24).f_start) { place_283 => *place_283 = nz::Num::add(*place_283, by_282, "std/core/vector.nz:181:5") };
-<Option<T>>::Some({ let a284 = nz::Num::sub(((*self_24).f_start), 1_usize, "std/core/vector.nz:183:34"); take_21((&mut ((*self_24).f_block)), a284, ) }, )
+(if (*(&((*self_1).f_start)) == *(&((*self_1).f_end))) { return <Option<T>>::None });
+let by1 = 1_usize;
+match &mut ((*self_1).f_start) { place2 => *place2 = nz::Num::add(*place2, by1, "std/core/vector.nz:256:5") };
+<Option<T>>::Some({ let a3 = nz::Num::sub(((*self_1).f_start), 1_usize, "std/core/vector.nz:258:34"); take_0653420((&mut ((*self_1).f_block)), a3, ) }, )
 }
 }
 
-fn take_21<T>(mut self_22: &'_ mut Block<T>, mut i_23: usize, ) -> T {
+fn take_0653420<T>(mut self_1: &'_ mut Block<T>, mut i_2: usize, ) -> T {
 {
-nz::debug_check((*(&i_23) < *(&((*self_22).f_size))), "std/block.nz:17:5");
-nz::ptr_read(nz::ptr_add(((*self_22).f_start.as_ptr()), i_23, ), )
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:17:5") });
+nz::ptr_read(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), )
 }
 }
 
-fn items_next_back<T>(mut self_20: &'_ mut Items<T>, ) -> Option<T> {
+fn items_next_back<T>(mut self_1: &'_ mut Items<T>, ) -> Option<T> {
 {
-(if (*(&((*self_20).f_start)) == *(&((*self_20).f_end))) { return <Option<T>>::None });
-let by_285 = 1_usize;
-match &mut ((*self_20).f_end) { place_286 => *place_286 = nz::Num::sub(*place_286, by_285, "std/core/vector.nz:187:5") };
-<Option<T>>::Some({ let a287 = ((*self_20).f_end); take_21((&mut ((*self_20).f_block)), a287, ) }, )
+(if (*(&((*self_1).f_start)) == *(&((*self_1).f_end))) { return <Option<T>>::None });
+let by1 = 1_usize;
+match &mut ((*self_1).f_end) { place2 => *place2 = nz::Num::sub(*place2, by1, "std/core/vector.nz:262:5") };
+<Option<T>>::Some({ let a3 = ((*self_1).f_end); take_0653420((&mut ((*self_1).f_block)), a3, ) }, )
 }
 }
 
-fn drop_at_17<T>(mut self_18: &'_ mut Block<T>, mut i_19: usize, ) -> () {
+fn drop_at_0493508<T>(mut self_1: &'_ mut Block<T>, mut i_2: usize, ) -> () {
 {
-nz::debug_check((*(&i_19) < *(&((*self_18).f_size))), "std/block.nz:22:5");
-nz::ptr_drop_in_place(nz::ptr_add(((*self_18).f_start.as_ptr()), i_19, ), )
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:22:5") });
+nz::ptr_drop_in_place(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), )
 }
 }
 
-fn items_drop<T>(mut self_15: &'_ mut Items<T>, ) -> () {
+fn items_drop<T>(mut self_1: &'_ mut Items<T>, ) -> () {
 {
-'loop_289: for item_288 in ((*self_15).f_start)..((*self_15).f_end) {
-let mut i_16 = item_288;
+'loop2: for item1 in ((*self_1).f_start)..((*self_1).f_end) {
+let mut i_2 = item1;
 {
-drop_at_17((&mut ((*self_15).f_block)), i_16, )
+drop_at_0493508((&mut ((*self_1).f_block)), i_2, )
 };
 }
 
 }
 }
 
-fn new_4<T>(mut size_14: usize, ) -> Block<T> {
-Block { f_start: nz::start_of(nz::alloc::<T>(size_14, )), f_size: size_14, items: std::marker::PhantomData }
+fn new_0783555<T>(mut size_1: usize, ) -> Block<T> {
+Block { f_start: nz::start_of(nz::alloc::<T>(size_1, )), f_size: size_1, items: std::marker::PhantomData }
 }
 
-fn write_7<T>(mut self_11: &'_ mut Block<T>, mut i_12: usize, mut item_13: T, ) -> () {
+fn at_0653422<'p0: 'r, 'in0: 'r, 'r, T>(mut self_1: &'p0 Block<T>, mut i_2: usize, ) -> &'r T {
 {
-nz::debug_check((*(&i_12) < *(&((*self_11).f_size))), "std/block.nz:12:5");
-nz::ptr_write(nz::ptr_add(((*self_11).f_start.as_ptr()), i_12, ), item_13, )
-}
-}
-
-fn at_8<'p0: 'r, 'in0: 'r, 'r, T>(mut self_9: &'p0 Block<T>, mut i_10: usize, ) -> &'r T {
-{
-nz::debug_check((*(&i_10) < *(&((*self_9).f_size))), "std/block.nz:27:5");
-(&(*nz::ptr_place_mut(nz::ptr_add(((*self_9).f_start.as_ptr()), i_10, ), )))
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:27:5") });
+(&(*nz::ptr_place_mut(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), )))
 }
 }
 
-fn items_clone<T: Clone>(mut self_3: &'_ Items<T>, ) -> Items<T> {
+fn write_0993671<T>(mut self_1: &'_ mut Block<T>, mut i_2: usize, mut item_3: T, ) -> () {
 {
-let mut rest_5: Block<T> = new_4(nz::Num::sub(((*self_3).f_end), ((*self_3).f_start), "std/core/vector.nz:199:30"), );
-'loop_291: for item_290 in ((*self_3).f_start)..((*self_3).f_end) {
-let mut i_6 = item_290;
+(if cfg!(debug_assertions) { nz::debug_check((*(&i_2) < *(&((*self_1).f_size))), "std/block.nz:12:5") });
+nz::ptr_write(nz::ptr_add(((*self_1).f_start.as_ptr()), i_2, ), item_3, )
+}
+}
+
+fn items_clone<T: Clone>(mut self_1: &'_ Items<T>, ) -> Items<T> {
 {
-{ let a292 = nz::Num::sub(i_6, ((*self_3).f_start), "std/core/vector.nz:203:25"); let a293 = nz::clone((&(*at_8((&((*self_3).f_block)), i_6, ))), ); write_7((&mut rest_5), a292, a293, ) }
+let mut rest_2: Block<T> = new_0783555(nz::Num::sub(((*self_1).f_end), ((*self_1).f_start), "std/core/vector.nz:274:30"), );
+'loop2: for item1 in ((*self_1).f_start)..((*self_1).f_end) {
+let mut i_3 = item1;
+{
+{ let a3 = nz::Num::sub(i_3, ((*self_1).f_start), "std/core/vector.nz:278:25"); let a4 = nz::clone((&(*at_0653422((&((*self_1).f_block)), i_3, ))), ); write_0993671((&mut rest_2), a3, a4, ) }
 };
 }
-Items { f_block: rest_5, f_start: 0_usize, f_end: nz::Num::sub(((*self_3).f_end), ((*self_3).f_start), "std/core/vector.nz:205:41"), items: std::marker::PhantomData }
+Items { f_block: rest_2, f_start: 0_usize, f_end: nz::Num::sub(((*self_1).f_end), ((*self_1).f_start), "std/core/vector.nz:280:41"), items: std::marker::PhantomData }
 }
 }
 
@@ -1647,6 +2100,8 @@ mod nz {
 // for a crate that Rust code uses.
 
 use super::{Items, String, Vector};
+use decimals::{digits_of, write_digits, Decimal};
+pub use decimals::nearest;
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{BuildHasher, Hash, RandomState};
@@ -1702,15 +2157,26 @@ pub trait Num: Copy {
     fn rem(self, o: Self, at: &str) -> Self;
     fn neg(self, at: &str) -> Self;
     fn zero() -> Self;
+    fn one() -> Self;
 }
 pub trait Int: Num + Ord {
     fn wrap_add(self, o: Self, at: &str) -> Self;
     fn wrap_sub(self, o: Self, at: &str) -> Self;
     fn wrap_mul(self, o: Self, at: &str) -> Self;
     fn shl(self, o: Self, at: &str) -> Self;
+    fn wrap_shl(self, o: Self, at: &str) -> Self;
     fn shr(self, o: Self, at: &str) -> Self;
     fn abs(self, at: &str) -> Self;
     fn pow(self, e: u32, at: &str) -> Self;
+    fn ones(self) -> u32;
+    fn div_ceil(self, o: Self, at: &str) -> Self;
+    fn is_power_of_two(self) -> bool;
+    fn next_power_of_two(self, at: &str) -> Self;
+    fn zeros(self) -> [u32; 2];
+    fn turn(self, left: u32) -> Self;
+    fn bytes(self, is_little: bool) -> Vector<u8>;
+    fn of_bytes(bytes: &[u8], is_little: bool) -> Option<Self>;
+    fn of_base(text: &str, base: u32) -> Option<Self>;
     fn narrow(n: i128) -> Option<Self>;
     fn narrow_unsigned(n: u128) -> Option<Self>;
     /// The low bits of `n`.
@@ -1720,7 +2186,7 @@ pub trait Int: Num + Ord {
     fn count_to(self, end: Self) -> u128;
     fn skip(self, n: u128) -> Self;
     /// Every number up to `end`.
-    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self>;
+    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds;
     /// Call `f` with this number and the ones after it, `count` in all.
     fn each(self, count: u128, f: impl FnMut(Self));
     const NAME: &'static str;
@@ -1729,6 +2195,7 @@ stops! {
     fn overflow(op: &str, ty: &str, at: &str) {
         let wraps = match op {
             "+" | "-" | "*" => format!("; `{op}%` wraps"),
+            "<<" => format!("; `<<%` lets bits fall out"),
             _ => format!(""),
         };
     
@@ -1774,6 +2241,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
             match self.checked_neg() { Some(x) => x, None => overflow("-", stringify!($t), at) }
         }
         #[inline(always)] fn zero() -> Self { 0 }
+        #[inline(always)] fn one() -> Self { 1 }
     }
     impl Fits for $t {
         #[inline(always)] fn add(self, o: Self, at: &str) -> Self { fits!(self, checked_add, unchecked_add, o, at) }
@@ -1789,6 +2257,9 @@ macro_rules! ints { ($($t:ident)*) => { $(
             let r = u32::try_from(o).ok().and_then(|n| self.checked_shl(n).filter(|r| r >> n == self));
             match r { Some(x) => x, None => overflow("<<", stringify!($t), at) }
         }
+        #[inline(always)] fn wrap_shl(self, o: Self, at: &str) -> Self {
+            match u32::try_from(o).ok().and_then(|n| self.checked_shl(n)) { Some(x) => x, None => overflow("<<%", stringify!($t), at) }
+        }
         #[inline(always)] fn shr(self, o: Self, at: &str) -> Self {
             match u32::try_from(o).ok().and_then(|n| self.checked_shr(n)) { Some(x) => x, None => overflow(">>", stringify!($t), at) }
         }
@@ -1796,13 +2267,35 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn pow(self, e: u32, at: &str) -> Self {
             match self.checked_pow(e) { Some(x) => x, None => trap("integer overflow in `pow`", at) }
         }
+        #[inline(always)] fn ones(self) -> u32 { self.count_ones() }
+        fn div_ceil(self, o: Self, at: &str) -> Self {
+            if o == 0 { trap("division by zero", at) }
+            if self % o != 0 && (self % o > 0) == (o > 0) { self / o + 1 } else { self / o }
+        }
+        #[inline(always)] fn is_power_of_two(self) -> bool { self > 0 && self.count_ones() == 1 }
+        fn next_power_of_two(self, at: &str) -> Self {
+            let one: $t = 1;
+            let made = if self <= one { Some(one) } else { one.checked_shl($t::BITS - (self - one).leading_zeros()) };
+            match made { Some(n) => n, None => trap("integer overflow in `next_power_of_two`", at) }
+        }
+        /// Before the first bit that is set, and after the last one.
+        #[inline(always)] fn zeros(self) -> [u32; 2] { [self.leading_zeros(), self.trailing_zeros()] }
+        #[inline(always)] fn turn(self, left: u32) -> Self { self.rotate_left(left) }
+        fn bytes(self, is_little: bool) -> Vector<u8> {
+            (if is_little { self.to_le_bytes() } else { self.to_be_bytes() }).into_iter().collect()
+        }
+        #[inline(always)] fn of_bytes(bytes: &[u8], is_little: bool) -> Option<Self> {
+            let bytes = bytes.try_into().ok()?;
+            Some(if is_little { Self::from_le_bytes(bytes) } else { Self::from_be_bytes(bytes) })
+        }
+        fn of_base(text: &str, base: u32) -> Option<Self> { Self::from_str_radix(text, base).ok() }
         fn narrow(n: i128) -> Option<Self> { n.try_into().ok() }
         fn narrow_unsigned(n: u128) -> Option<Self> { n.try_into().ok() }
         fn cut(n: u128) -> Self { n as $t }
         fn next(self) -> Option<Self> { self.checked_add(1) }
         fn count_to(self, end: Self) -> u128 { if self < end { (end as u128).wrapping_sub(self as u128) } else { 0 } }
         fn skip(self, n: u128) -> Self { self.wrapping_add(n as $t) }
-        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> { self..end }
+        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds { self..end }
         #[inline(always)] fn each(self, count: u128, mut f: impl FnMut(Self)) {
             if count > 0 {
                 // The last one apart: the one after it may not fit the type.
@@ -1833,15 +2326,32 @@ macro_rules! floats { ($($t:ident)*) => { $(
         #[inline(always)] fn rem(self, o: Self, _: &str) -> Self { self % o }
         #[inline(always)] fn neg(self, _: &str) -> Self { -self }
         #[inline(always)] fn zero() -> Self { 0.0 }
+        #[inline(always)] fn one() -> Self { 1.0 }
     }
     impl Show for $t {
         fn debug(&self, out: &mut String) {
-            use std::fmt::Write;
-            if self.is_finite() && self.fract() == 0.0 && self.abs() < 1e15 { write!(out, "{self:.1}") } else { write!(out, "{self}") }.unwrap()
+            if !self.is_finite() { return out.push_str(if self.is_nan() { "NaN" } else if *self > 0.0 { "inf" } else { "-inf" }) }
+            if self.is_sign_negative() { out.push_str("-") }
+            if self.fract() == 0.0 && self.abs() < 1e15 {
+                decimal(out, self.abs() as u64);
+                return out.push_str(".0")
+            }
+            const SIZE: u32 = $t::MANTISSA_DIGITS - 1;
+            let bits = self.to_bits() as u64;
+            let (whole, power) = (bits & ((1 << SIZE) - 1), (bits >> SIZE) as i32 & (2 * $t::MAX_EXP - 1));
+            // The smallest numbers have no first bit that is left out.
+            let first = ((power > 0) as u64) << SIZE;
+            float(out, whole | first, power.max(1) - $t::MAX_EXP + 1 - SIZE as i32, whole == 0 && power > 1)
         }
         fn compound(&self) -> bool { *self < 0.0 }
     }
 )* } }
+#[inline(never)]
+fn float(out: &mut String, whole: u64, power: i32, is_near: bool) {
+    let number = Decimal::new(whole, power, is_near);
+    let (size, room) = number.size();
+    write_more(out, size, room, |place| number.write(place))
+}
 ints!(i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 usize isize);
 floats!(f32 f64);
 
@@ -1867,8 +2377,13 @@ macro_rules! float_numbers { ($($t:ident)*) => { $(
     impl Number for $t {
         fn to_int<T: Int>(self) -> Option<T> { self.truncate() }
         fn truncate<T: Int>(self) -> Option<T> {
+            // What doesn't fit in 64 bits becomes the nearest number that does, which is too
+            // large for a smaller type.
+            if size_of::<T>() < 8 { return if self.is_nan() { None } else { T::narrow(i128::from(self as i64)) } }
             let n = self.trunc() as f64;
-            if n >= 0.0 && n < u128::MAX as f64 { T::narrow_unsigned(n as u128) }
+            // Up to 2^63, which is much faster than with 128 bits.
+            if n.abs() < 9223372036854775808.0 { T::narrow(i128::from(n as i64)) }
+            else if n >= 0.0 && n < u128::MAX as f64 { T::narrow_unsigned(n as u128) }
             else if n < 0.0 && n >= i128::MIN as f64 { T::narrow(n as i128) }
             else { None }
         }
@@ -1908,9 +2423,15 @@ pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
 pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
     match x.truncate() { Some(x) => x, None => trap(&format!("{} doesn't fit in {}", x.text(), T::NAME), at) }
 }
+#[inline(always)]
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
-    x.to_int().ok_or_else(|| format!("{} doesn't fit in {}", x.text(), T::NAME).into())
+    match x.to_int() { Some(x) => Ok(x), None => Err(no_fit(x, T::NAME)) }
 }
+#[inline(always)]
+pub fn int_try_from_quiet<T: Int>(x: impl Number) -> Result<T, String> { x.to_int().ok_or(text("")) }
+#[cold]
+#[inline(never)]
+fn no_fit(x: impl Number, name: &str) -> String { format!("{} doesn't fit in {name}", x.text()).into() }
 stops! {
     fn misfit(x: impl Number, name: &str, at: &str) {
         trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
@@ -1923,20 +2444,89 @@ fn to_char(x: impl Number) -> Option<char> { x.to_int().and_then(char::from_u32)
 pub fn char_from(x: impl Number, at: &str) -> char {
     match to_char(x) { Some(c) => c, None => not_a_char(x, at) }
 }
+pub fn char_try_from_quiet(x: impl Number) -> Result<char, String> { to_char(x).ok_or(text("")) }
 pub fn char_try_from(x: impl Number) -> Result<char, String> {
     to_char(x).ok_or_else(|| format!("{} is not a character", x.text()).into())
 }
 pub fn int_abs<T: Int>(x: T, at: &str) -> T { x.abs(at) }
 pub fn int_pow<T: Int>(x: T, e: u32, at: &str) -> T { x.pow(e, at) }
+pub fn int_count_ones<T: Int>(x: T) -> u32 { x.ones() }
+pub fn int_div_ceil<T: Int>(x: T, o: T, at: &str) -> T { x.div_ceil(o, at) }
+pub fn int_is_power_of_two<T: Int>(x: T) -> bool { x.is_power_of_two() }
+pub fn int_next_power_of_two<T: Int>(x: T, at: &str) -> T { x.next_power_of_two(at) }
+pub fn int_leading_zeros<T: Int>(x: T) -> u32 { x.zeros()[0] }
+pub fn int_trailing_zeros<T: Int>(x: T) -> u32 { x.zeros()[1] }
+pub fn int_rotate_left<T: Int>(x: T, n: u32) -> T { x.turn(n) }
+/// Every number of bits is a power of 2, so a turn to the left by `-n` is one to the right.
+pub fn int_rotate_right<T: Int>(x: T, n: u32) -> T { x.turn(n.wrapping_neg()) }
+pub fn int_to_le_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(true) }
+pub fn int_to_be_bytes<T: Int>(x: T) -> Vector<u8> { x.bytes(false) }
+#[inline(always)]
+pub fn int_from_le_bytes<T: Int>(bytes: List<'_, u8>, at: &str) -> T { of_bytes(bytes.0, "le", at) }
+#[inline(always)]
+pub fn int_from_be_bytes<T: Int>(bytes: List<'_, u8>, at: &str) -> T { of_bytes(bytes.0, "be", at) }
+#[inline(always)]
+fn of_bytes<T: Int>(bytes: &[u8], order: &str, at: &str) -> T {
+    match T::of_bytes(bytes, order == "le") {
+        Some(x) => x,
+        None => wrong_size(T::NAME, size_of::<T>(), order, bytes.len(), at),
+    }
+}
+stops! {
+    fn wrong_size(name: &str, size: usize, order: &str, found: usize, at: &str) {
+        let s = if size == 1 { "" } else { "s" };
+        trap(&format!("`{name}.from_{order}_bytes` needs {size} byte{s}, found {found}"), at)
+    }
+}
 pub fn int_min<T: Ord>(a: T, b: T) -> T { a.min(b) }
 pub fn int_max<T: Ord>(a: T, b: T) -> T { a.max(b) }
+pub fn int_clamp<T: Ord + Copy + Show>(x: T, lo: T, hi: T, at: &str) -> T {
+    if lo > hi { clamp_ends(&lo, &hi, at) }
+    x.max(lo).min(hi)
+}
+stops! {
+    fn clamp_ends(lo: &dyn Show, hi: &dyn Show, at: &str) {
+        let (mut lo_text, mut hi_text) = (String::new(), String::new());
+        lo.debug(&mut lo_text);
+        hi.debug(&mut hi_text);
+        trap(&format!("`clamp` needs its lower end at or below its upper end, found {} and {}", &*lo_text, &*hi_text), at)
+    }
+}
 macro_rules! float_fns { ($($name:ident $f:ident)*) => { $(pub fn $name<T: Float>(x: T) -> T { T::of(x.f64().$f()) })* } }
-pub trait Float: Copy { fn f64(self) -> f64; fn of(x: f64) -> Self; }
-impl Float for f64 { fn f64(self) -> f64 { self } fn of(x: f64) -> f64 { x } }
-impl Float for f32 { fn f64(self) -> f64 { self as f64 } fn of(x: f64) -> f32 { x as f32 } }
-float_fns!(float_sqrt sqrt float_abs abs float_floor floor float_ceil ceil float_round round);
-pub fn float_min<T: Float>(a: T, b: T) -> T { T::of(a.f64().min(b.f64())) }
-pub fn float_max<T: Float>(a: T, b: T) -> T { T::of(a.f64().max(b.f64())) }
+pub trait Float: Copy { fn f64(self) -> f64; fn of(x: f64) -> Self; fn mul_add(self, a: Self, b: Self) -> Self; }
+impl Float for f64 { fn f64(self) -> f64 { self } fn of(x: f64) -> f64 { x } fn mul_add(self, a: f64, b: f64) -> f64 { f64::mul_add(self, a, b) } }
+impl Float for f32 { fn f64(self) -> f64 { self as f64 } fn of(x: f64) -> f32 { x as f32 } fn mul_add(self, a: f32, b: f32) -> f32 { f32::mul_add(self, a, b) } }
+float_fns!(float_sqrt sqrt float_abs abs float_floor floor float_ceil ceil float_round round float_trunc trunc float_fract fract);
+float_fns!(float_sin sin float_cos cos float_tan tan float_asin asin float_acos acos float_atan atan);
+float_fns!(float_exp exp float_ln ln float_log2 log2 float_log10 log10);
+pub fn float_atan2<T: Float>(a: T, b: T) -> T { T::of(a.f64().atan2(b.f64())) }
+/// LLVM would make `x * x` of `x.pow 2.0`, which can have another last digit than what
+/// `nozomi run` gives.
+pub fn float_pow<T: Float>(a: T, b: T) -> T {
+    use std::hint::black_box;
+    T::of(black_box(a.f64()).powf(black_box(b.f64())))
+}
+pub fn float_is_nan<T: Float>(x: T) -> bool { x.f64().is_nan() }
+pub fn float_is_infinite<T: Float>(x: T) -> bool { x.f64().is_infinite() }
+pub fn float_is_finite<T: Float>(x: T) -> bool { x.f64().is_finite() }
+/// Of two zeros, minus zero is the smaller one. Rust leaves that open, but ARM does it by itself.
+/// If one is NaN, Rust gives the other one.
+pub fn float_min<T: Float>(a: T, b: T) -> T {
+    let (a, b) = (a.f64(), b.f64());
+    T::of(if ZEROS_ARE_OPEN && a == b { f64::from_bits(a.to_bits() | b.to_bits()) } else { a.min(b) })
+}
+pub fn float_max<T: Float>(a: T, b: T) -> T {
+    let (a, b) = (a.f64(), b.f64());
+    T::of(if ZEROS_ARE_OPEN && a == b { f64::from_bits(a.to_bits() & b.to_bits()) } else { a.max(b) })
+}
+/// Then equal numbers are joined: only the signs of two zeros can differ in them.
+const ZEROS_ARE_OPEN: bool = cfg!(any(miri, not(target_arch = "aarch64")));
+pub fn float_clamp<T: Float + Show>(x: T, lo: T, hi: T, at: &str) -> T {
+    // An end that is NaN isn't in order either.
+    if !(lo.f64() <= hi.f64()) { clamp_ends(&lo, &hi, at) }
+    if x.f64().is_nan() { x } else { float_max(float_min(x, hi), lo) }
+}
+pub fn float_mul_add<T: Float>(x: T, a: T, b: T) -> T { x.mul_add(a, b) }
 pub fn float_ieee_eq<T: Float>(a: T, b: T) -> bool { a.f64() == b.f64() }
 pub fn float_total_cmp<T: Float>(a: T, b: T) -> i32 { a.f64().total_cmp(&b.f64()) as i32 }
 #[inline(always)]
@@ -1960,7 +2550,7 @@ impl<T: Int> Range<T> {
 
         Range { start, end }
     }
-    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> {
+    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> + Rounds {
         self.start.up_to(self.end)
     }
 }
@@ -2040,7 +2630,7 @@ impl Show for char {
 }
 impl Show for String {
     fn debug(&self, out: &mut String) { out.push_str(&format!("{:?}", &**self)) }
-    fn display(&self, out: &mut String) { super::string_push_str(out, self) }
+    fn display(&self, out: &mut String) { super::string_push_str(out, Str(self)) }
 }
 fn list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
     for (i, x) in items.enumerate() {
@@ -2049,10 +2639,38 @@ fn list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
     }
 }
 impl<T: Show> Show for Vector<T> {
-    fn debug(&self, out: &mut String) { out.push('['); list(self.iter(), out); out.push(']') }
+    fn debug(&self, out: &mut String) { show_list(self.iter(), out) }
+}
+pub fn show_list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
+    out.push('[');
+    list(items, out);
+    out.push(']')
+}
+pub fn show_set<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
+    out.push('{');
+    list(items, out);
+    out.push('}')
+}
+/// The entries of a node of a `SortedMap`: those before each key are in a node of their own,
+/// and so are those after the last one.
+pub fn show_node<K: Show, V: Show, N: Show>(keys: &[K], values: &[V], nodes: &[N], out: &mut String) {
+    for i in 0..keys.len().max(nodes.len()) {
+        if i > 0 { out.push_str(", ") }
+
+        if let Some(node) = nodes.get(i) {
+            node.debug(out);
+            if i < keys.len() { out.push_str(", ") }
+        }
+
+        if let (Some(k), Some(v)) = (keys.get(i), values.get(i)) {
+            k.debug(out);
+            out.push_str(": ");
+            v.debug(out);
+        }
+    }
 }
 /// What `{:?}` shows of a `Map`.
-pub fn show_map<'a, K: Show + 'a, V: Show + 'a>(entries: impl Iterator<Item = (&'a K, &'a V)>, out: &mut String) {
+pub fn show_map<K: Show, V: Show>(entries: impl Iterator<Item = (K, V)>, out: &mut String) {
     out.push('{');
 
     for (i, (k, v)) in entries.enumerate() {
@@ -2131,19 +2749,35 @@ impl Show for Error {
     fn display(&self, out: &mut String) { out.push_str(&self.0) }
 }
 pub fn error_new(text: String) -> Error { Error(text) }
+// A crate such as `anyhow` takes any error.
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.pad(&self.0) }
+}
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{:?}", &*self.0) }
+}
+impl std::error::Error for Error {}
 
 // ---- Map: loops over `std/core/entries.nz`
 
+/// The bits of a table that say which entries are gaps, or nothing if there are none.
+/// `std/core/table.nz` says where they are.
+pub fn gaps(words: &[u64], last_group: u32) -> &[u64] {
+    match words.get((last_group as usize + 1) * 5..) {
+        Some([count, bits @ ..]) if *count > 0 => bits,
+        _ => &[],
+    }
+}
 /// The places of the entries, without the gaps.
-pub fn places(end: usize, gaps: usize, gone: &[u64]) -> impl Iterator<Item = usize> + '_ {
-    (0..end).filter(move |i| gaps == 0 || gone.get(i / 64).is_none_or(|bits| bits >> (i % 64) & 1 == 0))
+pub fn places(end: usize, gaps: &[u64]) -> impl Iterator<Item = usize> + '_ {
+    (0..end).filter(move |i| gaps.is_empty() || gaps[i / 64] >> (i % 64) & 1 == 0)
 }
 /// Moves the entries out. The memory from `start` on is no longer the caller's.
-pub unsafe fn together<T>(start: *mut T, size: usize, end: usize, gaps: usize, gone: Vector<u64>) -> Items<T> {
+pub unsafe fn together<T>(start: *mut T, size: usize, end: usize, gaps: &[u64]) -> Items<T> {
     let mut items: Vector<T> = Vector::default();
     (items.f_block.f_start, items.f_block.f_size) = (start_of(start), size);
 
-    for i in places(end, gaps, &gone) {
+    for i in places(end, gaps) {
         // SAFETY: the entry is there, and it stays or moves into a gap.
         unsafe { start.add(items.f_count).copy_from(start.add(i), 1) }
         items.f_count += 1;
@@ -2195,7 +2829,29 @@ impl<T: PartialOrd> PartialOrd for Vector<T> { fn partial_cmp(&self, o: &Self) -
 impl<T: Ord> Ord for Vector<T> { fn cmp(&self, o: &Self) -> Ordering { (**self).cmp(&**o) } }
 impl<T: Hash> Hash for Vector<T> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (**self).hash(h) } }
 impl<T> Default for Vector<T> { fn default() -> Self { super::vector_new() } }
+/// For a crate that keeps a `&mut Vector<u8>` and writes into it.
+impl std::io::Write for Vector<u8> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let mut own = rust_vec(std::mem::take(self));
+        own.extend_from_slice(bytes);
+        *self = vector_from(own);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
 
+/// A Vector in a list of constants. It is only read, and never dropped.
+pub const fn constant<T>(items: &'static [T]) -> Vector<T> {
+    use std::marker::PhantomData as P;
+    let block = super::Block { f_start: start_of(items.as_ptr().cast_mut()), f_size: items.len(), items: P };
+    Vector { f_block: block, f_count: items.len(), items: P }
+}
+/// An item in a list of constants, for someone who keeps it.
+pub fn constant_item<T>(item: &'static T) -> T {
+    // SAFETY: `constants.rs` only does this for numbers and literal texts, which don't own the
+    // memory that they point to.
+    unsafe { std::ptr::read(item) }
+}
 /// The Vector a literal makes.
 pub fn vector<T, const N: usize>(items: [T; N]) -> Vector<T> {
     let mut v: Vector<T> = super::vector_with_capacity(N);
@@ -2205,19 +2861,91 @@ pub fn vector<T, const N: usize>(items: [T; N]) -> Vector<T> {
 }
 impl<T> FromIterator<T> for Vector<T> {
     fn from_iter<I: IntoIterator<Item = T>>(items: I) -> Self {
-        let mut items = items.into_iter();
-        let known = items.size_hint().0;
-        let mut v: Vector<T> = super::vector_with_capacity(known);
-        // There is room for the ones that were announced, so they need no check.
-        let (start, mut count) = (v.f_block.f_start.as_ptr(), 0);
-        items.by_ref().take(known).for_each(|x| {
-            unsafe { start.add(count).write(x) }
-            count += 1;
-        });
-        v.f_count = count;
-        items.for_each(|x| super::vector_push(&mut v, x));
+        let items = items.into_iter();
+        let mut v = super::vector_with_capacity(items.size_hint().0);
+        vector_extend(&mut v, items);
         v
     }
+}
+/// What a loop or a chain goes over, if it is known how many rounds it has.
+///
+/// # Safety
+/// There are never more rounds than this.
+pub unsafe trait Rounds { fn rounds(&self) -> usize; }
+unsafe impl<T: Int> Rounds for std::ops::Range<T> where Self: Iterator { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T: Int> Rounds for std::ops::RangeInclusive<T> where Self: Iterator { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for std::slice::Iter<'_, T> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T> Rounds for std::slice::IterMut<'_, T> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T, const N: usize> Rounds for std::array::IntoIter<T, N> { fn rounds(&self) -> usize { self.len() } }
+unsafe impl<T> Rounds for Items<T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T, E> Rounds for BorrowsLeft<T, E> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<'a, T: Copy + 'a, I: Iterator<Item = &'a T> + Rounds> Rounds for std::iter::Copied<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds, U, F: FnMut(I::Item) -> U> Rounds for Mapped<I, F> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Enumerate<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: DoubleEndedIterator + Rounds> Rounds for std::iter::Rev<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Take<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds> Rounds for Skip<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for Zip<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for InTurn<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for ChunksOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<T> Rounds for WindowsOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
+/// A Vector that a loop pushes one item to in each round. It gets the memory for all rounds
+/// before the first one, and the number of its items after the last one.
+pub struct Room<'a, T> { v: &'a mut Vector<T>, start: *mut T, count: usize, end: usize }
+impl<'a, T> Room<'a, T> {
+    #[inline]
+    pub fn new(v: &'a mut Vector<T>, items: &impl Rounds) -> Self {
+        let rounds = items.rounds();
+        super::vector_reserve(v, rounds);
+        let (start, count) = (v.f_block.f_start.as_ptr(), v.f_count);
+        Room { v, start, count, end: count + rounds }
+    }
+    #[inline(always)]
+    pub fn push(&mut self, x: T) {
+        debug_assert!(self.count < self.end);
+        // SAFETY: `rust/rooms.rs` only makes one push for each round, and there is room for that.
+        unsafe { self.start.add(self.count).write(x) };
+        self.count += 1;
+    }
+}
+impl<T> Drop for Room<'_, T> {
+    #[inline(always)]
+    fn drop(&mut self) { self.v.f_count = self.count }
+}
+/// `xs.extend (ys.map f)`: without a Vector in between.
+pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
+    let mut items = items.into_iter();
+    let known = items.size_hint().0;
+    super::vector_reserve(v, known);
+    // There is room for the ones that were announced, so they need no check.
+    let (start, mut count) = (v.f_block.f_start.as_ptr(), v.f_count);
+    items.by_ref().take(known).for_each(|x| {
+        unsafe { start.add(count).write(x) }
+        count += 1;
+    });
+    v.f_count = count;
+    items.for_each(|x| super::vector_push(v, x));
+}
+/// The same for a chain of a known length: each item goes straight to its place.
+pub fn vector_extend_counted<T>(v: &mut Vector<T>, items: impl Iterator<Item = T> + Rounds) {
+    super::vector_reserve(v, items.rounds());
+    // SAFETY: its items end inside of its block.
+    let end = unsafe { v.f_block.f_start.as_ptr().add(v.f_count) };
+    v.f_count += write_all(end, items);
+}
+pub fn items_collect_counted<T>(items: impl Iterator<Item = T> + Rounds) -> Vector<T> {
+    let mut v: Vector<T> = super::vector_with_capacity(items.rounds());
+    v.f_count = write_all(v.f_block.f_start.as_ptr(), items);
+    v
+}
+/// Gives the number of items.
+#[inline(always)]
+fn write_all<T>(start: *mut T, items: impl Iterator<Item = T> + Rounds) -> usize {
+    items.fold(0, |i, x| {
+        // SAFETY: the caller made room for all rounds.
+        unsafe { start.add(i).write(x) };
+        i + 1
+    })
 }
 impl<T> IntoIterator for Vector<T> {
     type Item = T;
@@ -2252,11 +2980,7 @@ pub(super) fn borrows<T, E>(items: impl Into<Vector<T>>) -> Borrows<T, E> {
     // SAFETY: the types only differ in how long their borrows last.
     Borrows(unsafe { same(items.into()) }, std::marker::PhantomData)
 }
-#[inline(always)]
-pub(super) fn lent_borrows<T, E>(items: &Vector<T>) -> &Borrows<T, E> {
-    // SAFETY: as in `borrows`, and it is nothing but a Vector.
-    unsafe { &*std::ptr::from_ref(items).cast() }
-}
+pub(super) fn both_borrow<T, E>((a, b): (Vector<T>, Vector<T>)) -> (Borrows<T, E>, Borrows<T, E>) { (borrows(a), borrows(b)) }
 /// The same value as another type.
 #[inline(always)]
 unsafe fn same<A, B>(x: A) -> B {
@@ -2303,6 +3027,89 @@ impl<T: Ord, E> Ord for Borrows<T, E> { fn cmp(&self, o: &Self) -> Ordering { (*
 impl<T: Hash, E> Hash for Borrows<T, E> { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { (**self).hash(h) } }
 impl<T: Show, E> Show for Borrows<T, E> { fn debug(&self, out: &mut String) { (**self).debug(out) } }
 
+// ---- borrows of a String and a Vector
+
+/// `&String`: where the text is and how long. So a part of a text is one too,
+/// and Rust checks how long it lasts.
+#[derive(Clone, Copy, Eq, PartialOrd, Ord)]
+pub struct Str<'a>(pub &'a str);
+/// `&Vector<T>`, the same for items.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct List<'a, T>(pub &'a [T]);
+impl<T> Clone for List<'_, T> { #[inline(always)] fn clone(&self) -> Self { *self } }
+impl<T> Copy for List<'_, T> {}
+impl PartialEq for Str<'_> {
+    #[inline(always)]
+    fn eq(&self, o: &Self) -> bool { same_bytes(self.0.as_bytes(), o.0.as_bytes()) }
+}
+impl std::ops::Deref for Str<'_> { type Target = str; #[inline(always)] fn deref(&self) -> &str { self.0 } }
+impl<'a, T> IntoIterator for List<'a, T> {
+    type Item = &'a T;
+    type IntoIter = std::slice::Iter<'a, T>;
+    #[inline(always)]
+    fn into_iter(self) -> Self::IntoIter { self.0.iter() }
+}
+impl<T> std::ops::Deref for List<'_, T> { type Target = [T]; #[inline(always)] fn deref(&self) -> &[T] { self.0 } }
+impl Hash for Str<'_> { #[inline(always)] fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write(self.0.as_bytes()) } }
+impl Show for Str<'_> {
+    fn debug(&self, out: &mut String) { out.push_str(&format!("{:?}", self.0)) }
+    fn display(&self, out: &mut String) { super::string_push_str(out, *self) }
+}
+impl<T: Show> Show for List<'_, T> {
+    fn debug(&self, out: &mut String) { out.push('['); list(self.0.iter(), out); out.push(']') }
+}
+impl<'a> Str<'a> {
+    #[inline(always)]
+    pub fn as_str(self) -> &'a str { self.0 }
+    #[inline(always)]
+    pub fn bytes(self) -> List<'a, u8> { List(self.0.as_bytes()) }
+    /// For generic code, which only knows a `&T`.
+    #[inline(always)]
+    pub fn whole(self) -> Lent<'a, String> { lend_text(self.0) }
+    #[inline(always)]
+    pub fn own(self) -> String { super::string_clone(self) }
+}
+impl<'a, T> List<'a, T> {
+    #[inline(always)]
+    pub fn whole(self) -> Lent<'a, Vector<T>> { lend_list(self.0) }
+    #[inline(always)]
+    pub fn own(self) -> Vector<T> where T: Clone { super::vector_clone(self) }
+}
+/// Rust's own borrow of a String or a Vector as one of these, which stay as they are.
+pub trait Lend { type To; fn lend(self) -> Self::To; }
+impl<'a> Lend for &'a String { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { Str(self) } }
+impl<'a> Lend for &'a mut String { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { Str(self) } }
+// What is inside a Rust value stays as it is.
+impl<'a> Lend for &'a std::string::String { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T> Lend for &'a Vec<T> { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T> Lend for &'a [T] { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a, T, const N: usize> Lend for &'a [T; N] { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'a> Lend for &'a str { type To = Self; #[inline(always)] fn lend(self) -> Self { self } }
+impl<'b, 'a> Lend for &'b Str<'a> { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { *self } }
+impl<'a> Lend for Str<'a> { type To = Str<'a>; #[inline(always)] fn lend(self) -> Str<'a> { self } }
+impl<'a, T> Lend for &'a Vector<T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T> Lend for &'a mut Vector<T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T, E> Lend for &'a Borrows<T, E> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T, E> Lend for &'a mut Borrows<T, E> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { List(self) } }
+impl<'a, T> Lend for List<'a, T> { type To = List<'a, T>; #[inline(always)] fn lend(self) -> List<'a, T> { self } }
+#[inline(always)]
+pub fn lend<L: Lend>(x: L) -> L::To { x.lend() }
+/// The borrow behind a borrow.
+pub trait Behind { type To; fn behind(self) -> Self::To; }
+impl<'b, 'a, T: ?Sized> Behind for &'b &'a T { type To = &'a T; #[inline(always)] fn behind(self) -> &'a T { self } }
+impl<'b, 'a, T: ?Sized> Behind for &'b &'a mut T { type To = &'b T; #[inline(always)] fn behind(self) -> &'b T { self } }
+impl<'b, 'a> Behind for &'b Str<'a> { type To = Str<'a>; #[inline(always)] fn behind(self) -> Str<'a> { *self } }
+impl<'b, 'a, T> Behind for &'b List<'a, T> { type To = List<'a, T>; #[inline(always)] fn behind(self) -> List<'a, T> { *self } }
+#[inline(always)]
+pub fn behind<B: Behind>(x: B) -> B::To { x.behind() }
+/// A function that takes such a borrow, for the ones of Rust that give a `&T`.
+pub fn by_lend<X, R, F>(mut f: F) -> impl FnMut(&X) -> R where for<'x> &'x X: Lend, F: for<'x> FnMut(<&'x X as Lend>::To) -> R {
+    move |x| f(lend(x))
+}
+pub fn by_lend_2<X, R, F>(mut f: F) -> impl FnMut(&X, &X) -> R where for<'x> &'x X: Lend, F: for<'x, 'y> FnMut(<&'x X as Lend>::To, <&'y X as Lend>::To) -> R {
+    move |a, b| f(lend(a), lend(b))
+}
+
 // ---- String: what Rust needs to know about `std/core/string.nz`
 
 impl std::ops::Deref for String {
@@ -2311,6 +3118,11 @@ impl std::ops::Deref for String {
     fn deref(&self) -> &str { unsafe { std::str::from_utf8_unchecked(&self.f_utf8) } }
 }
 impl Default for String { fn default() -> Self { String::new() } }
+impl PartialEq for String {
+    #[inline]
+    fn eq(&self, o: &Self) -> bool { same_bytes(self.as_bytes(), o.as_bytes()) }
+}
+impl Eq for String {}
 /// `Folded` counts the length in, so nothing has to mark the end.
 impl Hash for String { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write(self.as_bytes()) } }
 
@@ -2318,11 +3130,6 @@ impl Hash for String { fn hash<H: std::hash::Hasher>(&self, h: &mut H) { h.write
 /// never writes to the text or frees it.
 #[inline(always)]
 pub const fn text(text: &str) -> String { with_room(text.as_ptr().cast_mut(), text.len(), 0) }
-/// The text of a literal that the program only borrows.
-pub struct Literal(pub String);
-// SAFETY: nothing changes it.
-unsafe impl Sync for Literal {}
-pub const fn literal(text: &'static str) -> Literal { Literal(self::text(text)) }
 /// Takes over the memory of Rust's String. That of its Vec is all of it, and that of its
 /// `str` is only what is in use.
 impl From<std::string::String> for String {
@@ -2337,87 +3144,150 @@ const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
 
 /// The parts of a String for a loop, which come one at a time and stay where
 /// they are.
-pub fn string_each_char(text: &String) -> impl DoubleEndedIterator<Item = char> + '_ { text.as_str().chars() }
-pub fn string_each_word(text: &String) -> impl Iterator<Item = Lent<'_, String>> {
+pub fn string_each_char(text: Str<'_>) -> impl DoubleEndedIterator<Item = char> + '_ { text.0.chars() }
+pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     let mut at = 0;
     std::iter::from_fn(move || {
         let (start, end) = super::string_next_word(text, at)?;
         at = end;
-        Some(part(text, start, end))
+        Some(string_part_of(text, start, end))
     })
 }
-pub fn string_each_line(text: &String) -> impl Iterator<Item = Lent<'_, String>> {
+pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     let mut start = 0;
     std::iter::from_fn(move || {
-        let (end, after) = super::string_next_line(text, start, &self::text("\n"))?;
-        Some(part(text, std::mem::replace(&mut start, after), end))
+        let (end, after) = super::string_next_line(text, start, Str("\n"))?;
+        Some(string_part_of(text, std::mem::replace(&mut start, after), end))
     })
 }
-pub fn string_each_part<'a>(text: &'a String, separator: &String) -> impl Iterator<Item = Lent<'a, String>> {
-    // Empty text is around every character, so the next one is after it.
-    let (mut start, mut from) = (0, Some(0));
+/// Only the lines with a word in them.
+pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<Item = Str<'a>> {
+    let mut start = 0;
     std::iter::from_fn(move || {
-        let found = super::string_find_from(text, from?, separator);
-        let end = found.unwrap_or(text.len());
-        let part = part(text, start, end);
-        start = end + separator.len();
-        let skipped = if !separator.is_empty() { 0 } else { text.as_str()[end..].chars().next().map_or(1, char::len_utf8) };
-        from = found.map(|_| start + skipped);
-        Some(part)
+        while start < text.len() {
+            let place = super::string_find_from(text, start, word)?;
+            let before = text.as_bytes()[start..place].iter().rposition(|byte| *byte == b'\n');
+            let line = before.map_or(start, |i| start + i + 1);
+            let (end, after) = super::string_next_line(text, place, Str("\n"))?;
+            start = after;
+            // Not if it goes on after the line, or is a part of its end.
+            if place + word.len() <= end { return Some(string_part_of(text, line, end)) }
+        }
+        None
     })
+}
+pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> impl Iterator<Item = Str<'a>> {
+    let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
+    Parts { text, separator, start: 0, from: Some(0), places }
+}
+/// The next part begins at `start`, and the search for its end goes on at `from`.
+struct Parts<'a, 's> { text: Str<'a>, separator: Str<'s>, start: usize, from: Option<usize>, places: Option<BytePlaces> }
+impl<'a> Iterator for Parts<'a, '_> {
+    type Item = Str<'a>;
+    #[inline]
+    fn next(&mut self) -> Option<Str<'a>> {
+        self.from?;
+        let Some(places) = &mut self.places else { return self.next_after_text() };
+        let found = places.next(self.text, self.separator);
+
+        let end = found.unwrap_or_else(|| {
+            self.from = None;
+            self.text.len()
+        });
+        Some(string_part_of(self.text, std::mem::replace(&mut self.start, end + 1), end))
+    }
+}
+impl<'a> Parts<'a, '_> {
+    fn next_after_text(&mut self) -> Option<Str<'a>> {
+        let Parts { text, separator, start, .. } = *self;
+        let found = super::string_find_from(text, self.from?, separator);
+        let end = found.unwrap_or(text.len());
+        self.start = end + separator.len();
+        // Empty text is around every character, so the next one is after it.
+        let skipped = if !separator.is_empty() { 0 } else { text.0[end..].chars().next().map_or(1, char::len_utf8) };
+        self.from = found.map(|_| self.start + skipped);
+        Some(string_part_of(text, start, end))
+    }
+}
+/// The places of a byte in a text. It looks at eight bytes at a time, which is best for
+/// short parts: those that it finds in them don't have to be looked for again.
+struct BytePlaces {
+    /// The byte, eight times.
+    byte: u64,
+    at: usize,
+    /// The top bit of each of the eight bytes before `at` that is the byte.
+    found: u64,
+}
+impl BytePlaces {
+    fn of(byte: u8) -> Self { BytePlaces { byte: byte as u64 * 0x0101_0101_0101_0101, at: 0, found: 0 } }
+    #[inline(always)]
+    fn next(&mut self, text: Str<'_>, byte: Str<'_>) -> Option<usize> {
+        const LOW: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+        let long = self.at + 64;
+
+        while self.found == 0 {
+            if self.at >= long {
+                self.at = super::string_find_from(text, self.at, byte)?;
+            }
+
+            let rest = text.as_bytes().get(self.at..).filter(|rest| !rest.is_empty())?;
+            let other = match rest.first_chunk() {
+                Some(eight) => u64::from_le_bytes(*eight) ^ self.byte,
+                None => last_bytes(text.as_bytes(), rest.len(), self.byte),
+            };
+            // Bytes that are zero now.
+            self.found = !(((other & LOW) + LOW) | other | LOW);
+            self.at += 8;
+        }
+
+        let place = self.at - 8 + self.found.trailing_zeros() as usize / 8;
+        self.found &= self.found - 1;
+        Some(place)
+    }
+}
+/// The last `count` bytes with `mask` changed in them, and then ones. There are fewer than eight.
+#[inline(always)]
+fn last_bytes(bytes: &[u8], count: usize, mask: u64) -> u64 {
+    let last = match bytes.last_chunk() {
+        Some(eight) => u64::from_le_bytes(*eight) >> (64 - count * 8),
+        None => bytes[bytes.len() - count..].iter().rev().fold(0, |all, byte| all << 8 | *byte as u64),
+    };
+    (last ^ mask) | !0 << (count * 8)
 }
 /// What `index_text` of the library found, or the index and the length.
-pub type Found<'a> = Result<(&'a String, usize, usize), (usize, usize)>;
+pub type Found<'a> = Result<(Str<'a>, usize, usize), (usize, usize)>;
 #[inline(always)]
-pub fn string_part<'a>(found: Found<'a>, at: &str) -> Lent<'a, String> {
+pub fn string_part<'a>(found: Found<'a>, at: &str) -> Str<'a> {
     let (text, start, end) = found.unwrap_or_else(|(i, len)| out_of_bounds(i, len, at));
-    lend_text(&text.as_str()[start..end])
+    Str(&text.0[start..end])
 }
-fn part(text: &String, start: usize, end: usize) -> Lent<'_, String> {
+#[inline(always)]
+pub fn string_part_of(text: Str<'_>, start: usize, end: usize) -> Str<'_> {
     // SAFETY: both are where a character starts, or the end.
-    lend_text(unsafe { text.as_str().get_unchecked(start..end) })
+    Str(unsafe { text.0.get_unchecked(start..end) })
 }
 
-/// The digits of 0 to 99.
-static PAIRS: [[u8; 2]; 100] = {
-    let mut pairs = [[0; 2]; 100];
-    let mut n = 0;
-
-    while n < 100 {
-        pairs[n] = [b'0' + n as u8 / 10, b'0' + n as u8 % 10];
-        n += 1;
-    }
-
-    pairs
-};
-
-/// Adds the digits of a number, two at a time and right where they belong.
+/// Makes the text longer by `size` bytes. `write` has to fill them, and gets a place with
+/// `room` for more.
 #[inline]
-fn decimal(out: &mut String, mut n: u64) {
-    let size = n.checked_ilog10().unwrap_or(0) as usize + 1;
+fn write_more(out: &mut String, size: usize, room: usize, write: impl FnOnce(&mut [std::mem::MaybeUninit<u8>])) {
     let start = out.len();
 
-    if start + size > super::vector_capacity(&out.f_utf8) {
-        super::string_grow(out, size);
+    if start + room > out.f_utf8.f_block.f_size {
+        vector_grow(&mut out.f_utf8, room, "decimal");
     }
 
     // SAFETY: there is room for this many bytes after the text.
-    let digits = unsafe {
+    write(unsafe {
         let place = out.f_utf8.f_block.f_start.as_ptr().add(start);
-        std::slice::from_raw_parts_mut(place.cast::<std::mem::MaybeUninit<u8>>(), size)
-    };
-    let mut pairs = digits.rchunks_exact_mut(2);
-
-    for pair in &mut pairs {
-        pair.write_copy_of_slice(&PAIRS[(n % 100) as usize]);
-        n /= 100;
-    }
-
-    if let [first] = pairs.into_remainder() {
-        first.write(b'0' + n as u8);
-    }
-
+        std::slice::from_raw_parts_mut(place.cast(), room)
+    });
     out.f_utf8.f_count = start + size;
+}
+#[inline]
+fn decimal(out: &mut String, n: u64) {
+    let size = digits_of(n);
+    write_more(out, size, size, |place| write_digits(place, n))
 }
 
 /// So that the text of a value can be written as Rust's own is.
@@ -2425,7 +3295,7 @@ impl String {
     pub fn new() -> Self { text("") }
     pub fn as_str(&self) -> &str { self }
     #[inline]
-    pub fn push_str(&mut self, more: &str) { super::string_push_str(self, &text(more)) }
+    pub fn push_str(&mut self, more: &str) { super::string_push_str(self, Str(more)) }
     pub fn push(&mut self, c: char) { super::string_push(self, c) }
 }
 impl std::fmt::Write for String {
@@ -2444,7 +3314,6 @@ impl<T> std::ops::Deref for Lent<'_, T> {
     #[inline(always)]
     fn deref(&self) -> &T { &self.0 }
 }
-impl std::borrow::Borrow<String> for Lent<'_, String> { fn borrow(&self) -> &String { self } }
 #[inline(always)]
 pub fn lend_text(x: &str) -> Lent<'_, String> { Lent(std::mem::ManuallyDrop::new(text(x)), std::marker::PhantomData) }
 #[inline(always)]
@@ -2456,6 +3325,10 @@ pub fn lend_list<T>(x: &[T]) -> Lent<'_, Vector<T>> {
 // Rust and Nozomi get memory from the same place and describe it to it the
 // same way, so text and lists change hands without a copy.
 pub fn text_from(text: std::string::String) -> String { text.into() }
+/// What isn't UTF-8 in it becomes `�`, and only then is this a copy.
+pub fn text_from_path(path: impl Into<std::ffi::OsString>) -> String {
+    text_from(path.into().into_string().unwrap_or_else(|path| path.to_string_lossy().into_owned()))
+}
 pub fn rust_text(text: String) -> std::string::String {
     // The bytes of a literal belong to the program.
     if text.f_utf8.f_block.f_size == 0 { return std::string::String::from(&*text) }
@@ -2491,35 +3364,106 @@ impl<T, R, F: FnMut(T) -> R> Drop for PutBack<'_, T, R, F> {
         if let Some(x) = self.value.take() { *self.place = (self.back)(x); }
     }
 }
+/// A slice that a Rust value leads to, copied into a Vector to change it, and
+/// written back when the change is done. A slice can't change length.
+pub struct SliceBack<'a, R, N, F: FnMut(N) -> R> {
+    value: Option<Vector<N>>,
+    slice: &'a mut [R],
+    back: F,
+}
+impl<'a, R, N, F: FnMut(N) -> R> SliceBack<'a, R, N, F> {
+    pub fn new(value: impl Into<Vector<N>>, slice: &'a mut [R], back: F) -> Self {
+        SliceBack { value: Some(value.into()), slice, back }
+    }
+    pub fn value(&mut self) -> &mut Vector<N> {
+        match &mut self.value {
+            Some(x) => x,
+            None => trap("a bug in the compiler: this value is gone", ""),
+        }
+    }
+}
+impl<R, N, F: FnMut(N) -> R> Drop for SliceBack<'_, R, N, F> {
+    fn drop(&mut self) {
+        let Some(items) = self.value.take() else { return };
+        let (count, len) = (items.len(), self.slice.len());
+        if count != len {
+            trap(&format!("a change through a slice cannot change its length from {len} to {count}"), "");
+        }
+        for (slot, x) in self.slice.iter_mut().zip(items.into_iter()) {
+            *slot = (self.back)(x);
+        }
+    }
+}
 pub fn rust_array<T, const N: usize>(items: Vec<T>) -> [T; N] {
     let count = items.len();
     items.try_into().unwrap_or_else(|_| trap(&format!("this Rust function takes {N} items, not {count}"), ""))
 }
 /// An item of a list inside a Rust value.
 pub fn rust_at_mut<'a, T>(v: &'a mut [T], i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
+pub fn rust_duration(time: impl Length) -> std::time::Duration { std::time::Duration::from_nanos(time.nanos()) }
+/// Rust's own can be 584 billion years long.
+pub fn duration_from<T: Length>(time: std::time::Duration) -> T {
+    let nanos = time.as_nanos().try_into();
+    T::of(nanos.unwrap_or_else(|_| trap(&format!("{} seconds from Rust are too long: a Duration can't be longer than 584 years", time.as_secs()), "")))
+}
 pub fn rust_range<T>(r: Range<T>) -> std::ops::Range<T> { r.start..r.end }
 pub fn range_from<T>(r: std::ops::Range<T>) -> Range<T> { Range { start: r.start, end: r.end } }
+pub fn rust_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> where T::Err: std::fmt::Display {
+    rust_parsed(s.0.parse())
+}
+pub fn rust_parsed<T, E: std::fmt::Display>(made: Result<T, E>) -> Result<T, String> {
+    made.map_err(|e| e.to_string().into())
+}
+pub fn rust_debug<T: Show>(x: &T, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    let mut out = String::new();
+    x.debug(&mut out);
+    f.pad(&rust_text(out))
+}
 pub fn rust_error(e: Error) -> Box<dyn std::error::Error + Send + Sync> { rust_text(e.0).into() }
 
 // ---- standard library stand-ins
 
 pub fn clone<T: Clone>(x: &T) -> T { x.clone() }
+pub fn alike<A, B>(a: A, b: B, test: impl FnOnce(A, B) -> bool) -> bool { test(a, b) }
 pub fn drop<T>(_: T) {}
 
-pub fn string_from_utf8(bytes: &Vector<u8>) -> Option<String> {
-    std::str::from_utf8(bytes).ok().map(|text| text.to_string().into())
+pub fn string_from_utf8(bytes: List<'_, u8>) -> Option<String> {
+    // SAFETY: it was checked right here.
+    is_utf8(bytes.0).then(|| Str(unsafe { std::str::from_utf8_unchecked(bytes.0) }).own())
 }
-pub fn string_lower(s: &String) -> String { s.to_lowercase().into() }
-pub fn string_upper(s: &String) -> String { s.to_uppercase().into() }
+pub fn string_lower(s: Str<'_>) -> String { s.to_lowercase().into() }
+pub fn string_upper(s: Str<'_>) -> String { s.to_uppercase().into() }
 #[inline]
-pub fn string_parse<T: std::str::FromStr>(s: &String) -> Result<T, String> {
+pub fn string_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
+    without_spaces(&s).parse().map_err(|_| not_a_number(s.0))
+}
+#[inline]
+pub fn string_parse_quiet<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
+    without_spaces(&s).parse().map_err(|_| unread())
+}
+#[inline(always)]
+fn without_spaces<'a>(s: &Str<'a>) -> &'a str {
     // Looking for spaces takes longer than reading the number, so only when an
     // end isn't a visible ASCII character.
     let may_be_space = |end: Option<&u8>| end.is_some_and(|b| !b.is_ascii_graphic());
     let bytes = s.as_bytes();
-    let number = if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.trim() } else { s };
-    number.parse().map_err(|_| not_a_number(s))
+    if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 }
 }
+pub fn string_parse_base<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
+    to_number_of(s, base, at).ok_or_else(|| format!("`{}` is not a number with base {base}", s.0).into())
+}
+pub fn string_parse_base_quiet<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
+    to_number_of(s, base, at).ok_or(text(""))
+}
+fn to_number_of<T: Int>(s: Str<'_>, base: u32, at: &str) -> Option<T> {
+    if !(2..=36).contains(&base) { trap("a base is a number from 2 to 36", at) }
+    T::of_base(s.0.trim(), base)
+}
+/// The text of an error that nobody reads. In a call of its own, it doesn't get in the way of
+/// what comes when all is well.
+#[cold]
+#[inline(never)]
+fn unread() -> String { text("") }
 #[cold]
 fn not_a_number(s: &str) -> String { format!("`{s}` is not a number").into() }
 
@@ -2529,6 +3473,7 @@ pub fn char_is_alphanumeric(c: char) -> bool { c.is_alphanumeric() }
 pub fn char_is_whitespace(c: char) -> bool { c.is_whitespace() }
 pub fn char_is_uppercase(c: char) -> bool { c.is_uppercase() }
 pub fn char_is_lowercase(c: char) -> bool { c.is_lowercase() }
+pub fn char_is_punctuation(c: char) -> bool { c.is_ascii_punctuation() }
 pub fn char_to_digit(c: char) -> Option<u32> { c.to_digit(10) }
 pub fn char_lower(c: char) -> char { only(c.to_lowercase()).unwrap_or(c) }
 pub fn char_upper(c: char) -> char { only(c.to_uppercase()).unwrap_or(c) }
@@ -2588,6 +3533,8 @@ pub fn vector_swap<T>(v: &mut Vector<T>, i: usize, j: usize, at: &str) {
     let (i, j) = (index(i, v.len(), at), index(j, v.len(), at));
     super::vector_swap(v, i, j)
 }
+/// What the last item borrows.
+pub fn vector_last_held<'a, T: ?Sized>(v: &'a mut Vector<&mut T>) -> Option<&'a mut T> { v.last_mut().map(|item| &mut **item) }
 pub fn vector_split_off<T>(v: &mut Vector<T>, i: usize, at: &str) -> Vector<T> {
     if i > v.len() { trap(&format!("index {i} is out of bounds for length {}", v.len()), at) }
     super::vector_split_off(v, i)
@@ -2609,66 +3556,115 @@ pub fn vector_cut_from<T>(v: impl Into<Vector<T>>, start: usize, at: &str) -> Ve
     let end = v.len();
     vector_cut(v, Range { start, end }, at)
 }
-pub fn vector_slice<T: Copy>(v: &Vector<T>, r: Range<usize>, at: &str) -> Vector<T> {
+pub fn vector_slice<T: Copy>(v: List<'_, T>, r: Range<usize>, at: &str) -> Vector<T> {
     is_inside(&r, v.len(), at);
     super::vector_slice(v, r.start, r.end)
 }
-pub fn vector_slice_from<T: Copy>(v: &Vector<T>, start: usize, at: &str) -> Vector<T> {
+pub fn vector_slice_from<T: Copy>(v: List<'_, T>, start: usize, at: &str) -> Vector<T> {
     vector_slice(v, Range { start, end: v.len() }, at)
 }
-/// The items of a part, with a header that makes them a Vector to read. The
-/// block isn't its own, so it isn't freed.
-pub(super) struct Part<'a, T>(std::mem::ManuallyDrop<Vector<T>>, std::marker::PhantomData<&'a T>);
-impl<T> std::ops::Deref for Part<'_, T> {
-    type Target = Vector<T>;
-    #[inline(always)]
-    fn deref(&self) -> &Vector<T> { &self.0 }
+#[inline(always)]
+pub fn vector_part<'a, T>(v: List<'a, T>, r: Range<usize>, at: &str) -> List<'a, T> {
+    is_inside(&r, v.0.len(), at);
+    // SAFETY: checked just now.
+    List(unsafe { v.0.get_unchecked(r.start..r.end) })
 }
 #[inline(always)]
-pub(super) fn vector_part<'a, T>(v: &'a Vector<T>, r: Range<usize>, at: &str) -> Part<'a, T> {
-    is_inside(&r, v.len(), at);
-    let mut part: Vector<T> = Vector::default();
-    // SAFETY: the items from `start` on are in the block of `v`. A `&mut` part changes them,
-    // so this doesn't go through a `&[T]`.
-    part.f_block.f_start = unsafe { v.f_block.f_start.add(r.start) };
-    (part.f_block.f_size, part.f_count) = (r.end - r.start, r.end - r.start);
-    Part(std::mem::ManuallyDrop::new(part), std::marker::PhantomData)
+pub fn vector_part_from<'a, T>(v: List<'a, T>, start: usize, at: &str) -> List<'a, T> {
+    vector_part(v, Range { start, end: v.0.len() }, at)
 }
-#[inline(always)]
-pub(super) fn vector_part_from<'a, T>(v: &'a Vector<T>, start: usize, at: &str) -> Part<'a, T> {
-    vector_part(v, Range { start, end: v.len() }, at)
-}
-/// The same for items with borrows in them. It has the header itself, so a
-/// `let` of a borrow of it keeps that.
-pub(super) struct BorrowsPart<'a, T, E>(Part<'a, T>, std::marker::PhantomData<E>);
-#[inline(always)]
-pub(super) fn borrows_part<'a, T, E>(part: Part<'a, T>) -> BorrowsPart<'a, T, E> { BorrowsPart(part, std::marker::PhantomData) }
-impl<T, E> std::ops::Deref for BorrowsPart<'_, T, E> {
-    type Target = Borrows<T, E>;
-    #[inline(always)]
-    fn deref(&self) -> &Borrows<T, E> { lent_borrows(&self.0) }
-}
-/// The compiler only writes this where what comes out can't have the borrow
-/// of the header in it, by its type.
-#[inline(always)]
-pub(super) fn lend<'a, T>(part: &Part<'a, T>) -> &'a Vector<T> {
-    // SAFETY: the header lasts longer than the call it is an argument of.
-    unsafe { &*std::ptr::from_ref::<Vector<T>>(part) }
-}
-pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: &Vector<T>, start: usize, end: usize, at: &str) {
+pub fn vector_append<T: Copy>(v: &mut Vector<T>, from: List<'_, T>, start: usize, end: usize, at: &str) {
     let items = from.get(start..end).unwrap_or_else(|| trap("these items aren't in the Vector", at));
     super::vector_append(v, items.as_ptr().cast_mut(), items.len())
 }
-pub fn vector_sort<T: Ord>(v: &mut Vector<T>) { v.sort() }
+/// `2..5`, or `2..` as a place in a Vector with `len` items.
+pub trait InVector: Copy { fn within(self, len: usize) -> Range<usize>; }
+impl InVector for Range<usize> { #[inline(always)] fn within(self, _: usize) -> Self { self } }
+#[derive(Clone, Copy)]
+pub struct ToEnd(usize);
+impl InVector for ToEnd { #[inline(always)] fn within(self, len: usize) -> Range<usize> { Range { start: self.0, end: len } } }
+#[inline(always)]
+pub fn places_from(start: usize) -> ToEnd { ToEnd(start) }
+/// `xs[2..5]`, before it is changed.
+#[inline(always)]
+pub fn part<'a, T>(v: &'a [T], places: impl InVector, at: &str) -> &'a [T] {
+    let r = places.within(v.len());
+    is_inside(&r, v.len(), at);
+    &v[r.start..r.end]
+}
+#[inline(always)]
+pub fn part_mut<'a, T>(v: &'a mut [T], places: impl InVector, at: &str) -> &'a mut [T] {
+    let r = places.within(v.len());
+    is_inside(&r, v.len(), at);
+    &mut v[r.start..r.end]
+}
+pub fn part_swap<T>(v: &mut [T], i: usize, j: usize, at: &str) {
+    let (i, j) = (index(i, v.len(), at), index(j, v.len(), at));
+    v.swap(i, j)
+}
+/// Rust has changed the items of a part, and gives as many back.
+pub fn part_back<T>(v: &mut [T], items: Vector<T>) { v.iter_mut().zip(items.into_iter()).for_each(|(old, item)| *old = item) }
+pub fn part_reverse<T>(v: &mut [T]) { v.reverse() }
+pub fn part_fill<T: Clone>(v: &mut [T], item: T) { v.iter_mut().for_each(|old| *old = item.clone()) }
+/// Gives a text room for this many more bytes. A call that gets a borrow of the text
+/// would keep its length in memory, which makes a loop that adds to it slower.
+#[inline(always)]
+pub fn vector_grow(text: &mut Vector<u8>, more: usize, at: &str) {
+    let block = &mut text.f_block;
+    let (start, size) = grown(block.f_start.as_ptr(), block.f_size, text.f_count, more, at);
+    block.f_start = start_of(start);
+    block.f_size = size;
+}
+/// The size at least doubles, so adding a little at a time stays cheap. A size of 0 is
+/// that of a literal, whose memory isn't its own.
+#[cold]
+#[inline(never)]
+fn grown(start: *mut u8, size: usize, count: usize, more: usize, at: &str) -> (*mut u8, usize) {
+    let new = Num::add(count, more, at).max(size.max(count) * 2).max(16);
+    if size > 0 { return (resize(start, size, new), new) }
+    let own = alloc(new);
+    // SAFETY: the text has `count` bytes, and `own` has room for more.
+    unsafe { std::ptr::copy_nonoverlapping(start, own, count) };
+    (own, new)
+}
+/// `has_borrows` is about the items.
+pub fn vector_sort<T: Ord>(v: &mut [T], has_borrows: bool) {
+    if !sort_in_groups(v, T::cmp, has_borrows) {
+        v.sort()
+    }
+}
 /// Equal numbers can't be told apart, so their order doesn't matter. The sort
 /// that keeps it is only faster for numbers that are mostly in order.
-pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut Vector<T>) {
+pub fn vector_sort_numbers<T: Ord + Copy>(v: &mut [T]) {
     let falls = v.windows(2).filter(|w| w[0] > w[1]).count();
     if falls < v.len() / 8 { v.sort() } else { v.sort_unstable() }
 }
-pub fn vector_sort_by<T, K: Ord>(v: &mut Vector<T>, key: impl FnMut(&T) -> K) { v.sort_by_cached_key(key) }
-pub fn vector_sort_with<T>(v: &mut Vector<T>, mut order: impl FnMut(&T, &T) -> i32) {
-    v.sort_by(|a, b| order(a, b).cmp(&0))
+/// Keeps the order of items with equal keys. `is_cheap` is about the key: if it is only read from the
+/// item, small items can move at once. Else it is worked out once for each item, and the items move
+/// when their places are known.
+pub fn vector_sort_by<T, K: Ord>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_cheap: bool) {
+    if is_cheap && size_of::<T>() <= 24 { return v.sort_by_key(key) }
+
+    // Many equal keys take a stable sort half as long, but it loses for many texts.
+    let Ok(count) = u32::try_from(v.len()) else { return v.sort_by_cached_key(key) };
+    if std::mem::needs_drop::<K>() || count < 2 { return v.sort_by_cached_key(key) }
+
+    let mut keys: Vec<(K, u32)> = v.iter().zip(0..count).map(|(item, i)| (key(item), i)).collect();
+    keys.sort_by(|a, b| a.0.cmp(&b.0));
+
+    for i in 0..keys.len() {
+        // Whatever belongs here went to where the earlier swaps say.
+        let mut from = keys[i].1;
+        while (from as usize) < i { from = keys[from as usize].1 }
+        keys[i].1 = from;
+        v.swap(i, from as usize);
+    }
+}
+pub fn vector_sort_with<T>(v: &mut [T], mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
+    let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
+    if !sort_in_groups(v, &mut order, has_borrows) {
+        v.sort_by(order)
+    }
 }
 pub fn range_len<T: Int>(r: Range<T>, at: &str) -> usize {
     usize::try_from(r.start.count_to(r.end)).unwrap_or_else(|_| trap("this range has too many numbers to count", at))
@@ -2682,6 +3678,172 @@ pub fn items_count_bytes<T: Copy>(items: std::slice::Iter<T>, mut test: impl FnM
     parts.map(|part| part.iter().map(|x| test(*x) as u8).sum::<u8>() as usize).sum()
 }
 pub fn items_sum<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| a.add(x, at)) }
+pub fn items_product<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::one(), |a, x| a.mul(x, at)) }
+/// `sum += item(x)` for each of the items, for an `item` that only reads and never stops the
+/// program, see `ranges/sums.rs`. The size of what it gives is at most `most`.
+///
+/// It adds a block of items without checks, which a processor does many at a time, and looks at
+/// how large they are. When there was no room for that many of this size, a sum on the way may have
+/// been too large, so it adds the same ones again with checks.
+#[inline(always)]
+pub fn add_all<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: impl Fn(B::Item) -> T, most: T, at: &str) -> T {
+    if items.has_block() { (sum, items) = add_blocks(sum, items, &item, most, at) }
+
+    // For the few at the end, a block takes longer than what it saves.
+    let last = items.last();
+    for x in items.rest() { sum = sum.add(item(x), at) }
+    match last { Some(x) => sum.add(item(x), at), None => sum }
+}
+/// Not inlined, so that a loop with few items stays as fast as without blocks.
+#[inline(never)]
+fn add_blocks<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: &impl Fn(B::Item) -> T, most: T, at: &str) -> (T, B) {
+    let is_known = most <= T::SMALL;
+
+    while let Some(block) = items.block() {
+        let (mut whole, mut size) = (sum, if is_known { most } else { T::zero() });
+
+        for x in block.clone() {
+            let x = item(x);
+            whole = whole.wrap_add(x, at);
+            if !is_known { size = size.or(x.size()) }
+        }
+
+        let has_room = sum.has_room(size);
+
+        if has_room && !cfg!(debug_assertions) {
+            sum = whole;
+        } else {
+            for x in block { sum = sum.add(item(x), at) }
+            if has_room && sum != whole { trap("a bug in the compiler: this sum is wrong", at) }
+        }
+    }
+
+    (sum, items)
+}
+const BLOCK: usize = 256;
+/// `x = checked(x)` for each of the items. `quick` does the same without checks, for an item and
+/// `others` whose size is at most `most`, see `ranges/changes.rs`. Neither does anything else.
+///
+/// It looks at a whole block first. So a block with an item that stops the program is still as it
+/// was, and changes one by one up to that item. After a block with large numbers there are often
+/// more, so it doesn't look at the next ones.
+#[inline(always)]
+pub fn change_all<T: HasSize>(
+    items: std::slice::IterMut<T>, quick: impl Fn(T) -> T, checked: impl Fn(T) -> T, most: T, others: &[T], at: &str,
+) {
+    let mut items = items.into_slice();
+    if items.len() >= BLOCK { items = change_blocks(items, &quick, &checked, most, others, at) }
+    for x in items { *x = checked(*x) }
+}
+/// Not inlined, for the same reason as `add_blocks`. It gives back the few at the end.
+#[inline(never)]
+fn change_blocks<'a, T: HasSize>(
+    mut items: &'a mut [T], quick: &impl Fn(T) -> T, checked: &impl Fn(T) -> T, most: T, others: &[T], at: &str,
+) -> &'a mut [T] {
+    let of_others = others.iter().fold(T::zero(), |size, x| size.or(x.size()));
+
+    while items.len() >= BLOCK {
+        let is_large = items[..BLOCK].iter().fold(of_others, |size, x| size.or(x.size())) > most;
+        let count = if is_large { items.len().min(16 * BLOCK) } else { BLOCK };
+        let (block, rest) = items.split_at_mut(count);
+        items = rest;
+
+        if is_large {
+            for x in block { *x = checked(*x) }
+        } else if cfg!(debug_assertions) {
+            for x in block {
+                let new = checked(*x);
+                if quick(*x) != new { trap("a bug in the compiler: this change is wrong", at) }
+                *x = new;
+            }
+        } else {
+            for x in block { *x = quick(*x) }
+        }
+    }
+
+    items
+}
+pub trait HasSize: Int {
+    /// At least as far from 0 as the number is, or one less for a negative one.
+    fn size(self) -> Self;
+    fn or(self, o: Self) -> Self;
+}
+macro_rules! has_size { ($($t:ident)*) => { $(
+    impl HasSize for $t {
+        #[inline(always)] fn size(self) -> $t { if $t::MIN == 0 { self } else { self ^ (self >> ($t::BITS - 1)) } }
+        #[inline(always)] fn or(self, o: $t) -> $t { self | o }
+    }
+)* } }
+has_size! { i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
+pub trait Addable: HasSize {
+    /// A sum with room for a block of numbers of this size has room for each sum on the way.
+    const SMALL: Self;
+    fn has_room(self, size: Self) -> bool;
+}
+pub trait InBlocks {
+    type Item;
+    fn has_block(&self) -> bool;
+    /// The next `BLOCK` ones, if there are so many.
+    fn block(&mut self) -> Option<impl Iterator<Item = Self::Item> + Clone>;
+    /// The others, and one that comes after them.
+    fn rest(self) -> impl Iterator<Item = Self::Item>;
+    fn last(&self) -> Option<Self::Item>;
+}
+impl<'a, T> InBlocks for &'a [T] {
+    type Item = &'a T;
+    #[inline(always)]
+    fn has_block(&self) -> bool { self.len() >= BLOCK }
+    #[inline(always)]
+    fn block(&mut self) -> Option<impl Iterator<Item = &'a T> + Clone> {
+        let (block, rest) = self.split_at_checked(BLOCK)?;
+        *self = rest;
+        Some(block.iter())
+    }
+    #[inline(always)]
+    fn rest(self) -> impl Iterator<Item = &'a T> { self.iter() }
+    #[inline(always)]
+    fn last(&self) -> Option<&'a T> { None }
+}
+/// The numbers of a range. The last one may be the largest of its type, so no range ends after it.
+#[derive(Clone)]
+pub struct SumRange<T> { next: T, end: T, last: Option<T> }
+impl<T: Int> SumRange<T> {
+    #[inline(always)]
+    pub fn new(next: T, end: T, inclusive: bool) -> Self {
+        SumRange { next, end, last: if inclusive && next <= end { Some(end) } else { None } }
+    }
+}
+macro_rules! in_blocks { ($($t:ident)*) => { $(
+    impl Addable for $t {
+        const SMALL: $t = $t::MAX / (4 * BLOCK as $t);
+        #[inline(always)]
+        fn has_room(self, size: $t) -> bool {
+            if size > <$t as Addable>::SMALL { return false }
+            let room = (size + 1) * BLOCK as $t;
+            self <= $t::MAX - room && ($t::MIN == 0 || self >= $t::MIN + room)
+        }
+    }
+)* } }
+in_blocks! { i32 i64 isize u32 u64 usize }
+macro_rules! numbers_in_blocks { ($($t:ident)*) => { $(
+    impl InBlocks for SumRange<$t> {
+        type Item = $t;
+        #[inline(always)]
+        fn has_block(&self) -> bool { self.clone().block().is_some() }
+        #[inline(always)]
+        fn block(&mut self) -> Option<impl Iterator<Item = $t> + Clone> {
+            let end = self.next.checked_add($t::try_from(BLOCK).ok()?).filter(|end| *end <= self.end)?;
+            let block = self.next..end;
+            self.next = end;
+            Some(block)
+        }
+        #[inline(always)]
+        fn rest(self) -> impl Iterator<Item = $t> { self.next..self.end }
+        #[inline(always)]
+        fn last(&self) -> Option<$t> { self.last }
+    }
+)* } }
+numbers_in_blocks! { i8 i16 i32 i64 isize u8 u16 u32 u64 usize }
 pub fn items_sum_fits<T: Num + Fits>(it: impl Iterator<Item = T>, at: &str) -> T { it.fold(T::zero(), |a, x| Fits::add(a, x, at)) }
 pub fn items_max<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option<T> {
     it.reduce(|a, x| if order(&x, &a, at).is_gt() { x } else { a })
@@ -2690,23 +3852,24 @@ pub fn items_min<T: PartialOrd>(it: impl Iterator<Item = T>, at: &str) -> Option
     it.reduce(|a, x| if order(&x, &a, at).is_lt() { x } else { a })
 }
 pub fn items_is_empty<T>(mut it: impl Iterator<Item = T>) -> bool { it.next().is_none() }
-pub fn items_contains<T: PartialEq>(mut it: impl Iterator<Item = T>, x: T) -> bool { it.any(|y| y == x) }
+pub fn items_contains<T: PartialEq>(mut it: impl Iterator<Item = T>, x: &T) -> bool { it.any(|y| y == *x) }
 pub fn items_first<T>(mut it: impl Iterator<Item = T>) -> Option<T> { it.next() }
 pub fn items_last<T>(mut it: impl DoubleEndedIterator<Item = T>) -> Option<T> { it.next_back() }
 pub fn items_get<T>(mut it: impl Iterator<Item = T>, i: usize) -> Option<T> { it.nth(i) }
 // The steps of a chain. They do nothing until something asks for an item. Their
 // types have a name, so Rust knows that dropping one doesn't use what it borrows.
-use std::iter::{Enumerate, Filter, Map as Mapped, Skip, Take, Zip};
+use std::iter::{Copied, Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, StepBy, Take, Zip};
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
-/// For the parts of a text, or copies of them.
-pub fn steps_filter_parts<T: std::borrow::Borrow<String>>(it: impl Iterator<Item = T>, mut f: impl FnMut(&String) -> bool) -> impl Iterator<Item = T> {
-    it.filter(move |part| f(<T as std::borrow::Borrow<String>>::borrow(part)))
-}
 pub fn steps_enumerate<I: Iterator>(it: I) -> Enumerate<I> { it.enumerate() }
+pub fn steps_reversed<I: DoubleEndedIterator>(it: I) -> std::iter::Rev<I> { it.rev() }
 pub fn steps_take<I: Iterator>(it: I, n: usize) -> Take<I> { it.take(n) }
 pub fn steps_skip<I: Iterator>(it: I, n: usize) -> Skip<I> { it.skip(n) }
+pub fn steps_step_by<I: Iterator>(it: I, n: usize, at: &str) -> StepBy<I> {
+    if n == 0 { trap("`step_by` needs a step of at least 1", at) }
+    it.step_by(n)
+}
 pub fn steps_zip<A: Iterator, B: Iterator>(a: A, b: B) -> Zip<A, B> { a.zip(b) }
 pub fn steps_zip_in_turn<A: Iterator, B: Iterator>(a: A, b: B) -> InTurn<A, B> { InTurn(a, b) }
 pub fn steps_next<W, T, F: FnMut(&mut W) -> Option<T>>(walk: W, next: F) -> Next<W, F> { Next(walk, next) }
@@ -2715,6 +3878,28 @@ impl<W, T, F: FnMut(&mut W) -> Option<T>> Iterator for Next<W, F> {
     type Item = T;
     #[inline]
     fn next(&mut self) -> Option<T> { (self.1)(&mut self.0) }
+}
+pub fn steps_filter_map<I: Iterator, U, F: FnMut(I::Item) -> Option<U>>(it: I, f: F) -> FilterMap<I, F> { it.filter_map(f) }
+pub fn steps_flat_map<I: Iterator, U: IntoIterator, F: FnMut(I::Item) -> U>(it: I, f: F) -> FlatMap<I, U, F> { it.flat_map(f) }
+pub fn steps_flat_map_lent<'a, I: Iterator, T: 'a, F: FnMut(I::Item) -> List<'a, T>>(it: I, f: F) -> FlatMap<I, List<'a, T>, F> { it.flat_map(f) }
+pub fn steps_flat_map_copied<'a, I: Iterator, T: Copy + 'a, F: FnMut(I::Item) -> List<'a, T>>(it: I, f: F) -> Copied<FlatMap<I, List<'a, T>, F>> { it.flat_map(f).copied() }
+pub fn steps_take_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByBorrow<F>> { TakeWhile(Some(it), ByBorrow(f)) }
+pub fn steps_take_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByCopy<F>> { TakeWhile(Some(it), ByCopy(f)) }
+pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByBorrow<F>> { SkipWhile(it, ByBorrow(f), true) }
+pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
+fn group_size(name: &str, size: usize, at: &str) -> usize {
+    if size == 0 { trap(&format!("`{name}` needs at least 1 item in a group"), at) }
+    size
+}
+pub(super) fn steps_chunks<I: Iterator>(it: I, size: usize, at: &str) -> Chunks<I> { Chunks(Some(it), group_size("chunks", size, at)) }
+pub(super) fn steps_windows<I: Iterator<Item: Clone>>(it: I, size: usize, at: &str) -> Windows<I> { Windows(it, group_size("windows", size, at), None) }
+pub fn steps_chunks_of<'a, T>(items: List<'a, T>, size: usize, at: &str) -> ChunksOf<'a, T> { ChunksOf(items.0, group_size("chunks", size, at)) }
+pub fn steps_windows_of<'a, T>(items: List<'a, T>, size: usize, at: &str) -> WindowsOf<'a, T> { WindowsOf(items.0, group_size("windows", size, at)) }
+pub(super) fn steps_chunk_by<I: Iterator, F: FnMut(&I::Item, &I::Item) -> bool>(it: I, same: F) -> ChunkBy<I, F> {
+    ChunkBy(Some(it), None, same)
+}
+pub fn steps_chunk_by_of<'a, T, F: FnMut(&T, &T) -> bool>(items: List<'a, T>, same: F) -> ChunkByOf<'a, T, F> {
+    ChunkByOf(items.0, same)
 }
 pub fn items_collect<T>(it: impl Iterator<Item = T>) -> Vector<T> { it.collect() }
 
@@ -2728,6 +3913,181 @@ impl<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool> Iterator for FilterCopi
         self.0.fold(start, |all, x| if (self.1)(x) { add(all, x) } else { all })
     }
 }
+/// The same, but an item is only copied for good after the test.
+pub struct FilterLate<'a, T, F>(std::slice::Iter<'a, T>, F);
+pub fn steps_filter_late<T: Copy, F: FnMut(T) -> bool>(items: std::slice::Iter<'_, T>, f: F) -> FilterLate<'_, T, F> { FilterLate(items, f) }
+impl<T: Copy, F: FnMut(T) -> bool> Iterator for FilterLate<'_, T, F> {
+    type Item = T;
+    #[inline]
+    fn next(&mut self) -> Option<T> { let f = &mut self.1; self.0.find(|x| f(**x)).copied() }
+    #[inline]
+    fn fold<A, G: FnMut(A, T) -> A>(mut self, start: A, mut add: G) -> A {
+        self.0.fold(start, |all, x| if (self.1)(*x) { add(all, *x) } else { all })
+    }
+}
+/// A function that looks at an item: it gets a borrow, or a copy if that is as cheap.
+pub trait Look<T, R> {
+    fn at(&mut self, x: &T) -> R;
+}
+pub struct ByBorrow<F>(F);
+pub struct ByCopy<F>(F);
+impl<T, R, F: FnMut(&T) -> R> Look<T, R> for ByBorrow<F> {
+    #[inline(always)]
+    fn at(&mut self, x: &T) -> R { (self.0)(x) }
+}
+impl<T: Copy, R, F: FnMut(T) -> R> Look<T, R> for ByCopy<F> {
+    #[inline(always)]
+    fn at(&mut self, x: &T) -> R { (self.0)(*x) }
+}
+/// Without the items when one didn't pass the test.
+pub struct TakeWhile<I, F>(Option<I>, F);
+impl<I: Iterator, F: Look<I::Item, bool>> Iterator for TakeWhile<I, F> {
+    type Item = I::Item;
+    #[inline]
+    fn next(&mut self) -> Option<I::Item> {
+        let x = self.0.as_mut()?.next()?;
+        if self.1.at(&x) { return Some(x) }
+        self.0 = None;
+        None
+    }
+}
+/// With `true` as long as all items passed the test.
+pub struct SkipWhile<I, F>(I, F, bool);
+impl<I: Iterator, F: Look<I::Item, bool>> Iterator for SkipWhile<I, F> {
+    type Item = I::Item;
+    #[inline]
+    fn next(&mut self) -> Option<I::Item> {
+        while self.2 {
+            let x = self.0.next()?;
+            if !self.1.at(&x) {
+                self.2 = false;
+                return Some(x);
+            }
+        }
+        self.0.next()
+    }
+}
+/// Without the items when there are no more.
+pub(super) struct Chunks<I>(Option<I>, usize);
+impl<I: Iterator> Iterator for Chunks<I> {
+    type Item = Vector<I::Item>;
+    fn next(&mut self) -> Option<Vector<I::Item>> {
+        let mut chunk = Vector::default();
+
+        while let Some(items) = &mut self.0 {
+            match items.next() {
+                Some(x) => super::vector_push(&mut chunk, x),
+                None => self.0 = None,
+            }
+            if chunk.len() == self.1 { break }
+        }
+
+        (!chunk.is_empty()).then_some(chunk)
+    }
+}
+/// With the window before.
+pub(super) struct Windows<I: Iterator>(I, usize, Option<std::collections::VecDeque<I::Item>>);
+impl<I: Iterator<Item: Clone>> Iterator for Windows<I> {
+    type Item = Vector<I::Item>;
+    fn next(&mut self) -> Option<Vector<I::Item>> {
+        let is_first = self.2.is_none();
+        let window = self.2.get_or_insert_default();
+
+        for _ in 0..if is_first { self.1 } else { 1 } {
+            window.push_back(self.0.next()?);
+        }
+        if !is_first {
+            window.pop_front();
+        }
+
+        Some(window.iter().cloned().collect())
+    }
+}
+/// Parts of a list that stays, with the items that are left.
+pub struct ChunksOf<'a, T>(&'a [T], usize);
+impl<'a, T> Iterator for ChunksOf<'a, T> {
+    type Item = List<'a, T>;
+    #[inline]
+    fn next(&mut self) -> Option<List<'a, T>> {
+        if self.0.is_empty() { return None }
+        let size = if self.1 == 0 { self.0.len() } else { self.1.min(self.0.len()) };
+        let (chunk, rest) = self.0.split_at(size);
+        self.0 = rest;
+        Some(List(chunk))
+    }
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = if self.1 == 0 { self.0.len().min(1) } else { self.0.len().div_ceil(self.1) };
+        (count, Some(count))
+    }
+}
+/// Neighbours that belong together, with the first item of the next run.
+pub(super) struct ChunkBy<I: Iterator, F>(Option<I>, Option<I::Item>, F);
+impl<I: Iterator, F: FnMut(&I::Item, &I::Item) -> bool> Iterator for ChunkBy<I, F> {
+    type Item = Vector<I::Item>;
+    fn next(&mut self) -> Option<Vector<I::Item>> {
+        let first = match self.1.take() {
+            Some(x) => x,
+            None => self.0.as_mut()?.next()?,
+        };
+        let mut run = Vector::default();
+        super::vector_push(&mut run, first);
+
+        while let Some(items) = &mut self.0 {
+            let Some(x) = items.next() else {
+                self.0 = None;
+                break;
+            };
+
+            if (self.2)(run.last().expect("a run has an item"), &x) {
+                super::vector_push(&mut run, x);
+            } else {
+                self.1 = Some(x);
+                break;
+            }
+        }
+
+        Some(run)
+    }
+}
+/// Parts of a list that stays, with the items that are left.
+pub struct ChunkByOf<'a, T, F>(&'a [T], F);
+impl<'a, T, F: FnMut(&T, &T) -> bool> Iterator for ChunkByOf<'a, T, F> {
+    type Item = List<'a, T>;
+    #[inline]
+    fn next(&mut self) -> Option<List<'a, T>> {
+        let mut end = 1;
+
+        while end < self.0.len() && (self.1)(&self.0[end - 1], &self.0[end]) {
+            end += 1;
+        }
+        if self.0.is_empty() {
+            return None;
+        }
+        let (run, rest) = self.0.split_at(end);
+        self.0 = rest;
+        Some(List(run))
+    }
+}
+pub struct WindowsOf<'a, T>(&'a [T], usize);
+impl<'a, T> Iterator for WindowsOf<'a, T> {
+    type Item = List<'a, T>;
+    #[inline]
+    fn next(&mut self) -> Option<List<'a, T>> {
+        let window = self.0.get(..self.1)?;
+        match self.0.split_first() {
+            Some((_, rest)) => self.0 = rest,
+            // No other window of none of the items.
+            None => self.1 = 1,
+        }
+        Some(List(window))
+    }
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let count = (self.0.len() + 1).saturating_sub(self.1);
+        (count, Some(count))
+    }
+}
 /// Rust's `zip` may leave out the last `next` of the longer one, and the steps
 /// before it can print.
 pub struct InTurn<A, B>(A, B);
@@ -2739,11 +4099,11 @@ impl<A: Iterator, B: Iterator> Iterator for InTurn<A, B> {
 }
 /// All the steps run for every item, where `items_last` starts at the end.
 pub fn steps_last<T>(it: impl Iterator<Item = T>) -> Option<T> { it.last() }
-pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: &String) -> String {
+pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: Str<'_>) -> String {
     let mut s = String::new();
 
     for (i, x) in it.enumerate() {
-        if i > 0 { s.push_str(sep) }
+        if i > 0 { s.push_str(sep.0) }
         x.display(&mut s);
     }
 
@@ -2751,35 +4111,118 @@ pub fn items_join<T: Show>(it: impl Iterator<Item = T>, sep: &String) -> String 
 }
 pub fn items_find<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> Option<T> { it.find(f) }
 pub fn items_find_copied<T: Copy>(mut it: impl Iterator<Item = T>, mut f: impl FnMut(T) -> bool) -> Option<T> { it.find(|x| f(*x)) }
+pub fn items_position<T>(it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> Option<usize> { position(it, ByBorrow(f)) }
+pub fn items_position_copied<T: Copy>(it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> Option<usize> { position(it, ByCopy(f)) }
+fn position<T>(mut it: impl Iterator<Item = T>, mut f: impl Look<T, bool>) -> Option<usize> { it.position(|x| f.at(&x)) }
+pub fn items_partition<T>(it: impl Iterator<Item = T>, f: impl FnMut(&T) -> bool) -> (Vector<T>, Vector<T>) { partition(it, ByBorrow(f)) }
+pub fn items_partition_copied<T: Copy>(it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> (Vector<T>, Vector<T>) { partition(it, ByCopy(f)) }
+fn partition<T>(it: impl Iterator<Item = T>, mut f: impl Look<T, bool>) -> (Vector<T>, Vector<T>) {
+    let (mut passed, mut failed) = (Vector::default(), Vector::default());
+    it.for_each(|x| super::vector_push(if f.at(&x) { &mut passed } else { &mut failed }, x));
+    (passed, failed)
+}
+pub fn items_max_by<T, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(&T) -> K) -> Option<T> { best_by(it, ByBorrow(key), Ordering::Greater) }
+pub fn items_max_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(T) -> K) -> Option<T> { best_by(it, ByCopy(key), Ordering::Greater) }
+pub fn items_min_by<T, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(&T) -> K) -> Option<T> { best_by(it, ByBorrow(key), Ordering::Less) }
+pub fn items_min_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, key: impl FnMut(T) -> K) -> Option<T> { best_by(it, ByCopy(key), Ordering::Less) }
+fn best_by<T, K: Ord>(it: impl Iterator<Item = T>, mut key: impl Look<T, K>, better: Ordering) -> Option<T> {
+    let keyed = it.map(|x| (key.at(&x), x));
+    keyed.reduce(|best, new| if new.0.cmp(&best.0) == better { new } else { best }).map(|best| best.1)
+}
+pub fn items_top_by<T, K: Ord>(it: impl Iterator<Item = T>, count: usize, key: impl FnMut(&T) -> K) -> Vector<T> { top_by(it, count, ByBorrow(key)) }
+pub fn items_top_by_copied<T: Copy, K: Ord>(it: impl Iterator<Item = T>, count: usize, key: impl FnMut(T) -> K) -> Vector<T> { top_by(it, count, ByCopy(key)) }
+/// As `top_by` in `std/vector.nz` does it.
+fn top_by<T, K: Ord>(it: impl Iterator<Item = T>, count: usize, mut key: impl Look<T, K>) -> Vector<T> {
+    best_of(it.map(|x| (key.at(&x), x)), count).into_iter().map(|(_, x)| x).collect()
+}
+/// `counts.top 3`: the entries of a Map with the largest values.
+pub fn items_top_values<K, V: Ord>(it: impl Iterator<Item = (K, V)>, count: usize) -> Vector<(K, V)> {
+    best_of(it.map(|(key, value)| (value, key)), count).into_iter().map(|(value, key)| (key, value)).collect()
+}
+fn best_of<K: Ord, T>(it: impl Iterator<Item = (K, T)>, count: usize) -> Vec<(K, T)> {
+    let mut best: Vec<(K, T)> = Vec::new();
+    it.for_each(|(new, x)| {
+        // Most items aren't among the best.
+        if best.len() >= count && best.last().is_none_or(|last| new <= last.0) {
+            return;
+        }
+
+        let place = best.iter().rposition(|old| new <= old.0).map_or(0, |at| at + 1);
+        best.insert(place, (new, x));
+        best.truncate(count);
+    });
+    best
+}
+pub fn items_max_with<T>(it: impl Iterator<Item = T>, mut order: impl FnMut(&T, &T) -> i32) -> Option<T> {
+    it.reduce(|best, x| if order(&x, &best) > 0 { x } else { best })
+}
+pub fn items_max_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: impl FnMut(T, T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(*a, *b))
+}
+pub fn items_min_with<T>(it: impl Iterator<Item = T>, mut order: impl FnMut(&T, &T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(b, a))
+}
+pub fn items_min_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: impl FnMut(T, T) -> i32) -> Option<T> {
+    items_max_with(it, |a, b| order(*b, *a))
+}
 pub fn items_any<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.any(f) }
 pub fn items_all<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.all(f) }
 pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -> A) -> A { it.fold(a, f) }
+pub fn items_all_ok<T, E>(it: impl Iterator<Item = Result<T, E>>) -> Result<Vector<T>, E> {
+    let mut values = Vector::default();
+
+    for item in it {
+        match item {
+            Ok(value) => super::vector_push(&mut values, value),
+            Err(error) => return Err(error),
+        }
+    }
+
+    Ok(values)
+}
+pub fn items_all_some<T>(it: impl Iterator<Item = Option<T>>) -> Option<Vector<T>> {
+    let mut values = Vector::default();
+
+    for item in it {
+        match item {
+            Some(value) => super::vector_push(&mut values, value),
+            None => return None,
+        }
+    }
+
+    Some(values)
+}
 
 pub fn option_is_some<T>(x: &Option<T>) -> bool { x.is_some() }
 pub fn option_is_none<T>(x: &Option<T>) -> bool { x.is_none() }
 pub fn option_unwrap<T>(x: Option<T>, at: &str) -> T { x.unwrap_or_else(|| trap("called `unwrap` on None", at)) }
-pub fn option_expect<T>(x: Option<T>, m: &String, at: &str) -> T { x.unwrap_or_else(|| trap(m, at)) }
+pub fn option_expect<T>(x: Option<T>, m: Str<'_>, at: &str) -> T { x.unwrap_or_else(|| trap(m.0, at)) }
 pub fn option_unwrap_or<T>(x: Option<T>, d: T) -> T { x.unwrap_or(d) }
 pub fn option_unwrap_or_else<T>(x: Option<T>, f: impl FnOnce() -> T) -> T { x.unwrap_or_else(f) }
 pub fn option_map<T, U>(x: Option<T>, f: impl FnOnce(T) -> U) -> Option<U> { x.map(f) }
 pub fn result_is_ok<T, E>(x: &Result<T, E>) -> bool { x.is_ok() }
 pub fn result_is_err<T, E>(x: &Result<T, E>) -> bool { x.is_err() }
+#[inline(always)]
 pub fn result_unwrap<T, E: Show>(x: Result<T, E>, at: &str) -> T {
-    x.unwrap_or_else(|e| {
-        let mut s = text("called `unwrap` on Err");
-        payload(&e, &mut s);
-        trap(&s, at)
-    })
+    match x { Ok(x) => x, Err(e) => unwrap_err(&e, at) }
 }
-pub fn result_expect<T, E>(x: Result<T, E>, m: &String, at: &str) -> T { x.unwrap_or_else(|_| trap(m, at)) }
+#[cold]
+#[inline(never)]
+fn unwrap_err(e: &impl Show, at: &str) -> ! {
+    let mut s = text("called `unwrap` on Err");
+    payload(e, &mut s);
+    trap(&s, at)
+}
+pub fn result_expect<T, E>(x: Result<T, E>, m: Str<'_>, at: &str) -> T { x.unwrap_or_else(|_| trap(m.0, at)) }
 pub fn result_unwrap_or<T, E>(x: Result<T, E>, d: T) -> T { x.unwrap_or(d) }
+pub fn result_unwrap_or_else<T, E>(x: Result<T, E>, f: impl FnOnce(E) -> T) -> T { x.unwrap_or_else(f) }
 pub fn result_map<T, U, E>(x: Result<T, E>, f: impl FnOnce(T) -> U) -> Result<U, E> { x.map(f) }
 pub fn result_map_err<T, E, F>(x: Result<T, E>, f: impl FnOnce(E) -> F) -> Result<T, F> { x.map_err(f) }
 
 // ---- raw memory: `unsafe` is checked in the Nozomi code
 
 pub fn debug_check(ok: bool, at: &str) {
-    if cfg!(debug_assertions) && !ok { trap("an unsafe operation was used outside its rules", at) }
+    if !ok { trap("an unsafe operation was used outside its rules", at) }
 }
 
 pub fn alloc<T>(count: usize) -> *mut T {
@@ -2788,6 +4231,20 @@ pub fn alloc<T>(count: usize) -> *mut T {
     let p = unsafe { std::alloc::alloc(layout) };
     if p.is_null() { std::alloc::handle_alloc_error(layout) }
     p.cast()
+}
+/// Do so many of an item fill a page of memory, without anything to drop? Then `alloc_filled`
+/// is worth a call.
+#[inline(always)]
+pub fn fills_page<T>(_: &T, count: usize) -> bool {
+    !std::mem::needs_drop::<T>() && count.saturating_mul(size_of::<T>()) >= 4096
+}
+/// Memory with `count` copies of an item. For the 0 of a number, `vec!` asks for memory that
+/// is 0 already, which the system gives without writing to it.
+#[inline(never)]
+pub fn alloc_filled<T: Clone>(count: usize, item: T) -> *mut T {
+    if std::alloc::Layout::array::<T>(count).is_err() { trap("this is too much memory", "alloc") }
+    // `vec!` promises room for exactly `count` items, so `free` gives back all of it.
+    std::mem::ManuallyDrop::new(vec![item; count]).as_mut_ptr()
 }
 /// For the start of a `Block`: `alloc` never gives a null pointer. So Rust can
 /// use null for the `None` of a `String?`.
@@ -2825,6 +4282,18 @@ pub fn ptr_null_mut<T>() -> *mut T { std::ptr::null_mut() }
 pub fn ptr_from_mut<T>(x: &mut T) -> *mut T { x }
 pub fn ptr_from_ref<T>(x: &T) -> *const T { x }
 pub fn ptr_as_const<T>(p: *mut T) -> *const T { p }
+/// A Table keeps its places, which are smaller, in a block of words.
+pub fn ptr_cast<T, U>(p: *mut T) -> *mut U { p.cast() }
+#[inline(always)]
+pub fn c_start<T>(items: List<'_, T>) -> *const T { items.0.as_ptr() }
+#[inline(always)]
+pub fn c_start_mut<T>(items: &mut Vector<T>) -> *mut T { items.as_mut_ptr() }
+/// `count` can be 0 where the pointer is null.
+#[inline(always)]
+pub fn c_list<'a, T>(start: *const T, count: usize) -> List<'a, T> {
+    // SAFETY: only `unsafe` code calls this, and it vouches for the items.
+    List(if start.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(start, count) } })
+}
 pub fn ptr_is_null<P: Pointer>(p: P) -> bool { p.at().is_null() }
 pub fn ptr_add<P: Pointer>(p: P, n: usize) -> P { p.add(n) }
 pub fn ptr_read<P: Pointer>(p: P) -> P::To { unsafe { p.at().read() } }
@@ -2870,6 +4339,7 @@ impl<T> Show for *const T { fn debug(&self, out: &mut String) { out.push_str("*m
 pub fn default<T: Default>() -> T { T::default() }
 pub fn replace<T>(place: &mut T, new: T) -> T { std::mem::replace(place, new) }
 
+pub fn io_write_bytes(bytes: List<'_, u8>) { print_bytes(bytes.0) }
 pub fn io_read_all() -> String {
     flush();
     std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| trap(&e.to_string(), "standard input")).into()
@@ -2955,8 +4425,38 @@ pub fn hash<K: Hash>(key: &K, seed: u64) -> u64 {
     h.0
 }
 /// The 8 bytes from `at` on, the first one in the lowest place.
-pub fn eight_bytes(bytes: &[u8], at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
+#[inline(always)]
+pub fn eight_bytes(bytes: List<'_, u8>, at: usize) -> u64 { u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap()) }
 pub fn trailing_zeros(x: u64) -> u32 { x.trailing_zeros() }
+/// Fewer than eight bytes as a number. For so few, a call of `memcpy` takes longer than the
+/// rest of a hash.
+#[inline(always)]
+fn few_bytes(bytes: &[u8]) -> u64 {
+    let n = bytes.len();
+    let four = |bytes: &[u8; 4]| u32::from_le_bytes(*bytes) as u64;
+
+    match (bytes.first_chunk(), bytes.last_chunk()) {
+        (Some(first), Some(last)) => four(first) | four(last) << ((n - 4) * 8),
+        _ if n == 0 => 0,
+        // All three are there also if there are only one or two.
+        _ => bytes[0] as u64 | (bytes[n / 2] as u64) << (n / 2 * 8) | (bytes[n - 1] as u64) << ((n - 1) * 8),
+    }
+}
+/// Are the bytes the same? Up to 16 are compared without a call of `memcmp`.
+#[inline(always)]
+fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+
+    match n {
+        _ if n != b.len() => false,
+        0..8 => few_bytes(a) == few_bytes(b),
+        8..=16 => {
+            let differs = |at| eight_bytes(List(a), at) ^ eight_bytes(List(b), at);
+            differs(0) | differs(n - 8) == 0
+        }
+        _ => a == b,
+    }
+}
 struct Folded(u64);
 impl Folded {
     #[inline(always)]
@@ -2978,9 +4478,7 @@ impl std::hash::Hasher for Folded {
         let mixed = self.0.rotate_left(32) ^ 0x9E37_79B9_7F4A_7C15 ^ n as u64;
 
         if n < 8 {
-            let mut all = [0; 8];
-            all[..n].copy_from_slice(bytes);
-            return self.words(u64::from_le_bytes(all), mixed);
+            return self.words(few_bytes(bytes), mixed);
         }
 
         let last = n.saturating_sub(16);
@@ -2999,18 +4497,238 @@ pub fn entropy() -> u32 {
     std::collections::hash_map::RandomState::new().build_hasher().finish() as u32
 }
 
+/// The milliseconds since 1970, which are below zero for a clock that is before it.
+pub fn time_unix_millis() -> i64 {
+    match std::time::UNIX_EPOCH.elapsed() {
+        Ok(time) => time.as_millis() as i64,
+        Err(before) => -(before.duration().as_millis() as i64),
+    }
+}
+/// `Time.Duration`, for its operators.
+pub trait Length: Copy {
+    fn nanos(self) -> u64;
+    fn of(nanos: u64) -> Self;
+    fn add(self, o: Self, at: &str) -> Self {
+        match self.nanos().checked_add(o.nanos()) { Some(n) => Self::of(n), None => trap("a Duration can't be longer than 584 years", at) }
+    }
+    fn sub(self, o: Self, at: &str) -> Self {
+        match self.nanos().checked_sub(o.nanos()) { Some(n) => Self::of(n), None => trap("a Duration can't be below zero", at) }
+    }
+    fn mul(self, n: impl TryInto<u128>, at: &str) -> Self {
+        let nanos = factor(n, at).checked_mul(self.nanos() as u128).and_then(|n| u64::try_from(n).ok());
+        match nanos { Some(n) => Self::of(n), None => trap("a Duration can't be longer than 584 years", at) }
+    }
+    /// `2 * time`
+    fn times(n: impl TryInto<u128>, time: Self, at: &str) -> Self { time.mul(n, at) }
+    fn div(self, n: impl TryInto<u128>, at: &str) -> Self {
+        match factor(n, at) { 0 => trap("division by zero", at), n => Self::of((self.nanos() as u128 / n) as u64) }
+    }
+    /// The text of its `Display`, for `#{time:?}`.
+    fn debug(self, out: &mut String) {
+        let nanos = self.nanos();
+        let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
+        let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
+
+        out.push_str(&match nanos % size {
+            0 => format!("{}{unit}", nanos / size),
+            _ => format!("{:.2}{unit}", nanos as f64 / size as f64),
+        });
+    }
+}
+fn factor(n: impl TryInto<u128>, at: &str) -> u128 {
+    match n.try_into() { Ok(n) => n, Err(_) => trap("a Duration can't be below zero", at) }
+}
 /// The nanoseconds since the first time that a program asked.
 pub fn time_now() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
 }
-mod arguments {
+/// What a round of a function gives that calls itself as its last step.
+pub enum Round<A, R> { Again(A), End(R) }
+/// `rustc` knows more about the parameters of `f` than about variables.
+#[inline(always)]
+pub fn round<T, A, R>(given: T, f: impl FnOnce(T) -> Round<A, R>) -> Round<A, R> { f(given) }
+
+// ---- Sorting many items that lead to other memory
+
+/// Comparing two texts reads memory that is far from the texts' own places in
+/// the Vector. With more of them than fit in the cache, a sort mostly waits for
+/// that. So this first moves the items to groups that do fit, one for each part
+/// of the order, and then sorts each group. It keeps the order of equal items.
+///
+/// Returns false, with nothing moved, if an ordinary sort is as fast.
+pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering, has_borrows: bool) -> bool {
+    // Miri would take hours for the real sizes.
+    const FEWEST: usize = if cfg!(miri) { 64 } else { 350_000 };
+    const GROUP: usize = if cfg!(miri) { 8 } else { 16_384 };
+    /// For each group, to find where it starts.
+    const SAMPLES: usize = 8;
+
+    let has_memory = has_borrows || std::mem::needs_drop::<T>();
+    if !has_memory || items.len() < FEWEST {
+        return false;
+    }
+
+    let groups = 1 << (items.len() / GROUP).min(256).ilog2();
+    let samples = groups * SAMPLES;
+    let step = items.len() / samples;
+
+    // Rust's sort is good at items that are mostly in order, or in reverse.
+    let falls = items.windows(2).step_by(step).take(samples).filter(|w| order(&w[1], &w[0]).is_lt()).count();
+    if falls < samples / 8 || falls > samples - samples / 8 {
+        return false;
+    }
+
+    let mut borders: Vec<&T> = items.iter().step_by(step).take(samples).collect();
+    borders.sort_by(|a, b| order(a, b));
+    let borders: Vec<&T> = borders.into_iter().skip(SAMPLES - 1).step_by(SAMPLES).collect();
+
+    let mut sizes = vec![0; groups];
+    let mut group_of = Vec::with_capacity(items.len());
+    for item in &*items {
+        let (mut group, mut half) = (0, groups / 2);
+        while half > 0 {
+            group += half * usize::from(order(borders[group + half - 1], item).is_lt());
+            half /= 2;
+        }
+        sizes[group] += 1;
+        group_of.push(group as u8);
+    }
+    move_to_groups(items, &mut group_of, &sizes);
+
+    let mut rest = items;
+    for size in sizes {
+        let (group, others) = rest.split_at_mut(size);
+        group.sort_by(|a, b| order(a, b));
+        rest = others;
+    }
+    true
+}
+
+/// First the groups of the upper half go behind those of the lower half, and
+/// then each half is put in order. So there only has to be room for one half.
+fn move_to_groups<T>(items: &mut [T], group_of: &mut [u8], sizes: &[usize]) {
+    let half = sizes.len() / 2;
+    let lower: usize = sizes[..half].iter().sum();
+    let upper = items.len() - lower;
+    let mut room: Vec<T> = Vec::with_capacity(lower.max(upper));
+    let (start, room) = (items.as_mut_ptr(), room.as_mut_ptr());
+
+    // SAFETY: `sizes` says how many items go to each place, so none goes past the
+    // end of `items` or `room`. Nothing here can stop halfway, and at the end
+    // each item is in `items` once.
+    unsafe {
+        scatter(start, group_of, &mut [start, room], |group| usize::from(group >= half));
+        std::ptr::copy_nonoverlapping(room, start.add(lower), upper);
+        group_of.sort_by_key(|group| usize::from(*group) >= half);
+
+        let (lower_groups, upper_groups) = group_of.split_at(lower);
+        let halves = [(start, lower_groups, &sizes[..half]), (start.add(lower), upper_groups, &sizes[half..])];
+
+        for (start, group_of, sizes) in halves {
+            let mut next = room;
+            let mut places = Vec::with_capacity(half);
+            for size in sizes {
+                places.push(next);
+                next = next.add(*size);
+            }
+            scatter(start, group_of, &mut places, |group| group & (half - 1));
+            std::ptr::copy_nonoverlapping(room, start, group_of.len());
+        }
+    }
+}
+
+/// Copies each item to the next free place for its group.
+unsafe fn scatter<T>(items: *const T, group_of: &[u8], places: &mut [*mut T], place_of: impl Fn(usize) -> usize) {
+    for (i, group) in group_of.iter().enumerate() {
+        let place = &mut places[place_of(usize::from(*group))];
+        unsafe {
+            std::ptr::copy(items.add(i), *place, 1);
+            *place = place.add(1);
+        }
+    }
+}
+// The interpreter and built programs share this file.
+
+/// Is it UTF-8? As `std::str::from_utf8` says, but 64 bytes at a time.
+pub fn is_utf8(bytes: &[u8]) -> bool {
+    let plain = bytes.chunks_exact(64).take_while(|part| is_ascii(part)).count() * 64;
+
+    // Each block starts with the three bytes before it. After the last byte come zeros, so
+    // the last character has to be whole.
+    (plain..=bytes.len()).step_by(64).all(|at| match bytes.get(at.wrapping_sub(3)..at + 64) {
+        Some(block) => is_right(block.try_into().unwrap()),
+        None => {
+            let mut block = [0; 67];
+            let before = at.min(3);
+            let there = &bytes[at - before..bytes.len().min(at + 64)];
+            block[3 - before..][..there.len()].copy_from_slice(there);
+            is_right(&block)
+        }
+    })
+}
+
+fn is_ascii(bytes: &[u8]) -> bool {
+    bytes.iter().fold(0, |all, b| all | b) < 128
+}
+
+/// Are the last 64 bytes of a block what may come after those before them?
+fn is_right(block: &[u8; 67]) -> bool {
+    if u32::from_ne_bytes([block[0], block[1], block[2], 0]) & 0x80_8080 == 0 && is_ascii(&block[3..]) {
+        return true;
+    }
+
+    // It doesn't stop at a wrong one, so that the processor compares many at once.
+    let mut is_wrong = false;
+
+    for i in 3..67 {
+        let (third, second, last, byte) = (block[i - 3], block[i - 2], block[i - 1], block[i]);
+        let is_inside = (last >= 0xc0) | (second >= 0xe0) | (third >= 0xf0);
+        // Not longer than it has to be, no half of a pair in UTF-16, and not too large.
+        let from = match last {
+            0xe0 => 0xa0,
+            0xf0 => 0x90,
+            _ => 0,
+        };
+        let to = match last {
+            0xed => 0x9f,
+            0xf4 => 0x8f,
+            _ => 0xf4,
+        };
+        is_wrong |= is_inside != (byte & 0xc0 == 0x80);
+        is_wrong |= (byte < from) | (byte > to) | (byte & 0xfe == 0xc0);
+    }
+
+    !is_wrong
+}
+pub mod arguments {
 // What the arguments of a program say. `nozomi run` uses this file, and a
 // built program has it as a module, so both read them alike.
 
-/// A parameter of `main`: its name, and whether it is a flag, has a default
-/// and is a switch, which takes no value.
-pub type Parameter<'a> = (&'a str, bool, bool, bool);
+/// A `~name` of `main`.
+pub struct Flag<'a> {
+    pub name: &'a str,
+    /// It takes no value.
+    pub is_switch: bool,
+}
+
+/// What a program says about its arguments. See `usage.rs`.
+pub struct Texts<'a> {
+    pub usage: &'a str,
+    pub help: &'a str,
+}
+
+/// Why the program doesn't run: it was asked for help, or the arguments don't fit.
+pub struct Stop {
+    pub text: String,
+    pub is_help: bool,
+}
+
+impl From<String> for Stop {
+    fn from(text: String) -> Stop {
+        Stop { text, is_help: false }
+    }
+}
 
 pub struct Given {
     pub positional: Vec<String>,
@@ -3018,24 +4736,10 @@ pub struct Given {
     pub flags: Vec<(String, Option<String>)>,
 }
 
-pub fn usage(parameters: &[Parameter]) -> String {
-    let mut text = String::from("usage: main");
-
-    for &(name, is_flag, has_default, _) in parameters {
-        text.push_str(&match (is_flag, has_default) {
-            (true, true) => format!(" [{}]", dashed(name)),
-            (true, false) => format!(" {} VALUE", dashed(name)),
-            _ => format!(" {}", name.to_uppercase()),
-        });
-    }
-
-    text
-}
-
-/// If the arguments don't fit, what to print.
-pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, String> {
+/// If the arguments don't fit, what to print. Without `HAS_FLAGS`, a program is smaller.
+pub fn read<const HAS_FLAGS: bool>(texts: &Texts, flags: &[Flag], arguments: Vec<String>) -> Result<Given, Stop> {
     if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--help") {
-        return Err(usage(parameters));
+        return Err(Stop { text: texts.help.into(), is_help: true });
     }
 
     let mut given = Given { positional: Vec::new(), flags: Vec::new() };
@@ -3051,14 +4755,20 @@ pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, S
             given.positional.push(argument);
             continue;
         };
-        let name = name.replace('-', "_");
-        let Some(&(.., is_switch)) = parameters.iter().find(|p| p.1 && p.0 == name) else {
-            return Err(format!("{}\n{}", unknown(parameters, &argument), usage(parameters)));
-        };
-        let value = if is_switch { None } else { left.next() };
+        let usage = texts.usage;
 
-        if value.is_none() && !is_switch {
-            return Err(format!("`{argument}` needs a value\n{}", usage(parameters)));
+        if !HAS_FLAGS {
+            return Err(format!("there is no flag `{argument}`\n{usage}").into());
+        }
+
+        let name = name.replace('-', "_");
+        let Some(flag) = flags.iter().find(|flag| flag.name == name) else {
+            return Err(format!("there is no flag `{argument}`{}\n{usage}", near(flags, &argument)).into());
+        };
+        let value = if flag.is_switch { None } else { left.next() };
+
+        if value.is_none() && !flag.is_switch {
+            return Err(format!("`{argument}` needs a value\n{usage}").into());
         }
 
         given.flags.push((name, value));
@@ -3067,21 +4777,22 @@ pub fn read(parameters: &[Parameter], arguments: Vec<String>) -> Result<Given, S
     Ok(given)
 }
 
-fn unknown(parameters: &[Parameter], argument: &str) -> String {
+/// The flag that was probably meant.
+fn near(flags: &[Flag], argument: &str) -> String {
     let (written, value) = argument.split_once('=').unwrap_or((argument, ""));
-    let flags = parameters.iter().filter(|p| p.1).map(|p| (distance(written, &dashed(p.0)), p));
-    let near = flags.filter(|(distance, _)| *distance <= 2 && distance * 2 <= written.len() - 2).min();
+    let flags = flags.iter().map(|flag| (distance(written, &dashed(flag.name)), flag));
+    let near = flags.filter(|(distance, _)| *distance <= 2 && distance * 2 <= written.len() - 2);
 
-    let hint = match near {
-        Some((_, &(name, .., false))) if !value.is_empty() => format!(": did you mean `{} {value}`?", dashed(name)),
-        Some((_, &(name, ..))) => format!(": did you mean `{}`?", dashed(name)),
+    match near.min_by_key(|(distance, flag)| (*distance, flag.name)) {
+        Some((_, flag)) if !flag.is_switch && !value.is_empty() => {
+            format!(": did you mean `{} {value}`?", dashed(flag.name))
+        }
+        Some((_, flag)) => format!(": did you mean `{}`?", dashed(flag.name)),
         None => String::new(),
-    };
-
-    format!("there is no flag `{argument}`{hint}")
+    }
 }
 
-fn dashed(name: &str) -> String {
+pub fn dashed(name: &str) -> String {
     format!("--{}", name.replace('_', "-"))
 }
 
@@ -3104,6 +4815,298 @@ pub fn distance(a: &str, b: &str) -> usize {
     before[b.len()]
 }
 }
+mod decimals {
+// Writes numbers as text. For a decimal that is the shortest one that is the same number
+// when it is read again, digit by digit what Rust writes. Raffaello Giulietti's Schubfach
+// finds the digits. And it reads most of them back, the way of Daniel Lemire.
+
+use std::mem::MaybeUninit;
+
+/// The digits of 0 to 99.
+static PAIRS: [[u8; 2]; 100] = {
+    let mut pairs = [[0; 2]; 100];
+    let mut n = 0;
+
+    while n < 100 {
+        pairs[n] = [b'0' + n as u8 / 10, b'0' + n as u8 % 10];
+        n += 1;
+    }
+
+    pairs
+};
+
+/// 10^0 to 10^19.
+static TENS: [u64; 20] = {
+    let mut tens = [1; 20];
+    let mut n = 1;
+
+    while n < 20 {
+        tens[n] = 10 * tens[n - 1];
+        n += 1;
+    }
+
+    tens
+};
+
+/// How many digits a number has.
+#[inline]
+pub fn digits_of(n: u64) -> usize {
+    // It has as many as the next odd one, and 0 has one too.
+    let n = n | 1;
+    // The logarithm: 1233 / 4096 is a bit less than log10(2).
+    let about = ((64 - n.leading_zeros()) * 1233 >> 12) as usize;
+    about + usize::from(n >= TENS[about])
+}
+
+/// Rust has `write_copy_of_slice` for this, but not yet in 1.85.
+#[inline(always)]
+fn copy(place: &mut [MaybeUninit<u8>], text: &[u8]) {
+    for (place, byte) in place.iter_mut().zip(text) {
+        place.write(*byte);
+    }
+}
+
+/// Fills all of `place` with the digits of a number, two at a time.
+#[inline]
+pub fn write_digits(place: &mut [MaybeUninit<u8>], mut n: u64) {
+    let mut pairs = place.rchunks_exact_mut(2);
+
+    for pair in &mut pairs {
+        copy(pair, &PAIRS[(n % 100) as usize]);
+        n /= 100;
+    }
+
+    if let [first] = pairs.into_remainder() {
+        first.write(b'0' + n as u8);
+    }
+}
+
+/// The most digits that a decimal needs.
+const DIGITS: usize = 17;
+/// So many zeros can be before them.
+const ZEROS: usize = 4;
+const ROOM: usize = 40;
+
+/// A decimal that isn't 0, as text.
+pub struct Decimal {
+    /// `ZEROS` zeros, `DIGITS` digits, and zeros again.
+    text: [u8; ROOM],
+    /// How many digits there are without the zeros at the end.
+    shown: usize,
+    /// How many digits are before the point. Below 0, so many zeros come after it.
+    before: i32,
+}
+
+impl Decimal {
+    /// The shortest one that is read as `whole * 2^power`. `is_near` says that the next
+    /// smaller number is only half as far away as the next larger one.
+    #[inline]
+    pub fn new(whole: u64, power: i32, is_near: bool) -> Decimal {
+        let (digits, power) = shortest(whole, power, is_near);
+        let size = digits_of(digits);
+        let digits = digits * TENS[DIGITS - size];
+        let (first, rest) = (digits / TENS[16], digits % TENS[16]);
+        let (left, right) = (eight_digits(rest / TENS[8]), eight_digits(rest % TENS[8]));
+        let zeros = (u128::from(right) << 64 | u128::from(left)).leading_zeros() / 8;
+
+        let mut text = [b'0'; ROOM];
+        text[ZEROS] += first as u8;
+        text[ZEROS + 1..ZEROS + 9].copy_from_slice(&(left + AS_TEXT).to_le_bytes());
+        text[ZEROS + 9..ZEROS + 17].copy_from_slice(&(right + AS_TEXT).to_le_bytes());
+        Decimal { text, shown: DIGITS - zeros as usize, before: size as i32 + power }
+    }
+
+    /// How many bytes the text has, and how many `write` needs.
+    #[inline]
+    pub fn size(&self) -> (usize, usize) {
+        let size = match usize::try_from(self.before) {
+            Ok(before) if before >= self.shown && before > 0 => before,
+            Ok(before) if before > 0 => self.shown + 1,
+            _ => 2 + self.before.unsigned_abs() as usize + self.shown,
+        };
+        (size, size.max(ROOM))
+    }
+
+    /// Writes the text at the start of `place`. What comes after it doesn't matter, so
+    /// for a usual number it is always the same few steps, however long it is.
+    #[inline]
+    pub fn write(&self, place: &mut [MaybeUninit<u8>]) {
+        let digits = &self.text[ZEROS..];
+        let point = self.before.max(1) as usize;
+
+        if (1..=DIGITS as i32).contains(&self.before) {
+            copy(&mut place[..24], &digits[..24]);
+
+            if self.shown > point {
+                place[point].write(b'.');
+                copy(&mut place[point + 1..point + 17], &digits[point..point + 16]);
+            }
+        } else if self.before > 0 {
+            let (start, zeros) = place.split_at_mut(DIGITS);
+            copy(start, &digits[..DIGITS]);
+            zeros.fill(MaybeUninit::new(b'0'));
+        } else {
+            let zeros = self.before.unsigned_abs() as usize;
+            place[0].write(b'0');
+            place[1].write(b'.');
+
+            if zeros <= ZEROS {
+                copy(&mut place[2..26], &self.text[ZEROS - zeros..][..24]);
+            } else {
+                place[2..2 + zeros].fill(MaybeUninit::new(b'0'));
+                copy(&mut place[2 + zeros..][..self.shown], &digits[..self.shown]);
+            }
+        }
+    }
+}
+
+/// What makes eight digits text.
+const AS_TEXT: u64 = u64::from_ne_bytes([b'0'; 8]);
+
+/// The digits of a number below 10^8, each in a byte of its own, and the first one in the
+/// lowest. It takes all of them apart at the same time: into two numbers of four digits,
+/// then four of two, then eight of one. A division is a multiplication and a shift.
+#[inline]
+fn eight_digits(n: u64) -> u64 {
+    let fours = n / 10_000 | n % 10_000 << 32;
+    let hundreds = (fours * 10_486 >> 20) & 0x7f_0000_007f;
+    let twos = hundreds | (fours - 100 * hundreds) << 16;
+    let tens = (twos * 103 >> 10) & 0x000f_000f_000f_000f;
+    tens | (twos - 10 * tens) << 8
+}
+
+/// 10^-297, 10^-270 … 10^324: the first 192 bits of each, rounded up. All the powers
+/// between them follow from these, exactly enough.
+static POWERS: [[u64; 3]; 24] = [
+    [0xa76c582338ed2621, 0xaf2af2b80af6f24e, 0x657c8f4d43323a37],
+    [0x873e4f75e2224e68, 0x5a7744a6e804a291, 0xcc35eddfcf0996d8],
+    [0xda7f5bf590966848, 0xaf39a475506a899e, 0xa30294cc2934e663],
+    [0xb080392cc4349dec, 0xbd8d794d96aacfb3, 0xfe13a5c86af64419],
+    [0x8e938662882af53e, 0x547eb47b7282ee9c, 0x41b0230e1421487e],
+    [0xe65829b3046b0afa, 0x0cb4a5a3112a5112, 0xa3b561b1cb208397],
+    [0xba121a4650e4ddeb, 0x92f34d62616ce413, 0x21a0183e10583cd4],
+    [0x964e858c91ba2655, 0x3a6a07f8d510f86f, 0xe9082f25e9c5e9ed],
+    [0xf2d56790ab41c2a2, 0xfae27299423fb9c3, 0x3695dad7e8858902],
+    [0xc428d05aa4751e4c, 0xaa97e14c3c26b886, 0x96842dc95323f5a9],
+    [0x9e74d1b791e07e48, 0x775ea264cf55347d, 0xca49f1c05120c9c8],
+    [0x8000000000000000, 0x0000000000000000, 0x0000000000000000],
+    [0xcecb8f27f4200f3a, 0x0000000000000000, 0x0000000000000000],
+    [0xa70c3c40a64e6c51, 0x999090b65f67d924, 0x0000000000000000],
+    [0x86f0ac99b4e8dafd, 0x69a028bb3ded71a3, 0xdf9f915627c04e28],
+    [0xda01ee641a708de9, 0xe80e6f4820cc9495, 0xd74baad03bc1d8d4],
+    [0xb01ae745b101e9e4, 0x5ec05dcff72e7f8f, 0xc04c79ffe3243020],
+    [0x8e41ade9fbebc27d, 0x14588f13be847307, 0x23bd6a2059c002f6],
+    [0xe5d3ef282a242e81, 0x8f1668c8a86da5fa, 0xf0b5ccf5176ecc7d],
+    [0xb9a74a0637ce2ee1, 0x6d953e2bd7173692, 0x88efb0037ac08bdf],
+    [0x95f83d0a1fb69cd9, 0x4abdaf101564f98e, 0x0d5a4af7b3a98e48],
+    [0xf24a01a73cf2dccf, 0xbc633b39673c8cec, 0x3d9c44cd2f36917d],
+    [0xc3b8358109e84f07, 0x0a862f80ec4700c8, 0x02606ea01029dc38],
+    [0x9e19db92b4e31ba9, 0x6c07a2c26a8346d1, 0x4944d9f52cd0dec3],
+];
+const FIRST_POWER: i32 = -297;
+
+/// 5^0 to 5^26, each moved to the left until its first bit is set.
+static FIVES: [u64; 27] = {
+    let mut fives = [0; 27];
+    let mut n = 0;
+
+    while n < 27 {
+        let five = 5u64.pow(n as u32);
+        fives[n] = five << five.leading_zeros();
+        n += 1;
+    }
+
+    fives
+};
+
+/// The first 128 bits of 10^k, rounded up.
+#[inline]
+fn power_of_10(k: i32) -> (u64, u64) {
+    let place = (k - FIRST_POWER) as u32;
+    let [a, b, c] = POWERS[(place / 27) as usize];
+    let factor = u128::from(FIVES[(place % 27) as usize]);
+    let low = u128::from(c) * factor;
+    let middle = u128::from(b) * factor + (low >> 64);
+    let high = u128::from(a) * factor + (middle >> 64);
+    let (mut top, mut rest) = (high, middle as u64);
+
+    // Both factors have their first bit set, so at most one is missing.
+    if top >> 127 == 0 {
+        top = top << 1 | u128::from(rest >> 63);
+        rest <<= 1;
+    }
+
+    let top = top + u128::from(rest != 0 || low as u64 != 0);
+    ((top >> 64) as u64, top as u64)
+}
+
+/// The number that is nearest to the digits with a point before the last `decimals` of them.
+/// `None` if this isn't exact enough to tell, or too close to the middle of two numbers.
+#[inline]
+pub fn nearest(digits: u64, decimals: usize) -> Option<f64> {
+    if digits == 0 || decimals > 250 {
+        return None;
+    }
+
+    // Both factors have their first bit set now, and are whole numbers times a power of two.
+    let k = -(decimals as i32);
+    let (high, low) = power_of_10(k);
+    let zeros = digits.leading_zeros();
+    let digits = u128::from(digits << zeros);
+    let product = digits * u128::from(high) + (digits * u128::from(low) >> 64);
+    let (top, rest) = ((product >> 64) as u64, product as u64);
+
+    // The power was rounded up, so the last bit of the product can be one too large. That only
+    // matters if all bits after `top` are 0.
+    if rest == 0 {
+        return None;
+    }
+
+    // 53 bits are the number, and the next one says whether to round it up.
+    let extra = 11 - top.leading_zeros();
+    let whole = (top >> extra) + (top >> (extra - 1) & 1);
+    let power = (k * 1_741_647 >> 19) + 1 + extra as i32 - zeros as i32;
+    Some(whole as f64 * f64::from_bits(((power + 1023) as u64) << 52))
+}
+
+/// The shortest digits, and the power of 10 of the last one, for `whole * 2^power`.
+/// `is_near` says that the next smaller number is only half as far away as the next
+/// larger one.
+#[inline]
+fn shortest(whole: u64, power: i32, is_near: bool) -> (u64, i32) {
+    // floor(log10(2^power)), or of three quarters of that.
+    let k = (power * 1_262_611 - if is_near { 524_031 } else { 0 }) >> 22;
+    let shift = power + ((-k * 1_741_647) >> 19) + 1;
+    let (high, low) = power_of_10(-k);
+
+    // Four times the number, and both ends of what is read as it, divided by 10^k. The
+    // last bit says whether something was cut off.
+    let scaled = |x: u64| {
+        let x = u128::from(x << shift);
+        let y = u128::from(high) * x + ((u128::from(low) * x) >> 64);
+        (y >> 64) as u64 | u64::from(y as u64 > 1)
+    };
+    let is_odd = whole & 1;
+    let number = scaled(4 * whole);
+    let from = scaled(4 * whole - 2 + u64::from(is_near)) + is_odd;
+    let to = scaled(4 * whole + 2) - is_odd;
+    let digits = number / 4;
+
+    // Is there one with a digit less?
+    if digits >= 10 {
+        let fewer = digits / 10;
+        let (is_below, is_above) = (from <= 40 * fewer, 40 * fewer + 40 <= to);
+
+        if is_below != is_above {
+            return (fewer + u64::from(is_above), k + 1);
+        }
+    }
+
+    let (is_below, is_above) = (from <= 4 * digits, 4 * digits + 4 <= to);
+    let is_up = if is_below != is_above { is_above } else { number >= 4 * digits + 2 };
+    (digits + u64::from(is_up), k)
+}
+}
 // ---- What a crate for Rust code has instead of `program.rs`: an error is a
 // panic, and all else is up to the program that uses it.
 
@@ -3114,22 +5117,31 @@ pub fn line() -> String {
     super::string_with_capacity(64)
 }
 pub fn print(text: String) {
-    println!("{}", &*text)
+    print_text(&text)
+}
+pub fn print_text(text: &str) {
+    println!("{text}")
+}
+pub fn exit(code: u8) -> ! {
+    std::process::exit(code.into())
 }
 pub fn eprint(text: String) {
     eprintln!("{}", &*text)
 }
-pub fn log(text: String) {
-    eprintln!("[log] {}", &*text)
-}
-
-fn stop(message: &str, at: &str, more: &str) -> ! {
-    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
-    panic!("{message}{place}{more}")
-}
 
 pub fn message(e: Error) -> std::string::String {
     rust_text(e.0)
+}
+
+/// `Test.check` in a crate: nobody asks, and a panic has no place for its input.
+pub fn test_given() -> String {
+    String::new()
+}
+pub fn test_note(_: Str<'_>) {}
+pub fn test_record(value: Str<'_>, expected: Str<'_>, at: &str) {
+    if value.0 != expected.0 {
+        stop(&format!("the recorded output changed\n  expected: {:?}\n  got:      {:?}", expected.0, value.0), at, "")
+    }
 }
 
 /// For `Env.args`.
@@ -3167,12 +5179,21 @@ impl Drop for EndsHere {
         std::process::abort()
     }
 }
+// ---- What only a crate for Rust code has: an error is a panic, which Rust can catch.
+
+fn stop(message: &str, at: &str, more: &str) -> ! {
+    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
+    panic!("{message}{place}{more}")
+}
+
+pub fn print_bytes(bytes: &[u8]) {
+    _ = std::io::stdout().write_all(bytes);
+}
 
 // ---- the SIMD types that `std/core/string.nz` searches with
 
-// `lanes.rs` needs an unstable part of Rust. A program without SIMD types of
-// its own gets this instead, which any `rustc` can compile: only `u8x8`,
-// `u8x16` and `u8x64`, in one or four registers of sixteen bytes.
+// A program without SIMD types of its own gets this instead of `lanes.rs`: less for `rustc` to
+// compile, with only `u8x8`, `u8x16` and `u8x64`, in one or four registers of sixteen bytes.
 
 #[derive(Clone, Copy)]
 pub struct Lanes<T, const N: usize>([sixteen::Bytes; 4], std::marker::PhantomData<T>);
@@ -3183,7 +5204,7 @@ pub struct Flags<const N: usize>([sixteen::Bytes; 4]);
 #[inline(always)]
 pub fn lanes_all<T, const N: usize>(x: u8) -> Lanes<T, N> { Lanes([sixteen::all(x); 4], std::marker::PhantomData) }
 #[inline(always)]
-pub fn lanes_load<T, const N: usize>(items: &[u8], at: usize, place: &str) -> Lanes<T, N> {
+pub fn lanes_load<T, const N: usize>(items: List<'_, u8>, at: usize, place: &str) -> Lanes<T, N> {
     if items.len().checked_sub(N).is_none_or(|last| at > last) {
         trap("a search went past the end of its text", place)
     }

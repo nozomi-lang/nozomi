@@ -74,11 +74,6 @@ pub fn eprint(text: String) {
     flush();
     eprintln!("{}", &*text);
 }
-/// The error of a task that stops no other one.
-pub fn eprint_isolated(error: String) {
-    flush();
-    eprintln!("[log] {}", &*error);
-}
 /// How many times `Test.check` was called, and what it says about its input.
 static CHECKS: Mutex<(usize, std::string::String)> = Mutex::new((0, std::string::String::new()));
 /// `nozomi test` asks for something with the argument after the number of the test.
