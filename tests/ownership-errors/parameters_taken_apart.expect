@@ -1,0 +1,2 @@
+13: error[use-after-move]: `pair.0` was moved, so it can't be used here
+18: error[use-after-move]: `other.1` was moved, so it can't be used here

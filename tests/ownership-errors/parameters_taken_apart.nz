@@ -1,0 +1,18 @@
+// A function that gives a part of its parameter away takes the whole of it.
+let first (a, _) = a
+
+let both (a, b) =
+  a.push '!'
+  "#{a}#{b}"
+
+let kept ((a, _): (String, String)) = a
+
+let main () =
+  let pair = ("a", "b")
+  print (first pair)
+  print pair.0
+  let mut other = ("c", "d")
+  print (both &mut other)
+  print other.0
+  print (kept other)
+  print other.1

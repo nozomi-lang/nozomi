@@ -1,0 +1,4 @@
+5: error[not-mutable]: `a` is a read-only borrow, so it can't be changed
+8: error[not-mutable]: `a` is a read-only borrow, so it can't be changed
+13: error[missing-mut-borrow]: `grow` changes this argument
+14: error[missing-mut-borrow]: `grow` changes this argument

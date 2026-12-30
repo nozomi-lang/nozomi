@@ -1,0 +1,16 @@
+// A parameter with a pattern is changed if a part of it is.
+let grow (a, _) = a.push '!'
+
+let grow_lent (a, n) =
+  a.push '!'
+  print n
+
+let read ((a, _): &(String, String)) = a.push '!'
+
+let main () =
+  let mut two = ("a", "b")
+  let text = "a"
+  grow two
+  grow two
+  grow_lent (&text, 1u32)
+  read two

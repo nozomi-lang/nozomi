@@ -1,0 +1,43 @@
+/// A parameter with a pattern is passed as one with a name is.
+struct Two<T>
+  x: T
+  y: T
+
+enum Shape
+  | Circle String
+  | Box { name: String, side: u32 }
+  | Line u32 String
+
+let first (a, _) = a
+
+let name_of (.Circle name | .Box { name, .. } | .Line _ name) : String = name
+
+let rename (.Circle name | .Box { name, .. } | .Line _ name: &mut Shape) = name.push '~'
+
+let grow (a, _) = a.push '!'
+
+let show (a, b) = print "#{a} #{b}"
+
+let marked ((mut a, b): (String, String)) : String =
+  a.push '?'
+  "#{a}#{b}"
+
+let join (Two { x, y }: &mut Two<String>) =
+  x.push_str y
+  y.clear
+
+let main () =
+  let mut pair = ("a", "b")
+  grow &mut pair
+  show pair
+  show pair
+  print (first pair)
+  print (marked ("c", "d"))
+  let mut two = Two { x: "left", y: "right" }
+  join &mut two
+  print "#{two.x} #{two.y.len}"
+  let mut shape = Shape.Circle "round"
+  rename &mut shape
+  print (name_of shape)
+  print (name_of (.Line 1 "line"))
+  print (name_of (.Box { name: "box", side: 2 }))

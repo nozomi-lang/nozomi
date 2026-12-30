@@ -1,0 +1,26 @@
+/// The names in a pattern for a `&mut` parameter are the places themselves, also in a `fun`.
+struct Two
+  x: u32
+  y: u32
+
+let bump ((a, _): &mut (u32, u32)) =
+  a += 1
+
+let main () =
+  let mut pair = (1u32, 2u32)
+  bump &mut pair
+  print "#{pair:?}"
+
+  let add = fun ((a, _): &mut (u32, u32)) ->
+    a += 10
+  add &mut pair
+  add &mut pair
+  print "#{pair:?}"
+
+  let mut two = Two { x: 1, y: 2 }
+  let swap = fun (Two { x, y }: &mut Two) ->
+    let old = x
+    x = y
+    y = old
+  swap &mut two
+  print "#{two.x} #{two.y}"

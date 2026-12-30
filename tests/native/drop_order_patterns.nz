@@ -1,0 +1,42 @@
+/// What a pattern leaves out is there as long as its names, and ends after them.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+enum Kind
+  | One Loud
+  | Two { left: Loud, right: Loud }
+
+let make (name: String) = Loud { name }
+
+let pair () = (make "a", make "b")
+
+let of_parameter ((a, _): (Loud, Loud)) = print "see #{a.name}"
+
+let given (a, _) = a
+
+let main () =
+  if true then
+    let (a, _) = pair
+    print "see #{a.name}"
+  print "after let"
+
+  if true then
+    let (.One a | .Two { left: a, .. }) = Kind.Two { left: make "a", right: make "b" }
+    print "see #{a.name}"
+  print "after alternatives"
+
+  for (.One a | .Two { left: a, .. }) in [Kind.One (make "c"), .Two { left: make "a", right: make "b" }]
+    print "see #{a.name}"
+  print "after for"
+
+  match pair with
+    | (a, _) -> print "see #{a.name}"
+  print "after match"
+
+  of_parameter pair
+  print "after parameter"
+  let kept = given pair
+  print "end #{kept.name}"

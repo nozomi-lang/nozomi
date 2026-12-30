@@ -57,7 +57,7 @@ let upper c = c.upper
 let half x = x / 2.0
 let nothing () = ()
 
-let swap (number, text) = (text.clone, number)
+let swap (number, text) = (text, number)
 let sizes () = [.Small, .Large]
 let wrap item size = Parcel { item: Some item, inside: None, size: *size, ref: (1, "box") }
 let unwrap parcel = parcel.item

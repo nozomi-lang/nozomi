@@ -776,8 +776,19 @@ impl<'a> Lowerer<'a> {
                         },
                     );
                     let e = ex(Kind::Local(name.clone()), ty.clone(), &p.pat.span);
-                    let value = self.borrow_place(e);
+                    let holds_mut = !matches!(ty, Ty::RefMut(_)) && self.has_mut_inside(&ty);
+                    let value = match &ty {
+                        _ if names_a_rest(&p.pat) || holds_mut => self.borrow_place(e),
+                        Ty::Ref(_) => self.borrow_place(e),
+                        Ty::RefMut(_) => self.borrow_mut(e),
+                        _ => self.take(e),
+                    };
                     let pat = self.pat(&p.pat, &value.ty.clone());
+
+                    if p.ty.is_none() && !is_promised {
+                        self.parts_of_param(&pat, &ty, i);
+                    }
+
                     stmts.push(Stmt::Let { pat, value, else_: None });
                     params.push((name, ty));
                 }
@@ -882,6 +893,22 @@ impl<'a> Lowerer<'a> {
 
         if !matches!(ty, Ty::RefMut(_)) || !self.value_params.contains(&at) {
             self.note_borrows(&p.pat, ty);
+        }
+    }
+
+    /// `let first (a, _) = a` takes its parameter, since it gives a part of it away.
+    fn parts_of_param(&mut self, pat: &Pat, ty: &Ty, i: usize) {
+        for (name, part) in pat.names() {
+            let is_stored = self.bound.get(name).is_some_and(|at| self.stored_borrows.contains(at));
+
+            if matches!(ty, Ty::Ref(_) | Ty::RefMut(_)) {
+                if !is_stored && matches!(part, Ty::Ref(_) | Ty::RefMut(_)) {
+                    self.cx.parts.insert(name.clone(), i);
+                }
+            } else if !self.is_copy(part) && !self.holds(part) {
+                // The body may also change what it takes over.
+                self.cx.vars.get_mut(name).unwrap().mutable = true;
+            }
         }
     }
 

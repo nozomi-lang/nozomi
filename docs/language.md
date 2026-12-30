@@ -411,6 +411,8 @@ differences:
 - A pattern only looks at the value that it is for. To change a number through a `&mut`
   in that value, write `if let Some n = move last` or `&mut last`. Without it, `n` is a
   copy, and it is an error to change it.
+- A parameter with a pattern is passed as one with a name: `let first (a, _) = a` takes the
+  pair, since it gives a part of it away, and `let grow (a, _) = a.push '!'` changes it.
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
 - A closure captures by borrow, and `move fun` takes what it uses. After

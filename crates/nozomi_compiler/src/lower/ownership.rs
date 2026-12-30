@@ -6,17 +6,23 @@ use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
-        let Some(Var { param: Some((i, _)), .. }) = self.cx.vars.get(var) else { return false };
-        let i = *i;
+        let Some(i) = self.param_of(var) else { return false };
         let Some(key) = self.cx.key.clone() else { return false };
         let modes = self.modes.get_mut(&key).unwrap();
 
         if modes[i] < mode {
             modes[i] = mode;
             self.changed = true;
+        } else if self.cx.parts.contains_key(var) {
+            return false;
         }
 
         true
+    }
+    /// The parameter that this variable is, or is a part of.
+    fn param_of(&self, var: &str) -> Option<usize> {
+        let param = self.cx.vars.get(var).and_then(|v| v.param).map(|(i, _)| i);
+        param.or_else(|| self.cx.parts.get(var).copied())
     }
 
     /// The same for the value that a parameter borrows.
@@ -436,8 +442,7 @@ impl<'a> Lowerer<'a> {
         let value = deref_all(e.clone());
         let Some(shared) = behind_shared(&value) else { return false };
         let Kind::Deref(borrow) = &shared.kind else { unreachable!("a `&` leads to it") };
-        let is_inferred =
-            matches!(&borrow.kind, Kind::Local(n) if self.cx.vars[n].param.is_some() && !self.keeps_borrow(n));
+        let is_inferred = matches!(&borrow.kind, Kind::Local(n) if self.param_of(n).is_some() && !self.keeps_borrow(n));
 
         if !is_inferred {
             self.read_only(borrow);

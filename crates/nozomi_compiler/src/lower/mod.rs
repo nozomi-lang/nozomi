@@ -150,6 +150,8 @@ struct Ctx<'a> {
     copied: HashSet<String>,
     /// The names of a loop for the items of a chain, and the variable that has them.
     lost: HashMap<String, String>,
+    /// The names in the pattern of a parameter without a type, and which one that is.
+    parts: HashMap<String, usize>,
     /// The names in a pattern for what a `&mut` leads to, where the value that has the
     /// `&mut` is only looked at.
     behind_mut: HashSet<String>,
