@@ -52,9 +52,21 @@ let async nested () : String =
   let none = await within (millis 0) (careful "g" 60_000)
   "#{short:?} #{none:?}"
 
+let async first_of_two (name: String) (is_over: &Atomic<bool>) : Result<String, Stopped> =
+  let cup = await cut_off name 1
+  is_over.store true .Relaxed
+  cup
+
+let async second_of_two (name: String) (is_over: &Atomic<bool>) : Result<String, Stopped> =
+  while !(is_over.load .Relaxed)
+    try await Time.sleep (millis 1)
+
+  await careful name 1
+
 let async together () : String =
-  let (a, b) = await join (careful "h" 300) (cut_off "i" 1)
-  let both = await within (millis 300) (try_join (careful "j" 1) (careful "k" 60_000))
+  let is_over = Atomic.new false
+  let (a, b) = await join (second_of_two "h" is_over) (first_of_two "i" is_over)
+  let both = await within (secs 2) (try_join (careful "j" 1) (careful "k" 60_000))
   "#{a:?} #{b:?} #{both:?}"
 
 let async length (text: &String) : Result<usize, Stopped> =
