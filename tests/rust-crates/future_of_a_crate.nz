@@ -1,0 +1,16 @@
+// A function of a crate gives back the future that it got from us, and it is awaited right there.
+
+use Rust.shapes.futures.only_future
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async main () =
+  let name = "tulips".upper
+  print (await (only_future fun () -> length name))
+
+  let size = await only_future fun () -> length name
+  print size
+
+  if (await only_future fun () -> length name) == 6 then print "six"

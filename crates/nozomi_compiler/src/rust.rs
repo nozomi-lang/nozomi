@@ -2564,7 +2564,7 @@ impl{args} nz::Show for {name}{args} {{
         }
 
         match &e.kind {
-            Kind::Await(x) if matches!(&x.kind, Kind::Rust(..)) => {
+            Kind::Await(x) if matches!(&x.kind, Kind::Rust(f, _) if f.is_async) => {
                 let Kind::Rust(f, xs) = &x.kind else { unreachable!("just seen") };
                 let start = self.out.len();
                 self.rust_call(f, xs, false, &x.span);
