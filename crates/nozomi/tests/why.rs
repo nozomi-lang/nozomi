@@ -1,5 +1,5 @@
 //! `nozomi why`: which checks stay in a function, and why. And `nozomi why alloc`: what it gets
-//! memory for.
+//! memory for, and `nozomi why reuse`: which new values need a new box.
 
 use nozomi_compiler::disk::for_test;
 use std::path::{Path, PathBuf};
@@ -150,4 +150,52 @@ let main () =
 
     let round = "main.nz:7:15: `texts.parts`\n    in each round, the text of a `&Path` is copied into a `String`\n";
     assert!(found.contains(round), "{found}");
+}
+
+#[test]
+fn it_shows_the_boxes_that_are_not_used_again() {
+    let folder = for_test("why-reuse-command");
+    let text = include_str!("fixtures/boxes.nz");
+    std::fs::write(folder.join("boxes.nz"), text).unwrap();
+    let why = |name: &str| {
+        let found = nozomi(&folder, &["why", "reuse", name, "boxes.nz"]).unwrap();
+        // Without the title and the empty line.
+        found.lines().skip(2).map(str::trim).collect::<Vec<_>>().join("\n")
+    };
+    let lent = "`e` is only borrowed here: code that has the value itself could use its box again";
+    assert_eq!(
+        why("borrows"),
+        format!("boxes.nz:24:19: `.Add (borrows a) (borrows b)`\n{lent}\nboxes.nz:25:17: `.Neg (borrows a)`\n{lent}")
+    );
+    assert_eq!(
+        why("owns"),
+        "boxes.nz:29:17: `.Neg (borrows a)`\n`e` is only borrowed here: if nothing needs it later, `move e` lets its box be used again"
+    );
+    assert_eq!(
+        why("twice"),
+        "boxes.nz:34:24: `.Add a (.Num 1)`\nthe old value has only one box, and `.Add (.Add a (.Num 1)) b` gets it
+boxes.nz:35:17: `.Neg (.Num 1)`\nthe pattern takes nothing out of the old value, so that one stays as it is"
+    );
+    assert!(why("leaves").contains("the pattern leaves out fields, and this program can see when they are dropped"));
+    assert!(why("longer").contains("a `Words` has a borrow in it"));
+    assert!(why("loops").contains("the box is opened outside of this loop"));
+
+    let nothing = |name: &str| {
+        let found = nozomi(&folder, &["why", "reuse", name, "boxes.nz"]).unwrap();
+        assert_eq!(found, format!("`{name}` makes no new value that could have the box of an old one\n"));
+    };
+    nothing("good");
+    let all = nozomi(&folder, &["why", "reuse", "boxes.nz"]).unwrap();
+    assert!(all.starts_with("New values that don't get the box of an old one:\n"), "{all}");
+    assert!(all.contains("`nozomi why reuse loops boxes.nz` shows"), "{all}");
+
+    // What it says to do helps.
+    let text = text.replace("  match e with\n    | .Neg a", "  match move e with\n    | .Neg a");
+    std::fs::write(
+        folder.join("boxes.nz"),
+        text.replace("let Node { key, loud, .. }", "let Node { key, loud, next: _ }"),
+    )
+    .unwrap();
+    nothing("owns");
+    nothing("leaves");
 }

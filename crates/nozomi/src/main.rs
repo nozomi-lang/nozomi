@@ -65,7 +65,8 @@
 //! `nozomi guide` teaches the language to an AI (`guide.rs`).
 //!
 //! `nozomi why [function] [file.nz]` — the overflow and index checks that stay, and
-//! `nozomi why alloc` — what a function gets memory for (`why.rs`). `nozomi asm <function>` —
+//! `nozomi why alloc` — what a function gets memory for, and `nozomi why reuse` — which new values
+//! need a new box (`why.rs`). `nozomi asm <function>` —
 //! the instructions of a function (`asm.rs`).
 
 mod asm;

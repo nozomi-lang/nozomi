@@ -11,38 +11,68 @@
 //! Each box goes to one new value at most on every way through the code. A loop, a closure and a
 //! future have only the boxes that are emptied inside of them, because they may run more than
 //! once, or later.
+//!
+//! `nozomi why reuse` shows the new values that find a box, but can't have it.
 
 use super::order::sees_drops;
 use super::{binds_any, is_boxed};
+use crate::ast::Span;
 use crate::core::*;
 use nozomi_syntax::table::{HashMap, HashSet};
 
 #[derive(Default)]
-pub struct Reuse {
+pub struct Reuse<'a> {
     /// The new values that get a box, and the pattern that emptied it.
     pub refilled: HashMap<*const Expr, *const Pat>,
     pub emptied: HashSet<*const Pat>,
+    pub missed: Vec<Missed<'a>>,
 }
 
-pub fn find(body: &Expr, program: &Program) -> Reuse {
-    let mut finder = Finder { program, empty: Vec::new(), found: Reuse::default() };
+/// A new value that needs a new box, though there is one that it would fit into.
+pub struct Missed<'a> {
+    pub value: &'a Expr,
+    pub in_loop: bool,
+    pub why: Refusal<'a>,
+}
+
+/// Why nothing can go into a box.
+#[derive(Clone, Copy)]
+pub enum Refusal<'a> {
+    /// The value that is taken apart is only borrowed.
+    Borrowed(&'a Expr),
+    /// The pattern takes nothing out of it.
+    Untouched,
+    /// The pattern leaves out some fields, and somebody can see when those are dropped.
+    LeavesFields,
+    /// The box would have to last as long as what the new value borrows.
+    Borrows,
+    /// The new value there gets it.
+    Taken(&'a Span),
+    /// It was emptied outside of this loop, closure or future.
+    Outside,
+}
+
+pub fn find<'a>(body: &'a Expr, program: &'a Program) -> Reuse<'a> {
+    let mut finder = Finder { program, in_loop: false, boxes: Vec::new(), found: Reuse::default() };
     finder.expr(body);
     finder.found
 }
 
-/// An empty box for the fields of a struct, or of this variant.
-#[derive(Clone, Copy, PartialEq)]
-struct Empty<'a> {
-    from: *const Pat,
+/// A box with the fields of a struct, or of this variant.
+#[derive(Clone, Copy)]
+struct Opened<'a> {
+    by: *const Pat,
     ty: &'a Ty,
     variant: Option<&'a str>,
+    refusal: Option<Refusal<'a>>,
 }
 
 struct Finder<'a> {
     program: &'a Program,
-    /// The boxes that the code has here.
-    empty: Vec<Empty<'a>>,
-    found: Reuse,
+    in_loop: bool,
+    /// Those that the patterns around this code opened.
+    boxes: Vec<Opened<'a>>,
+    found: Reuse<'a>,
 }
 
 impl<'a> Finder<'a> {
@@ -50,42 +80,43 @@ impl<'a> Finder<'a> {
         match &e.kind {
             Kind::If(test, then, other) => {
                 self.expr(test);
-                let start = self.empty.clone();
+                let start = self.boxes.clone();
                 self.expr(then);
-                let left = std::mem::replace(&mut self.empty, start);
+                let after = std::mem::replace(&mut self.boxes, start);
                 other.iter().for_each(|x| self.expr(x));
-                self.empty.retain(|b| left.contains(b));
+                self.or_after(&after);
             }
             Kind::Match(subject, arms) => {
                 self.expr(subject);
-                let start = self.empty.clone();
-                let mut left = start.clone();
+                let start = self.boxes.clone();
+                let mut after = start.clone();
 
                 for arm in arms {
                     // The guards of several arms can run.
-                    arm.guard.iter().for_each(|(_, test)| self.alone(test));
-                    self.empty.clone_from(&start);
-                    self.open(&arm.pat, &subject.ty);
+                    arm.guard.iter().for_each(|(_, test)| self.apart(test, self.in_loop));
+                    self.boxes.clone_from(&start);
+                    self.open(&arm.pat, subject);
                     self.expr(&arm.body);
-                    left.retain(|b| self.empty.contains(b));
+                    self.boxes.truncate(start.len());
+                    self.or_after(&after);
+                    after.clone_from(&self.boxes);
                 }
 
-                self.empty = left;
+                self.boxes = after;
             }
             Kind::Block(stmts, last) => {
-                let start = self.empty.clone();
+                let outside = self.boxes.len();
                 stmts.iter().for_each(|s| self.stmt(s));
                 last.iter().for_each(|x| self.expr(x));
-                self.empty.retain(|b| start.contains(b));
+                self.boxes.truncate(outside);
             }
-            Kind::Closure { body, .. } => self.alone(body),
-            Kind::Keeping(..) | Kind::Scope(..) | Kind::Await(_) => e.parts_ref(&mut |x| self.alone(x)),
-            Kind::InRust { .. } | Kind::Rust(..) | Kind::Std(..) => e.parts_ref(&mut |x| self.alone(x)),
             Kind::Struct(_) | Kind::Variant(..) => {
                 self.fill(e);
                 e.parts_ref(&mut |x| self.expr(x));
             }
-            _ if matches!(e.ty, Ty::Future(_)) => e.parts_ref(&mut |x| self.alone(x)),
+            Kind::Closure { body, .. } => self.apart(body, true),
+            Kind::Await(_) => e.parts_ref(&mut |x| self.apart(x, self.in_loop)),
+            _ if matches!(e.ty, Ty::Future(_)) => e.parts_ref(&mut |x| self.apart(x, self.in_loop)),
             _ => e.parts_ref(&mut |x| self.expr(x)),
         }
     }
@@ -94,9 +125,15 @@ impl<'a> Finder<'a> {
         match s {
             Stmt::Let { pat, value, else_ } => {
                 self.expr(value);
+
                 // It leaves the block.
-                else_.iter().for_each(|x| self.alone(x));
-                self.open(pat, &value.ty);
+                if let Some(x) = else_ {
+                    let start = self.boxes.clone();
+                    self.expr(x);
+                    self.boxes = start;
+                }
+
+                self.open(pat, value);
             }
             Stmt::Assign(place, value) | Stmt::Update(place, _, value, ..) => {
                 self.expr(value);
@@ -108,68 +145,87 @@ impl<'a> Finder<'a> {
                     Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _) => self.expr(x),
                 }
 
-                self.alone(body);
+                self.apart(body, true);
             }
             Stmt::While(test, body) => {
-                self.alone(test);
-                self.alone(body);
+                self.apart(test, true);
+                self.apart(body, true);
             }
             Stmt::Expr(x) => self.expr(x),
         }
     }
 
-    /// With none of the boxes from outside.
-    fn alone(&mut self, e: &'a Expr) {
-        let outside = std::mem::take(&mut self.empty);
+    /// Code that can't have the boxes from outside.
+    fn apart(&mut self, e: &'a Expr, in_loop: bool) {
+        let outside = self.boxes.clone();
+        let was_in_loop = std::mem::replace(&mut self.in_loop, in_loop);
+
+        for opened in &mut self.boxes {
+            opened.refusal.get_or_insert(Refusal::Outside);
+        }
+
         self.expr(e);
-        self.empty = outside;
+        self.boxes = outside;
+        self.in_loop = was_in_loop;
     }
 
-    /// The boxes that this pattern empties when it takes a value apart.
-    fn open(&mut self, p: &'a Pat, of: &Ty) {
-        if !matches!(of, Ty::Ref(_) | Ty::RefMut(_)) {
-            self.open_own(p);
+    /// Either this code ran, or the one that left the boxes like `other`.
+    fn or_after(&mut self, other: &[Opened<'a>]) {
+        for (opened, other) in self.boxes.iter_mut().zip(other) {
+            opened.refusal = opened.refusal.or(other.refusal);
         }
     }
-    fn open_own(&mut self, p: &'a Pat) {
+
+    /// The boxes that this pattern opens when it takes a value apart.
+    fn open(&mut self, p: &'a Pat, value: &'a Expr) {
+        let is_borrow = matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_));
+        self.open_in(p, value, is_borrow.then_some(Refusal::Borrowed(value)));
+    }
+    fn open_in(&mut self, p: &'a Pat, value: &'a Expr, refusal: Option<Refusal<'a>>) {
         match p {
-            Pat::Tuple(_, ps) => ps.iter().for_each(|p| self.open_own(p)),
+            Pat::Deref(_, p) => self.open_in(p, value, Some(Refusal::Borrowed(value))),
+            Pat::Tuple(_, ps) => ps.iter().for_each(|p| self.open_in(p, value, refusal)),
             Pat::Struct(ty, fields) => {
                 let all = self.program.fields(ty);
-                // The other fields end where the value does, and somebody may see when.
-                let is_whole = || fields.len() == all.len() || !sees_drops(self.program);
 
-                if all.iter().any(|f| f.boxed) && is_whole() {
-                    self.add(p, ty, None);
+                if all.iter().any(|f| f.boxed) {
+                    let leaves_some = || fields.len() < all.len() && sees_drops(self.program);
+                    let refusal = refusal.or_else(|| leaves_some().then_some(Refusal::LeavesFields));
+                    self.add(p, ty, None, refusal);
                 }
 
-                fields.iter().for_each(|(_, p)| self.open_own(p));
+                fields.iter().for_each(|(_, p)| self.open_in(p, value, refusal));
             }
-            Pat::Variant(ty, variant, ps) if ps.iter().any(binds_any) => {
+            Pat::Variant(ty, variant, ps) => {
+                let is_untouched = !ps.iter().any(binds_any);
+                let refusal = if is_untouched { Some(Refusal::Untouched) } else { refusal };
+
                 if is_boxed(&variant.fields) {
-                    self.add(p, ty, Some(&variant.name));
+                    self.add(p, ty, Some(&variant.name), refusal);
                 }
 
-                ps.iter().for_each(|p| self.open_own(p));
+                ps.iter().for_each(|p| self.open_in(p, value, refusal));
             }
             _ => {}
         }
     }
-    fn add(&mut self, from: &'a Pat, ty: &'a Ty, variant: Option<&'a str>) {
-        // The box would have to last as long as what the new value borrows.
-        if !self.program.holds(ty) {
-            self.empty.push(Empty { from, ty, variant });
-        }
+    fn add(&mut self, by: &'a Pat, ty: &'a Ty, variant: Option<&'a str>, refusal: Option<Refusal<'a>>) {
+        let refusal = if self.program.holds(ty) { Some(Refusal::Borrows) } else { refusal };
+        self.boxes.push(Opened { by, ty, variant, refusal });
     }
 
-    fn fill(&mut self, e: &Expr) {
+    /// A new value takes the last box that it can have.
+    fn fill(&mut self, e: &'a Expr) {
         let variant = if let Kind::Variant(name, _) = &e.kind { Some(name.as_str()) } else { None };
-        let fits = |b: &Empty| *b.ty == e.ty && b.variant == variant;
+        let fitting = || self.boxes.iter().enumerate().rev().filter(|(_, b)| *b.ty == e.ty && b.variant == variant);
+        let Some((_, last)) = fitting().next() else { return };
 
-        if let Some(at) = self.empty.iter().rposition(fits) {
-            let Empty { from, .. } = self.empty.remove(at);
-            self.found.refilled.insert(e, from);
-            self.found.emptied.insert(from);
+        if let Some((at, opened)) = fitting().find(|(_, b)| b.refusal.is_none()) {
+            self.found.refilled.insert(e, opened.by);
+            self.found.emptied.insert(opened.by);
+            self.boxes[at].refusal = Some(Refusal::Taken(&e.span));
+        } else if let Some(why) = last.refusal {
+            self.found.missed.push(Missed { value: e, in_loop: self.in_loop, why });
         }
     }
 }

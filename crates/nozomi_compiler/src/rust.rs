@@ -145,7 +145,7 @@ struct Printer<'a> {
     last_calls: HashSet<*const Expr>,
     changed: Vec<usize>,
     /// The boxes that the current function fills again.
-    reuse: reuse::Reuse,
+    reuse: reuse::Reuse<'a>,
     /// The variables with those that are empty here.
     empty: HashMap<*const Pat, String>,
     /// Is each round of that loop a closure?

@@ -24,6 +24,7 @@
 | `nozomi guide` | Prints [the whole language](language.md) on one page, for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
 | `nozomi why function file.nz` | Shows the overflow and index checks that stay in a function, and why. See [below](#which-checks-stay) |
 | `nozomi why alloc function file.nz` | Shows what a function gets memory for. See [below](#what-gets-memory) |
+| `nozomi why reuse function file.nz` | Shows which new values can't use the memory of an old one again. See [below](#what-uses-memory-again) |
 | `nozomi asm function file.nz` | Shows the instructions of a function in the built program. See [below](#the-instructions-of-a-function) |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
@@ -193,6 +194,35 @@ benches/fannkuch.nz:9:19: `Vector.filled size 0`
 - Without a function, it shows how many such places each one has.
 
 As with the checks, this is what Nozomi leaves to `rustc`.
+
+### What Uses Memory Again
+
+A value of a type that contains itself, such as a tree, has its fields in memory of their own: a
+box. A `match move` opens the box, and a new value of the same variant, or the same struct, goes
+into it. So this function changes a tree without asking for memory:
+
+```fsharp
+let simplify (e: Expr) : Expr =
+  match move e with
+    | .Add (.Num 0) e | .Add e (.Num 0) -> simplify e
+    | .Add a b -> .Add (simplify a) (simplify b)
+    | e -> e
+```
+
+`nozomi why reuse` shows the new values that need a new box, though the code around them has
+opened one that they fit into, and why. With `match e` instead of `match move e`, and `e: &Expr`:
+
+```
+`simplify` needs a new box in 1 place, and none in a loop
+
+expr.nz:9:19: `.Add (simplify a) (simplify b)`
+    `e` is only borrowed here: code that has the value itself could use its box again
+```
+
+- A box goes to one new value. If an arm makes two, the other one needs a new box.
+- A loop, a closure or a future only uses boxes that are opened inside of it.
+- When the old fields are dropped doesn't change. So if a pattern leaves some out with `..`, and
+  the program has a type with an `impl Drop`, the box isn't used again.
 
 ## The Instructions of a Function
 

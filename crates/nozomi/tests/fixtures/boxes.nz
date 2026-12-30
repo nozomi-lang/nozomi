@@ -1,0 +1,70 @@
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print self.name
+
+enum Expr
+  | Num i64
+  | Add Expr Expr
+  | Neg Expr
+
+struct Node
+  key: u32
+  loud: Loud
+  next: Node?
+
+enum Words
+  | None
+  | Word &str Words
+
+let borrows (e: &Expr) : Expr =
+  match e with
+    | .Num n -> .Num n
+    | .Add a b -> .Add (borrows a) (borrows b)
+    | .Neg a -> .Neg (borrows a)
+
+let owns (e: Expr) : Expr =
+  match e with
+    | .Neg a -> .Neg (borrows a)
+    | _ -> .Num 2
+
+let twice (e: Expr) : Expr =
+  match move e with
+    | .Add a b -> .Add (.Add a (.Num 1)) b
+    | .Neg _ -> .Neg (.Num 1)
+    | e -> e
+
+let leaves (n: Node) : Node =
+  let Node { key, loud, .. } = move n
+  Node { key, loud, next: None }
+
+let longer (words: Words) (word: &str) : Words =
+  match move words with
+    | .None -> .None
+    | .Word _ rest -> .Word word (longer rest word)
+
+let loops (e: Expr) : Vector<Expr> =
+  let mut all = []
+  match move e with
+    | .Neg a ->
+      all.push a
+      for i in 0..3
+        all.push (Expr.Neg (.Num i))
+    | _ -> ()
+  all
+
+let good (e: Expr) (turn: bool) : Expr =
+  match move e with
+    | .Add a b -> if turn then .Add b a else .Add (good a turn) b
+    | .Neg a -> .Neg (good a turn)
+    | e -> e
+
+let main () =
+  let e = owns (borrows (.Neg (.Num 1)))
+  let all = loops (good (twice e) true)
+  let node = leaves (Node { key: 1, loud: Loud { name: "loud" }, next: None })
+  let count = match longer (.Word "a" .None) "b" with
+    | .None -> 0
+    | .Word word _ -> word.len
+  print "#{all.len} #{node.key} #{count}"

@@ -5,6 +5,7 @@
 
 mod allocations;
 mod checks;
+mod reuse;
 
 use crate::ast::Span;
 use crate::build::{with_notes, BuildError, Translated};
@@ -53,6 +54,12 @@ pub fn allocations(path: &str, source: &str) -> Result<Why, BuildError> {
     let t = with_notes(path, source)?;
     let all = allocations::Allocating::of(&t.program);
     Ok(in_functions(t, |f, sources, program| allocations::find(f, &all, sources, program)))
+}
+
+/// The new values in them that need a new box, though a `match` has opened one that they fit into.
+pub fn missed_boxes(path: &str, source: &str) -> Result<Why, BuildError> {
+    let t = with_notes(path, source)?;
+    Ok(in_functions(t, reuse::find))
 }
 
 fn in_functions(t: Translated, find: impl Fn(&core::Function, &Sources, &Program) -> Vec<Found>) -> Why {

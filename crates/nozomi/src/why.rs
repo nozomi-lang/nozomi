@@ -1,10 +1,11 @@
 //! `nozomi why [function] [file.nz]`: the overflow and index checks that a function keeps, and
-//! why. `nozomi why alloc` shows what it gets memory for (`nozomi_compiler::why`).
+//! why. `nozomi why alloc` shows what it gets memory for, and `nozomi why reuse` which new values
+//! can't have the box of an old one (`nozomi_compiler::why`).
 
 use crate::{project, read, refused, report, write_out};
 use nozomi_compiler::check::nearest;
 use nozomi_compiler::program::{main_file, same_file};
-use nozomi_compiler::why::{allocations, checks, Function, Why};
+use nozomi_compiler::why::{allocations, checks, missed_boxes, Function, Why};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -12,14 +13,20 @@ use std::process::ExitCode;
 enum About {
     Checks,
     Memory,
+    Boxes,
 }
 
 pub fn command(args: &[String]) -> ExitCode {
     let (about, args) = match args {
         [first, rest @ ..] if first == "alloc" => (About::Memory, rest),
+        [first, rest @ ..] if first == "reuse" => (About::Boxes, rest),
         _ => (About::Checks, args),
     };
-    let command = if about == About::Memory { "nozomi why alloc" } else { "nozomi why" };
+    let command = match about {
+        About::Checks => "nozomi why",
+        About::Memory => "nozomi why alloc",
+        About::Boxes => "nozomi why reuse",
+    };
 
     if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
         return refused(&format!("`{command}` has no `{flag}`"));
@@ -50,6 +57,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let found = match about {
         About::Checks => checks(&path, &source),
         About::Memory => allocations(&path, &source),
+        About::Boxes => missed_boxes(&path, &source),
     };
 
     let mut found = match found {
@@ -98,10 +106,13 @@ fn shown(f: &Function, found: &Why, about: About) -> String {
         About::Checks => format!("keeps {n} checks"),
         About::Memory if n == 1 => "can get memory in 1 place".to_string(),
         About::Memory => format!("can get memory in {n} places"),
+        About::Boxes if n == 1 => "needs a new box in 1 place".to_string(),
+        About::Boxes => format!("needs a new box in {n} places"),
     };
     let nothing = match about {
         About::Checks => "keeps no overflow or index checks",
         About::Memory => "gets no memory",
+        About::Boxes => "makes no new value that could have the box of an old one",
     };
     let mut text = match (often.len(), once.len()) {
         (0, 0) => format!("`{}` {nothing}\n", f.name),
@@ -137,12 +148,16 @@ fn overview(found: &Why, path: &str, about: About, command: &str) -> String {
         return match about {
             About::Checks => format!("no function in `{path}` keeps an overflow or index check\n"),
             About::Memory => format!("no function in `{path}` gets memory\n"),
+            About::Boxes => {
+                format!("no function in `{path}` makes a new value that could have the box of an old one\n")
+            }
         };
     };
 
     let (title, end) = match about {
         About::Checks => ("Overflow and index checks that stay", "and why they stay"),
         About::Memory => ("Places that can get memory", "and what they need it for"),
+        About::Boxes => ("New values that don't get the box of an old one", "and why they don't"),
     };
     let width = rows.iter().map(|r| r.2.name.chars().count()).max().unwrap_or(0);
     let mut text = format!("{title}:\n\n in loops  outside\n");
