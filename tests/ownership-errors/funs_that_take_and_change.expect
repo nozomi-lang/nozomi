@@ -1,0 +1,2 @@
+10: error[use-after-move]: `f` moves `ages`, so it can be used only once
+21: error[use-after-move]: `f` moves `all`, so it can be used only once

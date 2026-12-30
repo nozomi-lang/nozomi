@@ -1,0 +1,25 @@
+/// What a `move fun` changes is its own, so `add` takes the list from `f`, which has it only once.
+let inner () =
+  let mut ages = [0u32]
+
+  let f = fun (a: u32) ->
+    let add = move fun () -> ages.push a
+    add ()
+    a
+
+  print "#{f 1} #{f 2}"
+
+let both () =
+  let all = ["a"]
+  let mut count = 0
+
+  let f = fun (a: i32) ->
+    count += a
+    let mine = move all
+    mine.len
+
+  print "#{f 1} #{f 2} #{count}"
+
+let main () =
+  inner
+  both

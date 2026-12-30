@@ -1,0 +1,43 @@
+/// `f` changes `count`, and gives `all` to a `move fun`. So it can be called once.
+let inner () =
+  let mut all = [1u32]
+  let mut count = 0u32
+
+  let f = fun (a: u32) ->
+    let add = move fun () ->
+      all.push a
+      all.len
+    count += a
+    add () + add ()
+
+  print "#{f 5}"
+  print count
+
+let both () =
+  let all = ["a"]
+  let mut count = 0
+
+  let f = fun (a: i32) ->
+    count += a
+    let mine = move all
+    mine.len
+
+  print "#{f 5}"
+  print count
+
+let unused () =
+  let mut ages = [0u32]
+  let people = ["Ada"]
+
+  let f = fun (a: &String) (b: &String) ->
+    let _add = move fun () ->
+      ages.push 1
+      b
+    a
+
+  print (f &people[0] &people[0])
+
+let main () =
+  inner
+  both
+  unused

@@ -24,6 +24,8 @@ struct Found {
 #[derive(Default)]
 struct Frame {
     is_par: bool,
+    /// Is it a `move fun`? What that changes is its own.
+    takes: bool,
     found: Found,
     /// The variables around it that it uses, and the type of the part it uses.
     used: Vec<(String, Ty, Span)>,
@@ -144,8 +146,12 @@ impl Walk<'_, '_> {
 
         let Some(name) = changed(place) else { return };
 
-        for frame in self.around(name) {
+        for frame in self.around(name).iter_mut().rev() {
             frame.found.value.changes.get_or_insert_with(|| (shown(name), span.clone()));
+
+            if frame.takes {
+                break;
+            }
         }
     }
     fn take(&mut self, name: &str, span: &Span) {
@@ -302,7 +308,7 @@ impl Walk<'_, '_> {
                 Found::default()
             }
             Kind::Closure { params, body, moves } => {
-                self.frames.push(Frame::default());
+                self.frames.push(Frame { takes: *moves, ..Frame::default() });
                 params.iter().for_each(|(name, ty)| self.declare(name, ty));
 
                 self.value(body);
@@ -769,6 +775,11 @@ impl Rewrite<'_> {
         matches!(&source(e).kind, Kind::Local(name) if self.is_changing(name))
     }
 
+    /// Can this function be called only once?
+    fn moves(&self, f: &Expr) -> bool {
+        matches!(&f.kind, Kind::Local(name) if self.functions.get(name).is_some_and(|f| f.moves.is_some()))
+    }
+
     /// `&mut f`. One that changes nothing can be shared, so that is `&mut &f`.
     fn lend(&self, e: &mut Expr) {
         let given = std::mem::replace(e, unit(&(0..0)));
@@ -809,16 +820,12 @@ impl Rewrite<'_> {
                     }
                 }
             }
-            Kind::CallValue(f, _) if self.has_changing(f) => self.lend(f),
-            Kind::CallValue(f, _) => {
-                if let Kind::Local(name) = &f.kind {
-                    if self.functions.get(name).is_some_and(|f| f.moves.is_some()) {
-                        let place = std::mem::replace(&mut **f, unit(&(0..0)));
-                        let (ty, span) = (place.ty.clone(), place.span.clone());
-                        **f = ex(Kind::Move(bx(place)), ty, &span);
-                    }
-                }
+            Kind::CallValue(f, _) if self.moves(f) => {
+                let place = std::mem::replace(&mut **f, unit(&(0..0)));
+                let (ty, span) = (place.ty.clone(), place.span.clone());
+                **f = ex(Kind::Move(bx(place)), ty, &span);
             }
+            Kind::CallValue(f, _) if self.has_changing(f) => self.lend(f),
             Kind::Keeping(values, _) => values.iter_mut().for_each(|(name, value)| self.bind(name, value)),
             Kind::Block(stmts, _) => {
                 for s in stmts {
