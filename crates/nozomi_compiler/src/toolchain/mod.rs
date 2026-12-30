@@ -13,7 +13,7 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 
 /// What a program needs of Rust.
@@ -47,6 +47,8 @@ pub struct Rust {
     pub version: String,
     /// Its folder, if it is Nozomi's own.
     own: Option<PathBuf>,
+    /// The folder that `rustc` says, once somebody asked for it.
+    sysroot: Arc<OnceLock<String>>,
 }
 
 impl Rust {
@@ -66,7 +68,7 @@ impl Rust {
         let mut cargo = self.cargo();
 
         if self.own.is_none() {
-            cargo.env("RUSTUP_TOOLCHAIN", self.says(&["--print", "sysroot"])?);
+            cargo.env("RUSTUP_TOOLCHAIN", self.sysroot()?);
         }
 
         Ok(cargo)
@@ -93,6 +95,16 @@ impl Rust {
 
 /// What the programs, crates and processor of a release build need to know.
 impl Rust {
+    /// The folder with its library. A command needs it for each call of Cargo, and asking takes as
+    /// long as the start of a program.
+    pub fn sysroot(&self) -> Result<&str, String> {
+        if self.sysroot.get().is_none() {
+            let _ = self.sysroot.set(self.says(&["--print", "sysroot"])?);
+        }
+
+        Ok(self.sysroot.get().unwrap())
+    }
+
     /// The system that it makes programs for: `x86_64-unknown-linux-gnu`.
     pub fn host(&self) -> Result<String, String> {
         self.says(&["--print", "host-tuple"])
@@ -113,7 +125,7 @@ impl Rust {
     /// `rustup`, or one on `PATH` that is as new as the LLVM in `rustc`.
     pub fn profdata(&self) -> Result<PathBuf, String> {
         const NAME: &str = "llvm-profdata";
-        let sysroot = PathBuf::from(self.says(&["--print", "sysroot"])?);
+        let sysroot = PathBuf::from(self.sysroot()?);
         let own = sysroot.join("lib/rustlib").join(self.host()?).join("bin").join(NAME);
 
         if own.is_file() {
@@ -259,7 +271,7 @@ impl System {
             // The one of `rustup` is there without a Rust too.
             Ok(out) if out.status.success() => {
                 let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                OnPath::Works(Rust { version, own: None })
+                OnPath::Works(Rust { version, own: None, sysroot: Arc::default() })
             }
             _ => OnPath::Broken,
         }
@@ -275,7 +287,7 @@ impl System {
         let folder = self.own_folder()?;
         let out = Command::new(folder.join("bin/rustc")).arg("-V").output().ok()?;
         let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Some(Rust { version, own: Some(folder) })
+        Some(Rust { version, own: Some(folder), sysroot: Arc::default() })
     }
 
     /// Why the Rust on `PATH` can't be used for this.

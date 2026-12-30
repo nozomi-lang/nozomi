@@ -127,6 +127,16 @@ fn a_release_build_joins_the_crates_with_the_program() {
     assert_eq!(place.run("main", &["1"]), ok("2\n"));
 }
 
+/// A command calls Cargo a few times, and each of them needs the folder of this Rust.
+#[test]
+fn a_command_asks_only_once_where_rust_is() {
+    let place = Place::with_crate("asks");
+    assert_eq!(place.nozomi(&["run", "main.nz", "1"]), ok("2\n"));
+    let calls = fs::read_to_string(place.0.join("calls")).unwrap();
+    let asked = calls.lines().filter(|line| *line == "--print sysroot").count();
+    assert_eq!(asked, 1, "{calls}");
+}
+
 impl Place {
     /// The ways to join crates that were asked for, for the program and then for
     /// its crate. Each is compiled at most once.

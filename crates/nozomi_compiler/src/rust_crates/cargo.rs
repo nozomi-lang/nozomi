@@ -834,7 +834,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
         return Ok(text);
     }
 
-    let sysroot = PathBuf::from(output(rust.rustc().args(["--print", "sysroot"]).output())?.trim());
+    let sysroot = PathBuf::from(rust.sysroot()?);
     let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
 
     if !source.is_file() {
