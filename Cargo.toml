@@ -14,9 +14,11 @@ lto = true
 panic = "abort"
 strip = true
 
-# The tests run the compiler many times, so it pays to optimise it a little.
+# The tests run the compiler many times, so it pays to optimise it a little. A crash still shows its
+# lines, and what a debugger wants to know besides takes a quarter of the time to build.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [workspace.package]
 version = "0.1.0"
