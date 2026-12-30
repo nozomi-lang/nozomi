@@ -478,6 +478,7 @@ impl<'a> Interp<'a> {
                         deriving: s.deriving.clone(),
                         collection: crate::link::collection(s, &self.library),
                         methods: RefCell::new(HashMap::new()),
+                        by_hand: RefCell::new(Vec::new()),
                         has_destructor: Cell::new(false),
                     });
                     self.types.insert(s.name.clone(), ty);
@@ -506,6 +507,7 @@ impl<'a> Interp<'a> {
                         deriving: e.deriving.clone(),
                         collection: None,
                         methods: RefCell::new(HashMap::new()),
+                        by_hand: RefCell::new(Vec::new()),
                         has_destructor: Cell::new(false),
                     });
 
@@ -533,7 +535,9 @@ impl<'a> Interp<'a> {
                     None => self.builtin_type(&name),
                 };
 
-                if imp.trait_name.as_ref().and_then(type_last_name).as_deref() == Some("Drop") {
+                let trait_name = imp.trait_name.as_ref().and_then(type_last_name);
+
+                if trait_name.as_deref() == Some("Drop") {
                     // The library's destructors only free memory, which happens anyway.
                     ty.has_destructor.set(!self.library.iter().any(|r| r.contains(&imp.span.start)));
                     continue;
@@ -548,7 +552,7 @@ impl<'a> Interp<'a> {
                 }
 
                 // A trait's default methods, where the impl doesn't override them.
-                if let Some(trait_name) = imp.trait_name.as_ref().and_then(type_last_name) {
+                if let Some(trait_name) = trait_name {
                     if let Some(tr) = self.traits.get(&trait_name) {
                         for it in &tr.items {
                             if let Stmt::Fns { fns, .. } = it {
@@ -558,6 +562,8 @@ impl<'a> Interp<'a> {
                             }
                         }
                     }
+
+                    ty.by_hand.borrow_mut().push(trait_name);
                 }
             }
         }
@@ -587,6 +593,7 @@ impl<'a> Interp<'a> {
                     deriving: Vec::new(),
                     collection: None,
                     methods: RefCell::new(HashMap::new()),
+                    by_hand: RefCell::new(Vec::new()),
                     has_destructor: Cell::new(false),
                 })
             })
@@ -1171,12 +1178,13 @@ impl<'a> Interp<'a> {
             PatKind::Unit => Ok(matches!(v, Value::Unit)),
             PatKind::Lit(e) => {
                 let lit = self.eval(e, &self.globals.clone())?;
-                builtins::values_eq(&lit, v, &pat.span)
+                builtins::values_eq(self, &lit, v, &pat.span)
             }
             PatKind::Range { start, end, inclusive } => {
                 let env = self.globals.clone();
-                let from_start = builtins::compare(&self.eval(start, &env)?, v, &pat.span)?;
-                let to_end = builtins::compare(v, &self.eval(end, &env)?, &pat.span)?;
+                let (start, end) = (self.eval(start, &env)?, self.eval(end, &env)?);
+                let from_start = builtins::compare(self, &start, v, &pat.span)?;
+                let to_end = builtins::compare(self, v, &end, &pat.span)?;
                 Ok(from_start.is_le() && if *inclusive { to_end.is_le() } else { to_end.is_lt() })
             }
             PatKind::Tuple(items) => {
@@ -1698,10 +1706,13 @@ impl<'a> Interp<'a> {
             (None, None) => Value::none(),
             (Some(TryLabel::Context(c)), failure) => {
                 let ctx = self.eval(c, env)?;
-                let ctx = builtins::display(&ctx);
+                let ctx = builtins::display(&self.displayed(ctx, span)?);
 
                 match failure {
-                    Some(e) => Value::err(Value::str(format!("{ctx}: {}", builtins::display(&e)))),
+                    Some(e) => {
+                        let e = self.displayed(e, span)?;
+                        Value::err(Value::str(format!("{ctx}: {}", builtins::display(&e))))
+                    }
                     None => Value::err(Value::str(ctx)),
                 }
             }
@@ -2607,14 +2618,60 @@ impl<'a> Interp<'a> {
         }
     }
 
-    fn has_method(&self, v: &Value<'a>, name: &str) -> bool {
-        let ty = match v {
-            Value::Struct(o) => Some(o.ty.clone()),
-            Value::Variant(var) => var.ty.clone(),
-            _ => None,
+    /// What the program's own `eq` or `cmp` says of two values, if their type has one.
+    pub fn by_hand(
+        &mut self,
+        v: &Value<'a>,
+        trait_name: &str,
+        method: &str,
+        other: &Value<'a>,
+        span: &Span,
+    ) -> R<'a, Option<Value<'a>>> {
+        if !v.ty().is_some_and(|ty| ty.is_by_hand(trait_name)) {
+            return Ok(None);
+        }
+
+        let method = self.member(v, method, span)?;
+        self.apply(&method, vec![(None, other.read())], span).map(Some)
+    }
+
+    /// `.clone`: a deep copy, with the `clone` that the program wrote for what is inside.
+    pub fn cloned(&mut self, v: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
+        if v.ty().is_some_and(|ty| ty.is_by_hand("Clone")) {
+            return self.call_member(v, "clone", span);
+        }
+
+        let mut all = |items: &RefCell<Vec<Value<'a>>>| {
+            let items = items.borrow().clone();
+            items.iter().map(|item| self.cloned(item, span)).collect::<R<'a, Vec<_>>>()
         };
 
-        ty.is_some_and(|t| t.methods.borrow().contains_key(name))
+        Ok(match v {
+            Value::Tuple(items) => Value::tuple(all(items)?),
+            Value::List(items) => Value::list(all(items)?),
+            Value::Struct(o) => Value::Struct(Rc::new(Obj { ty: o.ty.clone(), fields: RefCell::new(all(&o.fields)?) })),
+            Value::Variant(var) => Value::Variant(Rc::new(VariantVal {
+                ty: var.ty.clone(),
+                name: var.name.clone(),
+                fields: RefCell::new(all(&var.fields)?),
+                field_names: var.field_names.clone(),
+            })),
+            Value::Map(m) => {
+                let Value::Map(copy) = v.deep_clone() else { unreachable!() };
+
+                for (i, entry) in m.borrow().entries.iter().enumerate() {
+                    let own = (self.cloned(&entry.0, span)?, self.cloned(&entry.1, span)?);
+                    copy.borrow_mut().entries[i] = own;
+                }
+
+                Value::Map(copy)
+            }
+            _ => v.deep_clone(),
+        })
+    }
+
+    fn has_method(&self, v: &Value<'a>, name: &str) -> bool {
+        v.ty().is_some_and(|t| t.methods.borrow().contains_key(name))
     }
 
     /// `v.name`: a field, a method (called now when it takes no arguments),

@@ -1,0 +1,76 @@
+/// What a program writes itself for a type is also used where a value is inside another one.
+struct Loud
+  n: u32
+
+impl Clone for Loud
+  let clone &self = Loud { n: self.n + 1 }
+
+impl Display for Loud
+  let fmt &self = "loud #{self.n}"
+
+impl Default for Loud
+  let default () = Loud { n: 40 }
+
+struct Room deriving Clone, Default
+  loud: Loud
+  others: Vector<Loud>
+  first: Loud?
+
+enum Shape deriving Clone
+  | Point
+  | Named String Loud
+
+/// The order comes from the program, and `==` from its fields.
+struct Card deriving Eq, Hash, Copy
+  suit: u32
+  rank: u32
+
+impl Ord for Card
+  let cmp &self other = self.rank.cmp other.rank
+
+enum Size
+  | Small u32
+  | Big u32
+
+impl Eq for Size
+  let eq &self other =
+    let number (size: &Size) = match size with
+      | .Small n -> n
+      | .Big n -> n * 10
+    number self == number other
+
+let heard (n: u32) : Result<u32, Loud> = if n > 1 then Err (Loud { n }) else Ok n
+
+let said (n: u32) : Result<u32, String> =
+  let heard = try (heard n) else "at #{n}"
+  Ok (heard + 1)
+
+let main () =
+  let room = Room { loud: Loud { n: 1 }, others: [Loud { n: 5 }], first: Some (Loud { n: 7 }) }
+  let copy = room.clone
+  print "#{copy.loud} #{copy.others[0]} #{copy.first.unwrap} #{room.loud}"
+  print Room.default.loud
+  let pair = (Loud { n: 1 }, "x")
+  print "#{pair.clone.0} #{[pair].clone[0].0}"
+  if let .Named name loud = (Shape.Named "a" (Loud { n: 1 })).clone then print "#{name} #{loud}"
+  let mut rooms: Map<String, Loud> = Map.new
+  rooms["a"] = Loud { n: 1 }
+  let copies = rooms.clone
+  print "#{(copies.get "a").unwrap} #{(rooms.get "a").unwrap}"
+
+  let (low, high) = (Card { suit: 1, rank: 2 }, Card { suit: 0, rank: 9 })
+  let other = Card { suit: 3, rank: 2 }
+  print "#{low < high} #{low == other} #{low.cmp other} #{low <= other} #{(low, 1u8) < (other, 2)}"
+  let mut cards = [high, low, other]
+  cards.sort
+  print "#{cards.map (fun card -> card.suit):?}"
+  print "#{cards.max.unwrap.suit} #{cards.min.unwrap.suit} #{cards.contains other}"
+  let mut seen: Map<Card, u32> = Map.new
+  seen[low] = 1
+  print "#{seen.contains_key other} #{seen.contains_key low}"
+
+  let (small, big) = (Size.Small 20, Size.Big 2)
+  print "#{small == big} #{Some &small == Some &big} #{[big] == [Size.Small 3]}"
+  assert Size.Small 10 == Size.Big 1
+  print "#{said 1:?} #{said 5:?}"
+  print "#{Vector.filled 3 (Loud { n: 1 }) |> .map (fun loud -> loud.n):?}"

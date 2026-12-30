@@ -406,7 +406,17 @@ pub fn zero_like<'a>(v: &Value<'a>) -> Value<'a> {
     }
 }
 
-pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
+/// `==`, also the one that the program wrote for a type.
+pub fn values_eq<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
+    if let Some(result) = it.by_hand(a, "Eq", "eq", b, span)? {
+        return Ok(matches!(result, Value::Bool(true)));
+    }
+
+    // An order alone gives `==` too.
+    if a.ty().is_some_and(|ty| ty.is_by_hand("Ord") && !ty.deriving.iter().any(|d| d == "Eq")) {
+        return Ok(compare(it, a, b, span)?.is_eq());
+    }
+
     Ok(match (a, b) {
         (Value::Unit, Value::Unit) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
@@ -425,7 +435,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             }
 
             for (p, q) in x.iter().zip(y.iter()) {
-                if !values_eq(p, q, span)? {
+                if !values_eq(it, p, q, span)? {
                     return Ok(false);
                 }
             }
@@ -440,7 +450,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             }
 
             for (p, q) in x.iter().zip(y.iter()) {
-                if !values_eq(p, q, span)? {
+                if !values_eq(it, p, q, span)? {
                     return Ok(false);
                 }
             }
@@ -457,7 +467,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             for (key, place) in &x.index {
                 let Some(other) = y.get(key) else { return Ok(false) };
 
-                if !values_eq(&x.entries[*place].1, other, span)? {
+                if !values_eq(it, &x.entries[*place].1, other, span)? {
                     return Ok(false);
                 }
             }
@@ -472,7 +482,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             let (fx, fy) = (x.fields.borrow(), y.fields.borrow());
 
             for (p, q) in fx.iter().zip(fy.iter()) {
-                if !values_eq(p, q, span)? {
+                if !values_eq(it, p, q, span)? {
                     return Ok(false);
                 }
             }
@@ -487,7 +497,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             let (fx, fy) = (x.fields.borrow(), y.fields.borrow());
 
             for (p, q) in fx.iter().zip(fy.iter()) {
-                if !values_eq(p, q, span)? {
+                if !values_eq(it, p, q, span)? {
                     return Ok(false);
                 }
             }
@@ -495,7 +505,7 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
             true
         }
         (Value::Range(a), Value::Range(b)) => a == b,
-        (Value::Lent(_), _) | (_, Value::Lent(_)) => values_eq(&a.read(), &b.read(), span)?,
+        (Value::Lent(_), _) | (_, Value::Lent(_)) => values_eq(it, &a.read(), &b.read(), span)?,
         (x, y) if x.type_name() != y.type_name() => {
             return err(
                 span,
@@ -506,9 +516,9 @@ pub fn values_eq<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, bool> {
     })
 }
 
-fn compare_in_order<'a>(a: &[Value<'a>], b: &[Value<'a>], span: &Span) -> R<'a, Ordering> {
+fn compare_in_order<'a>(it: &mut Interp<'a>, a: &[Value<'a>], b: &[Value<'a>], span: &Span) -> R<'a, Ordering> {
     for (x, y) in a.iter().zip(b) {
-        let order = compare(x, y, span)?;
+        let order = compare(it, x, y, span)?;
 
         if order != Ordering::Equal {
             return Ok(order);
@@ -527,11 +537,11 @@ fn variant_place(v: &VariantVal) -> Option<usize> {
 }
 
 /// Moves an item of a Heap up to where it belongs, as `rise` in `std/core/vector.nz`.
-fn rise<'a>(items: &mut [Value<'a>], mut i: usize, span: &Span) -> R<'a, ()> {
+fn rise<'a>(it: &mut Interp<'a>, items: &mut [Value<'a>], mut i: usize, span: &Span) -> R<'a, ()> {
     while i > 0 {
         let parent = (i - 1) / 2;
 
-        if compare(&items[i], &items[parent], span)? != Ordering::Greater {
+        if compare(it, &items[i], &items[parent], span)? != Ordering::Greater {
             break;
         }
 
@@ -543,14 +553,14 @@ fn rise<'a>(items: &mut [Value<'a>], mut i: usize, span: &Span) -> R<'a, ()> {
 }
 
 /// Moves the first item of a Heap down to where it belongs, as `sink` there does.
-fn sink<'a>(items: &mut [Value<'a>], span: &Span) -> R<'a, ()> {
+fn sink<'a>(it: &mut Interp<'a>, items: &mut [Value<'a>], span: &Span) -> R<'a, ()> {
     let mut i = 0;
     let mut child = 1;
 
     while child < items.len() {
         let other = child + 1;
 
-        if other < items.len() && compare(&items[other], &items[child], span)? == Ordering::Greater {
+        if other < items.len() && compare(it, &items[other], &items[child], span)? == Ordering::Greater {
             child = other;
         }
 
@@ -559,7 +569,7 @@ fn sink<'a>(items: &mut [Value<'a>], span: &Span) -> R<'a, ()> {
         child = 2 * i + 1;
     }
 
-    rise(items, i, span)
+    rise(it, items, i, span)
 }
 
 /// A merge sort, because the comparison can stop the program.
@@ -582,7 +592,11 @@ fn sorted<'a, T>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> R<'a, Ord
     Ok(all)
 }
 
-pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering> {
+pub fn compare<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering> {
+    if let Some(order) = it.by_hand(a, "Ord", "cmp", b, span)? {
+        return compare(it, &order, &Value::Int(0), span);
+    }
+
     Ok(match (a, b) {
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
         (Value::Int(_) | Value::Large(_), Value::Int(_) | Value::Large(_)) => a.as_whole().cmp(&b.as_whole()),
@@ -595,14 +609,14 @@ pub fn compare<'a>(a: &Value<'a>, b: &Value<'a>, span: &Span) -> R<'a, Ordering>
         (Value::Char(x), Value::Char(y)) => x.cmp(y),
         (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
         (Value::Str(x), Value::Str(y)) => x.borrow().cmp(&y.borrow()),
-        (Value::Tuple(x), Value::Tuple(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
-        (Value::List(x), Value::List(y)) => compare_in_order(&x.borrow(), &y.borrow(), span)?,
-        (Value::Struct(x), Value::Struct(y)) => compare_in_order(&x.fields.borrow(), &y.fields.borrow(), span)?,
+        (Value::Tuple(x), Value::Tuple(y)) => compare_in_order(it, &x.borrow(), &y.borrow(), span)?,
+        (Value::List(x), Value::List(y)) => compare_in_order(it, &x.borrow(), &y.borrow(), span)?,
+        (Value::Struct(x), Value::Struct(y)) => compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?,
         (Value::Variant(x), Value::Variant(y)) => match variant_place(x).cmp(&variant_place(y)) {
-            Ordering::Equal => compare_in_order(&x.fields.borrow(), &y.fields.borrow(), span)?,
+            Ordering::Equal => compare_in_order(it, &x.fields.borrow(), &y.fields.borrow(), span)?,
             order => order,
         },
-        (Value::Lent(_), _) | (_, Value::Lent(_)) => compare(&a.read(), &b.read(), span)?,
+        (Value::Lent(_), _) | (_, Value::Lent(_)) => compare(it, &a.read(), &b.read(), span)?,
         (x, y) => return err(span, format!("can't order a {} and a {}", x.type_name(), y.type_name())),
     })
 }
@@ -611,10 +625,10 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
     use BinOp::*;
 
     match op {
-        Eq => return Ok(Value::Bool(values_eq(&a, &b, span)?)),
-        Ne => return Ok(Value::Bool(!values_eq(&a, &b, span)?)),
+        Eq => return Ok(Value::Bool(values_eq(it, &a, &b, span)?)),
+        Ne => return Ok(Value::Bool(!values_eq(it, &a, &b, span)?)),
         Lt | Le | Gt | Ge => {
-            let o = compare(&a, &b, span)?;
+            let o = compare(it, &a, &b, span)?;
             return Ok(Value::Bool(match op {
                 Lt => o == Ordering::Less,
                 Le => o != Ordering::Greater,
@@ -1195,8 +1209,8 @@ pub fn call<'a>(
         },
 
         // ---- any
-        "any.clone" | "str.clone" | "list.clone" | "map.clone" => Ok(r.deep_clone()),
-        "any.cmp" => Ok(Value::Int(compare(&r, &a(0)?, span)? as i64)),
+        "any.clone" | "str.clone" | "list.clone" | "map.clone" => it.cloned(&r, span),
+        "any.cmp" => Ok(Value::Int(compare(it, &r, &a(0)?, span)? as i64)),
         "str.share" if matches!(&r, Value::Str(s) if matches!(&**s, Text::Part(..))) => Ok(r.deep_clone()),
         "any.share" | "str.share" | "list.share" | "map.share" => Ok(r),
 
@@ -1348,7 +1362,7 @@ pub fn call<'a>(
         "Vector.filled" => {
             let n = as_int(&a(0)?, span)?;
             let x = a(1)?;
-            Ok(Value::list((0..n.max(0)).map(|_| x.deep_clone()).collect()))
+            Ok(Value::list((0..n).map(|_| it.cloned(&x, span)).collect::<R<_>>()?))
         }
         "String.from_utf8" => {
             let bytes = bytes_of(&a(0)?, span)?;
@@ -1376,12 +1390,12 @@ pub fn call<'a>(
         "Intrinsics.fit" | "Intrinsics.room_for" => Ok(Value::Unit),
         "Intrinsics.rise" => {
             let Value::List(items) = a(0)? else { unreachable!() };
-            rise(&mut items.borrow_mut(), size(as_int(&a(1)?, span)?), span)?;
+            rise(it, &mut items.borrow_mut(), size(as_int(&a(1)?, span)?), span)?;
             Ok(Value::Unit)
         }
         "Intrinsics.sink" => {
             let Value::List(items) = a(0)? else { unreachable!() };
-            sink(&mut items.borrow_mut(), span)?;
+            sink(it, &mut items.borrow_mut(), span)?;
             Ok(Value::Unit)
         }
         // The library then reads the text of the number.
@@ -1525,7 +1539,7 @@ pub fn call<'a>(
             let items = Steps::of(&r, span)?;
 
             while let Some(item) = items.next(it)? {
-                if values_eq(&item, &x, span)? {
+                if values_eq(it, &item, &x, span)? {
                     return Ok(Value::Bool(true));
                 }
             }
@@ -1580,7 +1594,7 @@ pub fn call<'a>(
         "list.sort" | "list.par_sort" => {
             let Value::List(l) = &r else { unreachable!() };
             let items = l.borrow().clone();
-            *l.borrow_mut() = sorted(items, &mut |x, y| compare(x, y, span))?;
+            *l.borrow_mut() = sorted(items, &mut |x, y| compare(it, x, y, span))?;
             Ok(Value::Unit)
         }
         "list.sort_by" | "list.par_sort_by" => {
@@ -1594,7 +1608,7 @@ pub fn call<'a>(
                 keyed.push((k, item));
             }
 
-            let keyed = sorted(keyed, &mut |x, y| compare(&x.0, &y.0, span))?;
+            let keyed = sorted(keyed, &mut |x, y| compare(it, &x.0, &y.0, span))?;
             *l.borrow_mut() = keyed.into_iter().map(|p| p.1).collect();
             Ok(Value::Unit)
         }
@@ -1604,7 +1618,7 @@ pub fn call<'a>(
             let items = l.borrow().clone();
             let items = sorted(items, &mut |x, y| {
                 let order = it.apply(&f, vec![(None, x.clone()), (None, y.clone())], span)?;
-                compare(&order, &Value::Int(0), span)
+                compare(it, &order, &Value::Int(0), span)
             })?;
             *l.borrow_mut() = items;
             Ok(Value::Unit)
@@ -1640,7 +1654,7 @@ pub fn call<'a>(
                 best = Some(match best {
                     None => x,
                     Some(b) => {
-                        let o = compare(&x, &b, span)?;
+                        let o = compare(it, &x, &b, span)?;
 
                         if (name == "list.max" && o == Ordering::Greater) || (name == "list.min" && o == Ordering::Less)
                         {
