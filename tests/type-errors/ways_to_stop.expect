@@ -1,0 +1,4 @@
+error[unknown-name]: `panic` is not defined
+error[unknown-name]: `todo` is not defined
+error[unknown-name]: `unreachable` is not defined
+error[unknown-name]: `exit` is not defined

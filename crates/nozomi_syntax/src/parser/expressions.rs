@@ -8,6 +8,18 @@ use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
+/// What to write for something that stops a program in other languages.
+pub fn how_to_stop(name: &str) -> Option<&'static str> {
+    match name {
+        "panic" | "unreachable" | "failwith" => Some(
+            "`fail \"why\"` returns an error, and `x.expect \"why\"` stops the program if an Option or a Result has \
+             no value",
+        ),
+        "todo" | "unimplemented" => Some("write `...`, which stands for code that isn't written yet"),
+        _ => None,
+    }
+}
+
 impl Parser<'_> {
     pub fn expr(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
@@ -1048,6 +1060,10 @@ impl Parser<'_> {
                         ExprKind::Name(n) if n == "format" => (
                             "Nozomi has no `format!(...)`: write `\"#{...}\"`",
                             "strings interpolate directly with `#{...}`",
+                        ),
+                        ExprKind::Name(n) => (
+                            "Nozomi has no `!` macros",
+                            how_to_stop(n).unwrap_or("call an ordinary function without `!`"),
                         ),
                         _ => ("Nozomi has no `!` macros", "call an ordinary function without `!`"),
                     };

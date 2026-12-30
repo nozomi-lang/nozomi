@@ -4,6 +4,7 @@ use super::*;
 use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
 use crate::lower::is_method_step;
+use nozomi_syntax::parser::how_to_stop;
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 
@@ -1884,6 +1885,18 @@ impl<'a> Checker<'a> {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some(format!("it is called `{own}`"));
             e.fix = Fix::replace(Applies::Machine, span.clone(), own);
+            return Ty::Error;
+        }
+
+        if let Some(help) = how_to_stop(n) {
+            self.error("unknown-name", span, message).help = Some(help.into());
+            return Ty::Error;
+        }
+
+        if n == "exit" {
+            let e = self.error("unknown-name", span, message);
+            e.help = Some("it is called `Process.exit`".into());
+            e.fix = Fix::replace(Applies::Machine, span.clone(), "Process.exit");
             return Ty::Error;
         }
 

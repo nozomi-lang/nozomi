@@ -2104,3 +2104,17 @@ fn the_fields_of_another_record_are_taken_with_with() {
 
     assert_eq!(hints_for("type-errors/old_records.nz")[4], "write all fields of the variant");
 }
+
+#[test]
+fn what_stops_a_program_is_named() {
+    let stop =
+        "`fail \"why\"` returns an error, and `x.expect \"why\"` stops the program if an Option or a Result has \
+                no value";
+    let later = "write `...`, which stands for code that isn't written yet";
+    assert_eq!(hints_for("type-errors/ways_to_stop.nz"), [stop, later, stop, "it is called `Process.exit`"]);
+
+    let macros = file("macros", "let main () =\n  panic!(\"no {}\", 1)\n  todo!()\n  dbg!(1)\n");
+    let (_, _, err) = nozomi(&["check", macros.to_str().unwrap()]);
+    let hints: Vec<_> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+    assert_eq!(hints, [stop, later, "call an ordinary function without `!`"]);
+}

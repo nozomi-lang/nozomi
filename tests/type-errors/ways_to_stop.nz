@@ -1,0 +1,12 @@
+let first (xs: &Vector<u32>) : u32 =
+  match xs.first with
+    | Some x -> x
+    | None -> panic "empty"
+
+let second (xs: &Vector<u32>) : u32 = todo "later"
+
+let third (xs: &Vector<u32>) : u32 = unreachable
+
+let main () =
+  print (first [1])
+  exit 1

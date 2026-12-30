@@ -1530,6 +1530,7 @@ value is marked with `!`, which isn't part of its name.
 | `assert_eq a b` | `assert a == b` |
 | `f !x`, `f a -1`, `Some *x` | `f (!x)`, `f a (-1)`, `Some (*x)` |
 | `Entry { size, ..old }` | `{ old with size }` |
+| `panic!("why")`, `todo!()`, `exit(1)` | `x.expect "why"` or `fail "why"`, `...`, `Process.exit 1` |
 | `load(x).await?` | `try await load x` |
 | `x.iter().map(f).collect()` | `x.map f` |
 
