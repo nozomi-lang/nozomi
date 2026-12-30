@@ -4,6 +4,7 @@
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
+use nozomi_compiler::check::open_types::{borrows_of_closure, type_of_fun};
 use nozomi_compiler::check::{builtin_signature, Ty};
 use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
@@ -840,7 +841,10 @@ fn walk_stmts<'a>(
                 }
 
                 let vty = expr_type(analysis, value).cloned();
-                let written = ty.as_ref().or_else(|| analysis.borrows.get(&pat.span.start)).map(Cow::Borrowed);
+                let written = match ty {
+                    Some(ty) => Some(Cow::Borrowed(ty)),
+                    None => borrows_of(analysis, value, pat.span.start),
+                };
                 let borrow = written.or_else(|| borrows_of_value(value, locals));
 
                 if contains(&pat.span, global) {
@@ -2314,24 +2318,13 @@ fn part_of(written: Option<&Type>, i: usize, count: usize) -> Option<&Type> {
     }
 }
 
-/// What a `fun` says that it borrows.
-pub fn borrows_of_closure(value: &Expr) -> Option<Type> {
-    match &value.kind {
-        ExprKind::Closure { types, unit, body, .. } => {
-            let mut params: Vec<Type> = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
+/// The borrows in the type of a name for `value`, which is written at `at`.
+pub fn borrows_of<'a>(analysis: &'a Analysis, value: &Expr, at: usize) -> Option<Cow<'a, Type>> {
+    let found = analysis.borrows.get(&at);
 
-            if *unit {
-                params.insert(0, Type::Infer);
-            }
-
-            Some(Type::Fn { params, ret: Box::new(borrows_of_closure(body).unwrap_or(Type::Infer)) })
-        }
-        ExprKind::Block(stmts) => match stmts.last() {
-            Some(Stmt::Expr(e)) => borrows_of_closure(e),
-            _ => None,
-        },
-        ExprKind::Move(value) => borrows_of_closure(value),
-        _ => None,
+    match borrows_of_closure(value) {
+        Some(written) => Some(Cow::Owned(type_of_fun(&written, found))),
+        None => found.map(Cow::Borrowed),
     }
 }
 

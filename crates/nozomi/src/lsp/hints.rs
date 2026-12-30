@@ -3,14 +3,13 @@
 //!
 //! They come from the check that also made the errors, so a request checks nothing.
 
-use crate::lsp::nav::{
-    borrows_of_closure, expr_type, find_source_file, resolve_at, Resolved, SymbolIndex, TypeFormatter,
-};
+use crate::lsp::nav::{borrows_of, expr_type, find_source_file, resolve_at, Resolved, SymbolIndex, TypeFormatter};
 use crate::lsp::position::{LineIndex, LspRange, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::annotate::{self, Edit};
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::Analysis;
+use nozomi_compiler::check::open_types::borrows_of_closure;
 use nozomi_compiler::check::Ty;
 use nozomi_compiler::json::Json;
 use nozomi_syntax::parser::is_made_up;
@@ -272,8 +271,8 @@ impl<'a> Hints<'a> {
             return None;
         }
 
-        let of_closure = borrows_of_closure(value);
-        let shown = names.format_ty_with_borrow(ty, of_closure.as_ref().or(self.analysis.borrows.get(&at.start)));
+        let borrows = borrows_of(self.analysis, value, at.start);
+        let shown = names.format_ty_with_borrow(ty, borrows.as_deref());
         (!self.says_type(value, &shown)).then_some(shown)
     }
 

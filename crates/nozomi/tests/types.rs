@@ -245,3 +245,27 @@ fn a_borrow_of_one_caller_is_not_written() {
         assert!(text.contains("let mut out: Vector<T> = []"), "{calls}: {text}");
     }
 }
+
+/// The type of a `fun` says what it lends, or the program would be wrong with it.
+#[test]
+fn it_writes_what_a_fun_lends() {
+    let file = folder("lends").join("main.nz");
+    let program = r##"let main () =
+  let words = ["a", "b"]
+  let at = fun i -> &words[i]
+  let find = fun word -> words.find fun w -> w == word
+  print "#{at 0} #{find "b":?}"
+"##;
+    std::fs::write(&file, program).unwrap();
+    let text = types(&file);
+
+    for line in [
+        "  let at: usize -> &String = fun (i: usize) -> &words[i]\n",
+        "  let find: String -> &String? = fun (word: String) -> words.find fun (w: &String) -> w == word\n",
+    ] {
+        assert!(text.contains(line), "{text}");
+    }
+
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(nozomi(&["run", &file.to_string_lossy()]), (true, "a Some \"b\"\n".into()));
+}

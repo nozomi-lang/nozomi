@@ -93,7 +93,7 @@ pub fn open_types(
             }
 
             let found = borrows.get(&o.span.start);
-            let written = o.written.as_ref().map(|t| with_mut_params(t, found));
+            let written = o.written.as_ref().map(|t| type_of_fun(t, found));
             c.show(&written.as_ref().or(found).into_iter().fold(ty, |ty, written| c.with_borrows(ty, written)))
         };
 
@@ -103,15 +103,37 @@ pub fn open_types(
     all
 }
 
-/// The type of a `fun` by its written parameters, with each `&mut` that its calls give to the
-/// other ones.
-fn with_mut_params(written: &Type, found: Option<&Type>) -> Type {
-    let (Type::Fn { params, ret }, Some(Type::Fn { params: given, .. })) = (written, found) else {
+/// What a `fun` says that it borrows.
+pub fn borrows_of_closure(value: &Expr) -> Option<Type> {
+    match &value.kind {
+        ExprKind::Closure { types, unit, body, .. } => {
+            let mut params: Vec<Type> = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
+
+            if *unit {
+                params.insert(0, Type::Infer);
+            }
+
+            Some(Type::Fn { params, ret: Box::new(borrows_of_closure(body).unwrap_or(Type::Infer)) })
+        }
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(Stmt::Expr(e)) => borrows_of_closure(e),
+            _ => None,
+        },
+        ExprKind::Move(value) => borrows_of_closure(value),
+        _ => None,
+    }
+}
+
+/// The type of a `fun` by its written parameters, with what was found out about the rest: each
+/// `&mut` that its calls give, and the borrows in its result.
+pub fn type_of_fun(written: &Type, found: Option<&Type>) -> Type {
+    let (Type::Fn { params, ret }, Some(Type::Fn { params: given, ret: result })) = (written, found) else {
         return written.clone();
     };
     let is_given = |t: &Type, given: &Type| matches!((t, given), (Type::Infer, Type::Ref { mutable: true, .. }));
-    let all = params.iter().zip(given);
-    let params = all.map(|(t, given)| if is_given(t, given) { given } else { t }).cloned().collect();
+    let all = params.iter().enumerate();
+    let params = all.map(|(i, t)| given.get(i).filter(|given| is_given(t, given)).unwrap_or(t)).cloned().collect();
+    let ret = if matches!(**ret, Type::Infer) { result } else { ret };
     Type::Fn { params, ret: ret.clone() }
 }
 
@@ -180,11 +202,10 @@ impl Checker<'_> {
     /// The last place is a name for this value: a `fun` says in its parameters
     /// what it borrows.
     pub(super) fn note_borrows_of(&mut self, value: &Expr) {
-        let ExprKind::Closure { types, .. } = &value.kind else { return };
+        let written = borrows_of_closure(value);
 
         if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
-            let params = types.iter().map(|t| t.clone().unwrap_or(Type::Infer)).collect();
-            open.written = Some(Type::Fn { params, ret: Box::new(Type::Infer) });
+            open.written = written.or(open.written.take());
         }
     }
 

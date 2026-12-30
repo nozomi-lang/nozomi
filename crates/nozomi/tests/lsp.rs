@@ -1596,6 +1596,52 @@ let main () =
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The check knows no borrows, so the type of a `fun` that lends comes from its value.
+#[test]
+fn hover_and_hints_say_what_a_fun_lends() {
+    let source = r##"struct Person
+  name: String
+  age: u32
+
+let main () =
+  let mut people = [Person { name: "Ann", age: 20 }, Person { name: "Bob", age: 30 }]
+  let find = fun name -> people.find fun p -> p.name == name
+  let first = fun () -> &people[0]
+  let pair = fun i -> (&people[i], people[i].age)
+  let safe = fun i -> if i < people.len then Ok &people[i] else Err "nobody"
+  print "#{(find "Ann").is_some} #{(first ()).name} #{(pair 1).1}"
+  print "#{(safe 7).is_ok}"
+  let age = fun (p: &mut Person) -> &mut p.age
+  let place = age &mut people[0]
+  place += 1
+  let grow = fun p ->
+    p.age += 1
+  grow &mut people[1]
+"##;
+    let shown = right_hinted("hints-lending", source);
+    let dir = workspace("hover-lending");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+
+    for (name, ty) in [
+        ("find", "String -> &Person?"),
+        ("first", "() -> &Person"),
+        ("pair", "usize -> (&Person, u32)"),
+        ("safe", "usize -> Result<&Person, String>"),
+        ("age", "&mut Person -> &mut u32"),
+        ("grow", "&mut Person -> ()"),
+    ] {
+        assert!(shown.contains(&format!("  let {name}: {ty} =")), "{name}: {shown}");
+        let line = source.lines().position(|l| l.starts_with(&format!("  let {name} ="))).unwrap();
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line as i64, 7)));
+        assert!(hover.contains(&format!(": {ty}\\n")), "{hover}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hints_are_for_the_asked_lines_and_follow_edits() {
     let dir = workspace("hints-edits");
