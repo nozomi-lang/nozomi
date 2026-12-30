@@ -1,0 +1,27 @@
+// A `fun` at the end of a block borrows and lends as it would without the block.
+struct Person deriving Debug
+  name: String
+  age: u32
+
+let main () =
+  let mut people = [Person { name: "ada".upper, age: 36 }, Person { name: "bob".upper, age: 40 }]
+  let count =
+    let more = 1usize
+    move fun (all: &Vector<Person>) -> all.len + more
+  print "#{count people} #{count people}"
+
+  let at =
+    let first = 1usize
+    move fun (all: &Vector<Person>) -> &all[first]
+  print (at people).name
+
+  let nested =
+    let one = 1u32
+    let add =
+      let two = 2u32
+      move fun (p: &mut Person) ->
+        p.age += one + two
+    print "made"
+    add
+  nested &mut people[0]
+  print people[0].age

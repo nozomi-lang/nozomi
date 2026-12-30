@@ -354,11 +354,15 @@ impl<'a> Lowerer<'a> {
     /// `Vector<&String>`.
     pub(super) fn held_type(&mut self, e: E<'a>) -> Ty {
         let plain = self.type_of(e);
-        let choice = matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
+        // What a `fun` borrows stands in the `fun` itself.
+        let has_inner = matches!(
+            e.kind,
+            ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. }
+        );
 
         let is_number = self.is_copy(&plain) && !lends_mut(e);
 
-        if is_number && !self.may_lend_mut(e, &mut Vec::new()) || matches!(plain, Ty::Fn(..)) && !choice {
+        if is_number && !self.may_lend_mut(e, &mut Vec::new()) || matches!(plain, Ty::Fn(..)) && !has_inner {
             return plain;
         }
 
