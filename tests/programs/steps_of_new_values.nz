@@ -9,6 +9,10 @@ let card (title: String) : Card = Card { title, lines: ["one".clone, "two".clone
 let longest (words: &Vector<String>) : &String =
   words.map (fun w -> (w, w.len)) |> .max_by (fun (_, n) -> n) |> .unwrap.0
 
+let says (n: u32) =
+  print "says #{n}"
+  n
+
 let main () =
   let words = ["x".clone, "yy".clone, "zzz".clone]
   let lens = words.map (fun w -> (w, w.len)) |> .unzip.1
@@ -31,3 +35,9 @@ let main () =
   print "#{said 4 |> .reversed.first:?}"
   let kept = said 5
   print "#{kept |> .first.unwrap} #{kept |> .last.unwrap}"
+
+  // It stops at the first item that is enough, as without a name or `collect` before it.
+  let numbers = [3u32, 1, 4]
+  print "#{numbers.collect |> .inspect (fun n -> print "at #{n}") |> .first:?}"
+  print "#{numbers |> .inspect (fun n -> print "at #{n}") |> .get 1:?}"
+  print "#{(1u32..4) |> .map says |> .find (fun n -> n > 1):?}"

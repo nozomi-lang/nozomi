@@ -462,7 +462,10 @@ impl<'a> Lowerer<'a> {
                     }
 
                     // `x |> .a.b` is `x.a.b`: a name for `x` would end the borrows in it, too.
-                    if is_new && !of_rust && is_method_step(params) {
+                    // The items of a list go one by one through what follows, name or not.
+                    let has_steps = matches!(x.ty.strip(), Ty::Vector(_) | Ty::Range(_));
+
+                    if (is_new || has_steps) && !of_rust && is_method_step(params) {
                         return self.scoped(|l| {
                             let Pat::Bind(name, ..) = l.pat(&params[0], &x.ty) else { unreachable!("a name") };
                             l.new_there.insert(name.clone(), x);
