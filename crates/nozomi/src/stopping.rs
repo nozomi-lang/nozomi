@@ -3,8 +3,8 @@
 //! (`Process.asked_to_stop`), so `nozomi run` stays until it has ended.
 
 use std::io;
-use std::process::{Child, ExitStatus};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::process::{Command, ExitStatus};
+use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
 
 const CTRL_C: i32 = 2;
 const SHOULD_END: i32 = 15;
@@ -24,8 +24,8 @@ unsafe extern "C" {
 
 /// It may interrupt anything, so it takes no memory and no lock.
 extern "C" fn on_signal(number: i32) {
-    HEARD.store(number, Relaxed);
-    let program = PROGRAM.load(Relaxed);
+    HEARD.store(number, SeqCst);
+    let program = PROGRAM.load(SeqCst);
 
     if number == SHOULD_END && program != 0 {
         // SAFETY: a handler may call it, and the program hasn't been waited for yet.
@@ -33,10 +33,10 @@ extern "C" fn on_signal(number: i32) {
     }
 }
 
-/// Waits for a program that was just started, and hands it the signals that only came here.
-pub fn wait_for(program: &mut Child) -> io::Result<ExitStatus> {
-    PROGRAM.store(program.id() as i32, Relaxed);
-
+/// Starts a program, waits for it, and hands it the signals that only came here.
+pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
+    // The program can be asked to stop before this one goes on, so this has to know what to do
+    // with a signal by then. A new program doesn't take that over.
     for number in [CTRL_C, SHOULD_END] {
         // SAFETY: `on_signal` only does what a handler may do.
         unsafe {
@@ -46,8 +46,16 @@ pub fn wait_for(program: &mut Child) -> io::Result<ExitStatus> {
         }
     }
 
+    let mut program = command.spawn()?;
+    PROGRAM.store(program.id() as i32, SeqCst);
+
+    // It came while the program was started.
+    if HEARD.load(SeqCst) == SHOULD_END {
+        on_signal(SHOULD_END);
+    }
+
     let status = program.wait();
-    PROGRAM.store(0, Relaxed);
+    PROGRAM.store(0, SeqCst);
     status
 }
 
@@ -56,7 +64,7 @@ pub fn wait_for(program: &mut Child) -> io::Result<ExitStatus> {
 pub fn end_like(status: ExitStatus) {
     let number = std::os::unix::process::ExitStatusExt::signal(&status);
 
-    if let Some(number) = number.filter(|n| *n == HEARD.load(Relaxed)) {
+    if let Some(number) = number.filter(|n| *n == HEARD.load(SeqCst)) {
         // SAFETY: both only take numbers.
         unsafe {
             signal(number, AS_BEFORE);

@@ -963,7 +963,7 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
     };
 
     let mut command = started_as(&project::program_name(path), &program);
-    let ended = command.args(args).spawn().and_then(|mut program| wait_for(&mut program));
+    let ended = run_to_end(command.args(args));
     drop(work);
 
     match ended {
@@ -985,10 +985,10 @@ fn run_built(path: &str, source: &str, args: &[String]) -> ExitCode {
 }
 
 #[cfg(unix)]
-use stopping::wait_for;
+use stopping::run as run_to_end;
 #[cfg(not(unix))]
-fn wait_for(program: &mut std::process::Child) -> std::io::Result<std::process::ExitStatus> {
-    program.wait()
+fn run_to_end(command: &mut std::process::Command) -> std::io::Result<std::process::ExitStatus> {
+    command.status()
 }
 
 /// A program with a name of its own, for its `--help`: the file is named after what is in it.
