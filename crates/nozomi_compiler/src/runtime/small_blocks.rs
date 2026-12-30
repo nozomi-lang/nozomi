@@ -10,6 +10,10 @@ use std::ptr::null_mut;
 /// for every 16 bytes of size. That takes a few instructions, where the system
 /// takes 10 to 20 ns.
 ///
+/// Blocks of the same size are next to each other, as in the memory of most systems. A list or a
+/// tree whose nodes were made one after the other is read much faster then: the processor loads the
+/// next ones while it looks at the first.
+///
 /// Threads give full lists to `SHARED` and take them from there, so memory
 /// that one thread asks for and another one frees goes round. It never goes
 /// back to the system. A thread of a Rust crate has none of its own, and uses one of `SHELVES`.
@@ -18,9 +22,13 @@ pub struct SmallBlocks;
 const LARGEST: usize = 256;
 const SIZES: usize = LARGEST / 16 + 1;
 /// How many blocks make a full list.
-const FULL: usize = 256;
+const FULL: u32 = 256;
 /// How much to ask the system for at a time.
 const CHUNK: usize = 1 << 18;
+/// Each size gets a piece of a chunk for itself. The first one is `FIRST` bytes long, and each next
+/// one twice as long as the last, up to `LONGEST`: that is a page of memory, or a few.
+const FIRST: u32 = 1 << 10;
+const LONGEST: u32 = 1 << 14;
 
 /// Up to this size, a block that gets smaller moves.
 const MOVES: usize = 1 << 12;
@@ -35,16 +43,37 @@ static LARGEST_FREED: std::sync::atomic::AtomicUsize = std::sync::atomic::Atomic
 struct Free { next: *mut Free, next_list: *mut Free }
 
 struct Blocks {
-    lists: [*mut Free; SIZES],
-    /// How many more blocks each list takes.
-    room: [usize; SIZES],
+    sizes: [OfSize; SIZES],
     /// `FULL`, or 0 on threads that keep nothing.
-    most: usize,
+    most: u32,
     /// Which one of `SHELVES` such a thread uses.
     shelf: usize,
-    /// Memory that was never used.
-    start: *mut u8,
-    left: usize,
+    /// The rest of the chunk.
+    rest: Unused,
+}
+/// It has 32 bytes, so its place takes one instruction to find.
+#[derive(Clone, Copy)]
+struct OfSize {
+    list: *mut Free,
+    unused: Unused,
+    /// How many more blocks the list takes.
+    room: u32,
+    /// How long the last piece of a chunk was.
+    piece: u32,
+}
+/// Memory that was never used.
+#[derive(Clone, Copy)]
+struct Unused { start: *mut u8, left: usize }
+impl Unused {
+    const NONE: Unused = Unused { start: null_mut(), left: 0 };
+    /// The caller checks that there is enough.
+    #[inline(always)]
+    unsafe fn cut(&mut self, bytes: usize) -> *mut u8 {
+        let start = self.start;
+        self.start = unsafe { start.add(bytes) };
+        self.left -= bytes;
+        start
+    }
 }
 // Every `alloc` and `dealloc` needs it, so they use `try_with`: `with` isn't `#[inline]`, and then
 // `rustc` may leave a call in all of them. It never fails, because nothing here is dropped.
@@ -101,29 +130,32 @@ impl Shared {
 /// size they are for.
 impl Blocks {
     const fn new() -> Self {
-        Blocks { lists: [null_mut(); SIZES], room: [0; SIZES], most: 0, shelf: 0, start: null_mut(), left: 0 }
+        let empty = OfSize { list: null_mut(), unused: Unused::NONE, room: 0, piece: 0 };
+        Blocks { sizes: [empty; SIZES], most: 0, shelf: 0, rest: Unused::NONE }
     }
 
     #[inline(always)]
     unsafe fn take(&mut self, size: usize) -> *mut u8 {
-        let block = self.lists[size];
+        let of_size = &mut self.sizes[size];
+        let block = of_size.list;
 
         if block.is_null() {
             let is_shared = IS_SHARED[size].load(Order::Relaxed);
-            if self.left >= 16 * size && !is_shared { return unsafe { self.cut(size) } }
+            if of_size.unused.left >= 16 * size && !is_shared { return unsafe { of_size.unused.cut(16 * size) } }
             return unsafe { self.take_more(size) };
         }
 
-        self.lists[size] = unsafe { (*block).next };
+        of_size.list = unsafe { (*block).next };
         block.cast()
     }
 
     #[inline(always)]
     unsafe fn put(&mut self, block: *mut Free, size: usize) {
-        unsafe { (*block).next = self.lists[size] }
-        self.lists[size] = block;
-        if self.room[size] == 0 { return unsafe { self.give_list(size) } }
-        self.room[size] -= 1;
+        let of_size = &mut self.sizes[size];
+        unsafe { (*block).next = of_size.list }
+        of_size.list = block;
+        if of_size.room == 0 { return unsafe { self.give_list(size) } }
+        of_size.room -= 1;
     }
 
     #[cold]
@@ -131,7 +163,7 @@ impl Blocks {
     unsafe fn give_list(&mut self, size: usize) {
         if self.most == 0 {
             // The list is only the block that was just freed.
-            let block = std::mem::replace(&mut self.lists[size], null_mut());
+            let block = std::mem::replace(&mut self.sizes[size].list, null_mut());
             return self.on_shelf(|shelf| unsafe { shelf.put(block, size) });
         }
 
@@ -140,18 +172,18 @@ impl Blocks {
         let few = self.most / 8;
         let length = unsafe { self.length(size, few + 1) };
         if length <= few {
-            self.room[size] = self.most - length;
+            self.sizes[size].room = self.most - length;
             return;
         }
 
-        let list = std::mem::replace(&mut self.lists[size], null_mut());
-        self.room[size] = self.most;
+        let list = std::mem::replace(&mut self.sizes[size].list, null_mut());
+        self.sizes[size].room = self.most;
         SHARED.with(|shared| unsafe { shared.add_list(size, list) });
     }
 
     /// How many blocks a list has. It counts up to `most`.
-    unsafe fn length(&self, size: usize, most: usize) -> usize {
-        let (mut block, mut length) = (self.lists[size], 0);
+    unsafe fn length(&self, size: usize, most: u32) -> u32 {
+        let (mut block, mut length) = (self.sizes[size].list, 0);
 
         while !block.is_null() && length < most {
             block = unsafe { (*block).next };
@@ -186,47 +218,47 @@ impl Blocks {
             if self.most == 0 { return self.on_shelf(|shelf| shelf.take(size)) }
             let list = SHARED.with(|shared| shared.take_list(size));
             if list.is_null() { return self.cut_or_ask(size) }
-            self.lists[size] = (*list).next;
-            self.room[size] = self.most;
+            self.sizes[size].list = (*list).next;
+            self.sizes[size].room = self.most;
             list.cast()
         }
     }
 
+    /// This gives null when the system has no more.
     unsafe fn cut_or_ask(&mut self, size: usize) -> *mut u8 {
-        if self.left >= 16 * size { unsafe { self.cut(size) } } else { unsafe { self.ask(size) } }
-    }
-
-    /// Asks the system for a chunk. This gives null when it has no more.
-    unsafe fn ask(&mut self, size: usize) -> *mut u8 {
         unsafe {
-            let chunk = System.alloc(Layout::from_size_align_unchecked(CHUNK, 16));
-            if chunk.is_null() { return chunk }
-            (self.start, self.left) = (chunk, CHUNK);
-            self.cut(size)
+            if self.sizes[size].unused.left < 16 * size && !self.next_piece(size) { return null_mut() }
+            self.sizes[size].unused.cut(16 * size)
         }
     }
 
-    /// Memory that was never used. The caller checks that there is enough.
-    #[inline(always)]
-    unsafe fn cut(&mut self, size: usize) -> *mut u8 {
-        let block = self.start;
-        self.start = unsafe { block.add(16 * size) };
-        self.left -= 16 * size;
-        block
+    unsafe fn next_piece(&mut self, size: usize) -> bool {
+        let of_size = &mut self.sizes[size];
+        of_size.piece = (of_size.piece * 2).clamp(FIRST, LONGEST);
+        let length = of_size.piece as usize;
+
+        if self.rest.left < length {
+            let chunk = unsafe { System.alloc(Layout::from_size_align_unchecked(CHUNK, 16)) };
+            if chunk.is_null() { return false }
+            self.rest = Unused { start: chunk, left: CHUNK };
+        }
+
+        of_size.unused = Unused { start: unsafe { self.rest.cut(length) }, left: length };
+        true
     }
 
     // For the ones in `SHARED`, whose lists are lists of lists.
     unsafe fn add_list(&mut self, size: usize, list: *mut Free) {
-        unsafe { (*list).next_list = self.lists[size] }
-        if self.lists[size].is_null() { IS_SHARED[size].store(true, Order::Relaxed) }
-        self.lists[size] = list;
+        unsafe { (*list).next_list = self.sizes[size].list }
+        if self.sizes[size].list.is_null() { IS_SHARED[size].store(true, Order::Relaxed) }
+        self.sizes[size].list = list;
     }
 
     unsafe fn take_list(&mut self, size: usize) -> *mut Free {
-        let list = self.lists[size];
+        let list = self.sizes[size].list;
         if list.is_null() { return list }
-        self.lists[size] = unsafe { (*list).next_list };
-        if self.lists[size].is_null() { IS_SHARED[size].store(false, Order::Relaxed) }
+        self.sizes[size].list = unsafe { (*list).next_list };
+        if self.sizes[size].list.is_null() { IS_SHARED[size].store(false, Order::Relaxed) }
         list
     }
 }

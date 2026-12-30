@@ -40,7 +40,8 @@ impl Drop for Marked {
     }
 }
 
-const STEPS: usize = 50_000;
+// Miri needs thousands of times as long for each. Enough to fill a list, which has 256 blocks.
+const STEPS: usize = if cfg!(miri) { 100 } else { 50_000 };
 
 /// Asks for blocks of every size, resizes them, and frees some here and the
 /// rest on the next thread.
@@ -185,7 +186,7 @@ fn blocks_go_round_beside_a_rare_size() {
     let seen = blocks_that_go_round(keep_blocks, move |i| {
         if i % 1000 == 0 {
             // At first many, because other tests freed some.
-            let count = if i == 0 { 50_000 } else { 1 };
+            let count = if i == 0 { STEPS } else { 1 };
             rare.extend((0..count).map(|_| Marked::new(200, i as u8)));
         }
     });
@@ -227,7 +228,10 @@ fn large_blocks_keep_what_is_in_them() {
                     std::slice::from_raw_parts(block, size)
                 };
 
-                assert!(all.iter().all(|&b| b == 9), "round {round}, align {align}, size {i}: {size}");
+                // Miri would need hours for all of it.
+                let ends = if cfg!(miri) { 100.min(size) } else { size };
+                let is_kept = all[..ends].iter().chain(&all[size - ends..]).all(|&b| b == 9);
+                assert!(is_kept, "round {round}, align {align}, size {i}: {size}");
             }
 
             unsafe { SmallBlocks.dealloc(block, layout) }
