@@ -3104,9 +3104,17 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ".map(|{v}| {x})");
             }
             Kind::Dyn(x) => {
-                put!(self, "(");
-                self.expr(x);
-                put!(self, " as {})", self.ty(&e.ty));
+                // A Rust trait object takes the `&str` or `&[T]` inside Nozomi's own text or list.
+                let is_rust = matches!(&e.ty, Ty::Ref(t) if matches!(&**t, Ty::Named(n, _) if n.starts_with("Rust.")));
+                if is_rust && is_wide(&x.ty) {
+                    put!(self, "(&((");
+                    self.expr(x);
+                    put!(self, ").0) as {})", self.ty(&e.ty));
+                } else {
+                    put!(self, "(");
+                    self.expr(x);
+                    put!(self, " as {})", self.ty(&e.ty));
+                }
             }
             Kind::C(name) => self.c_call(name),
             Kind::Dispatch(name, params) => put!(self, "{}.m_{name}({})", params[0], params[1..].join(", ")),

@@ -1,0 +1,18 @@
+use Rust.rusqlite.Connection
+use Rust.rusqlite.ToSql
+
+/// The values of a query by name, as `&[(":a", &least)]`.
+let main () : Result<(), Error> =
+  let db = try Connection.open_in_memory
+  let least: i64 = 4
+  let n: i64 = try db.query_row "SELECT :a" &[(":a", &least)] fun row -> row.get 0
+  print n
+
+  // Two names of different types, each lent as a `&dyn ToSql`.
+  let name = "tea"
+  let a: &dyn ToSql = dyn &least
+  let b: &dyn ToSql = dyn &name
+  let m: i64 =
+    try db.query_row "SELECT :a + length(:b)" &[(":a", a), (":b", b)] fun row -> row.get 0
+  print m
+  Ok ()

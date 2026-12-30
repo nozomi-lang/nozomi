@@ -884,15 +884,29 @@ impl<'a> Lowerer<'a> {
                 continue;
             };
             let items = if let Arg::Ast(e) = a { Some(*e) } else { None };
+            // `&[a, b]`: a borrow of a written-out list, lent as an array of borrows.
+            let borrowed = match items.map(|e| &e.kind) {
+                Some(ExprKind::Ref { mutable: false, expr }) => Some(&**expr),
+                _ => None,
+            };
+            let written = borrowed.or(items).map(|e| &e.kind);
 
-            match items.map(|e| &e.kind) {
-                Some(ExprKind::Array(items)) if items.is_empty() => {
+            match written {
+                Some(ExprKind::Array(items)) if items.is_empty() && borrowed.is_none() => {
                     types.insert(name.clone(), RustTy::Unit);
                     *a = Arg::Core(unit(span));
                 }
                 Some(ExprKind::Array(items)) => {
-                    let array = RustTy::Array(item.clone(), items.len().to_string());
-                    types.insert(name.clone(), array);
+                    let of = match borrowed {
+                        Some(_) => lent_item(item),
+                        None => (**item).clone(),
+                    };
+                    let array = RustTy::Array(of.boxed(), items.len().to_string());
+                    let ty = match borrowed {
+                        Some(_) => RustTy::Ref(false, array.boxed()),
+                        None => array,
+                    };
+                    types.insert(name.clone(), ty);
                 }
                 _ => {
                     let e =
@@ -2244,6 +2258,21 @@ fn could_be(t: &RustTy, is: &Ty) -> bool {
         }
         (RustTy::Number(n), Ty::Named(m, _)) => n == m,
         (t, is) => matches!(t, RustTy::Named(..)) == is_rust(is),
+    }
+}
+
+/// Each field of a tuple that is lent as a borrow rather than a copy: `(&str, &i64)`.
+fn lent_item(t: &RustTy) -> RustTy {
+    match t {
+        RustTy::Tuple(ts) => {
+            let fields = ts.iter().map(|t| match t {
+                RustTy::Ref(..) => t.clone(),
+                RustTy::Text(_) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
+                t => RustTy::Ref(false, t.clone().boxed()),
+            });
+            RustTy::Tuple(fields.collect())
+        }
+        t => t.clone(),
     }
 }
 

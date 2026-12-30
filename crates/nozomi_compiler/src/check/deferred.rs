@@ -542,7 +542,7 @@ impl<'a> Checker<'a> {
             Deferred::Dyn { value, result, span } => {
                 let of = match self.resolve(&result) {
                     Ty::Var(_) => return Some(Deferred::Dyn { value, result, span }),
-                    Ty::Con(of, _) if is_dyn(&of) => of,
+                    Ty::Con(of, _) if is_dyn(&of) || of.contains(OBJECT) => of,
                     Ty::Error => return None,
                     _ => {
                         let message = format!("a `dyn` can't be a `{}`", self.show(&result));
@@ -551,7 +551,11 @@ impl<'a> Checker<'a> {
                     }
                 };
 
-                let tr = of.trim_start_matches(&dyn_type("")).to_string();
+                let tr = match of.contains(OBJECT) {
+                    true => of.replace(OBJECT, "."),
+                    false => of.trim_start_matches(&dyn_type("")).to_string(),
+                };
+                let tr = tr.split(" + ").next().unwrap_or_default().to_string();
                 let is_same = matches!(self.resolve(&value), Ty::Con(n, _) if n == of);
 
                 match self.implements(&value, &tr) {

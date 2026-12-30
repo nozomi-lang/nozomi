@@ -1,0 +1,5 @@
+[package]
+name = "named_params"
+
+[rust]
+rusqlite = { version = "0.37", features = ["bundled"] }
