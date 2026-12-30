@@ -1,0 +1,18 @@
+// The `&` in a `fun` that a function gives back counts, also if the function has no written type.
+
+struct Order
+  item: String
+  amount: u32
+
+let above limit = move fun (order: &Order) -> order.amount > limit
+
+let named (before: &String) =
+  let before = before.clone
+  move fun (order: &Order) -> "#{before}#{order.item}"
+
+let main () =
+  let orders = [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }]
+  print "#{orders.filter (above 2) |> .map (named "a "):?} #{orders.position (above 2):?}"
+
+  let is_large = above 3
+  print "#{orders.any is_large} #{is_large &orders[0]}"

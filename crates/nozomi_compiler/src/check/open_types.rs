@@ -186,7 +186,8 @@ impl Checker<'_> {
         };
         let promised = || self.promised.get(&(def as *const _)).map(|v| &v.ret);
         let next = || Some(Type::Option(Box::new(item()?.1.clone())));
-        let written = def.ret.clone().or_else(next).or_else(|| promised().cloned());
+        let given = || borrows_of_closure(&def.body);
+        let written = def.ret.clone().or_else(next).or_else(|| promised().cloned()).or_else(given);
 
         if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
             open.written = written;

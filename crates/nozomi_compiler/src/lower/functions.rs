@@ -4,7 +4,7 @@ use super::borrows::{adds_borrows, borrow_count, borrows_in, only_borrows_differ
 use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
-use crate::check::FLOATS;
+use crate::check::{open_types::borrows_of_closure, FLOATS};
 use crate::core::{DynType, RustImpl};
 use crate::rust_crates::has_unnamed;
 use std::collections::BTreeSet;
@@ -524,7 +524,11 @@ impl<'a> Lowerer<'a> {
 
         let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| says_more(t))) {
             Some(written) => self.with_borrows(written, ret),
-            None => self.next_item(def, self_name.as_deref(), actual.first()).unwrap_or(ret),
+            None => match self.next_item(def, self_name.as_deref(), actual.first()) {
+                Some(item) => item,
+                // `let above n = move fun (x: &Order) -> …`: the `&` stands in the `fun`.
+                None => borrows_of_closure(&def.body).map_or(ret.clone(), |t| self.with_borrows(&t, ret)),
+            },
         };
 
         // How each parameter is passed: as written, in the trait if not here,
