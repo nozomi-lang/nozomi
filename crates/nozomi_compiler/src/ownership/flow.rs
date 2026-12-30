@@ -211,13 +211,13 @@ pub fn lending(graph: &Graph) -> Lending {
         }
 
         if let Act::Return(value) = node.act {
-            lending.returned.extend(state.held(value).iter().filter_map(lent));
+            lending.returned.extend(flow.held_through(state, value).iter().filter_map(lent));
         }
 
         for &(value, into, at) in graph.origins.iter().filter(|o| o.2 != Origin::Inside) {
             let behind = at == Origin::Behind;
 
-            for &(_, from, of) in state.held(value).iter().filter_map(origin) {
+            for &(_, from, of) in flow.held_through(state, value).iter().filter_map(origin) {
                 // `self.out.push self.text` is new, and the rest was there.
                 if from != into || behind && of == Origin::Inside {
                     lending.kept.insert(Kept { into, behind, from, inside: of != Origin::Value });
@@ -1068,6 +1068,23 @@ impl<'a> Flow<'a> {
     fn to_lending(&self, state: &State, function: usize) -> Borrows {
         let held = state.held(function);
         held.iter().any(|&b| self.nodes[b].is_lending).then(|| held.clone()).unwrap_or_default()
+    }
+    /// What a variable holds, also what a closure put there: `last = p` in it says only that `last` has
+    /// what the closure is called with.
+    fn held_through(&self, state: &State, local: usize) -> Borrows {
+        let mut all = state.held(local).clone();
+        let mut work = all.clone();
+
+        while let Some(b) = work.pop_first() {
+            let of = self.borrowed(b).0.local;
+
+            if self.locals[of].given.is_some() {
+                work.extend(state.held(of).difference(&all));
+                all.extend(state.held(of));
+            }
+        }
+
+        all
     }
     /// What holds the borrows that a closure gets as this parameter.
     fn holders(&self, state: &State, closure: usize, param: usize) -> BTreeSet<usize> {

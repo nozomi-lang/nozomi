@@ -1,0 +1,21 @@
+struct Person
+  name: String
+
+/// The `fun` puts what it is called with in `one`, so the result borrows from `all` too.
+let last (mut one: &Person) (all: &Vector<Person>) : &Person =
+  let keep = fun (p: &Person) ->
+    one = p
+
+  keep &all[1]
+  one
+
+let fill (out: &mut Vector<&Person>) (all: &Vector<Person>) =
+  let add = fun (p: &Person) -> out.push p
+  add &all[0]
+
+let main () =
+  let bob = Person { name: "Bob" }
+  let all = [Person { name: "Ada" }, Person { name: "Cy" }]
+  let mut out = [&bob]
+  fill &mut out all
+  print "#{(last bob all).name} #{out[0].name} #{out[1].name}"

@@ -1,0 +1,14 @@
+struct Person
+  name: String
+
+let last (mut one: &Person) (all: &Vector<Person>) : &Person =
+  let keep = fun (p: &Person) ->
+    one = p
+
+  keep &all[1]
+  one
+
+let main () =
+  let bob = Person { name: "Bob" }
+  let kept = last bob [Person { name: "Ada" }, Person { name: "#{bob.name}by" }]
+  print kept.name
