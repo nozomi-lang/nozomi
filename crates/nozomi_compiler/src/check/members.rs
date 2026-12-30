@@ -828,12 +828,7 @@ impl<'a> Checker<'a> {
             }
             Ty::Con(n, _) if self.has_entries(n) => {
                 let _ = self.unify(idx, &Ty::Error, span);
-                let help = match self.changed_entries.contains(span) {
-                    true => "write `if let Some x = m.get_mut k then …`, and change `x`: the key may be missing",
-                    false => "write `m.get k`, which returns an Option, because the key may be missing",
-                };
-                let e = self.error("type-mismatch", span, "reading `m[k]` isn't allowed");
-                e.help = Some(help.into());
+                self.no_entry(span);
                 Ty::Error
             }
             Ty::Error => {
@@ -877,6 +872,18 @@ impl<'a> Checker<'a> {
                 Ty::Error
             }
         }
+    }
+
+    /// The error for an `m[k]` that doesn't put anything there.
+    pub(super) fn no_entry(&mut self, span: &Span) {
+        let help = match self.changed_entries.get(span) {
+            Some(Some(name)) if takes_out(name) => {
+                format!("only what adds something starts a new entry: write `if let Some x = m.get_mut k then …`, and `x.{name}` there")
+            }
+            Some(_) => "write `if let Some x = m.get_mut k then …`, and change `x`: the key may be missing".into(),
+            None => "write `m.get k`, which returns an Option, because the key may be missing".into(),
+        };
+        self.error("type-mismatch", span, "reading `m[k]` isn't allowed").help = Some(help);
     }
 
     pub(super) fn is_library(&self, span: &Span) -> bool {

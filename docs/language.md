@@ -497,9 +497,11 @@ let main () =
 ["be2", "not1", "or1", "to2"]
 ```
 
-`map[key] += 1` starts at 0, `map[key].push x` at an empty Vector, and
-`map[key] = x` puts something in. The key is worked out before `x`, and so is the index
-in `xs[i] = x`. Reading is `map.get key`, which gives an Option. To change what is there,
+`map[key] += 1` starts at 0, and `map[key].push x` at an empty Vector. So does each method
+that adds something, such as `insert`, `extend` or `push_front`, for what the map holds, and
+`days[city][kind] += 1` makes the map in between. `pop`, `remove` and `clear` need a key that
+is there. `map[key] = x` puts something in. The key is worked out before `x`, and so is the
+index in `xs[i] = x`. Reading is `map.get key`, which gives an Option. To change what is there,
 write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and nothing
 else can use the map until the last use of `p`.
 

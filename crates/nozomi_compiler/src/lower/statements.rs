@@ -223,7 +223,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn assign(&mut self, target: E<'a>, op: Option<BinOp>, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) {
-        if let ExprKind::Index(base, idx) = &target.kind {
+        if let ExprKind::Index(base, _) = &target.kind {
             let of = self.type_of(base).strip().clone();
 
             if matches!(&of, Ty::Named(n, _) if self.indexes_text(n)) {
@@ -232,7 +232,7 @@ impl<'a> Lowerer<'a> {
             }
 
             if matches!(of, Ty::Map(..)) || self.is_map_behind(&of) {
-                let mut m = if self.crates.is_used() { self.changing(base) } else { self.expr(base, None) };
+                let mut m = self.holder(base);
 
                 if is_rust(&of) {
                     m = self.rust_target(&m, true, span).unwrap_or(m);
@@ -240,21 +240,21 @@ impl<'a> Lowerer<'a> {
 
                 let done = self.in_rust(m, None, |l, m| {
                     let mut out = Vec::new();
-                    l.assign_entry(m, idx, op, value, span, &mut out);
+                    l.assign_entry(m, target, op, value, span, &mut out);
                     ex(Kind::Block(out, None), Ty::Unit, span)
                 });
 
                 match done {
                     Ok(x) => out.push(Stmt::Expr(x)),
-                    Err(m) => self.assign_entry(m, idx, op, value, span, out),
+                    Err(m) => self.assign_entry(m, target, op, value, span, out),
                 }
 
                 return;
             }
 
             if self.entries_of(&of).is_some() {
-                let m = if self.crates.is_used() { self.changing(base) } else { self.expr(base, None) };
-                return self.assign_entry(m, idx, op, value, span, out);
+                let m = self.holder(base);
+                return self.assign_entry(m, target, op, value, span, out);
             }
         }
 
@@ -418,6 +418,42 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// How many entries of maps `e` goes through: 2 for `m[i][j]`.
+    fn entries_in(&mut self, e: E<'a>) -> usize {
+        match &e.kind {
+            ExprKind::Index(base, _) => {
+                let of = self.type_of(base);
+                self.entries_of(&of).map_or(0, |_| 1 + self.entries_in(base))
+            }
+            _ => 0,
+        }
+    }
+
+    /// In `m[j][k] = value`, the keys and the value come before the entry of `j`: it isn't made if
+    /// the value stops, and the value can still read `m`.
+    fn keys_first(&mut self, m: &mut Expr, count: usize, key: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
+        let mut keys = Vec::new();
+        keys_of_entries(m, count, &mut keys);
+
+        if keys.is_empty() || seen_when_run(key).is_nothing() && seen_when_run(value).is_nothing() {
+            return;
+        }
+
+        for x in keys.into_iter().chain([key, value]) {
+            let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of));
+            let x = match &mut x.kind {
+                Kind::Ref(of) if is_new => of,
+                _ => x,
+            };
+            let (name, ty, span) = (self.fresh("first"), x.ty.clone(), x.span.clone());
+            self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
+            let named = self.local(&name, &span);
+            let named = if is_new { named } else { self.take(named) };
+            let value = std::mem::replace(x, named);
+            out.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value, else_: None });
+        }
+    }
+
     /// Is this index a number that nothing can change?
     fn is_fixed(&self, index: &Expr) -> bool {
         match &index.kind {
@@ -434,15 +470,25 @@ impl<'a> Lowerer<'a> {
     }
 
     /// `map[key] = value` and `map[key] += value`, of a Map or a SortedMap
-    fn assign_entry(&mut self, m: Expr, key: E<'a>, op: Option<BinOp>, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) {
+    fn assign_entry(
+        &mut self,
+        mut m: Expr,
+        place: E<'a>,
+        op: Option<BinOp>,
+        value: E<'a>,
+        span: &Span,
+        out: &mut Vec<Stmt>,
+    ) {
+        let ExprKind::Index(base, key) = &place.kind else { return };
+
         if op.is_none() {
             self.fill_with(&m, &[(0, key), (1, value)]);
         }
 
         let Some((k, v)) = self.entries_of(&m.ty) else { return };
         let by = self.wanted_by(op, value, &v);
-        let x = self.tail(value, &by);
-        let key = self.expr(key, None);
+        let mut x = self.tail(value, &by);
+        let mut key = self.expr(key, None);
 
         match op {
             // `m[k] += v`: the owned key is only made when it's new.
@@ -452,7 +498,10 @@ impl<'a> Lowerer<'a> {
                 out.push(Stmt::Update(entry, op, x, span.clone(), false));
             }
             None => {
-                let (m, key) = (self.borrow_mut(m), self.own_as(key, &k));
+                key = self.own_as(key, &k);
+                let count = self.entries_in(base);
+                self.keys_first(&mut m, count, &mut key, &mut x, out);
+                let m = self.borrow_mut(m);
                 out.push(Stmt::Expr(self.map_method("insert", vec![m, key, x], option(v), span)));
             }
         }
@@ -929,6 +978,20 @@ fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
         Kind::Index(b, i) => {
             indices_of(b, all);
             all.push(start_of(i));
+        }
+        _ => {}
+    }
+}
+
+/// The keys in `m[i][j]`, which has `count` of them, from left to right.
+fn keys_of_entries<'e>(m: &'e mut Expr, count: usize, all: &mut Vec<&'e mut Expr>) {
+    match &mut m.kind {
+        Kind::Deref(m) | Kind::RefMut(m) => keys_of_entries(m, count, all),
+        Kind::Call(_, args) if count > 0 => {
+            if let [m, key, ..] = args.as_mut_slice() {
+                keys_of_entries(m, count - 1, all);
+                all.push(key);
+            }
         }
         _ => {}
     }

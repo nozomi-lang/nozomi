@@ -114,11 +114,11 @@ impl<'a> Checker<'a> {
                 }
 
                 if matches!(base.kind, ExprKind::Field(..) | ExprKind::Index(..)) && self.can_change(name) {
-                    self.note_change(base);
+                    self.note_change(base, Some(name));
                 }
 
                 self.takes_chain(base);
-                let bt = if changes_in_place(name) { self.entry(base) } else { self.infer(base) };
+                let bt = if adds(name) { self.entry(base) } else { self.infer(base) };
                 let known = self.resolve(&bt);
 
                 if self.par_depth > 0 && self.changes(&known, name) {
@@ -258,7 +258,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Ref { mutable, expr } => {
                 if *mutable {
-                    self.note_change(expr);
+                    self.note_change(expr, None);
                     self.check_race(expr, span);
                 }
 

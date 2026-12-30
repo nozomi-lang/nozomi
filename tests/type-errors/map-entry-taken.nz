@@ -1,0 +1,16 @@
+use Nozomi.Deque
+
+let main () =
+  let mut lists: Map<String, Vector<u32>> = Map.new
+  _ = lists["a"].pop
+  _ = lists["a"].remove 0
+  lists["a"].clear
+  lists["a"][0] = 1
+  lists["a"][0] += 1
+  let mut queues: Map<String, Deque<u32>> = Map.new
+  _ = queues["a"].pop_front
+  let mut inner: Map<String, Map<String, u32>> = Map.new
+  _ = inner["a"].remove "b"
+  inner["a"].clear
+  _ = inner["a"]["b"]
+  _ = inner["a"].get "b"

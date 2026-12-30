@@ -17,6 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::io::Cursor;
 use std::ops::Range;
 use std::rc::Rc;
+use std::vec::IntoIter;
 
 #[derive(Debug, Clone)]
 pub struct RtError {
@@ -981,11 +982,14 @@ impl<'a> Interp<'a> {
         let is_map = !is_variable(base, env) && self.map_targets.contains(&target.span);
 
         if let Some(idx) = idx.filter(|_| is_map || !has_index(base)) {
-            let map = if is_map { Some(self.eval(base, env)?) } else { None };
+            let mut keys = Vec::new();
+            self.keys_before(base, env, &mut keys)?;
+            // An entry of another Map is only made once the value is there.
+            let map = if is_map && keys.is_empty() { Some(self.eval(base, env)?) } else { None };
             // The value may change the variable that the index came from.
             let index = self.eval(idx, env)?.deep_clone();
             let new = self.eval(value, env)?.copied();
-            let of = map.map_or_else(|| self.eval(base, env), Ok)?;
+            let of = map.map_or_else(|| self.holder(base, env, &mut keys.into_iter()), Ok)?;
             return self.assign(target, None, new, Some((of, index)), env, span);
         }
 
@@ -1087,7 +1091,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) => {
                 let (b, i) = match found {
                     Some(found) => found,
-                    None => (self.eval(base, env)?, self.eval(idx, env)?),
+                    None => (self.holder(base, env, &mut Vec::new().into_iter())?, self.eval(idx, env)?),
                 };
 
                 match &b {
@@ -2343,8 +2347,8 @@ impl<'a> Interp<'a> {
         env: &Env<'a>,
         wants_steps: bool,
     ) -> R<'a, (Value<'a>, Option<Slot<'a>>, Option<Slot<'a>>)> {
-        let (b, at) = if crate::check::changes_in_place(name) {
-            self.entry(base, env)?
+        let (b, at) = if crate::check::adds(name) {
+            self.entry(base, env, &mut Vec::new().into_iter())?
         } else if crate::check::changes_part(name) && matches!(base.kind, ExprKind::Index(..)) {
             self.locate_part(base, env)?
         } else {
@@ -2463,14 +2467,38 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// The keys of the entries in `e`, from left to right, as `holder` takes them.
+    fn keys_before(&mut self, e: &'a Expr, env: &Env<'a>, keys: &mut Vec<Value<'a>>) -> R<'a, ()> {
+        if let (ExprKind::Index(base, idx), true) = (&e.kind, self.map_entries.contains_key(&e.span)) {
+            self.keys_before(base, env, keys)?;
+            keys.push(self.eval(idx, env)?.deep_clone());
+        }
+
+        Ok(())
+    }
+
+    /// What `e` in `e[k] = x` is: an empty Map if it is an `m[j]` and `j` is new. `keys` has the
+    /// keys in it if they are known already.
+    fn holder(&mut self, e: &'a Expr, env: &Env<'a>, keys: &mut IntoIter<Value<'a>>) -> R<'a, Value<'a>> {
+        match self.map_entries.contains_key(&e.span) {
+            true => Ok(self.entry(e, env, keys)?.0),
+            false => self.eval(e, env),
+        }
+    }
+
     /// The receiver of a method that changes it: `m[k].push x` adds an empty
     /// Vector when `k` is new.
-    fn entry(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+    fn entry(
+        &mut self,
+        e: &'a Expr,
+        env: &Env<'a>,
+        keys: &mut IntoIter<Value<'a>>,
+    ) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         let (ExprKind::Index(base, idx), Some(ty)) = (&e.kind, self.map_entries.get(&e.span).cloned()) else {
             return self.locate(e, env);
         };
-        let b = self.eval(base, env)?;
-        let i = self.eval(idx, env)?;
+        let b = self.holder(base, env, keys)?;
+        let i = keys.next().map_or_else(|| self.eval(idx, env), Ok)?;
 
         if matches!(b, Value::Struct(_)) {
             if let Some(v) = self.sorted_get(&b, &i, &e.span)? {

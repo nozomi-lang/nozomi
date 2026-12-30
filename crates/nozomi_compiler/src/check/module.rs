@@ -346,6 +346,8 @@ impl<'a> Checker<'a> {
         };
         self.sorted_map = library_type("SortedMap");
         self.set = library_type("Set");
+        let empty = ["Set", "SortedMap", "Deque", "Heap", "List", "Pool"];
+        self.starts_empty = empty.into_iter().filter_map(library_type).collect();
         self.refused = Some(&file.refused);
         self.unnamed = Some(&file.unnamed);
         self.lengths = Some(&file.lengths);

@@ -460,6 +460,8 @@ pub struct Typed<'a> {
     pub sorted_map: Option<String>,
     /// The same for `Set`.
     pub set: Option<String>,
+    /// The library's types that a new entry of a map can start as, with `.new`.
+    pub starts_empty: HashSet<String>,
     /// Methods by type name, with the trait they implement.
     pub methods: HashMap<String, Vec<(&'a FnDef, Option<String>)>>,
     /// Default methods by trait name.
@@ -602,6 +604,7 @@ pub struct Checker<'a> {
     /// See `Typed::sorted_map`.
     sorted_map: Option<String>,
     set: Option<String>,
+    starts_empty: HashSet<String>,
     /// Methods of Rust types that can't be used, and why.
     refused: Option<&'a HashMap<String, String>>,
     /// The types of Rust crates that the program never names.
@@ -644,8 +647,8 @@ pub struct Checker<'a> {
     /// `m[k].push x`: the type an entry starts as.
     map_entries: Vec<(Span, Ty)>,
     map_targets: HashSet<Span>,
-    /// Each `m[k]` that something changes a part of.
-    changed_entries: HashSet<Span>,
+    /// Each `m[k]` that something changes, with the method that does if it's the whole of it.
+    changed_entries: HashMap<Span, Option<String>>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
     late_calls: Vec<(Ty, Vec<(Option<String>, Ty, Span)>)>,
     /// The arguments that are a name or a literal.
@@ -770,7 +773,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
 
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
-            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.is_set_or_map(&n) => {
+            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.starts_empty.contains(&n) => {
                 drop(facts.map_entries.insert(span, n))
             }
             Ty::Error | Ty::Var(_) => {}
@@ -871,6 +874,7 @@ impl<'a> Checker<'a> {
             interfaces: &[],
             library: &[],
             sorted_map: None,
+            starts_empty: HashSet::new(),
             set: None,
             refused: None,
             unnamed: None,
@@ -898,7 +902,7 @@ impl<'a> Checker<'a> {
             generics: Vec::new(),
             map_entries: Vec::new(),
             map_targets: HashSet::new(),
-            changed_entries: HashSet::new(),
+            changed_entries: HashMap::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
             range_args: HashSet::new(),
@@ -997,6 +1001,7 @@ impl<'a> Checker<'a> {
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();
         t.set = self.set.clone();
+        t.starts_empty = self.starts_empty.clone();
         t.promised = std::mem::take(&mut self.promised);
         t.trait_calls = std::mem::take(&mut self.trait_calls);
         t.versions = std::mem::take(&mut self.versions);
@@ -1389,10 +1394,14 @@ fn kind_name(k: Kind) -> &'static str {
     }
 }
 
-/// Built-in methods that change a collection, and so may start a new entry
-/// of a Map.
-pub fn changes_in_place(name: &str) -> bool {
-    matches!(name, "push" | "push_str" | "insert" | "extend")
+/// The methods that add something, and so start a new entry of a map: `m[k].push x`.
+pub fn adds(name: &str) -> bool {
+    matches!(name, "push" | "push_str" | "push_front" | "push_back" | "insert" | "extend" | "append" | "add")
+}
+
+/// The methods that take something out, so an empty value is nothing for them.
+fn takes_out(name: &str) -> bool {
+    matches!(name, "pop" | "pop_front" | "pop_back" | "pop_first" | "pop_last" | "remove" | "swap_remove" | "clear")
 }
 
 /// The methods that can change `xs[2..5]`: they leave as many items there.

@@ -1001,6 +1001,20 @@ fn a_change_inside_a_map_suggests_get_mut() {
     assert_eq!(hints, [change, change, change, change, change, change, change, read, read], "{err}");
 }
 
+/// What takes something out starts no entry, and the help has its name.
+#[test]
+fn a_pop_from_a_missing_entry_says_what_to_write() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/type-errors/map-entry-taken.nz");
+    let (_, _, err) = nozomi(&["check", path]);
+    let start = "only what adds something starts a new entry: write `if let Some x = m.get_mut k then …`, and `x.";
+    let named = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")?.strip_prefix(start));
+    let named: Vec<&str> = named.collect();
+    assert_eq!(
+        named,
+        ["pop` there", "remove` there", "clear` there", "pop_front` there", "remove` there", "clear` there"]
+    );
+}
+
 /// A `mut` or a `&mut` doesn't help where the value is behind a plain `&`.
 #[test]
 fn fix_adds_no_mut_for_a_value_behind_a_shared_borrow() {

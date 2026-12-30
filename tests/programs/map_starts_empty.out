@@ -1,0 +1,17 @@
+[1, 2] 2
+1 ["x", "y"]
+2 ["a", "b"]
+Some 8 1
+Some 2 2
+1
+{"Zagreb": {"rain": 2, "snow": 1}, "Split": {"sun": 1}}
+{"Zagreb": {"rain": 1, "sun": 6}, "Rijeka": {"rain": 9}}
+0 b [(false, [4.5])]
+1 a [(false, [0.5]), (true, [1.5, 2.5])]
+[{1: {2: 3}}]
+  outer
+  inner
+  value
+{"a": {"b": "c"}}
+true false {"b": {"x": 0, "y": 1}, "7": {"7": 7}}
+{1: {2: {2: 3}}}

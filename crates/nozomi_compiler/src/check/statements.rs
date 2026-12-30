@@ -283,18 +283,15 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Is this the library's `Set` or `SortedMap`?
-    pub(super) fn is_set_or_map(&self, ty: &str) -> bool {
-        [&self.set, &self.sorted_map].iter().any(|of| of.as_deref() == Some(ty))
-    }
-
-    /// This place is about to be changed, which the error for an `m[k]` in it says.
-    pub(super) fn note_change(&mut self, place: &Expr) {
+    /// This place is about to be changed, which the error for an `m[k]` in it says. `method`
+    /// changes the place itself, and not a part of it.
+    pub(super) fn note_change(&mut self, place: &Expr, method: Option<&str>) {
         let mut e = place;
 
         while let ExprKind::Field(base, _) | ExprKind::Index(base, _) = &e.kind {
             if matches!(e.kind, ExprKind::Index(..)) {
-                self.changed_entries.insert(e.span.clone());
+                let method = method.filter(|_| std::ptr::eq(e, place));
+                self.changed_entries.insert(e.span.clone(), method.map(Into::into));
             }
 
             e = base;
@@ -308,7 +305,7 @@ impl<'a> Checker<'a> {
 
     /// `x = 1` or `x += 1`
     fn assign(&mut self, target: &'a Expr, op: Option<BinOp>, value: &'a Expr, span: &Span) {
-        self.note_change(target);
+        self.note_change(target, None);
         let tt = self.place(target);
         self.check_race(target, &target.span);
         let vt = self.infer(value);
@@ -401,7 +398,7 @@ impl<'a> Checker<'a> {
     /// SortedMap, unlike a read.
     pub(super) fn place(&mut self, target: &'a Expr) -> Ty {
         if let ExprKind::Index(base, idx) = &target.kind {
-            let bt = self.infer(base);
+            let bt = self.holder(base);
 
             if self.is_open(&bt) {
                 self.solve(false);
@@ -430,9 +427,52 @@ impl<'a> Checker<'a> {
                     return args[1].clone();
                 }
             }
+
+            return self.item(target, bt, idx);
         }
 
         self.infer(target)
+    }
+
+    /// The type of `e` in `e[k] = x` and `e[k].push x`. If that is an `m[j]`, it starts as an
+    /// empty Map when `j` is new.
+    fn holder(&mut self, e: &'a Expr) -> Ty {
+        let t = self.entry(e);
+
+        if self.map_entries.last().is_none_or(|(span, _)| *span != e.span) {
+            return t;
+        }
+
+        match self.resolve(&t) {
+            Ty::Con(n, _) if self.has_entries(&n) => return t,
+            Ty::Var(_) => {
+                let what = "the type of this value isn't known here, so it can't be indexed";
+                self.error("annotation-needed", &e.span, what).help = Some("write the type of the map".into());
+            }
+            // An empty Vector has no item to change.
+            _ => self.no_entry(&e.span),
+        }
+
+        self.map_entries.pop();
+        self.expr_types.insert(e, Ty::Error);
+        Ty::Error
+    }
+
+    /// `base[idx]`, which is no entry of a map
+    fn item(&mut self, e: &'a Expr, base: Ty, idx: &'a Expr) -> Ty {
+        let it = self.infer(idx);
+
+        let t = match self.resolve(&base) {
+            Ty::Var(_) => {
+                let r = self.fresh(Kind::Any, &e.span);
+                self.deferred.push(Deferred::Index { base, idx: it, result: r.clone(), span: e.span.clone() });
+                r
+            }
+            known => self.index_type(&known, &it, &e.span),
+        };
+
+        self.expr_types.insert(e, t.clone());
+        t
     }
 
     /// Is there a `+=` for this type, or a `+` that does for it, which is one of Rust?
@@ -471,31 +511,21 @@ impl<'a> Checker<'a> {
     /// The receiver of a method that changes it: `m[k].push x` starts with
     /// an empty Vector when `k` is new.
     pub(super) fn entry(&mut self, e: &'a Expr) -> Ty {
-        if let ExprKind::Index(base, idx) = &e.kind {
-            let bt = self.infer(base);
-            let it = self.infer(idx);
+        let ExprKind::Index(base, idx) = &e.kind else { return self.infer(e) };
+        self.takes_chain(base);
+        let bt = self.holder(base);
 
-            let t = match self.resolve(&bt) {
-                Ty::Con(n, args) if self.has_entries(&n) => {
-                    self.expect(&args[0], &it, &idx.span);
-                    self.note_map_key(&n, &args[0], &idx.span);
-                    self.check_race(base, &base.span);
-                    self.map_entries.push((e.span.clone(), args[1].clone()));
-                    args[1].clone()
-                }
-                Ty::Var(_) => {
-                    let r = self.fresh(Kind::Any, &e.span);
-                    self.deferred.push(Deferred::Index { base: bt, idx: it, result: r.clone(), span: e.span.clone() });
-                    r
-                }
-                known => self.index_type(&known, &it, &e.span),
-            };
-
-            self.expr_types.insert(e, t.clone());
-            return t;
+        match self.resolve(&bt) {
+            Ty::Con(n, args) if self.has_entries(&n) => {
+                let it = self.infer(idx);
+                self.expect(&args[0], &it, &idx.span);
+                self.note_map_key(&n, &args[0], &idx.span);
+                self.map_entries.push((e.span.clone(), args[1].clone()));
+                self.expr_types.insert(e, args[1].clone());
+                args[1].clone()
+            }
+            _ => self.item(e, bt, idx),
         }
-
-        self.infer(e)
     }
 
     /// The function or the field that this value comes from, as `File::lengths` has it.

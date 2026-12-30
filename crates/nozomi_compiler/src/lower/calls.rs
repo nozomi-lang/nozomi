@@ -1333,7 +1333,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let start = match v {
-            Ty::Named(of, _) if [&self.t.set, &self.t.sorted_map].contains(&&Some(of.clone())) => {
+            Ty::Named(of, _) if self.t.starts_empty.contains(of) => {
                 self.library_method(of, "new", vec![], vec![], v, v.clone(), span)
             }
             v if is_duration(v) => {
@@ -1353,18 +1353,40 @@ impl<'a> Lowerer<'a> {
         deref(self.map_method("entry", args, place_of(v.clone()), span))
     }
 
+    /// `m[k]`, which gets an empty value when `k` is new, if `m` is a map.
+    fn entry_at(&mut self, base: E<'a>, idx: E<'a>, span: &Span) -> Option<Expr> {
+        let of = self.type_of(base);
+        self.entries_of(&of)?;
+        let m = self.holder(base);
+        let (_, v) = self.entries_of(&m.ty)?;
+        let key = self.expr(idx, None);
+        let (m, key) = (self.borrow_mut(m), self.borrow(key));
+        Some(self.map_entry(m, key, &v, span))
+    }
+
+    /// The map `e` in `e[k] = x` and `e[k].push x`, which can be an entry of another one.
+    pub(super) fn holder(&mut self, e: E<'a>) -> Expr {
+        if let ExprKind::Index(base, idx) = &e.kind {
+            if let Some(entry) = self.entry_at(base, idx, &e.span) {
+                return entry;
+            }
+        }
+
+        if self.crates.is_used() {
+            self.changing(e)
+        } else {
+            self.expr(e, None)
+        }
+    }
+
     /// `m[k].push x` changes the entry of `k`, and makes one first when there
     /// is none.
     pub(super) fn receiver(&mut self, e: E<'a>, name: &str) -> Expr {
         if let ExprKind::Index(base, idx) = &e.kind {
-            let of = self.type_of(base);
-
-            if check::changes_in_place(name) && self.entries_of(&of).is_some() {
-                let m = self.expr(base, None);
-                let Some((_, v)) = self.entries_of(&m.ty) else { return unit(&e.span) };
-                let key = self.expr(idx, None);
-                let (m, key) = (self.borrow_mut(m), self.borrow(key));
-                return self.map_entry(m, key, &v, &e.span);
+            if check::adds(name) {
+                if let Some(entry) = self.entry_at(base, idx, &e.span) {
+                    return entry;
+                }
             }
         }
 

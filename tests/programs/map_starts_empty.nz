@@ -1,0 +1,103 @@
+/// `m[k]` starts at the empty value for every method that adds something, also in maps in
+/// maps. What only takes something out leaves the map alone.
+use Nozomi.Deque
+use Nozomi.Heap
+use Nozomi.List
+use Nozomi.Pool
+use Nozomi.SortedMap
+
+struct Weather
+  days: Map<String, Map<String, u32>>
+
+impl Weather
+  let note &mut self (city: &String) (kind: &String) =
+    self.days[city][kind] += 1
+
+let say (what: String) (value: String) : String =
+  print "  #{what}"
+  value
+
+let collections () =
+  let mut queues: Map<String, Deque<i32>> = Map.new
+  queues["a"].push_front 2
+  queues["a"].push_front 1
+  queues["b"].push_back 3
+  if let Some a = queues.get "a" then print "#{a.map (fun n -> n):?} #{queues.len}"
+
+  let mut lists: SortedMap<u8, List<String>> = SortedMap.new
+  lists[2].push_back "b"
+  lists[2].push_front "a"
+  lists[1].append (List.from ["x", "y"])
+  for (key, list) in lists
+    print "#{key} #{list.map (fun s -> s):?}"
+
+  let mut heaps: Map<bool, Heap<u32>> = Map.new
+  for n in [5u32, 2, 8, 1]
+    heaps[n % 2 == 0].push n
+  if let Some even = heaps.get_mut true then print "#{even.pop:?} #{even.len}"
+
+  let mut sets: Map<char, Set<String>> = Map.new
+  for word in "ant ape bee ant".words
+    _ = sets[word.chars[0]].insert word.clone
+  print "#{sets.get 'a' |> .map .len:?} #{sets.len}"
+
+  let mut pools: Map<u8, Pool<String>> = Map.new
+  _ = pools[1].add "one"
+  print pools.len
+
+let nested () =
+  let mut weather = Weather { days: Map.new }
+  for (city, kind) in [("Zagreb", "rain"), ("Split", "sun"), ("Zagreb", "rain"), ("Zagreb", "snow")]
+    weather.note city kind
+  print "#{weather.days:?}"
+
+  let mut inner: Map<String, Map<String, u32>> = Map.new
+  inner["Zagreb"]["rain"] += 1
+  inner["Zagreb"]["sun"] = 3
+  inner["Zagreb"]["sun"] *= 2
+  _ = inner["Rijeka"].insert "rain" 9
+  print "#{inner:?}"
+
+  let mut deep: SortedMap<u8, Map<char, SortedMap<bool, Vector<f64>>>> = SortedMap.new
+  deep[1]['a'][true].push 1.5
+  deep[1]['a'][true].extend [2.5]
+  deep[1]['a'][false] = [0.5]
+  deep[0]['b'][false].insert 0 4.5
+  for (key, there) in deep
+    for (letter, last) in there
+      print "#{key} #{letter} #{last.to_vector:?}"
+
+  // A Vector in between has to have the item.
+  let mut rows: Vector<Map<u8, Map<u8, u32>>> = [Map.new]
+  rows[0][1][2] += 3
+  print "#{rows:?}"
+
+/// The keys come from left to right, and before the value.
+let in_order () =
+  let mut inner: Map<String, Map<String, String>> = Map.new
+  inner[say "outer" "a"][say "inner" "b"] = say "value" "c"
+  print "#{inner:?}"
+
+let fill (inner: &mut Map<String, SortedMap<String, usize>>) (text: &String) : Result<(), Error> =
+  inner[text][text.clone] = try text.parse
+
+/// An entry in between is only made once the value is there, which can read the map.
+let value_first () =
+  let mut inner: Map<String, SortedMap<String, usize>> = Map.new
+  inner["b"]["x"] = inner.len
+  inner["b"]["y"] = inner.len
+  print "#{(fill &mut inner "7").is_ok} #{(fill &mut inner "no").is_ok} #{inner:?}"
+
+  let next (i: &mut u8) =
+    i += 1
+    *i
+  let mut i = 1
+  let mut deep: Map<u8, Map<u8, Map<u8, u8>>> = Map.new
+  deep[i][next &mut i][i] = next &mut i
+  print "#{deep:?}"
+
+let main () =
+  collections
+  nested
+  in_order
+  value_first
