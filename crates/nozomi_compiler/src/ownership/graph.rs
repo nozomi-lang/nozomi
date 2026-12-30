@@ -2105,6 +2105,7 @@ impl Builder<'_> {
 
         let to = self.held(vec![], span);
         let mut captures = captures(&inner, first, moves);
+        let is_changing = captures.iter().any(|c| c.how == How::Change);
 
         for c in &mut captures {
             if self.spawns(&self.locals[c.place.local].ty) {
@@ -2163,7 +2164,12 @@ impl Builder<'_> {
         }
 
         let how = captures.iter().map(|c| c.how).fold(How::Look, |a, b| if b > a { b } else { a });
-        let how = if moves && how == How::Take { How::Look } else { how };
+        // What it takes along when it is made is its own: it can still change that.
+        let how = match how {
+            How::Take if moves && is_changing => How::Change,
+            How::Take if moves => How::Look,
+            how => how,
+        };
         let is_exact = params.iter().any(|(_, t)| match t {
             Ty::RefMut(of) => self.holds(of),
             t => is_exact(self.program, t),

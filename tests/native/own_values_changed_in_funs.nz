@@ -1,0 +1,30 @@
+struct Person
+  name: String
+  age: u32
+
+/// A `move fun` can change what it took along, and still give what it is called with.
+let main () =
+  let ada = Person { name: "Ada", age: 36 }
+  let bob = Person { name: "Bob", age: 40 }
+
+  let mut names = []
+  let seen = move fun (p: &Person) ->
+    names.push p.name.clone
+    print names.len
+    p
+  print "#{(seen &ada).name} #{(seen &bob).age}"
+
+  let mut calls = 0u32
+  let next = fun (p: &Person) ->
+    calls += 1
+    p
+  let twice = move fun (p: &Person) -> [next p, next p]
+  print "#{(twice &ada).len} #{(twice &bob)[1].name}"
+  print calls
+
+  let all = [ada, bob]
+  let mut ages = []
+  let kept = all.iter.filter (move fun p ->
+    ages.push p.age
+    ages.len > 1)
+  print (kept.map .name.clone |> .join " ")
