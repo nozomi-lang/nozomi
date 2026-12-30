@@ -641,7 +641,9 @@ impl Builder<'_> {
     }
     fn holds_in(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => {
+                true
+            }
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -693,7 +695,7 @@ impl Builder<'_> {
     fn is_moved(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::RefMut(_) | Ty::Error | Ty::Atomic(_) => true,
-            Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
             Ty::Option(t) => self.is_moved(t),
             Ty::Result(a, b) => self.is_moved(a) || self.is_moved(b),
             Ty::Tuple(ts) => ts.iter().any(|t| self.is_moved(t)),
@@ -712,7 +714,7 @@ impl Builder<'_> {
     /// borrows doesn't.
     fn drop_uses(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Stored(_) | Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) | Ty::Lazy(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.drop_uses(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.drop_uses(a, seen) || self.drop_uses(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.drop_uses(t, seen)),
@@ -737,7 +739,7 @@ impl Builder<'_> {
         let each = |t: &Ty| !self.holds(t) || self.drop_uses_all(t);
 
         match ty {
-            Ty::Stored(_) | Ty::Future(_) => true,
+            Ty::Stored(_) | Ty::Future(_) | Ty::Lazy(_) => true,
             Ty::Vector(t) | Ty::Option(t) => each(t),
             Ty::Map(..) => self.drop_uses(ty, &mut Vec::new()),
             Ty::Result(a, b) => each(a) && each(b),
@@ -762,7 +764,7 @@ impl Builder<'_> {
     }
     fn has_end(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
-            Ty::Stored(_) | Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error => true,
+            Ty::Stored(_) | Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error | Ty::Lazy(_) => true,
             Ty::Option(t) => self.has_end(t, seen),
             Ty::Result(a, b) => self.has_end(a, seen) || self.has_end(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.has_end(t, seen)),
@@ -1789,7 +1791,8 @@ impl Builder<'_> {
         }
 
         let is_statement = matches!(name, "print" | "eprint" | "assert");
-        let is_step = name.starts_with("steps.") || matches!(name, "items.copied" | "items.borrowed" | "items.owned");
+        let is_step = name.starts_with("steps.")
+            || matches!(name, "items.copied" | "items.borrowed" | "items.owned" | "lazy.kept");
         self.scope_as(Scope { locals: Vec::new(), is_statement, is_std: !is_step }, |b| {
             let first = b.nodes.len();
             let values = b.arguments(name, xs);

@@ -1,0 +1,4 @@
+9: error[missing-impl]: this lazy chain can't be copied
+15: error[missing-impl]: this lazy chain can't be copied
+20: error[missing-impl]: this lazy chain can't be copied
+25: error[missing-impl]: this lazy chain can't be copied

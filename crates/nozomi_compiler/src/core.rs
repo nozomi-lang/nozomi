@@ -59,6 +59,8 @@ pub enum Ty {
     Atomic(Box<Ty>),
     /// `async T`: work that gives a `T` once it is awaited.
     Future(Box<Ty>),
+    /// The steps of a chain with `.lazy`, which give items of this type.
+    Lazy(Box<Ty>),
     /// The tasks of a `Task.scope`, which fail with this type. It is `Unit` if
     /// they can't.
     Tasks(Box<Ty>),
@@ -102,7 +104,7 @@ impl Ty {
         self == of
             || match self {
                 Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => t.has(of),
-                Ty::Future(t) | Ty::Tasks(t) => t.has(of),
+                Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => t.has(of),
                 Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => t.has(of),
                 Ty::Map(a, b) | Ty::Result(a, b) => a.has(of) || b.has(of),
                 Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(|t| t.has(of)),
@@ -115,7 +117,7 @@ impl Ty {
         match self {
             Ty::Param(p) if !out.contains(p) => out.push(p.clone()),
             Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => t.params(out),
-            Ty::Future(t) | Ty::Tasks(t) => t.params(out),
+            Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => t.params(out),
             Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => t.params(out),
             Ty::Map(a, b) | Ty::Result(a, b) => [a, b].iter().for_each(|t| t.params(out)),
             Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().for_each(|t| t.params(out)),
@@ -147,6 +149,7 @@ impl std::fmt::Display for Ty {
             Ty::Atomic(t) => write!(f, "Atomic<{t}>"),
             Ty::Future(t) => write!(f, "async {t}"),
             Ty::Tasks(t) => write!(f, "Tasks<{t}>"),
+            Ty::Lazy(t) => write!(f, "Lazy<{t}>"),
             // `&T?` is an option with a borrow inside.
             Ty::Option(t) if matches!(**t, Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_)) => write!(f, "({t})?"),
             Ty::Option(t) => write!(f, "{t}?"),
@@ -320,7 +323,7 @@ impl Program {
         CORE_TYPE_STEPS.set(CORE_TYPE_STEPS.get() + 1);
 
         match t {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -357,7 +360,7 @@ impl Program {
 pub fn is_exact(p: &Program, t: &Ty) -> bool {
     fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         match t {
-            Ty::RefMut(_) | Ty::Stored(_) | Ty::Fn(..) => true,
+            Ty::RefMut(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Lazy(_) => true,
             Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => within(p, t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
@@ -437,7 +440,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
 pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
         Ty::RefMut(t) => !p.holds(t),
-        Ty::Ref(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) => true,
+        Ty::Ref(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_here(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_here(p, a, seen) || has_here(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| has_here(p, t, seen)),

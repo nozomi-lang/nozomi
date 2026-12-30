@@ -102,6 +102,7 @@ impl<'a> Lowerer<'a> {
             "Range" => Ty::Range(next()),
             "Atomic" => Ty::Atomic(next()),
             ast::ASYNC => Ty::Future(next()),
+            ast::LAZY => Ty::Lazy(next()),
             "Tasks" => Ty::Tasks(next()),
             "MutPtr" => Ty::Ptr(next(), true),
             "ConstPtr" => Ty::Ptr(next(), false),
@@ -418,7 +419,7 @@ impl<'a> Lowerer<'a> {
             (check::Ty::Con(_, args), a) => {
                 let actual: Vec<&Ty> = match a {
                     Ty::Vector(t) | Ty::Range(t) | Ty::Option(t) | Ty::Ptr(t, _) => vec![t],
-                    Ty::Future(t) | Ty::Tasks(t) => vec![t],
+                    Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => vec![t],
                     Ty::Map(a, b) | Ty::Result(a, b) => vec![a, b],
                     Ty::Named(_, ts) => ts.iter().collect(),
                     _ => vec![],

@@ -33,6 +33,34 @@ fn is_lazy(e: &Expr) -> bool {
 }
 
 impl<'a> Lowerer<'a> {
+    /// Where the steps of `recv.lazy` start.
+    pub(super) fn lazy_start(&mut self, recv: Expr, span: &Span) -> Expr {
+        let of = recv.ty.strip().clone();
+
+        match of {
+            Ty::Vector(_) | Ty::Range(_) => recv,
+            _ if self.entries_of(&of).is_some() || self.is_set(&of) => self.entries(recv, span),
+            _ => self.as_items(recv),
+        }
+    }
+
+    /// A lazy chain that a name keeps: its steps, and not the Vector they would make.
+    pub(super) fn kept_lazy(&mut self, chain: Expr) -> Expr {
+        let span = chain.span.clone();
+        let (Ty::Vector(t) | Ty::Range(t)) = chain.ty.strip().clone() else { return self.take(chain) };
+        let (items, item) = self.items(chain, &t);
+        ex(Kind::Std("lazy.kept", vec![items]), Ty::Lazy(bx(item)), &span)
+    }
+
+    /// The items of such a chain, which is used up. Other values stay as they are.
+    pub(super) fn used_lazy(&mut self, x: Expr) -> Expr {
+        let of = x.ty.strip().clone();
+        let Ty::Lazy(item) = &of else { return x };
+        let span = x.span.clone();
+        let chain = self.own_as(x, &of);
+        step("steps.of_lazy", vec![chain], (**item).clone(), &span)
+    }
+
     /// A method the Rust stand-ins provide. `ty` is the result type the
     /// checker found.
     pub(super) fn std_method(&mut self, recv: Expr, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
@@ -492,7 +520,7 @@ impl<'a> Lowerer<'a> {
                     "par_sort" => std("vector.par_sort", vec![v], Ty::Unit),
                     "extend" => {
                         let more = match self.arg_type(&a(0)).strip() {
-                            Ty::Named(..) => {
+                            Ty::Named(..) | Ty::Lazy(_) => {
                                 let x = self.arg(&a(0), None);
                                 Arg::Core(self.as_items(x))
                             }
@@ -777,6 +805,8 @@ impl<'a> Lowerer<'a> {
 
     /// What an iterator gives, as a Vector. Another value stays as it is.
     pub(super) fn as_items(&mut self, x: Expr) -> Expr {
+        let x = self.used_lazy(x);
+
         if let (Some(RustTy::Iter(_)), Some((each, item))) = (x.from_rust(), lent_items(&x)) {
             let (ty, span) = (x.ty.clone(), x.span.clone());
             return collect(ex(Kind::Each(item, bx(each)), ty, &span));

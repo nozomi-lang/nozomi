@@ -102,7 +102,7 @@ impl<'a> Lowerer<'a> {
         *first = ex(Kind::Std("items.owned", vec![list]), ty, &span);
     }
 
-    fn is_set(&self, t: &Ty) -> bool {
+    pub(super) fn is_set(&self, t: &Ty) -> bool {
         matches!(t, Ty::Named(n, _) if self.t.set.as_ref() == Some(n))
     }
 
@@ -148,7 +148,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The items of a Set, or the entries of a map as pairs. They are borrows if it stays.
-    fn entries(&mut self, of: Expr, span: &Span) -> Expr {
+    pub(super) fn entries(&mut self, of: Expr, span: &Span) -> Expr {
         let t = of.ty.strip().clone();
 
         if let Ty::Map(k, v) = &t {

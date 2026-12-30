@@ -1,0 +1,51 @@
+made
+  map 5
+  filter 5
+  map 12
+  filter 12
+got 12
+  map 7
+  filter 7
+got 7
+  map 30
+  filter 30
+got 30
+  look at 5
+  look at 12
+Some 12
+42
+tea, cake, jam
+["tea: 5", "cake: 12", "milk: 7", "jam: 30"]
+1 cake
+2 milk
+55
+2
+[6, 4, 2]
+Some 30
+Some (30, 4)
+[5, 7, 12, 30]
+Some 30
+  price of 5
+  price of 12
+  price of 7
+  price of 30
+  price of 5
+  price of 12
+  price of 7
+  price of 30
+2 of them, 42 in all
+[1, 1]
+[2]
+[3, 3]
+2
+3 3 Some (2, 3)
+3 3 Some (2, 3)
+Some 3 [3, 0, 3, 0, 3, 0]
+Some "8 jam" 3 tea, 0 milk, 8 jam
+47
+Some 30
+  now 5
+  now 12
+  now 7
+  now 30
+4 4

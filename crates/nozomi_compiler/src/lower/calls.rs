@@ -1364,6 +1364,26 @@ impl<'a> Lowerer<'a> {
         want: Option<&Ty>,
     ) -> Expr {
         let span = &site.span;
+
+        if let ("clone", Ty::Lazy(_)) = (name, recv.ty.strip()) {
+            let ty = recv.ty.strip().clone();
+            return ex(Kind::Std("clone", vec![self.borrow(recv)]), ty, span);
+        }
+
+        let recv = self.used_lazy(recv);
+
+        let hint = match hint.or_else(|| Some(self.type_of(site))) {
+            Some(Ty::Lazy(_)) if name == ast::LAZY => return self.lazy_start(recv, span),
+            Some(Ty::Lazy(_)) if name == "clone" => return recv,
+            Some(Ty::Lazy(item)) => {
+                if name == "reversed" && is_chain(&recv) {
+                    self.unsupported(span, "`.reversed` after a step of a lazy chain");
+                }
+
+                Some(Ty::Vector(item))
+            }
+            hint => hint,
+        };
         self.fill(&recv, name, &args);
         let base = recv.ty.strip().clone();
         let is_rust_iterator = matches!(recv.from_rust(), Some(RustTy::Iter(_)));

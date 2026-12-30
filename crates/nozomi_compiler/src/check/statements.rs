@@ -21,6 +21,7 @@ impl<'a> Checker<'a> {
     pub(super) fn stmt(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
+                self.takes_chain(value);
                 let vt = self.infer(value);
 
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { .. }) {
@@ -104,11 +105,17 @@ impl<'a> Checker<'a> {
             | Stmt::Use { .. }
             | Stmt::Val(_) => {}
             Stmt::Assign { target, op, value, span } => {
+                // The value has the error, and not its place.
+                self.takes_chain(target);
                 let errors = self.errors.len();
                 self.assign(target, *op, value, span);
                 self.change_in_closure(errors, target, value);
             }
             Stmt::For { par, pat, iter, body, .. } => {
+                if !*par {
+                    self.takes_chain(iter);
+                }
+
                 let ct = self.infer(iter);
                 let elem = self.fresh(Kind::Any, &iter.span);
                 self.deferred.push(Deferred::Iter { coll: ct, elem: elem.clone(), span: iter.span.clone() });

@@ -1,0 +1,25 @@
+struct Report<T>
+  lines: T
+
+let same x = x
+
+let more (xs: &Vector<u32>) = xs.lazy.map fun x -> x + 1
+
+let main () =
+  let xs = [1u32, 2]
+  let pair = (xs.lazy.skip 1, 3u32)
+  let some = Some xs.lazy
+  let report = Report { lines: xs.lazy.take 1 }
+  let chain = same (xs.lazy.map fun x -> x + 1)
+  let either = if xs.len > 1 then xs.lazy.take 1 else xs.lazy.take 2
+  let mut last = xs.lazy.take 1
+  last = xs.lazy.take 2
+  print "#{xs.lazy.take 1:?}"
+  let borrowed = &xs.lazy
+  par for x in xs.lazy
+    print x
+  xs.lazy.take 1
+  let big = xs.lazy.filter fun x -> x > 1
+  print big.len
+  print big[0]
+  let all: Vector<u32> = xs.lazy.take 1

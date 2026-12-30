@@ -228,6 +228,10 @@ impl<'a> Checker<'a> {
             return Ty::Fn(rest, ret);
         }
 
+        if let Some(t) = self.lazy_member(&rt, name, span) {
+            return t;
+        }
+
         // A trait method the impl doesn't override: the trait's `val` line.
         for tr in self.impls.get(tn).cloned().unwrap_or_default() {
             if let Some(v) = self.trait_val(&tr, name) {
@@ -482,14 +486,16 @@ impl<'a> Checker<'a> {
 
     pub(super) fn has_items(&self, t: &Ty) -> bool {
         match t {
-            Ty::Con(n, _) => n == "Range" || self.has_method(n, "next") || self.has_method(n, "iter"),
+            Ty::Con(n, _) => {
+                matches!(n.as_str(), "Range" | LAZY) || self.has_method(n, "next") || self.has_method(n, "iter")
+            }
             Ty::Param(p) => self.with_supers(&self.params[*p as usize].bounds).iter().any(|b| b == "Iterator"),
             _ => false,
         }
     }
 
     /// Does an iterator have this method of a Vector?
-    fn is_iterator_method(&self, name: &str) -> bool {
+    pub(super) fn is_iterator_method(&self, name: &str) -> bool {
         match self.methods.get("Vector").and_then(|ms| ms.iter().find(|(m, _)| m == name)) {
             Some((_, id)) => self.node_def(*id).receiver != Some(Receiver::RefMut),
             None => takes_steps(name) && !matches!(name, "len" | "get" | "iter"),
@@ -966,7 +972,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn elem_type(&mut self, c: &Ty, span: &Span) -> Ty {
         match c {
-            Ty::Con(n, args) if n == "Vector" || n == "Range" => args[0].clone(),
+            Ty::Con(n, args) if matches!(n.as_str(), "Vector" | "Range" | LAZY) => args[0].clone(),
             Ty::Con(n, args) if n == "Map" => Ty::Tuple(vec![args[0].clone(), args[1].clone()]),
             Ty::Con(n, _) if n == "String" => {
                 let e = self.error("type-mismatch", span, "a String can't be looped over directly");

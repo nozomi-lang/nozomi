@@ -1,0 +1,107 @@
+/// `.lazy` keeps the steps of a chain: nothing runs until something asks for the items.
+
+struct Order deriving Debug
+  name: String
+  total: u32
+  is_active: bool
+
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    return None if self.left == 0
+    self.left -= 1
+    Some (self.left + 1)
+
+let order (name: String) (total: u32) (is_active: bool) = Order { name, total, is_active }
+
+let orders_of_today () = [order "tea" 5 true, order "cake" 12 true, order "milk" 7 false, order "jam" 30 true]
+
+let says (what: String) (n: u32) =
+  print "  #{what} #{n}"
+  n
+
+let main () =
+  let orders = orders_of_today
+
+  // The steps run when the loop asks, one item after the other.
+  let loud = orders.lazy.map (fun o -> says "map" o.total) |> .filter fun t -> (says "filter" t) > 6
+  print "made"
+  for total in loud
+    print "got #{total}"
+
+  // Nothing is asked for after the first one that fits.
+  let first = orders.lazy.map (fun o -> says "look at" o.total) |> .find fun t -> t > 6
+  print "#{first:?}"
+
+  // A chain goes on where another one stopped.
+  let active = orders.lazy.filter .is_active
+  let limit = 10
+  let big = active.map .total |> .filter fun t -> t > limit
+  print big.sum
+
+  // The items can be borrowed, made or copied.
+  let names = orders.lazy.filter .is_active |> .map .name.clone
+  print (names.join ", ")
+  let labels = orders.lazy.map (fun o -> "#{o.name}: #{o.total}")
+  print "#{labels.collect:?}"
+  let numbered = orders.lazy.enumerate |> .skip 1 |> .take 2
+  for (i, o) in numbered
+    print "#{i} #{o.name}"
+
+  // It starts from a range, a Map, a type with a `next`, or a Vector that nothing else has.
+  let squares = (1..=5).lazy.map (fun n -> n * n)
+  let sum: u32 = squares.sum
+  print sum
+  let mut stock: Map<String, u32> = Map.new
+  stock["tea"] = 3
+  stock["milk"] = 0
+  stock["jam"] = 8
+  let there = stock.lazy.filter fun (_, count) -> count > 0
+  print there.count
+  let left = (Countdown { left: 6 }).lazy.step_by 2
+  print "#{left.collect:?}"
+  let made = orders_of_today.lazy.map .total
+  print "#{made.max:?}"
+
+  // Two of them side by side, and one that has all items at once.
+  let pairs = (orders.lazy.map .total).zip (1u32..100)
+  print "#{pairs.last:?}"
+  let sorted = (orders.lazy.map .total).sorted
+  print "#{sorted:?}"
+  let back = orders.lazy.reversed |> .map .total
+  print "#{back.first:?}"
+
+  // A copy runs the same steps once more.
+  let dear = orders.lazy.map (fun o -> says "price of" o.total) |> .filter fun t -> t > limit
+  print "#{dear.clone.count} of them, #{dear.sum} in all"
+  let runs = [1u32, 1, 2, 3, 3]
+  let groups = runs.lazy.chunk_by (==)
+  let doubles = groups.clone.filter fun group -> group.len > 1
+  for group in groups
+    print "#{group:?}"
+  print doubles.count
+  let windows = runs.lazy.skip 1 |> .windows 2
+  let parts = runs.lazy.chunks 2
+  let ends = runs.lazy.take_while (fun n -> *n < 3) |> .zip (runs.lazy.skip_while fun n -> *n < 2)
+  for _ in 0..2
+    print "#{windows.clone.count} #{parts.clone.count} #{ends.clone.last:?}"
+  let words = "tea and jam".words.lazy.flat_map fun word -> [word.len, 0]
+  print "#{words.clone.max:?} #{words.collect:?}"
+  let kept = stock.lazy.map fun (name, count) -> "#{count} #{name}"
+  print "#{kept.clone.last:?} #{kept.join ", "}"
+
+  // One of two places runs it, or a function that is called once.
+  let some = orders.lazy.filter .is_active |> .map .total
+  let sum: u32 = if orders.len > 3 then some.sum else some.product
+  print sum
+  let last = orders.lazy.map .total
+  let ask = fun () -> last.last
+  print "#{ask ():?}"
+
+  // Without `.lazy`, a name for a step still makes a Vector.
+  let totals = orders.map fun o -> says "now" o.total
+  print "#{totals.len} #{totals.len}"

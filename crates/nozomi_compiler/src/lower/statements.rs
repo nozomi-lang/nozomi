@@ -101,7 +101,11 @@ impl<'a> Lowerer<'a> {
                     return out.push(named);
                 }
 
-                let x = if matches!(x.ty, Ty::Future(_)) { self.kept(x, None) } else { x };
+                let x = match self.type_of(value) {
+                    Ty::Lazy(_) => self.kept_lazy(x),
+                    _ if matches!(x.ty, Ty::Future(_)) => self.kept(x, None),
+                    _ => x,
+                };
                 let simple = matches!(pat.kind, PatKind::Bind { .. });
 
                 let value = if simple {
@@ -497,6 +501,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let x = self.expr(iter, None);
+        let x = self.used_lazy(x);
         self.names_from(pat, iter);
 
         if in_place {

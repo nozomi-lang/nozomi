@@ -15,10 +15,11 @@
 //!
 //! On the way, `lengths.rs` finds the indices that are inside their Vector. `sums.rs` then finds
 //! the sums that still need a check, but not one after each item, and `changes.rs` the loops that
-//! only change each item.
+//! only change each item. Before all that, `kept.rs` puts the lazy chains together.
 
 mod chains;
 mod changes;
+mod kept;
 mod lengths;
 mod notes;
 mod sums;
@@ -43,6 +44,7 @@ pub fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
 
     for f in program.fns.iter_mut() {
+        kept::join(&mut f.body);
         let mut names = Names::default();
         names.read(&mut f.body, false);
         let mut p = Prover::new(names, &empty);

@@ -62,6 +62,11 @@ pub fn open_types(
             c.leave_open(&o.ty, &mut names);
         }
 
+        // A program can't write the type of a lazy chain yet.
+        if c.is_chain(&o.ty) {
+            continue;
+        }
+
         // Only a function signature can introduce a type parameter. A local
         // variable such as the error of isolated tasks may stay unknown.
         if o.place != Place::Generics {

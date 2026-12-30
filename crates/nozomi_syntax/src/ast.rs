@@ -368,6 +368,8 @@ pub enum Type {
 /// The name of the type `async T`: a path with one argument. As a word of the
 /// language it can't be the name of another type.
 pub const ASYNC: &str = "async";
+/// The name of the type of a chain with `.lazy`. A program can't write it yet.
+pub const LAZY: &str = "lazy";
 
 impl Type {
     pub fn is_async(&self) -> bool {

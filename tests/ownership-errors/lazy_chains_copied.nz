@@ -1,0 +1,32 @@
+use Nozomi.Set
+
+let copy_what_changes (numbers: &Vector<u32>) =
+  let mut seen = 0u32
+  let counted = numbers.lazy.map fun n ->
+    seen += 1
+    n
+  let same = counted.skip 1
+  print same.clone.count
+  print same.count
+
+let copy_what_owns (numbers: &Vector<u32>) =
+  let names = ["tea", "jam"]
+  let named = numbers.lazy.map move fun n -> names.len + usize.from n
+  print named.clone.count
+  print named.count
+
+let copy_the_items () =
+  let words = ["tea", "jam"].lazy.filter fun word -> word.len > 2
+  print words.clone.count
+  print words.count
+
+let copy_a_set (seen: &Set<u32>) =
+  let twice = seen.lazy.map fun n -> n * 2
+  print twice.clone.count
+  print twice.count
+
+let main () =
+  copy_what_changes [1, 2]
+  copy_what_owns [1, 2]
+  copy_the_items
+  copy_a_set Set.new

@@ -109,7 +109,7 @@ impl<'a> Lowerer<'a> {
         }
 
         match t {
-            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) => true,
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Stored(_) | Ty::Future(_) | Ty::Lazy(_) => true,
             Ty::Vector(t) | Ty::Option(t) => self.holds_in(t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => self.holds_in(a, seen) || self.holds_in(b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| self.holds_in(t, seen)),
@@ -142,6 +142,7 @@ pub(super) fn without_borrows(t: &Ty) -> Ty {
         Ty::Vector(t) => Ty::Vector(one(t)),
         Ty::Option(t) => Ty::Option(one(t)),
         Ty::Future(t) => Ty::Future(one(t)),
+        Ty::Lazy(t) => Ty::Lazy(one(t)),
         Ty::Stored(f) => {
             let Ty::Fn(ps, r) = &**f else { unreachable!() };
             Ty::Fn(all(ps), one(r)).stored()
@@ -191,7 +192,7 @@ pub(super) fn borrows_in(t: &Ty) -> Type {
         Ty::Ref(t) => Type::Ref { mutable: false, inner: one(t) },
         Ty::RefMut(t) => Type::Ref { mutable: true, inner: one(t) },
         Ty::Option(t) => Type::Option(one(t)),
-        Ty::Vector(t) | Ty::Future(t) => path(&[t]),
+        Ty::Vector(t) | Ty::Future(t) | Ty::Lazy(t) => path(&[t]),
         Ty::Map(a, b) | Ty::Result(a, b) => path(&[a, b]),
         Ty::Tuple(ts) => Type::Tuple(ts.iter().map(borrows_in).collect()),
         Ty::Stored(f) => borrows_in(f),
@@ -617,7 +618,7 @@ impl<'a> Lowerer<'a> {
             }
 
             let parts: Vec<Ty> = match &t {
-                Ty::Ref(t) | Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) => vec![(**t).clone()],
+                Ty::Ref(t) | Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) | Ty::Lazy(t) => vec![(**t).clone()],
                 Ty::Map(a, b) | Ty::Result(a, b) => vec![(**a).clone(), (**b).clone()],
                 Ty::Tuple(ts) => ts.clone(),
                 Ty::Named(n, _) if !is_rust(&t) && !is_dyn(n) => {
@@ -763,7 +764,7 @@ impl<'a> Lowerer<'a> {
 pub(super) fn has_mut(t: &Ty) -> bool {
     match t {
         Ty::RefMut(_) => true,
-        Ty::Option(t) | Ty::Vector(t) | Ty::Future(t) => has_mut(t),
+        Ty::Option(t) | Ty::Vector(t) | Ty::Future(t) | Ty::Lazy(t) => has_mut(t),
         Ty::Map(a, b) | Ty::Result(a, b) => has_mut(a) || has_mut(b),
         Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(has_mut),
         _ => false,
@@ -826,6 +827,7 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)?),
         (Ty::Vector(a), Ty::Vector(b)) => Ty::Vector(one(a, b)?),
         (Ty::Future(a), Ty::Future(b)) => Ty::Future(one(a, b)?),
+        (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)?),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c)?, one(b, d)?),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| same(a, b)).collect::<Option<_>>()?),
         _ if a == b => a.clone(),
@@ -841,6 +843,7 @@ fn filled(t: &Ty, plain: &Ty) -> Ty {
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)),
         (Ty::Vector(a), Ty::Vector(b)) => Ty::Vector(one(a, b)),
         (Ty::Future(a), Ty::Future(b)) => Ty::Future(one(a, b)),
+        (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c), one(b, d)),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| filled(a, b)).collect()),
         _ => t.clone(),

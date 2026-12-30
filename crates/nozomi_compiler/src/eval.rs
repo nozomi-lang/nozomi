@@ -2620,6 +2620,18 @@ impl<'a> Interp<'a> {
     /// `v.name`: a field, a method (called now when it takes no arguments),
     /// or an item of a type.
     pub fn member(&mut self, v: &Value<'a>, name: &str, span: &Span) -> R<'a, Value<'a>> {
+        // Each method of a lazy chain that isn't a step uses it up.
+        if let Value::Steps(steps) = v {
+            if steps.is_lazy() && name == "clone" {
+                return Ok(Value::Steps(steps.copy()));
+            }
+
+            if steps.is_lazy() && (name == "collect" || !takes_steps(name)) {
+                let items = Value::list(steps.collect(self)?);
+                return if name == "collect" { Ok(items) } else { self.member(&items, name, span) };
+            }
+        }
+
         match v {
             Value::Type(t) => return self.associated(t.clone(), name, span),
             Value::Struct(o) => {
@@ -2683,6 +2695,10 @@ impl<'a> Interp<'a> {
 
                 return Ok(bound);
             }
+        }
+
+        if name == "lazy" {
+            return Steps::lazy(&self.items_of(v.clone(), span)?, span);
         }
 
         // An iterator has the methods of a Vector of its items.
@@ -2752,10 +2768,10 @@ impl<'a> Interp<'a> {
 
     // ------------------------------------------------------------- calls
 
-    /// A Vector of the items that the steps of a chain make.
+    /// A Vector of the items that the steps of a chain make, unless it is a lazy one.
     fn collected(&mut self, v: Value<'a>) -> R<'a, Value<'a>> {
         match v {
-            Value::Steps(steps) => Ok(Value::list(steps.collect(self)?)),
+            Value::Steps(steps) if !steps.is_lazy() => Ok(Value::list(steps.collect(self)?)),
             v => Ok(v),
         }
     }

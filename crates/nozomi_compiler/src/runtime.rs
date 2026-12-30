@@ -90,7 +90,7 @@ pub trait Int: Num + Ord {
     fn count_to(self, end: Self) -> u128;
     fn skip(self, n: u128) -> Self;
     /// Every number up to `end`.
-    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds;
+    fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds + Clone;
     /// Call `f` with this number and the ones after it, `count` in all.
     fn each(self, count: u128, f: impl FnMut(Self));
     const NAME: &'static str;
@@ -199,7 +199,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn next(self) -> Option<Self> { self.checked_add(1) }
         fn count_to(self, end: Self) -> u128 { if self < end { (end as u128).wrapping_sub(self as u128) } else { 0 } }
         fn skip(self, n: u128) -> Self { self.wrapping_add(n as $t) }
-        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds { self..end }
+        fn up_to(self, end: Self) -> impl DoubleEndedIterator<Item = Self> + Rounds + Clone { self..end }
         #[inline(always)] fn each(self, count: u128, mut f: impl FnMut(Self)) {
             if count > 0 {
                 // The last one apart: the one after it may not fit the type.
@@ -454,7 +454,7 @@ impl<T: Int> Range<T> {
 
         Range { start, end }
     }
-    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> + Rounds {
+    pub fn iter(self) -> impl DoubleEndedIterator<Item = T> + Rounds + Clone {
         self.start.up_to(self.end)
     }
 }
@@ -1048,8 +1048,8 @@ const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
 
 /// The parts of a String for a loop, which come one at a time and stay where
 /// they are.
-pub fn string_each_char(text: Str<'_>) -> impl DoubleEndedIterator<Item = char> + '_ { text.0.chars() }
-pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
+pub fn string_each_char(text: Str<'_>) -> impl DoubleEndedIterator<Item = char> + Clone + '_ { text.0.chars() }
+pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> + Clone {
     let mut at = 0;
     std::iter::from_fn(move || {
         let (start, end) = super::string_next_word(text, at)?;
@@ -1057,7 +1057,7 @@ pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
         Some(string_part_of(text, start, end))
     })
 }
-pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
+pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> + Clone {
     let mut start = 0;
     std::iter::from_fn(move || {
         let (end, after) = super::string_next_line(text, start, Str("\n"))?;
@@ -1065,7 +1065,7 @@ pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> {
     })
 }
 /// Only the lines with a word in them.
-pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<Item = Str<'a>> {
+pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<Item = Str<'a>> + Clone {
     let mut start = 0;
     std::iter::from_fn(move || {
         while start < text.len() {
@@ -1080,11 +1080,12 @@ pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<
         None
     })
 }
-pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> impl Iterator<Item = Str<'a>> {
+pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> impl Iterator<Item = Str<'a>> + Clone {
     let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
     Parts { text, separator, start: 0, from: Some(0), places }
 }
 /// The next part begins at `start`, and the search for its end goes on at `from`.
+#[derive(Clone)]
 struct Parts<'a, 's> { text: Str<'a>, separator: Str<'s>, start: usize, from: Option<usize>, places: Option<BytePlaces> }
 impl<'a> Iterator for Parts<'a, '_> {
     type Item = Str<'a>;
@@ -1115,6 +1116,7 @@ impl<'a> Parts<'a, '_> {
 }
 /// The places of a byte in a text. It looks at eight bytes at a time, which is best for
 /// short parts: those that it finds in them don't have to be looked for again.
+#[derive(Clone)]
 struct BytePlaces {
     /// The byte, eight times.
     byte: u64,
@@ -1807,6 +1809,7 @@ pub fn steps_chunk_by_of<'a, T, F: FnMut(&T, &T) -> bool>(items: List<'a, T>, sa
 }
 pub fn items_collect<T>(it: impl Iterator<Item = T>) -> Vector<T> { it.collect() }
 
+#[derive(Clone)]
 pub struct FilterCopied<I, F>(I, F);
 impl<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool> Iterator for FilterCopied<I, F> {
     type Item = I::Item;
@@ -1818,6 +1821,7 @@ impl<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool> Iterator for FilterCopi
     }
 }
 /// The same, but an item is only copied for good after the test.
+#[derive(Clone)]
 pub struct FilterLate<'a, T, F>(std::slice::Iter<'a, T>, F);
 pub fn steps_filter_late<T: Copy, F: FnMut(T) -> bool>(items: std::slice::Iter<'_, T>, f: F) -> FilterLate<'_, T, F> { FilterLate(items, f) }
 impl<T: Copy, F: FnMut(T) -> bool> Iterator for FilterLate<'_, T, F> {
@@ -1833,7 +1837,9 @@ impl<T: Copy, F: FnMut(T) -> bool> Iterator for FilterLate<'_, T, F> {
 pub trait Look<T, R> {
     fn at(&mut self, x: &T) -> R;
 }
+#[derive(Clone)]
 pub struct ByBorrow<F>(F);
+#[derive(Clone)]
 pub struct ByCopy<F>(F);
 impl<T, R, F: FnMut(&T) -> R> Look<T, R> for ByBorrow<F> {
     #[inline(always)]
@@ -1844,6 +1850,7 @@ impl<T: Copy, R, F: FnMut(T) -> R> Look<T, R> for ByCopy<F> {
     fn at(&mut self, x: &T) -> R { (self.0)(*x) }
 }
 /// Without the items when one didn't pass the test.
+#[derive(Clone)]
 pub struct TakeWhile<I, F>(Option<I>, F);
 impl<I: Iterator, F: Look<I::Item, bool>> Iterator for TakeWhile<I, F> {
     type Item = I::Item;
@@ -1856,6 +1863,7 @@ impl<I: Iterator, F: Look<I::Item, bool>> Iterator for TakeWhile<I, F> {
     }
 }
 /// With `true` as long as all items passed the test.
+#[derive(Clone)]
 pub struct SkipWhile<I, F>(I, F, bool);
 impl<I: Iterator, F: Look<I::Item, bool>> Iterator for SkipWhile<I, F> {
     type Item = I::Item;
@@ -1872,6 +1880,7 @@ impl<I: Iterator, F: Look<I::Item, bool>> Iterator for SkipWhile<I, F> {
     }
 }
 /// Without the items when there are no more.
+#[derive(Clone)]
 pub(super) struct Chunks<I>(Option<I>, usize);
 impl<I: Iterator> Iterator for Chunks<I> {
     type Item = Vector<I::Item>;
@@ -1890,6 +1899,7 @@ impl<I: Iterator> Iterator for Chunks<I> {
     }
 }
 /// With the window before.
+#[derive(Clone)]
 pub(super) struct Windows<I: Iterator>(I, usize, Option<std::collections::VecDeque<I::Item>>);
 impl<I: Iterator<Item: Clone>> Iterator for Windows<I> {
     type Item = Vector<I::Item>;
@@ -1909,6 +1919,7 @@ impl<I: Iterator<Item: Clone>> Iterator for Windows<I> {
 }
 /// Parts of a list that stays, with the items that are left.
 pub struct ChunksOf<'a, T>(&'a [T], usize);
+impl<T> Clone for ChunksOf<'_, T> { fn clone(&self) -> Self { ChunksOf(self.0, self.1) } }
 impl<'a, T> Iterator for ChunksOf<'a, T> {
     type Item = List<'a, T>;
     #[inline]
@@ -1926,6 +1937,7 @@ impl<'a, T> Iterator for ChunksOf<'a, T> {
     }
 }
 /// Neighbours that belong together, with the first item of the next run.
+#[derive(Clone)]
 pub(super) struct ChunkBy<I: Iterator, F>(Option<I>, Option<I::Item>, F);
 impl<I: Iterator, F: FnMut(&I::Item, &I::Item) -> bool> Iterator for ChunkBy<I, F> {
     type Item = Vector<I::Item>;
@@ -1956,6 +1968,7 @@ impl<I: Iterator, F: FnMut(&I::Item, &I::Item) -> bool> Iterator for ChunkBy<I, 
 }
 /// Parts of a list that stays, with the items that are left.
 pub struct ChunkByOf<'a, T, F>(&'a [T], F);
+impl<T, F: Clone> Clone for ChunkByOf<'_, T, F> { fn clone(&self) -> Self { ChunkByOf(self.0, self.1.clone()) } }
 impl<'a, T, F: FnMut(&T, &T) -> bool> Iterator for ChunkByOf<'a, T, F> {
     type Item = List<'a, T>;
     #[inline]
@@ -1974,6 +1987,7 @@ impl<'a, T, F: FnMut(&T, &T) -> bool> Iterator for ChunkByOf<'a, T, F> {
     }
 }
 pub struct WindowsOf<'a, T>(&'a [T], usize);
+impl<T> Clone for WindowsOf<'_, T> { fn clone(&self) -> Self { WindowsOf(self.0, self.1) } }
 impl<'a, T> Iterator for WindowsOf<'a, T> {
     type Item = List<'a, T>;
     #[inline]
@@ -1994,6 +2008,7 @@ impl<'a, T> Iterator for WindowsOf<'a, T> {
 }
 /// Rust's `zip` may leave out the last `next` of the longer one, and the steps
 /// before it can print.
+#[derive(Clone)]
 pub struct InTurn<A, B>(A, B);
 impl<A: Iterator, B: Iterator> Iterator for InTurn<A, B> {
     type Item = (A::Item, B::Item);

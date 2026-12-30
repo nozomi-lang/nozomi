@@ -10,6 +10,7 @@ const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 impl<'a> Checker<'a> {
     pub(super) fn infer(&mut self, e: &'a Expr) -> Ty {
         let t = self.infer_kind(e);
+        self.note_chain(e, &t);
         self.expr_types.insert(e, t.clone());
         t
     }
@@ -115,6 +116,7 @@ impl<'a> Checker<'a> {
                     self.note_change(base);
                 }
 
+                self.takes_chain(base);
                 let bt = if changes_in_place(name) { self.entry(base) } else { self.infer(base) };
                 let known = self.resolve(&bt);
 
@@ -188,6 +190,7 @@ impl<'a> Checker<'a> {
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend") {
+                        self.takes_chain(&given.value);
                         self.items_given(&f.span, &given.value.span);
                     }
                 }
@@ -286,6 +289,7 @@ impl<'a> Checker<'a> {
                 t
             }
             ExprKind::Index(base, idx) => {
+                self.takes_chain(base);
                 let bt = self.infer(base);
                 let it = self.infer(idx);
 
@@ -1045,6 +1049,8 @@ impl<'a> Checker<'a> {
             let mut r = match &step.kind {
                 // `x |> .m a` is `x.m a`, so `a` is not inside a closure.
                 ExprKind::Closure { params, body, .. } if is_method_step(params) => {
+                    self.takes_chain(a);
+                    self.takes_chain(body);
                     self.scopes.push(HashMap::new());
                     let mut binds = Vec::new();
                     self.pat(&params[0], &lt, &mut binds);

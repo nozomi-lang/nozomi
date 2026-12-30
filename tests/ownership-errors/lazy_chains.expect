@@ -1,0 +1,4 @@
+8: error[use-after-move]: `active` is a lazy chain, which can be used only once
+13: error[borrow-conflict]: `numbers` is still borrowed, so it can't be changed or moved here
+20: error[borrow-conflict]: `limit` is still borrowed, so it can't be changed or moved here
+26: error[use-after-move]: `big` is a lazy chain, which can be used only once

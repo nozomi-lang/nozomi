@@ -56,7 +56,7 @@ impl Printer<'_> {
                         TypeKind::Enum(vs) => vs.iter().flat_map(|v| &v.fields).any(|f| self.runs_code(&f.ty, seen)),
                     }
             }),
-            Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) | Ty::Param(_) => true,
+            Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) | Ty::Param(_) => true,
             _ => false,
         }
     }

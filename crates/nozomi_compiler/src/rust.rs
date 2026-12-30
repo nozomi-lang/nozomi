@@ -715,6 +715,7 @@ impl<'a> Printer<'a> {
             Ty::Atomic(t) => format!("nz::Atomic<{}>", ty(t)),
             Ty::Future(t) => format!("nz::Fut<{here}, {}>", ty(t)),
             Ty::Tasks(t) => format!("nz::Tasks<{here}, {}>", ty(t)),
+            Ty::Lazy(t) => format!("impl Iterator<Item = {}>", ty(t)),
             Ty::Option(t) => format!("Option<{}>", ty(t)),
             Ty::Result(a, b) => format!("Result<{}, {}>", ty(a), ty(b)),
             Ty::Tuple(ts) if self.is_last_first(ts) => format!("nz::Tuple{}<{}>", ts.len(), all(ts)),
@@ -847,7 +848,9 @@ impl<'a> Printer<'a> {
             },
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Lanes(..) => Some(true),
             Ty::Str | Ty::Error | Ty::Atomic(_) => Some(true),
-            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => Some(false),
+            Ty::Ptr(..) | Ty::Param(_) | Ty::Stored(_) | Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => {
+                Some(false)
+            }
         }
     }
     /// Lets threads have a type of the library with a pointer in it.
@@ -1575,7 +1578,8 @@ impl{args} nz::Show for {name}{args} {{
                 self.declare_borrowed(value);
                 put!(self, "let mut {n}");
 
-                if !matches!(t, Ty::Fn(..)) {
+                // The type of a lazy chain has no name.
+                if !matches!(t, Ty::Fn(..) | Ty::Lazy(_)) {
                     let ty = self.ty(t);
                     put!(self, ": {ty}");
                 }
@@ -3540,6 +3544,7 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ")");
             }
             "items.collect" if rooms::is_counted(&xs[0]) => self.call("nz::items_collect_counted", xs, None),
+            "lazy.kept" | "steps.of_lazy" => self.expr(&xs[0]),
             "items.owned" => self.method(&xs[0], ".into_iter()"),
             "items.copied" => self.method(&xs[0], ".0.iter().copied()"),
             "option.lent" => {

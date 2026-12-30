@@ -1314,6 +1314,11 @@ impl<'a> Flow<'a> {
                     return;
                 }
 
+                if matches!(self.locals[place.local].ty, Ty::Lazy(_)) {
+                    self.chain_used(i, m, place);
+                    return;
+                }
+
                 let message = format!("{} was moved, so it can't be used here", self.name(place));
                 let e = CheckError {
                     notes: self.note(m, i, "it was moved here"),
@@ -1325,6 +1330,17 @@ impl<'a> Flow<'a> {
                 return;
             }
         }
+    }
+
+    /// The steps of a lazy chain go on from item to item, so nothing is left after them.
+    fn chain_used(&mut self, i: usize, used: usize, place: &Place) {
+        let message = format!("{} is a lazy chain, which can be used only once", self.name(place));
+        self.errors.push(CheckError {
+            notes: self.note(used, i, "it is used here first"),
+            help: Some("run a copy of it first, with `.clone`, or make a Vector of its items with `.collect`".into()),
+            fix: self.copied(used),
+            ..CheckError::new("use-after-move", &self.nodes[i].span, message)
+        });
     }
 
     /// A function that changes something, or that owns something, isn't copied.

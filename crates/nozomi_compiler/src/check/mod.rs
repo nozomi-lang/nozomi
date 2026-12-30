@@ -16,6 +16,7 @@ mod exhaustive;
 mod expressions;
 mod hints;
 mod lanes;
+mod lazy;
 mod members;
 mod module;
 mod names;
@@ -668,6 +669,7 @@ pub struct Checker<'a> {
     jumps: Jumps,
     self_ty: Vec<Ty>,
     expr_types: HashMap<*const Expr, Ty>,
+    chains: lazy::Chains<'a>,
     local_fns: Vec<(*const FnDef, Ty)>,
     /// What is written without a type; only collected for `open_types`.
     open: Option<Vec<open_types::Open>>,
@@ -947,6 +949,7 @@ impl<'a> Checker<'a> {
             ret: Vec::new(),
             self_ty: Vec::new(),
             expr_types: HashMap::new(),
+            chains: lazy::Chains::default(),
             local_fns: Vec::new(),
             open: None,
             errors: Vec::new(),
@@ -1184,6 +1187,8 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+
+        self.check_chains();
 
         // Literals that don't fit their type.
         for (span, t, calls) in std::mem::take(&mut self.ignored) {

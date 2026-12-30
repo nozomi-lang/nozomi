@@ -4,7 +4,7 @@
 use super::{as_place, err, Span};
 use crate::eval::{Interp, R};
 use crate::value::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// Does the method `name` ask a Vector for its items one by one? If so, it can
@@ -28,6 +28,7 @@ pub fn takes_steps(name: &str) -> bool {
             | "chunk_by"
             | "zip"
             | "iter"
+            | "lazy"
             | "collect"
             | "all_ok"
             | "all_some"
@@ -57,8 +58,35 @@ pub fn takes_steps(name: &str) -> bool {
     )
 }
 
-pub struct Steps<'a>(RefCell<Step<'a>>);
+/// Does it give more steps, and no answer yet?
+pub fn gives_steps(name: &str) -> bool {
+    matches!(
+        name,
+        "map"
+            | "filter"
+            | "filter_map"
+            | "flat_map"
+            | "enumerate"
+            | "reversed"
+            | "take"
+            | "skip"
+            | "step_by"
+            | "take_while"
+            | "skip_while"
+            | "chunks"
+            | "windows"
+            | "chunk_by"
+            | "zip"
+    )
+}
+
+pub struct Steps<'a> {
+    step: RefCell<Step<'a>>,
+    /// Can a name keep it? `.lazy` says so.
+    is_lazy: Cell<bool>,
+}
 type Before<'a> = Rc<Steps<'a>>;
+#[derive(Clone)]
 enum Step<'a> {
     Items(std::vec::IntoIter<Value<'a>>),
     Range(i128, i128),
@@ -95,16 +123,63 @@ impl<'a> Steps<'a> {
             Value::Steps(steps) => return Ok(steps.clone()),
             Value::List(l) => Step::Items(l.borrow().clone().into_iter()),
             Value::Range(r) => Step::Range(r.0, r.1),
+            Value::Map(m) => {
+                let pair = |(k, v): &(Value<'a>, Value<'a>)| Value::tuple(vec![k.clone(), v.clone()]);
+                Step::Items(m.borrow().entries.iter().map(pair).collect::<Vec<_>>().into_iter())
+            }
             Value::Struct(_) | Value::Variant(_) => Step::Next(v.copied(), span.clone()),
             other => return err(span, format!("expected a Vector, found {}", other.type_name())),
         };
 
-        Ok(Rc::new(Steps(RefCell::new(first))))
+        Ok(Steps::new(first, false))
+    }
+
+    /// `v.lazy`: a name can keep these steps, and those that follow.
+    pub fn lazy(v: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
+        let steps = Steps::of(v, span)?;
+        steps.is_lazy.set(true);
+        Ok(Value::Steps(steps))
+    }
+
+    pub fn is_lazy(&self) -> bool {
+        self.is_lazy.get()
+    }
+
+    /// The same steps once more, for a chain that only borrows its items.
+    pub fn copy(&self) -> Rc<Self> {
+        let mut step = self.step.borrow().clone();
+
+        match &mut step {
+            Step::Items(_) | Step::Range(..) | Step::Down(..) | Step::Next(..) => {}
+            Step::Map(before, ..)
+            | Step::Filter(before, ..)
+            | Step::FilterMap(before, ..)
+            | Step::Enumerate(before, _)
+            | Step::Take(before, _)
+            | Step::Skip(before, _)
+            | Step::StepBy(before, ..)
+            | Step::SkipWhile(before, ..)
+            | Step::Windows(before, ..) => *before = before.copy(),
+            Step::TakeWhile(before, ..) | Step::Chunks(before, _) | Step::ChunkBy(before, ..) => {
+                *before = before.as_ref().map(|before| before.copy());
+            }
+            Step::FlatMap(before, _, _, now) => {
+                *before = before.copy();
+                *now = now.as_ref().map(|now| now.copy());
+            }
+            Step::Zip(a, b) => (*a, *b) = (a.copy(), b.copy()),
+        }
+
+        Steps::new(step, self.is_lazy())
+    }
+
+    fn new(step: Step<'a>, is_lazy: bool) -> Rc<Self> {
+        Rc::new(Steps { step: RefCell::new(step), is_lazy: Cell::new(is_lazy) })
     }
 
     /// Only a range knows its last items without the ones before them.
     pub fn reversed(&self, it: &mut Interp<'a>) -> R<'a, Value<'a>> {
-        let range = if let Step::Range(start, end) = &*self.0.borrow() { Some((*start, *end)) } else { None };
+        let range = if let Step::Range(start, end) = &*self.step.borrow() { Some((*start, *end)) } else { None };
         let step = match range {
             Some((start, end)) => Step::Down(start, end),
             None => {
@@ -113,11 +188,12 @@ impl<'a> Steps<'a> {
                 Step::Items(items.into_iter())
             }
         };
-        Ok(Value::Steps(Rc::new(Steps(RefCell::new(step)))))
+        Ok(Value::Steps(Steps::new(step, self.is_lazy())))
     }
 
     /// `before.name args`, for the methods that make a step.
     pub fn add(before: Rc<Self>, name: &str, arg: impl FnOnce() -> R<'a, Value<'a>>, span: &Span) -> R<'a, Value<'a>> {
+        let is_lazy = before.is_lazy();
         let step = match name {
             "map" => Step::Map(before, arg()?, span.clone()),
             "filter" => Step::Filter(before, arg()?, span.clone()),
@@ -150,7 +226,7 @@ impl<'a> Steps<'a> {
             _ => unreachable!("not a step: {name}"),
         };
 
-        Ok(Value::Steps(Rc::new(Steps(RefCell::new(step)))))
+        Ok(Value::Steps(Steps::new(step, is_lazy)))
     }
 
     /// The next item. It is a value of its own, not one that is shared with
@@ -160,7 +236,7 @@ impl<'a> Steps<'a> {
     }
 
     fn step(&self, it: &mut Interp<'a>) -> R<'a, Option<Value<'a>>> {
-        Ok(match &mut *self.0.borrow_mut() {
+        Ok(match &mut *self.step.borrow_mut() {
             Step::Items(items) => items.next(),
             Step::Range(start, end) => (start < end).then(|| {
                 *start += 1;

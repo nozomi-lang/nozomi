@@ -286,7 +286,7 @@ impl Look<'_, '_> {
 
 fn has_future(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
     match t {
-        Ty::Future(_) | Ty::Fn(..) | Ty::Param(_) => true,
+        Ty::Future(_) | Ty::Fn(..) | Ty::Lazy(_) | Ty::Param(_) => true,
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => has_future(p, t, seen),
         Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => has_future(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_future(p, a, seen) || has_future(p, b, seen),

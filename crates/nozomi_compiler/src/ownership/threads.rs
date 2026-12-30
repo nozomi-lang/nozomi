@@ -28,7 +28,7 @@ fn stays_in(p: &Program, t: &Ty, need: Need, seen: &mut Vec<(Ty, bool)>) -> Opti
         Ty::RefMut(t) | Ty::Vector(t) | Ty::Option(t) => any(&[t], need),
         Ty::Map(a, b) | Ty::Result(a, b) => any(&[a, b], need),
         Ty::Tuple(ts) => any(&ts.iter().collect::<Vec<_>>(), need),
-        Ty::Future(_) | Ty::Tasks(_) | Ty::Ptr(..) => Some(t.clone()),
+        Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) | Ty::Ptr(..) => Some(t.clone()),
         Ty::Named(n, args) if n.starts_with("Rust.") => {
             let known = p.crates.types.get(n)?;
             let on = if need == Need::Send { &known.send } else { &known.sync };

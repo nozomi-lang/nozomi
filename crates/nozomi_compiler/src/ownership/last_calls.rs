@@ -165,7 +165,7 @@ fn is_fixed(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
         Ty::RefMut(t) => p.holds(t),
         Ty::Stored(f) => matches!(&**f, Ty::Fn(ps, ret) if p.holds(ret) || ps.iter().any(|t| p.holds(t))),
-        Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) => true,
+        Ty::Fn(..) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => is_fixed(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => is_fixed(p, a, seen) || is_fixed(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| is_fixed(p, t, seen)),
@@ -235,7 +235,7 @@ fn return_arguments(e: &mut Expr, name: &str, calls: &HashSet<Span>) {
 /// Can somebody see when a value of this type ends?
 fn has_visible_end(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
-        Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Param(_) => true,
+        Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) | Ty::Param(_) => true,
         Ty::Vector(t) | Ty::Option(t) => has_visible_end(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_visible_end(p, a, seen) || has_visible_end(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| has_visible_end(p, t, seen)),

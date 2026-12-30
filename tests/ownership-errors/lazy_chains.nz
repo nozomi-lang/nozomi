@@ -1,0 +1,32 @@
+struct Order
+  total: u32
+  is_active: bool
+
+let take_twice (orders: &Vector<Order>) =
+  let active = orders.lazy.filter .is_active
+  print active.count
+  print active.count
+
+let change_source () =
+  let mut numbers = [1u32, 2, 3]
+  let big = numbers.lazy.filter fun n -> n > 1
+  numbers.push 4
+  print big.sum
+
+let change_limit () =
+  let numbers = [1u32, 2, 3]
+  let mut limit = 1u32
+  let big = numbers.lazy.filter fun n -> n > limit
+  limit = 2
+  print big.sum
+
+let in_a_loop (numbers: &Vector<u32>) =
+  let big = numbers.lazy.filter fun n -> n > 1
+  for _ in 0..2
+    print big.count
+
+let main () =
+  take_twice [Order { total: 1, is_active: true }]
+  change_source
+  change_limit
+  in_a_loop [1, 2]
