@@ -2935,6 +2935,12 @@ impl{args} nz::Show for {name}{args} {{
                     put!(self, "let mut {n}: {ty} = {n}; ");
                 }
 
+                for (n, t) in params.iter().filter(|p| !closures.kept.contains(&p.0)) {
+                    if self.gets_another(t, body, n) {
+                        put!(self, "let mut {n} = {n}; ");
+                    }
+                }
+
                 let inline = self.inline.take();
                 put!(self, "{}", if is_lending { "nz::unbound(" } else { "" });
                 self.expr(body);

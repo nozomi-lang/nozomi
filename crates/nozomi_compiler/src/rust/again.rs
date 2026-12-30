@@ -34,9 +34,8 @@ impl Printer<'_> {
         self.last_calls = calls.into_iter().map(std::ptr::from_ref).collect();
         self.changed = changed;
 
-        // Of a variable, unlike a parameter, Rust finds out how long its borrows have to last.
         for (i, (name, t)) in f.params.iter().enumerate() {
-            if self.program.holds(t) && (self.changed.contains(&i) || is_changed_in(&f.body, name)) {
+            if self.gets_another(t, &f.body, name) || self.program.holds(t) && self.changed.contains(&i) {
                 put!(self, "let mut {name} = {name};\n");
             }
         }
@@ -58,6 +57,12 @@ impl Printer<'_> {
         }
 
         true
+    }
+
+    /// Does this parameter get another borrow? Then it needs a variable: Rust finds out how long the
+    /// borrows of one have to last, but not those of a parameter.
+    pub(super) fn gets_another(&self, t: &Ty, body: &Expr, name: &str) -> bool {
+        self.program.holds(t) && is_changed_in(body, name)
     }
 
     pub(super) fn end_loop(&mut self, f: &Function, early: Option<&Early>) {

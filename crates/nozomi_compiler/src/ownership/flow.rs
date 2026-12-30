@@ -167,7 +167,14 @@ pub fn needless_clones(graph: &Graph) -> Vec<CheckError> {
 /// Which of the borrows that a function gets it returns, and which it keeps.
 pub fn lending(graph: &Graph) -> Lending {
     let body = graph.bodies.last().expect("the function's own body");
-    let flow = Flow::new(graph, body);
+    let mut flow = Flow::new(graph, body);
+    let mut states = flow.states();
+    let replaced = flow.replaced(&states);
+
+    if !replaced.is_empty() {
+        states = flow.states_for_rust(&replaced);
+    }
+
     let origin = |b: &usize| {
         let of = flow.borrowed(*b).0.local;
         graph.origins.iter().find(|o| o.0 == of)
@@ -180,7 +187,6 @@ pub fn lending(graph: &Graph) -> Lending {
     };
     let mut lending = Lending::default();
     let mut given_by = BTreeSet::new();
-    let states = flow.states();
 
     flow.for_each_state(&states, |i, state| {
         let node = &body.nodes[i];
@@ -331,6 +337,8 @@ struct Flow<'a> {
     brief: BTreeSet<usize>,
     /// The ones of these that the closure doesn't give back either.
     looked_at: BTreeSet<usize>,
+    /// What each variable that gets another borrow ever holds. See `states_for_rust`.
+    ever: BTreeMap<usize, Borrows>,
     /// The variables that never had a borrow, but got others from where that one was.
     takers: BTreeMap<usize, BTreeSet<usize>>,
     /// See `Closures::lending` and `Lending::together`.
@@ -434,6 +442,7 @@ impl<'a> Flow<'a> {
             closures,
             brief,
             looked_at: BTreeSet::new(),
+            ever: BTreeMap::new(),
             takers: BTreeMap::new(),
             lending,
             together,
@@ -516,6 +525,15 @@ impl<'a> Flow<'a> {
         loop {
             let states = self.states();
             self.closures = self.find_closures(&states);
+
+            let replaced = if self.has_given { self.replaced(&states) } else { BTreeSet::new() };
+
+            if !replaced.is_empty() {
+                let states = self.states_for_rust(&replaced);
+                self.closures = self.find_closures(&states);
+                self.ever.clear();
+            }
+
             let holders = (0..self.locals.len()).filter(|&l| self.locals[l].given.is_some());
             let brief: BTreeSet<usize> = holders.filter(|l| self.closures.get(l) != Some(&true)).collect();
             let looked_at = brief.iter().copied().filter(|l| !self.closures.contains_key(l)).collect();
@@ -712,6 +730,41 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The variables that get another value while they hold a borrow.
+    fn replaced(&self, states: &BlockStates) -> BTreeSet<usize> {
+        let mut all = BTreeSet::new();
+
+        if self.nodes.iter().any(|n| matches!(&n.act, Act::Write(p) if p.path.is_empty() && self.locals[p.local].holds))
+        {
+            self.for_each_state(states, |i, state| match &self.nodes[i].act {
+                Act::Write(p) if p.path.is_empty() && !state.held(p.local).is_empty() => drop(all.insert(p.local)),
+                _ => {}
+            });
+        }
+
+        &all - &self.outside
+    }
+    /// After `last = other`, `last` has only the new borrow. But to Rust, a variable has one lifetime,
+    /// so what comes from `last` is a borrow of all that it ever holds.
+    fn states_for_rust(&mut self, replaced: &BTreeSet<usize>) -> BlockStates {
+        loop {
+            let states = self.states();
+            let mut ever = self.ever.clone();
+
+            self.for_each_state(&states, |i, state| {
+                if let Some(local) = starts_over(&self.nodes[i].act).filter(|l| replaced.contains(l)) {
+                    ever.entry(local).or_default().extend(state.held(local));
+                }
+            });
+
+            if ever == self.ever {
+                return states;
+            }
+
+            self.ever = ever;
+        }
+    }
+
     fn step(&self, i: usize, state: &mut State) {
         match &self.nodes[i].act {
             Act::Move(place) => {
@@ -805,6 +858,15 @@ impl<'a> Flow<'a> {
             | Act::ForRust { .. }
             | Act::Stored { .. } => {}
             Act::Wait(_) | Act::Leave(_) | Act::Return(_) | Act::Nothing => {}
+        }
+
+        if self.ever.is_empty() || matches!(self.nodes[i].act, Act::End(_)) {
+            return;
+        }
+
+        if let Some((&local, held)) = starts_over(&self.nodes[i].act).and_then(|l| self.ever.get_key_value(&l)) {
+            self.record_sources(state, local, held);
+            self.give(&mut state.holds, local, held);
         }
     }
 

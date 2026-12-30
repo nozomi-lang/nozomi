@@ -1,0 +1,2 @@
+15: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+20: error[borrow-conflict]: `zed.age` is still borrowed, so it can't be changed or moved here

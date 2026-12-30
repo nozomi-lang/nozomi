@@ -1,0 +1,21 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// To Rust, `best` has one lifetime, so the result is a borrow of `one` too.
+let second (one: &Person) (all: &Vector<Person>) : &Person =
+  let mut best = one
+  best = &all[1]
+  best
+
+let main () =
+  let all = [person "Ada" 36, person "Bob" 40]
+  let kept = second (person "Zed" 1) all
+  print kept.name
+
+  let mut zed = person "Zed" 1
+  let later = second zed all
+  zed.age += 1
+  print later.name

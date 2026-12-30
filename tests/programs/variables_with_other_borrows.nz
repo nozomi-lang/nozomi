@@ -1,0 +1,43 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// What comes from a variable can be a borrow of all that the variable ever had.
+let second (one: &Person) (all: &Vector<Person>) : &Person =
+  let mut best = one
+  print best.name
+  best = &all[1]
+  best
+
+let early (one: &Person) (all: &Vector<Person>) : &Person =
+  let mut best = one
+  if all.len > 1 then
+    best = &all[1]
+    return best
+  &all[0]
+
+let of_parameter (mut one: &Person) (all: &Vector<Person>) : &Person =
+  one = &all[1]
+  one
+
+let main () =
+  let zed = person "Zed" 1
+  let all = [person "Ada" 36, person "Bob" 40]
+  print "#{(second zed all).name} #{(early zed all).name} #{(of_parameter zed all).name}"
+
+  let other = fun (mut x: &Person) (y: &Person) ->
+    x = y
+    &x.name
+  let age = fun (mut x: &Person) ->
+    x = &zed
+    x.age
+  let one_of = fun (mut x: &Person) ->
+    if x.age > 37 then x = &zed
+    x
+  let outside = fun (mut x: &Person) ->
+    x = &zed
+    x
+  print "#{other &all[0] &all[1]} #{age &all[0]}"
+  print "#{(one_of &all[0]).name} #{(one_of &all[1]).name} #{(outside &all[0]).name}"
