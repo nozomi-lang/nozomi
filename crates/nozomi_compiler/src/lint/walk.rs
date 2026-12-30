@@ -184,9 +184,13 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
         for s in statements {
             let Stmt::Let { pat, value, .. } = s else { continue };
-            let is_main = matches!(&pat.kind, PatKind::Bind { name, .. } if name == "main");
+
+            if !matches!(&pat.kind, PatKind::Bind { name, .. } if name == "main") {
+                continue;
+            }
+
             let mut unused = self.out.warnings.iter_mut().filter(|w| w.code == "unused-variable");
-            let Some(w) = unused.find(|w| is_main && w.span == pat.span) else { continue };
+            let Some(w) = unused.find(|w| w.span == pat.span) else { continue };
             w.message = "nothing uses `main`: it is a value here, not the function that a program starts with".into();
 
             if statements.len() > 1 {

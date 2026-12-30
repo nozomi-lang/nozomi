@@ -11,7 +11,7 @@ pub(crate) use walk::{leaves, walk};
 use crate::ast::{File, Span, Type};
 use crate::check::CheckError;
 use crate::link::Sources;
-use nozomi_syntax::table::HashMap;
+use nozomi_syntax::table::{HashMap, HashSet};
 
 /// These fire on good code too, so only `nozomi lint --pedantic` shows them.
 pub const PEDANTIC: &[&str] = &["wildcard-match"];
@@ -53,7 +53,8 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
     }
 
     // The first one says more, if two are about the same place.
-    let unused: Vec<Span> = warnings.iter().filter(|w| w.code == "unused-variable").map(|w| w.span.clone()).collect();
+    let unused = warnings.iter().filter(|w| w.code == "unused-variable");
+    let unused: HashSet<Span> = unused.map(|w| w.span.clone()).collect();
     warnings.retain(|w| w.code != "unused-mut" || !unused.contains(&w.span));
     warnings.sort_by_key(|w| (w.span.start, w.span.end));
     // A generic function is lowered once for each type. Two crates on one line are two problems.

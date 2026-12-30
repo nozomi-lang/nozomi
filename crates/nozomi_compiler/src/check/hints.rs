@@ -476,9 +476,38 @@ impl Checker<'_> {
 
 /// The name closest to `name`, if one is a typo away.
 pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&'n str> {
+    // Most names have too many letters that the other one doesn't have. This sees it at once, and
+    // a big program has many names.
+    let letters = |text: &str| text.chars().fold(0u64, |all, c| all | 1 << (c as u32 % 64));
+    let own = letters(name);
+    let is_far = |other: &str| {
+        let other = letters(other);
+        (own & !other).count_ones().max((other & !own).count_ones()) > 2
+    };
+
     names
+        .filter(|other| !is_far(other))
         .map(|other| (distance(name, other), other))
         .filter(|(distance, _)| *distance <= 2 && distance * 2 <= name.len())
         .min()
         .map(|(_, other)| other)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{distance, nearest};
+
+    /// The names that are left out before their distance is known are far away.
+    #[test]
+    fn the_nearest_name_is_the_nearest_of_all() {
+        let words = ["len", "lne", "length", "count", "cuont", "cound", "größe", "grösse", "größer", "a", "ab", "日本"];
+        let parts = words.iter().flat_map(|a| words.iter().map(move |b| format!("{a}{b}")));
+        let names: Vec<String> = parts.chain(words.map(String::from)).collect();
+
+        for name in &names {
+            let others = || names.iter().filter(|n| *n != name).map(String::as_str);
+            let near = others().map(|n| (distance(name, n), n)).filter(|(far, _)| *far <= 2 && far * 2 <= name.len());
+            assert_eq!(nearest(name, others()), near.min().map(|(_, n)| n), "{name}");
+        }
+    }
 }

@@ -759,6 +759,14 @@ impl<'a> Checker<'a> {
 
         let mut fv = Vec::new();
         self.free_vars(t, &mut fv);
+        let mut params = Vec::new();
+        self.free_params(t, &mut params);
+
+        // `deferred` can have questions of the whole program.
+        if fv.is_empty() {
+            return Scheme { vars: fv, params, asks: Vec::new(), ty: t.clone() };
+        }
+
         let mut locked = Vec::new();
 
         for d in &self.deferred {
@@ -812,8 +820,6 @@ impl<'a> Checker<'a> {
 
         let vars: Vec<u32> =
             fv.into_iter().filter(|v| self.vars[*v as usize].kind == Kind::Any && !locked.contains(v)).collect();
-        let mut params = Vec::new();
-        self.free_params(t, &mut params);
         let asks = self.deferred.iter().filter_map(|d| match d {
             Deferred::Impl { ty, tr, .. } if tr.starts_with(ASKED) => {
                 let mut open = Vec::new();

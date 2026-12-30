@@ -359,7 +359,7 @@ impl<'a> Checker<'a> {
                             let at = self.enums[n].at;
                             (self.library.iter().any(|part| part.contains(&at)), at.abs_diff(span.start))
                         };
-                        cands.sort_by_key(|n| (far(n), n.clone()));
+                        cands.sort_by_cached_key(|n| (far(n), n.clone()));
                         let e = self.error(
                             "annotation-needed",
                             span,
