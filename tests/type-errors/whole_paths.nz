@@ -1,0 +1,5 @@
+type Line = Nozomi.Deque<u32>
+
+let main () =
+  let line = Nozomi.Deque.new
+  let read = Nozomi.Fs.read "a"

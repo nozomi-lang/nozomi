@@ -2425,6 +2425,21 @@ impl Linker {
         let own = self.modules[self.at].package;
         let module = self.own_modules.get(name).copied().filter(|m| self.modules[*m].package == own);
 
+        // Only `Rust.toml.from_str` works without a `use`.
+        let is_there = |module: &str| match name {
+            "Nozomi" => STD.iter().any(|s| s.0 == module),
+            "Crate" => self.own_modules.contains_key(module),
+            _ => false,
+        };
+
+        if let Some(last) = names.last().filter(|_| names.get(1).is_some_and(|m| is_there(m))) {
+            let upper = names.iter().rposition(|n| n.starts_with(char::is_uppercase)).filter(|at| *at > 0);
+            let (path, short) = upper.map_or((names, *last), |at| (&names[..=at], names[at]));
+            let help = format!("add `use {}`, and write `{short}` here", path.join("."));
+            self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+            return;
+        }
+
         let packages = self.packages(span);
         let uses = own.and_then(|own| packages.all.get(own)).is_some_and(|p| p.uses.iter().any(|(n, _)| n == name));
 

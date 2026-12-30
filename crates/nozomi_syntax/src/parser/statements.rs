@@ -271,8 +271,11 @@ impl Parser<'_> {
         let name = if self.kind() == K::Ident { self.bump_text() } else { "Name".into() };
         let path = names.first().map_or(String::new(), |n| n.path.join("."));
 
+        let short = path.rsplit('.').next().unwrap_or(&path);
+
         let help = match is_upper(&name) {
-            true => format!("give a type another one with `type {name} = {path}`"),
+            true if path.starts_with("Rust.") => format!("give a type another one with `type {name} = {path}`"),
+            true => format!("write `use {path}`, and give a type another one with `type {name} = {short}`"),
             false => "use it by its own name, or write the whole path where you need it".into(),
         };
         self.mistake(self.span_from(start), "a `use` can't give another name", &help, vec![]);

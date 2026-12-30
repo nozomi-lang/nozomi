@@ -284,6 +284,16 @@ fn the_error_of_files_is_found() {
 }
 
 #[test]
+fn a_whole_path_needs_a_use() {
+    let expected = [
+        "add `use Nozomi.Deque`, and write `Deque` here",
+        "add `use Nozomi.Deque`, and write `Deque` here",
+        "add `use Nozomi.Fs`, and write `Fs` here",
+    ];
+    assert_eq!(hints_for("type-errors/whole_paths.nz"), expected);
+}
+
+#[test]
 fn a_closure_that_lends_can_be_a_function() {
     let expected = [
         "copy what it borrows with `.map .clone`, or make `find` a function with a borrow as its result: a `fun` can't lend",
