@@ -196,7 +196,7 @@ A few things are written differently for all crates:
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
-| tokio 1.55.1 | `tokio.spawn` and `timeout` with a function of yours | [Use `Task.scope` and `within`](#tokio) |
+| tokio 1.55.1 | `tokio.spawn` with a function of yours | [Use `Task.scope`](#tokio) |
 | tracing 0.1.45 | The macros `info!`, `warn!` and the others | [Put them into a crate of your own](#tracing) |
 
 ### hyper
@@ -288,7 +288,7 @@ let main () =
 
 ### tokio
 
-Its channels, locks, files and network work as they are. What starts or stops a function of yours
+Its channels, locks, files, network and `timeout` work as they are. What starts a function of yours
 is in the language:
 
 ```fsharp
@@ -307,8 +307,8 @@ let async main () =
   print "#{await receiver.recv:?}"
 ```
 
-In place of `timeout`, write `within (secs 5) (load url)`. The function has to give a Result, so that
-it can say that it was stopped.
+In place of `timeout`, you can also write `within (secs 5) (load url)`. The function has to give a
+Result, so that it can say that it was stopped.
 
 ### tracing
 
