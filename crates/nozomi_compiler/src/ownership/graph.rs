@@ -2105,7 +2105,10 @@ impl Builder<'_> {
         let inline = self.inline.take();
         let lasting = std::mem::take(&mut self.lasting);
         let is_async = std::mem::replace(&mut self.is_async, once);
+        let around = self.origins.len();
         let origins = self.body(params, body);
+        // Those of the function itself stay: a closure numbers its parameters anew.
+        self.origins.truncate(around);
         let locals = first..self.locals.len();
         self.is_async = is_async;
         let inner = std::mem::replace(&mut self.nodes, nodes);

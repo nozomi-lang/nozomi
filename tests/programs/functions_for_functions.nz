@@ -82,6 +82,14 @@ let given_to_funs () =
   let taken = fun (use_up: String -> usize) -> use_up words[0].clone
   print (taken fun word -> word.len)
 
+/// The function around has parameters of its own.
+let given_inside (first: &String) (second: &String) : &String =
+  let both = fun (size: &String -> usize) ->
+    let own = "own"
+    size second + size own
+  print (both fun word -> word.len)
+  first
+
 let async main () =
   let tree = Tree { value: 1, children: [leaf 2, Tree { value: 3, children: [leaf 4] }] }
   print (sum_below tree 1 (fun n -> n * 10))
@@ -108,3 +116,4 @@ let async main () =
   print "#{changes.map (fun change -> apply (fun x -> change x) 5):?}"
   print (all [dyn &Side { length: 2 }, dyn &Side { length: 3 }] (_ * 5))
   given_to_funs
+  print (given_inside "first" "second")
