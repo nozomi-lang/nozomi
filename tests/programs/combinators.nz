@@ -1,4 +1,4 @@
-//! The chain steps and consumers added for issue 548.
+//! `scan`, `flatten`, `chain`, `inspect`, `reduce` and `unzip`.
 
 struct Item deriving Debug
   name: String
@@ -7,23 +7,21 @@ struct Item deriving Debug
 let main () =
   let xs: Vector<i32> = [1, 2, 3, 4]
 
-  // scan: the running total of a state that the function changes.
-  let totals = xs.scan 0i32 fun acc x ->
-    acc += x
-    Some acc
+  // scan: the function gives the next state, and what comes out.
+  let totals = xs.scan 0 (fun sum x -> (sum + x, sum + x))
   print "#{totals:?}"
 
-  // scan can stop when it gives None.
-  let stopped = xs.scan 0i32 fun acc x ->
-    if x == 3 then None
-    else
-      acc += x
-      Some acc
-  print "#{stopped:?}"
+  // With `filter_map` or `take_while` behind it, it leaves some out, or stops.
+  let some = xs.scan 0 (fun sum x -> (sum + x, if x == 3 then None else Some (sum + x)))
+  print "#{some.filter_map (fun x -> x):?} #{totals.take_while (_ < 7):?}"
 
-  // A function with a type written takes the state as a `&mut`.
-  let sum_step (acc: &mut i32) (x: i32) = Some (acc + x)
-  print "#{xs.scan 0i32 (fun acc x -> sum_step &mut acc x):?}"
+  // The state can be a borrow, or start empty.
+  let names = ["bb".clone, "a".clone, "ccc".clone]
+  print "#{names.scan "" (fun last name -> (name, last)):?}"
+  print "#{names.scan None (fun last name -> (Some name, last)):?}"
+  print "#{names.scan [] (fun seen name -> (seen.pushed name, name.len)):?}"
+  let step (n: i32) (x: i32) = (n + x, n * x)
+  print "#{xs.scan 1 step:?}"
 
   // flatten: Vectors of Vectors and Vectors of Options.
   let rows: Vector<Vector<i32>> = [[1, 2], [], [3]]
@@ -36,7 +34,7 @@ let main () =
   print "#{xs.chain more:?}"
   print "#{xs.chain (0i32..3):?}"
   let kept: Vector<i32> = []
-  print "#{xs.chain kept:?} #{kept.chain xs:?}"
+  print "#{xs.chain kept:?} #{kept.chain xs:?} #{xs.chain []:?}"
 
   // inspect: runs on each item as it passes, and gives the item on.
   let mut seen: Vector<i32> = []
@@ -66,7 +64,7 @@ let main () =
     n
   let a (n: i32) = note "a" n
   let b (n: i32) = note "b" n
-  let first_two = xs.map a |> .scan 0i32 (fun s n -> Some (b (s + n))) |> .take 2
+  let first_two = xs.map a |> .scan 0 (fun s n -> (s + n, b (s + n))) |> .take 2
   print "#{first_two:?}"
 
   let first_three = xs.map a |> .chain (more.map a) |> .inspect (fun n ->
@@ -80,17 +78,17 @@ let main () =
   // Borrows from a Vector that stays.
   let items = [Item { name: "aa".clone, n: 1 }, Item { name: "b".clone, n: 2 }]
   print (items.chain items |> .map .name.clone |> .count)
-  let totals2 = items.scan 0u32 (fun acc it -> Some (acc + it.n))
+  let totals2 = items.scan 0 (fun acc it -> (acc + it.n, acc + it.n))
   print "#{totals2:?}"
   let (firsts, seconds) = items.map (fun it -> (it.name.clone, it.n)) |> .unzip
   print "#{firsts:?} #{seconds:?}"
-  let names = items.map (fun it -> (&it.name, it.n)) |> .unzip
-  print "#{names:?}"
+  let halves = items.map (fun it -> (&it.name, it.n)) |> .unzip
+  print "#{halves:?}"
 
   // A range has the same steps.
   let far: Range<u64> = 0..1000000000000
   print "#{far.chain (far.take 1) |> .take 2:?}"
-  print "#{far.scan 0u64 (fun s n -> Some (s + n)) |> .first:?}"
+  print "#{far.scan 0 (fun s n -> (s + n, s + n)) |> .first:?}"
 
   // A Vector that is moved gives its items away without copies.
   let words: Vector<String> = ["a".clone, "b".clone]
@@ -109,3 +107,16 @@ let main () =
     w.len > 0
   )
   print "#{remaining:?} #{watched:?}"
+
+  // A function that ends in a step gives its own items away.
+  print "#{noted_words [ "f".clone, "g".clone ]:?}"
+
+  // A loop over such a chain can stop, and return.
+  print "#{first_over 5 xs more:?} #{first_over 100 xs []:?}"
+
+let noted_words (words: Vector<String>) : Vector<String> = words.inspect (fun w -> print w)
+
+let first_over (limit: i32) (xs: &Vector<i32>) (ys: &Vector<i32>) : i32? =
+  for sum in xs.chain ys |> .scan 0 (fun sum x -> (sum + x, sum + x)) |> .inspect (fun sum -> print "at #{sum}")
+    if sum > limit then return Some sum
+  None

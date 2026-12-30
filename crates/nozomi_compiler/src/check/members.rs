@@ -346,9 +346,7 @@ impl<'a> Checker<'a> {
         let sig = if key == "Vector" && name == "flatten" {
             let is_option =
                 matches!(rt, Ty::Con(_, args) if matches!(self.resolve(&args[0]), Ty::Con(n, _) if n == "Option"));
-            Some(if is_option { "Vector<Option<U>> -> Vector<U>" } else { "Vector<Vector<U>> -> Vector<U>" })
-        } else if key == "Vector" && name == "unzip" {
-            Some("Vector<(A, B)> -> (Vector<A>, Vector<B>)")
+            Some(if is_option { "Vector<U?> -> Vector<U>" } else { "Vector<Vector<U>> -> Vector<U>" })
         } else {
             builtin_method(key, name).or_else(|| self.core_method(key, name, span))
         };
@@ -1139,12 +1137,13 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Vector", "take_while" | "skip_while") => "Vector<T> -> (T -> bool) -> Vector<T>",
         ("Vector", "filter_map") => "Vector<T> -> (T -> U?) -> Vector<U>",
         ("Vector", "flat_map") => "Vector<T> -> (T -> Vector<U>) -> Vector<U>",
-        ("Vector", "flatten") => "Vector<T> -> Vector<U>",
+        // For Options it is another one: see `known_method`.
+        ("Vector", "flatten") => "Vector<Vector<U>> -> Vector<U>",
         ("Vector", "chain") => "Vector<T> -> Vector<T> -> Vector<T>",
-        ("Vector", "inspect") => "Vector<T> -> (&T -> ()) -> Vector<T>",
-        ("Vector", "scan") => "Vector<T> -> A -> (&mut A -> &T -> B?) -> Vector<B>",
+        ("Vector", "inspect") => "Vector<T> -> (T -> ()) -> Vector<T>",
+        ("Vector", "scan") => "Vector<T> -> A -> (A -> T -> (A, U)) -> Vector<U>",
         ("Vector", "reduce") => "Vector<T> -> (T -> T -> T) -> T?",
-        ("Vector", "unzip") => "Vector<T> -> (Vector<U>, Vector<V>)",
+        ("Vector", "unzip") => "Vector<(A, B)> -> (Vector<A>, Vector<B>)",
         ("Vector", "chunks" | "windows") => "Vector<T> -> usize -> Vector<Vector<T>>",
         ("Vector", "chunk_by") => "Vector<T> -> (T -> T -> bool) -> Vector<Vector<T>>",
         ("MutPtr", "read") => "MutPtr<T> -> T",

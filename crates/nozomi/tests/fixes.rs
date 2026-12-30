@@ -353,10 +353,14 @@ fn a_method_of_another_language_gives_a_hint() {
         "it is called `last_mut`",
         "change an item in its place: `xs[i] += 1`, or `let x = &mut xs[i]`",
         "leave out `.to_vector`",
-        "write `match x with`, and an arm such as `| Some n when n > 3 -> …`",
         "write `x.map f |> .unwrap_or false`",
         "`checked_add`, `checked_sub` and `checked_mul` give an Option, which is `None` if the number doesn't fit",
         "did you mean `partition`?",
+        "it is called `flatten`",
+        "it is called `inspect`",
+        "it is called `chain`",
+        "it is called `scan`",
+        "`reduce` starts with the first item. With a start of your own, it is `xs.fold start f`",
     ];
     assert_eq!(hints, expected, "{err}");
 }

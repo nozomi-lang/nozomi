@@ -1,0 +1,6 @@
+/// The items of `chain` are all borrows, or all values: no copy is made without a `.clone`.
+let main () =
+  let words = ["bb".clone, "a".clone]
+  print "#{words.chain ["c".clone]:?}"
+  print "#{["c".clone].chain words:?}"
+  print "#{(words.map .clone).chain ["c".clone]:?}"

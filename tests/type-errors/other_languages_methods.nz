@@ -31,3 +31,8 @@ let main () =
   print (xs.first).is_some_and
   print n.overflowing_add
   print xs.partitoin
+  print xs.flat
+  print xs.tap
+  print xs.concat
+  print xs.scanl
+  _ = xs.reduce 0 (+)

@@ -7,3 +7,10 @@ let main () =
   print "#{count} #{last}"
   print (words.fold "" (fun all word -> "#{all}#{word}"))
   print (words.fold "" (fun _ _ -> "none"))
+
+  // The same for the state of a `scan`, and what comes out of it.
+  print "#{words.scan "" (fun last word -> (word, last)):?}"
+  print "#{words.scan "" (fun all word -> ("#{all}#{word}", all.len)):?}"
+  let pair = fun (last: &String) (word: &String) -> (word, last)
+  print "#{words.scan "" pair:?}"
+  print "#{words.scan 0usize (fun size word -> (size + word.len, word)):?}"

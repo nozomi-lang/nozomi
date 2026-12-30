@@ -1,0 +1,5 @@
+/// What `scan` and `reduce` hand on is always a value, or always a borrow.
+let main () =
+  let words = ["bb".clone, "a".clone]
+  print "#{words.scan "".clone (fun last word -> (word, last)):?}"
+  print "#{words.reduce (fun a b -> "#{a}#{b}"):?}"

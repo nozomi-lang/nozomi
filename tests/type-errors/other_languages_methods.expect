@@ -27,3 +27,8 @@ error[type-mismatch]: a `Vector<u32>` has no field or method `to_vector`
 error[type-mismatch]: a `u32?` has no field or method `is_some_and`
 error[type-mismatch]: a `u32` has no field or method `overflowing_add`
 error[type-mismatch]: a `Vector<u32>` has no field or method `partitoin`
+error[type-mismatch]: a `Vector<u32>` has no field or method `flat`
+error[type-mismatch]: a `Vector<u32>` has no field or method `tap`
+error[type-mismatch]: a `Vector<u32>` has no field or method `concat`
+error[type-mismatch]: a `Vector<u32>` has no field or method `scanl`
+error[type-mismatch]: this takes 1 argument, but 2 were given

@@ -510,6 +510,16 @@ impl<'a> Value<'a> {
     pub fn tuple(items: Vec<Value<'a>>) -> Self {
         Value::Tuple(Rc::new(RefCell::new(items)))
     }
+    /// The parts of a pair.
+    pub fn pair(&self) -> Option<(Value<'a>, Value<'a>)> {
+        match self {
+            Value::Tuple(t) => match &t.borrow()[..] {
+                [a, b] => Some((a.clone(), b.clone())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     pub fn variant(name: &str, fields: Vec<Value<'a>>) -> Self {
         Value::Variant(Rc::new(VariantVal {
             ty: None,

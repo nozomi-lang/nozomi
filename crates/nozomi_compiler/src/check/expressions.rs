@@ -188,6 +188,10 @@ impl<'a> Checker<'a> {
 
                 self.offer_borrow_of_call(&ft, args, span);
 
+                if let (ExprKind::Field(_, name), [_, _]) = (&f.kind, args.as_slice()) {
+                    self.offer_fold(name, span);
+                }
+
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend" | "chain") {
                         self.takes_chain(&given.value);
@@ -1463,6 +1467,17 @@ impl<'a> Checker<'a> {
                 error.help = Some("the `&*` is only for what touches it: write `&*(…)` around a call".into());
                 error.fix = Fix::around(Applies::Maybe, called.span.start..last.value.span.end);
                 return;
+            }
+        }
+    }
+
+    /// `xs.reduce f 0`, as some languages write it.
+    fn offer_fold(&mut self, name: &str, span: &Span) {
+        if let Some(e) = self.errors.last_mut().filter(|e| name == "reduce" && e.span == *span) {
+            if e.message.starts_with("this takes 1 argument") {
+                e.help = Some(
+                    "`reduce` starts with the first item. With a start of your own, it is `xs.fold start f`".into(),
+                );
             }
         }
     }

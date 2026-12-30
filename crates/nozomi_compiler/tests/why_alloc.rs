@@ -131,6 +131,7 @@ const GETS: &[&str] = &[
     "\n  let bag = Bag { names: [] }\n  let copy = bag.copied\n  copy.len + (labels copy.len).len + [n].len",
     "\n  let empty: Vector<usize> = Vector.with_capacity n\n  empty.len",
     "text.parse.unwrap_or_else (fun problem -> problem.len)",
+    "\n  let (all, twice) = xs.map (fun x -> (x, x * 2)) |> .unzip\n  all.len + twice[0]",
     // One block grows, as in a loop.
     "\n  let all: Vector<usize> = [n].pushed 1\n  all.len",
     "\n  let ages: Map<usize, usize> = Map.new.inserted n 1\n  ages.len",
@@ -159,6 +160,10 @@ const GETS_NONE: &[&str] = &[
     "xs[1..3].len",
     "xs.sum",
     "xs.iter.map (_ * 2) |> .max |> .unwrap_or 0",
+    "xs.chain xs |> .inspect (fun x -> assert x < 100) |> .scan 0 (fun sum x -> (sum + x, sum)) |> .sum",
+    "names.chain names |> .reduce (fun a b -> if b.len > a.len then b else a) |> .map .len |> .unwrap_or 0",
+    "xs.map (fun x -> if x > 1 then Some x else None) |> .flatten |> .count",
+    "xs.map (fun _ -> xs) |> .flatten |> .sum",
     "if xs.contains 3 then 1 else 0",
     "names[0].len",
     "names.iter.filter (_.len > 3) |> .count",

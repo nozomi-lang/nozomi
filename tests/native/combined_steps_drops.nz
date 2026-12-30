@@ -1,0 +1,61 @@
+//! When `scan`, `chain`, `flatten`, `reduce` and `unzip` drop their items, and that a chain asks
+//! nothing twice that has ended.
+
+struct Loud
+  n: i32
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.n}"
+
+struct Walk
+  n: i32
+
+impl Walk
+  let next &mut self : Loud? =
+    self.n += 1
+    print "next #{self.n}"
+    if self.n % 3 == 0 then None else Some (Loud { n: self.n })
+
+let loud (n: i32) = Loud { n }
+
+let three (n: i32) = [loud n, loud (n + 1), loud (n + 2)]
+
+let first_even (n: i32) : i32 =
+  for x in (three n).chain (three 10) |> .inspect (fun x -> print "see #{x.n}")
+    if x.n % 2 == 0 then return x.n
+  0
+
+let main () =
+  print "an iterator that ended"
+  let all = (Walk { n: 0 }).chain (three 7) |> .collect
+  print "#{all.map .n:?}"
+  print "early ends"
+  let one = (three 20).chain (three 30) |> .first
+  print "#{one.unwrap.n}"
+  let few = (three 20).chain (three 30) |> .take_while (fun x -> x.n < 21)
+  print "#{few.len}"
+  let two = [three 40, three 50].flatten |> .take 2 |> .collect
+  print "#{two.len}"
+  print "return"
+  print "#{first_even 1}"
+  print "reduce"
+  let last = (three 60).reduce (fun a b -> if a.n > b.n then a else b)
+  print "#{last.map .n:?}"
+  print "scan"
+  let made = (three 70).scan (loud 100) (fun last x -> (x, last)) |> .collect
+  print "#{made.map .n:?}"
+  for x in (three 80).scan (loud 200) (fun last x -> (x, last)) |> .take 2
+    print "at #{x.n}"
+  print "unzip"
+  let (a, b) = [(loud 1, loud 2), (loud 3, loud 4)].unzip
+  print "#{a.map .n:?} #{b.map .n:?}"
+  let kept = [(loud 5, loud 6)]
+  if true then
+    let (c, d) = kept.unzip
+    print "#{c[0].n} #{d[0].n}"
+  print "options"
+  let big = (Some (loud 7)).filter (fun x -> x.n > 9)
+  print "#{big.is_none}"
+  let nothing: i32? = None
+  let both = (Some (loud 8)).zip nothing
+  print "#{both.is_none}"

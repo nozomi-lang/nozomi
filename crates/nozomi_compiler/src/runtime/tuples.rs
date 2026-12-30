@@ -38,3 +38,9 @@ last_first! {
     Tuple11: A p0 B p1 C p2 D p3 E p4 F p5 G p6 H p7 I p8 J p9 K p10, K p10 J p9 I p8 H p7 G p6 F p5 E p4 D p3 C p2 B p1 A p0;
     Tuple12: A p0 B p1 C p2 D p3 E p4 F p5 G p6 H p7 I p8 J p9 K p10 L p11, L p11 K p10 J p9 I p8 H p7 G p6 F p5 E p4 D p3 C p2 B p1 A p0;
 }
+impl<A, B> Pair for Tuple2<A, B> {
+    type First = A;
+    type Second = B;
+    #[inline(always)]
+    fn parts(self) -> (A, B) { (self.p0, self.p1) }
+}

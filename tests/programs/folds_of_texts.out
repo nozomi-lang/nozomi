@@ -3,3 +3,7 @@ Some "a"
 3 ccc
 bbaccc
 none
+["", "bb", "a"]
+[0, 2, 3]
+["", "bb", "a"]
+["bb", "a", "ccc"]

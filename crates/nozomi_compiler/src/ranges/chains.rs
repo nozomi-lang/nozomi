@@ -114,7 +114,12 @@ impl Chains<'_> {
                 (lo <= hi).then(|| Items(Box::new(Number((lo, hi))), hi - lo + 1))
             }
             Kind::Std(
-                "items.range" | "items.collect" | "items.copied" | "steps.filter_copied" | "steps.reversed",
+                "items.range"
+                | "items.collect"
+                | "items.copied"
+                | "steps.filter_copied"
+                | "steps.inspect_copied"
+                | "steps.reversed",
                 xs,
             ) => self.bound(&mut xs[0]),
             Kind::Std("steps.zip" | "steps.zip_in_turn", xs) => {

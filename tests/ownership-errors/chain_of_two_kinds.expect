@@ -1,0 +1,2 @@
+4: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here
+5: error[move-out-of-borrow]: this holds borrowed values, but owned ones are needed here

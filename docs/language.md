@@ -596,6 +596,9 @@ cook
   The function `same` gets two neighbours and says whether they stay together. After a step
   of a chain, `chunk_by` gives lists of their own, as `chunks` does.
 
+- `xs.chain ys` needs the same kind of items on both sides, all lent or all given. For a mix,
+  copy one side: `(names.map .clone).chain new_names`.
+
 There is one exception, for Maps: in `counts[word] += 1` and `groups[word].push x`, a key
 that is lent is copied if it is new.
 
@@ -629,6 +632,38 @@ let main () =
 `rest` is a `&Vector<i64>`, as `&xs[1..]` is, so nothing is copied, and `rest.clone` makes a
 Vector of its own. A list pattern has one `..` at most. `match move xs` and `match &mut xs`
 can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`.
+
+### A chain with a state
+
+`fold` and `reduce` make one value of all items, and `reduce` starts with the first of them, so
+it gives an Option. `scan` gives an item for each item: its function gets the state and the
+item, and gives the next state and the new item. Like the other steps, it makes no Vector:
+
+```fsharp
+let main () =
+  let paid = [30i64, 20, 45]
+  let sums = paid.scan 0 (fun sum x -> (sum + x, sum + x)) |> .collect
+  print "#{sums:?} #{paid.reduce i64.max:?}"
+
+  let more = [5i64]
+  for x in paid.chain more |> .inspect (fun x -> print "next: #{x}") |> .take_while (fun x -> x > 10)
+    print "got #{x}"
+
+  let (names, ages) = [("Ann", 31u32), ("Bo", 27)].unzip
+  print "#{names:?} #{ages:?}"
+```
+
+```text
+[30, 50, 95] Some 45
+next: 30
+got 30
+next: 20
+got 20
+next: 45
+got 45
+next: 5
+["Ann", "Bo"] [31, 27]
+```
 
 ### Giving a collection back
 
@@ -1421,7 +1456,7 @@ value is marked with `!`, which isn't part of its name.
 | Type | What it has |
 | --- | --- |
 | `String` | `String.from_utf8 bytes` (an Option), `len` (bytes), `is_empty`, `trim`, `trim_start`, `trim_end`, `trim_where f` (characters at both ends that pass), `lower`, `upper`, `chars`, `bytes`, `words`, `lines`, `split sep`, `split_where f` (at the characters that pass), `split_once sep`, `rsplit_once sep`, `contains s`, `find s` (a place), `find_from place s`, `rfind s` (the last place), `get (0..place)`, `starts_with s`, `ends_with s`, `eq_ignore_case s` (letters from A to Z in either case), `strip_prefix s`, `strip_suffix s`, `replace old new`, `repeat n`, `parse`, `parse_base 16`, `push c`!, `push_str s`!, `pop`!, `insert byte_place c`!, `remove byte_place`! (returns the character), `clear`!. Insert accepts the end of the text; remove requires a character there. Both require a UTF-8 character boundary. `String.with_capacity n` has memory for so many bytes. The `sep` or `s` that a method looks for can be a `char` too: `vowels.contains c`. A written one is a text, as in `text.split ","` |
-| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `last_mut`! (an Option of the item, to change it), `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap_remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `pushed x` and `replaced i x` (they [give it back](#giving-a-collection-back)), `sort`!, `sort_by key`!, `sort_with order`!, `par_sort`!, `par_sort_by key`!, `par_sort_with order`!, `reverse`!, `sorted`, `is_sorted`, `binary_search x` (the place of `x` in an ordered Vector, or where it belongs), `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `flatten` (on a Vector of Vectors or of Options), `chain other`, `inspect f`, `scan start f` (the running state), `fold start f`, `reduce f` (with the first item as the start, as an Option), `unzip` (pairs into two Vectors), `any f`, `all f`, `find f`, `position f`, `sum`, `product`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `chunk_by same`, `step_by n`, `lazy`, `partition f`, `group_by key`, `to_set`, `join sep`, and for a Vector of Results `all_ok` (their values, or the first error) and of Options `all_some` (their values, or `None`) |
+| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `last_mut`! (an Option of the item, to change it), `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap_remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `pushed x` and `replaced i x` (they [give it back](#giving-a-collection-back)), `sort`!, `sort_by key`!, `sort_with order`!, `par_sort`!, `par_sort_by key`!, `par_sort_with order`!, `reverse`!, `sorted`, `is_sorted`, `binary_search x` (the place of `x` in an ordered Vector, or where it belongs), `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `flatten` (on a Vector of Vectors or of Options), `chain other`, `inspect f`, `scan start f` ([a state that goes along](#a-chain-with-a-state)), `fold start f`, `reduce f` (with the first item as the start, as an Option), `unzip` (pairs into two Vectors), `any f`, `all f`, `find f`, `position f`, `sum`, `product`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `chunk_by same`, `step_by n`, `lazy`, `partition f`, `group_by key`, `to_set`, `join sep`, and for a Vector of Results `all_ok` (their values, or the first error) and of Options `all_some` (their values, or `None`) |
 | `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!, and `inserted k v`, `removed k` and `updated k f`, which [give it back](#giving-a-collection-back). It keeps the order in which things were added, and `==` ignores it. A key needs `Eq` and `Hash`, so an own type derives them |
 | `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, `inserted`, `removed` and `updated`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
 | `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `inserted x` and `removed x` (they [give it back](#giving-a-collection-back)), `union s`, `intersection s`, `difference s`, `is_subset s`, `to_vector`, and `==` in any order |

@@ -811,6 +811,9 @@ unsafe impl<I: Iterator + Rounds> Rounds for Take<I> { fn rounds(&self) -> usize
 unsafe impl<I: Iterator + Rounds> Rounds for Skip<I> { fn rounds(&self) -> usize { self.size_hint().0 } }
 unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for Zip<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
 unsafe impl<A: Iterator + Rounds, B: Iterator + Rounds> Rounds for InTurn<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<A: Iterator + Rounds, B: Iterator<Item = A::Item> + Rounds> Rounds for Chain<A, B> { fn rounds(&self) -> usize { self.size_hint().0 } }
+unsafe impl<I: Iterator + Rounds, F> Rounds for Inspect<I, F> where Self: Iterator { fn rounds(&self) -> usize { self.0.rounds() } }
+unsafe impl<I: Iterator + Rounds, A, F> Rounds for Scan<I, A, F> where Self: Iterator { fn rounds(&self) -> usize { self.0.rounds() } }
 unsafe impl<T> Rounds for ChunksOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
 unsafe impl<T> Rounds for WindowsOf<'_, T> { fn rounds(&self) -> usize { self.size_hint().0 } }
 /// A Vector that a loop pushes one item to in each round. It gets the memory for all rounds
@@ -1814,7 +1817,7 @@ pub fn items_last<T>(mut it: impl DoubleEndedIterator<Item = T>) -> Option<T> { 
 pub fn items_get<T>(mut it: impl Iterator<Item = T>, i: usize) -> Option<T> { it.nth(i) }
 // The steps of a chain. They do nothing until something asks for an item. Their
 // types have a name, so Rust knows that dropping one doesn't use what it borrows.
-use std::iter::{Copied, Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, StepBy, Take, Zip};
+use std::iter::{Chain, Copied, Enumerate, Filter, FilterMap, FlatMap, Map as Mapped, Skip, StepBy, Take, Zip};
 pub fn steps_map<I: Iterator, U, F: FnMut(I::Item) -> U>(it: I, f: F) -> Mapped<I, F> { it.map(f) }
 pub fn steps_filter<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> Filter<I, F> { it.filter(f) }
 pub fn steps_filter_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> FilterCopied<I, F> { FilterCopied(it, f) }
@@ -1845,8 +1848,8 @@ pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) ->
 pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
 pub fn steps_inspect<I: Iterator, F: FnMut(&I::Item) -> ()>(it: I, f: F) -> Inspect<I, ByBorrow<F>> { Inspect(it, ByBorrow(f)) }
 pub fn steps_inspect_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> ()>(it: I, f: F) -> Inspect<I, ByCopy<F>> { Inspect(it, ByCopy(f)) }
-pub fn steps_scan<I: Iterator, A, U, F: FnMut(&mut A, I::Item) -> Option<U>>(it: I, state: A, f: F) -> Scan<I, A, F> { Scan(it, state, f) }
-pub fn steps_chain<A: Iterator, B: IntoIterator<Item = A::Item>>(a: A, b: B) -> std::iter::Chain<A, B::IntoIter> { a.chain(b) }
+pub fn steps_scan<I: Iterator, A, P: Pair<First = A>, F: FnMut(A, I::Item) -> P>(it: I, start: A, f: F) -> Scan<I, A, F> { Scan(it, Some(start), f) }
+pub fn steps_chain<A: Iterator, B: Iterator<Item = A::Item>>(a: A, b: B) -> Chain<A, B> { a.chain(b) }
 fn group_size(name: &str, size: usize, at: &str) -> usize {
     if size == 0 { trap(&format!("`{name}` needs at least 1 item in a group"), at) }
     size
@@ -1903,7 +1906,8 @@ impl<T: Copy, R, F: FnMut(T) -> R> Look<T, R> for ByCopy<F> {
     #[inline(always)]
     fn at(&mut self, x: &T) -> R { (self.0)(*x) }
 }
-/// Calls a function on each item and gives the item on.
+/// Shows each item to a function as it passes.
+#[derive(Clone)]
 pub struct Inspect<I, F>(I, F);
 impl<I: Iterator, F: Look<I::Item, ()>> Iterator for Inspect<I, F> {
     type Item = I::Item;
@@ -1913,19 +1917,44 @@ impl<I: Iterator, F: Look<I::Item, ()>> Iterator for Inspect<I, F> {
         self.1.at(&x);
         Some(x)
     }
-}
-/// Keeps a running state with a function that gives the next value.
-pub struct Scan<I, A, F>(I, A, F);
-impl<I: Iterator, A, U, F: FnMut(&mut A, I::Item) -> Option<U>> Iterator for Scan<I, A, F> {
-    type Item = U;
     #[inline]
-    fn next(&mut self) -> Option<U> {
-        while let Some(x) = self.0.next() {
-            if let Some(u) = (self.2)(&mut self.1, x) {
-                return Some(u);
-            }
-        }
-        None
+    fn size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+    #[inline]
+    fn fold<A, G: FnMut(A, I::Item) -> A>(mut self, start: A, mut add: G) -> A {
+        self.0.fold(start, |all, x| { self.1.at(&x); add(all, x) })
+    }
+}
+/// Two values. `Tuple2` is the other kind of pair.
+pub trait Pair { type First; type Second; fn parts(self) -> (Self::First, Self::Second); }
+impl<A, B> Pair for (A, B) {
+    type First = A;
+    type Second = B;
+    #[inline(always)]
+    fn parts(self) -> (A, B) { self }
+}
+/// With the state after the last item. It is only `None` while the function has it.
+#[derive(Clone)]
+pub struct Scan<I, A, F>(I, Option<A>, F);
+impl<I: Iterator, A, P: Pair<First = A>, F: FnMut(A, I::Item) -> P> Iterator for Scan<I, A, F> {
+    type Item = P::Second;
+    #[inline]
+    fn next(&mut self) -> Option<P::Second> {
+        let x = self.0.next()?;
+        let (state, made) = (self.2)(self.1.take()?, x).parts();
+        self.1 = Some(state);
+        Some(made)
+    }
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+    #[inline]
+    fn fold<B, G: FnMut(B, P::Second) -> B>(self, start: B, mut add: G) -> B {
+        let Scan(items, state, mut f) = self;
+        let Some(state) = state else { return start };
+        let next = |(all, state): (B, A), x| {
+            let (state, made) = f(state, x).parts();
+            (add(all, made), state)
+        };
+        items.fold((start, state), next).0
     }
 }
 /// Without the items when one didn't pass the test.
@@ -2170,15 +2199,35 @@ pub fn items_reduce<T>(mut it: impl Iterator<Item = T>, mut f: impl FnMut(T, T) 
     let first = it.next()?;
     Some(it.fold(first, |a, x| f(a, x)))
 }
-pub fn items_unzip<A, B>(it: impl Iterator<Item = (A, B)>) -> (Vector<A>, Vector<B>) {
-    let mut first: Vector<A> = Vector::default();
-    let mut second: Vector<B> = Vector::default();
+pub fn items_unzip<P: Pair>(it: impl Iterator<Item = P>) -> (Vector<P::First>, Vector<P::Second>) {
+    let count = it.size_hint().0;
+    let (mut first, mut second) = (super::vector_with_capacity(count), super::vector_with_capacity(count));
 
-    for (a, b) in it {
+    it.for_each(|pair| {
+        let (a, b) = pair.parts();
         super::vector_push(&mut first, a);
         super::vector_push(&mut second, b);
-    }
+    });
 
+    (first, second)
+}
+/// The same for steps that say how many items they give.
+pub fn items_unzip_counted<P: Pair>(it: impl Iterator<Item = P> + Rounds) -> (Vector<P::First>, Vector<P::Second>) {
+    let count = it.rounds();
+    let mut first: Vector<P::First> = super::vector_with_capacity(count);
+    let mut second: Vector<P::Second> = super::vector_with_capacity(count);
+    let (to_first, to_second) = (first.f_block.f_start.as_ptr(), second.f_block.f_start.as_ptr());
+
+    let count = it.fold(0, |i, pair| {
+        let (a, b) = pair.parts();
+        // SAFETY: both have room for all rounds.
+        unsafe {
+            to_first.add(i).write(a);
+            to_second.add(i).write(b);
+        }
+        i + 1
+    });
+    (first.f_count, second.f_count) = (count, count);
     (first, second)
 }
 pub fn items_all_ok<T, E>(it: impl Iterator<Item = Result<T, E>>) -> Result<Vector<T>, E> {

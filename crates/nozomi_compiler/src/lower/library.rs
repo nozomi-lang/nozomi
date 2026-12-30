@@ -713,103 +713,45 @@ impl<'a> Lowerer<'a> {
                 let all = self.held_result(&a(0), &[elem.clone()], &ty);
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem], bx(all.clone()))));
 
-                match all {
-                    Ty::Vector(u) => step("steps.flat_map", vec![items, f], *u, span),
-                    // The items of a Vector that stays are copied or borrowed, as `items` does.
-                    Ty::Ref(list) => {
-                        let Ty::Vector(u) = *list else { return self.no_std(name, span) };
-                        let copy = self.is_copy(&u);
-                        let u = if copy { *u } else { u.by_ref() };
-                        step(
-                            if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" },
-                            vec![items, f],
-                            u,
-                            span,
-                        )
-                    }
-                    _ => self.no_std(name, span),
-                }
+                self.all_items(vec![items, f], all, name, span)
             }
             "flatten" => {
-                let item = self.fresh("arg");
-                let local = ex(Kind::Local(item.clone()), elem.clone(), span);
+                // `flat_map` or `filter_map` with a function that gives back what it gets.
+                let arg = self.fresh("arg");
+                let given = ex(Kind::Local(arg.clone()), elem.clone(), span);
+                let (all, is_lent) = (elem.strip().clone(), matches!(elem, Ty::Ref(_)));
+                let found = match &all {
+                    Ty::Option(u) if is_lent => option((**u).clone().by_ref()),
+                    _ if is_lent => all.by_ref(),
+                    _ => all,
+                };
+                let body = self.own_as(given, &found);
+                let of = Ty::Fn(vec![elem.clone()], bx(found.clone()));
+                let f = ex(Kind::Closure { params: vec![(arg, elem)], body: bx(body), moves: false }, of, span);
 
-                match elem.strip().clone() {
-                    Ty::Vector(u) => {
-                        // Same as `flat_map (fun x -> x)`, without a closure in source.
-                        let all = Ty::Vector(bx((*u).clone()));
-                        let want = if matches!(elem, Ty::Ref(_)) { all.clone().by_ref() } else { all.clone() };
-                        let body = self.own_as(local, &want);
-                        let f_ty = Ty::Fn(vec![elem.clone()], bx(want.clone()));
-                        let f =
-                            ex(Kind::Closure { params: vec![(item, elem)], body: bx(body), moves: false }, f_ty, span);
-                        match want {
-                            Ty::Vector(u) => step("steps.flat_map", vec![items, f], *u, span),
-                            Ty::Ref(list) => {
-                                let Ty::Vector(u) = *list else { return self.no_std(name, span) };
-                                let copy = self.is_copy(&u);
-                                let u = if copy { *u } else { u.by_ref() };
-                                step(
-                                    if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" },
-                                    vec![items, f],
-                                    u,
-                                    span,
-                                )
-                            }
-                            _ => self.no_std(name, span),
-                        }
-                    }
-                    Ty::Option(u) => {
-                        // Same as `filter_map (fun x -> x)`, without a closure in source.
-                        let out = if matches!(elem, Ty::Ref(_)) { (*u).clone().by_ref() } else { (*u).clone() };
-                        let found = option(out.clone());
-                        let body = self.own_as(local, &found);
-                        let f_ty = Ty::Fn(vec![elem.clone()], bx(found.clone()));
-                        let f =
-                            ex(Kind::Closure { params: vec![(item, elem)], body: bx(body), moves: false }, f_ty, span);
-                        step("steps.filter_map", vec![items, f], out, span)
-                    }
-                    _ => self.no_std(name, span),
+                match found {
+                    Ty::Option(u) => step("steps.filter_map", vec![items, f], *u, span),
+                    all => self.all_items(vec![items, f], all, name, span),
                 }
             }
             "chain" => {
-                let o = self.arg(&a(0), None);
+                let o = match &a(0) {
+                    Arg::Ast(e) if empty::is_empty(e) => self.arg_as(&a(0), &vector(elem.clone())),
+                    other => self.arg(other, None),
+                };
                 let o = self.as_items(o);
                 let (Ty::Vector(u) | Ty::Range(u)) = o.ty.strip().clone() else { return self.no_std(name, span) };
-                let (mut other, mut oe) = self.items(o, &u);
-                let (mut first, mut fe) = (items, elem.clone());
-                if oe != fe {
-                    // One side lends its items and the other gives them: copy the lent ones.
-                    let own = fe.strip().clone();
-                    let map_to_own = |l: &mut Self, mut x: Expr, t: &Ty| -> (Expr, Ty) {
-                        if matches!(t, Ty::Ref(_)) {
-                            let arg = l.fresh("arg");
-                            let local = ex(Kind::Local(arg.clone()), t.clone(), span);
-                            let body = l.std_method(local, "clone", vec![], own.clone(), span);
-                            let f_ty = Ty::Fn(vec![t.clone()], bx(own.clone()));
-                            let f = ex(
-                                Kind::Closure { params: vec![(arg, t.clone())], body: bx(body), moves: false },
-                                f_ty,
-                                span,
-                            );
-                            x = ex(Kind::Std("steps.map", vec![x, f]), vector(own.clone()), span);
-                            (x, own.clone())
-                        } else {
-                            let ty = t.clone();
-                            (x, ty)
-                        }
-                    };
-                    if matches!(fe, Ty::Ref(_)) {
-                        (first, fe) = map_to_own(self, first, &fe);
-                    }
-                    if matches!(oe, Ty::Ref(_)) {
-                        (other, oe) = map_to_own(self, other, &oe);
-                    }
-                    if fe != oe {
-                        return self.no_std(name, span);
-                    }
+                let (mut other, oe) = self.items(o, &u);
+                let (mut items, mut elem) = (items, elem);
+
+                // One side gives its items away, so the other one can't lend them.
+                if oe != elem {
+                    elem = borrows::without_borrows(&elem);
+                    items = self.own_as(items, &vector(elem.clone()));
+                    other = self.own_as(other, &vector(elem.clone()));
                 }
-                step("steps.chain", vec![first, other], fe, span)
+
+                step("steps.chain", vec![items, other], elem, span)
             }
             "inspect" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Unit))));
@@ -817,64 +759,63 @@ impl<'a> Lowerer<'a> {
                 step(name, vec![items, f], elem, span)
             }
             "scan" => {
-                let state_ty = match &a(0) {
-                    Arg::Ast(e) => self.held_type(e),
-                    _ => ty.clone(),
+                let Ty::Vector(u) = &ty else { return self.no_std(name, span) };
+                let state = self.carried(&a(0), &a(1), &elem, None, Some(u));
+                let start = self.arg_as(&a(0), &state);
+                let takes = vec![state.clone(), elem];
+                let plain = Ty::Tuple(vec![borrows::without_borrows(&state), (**u).clone()]);
+                let u = match self.held_result(&a(1), &takes, &plain) {
+                    Ty::Tuple(made) => made[1].clone(),
+                    _ => (**u).clone(),
                 };
-                let Ty::Vector(out) = &ty else { return self.no_std(name, span) };
-                let init = self.arg_as(&a(0), &state_ty);
-                let f =
-                    self.arg(&a(1), Some(&Ty::Fn(vec![Ty::RefMut(bx(state_ty)), elem], bx(option((**out).clone())))));
-                step("steps.scan", vec![items, init, f], (**out).clone(), span)
+                let f = self.arg_giving(&a(1), takes, Ty::Tuple(vec![state, u.clone()]));
+                step("steps.scan", vec![items, start, f], u, span)
             }
             "reduce" => {
-                let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem.clone(), elem.clone()], bx(elem.clone()))));
+                let two = vec![elem.clone(), elem.clone()];
+
+                if let Ty::Ref(own) = &elem {
+                    if !self.is_copy(own) && self.held_result(&a(0), &two, own) == **own {
+                        let at = if let Arg::Ast(f) = &a(0) { &f.span } else { span };
+                        let what = "this makes a new value, but the items here are borrowed";
+                        self.error("borrow-outlives-value", at, what).help = Some(
+                            "copy them first, with `.map .clone`, or start with a value of your own: `.fold start f`"
+                                .into(),
+                        );
+                    }
+                }
+
+                let f = self.arg_giving(&a(0), two, elem.clone());
                 std("items.reduce", vec![items, f], option(elem))
             }
             "unzip" => {
-                let (pairs, borrowed) = match &elem {
-                    Ty::Tuple(ts) if ts.len() == 2 => ((ts[0].clone(), ts[1].clone()), false),
-                    Ty::Ref(inner) => match &**inner {
-                        Ty::Tuple(ts) if ts.len() == 2 => ((ts[0].clone(), ts[1].clone()), true),
-                        _ => return self.no_std(name, span),
-                    },
-                    _ => return self.no_std(name, span),
-                };
-                let (a_ty, b_ty) = if borrowed {
-                    (self.lent(pairs.0.clone()), self.lent(pairs.1.clone()))
-                } else {
-                    (pairs.0.clone(), pairs.1.clone())
-                };
-                let pair_ty = Ty::Tuple(vec![a_ty.clone(), b_ty.clone()]);
-                let pair = match borrowed {
-                    true => {
-                        let item = self.fresh("arg");
-                        let local = ex(Kind::Local(item.clone()), elem.clone(), span);
-                        let base = deref_all(local);
-                        let parts: Vec<Expr> = [(0, pairs.0.clone()), (1, pairs.1.clone())]
-                            .into_iter()
-                            .map(|(i, raw)| {
-                                let copied = self.is_copy(&raw);
-                                let field = ex(Kind::Field(bx(base.clone()), i.to_string()), raw, span);
-                                if copied {
-                                    field
-                                } else {
-                                    self.borrow(field)
-                                }
-                            })
-                            .collect();
-                        let body = ex(Kind::Tuple(parts), pair_ty.clone(), span);
-                        let f_ty = Ty::Fn(vec![elem.clone()], bx(pair_ty.clone()));
-                        let f = ex(
-                            Kind::Closure { params: vec![(item, elem.clone())], body: bx(body), moves: false },
-                            f_ty,
-                            span,
-                        );
-                        ex(Kind::Std("steps.map", vec![items, f]), vector(pair_ty.clone()), span)
-                    }
-                    false => items,
-                };
-                std("items.unzip", vec![pair], Ty::Tuple(vec![vector(a_ty), vector(b_ty)]))
+                let Ty::Tuple(ts) = elem.strip().clone() else { return self.no_std(name, span) };
+
+                if !matches!(elem, Ty::Ref(_)) {
+                    return std("items.unzip", vec![items], Ty::Tuple(ts.into_iter().map(vector).collect()));
+                }
+
+                // A pair that stays lends its two parts.
+                let arg = self.fresh("arg");
+                let pair = deref(ex(Kind::Local(arg.clone()), elem.clone(), span));
+                let parts: Vec<Expr> = (0..)
+                    .zip(ts)
+                    .map(|(i, t)| {
+                        let is_copy = self.is_copy(&t);
+                        let part = ex(Kind::Field(bx(pair.clone()), i.to_string()), t, span);
+                        if is_copy {
+                            part
+                        } else {
+                            self.borrow(part)
+                        }
+                    })
+                    .collect();
+                let ts: Vec<Ty> = parts.iter().map(|x| x.ty.clone()).collect();
+                let pair = ex(Kind::Tuple(parts), Ty::Tuple(ts.clone()), span);
+                let of = Ty::Fn(vec![elem.clone()], bx(pair.ty.clone()));
+                let f = ex(Kind::Closure { params: vec![(arg, elem)], body: bx(pair), moves: false }, of, span);
+                let pairs = lazy(step("steps.map", vec![items, f], Ty::Tuple(ts.clone()), span));
+                std("items.unzip", vec![pairs], Ty::Tuple(ts.into_iter().map(vector).collect()))
             }
             "take_while" | "skip_while" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));
@@ -950,7 +891,7 @@ impl<'a> Lowerer<'a> {
                 std(if name == "any" { "items.any" } else { "items.all" }, vec![items, f], Ty::Bool)
             }
             "fold" => {
-                let ty = self.carried(&a(0), &a(1), &elem, ty);
+                let ty = self.carried(&a(0), &a(1), &elem, Some(ty), None);
                 let init = self.arg_as(&a(0), &ty);
                 let f = self.arg_giving(&a(1), vec![ty.clone(), elem], ty.clone());
                 std("items.fold", vec![items, init, f], ty)
@@ -959,20 +900,30 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// The type of what `fold` hands on from item to item.
-    fn carried(&mut self, start: &Arg<'a>, f: &Arg<'a>, elem: &Ty, wanted: Ty) -> Ty {
+    /// The type of what `fold` and `scan` hand on from item to item. For `scan`, `made` is the
+    /// other half of what the function gives.
+    fn carried(&mut self, start: &Arg<'a>, f: &Arg<'a>, elem: &Ty, wanted: Option<Ty>, made: Option<&Ty>) -> Ty {
         let e = match start {
             Arg::Ast(e) => *e,
-            Arg::Core(_) => return wanted,
+            Arg::Core(x) => return wanted.unwrap_or_else(|| x.ty.clone()),
         };
-        let state = if empty::is_empty(e) { self.fold_starts_with(e, f, wanted) } else { self.held_type(e) };
+        let state = if empty::is_empty(e) {
+            let wanted = wanted.unwrap_or_else(|| self.type_of(e));
+            self.fold_starts_with(e, f, wanted)
+        } else {
+            self.held_type(e)
+        };
 
         if !borrows::can_be_lent(e) || self.holds(&state) {
             return state;
         }
 
         // `""` and `None` are values and borrows alike, so the function says which one it needs.
-        let next = |l: &mut Self, from: &Ty| l.held_result(f, &[from.clone(), elem.clone()], &state);
+        let plain = made.map_or(state.clone(), |made| Ty::Tuple(vec![state.clone(), made.clone()]));
+        let next = |l: &mut Self, state: &Ty| match (l.held_result(f, &[state.clone(), elem.clone()], &plain), made) {
+            (Ty::Tuple(parts), Some(_)) => parts[0].clone(),
+            (next, _) => next,
+        };
         let from_value = next(self, &state);
         let borrowed = [from_value, borrows::lent_start(e, &state)].into_iter().find(|t| {
             let is_borrow = *t != state && borrows::adds_borrows(t, &state);
@@ -991,6 +942,21 @@ impl<'a> Lowerer<'a> {
         let f = self.arg(f, Some(&Ty::Fn(takes, bx(gives))));
         self.gives_this = around;
         f
+    }
+
+    /// The items of the Vectors that a function gives for each item. `all` is such a Vector.
+    fn all_items(&mut self, given: Vec<Expr>, all: Ty, name: &str, span: &Span) -> Expr {
+        match all {
+            Ty::Vector(u) => step("steps.flat_map", given, *u, span),
+            // The items of a Vector that stays are copied or borrowed, as `items` does.
+            Ty::Ref(list) => {
+                let Ty::Vector(u) = *list else { return self.no_std(name, span) };
+                let copy = self.is_copy(&u);
+                let u = if copy { *u } else { u.by_ref() };
+                step(if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" }, given, u, span)
+            }
+            _ => self.no_std(name, span),
+        }
     }
 
     /// The items of a value of the program's own type, which has a `next`, or

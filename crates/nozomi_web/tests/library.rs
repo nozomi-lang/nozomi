@@ -91,6 +91,9 @@ fn every_built_in_method_is_there() {
 
             // The checker writes `N` for a whole number.
             let signature = if of == "Atomic" { signature.replace('N', "T") } else { signature.to_string() };
+            // It writes out what these are in a Vector of.
+            let signature = signature.replace("Vector<Vector<U>> -> Vector<U>", "self -> Vector<T>");
+            let signature = signature.replace("Vector<(A, B)> ->", "self ->");
             assert_eq!(plain(string(item, "signature"), written), plain(&signature, written), "{of}.{name}");
         }
     }

@@ -341,6 +341,7 @@ fn makes_new(name: &str) -> bool {
         "join",
         "partition",
         "partition_copied",
+        "unzip",
         "top_by",
         "top_by_lent",
         "top_by_copied",

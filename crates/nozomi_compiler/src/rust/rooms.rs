@@ -87,10 +87,18 @@ pub(super) fn is_counted(steps: &Expr) -> bool {
         Kind::Std("items.range" | "items.copied" | "items.borrowed", _) => true,
         Kind::Std("items.owned", xs) => matches!(xs[0].ty, Ty::Vector(_)),
         Kind::Std("steps.chunks_of" | "steps.windows_of", _) => true,
-        Kind::Std("steps.map" | "steps.enumerate" | "steps.reversed" | "steps.take" | "steps.skip", xs) => {
-            is_counted(&xs[0])
-        }
-        Kind::Std("steps.zip" | "steps.zip_in_turn", xs) => xs.iter().all(is_counted),
+        Kind::Std(
+            "steps.map"
+            | "steps.enumerate"
+            | "steps.reversed"
+            | "steps.take"
+            | "steps.skip"
+            | "steps.scan"
+            | "steps.inspect"
+            | "steps.inspect_copied",
+            xs,
+        ) => is_counted(&xs[0]),
+        Kind::Std("steps.zip" | "steps.zip_in_turn" | "steps.chain", xs) => xs.iter().all(is_counted),
         _ => false,
     }
 }

@@ -78,6 +78,15 @@ let main () =
   // A copy runs the same steps once more.
   let dear = orders.lazy.map (fun o -> says "price of" o.total) |> .filter fun t -> t > limit
   print "#{dear.clone.count} of them, #{dear.sum} in all"
+
+  // The same with steps that keep something, and with one chain behind another.
+  let sums = orders.lazy.map .total |> .chain (1u32..3) |> .inspect (fun t -> print "  at #{t}")
+  let sums = sums.scan 0u32 (fun sum t -> (sum + t, sum + t))
+  print "#{sums.clone.max:?} #{sums.first:?}"
+  let twice = orders.lazy.map (fun o -> [o.total, o.total]) |> .flatten
+  print "#{twice.clone.take 3 |> .sum} #{twice.reduce (fun a b -> a + b):?}"
+  let (tens, ones) = orders.lazy.map (fun o -> (o.total / 10, o.total % 10)) |> .unzip
+  print "#{tens:?} #{ones:?}"
   let runs = [1u32, 1, 2, 3, 3]
   let groups = runs.lazy.chunk_by (==)
   let doubles = groups.clone.filter fun group -> group.len > 1

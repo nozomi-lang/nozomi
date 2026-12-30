@@ -48,7 +48,7 @@ let steps (xs: &Vector<i64>) =
   title "inspect"
   print "#{xs.map a |> .inspect (fun n -> print "b#{n}") |> .map c |> .take 2:?}"
   title "scan"
-  print "#{xs.map a |> .scan 0 (fun sum n -> Some (b (sum + n))) |> .map c |> .take 2:?}"
+  print "#{xs.map a |> .scan 0 (fun sum n -> (sum + n, b (sum + n))) |> .map c |> .take 2:?}"
   title "take"
   print "#{xs.map a |> .take 2 |> .map c:?}"
   title "skip"

@@ -155,6 +155,7 @@ const METHODS: &[(&str, &[&str], &str)] = &[
     ("chunk_by", &["same"], "print \"#{XS.chunk_by F:?}\""),
     ("first.map", &["test", "key", "text", "lent"], "let items = XS\nprint \"#{items.first |> .map F:?}\""),
     ("first.and_then", &["option"], "let items = XS\nprint \"#{items.first |> .and_then F:?}\""),
+    ("first.filter", &["test"], "let items = XS\nprint \"#{items.first |> .filter F:?}\""),
     ("own", &["test", "key", "text", "lent", "list", "option"], "let items = XS\nprint \"#{own items[0] F:?}\""),
     ("own_two", &["order", "same"], "let items = XS\nprint \"#{own_two items[0] items[1] F:?}\""),
     ("lazy.filter", &["test"], "print \"#{XS.lazy.filter F |> .collect:?}\""),

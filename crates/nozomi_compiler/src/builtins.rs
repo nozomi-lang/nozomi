@@ -1675,7 +1675,7 @@ pub fn call<'a>(
         "list.scan" => {
             let state = a(0)?;
             let f = a(1)?;
-            Steps::scan(Steps::of(&r, span)?, state, f, span)
+            Ok(Steps::scan(Steps::of(&r, span)?, state, f, span))
         }
         "list.reduce" => {
             let f = a(0)?;
@@ -1694,15 +1694,9 @@ pub fn call<'a>(
             let items = Steps::of(&r, span)?;
 
             while let Some(pair) = items.next(it)? {
-                let Value::Tuple(t) = pair else { return err(span, "`unzip` needs pairs of two values") };
-                let mut parts = t.borrow().clone();
-
-                if parts.len() != 2 {
-                    return err(span, "`unzip` needs pairs of two values");
-                }
-
-                first.push(parts.remove(0));
-                second.push(parts.remove(0));
+                let (a, b) = pair.pair().expect("the checker knows that it is a pair");
+                first.push(a);
+                second.push(b);
             }
 
             Ok(Value::tuple(vec![Value::list(first), Value::list(second)]))

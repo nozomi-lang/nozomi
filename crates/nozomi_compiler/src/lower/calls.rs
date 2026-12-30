@@ -1633,6 +1633,7 @@ impl<'a> Lowerer<'a> {
                 | "chunks"
                 | "windows"
                 | "chunk_by"
+                | "inspect"
         );
         self.last_steps.contains(span) && !self.is_copy(t) && (is_step || self.gets_items(name))
     }

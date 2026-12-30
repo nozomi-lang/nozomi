@@ -1621,7 +1621,7 @@ impl Builder<'_> {
         let with = match (name, values) {
             // It makes the borrow itself.
             ("steps.next", _) => vec![],
-            ("items.fold", [Some(items), _]) => vec![all, vec![self.items_of(&xs[0], *items)]],
+            ("items.fold" | "steps.scan", [Some(items), _]) => vec![all, vec![self.items_of(&xs[0], *items)]],
             _ => vec![all],
         };
 
@@ -1883,11 +1883,9 @@ impl Builder<'_> {
             if is_step {
                 let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent.clone()).collect();
                 let steps = b.held(from, &e.span);
-                let of = if name.starts_with("steps.zip") || name == "steps.chain" {
-                    &given[..]
-                } else {
-                    &given[..given.len().min(1)]
-                };
+                // An item of `scan` can be its start.
+                let is_all = name.starts_with("steps.zip") || matches!(name, "steps.chain" | "steps.scan");
+                let of = if is_all { &given[..] } else { &given[..given.len().min(1)] };
                 let items = of.iter().map(|(x, v)| b.items_of(x, *v)).chain(lent).collect();
                 let items = b.held(items, &e.span);
                 b.items.insert(steps, items);

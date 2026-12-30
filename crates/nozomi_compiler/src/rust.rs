@@ -3634,32 +3634,21 @@ impl{args} nz::Show for {name}{args} {{
                 self.method(&xs[0], if is_wide { ".0.iter().map(nz::lend)" } else { ".0.iter()" });
             }
             "items.unzip" => {
-                let Ty::Tuple(ts) = &e.ty else { unreachable!() };
-                let borrowed: Vec<Option<String>> = ts
-                    .iter()
-                    .map(|t| match t {
-                        Ty::Vector(t) => self.lasting_items(t),
-                        _ => None,
+                let Ty::Tuple(ts) = &e.ty else { unreachable!("`unzip` gives two Vectors") };
+                let names = [self.fresh("first"), self.fresh("second")];
+                put!(self, "{{ let ({}, {}) = ", names[0], names[1]);
+                let is_counted = rooms::is_counted(&xs[0]);
+                self.call(if is_counted { "nz::items_unzip_counted" } else { "nz::items_unzip" }, xs, None);
+                let parts: Vec<String> = (names.iter().zip(ts))
+                    .map(|(name, t)| match t {
+                        Ty::Vector(t) => match self.lasting_items(t) {
+                            Some(t) => format!("nz::borrows::<_, {t}>({name})"),
+                            None => name.clone(),
+                        },
+                        _ => name.clone(),
                     })
                     .collect();
-
-                if borrowed.iter().all(Option::is_none) {
-                    self.call("nz::items_unzip", xs, None);
-                } else {
-                    let names: Vec<String> = ts.iter().map(|_| self.fresh("u")).collect();
-                    put!(self, "{{ let {} = ", self.tuple(ts, &names));
-                    self.call("nz::items_unzip", xs, None);
-                    put!(self, "; ");
-                    let parts: Vec<String> = names
-                        .iter()
-                        .zip(&borrowed)
-                        .map(|(n, items)| match items {
-                            Some(t) => format!("nz::borrows::<_, {t}>({n})"),
-                            None => n.clone(),
-                        })
-                        .collect();
-                    put!(self, "{} }}", self.tuple(ts, &parts));
-                }
+                put!(self, "; {} }}", self.tuple(ts, &parts));
             }
             "range.start" => self.method(&xs[0], ".start"),
             "range.end" => self.method(&xs[0], ".end"),
