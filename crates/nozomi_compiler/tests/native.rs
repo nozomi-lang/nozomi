@@ -8,19 +8,19 @@
 
 use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::disk::{for_test, run_new};
+use nozomi_compiler::disk::{for_test, run_new, side_by_side};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::link::{link, Linked};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-/// Run `check` on every `.nz` file in a folder, a few at a time.
+/// Run `check` on every `.nz` file in a folder.
 fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String> + Sync) {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(root().join(folder))
         .unwrap()
@@ -33,31 +33,15 @@ fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String>
     paths.extend(folders.filter(|p| p.exists()));
     paths.sort();
     assert!(!paths.is_empty());
-    let next = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                while let Some(p) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let name = if p.ends_with("main.nz") { p.parent().unwrap() } else { p.as_path() }
-                        .file_stem()
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned();
-                    let work = for_test(&format!("test-{}-{name}", folder.replace('/', "-")));
-                    let result = check(p, &work);
-                    let _ = std::fs::remove_dir_all(&work);
-
-                    if let Err(e) = result {
-                        failures.lock().unwrap().push(format!("== {name}\n{e}"));
-                    }
-                }
-            });
-        }
+    let results = side_by_side(&paths, |p| {
+        let name = if p.ends_with("main.nz") { p.parent().unwrap() } else { p.as_path() };
+        let name = name.file_stem().unwrap().to_string_lossy();
+        let work = for_test(&format!("test-{}-{name}", folder.replace('/', "-")));
+        let result = check(p, &work);
+        let _ = std::fs::remove_dir_all(&work);
+        result.map_err(|e| format!("== {name}\n{e}"))
     });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
+    let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
     assert!(failures.is_empty(), "{} of {} programs failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
 }
 
@@ -360,19 +344,20 @@ fn programs_only_the_backend_runs() {
     each_program("tests/native", prints_what_it_should);
 }
 
-/// The Rust for every program, without the runtime.
-fn all_generated() -> Vec<(PathBuf, String)> {
+/// The Rust for every program, without the runtime. Several tests look at it.
+fn all_generated() -> &'static [(PathBuf, String)] {
+    static ALL: OnceLock<Vec<(PathBuf, String)>> = OnceLock::new();
     let folders = ["tests/programs", "tests/native", "examples"].map(|f| std::fs::read_dir(root().join(f)).unwrap());
     let paths = folders.into_iter().flatten().map(|e| e.unwrap().path());
-    let programs = paths.filter(|p| p.extension().is_some_and(|e| e == "nz"));
-    let to_rust = |path: PathBuf| {
-        let source = std::fs::read_to_string(&path).unwrap();
+    let programs: Vec<PathBuf> = paths.filter(|p| p.extension().is_some_and(|e| e == "nz")).collect();
+    let to_rust = |path: &PathBuf| {
+        let source = std::fs::read_to_string(path).unwrap();
         let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source)
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), show(e)))
             .source;
-        (path, rust.split("mod nz {").next().unwrap().to_string())
+        (path.clone(), rust.split("mod nz {").next().unwrap().to_string())
     };
-    programs.map(to_rust).collect()
+    ALL.get_or_init(|| side_by_side(&programs, to_rust))
 }
 
 /// Two sides that need each other, with more items than room.
