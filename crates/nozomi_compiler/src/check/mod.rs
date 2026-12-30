@@ -1286,9 +1286,16 @@ impl<'a> Checker<'a> {
                 let sides = expand_or(&self.simplify(p));
 
                 if !sides.iter().any(|s| self.is_useful(&rows, std::slice::from_ref(s), std::slice::from_ref(&ty))) {
-                    let e = self.error("unreachable-arm", &p.span, "this arm never matches");
-                    e.label = Some("the arms above it take all of this".into());
-                    e.help = Some("remove it, or move it up".into());
+                    if let Some(length) = sides.iter().find_map(|s| self.never_as_long(s, &ty)) {
+                        let items = format!("{length} item{}", if length == 1 { "" } else { "s" });
+                        let message = format!("this arm never matches: the list always has {items}");
+                        let e = self.error("unreachable-arm", &p.span, message);
+                        e.help = Some(format!("write {items}, or fewer and a `..`"));
+                    } else {
+                        let e = self.error("unreachable-arm", &p.span, "this arm never matches");
+                        e.label = Some("the arms above it take all of this".into());
+                        e.help = Some("remove it, or move it up".into());
+                    }
                 }
 
                 if !is_guarded {

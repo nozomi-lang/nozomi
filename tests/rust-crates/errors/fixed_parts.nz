@@ -9,3 +9,12 @@ let main () =
   match Badge.Plain with
     | .Dots [0, _] -> print r
     | .Plain -> print "plain"
+
+  match Badge.Plain with
+    | .Dots [_] -> print r
+    | .Dots [_, _, _, ..] -> print r
+    | _ -> print "plain"
+
+  match Colour [1u8, 2, 3] with
+    | Colour [.., last] -> print last
+    | Colour [_, ..] -> print r

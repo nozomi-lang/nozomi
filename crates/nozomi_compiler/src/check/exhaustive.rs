@@ -391,6 +391,27 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// The length of a list in it that always has another one than `p` says.
+    pub(super) fn never_as_long(&mut self, p: &SPat, t: &Ty) -> Option<usize> {
+        if matches!(p, SPat::Wild) {
+            return None;
+        }
+
+        let t = self.zonk(t);
+        let row = std::slice::from_ref(p);
+
+        if let Ty::Con(name, _) = &t {
+            if let Some(length) = fixed_length(name).filter(|&k| specialize(row, name, k, 0).is_none()) {
+                return Some(length);
+            }
+        }
+
+        self.ctors(&t, row)?.iter().find_map(|(name, types)| {
+            let parts = specialize(row, name, types.len(), 0)?;
+            parts.iter().zip(types).find_map(|(p, t)| self.never_as_long(p, t))
+        })
+    }
+
     /// `{ x: 0, .. }`: the fields that matter.
     fn show_fields<'n>(&self, names: impl Iterator<Item = &'n str>, args: &[String]) -> String {
         let shown = names.zip(args).filter(|(_, a)| *a != "_").map(|(n, a)| format!("{n}: {a}"));

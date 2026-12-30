@@ -1,3 +1,6 @@
 4: error[non-exhaustive]: this pattern doesn't always match
 6: error[non-exhaustive]: this `match` doesn't cover every `Rust.shapes.Colour<u8>`
 9: error[non-exhaustive]: this `match` doesn't cover every `Rust.shapes.Badge`
+14: error[unreachable-arm]: this arm never matches: the list always has 2 items
+15: error[unreachable-arm]: this arm never matches: the list always has 2 items
+20: error[unreachable-arm]: this arm never matches
