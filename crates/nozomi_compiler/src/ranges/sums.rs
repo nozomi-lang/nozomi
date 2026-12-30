@@ -24,6 +24,7 @@ pub(super) fn find(e: &mut Expr, names: &Names) {
     match &mut e.kind {
         Kind::Block(stmts, _) => stmts.iter_mut().for_each(|s| in_loop(s, names)),
         Kind::Std("items.sum", _) => in_chain(e),
+        Kind::Std("items.fold", _) => in_fold(e),
         _ => {}
     }
 }
@@ -85,6 +86,95 @@ fn in_chain(e: &mut Expr) {
     *e = lists.into_iter().fold(start, |sum, (items, item)| add_all(sum, items, item, e.span.clone()));
 }
 
+/// `xs.fold 0 (+)`, or with any function that adds something to what it gets first.
+fn in_fold(e: &mut Expr) {
+    let Kind::Std(_, xs) = &e.kind else { return };
+    let [chain, start, f] = xs.as_slice() else { return };
+    let Kind::Closure { params, body, .. } = &f.kind else { return };
+    let [(sum, _), (name, ty)] = params.as_slice() else { return };
+
+    if !can_add(&e.ty) || !is_simple(start, "") {
+        return;
+    }
+
+    let Some((span, item)) = added_to(body, &mut vec![sum.clone()]) else { return };
+    let Some(lists) = steps(chain) else { return };
+
+    // The first list comes before the start, and might change what that reads.
+    let from = usize::from(matches!(start.kind, Kind::Int(_)));
+
+    if lists[from..].iter().any(|(items, _)| !is_simple(items, "")) {
+        return;
+    }
+
+    let add = |sum: Expr, (items, before)| {
+        let item = and_then(before, name, ty, &item)?;
+        Some(add_all(sum, items, item, span.clone()))
+    };
+
+    if let Some(whole) = lists.into_iter().try_fold(start.clone(), add) {
+        *e = whole;
+    }
+}
+
+/// What `body` adds to the first of `sums`, and where it does that. All of them are names for it.
+fn added_to(body: &Expr, sums: &mut Vec<String>) -> Option<(Span, Expr)> {
+    let is_sum = |e: &Expr, sums: &[String]| {
+        let e = if let Kind::Copy(x) | Kind::Move(x) = &e.kind { x } else { e };
+        matches!(&e.kind, Kind::Local(name) if sums.contains(name))
+    };
+    let reads = |e: &Expr, sums: &[String]| sums.iter().any(|sum| !is_simple(e, sum));
+
+    match &body.kind {
+        Kind::Block(stmts, Some(last)) => {
+            let mut lets = Vec::new();
+
+            for s in stmts {
+                match s {
+                    Stmt::Let { pat: Pat::Bind(name, ..), value, else_: None } if is_sum(value, sums) => {
+                        sums.push(name.clone());
+                    }
+                    Stmt::Let { pat: Pat::Bind(..), value, else_: None } if !reads(value, sums) => lets.push(s.clone()),
+                    _ => return None,
+                }
+            }
+
+            let (span, item) = added_to(last, sums)?;
+
+            if lets.is_empty() {
+                return Some((span, item));
+            }
+
+            let (ty, at) = (item.ty.clone(), item.span.clone());
+            Some((span, Expr { kind: Kind::Block(lets, Some(Box::new(item))), ty, span: at }))
+        }
+        Kind::Arith(BinOp::Add, a, b, _) => {
+            let item = match (is_sum(a, sums), is_sum(b, sums)) {
+                (true, false) => b,
+                (false, true) => a,
+                _ => return None,
+            };
+            (!reads(item, sums)).then(|| (body.span.clone(), (**item).clone()))
+        }
+        // One of them adds, and the other one gives the sum as it is.
+        Kind::If(test, then, Some(other)) if !reads(test, sums) => {
+            let adds_first = is_sum(other, sums);
+
+            if !adds_first && !is_sum(then, sums) {
+                return None;
+            }
+
+            let (span, item) = added_to(if adds_first { then } else { other }, sums)?;
+            let (ty, at) = (item.ty.clone(), item.span.clone());
+            let nothing = Box::new(Expr { kind: Kind::Int(0.into()), ty: ty.clone(), span: at.clone() });
+            let item = Box::new(item);
+            let (then, other) = if adds_first { (item, nothing) } else { (nothing, item) };
+            Some((span, Expr { kind: Kind::If(test.clone(), then, Some(other)), ty, span: at }))
+        }
+        _ => None,
+    }
+}
+
 /// The lists that a chain goes through, and what its steps make of an item of each.
 fn steps(chain: &Expr) -> Option<Vec<(Expr, Expr)>> {
     match &chain.kind {
@@ -113,18 +203,19 @@ fn steps(chain: &Expr) -> Option<Vec<(Expr, Expr)>> {
                 return None;
             }
 
-            let then = |(items, before): (Expr, Expr)| {
-                let Kind::Closure { params: first, body: made, moves } = before.kind else { return None };
-                let pat = Pat::Bind(name.clone(), ty.clone(), false);
-                let first_step = Stmt::Let { pat, value: *made, else_: None };
-                let kind = Kind::Block(vec![first_step], Some(body.clone()));
-                let made = Expr { kind, ty: body.ty.clone(), span: body.span.clone() };
-                Some((items, closure(first, moves, made)))
-            };
-            lists.into_iter().map(then).collect()
+            lists.into_iter().map(|(items, before)| Some((items, and_then(before, name, ty, body)?))).collect()
         }
         _ => None,
     }
+}
+
+/// `before`, and then `body` with what it gives as `name`.
+fn and_then(before: Expr, name: &str, ty: &Ty, body: &Expr) -> Option<Expr> {
+    let Kind::Closure { params, body: made, moves } = before.kind else { return None };
+    let pat = Pat::Bind(name.to_string(), ty.clone(), false);
+    let first_step = Stmt::Let { pat, value: *made, else_: None };
+    let kind = Kind::Block(vec![first_step], Some(Box::new(body.clone())));
+    Some(closure(params, moves, Expr { kind, ty: body.ty.clone(), span: body.span.clone() }))
 }
 
 fn add_all(start: Expr, items: Expr, item: Expr, span: Span) -> Expr {

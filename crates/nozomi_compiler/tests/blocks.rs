@@ -363,6 +363,39 @@ let ys = ones 700
 print (xs.chain ys |> .sum)",
         OVERFLOW,
     ),
+    (
+        "`.fold` with `+`",
+        "let mut xs = ones 700
+print (xs.fold 5 (+))
+xs[300] = i64.MAX
+xs[301] = i64.MIN
+print (xs.fold 0 (+))",
+        OVERFLOW,
+    ),
+    (
+        "`.fold` with a function that adds",
+        "let xs = small 700
+print (xs.fold (one + 1 |> i64.truncate_from) (fun sum x -> sum + i64.from x))
+print (xs.map (fun x -> i64.from x) |> .fold (0i64) (fun sum x -> x / 2 +% 3 + sum))",
+        "702\n2100",
+    ),
+    (
+        "`.fold` that adds some items",
+        "let xs = ones 700
+print (xs.chain xs |> .fold (1i64) (fun sum x -> if x > 0 then sum + x else sum))
+print (xs.fold (1i64) fun sum x ->
+  let twice = x +% x
+  if x > 3 then sum else sum + twice)",
+        "1401\n1401",
+    ),
+    (
+        "`.fold` that gets too large in the middle of a block",
+        "let mut xs = ones 700
+xs[300] = i64.MAX
+xs[301] = i64.MIN
+print (xs.fold (1i64) (fun sum x -> if x > 3 then sum + x else sum))",
+        OVERFLOW,
+    ),
 ];
 
 /// A sum that has to go one by one, and what it prints or the start of its error.
@@ -381,6 +414,30 @@ print sum",
         "let xs = [3, i64.MAX, 4]
 print (xs.iter.map said |> .sum)",
         OVERFLOW,
+    ),
+    (
+        "`.fold` with an item that prints",
+        "let xs = [3, i64.MAX, 4]
+print (xs.fold 0 (fun sum x -> sum + said x))",
+        OVERFLOW,
+    ),
+    (
+        "`.fold` that looks at the sum",
+        "let xs = ones 700
+print (xs.fold 0 (fun sum x -> if sum < 300 then sum + x else sum))",
+        "300",
+    ),
+    (
+        "`.fold` that adds the sum to itself",
+        "let xs = ones 10
+print (xs.fold (1i64) (fun sum _ -> sum + sum))",
+        "1024",
+    ),
+    (
+        "`.fold` that adds in both branches",
+        "let xs = ones 700
+print (xs.fold 0 (fun sum x -> if x > 1 then sum + x else sum + (x +% 1)))",
+        "1400",
     ),
     (
         "a later item that would stop the program too",
