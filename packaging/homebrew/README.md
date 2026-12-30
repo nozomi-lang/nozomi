@@ -1,15 +1,13 @@
 # Homebrew tap formula
 
-Install the latest release with Homebrew:
+Nothing here works yet: there are no releases. Until then, build Nozomi from source, as the
+[README](../../README.md#install) says.
+
+`nozomi.rb` is the Homebrew formula that will install prebuilt `nozomi` binaries via:
 
 ```sh
 brew install nozomi-lang/tap/nozomi
 ```
-
-To build from source instead, follow the [README](../../README.md#install).
-
-`nozomi.rb` is the Homebrew formula for prebuilt `nozomi` binaries on macOS and
-Linux.
 
 ## Publishing to `nozomi-lang/homebrew-tap`
 

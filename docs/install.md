@@ -1,33 +1,7 @@
 # Installing Nozomi
 
-On macOS or Linux, install the latest release with Homebrew:
-
-```sh
-brew install nozomi-lang/tap/nozomi
-```
-
-Or with the install script:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/nozomi-lang/nozomi/main/packaging/install.sh | sh
-```
-
-The script downloads the archive and `SHA256SUMS` from the latest GitHub release,
-checks the archive, and installs `nozomi` in `~/.local/bin`, or in the folder
-`NOZOMI_INSTALL_DIR` names. To install a particular release, set `NOZOMI_VERSION`,
-for example `NOZOMI_VERSION=v0.1.0`.
-
-Then make something of your own:
-
-```sh
-nozomi new hello
-cd hello
-nozomi run
-```
-
-## Build from Source
-
-You need macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer:
+There are no finished programs to download yet, so build it from source. It needs
+macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer:
 
 ```sh
 git clone https://github.com/nozomi-lang/nozomi
