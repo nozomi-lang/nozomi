@@ -1,9 +1,8 @@
 //! `nozomi why alloc` says what a function gets memory for. Each function here also runs, and has
 //! to get memory exactly when there is something in that list.
 
-use nozomi_compiler::build::BuildError;
+use nozomi_compiler::build::{to_rust, BuildError};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::rust::print;
 use nozomi_compiler::toolchain::{find, Needs};
 use nozomi_compiler::why::{allocations, Why};
 
@@ -222,7 +221,8 @@ fn program(bodies: &[&str]) -> String {
 
 /// Builds a program, and gives a function that runs it with two numbers and says how often it got
 /// memory.
-fn counting(name: &str, rust: &str) -> impl Fn(usize, usize) -> usize {
+fn counting(name: &str, source: &str) -> impl Fn(usize, usize) -> usize {
+    let rust = to_rust(&format!("{name}.nz"), source).unwrap_or_else(|e| panic!("{}", show(e))).source;
     let rust = rust.replacen("fn main() {", "fn main() {\n    unsafe { atexit(show_count) };", 1) + COUNTING;
     let work = for_test(name);
     std::fs::write(work.join("main.rs"), rust).unwrap();
@@ -284,8 +284,7 @@ fn a_collection_that_is_given_back_was_not_copied() {
     source.push_str(&format!(
         "\nlet main (which: usize) (n: usize) =\n  let count = match which with\n{arms}    | _ -> 0\n  print count\n"
     ));
-    let Why { sources, program, .. } = allocations("folds.nz", &source).unwrap_or_else(|e| panic!("{}", show(e)));
-    let count = counting("moved-alloc", &print(&program, &sources, &Default::default()).source);
+    let count = counting("moved-alloc", &source);
 
     for (i, (fold, _)) in FOLDS.iter().enumerate() {
         for n in [1, 10, 1000] {
@@ -317,8 +316,7 @@ let main (which: usize) (times: usize) =
 
   print sum
 ";
-    let Why { sources, program, .. } = allocations("shared.nz", source).unwrap_or_else(|e| panic!("{}", show(e)));
-    let count = counting("shared-alloc", &print(&program, &sources, &Default::default()).source);
+    let count = counting("shared-alloc", source);
 
     for which in [0, 1] {
         assert_eq!(count(which, 10), count(which, 1000), "case {which}");
@@ -328,9 +326,9 @@ let main (which: usize) (times: usize) =
 #[test]
 fn a_function_gets_memory_when_it_says_so() {
     let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();
-    let Why { functions, sources, program } =
-        allocations("cases.nz", &program(&bodies)).unwrap_or_else(|e| panic!("{}", show(e)));
-    let count = counting("why-alloc", &print(&program, &sources, &Default::default()).source);
+    let source = program(&bodies);
+    let Why { functions, .. } = allocations("cases.nz", &source).unwrap_or_else(|e| panic!("{}", show(e)));
+    let count = counting("why-alloc", &source);
     let mut wrong = Vec::new();
 
     for (i, body) in bodies.iter().enumerate() {

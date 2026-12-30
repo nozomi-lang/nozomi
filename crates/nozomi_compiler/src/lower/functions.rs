@@ -86,9 +86,14 @@ impl<'a> Lowerer<'a> {
             made.into_iter().for_each(|f| p.fns.push(f.name.clone(), f));
         }
 
+        // With roots, this is only to look for mistakes in.
+        let is_built = roots.is_empty() && generic.is_empty();
+
         // All of the core Vector and String, since the runtime uses them too.
-        for (tn, def) in self.core_methods() {
-            self.generic(tn, def);
+        if is_built {
+            for (tn, def) in self.core_methods() {
+                self.generic(tn, def);
+            }
         }
 
         let mut glue: HashMap<Ty, ([Option<String>; 6], Vec<RustImpl>)> = HashMap::new();
