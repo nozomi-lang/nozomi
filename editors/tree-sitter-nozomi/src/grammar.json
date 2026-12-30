@@ -4741,7 +4741,7 @@
               "members": [
                 {
                   "type": "SYMBOL",
-                  "name": "_updated_field"
+                  "name": "field_value"
                 },
                 {
                   "type": "REPEAT",
@@ -4754,7 +4754,7 @@
                       },
                       {
                         "type": "SYMBOL",
-                        "name": "_updated_field"
+                        "name": "field_value"
                       }
                     ]
                   }
@@ -4781,40 +4781,6 @@
         {
           "type": "STRING",
           "value": "}"
-        }
-      ]
-    },
-    "_updated_field": {
-      "type": "ALIAS",
-      "content": {
-        "type": "SYMBOL",
-        "name": "_full_field_value"
-      },
-      "named": true,
-      "value": "field_value"
-    },
-    "_full_field_value": {
-      "type": "SEQ",
-      "members": [
-        {
-          "type": "FIELD",
-          "name": "name",
-          "content": {
-            "type": "SYMBOL",
-            "name": "identifier"
-          }
-        },
-        {
-          "type": "STRING",
-          "value": ":"
-        },
-        {
-          "type": "FIELD",
-          "name": "value",
-          "content": {
-            "type": "SYMBOL",
-            "name": "_expression"
-          }
         }
       ]
     },

@@ -652,12 +652,7 @@ module.exports = grammar({
       seq(field('name', $.identifier), optional(seq(':', field('value', $._expression)))),
 
     record_update: ($) =>
-      seq('{', field('value', $._expression), 'with', list($._updated_field), '}'),
-
-    _updated_field: ($) => alias($._full_field_value, $.field_value),
-
-    _full_field_value: ($) =>
-      seq(field('name', $.identifier), ':', field('value', $._expression)),
+      seq('{', field('value', $._expression), 'with', list($.field_value), '}'),
 
     unit: (_) => seq('(', ')'),
 

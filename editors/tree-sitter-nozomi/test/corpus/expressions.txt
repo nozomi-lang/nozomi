@@ -374,6 +374,7 @@ Order { id: 1, name }
 .Rect { x: 1 }
 Shapes.Shape.Rect { x: 1 }
 { order with id: 2 }
+{ order with id: 2, name }
 
 ---
 
@@ -415,7 +416,14 @@ Shapes.Shape.Rect { x: 1 }
     (identifier)
     (field_value
       (identifier)
-      (integer))))
+      (integer)))
+  (record_update
+    (identifier)
+    (field_value
+      (identifier)
+      (integer))
+    (field_value
+      (identifier))))
 
 ==================
 Loops
