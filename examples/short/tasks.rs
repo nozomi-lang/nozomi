@@ -20,7 +20,7 @@ async fn main() {
 
     let result = tokio::try_join!(
         load("seats", Duration::from_millis(5)),
-        load("prices", Duration::from_millis(20)),
+        load("prices", Duration::from_millis(200)),
         load("photos", Duration::from_secs(60)),
     );
 

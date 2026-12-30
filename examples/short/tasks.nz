@@ -10,7 +10,7 @@ let async main () =
 
   let result = await Task.scope fun tasks ->
     tasks.spawn (load "seats" (millis 5))
-    tasks.spawn (load "prices" (millis 20))
+    tasks.spawn (load "prices" (millis 200))
     tasks.spawn (load "photos" (secs 60))
     Ok ()
 
