@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 
 fn run(program: &Path, args: &[&str], folder: &Path) -> (Option<i32>, String) {
-    let out = Command::new(program).args(args).current_dir(folder).output().unwrap();
+    // The search for a smaller input ends after some tries here, and not after a time: another
+    // computer, or a busy one, has to find the same.
+    let out = Command::new(program).args(args).env("NOZOMI_TRIES", "5000").current_dir(folder).output().unwrap();
     (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 

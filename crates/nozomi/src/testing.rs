@@ -226,9 +226,7 @@ fn run_each(
                 Err(Failed::Itself(said)) => {
                     let (said, recorded) = if promote { record::take_records(said) } else { (said, Vec::new()) };
                     let said = explained(said, &seed, |asked, until| {
-                        run(asked, Some(until))
-                            .map(|_| ())
-                            .map_err(|(Failed::Itself(said) | Failed::Stopped(said))| said)
+                        run(asked, until).map(|_| ()).map_err(|(Failed::Itself(said) | Failed::Stopped(said))| said)
                     });
                     (Err(record::explained(said)), recorded)
                 }
