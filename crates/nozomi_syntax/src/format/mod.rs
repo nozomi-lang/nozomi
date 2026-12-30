@@ -51,6 +51,8 @@ pub use wrapping::wrapping_operator;
 /// (a dot touching what follows, a lower-case chain's
 /// left side touching), `in`/`else`/`then` keyword spacing (one space
 /// on both sides) and type-arrow `->` spacing (one space on both sides),
+/// one space between two tokens of a line (a trailing comment keeps its
+/// alignment),
 /// statement-`if` line breaking (one line when it fits in 80
 /// columns, two otherwise) and blank lines (a run of empty
 /// lines collapses to one). Everything else — continuation-line breaks and
@@ -99,6 +101,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("brace_spacing", brace_spacing),
     ("dot_colon_spacing", dot_colon_spacing),
     ("keyword_spacing", keyword_spacing),
+    ("word_spacing", word_spacing),
     ("statement_if_lines", statement_if_lines),
     ("blank_lines", blank_lines),
     ("indentation", indentation),

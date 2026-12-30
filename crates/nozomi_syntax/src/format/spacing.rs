@@ -647,6 +647,40 @@ pub(super) fn dot_colon_spacing(source: &str) -> String {
     apply_edits(source, dedupe_by_range(edits))
 }
 
+/// Pass 0: one space between two tokens on a line.
+///
+/// A run of spaces or tabs between two neighbouring tokens on the same
+/// line collapses to one space, so `print   "x"` and `print "x"` have one
+/// format. Indentation is before the first token on a line, so it is not a
+/// gap here and keeps the indentation pass's column. A trailing comment is
+/// trivia rather than a token, so the run of spaces before it keeps its
+/// alignment; a gap holding a line break or a block comment keeps its
+/// bytes, and touching tokens are left to the pass that owns them.
+///
+/// A line with a `#` is left as it is: an attribute's `#[…]` is Rust, and
+/// `# …` may be a comment of another language.
+pub(super) fn word_spacing(source: &str) -> String {
+    let lexed = lex(source);
+    let foreign: Vec<u32> = lexed.tokens.iter().filter(|t| t.text(source) == "#").map(|t| t.line).collect();
+    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+
+    for pair in lexed.tokens.windows(2) {
+        let (prev, next) = (&pair[0], &pair[1]);
+
+        if prev.multiline || next.multiline || prev.line != next.line || foreign.contains(&prev.line) {
+            continue;
+        }
+
+        let gap = &source[prev.range.end..next.range.start];
+
+        if !gap.is_empty() && gap != " " && gap.chars().all(|c| c == ' ' || c == '\t') {
+            edits.push((prev.range.end, next.range.start, " "));
+        }
+    }
+
+    apply_edits(source, edits)
+}
+
 /// Pass 0: spacing around the `in`, `else` and `then` keywords.
 ///
 /// All get exactly one space on both sides: `for item in items`,

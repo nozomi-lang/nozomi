@@ -960,6 +960,38 @@ let body = compute x in
     assert_eq!(format(canonical), canonical);
 }
 
+/// Two words of a line have one space between them. The run of spaces
+/// before a trailing comment keeps its alignment, and indentation keeps
+/// its own rule.
+#[test]
+fn extra_spaces_between_words_collapse_to_one() {
+    let bad = "\
+let main () =
+  print   \"x\"
+  let   a =  1u32
+  print a
+";
+    let canonical = "\
+let main () =
+  print \"x\"
+  let a = 1u32
+  print a
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+
+    let kept = "\
+let x = 1    // trailing comment
+print\t\"x\"
+";
+    let kept_canonical = "\
+let x = 1    // trailing comment
+print \"x\"
+";
+    assert_eq!(format(kept), kept_canonical);
+    assert_eq!(format(kept_canonical), kept_canonical);
+}
+
 /// The `then` keyword gets exactly one space on both sides (`then`
 /// is one of the block-opening words), and a type
 /// arrow's `->` gets one space on both sides too (a `val`
