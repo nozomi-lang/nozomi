@@ -22,6 +22,9 @@ struct Bad
   /// The number of the connection, and what it was asked.
   seen: Mutex<Vector<String>>
   open: Atomic<usize>
+  /// How many answers were sent, and how many times it did what comes after one.
+  sent: Atomic<usize>
+  done: Atomic<usize>
 
 impl Bad
   let note &self (what: String) =
@@ -35,11 +38,25 @@ impl Bad
     seen.value.clear
     all
 
+let count (of: &Atomic<usize>) =
+  _ = of.fetch_add 1 .Relaxed
+
+/// Waits for something that the server does. `in_time` ends it if that never comes.
+let async until (is_so: () -> bool) =
+  while !(is_so ()) && (await Time.sleep (millis 1)).is_ok
+    ()
+
 let turn_of<T: Clone> (all: &Vector<T>) (i: usize) = all[i.min (all.len - 1)].clone
 
 let async talk (guest: Guest) (number: usize) (bad: &Bad) =
+  count bad.open
+  let hangs_up = await answer guest number bad
+  _ = bad.open.fetch_sub 1 .Relaxed
+  if hangs_up then count bad.done
+
+/// Gives whether the server ended the connection, which is closed after this.
+let async answer (guest: Guest) (number: usize) (bad: &Bad) : bool =
   let mut guest = guest
-  _ = bad.open.fetch_add 1 .Relaxed
   let turns = turn_of bad.connections (number - 1)
 
   for i in 0..1000
@@ -48,10 +65,11 @@ let async talk (guest: Guest) (number: usize) (bad: &Bad) =
     bad.note "#{number} #{words[0]} #{words[1]}"
     let (text, after) = turn_of turns i
     break if (await guest.write text.bytes).is_err
+    count bad.sent
 
     match after with
       | .Wait -> ()
-      | .HangUp -> break
+      | .HangUp -> return true
       | .Add more ->
         _ = await Time.sleep (millis 20)
         _ = await guest.write more.bytes
@@ -59,7 +77,9 @@ let async talk (guest: Guest) (number: usize) (bad: &Bad) =
         _ = await Time.sleep (millis 20)
         _ = await guest.socket.write more.bytes
 
-  _ = bad.open.fetch_sub 1 .Relaxed
+    count bad.done
+
+  false
 
 let async serve<T> (listener: &Net.TcpListener) (bad: &Bad) : T? =
   let config = if bad.is_secure then Some (config "good") else None
@@ -77,7 +97,8 @@ let async visit<T> (bad: &Bad) (client: &String -> async T) : T =
   let url = "#{if bad.is_secure then "https" else "http"}://#{listener.address}/"
   await race (in_time (client url)) (serve listener bad) |> .unwrap
 
-let bad connections is_secure = Bad { connections, is_secure, seen: Mutex.new [], open: Atomic.new 0 }
+let bad connections is_secure =
+  Bad { connections, is_secure, seen: Mutex.new [], open: Atomic.new 0, sent: Atomic.new 0, done: Atomic.new 0 }
 let good () : Turns = [(page "good", .Wait)]
 
 let shown (answer: Result<Response, Error>) =
@@ -85,8 +106,8 @@ let shown (answer: Result<Response, Error>) =
     | Ok text -> text
     | Err why -> "error: #{why}"
 
-/// Asks twice with one client, and has a pause in between. Gives the two answers, and what the
-/// server was asked.
+/// Asks twice with one client. In between, the server does what comes after its first answer.
+/// Gives the two answers, and what the server was asked.
 let async twice (connections: Vector<Turns>) (is_secure: bool) (method: &String) : (String, String, String) =
   let bad = bad connections is_secure
   let method = method.clone
@@ -94,6 +115,8 @@ let async twice (connections: Vector<Turns>) (is_secure: bool) (method: &String)
   let async ask (url: &String) =
     let client = Client.new
     let first = shown (await client.send "GET" url)
+    await until (fun () -> bad.done.load .Relaxed > 0)
+    // What a server sends is there a moment later.
     _ = await Time.sleep (millis 40)
     (first, shown (await client.send method "#{url}b"))
 
@@ -190,6 +213,11 @@ let async some_answers_are_the_last_one () =
   let (_, second, asked) = await twice [[(endless.clone, .HangUp)]] false "GET"
   assert second == "good" && asked == "1 GET /, 2 GET /b"
 
+/// Gives up when half of the first answer was sent.
+let async after_half (bad: &Bad) : Result<Response, Error> =
+  await until (fun () -> bad.sent.load .Relaxed > 0)
+  Err (.Stopped .TimedOut)
+
 /// The rest of the first answer would come before the second one.
 #[test]
 let async an_answer_that_was_not_read_to_its_end_closes_the_connection () =
@@ -198,7 +226,7 @@ let async an_answer_that_was_not_read_to_its_end_closes_the_connection () =
 
   let async ask (url: &String) =
     let client = Client.new
-    let stopped = await within (millis 10) (client.send "GET" url)
+    let stopped = await race (client.send "GET" url) (after_half bad)
     let long = await client.send "GET" url ~limit:3
     (shown stopped, shown long, shown (await client.send "GET" url))
 
@@ -215,7 +243,9 @@ let async a_deadline_is_for_the_whole_request () =
   let async ask (url: &String) =
     let client = Client.new
     _ = await client.send "GET" url
-    shown (await within (millis 20) (client.send "GET" url))
+    let stopped = shown (await within (millis 20) (client.send "GET" url))
+    await until (fun () -> bad.sent.load .Relaxed > 1)
+    stopped
 
   assert await visit bad ask == "error: timed out"
   assert bad.asked == "1 GET /, 1 GET /"
@@ -241,6 +271,7 @@ let async many_can_use_one_client_and_it_keeps_only_some () =
     assert await three fewer bad url == "10 8 9" && (await three fewer bad url).ends_with " 12"
     let none = Client.with_limits ~per_server:0
     assert await three none bad url == "13 14 15" && await three none bad url == "16 17 18"
+    await until (fun () -> bad.open.load .Relaxed <= 6)
     _ = await Time.sleep (millis 20)
     // 3 of the first client, 2 of the second one, 1 of the third one.
     bad.open.load .Relaxed
@@ -252,10 +283,10 @@ let async a_free_connection_gets_old () =
   let bad = bad [good] false
 
   let async ask (url: &String) =
-    let client = Client.with_limits ~idle:(millis 30)
+    let client = Client.with_limits ~idle:(secs 1)
     _ = await client.read url
     _ = await client.read url
-    _ = await Time.sleep (millis 50)
+    _ = await Time.sleep (millis 1020)
     _ = await client.read url
 
   await visit bad ask
@@ -289,7 +320,7 @@ let async nothing_stays_open_without_the_client () =
       assert bad.open.load .Relaxed == 1
 
     await some
-    _ = await Time.sleep (millis 20)
+    await until (fun () -> bad.open.load .Relaxed == 0)
 
   await visit bad ask
   assert bad.open.load .Relaxed == 0
