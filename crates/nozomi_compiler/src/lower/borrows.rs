@@ -383,7 +383,7 @@ impl<'a> Lowerer<'a> {
                 Some("give a `&mut` in both".into());
         }
 
-        filled(&held.unwrap_or(plain.clone()), &plain)
+        self.held_or_plain(held, &plain)
     }
 
     /// The same, or `Ty::Error` if any text in it is written there.
@@ -445,7 +445,30 @@ impl<'a> Lowerer<'a> {
             return plain.clone();
         }
 
-        filled(&held.unwrap_or(plain.clone()), plain)
+        self.held_or_plain(held, plain)
+    }
+
+    fn held_or_plain(&mut self, held: Option<Ty>, plain: &Ty) -> Ty {
+        let Some(held) = held else { return plain.clone() };
+        let ty = filled(&held, plain);
+        self.find_named(&ty);
+        ty
+    }
+
+    /// Finds the types in this one, now that all of it is known.
+    fn find_named(&mut self, t: &Ty) {
+        match t {
+            Ty::Ref(t) | Ty::RefMut(t) | Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) | Ty::Lazy(t) => {
+                self.find_named(t)
+            }
+            Ty::Map(a, b) | Ty::Result(a, b) => [a, b].into_iter().for_each(|t| self.find_named(t)),
+            Ty::Tuple(ts) => ts.iter().for_each(|t| self.find_named(t)),
+            Ty::Named(n, args) => {
+                args.iter().for_each(|t| self.find_named(t));
+                self.named(n, args.clone());
+            }
+            _ => {}
+        }
     }
 
     /// What the function `f` gives for these arguments.
@@ -594,9 +617,13 @@ impl<'a> Lowerer<'a> {
                 (ExprKind::Variant(_), ..) => plain,
                 _ => self.expr(e, None).ty,
             },
+            // Nothing says yet what a `Tree.End` has in its other variants.
+            ExprKind::Variant(n) | ExprKind::Field(_, n) if matches!(&plain, Ty::Named(of, _) if self.has_variant(of, n)) => {
+                self.held_named(plain, n, vec![])?
+            }
             ExprKind::Struct { name, fields } => {
                 let given = fields.iter().map(|(n, x)| (n.clone(), x)).collect();
-                self.held_named(plain, name.last()?.trim_start_matches('.'), given)?
+                self.held_named(plain, name[0].trim_start_matches('.'), given)?
             }
             // It is there until the program ends, so it can be a borrow too.
             _ if is_written_text(e) => Ty::Error,
@@ -653,7 +680,7 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Is there a `&mut` in this type, or in the fields of its structs?
-    fn has_mut_inside(&mut self, t: &Ty) -> bool {
+    pub(super) fn has_mut_inside(&mut self, t: &Ty) -> bool {
         let mut types = vec![t.clone()];
         let mut i = 0;
 
@@ -776,8 +803,8 @@ impl<'a> Lowerer<'a> {
             find_args(written, &held, generics, &mut found)?;
         }
 
-        let args = found.iter().zip(args).map(|(t, plain)| filled(t, plain)).collect();
-        Some(self.named(of, args))
+        let is_known = found.iter().zip(args).all(|(t, plain)| filled(t, plain) == *t);
+        Some(if is_known { self.named(of, found) } else { Ty::Named(of.clone(), found) })
     }
 
     fn held_all(&mut self, all: impl Iterator<Item = E<'a>>) -> Option<Ty> {
@@ -895,6 +922,9 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
         (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)?),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c)?, one(b, d)?),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| same(a, b)).collect::<Option<_>>()?),
+        (Ty::Named(n, a), Ty::Named(m, b)) if n == m => {
+            Ty::Named(n.clone(), a.iter().zip(b).map(|(a, b)| same(a, b)).collect::<Option<_>>()?)
+        }
         (Ty::Stored(f), t) | (t, Ty::Stored(f)) if **f == *t => Ty::Stored(f.clone()),
         _ if a == b => a.clone(),
         _ => return None,
@@ -913,6 +943,10 @@ fn filled(t: &Ty, plain: &Ty) -> Ty {
         (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c), one(b, d)),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| filled(a, b)).collect()),
+        // A type of a crate has a `fun` itself, and not a stored one.
+        (Ty::Named(n, a), Ty::Named(m, b)) if n == m && !is_rust(t) => {
+            Ty::Named(n.clone(), a.iter().zip(b).map(|(a, b)| filled(a, b)).collect())
+        }
         _ => t.clone(),
     }
 }

@@ -1,0 +1,23 @@
+/// The type before the name of a variant says nothing about what its fields borrow.
+enum Node<T> deriving Debug
+  | Leaf T
+  | Pair { left: T, right: T }
+
+enum Tree<T> deriving Debug
+  | End
+  | More T Tree<T>
+
+struct Holder<T> deriving Debug
+  of: T
+
+let main () =
+  let one = "one"
+  let two = "two"
+  let pair = Node.Pair { left: &one, right: &two }
+  let all = [Node.Leaf &one, Node.Pair { left: &two, right: &one }]
+  let held = Holder { of: Node.Pair { left: &two, right: &two } }
+  print "#{pair:?}"
+  print "#{all:?} #{held:?}"
+  let tree = Tree.More &one (.More &two .End)
+  let trees = [Tree.End, .More &two .End]
+  print "#{tree:?} #{trees:?}"

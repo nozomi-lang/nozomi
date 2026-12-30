@@ -1,0 +1,3 @@
+Pair { left: "one", right: "two" }
+[Leaf "one", Pair { left: "two", right: "one" }] Holder { of: Pair { left: "two", right: "two" } }
+More "one" (More "two" End) [End, More "two" End]
