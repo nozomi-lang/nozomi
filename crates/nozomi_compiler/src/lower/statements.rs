@@ -150,8 +150,9 @@ impl<'a> Lowerer<'a> {
                 let else_ = else_.as_ref().map(|e| self.tail(e, &Ty::Unit));
                 self.note_made(pat, &value);
                 self.from_text = self.whole_of(&value);
+                self.from = if simple { None } else { self.lent_by(&value, "`let`") };
                 let pat = self.pat(pat, &value.ty.clone());
-                self.from_text = None;
+                (self.from, self.from_text) = (None, None);
                 self.same_start(&pat, &value);
                 out.push(Stmt::Let { pat, value, else_ });
             }
@@ -780,6 +781,7 @@ impl<'a> Lowerer<'a> {
             Iter::Items(x) | Iter::Rust(x, _) | Iter::User(x, _) => Some(x.span.clone()),
             _ => None,
         };
+        let over = over.map(|span| Lent { span, by: "`match` or `for`", way: None });
 
         let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
 

@@ -188,6 +188,24 @@ enum Arg<'a> {
 }
 type Args<'a> = Vec<(Option<String>, Arg<'a>)>;
 
+/// A value that a pattern only looks at.
+#[derive(Clone)]
+struct Lent {
+    span: Span,
+    /// Where the pattern is: "`match` or `for`".
+    by: &'static str,
+    /// How to have the value itself in the pattern, if one word does it.
+    way: Option<Way>,
+}
+
+#[derive(Clone)]
+enum Way {
+    /// Write `move`. `can_change` says that `&mut` works too.
+    Move { can_change: bool, sign: Span },
+    /// Write `&mut`, since a `&mut` leads to it.
+    Mut { sign: Span },
+}
+
 struct Lowerer<'a> {
     library: &'a [Span],
     t: Typed<'a>,
@@ -236,10 +254,10 @@ struct Lowerer<'a> {
     sees_copies: bool,
     /// The variable that the chain of a loop starts with, and whether it is a `for mut`.
     chain_of: Option<(String, bool)>,
-    /// What each name of a `for` or a `match` is borrowed from, by the place
-    /// of the name, and the same for the pattern being read.
-    lent_from: HashMap<usize, Span>,
-    from: Option<Span>,
+    /// What each name of a pattern is borrowed from, by the place of the name, and the same for
+    /// the pattern being read.
+    lent_from: HashMap<usize, Lent>,
+    from: Option<Lent>,
     /// Where the `&` before each borrowed value is, by the place of the value.
     and_signs: HashMap<usize, Span>,
     /// Where the ranges are that Rust gets, which can have floats.

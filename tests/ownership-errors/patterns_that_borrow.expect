@@ -1,0 +1,8 @@
+12: error[not-mutable]: `x` is a read-only borrow, so it can't be changed
+16: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+20: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+23: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+25: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+29: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+30: error[not-mutable]: `v` is a read-only borrow, so it can't be changed
+34: error[move-out-of-borrow]: `x` is borrowed here, so its value can't be moved

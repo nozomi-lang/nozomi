@@ -1,0 +1,42 @@
+// A pattern only looks at the value that it is for: `move` or `&mut` gives it the value.
+enum Tree
+  | Leaf Vector<u32>
+  | Pair Vector<u32> u32
+
+struct Item
+  tree: Tree
+  all: Vector<u32>?
+
+let own (x: Vector<u32>?) =
+  let Some mut x = x else return ()
+  x.push 2
+
+let own_tree (t: Tree) =
+  match t with
+    | .Leaf mut v -> v.push 1
+    | .Pair _ _ -> ()
+
+let lent (t: &Tree) =
+  if let .Leaf mut v = t then v.push 1
+
+let of_item (item: &mut Item) =
+  if let .Leaf mut v = item.tree then v.push 1
+  let Some v = item.all else return ()
+  v.push 2
+
+let of_own () =
+  let mut item = Item { tree: .Leaf [], all: None }
+  if let .Leaf v = item.tree then v.push 1
+  if let .Leaf mut v = &item.tree then v.push 1
+
+let taken (x: Vector<u32>?) : Vector<u32> =
+  let Some x = x else return []
+  x
+
+let main () =
+  own (Some [1])
+  own_tree (.Pair [1] 2)
+  lent (.Leaf [])
+  of_item &mut Item { tree: .Leaf [], all: None }
+  of_own
+  print (taken None).len

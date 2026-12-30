@@ -2125,3 +2125,22 @@ fn a_name_for_a_chain_is_a_vector() {
                 last one out with `.pop`. Only `xs.lazy.map f` keeps the chain itself, for one loop";
     assert_eq!(hints_for("type-errors/chains_are_vectors.nz"), [hint, hint]);
 }
+
+/// The value itself, or a borrow that can change it, as the pattern needs.
+#[test]
+fn a_pattern_that_only_borrows_says_how_to_have_the_value() {
+    let path = format!("{}/../../tests/ownership-errors/patterns_that_borrow.nz", env!("CARGO_MANIFEST_DIR"));
+    let (_, _, err) = nozomi(&["check", &path]);
+    let new: Vec<&str> = err.lines().filter_map(|l| l.split_once(" + ")).map(|(_, line)| line.trim()).collect();
+    let expected = [
+        "let Some mut x = move x else return ()",
+        "match move t with",
+        "if let .Leaf mut v = &mut item.tree then v.push 1",
+        "let Some v = &mut item.all else return ()",
+        "if let .Leaf v = &mut item.tree then v.push 1",
+        "if let .Leaf mut v = move item.tree then v.push 1",
+        "x.clone",
+    ];
+    assert_eq!(new, expected, "{err}");
+    assert!(err.contains("or take the value with `move` in the `let` that borrows it"), "{err}");
+}

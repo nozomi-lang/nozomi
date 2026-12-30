@@ -356,9 +356,10 @@ impl<'a> Lowerer<'a> {
                 for p in alternatives(pat) {
                     let sty = subject.ty.clone();
                     arms.push(self.scoped(|l| {
+                        l.from = l.lent_by(&subject, "`if let`");
                         l.from_text = l.whole_of(&subject);
                         let pat = l.arm_pat(&p, &sty, is_copy);
-                        l.from_text = None;
+                        (l.from, l.from_text) = (None, None);
                         crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
                     }));
                 }

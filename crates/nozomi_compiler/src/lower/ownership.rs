@@ -165,7 +165,7 @@ impl<'a> Lowerer<'a> {
         err.label = Some("an owned value is needed here".into());
 
         if let Some(from) = &lent_from {
-            err.notes.push((from.clone(), format!("{name} is borrowed from here")));
+            err.notes.push((from.span.clone(), format!("{name} is borrowed from here")));
         }
 
         err.notes.extend(needed_by);
@@ -183,8 +183,8 @@ impl<'a> Lowerer<'a> {
 
         if !has_clone {
             let owned = match lent_from {
-                Some(_) => ", or take it with `move` in the `match` or `for` that borrows it",
-                None => "",
+                Some(from) => format!(", or take it with `move` in the {} that borrows it", from.by),
+                None => String::new(),
             };
             err.help = Some(format!("it can't be copied: borrow it with `&`{owned}{or_way_out}"));
             return;
@@ -208,10 +208,13 @@ impl<'a> Lowerer<'a> {
             fix.edits.splice(0..0, without.into_iter().flatten());
         }
 
+        let from_pattern;
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
-        } else if lent_from.is_some() {
-            "copy it with `.clone`, or take the value with `move` in the `match` or `for` that borrows it"
+        } else if let Some(from) = &lent_from {
+            from_pattern =
+                format!("copy it with `.clone`, or take the value with `move` in the {} that borrows it", from.by);
+            &from_pattern
         } else if can_follow || called.is_some_and(is_call_written) {
             "copy it with `.clone`"
         } else if let Some(value) = piped {
@@ -417,12 +420,30 @@ impl<'a> Lowerer<'a> {
         let made = root(borrow).and_then(|n| self.made.get(self.bound.get(n)?)).filter(|_| is_part).cloned();
         let items = root(borrow).and_then(|n| self.cx.lost.get(n)).cloned();
         let is_behind_mut = !is_part && root(borrow).is_some_and(|n| self.cx.behind_mut.contains(n));
+        let binding = root(borrow).filter(|_| !is_stored);
+        let way = binding.and_then(|n| self.lent_from.get(self.bound.get(n)?)?.way.clone());
+        let is_mut_name = binding.is_some_and(|n| self.cx.vars[n].mutable);
         let e = self.error("not-mutable", &borrow.span, message);
 
         if let (Some((span, fix)), Some(n)) = (made, name) {
             e.notes.push((span, format!("`{n}` gets the borrows here")));
             e.help = Some(format!("copy what `{n}` gets, with `.clone`"));
             e.fix = Some(fix);
+            return;
+        }
+
+        if let Some(way) = way {
+            let (help, sign, word) = match way {
+                Way::Move { can_change: false, sign } => ("write `move` before the value to take it", sign, "move "),
+                Way::Move { can_change: true, sign } => (
+                    "write `move` before the value to take it, or `&mut` to change it in its place",
+                    sign,
+                    if is_mut_name { "move " } else { "&mut " },
+                ),
+                Way::Mut { sign } => ("write `&mut` before the value to change it in its place", sign, "&mut "),
+            };
+            e.help = Some(format!("the pattern only borrows what is in the value: {help}"));
+            e.fix = Fix::replace(Applies::Maybe, sign, word);
             return;
         }
 
@@ -436,6 +457,36 @@ impl<'a> Lowerer<'a> {
             "borrow it mutably: `for mut`, `match &mut` or a `&mut` parameter, or change a copy made with `.clone`"
                 .into()
         });
+    }
+
+    /// What a pattern borrows if it looks at `value`, and how to give it the value itself.
+    pub(super) fn lent_by(&self, value: &Expr, by: &'static str) -> Option<Lent> {
+        let place = match &value.kind {
+            Kind::Ref(place) => place,
+            _ => value,
+        };
+
+        let start = place.span.start;
+        let sign = self.and_signs.get(&start).cloned().unwrap_or(start..start);
+        let mut from = place;
+        let mut is_behind_mut = false;
+
+        let way = loop {
+            match &from.kind {
+                Kind::Local(_) if is_behind_mut => break Some(Way::Mut { sign }),
+                Kind::Local(_) => break Some(Way::Move { can_change: self.can_change(place), sign }),
+                Kind::Field(x, ..) => from = x,
+                Kind::Index(x, _) => (from, is_behind_mut) = (x, true),
+                Kind::Deref(x) if matches!(x.ty, Ty::RefMut(_)) => (from, is_behind_mut) = (x, true),
+                Kind::Deref(x) => match &x.kind {
+                    Kind::Local(n) if self.cx.vars[n].param.is_some() && !self.keeps_borrow(n) => from = x,
+                    _ => break None,
+                },
+                _ => break None,
+            }
+        };
+
+        Some(Lent { span: value.span.clone(), by, way })
     }
 
     /// An error if a `&` leads to `e`, unless that is a parameter whose `&` is

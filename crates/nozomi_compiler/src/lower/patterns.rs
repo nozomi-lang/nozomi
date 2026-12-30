@@ -310,7 +310,7 @@ impl<'a> Lowerer<'a> {
                     })
                 });
                 let arm = self.scoped(|l| {
-                    l.from = Some(subject.span.clone());
+                    l.from = l.lent_by(&subject, "`match` or `for`");
                     l.from_text = l.whole_of(&subject);
 
                     let pat = match borrow_there(&sty) {
