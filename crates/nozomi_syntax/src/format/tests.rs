@@ -1673,6 +1673,16 @@ fn old_calls_keep_their_meaning() {
     ]);
 }
 
+/// Without its parentheses, the closure would take the block below as its own.
+#[test]
+fn a_closure_before_a_block_keeps_its_parentheses() {
+    for head in ["for x in", "for x in y +", "while", "while let Some(x) ="] {
+        let old = format!("{head} p.find(fun p -> p.\n    city)\n  print 1\n");
+        let new = format!("{head} p.find (fun p -> p.\n    city)\n  print 1\n");
+        assert_becomes(&[(&old, &new)]);
+    }
+}
+
 /// Naming a function without arguments calls it.
 #[test]
 fn calls_without_arguments_have_no_parentheses() {

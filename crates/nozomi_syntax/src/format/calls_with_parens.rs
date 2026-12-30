@@ -249,6 +249,7 @@ impl Calls<'_> {
 
         self.wrap_call(chain, chain_start, end, next, edits);
         let ends_line = self.source[end..].trim_start_matches([' ', '\t']).chars().next().is_none_or(|c| c == '\n');
+        let can_stay_open = ends_line && next.is_none() && !self.is_before_block(args);
         let mut from = start;
 
         for &(item, item_start, item_end) in &items {
@@ -258,7 +259,7 @@ impl Calls<'_> {
                 && self.source[item_start..item_end].contains('\n')
                 && self.is_indented(item_start, item_end);
 
-            if !(self.is_atom(item) || (is_last && is_block && ends_line && next.is_none())) {
+            if !(self.is_atom(item) || (is_last && is_block && can_stay_open)) {
                 self.wrap(self.value_start(item).unwrap_or(item_start), item_end, edits);
             }
 
@@ -266,6 +267,16 @@ impl Calls<'_> {
         }
 
         edits.push((from, end, String::new()));
+    }
+
+    /// Is this the end of what a `for` or a `while` has before its block?
+    fn is_before_block(&self, mut id: u32) -> bool {
+        while self.view.after(id).is_empty() {
+            let Some(parent) = self.view.parent(id) else { return false };
+            id = parent;
+        }
+
+        self.view.is(self.view.after(id)[0], NodeKind::Block)
     }
 
     /// The arguments, each with where it starts and ends; nothing if there is

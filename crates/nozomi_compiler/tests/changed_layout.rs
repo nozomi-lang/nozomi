@@ -62,7 +62,7 @@ fn problem(source: &str, comments: &[String]) -> Option<(&'static str, String)> 
 
 #[test]
 fn programs_with_another_layout_are_formatted_right() {
-    let seed = setting("NOZOMI_FUZZ_SEED").unwrap_or(1);
+    let seeds = setting("NOZOMI_FUZZ_SEED").map_or(vec![1, 4], |seed| vec![seed]);
     let rounds = setting("NOZOMI_FUZZ_BATCHES").unwrap_or(1);
     let tries = setting("NOZOMI_FUZZ_CHANGES").unwrap_or(60) as usize;
     let files = programs();
@@ -75,12 +75,16 @@ fn programs_with_another_layout_are_formatted_right() {
                 .stack_size(64 << 20)
                 .spawn_scoped(s, || loop {
                     let at = next.fetch_add(1, Relaxed);
-                    let Some(file) = files.get(at % files.len()).filter(|_| at < files.len() * rounds as usize) else {
+                    let round = at / files.len();
+
+                    if round >= rounds as usize * seeds.len() {
                         break;
-                    };
+                    }
+
+                    let file = &files[at % files.len()];
                     let source = std::fs::read_to_string(file).unwrap();
                     let name = file.file_name().unwrap().to_string_lossy();
-                    let mut rng = Rng::for_program(seed, &source, at / files.len());
+                    let mut rng = Rng::for_program(seeds[round % seeds.len()], &source, round / seeds.len());
                     let (text, comments) = changed(&mut rng, &source, tries);
                     kept.fetch_add(comments.len(), Relaxed);
                     let Some((kind, _)) = problem(&text, &comments) else { continue };
