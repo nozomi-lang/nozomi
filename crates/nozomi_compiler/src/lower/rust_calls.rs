@@ -2025,9 +2025,10 @@ impl<'a> Lowerer<'a> {
     }
 
     /// `place = value`, if `place` is such a copy.
-    pub(super) fn set_in_rust(&mut self, place: &Expr, value: E<'a>, span: &Span) -> Option<Expr> {
-        let (place, t) = self.rust_place(place)?;
-        let x = self.given(&Arg::Ast(value), &t, span);
+    pub(super) fn set_in_rust(&mut self, place: &Expr, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) -> Option<Expr> {
+        let (mut place, t) = self.rust_place(place)?;
+        let mut x = self.given(&Arg::Ast(value), &t, span);
+        self.indices_first(&mut place, &mut x, out);
         let params = vec![RustTy::Ref(true, t.clone().boxed()), t];
         Some(made(Path::Set, params, vec![place, x], RustTy::Unit, Ty::Unit, span))
     }
@@ -2044,7 +2045,7 @@ impl<'a> Lowerer<'a> {
         // the item, not the length of the slice.
         let on_slice = matches!(place.kind, Kind::Rust(..) | Kind::FromRust(..));
         let copy = start(&mut place);
-        let Some((there, t)) = self.rust_place(copy) else { return Err(place) };
+        let Some((mut there, t)) = self.rust_place(copy) else { return Err(place) };
         let span = place.span.clone();
         let ty = self.plain(&t, &span);
         let is_slice = matches!(t, RustTy::Slice(_));
@@ -2061,9 +2062,22 @@ impl<'a> Lowerer<'a> {
         self.cx.vars.insert(name.clone(), Var { ty, mutable: true, param: None });
         *start(&mut place) = self.local(&name, &span);
         own_parts(&mut place);
-        let body = body(self, place);
+        let mut body = body(self, place);
+        let mut stmts = self.read_first(&mut there, &mut body, &name);
         let ty = body.ty.clone();
-        Ok(ex(Kind::InRust { name, ty: t, place: bx(there), body: bx(body) }, ty, &span))
+        let changed = ex(Kind::InRust { name, ty: t, place: bx(there), body: bx(body) }, ty.clone(), &span);
+
+        if stmts.is_empty() {
+            return Ok(changed);
+        }
+
+        // What it borrows from `stmts` has to end before them.
+        let name = self.fresh("changed");
+        self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
+        let result = self.local(&name, &span);
+        let result = self.take(result);
+        stmts.push(Stmt::Let { pat: Pat::Bind(name, ty.clone(), false), value: changed, else_: None });
+        Ok(ex(Kind::Block(stmts, Some(bx(result))), ty, &span))
     }
 
     /// The first `&mut` of text or a list inside a Rust value, and which

@@ -317,22 +317,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Some((i, place)) = self.lent_from_rust(f, &args) {
-            // `add &mut card.lines card.lines.len`: the number is read first.
-            let (mut args, mut first) = (args, Vec::new());
-
-            for (_, a) in &mut args {
-                let Arg::Ast(e) = a else { continue };
-                let ty = self.type_of(e);
-
-                if !matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char) {
-                    continue;
-                }
-
-                let (x, name) = (self.tail(e, &ty), self.fresh("first"));
-                self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
-                *a = Arg::Core(self.local(&name, &e.span));
-                first.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value: x, else_: None });
-            }
+            let mut args = args;
 
             if is_part_of_vector(&place) {
                 self.unsupported(&place.span, "a part of a list inside a Rust value as an argument");
@@ -349,12 +334,7 @@ impl<'a> Lowerer<'a> {
                 self.unsupported(span, "a call that returns a borrow of text or a list inside a Rust value");
             }
 
-            if first.is_empty() {
-                return x;
-            }
-
-            let ty = x.ty.clone();
-            return ex(Kind::Block(first, Some(bx(x))), ty, span);
+            return x;
         }
 
         let hint = hint.or_else(|| self.wanted(site, want));

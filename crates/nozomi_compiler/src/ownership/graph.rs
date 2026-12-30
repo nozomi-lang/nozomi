@@ -6,7 +6,7 @@ use crate::ast::Span;
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
-use crate::rust_crates::{Called, RustFn, RustTy};
+use crate::rust_crates::{Called, Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::Range;
 
@@ -1279,9 +1279,15 @@ impl Builder<'_> {
             }
             Kind::C(_) => self.result(&e.ty),
             Kind::Rust(f, xs) => {
-                let early = early_for_rust(f, xs);
+                // In `place = value`, Rust has the value first.
+                let is_set = matches!(f.path, Path::Set);
+                let early = if is_set { vec![] } else { early_for_rust(f, xs) };
                 let mut values: Vec<_> = xs.iter().map(|_| None).collect();
-                let late = (0..xs.len()).filter(|i| !early.contains(i));
+                let mut late: Vec<usize> = (0..xs.len()).filter(|i| !early.contains(i)).collect();
+
+                if is_set {
+                    late.reverse();
+                }
 
                 let lent = (!early.is_empty()).then(|| self.lend_place(&xs[0]));
 

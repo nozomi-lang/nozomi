@@ -284,7 +284,7 @@ impl<'a> Lowerer<'a> {
         let by = self.wanted_by(op, value, &place.ty);
 
         if starts_in_rust(&mut place) {
-            if let Some(set) = op.is_none().then(|| self.set_in_rust(&place, value, span)).flatten() {
+            if let Some(set) = op.is_none().then(|| self.set_in_rust(&place, value, span, out)).flatten() {
                 return out.push(Stmt::Expr(set));
             }
 
@@ -376,7 +376,7 @@ impl<'a> Lowerer<'a> {
 
     /// In `place = value`, the indices of the place come before the value. An assignment runs
     /// its value first, so they get names before it, if anyone could tell.
-    fn indices_first(&mut self, place: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
+    pub(super) fn indices_first(&mut self, place: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
         let mut all = Vec::new();
         indices_of(place, &mut all);
         let is_nested = all.len() > 1;
@@ -389,11 +389,12 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn name_indices(&mut self, place: &mut Expr, out: &mut Vec<Stmt>) {
+    pub(super) fn name_indices(&mut self, place: &mut Expr, out: &mut Vec<Stmt>) {
         match &mut place.kind {
-            Kind::Field(b, _) | Kind::Deref(b) => self.name_indices(b, out),
+            Kind::Field(b, _) | Kind::Deref(b) | Kind::RefMut(b) => self.name_indices(b, out),
             Kind::Index(b, i) => {
                 self.name_indices(b, out);
+                let i = start_of(i);
 
                 if self.is_fixed(i) {
                     return;
@@ -402,7 +403,7 @@ impl<'a> Lowerer<'a> {
                 let (name, ty, span) = (self.fresh("index"), i.ty.clone(), i.span.clone());
                 self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: false, param: None });
                 let named = self.local(&name, &span);
-                let mut value = std::mem::replace(&mut **i, self.take(named));
+                let mut value = std::mem::replace(i, self.take(named));
 
                 // It still can't change the Vector that it is for.
                 if seen_when_run(&mut value).acts && is_checkable(b) {
@@ -870,7 +871,7 @@ fn copied_from(chain: &Expr) -> Option<&str> {
 
 /// What tells when an expression runs.
 #[derive(Default)]
-struct Seen {
+pub(super) struct Seen {
     /// It may change or print something.
     acts: bool,
     /// It may stop the program.
@@ -881,9 +882,12 @@ impl Seen {
         self.acts |= other.acts;
         self.stops |= other.stops;
     }
+    pub(super) fn is_nothing(&self) -> bool {
+        !self.acts && !self.stops
+    }
 }
 
-fn seen_when_run(e: &mut Expr) -> Seen {
+pub(super) fn seen_when_run(e: &mut Expr) -> Seen {
     let is_float = matches!(e.ty, Ty::Float(_));
 
     let mut seen = match e.kind {
@@ -891,7 +895,13 @@ fn seen_when_run(e: &mut Expr) -> Seen {
         Kind::Arith(..) | Kind::Neg(_) => Seen { acts: false, stops: !is_float },
         Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) => Seen::default(),
         Kind::Limit(_) | Kind::Local(_) | Kind::Field(..) | Kind::Deref(_) | Kind::Copy(_) => Seen::default(),
-        Kind::Ref(_) | Kind::And(..) | Kind::Or(..) | Kind::Not(_) | Kind::Tuple(_) => Seen::default(),
+        Kind::Ref(_)
+        | Kind::RefMut(_)
+        | Kind::FromRust(..)
+        | Kind::And(..)
+        | Kind::Or(..)
+        | Kind::Not(_)
+        | Kind::Tuple(_) => Seen::default(),
         Kind::Vector(_) | Kind::Struct(_) | Kind::Variant(..) => Seen::default(),
         _ => Seen { acts: true, stops: true },
     };
@@ -900,13 +910,23 @@ fn seen_when_run(e: &mut Expr) -> Seen {
     seen
 }
 
+/// The `2` of `xs[2..]`, or else the index itself.
+fn start_of(index: &mut Expr) -> &mut Expr {
+    if !matches!(index.kind, Kind::Std("places.from", _)) {
+        return index;
+    }
+
+    let Kind::Std(_, xs) = &mut index.kind else { unreachable!("just seen") };
+    &mut xs[0]
+}
+
 /// The indices in a place, from left to right.
 fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
     match &mut place.kind {
-        Kind::Field(b, _) | Kind::Deref(b) => indices_of(b, all),
+        Kind::Field(b, _) | Kind::Deref(b) | Kind::RefMut(b) => indices_of(b, all),
         Kind::Index(b, i) => {
             indices_of(b, all);
-            all.push(i);
+            all.push(start_of(i));
         }
         _ => {}
     }

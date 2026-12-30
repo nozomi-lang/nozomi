@@ -1,0 +1,51 @@
+use Rust.shapes.changes.Book
+
+let next (n: &mut usize) (name: &String) : usize =
+  print "#{name} #{n}"
+  n += 1
+  n - 1
+
+let longest (a: &String) (b: &String) : &String = if a.len > b.len then a else b
+
+let add (lines: &mut Vector<String>) (line: &String) (n: u32) = lines.push "#{line}#{n}"
+
+/// A change of a value of a crate can read the same value: it does so before it borrows what it
+/// changes. The indices come before the value, as for types of Nozomi.
+let main () =
+  let mut book = Book.new
+  book.pages[0].size = book.pages[0].size + 1
+  book.pages[0].pair.1 = book.pages[0].counts[1]
+  book.first.lines = book.pages[0].lines.clone
+  book.pages[1].note = Some book.pages[1].lines[0].clone
+  book.pages[0] = book.pages[0].clone
+  book.all_lines = book.pages[1].rows[0].clone
+  print "#{book.pages[0].size} #{book.pages[0].pair:?} #{book.pages[1].note:?} #{book.first.lines:?}"
+
+  book.first.counts.push book.first.counts[1]
+  book.pages[0].counts.push book.pages[0].counts[1]
+  book.pages[1].counts[0] += book.pages[1].counts[3]
+  book.pages[1].title.push_str &book.pages[1].lines[3].upper
+  print "#{book.first.counts:?} #{book.pages[0].counts:?} #{book.pages[1].counts:?} #{book.pages[1].title}"
+
+  _ = book.pages[1].votes.insert "x" book.pages[0].size
+  book.pages[1].votes[book.pages[1].title.clone] = book.pages[1].size
+  print "#{book.pages[1].votes.get "x":?} #{book.pages[1].votes.get "tD":?}"
+
+  add &mut book.pages[1].lines book.pages[1].title.upper book.pages[1].size
+  print "#{book.pages[1].lines:?}"
+
+  book.first.title.push_str (longest book.pages[0].title book.pages[1].title)
+  book.first.lines.push (longest book.pages[0].title "s").clone
+  print "#{book.first.title} #{book.first.lines:?}"
+
+  let mut n = 0
+  book.pages[next &mut n "index"].size = u32.truncate_from (next &mut n "value")
+  n = 0
+  book.pages[next &mut n "index"].title = "#{next (&mut n) "value"}"
+  n = 0
+  book.pages[next &mut n "index"].counts.push (u32.truncate_from (next &mut n "value"))
+  print "#{book.pages[0].size} #{book.pages[0].title} #{book.pages[0].counts:?}"
+  n = 0
+  book.first.lines[next &mut n "from"..][next &mut n "index"] = "#{next (&mut n) "value"}"
+  book.first.counts[1..][0] += book.first.counts[1..][1]
+  print "#{book.first.lines:?} #{book.first.counts:?}"
