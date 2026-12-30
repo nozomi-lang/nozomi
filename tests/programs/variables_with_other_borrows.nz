@@ -38,6 +38,16 @@ let looks_only (one: &Person) =
   others[0].age += 1
   print "#{found.name} #{others[0].age}"
 
+/// `one` gets `two` first, and `two` another borrow after that. To Rust, `two` had both all the time.
+let in_a_fun (mut one: &Person) (all: &Vector<Person>) (mut two: &Person) : &Person =
+  one = two
+
+  let change = fun (people: &Vector<Person>) ->
+    two = &people[1]
+
+  change all
+  one
+
 let main () =
   let zed = person "Zed" 1
   let all = [person "Ada" 36, person "Bob" 40]
@@ -58,3 +68,6 @@ let main () =
   print "#{other &all[0] &all[1]} #{age &all[0]}"
   print "#{(one_of &all[0]).name} #{(one_of &all[1]).name} #{(outside &all[0]).name}"
   looks_only (person "Bob" 40)
+
+  let zed = person "Zed" 1
+  print (in_a_fun (person "Bob" 40) [zed.clone, zed.clone] zed).name
