@@ -704,7 +704,8 @@ impl<'a> Lowerer<'a> {
             body: Some(&def.body),
             ..Ctx::default()
         };
-        let is_promised = self.t.promised.contains_key(&(def as *const _));
+        let promised = self.t.promised.get(&(def as *const _)).copied();
+        let is_promised = promised.is_some();
         let sig = self.t.fns[&(def as *const _)].clone();
         let check::Ty::Fn(schemes, gives) = &sig else { unreachable!() };
         let mut params = Vec::new();
@@ -719,10 +720,15 @@ impl<'a> Lowerer<'a> {
             i = 1;
         }
 
-        for p in &def.params {
+        for (n, p) in def.params.iter().enumerate() {
             let ty = tys.next().unwrap();
+            let in_trait = promised.and_then(|v| v.params.get(n)).map(|p| &p.ty);
+            // A `Copy` value is passed as itself, also where the trait says `&Self`.
+            let is_copy_of_lent = matches!(in_trait, Some(Type::Ref { mutable: false, .. })) && self.is_copy(&ty);
 
-            if p.ty.is_none() && !is_concrete(&schemes[i].ty) && has_open(gives, &schemes[i].ty) {
+            if is_copy_of_lent && p.ty.is_none() && !matches!(ty, Ty::Ref(_)) {
+                self.note_borrows(&p.pat, &Ty::Ref(bx(ty.clone())));
+            } else if p.ty.is_none() && !is_concrete(&schemes[i].ty) && has_open(gives, &schemes[i].ty) {
                 // `same : A -> A`, where `A` can be a `&mut`.
                 self.note_borrows(&p.pat, if matches!(ty, Ty::RefMut(_)) { ty.strip() } else { &ty });
             } else {
