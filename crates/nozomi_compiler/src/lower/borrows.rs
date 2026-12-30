@@ -862,6 +862,7 @@ fn same(a: &Ty, b: &Ty) -> Option<Ty> {
         (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)?),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c)?, one(b, d)?),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| same(a, b)).collect::<Option<_>>()?),
+        (Ty::Stored(f), t) | (t, Ty::Stored(f)) if **f == *t => Ty::Stored(f.clone()),
         _ if a == b => a.clone(),
         _ => return None,
     })
@@ -871,7 +872,8 @@ fn filled(t: &Ty, plain: &Ty) -> Ty {
     let one = |a: &Ty, b: &Ty| bx(filled(a, b));
 
     match (t, plain) {
-        (Ty::Error, _) | (Ty::Fn(..), Ty::Stored(_)) => plain.clone(),
+        (Ty::Error, _) => plain.clone(),
+        (Ty::Fn(..), Ty::Stored(_)) => t.clone().stored(),
         (Ty::Option(a), Ty::Option(b)) => Ty::Option(one(a, b)),
         (Ty::Vector(a), Ty::Vector(b)) => Ty::Vector(one(a, b)),
         (Ty::Future(a), Ty::Future(b)) => Ty::Future(one(a, b)),

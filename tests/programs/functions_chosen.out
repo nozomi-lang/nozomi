@@ -1,0 +1,8 @@
+2
+["tea", "milk"]
+Some 5
+tea ["tea", "milk"]
+milk ["tea", "milk"]
+["tea", "milk"] milk tea Some 5
+[4, 5] 4 ["tea", "milk"] Some "milk "
+[3, 2, 1] Some 1

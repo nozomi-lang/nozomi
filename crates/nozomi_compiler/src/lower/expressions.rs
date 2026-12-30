@@ -797,6 +797,31 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The types that are written for the parameters of a function: a `fun`, or the name of one.
+    pub(super) fn written_params(&self, f: E<'a>) -> Vec<Option<Type>> {
+        let def = match &f.kind {
+            ExprKind::Closure { types, .. } => return types.clone(),
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(Entry::Fn(local)) => Some(local.def),
+                Some(Entry::Var(_)) => None,
+                None => self.t.free_fns.get(n).copied(),
+            },
+            ExprKind::Field(of, name) => match &of.kind {
+                ExprKind::Name(of) => self.method_of(of, name),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(def) = def else { return Vec::new() };
+        let lent = |mutable| Some(Type::Ref { mutable, inner: Box::new(Type::Infer) });
+        let own = def.receiver.map(|r| match r {
+            Receiver::Ref => lent(false),
+            Receiver::RefMut => lent(true),
+            Receiver::Value => None,
+        });
+        own.into_iter().chain(def.params.iter().map(|p| p.ty.clone())).collect()
+    }
+
     /// A closure of the type wanted, or the type the checker found.
     pub(super) fn closure(
         &mut self,
@@ -806,10 +831,10 @@ impl<'a> Lowerer<'a> {
     ) -> Expr {
         let mut found = self.type_of(e);
 
-        if let (ExprKind::Closure { types, .. }, Ty::Fn(ps, _)) = (&e.kind, &mut found) {
-            for (p, written) in ps.iter_mut().zip(types) {
+        if let Ty::Fn(ps, _) = &mut found {
+            for (p, written) in ps.iter_mut().zip(self.written_params(e)) {
                 if let Some(written) = written {
-                    *p = self.with_borrows(written, p.clone());
+                    *p = self.with_borrows(&written, p.clone());
                 }
             }
         }
@@ -885,7 +910,7 @@ impl<'a> Lowerer<'a> {
         let around = self.value_of.replace(f);
         let value = self.closure(f, want, |l, ps, ret| {
             let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();
-            l.apply(f, args, Some(ret.clone()), f, None)
+            l.apply(f, args, Some(ret.strip().clone()), f, None)
         });
         self.value_of = around;
         value

@@ -1,0 +1,49 @@
+// A function that an `if` gives, and one that is kept by its name, lend what they lend elsewhere.
+
+struct Order
+  item: String
+  amount: u32
+
+struct Shown
+  key: &Order -> &String
+
+let item (order: &Order) : &String = &order.item
+let item_later (_count: u32) : &Order -> &String = move fun order -> &order.item
+let is_large (order: &Order) = order.amount > 3
+
+let main () =
+  let orders = [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }]
+  let is_first = orders.len > 1
+
+  let is_paid = fun (order: &Order) -> order.amount > 1
+  print "#{orders.filter (if is_first then is_paid else is_large) |> .count}"
+  print "#{orders.map (if is_first then item else item):?}"
+
+  let later = item_later 1
+  print "#{orders.min_by (if is_first then later else item) |> .map .amount:?}"
+
+  let chosen = if is_first then item else (fun (order: &Order) -> &order.item)
+  print "#{chosen &orders[0]} #{orders.map chosen:?}"
+
+  let shown = Shown { key: item }
+  let by_name = item
+  print "#{shown.key &orders[1]} #{orders.map by_name:?}"
+
+  // Functions in a list, a tuple or an Option lend too.
+  let keys = [fun (order: &Order) -> &order.item, item]
+  let (key, _) = (fun (order: &Order) -> &order.item, 1u32)
+  let maybe = Some (fun (at: usize) -> &orders[at])
+  print "#{orders.map keys[0]:?} #{keys[1] &orders[1]} #{key &orders[0]} #{maybe |> .map (fun get -> (get 1).amount):?}"
+
+  // A method of the library in a name only borrows too.
+  let words = [" tea", "milk "]
+  let size = String.len
+  let trimmed = String.trim
+  print "#{words.map size:?} #{size &words[0]} #{words.map trimmed:?} #{words.max_by size:?}"
+
+  // One of them takes the number, and the other one a borrow of it.
+  let mut numbers = [3u32, 1, 2]
+  let same = fun (n: u32) -> n
+  let falling = fun (n: &u32) -> 5 - *n
+  numbers.sort_by (if is_first then falling else same)
+  print "#{numbers:?} #{numbers.max_by (if is_first then falling else same):?}"

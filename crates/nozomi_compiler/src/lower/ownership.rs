@@ -542,6 +542,17 @@ impl<'a> Lowerer<'a> {
                 let value = self.take(e);
                 return ex(Kind::Std("function.store", vec![value]), want.clone(), &span);
             }
+
+            // One of several functions can take its items in another way than the others.
+            let is_function = matches!(&e.ty, Ty::Fn(..) | Ty::Stored(_));
+
+            if let Ty::Fn(params, ret) = &**signature {
+                if is_function && e.ty != *want {
+                    let value = self.take(e);
+                    let f = self.made_fn(value, signature, params, ret);
+                    return self.own_as(f, want);
+                }
+            }
         }
 
         if &e.ty == want || diverges(&e) {

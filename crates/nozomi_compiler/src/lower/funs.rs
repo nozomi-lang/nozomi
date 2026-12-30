@@ -40,7 +40,7 @@ impl<'a> Lowerer<'a> {
         self.changed |= before != (self.funs.is_mut(&p), self.funs.is_lent(&p));
     }
 
-    /// `let f = fun x -> …`, `let f = add` or `let g = f`.
+    /// `let f = fun x -> …`, `let f = add`, `let f = String.len` or `let g = f`.
     pub(super) fn name_fun(&mut self, pat: &ast::Pat, value: E<'a>, has_type: bool) {
         let value = if let ExprKind::Move(value) = &value.kind { value } else { value };
 
@@ -54,6 +54,8 @@ impl<'a> Lowerer<'a> {
                     None => value,
                 }),
             },
+            // `let len = String.len`: the library doesn't say that it only borrows.
+            ExprKind::Field(..) if !has_type && self.written_params(value).is_empty() => Some(value as *const _),
             _ => None,
         };
 
@@ -105,16 +107,22 @@ impl<'a> Lowerer<'a> {
 
     /// The types of its parameters, with what its calls give.
     pub(super) fn given_to_fun(&mut self, fun: E<'a>, types: &mut [Ty]) {
-        let ExprKind::Closure { params, .. } = &fun.kind else { return };
+        let params = match &fun.kind {
+            ExprKind::Closure { params, .. } => params.as_slice(),
+            ExprKind::Field(..) => &[],
+            _ => return,
+        };
 
-        for (i, (p, t)) in params.iter().zip(types).enumerate() {
+        for (i, t) in types.iter_mut().enumerate() {
             if self.funs.is_mut(&(fun, i)) {
                 *t = Ty::RefMut(bx(t.strip().clone()));
-                self.note_borrows(p, t);
             } else if self.funs.is_lent(&(fun, i)) && !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && !self.is_copy(t) {
                 *t = t.clone().by_ref();
-                self.note_borrows(p, t);
+            } else {
+                continue;
             }
+
+            params.get(i).into_iter().for_each(|p| self.note_borrows(p, t));
         }
     }
 

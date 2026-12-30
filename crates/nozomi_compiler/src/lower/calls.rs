@@ -100,7 +100,7 @@ impl<'a> Lowerer<'a> {
 
     /// The function that a call gives, as in `xs.filter (above 1)`: it is made once, and a
     /// closure keeps it.
-    fn made_fn(&mut self, made: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
+    pub(super) fn made_fn(&mut self, made: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
         let (name, span) = (self.fresh("made"), made.span.clone());
         let first = self.let_name(&name, made);
         let f = self.local(&name, &span);

@@ -5,7 +5,7 @@ struct Desk
 
 let main () =
   let names = ["ada", "bob"]
-  let all = [fun (i: usize) -> &names[i]]
+  let all = [fun (i: usize) -> &names[i], fun i -> names[i].upper]
   let desk = Desk { ask: fun i -> &names[i], look: fun i -> &names[i] }
   let make = fun () -> fun (i: usize) -> &names[i]
   let get = make ()

@@ -1513,7 +1513,13 @@ impl<'a> Flow<'a> {
                     number.is_some_and(|n| lends.get(n) == Some(&true))
                 };
                 let lends_any = lends.contains(&true);
-                let is_wrong = |b: &usize| if lends_any { !is_lent(b) } else { given(b).is_some() };
+                // `&*x` in the function lasts as long as what `x` is a borrow of, which is here too.
+                let first = params.first().map_or(usize::MAX, |g| g.first);
+                let is_passed_on = |b: &usize| {
+                    let place = self.borrowed(*b).0;
+                    place.local >= first && place.is_behind_reference() && given(b).is_none()
+                };
+                let is_wrong = |b: &usize| if lends_any { !is_lent(b) && !is_passed_on(b) } else { given(b).is_some() };
                 let results = self.results_of(state, *function);
                 let wrong = results.iter().flat_map(|&l| state.held(l)).copied().find(is_wrong);
 

@@ -1,0 +1,28 @@
+use Rust.shapes.{adder, plain_double, Big}
+
+// A method of a Rust type, and a function that a crate gives, where a method takes a function.
+
+struct Kept
+  first: &Big -> u32
+
+let later (_count: u32) : &Big -> u32 = move fun big -> big.first
+let above (limit: u32) = move fun (big: &Big) -> big.first > limit
+
+let main () =
+  let bigs = [Big.of 3, Big.of 1, Big.of 2]
+  print "#{bigs.map .first:?} #{bigs.map Big.first:?} #{bigs.map (fun big -> big.first):?}"
+  print "#{bigs.map (later 1):?} #{bigs.filter (above 1) |> .count} #{bigs.position (above 2):?}"
+
+  let kept = Kept { first: Big.first }
+  let by_name = Big.first
+  print "#{bigs.map kept.first:?} #{bigs.map by_name:?}"
+  print "#{bigs.map (if bigs.len > 2 then by_name else Big.first):?}"
+
+  let mut left = bigs.clone
+  left.sort_by Big.first
+  print "#{left:?} #{left.max_by .first:?} #{left.top_by 2 (later 1):?}"
+
+  let numbers = [1i32, 2, 3]
+  print "#{numbers.map (adder 10):?} #{numbers.map plain_double:?}"
+  let more = adder 5
+  print "#{numbers.map more:?} #{numbers.max_by (adder 1):?}"
