@@ -159,6 +159,8 @@ pub enum From {
     Inside(usize),
     /// The borrows that this function gives when it is called.
     Result(usize),
+    /// This argument of a call of `function`, if that gives it back.
+    Argument { function: usize, param: usize, value: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -1670,12 +1672,17 @@ impl Builder<'_> {
             }
         }
 
-        let mut same: Vec<_> = self.not_functions(xs, &values).into_iter().map(|v| From::Same(v.1)).collect();
-
-        if is_future {
+        let mut same: Vec<From> = if is_future {
             // It runs later, with all that it is given.
-            same.extend(values.iter().flatten().map(|v| From::Same(*v)));
-        }
+            values.iter().flatten().map(|v| From::Same(*v)).collect()
+        } else {
+            let of = |(param, (x, value)): (usize, (&Expr, &Option<usize>))| match (*value, f) {
+                _ if matches!(x.ty.strip(), Ty::Fn(..)) => None,
+                (Some(value), Some(function)) => Some(From::Argument { function, param, value }),
+                (value, _) => value.map(From::Same),
+            };
+            xs.iter().zip(&values).enumerate().filter_map(of).collect()
+        };
 
         same.extend(f.map(From::Result));
         self.holds(&e.ty).then(|| self.made(same, &e.ty, span))
@@ -2082,7 +2089,10 @@ impl Builder<'_> {
 
         let how = captures.iter().map(|c| c.how).fold(How::Look, |a, b| if b > a { b } else { a });
         let how = if moves && how == How::Take { How::Look } else { how };
-        let is_exact = params.iter().any(|(_, t)| is_exact(self.program, t));
+        let is_exact = params.iter().any(|(_, t)| match t {
+            Ty::RefMut(of) => self.holds(of),
+            t => is_exact(self.program, t),
+        });
         let of = |number, name: &str| {
             let origins = origins.iter().filter(|o| o.1 == number).map(|o| (o.0, o.2)).collect();
             Given { number, name: name.into(), first, result, is_exact, how, origins }

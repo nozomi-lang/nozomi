@@ -258,7 +258,7 @@ impl Printer<'_> {
         }
 
         if self.any_holds(params) && self.program.holds(ret) {
-            return borrowed_function(t, &itself, how, |name| self.lending_call(name, params, ret));
+            return borrowed_function(t, &itself, how, |name| self.lending_call(name, params, ret, |_| true));
         }
 
         borrowed_function(t, &itself, how, |name| self.call_type(name, params, ret, Lifetimes::all("'_")))
@@ -269,15 +269,16 @@ impl Printer<'_> {
         format!("{name}({}) -> {}", params.join(", "), self.ty_with(ret, lifetimes))
     }
     /// `for<'x> Fn(&'x Held<'x>) -> Held<'x>`: what comes out lasts as long as what
-    /// goes in.
-    pub(super) fn lending_call(&self, name: &str, params: &[Ty], ret: &Ty) -> String {
+    /// goes in, as far as that `is_lent`.
+    pub(super) fn lending_call(&self, name: &str, params: &[Ty], ret: &Ty, is_lent: impl Fn(usize) -> bool) -> String {
         let is_exact = params.iter().any(|t| is_exact(self.program, t));
         let (names, inner) = if is_exact { ("'x, 'y", "'y") } else { ("'x", "'x") };
-        let param = |t: &Ty| match t.strip() {
+        let param = |(i, t): (usize, &Ty)| match t.strip() {
             Ty::Fn(..) => self.ty(t),
+            _ if !is_lent(i) => self.ty_with(t, Lifetimes::all("'_")),
             _ => self.lasting(t, "'x", Lifetimes::all(inner)),
         };
-        let params: Vec<_> = params.iter().map(param).collect();
+        let params: Vec<_> = params.iter().enumerate().map(param).collect();
         format!("for<{names}> {name}({}) -> {}", params.join(", "), self.ty_with(ret, Lifetimes::all("'x")))
     }
 

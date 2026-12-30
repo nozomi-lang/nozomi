@@ -1,0 +1,29 @@
+Some "Lovelace" None
+Some "Lovelace"
+ADA BOB 36
+Some Person { name: "BOB", age: 40 }
+ADA
+GUEST0
+GUEST1
+ADA
+Eve
+40
+BOB
+BOB
+NOBODY BOB
+ADA BOB
+2
+ADA
+BOB
+BOB
+BOB ["BOB"]
+["ADA", "BOB"] 2
+[Some "Lovelace", None] ["Lovelace"]
+BOB
+ADA BOB
+ADA
+BOB 40
+["ADA", "BOB"]
+BOB
+ADA
+nobody

@@ -1,0 +1,61 @@
+// What a `fun` lends has to be there as long as it is in use.
+struct Person deriving Debug
+  name: String
+  age: u32
+
+struct Desk
+  ask: usize -> String
+
+let person (name: &String) age = Person { name: name.upper, age }
+
+let own_value (p: Person) =
+  let first = fun (all: Vector<Person>) -> &all[0]
+  let local = fun () ->
+    let text = "a".upper
+    &text
+  let owner = move fun () -> &p.name
+  print "#{(first [person "a" 1]).name} #{local ()} #{owner ()}"
+
+let changed (people: &mut Vector<Person>) =
+  let at = fun i -> &people[i]
+  let ada = at 0
+  people[0].age = 3
+  print ada.name
+
+  let name = fun (p: &Person) -> &p.name
+  let bob = name people[1]
+  people.clear
+  print bob
+
+let gone (nobody: &Person) =
+  let name = fun (p: &Person) -> &p.name
+  let mut last = &nobody.name
+  for i in 0u32..2
+    let guest = person "guest" i
+    last = name guest
+  print last
+
+  // It can give either, so it needs both.
+  let grown = fun (p: &Person) -> if p.age > 38 then p else nobody
+  for i in 0u32..2
+    let guest = person "guest" i
+    print (grown guest).name
+
+let twice (people: &mut Vector<Person>) =
+  let at = fun (i: usize) -> &mut people[i]
+  let a = at 0
+  let b = at 1
+  a.age += b.age
+
+  let age = fun (p: &mut Person) -> &mut p.age
+  let c = age &mut people[0]
+  let d = age &mut people[0]
+  c += 1
+  d += 1
+
+let main () =
+  let mut people = [person "ada" 36, person "bob" 40]
+  own_value (person "eve" 5)
+  changed &mut people
+  gone people[0]
+  twice &mut people

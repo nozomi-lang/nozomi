@@ -269,9 +269,11 @@ struct Flow<'a> {
     /// The parameters of closures that outlive a call, and whether they stay
     /// somewhere. Otherwise the closure only gives them back.
     closures: BTreeMap<usize, bool>,
-    /// The other parameters of closures: what they are called with is free again
-    /// after the call.
+    /// Those that don't stay, and all other parameters of closures: what they are called with is
+    /// free again after the call, or when its result is gone.
     brief: BTreeSet<usize>,
+    /// The ones of these that the closure doesn't give back either.
+    looked_at: BTreeSet<usize>,
     /// See `Closures::lending` and `Lending::together`.
     lending: HashSet<Span>,
     together: BTreeSet<usize>,
@@ -370,6 +372,7 @@ impl<'a> Flow<'a> {
             dropped_after,
             closures,
             brief,
+            looked_at: BTreeSet::new(),
             lending,
             together,
             lending_outside: HashSet::new(),
@@ -442,13 +445,14 @@ impl<'a> Flow<'a> {
             let states = self.states();
             self.closures = self.find_closures(&states);
             let holders = (0..self.locals.len()).filter(|&l| self.locals[l].given.is_some());
-            let brief: BTreeSet<usize> = holders.filter(|l| !self.closures.contains_key(l)).collect();
+            let brief: BTreeSet<usize> = holders.filter(|l| self.closures.get(l) != Some(&true)).collect();
+            let looked_at = brief.iter().copied().filter(|l| !self.closures.contains_key(l)).collect();
 
-            if brief == self.brief {
+            if brief == self.brief && looked_at == self.looked_at {
                 return states;
             }
 
-            self.brief = brief;
+            (self.brief, self.looked_at) = (brief, looked_at);
         }
     }
 
@@ -766,6 +770,10 @@ impl<'a> Flow<'a> {
 
         let each = from.iter().flat_map(|f| match f {
             From::Same(l) => self.dropped(state, *l),
+            From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
+                self.dropped(state, *value)
+            }
+            From::Argument { .. } => Borrows::new(),
             From::Inside(l) => self.dropped_behind(state, &state.held(*l), 0),
             From::Result(l) => {
                 let of = self.reached(*l, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
@@ -843,6 +851,10 @@ impl<'a> Flow<'a> {
     fn all_from(&self, state: &State, from: &[From]) -> Borrows {
         let each = from.iter().flat_map(|f| match f {
             From::Same(l) => state.held(*l).clone(),
+            From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
+                state.held(*value).clone()
+            }
+            From::Argument { .. } => Borrows::new(),
             From::Inside(l) => &self.inside(state, state.held(*l), 0) | &self.to_lending(state, *l),
             From::Result(l) => &self.results(state, *l) | &self.to_lending(state, *l),
         });
@@ -857,6 +869,29 @@ impl<'a> Flow<'a> {
     fn holders(&self, state: &State, closure: usize, param: usize) -> BTreeSet<usize> {
         let all = self.reached(closure, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
         all.filter(|&l| self.locals[l].given.as_ref().is_some_and(|g| g.number == param)).collect()
+    }
+    /// The same borrows, with those that a reference of a closure had in place of the ones of
+    /// what it leads to: `&mut p.age` comes from where `p` does. The variables of the closure
+    /// start at `first`.
+    fn led_from(&self, state: &State, held: &Borrows, first: usize) -> Borrows {
+        let (mut work, mut seen, mut found) = (held.clone(), Borrows::new(), Borrows::new());
+
+        while let Some(b) = work.pop_first() {
+            let (place, _) = self.borrowed(b);
+
+            if place.local < first || !place.is_behind_reference() {
+                found.insert(b);
+            } else if seen.insert(b) {
+                work.extend(state.held(place.local));
+            }
+        }
+
+        found
+    }
+    /// Can the result of this function hold a borrow of this argument?
+    fn gives_back(&self, state: &State, function: usize, param: usize) -> bool {
+        let holders = self.holders(state, function, param);
+        holders.is_empty() || !holders.is_subset(&self.looked_at)
     }
     fn find_closures(&self, states: &BlockStates) -> BTreeMap<usize, bool> {
         if !self.has_given {
@@ -886,13 +921,22 @@ impl<'a> Flow<'a> {
                     let is_result = given.result == Some(local);
 
                     if is_result || local < given.first {
-                        let is_own = |b| of(b).is_some_and(|o| o.1.result == Some(local));
-                        let is_mixed = given.is_exact || given.how == How::Take || !held.iter().all(is_own);
+                        let is_own = |b: &usize| of(b).is_some_and(|o| o.1.result == Some(local));
+                        let is_only_own = self.led_from(state, held, given.first).iter().all(is_own);
+                        let is_mixed = given.is_exact || given.how == How::Take || !is_only_own;
                         *all.entry(holder).or_default() |= !is_result || is_mixed && !stored.contains(&holder);
                     }
                 }
             }
         });
+
+        // In Rust, a closure either lends or keeps, also if those are different parameters.
+        let first = |l: &usize| self.locals[*l].given.as_ref().map(|g| g.first);
+        let keeping: BTreeSet<_> = all.iter().filter(|(_, is_kept)| **is_kept).map(|(l, _)| first(l)).collect();
+
+        for (holder, is_kept) in &mut all {
+            *is_kept |= keeping.contains(&first(holder));
+        }
 
         all
     }
@@ -2109,7 +2153,7 @@ fn starts_over(act: &Act) -> Option<usize> {
 
 fn uses(act: &Act) -> Vec<usize> {
     let of = |f: &From| match f {
-        From::Same(l) | From::Inside(l) | From::Result(l) => *l,
+        From::Same(l) | From::Inside(l) | From::Result(l) | From::Argument { value: l, .. } => *l,
     };
 
     match act {

@@ -1,0 +1,19 @@
+// A `fun` can lend a number to change, and the value that it is in is free again after that.
+struct Person deriving Debug
+  name: String
+  age: u32
+
+let main () =
+  let mut people = [Person { name: "ada".upper, age: 36 }, Person { name: "bob".upper, age: 40 }]
+  let age_of = fun (p: &mut Person) -> &mut p.age
+  let age = age_of &mut people[0]
+  age += 1
+  let age = age_of &mut people[1]
+  age += 2
+  print "#{people:?}"
+
+  // The key is only looked at.
+  let named = fun (p: &mut Person) (_: &String) -> &mut p.name
+  let name = named &mut people[0] "x".upper
+  name.push '!'
+  print people[0].name

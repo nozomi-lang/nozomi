@@ -1,0 +1,127 @@
+// A `fun` with a name can give a borrow of what it is called with, or of what is around it.
+struct Person deriving Debug
+  name: String
+  age: u32
+
+let apply<T, U> (x: &T) (f: &T -> U) : U = f x
+
+let twice<U> (f: usize -> U) : (U, U) = (f 0, f 1)
+
+let pick (all: &Vector<Person>) (f: &Vector<Person> -> &Person) : &Person = f all
+
+let person (name: &String) age = Person { name: name.upper, age }
+
+let from_around (people: &Vector<Person>) (names: &Map<String, String>) =
+  let find = fun key -> names.get key
+  let at = fun i -> &people[i]
+  print "#{find "ADA":?} #{find "BOB":?}"
+
+  // The key is only looked at, so it can be gone before what was found.
+  let found = find "ada".upper
+  print "#{found:?}"
+
+  let (a, b) = (at 0, at 1)
+  print "#{a.name} #{b.name} #{(at 0).age}"
+
+  // What it lends outlives the `fun`.
+  let last =
+    let get = fun i -> people.get i
+    get 1
+  print "#{last:?}"
+
+  let view = &people[0]
+  let owns_a_borrow = move fun () -> &view.name
+  print (owns_a_borrow ())
+
+let from_a_parameter () =
+  let mut people = [person "ada" 36, person "bob" 40]
+  let name = fun (p: &Person) -> &p.name
+
+  for i in 0u32..2
+    let guest = person "guest#{i}" i
+    print (name guest)
+
+  print (name people[0])
+  people[0].name = "Eve"
+  print (name people[0])
+
+  // Only the second one is lent.
+  let second = fun (_: &Person) (b: &Person) -> &b.age
+  let age = second people[0] people[1]
+  print age
+
+  let older = fun (a: &Person) (b: &Person) -> if a.age > b.age then a else b
+  print (older people[0] people[1]).name
+  print (people.iter.fold &people[0] older).name
+
+let from_either (people: &Vector<Person>) =
+  let nobody = person "nobody" 0
+  let grown = fun (p: &Person) -> if p.age > 38 then p else &nobody
+  let (a, b) = (grown people[0], grown people[1])
+  print "#{a.name} #{b.name}"
+
+  let mut calls = 0u32
+  let counted = fun (p: &Person) ->
+    calls += 1
+    &p.name
+  print "#{counted people[0]} #{counted people[1]}"
+  print calls
+
+let kept (people: &Vector<Person>) =
+  let mut oldest = &people[0]
+  let mut seen = Vector.new
+
+  // One of them is kept, the other one is lent.
+  let compare = fun (a: &Person) (b: &Person) ->
+    if a.age > oldest.age then oldest = a
+    b
+  print (compare people[1] people[0]).name
+
+  let note = fun (a: &Person) (key: &String) (b: &Person) ->
+    if key.len > 2 then seen.push &a.name
+    b
+  print (note people[0] "a#{people.len}".upper people[1]).name
+  print (note people[1] "abc".upper people[1]).name
+  print "#{oldest.name} #{seen:?}"
+
+let given (people: &Vector<Person>) (names: &Map<String, String>) =
+  let name = fun (p: &Person) -> &p.name
+  let full = fun (p: &Person) -> names.get p.name
+  let at = fun i -> &people[i]
+  let first = fun (all: &Vector<Person>) -> &all[0]
+  print "#{people.map name:?} #{people.map name |> .len}"
+  print "#{people.map full:?} #{people.filter_map full:?}"
+  print (apply people[1] name)
+  let (a, b) = twice at
+  print "#{a.name} #{b.name}"
+  print (pick people first).name
+
+let in_others (people: &Vector<Person>) =
+  let both = fun i -> (&people[i], people[i].age)
+  let (p, age) = both 1
+  print "#{p.name} #{age}"
+
+  let names = fun (all: &Vector<Person>) -> all.map (fun p -> &p.name)
+  print "#{names people:?}"
+
+  let nested = fun (all: &Vector<Person>) ->
+    let at = fun (i: usize) -> &all[i]
+    at 1
+  print (nested people).name
+
+  let safe = fun i -> if i < people.len then Ok &people[i] else Err "nobody"
+  for i in [0usize, 9]
+    match safe i with
+      | Ok p -> print p.name
+      | Err e -> print e
+
+let main () =
+  let people = [person "ada" 36, person "bob" 40]
+  let mut names = Map.new
+  names["ADA"] = "Lovelace"
+  from_around people names
+  from_a_parameter
+  from_either people
+  kept people
+  given people names
+  in_others people

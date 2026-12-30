@@ -751,7 +751,7 @@ impl<'a> Printer<'a> {
                 // What it gives can hold borrows of its arguments, or if those are none, of
                 // what it captures.
                 if ps.iter().any(|t| lends(self.program, t)) {
-                    return format!("nz::Stored<dyn {sync}{} + {here}>", self.lending_call(name, ps, r));
+                    return format!("nz::Stored<dyn {sync}{} + {here}>", self.lending_call(name, ps, r, |_| true));
                 }
 
                 self.stored_type(t, here, |own_name, args| {
@@ -2770,7 +2770,8 @@ impl{args} nz::Show for {name}{args} {{
                 let lends = returned.filter(|_| !is_kept);
 
                 if let Some(&changes) = lends {
-                    let of = self.lending_call(if changes { "FnMut" } else { "Fn" }, types, ret);
+                    let is_lent = |i: usize| closures.returned.contains_key(&params[i].0);
+                    let of = self.lending_call(if changes { "FnMut" } else { "Fn" }, types, ret, is_lent);
                     let names: Vec<_> = self.generics.iter().map(|g| g.split(':').next().unwrap()).collect();
                     let names: String = names.iter().map(|n| format!("{n}, ")).collect();
                     let generics: String = self.generics.iter().map(|g| format!("{g}, ")).collect();
