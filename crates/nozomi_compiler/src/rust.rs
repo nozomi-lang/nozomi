@@ -20,6 +20,7 @@ use std::ops::Range;
 
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
+mod again;
 mod apart;
 mod beside;
 mod convert;
@@ -38,6 +39,7 @@ mod threads;
 use crate::ownership::graph::{indexed, is_early, is_late};
 pub use apart::print_apart;
 pub use beside::{Division, Shared};
+use early::Early;
 pub use for_c::{print_for_c, ForC, Hidden};
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
@@ -136,6 +138,11 @@ struct Printer<'a> {
     rooms: Vec<(String, String)>,
     /// The label of the `Kind::Inline` that a `return` here leaves.
     inline: Option<String>,
+    /// The calls that start the current function again, and the parameters that they change.
+    last_calls: HashSet<*const Expr>,
+    changed: Vec<usize>,
+    /// Is each round of that loop a closure?
+    has_rounds: bool,
     /// The values without a name that a variable borrows, and the variable that
     /// each gets, until it has its value.
     unmade: HashMap<*const Expr, String>,
@@ -329,6 +336,9 @@ impl<'a> Printer<'a> {
             loops: Vec::new(),
             rooms: Vec::new(),
             inline: None,
+            last_calls: HashSet::new(),
+            changed: Vec::new(),
+            has_rounds: false,
             unmade: HashMap::new(),
             made: HashMap::new(),
             is_constant: false,
@@ -1351,24 +1361,34 @@ impl{args} nz::Show for {name}{args} {{
         if let Some(early) = &early {
             self.out.push_str("#[inline(always)]\n");
             self.signature(f, "", &generics);
-            put!(self, "if ");
-            self.expr(early.test);
-            put!(self, " {{ return ");
-            self.expr(early.end);
+            self.end_early(early);
             let names: Vec<&str> = f.params.iter().map(|(n, _)| n.as_str()).collect();
-            put!(self, " }}\n{}_rest({})\n}}\n\n", f.name, names.join(", "));
+            put!(self, "{}_rest({})\n}}\n\n", f.name, names.join(", "));
         }
 
         self.signature(f, if early.is_some() { "_rest" } else { "" }, &generics);
+        let is_loop = self.start_loop(f);
 
-        match early.map(|early| early.rest) {
+        match early.as_ref().map(|early| &early.rest) {
             None => self.expr(&f.body),
             Some(early::Rest::Else(x)) => self.expr(x),
-            Some(early::Rest::After(stmts, last)) => self.block(stmts, last),
+            Some(early::Rest::After(stmts, last)) => self.block(stmts, *last),
+        }
+
+        if is_loop {
+            self.end_loop(f, early.as_ref());
         }
 
         put!(self, "\n}}\n\n");
         self.map.push((start..self.out.len(), f.span.clone()));
+    }
+
+    fn end_early(&mut self, early: &Early) {
+        put!(self, "if ");
+        self.expr(early.test);
+        put!(self, " {{ return ");
+        self.expr(early.end);
+        put!(self, " }}\n");
     }
 
     fn signature(&mut self, f: &Function, end_of_name: &str, generics: &[String]) {
@@ -2145,7 +2165,7 @@ impl{args} nz::Show for {name}{args} {{
             put!(self, "{f}(");
             self.given(f, xs);
         } else {
-            let names = self.early(Some(&xs[0]), &xs[1..]);
+            let names = self.early(Some(&xs[0]), xs[1..].iter());
             note(self);
             put!(self, "{f}(");
             self.expr(&xs[0]);
@@ -2162,16 +2182,16 @@ impl{args} nz::Show for {name}{args} {{
 
     /// Opens a block with a name for each argument, and gives the names.
     /// `place` is what the call changes.
-    fn early(&mut self, place: Option<&Expr>, xs: &[Expr]) -> String {
+    fn early<'e>(&mut self, place: Option<&Expr>, xs: impl Iterator<Item = &'e Expr> + Clone) -> String {
         put!(self, "{{ ");
 
         if let Some(place) = place {
-            self.early_indices(place, xs.iter().all(is_quiet));
+            self.early_indices(place, xs.clone().all(is_quiet));
         }
 
-        let names: Vec<String> = xs.iter().map(|_| self.fresh("a")).collect();
+        let names: Vec<String> = xs.clone().map(|_| self.fresh("a")).collect();
 
-        for (x, n) in xs.iter().zip(&names) {
+        for (x, n) in xs.zip(&names) {
             self.declare_borrowed(x);
             put!(self, "let {n} = ");
 
@@ -2240,7 +2260,8 @@ impl{args} nz::Show for {name}{args} {{
             return self.map.push((start..self.out.len(), e.span.clone()));
         }
 
-        let makes_vector = makes_vector(e) && !self.is_constant;
+        let is_last = self.last_calls.contains(&std::ptr::from_ref(e));
+        let makes_vector = makes_vector(e) && !self.is_constant && !is_last;
         let items = if let Ty::Vector(t) = &e.ty { self.lasting_items(t).filter(|_| makes_vector) } else { None };
 
         if let Some(items) = &items {
@@ -2688,6 +2709,7 @@ impl{args} nz::Show for {name}{args} {{
                 let at = self.at(&e.span);
                 put!(self, ", {at})");
             }
+            Kind::Call(_, xs) if self.last_calls.contains(&std::ptr::from_ref(e)) => self.again(xs),
             Kind::Call(f, xs) if self.push_parts(f, xs, e) || self.extend_by_steps(f, xs, e) => {}
             Kind::Call(f, xs) if self.push_with_room(f, xs) => {}
             Kind::Call(f, xs) => {
@@ -2705,7 +2727,7 @@ impl{args} nz::Show for {name}{args} {{
                 self.call(f, xs, self.program.refusing.contains(f).then_some(&e.span));
             }
             Kind::CallValue(f, xs) => {
-                let early = if is_late(f, xs) { Some(self.early(None, xs)) } else { None };
+                let early = if is_late(f, xs) { Some(self.early(None, xs.iter())) } else { None };
                 put!(self, "(");
                 self.expr(f);
                 put!(self, ")(");

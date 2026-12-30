@@ -438,6 +438,8 @@ pub struct Facts {
     pub is_parallel: bool,
     /// Has it an `async` function or an `await`?
     pub is_async: bool,
+    /// The calls that a function makes of itself and that start it again, as in a loop.
+    pub last_calls: HashSet<Span>,
 }
 
 /// Every type the checker found, for the backends (`lower/`). Nodes are

@@ -1,0 +1,7 @@
+/// The place in the message is the one in the round that stops.
+let first_zero (xs: &[u32]) (at: usize) : usize =
+  if xs[at] == 0 then at else first_zero xs (at + 1)
+
+let main () =
+  print "#{first_zero [1, 0] 0}"
+  print "#{first_zero [1, 2, 3] 0}"

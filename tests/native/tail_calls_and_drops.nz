@@ -1,0 +1,61 @@
+/// A last call only becomes a loop if nobody can tell: a value with a `drop` that is still
+/// there ends after the call, as before.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "drop #{self.name}"
+
+let make (name: String) = Loud { name }
+
+/// `kept` is there until all the calls after it are done.
+let nested (n: u32) =
+  let kept = make "nested #{n}"
+  if n > 0 then
+    print "#{kept.name} goes on"
+    nested (n - 1)
+
+/// It is a parameter here, and the next call gets another one.
+let replaced (n: u32) (last: Loud) : usize = if n == 0 then last.name.len else replaced (n - 1) (make "new #{n}")
+
+/// Moved into the next call, so there is only one. This one is a loop.
+let passed_on (n: u32) (last: Loud) : u32 = if n == 0 then n else passed_on (n - 1) last
+
+/// Gone before the call.
+let let_go (n: u32) (sum: u32) : u32 =
+  let short = make "short"
+  let next = sum + n
+  print "#{short.name} #{next}"
+  drop short
+  if n == 0 then next else let_go (n - 1) next
+
+/// Only gone in one of two ways.
+let perhaps (n: u32) =
+  let one = make "perhaps #{n}"
+  if n % 2 == 0 then drop one
+  if n > 0 then perhaps (n - 1)
+
+/// What a `match` looks at is there until its end.
+let matched (n: u32) =
+  match Some (make "matched #{n}") with
+    | Some _ when n > 0 -> matched (n - 1)
+    | _ -> print "the end"
+
+/// A value without a name is there until the call is over.
+let unnamed (n: u32) (size: usize) = if n > 0 then unnamed (n - 1) (make "unnamed #{n}").name.len else print "#{size}"
+
+/// A function that has one.
+let in_a_function (n: u32) =
+  let kept = make "captured #{n}"
+  let say = move fun () -> kept.name.len
+  if n > 0 then in_a_function (n - 1) else print "#{say ()}"
+
+let main () =
+  nested 2
+  print "#{replaced 2 (make "first")}"
+  print "#{passed_on 1_000_000 (make "only one")}"
+  print "#{let_go 2 0}"
+  perhaps 3
+  matched 2
+  unnamed 2 0
+  in_a_function 1

@@ -1,0 +1,10 @@
+/// The place in the message is the one in the round that stops.
+let double (n: u32) (x: u8) : u8 =
+  if n == 0 then
+    x
+  else
+    double (n - 1) (x * 2)
+
+let main () =
+  print "#{double 7 1}"
+  print "#{double 9 1}"

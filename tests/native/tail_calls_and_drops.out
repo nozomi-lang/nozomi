@@ -1,0 +1,32 @@
+nested 2 goes on
+nested 1 goes on
+drop nested 0
+drop nested 1
+drop nested 2
+drop new 1
+drop new 2
+drop first
+5
+drop only one
+0
+short 2
+drop short
+short 3
+drop short
+short 3
+drop short
+3
+drop perhaps 2
+drop perhaps 0
+drop perhaps 1
+drop perhaps 3
+the end
+drop matched 0
+drop matched 1
+drop matched 2
+9
+drop unnamed 1
+drop unnamed 2
+10
+drop captured 0
+drop captured 1

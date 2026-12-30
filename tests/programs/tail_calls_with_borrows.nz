@@ -1,0 +1,87 @@
+/// The new arguments of a last call can borrow what the function was given, and it passes its
+/// functions on.
+let longest (words: &[String]) (best: &String) : &String =
+  match words with
+    | [] -> best
+    | [word, ..rest] -> if word.len > best.len then longest rest word else longest rest best
+
+let long_ones (words: &[String]) (found: Vector<&String>) : Vector<&String> =
+  match words with
+    | [] -> found
+    | [word, ..rest] ->
+      let mut found = found
+      if word.len > 3 then found.push word
+      long_ones rest found
+
+/// `found` keeps borrows of `words`, and is changed where it is.
+let keep_long (words: &[String]) (found: &mut Vector<&String>) =
+  match words with
+    | [] -> ()
+    | [word, ..rest] ->
+      if word.len > 3 then found.push word
+      keep_long rest &mut found
+
+let first_with (words: &[String]) (test: &String -> bool) : &String? =
+  match words with
+    | [] -> None
+    | [word, ..] when test word -> Some word
+    | [_, ..rest] -> first_with rest test
+
+let rest_after (text: &String) (mark: char) : &String =
+  match text.split_once mark with
+    | None -> text
+    | Some (_, rest) -> rest_after rest mark
+
+/// The text that the next round gets a part of is its own here, so this one stays a call.
+let shortened (text: &String) (n: u32) : usize =
+  if n == 0 then
+    text.len
+  else
+    let own = "#{text}!"
+    shortened own.trim (n - 1)
+
+struct Cursor
+  words: &[String]
+  at: usize
+
+let count_from (cursor: Cursor) (sum: usize) : usize =
+  if cursor.at == cursor.words.len then
+    sum
+  else
+    let (word, next) = (&cursor.words[cursor.at], cursor.at + 1)
+    count_from { cursor with at: next } (sum + word.len)
+
+enum List
+  | End
+  | Link u32 List
+
+let total (list: &List) (sum: u32) : u32 =
+  match list with
+    | .End -> sum
+    | .Link n rest -> total rest (sum + n)
+
+let turned (list: List) (done: List) : List =
+  match move list with
+    | .End -> done
+    | .Link n rest -> turned rest (.Link n done)
+
+let add_last (list: &mut List) (n: u32) =
+  match &mut list with
+    | .End -> list = .Link n .End
+    | .Link _ rest -> add_last &mut rest n
+
+let main () =
+  let words = ["a", "pear", "fig", "banana", "kiwi"]
+  print "#{longest words words[0]} #{long_ones words []:?}"
+
+  let mut found: Vector<&String> = []
+  keep_long words &mut found
+  let wanted = "fi"
+  print "#{found:?} #{first_with words (fun word -> word.starts_with wanted):?} #{first_with words (_ == ""):?}"
+  print "#{rest_after "a/b/c/d" '/'} #{shortened "four" 1_000}"
+  print "#{count_from (Cursor { words: &words, at: 0 }) 0}"
+
+  let mut list = List.End
+  for n in 0..5
+    add_last &mut list n
+  print "#{total list 0} #{total (turned list .End) 100}"
