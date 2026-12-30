@@ -1,5 +1,5 @@
 //! Helpers shared by the random compiler tests (`random_edits`, `random_numbers`,
-//! `random_programs`).
+//! `random_pages`, `random_programs`).
 
 #![allow(dead_code)]
 
@@ -7,6 +7,8 @@ pub mod closures;
 pub mod gen;
 pub mod layout;
 pub mod lent;
+pub mod pages;
+pub mod programs;
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;

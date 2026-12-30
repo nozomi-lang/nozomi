@@ -17,16 +17,14 @@
 mod common;
 
 use common::gen::{shrink_source, Batch};
+use common::programs::{format_build_error, refused, run_binary};
 use common::{install_panic_hook, run_catching, setting};
 use nozomi_compiler::build::{build, check, check_to_run, to_rust, BuildError, ToRun};
-use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
-use nozomi_compiler::link::Sources;
 use nozomi_compiler::must_build::{must_build, uses_tasks};
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const DEFAULT_SEED: u64 = 1;
@@ -42,50 +40,6 @@ struct Bug {
     kind: String,
     detail: String,
     source: String,
-}
-
-fn format_build_error(e: BuildError) -> String {
-    match e {
-        BuildError::Tool(m) | BuildError::Elsewhere(m) => m,
-        BuildError::Program(errors, sources) => errors
-            .iter()
-            .map(|e| format!("{}: error[{}]: {}", sources.place(&e.span), e.code, e.message))
-            .collect::<Vec<_>>()
-            .join("\n"),
-    }
-}
-
-/// Run a compiled binary with a timeout, killing it if it hangs.
-fn run_binary(bin: &Path, args: &[String], timeout: Duration) -> Result<(Option<i32>, String, String), String> {
-    let mut child = Command::new(bin)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("failed to spawn binary: {e}"))?;
-
-    let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => {
-                let out = child.wait_with_output().map_err(|e| e.to_string())?;
-                return Ok((
-                    out.status.code(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                    String::from_utf8_lossy(&out.stderr).into_owned(),
-                ));
-            }
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("binary timed out after {}s", timeout.as_secs()));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    }
 }
 
 /// Check a single standalone program (`let main () = ...`) for any bug.
@@ -196,21 +150,6 @@ fn bisect_function(batch: &Batch, indices: &[usize], fails: impl Fn(&str) -> boo
         }
     }
     cur[0]
-}
-
-/// The numbers of the functions that these errors are in.
-fn refused(source: &str, errors: &[CheckError], sources: &Sources) -> BTreeSet<usize> {
-    let number = |line: &str| -> Option<usize> {
-        let rest = line.strip_prefix("let f").or_else(|| line.strip_prefix("let async f"))?;
-        rest.split_whitespace().next()?.parse().ok()
-    };
-    let starts: Vec<_> = source.lines().enumerate().filter_map(|(i, l)| Some((i + 1, number(l)?))).collect();
-    let function = |e: &CheckError| {
-        let (_, text, at) = sources.locate(&e.span);
-        let line = nozomi_compiler::line_col(text, at.start).0;
-        starts.iter().rev().find(|s| s.0 <= line).map(|s| s.1)
-    };
-    errors.iter().filter_map(function).collect()
 }
 
 /// What `NOZOMI_FUZZ_ONLY` says, or all kinds in turn. Also how many of its functions should
