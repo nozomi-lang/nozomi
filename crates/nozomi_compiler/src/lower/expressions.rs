@@ -821,6 +821,10 @@ impl<'a> Lowerer<'a> {
         };
         self.note_fun_params(e);
         self.given_to_fun(e, &mut ps);
+        // A closure that isn't stored can give a borrow the checker has no type for:
+        // `let find = fun name -> people.get name` gives a `&Person?`.
+        let is_stored = matches!(want_stored, Some(Ty::Stored(_)));
+        let ret = if is_stored || self.holds(&ret) { ret } else { bx(self.held_result(&Arg::Ast(e), &ps, &ret)) };
         let want = Ty::Fn(ps.clone(), ret.clone());
 
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
@@ -829,8 +833,6 @@ impl<'a> Lowerer<'a> {
         }
 
         // What a stored function does with it is known where it is made.
-        let is_stored = matches!(want_stored, Some(Ty::Stored(_)));
-
         if !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
             self.unsupported(&e.span, "a `fun` that can change where borrows are kept");
             // Its calls are fine.

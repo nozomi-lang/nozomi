@@ -411,7 +411,7 @@ impl<'a> Lowerer<'a> {
                     l.held(body)
                 }
                 ExprKind::Function(arms) => l.held_arms(arms.iter().map(|a| (&a.pat, &a.body)), &params[0]),
-                ExprKind::Name(n) if l.lookup(n).is_none() => l.given_by(f, params, plain),
+                ExprKind::Name(_) => l.given_by(f, params, plain),
                 _ => None,
             });
             l.cx.ret.pop();
@@ -435,7 +435,16 @@ impl<'a> Lowerer<'a> {
             args.push((None, Arg::Core(self.local(&name, &f.span))));
         }
 
-        Some(self.apply(f, args, Some(plain.clone()), f, None).ty)
+        let ExprKind::Name(n) = &f.kind else { return None };
+
+        match self.lookup(n) {
+            Some(Entry::Var(core)) => {
+                let x = self.local(&core, &f.span);
+                Some(self.call_value(x, args, &f.span).ty)
+            }
+            Some(_) => None,
+            None => Some(self.apply(f, args, Some(plain.clone()), f, None).ty),
+        }
     }
 
     /// Lowers something only to see its type.

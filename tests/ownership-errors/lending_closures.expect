@@ -1,2 +1,4 @@
-4: error[move-out-of-borrow]: this is borrowed from `names`, and a text of its own is needed here
-8: error[move-out-of-borrow]: `words` is borrowed here, so its value can't be moved
+9: error[borrow-outlives-value]: a stored function that takes a borrow can only give a borrow of that one
+9: error[borrow-outlives-value]: `names` doesn't live long enough for this borrow
+13: error[borrow-outlives-value]: `words` doesn't live long enough for this borrow
+17: error[borrow-outlives-value]: `local` doesn't live long enough for this borrow

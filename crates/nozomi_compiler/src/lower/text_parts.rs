@@ -41,23 +41,6 @@ impl<'a> Lowerer<'a> {
             _ => None,
         }
     }
-    /// `let look = fun name -> ages.get name` can't lend anything, and a function can.
-    pub(super) fn offer_function(&mut self, pat: &ast::Pat, value: E<'a>, first_error: usize) {
-        let (PatKind::Bind { name, .. }, ExprKind::Closure { body, .. }) = (&pat.kind, &value.kind) else { return };
-        let mut results = Vec::new();
-        last_values(body, &mut results);
-
-        for e in &mut self.errors[first_error..] {
-            // The `ages[0]` of `&ages[0]` counts too.
-            let is_result = results.iter().any(|r| r.start <= e.span.start && r.end == e.span.end);
-
-            if let (true, Some(help)) = (e.code == "move-out-of-borrow" && is_result, &mut e.help) {
-                let copy = help.split(", or write").next().unwrap_or_default();
-                *help = format!("{copy}, or make `{name}` a function with a borrow as its result: a `fun` can't lend");
-            }
-        }
-    }
-
     fn lends_part(&self, e: &Expr, xs: &[Expr]) -> Option<Whole> {
         let is_text = |x: &&Expr| x.ty == Ty::Str.by_ref();
 

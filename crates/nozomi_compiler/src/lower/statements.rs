@@ -73,7 +73,6 @@ impl<'a> Lowerer<'a> {
                 }
 
                 self.name_fun(pat, value, ty.is_some());
-                let errors = self.errors.len();
 
                 let x = match ty {
                     Some(ty) => {
@@ -96,7 +95,6 @@ impl<'a> Lowerer<'a> {
                     },
                 };
 
-                self.offer_function(pat, value, errors);
                 self.names_from(pat, value);
 
                 if let Some(named) = self.name_in_rust(pat, &x, value) {

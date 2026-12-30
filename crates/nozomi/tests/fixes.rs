@@ -303,10 +303,12 @@ fn a_whole_path_needs_a_use() {
 }
 
 #[test]
-fn a_closure_that_lends_can_be_a_function() {
+fn a_closure_that_is_kept_takes_its_captures() {
     let expected = [
-        "copy what it borrows with `.map .clone`, or make `find` a function with a borrow as its result: a `fun` can't lend",
-        "copy it with `.clone`, or make `word` a function with a borrow as its result: a `fun` can't lend",
+        "store or give a copy, made with `.clone`",
+        "write `move fun`: then the `fun` takes `names` along",
+        "write `move fun`: then the `fun` takes `words` along",
+        "write `move fun`: then the `fun` takes `local` along",
     ];
     assert_eq!(hints_for("ownership-errors/lending_closures.nz"), expected);
 }

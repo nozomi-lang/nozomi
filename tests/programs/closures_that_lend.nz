@@ -1,0 +1,29 @@
+// Closures that stay inside the function that makes them can lend what they
+// capture or are called with: `let find = fun name -> people.get name`.
+struct Person
+  name: String
+  age: u32
+
+let main () =
+  let people = [Person { name: "Ann", age: 20 }, Person { name: "Bob", age: 30 }]
+  let find = fun name -> people.find fun p -> p.name == name
+  match find "Bob" with
+    | Some p -> print p.name
+    | None -> print "none"
+  let get = fun (i: usize) -> &people[i]
+  print (get 0).name
+  let names = people.map fun p -> &p.name
+  print "#{names:?}"
+  let old = people.filter (fun p -> p.age > 20) |> .map (fun p -> &p.name)
+  print "#{old:?}"
+  let found = people.filter_map fun p -> if p.age > 20 then Some &p.name else None
+  print "#{found:?}"
+  let oldest = people.fold &people[0] fun best p -> if p.age > best.age then p else best
+  print oldest.name
+  let mut ages = Map.new
+  ages["a"] = "ann"
+  let age_of = fun key -> ages.get key
+  print "#{age_of "a":?}"
+  let words = ["x", "yy"]
+  let at = fun (i: usize) -> &words[i]
+  print (at 1)

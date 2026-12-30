@@ -1,11 +1,23 @@
-let main () =
+// Closures that stay inside the function that makes them can lend. One that is
+// kept, or given back, can't: what it captures ends before the borrow.
+struct Lookup
+  get: &String -> &String?
+
+let in_a_field () : Lookup =
   let mut names = Map.new
   names["a"] = "ann"
-  let find = fun key -> names.get key
-  let ages: Vector<u32> = [1, 2]
-  let age = fun (i: usize) -> ages.get i
+  Lookup { get: fun key -> names.get key }
+
+let in_a_vector () : Vector<usize -> &String> =
   let words = ["x", "y"]
-  let word = fun (i: usize) -> &words[i]
-  // A function can.
-  let found (key: &String) : &String? = names.get key
-  print "#{find "a":?} #{age 0:?} #{word 1} #{found "a":?}"
+  [fun i -> &words[i]]
+
+let returned () : () -> &String =
+  let local = "local".clone
+  fun () -> &local
+
+let main () =
+  let lookup = in_a_field
+  let all = in_a_vector
+  let f = returned
+  print "#{lookup.get "a":?} #{(all[0] 1)} #{(f ())}"
