@@ -1,0 +1,31 @@
+use Rust.std.rc.Rc
+
+struct Point deriving Clone
+  x: i64
+
+/// What an `Rc` lends ends with it.
+let item (like: &Point) : &Point =
+  let shared = Rc.new [like.clone]
+  &shared[0]
+
+let list (like: &Point) : &Vector<Point> =
+  let shared = Rc.new [like.clone]
+  &*shared
+
+let some (like: &Point) : Vector<&Point> =
+  let shared = Rc.new [like.clone]
+  shared.filter (_.x > 0)
+
+let first (like: &Point) : &Point? =
+  let shared = Rc.new [like.clone]
+  shared.first
+
+let after_move (like: &Point) : i64 =
+  let shared = Rc.new [like.clone]
+  let list = &*shared
+  drop shared
+  list[0].x
+
+let main () =
+  let point = Point { x: 1 }
+  print "#{(item point).x} #{(list point).len} #{(some point).len} #{(first point).is_some} #{after_move point}"

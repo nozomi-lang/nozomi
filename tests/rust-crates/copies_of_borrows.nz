@@ -1,0 +1,18 @@
+use Rust.std.rc.Rc
+
+enum Value deriving Clone
+  | Number i64
+  | Name &String
+
+let pairs (name: &String) : Vector<(String, Value)> =
+  let shared = Rc.new [("a", Value.Name name)]
+  let mut all = (*shared).clone
+  all.push ("b", .Number 1)
+  all
+
+let main () =
+  let name = "tea".upper
+  let texts = Rc.new ["one", "two"]
+  let mut more = (*texts).clone
+  more.push "three"
+  print "#{(pairs name).len} #{more:?} #{texts.len}"

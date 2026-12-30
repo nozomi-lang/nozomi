@@ -1,0 +1,5 @@
+9: error[borrow-outlives-value]: `shared` doesn't live long enough for this borrow
+13: error[borrow-outlives-value]: `shared` doesn't live long enough for this borrow
+17: error[borrow-outlives-value]: `shared` doesn't live long enough for this borrow
+21: error[borrow-outlives-value]: `shared` doesn't live long enough for this borrow
+26: error[borrow-conflict]: `shared` is still borrowed, so it can't be changed or moved here

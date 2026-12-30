@@ -293,6 +293,37 @@ fn a_collection_that_is_given_back_was_not_copied() {
     }
 }
 
+/// `shared.get i` and `shared.len` made a list of borrows of all items first, each time.
+#[test]
+fn an_item_of_a_shared_list_is_no_new_memory() {
+    let source = "use Rust.std.rc.Rc
+
+struct Point
+  x: usize
+
+let one (shared: &Rc<Vector<Point>>) (i: usize) : usize = shared[i % 3].x
+
+let maybe (shared: &Rc<Vector<Point>>) (i: usize) : usize = match shared.get i with
+  | Some point -> point.x
+  | None -> shared.len
+
+let main (which: usize) (times: usize) =
+  let shared = Rc.new [Point { x: 1 }, Point { x: 2 }, Point { x: 3 }]
+  let mut sum: usize = 0
+
+  for i in 0..times
+    sum += if which == 0 then one &shared i else maybe &shared i
+
+  print sum
+";
+    let Why { sources, program, .. } = allocations("shared.nz", source).unwrap_or_else(|e| panic!("{}", show(e)));
+    let count = counting("shared-alloc", &print(&program, &sources, &Default::default()).source);
+
+    for which in [0, 1] {
+        assert_eq!(count(which, 10), count(which, 1000), "case {which}");
+    }
+}
+
 #[test]
 fn a_function_gets_memory_when_it_says_so() {
     let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();

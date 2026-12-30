@@ -81,6 +81,11 @@ impl<'a> Lowerer<'a> {
             }
 
             self.check_clone(&recv, span);
+
+            if let Some(copy) = self.copy_in_rust(&recv) {
+                return copy;
+            }
+
             let r = self.borrow(recv);
             return std("clone", vec![r], base);
         }

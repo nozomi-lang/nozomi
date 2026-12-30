@@ -1,0 +1,18 @@
+use Rust.std.rc.Rc
+
+enum Value deriving Clone
+  | Number i64
+  | Name &String
+
+/// A copy holds what the value in the `Rc` borrows.
+let pairs (_like: &String) : Vector<(String, Value)> =
+  let name = "tea".upper
+  let shared = Rc.new [("a", Value.Name name)]
+  (*shared).clone
+
+let option (like: &String) : Value? =
+  let name = like.upper
+  let shared = Rc.new (Some (Value.Name name))
+  (*shared).clone
+
+let main () = print "#{(pairs "a").len} #{(option "a").is_some}"

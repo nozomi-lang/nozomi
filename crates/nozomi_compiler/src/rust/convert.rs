@@ -50,6 +50,9 @@ pub(crate) fn taken(t: &RustTy) -> Ty {
 
     match t {
         RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
+            (RustTy::Ref(false, _), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) if t.is_own() => {
+                Ty::Vector(Box::new(owned(t))).by_ref()
+            }
             (RustTy::Ref(..), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) => {
                 Ty::Vector(one(&RustTy::Ref(false, t.clone())))
             }
@@ -922,6 +925,9 @@ impl Printer<'_> {
                         format!("nz::text_from({x}.to_string_lossy().into_owned())")
                     }
                 },
+                (RustTy::Ref(false, _), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) if t.is_own() => {
+                    format!("nz::List(&{x}[..])")
+                }
                 (RustTy::Ref(..), RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _)) => {
                     let t = RustTy::Ref(false, t.clone());
                     self.new_vector(&taken(&t), format!("{x}.iter().map(|x| {}).{LIST}", each(&t)))

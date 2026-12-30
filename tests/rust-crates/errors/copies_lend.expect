@@ -1,0 +1,2 @@
+10: error[borrow-outlives-value]: `name` doesn't live long enough for this borrow
+15: error[borrow-outlives-value]: `name` doesn't live long enough for this borrow

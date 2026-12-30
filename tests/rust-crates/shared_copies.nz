@@ -1,0 +1,52 @@
+// `(*shared).clone` is a copy of what an `Rc` holds, and an item of a shared list isn't copied.
+use Nozomi.Map
+use Rust.std.rc.Rc
+use Rust.std.sync.Arc
+
+struct Point deriving Clone
+  x: i64
+  names: Vector<String>
+
+enum Shape deriving Clone
+  | Dot Point
+  | Line Point Point
+
+let point (x: i64) : Point = Point { x, names: ["#{x}"] }
+
+let of_list (shared: Rc<Vector<Point>>) : Vector<Point> = (*shared).clone
+
+let of_shapes (shared: Arc<Vector<Shape>>) (more: Shape) : Arc<Vector<Shape>> =
+  let mut all = (*shared).clone
+  all.push more
+  Arc.new all
+
+let of_option (shared: Rc<Point?>) : Point? = (*shared).clone
+
+let of_pair (shared: Rc<(Point, i64)>) : (Point, i64) = (*shared).clone
+
+let of_pairs (shared: Rc<Vector<(String, Point)>>) : Vector<(String, Point)> = (*shared).clone
+
+let of_map (shared: Rc<Map<String, Point>>) : Map<String, Point> = (*shared).clone
+
+let of_result (shared: Rc<Result<Point, String>>) : Result<Point, String> = (*shared).clone
+
+let last (shared: &Rc<Vector<Point>>) : i64 = shared[shared.len - 1].x
+
+let main () =
+  let shared = Rc.new [point 1, point 2]
+  let mut own = of_list shared.clone
+  own.push (point 3)
+  own[0].x = 10
+  print "#{own.len} #{own[0].x} #{shared.len} #{shared[0].x} #{last shared} #{shared.get 5 |> .is_some}"
+
+  let shapes = of_shapes (Arc.new [Shape.Dot (point 1)]) (Shape.Line (point 2) (point 3))
+  print "#{shapes.len}"
+
+  print "#{(of_option (Rc.new (Some (point 4)))).map (_.x):?} #{(of_pair (Rc.new (point 5, 6))).0.x}"
+  print "#{(of_pairs (Rc.new [("a", point 7)]))[0].1.x} #{(of_result (Rc.new (Ok (point 8)))).is_ok}"
+
+  let mut points = Map.new
+  _ = points.insert "tea" (point 9)
+  let mut copy = of_map (Rc.new points)
+  _ = copy.insert "mio" (point 10)
+  print "#{copy.len} #{copy.get "tea" |> .map (_.x):?}"

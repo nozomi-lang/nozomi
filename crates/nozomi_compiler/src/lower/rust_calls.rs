@@ -451,6 +451,9 @@ impl<'a> Lowerer<'a> {
         match t {
             RustTy::Ref(m, t) => match RustTy::behind(*m, t) {
                 RustTy::Ref(m, t) => match &*t {
+                    RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) if !m && t.is_own() => {
+                        vector(self.plain(t, span)).by_ref()
+                    }
                     RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) => {
                         vector(self.taken(&RustTy::Ref(false, t.clone()), span))
                     }
@@ -506,6 +509,41 @@ impl<'a> Lowerer<'a> {
             }
             t => self.plain(t, span),
         }
+    }
+
+    /// A copy that Rust makes of something it lends: `(*shared).clone`. Of an `Option<Point>`, Nozomi
+    /// sees only an `Option<&Point>`, whose copy would still be a borrow, and of a `Vec<String>` it
+    /// has a copy already.
+    pub(super) fn copy_in_rust(&mut self, x: &Expr) -> Option<Expr> {
+        let RustTy::Ref(false, of) = x.from_rust()?.clone() else { return None };
+        let is_seen_there = matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_));
+
+        if is_seen_there || matches!(*of, RustTy::Ref(..) | RustTy::Slice(_) | RustTy::Text(_) | RustTy::Prim(_)) {
+            return None;
+        }
+
+        let ty = self.taken(&of, &x.span);
+
+        if !self.cloneable(&ty, &mut HashSet::new()) {
+            return None;
+        }
+
+        let there = match &x.kind {
+            Kind::Rust(f, xs) => Kind::Rust(bx(raw(f)), xs.clone()),
+            Kind::FromRust(_, x) => x.kind.clone(),
+            _ => return None,
+        };
+        let there = ex(there, ty.clone().by_ref(), &x.span);
+        let path = Path::Method((*of).clone(), Some(("::core::clone::Clone".into(), vec![])), "clone".into());
+        let params = vec![RustTy::Core(Ty::hidden().by_ref())];
+        let mut copy = made(path, params, vec![there], *of, ty, &x.span);
+
+        // It holds what the value holds, and no borrow of the value.
+        if let Kind::Rust(f, _) = &mut copy.kind {
+            f.lends = vec![(0, true)];
+        }
+
+        Some(copy)
     }
 
     /// A written list whose length doesn't fit `[T; N]` is refused by `check`.

@@ -1097,6 +1097,10 @@ impl RustTy {
             _ => false,
         }
     }
+    /// Is it a type of the program? A list of those that Rust lends is a `&Vector` as it is.
+    pub fn is_own(&self) -> bool {
+        matches!(self, RustTy::Core(t) if !matches!(t, Ty::Fn(..) | Ty::Future(_) | Ty::Ref(_) | Ty::RefMut(_)))
+    }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub fn is_same(&self) -> bool {
         use RustTy::*;
