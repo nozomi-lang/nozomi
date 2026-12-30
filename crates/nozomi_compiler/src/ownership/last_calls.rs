@@ -109,7 +109,7 @@ fn each_last<'f>(e: &'f Expr, is_unit: bool, found: &mut dyn FnMut(&'f Expr)) {
             other.iter().for_each(|x| each_last(x, is_unit, found));
         }
         Kind::Match(_, arms) => arms.iter().for_each(|arm| each_last(&arm.body, is_unit, found)),
-        Kind::Return(x) => each_last(x, is_unit, found),
+        Kind::Return(x) | Kind::And(_, x) | Kind::Or(_, x) => each_last(x, is_unit, found),
         _ => found(e),
     }
 }

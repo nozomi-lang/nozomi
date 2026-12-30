@@ -30,3 +30,11 @@ drop unnamed 2
 10
 drop captured 0
 drop captured 1
+drop left 2
+drop left 1
+drop right 1
+drop right 2
+drop beside 0
+drop beside 1
+drop beside 2
+true true true

@@ -107,10 +107,11 @@ Hi, Ada!
 ```
 
 A function that calls itself as its last step goes on as a loop, however often it does:
-`let count n sum : u64 = if n == 0 then sum else count (n - 1) (sum + n)`. It stays a call
-in an `async` function, after `try`, and if something here has to outlast it: a value whose
-end can be seen (a file, a lock, a type with an `impl Drop`), a variable that an argument
-borrows, or a `&mut` value that another arm of the same `match` replaces.
+`let count n sum : u64 = if n == 0 then sum else count (n - 1) (sum + n)`, or
+`x == 0 || f (x - 1)`. It stays a call in an `async` function, after `try`, and if something
+here has to outlast it: a value whose end can be seen (a file, a lock, a type with an
+`impl Drop`), a variable that an argument borrows, or a `&mut` value that another arm of
+the same `match` replaces.
 
 After a call, use `|>` to go on with its result: `text.split "," |> .len`. In a
 chain over several lines, each line starts with its `.method`.

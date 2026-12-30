@@ -50,6 +50,19 @@ let in_a_function (n: u32) =
   let say = move fun () -> kept.name.len
   if n > 0 then in_a_function (n - 1) else print "#{say ()}"
 
+/// The value on the left side of `||` is gone before the right side.
+let either (n: u32) : bool = n == 0 || (make "left #{n}").name.is_empty || either (n - 1)
+
+/// The one on the right side ends after the call.
+let both (n: u32) : bool = n == 0 || both (one_less n (make "right #{n}").name)
+
+let one_less (n: u32) (name: &String) : u32 = if name.is_empty then n else n - 1
+
+/// So does one that is there around it.
+let kept_beside (n: u32) : bool =
+  let kept = make "beside #{n}"
+  kept.name.is_empty || n == 0 || kept_beside (n - 1)
+
 let main () =
   nested 2
   print "#{replaced 2 (make "first")}"
@@ -59,3 +72,4 @@ let main () =
   matched 2
   unnamed 2 0
   in_a_function 1
+  print "#{either 2} #{both 2} #{kept_beside 2}"
