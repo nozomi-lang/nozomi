@@ -5,7 +5,7 @@ use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::kept;
 use crate::last_build::LastBuild;
-use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget};
+use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
@@ -69,11 +69,11 @@ pub(crate) fn build_to_read(
 
 /// The text of a file, with the type of everything it leaves without one.
 pub fn types(path: &str, source: &str) -> Result<String, BuildError> {
-    types_and_fields(path, source).map(|found| found.0)
+    types_and_fields(path, source, (path, source)).map(|found| found.0)
 }
 
-fn types_and_fields(path: &str, source: &str) -> Result<(String, MethodFields), BuildError> {
-    let t = checked(path, source)?;
+fn types_and_fields(path: &str, source: &str, edited: (&str, &str)) -> Result<(String, MethodFields), BuildError> {
+    let t = checked_with(path, source, edited)?;
     let name = |at: &Span, name: &str| t.names.of(at, name);
     let open = crate::check::open_types::open_types(&t.file, &t.program.borrows, &[], name);
     Ok((crate::annotate::annotate(path, source, &t.sources, &open), t.program.own_fields))
@@ -84,23 +84,28 @@ fn types_and_fields(path: &str, source: &str) -> Result<(String, MethodFields), 
 pub fn interface(path: &str, source: &str) -> Result<String, BuildError> {
     let is_open = |e: &CheckError| e.code == "annotation-needed";
 
-    let (typed, fields) = match types_and_fields(path, source) {
-        Err(BuildError::Program(errors, _)) if errors.iter().all(is_open) => types_with_holes(path, source)?,
+    let own = Path::new(path).with_extension("nzi");
+    let listed = std::fs::read_to_string(&own).unwrap_or_default();
+    let own = own.to_string_lossy();
+    // `nozomi interface order.nz > order.nzi` has made an empty one before this starts.
+    let edited = if listed.trim().is_empty() { (&*own, NOT_THERE) } else { (path, source) };
+
+    let (typed, fields) = match types_and_fields(path, source, edited) {
+        Err(BuildError::Program(errors, _)) if errors.iter().all(is_open) => types_with_holes(path, source, edited)?,
         other => other?,
     };
 
-    let listed = std::fs::read_to_string(Path::new(path).with_extension("nzi")).unwrap_or_default();
     Ok(crate::interface::draft(&typed, &listed, fields))
 }
 
 /// `types` for a file with functions that nothing says the types of.
-fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), BuildError> {
+fn types_with_holes(path: &str, source: &str, edited: (&str, &str)) -> Result<(String, MethodFields), BuildError> {
     let (main, text) = program_of(path, source)?;
     let mut holes = Vec::new();
 
     // A function that calls one without types has an error without it.
     let (borrows, fields) = loop {
-        let mut l = link_for_build(&main, &text, false, None, CratesFor::Run);
+        let mut l = link_for_build(&main, &text, false, Some(edited), CratesFor::Run);
         crate::interface::without(&mut l.file.items, &holes);
         let (mut errors, _, typed, _) = check_file_typed(&l.file);
 
@@ -128,7 +133,7 @@ fn types_with_holes(path: &str, source: &str) -> Result<(String, MethodFields), 
         holes.extend(more);
     };
 
-    let l = link_for_build(&main, &text, false, None, CratesFor::Run);
+    let l = link_for_build(&main, &text, false, Some(edited), CratesFor::Run);
     let open = crate::check::open_types::open_types(&l.file, &borrows, &holes, |at, name| l.names.of(at, name));
     Ok((crate::annotate::annotate(path, source, &l.sources, &open), fields))
 }
@@ -141,13 +146,18 @@ fn program_of(path: &str, source: &str) -> Result<(String, String), BuildError> 
 }
 
 fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
+    checked_with(path, source, (path, source))
+}
+
+/// `edited` is a file that isn't as the disk has it: this one, or its interface.
+fn checked_with(path: &str, source: &str, edited: (&str, &str)) -> Result<Translated, BuildError> {
     let Some(main) = crate::program::main_file(Path::new(path)) else {
-        return translate_with(path, source, &crate::lower::lower_all, false, None, CratesFor::Run);
+        return translate_with(path, source, &crate::lower::lower_all, false, Some(edited), CratesFor::Run);
     };
     let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
     let is_here = |file: &str| same_file(&Path::new(file).with_extension("nz").to_string_lossy(), path);
-    let (main_path, edited) = (main.to_string_lossy(), Some((path, source)));
-    let done = translate_with(&main_path, &text, &crate::lower::lower_all, false, edited, CratesFor::Run);
+    let main_path = main.to_string_lossy();
+    let done = translate_with(&main_path, &text, &crate::lower::lower_all, false, Some(edited), CratesFor::Run);
     let (mut errors, sources) = match done {
         Ok(mut t) => {
             t.warnings.retain(|w| is_here(t.sources.locate(&w.span).0));

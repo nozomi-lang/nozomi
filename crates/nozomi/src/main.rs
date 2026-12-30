@@ -578,8 +578,10 @@ fn interface_command(args: &[String]) -> ExitCode {
     };
 
     let own = std::path::Path::new(path).with_extension("nzi");
+    // The shell makes an empty one for `nozomi interface order.nz > order.nzi`.
+    let has_own = std::fs::read_to_string(&own).is_ok_and(|text| !text.trim().is_empty());
 
-    if flags.is_empty() && own.exists() {
+    if flags.is_empty() && has_own {
         eprintln!("`{}` is there already: `--all` shows a draft with everything in `{path}`", own.display());
         return ExitCode::FAILURE;
     }

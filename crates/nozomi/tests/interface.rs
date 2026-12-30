@@ -165,3 +165,17 @@ let main () =
         }
     }
 }
+
+/// The shell makes an empty `order.nzi` for `nozomi interface order.nz > order.nzi`.
+#[test]
+fn an_empty_interface_counts_as_none() {
+    let file = module("empty", "let two () : u32 = 2\n");
+    let own = file.with_extension("nzi");
+    std::fs::write(file.with_file_name("main.nz"), "mod Order\n\nlet main () = print Order.two\n").unwrap();
+    std::fs::write(&own, "").unwrap();
+    assert_eq!(draft(&file), "val two : () -> u32\n");
+
+    std::fs::write(&own, "val two : () -> u32\n").unwrap();
+    let (is_good, text) = nozomi(&["interface", &file.to_string_lossy()]);
+    assert!(!is_good && text.contains("is there already"), "{text}");
+}

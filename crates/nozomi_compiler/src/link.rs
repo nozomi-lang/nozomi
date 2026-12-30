@@ -501,7 +501,7 @@ pub fn link_tests(path: &str, source: &str) -> Linked {
     link_with(path, source, &[], true, &[], CratesFor::Run)
 }
 /// With the parts of the library that only a built program needs.
-/// `edited` is the path and text of a module that isn't as the disk has it.
+/// `edited` is the path and text of a module that isn't as the disk has it, or `NOT_THERE`.
 pub fn link_for_build(
     path: &str,
     source: &str,
@@ -512,6 +512,10 @@ pub fn link_for_build(
     let edited: Vec<(String, String)> = edited.into_iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
     link_with(path, source, CORE, with_examples, &edited, crates_for)
 }
+
+/// The text of an edited file that counts as if it didn't exist.
+pub const NOT_THERE: &str = "\0";
+
 /// Like `link_for_build`, reading any number of unsaved `.nz` and `.nzi` files
 /// from memory (`open`) instead of disk.
 pub fn link_with_open(path: &str, source: &str, open: &[(String, String)]) -> Linked {
@@ -1794,7 +1798,12 @@ impl Linker {
     /// disk.
     fn read(&self, path: &Path) -> std::io::Result<String> {
         let edited = self.edited.iter().find(|(file, _)| same_file(file, &path.to_string_lossy()));
-        edited.map_or_else(|| std::fs::read_to_string(path), |(_, text)| Ok(text.clone()))
+
+        match edited {
+            None => std::fs::read_to_string(path),
+            Some((_, text)) if text == NOT_THERE => Err(std::io::ErrorKind::NotFound.into()),
+            Some((_, text)) => Ok(text.clone()),
+        }
     }
     /// The path and text of the `.nzi` next to a `.nz` file, if there is one.
     fn interface(&mut self, path: &Path, span: &Span) -> Option<(String, String)> {
