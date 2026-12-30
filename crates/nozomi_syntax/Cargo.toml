@@ -3,6 +3,7 @@ name = "nozomi_syntax"
 description = "Lexer, layout pass, lossless syntax tree and parser for Nozomi."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]

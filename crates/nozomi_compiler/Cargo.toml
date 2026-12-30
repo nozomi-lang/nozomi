@@ -3,6 +3,7 @@ name = "nozomi_compiler"
 description = "Nozomi's compiler: AST, parser to AST, and the interpreter."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
