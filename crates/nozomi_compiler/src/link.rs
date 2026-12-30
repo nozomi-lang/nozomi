@@ -601,7 +601,7 @@ fn link_once(
     let interfaces = l.interfaces();
     let only_built = l.only_built();
     let library =
-        l.modules.iter().filter(|m| m.std()).map(|m| m.range.clone()).chain(l.written_for_types.clone()).collect();
+        l.modules.iter().filter(|m| m.std()).flat_map(Module::ranges).chain(l.written_for_types.clone()).collect();
     let other_packages =
         l.modules.iter().filter(|m| m.package.is_some_and(|p| p > 0)).flat_map(Module::ranges).collect();
     type_names::order_includes_equality(&mut items);

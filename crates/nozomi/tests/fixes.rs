@@ -303,6 +303,11 @@ fn a_whole_path_needs_a_use() {
 }
 
 #[test]
+fn nothing_is_derived_for_a_type_of_the_library() {
+    assert!(hints_for("type-errors/library-order.nz").is_empty());
+}
+
+#[test]
 fn a_closure_that_is_kept_takes_its_captures() {
     let expected = [
         "store or give a copy, made with `.clone`",

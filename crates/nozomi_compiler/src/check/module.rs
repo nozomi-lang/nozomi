@@ -986,6 +986,11 @@ impl<'a> Checker<'a> {
             Ty::Con(n, _) if !n.starts_with("Rust.") && self.enums.contains_key(n) => Some(("enum", n.clone())),
             _ => None,
         };
+        // Nobody can add something to a type of the library.
+        let user = user.filter(|(_, n)| {
+            let declared = self.structs.get(n).map(|s| s.at).or_else(|| self.enums.get(n).map(|e| e.at));
+            !declared.is_some_and(|at| self.is_library(&(at..at)))
+        });
 
         let is_float = matches!(&rt, Ty::Con(n, _) if FLOATS.contains(&n.as_str()))
             || matches!(&rt, Ty::Var(v) if self.vars[*v as usize].kind == Kind::Float);

@@ -1,0 +1,8 @@
+use Nozomi.Fs
+
+/// The help can't be to derive something for a type of the library.
+let main () : Result<(), Error> =
+  let mut files = try Fs.read_dir "."
+  files.sort
+  print files.len
+  Ok ()
