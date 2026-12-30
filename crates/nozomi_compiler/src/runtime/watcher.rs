@@ -24,6 +24,7 @@ mod watcher {
         pub fn leads_to(&self, by: &PolledBy) {
             let waker = match by {
                 PolledBy::Crate(waker) => Some(waker.clone()),
+                PolledBy::Held(_) => None,
                 PolledBy::Task(task) => task.outside.way().0.map(Waker::from),
             };
             let _old = std::mem::replace(&mut *self.0.lock().unwrap(), waker);

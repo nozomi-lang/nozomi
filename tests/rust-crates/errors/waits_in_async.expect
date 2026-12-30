@@ -1,3 +1,4 @@
 9: error[blocking-wait]: `wait_for` keeps the thread that this task needs to go on
 10: error[blocking-wait]: `look_until` keeps the thread that this task needs to go on
 16: error[blocking-wait]: `wait_for` keeps the thread that this task needs to go on
+16: error[blocking-wait]: `wait_for` keeps the thread that this task needs to go on

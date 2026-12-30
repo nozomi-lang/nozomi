@@ -23,6 +23,8 @@ impl Way {
 #[derive(Clone)]
 enum PolledBy {
     Crate(Waker),
+    /// `block_on` in a program where `run` is.
+    Held(std::sync::Weak<HeldBy>),
     /// `select_all` gives back the tasks that aren't done, and the program can await them itself.
     Task(Rc<Task>),
 }
@@ -43,6 +45,7 @@ impl Outside {
 
         match by {
             Some(PolledBy::Crate(waker)) => waker.wake(),
+            Some(PolledBy::Held(by)) => by.upgrade().into_iter().for_each(std::task::Wake::wake),
             Some(PolledBy::Task(task)) => wake(&task),
             None => return false,
         }
@@ -107,7 +110,13 @@ impl OfCrate<'_> {
 }
 impl Give for OfCrate<'_> {
     unsafe fn give(mut self: Pin<&mut Self>, context: &mut Context, to: *mut ()) -> bool {
-        let by = if is_ours(context) { PolledBy::Task(task()) } else { PolledBy::Crate(context.waker().clone()) };
+        let by = if is_ours(context) {
+            PolledBy::Task(task())
+        } else if let Some(by) = is_held(context.waker()) {
+            PolledBy::Held(by)
+        } else {
+            PolledBy::Crate(context.waker().clone())
+        };
         self.task.outside.way.0.iter().for_each(|door| door.leads_to(&by));
         *self.task.outside.by.borrow_mut() = Some(by);
         // One that a crate polls inside another one leaves that to it.

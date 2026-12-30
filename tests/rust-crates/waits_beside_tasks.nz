@@ -1,0 +1,21 @@
+use Rust.later.{look_until, wait_for, Ticket}
+
+/// A crate can keep the thread of the tasks for a while, if it needs none of them to go on.
+let async at_once (n: u32) : u32 = n + 1
+
+let async slow (n: u32) : u32 =
+  _ = await Time.sleep (millis 2)
+  n + 1
+
+let from_task () : u32 = wait_for (at_once 1)
+
+let from_thread () : Vector<u64> = wait_for (Ticket.new 5)
+
+/// It looks again and again, so the time is over at some point.
+let looks () : u32 = look_until (slow 2)
+
+let async main () =
+  let task = slow 6
+  let ask = fun (n: u32) -> wait_for (at_once n)
+  print "#{from_task} #{from_thread:?} #{looks} #{ask 4}"
+  print (await task)

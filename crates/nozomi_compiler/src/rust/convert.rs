@@ -374,10 +374,23 @@ impl Printer<'_> {
                 put!(self, "{}: ", rust_word(name));
             }
 
+            if f.keeps_thread {
+                put!(self, "nz::held(");
+            }
+
             match names.get(&i) {
                 Some(v) if t.is_swapped() => put!(self, "&mut {v}"),
                 Some(v) => put!(self, "{v}"),
                 None => self.argument(x, t),
+            }
+
+            if f.keeps_thread {
+                let name = path.rsplit("::").next().unwrap_or_default();
+                let message = format!(
+                    "`{name}` keeps the thread that this task needs to go on. Use `await` in place of \
+                     `{name}`, or call it from a function that no `async` code uses"
+                );
+                put!(self, ", || {{ nz::trap({message:?}, {}) }})", self.at(span));
             }
 
             put!(self, ", ");

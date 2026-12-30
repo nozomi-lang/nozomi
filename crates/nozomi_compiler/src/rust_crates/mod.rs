@@ -376,6 +376,8 @@ pub struct RustFn {
     pub walks: Vec<Walk>,
     /// What it takes last is a text that lasts as long as the program.
     pub is_static: bool,
+    /// It keeps the thread until the future that it gets is done, as `block_on` does.
+    pub keeps_thread: bool,
     /// What it asks of its type parameters, where that depends on how Rust gets a value.
     pub asks: Vec<(String, Ask)>,
 }

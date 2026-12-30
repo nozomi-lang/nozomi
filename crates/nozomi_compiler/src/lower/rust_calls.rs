@@ -54,6 +54,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         to_threads: vec![],
         walks: vec![],
         is_static: false,
+        keeps_thread: false,
         asks: vec![],
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
@@ -782,7 +783,8 @@ impl<'a> Lowerer<'a> {
             }
         };
 
-        let keeps_thread = self.cx.is_async && self.cx.ret.len() == 1 && waits_here(f);
+        let keeps_thread = waits_here(f);
+        let is_seen = keeps_thread && self.cx.is_async && self.cx.ret.len() == 1;
         let is_lent = |name: &String| f.generics.iter().any(|g| g.name == *name && g.is_lent);
         let given = actual.iter().zip(&f.params).skip(actual.len() - args.len());
 
@@ -1133,10 +1135,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        // A future of a crate may need no other task.
-        let is_ours = |x: &Expr| matches!(x.ty, Ty::Future(_)) && !matches!(x.kind, Kind::Rust(..));
-
-        if keeps_thread && xs.iter().any(is_ours) {
+        if is_seen && xs.iter().any(|x| matches!(x.ty, Ty::Future(_))) {
             let name = def.name.rsplit('.').next().unwrap_or_default();
             let e =
                 self.error("blocking-wait", span, format!("`{name}` keeps the thread that this task needs to go on"));
@@ -1145,7 +1144,9 @@ impl<'a> Lowerer<'a> {
 
         let ty = self.taken(&ret, span);
         let ty = if f.is_async { Ty::Future(bx(ty)) } else { ty };
-        let call = RustFn { path, params, ret, brackets, ..f.clone() };
+        // Of a function with more arguments, such as a method, nobody knows what else it goes on with.
+        let keeps_thread = keeps_thread && matches!((&path, &f.params[..]), (Path::Free(_), [RustTy::Param(_)]));
+        let call = RustFn { path, params, ret, brackets, keeps_thread, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
     }
 

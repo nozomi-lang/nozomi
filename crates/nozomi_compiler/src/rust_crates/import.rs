@@ -2298,6 +2298,7 @@ impl Importer {
                 to_threads: vec![],
                 walks: vec![],
                 is_static: false,
+                keeps_thread: false,
                 asks: vec![],
             },
         )
@@ -2376,6 +2377,7 @@ impl Importer {
                     to_threads: vec![],
                     walks: vec![],
                     is_static: false,
+                    keeps_thread: false,
                     asks: vec![],
                 };
                 (def, f)
@@ -2924,6 +2926,7 @@ impl Importer {
             to_threads,
             walks: vec![],
             is_static: inputs.last().is_some_and(is_static_text),
+            keeps_thread: false,
             asks,
         };
 

@@ -16,3 +16,6 @@ Right, with `await`, so that other tasks go on meanwhile:
 
 A function that isn't `async` can use `block_on`, if no `async` function calls it. So a program
 without a `let async main` can wait for a single task that way.
+
+`check` doesn't see that an `async` function calls such a function, or a `fun` with a `block_on`. If
+the task has to wait there, the program stops with the same message after a second.

@@ -1,0 +1,12 @@
+use Rust.later.wait_for
+
+let async slow (n: u32) : u32 =
+  _ = await Time.sleep (millis 1)
+  n + 1
+
+/// `check` doesn't see that an `async` function calls this one.
+let elsewhere () : u32 = wait_for (slow 3)
+
+let async main () =
+  print "before"
+  print elsewhere
