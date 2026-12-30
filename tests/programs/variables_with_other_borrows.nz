@@ -22,6 +22,22 @@ let of_parameter (mut one: &Person) (all: &Vector<Person>) : &Person =
   one = &all[1]
   one
 
+/// `find` never gives `best` back, so what that had is free again.
+let looks_only (one: &Person) =
+  let people = [person "Ada" 36]
+  let mut others = [person "Cy" 7]
+
+  let find = fun (p: &Person) ->
+    let mut best = &others[0]
+    print best.name
+    best = p
+    print best.name
+    &people[0]
+
+  let found = find one
+  others[0].age += 1
+  print "#{found.name} #{others[0].age}"
+
 let main () =
   let zed = person "Zed" 1
   let all = [person "Ada" 36, person "Bob" 40]
@@ -41,3 +57,4 @@ let main () =
     x
   print "#{other &all[0] &all[1]} #{age &all[0]}"
   print "#{(one_of &all[0]).name} #{(one_of &all[1]).name} #{(outside &all[0]).name}"
+  looks_only (person "Bob" 40)

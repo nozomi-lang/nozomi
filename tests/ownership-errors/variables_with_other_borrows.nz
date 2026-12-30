@@ -38,6 +38,34 @@ let renamed (one: &String) : &String =
   let last = one
   last
 
+/// The result of `find` borrows all that `p` ever had, also when `find` returned before that.
+let parameter (zed: &Person) =
+  let people = [person "Ada" 36]
+  let mut others = [person "Cy" 7]
+
+  let find = fun (mut p: &Person) ->
+    return p if p.age > 37
+    p = &others[0]
+    print p.name
+    &people[0]
+
+  let found = find zed
+  others[0].age += 1
+  print found.name
+
+let variable (zed: &Person) =
+  let mut others = [person "Cy" 7]
+
+  let find = fun (p: &Person) ->
+    let mut best = &others[0]
+    print best.name
+    best = p
+    best
+
+  let found = find zed
+  others[0].age += 1
+  print found.name
+
 let main () =
   let all = [person "Ada" 36, person "Bob" 40]
   let kept = second (person "Zed" 1) all
@@ -48,3 +76,5 @@ let main () =
   zed.age += 1
   print later.name
   print "#{own zed.name} #{(from_loop zed).name} #{renamed zed.name}"
+  parameter zed
+  variable zed

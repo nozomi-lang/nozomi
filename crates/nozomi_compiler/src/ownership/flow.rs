@@ -546,10 +546,30 @@ impl<'a> Flow<'a> {
             let looked_at = brief.iter().copied().filter(|l| !self.closures.contains_key(l)).collect();
 
             if brief == self.brief && looked_at == self.looked_at {
-                return states;
+                return self.with_all_in_closures(states);
             }
 
             (self.brief, self.looked_at) = (brief, looked_at);
+        }
+    }
+
+    /// The result of a `fun` borrows all that a variable in it ever had, if it can give that back. These
+    /// variables keep what they had from here on.
+    fn with_all_in_closures(&mut self, states: BlockStates) -> BlockStates {
+        if self.graph.bodies.len() == 1 {
+            return states;
+        }
+
+        let own = self.graph.bodies.iter().find(|b| std::ptr::eq(b.nodes.as_slice(), self.nodes));
+        let own = own.map_or(0, |b| b.locals.len());
+        let inner: Vec<_> = self.graph.bodies.iter().map(|b| &b.locals).filter(|l| l.len() < own).collect();
+        let mut replaced = self.replaced(&states);
+        replaced.retain(|l| inner.iter().any(|locals| locals.contains(l)));
+
+        if replaced.is_empty() {
+            states
+        } else {
+            self.states_for_rust(&replaced)
         }
     }
 
@@ -1319,9 +1339,10 @@ impl<'a> Flow<'a> {
 
         if !replaced.is_empty() {
             self.keeps_ended = true;
+            let in_closures = self.ever.clone();
             let states = self.states_for_rust(&replaced);
             let more = &self.returned(&states) - &all;
-            let ever = std::mem::take(&mut self.ever);
+            let ever = std::mem::replace(&mut self.ever, in_closures);
             self.keeps_ended = false;
             let had_by = |b: &usize| ever.iter().find(|(_, held)| held.contains(b)).map(|(&l, _)| (*b, l));
             self.had_by = more.iter().filter_map(had_by).collect();

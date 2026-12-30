@@ -1,4 +1,6 @@
 16: error[borrow-outlives-value]: `words` doesn't live long enough for this borrow
 25: error[borrow-outlives-value]: `people` doesn't live long enough for this borrow
-43: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
-48: error[borrow-conflict]: `zed.age` is still borrowed, so it can't be changed or moved here
+53: error[borrow-conflict]: `others` is still borrowed, so it can't be changed or moved here
+66: error[borrow-conflict]: `others` is still borrowed, so it can't be changed or moved here
+71: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
+76: error[borrow-conflict]: `zed.age` is still borrowed, so it can't be changed or moved here
