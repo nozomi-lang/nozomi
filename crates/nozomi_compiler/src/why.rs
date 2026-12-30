@@ -28,6 +28,8 @@ pub struct Function {
     pub at: Span,
     /// In the order of the file.
     pub found: Vec<Found>,
+    /// For `missed_boxes`: how many new values get the box of an old one.
+    pub reused: usize,
 }
 
 pub struct Found {
@@ -59,7 +61,15 @@ pub fn allocations(path: &str, source: &str) -> Result<Why, BuildError> {
 /// The new values in them that need a new box, though a `match` has opened one that they fit into.
 pub fn missed_boxes(path: &str, source: &str) -> Result<Why, BuildError> {
     let t = with_notes(path, source)?;
-    Ok(in_functions(t, reuse::find))
+    let mut why = in_functions(t, reuse::find);
+
+    for f in &mut why.functions {
+        // A generic function is there once for each type that it is used with.
+        let same = why.program.fns.iter().filter(|g| g.span == f.at && g.written.as_ref() == Some(&f.name));
+        f.reused = same.map(|g| reuse::count(g, &why.program)).max().unwrap_or(0);
+    }
+
+    Ok(why)
 }
 
 fn in_functions(t: Translated, find: impl Fn(&core::Function, &Sources, &Program) -> Vec<Found>) -> Why {
@@ -75,7 +85,7 @@ fn in_functions(t: Translated, find: impl Fn(&core::Function, &Sources, &Program
         // A generic function is there once for each type that it is used with.
         match functions.iter_mut().find(|g| g.at == f.span && g.name == *name) {
             Some(same) => same.found.append(&mut found),
-            None => functions.push(Function { name: name.clone(), at: f.span.clone(), found }),
+            None => functions.push(Function { name: name.clone(), at: f.span.clone(), found, reused: 0 }),
         }
     }
 

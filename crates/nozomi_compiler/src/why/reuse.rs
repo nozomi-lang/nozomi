@@ -21,6 +21,11 @@ pub(super) fn find(f: &Function, sources: &Sources, program: &Program) -> Vec<Fo
         .collect()
 }
 
+/// How many new values get the box of an old one.
+pub(super) fn count(f: &Function, program: &Program) -> usize {
+    reuse::find(&f.body, program).refilled.len()
+}
+
 /// Can this place be moved?
 fn is_own(place: &Expr) -> bool {
     match &place.kind {

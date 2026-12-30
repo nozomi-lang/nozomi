@@ -151,6 +151,8 @@ nozomi why <function> <file.nz> show the overflow and index checks that stay in
                                 many there are in each
 nozomi why alloc <function> <file.nz>
                                 show what a function gets memory for
+nozomi why reuse <function> <file.nz>
+                                show which new values need a new box, and why
 nozomi asm <function> <file.nz> show the instructions of a function, as `build`
                                 makes them, below the lines they are for
 nozomi types <file.nz>          show the file with every type written out

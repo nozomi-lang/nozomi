@@ -219,6 +219,9 @@ expr.nz:9:19: `.Add (simplify a) (simplify b)`
     `e` is only borrowed here: code that has the value itself could use its box again
 ```
 
+If all goes well, it says that too: "`simplify` puts 1 new value into the box of an old one, and
+wastes none".
+
 - A box goes to one new value. If an arm makes two, the other one needs a new box.
 - A loop, a closure or a future only uses boxes that are opened inside of it.
 - When the old fields are dropped doesn't change. So if a pattern leaves some out with `..`, and

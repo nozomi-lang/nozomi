@@ -180,11 +180,13 @@ boxes.nz:35:17: `.Neg (.Num 1)`\nthe pattern takes nothing out of the old value,
     assert!(why("longer").contains("a `Words` has a borrow in it"));
     assert!(why("loops").contains("the box is opened outside of this loop"));
 
-    let nothing = |name: &str| {
+    let wastes_none = |name: &str, reused: &str| {
         let found = nozomi(&folder, &["why", "reuse", name, "boxes.nz"]).unwrap();
-        assert_eq!(found, format!("`{name}` makes no new value that could have the box of an old one\n"));
+        assert_eq!(found, format!("`{name}` puts {reused}, and wastes none\n"));
     };
-    nothing("good");
+    wastes_none("good", "3 new values into the boxes of old ones");
+    let main = nozomi(&folder, &["why", "reuse", "main", "boxes.nz"]).unwrap();
+    assert_eq!(main, "`main` opens no box that a new value could use\n");
     let all = nozomi(&folder, &["why", "reuse", "boxes.nz"]).unwrap();
     assert!(all.starts_with("New values that don't get the box of an old one:\n"), "{all}");
     assert!(all.contains("`nozomi why reuse loops boxes.nz` shows"), "{all}");
@@ -196,6 +198,25 @@ boxes.nz:35:17: `.Neg (.Num 1)`\nthe pattern takes nothing out of the old value,
         text.replace("let Node { key, loud, .. }", "let Node { key, loud, next: _ }"),
     )
     .unwrap();
-    nothing("owns");
-    nothing("leaves");
+    wastes_none("owns", "1 new value into the box of an old one");
+    wastes_none("leaves", "1 new value into the box of an old one");
+
+    let good = "enum Expr
+  | Num i64
+  | Neg Expr
+
+let twice (e: Expr) : Expr =
+  match move e with
+    | .Neg a -> .Neg (twice a)
+    | e -> e
+
+let main () = ()
+";
+    for (text, expected) in [
+        (good.to_string(), "the functions in `boxes.nz` put 1 new value into the box of an old one, and waste none"),
+        ("let main () = ()\n".into(), "no function in `boxes.nz` opens a box that a new value could use"),
+    ] {
+        std::fs::write(folder.join("boxes.nz"), text).unwrap();
+        assert_eq!(nozomi(&folder, &["why", "reuse", "boxes.nz"]).unwrap(), format!("{expected}\n"));
+    }
 }

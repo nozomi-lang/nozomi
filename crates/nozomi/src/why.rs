@@ -110,9 +110,10 @@ fn shown(f: &Function, found: &Why, about: About) -> String {
         About::Boxes => format!("needs a new box in {n} places"),
     };
     let nothing = match about {
-        About::Checks => "keeps no overflow or index checks",
-        About::Memory => "gets no memory",
-        About::Boxes => "makes no new value that could have the box of an old one",
+        About::Checks => "keeps no overflow or index checks".to_string(),
+        About::Memory => "gets no memory".to_string(),
+        About::Boxes if f.reused == 0 => "opens no box that a new value could use".to_string(),
+        About::Boxes => format!("puts {}, and wastes none", refilled(f.reused)),
     };
     let mut text = match (often.len(), once.len()) {
         (0, 0) => format!("`{}` {nothing}\n", f.name),
@@ -134,6 +135,13 @@ fn shown(f: &Function, found: &Why, about: About) -> String {
     text
 }
 
+fn refilled(count: usize) -> String {
+    match count {
+        1 => "1 new value into the box of an old one".to_string(),
+        n => format!("{n} new values into the boxes of old ones"),
+    }
+}
+
 /// How much was found in each function, those with the most in loops first.
 fn overview(found: &Why, path: &str, about: About, command: &str) -> String {
     let count = |f: &Function| {
@@ -148,9 +156,10 @@ fn overview(found: &Why, path: &str, about: About, command: &str) -> String {
         return match about {
             About::Checks => format!("no function in `{path}` keeps an overflow or index check\n"),
             About::Memory => format!("no function in `{path}` gets memory\n"),
-            About::Boxes => {
-                format!("no function in `{path}` makes a new value that could have the box of an old one\n")
-            }
+            About::Boxes => match found.functions.iter().map(|f| f.reused).sum() {
+                0 => format!("no function in `{path}` opens a box that a new value could use\n"),
+                n => format!("the functions in `{path}` put {}, and waste none\n", refilled(n)),
+            },
         };
     };
 
