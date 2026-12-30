@@ -38,6 +38,7 @@ Each is a whole program, and its `.out` file has what it prints. Start one with
 | [`todos.nz`](todos.nz) | Searches a folder: `nozomi run examples/todos.nz src` |
 | [`git_lines.nz`](git_lines.nz) | Runs another program and reads what it prints: `nozomi run examples/git_lines.nz .` |
 | [`payments.nz`](payments.nz) | Tries every order of events with `Verify`, and finds how a customer pays twice |
+| [`qr.nz`](qr.nz) | A QR code in the terminal, with Reed-Solomon error correction: `nozomi run examples/qr.nz https://nozomi-lang.org` |
 | [`ids`](ids) | A package that uses a Rust crate, `regex` |
 | [`shop`](shop) | A Rust workspace, and a Nozomi tool that uses its types. In `shop/report`: `nozomi run ../orders.txt --late`. Its crate `pricing` is [written in Nozomi](shop/pricing/pricing.nz), for a program in Rust. In `shop`: `cargo run -p checkout orders.txt` |
 | [`links`](links) | Finds dead links and missing `#heading` anchors in Markdown files, with `clap`, `serde_json`, `packages/http`, `Test.check`, `Test.record`, and a Cargo caller using `nozomi build --crate` with `--depfile` |
