@@ -1451,9 +1451,10 @@ impl<'a> Flow<'a> {
         }
 
         self.takers = self.add_takers(states, &mut holders);
-        let shared: BTreeSet<usize> = holders.iter().filter(|h| h.1.len() > 1).map(|(&b, _)| b).collect();
+        let is_shared = |by: &BTreeSet<usize>| by.iter().filter(|&&l| self.locals[l].name.is_some()).nth(1).is_some();
+        holders.retain(|_, by| is_shared(by));
 
-        if shared.is_empty() {
+        if holders.is_empty() {
             return;
         }
 
@@ -1471,7 +1472,7 @@ impl<'a> Flow<'a> {
                 }
 
                 for &b in held.iter() {
-                    if shared.contains(&b) {
+                    if holders.contains_key(&b) {
                         unnamed_has.entry(b).or_insert_with(|| vec![BitSet::default(); self.nodes.len()])[i]
                             .insert(local);
                     }
@@ -1479,7 +1480,7 @@ impl<'a> Flow<'a> {
             }
         });
 
-        for (&b, by) in holders.iter().filter(|h| h.1.len() > 1) {
+        for (&b, by) in &holders {
             let unnamed = unnamed_has.get(&b);
             let is_there = |i: usize| {
                 let new = starts_over(&self.nodes[i].act);
@@ -1494,7 +1495,8 @@ impl<'a> Flow<'a> {
             }
         }
     }
-    /// Adds the variables that ever got a borrow from one of the `holders`.
+    /// Adds what ever got a borrow from one of the `holders`, also values without a name: `f ()` in
+    /// `let kept = f ()` has it before `kept` does. Gives those with a name.
     fn add_takers(
         &self,
         states: &BlockStates,
@@ -1541,8 +1543,7 @@ impl<'a> Flow<'a> {
                 open.extend(takers.get(&l).into_iter().flatten().filter(|&&t| by.insert(t)));
             }
 
-            by.retain(|&l| self.locals[l].name.is_some());
-            all.insert(b, &*by - &had);
+            all.insert(b, by.difference(&had).copied().filter(|&l| self.locals[l].name.is_some()).collect());
         }
 
         all

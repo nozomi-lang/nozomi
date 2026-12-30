@@ -66,6 +66,17 @@ let variable (zed: &Person) =
   others[0].age += 1
   print found.name
 
+/// `name` was made before `one` got a borrow of `others`. To Rust, `one` has one lifetime.
+let before (zed: &Person) =
+  let mut others = [person "Cy" 7]
+  let mut one = zed
+  let name = fun () -> &one.name
+  one = &others[0]
+
+  let found = name ()
+  others[0].age += 1
+  print found
+
 let main () =
   let all = [person "Ada" 36, person "Bob" 40]
   let kept = second (person "Zed" 1) all
@@ -78,3 +89,4 @@ let main () =
   print "#{own zed.name} #{(from_loop zed).name} #{renamed zed.name}"
   parameter zed
   variable zed
+  before zed

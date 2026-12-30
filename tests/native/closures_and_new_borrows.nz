@@ -14,6 +14,19 @@ let of_parameter (last: &Person) (other: &Person) =
   last = other
   print "#{age ()} #{last.age}"
 
+/// What `name` gives isn't used any more when `others` changes, and a number borrows nothing.
+let changed_later (zed: &Person) =
+  let mut others = [person "Cy" 7]
+  let mut one = zed
+  let name = fun () -> &one.name
+  let age = fun () -> one.age
+  one = &others[0]
+
+  print "#{one.name} #{name ()}"
+  let years = age ()
+  others[0].age += 1
+  print "#{years} #{others[0].age}"
+
 /// A closure that uses what a name leads to stays with that value when the name gets another
 /// borrow, as in Rust.
 let main () =
@@ -31,6 +44,7 @@ let main () =
   print "#{age ()} #{deep ()} #{arms 1} #{older.count} #{last.name}"
 
   of_parameter people[0] people[1]
+  changed_later people[1]
 
   let mut pair = Pair { first: &people[0], size: 1 }
   let sum = fun () -> pair.first.age + pair.size
