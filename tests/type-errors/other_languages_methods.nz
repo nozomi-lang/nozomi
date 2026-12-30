@@ -28,7 +28,6 @@ let main () =
   print xs.lastMut
   print xs.firstMut
   print xs.to_vector
-  print (xs.first).filter
   print (xs.first).is_some_and
   print n.overflowing_add
   print xs.partitoin

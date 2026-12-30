@@ -343,7 +343,17 @@ impl<'a> Checker<'a> {
 
         let key = builtin_key(tn);
 
-        if let Some(sig) = builtin_method(key, name).or_else(|| self.core_method(key, name, span)) {
+        let sig = if key == "Vector" && name == "flatten" {
+            let is_option =
+                matches!(rt, Ty::Con(_, args) if matches!(self.resolve(&args[0]), Ty::Con(n, _) if n == "Option"));
+            Some(if is_option { "Vector<Option<U>> -> Vector<U>" } else { "Vector<Vector<U>> -> Vector<U>" })
+        } else if key == "Vector" && name == "unzip" {
+            Some("Vector<(A, B)> -> (Vector<A>, Vector<B>)")
+        } else {
+            builtin_method(key, name).or_else(|| self.core_method(key, name, span))
+        };
+
+        if let Some(sig) = sig {
             if crate::link::is_ignorable(key, name) {
                 self.ignorable.insert(span.clone());
             }
@@ -378,7 +388,7 @@ impl<'a> Checker<'a> {
             let p0 = params[0].ty.clone();
             self.expect(&p0, &recv, span);
 
-            if let ("Vector", "zip" | "extend", Ty::Con(_, args)) = (key, name, &params.last().unwrap().ty) {
+            if let ("Vector", "zip" | "extend" | "chain", Ty::Con(_, args)) = (key, name, &params.last().unwrap().ty) {
                 let given = self.fresh(Kind::Any, span);
                 let elem = args[0].clone();
                 let items = Deferred::Items { given: given.clone(), elem, is_for_rust: false, span: span.clone() };
@@ -1035,7 +1045,7 @@ const SEARCHES: &[&str] = &[
 /// `Intrinsics`, which only the library uses.
 const BUILT_IN: &str = "len is_empty lower upper trim trim_start trim_end clone share lines words chars bytes parse parse_base push_str push clear \
     contains starts_with ends_with split replace repeat find find_from get count pop first last iter collect sum product max min \
-    reverse reversed sort enumerate insert remove map filter filter_map flat_map take_while skip_while chunks windows chunk_by step_by \
+    reverse reversed sort enumerate insert remove map filter filter_map flat_map flatten chain inspect scan reduce unzip take_while skip_while chunks windows chunk_by step_by \
     fold any all join zip sort_by sort_with par_sort par_sort_by par_sort_with swap split_off \
     extend take skip read write drop_in_place add copy_from as_const is_null spawn spawn_isolated load store \
     fetch_add fetch_sub keys values contains_key abs pow mul_add sqrt floor ceil round trunc fract clamp ieee_eq total_cmp is_digit \
@@ -1129,6 +1139,12 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Vector", "take_while" | "skip_while") => "Vector<T> -> (T -> bool) -> Vector<T>",
         ("Vector", "filter_map") => "Vector<T> -> (T -> U?) -> Vector<U>",
         ("Vector", "flat_map") => "Vector<T> -> (T -> Vector<U>) -> Vector<U>",
+        ("Vector", "flatten") => "Vector<T> -> Vector<U>",
+        ("Vector", "chain") => "Vector<T> -> Vector<T> -> Vector<T>",
+        ("Vector", "inspect") => "Vector<T> -> (&T -> ()) -> Vector<T>",
+        ("Vector", "scan") => "Vector<T> -> A -> (&mut A -> &T -> B?) -> Vector<B>",
+        ("Vector", "reduce") => "Vector<T> -> (T -> T -> T) -> T?",
+        ("Vector", "unzip") => "Vector<T> -> (Vector<U>, Vector<V>)",
         ("Vector", "chunks" | "windows") => "Vector<T> -> usize -> Vector<Vector<T>>",
         ("Vector", "chunk_by") => "Vector<T> -> (T -> T -> bool) -> Vector<Vector<T>>",
         ("MutPtr", "read") => "MutPtr<T> -> T",

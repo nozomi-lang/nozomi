@@ -29,3 +29,11 @@ impl Result<T, E>
   val or<F> : self -> Result<T, F> -> Result<T, F>
   /// The value, if there is no error.
   val ok : self -> T?
+
+impl<T, E> Result<Result<T, E>, E>
+  /// `Ok (Ok value)` is `Ok value`. Any `Err` stays an `Err`.
+  val flatten : self -> Result<T, E>
+
+impl<T, E> Result<T?, E>
+  /// `Ok (Some value)` is `Some (Ok value)`, and `Ok None` is `None`. An `Err` becomes `Some (Err e)`.
+  val transpose : self -> Result<T, E>?

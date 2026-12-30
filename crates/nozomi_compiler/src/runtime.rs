@@ -1843,6 +1843,10 @@ pub fn steps_take_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) ->
 pub fn steps_take_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> TakeWhile<I, ByCopy<F>> { TakeWhile(Some(it), ByCopy(f)) }
 pub fn steps_skip_while<I: Iterator, F: FnMut(&I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByBorrow<F>> { SkipWhile(it, ByBorrow(f), true) }
 pub fn steps_skip_while_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> bool>(it: I, f: F) -> SkipWhile<I, ByCopy<F>> { SkipWhile(it, ByCopy(f), true) }
+pub fn steps_inspect<I: Iterator, F: FnMut(&I::Item) -> ()>(it: I, f: F) -> Inspect<I, ByBorrow<F>> { Inspect(it, ByBorrow(f)) }
+pub fn steps_inspect_copied<I: Iterator<Item: Copy>, F: FnMut(I::Item) -> ()>(it: I, f: F) -> Inspect<I, ByCopy<F>> { Inspect(it, ByCopy(f)) }
+pub fn steps_scan<I: Iterator, A, U, F: FnMut(&mut A, I::Item) -> Option<U>>(it: I, state: A, f: F) -> Scan<I, A, F> { Scan(it, state, f) }
+pub fn steps_chain<A: Iterator, B: IntoIterator<Item = A::Item>>(a: A, b: B) -> std::iter::Chain<A, B::IntoIter> { a.chain(b) }
 fn group_size(name: &str, size: usize, at: &str) -> usize {
     if size == 0 { trap(&format!("`{name}` needs at least 1 item in a group"), at) }
     size
@@ -1898,6 +1902,31 @@ impl<T, R, F: FnMut(&T) -> R> Look<T, R> for ByBorrow<F> {
 impl<T: Copy, R, F: FnMut(T) -> R> Look<T, R> for ByCopy<F> {
     #[inline(always)]
     fn at(&mut self, x: &T) -> R { (self.0)(*x) }
+}
+/// Calls a function on each item and gives the item on.
+pub struct Inspect<I, F>(I, F);
+impl<I: Iterator, F: Look<I::Item, ()>> Iterator for Inspect<I, F> {
+    type Item = I::Item;
+    #[inline]
+    fn next(&mut self) -> Option<I::Item> {
+        let x = self.0.next()?;
+        self.1.at(&x);
+        Some(x)
+    }
+}
+/// Keeps a running state with a function that gives the next value.
+pub struct Scan<I, A, F>(I, A, F);
+impl<I: Iterator, A, U, F: FnMut(&mut A, I::Item) -> Option<U>> Iterator for Scan<I, A, F> {
+    type Item = U;
+    #[inline]
+    fn next(&mut self) -> Option<U> {
+        while let Some(x) = self.0.next() {
+            if let Some(u) = (self.2)(&mut self.1, x) {
+                return Some(u);
+            }
+        }
+        None
+    }
 }
 /// Without the items when one didn't pass the test.
 #[derive(Clone)]
@@ -2137,6 +2166,21 @@ pub fn items_min_with_copied<T: Copy>(it: impl Iterator<Item = T>, mut order: im
 pub fn items_any<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.any(f) }
 pub fn items_all<T>(mut it: impl Iterator<Item = T>, f: impl FnMut(T) -> bool) -> bool { it.all(f) }
 pub fn items_fold<T, A>(it: impl Iterator<Item = T>, a: A, f: impl FnMut(A, T) -> A) -> A { it.fold(a, f) }
+pub fn items_reduce<T>(mut it: impl Iterator<Item = T>, mut f: impl FnMut(T, T) -> T) -> Option<T> {
+    let first = it.next()?;
+    Some(it.fold(first, |a, x| f(a, x)))
+}
+pub fn items_unzip<A, B>(it: impl Iterator<Item = (A, B)>) -> (Vector<A>, Vector<B>) {
+    let mut first: Vector<A> = Vector::default();
+    let mut second: Vector<B> = Vector::default();
+
+    for (a, b) in it {
+        super::vector_push(&mut first, a);
+        super::vector_push(&mut second, b);
+    }
+
+    (first, second)
+}
 pub fn items_all_ok<T, E>(it: impl Iterator<Item = Result<T, E>>) -> Result<Vector<T>, E> {
     let mut values = Vector::default();
 

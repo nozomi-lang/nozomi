@@ -3302,10 +3302,10 @@ fn ctor<'a>(name: &str, arity: usize) -> Value<'a> {
     Value::Func(Rc::new(Func::VariantCtor { ty: None, name: name.to_string(), arity }))
 }
 
-/// `xs.zip` and `xs.extend`, which take the items of an iterator too.
+/// `xs.zip`, `xs.chain` and `xs.extend`, which take the items of an iterator too.
 fn takes_items(f: &Value) -> bool {
     let Value::Func(f) = f else { return false };
-    matches!(&**f, Func::Builtin { name, .. } if matches!(name.as_str(), "list.zip" | "list.extend"))
+    matches!(&**f, Func::Builtin { name, .. } if matches!(name.as_str(), "list.zip" | "list.chain" | "list.extend"))
 }
 
 /// The name, the method and the body of the second half of `x |> .method args`.

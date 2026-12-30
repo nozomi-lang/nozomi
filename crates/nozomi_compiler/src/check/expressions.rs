@@ -189,7 +189,7 @@ impl<'a> Checker<'a> {
                 self.offer_borrow_of_call(&ft, args, span);
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
-                    if matches!(name.as_str(), "zip" | "extend") {
+                    if matches!(name.as_str(), "zip" | "extend" | "chain") {
                         self.takes_chain(&given.value);
                         self.items_given(&f.span, &given.value.span);
                     }

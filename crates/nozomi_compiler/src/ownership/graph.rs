@@ -1861,7 +1861,11 @@ impl Builder<'_> {
             if is_step {
                 let from = values.iter().flatten().map(|v| From::Same(*v)).chain(lent.clone()).collect();
                 let steps = b.held(from, &e.span);
-                let of = if name.starts_with("steps.zip") { &given[..] } else { &given[..given.len().min(1)] };
+                let of = if name.starts_with("steps.zip") || name == "steps.chain" {
+                    &given[..]
+                } else {
+                    &given[..given.len().min(1)]
+                };
                 let items = of.iter().map(|(x, v)| b.items_of(x, *v)).chain(lent).collect();
                 let items = b.held(items, &e.span);
                 b.items.insert(steps, items);

@@ -17,3 +17,31 @@ impl Option<T>
       | None -> other
 
   let take &mut self = Intrinsics.replace &mut self None
+
+  let filter self (test: &T -> bool) =
+    match move self with
+      | Some value -> if test value then Some value else None
+      | None -> None
+
+  let zip<U> self (other: U?) : (T, U)? =
+    match move self with
+      | Some first ->
+        match move other with
+          | Some second -> Some (first, second)
+          | None -> None
+      | None -> None
+
+impl<T> Option<T?>
+  let flatten self =
+    match move self with
+      | Some inner -> inner
+      | None -> None
+
+impl<T, E> Option<Result<T, E>>
+  let transpose self : Result<T?, E> =
+    match move self with
+      | Some result ->
+        match move result with
+          | Ok value -> Ok (Some value)
+          | Err error -> Err error
+      | None -> Ok None

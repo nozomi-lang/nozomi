@@ -15,3 +15,18 @@ impl Result<T, E>
     match move self with
       | Ok value -> Ok value
       | Err _ -> other
+
+impl<T, E> Result<Result<T, E>, E>
+  let flatten self : Result<T, E> =
+    match move self with
+      | Ok inner -> inner
+      | Err error -> Err error
+
+impl<T, E> Result<T?, E>
+  let transpose self : Result<T, E>? =
+    match move self with
+      | Ok value ->
+        match move value with
+          | Some value -> Some (Ok value)
+          | None -> None
+      | Err error -> Some (Err error)

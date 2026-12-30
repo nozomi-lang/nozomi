@@ -119,8 +119,20 @@ impl Vector<T>
   val filter_map<U> : &self -> (&T -> U?) -> Vector<U>
   /// All items of the Vectors that a function makes of each item.
   val flat_map<U> : &self -> (&T -> Vector<U>) -> Vector<U>
+  /// The items of Vectors or Options that are inside this one, all one after another.
+  val flatten<U> : &self -> Vector<U>
+  /// All items of this chain, and then all items of another one.
+  val chain : &self -> &Vector<T> -> Vector<&T>
+  /// Runs a function on each item as it passes, and gives the item on.
+  val inspect : &self -> (&T -> ()) -> Vector<&T>
+  /// Goes from a start value through all items, giving each new value: `xs.scan 0 fun total p -> total + p`.
+  val scan<A, B> : &self -> A -> (&mut A -> &T -> B?) -> Vector<B>
   /// Goes from a start value through all items: `xs.fold 0 (+)` adds them up.
   val fold<A> : &self -> A -> (A -> &T -> A) -> A
+  /// Like `fold`, using the first item as the start value. It gives `None` if there are none.
+  val reduce : &self -> (&T -> &T -> T) -> T?
+  /// Splits pairs of items into two Vectors.
+  val unzip<U, V> : &self -> (Vector<U>, Vector<V>)
   /// All items added up, or 0 if there are none.
   val sum : &self -> T
   /// All items multiplied together, or 1 if there are none.

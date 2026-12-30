@@ -34,7 +34,7 @@ fn known_as(name: &str) -> &'static [&'static str] {
         "append" | "add" | "push_back" => &["push", "push_str", "insert"],
         "concat" => &["push_str", "extend"],
         "has" | "has_key" | "include" | "includes" | "contains" | "mem" => &["contains", "contains_key"],
-        "reduce" | "fold_left" | "inject" => &["fold"],
+        "fold_left" | "inject" => &["fold"],
         "some" => &["any"],
         "every" => &["all"],
         "drop" => &["skip"],
@@ -128,7 +128,6 @@ fn instead(kind: &str, name: &str) -> Option<String> {
             "write `.unwrap_or other`"
         }
         ("Option", "get" | "value") => "`.unwrap` takes it out, and stops if there is none",
-        ("Option", "filter") => "write `match x with`, and an arm such as `| Some n when n > 3 -> …`",
         ("Option", "is_some_and") => "write `x.map f |> .unwrap_or false`",
         ("Option", "if_present") => "write `if let Some v = x then …`",
         ("int" | "uint", "overflowing_add" | "overflowing_sub" | "overflowing_mul") => {

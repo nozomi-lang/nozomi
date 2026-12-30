@@ -31,3 +31,15 @@ impl Option<T>
   val take : &mut self -> T?
   /// The value as an `Ok`, or this error if there is none.
   val ok_or<E> : self -> E -> Result<T, E>
+  /// The Option itself if the value passes the test, or `None`.
+  val filter : self -> (&T -> bool) -> T?
+  /// Both values as a pair, if both are there.
+  val zip<U> : self -> U? -> (T, U)?
+
+impl<T> Option<T?>
+  /// `Some` inside `Some` gives what is inside; `None` stays `None`.
+  val flatten : self -> T?
+
+impl<T, E> Option<Result<T, E>>
+  /// `Some (Ok value)` is `Ok (Some value)`, and `Some (Err e)` is `Err e`. `None` is `Ok None`.
+  val transpose : self -> Result<T?, E>

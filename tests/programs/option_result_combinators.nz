@@ -1,0 +1,54 @@
+//! `filter`, `zip`, `flatten` and `transpose` on Options and Results.
+
+struct Item deriving Debug
+  name: String
+
+let main () =
+  let some: u32? = Some 4
+  let none: u32? = None
+
+  // filter keeps the value only when the test passes.
+  print "#{some.filter (fun n -> n > 2):?} #{some.filter (fun n -> n > 9):?} #{none.filter (_ > 0):?}"
+  let text: String? = Some "hello".clone
+  print "#{text.clone.filter (fun s -> s.len > 3):?} #{text:?}"
+
+  // zip gives a pair only when both are there.
+  let none_u32: u32? = None
+  print "#{some.zip (Some "x".clone):?} #{some.zip none_u32:?} #{none.zip (Some "x".clone):?}"
+  print "#{some.zip None:?}"
+
+  // flatten on Option<Option<T>>.
+  let nested: u32?? = Some (Some 7)
+  print "#{nested.flatten:?}"
+  let missing: u32?? = Some None
+  print "#{missing.flatten:?}"
+  let outer: u32?? = None
+  print "#{outer.flatten:?}"
+
+  // transpose on Option<Result<T, E>>.
+  let ok: Result<u32, String>? = Some (Ok 5)
+  let err: Result<u32, String>? = Some (Err "bad")
+  let no: Result<u32, String>? = None
+  print "#{ok.transpose:?} #{err.transpose:?} #{no.transpose:?}"
+
+  // flatten on Result<Result<T, E>, E>.
+  let good: Result<Result<u32, String>, String> = Ok (Ok 9)
+  let inner_err: Result<Result<u32, String>, String> = Ok (Err "inner")
+  let outer_err: Result<Result<u32, String>, String> = Err "outer"
+  print "#{good.flatten:?} #{inner_err.flatten:?} #{outer_err.flatten:?}"
+
+  // transpose on Result<T?, E>.
+  let some_tr: Result<u32?, String> = Ok (Some 3)
+  let none_tr: Result<u32?, String> = Ok None
+  let err_tr: Result<u32?, String> = Err "no"
+  print "#{some_tr.transpose:?} #{none_tr.transpose:?} #{err_tr.transpose:?}"
+
+  // Values that can't be copied move through them.
+  let boxed: Result<Item, String>? = Some (Ok (Item { name: "a".clone }))
+  print "#{boxed.transpose:?}"
+  let nested_item: Item?? = Some (Some (Item { name: "b".clone }))
+  print "#{nested_item.flatten:?}"
+  let inner_item: Result<Result<Item, String>, String> = Ok (Ok (Item { name: "c".clone }))
+  print "#{inner_item.flatten:?}"
+  let tr_item: Result<Item?, String> = Ok (Some (Item { name: "d".clone }))
+  print "#{tr_item.transpose:?}"

@@ -827,6 +827,8 @@ const ZERO_ARG: &[&str] = &[
     "list.reversed",
     "list.collect",
     "list.iter",
+    "list.flatten",
+    "list.unzip",
     "map.len",
     "map.is_empty",
     "map.keys",
@@ -1012,6 +1014,7 @@ const WITH_ARGS: &[&str] = &[
     "list.filter_map",
     "list.flat_map",
     "list.fold",
+    "list.reduce",
     "list.any",
     "list.all",
     "list.find",
@@ -1032,6 +1035,9 @@ const WITH_ARGS: &[&str] = &[
     "list.windows",
     "list.chunk_by",
     "list.step_by",
+    "list.inspect",
+    "list.scan",
+    "list.chain",
     "map.get",
     "map.get_mut",
     "map.insert",
@@ -1661,9 +1667,45 @@ pub fn call<'a>(
         }
         "list.map" | "range.map" | "list.filter" | "range.filter" | "list.enumerate" | "range.enumerate"
         | "list.zip" | "list.take" | "list.skip" | "list.filter_map" | "list.flat_map" | "list.take_while"
-        | "list.skip_while" | "list.chunks" | "list.windows" | "list.chunk_by" | "list.step_by" => {
+        | "list.skip_while" | "list.chunks" | "list.windows" | "list.chunk_by" | "list.step_by" | "list.inspect"
+        | "list.flatten" | "list.chain" => {
             let step = name.split_once('.').expect("the type stands before the dot").1;
             Steps::add(Steps::of(&r, span)?, step, || a(0), span)
+        }
+        "list.scan" => {
+            let state = a(0)?;
+            let f = a(1)?;
+            Steps::scan(Steps::of(&r, span)?, state, f, span)
+        }
+        "list.reduce" => {
+            let f = a(0)?;
+            let items = Steps::of(&r, span)?;
+            let Some(mut acc) = items.next(it)? else { return Ok(Value::none()) };
+
+            while let Some(x) = items.next(it)? {
+                acc = it.apply(&f, vec![(None, acc), (None, x)], span)?;
+            }
+
+            Ok(Value::some(acc))
+        }
+        "list.unzip" => {
+            let mut first = Vec::new();
+            let mut second = Vec::new();
+            let items = Steps::of(&r, span)?;
+
+            while let Some(pair) = items.next(it)? {
+                let Value::Tuple(t) = pair else { return err(span, "`unzip` needs pairs of two values") };
+                let mut parts = t.borrow().clone();
+
+                if parts.len() != 2 {
+                    return err(span, "`unzip` needs pairs of two values");
+                }
+
+                first.push(parts.remove(0));
+                second.push(parts.remove(0));
+            }
+
+            Ok(Value::tuple(vec![Value::list(first), Value::list(second)]))
         }
         "list.reversed" | "range.reversed" => Steps::of(&r, span)?.reversed(it),
         "list.sum" | "range.sum" | "list.product" | "range.product" => {

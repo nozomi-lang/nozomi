@@ -730,6 +730,152 @@ impl<'a> Lowerer<'a> {
                     _ => self.no_std(name, span),
                 }
             }
+            "flatten" => {
+                let item = self.fresh("arg");
+                let local = ex(Kind::Local(item.clone()), elem.clone(), span);
+
+                match elem.strip().clone() {
+                    Ty::Vector(u) => {
+                        // Same as `flat_map (fun x -> x)`, without a closure in source.
+                        let all = Ty::Vector(bx((*u).clone()));
+                        let want = if matches!(elem, Ty::Ref(_)) { all.clone().by_ref() } else { all.clone() };
+                        let body = self.own_as(local, &want);
+                        let f_ty = Ty::Fn(vec![elem.clone()], bx(want.clone()));
+                        let f =
+                            ex(Kind::Closure { params: vec![(item, elem)], body: bx(body), moves: false }, f_ty, span);
+                        match want {
+                            Ty::Vector(u) => step("steps.flat_map", vec![items, f], *u, span),
+                            Ty::Ref(list) => {
+                                let Ty::Vector(u) = *list else { return self.no_std(name, span) };
+                                let copy = self.is_copy(&u);
+                                let u = if copy { *u } else { u.by_ref() };
+                                step(
+                                    if copy { "steps.flat_map_copied" } else { "steps.flat_map_lent" },
+                                    vec![items, f],
+                                    u,
+                                    span,
+                                )
+                            }
+                            _ => self.no_std(name, span),
+                        }
+                    }
+                    Ty::Option(u) => {
+                        // Same as `filter_map (fun x -> x)`, without a closure in source.
+                        let out = if matches!(elem, Ty::Ref(_)) { (*u).clone().by_ref() } else { (*u).clone() };
+                        let found = option(out.clone());
+                        let body = self.own_as(local, &found);
+                        let f_ty = Ty::Fn(vec![elem.clone()], bx(found.clone()));
+                        let f =
+                            ex(Kind::Closure { params: vec![(item, elem)], body: bx(body), moves: false }, f_ty, span);
+                        step("steps.filter_map", vec![items, f], out, span)
+                    }
+                    _ => self.no_std(name, span),
+                }
+            }
+            "chain" => {
+                let o = self.arg(&a(0), None);
+                let o = self.as_items(o);
+                let (Ty::Vector(u) | Ty::Range(u)) = o.ty.strip().clone() else { return self.no_std(name, span) };
+                let (mut other, mut oe) = self.items(o, &u);
+                let (mut first, mut fe) = (items, elem.clone());
+                if oe != fe {
+                    // One side lends its items and the other gives them: copy the lent ones.
+                    let own = fe.strip().clone();
+                    let map_to_own = |l: &mut Self, mut x: Expr, t: &Ty| -> (Expr, Ty) {
+                        if matches!(t, Ty::Ref(_)) {
+                            let arg = l.fresh("arg");
+                            let local = ex(Kind::Local(arg.clone()), t.clone(), span);
+                            let body = l.std_method(local, "clone", vec![], own.clone(), span);
+                            let f_ty = Ty::Fn(vec![t.clone()], bx(own.clone()));
+                            let f = ex(
+                                Kind::Closure { params: vec![(arg, t.clone())], body: bx(body), moves: false },
+                                f_ty,
+                                span,
+                            );
+                            x = ex(Kind::Std("steps.map", vec![x, f]), vector(own.clone()), span);
+                            (x, own.clone())
+                        } else {
+                            let ty = t.clone();
+                            (x, ty)
+                        }
+                    };
+                    if matches!(fe, Ty::Ref(_)) {
+                        (first, fe) = map_to_own(self, first, &fe);
+                    }
+                    if matches!(oe, Ty::Ref(_)) {
+                        (other, oe) = map_to_own(self, other, &oe);
+                    }
+                    if fe != oe {
+                        return self.no_std(name, span);
+                    }
+                }
+                step("steps.chain", vec![first, other], fe, span)
+            }
+            "inspect" => {
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Unit))));
+                let name = if copy { "steps.inspect_copied" } else { "steps.inspect" };
+                step(name, vec![items, f], elem, span)
+            }
+            "scan" => {
+                let state_ty = match &a(0) {
+                    Arg::Ast(e) => self.held_type(e),
+                    _ => ty.clone(),
+                };
+                let Ty::Vector(out) = &ty else { return self.no_std(name, span) };
+                let init = self.arg_as(&a(0), &state_ty);
+                let f =
+                    self.arg(&a(1), Some(&Ty::Fn(vec![Ty::RefMut(bx(state_ty)), elem], bx(option((**out).clone())))));
+                step("steps.scan", vec![items, init, f], (**out).clone(), span)
+            }
+            "reduce" => {
+                let f = self.arg(&a(0), Some(&Ty::Fn(vec![elem.clone(), elem.clone()], bx(elem.clone()))));
+                std("items.reduce", vec![items, f], option(elem))
+            }
+            "unzip" => {
+                let (pairs, borrowed) = match &elem {
+                    Ty::Tuple(ts) if ts.len() == 2 => ((ts[0].clone(), ts[1].clone()), false),
+                    Ty::Ref(inner) => match &**inner {
+                        Ty::Tuple(ts) if ts.len() == 2 => ((ts[0].clone(), ts[1].clone()), true),
+                        _ => return self.no_std(name, span),
+                    },
+                    _ => return self.no_std(name, span),
+                };
+                let (a_ty, b_ty) = if borrowed {
+                    (self.lent(pairs.0.clone()), self.lent(pairs.1.clone()))
+                } else {
+                    (pairs.0.clone(), pairs.1.clone())
+                };
+                let pair_ty = Ty::Tuple(vec![a_ty.clone(), b_ty.clone()]);
+                let pair = match borrowed {
+                    true => {
+                        let item = self.fresh("arg");
+                        let local = ex(Kind::Local(item.clone()), elem.clone(), span);
+                        let base = deref_all(local);
+                        let parts: Vec<Expr> = [(0, pairs.0.clone()), (1, pairs.1.clone())]
+                            .into_iter()
+                            .map(|(i, raw)| {
+                                let copied = self.is_copy(&raw);
+                                let field = ex(Kind::Field(bx(base.clone()), i.to_string()), raw, span);
+                                if copied {
+                                    field
+                                } else {
+                                    self.borrow(field)
+                                }
+                            })
+                            .collect();
+                        let body = ex(Kind::Tuple(parts), pair_ty.clone(), span);
+                        let f_ty = Ty::Fn(vec![elem.clone()], bx(pair_ty.clone()));
+                        let f = ex(
+                            Kind::Closure { params: vec![(item, elem.clone())], body: bx(body), moves: false },
+                            f_ty,
+                            span,
+                        );
+                        ex(Kind::Std("steps.map", vec![items, f]), vector(pair_ty.clone()), span)
+                    }
+                    false => items,
+                };
+                std("items.unzip", vec![pair], Ty::Tuple(vec![vector(a_ty), vector(b_ty)]))
+            }
             "take_while" | "skip_while" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at], bx(Ty::Bool))));
                 let name = match (name, copy) {

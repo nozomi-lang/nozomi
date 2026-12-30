@@ -1,0 +1,111 @@
+//! The chain steps and consumers added for issue 548.
+
+struct Item deriving Debug
+  name: String
+  n: u32
+
+let main () =
+  let xs: Vector<i32> = [1, 2, 3, 4]
+
+  // scan: the running total of a state that the function changes.
+  let totals = xs.scan 0i32 fun acc x ->
+    acc += x
+    Some acc
+  print "#{totals:?}"
+
+  // scan can stop when it gives None.
+  let stopped = xs.scan 0i32 fun acc x ->
+    if x == 3 then None
+    else
+      acc += x
+      Some acc
+  print "#{stopped:?}"
+
+  // A function with a type written takes the state as a `&mut`.
+  let sum_step (acc: &mut i32) (x: i32) = Some (acc + x)
+  print "#{xs.scan 0i32 (fun acc x -> sum_step &mut acc x):?}"
+
+  // flatten: Vectors of Vectors and Vectors of Options.
+  let rows: Vector<Vector<i32>> = [[1, 2], [], [3]]
+  print "#{rows.flatten:?} #{rows.flat_map (fun r -> r):?}"
+  let maybe: Vector<i32?> = [Some 1, None, Some 3]
+  print "#{maybe.flatten:?}"
+
+  // chain: all items of the first, then the second, without a Vector in between.
+  let more: Vector<i32> = [5, 6]
+  print "#{xs.chain more:?}"
+  print "#{xs.chain (0i32..3):?}"
+  let kept: Vector<i32> = []
+  print "#{xs.chain kept:?} #{kept.chain xs:?}"
+
+  // inspect: runs on each item as it passes, and gives the item on.
+  let mut seen: Vector<i32> = []
+  let same = xs.inspect fun x ->
+    seen.push x
+  print "#{same:?} #{seen:?}"
+
+  // reduce: fold with the first item as the start, and None if there are none.
+  print "#{xs.reduce (fun a b -> a + b):?}"
+  print "#{xs.reduce (fun a b -> if a > b then a else b):?}"
+  print "#{kept.reduce (fun a b -> a + b):?}"
+  print "#{[7i32].reduce (fun a b -> a + b):?}"
+
+  // unzip: pairs into two Vectors.
+  let pairs = [(1i32, "a".clone), (2, "bb".clone)]
+  let (ns, ss) = pairs.unzip
+  print "#{ns:?} #{ss:?}"
+  let (left, right) = (move pairs).unzip
+  print "#{left:?} #{right:?}"
+  print "#{(0i32..4).map (fun n -> (n, n * n)) |> .unzip:?}"
+  print "#{kept.map (fun n -> (n, n)) |> .unzip:?}"
+
+  // Laziness: each item goes through every step before the next one, and only as
+  // many as the end needs.
+  let note (name: &String) (n: i32) =
+    print "#{name}#{n}"
+    n
+  let a (n: i32) = note "a" n
+  let b (n: i32) = note "b" n
+  let first_two = xs.map a |> .scan 0i32 (fun s n -> Some (b (s + n))) |> .take 2
+  print "#{first_two:?}"
+
+  let first_three = xs.map a |> .chain (more.map a) |> .inspect (fun n ->
+    _ = b n
+  ) |> .take 3
+  print "#{first_three:?}"
+
+  let flat_first = rows.map (fun r -> r) |> .flatten |> .map a |> .first
+  print "#{flat_first:?}"
+
+  // Borrows from a Vector that stays.
+  let items = [Item { name: "aa".clone, n: 1 }, Item { name: "b".clone, n: 2 }]
+  print (items.chain items |> .map .name.clone |> .count)
+  let totals2 = items.scan 0u32 (fun acc it -> Some (acc + it.n))
+  print "#{totals2:?}"
+  let (firsts, seconds) = items.map (fun it -> (it.name.clone, it.n)) |> .unzip
+  print "#{firsts:?} #{seconds:?}"
+  let names = items.map (fun it -> (&it.name, it.n)) |> .unzip
+  print "#{names:?}"
+
+  // A range has the same steps.
+  let far: Range<u64> = 0..1000000000000
+  print "#{far.chain (far.take 1) |> .take 2:?}"
+  print "#{far.scan 0u64 (fun s n -> Some (s + n)) |> .first:?}"
+
+  // A Vector that is moved gives its items away without copies.
+  let words: Vector<String> = ["a".clone, "b".clone]
+  let all = (move words).chain ["c".clone] |> .map .clone
+  print "#{all:?}"
+  let just = ["x".clone, "y".clone]
+  let mapped = just.map (fun w -> (w.clone, w.len)) |> .reduce (fun (a, n) (b, m) -> ("#{a}#{b}", n + m))
+  print "#{mapped:?}"
+
+  // A function that looks at an item borrows it, also when the chain moves it on.
+  let mut watched: Vector<String> = []
+  let noted = ["d".clone, "e".clone].inspect (fun w -> watched.push w.clone)
+  print "#{noted:?} #{watched:?}"
+  let remaining = (move noted).filter (fun w ->
+    watched.push w.clone
+    w.len > 0
+  )
+  print "#{remaining:?} #{watched:?}"

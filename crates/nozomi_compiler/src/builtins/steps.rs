@@ -3,7 +3,7 @@
 
 use super::{as_place, err, Span};
 use crate::eval::{Interp, R};
-use crate::value::Value;
+use crate::value::{Slot, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -26,7 +26,13 @@ pub fn takes_steps(name: &str) -> bool {
             | "chunks"
             | "windows"
             | "chunk_by"
+            | "inspect"
+            | "scan"
+            | "flatten"
+            | "chain"
             | "zip"
+            | "reduce"
+            | "unzip"
             | "iter"
             | "lazy"
             | "collect"
@@ -114,6 +120,13 @@ enum Step<'a> {
     Windows(Before<'a>, i64, Option<Vec<Value<'a>>>),
     /// The first item of the next run, when it is already known.
     ChunkBy(Option<Before<'a>>, Option<Value<'a>>, Value<'a>, Span),
+    Inspect(Before<'a>, Value<'a>, Span),
+    /// `scan state f`: the state and `f`.
+    Scan(Before<'a>, Rc<RefCell<Value<'a>>>, Value<'a>, Span),
+    /// `flatten`: the items of the Vector it is flattening now.
+    Flatten(Before<'a>, Option<Before<'a>>, Span),
+    /// `chain other`: then the other steps.
+    Chain(Before<'a>, Before<'a>),
     Zip(Before<'a>, Before<'a>),
 }
 
@@ -159,7 +172,8 @@ impl<'a> Steps<'a> {
             | Step::Skip(before, _)
             | Step::StepBy(before, ..)
             | Step::SkipWhile(before, ..)
-            | Step::Windows(before, ..) => *before = before.copy(),
+            | Step::Windows(before, ..)
+            | Step::Inspect(before, ..) => *before = before.copy(),
             Step::TakeWhile(before, ..) | Step::Chunks(before, _) | Step::ChunkBy(before, ..) => {
                 *before = before.as_ref().map(|before| before.copy());
             }
@@ -167,7 +181,15 @@ impl<'a> Steps<'a> {
                 *before = before.copy();
                 *now = now.as_ref().map(|now| now.copy());
             }
-            Step::Zip(a, b) => (*a, *b) = (a.copy(), b.copy()),
+            Step::Flatten(before, now, _) => {
+                *before = before.copy();
+                *now = now.as_ref().map(|now| now.copy());
+            }
+            Step::Scan(before, state, ..) => {
+                let own = state.borrow().copied();
+                (*before, *state) = (before.copy(), Rc::new(RefCell::new(own)));
+            }
+            Step::Chain(a, b) | Step::Zip(a, b) => (*a, *b) = (a.copy(), b.copy()),
         }
 
         Steps::new(step, self.is_lazy())
@@ -222,10 +244,21 @@ impl<'a> Steps<'a> {
                 }
             }
             "chunk_by" => Step::ChunkBy(Some(before), None, arg()?, span.clone()),
+            "inspect" => Step::Inspect(before, arg()?, span.clone()),
+            "flatten" => Step::Flatten(before, None, span.clone()),
+            "chain" => Step::Chain(before, Steps::of(&arg()?, span)?),
             "zip" => Step::Zip(before, Steps::of(&arg()?, span)?),
             _ => unreachable!("not a step: {name}"),
         };
 
+        Ok(Value::Steps(Steps::new(step, is_lazy)))
+    }
+
+    /// `before.scan state f`: the state is lent to `f` for each item.
+    pub fn scan(before: Rc<Self>, state: Value<'a>, f: Value<'a>, span: &Span) -> R<'a, Value<'a>> {
+        let is_lazy = before.is_lazy();
+        let state = Rc::new(RefCell::new(state));
+        let step = Step::Scan(before, state, f, span.clone());
         Ok(Value::Steps(Steps::new(step, is_lazy)))
     }
 
@@ -395,6 +428,45 @@ impl<'a> Steps<'a> {
 
                 Some(Value::list(run))
             }
+            Step::Inspect(before, f, span) => match before.next(it)? {
+                Some(x) => {
+                    it.apply(f, vec![(None, x.clone())], span)?;
+                    Some(x)
+                }
+                None => None,
+            },
+            Step::Scan(before, state, f, span) => loop {
+                let Some(x) = before.next(it)? else { break None };
+                let lent = Value::Lent(Rc::new(Slot::Own(state.clone())));
+
+                if let Value::Variant(found) = it.apply(f, vec![(None, lent), (None, x)], span)? {
+                    if found.name == "Some" {
+                        break Some(found.fields.borrow()[0].clone());
+                    }
+                }
+            },
+            Step::Flatten(before, now, span) => loop {
+                if let Some(items) = now {
+                    if let Some(x) = items.next(it)? {
+                        break Some(x);
+                    }
+                }
+
+                let Some(x) = before.next(it)? else {
+                    *now = None;
+                    break None;
+                };
+
+                match x {
+                    Value::Variant(found) if found.name == "Some" => break Some(found.fields.borrow()[0].clone()),
+                    Value::Variant(found) if found.name == "None" => {}
+                    x => *now = Some(Steps::of(&x, span)?),
+                }
+            },
+            Step::Chain(a, b) => match a.next(it)? {
+                Some(x) => Some(x),
+                None => b.next(it)?,
+            },
             Step::Zip(a, b) => match a.next(it)? {
                 Some(x) => b.next(it)?.map(|y| Value::tuple(vec![x, y])),
                 None => None,

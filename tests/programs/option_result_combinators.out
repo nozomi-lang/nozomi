@@ -1,0 +1,14 @@
+Some 4 None None
+Some "hello" Some "hello"
+Some (4, "x") None None
+None
+Some 7
+None
+None
+Ok (Some 5) Err "bad" Ok None
+Ok 9 Err "inner" Err "outer"
+Some (Ok 3) None Some (Err "no")
+Ok (Some Item { name: "a" })
+Some Item { name: "b" }
+Ok Item { name: "c" }
+Some (Ok Item { name: "d" })
