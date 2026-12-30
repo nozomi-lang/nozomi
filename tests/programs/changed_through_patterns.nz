@@ -1,0 +1,20 @@
+/// A name after `as` in a pattern behind a `&mut` is the place itself.
+let main () =
+  let mut pair = (21u32, 2u32)
+
+  match &mut pair with
+    | (21, _ as n) ->
+      n *= 2
+    | _ -> print "another one"
+
+  print "#{pair:?}"
+
+  let names = ["a", "b"]
+  let mut picked = (3u32, &names[0])
+
+  if let (3, _ as name) = &mut picked then
+    print name
+
+  let mut all = [(1u32, &names[1])]
+  if let [(1, _ as name)] = &mut all then
+    print "#{name.len}"

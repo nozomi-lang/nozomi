@@ -1183,12 +1183,7 @@ impl<'a> Interp<'a> {
         match &pat.kind {
             PatKind::Wild => Ok(true),
             PatKind::Bind { name, .. } => {
-                let slot = match place {
-                    Some((c, i)) if mutable => Slot::Place(c, i),
-                    _ => Slot::own(v.copied()),
-                };
-
-                binds.push((name.clone(), slot));
+                binds.push((name.clone(), bound(v, place, mutable)));
                 Ok(true)
             }
             PatKind::Unit => Ok(matches!(v, Value::Unit)),
@@ -1328,8 +1323,8 @@ impl<'a> Interp<'a> {
                 Ok(false)
             }
             PatKind::As(inner, name) => {
-                if self.match_pat(inner, v, place, mutable, binds)? {
-                    binds.push((name.clone(), Slot::own(v.copied())));
+                if self.match_pat(inner, v, place.clone(), mutable, binds)? {
+                    binds.push((name.clone(), bound(v, place, mutable)));
                     Ok(true)
                 } else {
                     Ok(false)
@@ -3375,6 +3370,14 @@ fn field_of<'a>(v: &Value<'a>, name: &str) -> Option<Slot<'a>> {
     };
 
     Some(Slot::Place(of, i))
+}
+
+/// What a name of a pattern stands for: the place itself, when that was reached through `&mut`.
+fn bound<'a>(v: &Value<'a>, place: Option<(Container<'a>, usize)>, mutable: bool) -> Slot<'a> {
+    match place {
+        Some((of, i)) if mutable => Slot::Place(of, i),
+        _ => Slot::own(v.copied()),
+    }
 }
 
 /// `let n = &mut x`, and the same in `if let` and `match`: the name stands for
