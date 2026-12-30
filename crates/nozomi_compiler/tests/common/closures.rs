@@ -22,6 +22,16 @@ let better (a: &Person) (b: &Person) (f: &Person -> &Person -> &Person) : &Perso
 
 let person (name: &String) (age: u32) = Person { name: name.upper, age }
 
+let with_own (f: &Person -> &Person) : u32 =
+  let own = person "own" 50
+  (f own).age
+
+struct Look
+  age: &Person -> u32
+
+struct Choice
+  one: &Person -> &Person
+
 "#;
 
 /// What a `fun` gets.
@@ -74,11 +84,15 @@ struct Gen<'r> {
     count: usize,
     /// May a `fun` lend a `&mut`? `run` builds such a program, so it isn't interpreted.
     changes: bool,
+    /// A loop starts only up to here. The whole program would run for minutes with a function that
+    /// has loops in loops and is called in others.
+    deepest: usize,
 }
 
 pub fn function(rng: &mut Rng, name: &str, changes: bool) -> String {
-    let mut g = Gen { rng, changes, out: String::new(), indent: 0, count: 0 };
+    let mut g = Gen { rng, changes, out: String::new(), indent: 0, count: 0, deepest: 1 };
     let last = g.rng.chance(1, 2).then(|| g.lending(&format!("{name}_last")));
+    g.deepest = 3;
     g.line(&format!("let {name} (seed_n: i32) ="));
     g.values();
 
@@ -426,7 +440,7 @@ impl Gen<'_> {
                     let change = self.rng.pick(&[all[0].clone(), all[1].clone(), person]).clone();
                     self.line(&change);
                 }
-                12 | 13 => {
+                12 | 13 if self.indent <= self.deepest => {
                     let (n, w) = (self.new("n"), self.new("w"));
                     self.line(&format!("for {n} in 0usize..2"));
                     self.indent += 1;
@@ -461,7 +475,9 @@ impl Gen<'_> {
         let mut inner = names.clone();
         let mut end = None;
 
-        match self.rng.below(5) {
+        let has_loops = self.indent <= self.deepest;
+
+        match self.rng.below(if has_loops { 5 } else { 1 }) {
             0 => {
                 let (a, b) = (self.person(names, 0), self.person(names, 0));
                 self.line(&format!("let (mut {k}, mut {n}) = ({a}, {b})"));
@@ -521,8 +537,20 @@ impl Gen<'_> {
                 all.push((format!("{list}.iter.map {f} |> .last"), format!("\"#{{{r}.is_some}}\"")));
                 all.push((format!("apply {person} {f}"), shown(&r, of)));
 
-                if of == Lent::Maybe {
-                    all.push((format!("{list}.filter_map {f}"), format!("{r}.len")));
+                match of {
+                    Lent::Maybe => all.push((format!("{list}.filter_map {f}"), format!("{r}.len"))),
+                    Lent::Person => {
+                        all.push((format!("with_own {f}"), r.clone()));
+                        all.push((format!("Choice {{ one: fun p -> {f} p }}"), format!("({r}.one {person}).name")));
+                    }
+                    Lent::Age => {
+                        let new_line = format!("\n{:1$}", "", self.indent * 2 + 2);
+                        let own = format!("let own = person \"own\" 5{new_line}g {person} + g own");
+                        let gets = format!("fun (g: &Person -> u32) ->{new_line}{own}");
+                        all.push((gets, format!("({r} {f})")));
+                        all.push((format!("Look {{ age: fun p -> {f} p }}"), format!("({r}.age {person})")));
+                    }
+                    _ => {}
                 }
             }
             [Given::Number] => {
