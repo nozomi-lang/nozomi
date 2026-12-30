@@ -1,0 +1,8 @@
+struct Page
+  title: String
+
+let size (page: &Page) : usize = page.title.len
+
+let mixed (a: &Page) (first: bool) : usize = size (if first then a else Page { title: "new" })
+
+let main () = print (mixed (Page { title: "a" }) true)

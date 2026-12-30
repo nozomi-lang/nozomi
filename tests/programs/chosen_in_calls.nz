@@ -1,0 +1,50 @@
+// A call can choose between two borrows: `sum (if first then &left else &right)`.
+enum Tree
+  | Leaf i64
+  | Fork { left: Tree, right: Tree }
+
+struct Page
+  title: String
+  words: Vector<String>
+
+impl Page
+  let longer &self (other: &Page) : bool = self.title.len > other.title.len
+
+let sum (tree: &Tree) : i64 = match tree with
+  | .Leaf n -> *n
+  | .Fork { left, right } -> sum left + sum right
+
+let count (words: &Vector<String>) : usize = words.len
+
+let size (text: &String) : usize = text.len
+
+let of_any<T: Display> (x: &T) : String = "#{x}"
+
+let side (tree: &Tree) (first: bool) : i64 = match tree with
+  | .Leaf n -> *n
+  | .Fork { left, right } -> sum (if first then &left else &right)
+
+let by_match (tree: &Tree) (at: i64) : i64 = match tree with
+  | .Leaf n -> *n
+  | .Fork { left, right } -> sum (match at with
+    | 0 -> left
+    | 1 -> right
+    | _ -> tree)
+
+let all_words (a: &Page) (b: &Page) : usize = count (if a.longer b then &a.words else &b.words)
+
+let of_method (a: &Page) (b: &Page) (first: bool) : bool = a.longer (if first then a else b)
+
+let of_let (pages: &Vector<Page>) (other: &Page) : usize =
+  size (if let Some page = pages.first then &page.title else &other.title)
+
+let one_new (a: &String) (is_new: bool) : usize = size (if is_new then "new".upper else a.clone)
+
+let of_type (a: &String) (b: &String) (first: bool) : String = of_any (if first then a else b)
+
+let main () =
+  let tree = Tree.Fork { left: .Leaf 1, right: .Leaf 2 }
+  let (a, b) = (Page { title: "tea", words: ["a", "b"] }, Page { title: "water", words: ["c"] })
+  print "#{side tree true} #{side tree false} #{by_match tree 0} #{by_match tree 1} #{by_match tree 2}"
+  print "#{all_words a b} #{of_method a b true} #{of_let [] b} #{one_new a.title true}"
+  print "#{of_type a.title b.title false} #{a.title} #{b.title}"

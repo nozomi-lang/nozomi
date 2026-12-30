@@ -1,0 +1,1 @@
+6: error[move-out-of-borrow]: `a` is borrowed here, so its value can't be moved

@@ -64,14 +64,17 @@ pub(crate) fn mentions(t: &Type, names: &[String]) -> bool {
         Type::Dyn(_) | Type::Infer => false,
     }
 }
+/// Does this give one of several values?
+fn has_branches(e: E) -> bool {
+    matches!(e.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. } | ExprKind::Block(_))
+}
+
 /// Is this a value that can hold borrows because of what is written in it?
 pub(super) fn is_made_here(e: E) -> bool {
     match &e.kind {
-        ExprKind::Array(_) | ExprKind::Tuple(_) | ExprKind::If { .. } | ExprKind::IfLet { .. } => true,
-        ExprKind::Match { .. } | ExprKind::Block(_) => true,
+        ExprKind::Array(_) | ExprKind::Tuple(_) | ExprKind::Struct { .. } => true,
         ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "Ok" | "Err")),
-        ExprKind::Struct { .. } => true,
-        _ => false,
+        _ => has_branches(e),
     }
 }
 
@@ -720,6 +723,12 @@ impl<'a> Lowerer<'a> {
 
         self.read_beside_values(&given, &ps[first..], &mut actual[first..]);
 
+        // `size (if first then &a else &b)` has a borrow to give on, and needs no value.
+        let is_chosen =
+            |a: &Option<Arg>, t: &Ty| matches!(a, Some(Arg::Ast(e)) if has_branches(e)) && matches!(t, Ty::Ref(_));
+        let chosen: Vec<Option<Ty>> =
+            given.iter().zip(&actual[first..]).map(|(a, t)| is_chosen(a, t).then(|| t.clone())).collect();
+
         let captures: Vec<String> = local.map(|l| l.captures.iter().map(|c| c.1.clone()).collect()).unwrap_or_default();
 
         for c in &captures {
@@ -778,7 +787,7 @@ impl<'a> Lowerer<'a> {
                 Some(a) => match &t {
                     Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => self.callback(a, of, p.ty.as_ref(), span),
                     Ty::Ref(inner) => {
-                        let x = self.arg_to_lend(a, Some(inner));
+                        let x = self.arg_to_lend(a, Some(chosen[i].as_ref().unwrap_or(inner)));
 
                         // The key of a `Map<&mut String, u32>` stays a `&mut`.
                         if matches!(**inner, Ty::RefMut(_)) && matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {

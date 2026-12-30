@@ -1,0 +1,31 @@
+struct Page
+  title: String
+
+let size (page: &Page) : usize = page.title.len
+
+let same (page: &Page) : &Page = page
+
+let kept (a: &Page) (first: bool) : &Page =
+  let b = Page { title: "b" }
+  same (if first then a else &b)
+
+let of_match (a: &Page) (at: i64) : &Page =
+  let b = Page { title: "b" }
+  same (match at with
+    | 0 -> a
+    | _ -> &b)
+
+let gone (a: Page) (b: Page) (first: bool) : usize =
+  let n = size (if first then move a else move b)
+  n + a.title.len
+
+let changed (a: &Page) (first: bool) : &Page =
+  let mut b = Page { title: "b" }
+  let it = same (if first then a else &b)
+  b.title = "c"
+  print it.title
+  a
+
+let main () =
+  let a = Page { title: "a" }
+  print "#{(kept a true).title} #{(of_match a 0).title} #{gone a.clone a.clone true} #{(changed a true).title}"

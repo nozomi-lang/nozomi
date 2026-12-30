@@ -1,0 +1,4 @@
+10: error[borrow-outlives-value]: `b` doesn't live long enough for this borrow
+16: error[borrow-outlives-value]: `b` doesn't live long enough for this borrow
+20: error[use-after-move]: `a.title` was moved, so it can't be used here
+25: error[borrow-conflict]: `b.title` is still borrowed, so it can't be changed or moved here
