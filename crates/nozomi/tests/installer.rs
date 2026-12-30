@@ -121,7 +121,10 @@ fn installs_without_the_repository_and_makes_a_project() {
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
     };
-    assert_eq!(run(&["new", "hello"]), (Some(0), "made the project `hello`\n".into(), "".into()));
+    assert_eq!(
+        run(&["new", "hello"]),
+        (Some(0), "made the project `hello`\nrun it with `cd hello` and `nozomi run`\n".into(), "".into())
+    );
     let hello = work.join("hello");
     let out =
         Command::new(&nozomi).arg("run").current_dir(&hello).env("PATH", &bin).env("HOME", &work).output().unwrap();

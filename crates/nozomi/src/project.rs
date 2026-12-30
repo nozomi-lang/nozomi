@@ -42,7 +42,13 @@ pub fn new_command(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    fill(folder, name)
+    let code = fill(folder, name);
+
+    if code == ExitCode::SUCCESS {
+        println!("run it with `cd {name}` and `nozomi run`");
+    }
+
+    code
 }
 
 pub fn init_command(args: &[String]) -> ExitCode {
@@ -61,7 +67,18 @@ pub fn init_command(args: &[String]) -> ExitCode {
         }
     }
 
-    fill(Path::new(""), &name)
+    let around = here.as_deref().and_then(Path::parent).and_then(|up| up.ancestors().find(|f| is_project(f)));
+    let code = fill(Path::new(""), &name);
+
+    if let (true, Some(around)) = (code == ExitCode::SUCCESS, around) {
+        println!("it is inside the project in `{}`, which doesn't use it by itself", around.display());
+    }
+
+    code
+}
+
+fn is_project(folder: &Path) -> bool {
+    folder.join("package.toml").is_file()
 }
 
 /// A folder's name as one for a project: `My Shop` gives `my-shop`.
@@ -144,7 +161,7 @@ fn make_repository(folder: &Path) {
 /// The folder of the project around this one, as a path from here: `""`, `..`.
 pub fn root() -> Option<PathBuf> {
     let here = std::env::current_dir().ok()?;
-    let up = here.ancestors().position(|folder| folder.join("package.toml").is_file())?;
+    let up = here.ancestors().position(is_project)?;
     Some(std::iter::repeat_n("..", up).collect())
 }
 

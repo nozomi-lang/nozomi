@@ -182,6 +182,23 @@ With `--watch`, `check`, `test` and `build` run again whenever a file changes, a
 the terminal between two runs: --no-clear leaves what was there.
 `nozomi --version` says which one this is.";
 
+/// What `nozomi` alone says: enough for the first day.
+const START: &str = "\
+usage: nozomi <command>
+
+nozomi new <name>        start a project in a new folder
+nozomi run <file.nz>     run a program
+nozomi check <file.nz>   look for errors, without running it
+nozomi fix <file.nz>     repair what needs no decision
+nozomi test              run the tests
+nozomi build <file.nz>   make a program that runs without Nozomi
+nozomi add <crate>       use a Rust crate, such as `regex`
+nozomi repl              try Nozomi line by line
+
+In a project they need no file. `nozomi --help` lists all commands, `nozomi run --help`
+says more about one, and https://github.com/nozomi-lang/nozomi/blob/main/docs/tour.md
+shows the language.";
+
 /// The words that `nozomi` takes as a command.
 const COMMANDS: &[&str] = &[
     "new",
@@ -428,7 +445,19 @@ fn main() -> ExitCode {
 
     // A bare `<file.nz>` runs `check`; any other word that isn't a command says which one it may be.
     match args.as_slice() {
-        [path] if path.ends_with(".nz") || Path::new(path).is_file() => checked(path, false, false, None),
+        [] => {
+            eprintln!("{START}");
+            ExitCode::FAILURE
+        }
+        [path] if path.ends_with(".nz") || Path::new(path).is_file() => {
+            let code = checked(path, false, false, None);
+
+            if code == ExitCode::SUCCESS {
+                eprintln!("no errors: `nozomi run {path}` runs it");
+            }
+
+            code
+        }
         [word, ..]
             if !word.starts_with('-')
                 && !word.ends_with(".nz")
@@ -523,9 +552,30 @@ fn inspect_command(cmd: &str, args: &[String]) -> ExitCode {
 
 fn read(path: &str) -> Result<String, ExitCode> {
     std::fs::read_to_string(path).map_err(|err| {
-        eprintln!("{path}: {err}");
+        match err.kind() {
+            std::io::ErrorKind::NotFound => eprintln!("error: there is no file `{path}`{}", file_like(path)),
+            std::io::ErrorKind::IsADirectory => eprintln!("error: `{path}` is a folder, and not a file"),
+            _ => eprintln!("{path}: {err}"),
+        }
+
         ExitCode::FAILURE
     })
+}
+
+/// A help that names the file that may be meant: `hello.nz` for `hello` or `helo.nz`.
+fn file_like(path: &str) -> String {
+    let full = Path::new(path);
+    let folder = full.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let names: Vec<String> = files.filter_map(|f| f.file_name().into_string().ok()).collect();
+    let names = || names.iter().map(String::as_str).filter(|n| n.ends_with(".nz"));
+    let name = full.file_name().unwrap_or_default().to_string_lossy();
+    let whole = format!("{name}.nz");
+
+    match names().find(|n| *n == whole).or_else(|| nozomi_compiler::check::nearest(&name, names())) {
+        Some(near) => format!("\n  = help: did you mean `{}`?", full.with_file_name(near).display()),
+        None => String::new(),
+    }
 }
 
 fn checked(path: &str, canonical: bool, json: bool, lint: Option<bool>) -> ExitCode {
@@ -1068,12 +1118,33 @@ fn is_program_build_flag(flag: &str) -> bool {
 
 /// A word that is not a command, and not a file: say which command it may be.
 fn unknown_command(word: &str) -> ExitCode {
-    let help = match nozomi_compiler::check::nearest(word, COMMANDS.iter().copied()) {
+    let near = match word {
+        "compile" | "make" => Some("build"),
+        "start" | "exec" | "execute" => Some("run"),
+        "install" | "get" => Some("add"),
+        "uninstall" => Some("remove"),
+        "upgrade" => Some("update"),
+        "create" => Some("new"),
+        "format" => Some("fmt"),
+        "version" | "-v" | "-V" => Some("--version"),
+        _ => {
+            let commands = || COMMANDS.iter().copied();
+            // Two letters that changed places: `rnu`.
+            commands().find(|c| sorted(c) == sorted(word)).or_else(|| nozomi_compiler::check::nearest(word, commands()))
+        }
+    };
+    let help = match near {
         Some(near) => format!("did you mean `{near}`?"),
         None => "`nozomi --help` lists them".into(),
     };
     eprintln!("error: there is no command `{word}`\n  = help: {help}");
     ExitCode::FAILURE
+}
+
+fn sorted(word: &str) -> Vec<char> {
+    let mut letters: Vec<char> = word.chars().collect();
+    letters.sort();
+    letters
 }
 
 /// `build --crate`: what Rust code can use of a file, as a crate.

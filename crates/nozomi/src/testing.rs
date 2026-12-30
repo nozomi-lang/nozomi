@@ -85,8 +85,13 @@ pub fn command(args: &[String]) -> ExitCode {
     match (passed, failed) {
         (0, 0) if !broken.is_empty() => {}
         (0, 0) => {
-            let named = format!(" with `{}` in its name", names.join("` or `"));
-            eprintln!("there is no test{}", if names.is_empty() { "" } else { &named });
+            if names.is_empty() {
+                let help = "a test is a function without parameters, with `#[test]` on the line above it";
+                eprintln!("there is no test\n  = help: {help}");
+            } else {
+                eprintln!("there is no test with `{}` in its name", names.join("` or `"));
+            }
+
             return ExitCode::FAILURE;
         }
         (_, 0) => println!("{} passed", tests(passed)),

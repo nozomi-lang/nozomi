@@ -33,6 +33,58 @@ fn a_wrong_command_suggests_the_right_one() {
 }
 
 #[test]
+fn commands_of_other_tools_are_known() {
+    for (word, own) in [
+        ("rnu", "run"),
+        ("compile", "build"),
+        ("install", "add"),
+        ("format", "fmt"),
+        ("start", "run"),
+        ("-v", "--version"),
+    ] {
+        let (code, _, stderr) = run(&[word]);
+        assert_eq!(code, Some(1), "{word}");
+        assert_eq!(stderr, format!("error: there is no command `{word}`\n  = help: did you mean `{own}`?\n"));
+    }
+}
+
+#[test]
+fn nozomi_alone_names_the_first_commands() {
+    let (code, _, stderr) = run(&[]);
+    assert_eq!(code, Some(1));
+    assert!(stderr.lines().count() < 20 && stderr.contains("nozomi run <file.nz>"), "{stderr}");
+    let (_, all, _) = run(&["--help"]);
+
+    // It names nothing that `--help` doesn't have.
+    for line in stderr.lines().filter(|l| l.starts_with("nozomi ")) {
+        let command: Vec<&str> = line.split_whitespace().take(2).collect();
+        assert!(all.contains(&command.join(" ")), "{line}");
+    }
+}
+
+#[test]
+fn a_missing_file_names_one_like_it() {
+    let folder = for_test("missing-file");
+    std::fs::write(folder.join("hello.nz"), "print 1\n").unwrap();
+    std::fs::create_dir(folder.join("shop")).unwrap();
+
+    for (name, help) in [
+        ("hello", "\n  = help: did you mean `hello.nz`?"),
+        ("helo.nz", "\n  = help: did you mean `hello.nz`?"),
+        ("x.nz", ""),
+    ] {
+        for command in ["run", "check", "types"] {
+            let (code, _, stderr) = run_in(&folder, &[command, name]);
+            assert_eq!(code, Some(1));
+            assert_eq!(stderr, format!("error: there is no file `{name}`{help}\n"), "{command}");
+        }
+    }
+
+    let (_, _, stderr) = run_in(&folder, &["run", "shop"]);
+    assert_eq!(stderr, "error: `shop` is a folder, and not a file\n");
+}
+
+#[test]
 fn a_word_far_from_every_command_guesses_none() {
     let (code, stdout, stderr) = run(&["xyz"]);
     assert_eq!(code, Some(1), "{stderr}");
@@ -41,12 +93,12 @@ fn a_word_far_from_every_command_guesses_none() {
 }
 
 #[test]
-fn a_file_still_runs_as_a_program() {
+fn a_file_alone_is_checked() {
     let path = format!("{}/tests/fixtures/check-good.nz", env!("CARGO_MANIFEST_DIR"));
     let (code, stdout, stderr) = run(&[&path]);
     assert_eq!(code, Some(0), "stdout: {stdout}\nstderr: {stderr}");
     assert_eq!(stdout, "");
-    assert_eq!(stderr, "");
+    assert_eq!(stderr, format!("no errors: `nozomi run {path}` runs it\n"));
 }
 
 #[test]

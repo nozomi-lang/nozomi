@@ -3,7 +3,7 @@
 | Command | What it does |
 | --- | --- |
 | `nozomi new name` | Starts a project in a new folder, with `git init` |
-| `nozomi init` | Makes a project of this folder, and overwrites nothing |
+| `nozomi init` | Makes a project of this folder, and overwrites nothing. Inside another project it says that the outer one doesn't use it |
 | `nozomi add regex` | Adds a Rust crate to `package.toml`. With `--path folder` or `--git address` it adds a [package](packages.md) |
 | `nozomi remove name` | Removes a package or a Rust crate from `package.toml` |
 | `nozomi update` | Gets newer versions of the packages and Rust crates, and prints them. A name chooses one |

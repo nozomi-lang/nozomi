@@ -34,7 +34,10 @@ fn read(path: PathBuf) -> String {
 #[test]
 fn a_new_project_runs_and_is_clean() {
     let here = folder("new");
-    assert_eq!(nozomi(&here, &["new", "my-shop"]), ok("made the project `my-shop`\n"));
+    assert_eq!(
+        nozomi(&here, &["new", "my-shop"]),
+        ok("made the project `my-shop`\nrun it with `cd my-shop` and `nozomi run`\n")
+    );
     let shop = here.join("my-shop");
     let manifest = "[package]\nname = \"my-shop\"\nversion = \"0.1.0\"\nedition = \"2026\"\n";
     assert_eq!(read(shop.join("package.toml")), manifest);
@@ -134,6 +137,10 @@ fn init_makes_a_name_from_the_folder() {
     fs::create_dir(&shop).unwrap();
     assert_eq!(nozomi(&shop, &["init"]), ok("made the project `my-shop-v2`\n"));
     assert!(read(shop.join("package.toml")).contains("name = \"my-shop-v2\""));
+
+    let source = shop.join("src");
+    let (made, said) = nozomi(&source, &["init"]);
+    assert!(made && said.starts_with("made the project `src`\nit is inside the project in `"), "{said}");
 }
 
 #[test]
