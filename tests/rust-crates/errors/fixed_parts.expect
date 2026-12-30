@@ -1,0 +1,3 @@
+4: error[non-exhaustive]: this pattern doesn't always match
+6: error[non-exhaustive]: this `match` doesn't cover every `Rust.shapes.Colour<u8>`
+9: error[non-exhaustive]: this `match` doesn't cover every `Rust.shapes.Badge`

@@ -53,6 +53,11 @@ fn struct_fields(ctor: &str) -> Option<Vec<&str>> {
     Some(ctor.strip_prefix('{')?.strip_suffix('}')?.split(',').collect())
 }
 
+/// The 3 of the type `[3]`, see `with_length`.
+fn fixed_length(name: &str) -> Option<usize> {
+    name.strip_prefix('[')?.strip_suffix(']')?.parse().ok()
+}
+
 type Piece = (Whole, Whole);
 
 /// All values of a type of whole numbers, or of characters.
@@ -232,12 +237,19 @@ impl<'a> Checker<'a> {
                 let top = written.max(before + after).max(1);
                 Some((0..=top).map(|k| (format!("[{k}]"), vec![args[0].clone(); k])).collect())
             }
+            Ty::Con(n, args) if fixed_length(n).is_some() => {
+                let k = fixed_length(n)?;
+                Some(vec![(n.clone(), vec![args[0].clone(); k])])
+            }
             Ty::Con(n, args) if self.structs.contains_key(n) => {
                 let info = &self.structs[n];
                 let map: HashMap<String, Ty> = info.params.iter().cloned().zip(args.iter().cloned()).collect();
                 let fields = info.fields.clone();
-                let types = fields.iter().map(|f| self.conv_type(f.1, &map, &(0..0))).collect();
-                Some(vec![(struct_ctor(&fields), types)])
+                let types = fields.iter().map(|f| {
+                    let t = self.conv_type(f.1, &map, &(0..0));
+                    self.with_length(t, &format!("{n}.{}", f.0))
+                });
+                Some(vec![(struct_ctor(&fields), types.collect())])
             }
             Ty::Con(n, args) if self.enums.contains_key(n) => {
                 let info = &self.enums[n];
@@ -245,14 +257,26 @@ impl<'a> Checker<'a> {
                 let vs: Vec<(String, Vec<Type>)> =
                     info.variants.iter().map(|v| (v.name.clone(), v.payload.clone())).collect();
                 let map: HashMap<String, Ty> = params.into_iter().zip(args.iter().cloned()).collect();
-                let span = 0..0;
-                Some(
-                    vs.into_iter()
-                        .map(|(name, ps)| (name, ps.iter().map(|p| self.conv_type(p, &map, &span)).collect()))
-                        .collect(),
-                )
+                let mut types = |name: &str, ps: &[Type]| {
+                    let each = ps.iter().enumerate().map(|(i, p)| {
+                        let t = self.conv_type(p, &map, &(0..0));
+                        self.with_length(t, &format!("{n}.{name}.{i}"))
+                    });
+                    each.collect()
+                };
+                Some(vs.into_iter().map(|(name, ps)| (name.clone(), types(&name, &ps))).collect())
             }
             _ => None,
+        }
+    }
+
+    /// The type `[3]` for a list of a Rust crate that always has three items.
+    fn with_length(&self, t: Ty, field: &str) -> Ty {
+        let length = self.lengths.and_then(|all| all.get(field)?.parse::<usize>().ok());
+
+        match (t, length) {
+            (Ty::Con(n, args), Some(k)) if n == "Vector" => Ty::Con(format!("[{k}]"), args),
+            (t, _) => t,
         }
     }
 
@@ -402,9 +426,16 @@ impl<'a> Checker<'a> {
                     format!("[{}]", args.join(", "))
                 }
             }
+            Ty::Con(n, _) if fixed_length(n).is_some() => format!("[{}]", args.join(", ")),
             Ty::Con(n, _) if struct_fields(name).is_some() => {
-                let names = struct_fields(name).unwrap_or_default().into_iter();
-                format!("{} {}", written_name(n), self.show_fields(names, args))
+                let names = struct_fields(name).unwrap_or_default();
+
+                if names[0] == "0" {
+                    let args: Vec<String> = args.iter().map(wrap).collect();
+                    return format!("{} {}", written_name(n), args.join(" "));
+                }
+
+                format!("{} {}", written_name(n), self.show_fields(names.into_iter(), args))
             }
             Ty::Con(n, _) if n == "Option" || n == "Result" => {
                 if args.is_empty() {

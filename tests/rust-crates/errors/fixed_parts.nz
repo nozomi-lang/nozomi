@@ -1,0 +1,11 @@
+use Rust.shapes.{Badge, Colour}
+
+let main () =
+  let Colour [r, 0] = Colour [1u8, 2, 3]
+
+  match Colour [1u8, 2, 3] with
+    | Colour [0, _, _] -> print r
+
+  match Badge.Plain with
+    | .Dots [0, _] -> print r
+    | .Plain -> print "plain"

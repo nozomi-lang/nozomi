@@ -1,0 +1,19 @@
+use Rust.shapes.{Badge, Colour}
+
+let name (c: &Colour<u8>) : String =
+  match c with
+    | Colour [255, 0, 0] -> "red"
+    | Colour [r, ..] when r > 200 -> "bright"
+    | Colour [_, _, b] -> "with #{b} blue"
+
+/// A list that always has three items needs no other arm.
+let main () =
+  let Colour [r, g, b] = Colour [1u8, 2, 3]
+  print (r + g + b)
+
+  for c in [Colour [255u8, 0, 0], Colour [201, 1, 1], Colour [1, 1, 7]]
+    print (name c)
+
+  match Badge.Dots [4, 5] with
+    | .Dots [a, b] -> print "#{a} #{b}"
+    | .Plain -> print "plain"

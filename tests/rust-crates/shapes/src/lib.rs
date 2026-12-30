@@ -1698,6 +1698,13 @@ pub fn empty_display<T: fmt::Display>(_a: &str) -> Vec<T> {
 }
 /// Leads to a slice of texts, which keeps its length when a method changes them.
 pub struct Names(Vec<String>);
+/// Always three parts.
+#[derive(Clone, Copy, Debug)]
+pub struct Colour<T>(pub [T; 3]);
+pub enum Badge {
+    Plain,
+    Dots([u8; 2]),
+}
 impl Names {
     pub fn of(a: &str, b: &str) -> Names {
         Names(vec![a.to_string(), b.to_string()])
