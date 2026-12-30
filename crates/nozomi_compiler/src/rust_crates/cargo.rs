@@ -783,7 +783,25 @@ pub fn line_for(folder: &Path, wanted: &str) -> Result<String, Problem> {
         let line = text.lines().skip_while(|l| *l != "[dependencies]").nth(1);
         line.map(String::from).ok_or_else(|| "it added no line".to_string())
     };
-    work().map_err(|e| (format!("Cargo can't add the crate `{wanted}`:\n{e}"), None))
+    work().map_err(|e| {
+        let help = if e.contains("could not be found in registry") {
+            Some("https://crates.io lists the Rust crates".into())
+        } else if e.contains(" is yanked") {
+            Some("it needs a version of another crate that was taken back. https://crates.io lists other crates".into())
+        } else {
+            None
+        };
+        (format!("Cargo can't add the crate `{wanted}`:\n{}", in_short(&e)), help)
+    })
+}
+
+/// What Cargo says, without each version that it didn't take and the way to each crate.
+fn in_short(said: &str) -> String {
+    let is_detail = |line: &&str| {
+        let line = line.trim_start();
+        line.starts_with("... which satisfies") || line.starts_with("location searched") || line.ends_with(" is yanked")
+    };
+    said.lines().filter(|l| !is_detail(l)).collect::<Vec<_>>().join("\n")
 }
 
 fn write_package(folder: &Path, table: &str) -> Result<(), String> {
@@ -1322,5 +1340,15 @@ mod tests {
         );
         let problem = rust_table("", Path::new("/x"), &others).unwrap_err();
         assert!(problem.contains("`log`"), "{problem}");
+    }
+    #[test]
+    fn a_crate_that_cannot_be_had_is_said_in_short() {
+        let said = "error: failed to select a version for the requirement `tls = \"^0.1.9\"`\n  version 0.1.9 is yanked\n  \
+                    version 0.1.10 is yanked\nlocation searched: crates.io index\nrequired by package `native v0.1.0`\n    \
+                    ... which satisfies dependency `native = \"^0.1\"` of package `requests v0.0.30`";
+        assert_eq!(
+            in_short(said),
+            "error: failed to select a version for the requirement `tls = \"^0.1.9\"`\nrequired by package `native v0.1.0`"
+        );
     }
 }

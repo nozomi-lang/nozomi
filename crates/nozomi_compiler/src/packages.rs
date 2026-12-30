@@ -693,7 +693,10 @@ fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
         }
 
         git.args(["-c", "core.autocrlf=false", "-c", "protocol.ext.allow=never", "-C"]).arg(folder).args(args);
-        let out = git.output().map_err(|e| format!("cannot run `git`: {e}"))?;
+        let out = git.output().map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "`git` isn't installed, and it is what fetches a package".to_string(),
+            _ => format!("cannot run `git`: {e}"),
+        })?;
 
         match out.status.success() {
             true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),

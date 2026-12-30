@@ -71,11 +71,27 @@ pub fn add(args: &[String]) -> ExitCode {
         _ => return usage(ADD),
     };
 
+    let is_crate =
+        |names: &[&str]| matches!(place, Place::Crate(c) if names.contains(&c.split('@').next().unwrap_or(c)));
+    let (has_own, is_for_web) = (is_crate(&["http"]), is_crate(OF_THE_WEB));
+
     change("add", |project| {
-        let (line, table, changes) = project.add(name, place)?;
-        Ok(format!("added `{line}` to `[{}]` in `package.toml`{}", table.name(), in_short(&changes)))
+        let (line, table, changes) = project.add(name, place).map_err(|(message, help)| {
+            let own = || format!("for requests on the web, Nozomi has the package `http`: `{HTTP}`");
+            (message, if is_for_web { Some(own()) } else { help })
+        })?;
+        let own = match has_own {
+            true => format!("\nNozomi has a package `http` of its own: `nozomi remove http`, and then `{HTTP}`"),
+            false => String::new(),
+        };
+        Ok(format!("added `{line}` to `[{}]` in `package.toml`{}{own}", table.name(), in_short(&changes)))
     })
 }
+
+const HTTP: &str = "nozomi add http --git https://github.com/nozomi-lang/nozomi";
+
+/// What other languages have for it.
+const OF_THE_WEB: &[&str] = &["requests", "httpx", "urllib", "urllib3", "axios", "fetch", "node-fetch"];
 
 pub fn remove(args: &[String]) -> ExitCode {
     let [name] = args else { return usage("usage: nozomi remove <name>") };

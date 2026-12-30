@@ -641,6 +641,36 @@ fn a_package_is_added_with_its_place() {
     assert_eq!(nozomi(&app, &["update", "plain"]), (false, folder.into()));
 }
 
+/// The Rust crate comes first, and a line says that Nozomi has one too.
+#[test]
+fn a_package_of_nozomi_is_named_beside_the_crate() {
+    let (here, app) = app("own-http");
+    let crate_of = |name: &str| here.join(format!("crates/{name}-1.0.0"));
+    fs::rename(crate_of("greet"), crate_of("http")).unwrap();
+    let manifest = crate_of("http").join("Cargo.toml");
+    fs::write(&manifest, fs::read_to_string(&manifest).unwrap().replace("greet", "http")).unwrap();
+    let way = "`nozomi add http --git https://github.com/nozomi-lang/nozomi`";
+    let added = format!(
+        "added `http = \"1.0.0\"` to `[rust]` in `package.toml` (`package.lock`: 1 new)\nNozomi has a package `http` of \
+         its own: `nozomi remove http`, and then {way}\n"
+    );
+    assert_eq!(nozomi(&app, &["add", "http"]), ok(&added));
+
+    let (is_added, said) = nozomi(&app, &["add", "requests"]);
+    let help = format!("\n   = help: for requests on the web, Nozomi has the package `http`: {way}\n");
+    assert!(!is_added && said.ends_with(&help), "{said}");
+}
+
+#[test]
+fn a_missing_git_is_named() {
+    let (here, app) = app("no-git");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let out =
+        command.current_dir(&app).env("PATH", &here).args(["add", "x", "--git", "https://example.org/x"]).output();
+    let said = String::from_utf8(out.unwrap().stderr).unwrap();
+    assert!(said.contains("`git` isn't installed"), "{said}");
+}
+
 /// Whatever goes wrong, `package.toml` and `package.lock` are as they were.
 #[test]
 fn a_change_that_fails_changes_nothing() {
