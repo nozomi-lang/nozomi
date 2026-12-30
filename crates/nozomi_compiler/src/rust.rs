@@ -2016,7 +2016,11 @@ impl{args} nz::Show for {name}{args} {{
                 _ => self.binds(p, Held::Ref, &format!("nz::behind({v})")),
             },
             Pat::As(p, b) => {
-                self.binds(p, held, v);
+                // Without names, `[1]` in `[1] as one` only says which values fit.
+                if binds_any(p) {
+                    self.binds(p, held, v);
+                }
+
                 self.binds(b, held, v);
             }
             Pat::Or(ps) => {

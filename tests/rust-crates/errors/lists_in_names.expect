@@ -1,2 +1,2 @@
 6: error[missing-impl]: this Rust function takes a list only if it is written out
-10: error[unsupported]: `nozomi build` can't compile a `&mut dyn` of a Rust crate for a `String` yet
+10: error[unsupported]: Nozomi can't compile a `&mut dyn` of a Rust crate for a `String` yet

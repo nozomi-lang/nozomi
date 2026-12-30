@@ -1,3 +1,3 @@
 9: error[not-mutable]: a part of a Vector can't be changed here
-10: error[unsupported]: `nozomi build` can't compile a part of a list inside a Rust value as an argument yet
+10: error[unsupported]: Nozomi can't compile a part of a list inside a Rust value as an argument yet
 13: error[not-mutable]: a part of a Vector can't be changed here

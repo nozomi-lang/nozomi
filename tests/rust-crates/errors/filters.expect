@@ -1,2 +1,2 @@
 4: error[missing-impl]: the function gets a copy of each `Rust.shapes.filters.Lock`, which can't be copied
-7: error[unsupported]: `nozomi build` can't compile a function that changes a `HashMap` or `HashSet` of Rust yet
+7: error[unsupported]: Nozomi can't compile a function that changes a `HashMap` or `HashSet` of Rust yet

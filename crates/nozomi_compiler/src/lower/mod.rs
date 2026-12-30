@@ -303,9 +303,6 @@ struct Lowerer<'a> {
     gives_this: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
-    file: &'a ast::File,
-    /// Can `nozomi run` run the program? That takes a look at all of it, so only an error asks.
-    can_interpret: Option<bool>,
     /// Checked access to an item by key, supplied by the library.
     index_places: HashMap<Ty, String>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
@@ -429,8 +426,6 @@ fn lower_from<'a>(
         gives_this: None,
         cx: Ctx::default(),
         crates,
-        file,
-        can_interpret: None,
         index_places: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
@@ -719,25 +714,27 @@ impl<'a> Lowerer<'a> {
         self.errors.push(CheckError::new(code, span, message));
         self.errors.last_mut().unwrap()
     }
-    fn can_interpret(&mut self) -> bool {
-        *self.can_interpret.get_or_insert_with(|| crate::must_build::can_interpret(self.file, self.crates))
-    }
     /// Something the program can have as long as `main` doesn't need it.
     fn unsupported(&mut self, span: &Span, what: &str) {
+        self.not_yet(span, what, None);
+    }
+    /// The same for what can be written in another way.
+    fn unsupported_so(&mut self, span: &Span, what: &str, help: &str) {
+        self.not_yet(span, what, Some(help.into()));
+    }
+    fn not_yet(&mut self, span: &Span, what: &str, help: Option<String>) {
         if !self.is_used {
             return;
         }
 
         let span = if span.is_empty() { &self.at.clone() } else { span };
-        let message = format!("`nozomi build` can't compile {what} yet");
+        let message = format!("Nozomi can't compile {what} yet");
 
         if self.errors.iter().any(|e| e.message == message) {
             return;
         }
 
-        let runs = self.can_interpret();
-        let e = self.error("unsupported", span, message);
-        e.help = runs.then(|| "`nozomi run` can still run this program".into());
+        self.error("unsupported", span, message).help = help;
     }
     /// A name for something that has none in the source.
     fn fresh(&mut self, base: &str) -> String {

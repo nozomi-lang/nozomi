@@ -603,11 +603,6 @@ impl<'a> Lowerer<'a> {
 
         if let Ty::Stored(signature) = want {
             if e.ty == **signature {
-                // The check of its borrows can have an error that says it.
-                if matches!(&**signature, Ty::Fn(params, _) if params.iter().any(|t| self.holds(t.strip()))) {
-                    self.can_interpret();
-                }
-
                 let span = e.span.clone();
                 let value = self.take(e);
                 return ex(Kind::Std("function.store", vec![value]), want.clone(), &span);

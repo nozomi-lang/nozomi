@@ -1,1 +1,1 @@
-7: error[unsupported]: `nozomi build` can't compile a name for the `&mut` of text or a list inside a Rust value yet
+7: error[unsupported]: Nozomi can't compile a name for the `&mut` of text or a list inside a Rust value yet

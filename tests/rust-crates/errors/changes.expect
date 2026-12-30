@@ -1,5 +1,5 @@
-11: error[unsupported]: `nozomi build` can't compile a function inside another one that uses a part of a Rust value yet
-12: error[unsupported]: `nozomi build` can't compile a call that returns a borrow of text or a list inside a Rust value yet
+11: error[unsupported]: Nozomi can't compile a function inside another one that uses a part of a Rust value yet
+12: error[unsupported]: Nozomi can't compile a call that returns a borrow of text or a list inside a Rust value yet
 13: error[type-mismatch]: the field `degrees` is missing
 15: error[not-mutable]: `kept` can't be changed
 16: error[not-mutable]: `kept` can't be changed

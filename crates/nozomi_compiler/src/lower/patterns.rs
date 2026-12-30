@@ -154,11 +154,15 @@ impl<'a> Lowerer<'a> {
             PatKind::As(inner, name) => {
                 let i = self.pat(inner, ty);
 
-                if !matches!(ty, Ty::Ref(_))
-                    && !self.is_copy(ty)
-                    && !matches!(inner.kind, PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. })
-                {
-                    self.unsupported(&p.span, "`as` on a value that is moved");
+                // A copy or a `&` can have both, but only one name can own a value or change it.
+                if !matches!(ty, Ty::Ref(_)) && !self.is_copy(ty) && !i.names().is_empty() {
+                    let (code, what) = match ty {
+                        Ty::RefMut(_) => ("borrow-conflict", "change"),
+                        _ => ("use-after-move", "own"),
+                    };
+                    let message = format!("`{name}` would {what} the same value as the names before the `as`");
+                    self.error(code, &p.span, message).help =
+                        Some("leave out the `as`, or name nothing in the pattern before it".into());
                 }
 
                 let b = self.bind(name, false, ty);
@@ -221,7 +225,8 @@ impl<'a> Lowerer<'a> {
                 [] => Pat::Str(String::new()),
                 [StrPart::Text(s)] => Pat::Str(s.clone()),
                 _ => {
-                    self.unsupported(&e.span, "a pattern with holes");
+                    let help = "compare in a condition: `| t when t == \"Hi #{name}\" -> …`";
+                    self.unsupported_so(&e.span, "a pattern with holes", help);
                     Pat::Wild
                 }
             },

@@ -53,16 +53,21 @@ fn test_standalone(source: &str, work: &Path) -> Option<(String, String)> {
 
     if chk.is_err() {
         let src2 = source.to_string();
-        match run_catching("fuzz-torust".into(), CHECK_TIMEOUT, move || to_rust("main.nz", &src2)) {
-            Ok(Ok(Ok(_))) => {
+        match run_catching("fuzz-torust".into(), CHECK_TIMEOUT, move || {
+            (to_rust("main.nz", &src2).is_ok(), check_to_run("main.nz", &src2, false).is_ok())
+        }) {
+            Ok(Ok((true, _))) => {
                 return Some((
                     "build-accepted-invalid".into(),
                     "check rejected program, but to_rust accepted it".into(),
                 ));
             }
+            Ok(Ok((_, true))) => {
+                return Some(("run-accepted-invalid".into(), "check rejected program, but `run` accepts it".into()));
+            }
             Ok(Err((at, msg))) => return Some(("to-rust-panic".into(), format!("panic at {at}: {msg}"))),
             Err(()) => return Some(("to-rust-timeout".into(), "to_rust timed out".into())),
-            Ok(Ok(Err(_))) => return None,
+            Ok(Ok(_)) => return None,
         }
     }
 

@@ -1,0 +1,30 @@
+let find (word: &String) : String? = if word.is_empty then None else Some word.clone
+
+/// `whole` and `text` can't both change it.
+let change (word: &mut (String?)) =
+  match &mut word with
+    | (Some text) as whole ->
+      text.push '!'
+      whole = None
+    | None -> ()
+
+let own (word: String?) =
+  match move word with
+    | (Some text) as whole -> print "#{text} #{whole:?}"
+    | None -> ()
+
+let own_new () =
+  if let (Some text) as whole = find "a" then
+    print "#{text} #{whole:?}"
+
+/// Both are borrows here.
+let look (word: &(String?)) =
+  if let (Some text) as whole = word then
+    print "#{text} #{whole:?}"
+
+let main () =
+  let mut word = Some "a"
+  change &mut word
+  look word
+  own word
+  own_new

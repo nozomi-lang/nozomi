@@ -1,1 +1,1 @@
-9: error[unsupported]: `nozomi build` can't compile a new function for a variable that has one yet
+9: error[unsupported]: Nozomi can't compile a new function for a variable that has one yet

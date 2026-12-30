@@ -337,7 +337,9 @@ impl Walk<'_, '_> {
                     let given = self.value(x);
 
                     if given.value.is_changing() {
-                        self.l.unsupported(&x.span, "a function that changes something, given to a function value");
+                        let what = "a function that changes something, given to a function value";
+                        let help = "give it to a function with a name, or count in an `Atomic`";
+                        self.l.unsupported_so(&x.span, what, help);
                     }
                 }
 
@@ -578,7 +580,8 @@ impl Walk<'_, '_> {
                 let is_changing = new.value.is_changing() || old.value.is_changing();
 
                 if is_fn(&place.ty) && (matches!(place.ty, Ty::Fn(..)) || is_changing) {
-                    self.l.unsupported(&place.span, "a new function for a variable that has one");
+                    let what = "a new function for a variable that has one";
+                    self.l.unsupported_so(&place.span, what, "keep it in a struct: `step.run = fun x -> …`");
                 }
 
                 self.change(place, &place.span);

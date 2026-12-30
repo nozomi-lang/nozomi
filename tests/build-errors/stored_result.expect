@@ -1,1 +1,1 @@
-5: error[unsupported]: `nozomi build` can't compile a function value that takes a function which gives a borrow or a function yet
+5: error[unsupported]: Nozomi can't compile a function value that takes a function which gives a borrow or a function yet

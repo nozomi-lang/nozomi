@@ -1,0 +1,38 @@
+struct Person
+  name: String
+
+let grow (rows: &mut Vector<Vector<u32>>) =
+  for mut row in rows
+    match &mut row with
+      | [1] as one -> one.push 5
+      | [] | [_, _] as short -> short.push 9
+      | _ as other -> other.push 6
+
+let longer (word: &mut (String?)) =
+  if let (Some _) as whole = &mut word then
+    whole = Some "longer"
+
+let keep (word: String?) : String? =
+  match move word with
+    | (Some _) as whole -> whole
+    | None -> Some "nothing"
+
+/// `p` gets another borrow, and that changes no person. The patterns with `as` are beside it, because
+/// the interpreter once ran such a program without what the check of the borrows found.
+let main () =
+  let zed = Person { name: "Zed" }
+  let all = [Person { name: "Ada" }, Person { name: "Bob" }]
+
+  for mut p in &all
+    p = &zed
+    print p.name
+
+  print "#{all[0].name} #{all[1].name}"
+
+  let mut rows = [[1u32], [2], [], [3, 4]]
+  grow &mut rows
+  print "#{rows:?}"
+
+  let mut word = Some "word"
+  longer &mut word
+  print "#{word:?} #{keep word:?} #{keep None:?}"

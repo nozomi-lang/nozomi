@@ -862,13 +862,15 @@ impl<'a> Lowerer<'a> {
         let want = Ty::Fn(ps.clone(), ret.clone());
 
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
-            self.unsupported(&e.span, "a function value that takes a function which gives a borrow or a function");
+            let what = "a function value that takes a function which gives a borrow or a function";
+            self.unsupported_so(&e.span, what, "write a function outside of this one, which can take it");
             return unit(&e.span);
         }
 
         // What a stored function does with it is known where it is made.
         if !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
-            self.unsupported(&e.span, "a `fun` that can change where borrows are kept");
+            let what = "a `fun` that can change where borrows are kept";
+            self.unsupported_so(&e.span, what, "write a function outside of this one");
             // Its calls are fine.
             return Expr { ty: want, ..unit(&e.span) };
         }
@@ -905,7 +907,8 @@ impl<'a> Lowerer<'a> {
     pub(super) fn function_value(&mut self, f: E<'a>, want: Option<&Ty>) -> Expr {
         // `let show = print`, which nothing calls: what it takes isn't known.
         if self.value_of.is_some_and(|v| std::ptr::eq(v, f)) {
-            self.unsupported(&f.span, "a function whose type isn't known");
+            let what = "a function whose type isn't known";
+            self.unsupported_so(&f.span, what, "write a `fun` with the types: `fun (x: u32) -> print x`");
             return unit(&f.span);
         }
 

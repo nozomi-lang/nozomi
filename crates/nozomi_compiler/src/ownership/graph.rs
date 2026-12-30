@@ -1100,11 +1100,11 @@ impl Builder<'_> {
 
                 if let Ty::Fn(params, _) = xs[0].ty.strip() {
                     if params.iter().any(|t| param_has_behind(self.program, t)) {
-                        let message = "`nozomi build` can't compile a stored function that gets a `&mut` to borrows \
-                                       inside another value yet";
-                        let help =
-                            self.program.can_interpret.then(|| "`nozomi run` can still run this program".to_string());
-                        self.errors.push(CheckError { help, ..CheckError::new("unsupported", span, message) });
+                        let message = "Nozomi can't compile a stored function that gets a `&mut` to borrows inside \
+                                       another value yet";
+                        let help = "let it take the `&mut` itself, without the value around it".to_string();
+                        self.errors
+                            .push(CheckError { help: Some(help), ..CheckError::new("unsupported", span, message) });
                     }
                 }
 

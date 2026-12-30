@@ -1,0 +1,8 @@
+// The help says what to write.
+let main () =
+  let _show = print
+  let name = "Ada"
+
+  match "Hi Ada" with
+    | "Hi #{name}" -> print "yes"
+    | _ -> print "no"

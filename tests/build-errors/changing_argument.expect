@@ -1,1 +1,1 @@
-9: error[unsupported]: `nozomi build` can't compile a function that changes something, given to a function value yet
+9: error[unsupported]: Nozomi can't compile a function that changes something, given to a function value yet

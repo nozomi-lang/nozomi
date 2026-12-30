@@ -236,10 +236,12 @@ fn run_builds_what_it_has_to() {
     });
 }
 
-/// `run` finds them too, before the program does anything.
+/// `run` finds them too, before the program does anything. The same goes for what can't be built yet.
 #[test]
-fn run_refuses_ownership_mistakes() {
-    side_by_side(&programs("ownership-errors"), |path| {
+fn run_refuses_what_build_refuses() {
+    let all = ["ownership-errors", "build-errors"].map(programs).concat();
+
+    side_by_side(&all, |path| {
         let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
         let expected = std::fs::read_to_string(path.with_extension("expect")).expect("the errors it should have");
         assert_eq!((code, stdout.as_str()), (Some(1), ""), "{}", path.display());
@@ -248,16 +250,6 @@ fn run_refuses_ownership_mistakes() {
             let error = line.split_once(": ").expect("a line number").1;
             assert!(stderr.contains(error), "{}: no {error}:\n{stderr}", path.display());
         }
-    });
-}
-
-/// The interpreter can run what `build` can't compile yet.
-#[test]
-fn run_allows_what_cant_be_built_yet() {
-    side_by_side(&programs("build-errors"), |path| {
-        let expected = std::fs::read_to_string(path.with_extension("out")).expect("the output it should have");
-        let (code, stdout, stderr) = check(&["run", &path.to_string_lossy()]);
-        assert_eq!((code, stdout), (Some(0), expected), "{}: {stderr}", path.display());
     });
 }
 

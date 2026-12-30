@@ -1,1 +1,1 @@
-5: error[unsupported]: `nozomi build` can't compile a `fun` that can change where borrows are kept yet
+5: error[unsupported]: Nozomi can't compile a `fun` that can change where borrows are kept yet

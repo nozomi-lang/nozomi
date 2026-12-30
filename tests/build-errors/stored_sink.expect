@@ -1,1 +1,1 @@
-8: error[unsupported]: `nozomi build` can't compile a stored function that gets a `&mut` to borrows inside another value yet
+8: error[unsupported]: Nozomi can't compile a stored function that gets a `&mut` to borrows inside another value yet

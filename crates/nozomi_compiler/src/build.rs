@@ -201,8 +201,8 @@ pub struct ToRun {
     pub changes_copy: bool,
 }
 
-/// Check a program before the interpreter runs it. That is allowed to use what
-/// `nozomi build` can't compile yet.
+/// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
+/// `nozomi run` refuses what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
     let crate::link::Linked { mut file, sources, mut errors, crates, only_built, .. } =
         step("link", || link_for_build(path, source, with_examples, None, CratesFor::Run));
@@ -222,11 +222,6 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                     facts.copied_windows = program.copied_windows;
                 }
                 Err(found) => errors = found,
-            }
-
-            // These are always built.
-            if !uses_rust && !facts.is_async {
-                errors.retain(|e| e.code != "unsupported");
             }
         } else {
             crate::fix::write_fixes(&mut errors, &sources);

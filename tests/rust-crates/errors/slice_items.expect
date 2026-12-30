@@ -1,1 +1,1 @@
-5: error[unsupported]: `nozomi build` can't compile a change of this part of a Rust value yet
+5: error[unsupported]: Nozomi can't compile a change of this part of a Rust value yet

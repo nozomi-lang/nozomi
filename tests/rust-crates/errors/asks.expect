@@ -14,6 +14,6 @@
 35: error[missing-impl]: a `Vector<u32>` can't be extended with a `String`, which this Rust function does
 37: error[missing-impl]: a `String` can't be extended with a `u32`, which this Rust function does
 39: error[missing-impl]: a `Map<String, u32>` can't be extended with a `String`, which this Rust function does
-39: error[unsupported]: `nozomi build` can't compile a Rust function that changes a `HashMap` yet
+39: error[unsupported]: Nozomi can't compile a Rust function that changes a `HashMap` yet
 40: error[missing-impl]: Rust gets this text as a `String`, and only a `&str` implements `Word`
 40: error[missing-impl]: Rust gets this text as a `String`, and only a `&str` implements `Word`

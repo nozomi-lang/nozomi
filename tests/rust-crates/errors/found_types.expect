@@ -6,6 +6,6 @@
 24: error[type-mismatch]: expected `Rust.shapes.lent.Found<String>`, found `Rust.shapes.lent.Found<Rust.std.path.PathBuf>`
 34: error[unsupported]: a `Rust.shapes.lent.Found<_>` can't be shown, because a part of its type has no name
 37: error[unsupported]: the type of this value from Rust has no name, so it can't be used here
-40: error[unsupported]: `nozomi build` can't compile a Rust function that takes borrows of texts or lists in a list yet
+40: error[unsupported]: Nozomi can't compile a Rust function that takes borrows of texts or lists in a list yet
 45: error[missing-impl]: this can't be copied
 45: error[missing-impl]: this can't be copied

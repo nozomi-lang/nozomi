@@ -1,0 +1,2 @@
+3: error[unsupported]: Nozomi can't compile a function whose type isn't known yet
+7: error[unsupported]: Nozomi can't compile a pattern with holes yet
