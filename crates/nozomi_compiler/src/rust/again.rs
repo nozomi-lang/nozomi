@@ -34,13 +34,15 @@ impl Printer<'_> {
         self.last_calls = calls.into_iter().map(std::ptr::from_ref).collect();
         self.changed = changed;
 
-        if !is_loop {
-            return false;
+        // Of a variable, unlike a parameter, Rust finds out how long its borrows have to last.
+        for (i, (name, t)) in f.params.iter().enumerate() {
+            if self.program.holds(t) && (self.changed.contains(&i) || is_changed_in(&f.body, name)) {
+                put!(self, "let mut {name} = {name};\n");
+            }
         }
 
-        // Of a variable, unlike a parameter, Rust finds out how long its borrows have to last.
-        for (name, _) in self.changed_params(f).filter(|(_, t)| self.program.holds(t)) {
-            put!(self, "let mut {name} = {name};\n");
+        if !is_loop {
+            return false;
         }
 
         let types: String = self.changed_params(f).map(|(_, t)| self.ty(t) + ", ").collect();
@@ -138,5 +140,28 @@ fn is_shared(t: &Ty) -> bool {
         Ty::Option(t) => is_shared(t),
         Ty::Tuple(ts) => ts.iter().all(is_shared),
         _ => false,
+    }
+}
+
+/// Does the body change this parameter itself, and not only what it leads to?
+fn is_changed_in(e: &Expr, name: &str) -> bool {
+    let changes = |place: &Expr| variable_of(place) == Some(name);
+    let mut found = match &e.kind {
+        Kind::RefMut(place) => changes(place),
+        Kind::Block(stmts, _) => {
+            stmts.iter().any(|s| matches!(s, Stmt::Assign(place, _) | Stmt::Update(place, ..) if changes(place)))
+        }
+        _ => false,
+    };
+    e.parts_ref(&mut |x| found = found || is_changed_in(x, name));
+    found
+}
+
+/// The variable that has this place in it.
+fn variable_of(place: &Expr) -> Option<&str> {
+    match &place.kind {
+        Kind::Local(name) => Some(name),
+        Kind::Field(of, _) | Kind::Index(of, _) => variable_of(of),
+        _ => None,
     }
 }

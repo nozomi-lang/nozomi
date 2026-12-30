@@ -1,0 +1,60 @@
+struct Person
+  name: String
+  age: u32
+
+struct Pair
+  first: &Person
+  size: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+let oldest (mut best: &Person) (all: &Vector<Person>) : &Person =
+  for p in all
+    if p.age > best.age then best = p
+  best
+
+let show (mut text: &String) (other: &String) =
+  if text.is_empty then text = other
+  print text
+
+let put (mut pair: Pair) (other: &Person) =
+  pair.first = other
+  print "#{pair.first.name} #{pair.size}"
+
+let add (mut all: Vector<&Person>) (other: &Person) =
+  all.push other
+  print all.len
+
+let set (mut found: &Person?) (other: &Person) =
+  if found.is_none then found = Some other
+  print found.is_some
+
+let products (mut part: &Vector<i64>) : i64 =
+  let mut sum = 0
+  while part.len > 1
+    sum += part[0] * part[1]
+    part = &part[2..]
+  sum
+
+let turn (mut one: &Person) (mut other: &Person) =
+  let old = one
+  one = other
+  other = old
+  print "#{one.name} #{other.name}"
+
+impl Person
+  let above &self (mut one: &Person) (other: &Person) =
+    if one.age < other.age then one = other
+    print "#{self.name} #{one.name}"
+
+/// A parameter that is a borrow, or has one inside, can get another one that ends earlier.
+let main () =
+  let (ada, bob) = (person "Ada" 36, person "Bob" 40)
+  print (oldest ada [person "Cy" 7, person "Di" 70]).name
+  show "" "x"
+  put (Pair { first: &ada, size: 1 }) bob
+  add [&ada] bob
+  set None bob
+  print (products [1, 2, 3, 4, 5])
+  turn ada bob
+  ada.above ada bob
