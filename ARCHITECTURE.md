@@ -58,9 +58,9 @@ The rest:
   `rust/library.rs` prints the functions and types that Rust sees. `runtime/library.rs` has
   what differs from a program, `runtime/program.rs`: an error is a panic there.
 - **Release builds**, `release.rs`: which processor a program is for, when `rustc` joins it
-  with its Rust crates, and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
-  processor that is too old. `nozomi run`, `test` and `--debug` use none of it, and
-  `rust_crates/cargo.rs` keeps their crates apart from those of a release build.
+  with its Rust crates (`--lto`), and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
+  processor that is too old. `nozomi run`, `test` and `--debug` use none of it. On ARM
+  they share their crates with a usual release build; those of the other ways are apart.
 - **Debug builds in pieces**: `rust/apart.rs` prints a big program as many small crates that
   only declare each other's functions, so a change in one of them doesn't touch the others.
   `rust/needs.rs` finds what each needs from the types, and `rust/beside.rs` gives the types

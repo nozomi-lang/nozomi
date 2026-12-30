@@ -74,10 +74,16 @@ impl Place {
         said(Command::new(self.0.join(program)).args(args).current_dir(&self.0))
     }
 
-    /// How `rustc` was called for this crate since the last time.
-    fn calls(&self, name: &str) -> Vec<String> {
+    /// How `rustc` was called since the last time.
+    fn all_calls(&self) -> String {
         let all = fs::read_to_string(self.0.join("calls")).unwrap_or_default();
         let _ = fs::remove_file(self.0.join("calls"));
+        all
+    }
+
+    /// The same for this crate.
+    fn calls(&self, name: &str) -> Vec<String> {
+        let all = self.all_calls();
         let is_for = |line: &&str| line.contains(&format!("--crate-name {name} "));
         all.lines().filter(is_for).map(String::from).collect()
     }
@@ -108,23 +114,35 @@ fn only_a_release_build_takes_time_to_be_fast() {
 }
 
 #[test]
-fn a_release_build_joins_the_crates_with_the_program() {
+fn a_release_build_joins_the_crates_only_when_asked() {
     let place = Place::with_crate("crates");
-    assert_eq!(place.nozomi(&["build", "main.nz", "-o", "main"]), ok(""));
-    // The crate is compiled once, in a way that can be joined.
-    assert_eq!(place.calls_of_both(), [["-Clto=thin"], ["-C linker-plugin-lto"]].concat());
-    assert_eq!(place.run("main", &["1"]), ok("2\n"));
-
-    // `run` doesn't wait for any of it, and leaves the other build as it is.
     assert_eq!(place.nozomi(&["run", "main.nz", "2"]), ok("3\n"));
     assert_eq!(place.calls_of_both(), Vec::<&str>::new());
     assert_eq!(place.nozomi(&["build", "main.nz", "-o", "main"]), ok(""));
+    assert_eq!(place.run("main", &["1"]), ok("2\n"));
+    let calls = place.all_calls();
+    assert!(!calls.contains("lto"), "{calls}");
+    // On x86-64, the crates of `build` are for newer processors than those of `run`.
+    let is_again = calls.contains("--crate-name shapes ");
+    assert_eq!(is_again, cfg!(target_arch = "x86_64"), "{calls}");
+
+    // The crate is compiled once, in a way that can be joined.
+    assert_eq!(place.nozomi(&["build", "main.nz", "--lto=thin", "-o", "main"]), ok(""));
+    assert_eq!(place.calls_of_both(), [["-Clto=thin"], ["-C linker-plugin-lto"]].concat());
+    assert_eq!(place.run("main", &["1"]), ok("2\n"));
+
+    // Neither way makes the other compile it again.
+    place.write("main.nz", &WITH_CRATE.replace("deep n)", "deep n + 1)"));
+    assert_eq!(place.nozomi(&["build", "main.nz", "-o", "main"]), ok(""));
+    assert_eq!(place.run("main", &["1"]), ok("3\n"));
+    assert_eq!(place.nozomi(&["build", "main.nz", "--lto=thin", "-o", "main"]), ok(""));
+    assert_eq!(place.run("main", &["1"]), ok("3\n"));
     assert!(place.calls("shapes").is_empty());
 
     assert_eq!(place.nozomi(&["build", "main.nz", "--lto=fat", "-o", "main"]), ok(""));
     let fat = place.calls("nozomi_program");
     assert!(fat[0].contains("-Clto=fat") && !fat[0].contains("-Clto=thin"), "{fat:?}");
-    assert_eq!(place.run("main", &["1"]), ok("2\n"));
+    assert_eq!(place.run("main", &["1"]), ok("3\n"));
 }
 
 /// A command calls Cargo a few times, and each of them needs the folder of this Rust.
@@ -141,8 +159,7 @@ impl Place {
     /// The ways to join crates that were asked for, for the program and then for
     /// its crate. Each is compiled at most once.
     fn calls_of_both(&self) -> Vec<&'static str> {
-        let all = fs::read_to_string(self.0.join("calls")).unwrap_or_default();
-        let _ = fs::remove_file(self.0.join("calls"));
+        let all = self.all_calls();
         let mut found = Vec::new();
 
         for name in ["nozomi_program", "shapes"] {
@@ -167,7 +184,7 @@ fn a_crash_in_a_joined_crate_shows_the_calls() {
         text.lines().filter(|l| l.contains("main.nz:") || l.contains("index out")).map(|l| l.trim().into()).collect()
     };
 
-    for lto in [&[][..], &["--lto=fat"]] {
+    for lto in [&[][..], &["--lto=thin"], &["--lto=fat"]] {
         assert_eq!(place.nozomi(&[&["build", "main.nz", "-o", "main"], lto].concat()), ok(""));
         let (is_good, built) = place.run("main", &["7"]);
         assert!(!is_good);
@@ -219,7 +236,11 @@ fn what_makes_no_sense_is_refused() {
     };
     refused(&["--target-cpu=pentium-9"], "error: `rustc` doesn't know the processor `pentium-9`");
     refused(&["--target-cpu="], "error: `--target-cpu=` needs the name of a processor");
-    refused(&["--lto=thin"], "error: `--lto` can only be `--lto=fat`");
+    refused(&["--lto=big"], "error: `--lto` can only be `--lto=thin` or `--lto=fat`");
+    refused(
+        &["--lto=thin", "--debug"],
+        "error: `--lto` makes a program fast, and `--debug` doesn't: leave one of them out",
+    );
     refused(&["--pgo", "--debug"], "error: `--pgo` makes a program fast, and `--debug` doesn't: leave one of them out");
     place.write("package.toml", "[build]\ntarget-cpu = 3\n");
     refused(&[], "`target-cpu` in `[build]` needs the name of a processor, as in `target-cpu = \"native\"`");

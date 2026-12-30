@@ -3,7 +3,7 @@
 
 use nozomi_compiler::build::{build_changes, build_release};
 use nozomi_compiler::disk::run_new;
-use nozomi_compiler::release::Release;
+use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::steps::STEPS;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -114,7 +114,7 @@ fn build_skips_rustc_when_unchanged_and_rebuilds_or_restores_on_changes() {
     assert!(ran, "switching to --debug must invoke rustc");
     assert_eq!(run_program(&out1), format!("v1-{nonce}\n"));
 
-    let fat = Release { fat_lto: true, ..Release::default() };
+    let fat = Release { lto: Some(Lto::Fat), ..Release::default() };
     let (res, ran) = run_stepped(&steps, || build_release(&main_str, &source, &work, &out1, &fat));
     assert!(res.is_ok(), "fat LTO build failed");
     assert!(ran, "switching to --lto=fat must invoke rustc");

@@ -25,12 +25,12 @@ pub enum CratesFor {
     /// To check it, or to run it soon.
     #[default]
     Run,
-    /// A release build: `rustc` optimizes them together with the program, for this
-    /// processor.
-    Release { cpu: Option<String> },
+    /// A release build, for this processor. `joined`: `rustc` optimizes them together with
+    /// the program.
+    Release { cpu: Option<String>, joined: bool },
 }
 
-/// Cargo's name for the way that crates are compiled for a release build.
+/// Cargo's name for the way that crates are compiled which are joined with a program.
 const JOINED: &str = "joined";
 
 /// A program's crates, built.
@@ -175,10 +175,15 @@ impl Package {
             let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
             format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
-        // `nozomi run` and `nozomi build` take turns, so each has its own files.
+        // They take turns, so each has its own files.
         let (how, files) = match crates_for {
             CratesFor::Run => (How::plain(), ["built.txt", "build.json"]),
-            CratesFor::Release { cpu } => (How::joined(&rust, cpu.as_deref())?, ["joined.txt", "joined.json"]),
+            CratesFor::Release { cpu, joined: false } => {
+                (How::for_release("release", &rust, cpu.as_deref())?, ["release.txt", "release.json"])
+            }
+            CratesFor::Release { cpu, joined: true } => {
+                (How::for_release(JOINED, &rust, cpu.as_deref())?, ["joined.txt", "joined.json"])
+            }
         };
         let built = package.dir.join(files[1]);
         let metadata = package.dir.join("metadata.json");
@@ -825,13 +830,17 @@ impl How {
         How { args: args.iter().map(|a| a.to_string()).collect(), flags: None }
     }
 
+    fn with_profile(name: &str) -> How {
+        How::new(&["build", "--profile", name, "--message-format=json-render-diagnostics"])
+    }
+
     fn plain() -> How {
-        How::new(&["build", "--release", "--message-format=json-render-diagnostics"])
+        How::with_profile("release")
     }
 
     /// For a release build of the program.
-    fn joined(rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
-        let mut how = How::new(&["build", "--profile", JOINED, "--message-format=json-render-diagnostics"]);
+    fn for_release(profile: &str, rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
+        let mut how = How::with_profile(profile);
 
         if let Some(cpu) = release::cpu(&release::arch(rust)?, cpu) {
             how.for_cpu(&rust.host()?, cpu, std::env::var("RUSTFLAGS").ok());

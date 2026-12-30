@@ -14,7 +14,8 @@
 | `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. It still exits with code 1 if the reader of its error output has closed the pipe. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line. [Below](#what-nozomi-keeps) is all that it keeps |
 | `nozomi build --debug file.nz` | Makes a program that is quick to build and slow to run. After a change in a program with hundreds of functions, `rustc` compiles only what changed. [Below](#what-a-debug-build-keeps) is what it keeps for that |
 | `nozomi build --target-cpu=native file.nz` | Makes a program for the processor of this computer, which may not start on another. See [below](#for-which-processor) |
-| `nozomi build --lto=fat file.nz` | Optimizes the program, its Rust crates and Rust's library as one. It takes longer than the usual way, and is only sometimes faster |
+| `nozomi build --lto=thin file.nz` | Optimizes the program together with its Rust crates, which takes a few seconds more after each change. Use it for a program that spends its time in tiny functions of a crate; most others don't get faster |
+| `nozomi build --lto=fat file.nz` | Optimizes the program, its Rust crates and Rust's library as one. It takes longest, and is only sometimes faster |
 | `nozomi build --pgo file.nz -- args` | Runs the program once with these arguments, and builds it again for what it did most. It needs `llvm-profdata`, and says how to install it |
 | `nozomi build --crate file.nz -o folder` | Makes a Rust crate of what the file's `.nzi` lists, for [a Cargo project](rust-crates.md#calling-nozomi-from-rust). With `--check` it writes nothing, and fails when the crate in the folder isn't what the file makes now. `--depfile path` writes a Makefile-style list of every `.nz`, `.nzi` and `package.toml` read |
 | `nozomi check file.nz` | Reports every error and warning, without running anything |
@@ -259,7 +260,7 @@ see that `rustc` removed all of them.
 - `L1e4` is a place in the function that a jump goes to.
 - On x86-64, it uses Intel syntax: `mov rax, rbx` puts `rbx` into `rax`.
 - It has no flags. The processor is the one that `package.toml` names, or else the usual one
-  for `nozomi build`. What `--target-cpu`, `--lto=fat` and `--pgo` change isn't shown.
+  for `nozomi build`. What `--target-cpu`, `--lto` and `--pgo` change isn't shown.
 - It reads the program with `otool` or `objdump`, and `atos` on a Mac or `addr2line`
   on Linux. They come with the linker that `nozomi build` needs.
 

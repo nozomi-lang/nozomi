@@ -61,7 +61,7 @@ pub(crate) fn build_to_read(
 ) -> Result<(Translated, crate::rust::Output), BuildError> {
     let (main, text) = program_of(path, source)?;
     let release = Release::default().for_program(Path::new(&main)).map_err(BuildError::Tool)?;
-    let t = translate(&main, &text, CratesFor::Release { cpu: release.cpu.clone() })?;
+    let t = translate(&main, &text, release.crates())?;
     let print = |copied: &HashSet<Span>| print(&t.program, &t.sources, copied);
     let rust = compiled(&t, print, work, &Goal::ToRead(out, &release))?;
     Ok((t, rust))
@@ -896,8 +896,7 @@ pub fn build_release(
 ) -> Result<Built, BuildError> {
     toolchain::look_ahead();
     let release = release.for_program(Path::new(path)).map_err(BuildError::Tool)?;
-    let crates_for = CratesFor::Release { cpu: release.cpu.clone() };
-    build_translated(translate(path, source, crates_for)?, work, out, Some(&release))
+    build_translated(translate(path, source, release.crates())?, work, out, Some(&release))
 }
 
 /// Build a program for `nozomi run`, unless an earlier run did. Gives the path
@@ -994,7 +993,7 @@ fn build_with(
     let rust = printed.unwrap_or_else(|| print_for(&t, division, &copied));
     let toolchain = toolchain(t.uses_rust)?;
     let options = match release {
-        Some(release) => release.options(&toolchain, !t.crates.crates.is_empty()).map_err(BuildError::Tool)?,
+        Some(release) => release.options(&toolchain).map_err(BuildError::Tool)?,
         None => Options::debug(),
     };
     let is_pgo = release.and_then(|r| r.pgo.as_ref()).is_some();
@@ -1198,9 +1197,7 @@ fn compile(
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
     let options = match goal {
         Goal::Program(_, options) => (*options).clone(),
-        Goal::ToRead(_, release) => {
-            release.options(toolchain, !libraries.crates.is_empty()).map_err(BuildError::Tool)?
-        }
+        Goal::ToRead(_, release) => release.options(toolchain).map_err(BuildError::Tool)?,
         Goal::Library => Options { flags: Vec::new(), extra: "" },
         // It can be for other computers too, so there are no parts of a newer processor.
         Goal::ForC(_) => Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "" },

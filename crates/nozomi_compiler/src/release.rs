@@ -1,7 +1,7 @@
 //! What makes the programs of `nozomi build` fast: how `rustc` compiles them, for
 //! which processor, and what one run of a program teaches the next build.
 
-use crate::rust_crates::find_manifest;
+use crate::rust_crates::{find_manifest, CratesFor};
 use crate::toolchain::{find, Needs, Rust};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,13 +12,20 @@ const NEWER_X86: &str = "x86-64-v3";
 /// Rust code that stops a program for those on another one.
 const CHECK: &str = include_str!("runtime/newer_cpu.rs");
 
+/// `--lto`: `rustc` optimizes a program together with its Rust crates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lto {
+    Thin,
+    /// Everything as one, also Rust's library.
+    Fat,
+}
+
 /// What was asked of a release build.
 #[derive(Debug, Clone, Default)]
 pub struct Release {
     /// `--target-cpu`
     pub cpu: Option<String>,
-    /// `--lto=fat`
-    pub fat_lto: bool,
+    pub lto: Option<Lto>,
     /// `--pgo`, and the arguments of the run that it learns from.
     pub pgo: Option<Vec<String>>,
 }
@@ -41,11 +48,16 @@ impl Release {
         Ok(all)
     }
 
-    /// How `rustc` compiles the program. `has_crates`: Rust crates are linked to it.
-    pub fn options(&self, rust: &Rust, has_crates: bool) -> Result<Options, String> {
+    /// How Cargo compiles its crates.
+    pub fn crates(&self) -> CratesFor {
+        CratesFor::Release { cpu: self.cpu.clone(), joined: self.lto.is_some() }
+    }
+
+    /// How `rustc` compiles the program.
+    pub fn options(&self, rust: &Rust) -> Result<Options, String> {
         let arch = arch(rust)?;
         let cpu = cpu(&arch, self.cpu.as_deref());
-        Ok(Options { flags: flags(cpu, has_crates, self.fat_lto), extra: check(&arch, cpu) })
+        Ok(Options { flags: flags(cpu, self.lto), extra: check(&arch, cpu) })
     }
 }
 
@@ -88,13 +100,17 @@ pub fn cpu<'a>(arch: &str, asked: Option<&'a str>) -> Option<&'a str> {
 
 /// There is no `-Ccodegen-units=1` here: on an M4, it made 11 of the 46 programs in
 /// `benches` slower, up to 1.25 times, and 4 faster, up to 1.08 times.
-fn flags(cpu: Option<&str>, has_crates: bool, fat_lto: bool) -> Vec<String> {
+///
+/// Nor is there LTO, as `cargo build --release` has none: it optimizes all Rust crates again
+/// for each change of the program. With `regex`, that took 2 seconds, and only a loop that
+/// calls a tiny function of a crate got faster.
+fn flags(cpu: Option<&str>, lto: Option<Lto>) -> Vec<String> {
     let mut flags = vec!["-Copt-level=3".to_string()];
 
-    if fat_lto {
-        flags.push("-Clto=fat".into());
-    } else if has_crates {
-        flags.push("-Clto=thin".into());
+    match lto {
+        Some(Lto::Thin) => flags.push("-Clto=thin".into()),
+        Some(Lto::Fat) => flags.push("-Clto=fat".into()),
+        None => {}
     }
 
     if cfg!(target_os = "macos") {
@@ -212,17 +228,14 @@ mod tests {
 
     #[test]
     fn rustc_gets_what_makes_a_program_fast() {
-        let flags = |cpu, has_crates, fat_lto| -> Vec<String> {
-            let all = flags(cpu, has_crates, fat_lto);
+        let flags = |cpu, lto| -> Vec<String> {
+            let all = flags(cpu, lto);
             all.into_iter().filter(|flag| !flag.contains("-exported_symbol")).collect()
         };
         let plain = ["-Copt-level=3"];
-        assert_eq!(flags(None, false, false), plain);
-        assert_eq!(flags(None, true, false), [&plain[..], &["-Clto=thin"]].concat());
-        assert_eq!(flags(Some("x86-64-v3"), false, false), [&plain[..], &["-Ctarget-cpu=x86-64-v3"]].concat());
-
-        for has_crates in [false, true] {
-            assert_eq!(flags(None, has_crates, true), [&plain[..], &["-Clto=fat"]].concat());
-        }
+        assert_eq!(flags(None, None), plain);
+        assert_eq!(flags(None, Some(Lto::Thin)), [&plain[..], &["-Clto=thin"]].concat());
+        assert_eq!(flags(None, Some(Lto::Fat)), [&plain[..], &["-Clto=fat"]].concat());
+        assert_eq!(flags(Some("x86-64-v3"), None), [&plain[..], &["-Ctarget-cpu=x86-64-v3"]].concat());
     }
 }

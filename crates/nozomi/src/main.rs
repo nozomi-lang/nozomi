@@ -42,7 +42,7 @@
 //! Rust, so it needs `rustc`. `--rust` prints the Rust instead.
 //! `--crate <file.nz> -o <folder>` writes a crate that Rust code can use instead,
 //! and `--check` compares the one that is there (`nozomi_compiler::export`).
-//! `--target-cpu=<cpu>`, `--lto=fat` and `--pgo [-- args…]` are for release builds
+//! `--target-cpu=<cpu>`, `--lto=thin`, `--lto=fat` and `--pgo [-- args…]` are for release builds
 //! (`nozomi_compiler::release`).
 //!
 //! `nozomi test [file or folder…] [name…]` — run the functions with `#[test]`
@@ -93,7 +93,7 @@ use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::must_build::must_build;
-use nozomi_compiler::release::Release;
+use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
 use report::{build_failed, print_diagnostic};
@@ -128,8 +128,9 @@ nozomi test                     run the tests in this folder: a file, a folder
 nozomi build <file.nz>          make a program: -o <path> names it, --debug
                                 checks memory, --rust prints the Rust code,
                                 --target-cpu=native is for this computer only,
-                                --lto=fat takes longer to join Rust crates, and
-                                --pgo learns from a run: `--` and its arguments
+                                --lto=thin or --lto=fat takes longer to join it
+                                with its Rust crates, and --pgo learns from a
+                                run: `--` and its arguments
 nozomi build --crate <file.nz> -o <folder>
                                 make a crate that Rust code can use, with what
                                 the file's `.nzi` lists: --check only looks
@@ -237,6 +238,7 @@ const BUILD_OPTIONS: &[&str] = &[
     "--debug",
     "--rust",
     "--pgo",
+    "--lto=thin",
     "--lto=fat",
     "--target-cpu",
     "--crate",
@@ -1300,14 +1302,17 @@ fn build_command(args: &[String]) -> ExitCode {
             "--debug" => debug = true,
             "--rust" => rust = true,
             "--pgo" => release.pgo = Some(run_args.clone()),
-            "--lto=fat" => release.fat_lto = true,
+            "--lto=thin" => release.lto = Some(Lto::Thin),
+            "--lto=fat" => release.lto = Some(Lto::Fat),
             "--target-cpu=" | "--target-cpu" => {
                 return refused("`--target-cpu=` needs the name of a processor, as in `--target-cpu=native`");
             }
             "--check" => return refused("`--check` is for `--crate`: `nozomi check` looks for errors in a program"),
             "--depfile" => return refused("`--depfile` is for `--crate`"),
             a if a.starts_with("--depfile=") => return refused("`--depfile` is for `--crate`"),
-            a if a == "--lto" || a.starts_with("--lto=") => return refused("`--lto` can only be `--lto=fat`"),
+            a if a == "--lto" || a.starts_with("--lto=") => {
+                return refused("`--lto` can only be `--lto=thin` or `--lto=fat`");
+            }
             a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
             a if a.starts_with('-') => return unknown_option("build", a, BUILD_OPTIONS),
             _ => path = Some(a),
