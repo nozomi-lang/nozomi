@@ -18,7 +18,7 @@ let async say_after (time: u64) (is_ours: bool) (said: &Mutex<Vector<u64>>) =
   said.lock.value.push time
 
 /// Nozomi's own times always come in the right order, and Tokio's too. Those of both together do if
-/// the computer isn't so busy that two are over at once.
+/// the computer isn't so busy that two are over at once: so each new try takes three times as long.
 let are_in_order (all: &Vector<u64>) (is_ours: &u64 -> bool) : bool =
   let ours = all.iter.filter is_ours
   let theirs = all.iter.filter (fun time -> !is_ours time)
@@ -26,12 +26,12 @@ let are_in_order (all: &Vector<u64>) (is_ours: &u64 -> bool) : bool =
   assert theirs.is_sorted
   all.is_sorted
 
-let async times_in_order () : bool =
+let async times_in_order (slower: u64) : bool =
   let said = Mutex.new []
 
   await Task.scope fun tasks ->
     for n in (1u64..=8).reversed
-      tasks.spawn (say_after (n * 15) (n % 2 == 0) said)
+      tasks.spawn (say_after (n * 15 * slower) (n % 2 == 0) said)
 
   are_in_order said.lock.value (fun time -> time % 2 == 0)
 
@@ -45,16 +45,16 @@ let calculate (time: Duration) =
   assert n != 1
 
 /// What was over meanwhile is seen right after it, and before the rest.
-let async a_long_calculation () : bool =
+let async a_long_calculation (slower: u64) : bool =
   let said = Mutex.new []
 
   await Task.scope fun tasks ->
-    tasks.spawn (say_after 10 true said)
-    tasks.spawn (say_after 21 false said)
-    tasks.spawn (say_after 90 true said)
-    tasks.spawn (say_after 105 false said)
+    tasks.spawn (say_after (10 * slower) true said)
+    tasks.spawn (say_after (21 * slower) false said)
+    tasks.spawn (say_after (90 * slower) true said)
+    tasks.spawn (say_after (105 * slower) false said)
     _ = await Time.sleep (millis 1)
-    calculate (millis 60)
+    calculate (millis (60 * slower))
 
   are_in_order said.lock.value (fun time -> time % 2 == 0)
 
@@ -172,9 +172,9 @@ let async too_late () : Result<u32, Time.Stopped> =
 let async main () : Result<(), Error> =
   let (mut waits, mut calculates) = (false, false)
 
-  for _ in 0..5
-    waits = waits || await times_in_order
-    calculates = calculates || await a_long_calculation
+  for slower in [1u64, 3, 9, 27, 81]
+    waits = waits || await times_in_order slower
+    calculates = calculates || await a_long_calculation slower
 
   print "#{waits} #{calculates}"
   try await sockets
