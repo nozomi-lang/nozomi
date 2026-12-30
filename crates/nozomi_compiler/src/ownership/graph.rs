@@ -6,7 +6,7 @@ use crate::ast::Span;
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
-use crate::rust_crates::{RustFn, RustTy};
+use crate::rust_crates::{Called, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::Range;
 
@@ -211,6 +211,15 @@ pub enum Act {
     Use(usize),
     /// Several futures that this function gives are there at the same time.
     Together(usize),
+    /// A Rust crate gets this function, which can then have several of its futures at once, unless
+    /// it calls it only once.
+    ForRust {
+        function: usize,
+        once: bool,
+        /// Is it still there when its futures are done? A variable is, and a closure that is called
+        /// once goes along with its future.
+        stays: bool,
+    },
     /// A function is stored. Which of its parameters can its result borrow?
     Stored {
         function: usize,
@@ -567,6 +576,13 @@ pub fn lent_in_some<'a>(x: &'a Expr, t: &RustTy) -> Option<&'a Expr> {
 /// Is it a `&mut` of a value? `lower/changing.rs` makes those of functions.
 fn is_mut_borrow(ty: &Ty) -> bool {
     matches!(ty, Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)))
+}
+
+fn is_variable(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Field(of, ..) | Kind::Index(of, _) | Kind::Deref(of) => is_variable(of),
+        kind => matches!(kind, Kind::Local(_)),
+    }
 }
 
 /// Is it written in the call itself?
@@ -2552,6 +2568,24 @@ impl Builder<'_> {
 
         if self.errors.len() > errors {
             return value;
+        }
+
+        let called = f.params[i].called();
+
+        if let (Some(function), Ty::Fn(..) | Ty::Stored(_)) = (value, x.ty.strip()) {
+            // Rust sees what the future of an `async` closure borrows. `Arc.new (fun …)` only
+            // stores the function.
+            let is_stored = f.path.is_of_std() && called.is_none_or(|c| c == Called::default());
+
+            if !is_stored && !called.is_some_and(|c| c.gives_future()) {
+                let once = called.is_some_and(|c| c.once);
+                let stays = match &x.kind {
+                    Kind::Closure { .. } => once,
+                    Kind::Ref(of) | Kind::RefMut(of) => is_variable(of),
+                    _ => matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)),
+                };
+                self.then(Act::ForRust { function, once, stays }, &x.span);
+            }
         }
 
         // An iterator goes there itself, and not a Vector of its items.

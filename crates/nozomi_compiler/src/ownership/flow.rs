@@ -684,7 +684,12 @@ impl<'a> Flow<'a> {
                     self.forget_local(state, *local, true, |at| at.local == *local);
                 }
             }
-            Act::Read(_) | Act::Change(_) | Act::Use(_) | Act::Together(_) | Act::Stored { .. } => {}
+            Act::Read(_)
+            | Act::Change(_)
+            | Act::Use(_)
+            | Act::Together(_)
+            | Act::ForRust { .. }
+            | Act::Stored { .. } => {}
             Act::Wait(_) | Act::Leave(_) | Act::Return(_) | Act::Nothing => {}
         }
     }
@@ -1471,12 +1476,8 @@ impl<'a> Flow<'a> {
                     return;
                 }
 
-                let of_closure = |&l: &usize| self.locals[l].closure.as_ref()?.changes.as_ref();
-                let changes = results.iter().filter_map(of_closure).map(|(place, at)| (self.name(place), at)).next();
-                let outside = || from_outside.and_then(|l| self.locals[l].function.changes.as_ref());
-
-                let (what, notes) = match changes.or_else(|| outside().map(|(name, at)| (name.clone(), at))) {
-                    Some((name, at)) => (name, vec![(at.clone(), "it is changed here".to_string())]),
+                let (what, notes) = match self.changed_by(&results, from_outside) {
+                    Some((name, at)) => (name, vec![(at, "it is changed here".to_string())]),
                     None => ("something".to_string(), vec![]),
                 };
 
@@ -1485,8 +1486,53 @@ impl<'a> Flow<'a> {
                 let e = CheckError::new("borrow-conflict", &self.nodes[i].span, message);
                 self.errors.push(CheckError { notes, help: Some(help.into()), ..e });
             }
+            Act::ForRust { function, once, stays } => self.check_for_rust(i, *function, *once, *stays, state),
             _ => {}
         }
+    }
+
+    /// What a function that gives these changes, and where.
+    fn changed_by(&self, results: &BTreeSet<usize>, from_outside: Option<usize>) -> Option<(String, Span)> {
+        let of_closure = |&l: &usize| self.locals[l].closure.as_ref()?.changes.as_ref();
+        let own = results.iter().filter_map(of_closure).map(|(place, at)| (self.name(place), at.clone())).next();
+        own.or_else(|| self.locals[from_outside?].function.changes.clone())
+    }
+
+    /// The signature of a crate doesn't say how long it keeps a future, or how many it has at once.
+    /// `nz::unbound` hides from Rust what one borrows, so it is refused here, as Rust would do it.
+    fn check_for_rust(&mut self, i: usize, function: usize, once: bool, stays: bool, state: &State) {
+        let results = self.results_of(state, function);
+        let from_outside = self.lends_from_outside(state, function);
+
+        if from_outside.is_none() && !self.is_lending(state, &results) {
+            if !once {
+                self.together.extend(self.unknown(state, function, &results));
+            }
+
+            return;
+        }
+
+        let owned = self.env_borrows(state, &results).find(|&b| !self.borrowed(b).1).filter(|_| !stays);
+        let changed = self.changed_by(&results, from_outside).filter(|_| !once);
+
+        let (message, at, help) = if let Some(b) = owned {
+            (
+                "Rust can drop this function before its future is done, and that borrows what the function owns".into(),
+                (self.nodes[b].span.clone(), "it is borrowed here".to_string()),
+                "call an `async` function that takes the value and not a `&`, with a `.clone` if Rust calls this more than once",
+            )
+        } else if let Some((name, at)) = changed {
+            (
+                format!("Rust can have several futures of this function at once, and each one changes {name}"),
+                (at, format!("{name} is changed here")),
+                "share the value in an `Atomic` or a `Mutex`",
+            )
+        } else {
+            return;
+        };
+
+        let e = CheckError::new("borrow-conflict", &self.nodes[i].span, message);
+        self.errors.push(CheckError { notes: vec![at], help: Some(help.into()), ..e });
     }
 
     /// A borrow that a function puts in what this parameter leads to, and that wasn't there.
@@ -2056,6 +2102,7 @@ fn uses(act: &Act) -> Vec<usize> {
         Act::StoreAt { from, .. }
         | Act::Use(from)
         | Act::Together(from)
+        | Act::ForRust { function: from, .. }
         | Act::Stored { function: from, .. }
         | Act::Uses(from)
         | Act::Return(from) => {

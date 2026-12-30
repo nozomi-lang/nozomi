@@ -1,0 +1,52 @@
+use Rust.shapes.futures.{first_of_many, in_turn, only_future, two_futures}
+
+let async count (total: &mut usize) : usize =
+  let old = total
+  _ = await Time.sleep (millis 1)
+  total = old + 1
+  total
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+struct Job
+  work: () -> async usize
+
+// The function is dropped here, and its text with it.
+let async gone () =
+  let name = "tulips".upper
+  let work = first_of_many (move fun () -> length name)
+  print (await work)
+
+let async one_of_two (is_long: bool) =
+  let name = "tulips".upper
+  let long = "red tulips".upper
+  let work = only_future (if is_long then move fun () -> length long else move fun () -> length name)
+  print (await work)
+
+// Both read `total` before one of them writes it.
+let async at_once () =
+  let mut total = 0usize
+  print (await two_futures fun () -> count &mut total)
+  let again = fun () -> count &mut total
+  print (await two_futures again)
+  print (await two_futures fun () -> again ())
+  print total
+
+let async of_a_struct () =
+  let mut total = 0usize
+  let mut job = Job { work: fun () -> count &mut total }
+  print (await two_futures job.work)
+
+// The type of this one says that Rust is done with each future before the next call.
+let async in_order () =
+  let mut total = 0usize
+  print (await in_turn fun () -> count &mut total)
+
+let async main () =
+  await gone
+  await one_of_two true
+  await at_once
+  await of_a_struct
+  await in_order

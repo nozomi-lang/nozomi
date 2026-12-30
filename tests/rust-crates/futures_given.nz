@@ -1,0 +1,67 @@
+// A crate gets a function that gives futures, and can keep one after the function is gone. So a
+// future borrows what is outside of the function, has values of its own, or takes a function that is
+// called once along.
+
+use Rust.shapes.futures.{only_future, two_futures, with_name}
+use Rust.std.sync.Arc
+
+let async count (total: &mut usize) : usize =
+  let old = total
+  _ = await Time.sleep (millis 1)
+  total = old + 1
+  total
+
+let async length (text: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async whole (text: String) : usize =
+  _ = await Time.sleep (millis 1)
+  text.len
+
+let async shown (text: &String) : String =
+  _ = await Time.sleep (millis 1)
+  "#{text}!"
+
+let async longer (one: &String) (two: &String) : usize =
+  _ = await Time.sleep (millis 1)
+  print "#{one}, #{two}"
+  one.len + two.len
+
+let async main () =
+  let name = "tulips".upper
+  let outside = only_future fun () -> length name
+  print (await outside)
+  print (await two_futures fun () -> length name)
+
+  let mut total = 0usize
+  let changing = only_future fun () -> count &mut total
+  print (await changing)
+  print total
+
+  let given = name.clone
+  let own = only_future (move fun () -> whole given)
+  print (await own)
+  let copied = name.clone
+  print (await two_futures (move fun () -> whole copied.clone))
+
+  let taken = "a text that is long enough".upper
+  let title = only_future (move fun () -> shown taken)
+  let other = "something else entirely...".upper
+  print (await title)
+  print other
+
+  let last = "red".upper
+  let both = with_name move fun flower ->
+    print "it is called at once"
+    longer flower last
+  print "and awaited later"
+  print (await both)
+
+  // This function is still there when the futures are done.
+  let kept = name.clone
+  let work = move fun () -> length kept
+  print (await two_futures work)
+
+  let stored = Arc.new (move fun () -> length name)
+  print (await (*stored) ())

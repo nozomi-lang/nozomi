@@ -46,9 +46,15 @@ impl<F: Future> Give for F {
 }
 impl<T> Show for Fut<'_, T> { fn debug(&self, out: &mut String) { out.push_str("async") } }
 
-/// The future of a closure that borrows what the closure owns or changes, which Rust has no
-/// way to say. The ownership check has seen that it is done before the closure is gone or is
-/// called again.
+/// The future of a closure that borrows what the closure owns or changes, which Rust has no way to
+/// say of a `Fn` or an `FnMut`. `ownership/flow.rs` has seen that this is safe:
+///
+/// - Our own functions call the closure. The future is done before the closure is gone, and before
+///   the next call if the closure changes something.
+/// - A Rust crate calls it, whose signature says nothing about that. The closure is in a variable
+///   that outlives the future, or goes along with it (`called_once`). If it changes something, the
+///   crate can call it only once. For an `AsyncFn` there is an `async` closure instead of this.
+/// - `Arc.new` and others of Rust's library store it, and only we call it.
 pub fn unbound<'a, T>(f: Fut<'_, T>) -> Fut<'a, T> { unsafe { std::mem::transmute(f) } }
 
 /// A future that has already run up to its `later`.

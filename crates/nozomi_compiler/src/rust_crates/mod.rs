@@ -380,6 +380,17 @@ pub enum Path {
     Set,
 }
 
+impl Path {
+    /// Is it in Rust's own library?
+    pub fn is_of_std(&self) -> bool {
+        match self {
+            Path::Free(path) => path.starts_with("::std::"),
+            Path::Method(RustTy::Named(of, _), ..) => of.starts_with("Rust.std."),
+            _ => false,
+        }
+    }
+}
+
 /// A type parameter of a function, and how text is passed for it.
 #[derive(Debug, Clone)]
 pub struct Generic {
@@ -981,13 +992,17 @@ impl RustTy {
 
         same && xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| x.fits(y, known))
     }
+    /// What Rust does with it, if it is a function.
+    pub fn called(&self) -> Option<Called> {
+        match self {
+            RustTy::Fn(_, _, called) => Some(*called),
+            RustTy::Box(t) | RustTy::Option(t) | RustTy::Ref(_, t) => t.called(),
+            _ => None,
+        }
+    }
     /// Is it a function that Rust can call after the call it is given to?
     pub fn is_kept_function(&self) -> bool {
-        match self {
-            RustTy::Fn(_, _, called) => called.is_kept,
-            RustTy::Box(t) | RustTy::Option(t) => t.is_kept_function(),
-            _ => false,
-        }
+        !matches!(self, RustTy::Ref(..)) && self.called().is_some_and(|c| c.is_kept)
     }
     /// Is it a `dyn Shape` that isn't in a box?
     pub fn is_unboxed(&self) -> bool {

@@ -504,6 +504,12 @@ impl Printer<'_> {
             return self.async_fn(ps, ret, x);
         }
 
+        if let RustTy::Fn(ps, ret, Called { once: true, .. }) = t {
+            if matches!(x.kind, Kind::Closure { .. }) && self.closures.lending.contains(&x.span) {
+                return self.called_once(ps, ret, x);
+            }
+        }
+
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             // Rust can call it often, and it keeps what it has for all of those calls.
@@ -639,6 +645,23 @@ impl Printer<'_> {
 
         put!(self, ".await; {} }}", self.give("r", ret));
         self.inline = inline;
+    }
+
+    /// Rust calls this once, and the future borrows what the function has. So the function goes along
+    /// with its future.
+    fn called_once(&mut self, ps: &[RustTy], ret: &RustTy, x: &Expr) {
+        let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
+        let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
+        put!(self, "{{ let mut f = ");
+        self.expr(x);
+        put!(self, "; move |{}| {{ ", typed.join(", "));
+
+        for (name, t) in names.iter().zip(ps) {
+            put!(self, "let {name} = {}; ", self.handed(name, t));
+        }
+
+        put!(self, "let r = nz::started(async move {{ let mut f = f; let work = f({}); ", names.join(", "));
+        put!(self, "nz::later().await; work.await }}); {} }} }}", self.give("r", ret));
     }
 
     /// The conversion goes around the value's own code. A `let` would end what the value

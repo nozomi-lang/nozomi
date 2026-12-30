@@ -610,6 +610,24 @@ A crate can also wait for a task, as `block_on` of `futures` does. That is for a
 
 A crate that calls `spawn_local` needs a Tokio with one thread, and stops the program.
 
+### Futures of a `fun`
+
+A crate can also ask for a `fun` that gives a future, to try something again for one. It may keep
+that future after the `fun` is gone, or run two of them at once. So `nozomi check` refuses a future
+that borrows what the `fun` owns or changes, if the crate can call the `fun` more than once:
+
+```fsharp
+let async fetch (url: &String) : Result<String, Error> = …
+let async fetch_own (url: String) : Result<String, Error> = …
+
+retry fun () -> fetch url                    // borrows `url`, which stays outside
+retry (move fun () -> fetch url)             // an error: the `fun` owns `url`
+retry (move fun () -> fetch_own url.clone)   // each future has a text of its own
+```
+
+Share what they change in an `Atomic` or a `Mutex`. If the crate asks for an `AsyncFn` or an
+`AsyncFnMut`, none of this is needed: its type says that a future can borrow from the `fun`.
+
 ### Handlers
 
 A crate such as `axum` calls your `async` functions itself, once for each request:
