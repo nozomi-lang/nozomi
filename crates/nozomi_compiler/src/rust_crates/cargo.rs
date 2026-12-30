@@ -127,18 +127,12 @@ impl Package {
         })
     }
 
-    fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
-        let rust = rust()?;
-        let version = &rust.version;
-        let dir = root.join("target/nozomi");
-        let local = crates.iter().any(|c| c.folder.is_some());
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
-        let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
-        let _lock = held.map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
-        let mut package = Package {
+    /// Before anything is known of its crates.
+    fn new(_lock: std::fs::File, dir: PathBuf, about: Vec<(String, String)>) -> Package {
+        Package {
             _lock,
             dir,
-            libraries: Libraries { package: about(text), ..Libraries::default() },
+            libraries: Libraries { package: about, ..Libraries::default() },
             stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
@@ -150,7 +144,18 @@ impl Package {
             wanted: RefCell::default(),
             made: HashMap::new(),
             guessed: HashSet::new(),
-        };
+        }
+    }
+
+    fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
+        let rust = rust()?;
+        let version = &rust.version;
+        let dir = root.join("target/nozomi");
+        let local = crates.iter().any(|c| c.folder.is_some());
+        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
+        let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
+        let _lock = held.map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
+        let mut package = Package::new(_lock, dir, about(text));
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
         let cargo = |locked: &str| {
@@ -324,8 +329,12 @@ impl Package {
     /// Where Cargo put each crate.
     fn read_build(&mut self, text: &str) {
         let mut macros = HashSet::new();
+        // Cargo has them in the order in which the crates were finished, another one each time. The
+        // names of what we keep depend on what is read here.
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines.sort_unstable();
 
-        for line in text.lines() {
+        for line in lines {
             let Some(message) = parse(line) else { continue };
             let list = |key: &str| -> Vec<String> {
                 let items = message.get(key).map(|x| x.items()).unwrap_or_default();
@@ -1193,6 +1202,44 @@ mod tests {
         let manifest = "[package]\nname = \"notes\"\nversion=\"1.2.3\" # \"new\" # \nauthors = [\"Ada\", \"Bob\"]\n\n[rust]\ndescription = \"no\"\n";
         assert_eq!(of(manifest), ["notes", "1.2.3", "", "Ada:Bob"]);
         assert_eq!(of("[rust]\n"), ["", "0.0.0", "", ""]);
+    }
+
+    /// Cargo says of each crate when it is finished, and that is another order each time. If ours
+    /// depended on it, all of the program would be compiled again.
+    #[test]
+    fn the_order_in_which_crates_are_finished_changes_nothing() {
+        let folder = crate::disk::for_test("crates-in-order");
+        let artifact = |name: &str, version: &str| {
+            let file = format!("/target/{name}/{version}/lib{name}.rlib");
+            format!(
+                "{{\"reason\":\"compiler-artifact\",\"package_id\":\"{name}\",\"target\":{{\"kind\":[\"lib\"]}},\
+                 \"profile\":{{\"opt_level\":\"3\"}},\"filenames\":[\"{file}\"],\"fresh\":false}}"
+            )
+        };
+        let script = |name: &str| {
+            let paths = format!("[\"native=/{name}/second\",\"native=/{name}/first\"]");
+            format!("{{\"reason\":\"build-script-executed\",\"package_id\":\"{name}\",\"linked_paths\":{paths}}}")
+        };
+        let read = |lines: &[String]| {
+            let lock = std::fs::File::create(folder.join("lock")).unwrap();
+            let mut package = Package::new(lock, folder.clone(), vec![]);
+            package.ids = ["zip", "ring"].map(|name| (name.to_string(), name.to_string())).into();
+            package.libraries.crates = ["zip", "ring"].map(|name| (name.to_string(), PathBuf::new())).into();
+            package.read_build(&lines.join("\n"));
+            package.libraries
+        };
+        // One of them is there twice, for two sets of features.
+        let mut lines =
+            vec![script("zip"), artifact("zip", "a"), artifact("ring", "a"), artifact("zip", "b"), script("ring")];
+        let expected = read(&lines);
+        assert_eq!((expected.crates.len(), expected.folders.len(), expected.native.len()), (2, 3, 4));
+        // The order that a crate gives its own folders stays.
+        assert!(expected.native.join(" ").contains("-Lnative=/zip/second -Lnative=/zip/first"));
+
+        for _ in 0..lines.len() {
+            lines.rotate_left(1);
+            assert_eq!(format!("{:?}", read(&lines)), format!("{expected:?}"));
+        }
     }
 
     #[test]
