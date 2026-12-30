@@ -1,16 +1,18 @@
-//! `nozomi fix`: makes the edits that need no decision, one at a time, and
-//! takes back one that doesn't solve its problem: errors first, then warnings.
+//! `nozomi fix`: makes the edits that need no decision, and takes back one that
+//! doesn't solve its problem: errors first, then warnings.
 //! Then it formats the file. With the main file of a program, that goes for its
 //! modules too.
 
 use crate::report::build_failed;
+use nozomi_compiler::ast::Span;
 use nozomi_compiler::build::{check, BuildError};
 use nozomi_compiler::check::CheckError;
-use nozomi_compiler::fix::Applies;
+use nozomi_compiler::fix::{Applies, Edit};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::program::{main_file, same_file};
 use nozomi_compiler::report::line_and_column;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -107,7 +109,7 @@ fn modules(path: &str, source: &str) -> Vec<String> {
 /// module without one stays as it is.
 fn fix_file(path: &str, is_main: bool) -> std::io::Result<usize> {
     let source = std::fs::read_to_string(path)?;
-    let (fixed, solved) = fix(path, &source);
+    let (fixed, solved) = fix(path, &source, |text| check(path, text));
 
     for line in &solved {
         println!("fixed {line}");
@@ -130,39 +132,134 @@ fn fix_file(path: &str, is_main: bool) -> std::io::Result<usize> {
 }
 
 /// The text with the fixes made, and a line about each problem they solve.
-fn fix(path: &str, source: &str) -> (String, Vec<String>) {
+///
+/// To check the program after each fix would take long if there are thousands. So all are made at
+/// once, and if one of them doesn't solve its problem, only the first half, until it is found.
+fn fix(path: &str, source: &str, mut check: impl FnMut(&str) -> Checked) -> (String, Vec<String>) {
     let (mut text, mut solved) = (source.to_string(), Vec::new());
-    let mut refused: Vec<(&'static str, String)> = Vec::new();
-    let mut result = check(path, &text);
+    let mut refused = HashSet::new();
+    let mut result = check(&text);
+    let mut most = usize::MAX;
 
     while let Some((all, sources)) = problems(&result) {
-        // The same message can be about another part of the text.
-        let name = |e: &CheckError| (e.code, e.message.clone() + &e.notes.iter().map(|n| &*n.1).collect::<String>());
-        let next = all.iter().find_map(|e| {
-            let edits = e.fix.as_ref().filter(|f| f.applies == Applies::Machine && !refused.contains(&name(e)))?;
-            Some((e, edited(path, &text, sources, &edits.edits)?))
-        });
-        let Some((e, new)) = next else { break };
-        let count = |all: &[CheckError]| all.iter().filter(|o| name(o) == name(e)).count();
-        let after = check(path, &new);
+        let made = make(path, &text, all, sources, &refused, most);
+        let count = made.of.len();
+
+        if count == 0 {
+            break;
+        }
+
+        let after = check(&made.text);
         let left = problems(&after).map(|p| p.0).unwrap_or_default();
         let unread = |all: &[CheckError]| all.iter().filter(|e| e.code == "syntax").count();
         let is_worse = after.is_err() && (result.is_ok() || unread(left) > unread(all));
-        let is_solved = count(left) < count(all) && !is_worse;
+        let (known, still) = (counted(all.iter().map(name)), counted(left.iter().map(name)));
+        let is_gone = |(of, made): (&Name, &usize)| still.get(of).unwrap_or(&0) + made <= known[of];
+        let is_solved = !is_worse && counted(made.of.iter().cloned()).iter().all(is_gone);
 
-        if !is_solved || matches!(after, Err(BuildError::Tool(_))) {
-            refused.push(name(e));
-            continue;
+        if is_solved && !matches!(after, Err(BuildError::Tool(_))) {
+            let level = if result.is_ok() { "warning" } else { "error" };
+            solved.extend(made.solved.iter().map(|(place, what)| format!("{path}:{place}: {level}{what}")));
+            most = most.saturating_mul(2);
+            (text, result) = (made.text, after);
+        } else if count > 1 {
+            most = count / 2;
+        } else {
+            refused.extend(made.of);
         }
-
-        let (_, _, at) = sources.locate(&e.span);
-        let (line, column) = line_and_column(&text, at.start);
-        let level = if result.is_ok() { "warning" } else { "error" };
-        solved.push(format!("{path}:{line}:{column}: {level}[{}]: {}", e.code, e.message));
-        (text, result) = (new, after);
     }
 
     (text, solved)
+}
+
+/// The code and the message, with its notes: the same message can be about another part of the text.
+type Name = (&'static str, String);
+
+fn name(e: &CheckError) -> Name {
+    (e.code, e.message.clone() + &e.notes.iter().map(|n| &*n.1).collect::<String>())
+}
+
+fn counted(names: impl Iterator<Item = Name>) -> HashMap<Name, usize> {
+    let mut counts = HashMap::new();
+    names.for_each(|name| *counts.entry(name).or_default() += 1);
+    counts
+}
+
+/// Several fixes, made at once.
+#[derive(Default)]
+struct Made {
+    text: String,
+    of: Vec<Name>,
+    /// Where each problem was when those before it were solved, and what it was.
+    solved: Vec<(String, String)>,
+}
+
+/// Makes the first fixes that need no decision, as long as each one is after the one before it.
+fn make(path: &str, source: &str, all: &[CheckError], sources: &Sources, refused: &HashSet<Name>, most: usize) -> Made {
+    let mut made = Made::default();
+    // How much of the source is in the new text, and how many lines come before that.
+    let (mut done, mut lines) = (0, 0);
+
+    for e in all {
+        let Some(fix) = e.fix.as_ref().filter(|f| f.applies == Applies::Machine) else { continue };
+        let name = name(e);
+
+        if refused.contains(&name) {
+            continue;
+        }
+
+        let Some(edits) = edits_in(path, sources, &fix.edits) else { continue };
+        let (file, _, at) = sources.locate(&e.span);
+
+        let (line, column) = if made.of.is_empty() {
+            line_and_column(source, at.start)
+        } else {
+            let is_after = Path::new(file) == Path::new(path)
+                && at.start >= done
+                && edits.iter().all(|(span, _)| span.start > done);
+
+            if made.of.len() == most || !is_after {
+                break;
+            }
+
+            let before = &source[done..at.start];
+            let line = made.text.rfind('\n').map_or(0, |i| i + 1);
+            let column = match before.rfind('\n') {
+                Some(i) => before[i + 1..].chars().count(),
+                None => made.text[line..].chars().count() + before.chars().count(),
+            };
+            (lines + before.matches('\n').count() + 1, column + 1)
+        };
+
+        made.solved.push((format!("{line}:{column}"), format!("[{}]: {}", e.code, e.message)));
+        made.of.push(name);
+        let start = made.text.len();
+
+        for (span, new) in edits {
+            made.text += &source[done..span.start];
+            made.text += new;
+            done = span.end;
+        }
+
+        lines += made.text[start..].matches('\n').count();
+    }
+
+    made.text += &source[done..];
+    made
+}
+
+/// The edits in the order of the text, or `None` if one is in another file.
+fn edits_in<'e>(path: &str, sources: &Sources, edits: &'e [Edit]) -> Option<Vec<(Span, &'e str)>> {
+    let mut found = Vec::new();
+
+    for e in edits {
+        let (file, _, at) = sources.locate(&e.span);
+        found.extend((Path::new(file) == Path::new(path)).then_some((at, e.new.as_str())));
+    }
+
+    found.sort_by_key(|(at, _)| at.start);
+    let is_apart = found.windows(2).all(|two| two[0].0.end <= two[1].0.start);
+    (found.len() == edits.len() && !found.is_empty() && is_apart).then_some(found)
 }
 
 type Checked = Result<(Vec<CheckError>, Sources), BuildError>;
@@ -182,23 +279,6 @@ fn errors(e: &BuildError) -> &[CheckError] {
     }
 }
 
-/// `None` if an edit is in another file.
-fn edited(path: &str, text: &str, sources: &Sources, edits: &[nozomi_compiler::fix::Edit]) -> Option<String> {
-    let mut text = text.to_string();
-
-    for e in edits.iter().rev() {
-        let (file, _, at) = sources.locate(&e.span);
-
-        if Path::new(file) != Path::new(path) {
-            return None;
-        }
-
-        text.replace_range(at, &e.new);
-    }
-
-    Some(text)
-}
-
 /// Does Git know of changes in this file? Outside Git, nothing is known.
 fn is_dirty(path: &str) -> bool {
     let path = Path::new(path);
@@ -206,4 +286,52 @@ fn is_dirty(path: &str) -> bool {
     let Some(name) = path.file_name() else { return false };
     let git = Command::new("git").arg("-C").arg(folder).args(["status", "--porcelain", "--"]).arg(name).output();
     git.is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 300 warnings, and the fix for the last one doesn't solve it.
+    #[test]
+    fn many_fixes_need_few_checks() {
+        let lines: String = (0..299).map(|i| format!("  print &name // {i}\n")).collect();
+        let source = format!("let main () =\n  let name = \"ann\"\n{lines}  let mut last = 1i64\n  print last\n");
+        let mut checks = 0;
+        let (fixed, solved) = fix("main.nz", &source, |text| {
+            checks += 1;
+            check("main.nz", if text.contains("mut last") { text } else { &source })
+        });
+        assert_eq!(fixed, source.replace("print &name", "print name"));
+        assert_eq!(solved.len(), 299);
+        assert!(solved[41].starts_with("main.nz:44:9: warning[needless-borrow]: "), "{}", solved[41]);
+        assert!((10..40).contains(&checks), "{checks}");
+    }
+
+    #[test]
+    fn a_place_is_the_one_after_the_fixes_before_it() {
+        let source = "\
+let all (a: &String) (b: &String) (c: bool) (d: &String) = print \"#{a}#{b}#{c}#{d}\"
+
+let main () =
+  let name = \"é\"
+  let is_new = true
+  all &name &name (is_new == true) &name
+  all &name \"é\" is_new &name
+";
+        let (fixed, solved) = fix("main.nz", source, |text| check("main.nz", text));
+        // One at a time, as it was before.
+        let mut text = source.to_string();
+        let mut one_by_one = Vec::new();
+
+        while let Ok((all, sources)) = check("main.nz", &text) {
+            let made = make("main.nz", &text, &all, &sources, &HashSet::new(), 1);
+            let Some((place, what)) = made.solved.into_iter().next() else { break };
+            one_by_one.push(format!("main.nz:{place}: warning{what}"));
+            text = made.text;
+        }
+
+        assert_eq!((&fixed, solved.len()), (&text, 6));
+        assert_eq!(solved, one_by_one);
+    }
 }
