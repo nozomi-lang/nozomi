@@ -17,8 +17,22 @@ let copied (word: &String) =
 
 let good (word: &String) = longest (fun own -> if word.is_empty then own else own)
 
+let by_name (word: &String) =
+  let give = fun (_own: &String) -> word
+  longest give
+
+/// `longest` can get one that changes something now, and the others are the same as before.
+let changing () =
+  let mut count = 0u32
+  let same = fun (own: &String) ->
+    count += 1
+    own
+  print "#{longest same} #{count}"
+
 let main () =
   print (one "a")
   print (inside (Some "a"))
   print (copied "a")
   print (good "a")
+  print (by_name "a")
+  changing

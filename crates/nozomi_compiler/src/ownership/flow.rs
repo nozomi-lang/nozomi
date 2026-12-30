@@ -16,6 +16,7 @@ use std::rc::Rc;
 /// What to do about a borrow that a `fun` keeps for as long as it is there.
 const KEPT_BY_FUN: &str = "a `fun` that can also give a borrow of something else, or that keeps one, needs this as \
                            long as it is used itself: write a function that gets both";
+const GIVES_LONGER: &str = "this `fun` is called with borrows that end early, so it can't give a longer one";
 
 /// Borrows, by the step that makes them.
 type Borrows = BTreeSet<usize>;
@@ -2136,12 +2137,16 @@ impl<'a> Flow<'a> {
             of.is_brief && of.result_of.is_none()
         };
 
-        if let Act::Give { to, param, from, .. } = &self.nodes[i].act {
+        if let Act::Give { to, param, from, is_brief: is_passed_on } = &self.nodes[i].act {
             let is_kept = |l: &usize| self.closures.get(l) == Some(&true);
             let brief = self.all_from(state, from).into_iter().find(is_brief);
 
             if let Some(b) = brief.filter(|_| self.holders(state, *to, *param).iter().any(is_kept)) {
                 return self.too_brief(b, i, "this `fun` keeps what it is called with, and that ends too early here");
+            }
+
+            if let Some(b) = brief.filter(|_| *is_passed_on).and_then(|_| self.gives_longer(state, *to)) {
+                return self.too_brief(b, i, GIVES_LONGER);
             }
         }
 
@@ -2163,8 +2168,7 @@ impl<'a> Flow<'a> {
                         continue;
                     }
 
-                    let text = "this `fun` is called with borrows that end early, so it can't give a longer one";
-                    return self.too_brief(b, i, text);
+                    return self.too_brief(b, i, GIVES_LONGER);
                 }
             } else if into.given.is_none() && into.result_of.is_none() {
                 let is_older = |b: &&usize| is_brief(b) && local < self.borrowed(**b).0.local;
@@ -2176,6 +2180,29 @@ impl<'a> Flow<'a> {
         }
 
         self.lending.extend(futures);
+    }
+    /// A borrow that this function gives, and that comes from outside of it. What it gives itself, not
+    /// what the functions do that it calls.
+    fn gives_longer(&self, state: &State, function: usize) -> Option<usize> {
+        let (mut work, mut seen) = (state.held(function).clone(), Borrows::new());
+
+        while let Some(b) = work.pop_first() {
+            let of = self.borrowed(b).0.local;
+            let local = &self.locals[of];
+
+            if let (Some(first), Some(closure)) = (local.result_of, &local.closure) {
+                let longer = state.held(of).iter().copied().find(|&b| self.borrowed(b).0.local < first);
+
+                if longer.is_some() && !closure.gives_future {
+                    return longer;
+                }
+            } else if matches!(local.ty.strip(), Ty::Fn(..)) && !self.nodes[b].is_capture && seen.insert(b) {
+                // `with_own f` can get `&f`, or `&mut &f`.
+                work.extend(state.held(of));
+            }
+        }
+
+        None
     }
     /// A closure can't lend what it owns or changes, which `borrow` is a borrow of: it can be gone,
     /// or be called again, while that is still in use.

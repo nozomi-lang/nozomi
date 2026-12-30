@@ -1,3 +1,4 @@
 10: error[borrow-outlives-value]: this `fun` is called with borrows that end early, so it can't give a longer one
 12: error[borrow-outlives-value]: this `fun` is called with borrows that end early, so it can't give a longer one
 16: error[borrow-outlives-value]: this `fun` is called with borrows that end early, so it can't give a longer one
+22: error[borrow-outlives-value]: this `fun` is called with borrows that end early, so it can't give a longer one

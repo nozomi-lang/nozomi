@@ -36,8 +36,21 @@ let found (all: &Vector<Person>) : &Person =
   print "#{(deep ()).is_some} #{last.name}"
   by_start "Bo" |> .unwrap_or &all[0]
 
+let years (pick: &Person -> &Person) : u32 =
+  let own = person "Own" 50
+  (pick own).age
+
+/// `same` gives back only its parameter, though `first` gives something else.
+let passed_on (all: &Vector<Person>) =
+  let first = fun (p: &Person) -> if p.age > 0 then &all[0] else &all[1]
+  let same = fun (p: &Person) ->
+    print (first p).name
+    p
+  print (years same)
+
 let main () =
   let all = [person "Ada" 36, person "Bob" 40]
   print "#{(ages all).name} #{(followed all).name}"
   older (person "Cy" 50) all
   print (found all).name
+  passed_on all
