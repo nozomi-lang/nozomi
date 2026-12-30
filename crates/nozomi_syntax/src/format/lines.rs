@@ -1,6 +1,8 @@
 //! Where lines break and how far they are indented.
 
+use super::view::View;
 use super::*;
+use std::collections::HashMap;
 
 /// The layout pass: a block is two spaces deeper than the line that opened it.
 /// A line that continues the one above moves with it, and
@@ -8,6 +10,7 @@ use super::*;
 pub(super) fn indentation(source: &str) -> String {
     let lexed = lex(source);
     let layouted = layout(&lexed);
+    let ifs = ifs(source);
 
     // The new column of every line that starts with a token.
     let mut columns: Vec<Option<u32>> = vec![None; lexed.lines.len()];
@@ -29,7 +32,8 @@ pub(super) fn indentation(source: &str) -> String {
             EventKind::Indent => {
                 // A header may take several lines (as in `while a &&`), and
                 // its body goes under the first. A closure's body goes under
-                // the line the closure starts on.
+                // the line the closure starts on, and the one of an `if`
+                // under the line with the `if`.
                 let own_line = |t: u32| lexed.tokens[t as usize].line as usize - 1;
                 let after_closure = last_token.is_some_and(|t: u32| {
                     matches!(
@@ -38,10 +42,16 @@ pub(super) fn indentation(source: &str) -> String {
                     )
                 });
 
-                let opener = match head {
+                let if_line = last_token.and_then(|t| {
+                    let start = ifs.get(&lexed.tokens[t as usize].range.start)?;
+                    let at = lexed.tokens.binary_search_by_key(start, |t| t.range.start).ok()?;
+                    Some(own_line(at as u32))
+                });
+
+                let opener = if_line.or(match head {
                     Some(h) if !after_closure && is_header(&lexed.tokens[h as usize], source) => Some(own_line(h)),
                     _ => last_line,
-                };
+                });
 
                 blocks.push(opener.and_then(|l: usize| columns[l]).map_or(2, |column| column + 2));
                 boundary = true;
@@ -128,6 +138,20 @@ pub(super) fn indentation(source: &str) -> String {
     }
 
     out
+}
+
+/// Where each `then` is, and the `if` it belongs to.
+fn ifs(source: &str) -> HashMap<usize, usize> {
+    let view = View::new(source);
+    let start = |id: u32| view.node(id).range.start;
+
+    view.all(NodeKind::IfStmt)
+        .filter_map(|id| {
+            let kids = view.kids(id);
+            let then = kids.iter().find(|&&c| view.token(c) == "then")?;
+            Some((start(*then), start(kids[0])))
+        })
+        .collect()
 }
 
 /// The indentation that the lines of a text share, without its first line.

@@ -624,6 +624,21 @@ while a &&
     assert_eq!(format(source), source);
 }
 
+/// The block after `then` is two spaces deeper than the line with its `if`.
+#[test]
+fn a_long_condition_does_not_move_the_block() {
+    for source in [
+        "if a &&\n    b then\n  print 1\n  print 2\nelse\n  print 3\n",
+        "if a.any (fun x -> x\n    .abs > 5) then\n  print 1\n  print 2\n",
+        "if a then\n  1\nelse if b\n    || c then\n  print 2\n  print 3\n",
+        "let main () =\n  let y = if a &&\n      b then\n    1\n  else\n    2\n",
+        "if a (if b &&\n    c then 1 else 2) then\n  print 1\n  print 2\n",
+        "if a\n    && b\nthen\n  print 1\n  print 2\n",
+    ] {
+        assert_eq!(format(source), source);
+    }
+}
+
 /// A binary operator gets one space on both sides, and an
 /// assignment operator too: touching and mis-spelled operators are
 /// rewritten, and the run of spaces before a trailing comment keeps its
