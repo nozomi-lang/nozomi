@@ -256,6 +256,8 @@ struct Flow<'a> {
     /// Straight-line basic blocks of CFG nodes, and which block each node belongs to.
     blocks: Vec<Vec<usize>>,
     block_of: Vec<usize>,
+    /// The blocks that can be reached, each after all that lead to it, except for the ends of loops.
+    order: Vec<usize>,
     /// Precomputed summaries to skip O(N) scans when a local is never borrowed or dropped.
     has_any_borrow: Vec<bool>,
     has_mut_borrow: Vec<bool>,
@@ -361,6 +363,7 @@ impl<'a> Flow<'a> {
             is_short: *is_short,
             outside,
             before,
+            order: in_order(nodes, &blocks, &block_of),
             blocks,
             block_of,
             has_any_borrow,
@@ -572,9 +575,13 @@ impl<'a> Flow<'a> {
         let mut states: Vec<Option<State>> = vec![None; self.blocks.len()];
         let entry = self.block_of[0];
         states[entry] = Some(State::default());
-        let mut work = vec![entry];
+        // The first of them in `order`, so that all ways to a block are known before it is looked at.
+        let mut place = vec![0; self.blocks.len()];
+        self.order.iter().enumerate().for_each(|(at, &b)| place[b] = at);
+        let mut work = BTreeSet::from([place[entry]]);
 
-        while let Some(b) = work.pop() {
+        while let Some(at) = work.pop_first() {
+            let b = self.order[at];
             let mut state = states[b].clone().expect("only reached blocks are in `work`");
             #[cfg(test)]
             STATES_WORK.set(STATES_WORK.get() + state.holds.len() + 1);
@@ -597,7 +604,7 @@ impl<'a> Flow<'a> {
                 };
 
                 if is_new {
-                    work.push(to_b);
+                    work.insert(place[to_b]);
                 }
             }
         }
@@ -640,12 +647,12 @@ impl<'a> Flow<'a> {
             Act::Load { to, place } => {
                 let held = self.borrows_in(state, place, 0);
                 self.record_sources(state, *to, &held);
-                add(&mut state.holds, *to, held);
+                self.give(&mut state.holds, *to, &held);
 
                 if self.graph.has_mixed {
                     let dropped = self.dropped_in(state, place, 0);
                     self.record_sources(state, *to, &dropped);
-                    add(&mut state.dropped, *to, dropped);
+                    self.give(&mut state.dropped, *to, &dropped);
                 }
             }
             Act::Hold { to, from } => {
@@ -655,13 +662,14 @@ impl<'a> Flow<'a> {
                 if self.graph.has_mixed {
                     let dropped = Rc::new(self.dropped_from(state, from));
                     self.record_sources(state, *to, &dropped);
-                    state.dropped.insert(*to, dropped);
+                    self.set(&mut state.dropped, *to, dropped);
                 }
 
-                state.holds.insert(*to, held);
+                self.set(&mut state.holds, *to, held);
             }
             Act::Uses(local) => {
-                state.dropped.insert(*local, Rc::new(state.held(*local).clone()));
+                let held = state.holds.get(local).cloned().unwrap_or_default();
+                self.set(&mut state.dropped, *local, held);
             }
             Act::Store { into, mutable, behind, from } => {
                 let (held, dropped) = (self.all_from(state, from), self.dropped_from(state, from));
@@ -720,6 +728,10 @@ impl<'a> Flow<'a> {
                     if held.iter().any(|&b| is_gone(self.borrowed(b).0)) {
                         Rc::make_mut(held).retain(|&b| !is_gone(self.borrowed(b).0));
                     }
+
+                    if held.is_empty() && !self.is_noted(holder) {
+                        map.remove(&holder);
+                    }
                 }
             }
         }
@@ -746,13 +758,13 @@ impl<'a> Flow<'a> {
     fn add_to(&self, state: &mut State, local: usize, held: &Borrows, dropped: &Borrows) {
         // `lexer.tokens.push lexer.text`: the tokens don't get the `&mut` of themselves.
         let is_itself = |&&b: &&usize| matches!(self.borrowed(b), (p, true) if *p == Place { local, path: vec![] });
-        let filtered: Vec<usize> = held.iter().filter(|b| !is_itself(b)).copied().collect();
+        let filtered: Borrows = held.iter().filter(|b| !is_itself(b)).copied().collect();
 
         for &b in &filtered {
             state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
         }
 
-        add(&mut state.holds, local, filtered);
+        self.give(&mut state.holds, local, &filtered);
 
         if self.graph.has_mixed {
             let dropped = if self.locals[local].drop_uses == Uses::All { held } else { dropped };
@@ -761,9 +773,30 @@ impl<'a> Flow<'a> {
                 state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
             }
 
-            add(&mut state.dropped, local, dropped.iter().copied());
+            self.give(&mut state.dropped, local, dropped);
         }
     }
+
+    /// Is it known of this variable that it holds nothing? All others aren't in the lists then: a
+    /// state is copied for every way through the code, and a long function has many variables.
+    fn is_noted(&self, local: usize) -> bool {
+        !self.locals[local].leads_to.is_empty()
+    }
+    /// What a variable holds from now on.
+    fn set(&self, all: &mut Held, local: usize, held: Rc<Borrows>) {
+        if held.is_empty() && !self.is_noted(local) {
+            all.remove(&local);
+        } else {
+            all.insert(local, held);
+        }
+    }
+    /// What it holds besides.
+    fn give(&self, all: &mut Held, local: usize, more: &Borrows) {
+        if !more.is_empty() || self.is_noted(local) {
+            add(all, local, more.iter().copied());
+        }
+    }
+
     /// Those borrows of these that a `drop` in the values uses.
     fn dropped_from(&self, state: &State, from: &[From]) -> Borrows {
         if !self.graph.has_mixed {
@@ -1732,7 +1765,9 @@ impl<'a> Flow<'a> {
     /// a borrow can't hold it for a while either.
     fn check_unwound(&mut self, state: &State) {
         for user in self.drop_locals.clone() {
-            if !state.holds.contains_key(&user) || self.outside.contains(&user) || self.is_moved(user, state) {
+            let is_there = state.holds.contains_key(&user) || state.dropped.contains_key(&user);
+
+            if !is_there || self.outside.contains(&user) || self.is_moved(user, state) {
                 continue;
             }
 
@@ -2144,6 +2179,37 @@ impl<'a> Flow<'a> {
     }
 }
 
+/// See `Flow::order`.
+fn in_order(nodes: &[Node], blocks: &[Vec<usize>], block_of: &[usize]) -> Vec<usize> {
+    let next = |b: usize| blocks[b].last().map_or(&[][..], |&tail| &nodes[tail].next);
+    let mut order = Vec::new();
+    let mut seen = vec![false; blocks.len()];
+    let mut work = Vec::new();
+
+    if let Some(&entry) = block_of.first() {
+        seen[entry] = true;
+        work.push((entry, next(entry).iter()));
+    }
+
+    // A block is done after all that can follow it. So the last one that is done is the first.
+    while let Some((b, left)) = work.last_mut() {
+        match left.next().map(|&to| block_of[to]) {
+            Some(to) if !seen[to] => {
+                seen[to] = true;
+                work.push((to, next(to).iter()));
+            }
+            Some(_) => {}
+            None => {
+                order.push(*b);
+                work.pop();
+            }
+        }
+    }
+
+    order.reverse();
+    order
+}
+
 /// Gives a variable more borrows. Were any of them new?
 fn add(all: &mut Held, local: usize, more: impl IntoIterator<Item = usize>) -> bool {
     let held = all.entry(local).or_default();
@@ -2306,6 +2372,28 @@ mod tests {
         FORGET_WORK.set(0);
         crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("many live borrows should check"));
         (STATES_WORK.get(), FORGET_WORK.get())
+    }
+
+    /// The code after an `if` is looked at once, and not again for each way that leads there. What
+    /// the branches before it borrowed is still known then, so twice as many are four times the work.
+    #[test]
+    fn the_code_after_a_branch_is_looked_at_once() {
+        let work_for = |n: usize| {
+            let branch = "  if true then
+    let mut pool = Pool.new
+    _ = pool.add \"a\"
+    let kept: Vector<&String> = pool.iter.collect
+    print \"#{kept:?}\"
+    _ = pool.add \"b\"
+";
+            STATES_WORK.set(0);
+            let source = format!("use Nozomi.Pool\n\nlet main () =\n{}", branch.repeat(n));
+            crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("many branches should check"));
+            STATES_WORK.get()
+        };
+        let (small, large) = (work_for(40), work_for(80));
+        assert!(small > 0, "the work isn't counted on this thread");
+        assert!(large <= small * 9 / 2, "N=40 took {small}, N=80 took {large}");
     }
 
     #[test]
