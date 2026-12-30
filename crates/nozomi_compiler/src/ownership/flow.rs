@@ -31,7 +31,7 @@ struct State {
     /// Those of them that a `drop` in it uses. Only known if `Graph::has_mixed`.
     dropped: Held,
     /// Reverse index: borrowed local -> holder locals that may hold a borrow of it.
-    by_source: BTreeMap<usize, BTreeSet<usize>>,
+    by_source: BTreeMap<usize, Rc<BTreeSet<usize>>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -123,7 +123,8 @@ pub fn lending_stored(graph: &Graph) -> Vec<Ty> {
 
 /// Every `x.clone` that is the last use of `x`.
 pub fn needless_clones(graph: &Graph) -> Vec<CheckError> {
-    graph.bodies.iter().flat_map(|body| Flow::new(graph, body).needless_clones()).collect()
+    let has_clones = |body: &&Body| body.nodes.iter().any(|n| n.clone_until.is_some());
+    graph.bodies.iter().filter(has_clones).flat_map(|body| Flow::new(graph, body).needless_clones()).collect()
 }
 
 /// Which of the borrows that a function gets it returns, and which it keeps.
@@ -271,8 +272,11 @@ struct Flow<'a> {
     has_mut_borrow: Vec<bool>,
     has_brief: bool,
     has_given: bool,
+    /// The variables that nobody asks about once nothing uses them any more, if the body is long. See
+    /// `forget`.
+    is_plain: Vec<bool>,
     drop_locals: Vec<usize>,
-    /// The variables whose borrows are used after each step.
+    /// The variables whose borrows are used after each step. See `find_uses`.
     used_after: Vec<BitSet>,
     /// The variables whose `drop` still runs after each step.
     dropped_after: Vec<BitSet>,
@@ -360,11 +364,11 @@ impl<'a> Flow<'a> {
         let has_brief = locals.iter().any(|l| l.is_brief);
         let has_given = locals.iter().any(|l| l.given.is_some());
         let drop_locals = (0..locals.len()).filter(|&l| locals[l].has_drop).collect();
-        let used_after = vec![BitSet::default(); nodes.len()];
-        let dropped_after = used_after.clone();
         let outside = captures.iter().map(|c| c.place.local).filter(|&l| locals[l].holds).collect();
+        // In a short body it isn't worth it, and most closures have one.
+        let is_plain = if blocks.len() < 16 { Vec::new() } else { plain(graph, nodes, &has_any_borrow) };
         let (closures, brief, lending, together, errors, reported, clashing) = Default::default();
-        Flow {
+        let mut flow = Flow {
             graph,
             locals,
             nodes,
@@ -380,9 +384,10 @@ impl<'a> Flow<'a> {
             has_mut_borrow,
             has_brief,
             has_given,
+            is_plain,
             drop_locals,
-            used_after,
-            dropped_after,
+            used_after: Vec::new(),
+            dropped_after: Vec::new(),
             closures,
             brief,
             looked_at: BTreeSet::new(),
@@ -393,7 +398,13 @@ impl<'a> Flow<'a> {
             errors,
             reported,
             clashing,
+        };
+
+        if !flow.is_plain.is_empty() {
+            flow.find_uses();
         }
+
+        flow
     }
 
     fn for_each_state(&self, states: &BlockStates, mut f: impl FnMut(usize, &State)) {
@@ -475,10 +486,6 @@ impl<'a> Flow<'a> {
     }
 
     fn needless_clones(mut self) -> Vec<CheckError> {
-        if self.nodes.iter().all(|n| n.clone_until.is_none()) {
-            return Vec::new();
-        }
-
         self.find_uses();
         let states = self.states();
         let mut found = Vec::new();
@@ -538,6 +545,10 @@ impl<'a> Flow<'a> {
     // ------------------------------------------------------------- facts
 
     fn find_uses(&mut self) {
+        if !self.used_after.is_empty() {
+            return;
+        }
+
         self.used_after = self.after(|act| {
             let uses = uses(act).into_iter();
             uses.filter(|&l| self.locals[l].holds).collect()
@@ -605,6 +616,7 @@ impl<'a> Flow<'a> {
 
             let tail = *self.blocks[b].last().unwrap();
             let next = &self.nodes[tail].next;
+            self.forget(tail, &mut state);
 
             for (n, &to) in next.iter().enumerate() {
                 let to_b = self.block_of[to];
@@ -623,6 +635,38 @@ impl<'a> Flow<'a> {
         }
 
         BlockStates(states)
+    }
+
+    /// What a step of an expression had, and nothing uses after this one, is as good as gone. A long
+    /// function has many of these, and each block would get those of all before it.
+    fn forget(&self, step: usize, state: &mut State) {
+        if self.has_brief || self.is_plain.is_empty() {
+            return;
+        }
+
+        // What a closure is called with counts for as long as anything has it.
+        let is_given = |b: &usize| self.locals[self.borrowed(*b).0.local].given.is_some();
+        let is_gone = |local: usize, held: &Borrows| {
+            self.is_plain[local]
+                && !self.used_after[step].contains(local)
+                && !(self.has_given && held.iter().any(is_given))
+        };
+        let gone: Vec<usize> = state.holds.iter().filter(|(l, held)| is_gone(**l, held)).map(|(&l, _)| l).collect();
+
+        for local in gone {
+            let held = state.holds.remove(&local).unwrap_or_default();
+            state.dropped.remove(&local);
+
+            for &b in held.iter() {
+                let of = self.borrowed(b).0.local;
+                let Some(holders) = state.by_source.get_mut(&of).filter(|by| by.contains(&local)) else { continue };
+                Rc::make_mut(holders).remove(&local);
+
+                if holders.is_empty() {
+                    state.by_source.remove(&of);
+                }
+            }
+        }
     }
 
     fn step(&self, i: usize, state: &mut State) {
@@ -724,7 +768,7 @@ impl<'a> Flow<'a> {
     fn record_sources(&self, state: &mut State, holder: usize, borrows: &Borrows) {
         for &b in borrows {
             let src = self.borrowed(b).0.local;
-            state.by_source.entry(src).or_default().insert(holder);
+            state.has_borrow_of(src, holder);
         }
     }
 
@@ -735,7 +779,7 @@ impl<'a> Flow<'a> {
         #[cfg(test)]
         FORGET_WORK.set(FORGET_WORK.get() + holders.len());
 
-        for holder in holders {
+        for &holder in holders.iter() {
             for map in [&mut state.holds, &mut state.dropped] {
                 if let Some(held) = map.get_mut(&holder) {
                     if held.iter().any(|&b| is_gone(self.borrowed(b).0)) {
@@ -774,7 +818,7 @@ impl<'a> Flow<'a> {
         let filtered: Borrows = held.iter().filter(|b| !is_itself(b)).copied().collect();
 
         for &b in &filtered {
-            state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
+            state.has_borrow_of(self.borrowed(b).0.local, local);
         }
 
         self.give(&mut state.holds, local, &filtered);
@@ -783,7 +827,7 @@ impl<'a> Flow<'a> {
             let dropped = if self.locals[local].drop_uses == Uses::All { held } else { dropped };
 
             for &b in dropped {
-                state.by_source.entry(self.borrowed(b).0.local).or_default().insert(local);
+                state.has_borrow_of(self.borrowed(b).0.local, local);
             }
 
             self.give(&mut state.dropped, local, dropped);
@@ -2346,6 +2390,42 @@ impl<'a> Flow<'a> {
     }
 }
 
+/// See `Flow::is_plain`: a step of an expression without a `drop`, that has nothing to do with a
+/// closure and that nothing borrows.
+fn plain(graph: &Graph, nodes: &[Node], is_borrowed: &[bool]) -> Vec<bool> {
+    let is_plain = |(l, local): (usize, &Local)| {
+        let is_of_closure = local.given.is_some()
+            || local.result_of.is_some()
+            || local.closure.is_some()
+            || local.is_brief
+            || local.is_env
+            || !local.leads_to.is_empty();
+        let has_end = local.has_drop || local.has_end;
+        local.holds && local.name.is_none() && !is_of_closure && !has_end && !is_borrowed[l]
+    };
+    let mut all: Vec<bool> = graph.locals.iter().enumerate().map(is_plain).collect();
+    let captured = graph.bodies.iter().flat_map(|b| &b.captures).map(|c| c.place.local);
+    captured.chain(graph.origins.iter().map(|o| o.0)).for_each(|l| all[l] = false);
+
+    for local in &graph.locals {
+        let given = local.given.iter().flat_map(|g| g.origins.iter().map(|o| o.0).chain(g.result));
+        given.chain(local.leads_to.iter().map(|o| o.0)).for_each(|l| all[l] = false);
+    }
+
+    // `uses` doesn't name these.
+    for node in nodes {
+        let (Act::Hold { from, .. } | Act::Store { from, .. } | Act::Give { from, .. }) = &node.act else { continue };
+
+        for f in from {
+            if let From::Argument { function, .. } = f {
+                all[*function] = false;
+            }
+        }
+    }
+
+    all
+}
+
 /// See `Flow::order`.
 fn in_order(nodes: &[Node], blocks: &[Vec<usize>], block_of: &[usize]) -> Vec<usize> {
     let next = |b: usize| blocks[b].last().map_or(&[][..], |&tail| &nodes[tail].next);
@@ -2396,6 +2476,13 @@ impl State {
         static NONE: Borrows = Borrows::new();
         self.holds.get(&local).map_or(&NONE, |held| held)
     }
+    fn has_borrow_of(&mut self, source: usize, holder: usize) {
+        let holders = self.by_source.entry(source).or_default();
+
+        if !holders.contains(&holder) {
+            Rc::make_mut(holders).insert(holder);
+        }
+    }
     /// Add what is known on another way here. Was anything new?
     fn join(&mut self, other: &State) -> bool {
         let known = self.moved.len();
@@ -2411,7 +2498,11 @@ impl State {
 
         if is_new {
             for (&src, holders) in &other.by_source {
-                self.by_source.entry(src).or_default().extend(holders);
+                let own = self.by_source.entry(src).or_insert_with(|| holders.clone());
+
+                if !Rc::ptr_eq(own, holders) && !holders.is_subset(own) {
+                    Rc::make_mut(own).extend(&**holders);
+                }
             }
         }
 
@@ -2543,7 +2634,7 @@ mod tests {
     }
 
     /// The code after an `if` is looked at once, and not again for each way that leads there. What
-    /// the branches before it borrowed is still known then, so twice as many are four times the work.
+    /// the closures before it had is still known then, so twice as many are four times the work.
     #[test]
     fn the_code_after_a_branch_is_looked_at_once() {
         let work_for = |n: usize| {
@@ -2562,6 +2653,26 @@ mod tests {
         let (small, large) = (work_for(40), work_for(80));
         assert!(small > 0, "the work isn't counted on this thread");
         assert!(large <= small * 9 / 2, "N=40 took {small}, N=80 took {large}");
+    }
+
+    /// What the steps of an expression had is forgotten when nothing uses it any more.
+    #[test]
+    fn many_temporaries_scale_linearly() {
+        let work_for = |n: usize| {
+            let branch = "  if true then
+    let mut rows = [[\"a\"], [\"b\"]]
+    let lent = rows.flat_map fun row -> row
+    print \"#{lent:?}\"
+    rows.clear
+";
+            STATES_WORK.set(0);
+            let source = format!("let main () =\n{}", branch.repeat(n));
+            crate::build::to_rust("main.nz", &source).unwrap_or_else(|_| panic!("many temporaries should check"));
+            STATES_WORK.get()
+        };
+        let (small, large) = (work_for(40), work_for(80));
+        assert!(small > 0, "the work isn't counted on this thread");
+        assert!(large <= small * 5 / 2, "N=40 took {small}, N=80 took {large}");
     }
 
     #[test]
