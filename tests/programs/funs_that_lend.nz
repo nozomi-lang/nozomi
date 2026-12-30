@@ -148,6 +148,14 @@ let from_outside () =
   people.push (person "di" 70)
   print "#{found.is_some} #{people.len}"
 
+let of_another () =
+  let zed = person "zed" 1
+  let always = fun (_: &Person) -> &zed
+  let around = fun (a: &Person) ->
+    let old = fun (b: &Person) -> if b.age > 40 then always b else a
+    print "#{(old a).name} #{(old (person "di" 70)).name}"
+  around (person "ada" 36)
+
 let main () =
   let people = [person "ada" 36, person "bob" 40]
   let mut names = Map.new
@@ -159,3 +167,4 @@ let main () =
   given people names
   in_others people
   from_outside
+  of_another

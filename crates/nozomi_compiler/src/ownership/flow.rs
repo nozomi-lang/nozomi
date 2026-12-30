@@ -42,20 +42,24 @@ enum Use {
 /// are called with.
 pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
     let (mut errors, mut closures) = (Vec::new(), Closures::default());
+    let mut known = BTreeMap::new();
 
     for mut flow in flows(graph) {
         flow.find_errors();
         errors.append(&mut flow.errors);
         closures.lending.extend(flow.lending);
 
-        for (holder, is_kept) in flow.closures {
-            let of = graph.locals[holder].given.as_ref().expect("a closure's parameter");
+        known = flow.closures;
+    }
 
-            if is_kept {
-                closures.kept.insert(of.name.clone());
-            } else {
-                closures.returned.insert(of.name.clone(), of.how == How::Change);
-            }
+    // The flow of the whole function comes last. The others don't know what is around a closure.
+    for (holder, is_kept) in known {
+        let of = graph.locals[holder].given.as_ref().expect("a closure's parameter");
+
+        if is_kept {
+            closures.kept.insert(of.name.clone());
+        } else {
+            closures.returned.insert(of.name.clone(), of.how == How::Change);
         }
     }
 
