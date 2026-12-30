@@ -1,0 +1,185 @@
+/// A `match move` that takes a value out of its box and makes one of the same kind puts it into
+/// that box again. Nobody sees that, whatever else the arm does.
+enum Expr
+  | Num i64
+  | Name String
+  | Add Expr Expr
+  | Neg Expr
+
+/// Its fields are in one box.
+struct Node
+  key: u32
+  text: String
+  left: Node?
+  right: Node?
+
+enum List<T>
+  | End
+  | Item T List<T>
+
+/// It borrows its texts.
+enum Words
+  | None
+  | Word &str Words
+
+let show (e: &Expr) : String =
+  match e with
+    | .Num n -> "#{n}"
+    | .Name s -> s.clone
+    | .Add a b -> "(#{show a} + #{show b})"
+    | .Neg a -> "-#{show a}"
+
+let sample () : Expr = .Add (.Add (.Num 1) (.Name "x")) (.Neg (.Num 3))
+
+/// Both branches make the same variant.
+let swap (e: Expr) (all: bool) : Expr =
+  match move e with
+    | .Add a b -> if all then .Add (swap b true) (swap a true) else .Add b a
+    | .Neg a -> .Neg (swap a all)
+    | e -> e
+
+/// Only one of the new values can have the box.
+let more (e: Expr) : Expr =
+  match move e with
+    | .Add a b -> .Add (.Add a (.Num 1)) (.Add b (.Num 2))
+    | .Neg a -> .Neg (.Neg (more a))
+    | e -> e
+
+/// Two boxes for two new values.
+let turn (e: Expr) : Expr =
+  match move e with
+    | .Add (.Add a b) c -> .Add a (.Add b c)
+    | e -> e
+
+/// `try` between the two.
+let checked (e: Expr) (most: i64) : Result<Expr, String> =
+  match move e with
+    | .Add a b -> Ok (.Add (try checked a most) (try checked b most))
+    | .Neg a -> Ok (.Neg (try checked a most))
+    | .Num n -> if n > most then Err "#{n} is too large" else Ok (.Num (n + 1))
+    | e -> Ok e
+
+/// One way leaves before there is a new value.
+let early (e: Expr) (leaves: bool) : Expr =
+  match move e with
+    | .Add a b ->
+      if leaves then return .Neg b
+      .Add b a
+    | e -> e
+
+/// A guard looks at the value before it is taken apart.
+let guarded (e: Expr) : Expr =
+  match move e with
+    | .Add a b when (show a).len > 3 -> .Add b a
+    | .Add a b when (show b).len > 90 -> .Add (.Num 0) a
+    | .Add _ b -> .Add (.Num 9) b
+    | e -> e
+
+/// A part is borrowed when the new value is made.
+let lent (e: Expr) : Expr =
+  match move e with
+    | .Add a b ->
+      let first = &a
+      let other = lent b
+      .Add (.Name (show first)) other
+    | e -> e
+
+/// The arm makes several, one after another.
+let in_a_loop (e: Expr) (n: u32) : Vector<Expr> =
+  match move e with
+    | .Neg a ->
+      let mut all = []
+      for i in 0..n
+        all.push (Expr.Neg (.Num (i64.from i)))
+      all.push (.Neg a)
+      all
+    | e -> [e]
+
+let in_a_function (e: Expr) : Vector<Expr> =
+  match move e with
+    | .Neg _ ->
+      let make = fun n -> Expr.Neg (.Num n)
+      [make 1, make 2]
+    | e -> [e]
+
+let insert (tree: Node?) (key: u32) (text: String) : Node? =
+  match move tree with
+    | None -> Some (Node { key, text, left: None, right: None })
+    | Some (Node { key: k, text: t, left, right }) ->
+      if key < k then
+        Some (Node { key: k, text: t, left: insert left key text, right })
+      else
+        Some (Node { key: k, text: t, left, right: insert right key text })
+
+let keys (tree: &Node?) : String =
+  match tree with
+    | None -> ""
+    | Some n -> "#{keys n.left}#{n.key}#{n.text} #{keys n.right}"
+
+/// It takes a node apart without a `match`.
+let rename (node: Node) (text: String) : Node =
+  let Node { key, left, right, .. } = move node
+  Node { key: key + 1, text, left, right }
+
+/// Its last call is a loop.
+let reverse<T> (list: List<T>) (done: List<T>) : List<T> =
+  match move list with
+    | .End -> done
+    | .Item x rest -> reverse rest (.Item x done)
+
+let texts (list: &List<String>) : String =
+  match list with
+    | .End -> "."
+    | .Item x rest -> "#{x} #{texts rest}"
+
+/// The new value borrows for longer than the old one.
+let longer (words: Words) (word: &str) : Words =
+  match move words with
+    | .None -> .None
+    | .Word _ rest -> .Word word (longer rest word)
+
+let count (words: &Words) : usize =
+  match words with
+    | .None -> 0
+    | .Word w rest -> w.len + count rest
+
+let main () =
+  print (show (swap sample true))
+  print (show (swap sample false))
+  print (show (more sample))
+  print (show (more (more (.Neg (.Num 1)))))
+  print (show (turn sample))
+
+  for most in [5, 2]
+    match checked sample most with
+      | Ok e -> print (show e)
+      | Err e -> print e
+
+  print (show (early sample true))
+  print (show (early sample false))
+  print (show (guarded sample))
+  print (show (guarded (.Add (.Num 1) (.Num 2))))
+  print (show (lent sample))
+
+  for e in in_a_loop (.Neg (.Num 7)) 3
+    print (show e)
+
+  for e in in_a_function (.Neg (.Num 7))
+    print (show e)
+
+  let mut tree: Node? = None
+
+  for key in [5, 2, 8, 1, 9, 3]
+    tree = insert tree key (if key % 2 == 0 then "a" else "b")
+
+  print (keys tree)
+  print (keys (Some (rename (Node { key: 1, text: "old", left: None, right: tree }) "new")))
+
+  let list: List<String> = .Item "a" (.Item "b" (.Item "c" .End))
+  print (texts (reverse list .End))
+
+  let long = "for longer"
+  let words =
+    let short = "a text"
+    longer (.Word &short (.Word &short .None)) long
+  print (count words)

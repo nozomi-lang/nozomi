@@ -1,0 +1,81 @@
+leaves
+in the arm
+  drops a variable of the arm
+  drops x2
+two boxes
+in the arm
+  drops a variable of the arm
+  drops y1
+  drops new
+in a tuple
+in the arm
+  drops y1
+  drops between
+  drops x2
+fails
+  drops x1
+  drops y2
+  drops y1
+  drops x2
+doesn't fail
+  drops y2
+  drops x2
+  drops 7
+  drops y1
+  drops 7
+  drops x1
+returns
+  drops x2
+  drops x1
+  drops y2
+  drops y1
+doesn't return
+  drops y2
+  drops y1
+  drops x1
+  drops x2
+guarded
+  drops x2
+  drops new x
+  drops x1
+  drops y1
+  drops y2
+  drops new
+some fields
+taken apart
+  drops a variable after it
+  drops m.b
+  drops m.a
+  drops n.b
+  drops new
+  drops n.a
+all fields
+in the arm
+  drops n.b
+  drops m.b
+  drops m.a
+  drops new
+  drops n.a
+waits
+  drops y2
+  drops x2
+  drops new
+  drops y1
+  drops new
+  drops x1
+reverse
+  drops y2
+  drops x2
+  drops turned
+  drops x1
+  drops turned
+  drops y1
+end
+  drops z2
+  drops z1
+  drops y2
+  drops newer
+  drops new
+  drops x1
+  drops y2
+  drops x1

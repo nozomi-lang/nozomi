@@ -12,13 +12,17 @@ use crate::core::{Field, Program, Ty, TypeDef, TypeKind};
 /// first. A struct has the variant `""`.
 pub type Reversed = HashSet<(Ty, String)>;
 
+/// Can a program see when any value is dropped?
+pub(super) fn sees_drops(p: &Program) -> bool {
+    let has_own = |t: &TypeDef| {
+        t.drop.is_some() && !only_frees(&t.ty) || matches!(&t.ty, Ty::Named(n, _) if n.starts_with("Rust."))
+    };
+    p.types.iter().any(has_own) || !p.rust_types.is_empty()
+}
+
 impl Printer<'_> {
     pub(super) fn find_reversed(&mut self, p: &Program) {
-        let has_own = |t: &TypeDef| {
-            t.drop.is_some() && !only_frees(&t.ty) || matches!(&t.ty, Ty::Named(n, _) if n.starts_with("Rust."))
-        };
-
-        self.sees_drops = p.types.iter().any(has_own) || !p.rust_types.is_empty();
+        self.sees_drops = sees_drops(p);
 
         if !self.sees_drops {
             return;

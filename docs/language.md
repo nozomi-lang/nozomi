@@ -276,6 +276,9 @@ Field { side: 3.0, name: "north" } 15.0
 - `{ order with count: order.count + 1 }` takes the old record. Its new fields come first, so
   they can read the old record and take the fields that they replace, as in
   `{ pair with left: pair.right, right: pair.left }`.
+- A type can contain itself, as a tree does. Each such value then has its fields in memory of
+  their own, and `match move` uses that again for a new value of the same variant:
+  `| .Add a b -> .Add (simplify a) (simplify b)` asks for no memory.
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its

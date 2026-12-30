@@ -34,6 +34,7 @@ mod needed;
 mod needs;
 mod order;
 mod parts;
+pub(crate) mod reuse;
 mod rooms;
 mod threads;
 
@@ -82,6 +83,7 @@ const PAR_SORT: &str = include_str!("runtime/par_sort.rs");
 const CALLS: &str = include_str!("runtime/calls.rs");
 const UTF8: &str = include_str!("runtime/utf8.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
+const BOXES: &str = include_str!("runtime/boxes.rs");
 /// Not for debug builds, whose tools must see every block.
 const MEMORY: &str =
     "#[cfg(not(debug_assertions))]\n#[global_allocator]\nstatic MEMORY: nz::SmallBlocks = nz::SmallBlocks;\n\n";
@@ -142,6 +144,10 @@ struct Printer<'a> {
     /// The calls that start the current function again, and the parameters that they change.
     last_calls: HashSet<*const Expr>,
     changed: Vec<usize>,
+    /// The boxes that the current function fills again.
+    reuse: reuse::Reuse,
+    /// The variables with those that are empty here.
+    empty: HashMap<*const Pat, String>,
     /// Is each round of that loop a closure?
     has_rounds: bool,
     /// The values without a name that a variable borrows, and the variable that
@@ -237,7 +243,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 29] = [
+const RUNTIME_SOURCES: [&str; 30] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -267,6 +273,7 @@ const RUNTIME_SOURCES: [&str; 29] = [
     CALLS,
     UTF8,
     TUPLES,
+    BOXES,
 ];
 
 /// Before a function or a table that another crate declares.
@@ -338,6 +345,8 @@ impl<'a> Printer<'a> {
             rooms: Vec::new(),
             inline: None,
             last_calls: HashSet::new(),
+            reuse: reuse::Reuse::default(),
+            empty: HashMap::new(),
             changed: Vec::new(),
             has_rounds: false,
             unmade: HashMap::new(),
@@ -506,6 +515,7 @@ impl<'a> Printer<'a> {
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
         self.out.push_str(UTF8);
+        self.out.push_str(BOXES);
         put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));
 
@@ -1339,6 +1349,7 @@ impl{args} nz::Show for {name}{args} {{
         self.counter = 0;
         self.behind.clear();
         self.current = &f.name;
+        self.reuse = reuse::find(&f.body, self.program);
         self.is_sent = self.program.sent.contains(&f.name);
         self.closures = &f.closures;
         let mut generics = self.lifetimes(f);
@@ -1945,7 +1956,8 @@ impl{args} nz::Show for {name}{args} {{
                 let fields = fields.iter().map(|f| format!("{f},")).collect::<String>();
 
                 if self.has_box(ty) {
-                    let parts = unboxed(held, &format!("{v}.parts"));
+                    let parts = format!("{v}.parts");
+                    let parts = self.emptied(p, &parts).unwrap_or_else(|| unboxed(held, &parts));
                     put!(self, "let {name}_parts {{ {fields} .. }} = {parts};\n");
                 } else {
                     put!(self, "let {name} {{ {fields} .. }} = {v};\n");
@@ -2042,12 +2054,34 @@ impl{args} nz::Show for {name}{args} {{
         let Pat::Variant(ty, var, _) = p else { unreachable!("only a variant has a box") };
         let b = self.fresh("b");
         put!(self, "let {}({b}) = {v} else {{ unreachable!() }};\n", self.variant_path(ty, &var.name));
-        b
+        self.emptied(p, &b).unwrap_or(b)
+    }
+    /// What is in the box `b` of this pattern, if a new value gets that box.
+    fn emptied(&mut self, p: &Pat, b: &str) -> Option<String> {
+        let p = std::ptr::from_ref(p);
+
+        if !self.reuse.emptied.contains(&p) {
+            return None;
+        }
+
+        let (parts, empty) = (self.fresh("b"), self.fresh("empty"));
+        put!(self, "let ({parts}, {empty}) = nz::emptied({b});\n");
+        self.empty.insert(p, empty);
+        Some(parts)
+    }
+    /// The start of a box for the fields of a new value.
+    fn new_box(&self, e: &Expr) -> String {
+        let refilled = self.reuse.refilled.get(&std::ptr::from_ref(e));
+        refilled.map_or("Box::new(".into(), |p| format!("Box::write({}, ", self.empty[p]))
     }
     fn binds_box(&mut self, p: &Pat, held: Held, b: &str) {
         let Pat::Variant(ty, var, ps) = p else { unreachable!("only a variant has a box") };
         let names = self.names_for(ps);
-        let parts = if held == Held::Own { format!("*{b}") } else { unboxed(held, &format!("*{b}")) };
+        let parts = match held {
+            Held::Own if self.empty.contains_key(&std::ptr::from_ref(p)) => b.to_string(),
+            Held::Own => format!("*{b}"),
+            _ => unboxed(held, &format!("*{b}")),
+        };
         let payload = self.payload(ty, &var.name, &names);
         put!(self, "let {}_{}{payload} = {parts};\n", self.type_path(ty), var.name);
         self.binds_parts(ps.iter().zip(names).collect(), held);
@@ -2854,7 +2888,7 @@ impl{args} nz::Show for {name}{args} {{
                 let boxed = self.has_box(&e.ty);
 
                 if boxed {
-                    put!(self, "{name} {{ parts: Box::new({name}_parts {{ ");
+                    put!(self, "{name} {{ parts: {}{name}_parts {{ ", self.new_box(e));
                 } else {
                     put!(self, "{name} {{ ");
                 }
@@ -2904,7 +2938,7 @@ impl{args} nz::Show for {name}{args} {{
                     let boxed = is_boxed(self.fields_of(&e.ty, Some(v)));
 
                     if boxed {
-                        put!(self, "(Box::new({}_{v}", self.names[&e.ty]);
+                        put!(self, "({}{}_{v}", self.new_box(e), self.names[&e.ty]);
                     }
 
                     let is_reversed = self.is_reversed(&e.ty, v);

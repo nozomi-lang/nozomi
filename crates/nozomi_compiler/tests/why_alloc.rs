@@ -310,3 +310,37 @@ fn a_function_gets_memory_when_it_says_so() {
 
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// A `match move` can put a new value into the box of the one that it takes apart.
+#[test]
+fn a_box_that_is_filled_again_is_no_new_memory() {
+    let source = "enum Expr
+  | Num i64
+  | Add Expr Expr
+
+let swap (e: Expr) : Expr =
+  match move e with
+    | .Add a b -> .Add (swap b) (swap a)
+    | e -> e
+
+let twice (e: Expr) : Expr =
+  match move e with
+    | .Add a b -> .Add (.Add a (.Num 1)) b
+    | e -> e
+
+let calls (e: Expr) : Expr = swap e
+
+let main () =
+  match calls (twice (.Num 1)) with
+    | .Num n -> print n
+    | _ -> print 0i64
+";
+    let Why { functions, .. } = allocations("boxes.nz", source).unwrap_or_else(|e| panic!("{}", show(e)));
+    let found = |name: &str| {
+        let f = functions.iter().find(|f| f.name == name).unwrap();
+        f.found.iter().map(|found| found.what.as_str()).collect::<Vec<_>>()
+    };
+    assert_eq!(found("swap"), Vec::<&str>::new());
+    assert_eq!(found("calls"), Vec::<&str>::new());
+    assert_eq!(found("twice"), ["`.Add a (.Num 1)`"]);
+}

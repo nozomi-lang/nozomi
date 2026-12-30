@@ -6,7 +6,7 @@
 use super::{text, walk, Found, Node};
 use crate::core::{has_any_part, is_on_all_cores, DynType, Expr, Function, Iter, Kind, Program, Stmt, Ty, TypeKind};
 use crate::link::Sources;
-use crate::rust::{extended_by_steps, pushed_parts};
+use crate::rust::{extended_by_steps, pushed_parts, reuse};
 use crate::rust_crates::{RustTy, Text};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
@@ -42,9 +42,10 @@ impl Allocating {
         let (mut always, mut copying) = (Vec::new(), Vec::new());
 
         for f in program.fns.iter() {
-            let mut places = Places::new(program);
+            let mut body = f.body.clone();
+            let mut places = Places::new(&body, program);
 
-            walk(&mut f.body.clone(), false, &mut |node, _| {
+            walk(&mut body, false, &mut |node, _| {
                 for name in found.called(&node, program) {
                     callers.entry(name).or_default().push(f.name.clone());
                 }
@@ -73,10 +74,11 @@ impl Allocating {
 
     fn is_by_size(&self, f: &Function, program: &Program) -> bool {
         let [(size, _)] = &f.params[..] else { return false };
-        let mut places = Places::new(program);
+        let mut body = f.body.clone();
+        let mut places = Places::new(&body, program);
         let (mut asks, mut only) = (false, true);
 
-        walk(&mut f.body.clone(), false, &mut |node, _| {
+        walk(&mut body, false, &mut |node, _| {
             let is_size = |xs: &[Expr]| match xs {
                 [Expr { kind: Kind::Copy(x), .. }] => matches!(&x.kind, Kind::Local(x) if x == size),
                 _ => false,
@@ -119,10 +121,11 @@ impl Allocating {
 }
 
 pub(super) fn find(f: &Function, all: &Allocating, sources: &Sources, program: &Program) -> Vec<Found> {
-    let mut places = Places::new(program);
+    let mut body = f.body.clone();
+    let mut places = Places::new(&body, program);
     let mut found = Vec::new();
 
-    walk(&mut f.body.clone(), false, &mut |node, in_loop| {
+    walk(&mut body, false, &mut |node, in_loop| {
         let why = places.reason(&node).or_else(|| of_call(&node, all, program));
         let at = match &node {
             Node::Expr(e) => &e.span,
@@ -178,8 +181,10 @@ struct Places<'a> {
 }
 
 impl<'a> Places<'a> {
-    fn new(program: &'a Program) -> Self {
-        Places { program, free: HashSet::new() }
+    fn new(body: &Expr, program: &'a Program) -> Self {
+        // A value that gets the box of another one.
+        let free = reuse::find(body, program).refilled.into_keys().collect();
+        Places { program, free }
     }
 
     fn reason(&mut self, node: &Node) -> Option<String> {

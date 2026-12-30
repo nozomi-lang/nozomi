@@ -1,0 +1,120 @@
+/// A box that is filled again changes nothing about when its old parts are dropped.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "  drops #{self.name}"
+
+enum Chain
+  | End
+  | Link Loud Loud Chain
+  | Pair Chain Chain
+
+struct Node
+  a: Loud
+  b: Loud
+  next: Node?
+
+let loud name = Loud { name }
+
+let chain (name: &str) (rest: Chain) : Chain = .Link (loud "#{name}1") (loud "#{name}2") rest
+
+let node (name: &str) (next: Node?) : Node = Node { a: loud "#{name}.a", b: loud "#{name}.b", next }
+
+/// What the pattern leaves stays until the arm ends.
+let leaves (c: Chain) : Chain =
+  match move c with
+    | .Link a _ rest ->
+      let _last = loud "a variable of the arm"
+      print "in the arm"
+      .Link a (loud "new") rest
+    | c -> c
+
+let two_boxes (c: Chain) : Chain =
+  match move c with
+    | .Pair (.Link a _ _) (.Link _ b rest) ->
+      let _last = loud "a variable of the arm"
+      print "in the arm"
+      .Pair (.Link a (loud "new") .End) (.Link (loud "newer") b rest)
+    | c -> c
+
+let in_a_tuple (x: Chain) (y: Chain) : Chain =
+  match move (x, loud "between", y) with
+    | (.Link a _ _, _, .Link _ b rest) ->
+      print "in the arm"
+      .Link a b rest
+    | _ -> .End
+
+let number (text: &str) : Result<u32, String> = text.parse |> .map_err fun _ -> "bad"
+
+let fails (c: Chain) (text: &str) : Result<Chain, String> =
+  match move c with
+    | .Link a _ rest ->
+      Ok (.Link a (loud "#{try number text}") (try fails rest text))
+    | c -> Ok c
+
+let returns (c: Chain) (is_early: bool) : Chain =
+  match move c with
+    | .Link a b rest -> .Link b (if is_early then return rest else a) .End
+    | c -> c
+
+let guarded (c: Chain) : Chain =
+  match move c with
+    | .Link a _ rest when a.name == "x1" -> .Link a (loud "new x") rest
+    | .Link _ b rest -> .Link (loud "new") b rest
+    | c -> c
+
+/// Only some of the fields.
+let some_fields (n: Node) : Node =
+  let Node { a, .. } = move n
+  let _last = loud "a variable after it"
+  print "taken apart"
+  Node { a, b: loud "new", next: None }
+
+let all_fields (n: Node) : Node =
+  match move n with
+    | Node { a, b: _, next } ->
+      print "in the arm"
+      Node { a, b: loud "new", next }
+
+let async waits (c: Chain) : Chain =
+  match move c with
+    | .Link a _ rest ->
+      _ = await Time.sleep (millis 1)
+      .Link a (loud "new") (await waits rest)
+    | c -> c
+
+let reverse (c: Chain) (done: Chain) : Chain =
+  match move c with
+    | .Link a _ rest -> reverse rest (.Link a (loud "turned") done)
+    | _ -> done
+
+let async main () =
+  print "leaves"
+  let c = leaves (chain "x" .End)
+  print "two boxes"
+  let c = two_boxes (.Pair c (chain "y" (chain "z" .End)))
+  print "in a tuple"
+  let d = in_a_tuple (chain "x" .End) (chain "y" .End)
+  print "fails"
+  drop (fails (chain "x" (chain "y" .End)) "no")
+  print "doesn't fail"
+  drop (fails (chain "x" (chain "y" .End)) "7")
+  print "returns"
+  drop (returns (chain "x" (chain "y" .End)) true)
+  print "doesn't return"
+  drop (returns (chain "x" (chain "y" .End)) false)
+  print "guarded"
+  drop (guarded (chain "x" .End))
+  drop (guarded (chain "y" .End))
+  print "some fields"
+  drop (some_fields (node "n" (Some (node "m" None))))
+  print "all fields"
+  drop (all_fields (node "n" (Some (node "m" None))))
+  print "waits"
+  drop (await waits (chain "x" (chain "y" .End)))
+  print "reverse"
+  drop (reverse (chain "x" (chain "y" .End)) .End)
+  print "end"
+  drop c
+  drop d

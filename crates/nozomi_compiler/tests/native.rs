@@ -759,6 +759,39 @@ let main () =
     assert_eq!(program.matches("Box::new(").count(), 2, "{program}");
 }
 
+/// How many boxes each function of this program fills again.
+#[test]
+fn a_new_value_gets_the_box_of_the_old_one() {
+    let source = include_str!("../../../tests/programs/boxes_filled_again.nz");
+    let rust = nozomi_compiler::build::to_rust("boxes.nz", source).map_err(show).unwrap().source;
+    let program = rust.split("mod nz {").next().unwrap();
+    let filled = |name: &str| {
+        let function = program.split("\nfn ").find(|f| f.starts_with(&format!("{name}_"))).unwrap();
+        function.matches("nz::emptied(").count()
+    };
+    let expected = [
+        ("swap", 2),
+        ("more", 2),
+        ("turn", 2),
+        ("checked", 2),
+        ("early", 1),
+        ("guarded", 3),
+        ("lent", 1),
+        ("in_a_loop", 1),
+        ("insert", 1),
+        ("rename", 1),
+        ("reverse", 1),
+        // It may be called more than once.
+        ("in_a_function", 0),
+        // The box would have to last as long as what the new value borrows.
+        ("longer", 0),
+    ];
+
+    for (name, count) in expected {
+        assert_eq!(filled(name), count, "`{name}`");
+    }
+}
+
 #[test]
 fn texts_write_and_lend_without_a_temporary_string() {
     let source = include_str!("../../../benches/texts.nz");
