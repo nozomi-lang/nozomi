@@ -1027,6 +1027,11 @@ impl<'a> Lowerer<'a> {
             p => p.clone(),
         };
 
+        // Rust can ask a type of the program for something without a value of it.
+        if let Path::Method(RustTy::Twin(of), ..) = &path {
+            self.need_twin(of);
+        }
+
         let params: Vec<RustTy> = f.params.iter().map(|t| filled(self, t)).collect();
         let ret = filled(self, &f.ret);
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };

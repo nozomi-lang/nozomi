@@ -8,6 +8,12 @@ pub fn silent(_: TokenStream) -> TokenStream {
     TokenStream::new()
 }
 
+/// Says that a type is one of those with `Described`, which every type has.
+#[proc_macro_derive(Described)]
+pub fn described(_: TokenStream) -> TokenStream {
+    TokenStream::new()
+}
+
 #[proc_macro_derive(Part)]
 pub fn part(input: TokenStream) -> TokenStream {
     let tokens: Vec<TokenTree> = input.into_iter().collect();

@@ -1,0 +1,11 @@
+/// A function of a trait that says something about a type with a Rust derive. No value of the type
+/// goes to Rust or comes from there.
+struct Tea deriving Rust.shapes.read_me.Described
+  name: String
+  leaf: Leaf
+
+enum Leaf deriving Rust.shapes.read_me.Described
+  | Green
+  | Black
+
+let main () = print "#{Tea.is_called "Tea"} #{Tea.is_called "Leaf"}"
