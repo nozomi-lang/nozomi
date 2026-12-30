@@ -3480,22 +3480,26 @@ impl{args} nz::Show for {name}{args} {{
                 let (before, after) = if n == "items.partition" { self.two_vectors(&e.ty) } else { Default::default() };
                 put!(self, "{before}nz::{}(", n.replace('.', "_"));
                 self.expr(&xs[0]);
-                put!(self, ", nz::by_lend{}(", if n.ends_with("_with") || n.contains("chunk_by") { "_2" } else { "" });
+                put!(self, ", ");
+                self.for_items(&xs[1]);
+                put!(self, "){after}");
+            }
+            "items.top_by" if takes_wide(&xs[2]) => {
+                put!(self, "nz::items_top_by(");
+                self.expr(&xs[0]);
+                put!(self, ", ");
                 self.expr(&xs[1]);
-                put!(self, ")){after}");
+                put!(self, ", ");
+                self.for_items(&xs[2]);
+                put!(self, ")");
             }
             "vector.sort_by" | "vector.par_sort_by" => {
                 let is_cheap = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_simple(body, ""));
-                let (before, after) = match takes_wide(&xs[1]) {
-                    true if n == "vector.par_sort_by" => ("nz::par_by_lend(", ")"),
-                    true => ("nz::by_lend(", ")"),
-                    false => ("", ""),
-                };
                 put!(self, "nz::{}(", n.replace('.', "_"));
                 self.to_sort(n, &xs[0]);
-                put!(self, ", {before}");
-                self.expr(&xs[1]);
-                put!(self, "{after}, {is_cheap})");
+                put!(self, ", ");
+                self.for_items(&xs[1]);
+                put!(self, ", {is_cheap})");
             }
             "vector.par_sort_numbers" => {
                 put!(self, "nz::vector_par_sort_numbers(");
@@ -3508,14 +3512,8 @@ impl{args} nz::Show for {name}{args} {{
                 self.to_sort(n, &xs[0]);
 
                 if let Some(order) = xs.get(1) {
-                    let (before, after) = match takes_wide(order) {
-                        true if n == "vector.par_sort_with" => ("nz::par_by_lend_2(", ")"),
-                        true => ("nz::by_lend_2(", ")"),
-                        false => ("", ""),
-                    };
-                    put!(self, ", {before}");
-                    self.expr(order);
-                    put!(self, "{after}");
+                    put!(self, ", ");
+                    self.for_items(order);
                 }
 
                 put!(self, ", {has_borrows})");
@@ -3732,6 +3730,24 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, "{}", if is_whole { "nz::whole(" } else { "" });
         self.expr(x);
         put!(self, "{}", if is_whole { ")" } else { "" });
+    }
+
+    /// A function for the ones of Rust that give it a `&T`, where a borrow here is another type.
+    fn for_items(&mut self, f: &Expr) {
+        if !takes_wide(f) {
+            return self.expr(f);
+        }
+
+        let is_pair = matches!(f.ty.strip(), Ty::Fn(ps, _) if ps.len() == 2);
+        put!(self, "{{ let mut f = ");
+        self.expr(f);
+        put!(self, "; ");
+        put!(
+            self,
+            "{}",
+            if is_pair { "move |a: &_, b: &_| f(nz::lend(a), nz::lend(b))" } else { "move |x: &_| f(nz::lend(x))" }
+        );
+        put!(self, " }}");
     }
 
     fn method(&mut self, x: &Expr, m: &str) {

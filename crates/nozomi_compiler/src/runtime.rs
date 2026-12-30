@@ -1026,13 +1026,6 @@ impl<'b, 'a> Behind for &'b Str<'a> { type To = Str<'a>; #[inline(always)] fn be
 impl<'b, 'a, T> Behind for &'b List<'a, T> { type To = List<'a, T>; #[inline(always)] fn behind(self) -> List<'a, T> { *self } }
 #[inline(always)]
 pub fn behind<B: Behind>(x: B) -> B::To { x.behind() }
-/// A function that takes such a borrow, for the ones of Rust that give a `&T`.
-pub fn by_lend<X, R, F>(mut f: F) -> impl FnMut(&X) -> R where for<'x> &'x X: Lend, F: for<'x> FnMut(<&'x X as Lend>::To) -> R {
-    move |x| f(lend(x))
-}
-pub fn by_lend_2<X, R, F>(mut f: F) -> impl FnMut(&X, &X) -> R where for<'x> &'x X: Lend, F: for<'x, 'y> FnMut(<&'x X as Lend>::To, <&'y X as Lend>::To) -> R {
-    move |a, b| f(lend(a), lend(b))
-}
 
 // ---- String: what Rust needs to know about `std/core/string.nz`
 

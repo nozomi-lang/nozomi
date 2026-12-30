@@ -1,0 +1,15 @@
+// Each of these texts goes away with its list, and a function with something from outside sees it.
+
+let longer (than: usize) : &String -> bool = move fun text -> text.len > than
+let texts () = ["the", "cats", "saw", "a", "dog"]
+
+let main () =
+  let limit = 3
+  print "#{texts.partition (fun text -> text.len > limit):?}"
+  print "#{texts.partition (longer 1):?} #{texts.find (longer 3):?}"
+  print "#{texts.max_by (fun text -> text.len % limit):?} #{texts.top_by 2 .len:?}"
+  let mut some = texts
+  some.sort_by fun text -> (text.len % limit, text.clone)
+  print "#{some:?}"
+  some.sort_with fun a b -> (a.len % limit).cmp (b.len % limit)
+  print "#{some:?}"

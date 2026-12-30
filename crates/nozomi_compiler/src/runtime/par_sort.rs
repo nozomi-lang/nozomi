@@ -144,10 +144,3 @@ fn sort_in_parts<T: Send + Sync, V: ToSort<T> + ?Sized>(v: &mut V, sort: impl Fn
     sorted.f_count = count;
     v.take(sorted);
 }
-/// See `by_lend`.
-pub fn par_by_lend<X, R, F>(f: F) -> impl Fn(&X) -> R + Sync where for<'x> &'x X: Lend, F: for<'x> Fn(<&'x X as Lend>::To) -> R + Sync {
-    move |x| f(lend(x))
-}
-pub fn par_by_lend_2<X, R, F>(f: F) -> impl Fn(&X, &X) -> R + Sync where for<'x> &'x X: Lend, F: for<'x, 'y> Fn(<&'x X as Lend>::To, <&'y X as Lend>::To) -> R + Sync {
-    move |a, b| f(lend(a), lend(b))
-}

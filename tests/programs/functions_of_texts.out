@@ -1,0 +1,5 @@
+(["cats"], ["the", "saw", "a", "dog"])
+(["the", "cats", "saw", "dog"], ["a"]) Some "cats"
+Some "cats" ["cats", "the"]
+["dog", "saw", "the", "a", "cats"]
+["dog", "saw", "the", "a", "cats"]
