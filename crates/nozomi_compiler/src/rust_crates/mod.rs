@@ -951,7 +951,10 @@ impl RustTy {
             RustTy::Number(n) | RustTy::Duration(n) => Ty::Named(n.clone(), vec![]),
             RustTy::Named(n, args) => Ty::Named(n.clone(), args.iter().map(RustTy::exactly).collect()),
             RustTy::Core(t) | RustTy::Twin(t) | RustTy::Kept(t) => t.clone(),
-            RustTy::Fn(ps, r, _) => Ty::Fn(ps.iter().map(RustTy::exactly).collect(), one(r)),
+            RustTy::Fn(ps, r, called) => {
+                let gives = if called.gives_future() { Box::new(Ty::Future(one(r))) } else { one(r) };
+                Ty::Fn(ps.iter().map(RustTy::exactly).collect(), gives)
+            }
             RustTy::Impl(_) | RustTy::Error => unreachable!("they have no name"),
         }
     }

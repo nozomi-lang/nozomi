@@ -71,6 +71,7 @@ pub mod search {
 pub mod read_me;
 pub mod rules;
 pub mod same_names;
+pub mod services;
 pub mod shared_objects;
 pub mod states;
 pub mod steps;

@@ -1,0 +1,22 @@
+/// A function of the program becomes what a crate asks, as with `service_fn` of `tower`.
+use Rust.shapes.services.{ServiceExt, service_fn}
+
+struct Question
+  tea: String
+
+struct Answer
+  text: String
+
+let async handle (question: Question) : Result<Answer, String> =
+  if question.tea == "" then fail "no tea"
+  Ok (Answer { text: "#{question.tea} is ready" })
+
+let async double (n: u32) : Result<u32, String> = Ok (n * 2)
+
+let async main () =
+  let service = service_fn handle
+  let answer = (await service.oneshot (Question { tea: "sencha" })).unwrap
+  print answer.text
+  let other: Result<Answer, String> = await (service_fn handle).oneshot (Question { tea: "" })
+  if let Err why = other then print why
+  print "#{await (service_fn double).oneshot 4u32:?}"

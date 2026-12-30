@@ -1487,9 +1487,16 @@ impl Importer {
             self.follow_bounds_of(&bounds, &RustTy::Param(own), &of, scope);
         }
 
-        let of = of.with(&functions);
+        let whole = of.with(&functions);
+
+        // In `impl<T: Fn(A) -> F, F: Future<Output = R>, A, R> Service<A> for ServiceFn<T>`, the
+        // function says what `F` is, and with it `R`.
+        for (own, bounds) in bounds_of(imp).into_iter().filter(|b| whole.mentions(&b.0) && !of.mentions(&b.0)) {
+            self.follow_bounds_of(&bounds, &RustTy::Param(own), &whole, scope);
+        }
+
         scope.types.extend(functions);
-        of
+        whole
     }
 
     /// In `impl<T, U: Styled<Item = T>> Stylize<T> for U`, `T` is the `Item` of this type.
