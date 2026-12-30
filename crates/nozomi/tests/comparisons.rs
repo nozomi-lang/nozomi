@@ -6,7 +6,6 @@ use nozomi_compiler::disk::side_by_side;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
 
 fn run(program: &str, args: &[&str]) -> (bool, String) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -221,13 +220,10 @@ fn markdown_passes_every_example() {
 #[test]
 fn markdown_takes_linear_time() {
     let program = markdown("rows");
+    let file = format!("{program}.md");
     let time = |text: &str| {
-        let one = || {
-            let start = Instant::now();
-            printed(&program, text);
-            start.elapsed()
-        };
-        (0..3).map(|_| one()).min().unwrap()
+        std::fs::write(&file, text).unwrap();
+        (0..5).map(|_| seconds_of(&program, &file)).fold(f64::MAX, f64::min)
     };
     let deep = |n: usize| (0..n.isqrt()).map(|i| "  ".repeat(i) + "- a\n").collect::<String>() + &"\n".repeat(n);
 
@@ -253,9 +249,44 @@ fn markdown_takes_linear_time() {
     for (name, row) in rows {
         let times = || (time(&row(200_000)), time(&row(1_600_000)));
         // On a busy computer one try can take far too long. What isn't linear fails each time.
-        let (small, large) = (0..5).map(|_| times()).find(|(small, large)| *large < *small * 20).unwrap_or_else(times);
-        assert!(large < small * 20, "`{name}`: {small:?}, and {large:?} for eight times as much");
+        let is_linear = |(small, large): &(f64, f64)| *large < *small * 20.0;
+        let (small, large) = (0..5).map(|_| times()).find(is_linear).unwrap_or_else(times);
+        assert!(is_linear(&(small, large)), "`{name}`: {small} s, and {large} s for eight times as much");
     }
+}
+
+/// How long processors worked on this program, without the time that it waited for one. `times` of a
+/// shell can't say it: on Linux it counts only hundredths of a second, and a run takes less.
+#[cfg(unix)]
+fn seconds_of(program: &str, input: &str) -> f64 {
+    /// The C `struct rusage` of 64-bit systems: two times of two words each, and 14 more numbers.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Usage {
+        times: [i64; 4],
+        rest: [i64; 14],
+    }
+    extern "C" {
+        fn wait4(pid: i32, status: *mut i32, options: i32, usage: *mut Usage) -> i32;
+    }
+
+    let input = std::fs::File::open(input).unwrap();
+    let child = Command::new(program).stdin(input).stdout(Stdio::null()).spawn().unwrap();
+    let (mut status, mut usage) = (0, Usage::default());
+    // SAFETY: both pointers are to values that live here, and nothing else waits for this child.
+    let ended = unsafe { wait4(child.id() as i32, &mut status, 0, &mut usage) };
+    assert_eq!((ended, status), (child.id() as i32, 0));
+    let [user, user_micros, system, system_micros] = usage.times;
+    // macOS fills only half of the word for the millionths.
+    (user + system) as f64 + f64::from(user_micros as i32) / 1e6 + f64::from(system_micros as i32) / 1e6
+}
+
+#[cfg(not(unix))]
+fn seconds_of(program: &str, input: &str) -> f64 {
+    let input = std::fs::File::open(input).unwrap();
+    let start = std::time::Instant::now();
+    assert!(Command::new(program).stdin(input).stdout(Stdio::null()).status().unwrap().success());
+    start.elapsed().as_secs_f64()
 }
 
 /// Its own tests run interpreted. Here a file with all kinds of blocks comes out the same, and then
