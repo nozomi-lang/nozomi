@@ -1,0 +1,21 @@
+struct Person
+  name: String
+
+/// `pick` can give `two`, so to Rust all its calls have one lifetime, and that of `early` is too long.
+let early (one: &Person) (two: &Person) : &Person =
+  let mine = [Person { name: "Eve" }]
+  let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
+  let early = pick one
+  print (pick &mine[0]).name
+  early
+
+let late (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
+  let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
+  print (pick one).name
+  pick &all[0]
+
+let main () =
+  let zed = Person { name: "Zed" }
+  let all = [Person { name: "Ada" }]
+  let kept = late (Person { name: "#{zed.name}by" }) zed all
+  print "#{kept.name} #{(early zed zed).name}"

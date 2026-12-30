@@ -169,7 +169,7 @@ pub fn needless_clones(graph: &Graph) -> Vec<CheckError> {
 pub fn lending(graph: &Graph) -> Lending {
     let body = graph.bodies.last().expect("the function's own body");
     let mut flow = Flow::new(graph, body);
-    let mut states = flow.states();
+    let mut states = flow.states_of_closures();
     let replaced = flow.replaced(&states);
 
     if !replaced.is_empty() {
@@ -1215,12 +1215,11 @@ impl<'a> Flow<'a> {
         let mut all: Borrows = given.copied().collect();
         let is_lending = self.is_lending(state, &results) || self.lends_from_outside(state, function).is_some();
 
-        // To Rust, all calls of one that keeps something have the same lifetime.
+        // To Rust, all calls of one that keeps something have the same lifetime, also those that come later.
         if !results.is_empty() {
             let holders = self.reached(function, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
             let kept: Vec<usize> = holders.filter(|l| self.closures.get(l) == Some(&true)).collect();
-            let given = kept.iter().flat_map(|&l| state.held(l));
-            all.extend(given.filter(|b| !kept.contains(&self.borrowed(**b).0.local)));
+            all.extend(kept.iter().flat_map(|&l| state.held(l)));
         }
 
         if is_lending || !self.unknown(state, function, &results).is_empty() {
@@ -1364,7 +1363,7 @@ impl<'a> Flow<'a> {
 
         self.for_each_state(states, |i, state| {
             if let Act::Return(value) = self.nodes[i].act {
-                returned.extend(state.held(value));
+                returned.extend(self.held_through(state, value));
             }
         });
 

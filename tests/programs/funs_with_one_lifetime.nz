@@ -1,0 +1,30 @@
+struct Person
+  name: String
+
+/// `pick` can give `two`, so to Rust all its calls have one lifetime: `early` is a borrow of `all` too.
+let early (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
+  let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
+  let early = pick one
+  print (pick &all[1]).name
+  early
+
+let late (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
+  let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
+  print (pick one).name
+  pick &all[0]
+
+/// This one only gives back what it gets, so each call has its own lifetime.
+let own (one: &Person) : &Person =
+  let mine = [Person { name: "Eve" }]
+  let same = fun (p: &Person) -> p
+  let early = same one
+  print (same &mine[0]).name
+  early
+
+let main () =
+  let bob = Person { name: "Bob" }
+  let zed = Person { name: "Zed" }
+  let all = [Person { name: "Ada" }, Person { name: "Cynthia" }]
+  print (early bob zed all).name
+  print (late bob zed all).name
+  print (own bob).name

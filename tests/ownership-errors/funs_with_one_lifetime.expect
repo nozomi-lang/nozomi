@@ -1,0 +1,2 @@
+9: error[borrow-outlives-value]: `mine` doesn't live long enough for this borrow
+20: error[borrow-outlives-value]: this value doesn't live long enough for this borrow
