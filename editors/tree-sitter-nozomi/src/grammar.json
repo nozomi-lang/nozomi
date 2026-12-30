@@ -4134,45 +4134,15 @@
           "members": [
             {
               "type": "SYMBOL",
-              "name": "string"
+              "name": "_chain"
             },
             {
               "type": "SYMBOL",
-              "name": "variant"
-            },
-            {
-              "type": "ALIAS",
-              "content": {
-                "type": "SYMBOL",
-                "name": "_try_variant"
-              },
-              "named": true,
-              "value": "call_expression"
+              "name": "call_expression"
             }
           ]
         }
       ]
-    },
-    "_try_variant": {
-      "type": "PREC",
-      "value": 11,
-      "content": {
-        "type": "SEQ",
-        "members": [
-          {
-            "type": "FIELD",
-            "name": "function",
-            "content": {
-              "type": "SYMBOL",
-              "name": "variant"
-            }
-          },
-          {
-            "type": "SYMBOL",
-            "name": "_argument"
-          }
-        ]
-      }
     },
     "unsafe_expression": {
       "type": "PREC",

@@ -574,10 +574,7 @@ module.exports = grammar({
     try_expression: ($) =>
       prec(PREC.prefix, seq('try', $._operand, optional(prec.dynamic(-1, $.try_else)))),
 
-    try_else: ($) => seq('else', choice($.string, $.variant, alias($._try_variant, $.call_expression))),
-
-    _try_variant: ($) =>
-      prec(PREC.call, seq(field('function', $.variant), $._argument)),
+    try_else: ($) => seq('else', choice($._chain, $.call_expression)),
 
     unsafe_expression: ($) => prec(PREC.prefix, seq('unsafe', choice($.block, $._operand))),
 

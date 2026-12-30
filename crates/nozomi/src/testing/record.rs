@@ -351,7 +351,7 @@ fn find_in_expr(expr: &Expr, offset: usize) -> Option<&Expr> {
         }),
         ExprKind::Block(stmts) => find_expected_arg(stmts, offset),
         ExprKind::Try { expr, label } => find_in_expr(expr, offset).or_else(|| match label {
-            Some(TryLabel::Context(e)) => find_in_expr(e, offset),
+            Some(TryLabel::Context(e) | TryLabel::Error(e)) => find_in_expr(e, offset),
             Some(TryLabel::Variant { payload: Some(e), .. }) => find_in_expr(e, offset),
             _ => None,
         }),

@@ -836,7 +836,7 @@ fn collect_typed_expr(
             collect_typed_expr(expr, typed, exprs, fns, self_types);
 
             match label {
-                Some(TryLabel::Context(c)) => collect_typed_expr(c, typed, exprs, fns, self_types),
+                Some(TryLabel::Context(c) | TryLabel::Error(c)) => collect_typed_expr(c, typed, exprs, fns, self_types),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => {
                     collect_typed_expr(p, typed, exprs, fns, self_types)
                 }

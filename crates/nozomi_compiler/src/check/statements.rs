@@ -193,19 +193,14 @@ impl<'a> Checker<'a> {
             Stmt::Fail { value, guard, span } => {
                 self.check_jump("fail", span);
                 self.guard(guard);
-                let mut vt = self.infer(value);
                 let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
+                let wanted = match self.resolve(&r) {
+                    Ty::Con(n, args) if n == "Result" => args[1].clone(),
+                    _ => Ty::Error,
+                };
                 let ok = self.fresh(Kind::Any, &value.span);
-
-                // A text becomes an `Error`, as in `try … else "why"`.
-                if matches!(self.resolve(&r), Ty::Con(n, args) if n == "Result" && self.resolve(&args[1]) == con("Error"))
-                    && self.resolve(&vt) == con("String")
-                {
-                    vt = con("Error");
-                }
-
-                let res = Ty::Con("Result".into(), vec![ok, vt]);
-                self.expect(&r, &res, &value.span);
+                let error = self.made_error(value, &wanted);
+                self.expect(&r, &Ty::Con("Result".into(), vec![ok, error]), &value.span);
             }
             Stmt::Expr(e) => {
                 if !self.is_old_next(e) {

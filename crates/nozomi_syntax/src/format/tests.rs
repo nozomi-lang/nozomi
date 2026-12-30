@@ -352,6 +352,13 @@ fn match_borrow_is_removed() {
     assert_eq!(format(prefix), prefix);
 }
 
+#[test]
+fn a_call_after_try_else() {
+    let canonical = "let x = try maybe else self.wrong line \"no\"\n";
+    assert_eq!(format("let x = try   maybe   else self.wrong(line, \"no\")\n"), canonical);
+    assert_eq!(format(canonical), canonical);
+}
+
 /// `try x.map_err(E::V)` and `try x.ok_or(E::V)` become
 /// `try x else .V`.
 #[test]

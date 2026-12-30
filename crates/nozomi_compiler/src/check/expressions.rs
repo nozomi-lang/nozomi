@@ -5,7 +5,7 @@ use super::*;
 use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
 use crate::lower::is_method_step;
-use nozomi_syntax::parser::how_to_stop;
+use nozomi_syntax::parser::{how_to_stop, DEFAULT_VALUE};
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 
@@ -873,6 +873,18 @@ impl<'a> Checker<'a> {
         e.fix = Fix::insert(Applies::Maybe, span.start, "await ");
     }
 
+    /// The type of the error after a `fail`, or of a call after `try … else`. `wanted` is the one that
+    /// the function gives. A text becomes an `Error`, as in `try … else "why"`.
+    pub(super) fn made_error(&mut self, e: &'a Expr, wanted: &Ty) -> Ty {
+        let t = self.infer(e);
+        let is_wrapped = self.resolve(wanted) == con("Error") && self.resolve(&t) == con("String");
+        if is_wrapped {
+            con("Error")
+        } else {
+            t
+        }
+    }
+
     pub(super) fn try_type(&mut self, t: &Ty, label: Option<&'a TryLabel>, span: &Span) -> Ty {
         let ret = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
         let mut rt = self.resolve(t);
@@ -950,6 +962,18 @@ impl<'a> Checker<'a> {
                 };
                 let r = Ty::Con("Result".into(), vec![ok, con(failure)]);
                 self.expect(&ret, &r, span);
+            }
+            (Some(TryLabel::Error(e)), _) => {
+                let ok = self.fresh(Kind::Any, span);
+                let error = self.fresh(Kind::Any, span);
+                self.expect(&ret, &Ty::Con("Result".into(), vec![ok, error.clone()]), span);
+                let t = self.made_error(e, &error);
+
+                if self.unify(&error, &t, &e.span).is_err() {
+                    let (error, t) = (self.show(&error), self.show(&t));
+                    let message = format!("the error of this function is `{error}`, and this is `{t}`");
+                    self.error("type-mismatch", &e.span, message).help = Some(DEFAULT_VALUE.into());
+                }
             }
             (Some(TryLabel::Variant { name, payload }), failure) => {
                 let ok = self.fresh(Kind::Any, span);

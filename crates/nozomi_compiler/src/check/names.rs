@@ -152,7 +152,7 @@ pub(crate) fn refs_expr(e: &Expr, names: &mut Vec<String>, members: &mut Vec<Str
             refs_expr(expr, names, members);
 
             match label {
-                Some(TryLabel::Context(c)) => refs_expr(c, names, members),
+                Some(TryLabel::Context(c) | TryLabel::Error(c)) => refs_expr(c, names, members),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => refs_expr(p, names, members),
                 _ => {}
             }

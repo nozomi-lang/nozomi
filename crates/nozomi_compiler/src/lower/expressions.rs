@@ -731,6 +731,10 @@ impl<'a> Lowerer<'a> {
                 let e = if target == Ty::Str { m } else { ex(Kind::Std("error.new", vec![m]), Ty::Error, span) };
                 ex(Kind::Variant("Err".into(), vec![e]), ret.clone(), span)
             }
+            (Some(TryLabel::Error(e)), _) => {
+                let e = self.made_error(e, &target, span);
+                ex(Kind::Variant("Err".into(), vec![e]), ret.clone(), span)
+            }
             (Some(TryLabel::Variant { name, payload }), e) => {
                 let def = self.variants(&target).into_iter().find(|v| v.name == *name);
                 let field = def.and_then(|d| d.fields.first().map(|f| f.ty.clone()));
@@ -753,6 +757,16 @@ impl<'a> Lowerer<'a> {
             body: ex(Kind::Return(bx(returned)), ok.clone(), span),
         };
         ex(Kind::Match(bx(x), vec![good_arm, bad_arm]), ok, span)
+    }
+
+    /// The error of a `fail`, or of a call after `try … else`. A text becomes an `Error`.
+    pub(super) fn made_error(&mut self, e: E<'a>, target: &Ty, span: &Span) -> Expr {
+        if *target != Ty::Error || *self.type_of(e).strip() != Ty::Str {
+            return self.tail(e, target);
+        }
+
+        let text = self.tail(e, &Ty::Str);
+        self.convert_error(text, target, span)
     }
 
     /// `try` turns an error into the function's error type.

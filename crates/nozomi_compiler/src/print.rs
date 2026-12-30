@@ -184,7 +184,7 @@ pub fn expr(e: &Expr) -> String {
         ExprKind::Block(stmts) => format!("{{{}}}", stmts.iter().map(stmt).collect::<Vec<_>>().join("; ")),
         ExprKind::Try { expr: a, label } => match label {
             None => format!("(? {})", expr(a)),
-            Some(TryLabel::Context(c)) => format!("(? {} {})", expr(a), expr(c)),
+            Some(TryLabel::Context(c) | TryLabel::Error(c)) => format!("(? {} {})", expr(a), expr(c)),
             Some(TryLabel::Variant { name, payload }) => match payload {
                 Some(p) => format!("(? {} .{name} {})", expr(a), expr(p)),
                 None => format!("(? {} .{name})", expr(a)),

@@ -201,14 +201,7 @@ impl<'a> Lowerer<'a> {
             ast::Stmt::Fail { value, guard, span } => {
                 let ret = self.cx.ret.last().cloned().unwrap_or(Ty::Unit);
                 let Ty::Result(_, err) = &ret else { return self.unsupported(span, "this `fail`") };
-                let is_text = **err == Ty::Error && *self.type_of(value).strip() == Ty::Str;
-                let v = match is_text {
-                    true => {
-                        let text = self.tail(value, &Ty::Str);
-                        self.convert_error(text, err, span)
-                    }
-                    false => self.tail(value, err),
-                };
+                let v = self.made_error(value, err, span);
                 let r = ex(Kind::Variant("Err".into(), vec![v]), ret.clone(), span);
                 self.guarded(guard, ex(Kind::Return(bx(r)), Ty::Unit, span), out);
             }

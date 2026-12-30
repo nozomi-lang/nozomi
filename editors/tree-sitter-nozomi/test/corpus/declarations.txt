@@ -465,6 +465,9 @@ let mut y = 2
 let (a, b) = c
 let Ok n = try f x else fail .Bad n
 let m = try f x else .Bad n
+let k = try f x else self.wrong n "why"
+let j = (p |> try f else wrong) |> g
+let h = if a then try f x else wrong n
 let guard = lock in
 let a = 1 in a
 
@@ -508,6 +511,42 @@ let a = 1 in a
           (variant
             (type_identifier))
           (identifier)))))
+  (let_declaration
+    (identifier)
+    (try_expression
+      (call_expression
+        (identifier)
+        (identifier))
+      (try_else
+        (call_expression
+          (member_expression
+            (self)
+            (identifier))
+          (identifier)
+          (string
+            (string_content))))))
+  (let_declaration
+    (identifier)
+    (binary_expression
+      (parenthesized_expression
+        (binary_expression
+          (identifier)
+          (try_expression
+            (identifier)
+            (try_else
+              (identifier)))))
+      (identifier)))
+  (let_declaration
+    (identifier)
+    (if_expression
+      (identifier)
+      (try_expression
+        (call_expression
+          (identifier)
+          (identifier)))
+      (call_expression
+        (identifier)
+        (identifier))))
   (let_declaration
     (identifier)
     (identifier))

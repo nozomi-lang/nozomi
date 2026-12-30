@@ -1,0 +1,3 @@
+error[type-mismatch]: the error of this function is `Problem`, and this is `u32`
+error[type-mismatch]: the error of this function is `Problem`, and this is `String`
+error[type-mismatch]: expected `u32?`, found `Result<_, _>`

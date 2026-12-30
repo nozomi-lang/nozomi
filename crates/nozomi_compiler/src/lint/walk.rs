@@ -510,7 +510,9 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 self.expr(expr);
 
                 match label {
-                    Some(TryLabel::Context(e) | TryLabel::Variant { payload: Some(e), .. }) => self.expr(e),
+                    Some(TryLabel::Context(e) | TryLabel::Error(e) | TryLabel::Variant { payload: Some(e), .. }) => {
+                        self.expr(e)
+                    }
                     _ => {}
                 }
             }

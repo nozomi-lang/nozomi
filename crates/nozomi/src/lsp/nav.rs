@@ -1388,7 +1388,7 @@ fn walk_expr<'a>(
             }
 
             match label {
-                Some(TryLabel::Context(c)) => {
+                Some(TryLabel::Context(c) | TryLabel::Error(c)) => {
                     walk_expr(analysis, idx, scope, file_range, file_text, offset, global, c, locals)
                 }
                 Some(TryLabel::Variant { payload: Some(p), .. }) if contains(&p.span, global) => {

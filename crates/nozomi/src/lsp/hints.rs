@@ -474,7 +474,7 @@ impl<'a> Hints<'a> {
                 self.made_error(e, &e.span, names);
 
                 let label = match label {
-                    Some(TryLabel::Context(e)) => Some(&**e),
+                    Some(TryLabel::Context(e) | TryLabel::Error(e)) => Some(&**e),
                     Some(TryLabel::Variant { payload, .. }) => payload.as_deref(),
                     None => None,
                 };

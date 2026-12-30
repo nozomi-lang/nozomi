@@ -380,6 +380,29 @@ fn protocol_lifecycle_unknown_cancelled_and_chunked_framing() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn definition_of_a_call_after_try_else() {
+    let dir = workspace("error-from-a-call");
+    let path = dir.join("main.nz");
+    let line = "  Ok (try n.checked_sub 1 else wrong n)";
+    let source = format!(
+        "let wrong (n: u32) : String = \"#{{n}}\"\n\nlet less (n: u32) : Result<u32, String> =\n{line}\n\n\
+         let main () = print (less 0).is_ok\n"
+    );
+    std::fs::write(&path, &source).unwrap();
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&path);
+    c.did_open(&uri, 1, &source);
+    let _ = c.next_diagnostics_for(&uri);
+
+    let answer = c.call("textDocument/definition", td_pos(&uri, 3, line.find("wrong").unwrap() as i64 + 1));
+    let place = answer.get("result").unwrap();
+    let start = place.get("range").expect("no definition").get("start").unwrap();
+    assert_eq!(start.get("line").unwrap().usize().unwrap(), 0);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// In `use Crate.Helper.{double, half}`, and at a name that came with a `*`.
 #[test]
 fn definitions_of_several_used_names() {

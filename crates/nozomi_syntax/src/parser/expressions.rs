@@ -8,6 +8,9 @@ use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
+/// What helps when a value is where `try … else` needs an error.
+pub const DEFAULT_VALUE: &str = "for a default value use `.unwrap_or`";
+
 /// What to write for something that stops a program in other languages.
 pub fn how_to_stop(name: &str) -> Option<&'static str> {
     match name {
@@ -858,7 +861,7 @@ impl Parser<'_> {
         Ok(Expr { kind, span: self.span_from(start) })
     }
 
-    /// `try call`, `try call else "context"`, `try call else .Variant payload`.
+    /// `try call`, `try call else "context"`, `try call else .Variant payload`, `try call else wrong line`.
     /// It takes the whole call to its right, as `await` does.
     pub(super) fn try_expr(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
@@ -867,16 +870,54 @@ impl Parser<'_> {
         let mut label = None;
 
         if !self.else_taken && self.eat_kw(Keyword::Else) {
-            label = self.try_label()?;
-
-            if label.is_none() {
-                self.error_here(
-                    "after `try … else` comes the error, `.Variant` or a text; for a default value use `.unwrap_or`",
-                )?;
-            }
+            self.needless_fail();
+            label = match self.try_label()? {
+                None => Some(TryLabel::Error(Box::new(self.made_error()?))),
+                label => label,
+            };
         }
 
         Ok(Expr { kind: ExprKind::Try { expr: Box::new(e), label }, span: self.span_from(start) })
+    }
+
+    fn needless_fail(&mut self) {
+        if !self.at_ident_text("fail") {
+            return;
+        }
+
+        let word = self.bump().span;
+        let edits = vec![(word.start..self.peek().span.start, String::new())];
+        let message = "after `try … else` comes the error itself, without `fail`";
+        self.mistake(word, message, "write `try … else error`", edits);
+    }
+
+    /// The call after `try … else`. What follows it could belong to the error as well as to the value.
+    fn made_error(&mut self) -> PResult<Expr> {
+        let start = self.peek().span.start;
+
+        let is_jump = matches!(self.text(), "return" | "break" | "next");
+        let is_call = self.kind() == K::Ident && !is_jump || self.at_p(Punct::LParen);
+
+        if !is_call || self.peek().first_on_line {
+            let result = self.error_here("after `try … else` comes the error: `.Variant`, a text or a call");
+            if let Some(e) = self.errors.last_mut() {
+                e.help = Some(DEFAULT_VALUE.into());
+            }
+            result?;
+        }
+
+        let made = self.chain()?;
+        let made = self.with_args(made, start)?;
+
+        if self.binop().is_some() || self.at_leading_method() {
+            let span = self.peek().span.clone();
+            let message = format!("does this `{}` belong to the value or to the error?", self.text());
+            let help =
+                "put parentheses around `try … else …` for the value, or around what comes after `else` for the error";
+            self.mistake(span, &message, help, Vec::new());
+        }
+
+        Ok(made)
     }
 
     pub(super) fn try_label(&mut self) -> PResult<Option<TryLabel>> {

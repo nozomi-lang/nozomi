@@ -1,0 +1,15 @@
+/// In an `async` function a call after `try … else` gives the error as well.
+let wrong (text: &String) : String =
+  print "  asked for `#{text}`"
+  "`#{text}` isn't a number"
+
+let async later (text: &String) : Result<u32, String> =
+  _ = await Time.sleep (millis 1)
+  Ok (try text.parse else wrong text)
+
+let async both () : Result<u32, String> =
+  let first = try await later "5" else wrong "never"
+  let second = try await later "x" else wrong "outside"
+  Ok (first + second)
+
+let async main () = print "#{await later "7":?} #{await both:?}"

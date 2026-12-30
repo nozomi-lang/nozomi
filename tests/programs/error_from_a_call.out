@@ -1,0 +1,13 @@
+16: Ok 3
+  asked for `x`
+x: Err (Bad "x" 7)
+  asked for `3 is odd`
+3: Err (Bad "3 is odd" 7)
+  asked for `half of 2`
+2: Err (Bad "half of 2" 7)
+4: Err Empty
+8: Ok 2
+Ok 4 Err "`x` isn't a number"
+Ok 4 Err "`x` isn't a number"
+Ok 2 Err 6
+Ok "a: 2" Err (Bad "b of 1" 0)

@@ -815,6 +815,9 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 - `try x else .Empty` returns this variant instead, and `try x else "no words"` an `Error`
   with the text, or the text if the errors of the function are a `String`. An Option needs
   one of them in a function that gives a Result.
+- `try x else wrong line` returns the error that this call gives, as `fail wrong line` does. The
+  call only runs if there is an error. An operator or a `|>` can't follow it directly: write
+  `(try x else wrong line) + 1`, or `try x else (wrong line |> with_name)`.
 - `try` also makes the error that the function returns out of another one, if an enum of yours
   has a variant for it, `| Io IoError from`, or if a crate has an `impl From`
   [for the two](rust-crates.md#from-one-error-to-another). Nothing else does.

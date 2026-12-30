@@ -1754,6 +1754,7 @@ impl<'a> Interp<'a> {
         };
 
         let returned = match (label, failure) {
+            (Some(TryLabel::Error(e)), _) => Value::err(self.eval(e, env)?),
             (None, Some(e)) => Value::err(self.convert_error(e, span)),
             (None, None) => Value::none(),
             (Some(TryLabel::Context(c)), failure) => {

@@ -1,0 +1,10 @@
+/// An operator, a `|>` or a `.` after the call could go on with the value or with the error.
+let sum (n: u32) : Result<u32, String> =
+  let a = try half n else wrong n + 1
+  let b = try half n else wrong n |> double
+  let c = try half n else wrong n
+    .min 3
+  let d = try half n else fail wrong n
+  let e = try half n else 0
+  let f = try half n else return
+  Ok (a + b + c + d + e + f)

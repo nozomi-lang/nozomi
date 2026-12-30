@@ -1,0 +1,6 @@
+error[syntax]: does this `+` belong to the value or to the error?
+error[syntax]: does this `|>` belong to the value or to the error?
+error[syntax]: does this `.` belong to the value or to the error?
+error[syntax]: after `try … else` comes the error itself, without `fail`
+error[syntax]: after `try … else` comes the error: `.Variant`, a text or a call, found `0`
+error[syntax]: after `try … else` comes the error: `.Variant`, a text or a call, found `return`

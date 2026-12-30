@@ -73,7 +73,7 @@ fn expr<'a>(e: &'a Expr, out: &mut Vec<&'a str>) {
             expr(inner, out);
 
             match label {
-                Some(TryLabel::Context(c)) => expr(c, out),
+                Some(TryLabel::Context(c) | TryLabel::Error(c)) => expr(c, out),
                 Some(TryLabel::Variant { payload: Some(p), .. }) => expr(p, out),
                 _ => {}
             }

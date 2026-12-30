@@ -1,0 +1,21 @@
+/// What comes after `try … else` has to be an error of the function.
+enum Problem
+  | Bad u32
+
+let half (n: u32) : u32? =
+  if n % 2 == 0 then Some (n / 2) else None
+
+let wrong (n: u32) : Problem = .Bad n
+
+let why (n: u32) : String = "#{n}"
+
+let default_value (n: u32) (default: u32) : Result<u32, Problem> =
+  Ok (try half n else default)
+
+let text (n: u32) : Result<u32, Problem> =
+  Ok (try half n else why n)
+
+let no_result (n: u32) : u32? =
+  Some (try half n else wrong n)
+
+let main () = print "#{default_value 1 2:?} #{text 1:?} #{no_result 1:?}"

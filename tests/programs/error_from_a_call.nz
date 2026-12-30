@@ -1,0 +1,57 @@
+/// A call after `try … else` gives the error, and runs only if there is one.
+struct Place
+  line: u32
+
+enum Problem deriving Debug
+  | Bad String u32
+  | Io String
+  | Empty
+
+let half (n: u32) : u32? =
+  if n % 2 == 0 then Some (n / 2) else None
+
+impl Place
+  let wrong &self (what: &String) : Problem =
+    print "  asked for `#{what}`"
+    .Bad what.clone self.line
+
+let empty () : Problem = .Empty
+
+let number (place: &Place) (text: &String) : Result<u32, Problem> =
+  let n: u32 = try text.parse else place.wrong text
+  let first = try half n else place.wrong "#{n} is odd"
+  let second = first |> try half else (place.wrong "half of #{n}")
+  let third = (try half second else empty) + 1
+  Ok (try half (third * 2) else Problem.Empty)
+
+let why (text: &String) : String = "`#{text}` isn't a number"
+
+let as_text (text: &String) : Result<u32, String> =
+  Ok (try text.parse else why text)
+
+let as_error (text: &String) : Result<u32, Error> =
+  Ok (try text.parse else why text)
+
+/// The one who calls makes the error.
+let or_fail<E> (n: u32) (wrong: (u32) -> E) : Result<u32, E> =
+  Ok (try half n else wrong n)
+
+let missing (name: String) (known: &Map<String, u32>) : Problem =
+  .Bad "#{name} of #{known.len}" 0
+
+/// Only the error takes `name`, and it can read what the value would change.
+let add_one (counts: &mut Map<String, u32>) (name: String) : Result<String, Problem> =
+  let count = try counts.get_mut name else missing name counts
+  count += 1
+  Ok "#{name}: #{count}"
+
+let main () =
+  let place = Place { line: 7 }
+  for text in ["16", "x", "3", "2", "4", "8"]
+    print "#{text}: #{number place text:?}"
+  print "#{as_text "4":?} #{as_text "x":?}"
+  print "#{as_error "4":?} #{as_error "x":?}"
+  print "#{or_fail 4 (fun n -> n + 1):?} #{or_fail 5 (fun n -> n + 1):?}"
+  let mut counts: Map<String, u32> = Map.new
+  counts["a"] = 1
+  print "#{add_one &mut counts "a":?} #{add_one &mut counts "b":?}"

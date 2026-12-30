@@ -3707,7 +3707,7 @@ impl Linker {
                 self.expr(expr);
 
                 match label {
-                    Some(TryLabel::Context(e)) => self.expr(e),
+                    Some(TryLabel::Context(e) | TryLabel::Error(e)) => self.expr(e),
                     Some(TryLabel::Variant { payload: Some(e), .. }) => self.expr(e),
                     _ => {}
                 }

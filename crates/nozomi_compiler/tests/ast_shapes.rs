@@ -45,6 +45,9 @@ fn try_takes_the_whole_call() {
         "let p = try table.get \"port\" else .Missing \"port\"\n",
         "(let p (? (call (. table get) \"port\") .Missing \"port\"))",
     );
+    check("let n = try f x else wrong line \"no\"\n", "(let n (? (call f x) (call wrong line \"no\")))");
+    check("let n = try f x else self.wrong\n", "(let n (? (call f x) (. self wrong)))");
+    check("let n = (try f x else wrong line) + 1\n", "(let n (+ (? (call f x) (call wrong line)) 1))");
 }
 
 /// An `else` after `try` names the error, unless an `if` or a `let`
@@ -54,6 +57,7 @@ fn try_leaves_the_else_of_an_if_or_let() {
     check("let n = if a then try f x else 2\n", "(let n (if a (? (call f x)) 2))");
     check("let n = if a then (try f x else .Bad) else 2\n", "(let n (if a (? (call f x) .Bad) 2))");
     check("let n = if a then 1 else try f x else .Bad\n", "(let n (if a 1 (? (call f x) .Bad)))");
+    check("let n = if a then try f x else wrong n\n", "(let n (if a (? (call f x)) (call wrong n)))");
     check("let page = try await get url\n", "(let page (? (await (call get url))))");
     check("let n = try f x + 1\n", "(let n (+ (? (call f x)) 1))");
     check("let r = p |> try f |> .g\n", "(let r (|> (|> p (? f)) (fun [_it] (. _it g))))");

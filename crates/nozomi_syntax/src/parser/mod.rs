@@ -25,7 +25,7 @@ use crate::tree::{Builder, NodeKind, ParseError};
 use tokens::{layout, layout_lexed, Tok, K};
 
 pub use crate::lexer::hole_end;
-pub use expressions::{as_operator, how_to_stop, is_made_up};
+pub use expressions::{as_operator, how_to_stop, is_made_up, DEFAULT_VALUE};
 pub(crate) use literals::suffix_start;
 pub use literals::{spec_help, split_spec};
 pub use select::{EVENT, SELECT};

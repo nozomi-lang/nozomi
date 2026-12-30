@@ -604,6 +604,8 @@ pub enum TryLabel {
     Context(Box<Expr>),
     /// `try … else .Missing "port"`
     Variant { name: String, payload: Option<Box<Expr>> },
+    /// `try … else wrong line`: a call that gives the error
+    Error(Box<Expr>),
 }
 
 #[derive(Debug, Clone)]
