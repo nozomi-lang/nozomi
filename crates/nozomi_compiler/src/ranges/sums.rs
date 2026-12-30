@@ -74,30 +74,38 @@ fn in_chain(e: &mut Expr) {
         return;
     }
 
-    let Some((items, item)) = steps(&xs[0]) else { return };
+    let Some(lists) = steps(&xs[0]) else { return };
+
+    // The second list is only looked up when the first one is added.
+    if lists[1..].iter().any(|(items, _)| !is_simple(items, "")) {
+        return;
+    }
+
     let start = Expr { kind: Kind::Int(0.into()), ty: e.ty.clone(), span: e.span.clone() };
-    *e = add_all(start, items, item, e.span.clone());
+    *e = lists.into_iter().fold(start, |sum, (items, item)| add_all(sum, items, item, e.span.clone()));
 }
 
-/// The list at the start of a chain, and what its steps make of an item.
-fn steps(chain: &Expr) -> Option<(Expr, Expr)> {
+/// The lists that a chain goes through, and what its steps make of an item of each.
+fn steps(chain: &Expr) -> Option<Vec<(Expr, Expr)>> {
     match &chain.kind {
         Kind::Std("items.copied", xs) => {
             let Ty::Ref(list) = &xs[0].ty else { return None };
             let Ty::Vector(t) = &**list else { return None };
             let local = Expr { kind: Kind::Local("item".to_string()), ty: (**t).clone(), span: chain.span.clone() };
             let copy = Expr { kind: Kind::Copy(Box::new(local)), ty: (**t).clone(), span: chain.span.clone() };
-            can_copy(t).then(|| (xs[0].clone(), with("item", t, true, Ty::Ref(t.clone()), copy)))
+            can_copy(t).then(|| vec![(xs[0].clone(), with("item", t, true, Ty::Ref(t.clone()), copy))])
         }
         Kind::Std("items.borrowed", xs) => {
             let Ty::Ref(list) = &xs[0].ty else { return None };
             let Ty::Vector(t) = &**list else { return None };
             let ty = Ty::Ref(t.clone());
             let local = Expr { kind: Kind::Local("item".to_string()), ty: ty.clone(), span: chain.span.clone() };
-            matches!(**t, Ty::Named(..)).then(|| (xs[0].clone(), closure(vec![("item".to_string(), ty)], false, local)))
+            let item = closure(vec![("item".to_string(), ty)], false, local);
+            matches!(**t, Ty::Named(..)).then(|| vec![(xs[0].clone(), item)])
         }
+        Kind::Std("steps.chain", xs) => Some([steps(&xs[0])?, steps(&xs[1])?].concat()),
         Kind::Std("steps.map", xs) => {
-            let (items, before) = steps(&xs[0])?;
+            let lists = steps(&xs[0])?;
             let Kind::Closure { params, body, .. } = &xs[1].kind else { return None };
             let [(name, ty)] = params.as_slice() else { return None };
 
@@ -105,12 +113,15 @@ fn steps(chain: &Expr) -> Option<(Expr, Expr)> {
                 return None;
             }
 
-            let Kind::Closure { params: first, body: made, moves } = before.kind else { return None };
-            let pat = Pat::Bind(name.clone(), ty.clone(), false);
-            let first_step = Stmt::Let { pat, value: *made, else_: None };
-            let kind = Kind::Block(vec![first_step], Some(body.clone()));
-            let made = Expr { kind, ty: body.ty.clone(), span: body.span.clone() };
-            Some((items, closure(first, moves, made)))
+            let then = |(items, before): (Expr, Expr)| {
+                let Kind::Closure { params: first, body: made, moves } = before.kind else { return None };
+                let pat = Pat::Bind(name.clone(), ty.clone(), false);
+                let first_step = Stmt::Let { pat, value: *made, else_: None };
+                let kind = Kind::Block(vec![first_step], Some(body.clone()));
+                let made = Expr { kind, ty: body.ty.clone(), span: body.span.clone() };
+                Some((items, closure(first, moves, made)))
+            };
+            lists.into_iter().map(then).collect()
         }
         _ => None,
     }

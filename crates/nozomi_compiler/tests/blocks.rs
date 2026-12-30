@@ -349,6 +349,20 @@ print (xs.iter.map (fun x -> i64.from x) |> .map (fun x -> x / 2 +% 3) |> .sum)"
 print (orders.iter.map (fun order -> order.price) |> .sum)",
         "7",
     ),
+    (
+        "`.sum` of one chain behind another",
+        "let (xs, ys) = (ones 700, small 300)
+print (xs.chain xs |> .map (fun x -> x / 2 +% 3) |> .chain (ys.map (fun y -> i64.from y)) |> .sum)",
+        "4500",
+    ),
+    (
+        "`.sum` that gets too large in the second part",
+        "let mut xs = ones 700
+xs[300] = i64.MAX - 1000
+let ys = ones 700
+print (xs.chain ys |> .sum)",
+        OVERFLOW,
+    ),
 ];
 
 /// A sum that has to go one by one, and what it prints or the start of its error.
