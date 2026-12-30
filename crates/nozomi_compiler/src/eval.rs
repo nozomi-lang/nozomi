@@ -172,6 +172,7 @@ pub struct Interp<'a> {
     value_params: Rc<HashSet<Span>>,
     dropped_results: HashSet<Span>,
     last_calls: HashSet<Span>,
+    own_names: HashSet<Span>,
     /// The next one of those has something to do after it.
     is_not_last: bool,
     main_types: Vec<Ty>,
@@ -244,6 +245,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.dropped_results = facts.dropped_results;
     it.dropped_closures = facts.dropped_closures;
     it.last_calls = facts.last_calls;
+    it.own_names = facts.own_names;
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -284,6 +286,7 @@ impl<'a> Interp<'a> {
             value_params: Rc::default(),
             dropped_results: HashSet::new(),
             last_calls: HashSet::new(),
+            own_names: HashSet::new(),
             is_not_last: false,
             main_types: Vec::new(),
             gives_code: false,
@@ -1183,6 +1186,7 @@ impl<'a> Interp<'a> {
         match &pat.kind {
             PatKind::Wild => Ok(true),
             PatKind::Bind { name, .. } => {
+                let mutable = mutable && !self.own_names.contains(&pat.span);
                 binds.push((name.clone(), bound(v, place, mutable)));
                 Ok(true)
             }

@@ -1,0 +1,90 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+let of_list (all: &Vector<Person>) (other: &Person) =
+  for mut p in &all
+    p = other
+  print all[0].name
+
+let first<T: Display> (all: &Vector<T>) (other: &T) =
+  for mut x in &all
+    x = other
+    print x
+  print all[0]
+
+let places () =
+  let cy = person "Cy" 3
+  of_list [person "Ada" 36] cy
+  first [1u32, 2] 7
+  first ["a"] "z"
+  let pair = (1u32, "x")
+  match pair with
+    | (mut a, mut b) ->
+      a += 1
+      b = "y"
+      print "#{a} #{b}"
+  print "#{pair.0}"
+  let mut texts = ["a", "b"]
+  for mut t in texts
+    t = "c"
+  print texts[1]
+  let mut lent = [&cy]
+  let bob = person "Bob" 2
+  for mut l in lent
+    l = &bob
+  print lent[0].name
+  let mut ages: Map<String, u32> = Map.new
+  _ = ages.insert "a" 1
+  for (_, mut n) in &ages
+    n = &5
+    print n
+  print "#{ages:?}"
+  for mut (_, n) in ages
+    n = 6
+  print "#{ages:?}"
+  match pair with
+    | (mut a, _) ->
+      a = &8
+      print a
+  print pair.0
+
+/// A name for a borrow can get another one, and what it was a borrow of stays as it is.
+let main () =
+  let all = [person "Ada" 36, person "Bob" 40]
+  let zed = person "Zed" 1
+  for mut p in &all
+    p = &zed
+  print all[0].name
+  let texts = ["a", "b"]
+  for mut t in &texts
+    t = "x"
+  print texts[0]
+  for (_, mut p) in all.iter.enumerate
+    p = &zed
+    print p.name
+  print all[1].name
+  if let Some (mut p) = all.get 0 then
+    p = &zed
+    print p.name
+  print all[0].name
+  match all with
+    | [mut a, ..] ->
+      a = &zed
+      print a.name
+    | [] -> ()
+  print all[0].name
+  let maybe = Some (person "M" 2)
+  match maybe with
+    | Some (mut p) ->
+      p = &zed
+      print p.name
+    | None -> ()
+  if let Some p = maybe then print p.name
+  let ages = [1u32, 2]
+  for mut n in &ages
+    n = &9
+  print ages[0]
+  places

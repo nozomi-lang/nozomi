@@ -208,6 +208,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
+                    facts.own_names = program.own_names;
                 }
                 Err(found) => errors = found,
             }

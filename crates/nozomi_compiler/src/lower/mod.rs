@@ -250,6 +250,8 @@ struct Lowerer<'a> {
     borrows: HashMap<usize, Type>,
     /// See `Program::typed_borrows`.
     typed_borrows: HashSet<Span>,
+    /// See `Program::own_names`.
+    own_names: HashSet<Span>,
     /// The ones of `borrows` that come from a `T` that is a borrow itself.
     borrows_of_params: HashSet<usize>,
     /// The parameters without a type that get a value from some of the calls.
@@ -384,6 +386,7 @@ fn lower_from<'a>(
         chain_of: None,
         borrows: HashMap::new(),
         typed_borrows: HashSet::new(),
+        own_names: HashSet::new(),
         borrows_of_params: HashSet::new(),
         value_params: HashSet::new(),
         warnings: Vec::new(),

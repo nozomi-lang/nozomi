@@ -441,6 +441,8 @@ pub struct Facts {
     pub is_async: bool,
     /// The calls that a function makes of itself and that start it again, as in a loop.
     pub last_calls: HashSet<Span>,
+    /// See `Program::own_names`.
+    pub own_names: HashSet<Span>,
 }
 
 /// Every type the checker found, for the backends (`lower/`). Nodes are

@@ -415,6 +415,7 @@ differences:
   pair, since it gives a part of it away, and `let grow (a, _) = a.push '!'` changes it.
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
+  In `for mut x in &xs`, `x` is a borrow, so `x = &other` changes only what `x` stands for.
 - A closure captures by borrow, and `move fun` takes what it uses. After
   `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
   `age` stays with the old one. If the closure gives back `last` itself, that is an error.

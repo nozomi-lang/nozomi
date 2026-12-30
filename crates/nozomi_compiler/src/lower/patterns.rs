@@ -28,6 +28,10 @@ impl<'a> Lowerer<'a> {
             PatKind::Bind { name, mutable } => {
                 let bound = self.bind(name, *mutable, ty);
 
+                if *mutable && matches!(ty, Ty::Ref(_)) {
+                    self.own_names.insert(p.span.clone());
+                }
+
                 if let Pat::Bind(core, ..) = &bound {
                     self.bound.insert(core.clone(), p.span.start);
                     self.empty.forget(core);

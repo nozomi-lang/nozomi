@@ -257,6 +257,9 @@ pub struct Program {
     /// The values that go where a type with a borrow is written, such as `let word: &String`.
     /// A copy instead needs another type there.
     pub typed_borrows: HashSet<Span>,
+    /// The `mut` names in loops and patterns for a borrow, as `p` in `for mut p in &people`. What
+    /// `p = other` changes is the name, and not the item.
+    pub own_names: HashSet<Span>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: HashSet<Ty>,
     /// The functions that store one that gives a future.
