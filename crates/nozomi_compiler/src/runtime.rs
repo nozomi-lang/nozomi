@@ -404,11 +404,13 @@ float_fns!(float_sqrt sqrt float_abs abs float_floor floor float_ceil ceil float
 float_fns!(float_sin sin float_cos cos float_tan tan float_asin asin float_acos acos float_atan atan);
 float_fns!(float_exp exp float_ln ln float_log2 log2 float_log10 log10);
 pub fn float_atan2<T: Float>(a: T, b: T) -> T { T::of(a.f64().atan2(b.f64())) }
-/// LLVM would make `x * x` of `x.pow 2.0`, which can have another last digit than what
-/// `nozomi run` gives.
+/// A square is `x * x` here and in `nozomi run`. LLVM would do that only for some, and the
+/// last digit can be another one.
+#[inline(always)]
 pub fn float_pow<T: Float>(a: T, b: T) -> T {
     use std::hint::black_box;
-    T::of(black_box(a.f64()).powf(black_box(b.f64())))
+    let (a, b) = (a.f64(), b.f64());
+    T::of(if b == 2.0 { a * a } else { black_box(a).powf(black_box(b)) })
 }
 pub fn float_is_nan<T: Float>(x: T) -> bool { x.f64().is_nan() }
 pub fn float_is_infinite<T: Float>(x: T) -> bool { x.f64().is_infinite() }

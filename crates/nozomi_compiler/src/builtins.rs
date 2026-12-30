@@ -1920,7 +1920,10 @@ pub fn call<'a>(
                 "float.log2" => float(x.log2()),
                 "float.log10" => float(x.log10()),
                 "float.atan2" => float(x.atan2(other()?)),
-                "float.pow" => float(x.powf(other()?)),
+                "float.pow" => {
+                    let power = other()?;
+                    float(if power == 2.0 { x * x } else { x.powf(power) })
+                }
                 "float.is_nan" => Value::Bool(x.is_nan()),
                 "float.is_infinite" => Value::Bool(x.is_infinite()),
                 "float.is_finite" => Value::Bool(x.is_finite()),

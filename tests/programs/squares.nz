@@ -1,0 +1,13 @@
+/// A square is `x * x`, to the last digit.
+let main () =
+  let mut x = 0.1
+  let mut y = 0.1f32
+  let mut same = 0u32
+
+  for _ in 0..1000u32
+    if (x.pow 2.0).ieee_eq (x * x) && (y.pow 2.0).ieee_eq (y * y) then same += 1
+    x *= -1.01
+    y *= -1.01
+
+  let two = [2.0, 0.5]
+  print "#{same} #{(-3.0).pow 2.0} #{(-3.0).pow 3.0} #{9.0.pow two[1]} #{1.5f32.pow 2.0} #{1e300.pow 2.0:?}"
