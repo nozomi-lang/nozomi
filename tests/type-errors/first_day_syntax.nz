@@ -1,0 +1,53 @@
+// What someone writes who knows Python or TypeScript. Each mistake is one error.
+struct Order:
+  name: String
+
+struct Point { x: i32, y: i32 }
+
+enum Color:
+  | Red
+
+let total (xs: &list[int], more: number[]) : i32 =
+  0
+
+let double (x: i32) -> i32 =
+  x * 2
+
+let twice (x: i32) -> i32:
+  x * 2
+
+let half (x: i32) : i32
+  x / 2
+
+let main () =
+  count: i32 = 5
+  let xs = [1, 2, count]
+
+  if count = 5
+    print "five"
+
+  while count !== 5 and count < 3 then
+    print "small"
+
+  if count in xs then
+    print "in it"
+
+  if count + 1 in [1, 2] then
+    print "in it"
+
+  let doubled = xs.map(x => x * 2)
+  let sums = xs.fold 0 ((a, b) => a + b)
+  let name = 'Ada'
+  print `hello ${name}`
+
+  with open "notes.txt"
+    print "open"
+
+  switch count
+    case 1: print "one"
+
+  match count:
+    case 1:
+      print "one"
+
+  print (count

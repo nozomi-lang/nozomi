@@ -292,7 +292,7 @@ fn a_reserved_word_is_a_name_after_a_dot() {
 #[test]
 fn a_mistake_gets_the_help_that_fits() {
     for (source, message, help, edits) in [
-        ("let f a b = if a < 0 and b then 1 else 2\n", "expected `then`, found `and`", "write `&&`", 1),
+        ("let f a b = if a < 0 and b then 1 else 2\n", "`and` is `&&` here", "write `&&`", 1),
         ("let f x = g (x..)\n", "this range has no end", "`1..xs.len`", 0),
         ("let xs = [P { x: 1 }, { x: 2 }]\n", "a struct needs its name before the `{`", "`Point { x: 1 }`", 0),
         ("let f a b = a.cmp **b\n", "Nozomi has no `**`", "write `a.cmp (*(*b))` for a call", 0),

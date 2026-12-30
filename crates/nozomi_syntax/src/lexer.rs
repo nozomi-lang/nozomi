@@ -285,6 +285,8 @@ pub struct Trivia {
 pub struct LexError {
     pub range: std::ops::Range<usize>,
     pub message: String,
+    /// What to write instead of `range`, if that is known.
+    pub instead: Option<String>,
 }
 
 /// The lexed source: tokens, trivia, errors and line offsets.
@@ -543,6 +545,7 @@ impl<'a> Lexer<'a> {
                 self.errors.push(LexError {
                     range: start..start + doc.len(),
                     message: format!("`{doc} … */` isn't a doc comment: write `{line}` before each line"),
+                    instead: None,
                 });
             }
         }
@@ -555,6 +558,7 @@ impl<'a> Lexer<'a> {
                     self.errors.push(LexError {
                         range: start..start + 2,
                         message: "this comment never ends: add `*/`".to_string(),
+                        instead: None,
                     });
                     break;
                 }
@@ -585,7 +589,7 @@ impl<'a> Lexer<'a> {
         self.skip_to(end.map_or(self.source.len(), |end| self.pos + 1 + end + 1));
 
         if end.is_none() {
-            self.error(start, "unterminated string");
+            self.error(start, "this text never ends: write a `\"` where it ends");
         }
 
         self.push_token(TokenKind::Literal, start);
@@ -619,7 +623,7 @@ impl<'a> Lexer<'a> {
         if self.peek().is_some() {
             self.bump();
         } else {
-            self.error(start, "unterminated string");
+            self.error(start, "this text never ends: write a `\"` where it ends");
         }
 
         self.push_token(TokenKind::Literal, start);
@@ -662,6 +666,7 @@ impl<'a> Lexer<'a> {
                         start,
                         "strings use double quotes, not single quotes: write `\"...\"` (`'a'` is for a single `char`)",
                     );
+                    self.offer_text(self.source[start + 1..close].into());
                     self.push_token(TokenKind::Literal, start);
                     return;
                 }
@@ -694,6 +699,7 @@ impl<'a> Lexer<'a> {
             }
         }
         self.error(start, "strings use double quotes and `#{...}`, not backticks: write `\"hello #{name}\"`");
+        self.offer_text(self.source[start + 1..self.pos].trim_end_matches('`').replace("${", "#{"));
         self.push_token(TokenKind::Literal, start);
     }
 
@@ -936,7 +942,14 @@ impl<'a> Lexer<'a> {
     }
 
     fn error(&mut self, start: usize, message: &str) {
-        self.errors.push(LexError { range: start..self.pos.max(start + 1), message: message.to_string() });
+        let range = start..self.pos.max(start + 1);
+        self.errors.push(LexError { range, message: message.to_string(), instead: None });
+    }
+
+    /// `text` between double quotes, for a text that has other ones in another language.
+    fn offer_text(&mut self, text: String) {
+        let is_plain = !text.contains(['"', '\n', '\\']);
+        self.errors.last_mut().unwrap().instead = is_plain.then(|| format!("\"{text}\""));
     }
 }
 

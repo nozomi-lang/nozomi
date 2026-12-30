@@ -365,6 +365,7 @@ impl Parser<'_> {
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         self.no_equals("struct");
+        self.no_braces("struct", "`name: String`");
         let mut fields = Vec::new();
         self.lines("field", |p| {
             let first = attributes.len();
@@ -401,6 +402,7 @@ impl Parser<'_> {
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         self.no_equals("enum");
+        self.no_braces("enum", "`| Red`");
         let mut variants = Vec::new();
         self.lines("variant", |p| {
             let first = attributes.len();
@@ -477,6 +479,42 @@ impl Parser<'_> {
         }
     }
 
+    /// `struct Order:` and `struct Order { name: String }`.
+    fn no_braces(&mut self, word: &str, line: &str) {
+        if self.at_p(Punct::Colon) {
+            let end = self.src[..self.peek().span.start].trim_end().len();
+            self.leave_out_before_block(end, &format!("a line with `{word}`"));
+        }
+
+        if self.at_p(Punct::LBrace) {
+            let brace = self.peek().span.clone();
+            let help = format!("write each on a line of its own below, indented with two spaces: {line}");
+            self.mistake(
+                brace,
+                &format!("a `{word}` has no `{{ … }}`: its parts stand on the lines below"),
+                &help,
+                Vec::new(),
+            );
+            self.skip_braces();
+        }
+    }
+
+    /// Is the body of the function that starts at `start` there, but not the `=` before it?
+    fn lacks_equals(&mut self, start: usize) -> bool {
+        let after = self.toks.partition_point(|t| t.span.start <= start);
+        let Some(line) = (after..=self.pos).find(|&i| self.toks[i].first_on_line) else { return false };
+        let last = self.toks[line - 1].span.clone();
+        let end = last.end;
+        let header = self.src[start..end].trim_start_matches("let ").trim();
+        self.mistake(
+            start..end,
+            "the first line of a function ends with `=`",
+            &format!("write `let {header} =`"),
+            vec![(end..end, " =".into())],
+        );
+        true
+    }
+
     /// The lines of a `struct` or `enum`, when it has any.
     pub(super) fn lines(&mut self, what: &str, mut line: impl FnMut(&mut Self) -> PResult<()>) {
         if self.kind() != K::Indent {
@@ -548,6 +586,7 @@ impl Parser<'_> {
         let bounds = self.generic_params()?;
         let first = self.ty()?;
         let (trait_name, ty) = if self.eat_kw(Keyword::For) { (Some(first), self.ty()?) } else { (None, first) };
+        self.no_braces("impl", "`let area &self = …`");
         self.no_equals("impl");
         let items = self.item_block();
         Ok(Stmt::Impl(ImplDef { trait_name, ty, bounds, items, span: self.span_from(start) }))
@@ -779,6 +818,10 @@ impl Parser<'_> {
 
             match self.kind() {
                 K::P(Punct::Assign | Punct::Colon) => break,
+                K::P(Punct::Arrow) => {
+                    def.ret = Some(self.arrow_result()?);
+                    break;
+                }
                 K::P(Punct::Amp) => self.node(NodeKind::Receiver, |p| p.borrowed_param(&mut def))?,
                 K::Ident if self.text() == "self" => {
                     self.node(NodeKind::Param, |p| p.bump());
@@ -794,6 +837,7 @@ impl Parser<'_> {
                     let pat = self.node(NodeKind::Param, |p| p.pattern_atom())?;
                     def.params.push(Param { pat, label: None, default: None, ty: None });
                 }
+                _ if self.lacks_equals(start) => return Err(()),
                 _ => self.error_here("expected a parameter or `=`")?,
             }
 
@@ -811,11 +855,44 @@ impl Parser<'_> {
             }
         }
 
-        def.ret = self.annotation()?;
-        self.expect_p(Punct::Assign)?;
+        if def.ret.is_none() {
+            def.ret = self.annotation()?;
+
+            if self.peek().first_on_line && self.lacks_equals(start) {
+                return Err(());
+            }
+
+            self.expect_p(Punct::Assign)?;
+        }
+
         def.body = self.node(NodeKind::DefBody, |p| p.expr_or_block())?;
         def.span = self.span_from(start);
         Ok(def)
+    }
+
+    /// `-> int:` and `-> i32 =`, up to the body.
+    fn arrow_result(&mut self) -> PResult<Type> {
+        let arrow = self.bump().span;
+        let ty = self.ty()?;
+        let end = self.span_from(arrow.end).end;
+        let mut edits = vec![(arrow.clone(), ":".to_string())];
+
+        let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).first_on_line;
+
+        if has_colon {
+            edits.push((end..self.peek().span.end, " =".into()));
+        }
+
+        let help = format!("write `: {} =`", self.src[arrow.end..end].trim());
+        self.mistake(arrow, "the type of what a function returns stands behind a `:`", &help, edits);
+
+        // Without a `=`, the lines below are no block.
+        if has_colon {
+            return Err(());
+        }
+
+        self.expect_p(Punct::Assign)?;
+        Ok(ty)
     }
 
     /// `&self`, `&mut self`, or a borrowed pattern.

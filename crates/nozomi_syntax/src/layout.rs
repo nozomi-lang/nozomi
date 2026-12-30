@@ -57,6 +57,7 @@ pub struct LayoutError {
     /// Byte range of the first token of the offending line.
     pub range: std::ops::Range<usize>,
     pub message: String,
+    pub help: &'static str,
 }
 
 /// The layouted token stream.
@@ -213,10 +214,19 @@ impl<'a> Layout<'a> {
                     TokenKind::Keyword(Keyword::Else | Keyword::Then | Keyword::In | Keyword::With)
                 );
             if closed && !continues {
-                self.errors.push(LayoutError {
-                    range: first.range.clone(),
-                    message: format!("inconsistent indentation: {} does not match any open block", line.indent),
-                });
+                let range = first.range.clone();
+                let (message, help) = if self.mixes_tabs(range.start) {
+                    (
+                        "some lines of this file start with a tab, and others with spaces",
+                        "indent all of them with spaces, two for each step",
+                    )
+                } else {
+                    (
+                        "no line above this one starts in the same column",
+                        "indent it as far as the line that it belongs under",
+                    )
+                };
+                self.errors.push(LayoutError { range, message: message.into(), help });
             }
 
             return;
@@ -228,6 +238,14 @@ impl<'a> Layout<'a> {
 
         self.push_event(EventKind::Newline, NO_TOKEN, prev.indent);
         self.start_line(line);
+    }
+
+    /// Is the line around `at` indented with a tab, and one before it with a space, or the other
+    /// way round?
+    fn mixes_tabs(&self, at: usize) -> bool {
+        let mut lines = self.lexed.source[..at].lines().filter_map(|l| l.chars().next());
+        let first = lines.next_back();
+        lines.any(|c| (c == ' ' || c == '\t') && Some(c) != first)
     }
 
     fn start_line(&mut self, line: &Line) {
@@ -600,6 +618,16 @@ mod tests {
     fn inconsistent_indent_is_an_error() {
         let (_, errors) = layout_of("if x then\n  a\n b\n");
         assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].message, "no line above this one starts in the same column");
+    }
+
+    #[test]
+    fn tabs_beside_spaces_are_named() {
+        for text in ["if x then\n  a\n\tb\n", "if x then\n\t\ta\n b\n"] {
+            let (_, errors) = layout_of(text);
+            assert_eq!(errors.len(), 1, "{text:?}");
+            assert!(errors[0].message.contains("start with a tab"), "{text:?}: {}", errors[0].message);
+        }
     }
 
     #[test]

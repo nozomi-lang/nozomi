@@ -32,7 +32,7 @@ fn a_dot_after_a_word() {
 fn a_text_that_is_not_closed() {
     for start in ["\"#{\"é", "\"#{\"🙂", "r\"é", "b\"é", "\"é"] {
         let source = format!("let main () =\n  print {start}");
-        assert_eq!(errors(&source), ["2:9 syntax: unterminated string"], "{source}");
+        assert_eq!(errors(&source), ["2:9 syntax: this text never ends: write a `\"` where it ends"], "{source}");
     }
 }
 

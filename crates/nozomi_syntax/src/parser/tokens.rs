@@ -70,12 +70,16 @@ fn leave_out_semicolons(toks: &mut Vec<Tok>, errors: &mut Vec<ParseError>) {
 
 pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mut Vec<ParseError>) -> Vec<Tok> {
     let layouted = layout::layout(lexed);
-    let found = lexed
-        .errors
-        .iter()
-        .map(|e| (&e.range, &e.message))
-        .chain(layouted.errors.iter().map(|e| (&e.range, &e.message)));
-    errors.extend(found.map(|(range, message)| ParseError::new(range.start + base..range.end + base, message)));
+    let moved = |range: &Span| range.start + base..range.end + base;
+    errors.extend(lexed.errors.iter().map(|e| {
+        let edits = e.instead.iter().map(|new| (moved(&e.range), new.clone())).collect();
+        let help = e.instead.as_ref().map(|new| format!("write `{new}`"));
+        ParseError { edits, help, ..ParseError::new(moved(&e.range), &e.message) }
+    }));
+    errors.extend(layouted.errors.iter().map(|e| {
+        let help = Some(e.help.to_string());
+        ParseError { help, ..ParseError::new(moved(&e.range), &e.message) }
+    }));
     let end = source.len() + base;
     let events = &layouted.events;
     let mut out: Vec<Tok> = Vec::with_capacity(events.len() + 1);

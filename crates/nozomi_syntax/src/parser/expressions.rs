@@ -89,6 +89,8 @@ impl Parser<'_> {
         let op = match self.kind() {
             K::P(Punct::DoubleAmp) => (BinOp::And, 2),
             K::P(Punct::EqEq) => (BinOp::Eq, 3),
+            K::P(Punct::Assign) if self.in_condition && !self.at_fat_arrow() => (BinOp::Eq, 3),
+            K::Kw(Keyword::And) if !self.peek().first_on_line => (BinOp::And, 2),
             K::P(Punct::NotEq) => (BinOp::Ne, 3),
             K::P(Punct::Lt) => (BinOp::Lt, 3),
             K::P(Punct::LtEq) => (BinOp::Le, 3),
@@ -157,10 +159,22 @@ impl Parser<'_> {
             let sign = self.peek().span.clone();
 
             let rhs = self.node(NodeKind::BinOp, |p| {
-                p.bump();
-                if op == BinOp::Eq && p.at_p(Punct::Assign) && p.peek().touches {
+                let text = p.src;
+                let word = &text[p.bump().span];
+
+                if op == BinOp::And && word == "and" {
+                    p.mistake(sign.clone(), "`and` is `&&` here", "write `&&`", vec![(sign.clone(), "&&".into())]);
+                } else if word == "=" {
+                    let message = "`=` gives a value to a name, and `==` compares two";
+                    p.mistake(sign.clone(), message, "write `==`", vec![(sign.clone(), "==".into())]);
+                } else if matches!(op, BinOp::Eq | BinOp::Ne) && p.at_p(Punct::Assign) && p.peek().touches {
                     let extra = p.bump().span;
-                    p.mistake(extra.clone(), "equality is `==`, not `===`", "write `==`", vec![(extra, String::new())]);
+                    let message = if op == BinOp::Eq {
+                        "equality is `==`, not `===`"
+                    } else {
+                        "what isn't equal is `!=`, not `!==`"
+                    };
+                    p.mistake(extra.clone(), message, &format!("write `{word}`"), vec![(extra, String::new())]);
                 }
                 let rhs = p.binary(prec + 1)?;
 
@@ -580,7 +594,16 @@ impl Parser<'_> {
     }
 
     pub(super) fn with_args(&mut self, mut e: Expr, start: usize) -> PResult<Expr> {
+        let first = self.peek().clone();
         let args = self.args()?;
+
+        // Nobody calls a number.
+        if !args.is_empty()
+            && first.first_on_line
+            && matches!(e.kind, ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Str(_) | ExprKind::Bool(_))
+        {
+            self.deeper_line(first.span);
+        }
 
         if !args.is_empty() {
             e = Expr { kind: ExprKind::Call(Box::new(e), args), span: self.span_from(start) };
@@ -1493,8 +1516,10 @@ impl Parser<'_> {
         }
 
         self.expect_p(Punct::Arrow)?;
-        let body = Box::new(self.expr_or_block()?);
-        Ok(ExprKind::Closure { params, types, unit, body })
+        let is_condition = std::mem::replace(&mut self.in_condition, false);
+        let body = self.expr_or_block();
+        self.in_condition = is_condition;
+        Ok(ExprKind::Closure { params, types, unit, body: Box::new(body?) })
     }
 
     /// Is this `{ name: value }`, and not the change of a record, `{ order with … }`?
@@ -1619,7 +1644,7 @@ impl Parser<'_> {
             });
         }
 
-        let cond = self.expr()?;
+        let cond = self.condition()?;
         self.expect_word_before_block(start, Keyword::Then)?;
         let then = self.with_else_taken(true, |p| p.body())?;
         let else_ = self.else_branch()?;
@@ -1627,6 +1652,33 @@ impl Parser<'_> {
             kind: ExprKind::If { cond: Box::new(cond), then: Box::new(then), else_ },
             span: self.span_from(start),
         })
+    }
+
+    /// What stands behind `if` or `while`.
+    pub(super) fn condition(&mut self) -> PResult<Expr> {
+        let start = self.peek().span.start;
+        let before = std::mem::replace(&mut self.in_condition, true);
+        let cond = self.expr();
+        self.in_condition = before;
+        let cond = cond?;
+
+        // `x in xs`
+        if self.at_kw(Keyword::In) {
+            self.bump();
+            let list = self.expr()?;
+            let is_name = |e: &Expr| matches!(e.kind, ExprKind::Name(_) | ExprKind::Field(..));
+            let is_plain = is_name(&cond) || matches!(cond.kind, ExprKind::Int(..) | ExprKind::Str(_));
+            let text = |e: &Expr| self.src[e.span.clone()].to_string();
+            let (help, edits) = if is_plain && is_name(&list) {
+                let new = format!("{}.contains {}", text(&list), text(&cond));
+                (format!("write `{new}`"), vec![(start..list.span.end, new)])
+            } else {
+                ("write `xs.contains x`".into(), Vec::new())
+            };
+            self.mistake(start..list.span.end, "`in` is only for a `for`", &help, edits);
+        }
+
+        Ok(cond)
     }
 
     pub(super) fn else_branch(&mut self) -> PResult<Option<Box<Expr>>> {
@@ -1833,6 +1885,10 @@ impl Parser<'_> {
         };
         let first = item(self)?;
 
+        if self.at_fat_arrow() {
+            return self.arrow_function(start, &first);
+        }
+
         if let Some(closure) = first.open_closure().filter(|_| self.assign_op().is_some()) {
             let op = self.peek().span.clone();
             let end = self.assignment()?.span.end;
@@ -1846,12 +1902,12 @@ impl Parser<'_> {
                 items.push(item(self)?);
             }
 
-            self.expect_p(Punct::RParen)?;
+            self.close(start, Punct::RParen)?;
             Expr { kind: ExprKind::Tuple(items), span: self.span_from(start) }
         } else {
             // A closure block inside parentheses ends at the `)` line.
             self.skip_newlines();
-            self.expect_p(Punct::RParen)?;
+            self.close(start, Punct::RParen)?;
             let mut inner = first;
             inner.span = self.span_from(start);
             inner
@@ -1873,6 +1929,28 @@ impl Parser<'_> {
         }
 
         Ok(e)
+    }
+
+    /// `(x => x * 2)` and `((a, b) => a + b)`, behind the `(` at `start`.
+    fn arrow_function(&mut self, start: usize, params: &Expr) -> PResult<Expr> {
+        let arrow = self.bump().span.start..self.bump().span.end;
+        let names = self.src[params.span.clone()].replace(['(', ')', ','], " ");
+        let names = names.split_whitespace().collect::<Vec<_>>().join(" ");
+        let names = if names.is_empty() { "()".into() } else { names };
+        let new = format!("fun {names} ->");
+        let mut edits = vec![(params.span.start..arrow.end, new.clone())];
+
+        // `xs.map(` needs a space.
+        if !self.src[..start].ends_with([' ', '(', '\n', '[']) {
+            edits.insert(0, (start..start, " ".into()));
+        }
+
+        let is_plain = names.chars().all(|c| c.is_alphanumeric() || " _()".contains(c));
+        let message = "arrow functions are written `fun x -> …`, not `x => …`";
+        self.mistake(arrow, message, &format!("write `{new} …`"), if is_plain { edits } else { Vec::new() });
+        self.expr()?;
+        self.close(start, Punct::RParen)?;
+        Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) })
     }
 
     /// What the `(` here opens, for the tree.

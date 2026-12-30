@@ -109,6 +109,7 @@ impl Parser<'_> {
                 Type::Dyn(name)
             }
             K::Ident => {
+                let at = self.peek().span.start;
                 let mut segments = vec![self.bump_text()];
 
                 while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {
@@ -120,6 +121,10 @@ impl Parser<'_> {
 
                 if self.at_p(Punct::Lt) && self.peek().touches {
                     args = self.type_args()?;
+                }
+
+                if self.at_p(Punct::LBracket) && self.peek().touches {
+                    return self.type_in_brackets(segments, at);
                 }
 
                 Type::Path { segments, args }
@@ -136,6 +141,32 @@ impl Parser<'_> {
                 unreachable!()
             }
         })
+    }
+
+    /// `list[int]` and `number[]`.
+    fn type_in_brackets(&mut self, segments: Vec<String>, start: usize) -> PResult<Type> {
+        let open = self.bump().span;
+        let name = Type::Path { segments, args: vec![] };
+
+        if self.at_p(Punct::RBracket) {
+            let end = self.bump().span.end;
+            let new = format!("Vector<{}>", &self.src[start..open.start]);
+            self.mistake(start..end, "a list is a `Vector`", &format!("write `{new}`"), vec![(start..end, new)]);
+            return Ok(Type::Path { segments: vec!["Vector".into()], args: vec![name] });
+        }
+
+        let mut args = vec![self.ty()?];
+
+        while self.eat_p(Punct::Comma) {
+            args.push(self.ty()?);
+        }
+
+        let close = self.expect_p(Punct::RBracket)?.span;
+        let Type::Path { segments, .. } = name else { unreachable!() };
+        let help = format!("write `{}<{}>`", &self.src[start..open.start], &self.src[open.end..close.start]);
+        let edits = vec![(open.clone(), "<".into()), (close.clone(), ">".into())];
+        self.mistake(open.start..close.end, "what a type is made of stands between `<` and `>`", &help, edits);
+        Ok(Type::Path { segments, args })
     }
 
     /// `<T, U>` after a type's or a function's name.

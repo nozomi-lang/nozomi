@@ -337,7 +337,13 @@ impl Parser<'_> {
     pub(super) fn statement(&mut self) -> PResult<Stmt> {
         let start = self.peek().span.start;
         self.statement_at = self.pos;
+        let is_condition = std::mem::replace(&mut self.in_condition, false);
+        let stmt = self.statement_inner(start);
+        self.in_condition = is_condition;
+        stmt
+    }
 
+    fn statement_inner(&mut self, start: usize) -> PResult<Stmt> {
         match self.kind() {
             K::P(Punct::Hash) if self.peek_at(1).kind != K::P(Punct::LBracket) => {
                 let hash = self.peek().span.clone();
@@ -445,7 +451,7 @@ impl Parser<'_> {
             K::Kw(Keyword::While) => {
                 let (cond, body) = self.node(NodeKind::WhileStmt, |p| {
                     p.bump();
-                    let cond = if p.at_kw(Keyword::Let) { p.while_let(start)? } else { p.expr()? };
+                    let cond = if p.at_kw(Keyword::Let) { p.while_let(start)? } else { p.condition()? };
                     Ok((cond, p.loop_body(start)?))
                 })?;
                 Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
@@ -492,6 +498,25 @@ impl Parser<'_> {
                     self.mistake(op, "variables are bound with `let`, not `:=`", "write `let x = ...`", Vec::new());
                     let _ = self.expr_or_block()?;
                     return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+                }
+
+                // `x: int = 5`
+                if let (ExprKind::Name(name), true, K::Ident) =
+                    (&target.kind, self.at_p(Punct::Colon), self.peek_at(1).kind)
+                {
+                    let (name, at) = (name.clone(), target.span.start);
+                    let help = format!("write `let {name}: … = …`, or only `let {name} = …`");
+                    self.mistake(
+                        target.span.clone(),
+                        "a new name starts with `let`",
+                        &help,
+                        vec![(at..at, "let ".into())],
+                    );
+                    let ty = self.annotation()?;
+                    self.expect_p(Punct::Assign)?;
+                    let value = self.expr_or_block()?;
+                    let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
+                    return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
                 }
 
                 if let Some(op) = self.assign_op() {
@@ -636,6 +661,10 @@ impl Parser<'_> {
                 "Nozomi has `match`, not `when`",
                 "write `match x with` and indented `| 1 -> ...` arms (`when` is only for match guards)",
             ),
+            K::Kw(Keyword::With) => (
+                "Nozomi has no `with` statement: a file closes by itself",
+                "`try Fs.read \"notes.txt\"` gives the text of a file, and `try Fs.write \"notes.txt\" text` writes one",
+            ),
             K::Kw(Keyword::Try) if same_line && next.kind == K::P(Punct::LBrace) => (
                 "Nozomi has no `try / catch` blocks: errors are `Result` values",
                 "write `try expr` to propagate an error, or `match expr with` and `| Ok v -> ...` / `| Err e -> ...`",
@@ -741,6 +770,17 @@ impl Parser<'_> {
             {
                 Some(("Nozomi has `trait`, not `interface`".into(), "write `trait Name` with indented `val` methods"))
             }
+            K::Ident
+                if t0 == "switch" && same_line && !self.line_has_brace_from(before) && self.has_cases_below(before) =>
+            {
+                self.pos = before;
+                self.errors.truncate(errors);
+                self.steps.truncate(steps);
+                self.python_match(self.peek().span.clone());
+                self.skip_line();
+                out.push(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+                return true;
+            }
             K::Ident if t0 == "switch" && same_line && self.line_has_brace_from(before) => {
                 Some(("Nozomi has `match`, not `switch`".into(), "write `match x with` and indented `| 1 -> ...` arms"))
             }
@@ -760,6 +800,12 @@ impl Parser<'_> {
         self.skip_foreign_block();
         out.push(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
         true
+    }
+
+    /// Does the line below the one that starts at `from` begin with a `case`?
+    fn has_cases_below(&self, from: usize) -> bool {
+        let below = self.toks[from + 1..].iter().find(|t| t.first_on_line);
+        below.is_some_and(|t| matches!(&self.src[t.span.clone()], "case" | "default"))
     }
 
     fn line_has_brace_from(&self, from: usize) -> bool {
@@ -997,7 +1043,7 @@ impl Parser<'_> {
     /// The block of the loop that starts at `start`. Ruby and OCaml have a
     /// `do` before it, and Python a `:`.
     fn loop_body(&mut self, start: usize) -> PResult<Expr> {
-        if self.at_ident_text("do") || self.at_p(Punct::Colon) {
+        if self.at_ident_text("do") || self.at_p(Punct::Colon) || self.at_kw(Keyword::Then) {
             self.leave_out_before_block(self.span_from(start).end, "a loop");
         }
 

@@ -106,6 +106,8 @@ struct Parser<'s> {
     else_taken: bool,
     /// Between the brackets of `xs[…]`, where a range needs no end.
     in_index: bool,
+    /// In the condition of an `if` or a `while`, where `x = 5` can't be a change.
+    in_condition: bool,
     /// How many parts of the program are around this one.
     depth: usize,
 }
@@ -150,6 +152,7 @@ impl<'s> Parser<'s> {
             statement_at: usize::MAX,
             else_taken: false,
             in_index: false,
+            in_condition: false,
             depth: 0,
         }
     }
@@ -277,9 +280,12 @@ impl<'s> Parser<'s> {
             _ => format!("`{}`", self.text()),
         };
 
-        if self.at_kw(Keyword::And) {
-            let edits = vec![(span.clone(), "&&".to_string())];
-            self.mistake(span, &format!("{msg}, found {found}"), "write `&&` where both have to be true", edits);
+        if self.errors.iter().any(|e| e.range == span) {
+            return Err(());
+        }
+
+        if msg == "expected the end of the line" && self.peek().first_on_line {
+            self.deeper_line(span);
             return Err(());
         }
 
@@ -308,6 +314,30 @@ impl<'s> Parser<'s> {
             unreachable!()
         }
     }
+    /// A line that goes on with the one above it, which was over.
+    fn deeper_line(&mut self, start: Span) {
+        let message = "this line is indented further than the one above, so it belongs to it";
+        self.mistake(start, message, "for a line of its own, begin both in the same column", Vec::new());
+    }
+
+    /// The bracket for the one that opened at `start`.
+    fn close(&mut self, start: usize, p: Punct) -> PResult<()> {
+        if self.at_p(p) || !matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof) {
+            return self.expect_p(p).map(drop);
+        }
+
+        let open = &self.src[start..start + 1];
+        let line = self.src[start..].lines().next().unwrap_or_default();
+        let help = match line.split_once("//") {
+            Some((before, _)) if !before.contains(p.text()) => {
+                "`//` starts a comment. Between two whole numbers, `/` gives a whole number".into()
+            }
+            _ => format!("write a `{}` where it ends", p.text()),
+        };
+        self.mistake(start..start + 1, &format!("nothing closes this `{open}`"), &help, Vec::new());
+        Err(())
+    }
+
     /// The `then` or `with` between what started at `start` and its block.
     fn expect_word_before_block(&mut self, start: usize, word: Keyword) -> PResult<()> {
         if self.at_p(Punct::LBrace) {
@@ -328,7 +358,14 @@ impl<'s> Parser<'s> {
             return Err(());
         }
 
-        let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).kind == K::Indent;
+        let next = self.peek_at(1);
+
+        if self.at_p(Punct::Colon) && next.first_on_line && matches!(self.text_of(next), "case" | "default") {
+            self.python_match(self.span_from(start));
+            return Err(());
+        }
+
+        let has_colon = self.at_p(Punct::Colon) && next.kind == K::Indent;
 
         if self.kind() != K::Indent && !has_colon {
             return self.expect_kw(word).map(drop);
@@ -342,6 +379,13 @@ impl<'s> Parser<'s> {
         self.mistake(range.clone(), &message, &help, vec![(range.end..end, format!(" {word}"))]);
         Ok(())
     }
+    /// `match x:` or `switch x`, with a `case` on each line below it.
+    fn python_match(&mut self, place: Span) {
+        let message = "a `match` has a `with`, and a `|` before each case";
+        let help = "write `match x with`, and below it arms such as `| 1 -> …`, and `| _ -> …` for the rest";
+        self.mistake(place, message, help, Vec::new());
+    }
+
     fn ident(&mut self) -> PResult<String> {
         if self.kind() == K::Ident {
             Ok(self.bump_text())

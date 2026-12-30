@@ -1,0 +1,25 @@
+error[syntax]: a line with `struct` has no `:` before its block
+error[syntax]: a `struct` has no `{ … }`: its parts stand on the lines below
+error[syntax]: a line with `enum` has no `:` before its block
+error[syntax]: the parts of a tuple can't have types of their own
+error[syntax]: what a type is made of stands between `<` and `>`
+error[syntax]: a list is a `Vector`
+error[syntax]: the type of what a function returns stands behind a `:`
+error[syntax]: the type of what a function returns stands behind a `:`
+error[syntax]: the first line of a function ends with `=`
+error[syntax]: a new name starts with `let`
+error[syntax]: `if` needs `then` at the end of its line
+error[syntax]: `=` gives a value to a name, and `==` compares two
+error[syntax]: what isn't equal is `!=`, not `!==`
+error[syntax]: `and` is `&&` here
+error[syntax]: a loop has no `then` before its block
+error[syntax]: `in` is only for a `for`
+error[syntax]: `in` is only for a `for`
+error[syntax]: arrow functions are written `fun x -> …`, not `x => …`
+error[syntax]: arrow functions are written `fun x -> …`, not `x => …`
+error[syntax]: strings use double quotes, not single quotes: write `"..."` (`'a'` is for a single `char`)
+error[syntax]: strings use double quotes and `#{...}`, not backticks: write `"hello #{name}"`
+error[syntax]: Nozomi has no `with` statement: a file closes by itself
+error[syntax]: a `match` has a `with`, and a `|` before each case
+error[syntax]: a `match` has a `with`, and a `|` before each case
+error[syntax]: nothing closes this `(`
