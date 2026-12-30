@@ -206,23 +206,23 @@ fn a_long_program_is_checked_as_fast_as_a_short_one() {
         std::fs::write(program.join("main.nz"), main).unwrap();
         program
     };
-    let programs = [program(40), program(320)];
-    let mut least = [f64::MAX; 2];
+    let (short, long) = (program(40), program(320));
+    let (mut least_short, mut least_long) = (f64::MAX, f64::MAX);
 
-    // Other programs can make one run slower, but never faster: so take the least of several, in
-    // turns. On a busy computer that needs more of them.
-    for turn in 0..8 {
-        for (least, program) in least.iter_mut().zip(&programs) {
-            *least = least.min(seconds_of_check(program));
-        }
+    // Other programs can make a run slower, also by the time of the processors, but never faster: so
+    // take the least of several, in turns. Eight checks of the short program take as long as one of
+    // the long one, so that both are as likely to find the computer less busy.
+    for turn in 0..20 {
+        least_short = least_short.min((0..8).map(|_| seconds_of_check(&short)).sum());
+        least_long = least_long.min(seconds_of_check(&long));
 
-        if turn >= 2 && least[1] < least[0] * 12.0 {
+        if turn >= 2 && least_long < least_short * 1.5 {
             break;
         }
     }
 
-    let times = least[1] / least[0];
-    assert!(times < 12.0, "8 times as many lines took {times:.1} times as long: {least:?} seconds");
+    let times = least_long / least_short;
+    assert!(times < 1.5, "a line of a long program took {times:.1} times as long: {least_long} seconds in all");
 }
 
 /// How long processors worked on `nozomi check`, without the time that it waited for one.
