@@ -62,7 +62,13 @@ impl<'a> Lowerer<'a> {
         };
 
         let around: HashSet<String> = self.cx.vars.keys().cloned().collect();
-        let mut closure = self.arg(&a, Some(function));
+        let mut closure = self.arg_to_lend(&a, Some(function));
+
+        if matches!(closure.ty, Ty::Stored(_)) {
+            let e = self.error("c-library", &closure.span, "a function that C calls can't be made by a call");
+            e.help = Some("C only gets the address of a function: write a `fun` here, or a function's name".into());
+        }
+
         let mut outside = None;
         locals(&mut closure, &mut |name, span| {
             if around.contains(name) && outside.is_none() {

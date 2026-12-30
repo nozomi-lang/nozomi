@@ -3,5 +3,6 @@
 9: error[c-library]: the C function `name_of` can't take `(i32 -> String)?`
 10: error[c-library]: the C function `handler` can't give `(i32 -> i32)`
 14: error[c-library]: a function that C calls can't use `order` from outside
-23: error[c-library]: a function that C calls can't use `sign` from outside
-24: error[c-library]: C has to know here which function it calls
+27: error[c-library]: a function that C calls can't use `sign` from outside
+28: error[c-library]: C has to know here which function it calls
+29: error[c-library]: a function that C calls can't be made by a call

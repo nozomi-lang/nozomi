@@ -560,7 +560,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let want = self.plain(t, span);
-                let work = self.arg(a, Some(&want));
+                let work = self.arg_to_lend(a, Some(&want));
                 if called.is_awaited {
                     with_await(work)
                 } else {

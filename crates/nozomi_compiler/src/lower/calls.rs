@@ -77,6 +77,16 @@ pub(super) fn is_made_here(e: E) -> bool {
 
 impl<'a> Lowerer<'a> {
     pub(super) fn arg(&mut self, a: &Arg<'a>, want: Option<&Ty>) -> Expr {
+        let x = self.arg_to_lend(a, want);
+
+        match want {
+            Some(w @ Ty::Fn(ps, ret)) if matches!(x.ty, Ty::Stored(_)) => self.made_fn(x, w, ps, ret),
+            _ => x,
+        }
+    }
+
+    /// The same, where only a borrow of it is given on.
+    pub(super) fn arg_to_lend(&mut self, a: &Arg<'a>, want: Option<&Ty>) -> Expr {
         let x = match a {
             Arg::Ast(e) => self.expr(e, want),
             Arg::Core(x) => x.clone(),
@@ -87,6 +97,22 @@ impl<'a> Lowerer<'a> {
             _ => x,
         }
     }
+
+    /// The function that a call gives, as in `xs.filter (above 1)`: it is made once, and a
+    /// closure keeps it.
+    fn made_fn(&mut self, made: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
+        let (name, span) = (self.fresh("made"), made.span.clone());
+        let first = self.let_name(&name, made);
+        let f = self.local(&name, &span);
+        let mut closure = self.calling(f, want, ps, ret);
+
+        if let Kind::Closure { moves, .. } = &mut closure.kind {
+            *moves = true;
+        }
+
+        ex(Kind::Block(vec![first], Some(bx(closure))), want.clone(), &span)
+    }
+
     /// A function held in a variable, passed where `want` is needed: the
     /// variable is only borrowed, and its parameters are converted.
     pub(super) fn adapt_fn(&mut self, f: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
@@ -100,6 +126,11 @@ impl<'a> Lowerer<'a> {
             return Expr { ty: want.clone().by_ref(), ..self.borrow(f) };
         }
 
+        self.calling(f, want, ps, ret)
+    }
+
+    /// A closure of type `want` that calls `f`.
+    fn calling(&mut self, f: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
         let span = f.span.clone();
         let names: Vec<(String, Ty)> = ps.iter().map(|t| (self.fresh("arg"), t.clone())).collect();
         let mut args = Vec::new();
@@ -741,7 +772,7 @@ impl<'a> Lowerer<'a> {
                 Some(a) => match &t {
                     Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => self.callback(a, of, p.ty.as_ref(), span),
                     Ty::Ref(inner) => {
-                        let x = self.arg(a, Some(inner));
+                        let x = self.arg_to_lend(a, Some(inner));
 
                         // The key of a `Map<&mut String, u32>` stays a `&mut`.
                         if matches!(**inner, Ty::RefMut(_)) && matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {

@@ -427,6 +427,7 @@ differences:
 - A function that keeps one it was given takes it: `let listen &mut self (f: u32 -> ()) =
   self.on_click.push f`. To use it in another function that is kept, write `move fun`:
   `let compose (f: u32 -> u32) (g: u32 -> u32) : u32 -> u32 = move fun x -> g (f x)`.
+  A call can make the function that a method gets: `xs.filter (above 1)`.
 
 ```fsharp
 struct Counter

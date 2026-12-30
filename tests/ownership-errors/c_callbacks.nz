@@ -13,6 +13,10 @@ let sort (numbers: &mut Vector<i32>) (order: *const i32 -> *const i32 -> i32) =
   // SAFETY: the numbers are there.
   unsafe LibC.qsort (C.start_mut &mut numbers) numbers.len 4 order
 
+let by_sign (sign: i32) : *const i32 -> *const i32 -> i32 =
+  // SAFETY: C gives the places of two numbers.
+  move fun a b -> sign * unsafe (a.read - b.read)
+
 let main () =
   let sign = -1
   let at_end = Some (fun () -> print "the end")
@@ -22,3 +26,4 @@ let main () =
   unsafe
     LibC.qsort (C.start_mut &mut numbers) 2 4 (fun a b -> sign * (a.read - b.read))
     print (LibC.atexit at_end)
+    LibC.qsort (C.start_mut &mut numbers) 2 4 (by_sign 1)

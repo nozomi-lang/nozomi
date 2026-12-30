@@ -517,7 +517,7 @@ impl<'a> Lowerer<'a> {
 
         stmts
     }
-    fn let_name(&mut self, name: &str, value: Expr) -> Stmt {
+    pub(super) fn let_name(&mut self, name: &str, value: Expr) -> Stmt {
         let ty = value.ty.clone();
         self.cx.vars.insert(name.to_string(), Var { ty: ty.clone(), mutable: true, param: None });
         Stmt::Let { pat: Pat::Bind(name.to_string(), ty, false), value, else_: None }

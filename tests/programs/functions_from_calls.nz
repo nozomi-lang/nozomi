@@ -1,0 +1,31 @@
+struct Order
+  item: String
+  amount: u32
+
+let above (n: u32) = move fun (x: &u32) -> *x > n
+let plus (n: u32) = move fun (x: u32) -> x + n
+let ordered (n: u32) : &Order -> bool = move fun order -> order.amount >= n
+let named (before: &String) : &Order -> String =
+  let before = before.clone
+  move fun order -> "#{before}#{order.item}"
+let falling (sign: i32) = move fun (a: &u32) (b: &u32) ->
+  if sign < 0 then b.cmp a else a.cmp b
+
+let main () =
+  let xs = [3u32, 1, 2]
+  print (xs.filter (above 1) |> .count)
+  print "#{xs.map (plus 10):?}"
+  print "#{xs.any (above 2)} #{xs.all (above 2)} #{xs.position (above 2):?}"
+  print "#{xs.partition (above 1):?}"
+
+  let orders = [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }]
+  print "#{orders.filter (ordered 3) |> .map (named "a "):?}"
+
+  let mut sorted = xs.clone
+  sorted.sort_with (falling (-1))
+  print "#{sorted:?}"
+  sorted.retain (above 1)
+  print "#{sorted:?}"
+
+  let large = xs.lazy.filter (above 1) |> .map (plus 1)
+  print large.sum
