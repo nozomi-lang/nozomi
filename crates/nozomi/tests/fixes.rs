@@ -65,6 +65,10 @@ fn a_copy_in_a_short_field_names_the_field() {
         ("  let b = \"x\"\n  let c = b\n  print \"#{Both { a: c, b }.a}\"", "b.clone"),
         ("  let (a, b) = (\"x\", \"y\")\n  let both = Both { a, b }\n  print \"#{b} #{both.a}\"", "b: b.clone"),
         ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a: a, b: \"y\" }\n    print both.b", ".clone"),
+        (
+            "  let old = Both { a: \"p\", b: \"q\" }\n  let b = \"x\"\n  let new = { old with b }\n  print \"#{b} #{new.b}\"",
+            "b: b.clone",
+        ),
     ] {
         let path = file("short", &program(body));
         let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
@@ -2078,4 +2082,25 @@ fn a_negative_argument_gets_parentheses() {
     let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
     assert!(err.contains("+   print (add 0 1 (-b))"), "{err}");
     assert!(err.ends_with("1 error\n"), "{err}");
+}
+
+#[test]
+fn the_fields_of_another_record_are_taken_with_with() {
+    let program = |value: &str| {
+        format!(
+            "struct Entry deriving Default, Debug\n  bound: i32\n  name: String\n\nlet main () =\n  let old = \
+             Entry.default\n  let bound = 2i32\n  print \"#{{{value}:?}} #{{bound}}\"\n"
+        )
+    };
+
+    for (wrong, right) in [
+        ("Entry { bound, ..old }", "{ old with bound }"),
+        ("Entry { name: \"x\", bound: 1 + 2, ..Entry.default }", "{ Entry.default with name: \"x\", bound: 1 + 2 }"),
+        ("Entry { ..old, bound }", "{ old with bound }"),
+        ("Entry { ..old }", "old"),
+    ] {
+        assert_eq!(fixed("old-record", &program(wrong)), program(right), "{wrong}");
+    }
+
+    assert_eq!(hints_for("type-errors/old_records.nz")[4], "write all fields of the variant");
 }

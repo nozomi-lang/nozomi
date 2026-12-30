@@ -1,0 +1,16 @@
+struct Entry deriving Default
+  bound: i32
+  name: String
+
+enum Shape
+  | Box { width: u32, height: u32 }
+
+let main () =
+  let old = Entry.default
+  let bound = 2
+  let a = Entry { bound, ..old }
+  let b = Entry { name: "x", ..Entry.default }
+  let c = Entry { ..old, bound: 3 }
+  let d = Entry { ..old }
+  let f: Shape = .Box { width: 3, ..g }
+  print "#{a.bound} #{b.name} #{c.name} #{d.name}"

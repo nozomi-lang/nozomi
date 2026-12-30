@@ -1377,9 +1377,7 @@ impl Parser<'_> {
         let mut fields = Vec::new();
 
         while !self.at_p(Punct::RBrace) {
-            let name = self.ident()?;
-            self.expect_p(Punct::Colon)?;
-            fields.push((name, self.expr()?));
+            fields.push(self.field()?);
 
             if !self.eat_p(Punct::Comma) {
                 break;
@@ -1465,8 +1463,10 @@ impl Parser<'_> {
     fn at_fields(&self) -> bool {
         self.at_p(Punct::LBrace)
             && !self.peek().touches
-            && matches!(self.peek_at(1).kind, K::Ident)
-            && matches!(self.peek_at(2).kind, K::P(Punct::Colon | Punct::Comma | Punct::RBrace))
+            && matches!(
+                (self.peek_at(1).kind, self.peek_at(2).kind),
+                (K::Ident, K::P(Punct::Colon | Punct::Comma | Punct::RBrace)) | (K::P(Punct::Dot), K::P(Punct::Dot))
+            )
     }
 
     pub(super) fn struct_fields(&mut self) -> PResult<Vec<(String, Expr)>> {
@@ -1474,18 +1474,26 @@ impl Parser<'_> {
     }
 
     pub(super) fn struct_fields_inner(&mut self) -> PResult<Vec<(String, Expr)>> {
+        let start = self.pos;
         self.expect_p(Punct::LBrace)?;
         let mut fields = Vec::new();
+        let mut old = None;
 
         while !self.at_p(Punct::RBrace) {
+            if old.is_none() && self.at_two_dots() {
+                let dots = self.bump().span.start;
+                self.bump();
+                old = Some((dots, self.expr()?));
+
+                if !self.eat_p(Punct::Comma) {
+                    break;
+                }
+
+                continue;
+            }
+
             let named = self.peek_at(1).kind == K::P(Punct::Colon);
-            fields.push(self.node(if named { NodeKind::Field } else { NodeKind::Path }, |p| {
-                let span = p.peek().span.clone();
-                let name = p.ident()?;
-                let value =
-                    if p.eat_p(Punct::Colon) { p.expr()? } else { Expr { kind: ExprKind::Name(name.clone()), span } };
-                Ok((name, value))
-            })?);
+            fields.push(self.node(if named { NodeKind::Field } else { NodeKind::Path }, Self::field)?);
 
             if !self.eat_p(Punct::Comma) {
                 break;
@@ -1493,7 +1501,60 @@ impl Parser<'_> {
         }
 
         self.expect_p(Punct::RBrace)?;
+
+        if let Some((dots, old)) = old {
+            self.old_record(start, dots, &old, &fields);
+        }
+
         Ok(fields)
+    }
+
+    /// `bound: 2`, or `bound` for `bound: bound`.
+    fn field(&mut self) -> PResult<(String, Expr)> {
+        let span = self.peek().span.clone();
+        let name = self.ident()?;
+
+        let value = if self.at_p(Punct::Comma) || self.at_p(Punct::RBrace) {
+            Expr { kind: ExprKind::Name(name.clone()), span }
+        } else {
+            self.expect_p(Punct::Colon)?;
+            self.expr()?
+        };
+
+        Ok((name, value))
+    }
+
+    /// `Entry { bound, ..old }`, whose `{` is the token at `brace`.
+    fn old_record(&mut self, brace: usize, dots: usize, old: &Expr, fields: &[(String, Expr)]) {
+        let mut first = brace.saturating_sub(1);
+
+        while first >= 2 && self.toks[first].touches && self.toks[first - 1].kind == K::P(Punct::Dot) {
+            first -= 2;
+        }
+
+        let whole = self.span_from(self.toks[first].span.start);
+        let base = &self.src[old.span.clone()];
+        let given: Vec<_> = fields
+            .iter()
+            .map(|(name, x)| match &self.src[x.span.clone()] {
+                value if value == name => value.to_string(),
+                value => format!("{name}: {value}"),
+            })
+            .collect();
+        let new = if given.is_empty() { base.into() } else { format!("{{ {base} with {} }}", given.join(", ")) };
+        // Nothing else that is written there may get lost, such as a comment.
+        let is_plain = !self.src[whole.clone()].contains("//") && self.toks[first].kind == K::Ident;
+        // `Shape.Box { width, ..old }` may be a variant, and only a struct can be changed like that.
+        let is_struct = first + 1 == brace;
+        let edits = if is_plain && is_struct { vec![(whole, new.clone())] } else { Vec::new() };
+        let help = if self.toks[first].kind != K::Ident {
+            "write all fields of the variant".into()
+        } else if new.contains('\n') {
+            "write `{ old with field: value }`".into()
+        } else {
+            format!("write `{new}`")
+        };
+        self.mistake(dots..old.span.end, "the fields of another record are taken with `with`", &help, edits);
     }
 
     pub(super) fn if_expr(&mut self) -> PResult<Expr> {

@@ -275,7 +275,8 @@ Field { side: 3.0, name: "north" } 15.0
   and `{ Settings.default with port: 80 }` changes some.
 - `{ order with count: order.count + 1 }` takes the old record. Its new fields come first, so
   they can read the old record and take the fields that they replace, as in
-  `{ pair with left: pair.right, right: pair.left }`.
+  `{ pair with left: pair.right, right: pair.left }`. As in `Order { name, price }`, a name alone
+  is a field with the value of that name: `{ order with price }`.
 - A type can contain itself, as a tree does. Each such value then has its fields in memory of
   their own, and `match move` uses that again for a new value of the same variant:
   `| .Add a b -> .Add (simplify a) (simplify b)` asks for no memory.
@@ -1528,6 +1529,7 @@ value is marked with `!`, which isn't part of its name.
 | `loop { … }` | `while true` |
 | `assert_eq a b` | `assert a == b` |
 | `f !x`, `f a -1`, `Some *x` | `f (!x)`, `f a (-1)`, `Some (*x)` |
+| `Entry { size, ..old }` | `{ old with size }` |
 | `load(x).await?` | `try await load x` |
 | `x.iter().map(f).collect()` | `x.map f` |
 

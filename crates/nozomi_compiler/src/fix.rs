@@ -599,7 +599,11 @@ impl Fix {
 
 /// Is there only a name between these, where a struct takes its fields?
 fn is_short_field(before: &str, after: &str) -> bool {
-    if !before.trim_end().ends_with(['{', ',']) || !after.trim_start().starts_with(['}', ',']) {
+    let before = before.trim_end();
+    // `{ old with a }`
+    let is_first = before.ends_with(['{', ',']) || before.ends_with(" with");
+
+    if !is_first || !after.trim_start().starts_with(['}', ',']) {
         return false;
     }
 

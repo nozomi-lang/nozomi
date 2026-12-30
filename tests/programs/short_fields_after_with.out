@@ -1,0 +1,5 @@
+Order { name: "tea", price: 3, tags: [] }
+Order { name: "tea", price: 5, tags: [] }
+Order { name: "milk", price: 5, tags: ["hot"] }
+Order { name: "water", price: 9, tags: ["cold"] }
+1

@@ -1,0 +1,26 @@
+// `{ old with price }` is `{ old with price: price }`.
+struct Order deriving Clone, Debug
+  name: String
+  price: u32
+  tags: Vector<String>
+
+impl Order
+  let priced self price = { self with price }
+
+  let renamed self (name: String) (tags: Vector<String>) = { self with name, price: self.price + 1, tags }
+
+let grow (orders: Vector<Order>) =
+  let name = "all"
+  orders.map (fun order -> { order.clone with name: name.clone }) |> .collect
+
+let main () =
+  let order = Order { name: "tea", price: 3, tags: [] }
+  let price = 5
+  let dearer = { order.clone with price }
+  print "#{order:?}\n#{dearer:?}"
+  let tags = ["hot"]
+  let name = "milk"
+  let other = { dearer with name, tags }
+  print "#{other:?}"
+  print "#{other.priced 8 |> .renamed "water" ["cold"]:?}"
+  print "#{(grow [order]).len}"
