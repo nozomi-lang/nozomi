@@ -56,7 +56,8 @@ pub fn run_binary(bin: &Path, args: &[String], timeout: Duration) -> Result<(Opt
 pub fn refused(source: &str, errors: &[CheckError], sources: &Sources) -> BTreeSet<usize> {
     let number = |line: &str| -> Option<usize> {
         let rest = line.strip_prefix("let f").or_else(|| line.strip_prefix("let async f"))?;
-        rest.split_whitespace().next()?.parse().ok()
+        // Also one that is made for another one, as `f3_last`.
+        rest.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
     };
     let starts: Vec<_> = source.lines().enumerate().filter_map(|(i, l)| Some((i + 1, number(l)?))).collect();
     let function = |e: &CheckError| {

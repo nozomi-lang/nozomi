@@ -18,7 +18,7 @@ let twice<U> (f: usize -> U) : (U, U) = (f 0, f 1)
 
 let pick (all: &Vector<Person>) (f: &Vector<Person> -> &Person) : &Person = f all
 
-let better (a: &Person) (b: &Person) (f: (&Person, &Person) -> &Person) : &Person = f (a, b)
+let better (a: &Person) (b: &Person) (f: &Person -> &Person -> &Person) : &Person = f a b
 
 let person (name: &String) (age: u32) = Person { name: name.upper, age }
 
@@ -59,7 +59,8 @@ struct Names {
     lent: Vec<String>,
     lists: Vec<String>,
     numbers: Vec<String>,
-    /// Variables with a `&Person`, which can get another one.
+    /// Variables with a `&Person`, which can get another one: also parameters, and names of loops
+    /// and patterns.
     kept: Vec<String>,
     funs: Vec<(String, Vec<Given>, Lent)>,
     changing: Vec<(String, Part)>,
@@ -77,15 +78,13 @@ struct Gen<'r> {
 
 pub fn function(rng: &mut Rng, name: &str, changes: bool) -> String {
     let mut g = Gen { rng, changes, out: String::new(), indent: 0, count: 0 };
+    let last = g.rng.chance(1, 2).then(|| g.lending(&format!("{name}_last")));
     g.line(&format!("let {name} (seed_n: i32) ="));
-    g.indent = 1;
-    g.line("let mut people = [person \"Ada\" 36, person \"Bob\" 40]");
-    g.line("let mut others = [person \"Cy\" 7, person \"Di\" 70]");
-    g.line("let mut zed = person \"Zed\" 1");
-    g.line("let mut count = 0u32");
+    g.values();
 
     let lists = vec!["people".into(), "others".into()];
-    let mut names = Names { persons: vec!["zed".into()], lists, ..Names::default() };
+    let funs = last.into_iter().collect();
+    let mut names = Names { persons: vec!["zed".into()], lists, funs, ..Names::default() };
     g.fun(&mut names, 0);
     let steps = 4 + g.rng.below(7);
     g.steps(&mut names, steps);
@@ -136,6 +135,65 @@ impl Gen<'_> {
         format!("{letter}{}", self.count)
     }
 
+    fn values(&mut self) {
+        self.indent = 1;
+        self.line("let mut people = [person \"Ada\" 36, person \"Bob\" 40]");
+        self.line("let mut others = [person \"Cy\" 7, person \"Di\" 70]");
+        self.line("let mut zed = person \"Zed\" 1");
+        self.line("let mut count = 0u32");
+        self.line("let mut ages = [0u32]");
+    }
+
+    /// A function of the module that lends what it gets, and may give a parameter another borrow.
+    fn lending(&mut self, name: &str) -> (String, Vec<Given>, Lent) {
+        let mut names = Names::default();
+        let mut given = vec![Given::Person];
+        given.extend((0..self.rng.below(3)).map(|_| *self.rng.pick(&[Given::Person, Given::Person, Given::People])));
+        let params = self.params(&given, &mut names, 2);
+
+        self.line(&format!("let {name}{params} : &Person ="));
+        self.values();
+        let own = names.clone();
+
+        // What is made here can't be lent, so it is seldom used.
+        if self.rng.chance(1, 4) {
+            names.lists.push("others".into());
+        }
+
+        let steps = 2 + self.rng.below(4);
+        self.steps(&mut names, steps);
+        self.line("print \"last:#{zed.name} #{count} #{people.len} #{others.len} #{ages.len}\"");
+        let from = if self.rng.chance(1, 2) { &own } else { &names };
+        let value = self.person(from, 0);
+        self.line(&value);
+        self.indent = 0;
+        self.out.push('\n');
+        (name.into(), given, Lent::Person)
+    }
+    /// ` (x1: &Person) (mut x2: &Person)`, whose names can be used from then on. One of `mutable`
+    /// can get another borrow.
+    fn params(&mut self, given: &[Given], names: &mut Names, mutable: usize) -> String {
+        let mut params = String::new();
+
+        for kind in given {
+            let x = self.new("x");
+            let is_mut = *kind == Given::Person && self.rng.chance(1, mutable);
+            let (ty, place) = match kind {
+                Given::Person => ("&Person", &mut names.lent),
+                Given::People => ("&Vector<Person>", &mut names.lists),
+                Given::Number => ("usize", &mut names.numbers),
+            };
+            place.push(x.clone());
+            write!(params, " ({}{x}: {ty})", if is_mut { "mut " } else { "" }).unwrap();
+
+            if is_mut {
+                names.kept.push(x);
+            }
+        }
+
+        params
+    }
+
     fn index(&mut self, names: &Names) -> String {
         match names.numbers.is_empty() || self.rng.chance(1, 2) {
             true => self.rng.below(2).to_string(),
@@ -148,6 +206,13 @@ impl Gen<'_> {
         all.extend(names.lists.iter().map(|l| format!("{l}.len > 1")));
         all.extend(names.numbers.iter().map(|n| format!("{n} == 0")));
         self.rng.pick(&all).clone()
+    }
+
+    fn list(&mut self, names: &Names) -> String {
+        match names.lists.is_empty() {
+            true => "people".into(),
+            false => self.rng.pick(&names.lists).clone(),
+        }
     }
 
     /// A `&Person`.
@@ -188,10 +253,9 @@ impl Gen<'_> {
 
         for g in given {
             let arg = match g {
-                Given::Person if self.rng.chance(1, 5) => format!("(person \"tmp\" {})", self.rng.below(50)),
+                Given::Person if self.rng.chance(1, 12) => format!("(person \"tmp\" {})", self.rng.below(50)),
                 Given::Person => alone(&self.person(names, 1)),
-                Given::People if names.lists.is_empty() => "people".into(),
-                Given::People => self.rng.pick(&names.lists).clone(),
+                Given::People => self.list(names),
                 Given::Number => self.index(names),
             };
             write!(call, " {arg}").unwrap();
@@ -234,21 +298,9 @@ impl Gen<'_> {
             true => Names { funs: names.funs.clone(), ..Names::default() },
             false => names.clone(),
         };
-        let mut given = Vec::new();
-        let mut params = String::new();
-
-        for _ in 0..1 + self.rng.below(5) / 4 {
-            let x = self.new("x");
-            let kind = *self.rng.pick(&[Given::Person, Given::Person, Given::Person, Given::People, Given::Number]);
-            let (ty, place) = match kind {
-                Given::Person => ("&Person", &mut inner.lent),
-                Given::People => ("&Vector<Person>", &mut inner.lists),
-                Given::Number => ("usize", &mut inner.numbers),
-            };
-            place.push(x.clone());
-            write!(params, " ({x}: {ty})").unwrap();
-            given.push(kind);
-        }
+        let kinds = [Given::Person, Given::Person, Given::Person, Given::People, Given::Number];
+        let given: Vec<_> = (0..1 + self.rng.below(5) / 4).map(|_| *self.rng.pick(&kinds)).collect();
+        let params = self.params(&given, &mut inner, 4);
 
         if inner.persons.is_empty() && inner.lent.is_empty() && inner.lists.is_empty() {
             (inner.persons, inner.lists) = (names.persons.clone(), names.lists.clone());
@@ -265,7 +317,11 @@ impl Gen<'_> {
             self.indent += 1;
 
             if self.rng.chance(2, 5) {
-                self.line("count += 1");
+                self.line(if moves.is_empty() { "count += 1" } else { "ages.push 1" });
+            }
+            if self.rng.chance(1, 8) {
+                self.line("ages.push 2");
+                self.line("print ages.len");
             }
             if self.rng.chance(2, 5) {
                 self.fun(&mut inner, depth + 1);
@@ -274,8 +330,11 @@ impl Gen<'_> {
                 let (body, test) = (self.body(&inner, of), self.test(&inner));
                 self.line(&format!("return {body} if {test}"));
             }
-            if self.rng.chance(1, 3) && !names.kept.is_empty() {
-                let (kept, value) = (self.rng.pick(&names.kept).clone(), self.person(&inner, 0));
+
+            let kept: Vec<_> = names.kept.iter().chain(&inner.kept).cloned().collect();
+
+            if self.rng.chance(2, 5) && !kept.is_empty() {
+                let (kept, value) = (self.rng.pick(&kept).clone(), self.person(&inner, 0));
                 self.line(&format!("{kept} = {value}"));
             }
 
@@ -314,7 +373,7 @@ impl Gen<'_> {
     fn call_changing(&mut self, names: &mut Names) {
         let (f, part) = self.rng.pick(&names.changing).clone();
         let (m, i) = (self.new("m"), self.index(names));
-        let place = self.rng.pick(&[names.persons[0].clone(), format!("people[{i}]"), format!("others[{i}]")]).clone();
+        let place = self.rng.pick(&["zed".into(), format!("people[{i}]"), format!("others[{i}]")]).clone();
         self.line(&format!("let {m} = {f} &mut {place}"));
 
         for _ in 0..self.rng.below(3) {
@@ -332,12 +391,22 @@ impl Gen<'_> {
 
     fn steps(&mut self, names: &mut Names, count: usize) {
         for _ in 0..count {
-            match self.rng.below(20) {
+            match self.rng.below(24) {
                 0..=2 => self.fun(names, 0),
                 3 | 4 if !names.changing.is_empty() => self.call_changing(names),
                 3..=8 if !names.funs.is_empty() => {
                     let fun = self.rng.pick(&names.funs).clone();
                     let (r, call) = (self.new("r"), self.call(&fun, names));
+
+                    if self.rng.chance(1, 5) {
+                        let said = match fun.2 {
+                            Lent::List => format!("({call})[1].name"),
+                            of => shown(&format!("({call})"), of),
+                        };
+                        self.line(&format!("print {said}"));
+                        continue;
+                    }
+
                     self.line(&format!("let {r} = {call}"));
 
                     if fun.2 == Lent::Person {
@@ -353,7 +422,7 @@ impl Gen<'_> {
                 11 => {
                     let list = *self.rng.pick(&["people", "others"]);
                     let all = [format!("{list}[0].age += 1"), format!("{list}.push (person \"new\" 5)")];
-                    let person = format!("{}.age += 1", self.rng.pick(&names.persons));
+                    let person = format!("{}.age += 1", names.persons.last().map_or("zed", |p| p));
                     let change = self.rng.pick(&[all[0].clone(), all[1].clone(), person]).clone();
                     self.line(&change);
                 }
@@ -376,12 +445,63 @@ impl Gen<'_> {
                     names.lent.push(k.clone());
                     names.kept.push(k);
                 }
-                15 if !names.kept.is_empty() => {
+                15 | 16 if !names.kept.is_empty() => {
                     let (kept, value) = (self.rng.pick(&names.kept).clone(), self.person(names, 0));
                     self.line(&format!("{kept} = {value}"));
                 }
+                17..=19 => self.with_new_name(names),
                 _ => self.give(names),
             }
+        }
+    }
+    /// A loop or a pattern, whose name for a `&Person` can get another one.
+    fn with_new_name(&mut self, names: &mut Names) {
+        let (k, n) = (self.new("k"), self.new("n"));
+        let list = self.list(names);
+        let mut inner = names.clone();
+        let mut end = None;
+
+        match self.rng.below(5) {
+            0 => {
+                let (a, b) = (self.person(names, 0), self.person(names, 0));
+                self.line(&format!("let (mut {k}, mut {n}) = ({a}, {b})"));
+                names.lent.extend([k.clone(), n.clone()]);
+                return names.kept.extend([k, n]);
+            }
+            1 => self.line(&format!("for mut {k} in &{list}")),
+            2 => {
+                self.line(&format!("for ({n}, mut {k}) in {list}.iter.enumerate"));
+                inner.numbers.push(n);
+            }
+            3 => {
+                let i = self.index(names);
+                self.line(&format!("if let Some (mut {k}) = {list}.get {i} then"));
+            }
+            _ => {
+                self.line(&format!("match &{list} with"));
+                self.line(&format!("  | [mut {k}, ..] ->"));
+                self.indent += 1;
+                end = Some("  | [] -> ()");
+            }
+        }
+
+        inner.lent.push(k.clone());
+        inner.kept.push(k.clone());
+        self.indent += 1;
+        let value = self.person(&inner, 0);
+
+        if self.rng.chance(1, 2) {
+            self.line(&format!("{k} = {value}"));
+        }
+
+        let steps = 1 + self.rng.below(3);
+        self.steps(&mut inner, steps);
+        self.line(&format!("print {k}.name"));
+        self.indent -= 1;
+
+        if let Some(end) = end {
+            self.indent -= 1;
+            self.line(end);
         }
     }
 
@@ -390,7 +510,8 @@ impl Gen<'_> {
         let Some((f, given, of)) = (!names.funs.is_empty()).then(|| self.rng.pick(&names.funs).clone()) else {
             return self.fun(names, 0);
         };
-        let (r, list) = (self.new("r"), self.rng.pick(&names.lists).clone());
+        let r = self.new("r");
+        let list = self.list(names);
         let person = alone(&self.person(names, 1));
         let mut all = Vec::new();
 
