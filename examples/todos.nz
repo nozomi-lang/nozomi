@@ -1,4 +1,4 @@
-#!/usr/bin/env -S nozomi run
+#!/usr/bin/env nozomi
 /// Finds every TODO in the files under a folder.
 let main folder =
   let count = try search folder

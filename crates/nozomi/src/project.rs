@@ -208,21 +208,25 @@ pub fn no_file(verb: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Does this file start with `#!/usr/bin/env -S nozomi run`?
+/// Is this file a program by its name, or by a first line like `#!/usr/bin/env nozomi`?
+pub fn is_program(path: &str) -> bool {
+    path.ends_with(".nz") || is_script(path)
+}
+
 fn is_script(path: &str) -> bool {
     let mut start = Vec::new();
     let is_read = fs::File::open(path).is_ok_and(|f| f.take(200).read_to_end(&mut start).is_ok());
     let first = start.split(|b| *b == b'\n').next().unwrap_or_default();
-    is_read && first.starts_with(b"#!") && first.windows(10).any(|w| w == b"nozomi run")
+    let first = String::from_utf8_lossy(first);
+    let mut words = first.strip_prefix("#!").unwrap_or_default().split_whitespace();
+    is_read && words.any(|word| Path::new(word).file_name().is_some_and(|name| name == "nozomi"))
 }
 
 /// The program that `nozomi run` runs, and the arguments for its `main`. In a
 /// project, a first argument names another program if it ends in `.nz` or is a script.
 pub fn run_target(args: &[String]) -> Result<(String, &[String]), ExitCode> {
-    let is_program = |first: &String| first.ends_with(".nz") || root().is_none() || is_script(first);
-
     match args.split_first() {
-        Some((first, rest)) if is_program(first) => Ok((first.clone(), rest)),
+        Some((first, rest)) if is_program(first) || root().is_none() => Ok((first.clone(), rest)),
         first => {
             let main = main_file("run")?;
             let is_dashes = first.is_some_and(|(first, _)| first == "--");

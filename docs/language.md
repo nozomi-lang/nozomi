@@ -1166,8 +1166,8 @@ The arguments of `main` come from the command line: `let main path ~(top = 3)`
 runs as `nozomi run words.nz notes.txt --top 5`. Without its flag, `~(file: String?)`
 is `None`, and a `bool` with the default `false` is `false`. For a list, write
 `let main (args: Vector<String>) = …`. `main` can't give back a function. A
-file that starts with the line `#!/usr/bin/env -S nozomi run` can be started by its
-name, after `chmod +x`. That name needs no `.nz`.
+file that starts with the line `#!/usr/bin/env nozomi` can be started by its name,
+after `chmod +x`. That name needs no `.nz`.
 
 `--help` shows the arguments, with the docs of `main` and of each parameter:
 

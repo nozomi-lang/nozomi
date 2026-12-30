@@ -93,12 +93,42 @@ fn a_word_far_from_every_command_guesses_none() {
 }
 
 #[test]
-fn a_file_alone_is_checked() {
-    let path = format!("{}/tests/fixtures/check-good.nz", env!("CARGO_MANIFEST_DIR"));
-    let (code, stdout, stderr) = run(&[&path]);
-    assert_eq!(code, Some(0), "stdout: {stdout}\nstderr: {stderr}");
-    assert_eq!(stdout, "");
-    assert_eq!(stderr, format!("no errors: `nozomi run {path}` runs it\n"));
+fn a_file_alone_is_run() {
+    let folder = for_test("file-alone");
+    std::fs::write(folder.join("hello.nz"), "let main (name: String) ~(loud = false) = print \"#{name} #{loud}\"\n")
+        .unwrap();
+    std::fs::write(folder.join("wrong.nz"), "print nme\n").unwrap();
+
+    for args in [
+        &["hello.nz", "you"][..],
+        &["hello.nz", "you", "--loud"],
+        &["hello.nz", "check"],
+        &["hello.nz", "--help"],
+        &["hello.nz"],
+        &["hello.nz", "you", "--lod"],
+        &["wrong.nz"],
+        &["helo.nz"],
+        &["x.nz", "you"],
+    ] {
+        assert_eq!(run_in(&folder, args), run_in(&folder, &[&["run"], args].concat()), "{args:?}");
+    }
+
+    assert_eq!(run_in(&folder, &["hello.nz", "you", "--loud"]), (Some(0), "you true\n".into(), "".into()));
+    let (_, _, stderr) = run_in(&folder, &["helo.nz"]);
+    assert_eq!(stderr, "error: there is no file `helo.nz`\n  = help: did you mean `hello.nz`?\n");
+}
+
+/// In the folder of a project too, where a word may be for the project's own `main`.
+#[test]
+fn a_word_that_is_a_file_but_no_program_is_no_command() {
+    let folder = for_test("file-no-program");
+    std::fs::write(folder.join("biuld"), "words\n").unwrap();
+    let expected = "error: there is no command `biuld`\n  = help: did you mean `build`?\n";
+    assert_eq!(run_in(&folder, &["biuld"]).2, expected);
+    std::fs::create_dir(folder.join("src")).unwrap();
+    std::fs::write(folder.join("package.toml"), "[package]\nname = \"words\"\n").unwrap();
+    std::fs::write(folder.join("src/main.nz"), "let main (word: String) = print word\n").unwrap();
+    assert_eq!(run_in(&folder, &["biuld"]).2, expected);
 }
 
 #[test]

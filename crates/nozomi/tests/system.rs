@@ -1120,6 +1120,17 @@ fn a_script_needs_no_ending() {
     assert_eq!(run(&["hello", "you"]), "hello you\n");
     assert_eq!(run(&["other"]), "main other\n");
     assert_eq!(run(&["--", "hello"]), "main hello\n");
+
+    // Without `run`, so `env` needs no `-S`.
+    for line in ["#!/usr/bin/env nozomi", "#!/opt/my-tools/nozomi", "#!/usr/bin/env -S nozomi run --offline"] {
+        file("short", &format!("{line}\nlet main (word: String) = print \"short #{{word}}\"\n"));
+        assert_eq!(run(&["short", "you"]), "short you\n", "{line}");
+        let alone = Command::new(NOZOMI).args(["short", "you"]).current_dir(&folder.0).output().unwrap();
+        assert_eq!(said(&alone), "short you\n", "{line}");
+    }
+
+    file("other", "#!/bin/sh nozomi.sh\necho no\n");
+    assert_eq!(run(&["other"]), "main other\n");
 }
 
 /// An error after the first line is where it is in the file.

@@ -91,7 +91,7 @@ fn help_shows_only_one_command() {
         "toolchain",
         "bench",
     ];
-    let run = "nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the\n                                file, stops at a wrong use of memory";
+    let run = "nozomi run <file.nz> [args…]    run a program, as `nozomi <file.nz> [args…]`\n                                does too: --check-unsafe, before the file,\n                                stops at a wrong use of memory";
 
     for command in commands {
         let by_flag = check(&[command, "--help"]);

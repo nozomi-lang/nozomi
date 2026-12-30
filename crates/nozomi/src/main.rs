@@ -16,8 +16,8 @@
 //! `nozomi fmt [--check | --diff] [file.nz]` — format a file in place, or check
 //! / show a unified diff without writing. Formats broken code too.
 //!
-//! `nozomi run <file.nz> [args…]` — run a program with the interpreter
-//! (`nozomi_compiler::eval`); the arguments after the file go to
+//! `nozomi run <file.nz> [args…]`, or without `run` — run a program with the
+//! interpreter (`nozomi_compiler::eval`); the arguments after the file go to
 //! `main`. `nozomi ast <file.nz>` prints the AST, `nozomi tokens <file.nz>`
 //! the compiler's laid-out tokens. `run` type-checks first and refuses a
 //! program with type errors. A program that uses Rust crates or `par for` is
@@ -113,8 +113,9 @@ nozomi add <crate>              add a Rust crate to `package.toml`, such as `reg
                                 repository, at a --tag, --branch or --rev
 nozomi remove <name>            remove a package or a Rust crate from it
 nozomi update [name]            get newer versions of all of them, or of one
-nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the
-                                file, stops at a wrong use of memory
+nozomi run <file.nz> [args…]    run a program, as `nozomi <file.nz> [args…]`
+                                does too: --check-unsafe, before the file,
+                                stops at a wrong use of memory
 nozomi eval <expression>        print what an expression gives: `-` reads it
                                 from the standard input
 nozomi repl                     try Nozomi line by line, keeping the lines that
@@ -292,6 +293,11 @@ fn main() -> ExitCode {
         }
     };
 
+    // `nozomi hello.nz` is `nozomi run hello.nz`.
+    if args.first().is_some_and(|word| !COMMANDS.contains(&word.as_str()) && project::is_program(word)) {
+        args.insert(0, "run".into());
+    }
+
     // What follows the file of `nozomi run` is for the program, and an expression can have
     // anything in it.
     let is_run = args.first().is_some_and(|a| a == "run");
@@ -444,29 +450,13 @@ fn main() -> ExitCode {
         return inspect_command(cmd, &args[1..]);
     }
 
-    // A bare `<file.nz>` runs `check`; any other word that isn't a command says which one it may be.
+    // A word that isn't a command says which one it may be.
     match args.as_slice() {
         [] => {
             eprintln!("{START}");
             ExitCode::FAILURE
         }
-        [path] if path.ends_with(".nz") || Path::new(path).is_file() => {
-            let code = checked(path, false, false, None);
-
-            if code == ExitCode::SUCCESS {
-                eprintln!("no errors: `nozomi run {path}` runs it");
-            }
-
-            code
-        }
-        [word, ..]
-            if !word.starts_with('-')
-                && !word.ends_with(".nz")
-                && !Path::new(word).is_file()
-                && !COMMANDS.contains(&word.as_str()) =>
-        {
-            unknown_command(word)
-        }
+        [word, ..] if !word.starts_with('-') && !COMMANDS.contains(&word.as_str()) => unknown_command(word),
         [word] if !COMMANDS.contains(&word.as_str()) => unknown_command(word),
         _ => {
             eprintln!("{USAGE}");
