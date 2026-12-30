@@ -2569,10 +2569,12 @@ impl Importer {
             return None;
         }
 
-        // The impl has its own names for the parameters.
-        let names = imp.get("for")?.get("resolved_path")?.get("args")?.get("angle_bracketed")?.get("args")?.items();
-        let names = names.iter().filter_map(|a| a.get("type")?.get("generic")?.str()).map(String::from);
-        let types = names.zip(self.args(path, scope).ok()?).collect();
+        // The impl has its own names for the parameters, if there are any.
+        let own = imp.get("for")?.get("resolved_path")?.get("args").and_then(|a| a.get("angle_bracketed")?.get("args"));
+        let own = own.map(|a| a.items()).unwrap_or_default().iter().filter(|a| a.get("lifetime").is_none());
+        let given = self.args(path, scope).ok()?;
+        let named = |(a, given): (&Json, RustTy)| Some((a.get("type")?.get("generic")?.str()?.to_string(), given));
+        let types = own.zip(given).filter_map(named).collect();
         let gives = Scope { docs: docs.clone(), types, ..scope.clone() };
         let output = ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)).find(|i| name(i) == "Output")?;
         self.ty(inner(output).1.get("type")?, &gives).ok()

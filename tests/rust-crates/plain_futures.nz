@@ -1,0 +1,9 @@
+/// The futures of these are private in the crate, and most have no type in their brackets.
+use Rust.later.plain.midnight
+
+let async main () =
+  let mut clock = await midnight
+  print "#{await clock.tick} #{await clock.tick}"
+  print "#{await clock.wind:?} #{await clock.wind:?} #{clock.ticks}"
+  let (name, ticks) = await clock.named "Ada"
+  print "#{name} #{ticks}"
