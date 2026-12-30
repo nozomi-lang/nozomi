@@ -1,0 +1,4 @@
+7: error[borrow-outlives-value]: a `fun` can't put a borrow in what it is called with
+14: error[borrow-outlives-value]: a `fun` can't put a borrow in what it is called with
+21: error[borrow-outlives-value]: a `fun` can't put a borrow in what it is called with
+32: error[borrow-outlives-value]: a `fun` can't put a borrow in what it is called with

@@ -423,6 +423,8 @@ impl<'a> Flow<'a> {
         }
 
         // Last, because the errors above say more about the same borrow.
+        self.find_put_in(&states);
+
         if !self.drop_locals.is_empty() {
             for b in 0..self.blocks.len() {
                 let Some(mut state) = states.0[b].clone() else { continue };
@@ -1603,6 +1605,42 @@ impl<'a> Flow<'a> {
         };
         let into = param.origins.iter().filter(|o| o.1 != Origin::Inside);
         into.flat_map(|o| state.held(o.0)).copied().find(|b| !own(b))
+    }
+
+    /// Rust can't be told that a closure puts a borrow in what it is called with, as in
+    /// `fun (bell: &mut Bell) -> bell.on (fun s -> all.len)`.
+    fn find_put_in(&mut self, states: &BlockStates) {
+        let changed: Vec<usize> = (0..self.locals.len()).filter(|&l| !self.locals[l].leads_to.is_empty()).collect();
+
+        // An error about what keeps such a closure says more.
+        if changed.is_empty() || !self.errors.is_empty() {
+            return;
+        }
+
+        let mut found: Borrows = BTreeSet::new();
+        self.for_each_state(states, |_, state| {
+            // The body of the closure itself has the same steps, without what it is called with.
+            for &param in changed.iter().filter(|l| state.holds.contains_key(l)) {
+                let own = &self.locals[param].leads_to;
+                let into = own.iter().filter(|o| o.1 != Origin::Inside).flat_map(|o| state.held(o.0));
+                let is_new = |b: &&usize| {
+                    let of = self.borrowed(**b).0.local;
+                    !state.held(param).contains(b) && !own.iter().any(|o| o.0 == of)
+                };
+                found.extend(into.filter(is_new));
+            }
+        });
+
+        let places: BTreeSet<_> = found.into_iter().map(|b| &self.nodes[b].span).map(|s| (s.start, s.end)).collect();
+        // The whole `fun` stands for what it is called with, which has a place of its own in it.
+        let is_whole = |of: &(usize, usize)| places.iter().any(|p| p != of && of.0 <= p.0 && p.1 <= of.1);
+        let places: Vec<Span> = places.iter().filter(|p| !is_whole(p)).map(|p| p.0..p.1).collect();
+
+        for span in places {
+            let message = "a `fun` can't put a borrow in what it is called with";
+            let e = CheckError::new("borrow-outlives-value", &span, message);
+            self.errors.push(CheckError { help: Some("write a function that gets both".into()), ..e });
+        }
     }
 
     /// A function can call a closure with a borrow that ends before the call does.

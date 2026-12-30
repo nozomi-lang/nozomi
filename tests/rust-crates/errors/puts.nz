@@ -1,0 +1,38 @@
+use Rust.shapes.bells.{Bell, Shed}
+
+/// Rust can't be told that a `fun` puts a borrow in the value that it is called with.
+let from_outside () =
+  let shed = Shed.new ["a", "b"]
+  let mut bell = Bell.new
+  let add = fun (b: &mut Bell) -> b.watch_shed shed
+  add &mut bell
+  print (bell.ring "ab")
+
+let from_a_parameter () =
+  let shed = Shed.new ["a", "b"]
+  let mut bell = Bell.new
+  let add = fun (b: &mut Bell) (s: &Shed) -> b.watch_shed s
+  add &mut bell &shed
+  print (bell.ring "ab")
+
+let inside_another () =
+  let text = "a".upper
+  let mut bell = Bell.new
+  let add = fun (b: &mut Bell) -> b.on (fun s -> s.len + text.len)
+  add &mut bell
+  print (bell.ring "ab")
+
+let with_a_new_one (f: &mut Bell -> ()) =
+  let mut bell = Bell.new
+  f &mut bell
+  print (bell.ring "ab")
+
+let given () =
+  let shed = Shed.new ["a", "b"]
+  with_a_new_one fun b -> b.watch_shed shed
+
+let main () =
+  from_outside
+  from_a_parameter
+  inside_another
+  given

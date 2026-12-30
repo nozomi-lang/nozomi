@@ -1,0 +1,20 @@
+use Rust.shapes.bells.{Bell, Shed}
+
+/// A function can put a borrow in a Rust value that it gets, and a `fun` what is its own.
+let add (bell: &mut Bell) (shed: &Shed) = bell.watch_shed shed
+
+let main () =
+  let shed = Shed.new ["a", "b"]
+  let more = 4usize
+  let mut bell = Bell.new
+  add &mut bell shed
+  print (bell.ring "ab")
+
+  let louder = fun (b: &mut Bell) -> b.on (move fun s -> s.len + more)
+  louder &mut bell
+  print (bell.ring "ab")
+
+  // The crate says that it is the same bell.
+  bell.edit fun b -> b.watch_shed shed
+  let ring = fun (b: &mut Bell) (text: &String) -> b.ring text
+  print (ring &mut bell "abc".upper)

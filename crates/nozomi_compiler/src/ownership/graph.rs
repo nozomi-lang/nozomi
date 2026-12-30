@@ -35,6 +35,9 @@ pub struct Local {
     pub has_end: bool,
     /// It holds what a closure is called with.
     pub given: Option<Given>,
+    /// For what holds the borrows that a closure's parameter gets: what those lead to in the
+    /// closure.
+    pub leads_to: Vec<(usize, Origin)>,
     /// It holds what a function gives. The variables before this one are not that
     /// function's.
     pub result_of: Option<usize>,
@@ -125,6 +128,7 @@ impl Local {
             drop_uses: Uses::Part,
             has_end: false,
             given: None,
+            leads_to: Vec::new(),
             result_of: None,
             is_brief: false,
             closure: None,
@@ -412,6 +416,8 @@ struct Builder<'a> {
     is_for_one_call: bool,
     /// Rust keeps the next closure.
     is_kept_by_rust: bool,
+    /// The next closure is an argument of a Rust function.
+    is_for_rust: bool,
     /// Indices that were worked out before the place they are in.
     made: HashSet<*const Expr>,
     /// Does it matter where borrows come from that the caller has?
@@ -467,6 +473,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
         is_for_std: false,
         is_for_one_call: false,
         is_kept_by_rust: false,
+        is_for_rust: false,
         made: HashSet::new(),
         is_open,
         origins: Vec::new(),
@@ -2011,6 +2018,7 @@ impl Builder<'_> {
         let is_for_std = std::mem::take(&mut self.is_for_std);
         let is_for_one_call = std::mem::take(&mut self.is_for_one_call);
         let is_kept_by_rust = std::mem::take(&mut self.is_kept_by_rust);
+        let is_for_rust = std::mem::take(&mut self.is_for_rust);
         let first = self.locals.len();
         let at = self.at;
         let nodes = std::mem::take(&mut self.nodes);
@@ -2097,8 +2105,16 @@ impl Builder<'_> {
             let origins = origins.iter().filter(|o| o.1 == number).map(|o| (o.0, o.2)).collect();
             Given { number, name: name.into(), first, result, is_exact, how, origins }
         };
-        let params = self.given_params(params, given, to, of, span);
-        self.store_captured(&inner, first, &captures, &params, result, span);
+        let own = self.given_params(params, given, to, of, span);
+
+        // A crate can say that it calls the closure with exactly this value.
+        for &(origin, number, at) in origins.iter().filter(|_| !is_for_rust) {
+            if let Some(&holder) = own.get(&self.names[&params[number].0]) {
+                self.locals[holder].leads_to.push((origin, at));
+            }
+        }
+
+        self.store_captured(&inner, first, &captures, &own, result, span);
 
         for c in captures.iter().filter(|c| c.is_own) {
             let place = c.place.clone();
@@ -2609,13 +2625,14 @@ impl Builder<'_> {
     fn value_for_rust(&mut self, f: &RustFn, i: usize, x: &Expr) -> Option<usize> {
         let errors = self.errors.len();
         self.is_kept_by_rust = f.params[i].is_kept_function();
+        self.is_for_rust = is_closure(x);
 
         if self.is_kept_by_rust && !is_closure(x) {
             self.kept_unseen(x);
         }
 
         let value = self.value(lent_in_some(x, &f.params[i]).unwrap_or(x));
-        self.is_kept_by_rust = false;
+        (self.is_kept_by_rust, self.is_for_rust) = (false, false);
 
         if self.errors.len() > errors {
             return value;

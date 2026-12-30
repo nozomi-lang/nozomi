@@ -16,6 +16,10 @@ impl<'a> Bell<'a> {
     pub fn watch_shed(&mut self, shed: &'a Shed) {
         self.on(|text| text.len() + shed.0.len());
     }
+    /// The function gets exactly this bell, so it can put something in it.
+    pub fn edit(&mut self, f: impl FnOnce(&mut Bell<'a>)) {
+        f(self);
+    }
     pub fn ring(&mut self, text: &str) -> usize {
         self.0.iter_mut().map(|f| f(text)).sum()
     }
