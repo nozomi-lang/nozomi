@@ -302,6 +302,8 @@ pub enum Func<'a> {
     Closure {
         params: &'a [Pat],
         unit: bool,
+        /// Its value is dropped: the body ends in an `ignorable val`.
+        drop: bool,
         body: &'a Expr,
         env: Env<'a>,
     },

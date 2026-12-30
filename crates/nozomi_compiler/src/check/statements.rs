@@ -243,9 +243,18 @@ impl<'a> Checker<'a> {
             }
         }
 
+        let span = last_expr_span(e);
+        // A value that nothing takes is `()`: an untyped callback that gives one
+        // has the type `u32 -> ()`, not a result that any caller may pick.
+        if let Ty::Var(v) = self.resolve(&t) {
+            if self.vars[v as usize].kind == Kind::Any {
+                self.expect(&unit(), &t, &span);
+            }
+        }
+
         let mut calls = Vec::new();
         last_calls(e, &mut calls);
-        self.ignored.push((last_expr_span(e), t, calls));
+        self.ignored.push((span, t, calls));
     }
 
     pub(super) fn guard(&mut self, g: &'a Option<Expr>) {

@@ -1,0 +1,21 @@
+/// A `fun` that ends in an `ignorable val` gives its value where one is wanted.
+let twice<A> (f: u32 -> A) = [f 1, f 1]
+let once<A> (f: u32 -> A) = f 1
+
+let main () =
+  let mut seen: Set<u32> = Set.new
+  let news = twice (fun x -> seen.insert x)
+  if news[0] then print "new"
+  if once (fun x -> seen.insert x) then print "again"
+  let mut ages: Map<u32, String> = Map.new
+  let old = once (fun x -> ages.insert x "a")
+  print old.is_none
+  print (once (fun x -> ages.insert x "b")).unwrap.len
+  let gone = once (fun x -> ages.remove x)
+  match gone with
+    | Some text -> print text.upper
+    | None -> print "-"
+  let xs = [3u32, 3, 4].filter (fun x -> seen.insert (*x)) |> .collect
+  print xs.len
+  let lens = [3u32, 3, 4].filter_map (fun x -> ages.insert x "abc") |> .map (fun t -> t.len) |> .sum
+  print lens

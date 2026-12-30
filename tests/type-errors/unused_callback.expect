@@ -1,0 +1,3 @@
+error[unused-result]: this gives a `A` that nothing uses
+error[type-mismatch]: expected `u32 -> ()`, found `u32 -> u32`
+error[type-mismatch]: expected `u32 -> ()`, found `u32 -> u32`

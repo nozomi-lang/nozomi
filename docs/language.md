@@ -684,6 +684,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
   `_ = names.pop`. Only an `ignorable val` of an interface needs no `_ =`: `insert` and
   `remove` of a Map, a SortedMap and a Set, as in `seen.insert word`. They can also be one side of an
   `if` or `match` whose other side gives nothing: `if is_new then seen.insert word else print "again"`.
+  A `fun` that is written where a function giving `()` is wanted may end in one too:
+  `each xs (fun x -> seen.insert x)`.
 
 ## Large Files
 

@@ -167,6 +167,8 @@ pub struct Interp<'a> {
     wants_steps: bool,
     /// The names that each `move fun` mentions.
     named: HashMap<*const Expr, Rc<[&'a str]>>,
+    /// Closures whose result is dropped, because it is an `ignorable val`.
+    dropped_closures: HashSet<Span>,
 }
 
 #[derive(Default)]
@@ -222,6 +224,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.map_targets = facts.map_targets;
     it.value_params = facts.value_params.into();
     it.dropped_results = facts.dropped_results;
+    it.dropped_closures = facts.dropped_closures;
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -265,6 +268,7 @@ impl<'a> Interp<'a> {
             lent: Lent::default(),
             wants_steps: false,
             named: HashMap::new(),
+            dropped_closures: HashSet::new(),
         }
     }
 
@@ -1886,7 +1890,9 @@ impl<'a> Interp<'a> {
     /// The value of a `fun` or a `function` that sees `env`.
     fn closure(&self, e: &'a Expr, env: Env<'a>) -> Value<'a> {
         Value::Func(Rc::new(match &e.kind {
-            ExprKind::Closure { params, unit, body, .. } => Func::Closure { params, unit: *unit, body, env },
+            ExprKind::Closure { params, unit, body, .. } => {
+                Func::Closure { params, unit: *unit, drop: self.dropped_closures.contains(&e.span), body, env }
+            }
             ExprKind::Function(arms) => Func::Function { arms, env },
             _ => unreachable!("not a closure"),
         }))
@@ -2824,7 +2830,7 @@ impl<'a> Interp<'a> {
                 Func::Builtin { name, .. } => self.builtin(name, Some(recv.clone()), args, span),
                 _ => err(span, "bad bound method"),
             },
-            Func::Closure { params, unit, body, env } => {
+            Func::Closure { params, unit, drop, body, env } => {
                 let scope = Scope::new(Some(env.clone()));
                 let mut args = args;
 
@@ -2859,6 +2865,7 @@ impl<'a> Interp<'a> {
                 }
 
                 match self.eval(body, &scope) {
+                    Ok(_v) | Err(Ctrl::Return(_v)) if *drop => Ok(Value::Unit),
                     Err(Ctrl::Return(v)) => Ok(v),
                     other => other,
                 }

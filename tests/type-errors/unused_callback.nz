@@ -1,0 +1,22 @@
+// A callback that gives a value, and nothing uses it, has the type `u32 -> ()`.
+let each (xs: &Vector<u32>) f =
+  for x in xs
+    f x
+
+let each_generic<A> (xs: &Vector<u32>) (f: u32 -> A) =
+  for x in xs
+    f x
+
+let main () =
+  each [1, 2] (fun x -> x + 1)
+  each_generic [1, 2] (fun x -> x + 1)
+
+// A function given by its name keeps its type.
+let each_typed (xs: &Vector<u32>) (f: u32 -> ()) =
+  for x in xs
+    f x
+
+let inc (x: u32) = x + 1
+
+let other () =
+  each_typed [1, 2] inc

@@ -432,6 +432,8 @@ pub struct Facts {
     pub value_params: HashSet<Span>,
     /// Bodies that can end with `ages.insert name 1` and still give nothing.
     pub dropped_results: HashSet<Span>,
+    /// Written `fun`s whose result is dropped where `... -> ()` is wanted.
+    pub dropped_closures: HashSet<Span>,
     /// The program has a `par for`, which the interpreter runs on one core.
     pub is_parallel: bool,
     /// Has it an `async` function or an `await`?
@@ -530,6 +532,14 @@ pub struct Checker<'a> {
     dropped_results: HashSet<Span>,
     /// What nothing uses: statements, and the sides of an `if` or `match` that is one.
     unused: HashSet<Span>,
+    /// Written `fun`s that end in calls of `ignorable val`: where each is written,
+    /// its `fun` span, and its return type variable.
+    droppable: HashMap<Span, (Span, u32)>,
+    /// Return variables of those `fun`s that nothing has said the type of yet:
+    /// variable, the type its body gives, its body span, and the `fun` span.
+    pending_closures: HashMap<u32, (Ty, Span, Span)>,
+    /// Written `fun`s whose result is dropped where `... -> ()` is wanted.
+    dropped_closures: HashSet<Span>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -720,6 +730,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
         variants: std::mem::take(&mut c.variant_enums),
         wrapped_errors: std::mem::take(&mut c.wrapped_errors),
         made_errors: std::mem::take(&mut c.made_errors),
+        dropped_closures: std::mem::take(&mut c.dropped_closures),
         ..Facts::default()
     };
 
@@ -903,6 +914,9 @@ impl<'a> Checker<'a> {
             ignorable: HashSet::new(),
             dropped_results: HashSet::new(),
             unused: HashSet::new(),
+            droppable: HashMap::new(),
+            pending_closures: HashMap::new(),
+            dropped_closures: HashSet::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),
@@ -1155,6 +1169,12 @@ impl<'a> Checker<'a> {
     }
 
     fn finish(&mut self) {
+        let pending: Vec<u32> = self.pending_closures.keys().copied().collect();
+
+        for v in pending {
+            self.settle_closure(v);
+        }
+
         for t in std::mem::take(&mut self.never_seen) {
             if let Ty::Var(v) = self.resolve(&t) {
                 if self.vars[v as usize].kind == Kind::Int {

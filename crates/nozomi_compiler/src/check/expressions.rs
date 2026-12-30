@@ -264,7 +264,13 @@ impl<'a> Checker<'a> {
                 self.deferred.push(Deferred::Dyn { value, result: result.clone(), span: span.clone() });
                 result
             }
-            ExprKind::Move(expr) => self.infer(expr),
+            ExprKind::Move(expr) => {
+                let t = self.infer(expr);
+                if let Some(closure) = self.droppable.get(&expr.span).cloned() {
+                    self.droppable.insert(span.clone(), closure);
+                }
+                t
+            }
             ExprKind::Await(expr) => {
                 let t = self.infer(expr);
                 self.awaited(&t, span, expr)
@@ -371,7 +377,23 @@ impl<'a> Checker<'a> {
                 let bt = self.infer(body);
                 self.no_last_return(body);
                 self.jumps = jumps;
-                self.expect(&r, &bt, &body.span);
+
+                // A written `fun` that ends in an `ignorable val` may be used where `... -> ()` is wanted.
+                let mut calls = Vec::new();
+                last_calls(body, &mut calls);
+                let droppable = !calls.is_empty() && calls.iter().all(|call| self.ignorable.contains(call));
+
+                if let (true, Ty::Var(v)) = (droppable, &r) {
+                    if matches!(self.resolve(&r), Ty::Var(w) if w == *v) {
+                        self.pending_closures.insert(*v, (bt.clone(), body.span.clone(), span.clone()));
+                        self.droppable.insert(span.clone(), (span.clone(), *v));
+                    } else {
+                        self.expect(&r, &bt, &body.span);
+                    }
+                } else {
+                    self.expect(&r, &bt, &body.span);
+                }
+
                 self.ret.pop();
                 self.scopes.pop();
                 fn_ty(ps, r)

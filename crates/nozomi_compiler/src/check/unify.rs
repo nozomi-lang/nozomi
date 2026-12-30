@@ -186,6 +186,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Give a pending closure's return variable the type its body gives.
+    pub(super) fn settle_closure(&mut self, v: u32) {
+        if let Some((body, span, _)) = self.pending_closures.remove(&v) {
+            let _ = self.unify(&Ty::Var(v), &body, &span);
+        }
+    }
+
     /// Unify `found` (the type of the code at `span`) with `expected`,
     /// reporting a `type-mismatch` that names the line that fixed the
     /// expected type.
@@ -197,6 +204,19 @@ impl<'a> Checker<'a> {
 
         if matches!(found, Ty::Error) {
             self.say_into(expected, span);
+        }
+
+        // A written `fun` that ends in an `ignorable val` may be used where `... -> ()` is wanted:
+        // its value is dropped, as on a line of its own. Anywhere else it gives that value.
+        if let Some((closure, v)) = self.droppable.get(span).cloned() {
+            let gives_nothing = matches!(self.resolve(expected), Ty::Fn(_, wanted) if self.resolve(&wanted) == unit());
+
+            if !gives_nothing {
+                self.settle_closure(v);
+            } else if self.pending_closures.remove(&v).is_some() {
+                self.vars[v as usize].link = Some(unit());
+                self.dropped_closures.insert(closure);
+            }
         }
 
         if let Err((e, f)) = self.unify(expected, found, span) {
@@ -728,6 +748,14 @@ impl<'a> Checker<'a> {
     /// become type parameters. Number types and values still waiting on a
     /// method call stay open, for the module's call sites to fix.
     pub(super) fn generalize(&mut self, t: &Ty) -> Scheme {
+        let mut open = Vec::new();
+        self.free_vars(t, &mut open);
+        for v in open {
+            if self.pending_closures.contains_key(&v) {
+                self.settle_closure(v);
+            }
+        }
+
         let mut fv = Vec::new();
         self.free_vars(t, &mut fv);
         let mut locked = Vec::new();

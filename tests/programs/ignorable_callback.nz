@@ -1,0 +1,15 @@
+/// A `fun` used where a function giving `()` is wanted may end in an
+/// `ignorable val`, and its value is dropped.
+let each (xs: &Vector<u32>) f =
+  for x in xs
+    f x
+
+let each_typed (xs: &Vector<u32>) (f: u32 -> ()) =
+  for x in xs
+    f x
+
+let main () =
+  let mut seen: Set<u32> = Set.new
+  each [1, 2, 2] (fun x -> seen.insert x)
+  each_typed [3, 3] (fun x -> seen.insert x)
+  print seen.len
