@@ -1,0 +1,10 @@
+a 2
+b 3
+a 2
+b 3
+copy a
+copy b
+copy b
+copy c
+[[Task { name: "a", hours: 1 }, Task { name: "b", hours: 12 }], [Task { name: "b", hours: 2 }, Task { name: "c", hours: 13 }]]
+[[[1], [2, 0]], [[2], [3, 0]]]

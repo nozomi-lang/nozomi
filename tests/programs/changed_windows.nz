@@ -1,0 +1,36 @@
+//! An item that is given away is in two windows. Each of them has its own, so a change in one
+//! isn't seen in the other.
+
+struct Task deriving Debug
+  name: String
+  hours: u32
+
+impl Clone for Task
+  let clone &self =
+    print "copy #{self.name}"
+    Task { name: self.name.clone, hours: self.hours }
+
+let task (name: &String) (hours: u32) = Task { name: name.clone, hours }
+
+let started (tasks: Vector<Task>) : Vector<Task> =
+  let mut tasks = tasks
+  tasks[1].hours += 10
+  tasks
+
+let main () =
+  let tasks = [task "a" 1, task "b" 2, task "c" 3]
+
+  // These are borrowed, so there is nothing to copy.
+  for window in tasks.windows 2
+    print "#{window[0].name} #{window[1].hours}"
+  for pair in tasks.map (fun t -> t) |> .windows 2
+    print "#{pair[0].name} #{pair[1].hours}"
+
+  let steps = (move tasks).filter (fun t -> t.hours > 0) |> .windows 2
+  print "#{(move steps).map started:?}"
+
+  let lists = [[1u32], [2], [3]].map (fun list -> list) |> .windows 2 |> .map fun pair ->
+    let mut pair = pair
+    pair[1].push 0
+    pair
+  print "#{lists:?}"

@@ -217,6 +217,7 @@ struct Lowerer<'a> {
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
+    copied_windows: HashSet<Span>,
     refusing: HashSet<String>,
     /// The names of methods that give a `&mut`.
     lending: HashSet<String>,
@@ -376,6 +377,7 @@ fn lower_from<'a>(
         consts: HashMap::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),
+        copied_windows: HashSet::new(),
         refusing: HashSet::new(),
         lending: HashSet::new(),
         modes: HashMap::new(),
@@ -683,6 +685,7 @@ impl<'a> Lowerer<'a> {
 
                 program.changing_stored = self.changing_stored.clone();
                 program.storing_futures = std::mem::take(&mut self.storing_futures);
+                program.copied_windows = std::mem::take(&mut self.copied_windows);
                 program.refusing = self.refusing.clone();
             }
 

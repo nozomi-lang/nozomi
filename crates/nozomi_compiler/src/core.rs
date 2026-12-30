@@ -264,6 +264,8 @@ pub struct Program {
     pub changing_stored: HashSet<Ty>,
     /// The functions that store one that gives a future.
     pub storing_futures: HashSet<String>,
+    /// Each `windows` of items that are given away: one that is in two windows is copied.
+    pub copied_windows: HashSet<Span>,
     /// Stored signatures whose futures can borrow what the function itself has.
     /// `ownership/lending.rs` finds out.
     pub lending_stored: HashSet<Ty>,

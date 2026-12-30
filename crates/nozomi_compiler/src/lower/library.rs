@@ -852,6 +852,11 @@ impl<'a> Lowerer<'a> {
             }
             "chunks" | "windows" => {
                 let n = self.arg_as(&a(0), &usize_);
+
+                if name == "windows" && !copy {
+                    self.copied_windows.insert(span.clone());
+                }
+
                 step(
                     if name == "chunks" { "steps.chunks" } else { "steps.windows" },
                     vec![items, n],

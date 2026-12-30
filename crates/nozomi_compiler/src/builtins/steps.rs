@@ -121,7 +121,7 @@ enum Step<'a> {
     /// Without the step before it at the end.
     Chunks(Option<Before<'a>>, i64),
     /// The last one is the window before.
-    Windows(Before<'a>, i64, Option<Vec<Value<'a>>>),
+    Windows(Before<'a>, i64, Option<Vec<Value<'a>>>, Span),
     /// The first item of the next run, when it is already known.
     ChunkBy(Option<Before<'a>>, Option<Value<'a>>, Value<'a>, Span),
     Inspect(Before<'a>, Value<'a>, Span),
@@ -251,7 +251,7 @@ impl<'a> Steps<'a> {
                 }
                 match name {
                     "chunks" => Step::Chunks(Some(before), size),
-                    _ => Step::Windows(before, size, None),
+                    _ => Step::Windows(before, size, None, span.clone()),
                 }
             }
             "chunk_by" => Step::ChunkBy(Some(before), None, arg()?, span.clone()),
@@ -398,7 +398,7 @@ impl<'a> Steps<'a> {
 
                 (!chunk.is_empty()).then(|| Value::list(chunk))
             }
-            Step::Windows(before, size, last) => {
+            Step::Windows(before, size, last, span) => {
                 let is_first = last.is_none();
                 let window = last.get_or_insert_default();
 
@@ -411,7 +411,7 @@ impl<'a> Steps<'a> {
                     window.remove(0);
                 }
 
-                Some(Value::list(window.iter().map(Value::copied).collect()))
+                Some(it.window(window, span)?)
             }
             Step::ChunkBy(before, start, same, span) => {
                 let Some(first) = (match start.take() {

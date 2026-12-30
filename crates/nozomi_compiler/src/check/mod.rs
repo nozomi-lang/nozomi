@@ -443,6 +443,8 @@ pub struct Facts {
     pub last_calls: HashSet<Span>,
     /// See `Program::own_names`.
     pub own_names: HashSet<Span>,
+    /// Each `windows` whose items are copied, because more than one window owns them.
+    pub copied_windows: HashSet<Span>,
 }
 
 /// Every type the checker found, for the backends (`lower/`). Nodes are

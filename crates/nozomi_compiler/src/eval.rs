@@ -174,6 +174,7 @@ pub struct Interp<'a> {
     dropped_results: HashSet<Span>,
     last_calls: HashSet<Span>,
     own_names: HashSet<Span>,
+    copied_windows: HashSet<Span>,
     /// The next one of those has something to do after it.
     is_not_last: bool,
     main_types: Vec<Ty>,
@@ -247,6 +248,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.dropped_closures = facts.dropped_closures;
     it.last_calls = facts.last_calls;
     it.own_names = facts.own_names;
+    it.copied_windows = facts.copied_windows;
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -288,6 +290,7 @@ impl<'a> Interp<'a> {
             dropped_results: HashSet::new(),
             last_calls: HashSet::new(),
             own_names: HashSet::new(),
+            copied_windows: HashSet::new(),
             is_not_last: false,
             main_types: Vec::new(),
             gives_code: false,
@@ -2665,6 +2668,15 @@ impl<'a> Interp<'a> {
     pub fn call_with(&mut self, v: &Value<'a>, method: &str, other: &Value<'a>, span: &Span) -> R<'a, Value<'a>> {
         let method = self.member(v, method, span)?;
         self.apply(&method, vec![(None, other.clone())], span)
+    }
+
+    /// The items of a window. If the windows own them, each one has its own.
+    pub fn window(&mut self, items: &[Value<'a>], span: &Span) -> R<'a, Value<'a>> {
+        if !self.copied_windows.contains(span) {
+            return Ok(Value::list(items.iter().map(Value::copied).collect()));
+        }
+
+        Ok(Value::list(items.iter().map(|x| self.cloned(x, span)).collect::<R<'a, _>>()?))
     }
 
     /// `.clone`: a deep copy, with the `clone` that the program wrote for what is inside.
