@@ -105,11 +105,10 @@ impl String
       | _ -> ((first && 0x07) << 18) || (later 1 << 12) || (later 2 << 6) || later 3
     (char.try_from code).unwrap
 
-  /// Is the character that starts here a space? Those below 0x80 are the space
-  /// itself and 9 to 13, which are tabs and line ends.
+  /// Is the character that starts here a space?
   let space_at &self (at: usize) =
     let first = self.utf8[at]
-    if first < 0x80 then first == 32 || first >= 9 && first <= 13
+    if first < 0x80 then is_space first
     else (self.wide_char_at at).is_whitespace
 
   /// Where the character that ends here starts.
@@ -144,11 +143,18 @@ impl String
   let trim_start &self : &Self = self.part self.spaces_before self.len
   let trim_end &self : &Self = self.part 0 (self.end_of_text 0)
 
+  // Almost all spaces have one byte, so these two look at that byte first.
+
   let spaces_before &self : usize =
     let mut start = 0
 
-    while start < self.len && self.space_at start
-      start += self.width_at start
+    while start < self.len
+      if self.utf8[start] < 0x80 then
+        break if !(is_space self.utf8[start])
+        start += 1
+      else
+        break if !(self.wide_char_at start).is_whitespace
+        start += self.width_at start
 
     start
 
@@ -157,9 +163,13 @@ impl String
     let mut end = self.len
 
     while start < end
-      let last = self.start_of_last end
-      break if !(self.space_at last)
-      end = last
+      if self.utf8[end - 1] < 0x80 then
+        break if !(is_space self.utf8[end - 1])
+        end -= 1
+      else
+        let last = self.start_of_last end
+        break if !(self.wide_char_at last).is_whitespace
+        end = last
 
     end
 
@@ -443,6 +453,10 @@ impl Clone for String
 impl Drop for String
   /// Bytes need no destructor, and those of a literal aren't its own.
   let drop &mut self = self.utf8.forget_items
+
+/// Is this character of one byte a space? These are the space itself and 9 to 13, which are tabs
+/// and line ends.
+let is_space (byte: u8) = byte == 32 || byte >= 9 && byte <= 13
 
 /// Where the next `"`, `\` or control character is, from `start` on, or the
 /// end: a text in JSON ends there, or has an escape. This is here because only
