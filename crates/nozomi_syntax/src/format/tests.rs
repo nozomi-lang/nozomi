@@ -2214,3 +2214,10 @@ fn a_chain_goes_on_left_of_the_arms_in_it() {
         "let first shapes =\n  shapes.map function\n    | .Dot p -> p.x\n    | .Line a _ -> a.x\n  .first\n",
     )]);
 }
+
+#[test]
+fn a_product_with_a_dereference_keeps_its_space() {
+    assert_eq!(format("let square x = x*  *x\n"), "let square x = x * *x\n");
+    // No `x * *x`, which would be another program.
+    assert_eq!(format("let square x = x**x\n"), "let square x = x**x\n");
+}

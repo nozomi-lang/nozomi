@@ -16,5 +16,6 @@ error[syntax]: variables are bound with `let`, not `:=`
 error[syntax]: arrow functions are written `fun a -> ...`, not `(a) => ...`
 error[syntax]: Nozomi has no `? :` ternary operator
 error[syntax]: equality is `==`, not `===`
+error[syntax]: Nozomi has no `**`: write `x.pow n`
 error[syntax]: Nozomi has no `++`: write `x += 1`
 error[syntax]: Nozomi has no C-style `for (…; …; …)` loop

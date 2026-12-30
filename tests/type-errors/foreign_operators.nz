@@ -32,6 +32,8 @@ let main () =
   let t = x > 3 ? "yes" : "no"
   print t
   if x === 5 then print "ok"
+  let area = 3.0 ** 2.0
+  print area
   let mut i = 0i32
   i++
   print i

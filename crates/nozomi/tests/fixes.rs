@@ -2005,3 +2005,26 @@ fn what_replaces_log_and_tally_is_named() {
     let tally = "count in a loop: `counts[item] += 1`, after `let mut counts: Map<String, usize> = Map.new`";
     assert_eq!(hints_for("type-errors/log_and_tally.nz"), [log, log, tally, tally]);
 }
+
+/// `a ** b` is no product with what `b` leads to.
+#[test]
+fn a_power_becomes_a_method() {
+    let program = |line: &str| {
+        format!("let main () =\n  let a = 2.0\n  let b = 3.0\n  let n = 3u32\n  let list = [a, b]\n  print {line}\n")
+    };
+
+    for (wrong, right) in [
+        ("(a ** 2.0)", "(a.pow 2.0)"),
+        ("(a**b)", "(a.pow b)"),
+        ("(2u32 ** n)", "(2u32.pow n)"),
+        ("(a + b ** 2.0 * a)", "(a + b.pow 2.0 * a)"),
+        ("((a + b) ** 2.0)", "((a + b).pow 2.0)"),
+        ("(a ** b ** 2.0)", "(a.pow (b.pow 2.0))"),
+        ("(a ** -1.0)", "(a.pow (-1.0))"),
+        ("(list[0] ** list[1])", "(list[0].pow list[1])"),
+        ("\"#{a ** 2.0}\"", "\"#{a.pow 2.0}\""),
+        ("(a * *(&b))", "(a * *(&b))"),
+    ] {
+        assert_eq!(fixed("power", &program(wrong)), program(right), "{wrong}");
+    }
+}

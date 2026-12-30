@@ -105,6 +105,10 @@ impl Parser<'_> {
         let mut lhs = self.unary()?;
         self.conversions(&lhs);
 
+        if self.at_power() {
+            lhs = self.power(lhs)?;
+        }
+
         loop {
             if self.at_p(Punct::Plus) && self.peek_at(1).kind == K::P(Punct::Plus) && self.peek_at(1).touches {
                 let span = self.bump().span.start..self.bump().span.end;
@@ -156,6 +160,52 @@ impl Parser<'_> {
         Ok(lhs)
     }
 
+    fn at_power(&self) -> bool {
+        let next = self.peek_at(1);
+        self.at_p(Punct::Star) && next.kind == K::P(Punct::Star) && next.touches
+    }
+
+    /// `x ** 2.0`. As `x * *y` it would be a product without a word, so this is no `BinOp`:
+    /// the formatter leaves it alone.
+    fn power(&mut self, base: Expr) -> PResult<Expr> {
+        let sign = self.peek().span.start..self.peek_at(1).span.end;
+        let mut parts = vec![base];
+
+        while self.at_power() {
+            self.bump();
+            self.bump();
+            parts.push(self.unary()?);
+        }
+
+        let last = parts.len() - 1;
+        let mut new = self.as_argument(&parts[last].span);
+
+        for (i, part) in parts[..last].iter().enumerate().rev() {
+            new = format!("{}.pow {new}", self.as_argument(&part.span));
+
+            if i > 0 {
+                new = format!("({new})");
+            }
+        }
+
+        let whole = self.span_from(parts[0].span.start);
+        let is_negative = self.src[whole.clone()].starts_with('-');
+
+        let help = match parts.as_slice() {
+            // Languages differ in what the `-` is for.
+            _ if is_negative => "write `-(x.pow n)` or `(-x).pow n`".to_string(),
+            [a, b] if !matches!(b.kind, ExprKind::Int(..) | ExprKind::Float(..)) => {
+                let (a, b) = (&self.src[a.span.clone()], &self.src[b.span.clone()]);
+                format!("write `{new}`, or `{a} * *{b}` for a product with what `{b}` leads to")
+            }
+            _ => format!("write `{new}`"),
+        };
+
+        let edits = if is_negative { Vec::new() } else { vec![(whole.clone(), new)] };
+        self.mistake(sign, "Nozomi has no `**`: write `x.pow n`", &help, edits);
+        Ok(Expr { span: whole, ..parts.swap_remove(0) })
+    }
+
     /// `half side |> .queues[i]`
     fn index_after_step(&mut self, value: &Expr, step: &Expr) -> PResult<()> {
         let index = self.peek().span.start;
@@ -194,7 +244,8 @@ impl Parser<'_> {
     fn as_argument(&self, span: &Span) -> String {
         let code = &self.src[span.clone()];
         let from = self.toks.partition_point(|t| t.span.start < span.start);
-        let tokens = self.toks[from..].iter().take_while(|t| t.span.end <= span.end);
+        // The end of the code in a string is a token too, right after its last one.
+        let tokens = self.toks[from..].iter().take_while(|t| t.span.start < span.end);
         let mut level = 0;
 
         let is_one = tokens.filter(|t| !is_layout(t.kind)).all(|t| {
