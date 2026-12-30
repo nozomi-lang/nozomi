@@ -131,6 +131,10 @@ const GETS: &[&str] = &[
     "\n  let bag = Bag { names: [] }\n  let copy = bag.copied\n  copy.len + (labels copy.len).len + [n].len",
     "\n  let empty: Vector<usize> = Vector.with_capacity n\n  empty.len",
     "text.parse.unwrap_or_else (fun problem -> problem.len)",
+    // One block grows, as in a loop.
+    "\n  let all: Vector<usize> = [n].pushed 1\n  all.len",
+    "\n  let ages: Map<usize, usize> = Map.new.inserted n 1\n  ages.len",
+    "\n  let seen = Set.new.inserted n |> .removed &n\n  seen.len",
     "\n  match text.parse with\n    | Ok number -> number\n    | Err problem -> problem.len",
 ];
 
@@ -210,26 +214,86 @@ fn program(bodies: &[&str]) -> String {
     )
 }
 
-#[test]
-fn a_function_gets_memory_when_it_says_so() {
-    let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();
-    let Why { functions, sources, program } =
-        allocations("cases.nz", &program(&bodies)).unwrap_or_else(|e| panic!("{}", show(e)));
-    let rust = print(&program, &sources, &Default::default()).source;
+/// Builds a program, and gives a function that runs it with two numbers and says how often it got
+/// memory.
+fn counting(name: &str, rust: &str) -> impl Fn(usize, usize) -> usize {
     let rust = rust.replacen("fn main() {", "fn main() {\n    unsafe { atexit(show_count) };", 1) + COUNTING;
-    let work = for_test("why-alloc");
+    let work = for_test(name);
     std::fs::write(work.join("main.rs"), rust).unwrap();
     let mut rustc = find(Needs::Rustc).unwrap().rustc();
     rustc.args(["--edition=2024", "-Cpanic=abort", "-Cdebug-assertions=on", "-o"]).arg(work.join("program"));
     let built = rustc.arg(work.join("main.rs")).output().unwrap();
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
 
-    let count = |which: usize, times: usize| {
+    move |which, times| {
         let mut run = std::process::Command::new(work.join("program"));
         let out = run.args([which.to_string(), times.to_string()]).output().unwrap();
         let text = String::from_utf8_lossy(&out.stderr).trim().to_string();
         text.parse::<usize>().unwrap_or_else(|_| panic!("case {which}: {text}"))
-    };
+    }
+}
+
+/// A fold with a method that takes the collection and gives it back, and the loop that changes it.
+const FOLDS: &[(&str, &str)] = &[
+    (
+        "let counts: Map<usize, usize> = (0..n).fold Map.new fun m i -> m.updated (i % 50) fun x -> x.unwrap_or 0 + 1\n  counts.len",
+        "let mut counts: Map<usize, usize> = Map.new\n  for i in 0..n\n    counts[i % 50] += 1\n  counts.len",
+    ),
+    (
+        "let counts: SortedMap<usize, usize> = (0..n).fold SortedMap.new fun m i -> m.updated (i % 50) fun x -> x.unwrap_or 0 + 1\n  counts.len",
+        "let mut counts: SortedMap<usize, usize> = SortedMap.new\n  for i in 0..n\n    counts[i % 50] += 1\n  counts.len",
+    ),
+    (
+        "let groups: Map<usize, Vector<usize>> = (0..n).fold Map.new fun m i -> m.updated (i % 5) fun x -> (x.unwrap_or []).pushed i\n  groups.len",
+        "let mut groups: Map<usize, Vector<usize>> = Map.new\n  for i in 0..n\n    groups[i % 5].push i\n  groups.len",
+    ),
+    (
+        "let ages: Map<usize, usize> = (0..n).fold Map.new fun m i -> m.inserted i 1 |> .removed &(i / 2)\n  ages.len",
+        "let mut ages: Map<usize, usize> = Map.new\n  for i in 0..n\n    _ = ages.insert i 1\n    _ = ages.remove &(i / 2)\n  ages.len",
+    ),
+    (
+        "let ages: SortedMap<usize, usize> = (0..n).fold SortedMap.new fun m i -> m.inserted i 1 |> .removed &(i / 2)\n  ages.len",
+        "let mut ages: SortedMap<usize, usize> = SortedMap.new\n  for i in 0..n\n    _ = ages.insert i 1\n    _ = ages.remove &(i / 2)\n  ages.len",
+    ),
+    (
+        "let seen: Set<usize> = (0..n).fold Set.new fun s i -> s.inserted (i % 70) |> .removed &(i / 2)\n  seen.len",
+        "let mut seen: Set<usize> = Set.new\n  for i in 0..n\n    _ = seen.insert (i % 70)\n    _ = seen.remove &(i / 2)\n  seen.len",
+    ),
+    (
+        "let all: Vector<usize> = (0..n).fold [0] fun xs i -> xs.pushed i |> .replaced 0 i\n  all.len + all[0]",
+        "let mut all: Vector<usize> = [0]\n  for i in 0..n\n    all.push i\n    all[0] = i\n  all.len + all[0]",
+    ),
+];
+
+#[test]
+fn a_collection_that_is_given_back_was_not_copied() {
+    let mut source = "use Nozomi.{Set, SortedMap}\n".to_string();
+    let mut arms = String::new();
+
+    for (i, body) in FOLDS.iter().flat_map(|(fold, by_loop)| [fold, by_loop]).enumerate() {
+        source.push_str(&format!("\nlet case{i} (n: usize) : usize =\n  {body}\n"));
+        arms.push_str(&format!("    | {i} -> case{i} n\n"));
+    }
+
+    source.push_str(&format!(
+        "\nlet main (which: usize) (n: usize) =\n  let count = match which with\n{arms}    | _ -> 0\n  print count\n"
+    ));
+    let Why { sources, program, .. } = allocations("folds.nz", &source).unwrap_or_else(|e| panic!("{}", show(e)));
+    let count = counting("moved-alloc", &print(&program, &sources, &Default::default()).source);
+
+    for (i, (fold, _)) in FOLDS.iter().enumerate() {
+        for n in [1, 10, 1000] {
+            assert_eq!(count(i * 2, n), count(i * 2 + 1, n), "{fold}, with {n} items");
+        }
+    }
+}
+
+#[test]
+fn a_function_gets_memory_when_it_says_so() {
+    let bodies: Vec<&str> = GETS.iter().chain(GETS_NONE).copied().collect();
+    let Why { functions, sources, program } =
+        allocations("cases.nz", &program(&bodies)).unwrap_or_else(|e| panic!("{}", show(e)));
+    let count = counting("why-alloc", &print(&program, &sources, &Default::default()).source);
     let mut wrong = Vec::new();
 
     for (i, body) in bodies.iter().enumerate() {

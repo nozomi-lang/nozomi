@@ -1415,7 +1415,7 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
                 | "par_sort_with"
                 | "extend"
         ),
-        "Map" => matches!(name, "get_mut" | "insert" | "remove"),
+        "Map" => matches!(name, "get_mut" | "insert" | "remove" | "change"),
         "String" => matches!(name, "push" | "push_str" | "pop" | "clear" | "insert" | "remove"),
         _ => false,
     }

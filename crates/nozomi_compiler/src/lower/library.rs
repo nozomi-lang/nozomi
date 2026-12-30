@@ -226,6 +226,12 @@ impl<'a> Lowerer<'a> {
                         let (key, x) = (self.arg_as(&a(0), &k), self.arg_as(&a(1), &v));
                         self.core_map("insert", vec![r, key, x], option(v), span)
                     }
+                    "change" => {
+                        let r = self.borrow_mut(recv);
+                        let key = self.arg_as(&a(0), &k);
+                        let f = self.arg(&a(1), Some(&Ty::Fn(vec![option(v.clone())], bx(v))));
+                        self.core_map("change", vec![r, key, f], Ty::Unit, span)
+                    }
                     _ => self.no_std(name, span),
                 }
             }

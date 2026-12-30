@@ -133,6 +133,25 @@ impl<K: Eq + Hash, V> Map<K, V>
       | None -> self.add hash key.clone start
     self.value_at place
 
+  /// Gives the value under a key to `f`, or `None` if the key is new, and puts what `f`
+  /// makes of it there.
+  ///
+  /// If `f` stops the program, and a Rust program that uses this as a library catches that,
+  /// the value is gone. The Map has no entries until `f` is done, so nothing is dropped twice.
+  let change &mut self (key: K) (f: V? -> V) =
+    let hash = self.hash &key
+
+    if let Some place = self.place_of &key hash then
+      let end = Intrinsics.replace &mut self.entries.end 0
+      let value = Ptr.from_mut (self.value_at place)
+      // SAFETY: there is a value, and it is there again before anything else reads it.
+      unsafe value.write (f (Some value.read))
+      self.entries.end = end
+      return
+
+    let value = f None
+    _ = self.add hash key value
+
   /// Adds a new key, and gives its place.
   let add &mut self (hash: u64) (key: K) (value: V) : usize =
     let mut hash = hash

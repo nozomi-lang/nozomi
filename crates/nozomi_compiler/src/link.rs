@@ -161,6 +161,13 @@ pub fn is_ignorable(of: &str, name: &str) -> bool {
     NAMES.contains(&(of, name))
 }
 
+/// Does its line in `BUILT_IN` say `self -> …`, and not `&self -> …`?
+pub fn takes_itself(of: &str, name: &str) -> bool {
+    let interface = BUILT_IN.iter().find(|t| t.0 == of).map_or("", |t| t.1);
+    let mut signatures = interface.lines().filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(" : "));
+    signatures.any(|(own, takes)| own == name && takes.starts_with("self "))
+}
+
 /// A part of the library, for those who show all of it.
 pub struct LibraryModule {
     pub name: &'static str,

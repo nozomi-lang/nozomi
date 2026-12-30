@@ -12,6 +12,21 @@ impl<K: Eq + Hash> Map<K, V>
   let clear &mut self =
     self = Map.new
 
+  let inserted self (key: K) (value: V) : Self =
+    let mut all = self
+    _ = all.insert key value
+    all
+
+  let removed self (key: &K) : Self =
+    let mut all = self
+    _ = all.remove key
+    all
+
+  let updated self (key: K) (f: V? -> V) : Self =
+    let mut all = self
+    all.change key f
+    all
+
   let retain &mut self (test: &K -> &V -> bool) =
     let all = Intrinsics.replace &mut self Map.new
 

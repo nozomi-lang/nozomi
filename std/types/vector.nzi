@@ -46,6 +46,11 @@ impl Vector<T>
 
   /// Adds an item at the end.
   val push : &mut self -> T -> ()
+  /// Takes the Vector, adds an item at the end, and gives the Vector back.
+  val pushed : self -> T -> Self
+  /// Takes the Vector, puts another item in a place, and gives the Vector back. It stops the
+  /// program if there is no such place.
+  val replaced : self -> usize -> T -> Self
   /// Takes out the last item.
   val pop : &mut self -> T?
   /// Puts an item at a place, and moves those from there on back by one.

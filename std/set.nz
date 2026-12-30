@@ -22,6 +22,16 @@ impl<T: Eq + Hash> Set<T>
   let insert &mut self value = (self.items.insert value ()).is_none
   let remove &mut self value = (self.items.remove value).is_some
 
+  let inserted self (value: T) : Self =
+    let mut all = self
+    _ = all.insert value
+    all
+
+  let removed self (value: &T) : Self =
+    let mut all = self
+    _ = all.remove value
+    all
+
   let iter &self = SetItems { items: &self.items, at: 0 }
 
   let to_vector &self : Vector<&T> = self.map fun value -> value

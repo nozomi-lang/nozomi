@@ -1,0 +1,82 @@
+//! Methods that take a Map, SortedMap, Set or Vector, change it, and give it back.
+
+use Nozomi.{Set, SortedMap}
+
+struct Task deriving Clone
+  name: String
+  hours: u32
+
+let count (words: &Vector<String>) : Map<&String, i32> =
+  words.fold Map.new fun counts word ->
+    counts.updated word fun n -> n.unwrap_or 0 + 1
+
+let sorted_count (words: &Vector<String>) : SortedMap<&String, i32> =
+  words.fold SortedMap.new fun counts word ->
+    counts.updated word fun n -> n.unwrap_or 0 + 1
+
+/// The function gets the old value itself, so a Vector grows in its place.
+let by_length (words: &Vector<String>) : Map<usize, Vector<String>> =
+  words.fold Map.new fun groups word ->
+    groups.updated word.len fun group -> (group.unwrap_or []).pushed word.clone
+
+/// 200 keys are too many for one node of a SortedMap, and for a Map without a table.
+let many (step: usize) : (Map<usize, String>, SortedMap<usize, String>) =
+  let mut map: Map<usize, String> = Map.new
+  let mut sorted: SortedMap<usize, String> = SortedMap.new
+
+  for round in 0..3u32
+    for i in 0..200
+      let key = i * step % 211
+      map = map.updated key fun old -> "#{old.unwrap_or "k"}#{round}"
+      sorted = sorted.updated key fun old -> "#{old.unwrap_or "k"}#{round}"
+
+  for i in 0..100
+    map = map.removed (i * 2)
+    sorted = sorted.removed (i * 2)
+
+  (map, sorted)
+
+let main () =
+  let words = "the cat and the dog and the bird".words.map String.from |> .collect
+  let counts = count words
+  for (word, n) in counts
+    print "#{word} #{n}"
+  for (word, n) in sorted_count words
+    print "#{word} #{n}"
+  for (length, group) in by_length words
+    print "#{length} #{group:?}"
+
+  // A key that is there keeps its place, and its value is replaced.
+  let ages: Map<String, u32> = Map.new.inserted "ann" 30 |> .inserted "bo" 4 |> .inserted "cy" 9
+  let ages = ages.inserted "ann" 31 |> .updated "bo" (fun age -> age.unwrap_or 0 * 2) |> .removed "nobody"
+  print "#{ages.to_vector:?}"
+  print "#{(ages.removed "ann").to_vector:?}"
+
+  let first: SortedMap<i32, String> = SortedMap.new.inserted 3 "c" |> .inserted 1 "a"
+  let first = first.inserted 3 "C" |> .inserted 2 "b" |> .removed 1 |> .removed 7
+  print "#{first.to_vector:?}"
+
+  let letters = Set.new.inserted 'a' |> .inserted 'b' |> .inserted 'a' |> .removed 'b' |> .removed 'z'
+  print "#{letters.to_vector:?} #{letters.len}"
+
+  // A Vector with a name goes itself, and not borrows of its items.
+  let tasks = [Task { name: "sweep", hours: 1 }, Task { name: "paint", hours: 8 }]
+  let tasks: Vector<Task> = tasks.pushed Task { name: "rest", hours: 2 }
+  let tasks = tasks.replaced 1 Task { name: "paint again", hours: 9 }
+  for task in tasks
+    print "#{task.name} #{task.hours}"
+  print "#{words.iter.map (_.len) |> .filter (_ > 3) |> .pushed 100 |> .replaced 0 7:?}"
+
+  let (map, sorted) = many 7
+  print "#{map.len} #{sorted.len} #{map.to_vector.take 4:?}"
+  print "#{sorted.to_vector.take 4:?}"
+  print (map.keys.sorted == sorted.keys)
+  for (key, value) in sorted
+    assert map.get key == Some value
+
+  // What a chain starts with can hold borrows too.
+  let cat = &words[1]
+  let lent = Set.new.inserted cat |> .inserted &words[2]
+  let hours: Map<&String, u32> = Map.new.inserted cat 1 |> .updated cat fun n -> n.unwrap_or 0 + 1
+  let picked = [].pushed cat |> .pushed &words[2]
+  print "#{lent.to_vector:?} #{hours.to_vector:?} #{picked:?} #{words.len}"

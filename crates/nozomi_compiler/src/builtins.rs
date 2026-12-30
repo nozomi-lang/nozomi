@@ -994,6 +994,7 @@ const WITH_ARGS: &[&str] = &[
     "map.remove",
     "map.contains_key",
     "map.entry_from",
+    "map.change",
     "int.pow",
     "int.min",
     "int.max",
@@ -1713,7 +1714,7 @@ pub fn call<'a>(
 
         // ---- maps
         "map.len" | "map.is_empty" | "map.keys" | "map.values" | "map.get" | "map.get_mut" | "map.insert"
-        | "map.remove" | "map.contains_key" | "map.entry_from" => {
+        | "map.remove" | "map.contains_key" | "map.entry_from" | "map.change" => {
             let Value::Map(m) = &r else { unreachable!() };
             let key = |v: &Value<'a>| {
                 v.key().ok_or(()).or_else(|_| err(span, format!("a {} can't be a map key", v.type_name())))
@@ -1737,6 +1738,21 @@ pub fn call<'a>(
                     let place = as_int(&a(0)?, span)?;
                     let entry = m.borrow().entries.get(size(place)).cloned();
                     Ok(Value::option(entry.map(|(k, v)| Value::tuple(vec![Value::Int(place), k, v]))))
+                }
+                "map.change" => {
+                    let (kv, f) = (a(0)?, a(1)?);
+                    let k = key(&kv)?;
+                    let at = m.borrow().index.get(&k).copied();
+                    // The value goes to the function itself, and not a second one.
+                    let old = at.map(|i| std::mem::replace(&mut m.borrow_mut().entries[i].1, Value::Unit));
+                    let new = it.apply(&f, vec![(None, Value::option(old))], span)?.copied();
+
+                    match at {
+                        Some(i) => m.borrow_mut().entries[i].1 = new,
+                        None => _ = m.borrow_mut().insert(k, kv, new),
+                    }
+
+                    Ok(Value::Unit)
                 }
                 "map.contains_key" => {
                     let k = key(&a(0)?)?;

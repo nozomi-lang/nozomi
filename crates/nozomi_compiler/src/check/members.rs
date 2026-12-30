@@ -882,8 +882,10 @@ impl<'a> Checker<'a> {
             return None;
         }
 
-        if key == "Map" && name == "entry_from" {
-            return Some("Map<K, V> -> usize -> (usize, K, V)?");
+        match (key, name) {
+            ("Map", "entry_from") => return Some("Map<K, V> -> usize -> (usize, K, V)?"),
+            ("Map", "change") => return Some("Map<K, V> -> K -> (V? -> V) -> ()"),
+            _ => {}
         }
 
         let in_string = matches!(self.self_ty.last(), Some(Ty::Con(of, _)) if of == crate::link::CORE_STRING);

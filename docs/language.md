@@ -625,6 +625,31 @@ let main () =
 Vector of its own. A list pattern has one `..` at most. `match move xs` and `match &mut xs`
 can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`.
 
+### Giving a collection back
+
+`inserted`, `removed` and `updated` of a Map and a SortedMap, `inserted` and `removed` of a Set,
+and `pushed` and `replaced` of a Vector take the collection, change it in its place and give it
+back. They copy nothing, and fit where a function gives the next value, as in a `fold`:
+
+```fsharp
+let main () =
+  let words = ["tea", "milk", "tea"]
+  let counts: Map<&String, u32> = words.fold Map.new fun counts word ->
+    counts.updated word fun n -> n.unwrap_or 0 + 1
+
+  let prices = Map.new.inserted "tea" 3u32 |> .inserted "milk" 2 |> .removed "milk"
+  let sizes = [1u32, 2].pushed 3 |> .replaced 0 9
+  print "#{counts.to_vector:?} #{prices.to_vector:?} #{sizes:?}"
+```
+
+```text
+[("tea", 2), ("milk", 1)] [("tea", 3)] [9, 2, 3]
+```
+
+The function of `updated` gets the old value, or `None` if the key is new. The old name is gone
+after such a call, as after any move: `let ages = ages.inserted "bo" 4`. In a loop with a
+`let mut`, `counts[word] += 1` is shorter.
+
 ### Taking a value out
 
 To take a value out of something that is only borrowed, leave another in its place.
@@ -1391,10 +1416,10 @@ value is marked with `!`, which isn't part of its name.
 | Type | What it has |
 | --- | --- |
 | `String` | `String.from_utf8 bytes` (an Option), `len` (bytes), `is_empty`, `trim`, `trim_start`, `trim_end`, `trim_where f` (characters at both ends that pass), `lower`, `upper`, `chars`, `bytes`, `words`, `lines`, `split sep`, `split_where f` (at the characters that pass), `split_once sep`, `rsplit_once sep`, `contains s`, `find s` (a place), `find_from place s`, `rfind s` (the last place), `get (0..place)`, `starts_with s`, `ends_with s`, `eq_ignore_case s` (letters from A to Z in either case), `strip_prefix s`, `strip_suffix s`, `replace old new`, `repeat n`, `parse`, `parse_base 16`, `push c`!, `push_str s`!, `pop`!, `insert byte_place c`!, `remove byte_place`! (returns the character), `clear`!. Insert accepts the end of the text; remove requires a character there. Both require a UTF-8 character boundary. `String.with_capacity n` has memory for so many bytes. The `sep` or `s` that a method looks for can be a `char` too: `vowels.contains c`. A written one is a text, as in `text.split ","` |
-| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `last_mut`! (an Option of the item, to change it), `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap_remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `sort`!, `sort_by key`!, `sort_with order`!, `par_sort`!, `par_sort_by key`!, `par_sort_with order`!, `reverse`!, `sorted`, `is_sorted`, `binary_search x` (the place of `x` in an ordered Vector, or where it belongs), `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `product`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `chunk_by same`, `step_by n`, `lazy`, `partition f`, `group_by key`, `to_set`, `join sep`, and for a Vector of Results `all_ok` (their values, or the first error) and of Options `all_some` (their values, or `None`) |
-| `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!. It keeps the order in which things were added, and `==` ignores it. A key needs `Eq` and `Hash`, so an own type derives them |
-| `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
-| `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `union s`, `intersection s`, `difference s`, `is_subset s`, `to_vector`, and `==` in any order |
+| `Vector<T>` | `len`, `is_empty`, `first`, `last`, `last_mut`! (an Option of the item, to change it), `get i`, `xs[2..5]`, `xs[2..]`, `xs[..5]`, `contains x`, `push x`!, `pop`!, `insert i x`!, `remove i`!, `swap_remove i`!, `swap i j`!, `extend ys`!, `clear`!, `fill x`!, `truncate n`!, `split_off n`!, `retain f`!, `dedup`!, `pushed x` and `replaced i x` (they [give it back](#giving-a-collection-back)), `sort`!, `sort_by key`!, `sort_with order`!, `par_sort`!, `par_sort_by key`!, `par_sort_with order`!, `reverse`!, `sorted`, `is_sorted`, `binary_search x` (the place of `x` in an ordered Vector, or where it belongs), `reversed`, `map f`, `filter f`, `filter_map f`, `flat_map f`, `fold start f`, `any f`, `all f`, `find f`, `position f`, `sum`, `product`, `min`, `max`, `min_by key`, `max_by key`, `min_with order`, `max_with order`, `top n`, `top_by n key`, `take n`, `skip n`, `take_while f`, `skip_while f`, `zip ys`, `enumerate`, `chunks n`, `windows n`, `chunk_by same`, `step_by n`, `lazy`, `partition f`, `group_by key`, `to_set`, `join sep`, and for a Vector of Results `all_ok` (their values, or the first error) and of Options `all_some` (their values, or `None`) |
+| `Map<K, V>` | `len`, `is_empty`, `get k`, `get_mut k`! (an Option of the value, to change it), `contains_key k`, `insert k v`!, `remove k`!, `keys`, `values`, `to_vector`, `top n`, `retain f`!, `clear`!, and `inserted k v`, `removed k` and `updated k f`, which [give it back](#giving-a-collection-back). It keeps the order in which things were added, and `==` ignores it. A key needs `Eq` and `Hash`, so an own type derives them |
+| `SortedMap<K, V>` | Needs `use Nozomi.SortedMap`. What a Map has up to `to_vector` and its `m[k]`, `inserted`, `removed` and `updated`, and `first`, `last`, `pop_first`!, `pop_last`!, `before k`, `after k`, `starting k`, `between k l`. It keeps its keys in order |
+| `Set<T>` | `from xs` (it takes the items, and `xs.to_set` lends them), `len`, `contains x`, `insert x`!, `remove x`!, `inserted x` and `removed x` (they [give it back](#giving-a-collection-back)), `union s`, `intersection s`, `difference s`, `is_subset s`, `to_vector`, and `==` in any order |
 | `Range<T>` | `start`, `end` (the one after the last), and what a Vector has that doesn't change it, as in `(0..n).reversed`. As an argument it needs parentheses: `text.get (2..5)` |
 | `Deque<T>` | Needs `use Nozomi.Deque`. A queue with two ends: `new`, `len`, `is_empty`, `push_front x`!, `push_back x`!, `pop_front`!, `pop_back`!, `iter` |
 | `Pool<T>` | Needs `use Nozomi.Pool`. `Pool.new`, `nodes.add item`! gives an `Id<T>`, `nodes.len`, `nodes[id]` for reading or changing, `for node in nodes` in insertion order, and `for id in nodes.ids` to change them in the loop. Use an id only with its own pool. Both `Id<T>` and `Id<T>?` take four bytes |

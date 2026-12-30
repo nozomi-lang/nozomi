@@ -1,0 +1,33 @@
+/// What `updated`, `removed` and the others take out or replace is dropped once.
+use Nozomi.SortedMap
+
+struct Noisy
+  name: String
+
+impl Drop for Noisy
+  let drop &mut self = print "  bye #{self.name}"
+
+let noisy (name: &String) = Noisy { name: name.clone }
+
+let main () =
+  let mut map: Map<String, Noisy> = Map.new
+  let mut sorted: SortedMap<i32, Noisy> = SortedMap.new
+  for (i, name) in ["a", "b", "c"].iter.enumerate
+    map = map.inserted name.clone (noisy name)
+    sorted = sorted.inserted (i32.try_from i |> .unwrap) (noisy name)
+  print "updated"
+  map = map.updated "b" fun old -> Noisy { name: "#{old.unwrap.name}2" }
+  sorted = sorted.updated 1 fun old -> Noisy { name: "#{old.unwrap.name}2" }
+  print "the same one"
+  map = map.updated "b" fun old -> old.unwrap
+  sorted = sorted.updated 1 fun old -> old.unwrap
+  print "new"
+  map = map.updated "d" fun old -> old.unwrap_or_else fun () -> noisy "d"
+  print "inserted"
+  map = map.inserted "a" (noisy "a2")
+  print "removed"
+  map = map.removed "c"
+  sorted = sorted.removed 0
+  print "replaced"
+  let list = [noisy "x", noisy "y"].replaced 0 (noisy "x2") |> .pushed (noisy "z")
+  print "end #{map.len} #{sorted.len} #{list.len}"

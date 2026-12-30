@@ -68,6 +68,24 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// `Set.new` in `Set.new.inserted &word`, which can hold borrows from the start too.
+    pub(super) fn starts_chain(&mut self, start: E<'a>, name: &str) -> Option<Expr> {
+        if !is_empty(start) {
+            return None;
+        }
+
+        let ty = self.type_of(start);
+        self.adds_to_itself(&ty, name).filter(|d| d.receiver == Some(Receiver::Value))?;
+        let at = start.span.start;
+        self.empty.lets.insert(at, Vec::new());
+        self.empty.types.insert(at, ty.clone());
+
+        Some(match self.empty.lends.get(&(at, ty)).cloned() {
+            Some(ty) => self.tail(start, &ty),
+            None => self.expr(start, None),
+        })
+    }
+
     /// `let mut found = found`: what goes into the new one goes into the old one.
     pub(super) fn same_start(&mut self, pat: &Pat, value: &Expr) {
         let of = if let Kind::Move(of) = &value.kind { of } else { value };
@@ -84,8 +102,11 @@ impl<'a> Lowerer<'a> {
             e = b;
         }
 
-        let Kind::Local(name) = &e.kind else { return None };
-        let at = *self.empty.same.get(name).or_else(|| self.bound.get(name))?;
+        let at = match &e.kind {
+            Kind::Local(name) => *self.empty.same.get(name).or_else(|| self.bound.get(name))?,
+            // The start of a chain is where its first value is.
+            _ => e.span.start,
+        };
         Some((at, self.empty.types.get(&at)?.clone()))
     }
 
@@ -104,13 +125,10 @@ impl<'a> Lowerer<'a> {
                 return;
             }
             (Ty::Map(..), "insert", [k, v]) => vec![(0, &k.1), (1, &v.1)],
-            (Ty::Named(n, _), ..) => {
-                let Some(def) = self.method_of(n, name).filter(|d| d.receiver == Some(Receiver::RefMut)) else {
-                    return;
-                };
+            _ => {
+                let Some(def) = self.adds_to_itself(&of, name) else { return };
                 return self.fill_named(&at, &of, def, args);
             }
-            _ => return,
         };
 
         for (i, arg) in puts {
@@ -138,6 +156,24 @@ impl<'a> Lowerer<'a> {
         if let (Ty::Option(_), Ty::Option(t)) = (&of, &held) {
             self.fill_one(&at, &of, 0, (**t).clone(), &arg);
         }
+    }
+
+    /// The method, if it changes its value in place, or takes it and gives it back, as `updated`
+    /// does.
+    fn adds_to_itself(&self, of: &Ty, name: &str) -> Option<&'a FnDef> {
+        let owner = match of {
+            Ty::Named(n, _) => n.as_str(),
+            Ty::Vector(_) => "Vector",
+            Ty::Map(..) => "Map",
+            _ => return None,
+        };
+        let gives_itself = |t: &check::Ty| matches!(t, check::Ty::Fn(ps, r) if ps.first().is_some_and(|p| p.ty == **r));
+
+        self.method_of(owner, name).filter(|d| match d.receiver {
+            Some(Receiver::RefMut) => true,
+            Some(Receiver::Value) => self.t.fns.get(&(*d as *const _)).is_some_and(gives_itself),
+            _ => false,
+        })
     }
 
     /// The parameters say which type argument each value belongs to.

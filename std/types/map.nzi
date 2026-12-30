@@ -29,6 +29,14 @@ impl Map<K, V>
   ignorable val insert : &mut self -> K -> V -> V?
   /// Takes a key out, and gives its value.
   ignorable val remove : &mut self -> &K -> V?
+  /// Takes the map, puts a value in, and gives the map back.
+  val inserted : self -> K -> V -> Self
+  /// Takes the map, takes a key out, and gives the map back.
+  val removed : self -> &K -> Self
+  /// Takes the map, puts what the function makes of the old value under the key, and gives
+  /// the map back: `counts.updated word fun n -> n.unwrap_or 0 + 1`. The function gets `None`
+  /// if the key is new. Nothing is copied.
+  val updated : self -> K -> (V? -> V) -> Self
   /// Removes all entries.
   val clear : &mut self -> ()
   /// Removes the entries that don't pass the test.

@@ -1348,7 +1348,7 @@ impl<'a> Lowerer<'a> {
             return self.changing(e);
         }
 
-        self.expr(e, None)
+        self.starts_chain(e, name).unwrap_or_else(|| self.expr(e, None))
     }
 
     /// `recv.name args`
@@ -1597,7 +1597,8 @@ impl<'a> Lowerer<'a> {
                 matches!(sig, check::Ty::Fn(ps, _) if matches!(ps.first().map(|p| &p.ty), Some(check::Ty::Con(n, args))
                     if n == "Vector" && args.len() == 1 && matches!(args[0], check::Ty::Param(_))))
             });
-            is_library && def.receiver == Some(ast::Receiver::Value) && generic
+            let is_lent = !crate::link::takes_itself("Vector", name);
+            is_library && is_lent && def.receiver == Some(ast::Receiver::Value) && generic
         })
     }
 

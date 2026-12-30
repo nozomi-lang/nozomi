@@ -1,13 +1,24 @@
 //! Methods on `Vector` that need nothing but its other methods.
 //!
 //! One that takes its `self` by value gets the items of a chain. Of a Vector that stays, it
-//! gets borrows of the items: `T` is a `&Task` in `tasks.sorted`.
+//! gets borrows of the items: `T` is a `&Task` in `tasks.sorted`. If its line in
+//! `types/vector.nzi` says `self` and not `&self`, as that of `pushed`, it gets the Vector.
 
 impl Vector<T>
   let swap_remove &mut self (index: usize) : T =
     let last = if self.is_empty then 0 else self.len - 1
     self.swap index last
     self.pop.unwrap
+
+  let pushed self (item: T) : Vector<T> =
+    let mut items = self
+    items.push item
+    items
+
+  let replaced self (index: usize) (item: T) : Vector<T> =
+    let mut items = self
+    items[index] = item
+    items
 
   let clear &mut self =
     self.truncate 0

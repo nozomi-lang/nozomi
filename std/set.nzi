@@ -20,6 +20,10 @@ impl Set<T>
   ignorable val insert : &mut self -> T -> bool
   /// Takes a value out. The answer is `false` if it wasn't there.
   ignorable val remove : &mut self -> &T -> bool
+  /// Takes the set, adds a value, and gives the set back.
+  val inserted : self -> T -> Self
+  /// Takes the set, takes a value out, and gives the set back.
+  val removed : self -> &T -> Self
   /// What a loop over the set uses: `for value in set`.
   val iter : &self -> SetItems<T>
   val to_vector : &self -> Vector<&T>
