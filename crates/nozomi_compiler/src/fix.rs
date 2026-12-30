@@ -2,7 +2,7 @@
 
 use crate::ast::Span;
 use crate::check::CheckError;
-use nozomi_syntax::lexer::{lex, Keyword, Punct, TokenKind};
+use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::own_line;
 use std::collections::{BTreeMap, HashSet};
 
@@ -61,7 +61,8 @@ fn apart(tuple: &str) -> Option<Vec<String>> {
 }
 
 /// `x.pow 2` for `pow x 2`, `pow(x, 2)` and `Math.pow x 2`.
-fn as_method(text: &str, call: &Span, first: &Span, name: &str) -> String {
+fn as_method(places: &mut Places, call: &Span, first: &Span, name: &str) -> String {
+    let text = places.text;
     let given = &text[first.clone()];
     let is_tuple = first.end == call.end && given.starts_with('(');
     let values = apart(given).filter(|values| is_tuple && values.len() > 1);
@@ -78,7 +79,7 @@ fn as_method(text: &str, call: &Span, first: &Span, name: &str) -> String {
     let value =
         if is_argument(value) || lex(value).tokens.len() == 1 { value.to_string() } else { format!("({value})") };
     let new = format!("{value}.{name}{rest}");
-    let is_one = touches && !rest.is_empty() && is_inside(&text[..call.start], &text[call.end..]);
+    let is_one = touches && !rest.is_empty() && places.is_inside(call.start, call.end);
     if is_one {
         format!("({new})")
     } else {
@@ -91,6 +92,7 @@ fn as_method(text: &str, call: &Span, first: &Span, name: &str) -> String {
 pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) {
     find_types(errors, sources);
     let text = sources.whole();
+    let mut places = Places::new(text);
     // With `~label:` before the value, if it has one.
     let argument = |value: &Span| {
         let before = text[..value.start].trim_end();
@@ -128,7 +130,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
             edit.new += &if is_argument(of) { of.to_string() } else { format!("({of})") };
         } else if let Some(name) = edit.new.strip_prefix(BEFORE_NAME) {
             let first = edit.from.take().unwrap_or(edit.span.clone());
-            edit.new = as_method(text, &edit.span, &first, name);
+            edit.new = as_method(&mut places, &edit.span, &first, name);
         } else if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
             edit.span = argument(&edit.span);
@@ -151,7 +153,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
             }
 
             // `two(1, 2)` is one argument of `print two(1, 2)`, and `two 1 2` needs brackets for that.
-            let is_one = !has_parentheses(&text[call.clone()]) && is_inside(&text[..call.start], &text[span.end..]);
+            let is_one = !has_parentheses(&text[call.clone()]) && places.is_inside(call.start, span.end);
             let [open, close] = if is_one { ["(", ")"] } else { ["", ""] };
             let mut fix = Fix::replace(fix.applies, span, format!(" {values}{close}"))?;
             fix.edits.splice(..0, Fix::insert(fix.applies, call.start, open)?.edits);
@@ -313,6 +315,7 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
 /// The last step for the fixes of errors about ownership, which has the text of the program.
 pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     let text = sources.whole();
+    let mut places = Places::new(text);
 
     for error in errors.iter_mut() {
         let Some(mut fix) = error.fix.take().map(|f| f.name_fields(text)) else { continue };
@@ -328,7 +331,7 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
 
                 if is_whole {
                     edit.span = inside.end..inside.end;
-                } else if is_inside(&text[..start], &text[end..]) {
+                } else if places.is_inside(start, end) {
                     edit.new.push(')');
                     opens.push(start);
                 }
@@ -403,29 +406,92 @@ pub fn is_argument(text: &str) -> bool {
         })
 }
 
-/// Would `a |> .clone`, written here, take more than `a`, or less?
-fn is_inside(before: &str, after: &str) -> bool {
-    // The declaration that this is in, from its first line on.
-    let start = before.rmatch_indices('\n').map(|(i, _)| i + 1).find(|&i| !before[i..].starts_with([' ', '\n', '/']));
-    let before = &before[start.unwrap_or(0)..];
-    let tokens = lex(before).tokens;
-    let Some(last) = tokens.last() else { return after.starts_with('.') };
-    let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", "then", "in", "else", "return"];
+/// What is written before a place. A function can have many errors, so its tokens are kept for the
+/// next one.
+struct Places<'a> {
+    text: &'a str,
+    /// The declaration, from its first line to the next one.
+    of: Span,
+    tokens: Vec<Token>,
+    /// How many brackets are open after each token.
+    open: Vec<i32>,
+}
 
-    let open = tokens.iter().fold(0, |open, t| match t.text(before) {
-        "(" | "[" | "{" => open + 1,
-        ")" | "]" | "}" => open - 1,
-        _ => open,
-    });
+impl<'a> Places<'a> {
+    fn new(text: &'a str) -> Places<'a> {
+        Places { text, of: 0..0, tokens: Vec::new(), open: Vec::new() }
+    }
 
-    // On a line of its own it is an argument if that line is further to the right, or in brackets.
-    let line_of = |at: usize| before[..at].rfind('\n').map_or(0, |i| i + 1);
-    let width = |line: usize| before[line..].len() - before[line..].trim_start_matches(' ').len();
-    let is_statement = open == 0
-        && line_of(before.len()) != line_of(last.range.start)
-        && width(line_of(before.len())) <= width(line_of(last.range.start));
+    /// Would `a |> .clone`, written from `start` to `end`, take more than `a`, or less?
+    fn is_inside(&mut self, start: usize, end: usize) -> bool {
+        let after = &self.text[end..];
+        let Some((last, open)) = self.before(start) else { return after.starts_with('.') };
+        let text = &self.text[..start];
+        let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", "then", "in", "else", "return"];
 
-    after.starts_with('.') || !is_statement && !starts.contains(&last.text(before))
+        // On a line of its own it is an argument if that line is further to the right, or in brackets.
+        let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let width = |line: usize| text[line..].len() - text[line..].trim_start_matches(' ').len();
+        let is_statement =
+            open == 0 && line_of(start) != line_of(last.start) && width(line_of(start)) <= width(line_of(last.start));
+
+        after.starts_with('.') || !is_statement && !starts.contains(&&text[last])
+    }
+
+    /// The last token before a place, in the same declaration, and how many brackets are open there.
+    fn before(&mut self, place: usize) -> Option<(Span, i32)> {
+        let is_known = |of: &Span| of.start < place && place < of.end;
+
+        if !is_known(&self.of) || self.text[..place].ends_with('\n') {
+            let start = declaration_before(&self.text[..place]);
+            self.read(start..declaration_after(self.text, place));
+        }
+
+        let of = self.of.start;
+        let count = self.tokens.partition_point(|t| of + t.range.end <= place);
+
+        // Inside a token, such as a text, only what is before it counts.
+        if self.tokens.get(count).is_some_and(|t| of + t.range.start < place) {
+            self.read(of..place);
+        }
+
+        let count = self.tokens.partition_point(|t| of + t.range.end <= place);
+        let last = self.tokens[..count].last()?;
+        Some((of + last.range.start..of + last.range.end, self.open[count - 1]))
+    }
+
+    fn read(&mut self, of: Span) {
+        let text = &self.text[of.clone()];
+        let mut open = 0;
+        self.tokens = lex(text).tokens;
+        self.open = Vec::with_capacity(self.tokens.len());
+
+        for token in &self.tokens {
+            open += match token.text(text) {
+                "(" | "[" | "{" => 1,
+                ")" | "]" | "}" => -1,
+                _ => 0,
+            };
+            self.open.push(open);
+        }
+
+        self.of = of;
+    }
+}
+
+fn starts_declaration(line: &str) -> bool {
+    !line.starts_with([' ', '\n', '/'])
+}
+
+/// Where the declaration starts that this text ends in.
+fn declaration_before(text: &str) -> usize {
+    text.rmatch_indices('\n').map(|(i, _)| i + 1).find(|&i| starts_declaration(&text[i..])).unwrap_or(0)
+}
+
+/// Where the next one starts.
+fn declaration_after(text: &str, place: usize) -> usize {
+    let mut lines = text[place..].match_indices('\n').map(|(i, _)| place + i + 1);
+    lines.find(|&i| starts_declaration(&text[i..])).unwrap_or(text.len())
 }
 
 #[derive(Debug, Clone)]
@@ -526,7 +592,10 @@ impl Fix {
 
 /// Is there only a name between these, where a struct takes its fields?
 fn is_short_field(before: &str, after: &str) -> bool {
-    let is_alone = before.trim_end().ends_with(['{', ',']) && after.trim_start().starts_with(['}', ',']);
+    if !before.trim_end().ends_with(['{', ',']) || !after.trim_start().starts_with(['}', ',']) {
+        return false;
+    }
+
     let mut closed = 0;
     let around = before.char_indices().rev().find(|(_, c)| {
         match c {
@@ -538,7 +607,7 @@ fn is_short_field(before: &str, after: &str) -> bool {
 
         false
     });
-    is_alone && around.is_some_and(|(i, c)| c == '{' && !before[..i].ends_with('#'))
+    around.is_some_and(|(i, c)| c == '{' && !before[..i].ends_with('#'))
 }
 
 impl Applies {
@@ -560,6 +629,37 @@ thread_local! {
 mod tests {
     use super::*;
     use crate::link::Sources;
+
+    /// What `Places` keeps gives the same as reading each place anew.
+    #[test]
+    fn the_places_of_a_declaration_are_read_once() {
+        let text = "\
+use Nozomi.Pool
+/// Two (of them.
+let both (a: Vector<Vector<i64>>) =
+  let c = [a.len, (a.iter.map fun x -> x.len) |> .sum]
+  // not ( here
+
+  print \"a #{c.first} (\\n\"
+    c
+  if c.len < 2 && 3 > 1 then (c, \"\"\"b
+let no
+\"\"\") else \\
+let last = both [[1], [2]] |> .len
+";
+        let mut kept = Places::new(text);
+        // Everywhere in a line and in a token, but never in a comment.
+        let tokens = lex(text).tokens;
+        let places: Vec<usize> = tokens.iter().flat_map(|t| t.range.start..=t.range.end).collect();
+
+        for &place in places.iter().chain(places.iter().rev()) {
+            let mut new = Places::new(text);
+            new.read(declaration_before(&text[..place])..place);
+            let last = new.tokens.last().map(|t| new.of.start + t.range.start..new.of.start + t.range.end);
+            let expected = last.map(|last| (last, *new.open.last().unwrap()));
+            assert_eq!(kept.before(place), expected, "at {place}: {:?}", &text[..place]);
+        }
+    }
 
     /// Warnings about each line, with the fixes that `fix` gives for them, and how often the text was
     /// read to find those that break it.
