@@ -244,6 +244,28 @@ library in C for it, takes 0.18 s.
 
 ## Install
 
+On macOS or Linux, install the latest release with Homebrew:
+
+```sh
+brew install nozomi-lang/tap/nozomi
+```
+
+Or with the install script:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/nozomi-lang/nozomi/main/packaging/install.sh | sh
+```
+
+Then make something of your own:
+
+```sh
+nozomi new hello
+cd hello
+nozomi run
+```
+
+### Build from Source
+
 You need macOS or Linux, and [Rust](https://rustup.rs) 1.95 or newer. It takes about a
 minute:
 
@@ -252,14 +274,6 @@ git clone https://github.com/nozomi-lang/nozomi
 cd nozomi
 cargo install --path crates/nozomi
 nozomi run examples/orders.nz
-```
-
-Then make something of your own:
-
-```sh
-nozomi new shop
-cd shop
-nozomi run
 ```
 
 [Installing Nozomi](docs/install.md) has the details, and [the commands](docs/commands.md)
@@ -283,7 +297,8 @@ Any other editor that can start a language server needs three things: the comman
 ## Where It Stands
 
 Nozomi is young. You can write real programs in it today, and you should expect the
-language to change under them. There are no releases yet, so you build it from source.
+language to change under them. Install the latest release with the commands above, or
+build it from source.
 
 Still missing: Windows, a package registry ([packages](docs/packages.md) come from folders and
 Git), and macros from Rust. C functions can be called [with an `extern`
