@@ -1,0 +1,33 @@
+// Two items of one pattern are different ones, but those of two patterns can be the same.
+let twice () =
+  let mut xs = ["a", "b"]
+  let [first, ..] = &mut xs else return ()
+  let [.., last] = &mut xs else return ()
+  first.push '!'
+  last.push '?'
+
+let grown () =
+  let mut xs = ["a", "b"]
+  let [first, .., last] = &mut xs else return ()
+  xs.push "c"
+  first.push '!'
+  last.push '?'
+
+let kept () =
+  let mut xs = ["a", "b"]
+  let mut old: (&mut String)? = None
+
+  while true
+    match &mut xs with
+      | [_, b, ..] when old.is_none -> old = Some &mut b
+      | [.., b] ->
+        b.push '?'
+        break
+      | _ -> break
+
+  if let Some k = &mut old then k.push '!'
+
+let main () =
+  twice
+  grown
+  kept

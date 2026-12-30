@@ -2582,12 +2582,11 @@ fn conflicts(of: &Place, place: &Place, how: Use) -> bool {
     }
 
     for (a, b) in of.path.iter().zip(&place.path) {
-        if *a == Step::Item || *b == Step::Item {
-            return true;
-        }
-
-        if a != b {
-            return false;
+        match (a, b) {
+            (Step::Item(Some((p, i))), Step::Item(Some((q, j)))) if p == q && i != j => return false,
+            (Step::Item(_), _) | (_, Step::Item(_)) => return true,
+            _ if a != b => return false,
+            _ => {}
         }
     }
 

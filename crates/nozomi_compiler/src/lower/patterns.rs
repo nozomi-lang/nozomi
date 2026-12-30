@@ -119,12 +119,6 @@ impl<'a> Lowerer<'a> {
             PatKind::Slice { before, rest, after } => {
                 let Ty::Vector(t) = base.clone() else { return Pat::Wild };
 
-                let is_named = rest.as_ref().is_some_and(|r| r.name.is_some());
-
-                if matches!(ty, Ty::RefMut(_)) && !is_named {
-                    self.unsupported(&p.span, "a slice pattern on a `&mut` borrow");
-                }
-
                 let before = before.iter().map(|i| self.part(i, (*t).clone(), through)).collect();
 
                 let named = match rest {

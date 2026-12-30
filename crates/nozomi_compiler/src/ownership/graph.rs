@@ -91,8 +91,9 @@ pub enum Uses {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     Field(String),
-    /// An element. Which one isn't known.
-    Item,
+    /// An element. Which one isn't known, but two of the same pattern, which has a number, are
+    /// different ones.
+    Item(Option<(usize, usize)>),
     /// Through a reference; `true` if it is a `&mut`.
     Deref(bool),
 }
@@ -1400,7 +1401,7 @@ impl Builder<'_> {
                     self.index(&place, i, &b.span);
                 }
 
-                place.then(Step::Item)
+                place.then(Step::Item(None))
             }
             Kind::Deref(b) => self.place(b).then(Step::Deref(matches!(b.ty, Ty::RefMut(_)))),
             _ => {
@@ -2476,8 +2477,10 @@ impl Builder<'_> {
                 }
             }
             Pat::Slice { before, rest, after, .. } => {
-                for p in before.iter().chain(after) {
-                    self.bind_part(p, place.clone().then(Step::Item), seen, span);
+                let pattern = self.locals.len();
+
+                for (i, p) in before.iter().chain(after).enumerate() {
+                    self.bind_part(p, place.clone().then(Step::Item(Some((pattern, i)))), seen, span);
                 }
 
                 if let Some(rest) = rest {
@@ -2924,7 +2927,8 @@ fn captures(body: &[Node], first: usize, moves: bool) -> Vec<Capture> {
         }
 
         let mut place = place.clone();
-        let is_end = |s: &Step| *s == Step::Item || (moves || how == How::Take) && matches!(s, Step::Deref(_));
+        let is_end =
+            |s: &Step| matches!(s, Step::Item(_)) || (moves || how == How::Take) && matches!(s, Step::Deref(_));
 
         if let Some(end) = place.path.iter().position(is_end) {
             place.path.truncate(end);

@@ -1,0 +1,42 @@
+/// The names of a list pattern are different items, so all of them can change.
+let swap_ends (xs: &mut Vector<u32>) =
+  if let [first, .., last] = &mut *xs then
+    let old = first
+    first = last
+    last = old
+
+let mark (words: &mut Vector<String>) =
+  match &mut *words with
+    | [] -> words.push "none"
+    | [only] -> only.push '.'
+    | [a, .., b] ->
+      a.push '<'
+      b.push '>'
+      a.push '!'
+
+let main () =
+  let mut xs = [1, 2, 3]
+  swap_ends &mut xs
+  print "#{xs:?}"
+
+  let mut all = [[], ["x"], ["a", "b", "c"]]
+
+  for mut words in all
+    mark &mut words
+
+  print "#{all:?}"
+
+  let mut grid = [[1u32, 2], [3, 4]]
+  let [[a, _], [_, d]] = &mut grid else return ()
+  a += 10
+  d += 20
+  a += d
+  print "#{grid:?}"
+
+  let mut maybe = [Some "a", None, Some "b"]
+
+  if let [Some first, .., Some last] = &mut maybe then
+    first.push '1'
+    last.push '2'
+
+  print "#{maybe:?}"

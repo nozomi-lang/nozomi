@@ -2031,9 +2031,10 @@ impl{args} nz::Show for {name}{args} {{
                 self.binds_parts(ps.iter().zip(names).collect(), held);
             }
             Pat::Slice { before, rest, after, .. } => {
-                if held == Held::Own {
+                if held != Held::Ref {
                     let it = self.fresh("b");
-                    put!(self, "let mut {it} = {v}.into_iter();\n");
+                    let items = if held == Held::Mut { "iter_mut" } else { "into_iter" };
+                    put!(self, "let mut {it} = {v}.{items}();\n");
 
                     for p in before {
                         let n = self.fresh("b");
@@ -2050,13 +2051,9 @@ impl{args} nz::Show for {name}{args} {{
                     return;
                 }
 
-                let mut v = v.to_string();
-
-                if held == Held::Ref {
-                    let items = self.fresh("b");
-                    put!(self, "let {items} = nz::lend({v});\n");
-                    v = format!("{items}.0");
-                }
+                let items = self.fresh("b");
+                put!(self, "let {items} = nz::lend({v});\n");
+                let v = format!("{items}.0");
 
                 for (i, p) in before.iter().enumerate() {
                     self.binds(p, held, &format!("(&{v}[{i}])"));

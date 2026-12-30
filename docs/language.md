@@ -633,7 +633,8 @@ let main () =
 
 `rest` is a `&Vector<i64>`, as `&xs[1..]` is, so nothing is copied, and `rest.clone` makes a
 Vector of its own. A list pattern has one `..` at most. `match move xs` and `match &mut xs`
-can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`.
+can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`. The
+items can change there: `if let [first, .., last] = &mut xs then` has two places in `xs`.
 
 ### A chain with a state
 
