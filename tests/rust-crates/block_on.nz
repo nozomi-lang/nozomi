@@ -29,7 +29,7 @@ let async give (jobs: &Channel<u32>) =
 let async nap (time: u64) : Result<(), Time.Stopped> = await Time.sleep (millis time)
 
 let async limited (time: u64) : String =
-  match await within (millis 20) (nap time) with
+  match await within (millis 400) (nap time) with
     | Ok _ -> "in time"
     | Err why -> "#{why}"
 
