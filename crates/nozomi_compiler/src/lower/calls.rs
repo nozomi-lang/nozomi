@@ -116,6 +116,8 @@ impl<'a> Lowerer<'a> {
     /// A function held in a variable, passed where `want` is needed: the
     /// variable is only borrowed, and its parameters are converted.
     pub(super) fn adapt_fn(&mut self, f: Expr, want: &Ty, ps: &[Ty], ret: &Ty) -> Expr {
+        self.note_lent(&f, ps);
+
         if f.ty.strip() == want {
             return self.borrow(f);
         }

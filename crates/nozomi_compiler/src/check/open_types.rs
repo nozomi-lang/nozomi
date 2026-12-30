@@ -129,12 +129,12 @@ pub fn borrows_of_closure(value: &Expr) -> Option<Type> {
 }
 
 /// The type of a `fun` by its written parameters, with what was found out about the rest: each
-/// `&mut` that its calls give, and the borrows in its result.
+/// borrow that its calls give, and the borrows in its result.
 pub fn type_of_fun(written: &Type, found: Option<&Type>) -> Type {
     let (Type::Fn { params, ret }, Some(Type::Fn { params: given, ret: result })) = (written, found) else {
         return written.clone();
     };
-    let is_given = |t: &Type, given: &Type| matches!((t, given), (Type::Infer, Type::Ref { mutable: true, .. }));
+    let is_given = |t: &Type, given: &Type| matches!((t, given), (Type::Infer, Type::Ref { .. }));
     let all = params.iter().enumerate();
     let params = all.map(|(i, t)| given.get(i).filter(|given| is_given(t, given)).unwrap_or(t)).cloned().collect();
     let ret = if matches!(**ret, Type::Infer) { result } else { ret };

@@ -1,5 +1,5 @@
 //! `f &mut n` for a `fun` whose parameter has no type. The calls are lowered after the `fun`, so
-//! the next round makes it a `&mut`.
+//! the next round makes it a `&mut`. In the same way, `orders.filter is_big` makes it a `&`.
 
 use super::*;
 
@@ -14,11 +14,17 @@ pub(super) struct Funs {
     changed: HashSet<FunParam>,
     given_mut: HashSet<FunParam>,
     given_value: HashSet<FunParam>,
+    lent: HashSet<FunParam>,
+    written: HashSet<FunParam>,
 }
 
 impl Funs {
     fn is_mut(&self, p: &FunParam) -> bool {
         self.changed.contains(p) && self.given_mut.contains(p) && !self.given_value.contains(p)
+    }
+
+    fn is_lent(&self, p: &FunParam) -> bool {
+        self.lent.contains(p) && !self.written.contains(p)
     }
 }
 
@@ -29,9 +35,9 @@ pub(super) fn is_mut_name(p: &ast::Pat) -> bool {
 
 impl<'a> Lowerer<'a> {
     fn note_fun(&mut self, p: FunParam, to: impl FnOnce(&mut Funs) -> &mut HashSet<FunParam>) {
-        let before = self.funs.is_mut(&p);
+        let before = (self.funs.is_mut(&p), self.funs.is_lent(&p));
         to(&mut self.funs).insert(p);
-        self.changed |= before != self.funs.is_mut(&p);
+        self.changed |= before != (self.funs.is_mut(&p), self.funs.is_lent(&p));
     }
 
     /// `let f = fun x -> …`, `let f = add` or `let g = f`.
@@ -57,8 +63,9 @@ impl<'a> Lowerer<'a> {
 
         // A written type stays what it is.
         if let (ExprKind::Closure { params, types, .. }, Some(fun)) = (&value.kind, fun) {
-            let written = (0..params.len()).filter(|&i| has_type || types[i].is_some());
-            self.funs.given_value.extend(written.map(|i| (fun, i)));
+            let written = (0..params.len()).filter(|&i| has_type || types[i].is_some()).map(|i| (fun, i));
+            self.funs.written.extend(written.clone());
+            self.funs.given_value.extend(written);
         }
     }
 
@@ -104,12 +111,39 @@ impl<'a> Lowerer<'a> {
             if self.funs.is_mut(&(fun, i)) {
                 *t = Ty::RefMut(bx(t.strip().clone()));
                 self.note_borrows(p, t);
+            } else if self.funs.is_lent(&(fun, i)) && !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && !self.is_copy(t) {
+                *t = t.clone().by_ref();
+                self.note_borrows(p, t);
             }
+        }
+    }
+
+    /// `orders.filter is_big` lends each order to it.
+    pub(super) fn note_lent(&mut self, f: &Expr, params: &[Ty]) {
+        let Kind::Local(core) = &f.kind else { return };
+        let Some(fun) = self.fun_of(core) else { return };
+
+        for (i, _) in params.iter().enumerate().filter(|(_, t)| matches!(t, Ty::Ref(_))) {
+            self.note_fun((fun, i), |funs| &mut funs.lent);
         }
     }
 
     fn is_lent_name(&self, name: &str) -> bool {
         matches!(self.lookup(name), Some(Entry::Var(core)) if matches!(self.cx.vars[&core].ty, Ty::RefMut(_)))
+    }
+
+    /// `&order`, or a name for one.
+    fn is_borrow(&self, a: &Arg<'a>) -> bool {
+        match a {
+            Arg::Ast(e) => match &e.kind {
+                ExprKind::Ref { mutable, .. } => !mutable,
+                ExprKind::Name(name) => {
+                    matches!(self.lookup(name), Some(Entry::Var(core)) if matches!(self.cx.vars[&core].ty, Ty::Ref(_)))
+                }
+                _ => false,
+            },
+            Arg::Core(x) => matches!(x.ty, Ty::Ref(_)),
+        }
     }
 
     /// A `&mut` for a function value that takes a copy is an error, if that copy can change.
@@ -131,6 +165,10 @@ impl<'a> Lowerer<'a> {
 
             // `f r`, where `r` is a `&mut` already.
             let is_lent = matches!(a, Arg::Ast(e) if matches!(&e.kind, ExprKind::Name(n) if self.is_lent_name(n)));
+
+            if let Some(fun) = fun.filter(|_| self.is_borrow(a)) {
+                self.note_fun((fun, i), |funs| &mut funs.lent);
+            }
 
             if let (Some(fun), false) = (fun, is_lent) {
                 self.note_fun((fun, i), |funs| if is_mut { &mut funs.given_mut } else { &mut funs.given_value });

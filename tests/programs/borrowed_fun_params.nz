@@ -1,0 +1,22 @@
+// The parameter of a `fun` in a name becomes a borrow when a method lends items to it.
+
+struct Order
+  item: String
+  amount: u32
+
+let main () =
+  let orders = [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }]
+  let is_big = fun order -> order.amount > 3
+  let item = fun order -> order.item.clone
+  let is_same = fun a b -> a.item == b.item
+
+  print "#{orders.filter is_big |> .map item:?}"
+  print "#{is_big &orders[0]} #{orders.chunk_by is_same |> .count}"
+
+  let first = &orders[0]
+  let length = fun order -> order.item.len
+  print "#{length first} #{orders.map length:?}"
+
+  let words = ["the", "cats"]
+  let is_long = fun word -> word.len > 3
+  print "#{words.filter is_long:?} #{words.position is_long:?}"
