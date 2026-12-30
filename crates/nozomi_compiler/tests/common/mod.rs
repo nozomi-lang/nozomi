@@ -3,10 +3,12 @@
 
 #![allow(dead_code)]
 
+pub mod closures;
 pub mod gen;
 pub mod layout;
+pub mod lent;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -51,13 +53,19 @@ pub fn setting(name: &str) -> Option<u64> {
 
 thread_local! {
     static PANIC: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    static IS_CAUGHT: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Install a panic hook that records the location and message on the panicking thread.
+/// Install a panic hook that records the location and message on the panicking thread, or
+/// prints them if nobody asks for them there.
 pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(|info| {
         let at = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
-        PANIC.set(Some((at, info.to_string())));
+
+        match IS_CAUGHT.get() {
+            true => PANIC.set(Some((at, info.to_string()))),
+            false => _ = writeln!(std::io::stderr(), "{info}"),
+        }
     }));
 }
 
@@ -72,6 +80,7 @@ pub fn run_catching<T: Send + 'static>(
     let thread = std::thread::Builder::new().name(name).stack_size(8 << 20);
     thread
         .spawn(move || {
+            IS_CAUGHT.set(true);
             let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
                 Ok(v) => Ok(v),
                 Err(_) => Err(PANIC.take().unwrap_or_else(|| ("unknown".into(), "panic".into()))),

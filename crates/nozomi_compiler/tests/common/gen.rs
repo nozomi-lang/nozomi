@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::Rng;
+use super::{closures, lent, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -726,6 +726,22 @@ impl Batch {
             funs.push(g.out);
         }
         Batch { mode, prelude, funs }
+    }
+
+    /// Functions that lend the same values in any order.
+    pub fn lent(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let mode = if seed % 2 == 0 { Mode::MutBorrows } else { Mode::AsyncDrop };
+        let waits = mode == Mode::AsyncDrop;
+        let funs = (0..count).map(|i| lent::function(&mut rng, &format!("f{i}"), waits)).collect();
+        Batch { mode, prelude: lent::prelude(waits), funs }
+    }
+
+    /// Functions with a `fun` that lends.
+    pub fn closures(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let funs = (0..count).map(|i| closures::function(&mut rng, &format!("f{i}"), seed / 4 % 2 == 0)).collect();
+        Batch { mode: Mode::MutBorrows, prelude: closures::PRELUDE.into(), funs }
     }
 
     pub fn assemble(&self, indices: &[usize]) -> String {

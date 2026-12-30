@@ -1,5 +1,5 @@
 //! Differential fuzzer: generates typed Nozomi programs heavily weighted toward
-//! stored closures, borrows in values, and futures, then checks that `check`,
+//! stored closures, closures that lend, borrows in values, and futures, then checks that `check`,
 //! `run`, and `build` agree (same acceptance, same output, same exit status,
 //! no `rustc` error, no compiler panic, and termination within a time limit).
 //!
@@ -8,10 +8,11 @@
 //!
 //! Environment variables:
 //! - `NOZOMI_FUZZ_SEED`: starting seed (default `1`)
-//! - `NOZOMI_FUZZ_BATCHES`: number of batches to run (default `6`)
+//! - `NOZOMI_FUZZ_BATCHES`: number of batches to run (default `8`)
 //! - `NOZOMI_FUZZ_SECONDS`: run continuously with incrementing seeds for this many seconds
 //! - `NOZOMI_FUZZ_CONTINUE`: if set, keep running after a find and report all distinct finds at the end
-//! - `NOZOMI_FUZZ_SHOW`: print generated batches
+//! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent` or `closures`
+//! - `NOZOMI_FUZZ_SHOW`: print generated batches, and don't run them if it is `only`
 
 mod common;
 
@@ -29,7 +30,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 const DEFAULT_SEED: u64 = 1;
-const DEFAULT_BATCHES: usize = 6;
+const DEFAULT_BATCHES: usize = 8;
 const FUNS_PER_BATCH: usize = 20;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 const BUILD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -212,13 +213,31 @@ fn refused(source: &str, errors: &[CheckError], sources: &Sources) -> BTreeSet<u
     errors.iter().filter_map(function).collect()
 }
 
+/// What `NOZOMI_FUZZ_ONLY` says, or all kinds in turn. Also how many of its functions should
+/// at least be right: the last two kinds are often wrong on purpose.
+fn batch(seed: u64) -> (Batch, usize) {
+    let only = std::env::var("NOZOMI_FUZZ_ONLY").ok();
+
+    match only.as_deref().unwrap_or(["any", "lent", "any", "closures"][seed as usize % 4]) {
+        "lent" => (Batch::lent(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
+        "closures" => (Batch::closures(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
+        _ => (Batch::generate(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
+    }
+}
+
 fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
-    let batch = Batch::generate(seed, FUNS_PER_BATCH);
+    let (batch, wanted) = batch(seed);
+    stats.wanted += wanted;
     let all: Vec<usize> = (0..batch.funs.len()).collect();
     let source = batch.assemble(&all);
 
     if std::env::var("NOZOMI_FUZZ_SHOW").is_ok() {
         eprintln!("=== seed {seed} ===\n{source}");
+    }
+
+    if std::env::var("NOZOMI_FUZZ_SHOW").is_ok_and(|how| how == "only") {
+        stats.checked_ok += all.len();
+        return None;
     }
 
     let (mut clean_indices, mut clean_source) = (all, source);
@@ -404,6 +423,7 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
 
 #[derive(Default)]
 struct Stats {
+    wanted: usize,
     checked_ok: usize,
     batches_built: usize,
     interpreted: usize,
@@ -468,7 +488,7 @@ fn random_programs_agree_across_check_run_and_build() {
     );
     assert!(findings.is_empty(), "fuzzer found {} bug(s):\n\n{}", findings.len(), findings.join("\n\n"));
     assert!(
-        stats.checked_ok >= generated / 2,
+        stats.checked_ok >= stats.wanted,
         "too few generated functions passed check: {} of {generated}",
         stats.checked_ok
     );
