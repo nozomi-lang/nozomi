@@ -67,6 +67,7 @@ use parts::is_part_of_vector;
 use patterns::{alternatives, is_looked_at, names_a_rest};
 pub(crate) use rust_calls::is_rust;
 use rust_calls::{has_brackets, is_from_copy, lent_items, list_in_rust, starts_in_rust};
+use std::rc::Rc;
 use text_parts::Whole;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 pub(crate) use walks::{asked_iterator, is_steps};
@@ -186,6 +187,8 @@ type Args<'a> = Vec<(Option<String>, Arg<'a>)>;
 struct Lowerer<'a> {
     library: &'a [Span],
     t: Typed<'a>,
+    /// The type of each expression.
+    types_of: Rc<HashMap<*const ast::Expr, check::Ty>>,
     structs: HashMap<String, &'a StructDef>,
     enums: HashMap<String, &'a EnumDef>,
     consts: HashMap<String, E<'a>>,
@@ -327,12 +330,13 @@ enum What<'l> {
 
 fn lower_from<'a>(
     file: &'a ast::File,
-    typed: Typed<'a>,
+    mut typed: Typed<'a>,
     crates: &'a Crates,
     what: What<'_>,
 ) -> Result<Program, Vec<CheckError>> {
     let mut l = Lowerer {
         library: &file.library,
+        types_of: Rc::new(std::mem::take(&mut typed.exprs)),
         t: typed,
         structs: HashMap::new(),
         enums: HashMap::new(),

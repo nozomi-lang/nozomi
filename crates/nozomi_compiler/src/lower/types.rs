@@ -83,9 +83,8 @@ impl<'a> Lowerer<'a> {
             }
         }
     }
-    pub(super) fn named(&mut self, n: &str, args: Vec<Ty>) -> Ty {
-        let mut a = args.clone().into_iter().map(bx);
-        let mut next = || a.next().unwrap_or(bx(Ty::Unit));
+    pub(super) fn named(&mut self, n: &str, mut args: Vec<Ty>) -> Ty {
+        let mut next = || if args.is_empty() { bx(Ty::Unit) } else { bx(args.remove(0)) };
 
         match n {
             "bool" => Ty::Bool,
@@ -96,8 +95,9 @@ impl<'a> Lowerer<'a> {
             "Error" | "Io.Error" => Ty::Error,
             "Vector" => Ty::Vector(next()),
             "Map" => {
-                self.named(crate::link::CORE_MAP, args);
-                Ty::Map(next(), next())
+                let (key, value) = (next(), next());
+                self.named(crate::link::CORE_MAP, vec![(*key).clone(), (*value).clone()]);
+                Ty::Map(key, value)
             }
             "Range" => Ty::Range(next()),
             "Atomic" => Ty::Atomic(next()),
@@ -121,7 +121,8 @@ impl<'a> Lowerer<'a> {
 
                 let t = Ty::Named(n.to_string(), args);
 
-                if !crate::rust_crates::is_number(n) && self.known_types.insert(t.clone()) {
+                if !self.known_types.contains(&t) && !crate::rust_crates::is_number(n) {
+                    self.known_types.insert(t.clone());
                     self.types.push(t.clone());
                     // Find the types its fields use.
                     self.variants(&t);
@@ -441,10 +442,8 @@ impl<'a> Lowerer<'a> {
     pub(super) fn type_of(&mut self, e: E<'a>) -> Ty {
         self.at = e.span.clone();
 
-        match self.t.exprs.get(&(e as *const _)).cloned() {
-            Some(t) => self.ty(&t),
-            None => Ty::Unit,
-        }
+        let types = Rc::clone(&self.types_of);
+        types.get(&(e as *const _)).map_or(Ty::Unit, |t| self.ty(t))
     }
 }
 

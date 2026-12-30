@@ -54,8 +54,12 @@ impl<'a> Lowerer<'a> {
 
     /// The items of such a chain, which is used up. Other values stay as they are.
     pub(super) fn used_lazy(&mut self, x: Expr) -> Expr {
+        if !matches!(x.ty.strip(), Ty::Lazy(_)) {
+            return x;
+        }
+
         let of = x.ty.strip().clone();
-        let Ty::Lazy(item) = &of else { return x };
+        let Ty::Lazy(item) = &of else { unreachable!() };
         let span = x.span.clone();
         let chain = self.own_as(x, &of);
         step("steps.of_lazy", vec![chain], (**item).clone(), &span)
