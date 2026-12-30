@@ -47,6 +47,19 @@ let main () =
   print "#{name} #{text}"
 ```
 
+What got a borrow from a variable counts for every borrow that is ever put in that variable.
+Here `first` would keep `b` borrowed until the `print` too, if it wasn't a copy:
+
+```nozomi
+let main () =
+  let (a, mut b) = ("ann", "bob")
+  let mut names = [&a]
+  let first = names[0].clone
+  names.push b
+  b.push '!'
+  print first
+```
+
 A method borrows only the fields of `self` that it uses, so a loop over
 `self.orders` can call one that changes `self.log`. One that a `.nzi` file lists
 borrows all of them, unless its line names them:

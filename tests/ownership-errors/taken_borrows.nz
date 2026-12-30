@@ -1,0 +1,88 @@
+/// In Rust, a borrow lasts as long as anything that ever got one from the same variable.
+struct Tag
+  s: &String
+
+struct Loud
+  s: &String
+
+impl Drop for Loud
+  let drop &mut self = print "bye #{self.s}"
+
+let same (s: &String) : &String = s
+
+let async size (s: &String) = s.len
+
+let from_a_list () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&a]
+  let x = all[0]
+  all.push b
+  b = "c".upper
+  print x
+
+let from_a_variable () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut one = &a
+  let x = same one
+  one = &b
+  print one
+  b.push '!'
+  print x
+
+let taken_later () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut one = &b
+  let mut x = &a
+  print one
+  b.push '!'
+  print x
+  one = &a
+  x = one
+  print x
+
+let until_the_end () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&a]
+  let _loud = Loud { s: all[0] }
+  all.push b
+  b.push '!'
+
+let of_a_field () =
+  let mut a = "a".upper
+  let b = "b".upper
+  let mut tag = Tag { s: &a }
+  a.push '!'
+  tag.s = &b
+  print a
+
+let through_a_fun () =
+  let mut people = ["a".upper]
+  let others = ["b".upper]
+  let mut kept = &others[0]
+  let first = fun (all: &Vector<String>) ->
+    kept = &all[0]
+    &all[0]
+  let x = first others
+  print (first people)
+  people.push "c"
+  print x
+
+let async on_one_way () =
+  let mut a = "a".upper
+  let work = size a
+  if a.len == 1 then
+    print (await work)
+  a.push '!'
+
+let async main () =
+  from_a_list
+  from_a_variable
+  taken_later
+  until_the_end
+  of_a_field
+  through_a_fun
+  await on_one_way

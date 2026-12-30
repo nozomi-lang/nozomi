@@ -1,0 +1,19 @@
+// `_loud` takes a borrow from `all`, but only after `all` got another one.
+struct Loud
+  s: &String
+
+impl Drop for Loud
+  let drop &mut self = print "bye #{self.s}"
+
+let made_later () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&b]
+  print all.len
+  b.push '!'
+  all = [&a]
+  let _loud = Loud { s: all[0] }
+  print b
+
+let main () =
+  made_later

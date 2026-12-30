@@ -280,6 +280,8 @@ struct Flow<'a> {
     brief: BTreeSet<usize>,
     /// The ones of these that the closure doesn't give back either.
     looked_at: BTreeSet<usize>,
+    /// The variables that never had a borrow, but got others from where that one was.
+    takers: BTreeMap<usize, BTreeSet<usize>>,
     /// See `Closures::lending` and `Lending::together`.
     lending: HashSet<Span>,
     together: BTreeSet<usize>,
@@ -380,6 +382,7 @@ impl<'a> Flow<'a> {
             closures,
             brief,
             looked_at: BTreeSet::new(),
+            takers: BTreeMap::new(),
             lending,
             together,
             lending_outside: HashSet::new(),
@@ -1124,8 +1127,9 @@ impl<'a> Flow<'a> {
     }
     /// Borrows that more than one variable has at some point. To `rustc` they last as
     /// long as any of these is used, also on a way where only another one got it:
-    /// `match one with | Some _ -> kept.push r | None -> word = "b"`.
-    fn find_shared(&self, states: &BlockStates, there: &mut [Borrows]) {
+    /// `match one with | Some _ -> kept.push r | None -> word = "b"`. The same goes for what
+    /// ever took a borrow from one of them: `x` in `let x = all[0]; all.push r`.
+    fn find_shared(&mut self, states: &BlockStates, there: &mut [Borrows]) {
         let mut holders: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
         let record_local = |local: usize, state: &State, holders: &mut BTreeMap<usize, BTreeSet<usize>>| {
             if self.locals[local].name.is_some() {
@@ -1195,6 +1199,7 @@ impl<'a> Flow<'a> {
             more.into_iter().for_each(|(b, by)| holders.get_mut(&b).unwrap().extend(by));
         }
 
+        self.takers = self.add_takers(states, &mut holders);
         let shared: BTreeSet<usize> = holders.iter().filter(|h| h.1.len() > 1).map(|(&b, _)| b).collect();
 
         if shared.is_empty() {
@@ -1203,7 +1208,12 @@ impl<'a> Flow<'a> {
 
         // For shared borrows, also track unnamed locals that hold them at each step.
         let mut unnamed_has: BTreeMap<usize, Vec<BitSet>> = BTreeMap::new();
+        // Those with something in them that their end uses.
+        let mut ends = vec![BitSet::default(); self.nodes.len()];
         self.for_each_state(states, |i, state| {
+            let uses_all = |l: &usize| self.locals[*l].drop_uses == Uses::All && !state.held(*l).is_empty();
+            self.drop_locals.iter().filter(|l| uses_all(l)).for_each(|&l| _ = ends[i].insert(l));
+
             for (&local, held) in &state.holds {
                 if self.locals[local].name.is_some() {
                     continue;
@@ -1223,13 +1233,116 @@ impl<'a> Flow<'a> {
             let is_there = |i: usize| {
                 let new = starts_over(&self.nodes[i].act);
                 let has = |l: usize| unnamed.is_some_and(|u| u[i].contains(l));
-                self.used_after[i].iter().any(|l| Some(l) != new && (by.contains(&l) || has(l)))
+                let used = self.used_after[i].iter().filter(|&l| Some(l) != new).chain(uses(&self.nodes[i].act));
+                used.into_iter().any(|l| by.contains(&l) || has(l))
+                    || self.dropped_after[i].iter().any(|l| Some(l) != new && by.contains(&l) && ends[i].contains(l))
             };
 
             for i in self.steps_after(b, is_there) {
                 there[i].insert(b);
             }
         }
+    }
+    /// Adds the variables that ever got a borrow from one of the `holders`.
+    fn add_takers(
+        &self,
+        states: &BlockStates,
+        holders: &mut BTreeMap<usize, BTreeSet<usize>>,
+    ) -> BTreeMap<usize, BTreeSet<usize>> {
+        let mut takers: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+
+        self.for_each_state(states, |i, state| {
+            let (from, into) = match &self.nodes[i].act {
+                Act::Load { to, place } => (self.givers(state, place, 0), BTreeSet::from([*to])),
+                Act::Borrow { to, place, .. } => (self.givers_kept(state, place), BTreeSet::from([*to])),
+                Act::Hold { to, from } => (self.givers_of(state, from), BTreeSet::from([*to])),
+                Act::Store { into, mutable, from, .. } => {
+                    (self.givers_of(state, from), self.led_to(state, *into, *mutable))
+                }
+                Act::StoreAt { into, from } if self.leads_on(state, into) => {
+                    (BTreeSet::from([*from]), self.led_to(state, into.local, true))
+                }
+                Act::StoreAt { into, from } => (BTreeSet::from([*from]), BTreeSet::from([into.local])),
+                Act::Give { to, param, from, .. } => {
+                    let into = &self.holders(state, *to, *param) - &self.brief;
+
+                    for b in self.all_from(state, from) {
+                        holders.entry(b).or_default().extend(&into);
+                    }
+
+                    (self.givers_of(state, from), into)
+                }
+                _ => return,
+            };
+
+            for from in from {
+                takers.entry(from).or_default().extend(into.iter().filter(|&&l| l != from));
+            }
+        });
+
+        let mut all = BTreeMap::new();
+
+        for (&b, by) in holders {
+            let mut open: Vec<usize> = by.iter().copied().collect();
+            let had = by.clone();
+
+            while let Some(l) = open.pop() {
+                open.extend(takers.get(&l).into_iter().flatten().filter(|&&t| by.insert(t)));
+            }
+
+            by.retain(|&l| self.locals[l].name.is_some());
+            all.insert(b, &*by - &had);
+        }
+
+        all
+    }
+    /// The variables that a value here gets its borrows from. In Rust, each part of a tuple
+    /// has a lifetime of its own.
+    fn givers(&self, state: &State, place: &Place, depth: usize) -> BTreeSet<usize> {
+        match place.path.iter().rposition(|s| matches!(s, Step::Deref(_))) {
+            None if !place.path.is_empty() && matches!(self.locals[place.local].ty, Ty::Tuple(_)) => BTreeSet::new(),
+            None => BTreeSet::from([place.local]),
+            Some(last) => {
+                let reference = Place { local: place.local, path: place.path[..last].to_vec() };
+                self.givers_behind(state, &self.borrows_in(state, &reference, depth), depth)
+            }
+        }
+    }
+    /// See `kept_by`.
+    fn givers_kept(&self, state: &State, place: &Place) -> BTreeSet<usize> {
+        let mut all = BTreeSet::new();
+
+        for (i, step) in place.path.iter().enumerate().rev() {
+            if let Step::Deref(mutable) = step {
+                let reference = Place { local: place.local, path: place.path[..i].to_vec() };
+                all.extend(self.givers(state, &reference, 0));
+
+                if !mutable {
+                    break;
+                }
+            }
+        }
+
+        all
+    }
+    fn givers_behind(&self, state: &State, borrows: &Borrows, depth: usize) -> BTreeSet<usize> {
+        let of = |&b: &usize| match &self.nodes[b].act {
+            Act::Borrow { place, carries: true, .. } if depth < 8 => self.givers(state, place, depth + 1),
+            _ => BTreeSet::new(),
+        };
+        borrows.iter().flat_map(of).collect()
+    }
+    fn givers_of(&self, state: &State, from: &[From]) -> BTreeSet<usize> {
+        let each = from.iter().flat_map(|f| match f {
+            From::Same(l) => BTreeSet::from([*l]),
+            From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
+                BTreeSet::from([*value])
+            }
+            From::Argument { .. } => BTreeSet::new(),
+            From::Inside(l) => self.givers_behind(state, state.held(*l), 0),
+            From::Result(l) => self.results_of(state, *l),
+        });
+        each.collect()
     }
     /// The steps that can follow a borrow before its place is another one, as far
     /// as the borrow is there.
@@ -1338,7 +1451,7 @@ impl<'a> Flow<'a> {
 
         let used = self.used_after[i].iter().chain(self.outside.iter().copied()).filter(|&l| Some(l) != new);
         let used = used.fold(Borrows::new(), |all, local| self.reached(local, state, all));
-        let dropped = self.dropped_after[i].iter().filter(|&l| Some(l) != new && !self.is_moved(l, state));
+        let dropped = self.dropped_after[i].iter().filter(|&l| Some(l) != new && !self.is_gone(l, state));
         dropped.fold(used, |all, local| self.used_by_drop(local, state, all))
     }
     /// What a variable holds, and what is held by what it leads to.
@@ -1359,6 +1472,10 @@ impl<'a> Flow<'a> {
         }
 
         all
+    }
+    /// Was it moved on every way here? Then it holds nothing any more.
+    fn is_gone(&self, local: usize, state: &State) -> bool {
+        self.is_moved(local, state) && (state.held(local).is_empty() || self.outside.contains(&local))
     }
     /// Without a part of it, the rest still has its `drop`. To `rustc` that uses all that
     /// the whole value held.
@@ -2048,6 +2165,12 @@ impl<'a> Flow<'a> {
         Fix::replace(Applies::Machine, copied.span.end..span.end, "")
     }
 
+    /// The variable that a borrow counts for after this step, though it never had it.
+    fn taker(&self, borrow: usize, i: usize) -> Option<String> {
+        let takers = self.takers.get(&borrow)?;
+        let mut later = self.used_after[i].iter().chain(self.dropped_after[i].iter());
+        later.find(|l| takers.contains(l)).map(|local| self.name(&Place { local, path: vec![] }))
+    }
     fn conflict(&mut self, i: usize, borrow: usize, place: &Place, how: Use, is_here: bool) {
         let name = self.name(place);
         let function = &self.locals[place.local].function;
@@ -2115,6 +2238,8 @@ impl<'a> Flow<'a> {
                 "the last round of the loop still has it, so only one round can use it".into()
             } else if is_here {
                 "finish using the borrow first, or copy what you need with `.clone`".into()
+            } else if let Some(user) = self.taker(borrow, i) {
+                format!("{user} got its borrow from where this one is, so to Rust this one lasts as long: make {user} a copy with `.clone`")
             } else {
                 "another branch keeps the borrow: make it only there, or copy what you need with `.clone`".to_string()
             }),
@@ -2325,7 +2450,8 @@ fn uses(act: &Act) -> Vec<usize> {
         Act::Read(p) | Act::Move(p) | Act::Change(p) | Act::Borrow { place: p, .. } | Act::Load { place: p, .. } => {
             vec![p.local]
         }
-        Act::Write(p) if p.is_behind_reference() => vec![p.local],
+        // A new value for a part needs the rest to be right.
+        Act::Write(p) if !p.path.is_empty() => vec![p.local],
         Act::Hold { from, .. } => from.iter().map(of).collect(),
         Act::Store { into: to, from, .. } | Act::Give { to, from, .. } => from.iter().map(of).chain([*to]).collect(),
         Act::StoreAt { into, from } if into.is_behind_reference() => vec![*from, into.local],

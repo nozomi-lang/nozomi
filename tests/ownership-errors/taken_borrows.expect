@@ -1,0 +1,7 @@
+21: error[borrow-conflict]: `b` is still borrowed, so it can't be changed or moved here
+31: error[borrow-conflict]: `b` is still borrowed, so it can't be changed or moved here
+40: error[borrow-conflict]: `b` is still borrowed, so it can't be changed or moved here
+52: error[borrow-conflict]: `b` is still borrowed, so it can't be changed or moved here
+58: error[borrow-conflict]: `a` is still borrowed, so it can't be changed or moved here
+71: error[borrow-conflict]: `people` is still borrowed, so it can't be changed or moved here
+79: error[borrow-conflict]: `a` is still borrowed, so it can't be changed or moved here

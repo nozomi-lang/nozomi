@@ -1,0 +1,71 @@
+/// What got a borrow from a variable is free of the ones that come after its last use.
+struct Tag
+  s: &String
+
+let before_the_other () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&a]
+  let x = all[0]
+  print x
+  all.push b
+  print all.len
+  b.push '!'
+  print b
+
+let the_other_way () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let one = &a
+  let mut all = [one]
+  all.push b
+  print all.len
+  b.push '!'
+  print one
+
+let of_a_tuple () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut two = (&a, &a)
+  let x = two.0
+  two.1 = &b
+  print two.1
+  b.push '!'
+  print x
+
+let a_new_one () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&a]
+  let mut x = all[0]
+  print x
+  all.push b
+  x = &a
+  b.push '!'
+  print x
+
+let only_a_number () =
+  let a = "a".upper
+  let mut b = "b".upper
+  let mut all = [&a]
+  let sizes = all.map (fun s -> s.len)
+  all.push b
+  b.push '!'
+  print "#{sizes:?}"
+
+let of_a_field () =
+  let mut a = "a".upper
+  let b = "b".upper
+  let mut tag = Tag { s: &a }
+  print tag.s
+  tag = Tag { s: &b }
+  a.push '!'
+  print tag.s
+
+let main () =
+  before_the_other
+  the_other_way
+  of_a_tuple
+  a_new_one
+  only_a_number
+  of_a_field
