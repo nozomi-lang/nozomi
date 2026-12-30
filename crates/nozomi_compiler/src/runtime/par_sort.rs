@@ -70,6 +70,24 @@ pub fn vector_par_sort_by<T: Send + Sync, K: Ord + Send + Sync, V: ToSort<T> + ?
     v.take(sorted);
 }
 
+/// See `keyed`. The items move on one core.
+pub fn par_keyed<'a, T: Sync, K: Send>(items: &'a [T], key: impl Fn(&'a T) -> K + Sync) -> Vector<(K, usize)> {
+    let part = items.len().div_ceil(sort_threads(items.len()) * PARTS_OF_THREAD).max(1);
+    made_in_parts(items.len(), part, |i| (key(&items[i]), i))
+}
+pub fn par_keyed_lent<'a, T: Sync, K: Send>(items: &'a [T], key: impl Fn(<&'a T as Lend>::To) -> K + Sync) -> Vector<(K, usize)> where &'a T: Lend {
+    par_keyed(items, |item| key(lend(item)))
+}
+pub fn par_places_in_order<K: Ord + Send + Sync>(mut keys: Vector<(K, usize)>) -> Vec<usize> {
+    if sort_threads(keys.len()) < 2 {
+        keys.sort_by(|a, b| a.0.cmp(&b.0));
+    } else {
+        sort_in_parts(&mut keys, |run| run.sort_by(|a, b| a.0.cmp(&b.0)), |a, b| a.0.cmp(&b.0));
+    }
+
+    keys.into_iter().map(|key| key.1).collect()
+}
+
 /// What `make` gives for each number below `count`.
 fn made_in_parts<T: Send>(count: usize, part: usize, make: impl Fn(usize) -> T + Sync) -> Vector<T> {
     let mut made: Vector<T> = super::vector_with_capacity(count);

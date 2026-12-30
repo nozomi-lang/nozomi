@@ -402,6 +402,10 @@ impl<'a> Lowerer<'a> {
     pub(super) fn held_result(&mut self, f: &Arg<'a>, params: &[Ty], plain: &Ty) -> Ty {
         let Arg::Ast(f) = f else { return plain.clone() };
 
+        if let ExprKind::Move(f) = &f.kind {
+            return self.held_result(&Arg::Ast(f), params, plain);
+        }
+
         let is_number = self.is_copy(plain);
 
         if is_number && !params.iter().any(|t| self.has_mut_inside(t)) {
@@ -417,8 +421,7 @@ impl<'a> Lowerer<'a> {
                     l.held(body)
                 }
                 ExprKind::Function(arms) => l.held_arms(arms.iter().map(|a| (&a.pat, &a.body)), &params[0]),
-                ExprKind::Name(_) => l.given_by(f, params, plain),
-                _ => None,
+                _ => l.given_by(f, params, plain),
             });
             l.cx.ret.pop();
             let (_, returned) = std::mem::replace(&mut l.cx.returned, outer)?;
@@ -442,7 +445,19 @@ impl<'a> Lowerer<'a> {
             args.push((None, Arg::Core(self.local(&name, &f.span))));
         }
 
-        let ExprKind::Name(n) = &f.kind else { return None };
+        let ExprKind::Name(n) = &f.kind else {
+            // An operator, such as `(+)`, can't lend.
+            let can_lend = matches!(
+                f.kind,
+                ExprKind::Field(..)
+                    | ExprKind::Call(..)
+                    | ExprKind::Index(..)
+                    | ExprKind::If { .. }
+                    | ExprKind::IfLet { .. }
+                    | ExprKind::Match { .. }
+            );
+            return can_lend.then(|| self.apply(f, args, Some(plain.clone()), f, None).ty);
+        };
 
         match self.lookup(n) {
             Some(Entry::Var(core)) => {

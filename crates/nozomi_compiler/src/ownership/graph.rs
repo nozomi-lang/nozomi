@@ -2687,7 +2687,9 @@ impl Builder<'_> {
 
     /// `method` is one that sorts a Vector on all cores, maybe with a function.
     fn sorts_on_threads(&mut self, method: &str, xs: &[Expr]) {
-        let of = Threads::OfSort(method.trim_start_matches("vector.par_").trim_end_matches("_numbers"));
+        let of = Threads::OfSort(
+            method.trim_start_matches("vector.par_").trim_end_matches("_numbers").trim_end_matches("_lent"),
+        );
         let errors = self.errors.len();
 
         if let Ty::Vector(item) = xs[0].ty.strip() {

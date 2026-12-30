@@ -180,7 +180,7 @@ impl Walk<'_, '_> {
     }
     /// The method `name` of a Vector calls it from several threads.
     fn share(&mut self, name: &str, arg: &Expr, value: &FnValue) {
-        let name = name.trim_start_matches("vector.");
+        let name = name.trim_start_matches("vector.").trim_end_matches("_lent");
         let calls = value.calls.iter().map(|&i| ((self.by.clone(), i), arg.span.clone(), name.to_string()));
         self.calls.in_threads.extend(calls);
         let Some((what, at)) = &value.changes else { return };

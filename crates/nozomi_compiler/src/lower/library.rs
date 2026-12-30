@@ -433,11 +433,23 @@ impl<'a> Lowerer<'a> {
         unit(span)
     }
 
+    /// The key can be a borrow, as in `orders.sort_by (fun o -> &o.name)`. The second value says so:
+    /// it can't be kept beside an item that moves.
+    fn key_of_moved(&mut self, a: &Arg<'a>, item: &Ty) -> Option<(Expr, bool)> {
+        let f = self.key_of(a, item.clone().by_ref())?;
+        let is_lent = matches!(f.ty.strip(), Ty::Fn(_, key) if self.holds(key));
+        Some((f, is_lent))
+    }
+
     /// The function that gives the key of an item. The key can be a borrow, as in
-    /// `tasks.max_by (fun t -> &t.name)`, if the items stay where they are.
-    fn key_of(&mut self, a: &Arg<'a>, item: Ty, stays: bool) -> Option<Expr> {
-        let Ty::Fn(_, key) = self.arg_type(a).strip().clone() else { return None };
-        let key = if stays { self.held_result(a, &[item.clone()], &key) } else { *key };
+    /// `tasks.max_by (fun t -> &t.name)`.
+    fn key_of(&mut self, a: &Arg<'a>, item: Ty) -> Option<Expr> {
+        let of = match self.arg_type(a) {
+            Ty::Stored(function) => *function,
+            of => of.strip().clone(),
+        };
+        let Ty::Fn(_, key) = of else { return None };
+        let key = self.held_result(a, &[item.clone()], &key);
         Some(self.arg(a, Some(&Ty::Fn(vec![item], bx(key)))))
     }
 
@@ -550,10 +562,14 @@ impl<'a> Lowerer<'a> {
                         std(of, vec![v, f], Ty::Unit)
                     }
                     _ => {
-                        let Ty::Fn(_, k) = self.arg_type(&a(0)) else { return self.no_std(name, span) };
-                        let f = self.arg(&a(0), Some(&Ty::Fn(vec![t.by_ref()], k)));
-                        let of = if name == "sort_by" { "vector.sort_by" } else { "vector.par_sort_by" };
-                        std(of, vec![v, f], Ty::Unit)
+                        let Some((f, is_lent)) = self.key_of_moved(&a(0), &t) else { return self.no_std(name, span) };
+                        let name = match (name, is_lent) {
+                            ("sort_by", false) => "vector.sort_by",
+                            ("sort_by", true) => "vector.sort_by_lent",
+                            (_, false) => "vector.par_sort_by",
+                            _ => "vector.par_sort_by_lent",
+                        };
+                        std(name, vec![v, f], Ty::Unit)
                     }
                 };
             }
@@ -747,20 +763,31 @@ impl<'a> Lowerer<'a> {
                     _ => std("items.partition", vec![items, f], Ty::Tuple(vec![vector(elem); 2])),
                 }
             }
+            "max_by" | "min_by" if copy => {
+                let Some(f) = self.key_of(&a(0), looked_at) else { return self.no_std(name, span) };
+                let name = if name == "max_by" { "items.max_by_copied" } else { "items.min_by_copied" };
+                std(name, vec![items, f], option(elem))
+            }
             "max_by" | "min_by" => {
-                let Some(f) = self.key_of(&a(0), looked_at, copy) else { return self.no_std(name, span) };
-                let name = match (name, copy) {
-                    ("max_by", true) => "items.max_by_copied",
+                let Some((f, is_lent)) = self.key_of_moved(&a(0), &elem) else { return self.no_std(name, span) };
+                let name = match (name, is_lent) {
                     ("max_by", false) => "items.max_by",
-                    (_, true) => "items.min_by_copied",
-                    _ => "items.min_by",
+                    ("max_by", true) => "items.max_by_lent",
+                    (_, false) => "items.min_by",
+                    _ => "items.min_by_lent",
                 };
                 std(name, vec![items, f], option(elem))
             }
             "top_by" => {
                 let n = self.arg_as(&a(0), &usize_);
-                let Some(f) = self.key_of(&a(1), looked_at, copy) else { return self.no_std(name, span) };
-                std(if copy { "items.top_by_copied" } else { "items.top_by" }, vec![items, n, f], vector(elem))
+
+                if copy {
+                    let Some(f) = self.key_of(&a(1), looked_at) else { return self.no_std(name, span) };
+                    return std("items.top_by_copied", vec![items, n, f], vector(elem));
+                }
+
+                let Some((f, is_lent)) = self.key_of_moved(&a(1), &elem) else { return self.no_std(name, span) };
+                std(if is_lent { "items.top_by_lent" } else { "items.top_by" }, vec![items, n, f], vector(elem))
             }
             "max_with" | "min_with" => {
                 let f = self.arg(&a(0), Some(&Ty::Fn(vec![looked_at; 2], bx(Ty::Int("i32")))));

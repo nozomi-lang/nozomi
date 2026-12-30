@@ -1,0 +1,47 @@
+// The key of an item can be a borrow of it, also where the items move.
+
+struct Order
+  item: String
+  amount: u32
+
+impl Order
+  let name &self : &String = &self.item
+
+struct Shown
+  key: &Order -> &String
+
+let trimmed (from: usize) : &String -> &String = move fun text -> if text.len > from then text.trim else text
+
+let orders () =
+  let all = [("tea", 2u32), ("milk", 5), ("jam", 1), ("milk", 1)]
+  all.map fun (item, amount) -> Order { item: item.clone, amount }
+
+let texts () = [" the", "cat ", "a dog"]
+
+let main () =
+  let shown = Shown { key: fun order -> &order.item }
+  let mut some = orders
+  some.sort_by fun order -> &order.item
+  print "#{some.map .amount:?}"
+  some.par_sort_by fun order -> (&order.item, order.amount)
+  print "#{some.map .amount:?}"
+  some = orders
+  some.sort_by shown.key
+  print "#{some.map .amount:?}"
+  some = orders
+  some.sort_by Order.name
+  print "#{some.map .amount:?}"
+
+  print "#{orders.max_by (fun order -> &order.item) |> .map .amount:?}"
+  print "#{orders.min_by (move fun order -> &order.item) |> .map .amount:?}"
+  print "#{orders.top_by 3 .name |> .map .amount:?}"
+
+  let mut words = texts
+  words.sort_by .trim
+  print "#{words:?}"
+  words.sort_by (trimmed 1)
+  print "#{words:?} #{texts.max_by (trimmed 4):?} #{texts.top_by 2 .trim:?}"
+
+  let mut pairs = some.map (fun order -> (order, order.amount))
+  pairs.sort_by fun pair -> &pair.0.item
+  print "#{pairs.map .1:?}"

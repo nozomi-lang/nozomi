@@ -259,7 +259,7 @@ impl<'a> Places<'a> {
             "string.write" | "vector.append" | "vector.insert" | "vector.grow" => {
                 "it gets more memory when there is no room left"
             }
-            "vector.sort" | "vector.sort_by" | "vector.sort_with" | "vector.sort_numbers" => {
+            "vector.sort" | "vector.sort_by" | "vector.sort_by_lent" | "vector.sort_with" | "vector.sort_numbers" => {
                 "a long list needs memory while it is sorted"
             }
             _ if is_on_all_cores(name) => "a long list needs memory for a second one while it is sorted",
@@ -342,6 +342,7 @@ fn makes_new(name: &str) -> bool {
         "partition",
         "partition_copied",
         "top_by",
+        "top_by_lent",
         "top_by_copied",
         "top_values",
         "slice",

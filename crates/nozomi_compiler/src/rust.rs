@@ -508,7 +508,7 @@ impl<'a> Printer<'a> {
             String::new()
         };
 
-        let has_par_sort = self.out.contains("nz::vector_par_sort");
+        let has_par_sort = ["nz::vector_par_sort", "nz::par_keyed"].iter().any(|f| self.out.contains(f));
         let has_threads = has_par_sort || self.out.contains("nz::par_");
         let starts_tasks = ["nz::run(", "nz::run_beside_tokio(", "nz::Fut<"];
         let has_tasks = !self.async_calls.is_empty() || starts_tasks.iter().any(|name| self.out.contains(name));
@@ -3493,6 +3493,31 @@ impl{args} nz::Show for {name}{args} {{
                 self.for_items(&xs[2]);
                 put!(self, ")");
             }
+            "vector.sort_by_lent" | "vector.par_sort_by_lent" => {
+                let par = if n == "vector.sort_by_lent" { "" } else { "par_" };
+                put!(self, "{{ let nz_items = ");
+                self.expr(&xs[0]);
+                put!(self, "; let nz_places = nz::{par}places_in_order(");
+                self.keyed(par, &xs[1]);
+                put!(self, "); nz::vector_put(nz_items, nz_places) }}");
+            }
+            "items.max_by_lent" | "items.min_by_lent" | "items.top_by_lent" => {
+                put!(self, "{{ let mut nz_items = nz::items_kept(");
+                self.expr(&xs[0]);
+                put!(self, "); ");
+
+                if n == "items.top_by_lent" {
+                    put!(self, "let nz_places = nz::places_of_top(");
+                    self.keyed("", &xs[2]);
+                    put!(self, ", ");
+                    self.expr(&xs[1]);
+                    put!(self, "); nz::items_at(nz_items, nz_places) }}");
+                } else {
+                    put!(self, "let nz_place = nz::place_of_{}(", if n == "items.max_by_lent" { "max" } else { "min" });
+                    self.keyed("", &xs[1]);
+                    put!(self, "); nz_place.map(|at| nz_items.swap_remove(at)) }}");
+                }
+            }
             "vector.sort_by" | "vector.par_sort_by" => {
                 let is_cheap = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_simple(body, ""));
                 put!(self, "nz::{}(", n.replace('.', "_"));
@@ -3730,6 +3755,13 @@ impl{args} nz::Show for {name}{args} {{
         put!(self, "{}", if is_whole { "nz::whole(" } else { "" });
         self.expr(x);
         put!(self, "{}", if is_whole { ")" } else { "" });
+    }
+
+    /// The keys of `nz_items`, which can borrow from them.
+    fn keyed(&mut self, par: &str, key: &Expr) {
+        put!(self, "nz::{par}keyed{}(&nz_items, ", if takes_wide(key) { "_lent" } else { "" });
+        self.expr(key);
+        put!(self, ")");
     }
 
     /// A function for the ones of Rust that give it a `&T`, where a borrow here is another type.

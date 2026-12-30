@@ -1579,6 +1579,43 @@ pub fn vector_sort_by<T, K: Ord>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_c
         v.swap(i, from as usize);
     }
 }
+/// The key of each item, and its place. The keys can borrow from the items, which stay until the
+/// new places are known.
+pub fn keyed<'a, T, K>(items: &'a [T], mut key: impl FnMut(&'a T) -> K) -> Vec<(K, usize)> {
+    items.iter().enumerate().map(|(i, item)| (key(item), i)).collect()
+}
+pub fn keyed_lent<'a, T, K>(items: &'a [T], mut key: impl FnMut(<&'a T as Lend>::To) -> K) -> Vec<(K, usize)> where &'a T: Lend {
+    keyed(items, |item| key(lend(item)))
+}
+pub fn places_in_order<K: Ord>(mut keys: Vec<(K, usize)>) -> Vec<usize> {
+    keys.sort_by(|a, b| a.0.cmp(&b.0));
+    keys.into_iter().map(|key| key.1).collect()
+}
+pub fn place_of_max<K: Ord>(keys: Vec<(K, usize)>) -> Option<usize> { place_of_best(keys, Ordering::Greater) }
+pub fn place_of_min<K: Ord>(keys: Vec<(K, usize)>) -> Option<usize> { place_of_best(keys, Ordering::Less) }
+fn place_of_best<K: Ord>(keys: Vec<(K, usize)>, better: Ordering) -> Option<usize> {
+    keys.into_iter().reduce(|best, new| if new.0.cmp(&best.0) == better { new } else { best }).map(|best| best.1)
+}
+pub fn places_of_top<K: Ord>(keys: Vec<(K, usize)>, count: usize) -> Vec<usize> {
+    best_of(keys.into_iter(), count).into_iter().map(|key| key.1).collect()
+}
+/// Item `places[0]` comes first, and so on.
+pub fn vector_put<T>(v: &mut [T], mut places: Vec<usize>) {
+    for i in 0..places.len() {
+        // Whatever belongs here went to where the earlier swaps say.
+        let mut from = places[i];
+        while from < i { from = places[from] }
+        places[i] = from;
+        v.swap(i, from);
+    }
+}
+/// The items stay here while their keys are compared.
+pub fn items_kept<T>(items: impl Iterator<Item = T>) -> Vec<T> { items.collect() }
+/// Only the items at these places, in this order.
+pub fn items_at<T>(items: Vec<T>, places: Vec<usize>) -> Vector<T> {
+    let mut items: Vec<Option<T>> = items.into_iter().map(Some).collect();
+    places.into_iter().filter_map(|place| items[place].take()).collect()
+}
 pub fn vector_sort_with<T>(v: &mut [T], mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
     let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
     if !sort_in_groups(v, &mut order, has_borrows) {
