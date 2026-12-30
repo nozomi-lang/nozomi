@@ -1,0 +1,21 @@
+use Rust.std.sync.Arc
+
+struct Topic
+  name: String
+
+struct Shelf<T> deriving Eq
+  first: T
+
+/// An `Arc` can be compared only if what is in it can.
+let main () =
+  let mut all: Map<String, Arc<Topic>> = Map.new
+  _ = all.insert "a" (Arc.new (Topic { name: "tea" }))
+
+  if let Some topic = all.get "a" then print topic.name
+
+  let shelf = Shelf { first: Arc.new (Topic { name: "cup" }) }
+  print shelf.first.name
+
+  let mut same: Map<String, Arc<u8>> = Map.new
+  _ = same.insert "a" (Arc.new 1)
+  print "#{same == same.clone}"

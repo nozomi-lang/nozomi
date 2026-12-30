@@ -460,6 +460,8 @@ pub struct RustType {
     pub copy_if: Vec<bool>,
     pub clone_if: Vec<bool>,
     pub debug_if: Vec<bool>,
+    /// The same for `Eq`, `Ord` and `Hash`, by name.
+    pub needs: HashMap<&'static str, Vec<bool>>,
     /// Can it go to another thread (`Send`), and can threads share it (`Sync`)?
     pub send: OnThreads,
     pub sync: OnThreads,

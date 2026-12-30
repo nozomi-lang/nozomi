@@ -154,6 +154,37 @@ impl<'a> Lowerer<'a> {
             t => is_std || own(&t.to_string(), tr),
         }
     }
+
+    /// Has this type `Eq`, `Ord` or `Hash` with these type arguments? A `Cell<T>` that derives
+    /// `Eq` has it only if the `T` does. Rust has a `==` for floats too.
+    pub(super) fn compares(&self, t: &Ty, tr: &str) -> bool {
+        let all = |ts: &[Ty]| ts.iter().all(|t| self.compares(t, tr));
+
+        match t {
+            Ty::Named(n, _) if !self.t.impls.get(n).is_some_and(|all| all.iter().any(|own| own == tr)) => false,
+            Ty::Named(n, args) if is_rust(t) => {
+                let needs = self.crates.types.get(n).and_then(|of| of.needs.get(tr));
+                needs
+                    .is_none_or(|needs| args.iter().zip(needs).all(|(t, is_needed)| !is_needed || self.compares(t, tr)))
+            }
+            Ty::Named(n, args) => match self.t.conditions.get(&(n.clone(), tr.to_string())) {
+                Some(bounds) => args.iter().zip(bounds).all(|(t, bounds)| {
+                    bounds.iter().all(|tr| match tr.as_str() {
+                        "Eq" | "Ord" | "Hash" => self.compares(t, tr),
+                        _ => self.has_trait(t, tr),
+                    })
+                }),
+                None => self.marker(n) || all(args),
+            },
+            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) => self.compares(t, tr),
+            Ty::Map(a, b) => tr == "Eq" && self.compares(a, tr) && self.compares(b, tr),
+            Ty::Result(a, b) => self.compares(a, tr) && self.compares(b, tr),
+            Ty::Tuple(ts) => all(ts),
+            Ty::Float(_) => tr != "Hash",
+            Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Char | Ty::Str | Ty::Param(_) => true,
+            _ => false,
+        }
+    }
 }
 
 pub(super) fn params_in(t: &check::Ty, found: &mut BTreeSet<u32>) {

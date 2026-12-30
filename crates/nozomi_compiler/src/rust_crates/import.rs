@@ -1015,6 +1015,7 @@ impl Importer {
             copy_if: vec![],
             clone_if: vec![],
             debug_if: vec![],
+            needs: HashMap::new(),
             send: OnThreads::default(),
             sync: OnThreads::default(),
             display: false,
@@ -1870,6 +1871,7 @@ impl Importer {
                 copy_if: vec![],
                 clone_if: vec![],
                 debug_if: vec![],
+                needs: HashMap::new(),
                 send: OnThreads::default(),
                 sync: OnThreads::default(),
                 display: false,
@@ -4248,6 +4250,10 @@ impl Importer {
             };
 
             if is_general {
+                if let Some(tr) = ["Eq", "Ord", "Hash"].into_iter().find(|tr| *tr == nozomi) {
+                    ty.needs.entry(tr).or_insert_with(|| parameters_with(imp, short));
+                }
+
                 if !out.iter().any(|o| o == nozomi) {
                     out.push(nozomi.to_string());
                 }

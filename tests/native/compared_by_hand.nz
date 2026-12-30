@@ -1,0 +1,15 @@
+struct Topic
+  name: String
+
+struct Pair<A, B>
+  a: A
+  b: B
+
+impl<A: Eq, B> Eq for Pair<A, B>
+  let eq &self other = self.a == other.a
+
+/// The first can't be compared, but it can be used.
+let main () =
+  let pair = Pair { a: Topic { name: "tea" }, b: 1u8 }
+  let same = Pair { a: "x", b: 1.5 }
+  print "#{pair.a.name} #{pair.b} #{same == Pair { a: "x", b: 2.5 }}"

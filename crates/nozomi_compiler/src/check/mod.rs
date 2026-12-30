@@ -466,6 +466,8 @@ pub struct Typed<'a> {
     pub trait_self: HashMap<String, Ty>,
     /// Type name -> the traits it implements.
     pub impls: HashMap<String, Vec<String>>,
+    /// What an `impl` of a type and a trait asks of each type argument.
+    pub conditions: HashMap<(String, String), Vec<Vec<String>>>,
     /// The name and the bounds of each type parameter.
     pub params: Vec<(String, Vec<String>)>,
     /// The parameters that are the `T.Item` of another one.
@@ -989,6 +991,7 @@ impl<'a> Checker<'a> {
         }
 
         let mut t = Typed { impls: self.impls.clone(), trait_self: self.trait_self.clone(), ..Typed::default() };
+        t.conditions = self.conditions.clone();
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();
         t.set = self.set.clone();

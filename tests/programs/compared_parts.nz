@@ -1,0 +1,27 @@
+struct Topic
+  name: String
+
+struct Cell<T> deriving Eq, Ord, Hash, Clone
+  value: T
+
+struct Tag<T> deriving Eq, Ord, Hash
+  id: u32
+
+enum Tree<T> deriving Eq, Ord, Hash
+  | Leaf T
+  | Two (Vector<Tree<T>>)
+
+/// None of these can be compared here, but they can be used.
+let main () =
+  let c = Cell { value: Topic { name: "tea" } }
+  let f = Cell { value: fun x -> x + 1u32 }
+  let t: Tree<Topic> = .Two [.Leaf (Topic { name: "a" })]
+  let tag: Tag<Topic> = Tag { id: 1 }
+  let mut tags: Map<Tag<Topic>, Cell<Topic>?> = Map.new
+  _ = tags.insert tag (Some c)
+  print "#{(Cell { value: 1u8 }) == Cell { value: 1 }} #{tags.len} #{(f.value) 2}"
+  print "#{Cell { value: 1u8 } < Cell { value: 2 }}"
+
+  match t with
+    | .Two all -> print all.len
+    | .Leaf _ -> ()

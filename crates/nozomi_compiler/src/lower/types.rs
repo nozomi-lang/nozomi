@@ -29,7 +29,7 @@ impl<'a> Lowerer<'a> {
         }
     }
     /// Type arguments used only to distinguish types occupy no space.
-    fn marker(&self, n: &str) -> bool {
+    pub(super) fn marker(&self, n: &str) -> bool {
         self.structs.get(n).is_some_and(|s| s.fields.iter().all(|(_, t)| !mentions(t, &s.generics)))
     }
 

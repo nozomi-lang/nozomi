@@ -178,7 +178,9 @@ impl<'a> Lowerer<'a> {
                 continue;
             };
 
-            let (copy, deriving) = (self.is_copy(&ty), self.deriving(n).to_vec());
+            let copy = self.is_copy(&ty);
+            let mut deriving = self.deriving(n).to_vec();
+            deriving.retain(|tr| !matches!(tr.as_str(), "Eq" | "Ord" | "Hash") || self.compares(&ty, tr));
             let ([drop, clone, eq, cmp, display, default], rust_impls) = glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
@@ -327,8 +329,7 @@ impl<'a> Lowerer<'a> {
             return None;
         }
 
-        // And a Map can be compared only if what is in it can.
-        if tr == "Eq" && n == crate::link::CORE_MAP && !args.iter().all(|t| self.has_eq(t)) {
+        if matches!(tr, "Eq" | "Ord") && !self.compares(ty, tr) {
             return None;
         }
 
@@ -337,18 +338,6 @@ impl<'a> Lowerer<'a> {
         // Without a `self`, nothing else says which type it is.
         let owner = Owner { name: n.clone(), ty: def.receiver.is_none().then(|| ty.clone()) };
         Some(self.instance(def, Some(owner), None, actual, None).0)
-    }
-
-    /// Has the type that Rust gets for this one a `PartialEq`?
-    fn has_eq(&self, t: &Ty) -> bool {
-        match t {
-            Ty::Named(n, _) => self.t.impls.get(n).is_some_and(|all| all.iter().any(|tr| tr == "Eq")),
-            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) => self.has_eq(t),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.has_eq(a) && self.has_eq(b),
-            Ty::Tuple(ts) => ts.iter().all(|t| self.has_eq(t)),
-            Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Str => true,
-            _ => false,
-        }
     }
 
     /// The methods of the types in `std/core/vector.nz` and
