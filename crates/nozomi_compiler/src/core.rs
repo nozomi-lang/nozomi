@@ -903,6 +903,29 @@ macro_rules! each_part {
     };
 }
 
+impl Pat {
+    /// The names that it binds, with their types.
+    pub fn names(&self) -> Vec<(&String, &Ty)> {
+        let mut names = Vec::new();
+        self.add_names(&mut names);
+        names
+    }
+    fn add_names<'a>(&'a self, names: &mut Vec<(&'a String, &'a Ty)>) {
+        match self {
+            Pat::Bind(name, ty, _) => names.push((name, ty)),
+            Pat::As(a, b) => [a, b].into_iter().for_each(|p| p.add_names(names)),
+            Pat::Tuple(_, pats) | Pat::Variant(_, _, pats) => pats.iter().for_each(|p| p.add_names(names)),
+            Pat::Or(pats) => pats[0].add_names(names),
+            Pat::Struct(_, fields) => fields.iter().for_each(|f| f.1.add_names(names)),
+            Pat::Slice { before, rest, after, .. } => {
+                before.iter().chain(rest.as_deref()).chain(after).for_each(|p| p.add_names(names))
+            }
+            Pat::Deref(_, p) | Pat::Rust(_, p) => p.add_names(names),
+            Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
+        }
+    }
+}
+
 impl Expr {
     /// `[2, 3, 5]`, where nothing is left to work out.
     pub fn is_list_of_numbers(&self) -> bool {
@@ -1081,6 +1104,9 @@ pub enum Pat {
     /// The value here is itself a reference (`true`: a mutable one).
     Deref(bool, Box<Pat>),
     As(Box<Pat>, Box<Pat>),
+    /// The first one that fits. All of them bind the same names. An arm of a `match` has none:
+    /// it is split into one for each.
+    Or(Vec<Pat>),
     /// A part of a Rust value, converted from this type first.
     Rust(RustTy, Box<Pat>),
 }

@@ -118,7 +118,7 @@ impl Walk<'_, '_> {
     fn declare_all(&mut self, pat: &Pat) {
         match pat {
             Pat::Bind(name, ty, _) => self.declare(name, ty),
-            Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) => ps.iter().for_each(|p| self.declare_all(p)),
+            Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) | Pat::Or(ps) => ps.iter().for_each(|p| self.declare_all(p)),
             Pat::Struct(_, fields) => fields.iter().for_each(|f| self.declare_all(&f.1)),
             Pat::Slice { before, rest, after, .. } => {
                 before.iter().chain(rest.as_deref()).chain(after).for_each(|p| self.declare_all(p));

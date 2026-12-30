@@ -396,6 +396,8 @@ struct Builder<'a> {
     locals: Vec<Local>,
     keeps_mut_borrow: bool,
     names: HashMap<String, usize>,
+    /// The names of a pattern with alternatives, which all bind the same ones.
+    in_all: HashMap<String, usize>,
     bodies: Vec<Body>,
     nodes: Vec<Node>,
     /// The step before the next one.
@@ -468,6 +470,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
         locals: Vec::new(),
         keeps_mut_borrow: false,
         names: HashMap::new(),
+        in_all: HashMap::new(),
         bodies: Vec::new(),
         nodes: Vec::new(),
         at: 0,
@@ -2451,14 +2454,36 @@ impl Builder<'_> {
                     _ => self.holds(ty).then(|| self.load(place, span)),
                 };
 
-                let local = self.declare(name, ty, span);
-                self.locals[local].is_rust_lent = from_rust;
+                let local = match self.in_all.get(name) {
+                    Some(&local) => local,
+                    None => self.declare(name, ty, span),
+                };
+                self.locals[local].is_rust_lent |= from_rust;
                 self.hold_result(Some(local), held, span);
             }
             Pat::Deref(mutable, p) => self.bind_part(p, place.then(Step::Deref(*mutable)), Some(*mutable), span),
             Pat::As(p, b) => {
                 self.bind_part(p, place.clone(), seen, span);
                 self.bind_part(b, place, seen, span);
+            }
+            Pat::Or(ps) => {
+                for (name, ty) in ps[0].names() {
+                    if !self.in_all.contains_key(name) {
+                        let local = self.declare(name, ty, span);
+                        self.in_all.insert(name.clone(), local);
+                    }
+                }
+
+                let start = self.at;
+                let mut ends = Vec::new();
+
+                for p in ps {
+                    self.at = start;
+                    self.bind_part(p, place.clone(), seen, span);
+                    ends.push(self.at);
+                }
+
+                self.join(&ends);
             }
             Pat::Tuple(_, ps) => {
                 for (i, p) in ps.iter().enumerate() {

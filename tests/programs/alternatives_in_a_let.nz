@@ -1,0 +1,31 @@
+/// `|` with names, in each place that takes a pattern.
+enum Shape deriving Debug
+  | Circle String
+  | Box { name: String, side: u32 }
+  | Line u32 String
+
+let size (s: &Shape) : u32 =
+  let (.Box { side: n, .. } | .Line n _) = s else return 0
+  n
+
+let main () =
+  let mut all = [Shape.Circle "c", .Box { name: "b", side: 3 }, .Line 4 "l"]
+
+  for (.Circle a | .Box { name: a, .. } | .Line _ a) in &mut all
+    a.push '!'
+
+  print (all.map size |> .sum)
+
+  for (.Circle a | .Box { name: a, .. } | .Line _ a) in all
+    print a
+
+  let (1 | 2, word) = (2u32, "two") else return ()
+  print word
+  let Some (0 | 1 | 5..=9) = Some 7u32 else return ()
+  let (.Circle mut last | .Box { name: mut last, .. } | .Line _ mut last) = Shape.Line 1 "z"
+  last.push '?'
+  print last
+  let get = fun (.Circle a | .Box { name: a, .. } | .Line _ a: &Shape) -> a.len
+  print (get &Shape.Box { name: "four", side: 4 })
+  let ([1, n] | [n]) = [1u32, 5] else return ()
+  print n

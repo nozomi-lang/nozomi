@@ -22,7 +22,7 @@ pub fn annotate(path: &str, source: &str, sources: &Sources, open: &[(Open, Stri
         let file_start = o.span.start - at.start;
         let before = |value: usize| header_end(source, at.start, value - file_start);
         edits.extend(match o.place {
-            Place::Name => (!has_type(source, at.end)).then(|| (at.end..at.end, format!(": {ty}"))),
+            Place::Name => name(source, at, ty),
             Place::Parameter => parameter(source, at, ty),
             Place::Label => label(source, at, ty),
             Place::Generics => generics(source, at, &ty, &o.generics),
@@ -77,6 +77,14 @@ pub type Edit = (Range<usize>, String);
 
 fn has_type(source: &str, name_end: usize) -> bool {
     source[name_end..].trim_start().starts_with(':')
+}
+
+/// `let name` becomes `let name: T`, and `let (.One a | .Two a)` gets it behind the parentheses.
+pub fn name(source: &str, at: Range<usize>, ty: &str) -> Option<Edit> {
+    let after = source[at.end..].trim_start_matches(|c: char| c == ')' || c.is_whitespace());
+    let inside = source[at.end..source.len() - after.len()].trim_end();
+    let end = at.end + inside.len();
+    (!has_type(source, end)).then(|| (end..end, format!(": {ty}")))
 }
 
 /// `name` or `&name` becomes `(name: T)`.

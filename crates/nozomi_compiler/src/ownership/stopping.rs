@@ -268,10 +268,7 @@ impl Look<'_, '_> {
     }
 
     fn bind(&mut self, pat: &Pat, value: &Waits) {
-        let mut names = Vec::new();
-        names_in(pat, &mut names);
-
-        for (name, ty) in names {
+        for (name, ty) in pat.names() {
             if self.has_future(ty) {
                 self.now.vars.entry(name.clone()).or_default().add(value);
             }
@@ -305,20 +302,6 @@ fn root(place: &Expr) -> Option<&str> {
             root(x)
         }
         _ => None,
-    }
-}
-
-fn names_in<'a>(pat: &'a Pat, names: &mut Vec<(&'a String, &'a Ty)>) {
-    match pat {
-        Pat::Bind(name, ty, _) => names.push((name, ty)),
-        Pat::Range(a, b, _) | Pat::As(a, b) => [a, b].into_iter().for_each(|p| names_in(p, names)),
-        Pat::Tuple(_, pats) | Pat::Variant(_, _, pats) => pats.iter().for_each(|p| names_in(p, names)),
-        Pat::Struct(_, fields) => fields.iter().for_each(|f| names_in(&f.1, names)),
-        Pat::Slice { before, rest, after, .. } => {
-            before.iter().chain(rest.as_deref()).chain(after).for_each(|p| names_in(p, names))
-        }
-        Pat::Deref(_, p) | Pat::Rust(_, p) => names_in(p, names),
-        Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Str(_) => {}
     }
 }
 

@@ -160,17 +160,48 @@ impl<'a> Lowerer<'a> {
                 let b = self.bind(name, false, ty);
                 Pat::As(bx(i), bx(b))
             }
-            PatKind::Or(alts) => {
-                // Arms with alternatives are split before they get here.
-                if alts.iter().any(binds_names) {
-                    self.unsupported(&p.span, "alternatives that bind names here");
-                }
-
-                self.unsupported(&p.span, "alternatives inside this pattern");
-                Pat::Wild
-            }
+            PatKind::Or(alts) => self.any_of(alts, ty),
         }
     }
+
+    /// Each alternative binds the same names, so they stand for the same variables.
+    fn any_of(&mut self, alts: &[APat], ty: &Ty) -> Pat {
+        let mut names = Vec::new();
+        check::bound_by(&alts[0], &mut names);
+        let mut all = vec![self.pat(&alts[0], ty)];
+        let first = self.vars_of(&names);
+
+        for alt in &alts[1..] {
+            let (mut pat, others) = self.scoped(|l| (l.pat(alt, ty), l.vars_of(&names)));
+
+            for (name, other) in first.iter().zip(others) {
+                let is_mutable = self.cx.vars[&other].mutable;
+
+                if self.cx.vars[name].ty != self.cx.vars[&other].ty {
+                    self.unsupported(&alt.span, "alternatives where a name is a borrow in only one of them");
+                }
+
+                if let (Some(&at), Some(&same)) = (self.bound.get(name), self.bound.get(&other)) {
+                    self.same_names.push((at, same));
+                }
+
+                self.cx.vars.get_mut(name).unwrap().mutable &= is_mutable;
+                rename(&mut pat, &other, name);
+            }
+
+            all.push(pat);
+        }
+
+        Pat::Or(all)
+    }
+    fn vars_of(&self, names: &[String]) -> Vec<String> {
+        let var = |n: &String| match self.lookup(n) {
+            Some(Entry::Var(core)) => Some(core),
+            _ => None,
+        };
+        names.iter().filter_map(var).collect()
+    }
+
     /// A number, a character, a `bool` or a text in a pattern for a `ty`.
     fn literal_pat(&mut self, e: &ast::Expr, ty: &Ty) -> Pat {
         match &e.kind {
@@ -309,18 +340,21 @@ pub(super) fn is_looked_at(written: &ast::Expr, subject: &Expr) -> bool {
     is_there && !matches!(written.kind, ExprKind::Move(_))
 }
 
-pub(super) fn binds_names(p: &APat) -> bool {
-    match &p.kind {
-        PatKind::Bind { .. } | PatKind::As(..) => true,
-        PatKind::Tuple(ps) | PatKind::Or(ps) => ps.iter().any(binds_names),
-        PatKind::Variant { args, record, .. } => {
-            args.iter().any(binds_names) || record.iter().any(|(fs, _)| fs.iter().any(|f| binds_names(&f.1)))
+fn rename(pat: &mut Pat, from: &str, to: &str) {
+    let each = |ps: &mut [Pat]| ps.iter_mut().for_each(|p| rename(p, from, to));
+
+    match pat {
+        Pat::Bind(name, ..) if name == from => *name = to.to_string(),
+        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) | Pat::Or(ps) => each(ps),
+        Pat::Struct(_, fields) => fields.iter_mut().for_each(|f| rename(&mut f.1, from, to)),
+        Pat::Slice { before, rest, after, .. } => {
+            each(before);
+            each(after);
+            rest.iter_mut().for_each(|p| rename(p, from, to));
         }
-        PatKind::Struct { fields, .. } => fields.iter().any(|f| binds_names(&f.1)),
-        PatKind::Slice { before, rest, after } => {
-            rest.as_ref().is_some_and(|r| r.name.is_some()) || before.iter().chain(after).any(binds_names)
-        }
-        PatKind::Wild | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => false,
+        Pat::Deref(_, p) | Pat::Rust(_, p) => rename(p, from, to),
+        Pat::As(a, b) => [a, b].into_iter().for_each(|p| rename(p, from, to)),
+        _ => {}
     }
 }
 

@@ -287,6 +287,8 @@ Field { side: 3.0, name: "north" } 15.0
 - Patterns: `| 0 -> …`, `| 1..=9 -> …`, `| 'a'..='z' | '_' -> …`, `| n when n > 9 -> …`,
   `| "a" | "b" -> …`, `| (x, _) -> …`, `| Some (.Circle r) -> …`, `| _ -> …`. Every case
   must be covered, and an arm that can't match is an error.
+- A `let`, a `for` and a parameter take a pattern too, also with `|` if each side has the
+  same names: `let (.Circle r | .Ring r) = shape else return`.
 - A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
   `..rest` gives a name to [what is left](#the-rest-of-a-vector).
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`

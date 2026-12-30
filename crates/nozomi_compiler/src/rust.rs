@@ -1882,6 +1882,10 @@ impl{args} nz::Show for {name}{args} {{
                 let (parts, says_all) = all_parts(ps.iter().map(|p| self.rust_pat(p)));
                 (self.tuple(ts, &parts), says_all)
             }
+            Pat::Or(ps) => {
+                let (parts, says_all) = all_parts(ps.iter().map(|p| self.rust_pat(p)));
+                (format!("({})", parts.join(" | ")), says_all)
+            }
             Pat::Struct(ty, _) if self.has_box(ty) => rest(),
             Pat::Struct(ty, fs) => {
                 let (parts, says_all) = all_parts(fs.iter().map(|(_, p)| self.rust_pat(p)));
@@ -1909,6 +1913,15 @@ impl{args} nz::Show for {name}{args} {{
             Pat::Str(s) => format!("({r}).as_str() == {s:?}"),
             Pat::Deref(_, p) => self.test(p, &format!("nz::behind({r})")),
             Pat::As(p, _) => self.test(p, r),
+            Pat::Or(ps) => {
+                let tests: Vec<String> = ps.iter().map(|p| self.test(p, r)).collect();
+
+                if tests.iter().any(|t| t == "true") {
+                    return "true".into();
+                }
+
+                format!("({})", tests.join(" || "))
+            }
             Pat::Rust(t, p) => {
                 let v = self.fresh("r");
                 let test = self.test(p, &v);
@@ -1997,6 +2010,29 @@ impl{args} nz::Show for {name}{args} {{
             Pat::As(p, b) => {
                 self.binds(p, held, v);
                 self.binds(b, held, v);
+            }
+            Pat::Or(ps) => {
+                let Some((last, others)) = ps.split_last().filter(|(p, _)| binds_any(p)) else { return };
+                let names: Vec<_> = last.names().into_iter().map(|(n, _)| n).collect();
+                let look = match held {
+                    Held::Own => format!("(&{v})"),
+                    Held::Ref => format!("({v})"),
+                    Held::Mut => format!("(&*{v})"),
+                };
+                let new: String = names.iter().map(|n| format!("mut {n}, ")).collect();
+                let names: String = names.iter().map(|n| format!("{n}, ")).collect();
+                put!(self, "let ({new}) = ");
+
+                for p in others {
+                    let test = self.test(p, &look);
+                    put!(self, "if {test} {{\n");
+                    self.binds(p, held, v);
+                    put!(self, "({names})\n}} else ");
+                }
+
+                put!(self, "{{\n");
+                self.binds(last, held, v);
+                put!(self, "({names})\n}};\n");
             }
             Pat::Tuple(ts, ps) => {
                 let names: Vec<String> = ps.iter().map(|_| self.fresh("b")).collect();
@@ -4233,6 +4269,7 @@ fn always_fits(p: &Pat) -> bool {
         Pat::Wild | Pat::Bind(..) => true,
         Pat::Deref(_, p) | Pat::As(p, _) | Pat::Rust(_, p) => always_fits(p),
         Pat::Tuple(_, ps) => ps.iter().all(always_fits),
+        Pat::Or(ps) => ps.iter().any(always_fits),
         Pat::Struct(_, fs) => fs.iter().all(|f| always_fits(&f.1)),
         _ => false,
     }
@@ -4241,7 +4278,7 @@ fn binds_any(p: &Pat) -> bool {
     match p {
         Pat::Bind(..) | Pat::As(..) => true,
         Pat::Deref(_, p) | Pat::Rust(_, p) => binds_any(p),
-        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) => ps.iter().any(binds_any),
+        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) | Pat::Or(ps) => ps.iter().any(binds_any),
         Pat::Struct(_, fs) => fs.iter().any(|f| binds_any(&f.1)),
         Pat::Slice { before, rest, after, .. } => rest.is_some() || before.iter().chain(after).any(binds_any),
         _ => false,

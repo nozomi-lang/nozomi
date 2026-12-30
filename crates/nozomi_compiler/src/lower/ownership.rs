@@ -310,6 +310,9 @@ impl<'a> Lowerer<'a> {
                 let name = source_name(n).map(String::from);
                 let bound = self.bound.get(n).copied();
                 let is_copied_part = bound.is_some_and(|at| self.copied_parts.contains(&at));
+                let mut without_mut: Vec<usize> = bound.iter().flat_map(|at| self.in_alternatives(*at)).collect();
+                without_mut.retain(|at| !self.mutable.contains_key(at));
+                without_mut.sort();
                 let e = self.error("not-mutable", &place.span, format!("{} can't be changed", shown(n)));
 
                 if is_copied_part {
@@ -334,7 +337,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 e.help = Some(format!("bind it with `let mut {name}`"));
-                e.fix = bound.and_then(|at| Fix::insert(Applies::Machine, at, "mut "));
+                e.fix = Fix::insert_at(Applies::Machine, without_mut, "mut ");
             }
             _ if is_part(place) || is_changed_part(place) => {
                 let e = self.error("not-mutable", &place.span, "a part of a Vector can't be changed here");

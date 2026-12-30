@@ -1,0 +1,3 @@
+9: error[not-mutable]: `a` is a read-only borrow, so it can't be changed
+13: error[not-mutable]: `a` can't be changed
+17: error[not-mutable]: `a` can't be changed

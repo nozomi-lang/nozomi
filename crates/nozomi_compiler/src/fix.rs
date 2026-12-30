@@ -588,6 +588,13 @@ impl Fix {
     pub fn insert(applies: Applies, at: usize, new: impl Into<String>) -> Option<Fix> {
         Fix::replace(applies, at..at, new)
     }
+
+    /// The same text at each of these places, if there are any.
+    pub fn insert_at(applies: Applies, places: Vec<usize>, new: &str) -> Option<Fix> {
+        let edit = |at| Edit { span: at..at, new: new.into(), from: None, after: None };
+        let edits: Vec<Edit> = places.into_iter().map(edit).collect();
+        (!edits.is_empty()).then_some(Fix { applies, edits })
+    }
 }
 
 /// Is there only a name between these, where a struct takes its fields?

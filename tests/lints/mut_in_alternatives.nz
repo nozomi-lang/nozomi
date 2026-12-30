@@ -1,0 +1,18 @@
+// A `mut` in one alternative belongs to the same name in all of them.
+enum Word
+  | Plain String
+  | Loud String
+  | Last String
+
+let nested () =
+  let (.Plain mut a | (.Loud mut a | .Last mut a)) = Word.Plain "x"
+  a.push '!'
+  print a
+
+let unchanged () =
+  let (.Plain mut a | (.Loud mut a | .Last mut a)) = Word.Last "x"
+  print a
+
+let main () =
+  nested
+  unchanged

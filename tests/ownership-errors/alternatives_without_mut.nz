@@ -1,0 +1,22 @@
+// Without a `mut`, nothing in an alternative can change.
+enum Word
+  | Plain String
+  | Loud String
+
+let read_only () =
+  let v = Word.Plain "x"
+  let (.Plain a | .Loud a) = v
+  a.push '!'
+
+let not_mut () =
+  let (.Plain a | .Loud a) = Word.Plain "x"
+  a.push '!'
+
+let in_one_only () =
+  let (.Plain mut a | (.Loud a | .Loud a)) = Word.Plain "x"
+  a.push '!'
+
+let main () =
+  read_only
+  not_mut
+  in_one_only

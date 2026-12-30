@@ -1,0 +1,3 @@
+9: error[borrow-conflict]: `v` is still borrowed, so it can't be changed or moved here
+15: error[borrow-conflict]: `v` is still borrowed, so it can't be changed or moved here
+22: error[use-after-move]: `v` was moved, so it can't be used here

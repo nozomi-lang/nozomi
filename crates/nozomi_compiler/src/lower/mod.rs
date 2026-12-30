@@ -254,6 +254,8 @@ struct Lowerer<'a> {
     /// something changes.
     mutable: HashMap<usize, (Span, String)>,
     changed_names: HashSet<usize>,
+    /// Where a name of a pattern with alternatives is, and where another one of them has it.
+    same_names: Vec<(usize, usize)>,
     guards: guards::Guards<'a>,
     warnings: Vec<CheckError>,
     /// The calls that a function returns the result of.
@@ -386,6 +388,7 @@ fn lower_from<'a>(
         annotated: None,
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
+        same_names: Vec::new(),
         guards: guards::Guards::default(),
         asked_results: HashMap::new(),
         value_of: None,
@@ -618,6 +621,7 @@ impl<'a> Lowerer<'a> {
             self.warnings.clear();
             self.mutable.clear();
             self.changed_names.clear();
+            self.same_names.clear();
             self.guards.start_round();
             self.types.clear();
             self.known_types.clear();

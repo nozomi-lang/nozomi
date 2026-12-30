@@ -919,7 +919,7 @@ fn is_unsigned(ty: &Ty) -> bool {
 fn bind(pat: &Pat, st: &mut State) {
     match pat {
         Pat::Bind(name, ..) => st.rebind(name),
-        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) => ps.iter().for_each(|p| bind(p, st)),
+        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) | Pat::Or(ps) => ps.iter().for_each(|p| bind(p, st)),
         Pat::Struct(_, fields) => fields.iter().for_each(|f| bind(&f.1, st)),
         Pat::Slice { before, rest, after, .. } => {
             before.iter().chain(after).for_each(|p| bind(p, st));

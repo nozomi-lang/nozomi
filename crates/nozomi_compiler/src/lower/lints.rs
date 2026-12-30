@@ -10,8 +10,26 @@ impl<'a> Lowerer<'a> {
         self.mutable.insert(p.span.start, (p.span.clone(), name.to_string()));
     }
 
+    /// Where the name that is bound here is in each alternative of its pattern.
+    pub(super) fn in_alternatives(&self, at: usize) -> HashSet<usize> {
+        let mut all = HashSet::from_iter([at]);
+
+        // The alternatives inside of another one come before it.
+        for (name, other) in self.same_names.iter().rev() {
+            if all.contains(name) {
+                all.insert(*other);
+            }
+        }
+
+        all
+    }
+
     pub(super) fn warnings(&mut self) -> Vec<CheckError> {
         let mut all = std::mem::take(&mut self.warnings);
+
+        for at in std::mem::take(&mut self.changed_names) {
+            self.changed_names.extend(self.in_alternatives(at));
+        }
 
         for (_, (span, name)) in self.mutable.drain().filter(|(at, _)| !self.changed_names.contains(at)) {
             let mut w = CheckError::new("unused-mut", &span, format!("`{name}` never changes"));

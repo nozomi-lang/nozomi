@@ -384,7 +384,8 @@ impl<'a> Hints<'a> {
                 if ty.is_none() && span.start < pat.span.start {
                     let shown = self.type_of(value, &pat.span, names).filter(|ty| !self.names_type(&pat.span, ty));
                     let shown = shown.zip(self.here(&pat.span));
-                    shown.into_iter().for_each(|(ty, at)| self.show((at.end..at.end, format!(": {ty}"))));
+                    let edit = shown.and_then(|(ty, at)| annotate::name(self.text, at, &ty));
+                    edit.into_iter().for_each(|edit| self.show(edit));
                 }
 
                 self.expr(value, names);

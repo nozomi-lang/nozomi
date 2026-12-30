@@ -1,0 +1,27 @@
+// A name stands for what it borrows in each alternative.
+enum Word
+  | Plain String
+  | Loud String
+
+let lent () =
+  let mut v = Word.Plain "x"
+  let (.Plain a | .Loud a) = &v
+  v = Word.Loud "z"
+  print a
+
+let changed () =
+  let mut v = Word.Loud "y"
+  let (.Plain a | .Loud a) = &mut v
+  v = Word.Plain "q"
+  a.push '!'
+
+let taken () =
+  let v = Word.Plain "x"
+  let (.Plain a | .Loud a) = move v
+  print a
+  if let .Plain b = v then print b
+
+let main () =
+  lent
+  changed
+  taken

@@ -129,7 +129,7 @@ fn binds(pat: &Pat, name: &str) -> bool {
 
     match pat {
         Pat::Bind(n, ..) => n == name,
-        Pat::Tuple(_, pats) | Pat::Variant(_, _, pats) => any(pats),
+        Pat::Tuple(_, pats) | Pat::Variant(_, _, pats) | Pat::Or(pats) => any(pats),
         Pat::Struct(_, fields) => fields.iter().any(|(_, p)| binds(p, name)),
         Pat::Slice { before, rest, after, .. } => {
             any(before) || any(after) || rest.as_ref().is_some_and(|p| binds(p, name))
