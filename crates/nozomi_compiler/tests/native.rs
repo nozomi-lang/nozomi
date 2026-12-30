@@ -900,13 +900,20 @@ fn json_values_are_small() {
 /// Copy the files of a folder that differ, so Cargo doesn't rebuild the rest.
 /// What was built there stays there, and what was copied from another branch goes.
 fn copy_folder(from: &Path, to: &Path) {
+    copy_some(from, to, |_| true);
+}
+
+/// The same, but only those things in the folder that are wanted.
+fn copy_some(from: &Path, to: &Path, is_wanted: fn(&Path) -> bool) {
     std::fs::create_dir_all(to).unwrap();
 
     for entry in std::fs::read_dir(to).unwrap() {
         let old = entry.unwrap().path();
         let name = old.file_name().unwrap();
 
-        if from.join(name).exists() || name == "target" || name == "package.lock" {
+        let new = from.join(name);
+
+        if (new.exists() && is_wanted(&new)) || name == "target" || name == "package.lock" {
             continue;
         }
 
@@ -921,7 +928,7 @@ fn copy_folder(from: &Path, to: &Path) {
         let path = entry.unwrap().path();
         let copy = to.join(path.file_name().unwrap());
 
-        if path.is_dir() && path.ends_with("target") {
+        if path.is_dir() && path.ends_with("target") || !is_wanted(&path) {
             continue;
         }
 
@@ -951,16 +958,40 @@ fn a_copy_has_no_programs_of_another_branch() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Programs of one package wait for each other, because its crates could change meanwhile. Most of
+/// those with crates are in the same one, so it is there so many times.
+const COPIES: usize = 6;
+
+/// This program of `target/rust-crates` in the next copy of its package, if that is the large one.
+fn in_a_copy(path: &Path) -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let package = path.ancestors().find(|folder| folder.join("package.toml").exists()).unwrap();
+
+    if !package.ends_with("target/rust-crates") {
+        return path.to_path_buf();
+    }
+
+    let number = NEXT.fetch_add(1, Ordering::Relaxed) % COPIES;
+    let copy = package.with_file_name(format!("rust-crates-{number}"));
+    copy.join(path.strip_prefix(package).unwrap())
+}
+
 /// A package's crates are built in its own `target/`, so this works on a copy
 /// in ours.
 #[test]
 fn programs_can_use_rust_crates() {
-    let copy = root().join("target/rust-crates");
-    copy_folder(&root().join("tests/rust-crates"), &copy);
-    each_program("target/rust-crates", prints_what_it_should);
-    each_program("target/rust-crates", prints_the_same_in_pieces);
-    each_program("target/rust-crates/errors", fails_as_it_should);
-    each_program("target/rust-crates/errors/build", fails_only_in_build);
+    let (programs, copy) = (root().join("tests/rust-crates"), root().join("target/rust-crates"));
+    copy_folder(&programs, &copy);
+
+    for number in 0..COPIES {
+        let is_in_package = |path: &Path| !path.join("package.toml").exists();
+        copy_some(&programs, &root().join(format!("target/rust-crates-{number}")), is_in_package);
+    }
+
+    each_program("target/rust-crates", |path, work| prints_what_it_should(&in_a_copy(path), work));
+    each_program("target/rust-crates", |path, work| prints_the_same_in_pieces(&in_a_copy(path), work));
+    each_program("target/rust-crates/errors", |path, work| fails_as_it_should(&in_a_copy(path), work));
+    each_program("target/rust-crates/errors/build", |path, work| fails_only_in_build(&in_a_copy(path), work));
     each_program("target/rust-crates/dice/errors", fails_as_it_should);
     each_program("target/rust-crates/select/errors", fails_as_it_should);
     each_program("target/rust-crates/same_names/errors", fails_as_it_should);
