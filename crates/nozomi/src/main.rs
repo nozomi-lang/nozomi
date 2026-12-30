@@ -29,6 +29,8 @@
 //! `nozomi eval <expression>` — run an expression, or a few lines, and print what the last
 //! one gives. `-` reads it from the standard input.
 //!
+//! `nozomi repl` — try Nozomi line by line, keeping the lines that worked.
+//!
 //! `nozomi types <file.nz>` — print the file with the type of everything that
 //! has none in it (`nozomi_compiler::annotate`).
 //!
@@ -75,6 +77,7 @@ mod lsp;
 mod packages;
 mod paint;
 mod project;
+mod repl;
 mod report;
 #[cfg(unix)]
 mod stopping;
@@ -112,6 +115,8 @@ nozomi run <file.nz> [args…]    run a program: --check-unsafe, before the
                                 file, stops at a wrong use of memory
 nozomi eval <expression>        print what an expression gives: `-` reads it
                                 from the standard input
+nozomi repl                     try Nozomi line by line, keeping the lines that
+                                worked; Ctrl-D ends it
 nozomi test                     run the tests in this folder: a file, a folder
                                 or a part of a name chooses some of them,
                                 --promote updates `Test.record` in the source,
@@ -181,6 +186,7 @@ const COMMANDS: &[&str] = &[
     "update",
     "run",
     "eval",
+    "repl",
     "test",
     "build",
     "check",
@@ -277,7 +283,11 @@ fn main() -> ExitCode {
     }
 
     let before_dashes = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    let own = if is_run || args.first().is_some_and(|a| a == "eval") { before_dashes.min(2) } else { before_dashes };
+    let own = if is_run || args.first().is_some_and(|a| matches!(a.as_str(), "eval" | "repl")) {
+        before_dashes.min(2)
+    } else {
+        before_dashes
+    };
 
     if args.iter().take(own).any(|a| a == "--help" || a == "-h") || args.first().is_some_and(|a| a == "help") {
         let command = if args.first().is_some_and(|a| a == "help") { args.get(1) } else { args.first() };
@@ -334,7 +344,7 @@ fn main() -> ExitCode {
     }
 
     // Those that need Rust may ask whether to download it.
-    let needs_rust = ["run", "eval", "build", "test", "bench", "asm", "add", "remove", "update"];
+    let needs_rust = ["run", "eval", "repl", "build", "test", "bench", "asm", "add", "remove", "update"];
 
     if args.first().is_some_and(|a| needs_rust.contains(&a.as_str())) && !packages::is_offline() {
         nozomi_compiler::toolchain::ask();
@@ -361,6 +371,10 @@ fn main() -> ExitCode {
 
     if args.first().is_some_and(|a| a == "eval") {
         return eval_command(&args[1..]);
+    }
+
+    if args.first().is_some_and(|a| a == "repl") {
+        return repl::command(&args[1..]);
     }
 
     if args.first().is_some_and(|a| a == "build") {

@@ -32,7 +32,8 @@ impl<'a> Checker<'a> {
                     self.expect(&at, &vt, &value.span);
                 }
 
-                if matches!(pat.kind, PatKind::Wild) && self.is_plain_place(value) {
+                // The `let _ = …` of `nozomi eval` has no pattern span, and is a value to print.
+                if matches!(pat.kind, PatKind::Wild) && !pat.span.is_empty() && self.is_plain_place(value) {
                     let e = self.error("unused-result", span, "this does nothing: `_ =` is for what a call gives");
                     e.help = Some("leave it out, or end the value early with `drop`".into());
                 }

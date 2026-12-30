@@ -10,6 +10,7 @@
 | `nozomi run file.nz` | Checks and runs a program. It compiles only what the interpreter can't run, such as Rust crates, `async`, `par for` and `par_sort` |
 | `nozomi run --check-unsafe file.nz` | Runs a program slowly, and stops at the first wrong use of memory. It needs Miri, and says how to install it |
 | `nozomi eval 'expression'` | Prints what an expression gives, such as `7` for `1 + 2 * 3`. See [below](#one-expression) |
+| `nozomi repl` | Tries Nozomi line by line from the standard input. See [below](#line-by-line) |
 | `nozomi build file.nz` | Makes a native program. When it crashes, it shows the line and the calls that led there, as `run` does. It still exits with code 1 if the reader of its error output has closed the pipe. On a Mac it needs files in `~/Library/Caches/nozomi` for the calls, so another computer shows only the line. [Below](#what-nozomi-keeps) is all that it keeps |
 | `nozomi build --debug file.nz` | Makes a program that is quick to build and slow to run. After a change in a program with hundreds of functions, `rustc` compiles only what changed. [Below](#what-a-debug-build-keeps) is what it keeps for that |
 | `nozomi build --target-cpu=native file.nz` | Makes a program for the processor of this computer, which may not start on another. See [below](#for-which-processor) |
@@ -52,6 +53,29 @@ them from the standard input:
 ```sh
 echo '[3, 1, 2].sorted' | nozomi eval -
 ```
+
+## Line by Line
+
+`nozomi repl` keeps the lines that worked and runs them with each new one. A line that
+gives a value prints it; a `print` runs only when you type its line. A wrong line shows
+its error, and what you typed before stays:
+
+```text
+$ nozomi repl
+> let prices = [3.5, 2.0, 8.25]
+> prices.sum
+13.75
+> let twice (x: f64) = x * 2.0
+> prices.map twice
+[7.0, 4.0, 16.5]
+> pricse
+error[unknown-name]: `pricse` is not defined
+…
+```
+
+The lines from before run again each time, so one that writes a file writes it again. Ctrl-D ends
+it. A line that needs a built program, such as one with `async` or a Rust
+crate, is refused with a message that names `nozomi build`.
 
 ## Without Surprises
 

@@ -74,6 +74,7 @@ fn help_shows_only_one_command() {
         "update",
         "run",
         "eval",
+        "repl",
         "test",
         "build",
         "check",
