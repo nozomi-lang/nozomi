@@ -126,6 +126,16 @@ const STD_METHODS: &[(&str, &str)] = &[
     ("Result", include_str!("../../../std/result.nz")),
 ];
 
+/// The names of the methods in a file of `STD_METHODS`. Reading its lines is much faster than
+/// parsing it, and most programs don't need most of these files.
+fn method_names(text: &str) -> impl Iterator<Item = &str> {
+    let methods = text.lines().filter_map(|line| {
+        let line = line.strip_prefix("  ")?;
+        line.strip_prefix("let ").or_else(|| line.strip_prefix("unsafe let "))
+    });
+    methods.filter_map(|rest| rest.split([' ', '<']).next())
+}
+
 /// What the compiler itself has, written down as a module would be.
 const BUILT_IN: &[(&str, &str)] = &[
     ("Functions", include_str!("../../../std/types/functions.nzi")),
@@ -1998,15 +2008,7 @@ impl Linker {
                 continue;
             }
 
-            let wanted = nozomi_syntax::parser::parse_file(text).0.items.iter().any(|s| match s {
-                Stmt::Impl(i) => i
-                    .items
-                    .iter()
-                    .any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| self.members.contains(&f.name)))),
-                _ => false,
-            });
-
-            if wanted {
+            if method_names(text).any(|name| self.members.contains(name)) {
                 self.loaded_methods.insert(name);
                 self.add(
                     &format!("Nozomi.{name}"),
@@ -3849,6 +3851,19 @@ fn the_library_keeps_its_names() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_names_of_library_methods_are_as_the_parser_sees_them() {
+        for (file, text) in STD_METHODS {
+            let (parsed, errors) = nozomi_syntax::parser::parse_file(text);
+            assert!(errors.is_empty(), "{file}");
+            let impls = parsed.items.iter().filter_map(|s| if let Stmt::Impl(i) = s { Some(&i.items) } else { None });
+            let fns = impls.flatten().filter_map(|s| if let Stmt::Fns { fns, .. } = s { Some(fns) } else { None });
+            let names: Vec<&str> = fns.flatten().map(|f| f.name.as_str()).collect();
+            assert!(!names.is_empty(), "{file}");
+            assert_eq!(method_names(text).collect::<Vec<_>>(), names, "{file}");
+        }
+    }
 
     #[test]
     fn a_place_has_the_line_and_column_of_its_file() {
