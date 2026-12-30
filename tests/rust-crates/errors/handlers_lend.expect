@@ -1,0 +1,20 @@
+25: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+26: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+30: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+31: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+32: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+37: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+38: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+38: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+46: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+47: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+47: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+47: error[borrow-conflict]: `f` changes `n`, and a future that it gave can still do that
+52: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+53: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+54: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+59: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+60: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+66: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+67: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
+68: error[borrow-conflict]: `f` is still borrowed, so it can't be changed or moved here

@@ -1,0 +1,76 @@
+// A `fun` in what Rust runs on its own threads can lend what it captures to an `async` function
+// only through a future that is kept, which Rust doesn't take there. It has to say so before
+// `rustc` does.
+
+use Rust.desk.{Desk, Last, pause}
+
+let async count (total: &mut u32) =
+  let old = total
+  await pause 1
+  total = old + 1
+
+let async long (text: &String) : usize =
+  await pause 1
+  text.len
+
+/// Lent for the call alone.
+let async direct (name: Last<String>) : String =
+  let mut n = 0u32
+  await count &mut n
+  await count &mut n
+  "#{n} #{await long name.0}"
+
+let async look (name: Last<String>) : String =
+  let text = name.0.upper
+  let f = fun () -> long text
+  "#{await f ()}"
+
+let async twice (name: Last<String>) : String =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  await f ()
+  await f ()
+  "#{n}"
+
+let async first (name: Last<String>) : String =
+  let text = name.0.upper
+  let f = fun () -> long text
+  "#{await race (f ()) (f ())}"
+
+let async first_direct (name: Last<String>) : String =
+  let text = name.0.upper
+  "#{await race (long text) (long text)}"
+
+let async both_change (name: Last<String>) : String =
+  let mut n = 0u32
+  let f = fun () -> count &mut n
+  _ = await race (f ()) (f ())
+  "#{n}"
+
+let async changed (name: Last<String>) : String =
+  let mut text = name.0.upper
+  let f = fun () -> long text
+  let a = f ()
+  text.push_str "b"
+  "#{await a}"
+
+let async gone (name: Last<String>) : String =
+  let work =
+    let text = name.0.upper
+    let f = fun () -> long text
+    f ()
+  "#{await work}"
+
+let async owned (name: Last<String>) : String =
+  let text = name.0.upper
+  let f = move fun () -> long text
+  let a = f ()
+  drop f
+  "#{await a}"
+
+let async main () =
+  let desk = Desk.new |> .on "/direct" direct |> .on "/look" look |> .on "/twice" twice
+  let desk = desk |> .on "/first" first |> .on "/first_direct" first_direct
+  let desk = desk |> .on "/both_change" both_change |> .on "/changed" changed |> .on "/gone" gone
+  let desk = desk |> .on "/owned" owned |> .with_state ()
+  print (await desk.ask "/direct/mint")
