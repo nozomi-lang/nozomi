@@ -2290,6 +2290,22 @@ fn the_first_day_has_help_for_each_mistake() {
     assert_eq!(imports[1], "write `use Nozomi.Deque` for the one in the library");
 }
 
+/// It needs no other type, or it would have one.
+#[test]
+fn a_number_without_a_type_becomes_an_i64() {
+    let program = |n: &str| {
+        format!(
+            "let main () =\n  let x = {n}\n  print x\n  print \"#{{x}} #{{x - 10}}\"\n  if x > 3 then print (x * 2)\n"
+        )
+    };
+
+    let path = file("number", &program("5"));
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("+   let x = 5i64") && err.ends_with("1 error\n"), "{err}");
+    assert_eq!(fixed("number", &program("5")), program("5i64"));
+    assert_eq!(fixed("number", &program("10_000_000_000_000_000_000")), program("10_000_000_000_000_000_000u64"));
+}
+
 #[test]
 fn a_name_in_braces_gets_a_hash() {
     let path = file("braces", "let main () =\n  let name = \"Ada\"\n  print \"hello {name}\"\n");

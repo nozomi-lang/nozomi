@@ -98,6 +98,7 @@ use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
 use report::{build_failed, print_diagnostic};
 use std::collections::BTreeSet;
+use std::io::IsTerminal;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -917,6 +918,9 @@ fn compiler_command(args: &[String]) -> ExitCode {
     run(path, &source, rest)
 }
 
+/// What `eval` and `repl` say where a program would have an error.
+const I64_HERE: &str = "a whole number without a type is an `i64` here: a program needs it written, as in `5i64`";
+
 /// `eval`: print what an expression gives. It is a program of its own, checked once to know
 /// how its value is printed.
 fn eval_command(args: &[String]) -> ExitCode {
@@ -942,7 +946,16 @@ fn eval_command(args: &[String]) -> ExitCode {
     };
 
     match checked {
-        Ok(printed_as) => run(&format!("{EVAL}{printed_as}"), &source, &[]),
+        Ok((printed_as, took_i64)) => {
+            let code = run(&format!("{EVAL}{printed_as}"), &source, &[]);
+
+            // Only for a person: a script takes what it printed.
+            if took_i64 && std::io::stdout().is_terminal() && std::io::stderr().is_terminal() {
+                eprintln!("{I64_HERE}");
+            }
+
+            code
+        }
         Err(errors) => build_failed(BuildError::Program(errors, linked.sources)),
     }
 }

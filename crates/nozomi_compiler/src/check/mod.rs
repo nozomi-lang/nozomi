@@ -662,6 +662,8 @@ pub struct Checker<'a> {
     /// The `','` in `text.split ','`, by its `text.split`.
     written_chars: HashMap<Span, (Span, char)>,
     is_eval: bool,
+    /// Is a whole number an `i64` only because nothing says its type?
+    took_i64: bool,
     is_parallel: bool,
     is_async: bool,
     awaits_at_top: bool,
@@ -696,8 +698,9 @@ pub fn check_file_facts(file: &File) -> (Vec<CheckError>, Facts) {
     (errors, facts)
 }
 
-/// What comes after `link::EVAL` to print the value of this expression, once it has no error.
-pub fn printed_as(file: &File) -> Result<&'static str, Vec<CheckError>> {
+/// What comes after `link::EVAL` to print the value of this expression, once it has no error, and
+/// whether a whole number is an `i64` because nothing says its type.
+pub fn printed_as(file: &File) -> Result<(&'static str, bool), Vec<CheckError>> {
     let mut c = Checker::new();
     c.check(file);
 
@@ -710,11 +713,12 @@ pub fn printed_as(file: &File) -> Result<&'static str, Vec<CheckError>> {
     let typed = c.typed();
     let value = main.and_then(crate::link::last_value).map(|value| &typed.exprs[&(value as *const _)]);
 
-    Ok(match value.filter(|t| **t != unit()) {
+    let shown = match value.filter(|t| **t != unit()) {
         Some(t) if c.implements(t, "Display") == Some(true) => ":",
         Some(_) => ":?",
         None => "",
-    })
+    };
+    Ok((shown, c.took_i64))
 }
 
 /// Check a whole file and keep every type, for the backends.
@@ -910,6 +914,7 @@ impl<'a> Checker<'a> {
             called: HashSet::new(),
             written_chars: HashMap::new(),
             is_eval: false,
+            took_i64: false,
             is_parallel: false,
             is_async: false,
             is_scope: false,
@@ -1341,7 +1346,8 @@ impl<'a> Checker<'a> {
             }
         }
 
-        // Numbers with no type, reported once each.
+        // Numbers with no type, reported once each. Another error may be why nothing says it.
+        let applies = if self.errors.is_empty() { Applies::Machine } else { Applies::Maybe };
         let mut seen = HashSet::new();
 
         for v in 0..self.vars.len() {
@@ -1361,11 +1367,13 @@ impl<'a> Checker<'a> {
                 let bound = self.untyped.iter().filter(|(_, t)| self.resolve(t) == Ty::Var(v as u32));
                 let span = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned().unwrap_or(span);
                 let literal = literals.iter().find(|(_, _, t)| self.resolve(t) == Ty::Var(v as u32));
+                // A smaller type could overflow, and `nozomi fix` writes this one.
+                let usual = |n: Whole| if i64::try_from(n).is_ok() { "i64" } else { type_for(n) };
                 let help = match literal {
-                    Some((_, n, _)) => format!("write its type after the digits, as in `{n}{}`", type_for(*n)),
+                    Some((_, n, _)) => format!("write its type after the digits, as in `{n}{}`", usual(*n)),
                     None => "write the type of a name or parameter that it flows into, as in `let n: u32 = …`".into(),
                 };
-                let fix = literal.and_then(|(at, n, _)| Fix::insert(Applies::Maybe, at.end, type_for(*n)));
+                let fix = literal.and_then(|(at, n, _)| Fix::insert(applies, at.end, usual(*n)));
                 let e = self.error("annotation-needed", &span, "the type of this number isn't known");
                 e.fix = fix;
                 e.label = Some("integers have no default type".into());

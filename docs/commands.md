@@ -47,9 +47,9 @@ nozomi eval '"a,b,c".split "," |> .reversed'
 ```
 
 It prints the value as `print` does, or as `#{x:?}` does for a type without `Display`, and
-nothing for `()`. A whole number is an `i64` here if nothing says otherwise. It can also be a
-few lines, with `use` and `let`, and then the last one is printed. `nozomi eval -` reads
-them from the standard input:
+nothing for `()`. A whole number is an `i64` here if nothing says otherwise, which a program
+needs written, as in `5i64`. It can also be a few lines, with `use` and `let`, and then the
+last one is printed. `nozomi eval -` reads them from the standard input:
 
 ```sh
 echo '[3, 1, 2].sorted' | nozomi eval -

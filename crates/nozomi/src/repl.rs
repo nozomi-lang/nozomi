@@ -4,7 +4,7 @@
 //! showing only what the new line printed or gave.
 
 use crate::report::{build_failed, show};
-use crate::{ready, refused, unknown_option, write_out, Ready};
+use crate::{ready, refused, unknown_option, write_out, Ready, I64_HERE};
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::{printed_as, Facts};
@@ -31,6 +31,7 @@ pub fn command(args: &[String]) -> ExitCode {
     // What the kept lines printed when they ran. Only what comes after it is new.
     let mut shown = String::new();
     let mut line = String::new();
+    let mut has_said_i64 = false;
 
     loop {
         if interactive {
@@ -51,27 +52,42 @@ pub fn command(args: &[String]) -> ExitCode {
             continue;
         }
 
-        if let Some((next_shown, new, stored)) = try_line(&kept, &shown, text) {
-            write_out(&new);
-            kept.push(stored);
-            shown = next_shown;
+        if let Some(done) = try_line(&kept, &shown, text) {
+            write_out(&done.new);
+            kept.push(done.line);
+            shown = done.shown;
+
+            if done.took_i64 && interactive && !has_said_i64 {
+                eprintln!("{I64_HERE}");
+                has_said_i64 = true;
+            }
         }
     }
 
     ExitCode::SUCCESS
 }
 
-/// Runs the lines so far with `text`. Gives what the lines printed, what is new to print,
-/// and the line to keep, if the new line worked. It shows the error itself if it didn't.
-fn try_line(kept: &[String], shown: &str, text: &str) -> Option<(String, String, String)> {
+/// A line that worked.
+struct Done {
+    /// What the lines so far printed, and what of it is new.
+    shown: String,
+    new: String,
+    /// The line to keep.
+    line: String,
+    /// Is a whole number in them an `i64` because nothing says its type?
+    took_i64: bool,
+}
+
+/// Runs the lines so far with `text`. It shows the error itself if that didn't work.
+fn try_line(kept: &[String], shown: &str, text: &str) -> Option<Done> {
     let mut lines = kept.to_vec();
     lines.push(text.to_string());
     let source = lines.join("\n");
 
     let linked = link(EVAL, &source);
-    let spec = if linked.errors.is_empty() {
+    let (spec, took_i64) = if linked.errors.is_empty() {
         match printed_as(&linked.file) {
-            Ok(spec) => spec,
+            Ok(found) => found,
             Err(errors) => {
                 let _ = build_failed(BuildError::Program(errors, linked.sources));
                 return None;
@@ -93,12 +109,12 @@ fn try_line(kept: &[String], shown: &str, text: &str) -> Option<(String, String,
 
     // A line that gives a value is kept as a print, so it lends the value rather
     // than moving it, and the diff hides what it printed before.
-    let stored = match spec {
+    let line = match spec {
         "" => text.to_string(),
         ":?" => format!("print \"#{{{text}:?}}\""),
         _ => format!("print \"#{{{text}}}\""),
     };
-    Some((out, new, stored))
+    Some(Done { shown: out, new, line, took_i64 })
 }
 
 /// Runs `source` as `path`, giving its exit code and what it printed if no error stopped it.

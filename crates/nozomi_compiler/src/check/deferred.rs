@@ -359,12 +359,14 @@ impl<'a> Checker<'a> {
         let receiver = |d: &Deferred| if let Deferred::Member { recv, .. } = d { Some(recv.clone()) } else { None };
 
         while let Some(t) = self.deferred.iter().filter_map(receiver).find(|t| self.is_open_number(t)) {
+            self.took_i64 = true;
             self.expect(&con("i64"), &t, &NOWHERE);
             self.solve(false);
         }
 
         for v in 0..self.vars.len() as u32 {
             if self.is_open_number(&Ty::Var(v)) {
+                self.took_i64 = true;
                 self.expect(&con("i64"), &Ty::Var(v), &NOWHERE);
             }
         }
