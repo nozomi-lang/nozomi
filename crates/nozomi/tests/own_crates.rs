@@ -157,7 +157,7 @@ fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
     let tool = team.join("tool");
     assert_eq!(printed(&tool), PRINTED);
     let first = built(&tool);
-    assert!(first.keys().any(|path| path.ends_with("docs/money.json")), "{first:?}");
+    assert!(first.keys().any(|path| path.ends_with("docs/money.docs")), "{first:?}");
     assert_eq!(nozomi(&tool, &["check"]), ok(""));
     assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
     let unchanged = built(&tool);
@@ -193,6 +193,87 @@ fn a_change_in_a_crate_is_seen_and_the_rest_is_kept() {
     write(&tool, "src/main.nz", &main.replace("numbers.next", "numbers.last"));
     write(&team, "Cargo.toml", &TEAM[0].1.replace("1.4.0", "1.5.0"));
     assert_eq!(printed(&tool), "300 EUR 7 1.5.0\n");
+}
+
+/// Nozomi keeps what `rustdoc` says about each crate, and makes it again without a word.
+#[test]
+fn what_is_known_of_the_crates_can_be_damaged_or_old() {
+    let team = team("damaged");
+    let tool = team.join("tool");
+    // Only the crate says that this isn't there.
+    let main = fs::read_to_string(tool.join("src/main.nz")).unwrap();
+    write(&tool, "src/main.nz", &main.replace("store.total.euro", "store.total.eura"));
+    let docs = tool.join("target/nozomi/docs");
+    let (worked, expected) = nozomi(&tool, &["check"]);
+    assert!(!worked && expected.contains("a `Rust.money.Money` has no field or method `eura`"), "{expected}");
+    let file = docs.join("money.docs");
+    let whole = fs::read(&file).unwrap();
+    let other = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut bytes = whole.clone();
+        change(&mut bytes);
+        bytes
+    };
+    let broken = [
+        vec![],
+        other(&|bytes| bytes.truncate(whole.len() / 2)),
+        other(&|bytes| bytes[whole.len() / 2] ^= 1),
+        // One that is whole, but of another crate.
+        fs::read(docs.join("numbers.docs")).unwrap(),
+    ];
+
+    for (n, bytes) in broken.iter().enumerate() {
+        fs::write(&file, bytes).unwrap();
+        assert_eq!(nozomi(&tool, &["check"]), (false, expected.clone()), "case {n}");
+        assert!(fs::read(&file).unwrap() == whole, "case {n}");
+    }
+
+    // An older Nozomi kept the JSON.
+    let old = ["money.json", "money.txt"].map(|name| docs.join(name));
+    old.iter().for_each(|file| fs::write(file, "{}").unwrap());
+    fs::remove_file(&file).unwrap();
+    assert_eq!(nozomi(&tool, &["check"]), (false, expected));
+    assert!(file.exists() && old.iter().all(|file| !file.exists()));
+}
+
+/// For a future that only its crate can name, `rustdoc` has to show what is private: much, and
+/// little of it matters.
+#[test]
+fn what_is_private_is_read_once_and_not_kept() {
+    let team = team("private");
+    let tool = team.join("tool");
+    let later = "mod inside {\n    pub struct Later<T>(pub T);\n    impl<T> std::future::Future for Later<T> {\n        \
+                 type Output = u32;\n        \
+                 fn poll(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context) -> std::task::Poll<u32> {\n            \
+                 std::task::Poll::Ready(7)\n        }\n    }\n}\n\
+                 pub fn later() -> inside::Later<u32> { inside::Later(7) }\n";
+    write(&team, "crates/numbers/src/lib.rs", later);
+    write(&tool, "src/main.nz", "let async main () = print (await Rust.numbers.later)\n");
+    assert_eq!(printed(&tool), "7\n");
+    assert!(!tool.join("target/nozomi/target/private").exists());
+
+    let docs = tool.join("target/nozomi/docs");
+    let kept = files(&docs);
+    assert!(kept.keys().all(|file| file.extension().is_none_or(|end| end != "json")), "{kept:?}");
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    assert!(!tool.join("target/nozomi/target/private").exists());
+}
+
+/// An editor checks a program while someone builds it.
+#[test]
+fn commands_at_the_same_time_learn_about_the_crates() {
+    let tool = team("together").join("tool");
+
+    for _ in 0..3 {
+        let commands = ["check", "run", "check", "check"];
+        let all = std::thread::scope(|threads| {
+            commands.map(|c| threads.spawn(|| nozomi(&tool, &[c]))).map(|one| one.join().unwrap())
+        });
+        assert_eq!(all, [ok(""), ok(PRINTED), ok(""), ok("")]);
+        let docs = tool.join("target/nozomi/docs");
+        assert!(files(&docs).keys().all(|file| !file.to_string_lossy().contains(".new-")));
+        fs::remove_dir_all(docs).unwrap();
+    }
 }
 
 /// The first line of the error, and the help.
@@ -381,7 +462,7 @@ fn what_was_printed_comes_out_when_a_crate_ends_the_program() {
 fn the_crates_are_read_where_they_are_built() {
     let team = team("read-together");
     let tool = team.join("tool");
-    let kept = |name: &str| tool.join("target/nozomi/docs").join(format!("{name}.json")).exists();
+    let kept = |name: &str| tool.join("target/nozomi/docs").join(format!("{name}.docs")).exists();
     // A crate that shows another one, which nothing asks for.
     let add = |path: &str, text: &str| {
         let before = fs::read_to_string(team.join(path)).unwrap();

@@ -1,8 +1,10 @@
 //! `package.toml`, and the runs of Cargo that build a program's Rust crates
 //! and describe them.
 
-use super::aliases::with_aliases;
-use super::private_types::with_private_types;
+use super::aliases::add_aliases;
+use super::docs::Docs;
+use super::private_types::add_private_types;
+use super::rustdoc::Rustdoc;
 use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
@@ -444,12 +446,9 @@ impl Package {
         // Of one in a folder that is only macros, or that another crate shows as its own,
         // there is no such file: then `rustdoc` has to look.
         let can_be_kept = !id.starts_with("path+") || self.written(name).is_some();
-        let [kept, stamp] = self.kept(name);
 
-        if can_be_kept && std::fs::read_to_string(&stamp).is_ok_and(|s| s == self.docs_stamp(name, id)) {
-            if let Ok(text) = std::fs::read_to_string(&kept) {
-                return Ok(text);
-            }
+        if let Some(text) = super::kept::read(&self.kept(name), &self.docs_stamp(name, id)).filter(|_| can_be_kept) {
+            return Ok(text);
         }
 
         if self.guessed.contains(name) {
@@ -594,28 +593,33 @@ impl Package {
         Ok(self.dir.join(target).join("doc"))
     }
 
-    /// The same with everything that is private.
-    fn private_docs(&self, name: &str) -> Option<String> {
-        let folder = self.document_into("target/private", name, &["--document-private-items"]).ok()?;
-        let text = std::fs::read_to_string(folder.join(format!("{}.json", self.own_name(name)))).ok()?;
-        super::docs::slim(&text)
+    /// The same with everything that is private. That is much, and we need little of it once.
+    fn private_docs(&self, name: &str) -> Option<Docs> {
+        let folder = self.document_into("target/private", name, &["--document-private-items"]);
+        let text = std::fs::read_to_string(folder.ok()?.join(format!("{}.json", self.own_name(name))));
+        let _ = std::fs::remove_dir_all(self.dir.join("target/private"));
+        Docs::read(name, Rustdoc::read(name, &text.ok()?)?.write(), &|_| None)
     }
 
     /// What `rustdoc` wrote about a crate, without what nobody reads.
     fn read_docs(&self, name: &str, folder: &Path) -> Result<String, String> {
         let file = folder.join(format!("{}.json", self.own_name(name)));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
-        let text = with_private_types(name, text, &|| self.private_docs(name));
-        let docs = self.dir.join("docs");
-        let _ = std::fs::create_dir_all(&docs);
+        let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
+        add_private_types(&mut docs, &|| self.private_docs(name));
+        let kept = self.kept(name);
+        let folder = self.dir.join("docs");
+        let _ = std::fs::create_dir_all(&folder);
         let id = self.id(name).unwrap_or(name);
-        let text = match self.files.get(id) {
-            Some(file) => with_aliases(name, text, &|| self.rustc_with(name, file), &docs),
-            None => text,
-        };
-        let [kept, stamp] = self.kept(name);
-        let _ = std::fs::write(&kept, &text).and_then(|_| std::fs::write(&stamp, self.docs_stamp(name, id)));
+
+        if let Some(file) = self.files.get(id) {
+            add_aliases(&mut docs, &|| self.rustc_with(name, file), &folder);
+        }
+
+        let text = docs.write();
+        let _ = super::kept::write(&kept, &text, &self.docs_stamp(name, id));
+        // Of an older version of Nozomi.
+        ["json", "txt"].iter().for_each(|end| _ = std::fs::remove_file(kept.with_extension(end)));
         Ok(text)
     }
 
@@ -626,14 +630,15 @@ impl Package {
     fn own_name<'n>(&'n self, name: &'n str) -> &'n str {
         self.id(name).and_then(|id| self.own_names.get(id)).map_or(name, |n| n.as_str())
     }
-    /// The docs that stay, and what they were made of.
-    fn kept(&self, name: &str) -> [PathBuf; 2] {
-        ["json", "txt"].map(|end| self.dir.join("docs").join(format!("{name}.{end}")))
+    /// The docs that stay.
+    fn kept(&self, name: &str) -> PathBuf {
+        self.dir.join("docs").join(format!("{name}.docs"))
     }
+    /// What they are made from.
     fn docs_stamp(&self, name: &str, id: &str) -> String {
         let written = if id.starts_with("path+") { self.written(name).unwrap_or_default() } else { String::new() };
         let version = rust().map(|r| r.version).unwrap_or_default();
-        format!("{version}\n{id}\n{}{written}\n{}", self.stamp, super::docs::SLIM_VERSION)
+        format!("{version}\n{id}\n{}{written}", self.stamp)
     }
 
     /// The `rustc` of the crates, for a file that uses this one.
@@ -811,9 +816,9 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     let rust = rust()?;
     let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
     let dir = cache().join(version);
-    let kept = dir.join(format!("{name}-{}.json", super::docs::SLIM_VERSION));
+    let kept = dir.join(format!("{name}-{}.docs", super::kept::VERSION));
 
-    if let Ok(text) = std::fs::read_to_string(&kept) {
+    if let Some(text) = super::kept::read(&kept, &rust.version) {
         crate::disk::use_now(&dir);
         return Ok(text);
     }
@@ -823,7 +828,7 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
 
-    if let Ok(text) = std::fs::read_to_string(&kept) {
+    if let Some(text) = super::kept::read(&kept, &rust.version) {
         return Ok(text);
     }
 
@@ -867,13 +872,26 @@ pub fn std_docs(name: &str) -> Result<String, String> {
     output(rustdoc.arg(&source).output())?;
     let file = work.join(format!("{name}.json"));
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let text = super::docs::slim(&text).ok_or_else(super::docs::unknown_format)?;
+    let text = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?.write();
     // Another program may be doing the same: the last one wins.
-    let done = std::fs::write(&file, &text).and_then(|_| std::fs::rename(&file, &kept));
+    let done = super::kept::write(&kept, &text, &rust.version);
     done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
+    remove_older(&dir, name);
     let _ = std::fs::remove_dir_all(&work);
     crate::disk::Store::shared().tidy();
     Ok(text)
+}
+
+/// Removes what older versions of Nozomi kept: `core-7.json`.
+fn remove_older(dir: &Path, name: &str) {
+    for file in crate::disk::files_in(dir) {
+        let named = file.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix(name)?.strip_prefix('-'));
+        let version = named.and_then(|n| n.strip_suffix(".json").or(n.strip_suffix(".docs"))?.parse::<u32>().ok());
+
+        if version.is_some_and(|version| version < super::kept::VERSION) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
 }
 
 /// Where this computer keeps what programs can make again.

@@ -1,18 +1,20 @@
 //! Rust crates, for `use Rust.regex.Regex`.
 //!
-//! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc`
-//! what is in them, `aliases.rs` and `private_types.rs` find what that leaves out, `docs.rs` reads
-//! the answer, and `import.rs` turns what the program uses into Nozomi
-//! declarations without bodies. The checker treats those like any others. `events.rs` lists what a
-//! `select` can wait for. `lower/rust_calls.rs` and `rust/convert.rs` make
-//! calls to them real calls of the crate.
+//! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc` what is in them,
+//! and `aliases.rs` and `private_types.rs` find what that leaves out. `rustdoc.rs` writes what matters
+//! of it, `kept.rs` keeps that, `docs.rs` reads it, and `import.rs` turns what the program uses
+//! into Nozomi declarations without bodies. The checker treats those like any others. `events.rs`
+//! lists what a `select` can wait for. `lower/rust_calls.rs` and `rust/convert.rs` make calls to
+//! them real calls of the crate.
 
 mod aliases;
 mod cargo;
 mod docs;
 mod events;
 mod import;
+mod kept;
 mod private_types;
+mod rustdoc;
 mod same_docs;
 
 pub use cargo::{

@@ -47,7 +47,7 @@ pub(super) fn next_check() {
 /// `Docs::read`, or what it gave for the same text before.
 pub(super) fn docs_of(name: &str, text: String, called: &dyn Fn(&str) -> Option<String>) -> Option<Rc<Docs>> {
     if ALL.with_borrow(|all| all.is_none()) {
-        return Docs::read(name, &text, called).map(Rc::new);
+        return Docs::read(name, text, called).map(Rc::new);
     }
 
     let mut hasher = Quick::default();
@@ -66,7 +66,7 @@ pub(super) fn docs_of(name: &str, text: String, called: &dyn Fn(&str) -> Option<
     }
 
     let asked = RefCell::new(Vec::new());
-    let docs = Rc::new(Docs::read(name, &text, &|name| {
+    let docs = Rc::new(Docs::read(name, text, &|name| {
         let own = called(name);
         asked.borrow_mut().push((name.to_string(), own.clone()));
         own
@@ -83,7 +83,9 @@ pub(super) fn docs_of(name: &str, text: String, called: &dyn Fn(&str) -> Option<
 fn a_text_is_read_again_when_it_or_the_program_changed() {
     let text = |path: &str| {
         let paths = format!(r#"{{"0": {{"crate_id": 1, "path": ["b", "{path}"], "kind": "struct"}}}}"#);
-        format!(r#"{{"root": 0, "format_version": 57, "index": {{}}, "paths": {paths}, "external_crates": {{}}}}"#)
+        let json =
+            format!(r#"{{"root": 0, "format_version": 57, "index": {{}}, "paths": {paths}, "external_crates": {{}}}}"#);
+        super::rustdoc::Rustdoc::read("a", &json).unwrap().write()
     };
     let docs = |text: &str, own: &str| {
         next_check();

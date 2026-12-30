@@ -2,7 +2,8 @@
 //! `toml`, where `Table` is a `Map<String, Value>`. `rustdoc` leaves that out of its JSON, so
 //! `rustc` has to say whether it is there.
 
-use super::docs::{ids, inner, Docs, Id, MAX_DEPTH};
+use super::docs::{ids, inner, Id, MAX_DEPTH};
+use super::rustdoc::Rustdoc;
 use crate::json::{parse, parse_nested, Json};
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -28,7 +29,7 @@ impl Question {
 
 /// The names without parameters for a type of the crate that doesn't have the trait at all,
 /// as far as `rustdoc` knows.
-fn questions(docs: &Docs) -> Vec<Question> {
+fn questions(docs: &Rustdoc) -> Vec<Question> {
     let mut found = Vec::new();
 
     for (alias, of) in docs.aliases() {
@@ -62,14 +63,13 @@ fn written_trait(imp: &Json) -> Option<&str> {
     data.has("trait")?.get("path")?.str()?.rsplit("::").next()
 }
 
-/// `text` is the JSON of the crate `name`, and `rustc` knows where the crate is.
-pub fn with_aliases(name: &str, text: String, rustc: &dyn Fn() -> Command, work: &Path) -> String {
-    let Some(docs) = Docs::read(name, &text, &|_| None) else { return text };
-    let mut open = questions(&docs);
+/// Adds what `rustc` finds, which knows where the crate is.
+pub fn add_aliases(docs: &mut Rustdoc, rustc: &dyn Fn() -> Command, work: &Path) {
+    let mut open = questions(docs);
 
     // A name that `rustc` can't find hides the other mistakes.
     while !open.is_empty() {
-        let Some((wrong, missing)) = mistakes(&open, rustc, work) else { return text };
+        let Some((wrong, missing)) = mistakes(&open, rustc, work) else { return };
         let is_done = wrong.is_empty();
         let out = if is_done { missing } else { wrong };
         let mut line = 0;
@@ -83,11 +83,9 @@ pub fn with_aliases(name: &str, text: String, rustc: &dyn Fn() -> Command, work:
         }
     }
 
-    if open.is_empty() {
-        return text;
+    for question in &open {
+        add(docs, question);
     }
-
-    add(&docs, &open, &text).unwrap_or(text)
 }
 
 /// The lines that `rustc` doesn't understand, and those with a type that doesn't have the trait.
@@ -121,33 +119,17 @@ fn mistakes(open: &[Question], rustc: &dyn Fn() -> Command, work: &Path) -> Opti
     is_known.then_some((wrong, missing))
 }
 
-/// The JSON with an `impl` for each answer, as `rustdoc` writes it, but with nothing in it.
-fn add(docs: &Docs, found: &[Question], text: &str) -> Option<String> {
-    let mut all = parse_nested(text, MAX_DEPTH)?;
-    let index = all.at_mut(&["index"])?;
-    let Json::Object(items) = &*index else { return None };
-    let last = items.iter().filter_map(|(id, _)| id.parse::<i64>().ok()).max()?;
+/// Adds an `impl` for the answer, as `rustdoc` writes it, but with nothing in it.
+fn add(docs: &mut Rustdoc, question: &Question) {
+    let Some(of) = docs.item(question.alias).and_then(|alias| inner(alias).1.get("type")) else { return };
+    let (short, shown) = (question.short, of.to_json_string());
+    let imp = format!(
+        r#"{{"name": null, "attrs": [], "inner": {{"impl": {{
+            "generics": {{"params": [], "where_predicates": []}}, "items": [], "provided_trait_methods": [],
+            "trait": {{"path": "{short}", "args": null}}, "for": {shown}}}}}}}"#
+    );
 
-    for (question, number) in found.iter().zip(last + 1..) {
-        let of = inner(docs.item(question.alias)?).1.get("type")?;
-        let mut shown = String::new();
-        of.write(&mut shown);
-        let short = question.short;
-        let imp = format!(
-            r#"{{"name": null, "attrs": [], "inner": {{"impl": {{
-                "generics": {{"params": [], "where_predicates": []}}, "items": [], "provided_trait_methods": [],
-                "trait": {{"path": "{short}", "args": null}}, "for": {shown}}}}}}}"#
-        );
-        let Json::Object(items) = &mut *index else { return None };
-        items.push((number.to_string(), parse_nested(&imp, MAX_DEPTH)?));
-        let of = index.at_mut(&[&question.of.to_string(), "inner"])?.only_mut()?;
-
-        if let Some(Json::Array(impls)) = of.at_mut(&["impls"]) {
-            impls.push(Json::Int(number));
-        }
+    if let Some(imp) = parse_nested(&imp, MAX_DEPTH) {
+        docs.add_impl(question.of, imp);
     }
-
-    let mut out = String::new();
-    all.write(&mut out);
-    Some(out)
 }
