@@ -21,6 +21,11 @@ let async hold (loud: Loud) (time: u64) : Result<(), Stopped> =
   print "#{loud.name} #{slept.is_ok}"
   slept
 
+let async hold_first (loud: Loud) (first: &Channel<()>) : Result<(), Stopped> =
+  try await hold loud 1
+  first.close
+  Ok ()
+
 let async show (text: &String) (time: u64) =
   _ = await Time.sleep (millis time)
   print text
@@ -39,10 +44,11 @@ await Task.scope fun tasks ->
   print "all started"
 
 // The one that fails ends the others.
+let first: Channel<()> = Channel.new 1
 let ended: Result<(), Stopped> = await Task.scope fun tasks ->
   tasks.spawn (hold (Loud { name: "long" }) 60000)
-  tasks.spawn (hold (Loud { name: "short" }) 1)
-  _ = await Time.sleep (millis 5)
+  tasks.spawn (hold_first (Loud { name: "short" }) first)
+  _ = await first.recv
   Err Stopped.Cancelled
 print "#{ended:?}"
 

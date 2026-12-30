@@ -1,37 +1,12 @@
 //! `Test.record` and `nozomi test --promote`.
 
-use nozomi_compiler::disk::for_test;
-use std::io::Read;
+use nozomi_compiler::disk::{for_test, run_new};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 fn run(program: &Path, args: &[&str], folder: &Path) -> (Option<i32>, String) {
-    let mut child = Command::new(program)
-        .args(args)
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("command timed out after 20s: {} {:?}", program.display(), args);
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let mut out = String::new();
-    let mut err = String::new();
-    let _ = child.stdout.take().unwrap().read_to_string(&mut out);
-    let _ = child.stderr.take().unwrap().read_to_string(&mut err);
-    (status.code(), out + &err)
+    let out = run_new(Command::new(program).args(args).current_dir(folder)).unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 
 fn nozomi(args: &[&str], folder: &Path) -> (Option<i32>, String) {

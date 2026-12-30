@@ -1,6 +1,6 @@
 //! `packages/http` and `examples/links`, against servers on this computer that their tests start.
 
-use nozomi_compiler::disk::{run_within, side_by_side};
+use nozomi_compiler::disk::{run_within, side_by_side, TEST_LIMIT};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -118,7 +118,7 @@ fn next_line(server: &mut Server) -> String {
 
 fn ask(address: &str, path: &str) -> String {
     let mut socket = TcpStream::connect(address).unwrap();
-    socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    socket.set_read_timeout(Some(TEST_LIMIT)).unwrap();
     let request = format!("GET {path} HTTP/1.1\r\nHost: a\r\nCookie: secret\r\nConnection: close\r\n\r\n");
     socket.write_all(request.as_bytes()).unwrap();
     let mut answer = String::new();

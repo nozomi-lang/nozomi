@@ -16,13 +16,25 @@ let async count (loud: &Loud) (time: u64) =
 
 let async in_scope (time: u64) : String =
   let loud = Loud { name: "work of #{time}" }
+  let first: Channel<()> = Channel.new 1
   await Task.scope fun tasks ->
-    tasks.spawn (count loud time)
-    tasks.spawn (async_scope loud time)
+    tasks.spawn (count_first loud time first)
+    tasks.spawn (async_scope loud time first)
   "worked #{time}"
 
-let async async_scope (loud: &Loud) (time: u64) =
-  await Task.scope fun tasks -> tasks.spawn (count loud (time * 30))
+let async count_first (loud: &Loud) (time: u64) (first: &Channel<()>) =
+  await count loud time
+  first.close
+
+/// It counts after the other one, however long that takes.
+let async async_scope (loud: &Loud) (time: u64) (first: &Channel<()>) =
+  await Task.scope fun tasks ->
+    tasks.spawn (count_second loud time first)
+
+let async count_second (loud: &Loud) (time: u64) (first: &Channel<()>) =
+  _ = await Time.sleep (millis time)
+  _ = await first.recv
+  await count loud time
 
 let async take (jobs: &Channel<u32>) : String = match await jobs.recv with
   | Ok job -> "job #{job}"

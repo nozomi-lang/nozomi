@@ -1,7 +1,7 @@
 //! `nozomi check <file.nz>`: exit 0 and no output for a good file, exit 1
 //! and every error for a broken one.
 
-use nozomi_compiler::disk::{for_test, side_by_side};
+use nozomi_compiler::disk::{for_test, side_by_side, TEST_LIMIT};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -591,7 +591,7 @@ fn a_crash_with_closed_stderr_still_exits() {
                 assert_eq!(status.code(), Some(1), "{command:?}");
                 break;
             }
-            if start.elapsed() > Duration::from_secs(5) {
+            if start.elapsed() > TEST_LIMIT {
                 let _ = child.kill();
                 child.wait().unwrap();
                 panic!("{command:?} hung with closed stderr");

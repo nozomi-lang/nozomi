@@ -1,7 +1,7 @@
 //! `nozomi build --crate`: a Nozomi file as a crate that Rust code uses.
 //! `tests/crate-for-rust` has two of those, and a Cargo project that calls them.
 
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, run_new};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -490,39 +490,10 @@ fn it_asks_for_what_it_needs() {
 }
 
 fn run_timed(program: &str, folder: &Path, args: &[&str], env: &[(&str, &str)]) -> (bool, String) {
-    use std::io::Read;
-    use std::process::Stdio;
-    use std::time::{Duration, Instant};
-
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .current_dir(folder)
-        .env_remove("RUSTUP_TOOLCHAIN")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    for (k, v) in env {
-        command.env(k, v);
-    }
-    let mut child = command.spawn().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!("command timed out after 60s: {program} {args:?}");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    let mut out = String::new();
-    let mut err = String::new();
-    let _ = child.stdout.take().unwrap().read_to_string(&mut out);
-    let _ = child.stderr.take().unwrap().read_to_string(&mut err);
-    (status.success(), out + &err)
+    command.args(args).current_dir(folder).env_remove("RUSTUP_TOOLCHAIN").envs(env.iter().copied());
+    let out = run_new(&mut command).unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 
 #[test]

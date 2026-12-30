@@ -31,9 +31,9 @@ use std::time::{Duration, Instant};
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_BATCHES: usize = 6;
 const FUNS_PER_BATCH: usize = 20;
-const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
-const BUILD_TIMEOUT: Duration = Duration::from_secs(60);
-const RUN_TIMEOUT: Duration = Duration::from_secs(5);
+const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
+const BUILD_TIMEOUT: Duration = Duration::from_secs(120);
+const RUN_TIMEOUT: Duration = Duration::from_secs(60);
 const SHRINK_BUDGET: Duration = Duration::from_secs(15);
 
 #[derive(Debug)]

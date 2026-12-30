@@ -260,7 +260,8 @@ let async waiting_has_an_end () =
   let async both (slow: &String) = await visit (.Text (found "fast")) fun fast -> race (get slow) (get fast)
   let first = await visit .Nothing both
   assert shown first == "fast"
-  assert start.elapsed < secs 10
+  // Their servers would wait for a minute.
+  assert start.elapsed < secs 50
 
 #[test]
 let async many_can_wait_at_the_same_time () =
@@ -268,8 +269,8 @@ let async many_can_wait_at_the_same_time () =
   let start = Time.now
   let answers = await visit (.Late (found "late")) fun url -> join_all (count.map fun _ -> get url)
   assert answers.len == 50 && answers.all (fun a -> shown a.clone == "late")
-  // Each one takes 200 ms.
-  assert start.elapsed < secs 5
+  // Each one takes 200 ms, so one after the other they would take 10 s.
+  assert start.elapsed < secs 9
 
 #[test]
 let async there_can_be_no_server () =

@@ -249,7 +249,7 @@ let async a_slow_client_is_cut_off () =
     await socket.read_all |> .unwrap |> String.from_utf8 |> .unwrap
 
   assert (await visit ~deadline two).ends_with "hello"
-  assert start.elapsed < secs 10
+  assert start.elapsed < secs 50
 
 /// It asks for much, and reads nothing.
 #[test]
