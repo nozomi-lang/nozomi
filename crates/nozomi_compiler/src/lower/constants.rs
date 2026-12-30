@@ -29,6 +29,7 @@ impl Lowerer<'_> {
             params: vec![],
             is_async: false,
             ret: x.ty.clone(),
+            writes_borrow: false,
             span: x.span.clone(),
             body: x,
             lending: Lending::default(),

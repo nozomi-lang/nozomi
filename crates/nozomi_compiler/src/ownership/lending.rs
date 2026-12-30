@@ -278,16 +278,19 @@ pub fn is_core(f: &Function, library: &[Span]) -> bool {
     !f.generics.is_empty() || of(&f.ret) || f.params.first().is_some_and(|(_, t)| of(t))
 }
 
+/// The body of such a function reads memory through a pointer, so its types have to say what
+/// its result borrows. `rustc` believes that.
 fn of_core(p: &Program, f: &Function) -> Lending {
     let mut lending = Lending::default();
     let first = f.params.first().map(|(_, t)| t);
 
     if p.holds(&f.ret) {
+        let gives_kept = |of| p.holds(of) && !f.writes_borrow && !has_own_borrow(p, &f.ret, &types_inside(p, of));
         lending.returned = match first {
             // `remove` gives a value back, and `at_mut` lends it.
-            Some(Ty::RefMut(of)) => [(0, p.holds(of) && !has_mut(&f.ret))].into(),
+            Some(Ty::RefMut(of)) => [(0, gives_kept(of) && !has_mut(&f.ret))].into(),
             // `clone` makes a new value, and `get` lends one. `split` lends parts of a text.
-            Some(Ty::Ref(of)) => [(0, p.holds(of) && !matches!(f.ret, Ty::Ref(_) | Ty::Option(_)))].into(),
+            Some(Ty::Ref(of)) => [(0, gives_kept(of) && !matches!(f.ret, Ty::Ref(_) | Ty::Option(_)))].into(),
             // Functions come next.
             _ => holding(p, f).into_iter().filter(|(i, _)| !matches!(f.params[*i].1.strip(), Ty::Fn(..))).collect(),
         };
@@ -312,10 +315,213 @@ fn of_core(p: &Program, f: &Function) -> Lending {
     lending
 }
 
+/// Is there a type in this one with a `&` of its own, as the `item: &T` of a `Seen<T>`? Those in
+/// `kept` have come from the first argument with all that they hold.
+fn has_own_borrow(p: &Program, t: &Ty, kept: &HashSet<Ty>) -> bool {
+    let each = |t: &Ty| has_own_borrow(p, t, kept);
+
+    match t {
+        t if kept.contains(t) => false,
+        Ty::Vector(t) | Ty::Option(t) => each(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => each(a) || each(b),
+        Ty::Tuple(ts) => ts.iter().any(each),
+        Ty::Named(_, args) => args.iter().any(each) || lends_beside(p, t, args, &mut HashSet::new()),
+        _ => false,
+    }
+}
+/// Is there a borrow in this type that isn't in one of the `args`?
+fn lends_beside(p: &Program, t: &Ty, args: &[Ty], seen: &mut HashSet<Ty>) -> bool {
+    let mut each = |t: &Ty| lends_beside(p, t, args, seen);
+
+    match t {
+        t if args.contains(t) => false,
+        Ty::Ref(_) | Ty::RefMut(_) => true,
+        Ty::Vector(t) | Ty::Option(t) => each(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => each(a) || each(b),
+        Ty::Tuple(ts) => ts.iter().any(each),
+        Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| lends_beside(p, &f.ty, args, seen)),
+        _ => false,
+    }
+}
+/// What a `t` has for its type parameters, and all that is in there.
+fn types_inside(p: &Program, t: &Ty) -> HashSet<Ty> {
+    let mut found = HashSet::new();
+    let mut work = arguments(t);
+
+    while let Some(t) = work.pop() {
+        if found.insert(t.clone()) {
+            work.extend(arguments(&t));
+            work.extend(p.fields(&t).iter().map(|f| f.ty.clone()));
+        }
+    }
+
+    found
+}
+fn arguments(t: &Ty) -> Vec<Ty> {
+    match t {
+        Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) => vec![(**t).clone()],
+        Ty::Map(a, b) | Ty::Result(a, b) => vec![(**a).clone(), (**b).clone()],
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.clone(),
+        _ => vec![],
+    }
+}
+
 fn has_mut(t: &Ty) -> bool {
     match t {
         Ty::RefMut(_) => true,
         Ty::Option(t) => has_mut(t),
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::of_core;
+    use crate::core::Ty;
+    use crate::lower::has_borrow;
+    use nozomi_syntax::ast::{FnDef, Receiver, Stmt, Type};
+
+    /// Each shape that a function of the library can have. This one has no pointers, so what
+    /// its functions lend is known from their bodies too.
+    const SHELF: &str = r#"
+struct Label deriving Clone
+  word: &String
+
+struct Seen<T>
+  item: &T
+  at: usize
+
+struct Shelf<K, T>
+  keys: Vector<K>
+  items: Vector<T>
+  last: T?
+
+impl<K, T> Shelf<K, T>
+  let whole &self : &T = &self.items[0]
+  let maybe &self : &T? = self.items.first
+  let pair &self : (usize, &T) = (1, &self.items[0])
+  let both &self : (&K, &T) = (&self.keys[0], &self.items[0])
+  let deep &self : (usize, (&K, &T)?)? = Some (1, Some (&self.keys[0], &self.items[0]))
+  let list &self : Vector<&T> = [&self.items[0]]
+  let seen &self : Seen<T> = Seen { item: &self.items[0], at: 0 }
+  let unwritten &self = Seen { item: &self.items[0], at: 0 }
+  let unwritten_pair &self = (1usize, Seen { item: &self.items[0], at: 0 })
+  let result &self : Result<&T, String> = Ok &self.items[0]
+  let changed &mut self : &T = &self.items[0]
+  let changed_pair &mut self : (usize, &T) = (1, &self.items[0])
+  let changed_maybe &mut self : &T? = self.items.first
+  let lent &mut self : &mut T = &mut self.items[0]
+  let lent_pair &mut self : (usize, &mut T) = (1, &mut self.items[0])
+  let taken &mut self : T? = self.items.pop
+  let taken_pair &mut self : (usize, T?) = (1, self.items.pop)
+  let taken_last &mut self = self.last.take
+  let taken_key &mut self : K? = self.keys.pop
+  let of_other &self (other: &K) : (&T, usize) = (&self.items[0], self.keys.len)
+"#;
+
+    const NAMES: &str = "whole maybe pair both deep list seen unwritten unwritten_pair result changed changed_pair \
+        changed_maybe lent lent_pair taken taken_pair taken_last taken_key";
+
+    fn main(key: &str, item: &str) -> String {
+        let calls: String = NAMES.split_whitespace().map(|name| format!("  _ = shelf.{name}\n")).collect();
+        format!(
+            r#"
+let main () =
+  let text = "a".upper
+  let key = {key}
+  let mut shelf = Shelf {{ keys: [{key}], items: [{item}], last: None }}
+  _ = shelf.of_other key
+{calls}"#
+        )
+    }
+
+    #[test]
+    fn the_rule_for_the_library_never_misses_a_borrow() {
+        let kept = [
+            ("&text", "&text"),
+            // Is a `&String` in a result a key, or is an item lent?
+            ("&text", "text.clone"),
+            ("(1u32, &text)", "text.clone"),
+            ("[&text]", "[&text]"),
+            // Its `&` came along with it.
+            ("Label { word: &text }", "Label { word: &text }"),
+            ("Label { word: &text }", "text.clone"),
+        ];
+
+        for (key, item) in kept {
+            let source = format!("{SHELF}{}", main(key, item));
+            let translated = crate::build::with_notes("main.nz", &source);
+            let program = translated.unwrap_or_else(|_| panic!("the program is right")).program;
+            let is_own = |t: &Ty| matches!(t.strip(), Ty::Named(n, _) if n == "Shelf");
+            let own = program.fns.iter().filter(|f| f.params.first().is_some_and(|(_, t)| is_own(t)));
+            let mut count = 0;
+
+            for f in own.filter(|f| !f.lending.returned.is_empty()) {
+                let (found, rule) = (&f.lending.returned, of_core(&program, f).returned);
+                let is_known = |&(from, inside): &(usize, bool)| {
+                    rule.contains(&(from, false)) || inside && rule.contains(&(from, true))
+                };
+                assert!(found.iter().all(is_known), "{} for {key}, {item}: {found:?}, not {rule:?}", f.name);
+                // What comes out as it was kept needs only what is inside it.
+                let is_moved = f.name.contains("taken");
+                assert!(!is_moved || !rule.contains(&(0, false)), "{} for {key}, {item}: {rule:?}", f.name);
+                count += 1;
+            }
+
+            assert!(count >= 14, "only {count} functions lend something");
+        }
+    }
+
+    /// `of_core` says that a `&` in a result borrows from the first argument, and `rustc` believes
+    /// it. So this reads each function of the files that have pointers.
+    #[test]
+    fn what_the_library_lends_is_in_its_first_argument() {
+        let mut others = Vec::new();
+        let mut count = 0;
+
+        for (path, text) in crate::link::embedded_std_files() {
+            if !path.ends_with(".nz") || !text.contains("unsafe") {
+                continue;
+            }
+
+            for f in functions(text) {
+                let Some(ret) = f.ret.as_ref().filter(|ret| has_borrow(ret)) else { continue };
+                assert!(matches!(f.receiver, Some(Receiver::Ref | Receiver::RefMut)), "{path}: {}", f.name);
+                let lent = lent_types(ret);
+                let is_lent = |t: &Type| lent_types(t).iter().any(|t| lent.contains(t));
+
+                if f.params.iter().filter_map(|p| p.ty.as_ref()).any(is_lent) {
+                    others.push(f.name);
+                }
+
+                count += 1;
+            }
+        }
+
+        assert!(count >= 17, "only {count} functions");
+        // The parts of a text are never parts of the separator.
+        assert_eq!(others, ["split"], "does the result borrow from an argument after the first?");
+    }
+    fn functions(text: &str) -> Vec<FnDef> {
+        let (file, errors) = nozomi_syntax::parser::parse_file(text);
+        assert!(errors.is_empty());
+        let mut items = file.items;
+        let mut out = Vec::new();
+
+        while let Some(item) = items.pop() {
+            match item {
+                Stmt::Fns { fns, .. } => out.extend(fns),
+                Stmt::Impl(i) => items.extend(i.items),
+                _ => {}
+            }
+        }
+
+        out
+    }
+    /// The first name after each `&`.
+    fn lent_types(t: &Type) -> Vec<String> {
+        let shown = crate::print::ty(t).replace("&mut ", "&");
+        let name = |t: &str| t.chars().take_while(|c| c.is_alphanumeric()).collect();
+        shown.split('&').skip(1).map(name).collect()
     }
 }

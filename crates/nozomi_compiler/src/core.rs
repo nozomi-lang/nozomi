@@ -618,6 +618,8 @@ pub struct Function {
     /// A call gives a future of `ret`.
     pub is_async: bool,
     pub ret: Ty,
+    /// Is a `&` or a `&mut` written in its result? A type parameter can be one too.
+    pub writes_borrow: bool,
     pub body: Expr,
     pub span: Span,
     pub lending: Lending,

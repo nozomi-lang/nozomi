@@ -832,6 +832,7 @@ impl<'a> Lowerer<'a> {
             params,
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
             ret,
+            writes_borrow: def.ret.as_ref().is_some_and(has_borrow),
             body,
             span: def.span.clone(),
             lending: Lending::default(),
