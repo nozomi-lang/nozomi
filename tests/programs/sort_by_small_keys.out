@@ -1,0 +1,12 @@
+0: true true 0
+1: true true 1
+2: true true 2
+3: true true 3
+30: true true 30
+255: true true 255
+256: true true 256
+257: true true 257
+1000: true true 1000
+["least", "less", "none", "one", "most"]
+["a", "bb", "dd", "ccc", ""]
+[("c", 0), ("e", 100), ("b", 100), ("a", 200), ("d", 255)]

@@ -1621,6 +1621,28 @@ pub fn vector_sort_by<T, K: Ord>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_c
         v.swap(i, from as usize);
     }
 }
+/// The same for keys of at most 32 bits. In a short list, each key and the place of its item are one
+/// number: no two of them are equal, so any sort keeps the order of items with equal keys.
+pub fn vector_sort_by_small<T, K: Ord + Into<i64>>(v: &mut [T], mut key: impl FnMut(&T) -> K, is_cheap: bool) {
+    const SHORT: usize = 256;
+    if is_cheap && size_of::<T>() <= 24 || v.len() > SHORT { return vector_sort_by(v, key, is_cheap) }
+
+    let mut room = [0; SHORT];
+    let keys = &mut room[..v.len()];
+
+    for (i, (to, item)) in keys.iter_mut().zip(&*v).enumerate() {
+        *to = key(item).into() * SHORT as i64 + i as i64;
+    }
+
+    keys.sort_unstable();
+
+    for i in 0..keys.len() {
+        let mut from = keys[i] as usize % SHORT;
+        while from < i { from = keys[from] as usize % SHORT }
+        keys[i] = from as i64;
+        v.swap(i, from);
+    }
+}
 /// The key of each item, and its place. The keys can borrow from the items, which stay until the
 /// new places are known.
 pub fn keyed<'a, T, K>(items: &'a [T], mut key: impl FnMut(&'a T) -> K) -> Vec<(K, usize)> {

@@ -3665,7 +3665,9 @@ impl{args} nz::Show for {name}{args} {{
             }
             "vector.sort_by" | "vector.par_sort_by" => {
                 let is_cheap = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_simple(body, ""));
-                put!(self, "nz::{}(", n.replace('.', "_"));
+                let is_small = matches!(&xs[1].kind, Kind::Closure { body, .. } if is_int_of_32(&body.ty));
+                let small = if is_small && n == "vector.sort_by" { "_small" } else { "" };
+                put!(self, "nz::{}{small}(", n.replace('.', "_"));
                 self.to_sort(n, &xs[0]);
                 put!(self, ", ");
                 self.for_items(&xs[1]);
@@ -4038,6 +4040,11 @@ fn called(e: &mut Expr, all: &mut HashSet<String>) {
     }
 
     e.parts(&mut |x| called(x, all));
+}
+
+/// Is it a whole number of at most 32 bits?
+fn is_int_of_32(ty: &Ty) -> bool {
+    matches!(ty, Ty::Int(name) if ["i8", "u8", "i16", "u16", "i32", "u32"].contains(name))
 }
 
 /// The value that a borrow of this place is of: `make x` in `&(make x).name`.
