@@ -71,7 +71,7 @@ impl Prover<'_> {
             Some(path) => {
                 let mut tested = st.clone();
                 self.fit(index, vec![(path.into(), 1)], &mut tested);
-                if self.fits_in(list, index, &tested) {
+                if self.fits_in(list, index, None, &tested) {
                     Index::Untested
                 } else {
                     Index::UnknownIndex
@@ -88,6 +88,6 @@ impl Prover<'_> {
     fn would_fit(&self, index: &Expr, range: Range, list: &Expr, st: &State) -> bool {
         let mut tested = st.clone();
         self.limit(index, range, &mut tested);
-        self.fits_in(list, index, &tested)
+        self.fits_in(list, index, None, &tested)
     }
 }

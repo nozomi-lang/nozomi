@@ -1,6 +1,8 @@
 //! Random functions that count with small numbers: a built program must stop
 //! where the interpreter stops, and print the same. `ranges.rs` leaves out the
 //! overflow and index checks it can prove, and a debug build says when one was needed.
+//! Half of them have functions of their own, which only they call, and a struct: the proofs
+//! know what is given to those, what they give back, and what is in the fields.
 //!
 //! Set `NOZOMI_NUMBERS_SEED` for other functions, `NOZOMI_NUMBERS` for more of
 //! them, and `NOZOMI_NUMBERS_SHOW` to print them.
@@ -21,6 +23,24 @@ const FUNCTIONS: usize = 400;
 const INPUTS: [(i32, i32); 7] = [(0, 0), (3, 7), (60, 1), (100, 5), (127, 128), (200, 90), (255, 254)];
 const TYPES: [(&str, i64, i64); 4] = [("u8", 0, 255), ("i8", -128, 127), ("u16", 0, 65535), ("i16", -32768, 32767)];
 
+/// What a `return` gives here.
+#[derive(Clone, Copy, PartialEq)]
+enum Gives {
+    Number,
+    Option,
+    Pair,
+    Struct,
+}
+
+/// A function that only one other calls.
+#[derive(Clone)]
+struct Helper {
+    name: String,
+    gives: Gives,
+    /// It gets the struct as `&mut` before its two numbers.
+    changes: bool,
+}
+
 /// Writes one function. All of its numbers have the same type.
 struct Writer<'r> {
     rng: &'r mut Rng,
@@ -32,8 +52,12 @@ struct Writer<'r> {
     changing: Vec<String>,
     count: usize,
     in_loop: bool,
-    /// What a `return` gives here: a number, or an Option of one.
-    gives_option: bool,
+    gives: Gives,
+    /// What it can call, and the name of the struct that those share.
+    helpers: Vec<Helper>,
+    shared: String,
+    /// The structs that are here: each has two numbers and a `row`.
+    structs: Vec<String>,
 }
 
 impl Writer<'_> {
@@ -62,6 +86,16 @@ impl Writer<'_> {
         }
     }
     fn number(&mut self, depth: usize) -> String {
+        if depth > 0 && self.rng.below(8) == 0 {
+            return self.of_bits(depth);
+        }
+
+        let last = self.helpers.iter().rfind(|h| h.gives == Gives::Number && !h.changes).cloned();
+
+        if let Some(h) = last.filter(|_| depth > 0 && self.rng.below(5) == 0) {
+            return format!("({})", self.call_of(&h));
+        }
+
         match self.rng.below(if depth == 0 { 4 } else { 9 }) {
             0 => self.literal(),
             1..=3 => self.rng.pick(&self.names).clone(),
@@ -73,6 +107,103 @@ impl Writer<'_> {
             _ => {
                 let (a, b) = (self.number(depth - 1), self.number(depth - 1));
                 format!("({a} {} {b})", self.rng.pick(&["+", "-", "+%", "-%", "*%"]))
+            }
+        }
+    }
+    /// Bits, a shift, or an item of a constant list.
+    fn of_bits(&mut self, depth: usize) -> String {
+        let name = self.rng.pick(&self.names).clone();
+
+        match self.rng.below(6) {
+            0 => format!("({name} && {})", self.rng.below(120)),
+            1 => format!("({name} {} {})", self.rng.pick(&["||", "^"]), self.number(depth - 1)),
+            2 => format!("(({name} && 7) << {})", self.rng.below(6)),
+            3 => format!("(1 << ({} && {}))", name, self.rng.pick(&[3, 7, 15])),
+            4 => format!("({name} {} {})", self.rng.pick(&[">>", "<<%"]), self.rng.below(9)),
+            _ => {
+                // A literal says no type here.
+                let at = match self.rng.below(3) {
+                    0 => name,
+                    1 => format!("({name} % {})", 1 + self.rng.below(14)),
+                    _ => format!("({name}.min {})", self.rng.below(14)),
+                };
+                format!("TABLE_{}[usize.truncate_from {at}]", self.of.0)
+            }
+        }
+    }
+    /// `help3_0 (a % 7) 5`
+    fn call_of(&mut self, h: &Helper) -> String {
+        let (a, b) = (self.known_number(), if self.rng.below(2) == 0 { self.known_number() } else { self.number(0) });
+        let of = self.structs.last().filter(|_| h.changes).map(|s| format!("&mut {s} "));
+        format!("{} {}{a} {b}", h.name, of.unwrap_or_default())
+    }
+    fn new_struct(&mut self) -> String {
+        let items: Vec<String> = (0..2 + self.rng.below(3)).map(|_| self.literal()).collect();
+        let (x, y) = (self.known_number(), self.number(1));
+        format!("{} {{ x: {x}, y: {y}, row: [{}] }}", self.shared, items.join(", "))
+    }
+    fn knows_struct(&mut self, name: String) {
+        for field in ["x", "y"] {
+            self.names.push(format!("{name}.{field}"));
+            self.changing.push(format!("{name}.{field}"));
+        }
+
+        self.structs.push(name);
+    }
+    /// Calls a function of its own, or does something with a struct.
+    fn of_its_own(&mut self, depth: usize) {
+        if self.structs.is_empty() || self.rng.below(3) > 0 {
+            let could = |h: &&Helper| !self.structs.is_empty() || !h.changes;
+            let all: Vec<Helper> = self.helpers.iter().filter(could).cloned().collect();
+
+            if all.is_empty() {
+                return self.change_row();
+            }
+
+            let h = self.rng.pick(&all).clone();
+            let (call, name) = (self.call_of(&h), self.fresh("x"));
+
+            match h.gives {
+                Gives::Number => self.line(&format!("let {name} = {call}")),
+                Gives::Option if depth > 0 && self.rng.below(2) == 0 => {
+                    self.line(&format!("if let Some {name} = {call} then"));
+                    self.block(depth - 1, |w| {
+                        w.names.push(name);
+                        w.statement(0);
+                    });
+                    return;
+                }
+                Gives::Option => {
+                    let other = self.literal();
+                    self.line(&format!("let {name} = {call} |> .unwrap_or {other}"));
+                }
+                Gives::Pair => {
+                    let other = self.fresh("x");
+                    self.line(&format!("let ({name}, {other}) = {call}"));
+                    self.names.push(other);
+                }
+                Gives::Struct => {
+                    self.line(&format!("let mut {name} = {call}"));
+                    return self.knows_struct(name);
+                }
+            }
+
+            return self.names.push(name);
+        }
+
+        let (of, value) = (self.rng.pick(&self.structs).clone(), self.number(0));
+
+        match self.rng.below(5) {
+            0 => self.line(&format!("{of}.row.push {value}")),
+            1 => self.line(&format!("_ = {of}.row.pop")),
+            2 => {
+                let new = self.new_struct();
+                self.line(&format!("{of} = {new}"));
+            }
+            _ => {
+                let (name, at) = (self.fresh("x"), self.rng.below(3));
+                self.line(&format!("let {name} = {of}.row[{at}]"));
+                self.names.push(name);
             }
         }
     }
@@ -118,18 +249,17 @@ impl Writer<'_> {
         }
     }
     fn result(&mut self) -> String {
-        let n = self.number(1);
-
-        if self.gives_option {
-            format!("(Some {n})")
-        } else {
-            n
+        match self.gives {
+            Gives::Number => self.number(1),
+            Gives::Option => format!("(Some {})", self.number(1)),
+            Gives::Pair => format!("({}, {})", self.number(1), self.known_number()),
+            Gives::Struct => format!("({})", self.new_struct()),
         }
     }
 
     /// A block, whose names end with it. `ends` writes its last line.
     fn block(&mut self, depth: usize, ends: impl FnOnce(&mut Self)) {
-        let (names, changing) = (self.names.len(), self.changing.len());
+        let (names, changing, structs) = (self.names.len(), self.changing.len(), self.structs.len());
         self.indent += 1;
 
         for _ in 0..1 + self.rng.below(2) {
@@ -140,6 +270,7 @@ impl Writer<'_> {
         self.indent -= 1;
         self.names.truncate(names);
         self.changing.truncate(changing);
+        self.structs.truncate(structs);
     }
     fn body(&mut self, depth: usize) {
         let outside = std::mem::replace(&mut self.in_loop, true);
@@ -151,13 +282,14 @@ impl Writer<'_> {
     /// it gives an Option.
     fn called_at_once(&mut self, depth: usize, name: &str) {
         let (of, given, k) = (self.of.0, self.number(1), self.fresh("k"));
-        let outside = (std::mem::take(&mut self.in_loop), self.gives_option);
-        self.gives_option = self.rng.below(3) == 0;
-        let result = if self.gives_option { format!("{name}_maybe") } else { format!("{name}: {of}") };
+        let outside = (std::mem::take(&mut self.in_loop), self.gives);
+        self.gives = if self.rng.below(3) == 0 { Gives::Option } else { Gives::Number };
+        let gives_option = self.gives == Gives::Option;
+        let result = if gives_option { format!("{name}_maybe") } else { format!("{name}: {of}") };
         self.line(&format!("let {result} = {given} |> fun ({k}: {of}) ->"));
         self.names.push(k);
         self.block(depth, |w| {
-            if w.gives_option {
+            if gives_option {
                 let (got, given) = (w.fresh("n"), w.number(0));
                 w.line(&format!("let {got} = try small_{of} {given}"));
                 w.names.push(got);
@@ -169,12 +301,12 @@ impl Writer<'_> {
         });
         self.names.pop();
 
-        if self.gives_option {
+        if gives_option {
             let other = self.literal();
             self.line(&format!("let {name}: {of} = {name}_maybe.unwrap_or {other}"));
         }
 
-        (self.in_loop, self.gives_option) = outside;
+        (self.in_loop, self.gives) = outside;
     }
 
     /// A `match` whose first guard may change something, though it only runs
@@ -263,6 +395,7 @@ impl Writer<'_> {
             0 if depth > 0 => return self.difference(depth - 1),
             1 if depth > 0 => return self.item(depth - 1),
             2 => return self.change_row(),
+            3 | 4 if !self.helpers.is_empty() => return self.of_its_own(depth),
             _ => {}
         }
 
@@ -337,16 +470,42 @@ impl Writer<'_> {
         }
     }
 
-    fn function(&mut self, name: &str) {
+    /// The start and the end of each function. `head` writes what comes after the names.
+    fn function(&mut self, head: &str, params: [&str; 2]) {
         let of = self.of.0;
-        self.line(&format!("let {name} (a: {of}) (b: {of}) : {of} ="));
-        self.names = vec!["a".into(), "b".into(), "v".into(), "w".into()];
+        self.line(head);
+        self.names = [params[0], params[1], "v", "w"].map(String::from).to_vec();
         self.changing = vec!["v".into(), "w".into()];
         self.indent = 1;
         let start = self.literal();
-        self.line("let mut v = a");
+        self.line(&format!("let mut v = {}", params[0]));
         self.line(&format!("let mut w: {of} = {start}"));
         self.line(&format!("let mut row: Vector<{of}> = [1, 2, 3]"));
+    }
+    fn called(&mut self, name: &str) {
+        let of = self.of.0;
+        let count = self.rng.below(5).saturating_sub(1);
+
+        for i in 0..count {
+            let gives = *self.rng.pick(&[Gives::Number, Gives::Number, Gives::Option, Gives::Pair, Gives::Struct]);
+            let h = Helper { name: format!("{name}_help{i}"), gives, changes: self.rng.below(4) == 0 };
+            self.helper(name, &h);
+            // The next one can call it too.
+            self.helpers.push(h);
+        }
+
+        if count > 0 {
+            self.line(&format!("struct S_{name}\n  x: {of}\n  y: {of}\n  row: Vector<{of}>\n"));
+        }
+
+        self.function(&format!("let {name} (a: {of}) (b: {of}) : {of} ="), ["a", "b"]);
+
+        if count > 0 {
+            let made = self.new_struct();
+            self.line(&format!("let mut s = {made}"));
+            self.knows_struct("s".into());
+        }
+
         self.indent = 0;
         self.block(2, |w| {
             w.called_at_once(1, "last");
@@ -355,6 +514,44 @@ impl Writer<'_> {
             w.line(&value);
             w.names.pop();
         });
+        self.structs.clear();
+        self.text.push('\n');
+    }
+    /// What only `name` calls. Some call themselves.
+    fn helper(&mut self, name: &str, h: &Helper) {
+        let of = self.of.0;
+        self.shared = format!("S_{name}");
+        let result = match h.gives {
+            Gives::Number => of.to_string(),
+            Gives::Option => format!("{of}?"),
+            Gives::Pair => format!("({of}, {of})"),
+            Gives::Struct => self.shared.clone(),
+        };
+        let given = if h.changes { format!("(s: &mut {}) ", self.shared) } else { String::new() };
+        let outside = std::mem::replace(&mut self.gives, h.gives);
+        self.function(&format!("let {} {given}(p: {of}) (q: {of}) : {result} =", h.name), ["p", "q"]);
+
+        if h.changes {
+            self.knows_struct("s".into());
+        } else if self.rng.below(3) == 0 {
+            let (end, less, q) = (self.result(), 1 + self.rng.below(3), self.number(1));
+            let most = 5 + self.rng.below(9);
+            self.line(&format!("return {end} if p < {less} || p > {most}"));
+            let test = self.test(1);
+            // A built program has no line for a call that is the last thing of its function.
+            self.line(&format!(
+                "if {test} then\n    let again = {} (p - {less}) {q}\n    v = w\n    return again",
+                h.name
+            ));
+        }
+
+        self.indent = 0;
+        self.block(1, |w| {
+            let result = w.result();
+            w.line(&result);
+        });
+        self.structs.clear();
+        self.gives = outside;
         self.text.push('\n');
     }
 }
@@ -366,6 +563,7 @@ fn program(seed: u64, count: usize) -> String {
 
     for (of, ..) in TYPES {
         writeln!(text, "let small_{of} (n: {of}) = if n > 100 then None else Some n\n").unwrap();
+        writeln!(text, "const TABLE_{of}: Vector<{of}> = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8]\n").unwrap();
     }
 
     for i in 0..count {
@@ -379,9 +577,12 @@ fn program(seed: u64, count: usize) -> String {
             changing: vec![],
             count: 0,
             in_loop: false,
-            gives_option: false,
+            gives: Gives::Number,
+            helpers: vec![],
+            shared: String::new(),
+            structs: vec![],
         };
-        w.function(&format!("f{i}"));
+        w.called(&format!("f{i}"));
         text.push_str(&w.text);
         let (last, of) = (if i + 1 == count { "_".to_string() } else { i.to_string() }, of.0);
         writeln!(calls, "    | {last} -> print (f{i} ({of}.truncate_from a) ({of}.truncate_from b))").unwrap();
@@ -420,8 +621,10 @@ fn built_programs_stop_where_the_interpreter_stops() {
         let Output::Capture(said) = said else { unreachable!() };
         code.map_or_else(
             |e| {
-                let calls =
-                    e.calls.iter().map(|(name, at, _)| format!("  in `{name}`, called at {}\n", sources.place(at)));
+                let calls = e.calls.iter().map(|(name, at, count)| {
+                    let times = if *count > 1 { format!(", {count} times") } else { String::new() };
+                    format!("  in `{name}`, called at {}{times}\n", sources.place(at))
+                });
                 format!("error: {}\n --> {}\n{}", e.msg, sources.place(&e.span), calls.collect::<String>())
             },
             |_| said,

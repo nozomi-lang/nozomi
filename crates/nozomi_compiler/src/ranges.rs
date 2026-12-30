@@ -15,8 +15,10 @@
 //!
 //! On the way, `lengths.rs` finds the indices that are inside their Vector. `sums.rs` then finds
 //! the sums that still need a check, but not one after each item, and `changes.rs` the loops that
-//! only change each item. Before all that, `kept.rs` puts the lazy chains together.
+//! only change each item. Before all that, `kept.rs` puts the lazy chains together, and `calls.rs`
+//! says what the functions know about each other.
 
+mod calls;
 mod chains;
 mod changes;
 mod kept;
@@ -27,6 +29,7 @@ mod sums;
 use crate::ast::BinOp;
 use crate::check::INTS;
 use crate::core::*;
+use calls::{Others, Place, Shape, Talk};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 pub use notes::{Index, Notes, Number};
@@ -43,17 +46,38 @@ const DEEP: usize = 3;
 pub fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
 
+    let mut all_names = Vec::new();
+
     for f in program.fns.iter_mut() {
         kept::join(&mut f.body);
         let mut names = Names::default();
         names.read(&mut f.body, false);
-        let mut p = Prover::new(names, &empty);
-        p.notes = program.notes.as_ref().map(|_| Notes::default());
-        p.value(&mut f.body, &mut State::default());
-        chains::prove(&mut f.body, &p.names);
-        sums::find(&mut f.body, &p.names);
+        all_names.push(names);
+    }
+
+    let mut others = Others::of(program);
+    let mut notes = program.notes.take();
+
+    calls::read_all(program.fns.len(), &mut others, &mut |i, others| {
+        let f = &mut program.fns[i];
+        let mut p = Prover::new(&all_names[i], &empty, others);
+        p.notes = notes.as_ref().map(|_| Notes::default());
+        let mut st = State::default();
+        p.params(&f.name, &f.params, &mut st);
+        p.gives = Some(Shape::Never);
+        p.value(&mut f.body, &mut st);
+        let result = p.gives.take().unwrap_or_default().or(p.made.clone());
+        p.gives_result(&f.name, result);
+        notes.iter_mut().zip(p.notes.take()).for_each(|(all, notes)| drop(all.insert(f.name.clone(), notes)));
+        p.talk
+    });
+
+    program.notes = notes;
+
+    for (f, names) in program.fns.iter_mut().zip(&all_names) {
+        chains::prove(&mut f.body, names);
+        sums::find(&mut f.body, names);
         changes::find(&mut f.body, &empty);
-        program.notes.iter_mut().zip(p.notes).for_each(|(all, notes)| drop(all.insert(f.name.clone(), notes)));
     }
 }
 
@@ -134,6 +158,10 @@ impl State {
             });
             self.facts.join(&other.facts);
         }
+    }
+    /// How much it knows about numbers.
+    fn size(&self) -> usize {
+        self.ranges.len() + self.facts.fields()
     }
     fn set(&mut self, name: &str, r: Option<Range>) {
         match r {
@@ -229,6 +257,14 @@ impl Names {
         e.parts(&mut |x| self.read(x, in_closure));
     }
 
+    /// Can the variable or something in it change?
+    fn changes(&self, name: &str) -> bool {
+        self.assigned.contains(name)
+            || self.shared.contains(name)
+            || self.has_address(name)
+            || self.lists.iter().any(|place| lengths::is_related(place, name))
+    }
+
     fn has_address(&self, list: &str) -> bool {
         self.addresses.iter().any(|place| lengths::is_related(place, list))
     }
@@ -241,13 +277,24 @@ struct Loop {
 }
 
 struct Prover<'p> {
-    names: Names,
+    names: &'p Names,
     offsets: HashMap<(String, bool), (String, i128)>,
     empty: &'p HashSet<Ty>,
     loops: Vec<Loop>,
     /// What is known at each `return` that leaves the `Kind::Inline` around
     /// it. `None` outside of one, where a `return` leaves the function.
     returns: Option<Vec<State>>,
+    /// What a `return` here gives: to the function, to the `Kind::Inline` or to the closure
+    /// around it.
+    gives: Option<Shape>,
+    /// What `value` found last.
+    made: Shape,
+    /// The names that never change, and are no numbers.
+    fixed: HashMap<String, Shape>,
+    /// What the closure that is next gets.
+    given: Vec<Shape>,
+    others: &'p Others,
+    talk: Talk,
     /// The most that one round of the loop adds to a name and takes from it.
     /// `None` when it changes in another way.
     added: HashMap<String, Option<Range>>,
@@ -256,13 +303,19 @@ struct Prover<'p> {
 }
 
 impl<'p> Prover<'p> {
-    fn new(names: Names, empty: &'p HashSet<Ty>) -> Self {
+    fn new(names: &'p Names, empty: &'p HashSet<Ty>, others: &'p Others) -> Self {
         Prover {
             offsets: HashMap::new(),
             names,
             empty,
             loops: Vec::new(),
             returns: None,
+            gives: None,
+            made: Shape::Any,
+            fixed: HashMap::new(),
+            given: Vec::new(),
+            others,
+            talk: Talk::default(),
             added: HashMap::new(),
             notes: None,
         }
@@ -271,15 +324,41 @@ impl<'p> Prover<'p> {
     /// Go through `e`, and find what it can be when it is a whole number.
     fn value(&mut self, e: &mut Expr, st: &mut State) -> Option<Range> {
         let any = range_of(&e.ty);
+        let given = std::mem::take(&mut self.given);
+        let mut made = Shape::Any;
 
         let found = match &mut e.kind {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
-            Kind::Local(name) => st.ranges.get(name).copied(),
-            Kind::Copy(x) | Kind::Ref(x) | Kind::Deref(x) => self.value(x, st),
-            Kind::Move(x) | Kind::RefMut(x) => {
+            Kind::Local(name) => {
+                made = self.fixed.get(name).cloned().unwrap_or_default();
+                st.ranges.get(name).copied()
+            }
+            Kind::Copy(x) | Kind::Ref(x) | Kind::Deref(x) => {
                 let found = self.value(x, st);
+                made = self.shape(x, st);
+                found
+            }
+            Kind::Move(x) => {
+                let found = self.value(x, st);
+                made = self.shape(x, st);
                 end_lists(x, st);
                 found
+            }
+            Kind::RefMut(x) => {
+                let found = self.value(x, st);
+                self.puts(x, Shape::Any);
+                end_lists(x, st);
+                found
+            }
+            Kind::Field(of, name) => {
+                self.value(of, st);
+                made = match (&self.made, name.parse::<usize>()) {
+                    (Shape::Tuple(xs), Ok(i)) => xs.get(i).cloned().unwrap_or_default(),
+                    _ => self.field(of, name),
+                };
+                let found = made.number();
+                let place = lengths::path(e).filter(|_| any.is_some());
+                place.and_then(|place| st.facts.number_at(&place)).or(found)
             }
             Kind::Index(_, places) if matches!(places.ty, Ty::Range(_)) => {
                 self.operands(e, st);
@@ -287,11 +366,12 @@ impl<'p> Prover<'p> {
             }
             Kind::Index(_, index) => {
                 lengths::checked_index(index);
-                self.operands(e, st);
+                let shapes = self.operands(e, st);
                 let Kind::Index(list, index) = &mut e.kind else { unreachable!() };
-                self.settle_index(list, index, st);
+                self.settle_index(list, index, shapes[1].number(), st);
                 self.note_index(list, index, st);
-                None
+                made = shapes[0].item();
+                made.number()
             }
             Kind::Arith(op, a, b, fits) => {
                 let (x, y) = (self.value(a, st), self.value(b, st));
@@ -303,7 +383,7 @@ impl<'p> Prover<'p> {
                     *fits = y.zip(any).is_some_and(|(y, any)| within(y, (0, bits(any) - 1)));
                 }
 
-                found
+                st.facts.both(e, found)
             }
             Kind::Neg(x) => self.value(x, st).map(|x| (-x.1, -x.0)).filter(|_| any.is_some()),
             Kind::Std(name, xs) if is_of_number(name) => {
@@ -316,9 +396,76 @@ impl<'p> Prover<'p> {
                 self.learn(&mut xs[0], true, st);
                 None
             }
-            Kind::Call(..) => {
-                self.operands(e, st);
-                self.length(e, st)
+            Kind::Std(name, _) => {
+                let name = *name;
+                let shapes = self.operands(e, st);
+                made = calls::made_by(name, &shapes);
+
+                if name == crate::constants::LENT {
+                    made = shapes[0].clone();
+                }
+
+                made.number()
+            }
+            Kind::Call(name, _) => {
+                let name = name.clone();
+                let shapes = self.operands(e, st);
+                made = self.calls(&name, &shapes);
+                let Kind::Call(_, xs) = &e.kind else { unreachable!() };
+
+                if name == "vector_filled" {
+                    let count = shapes[0].number().map_or(0, |n| n.0.max(0));
+                    made = Shape::List(Box::new(shapes[1].clone()), count);
+                }
+
+                match (self.length(e, st), any) {
+                    (Some(length), _) => Some(length),
+                    (_, None) => None,
+                    _ => {
+                        let found = self.known_call(&name, xs, st);
+                        narrower(found, made.number())
+                    }
+                }
+            }
+            Kind::Tuple(_) => {
+                made = Shape::Tuple(self.operands(e, st));
+                None
+            }
+            Kind::Vector(xs) => {
+                let count = xs.len() as i128;
+                let item = self.operands(e, st).into_iter().fold(Shape::Never, Shape::or);
+                made = Shape::List(Box::new(item), count);
+                None
+            }
+            Kind::Range(_, _, inclusive) => {
+                let more = i128::from(!*inclusive);
+                let shapes = self.operands(e, st);
+
+                if let [Shape::Number(a), Shape::Number(b)] = shapes[..] {
+                    let numbers = (a.0, b.1 - more);
+                    let item = if numbers.0 > numbers.1 { Shape::Never } else { Shape::Number(numbers) };
+                    made = Shape::steps(item);
+                }
+
+                None
+            }
+            Kind::Struct(fields) => {
+                let names: Vec<_> = fields.iter().map(|f| f.0.clone()).collect();
+                let shapes = self.operands(e, st);
+                names.into_iter().zip(shapes).for_each(|(name, shape)| self.fills(&e.ty, &name, shape));
+                None
+            }
+            Kind::Update(_, fields) => {
+                let names: Vec<_> = fields.iter().map(|f| f.0.clone()).collect();
+                let shapes = self.operands(e, st).split_off(1);
+                names.into_iter().zip(shapes).for_each(|(name, shape)| self.fills(&e.ty, &name, shape));
+                None
+            }
+            Kind::Variant(name, _) if matches!(e.ty, Ty::Option(_)) => {
+                let is_none = name == "None";
+                let inside = self.operands(e, st).pop();
+                made = Shape::Option(Box::new(if is_none { Shape::Never } else { inside.unwrap_or_default() }));
+                None
             }
             Kind::And(a, b) => {
                 self.value(a, st);
@@ -342,21 +489,19 @@ impl<'p> Prover<'p> {
                 self.value(test, st);
                 let mut otherwise = st.clone();
                 self.learn(test, true, st);
-                let a = self.value(then, st);
+                self.value(then, st);
+                let a = std::mem::take(&mut self.made);
                 self.learn(test, false, &mut otherwise);
-                let b = other.as_mut().and_then(|x| self.value(x, &mut otherwise));
-
-                let found = match (st.is_over, otherwise.is_over) {
-                    (true, _) => b,
-                    (_, true) => a,
-                    _ => a.zip(b).map(|(a, b)| (a.0.min(b.0), a.1.max(b.1))),
-                };
-
+                self.made = Shape::Any;
+                other.iter_mut().for_each(|x| _ = self.value(x, &mut otherwise));
+                made = a.or(std::mem::take(&mut self.made));
                 st.join(otherwise);
-                found
+                made.number()
             }
             Kind::Match(subject, arms) => {
                 self.value(subject, st);
+                let matched = self.shape(subject, st);
+                made = Shape::Never;
                 let mut after = State { is_over: true, ..State::default() };
                 let mut changed = Names::default();
                 arms.iter_mut().filter_map(|arm| arm.guard.as_mut()).for_each(|g| changed.read(&mut g.1, false));
@@ -370,15 +515,16 @@ impl<'p> Prover<'p> {
                     }
 
                     if let Some((pat, guard)) = &mut arm.guard {
-                        bind(pat, &mut inside);
+                        self.bind(pat, &matched, &mut inside);
                         self.value(guard, &mut inside);
                         // The next arm comes after a guard that is false, or
                         // after a pattern that doesn't match.
                         st.join(inside.clone());
                     }
 
-                    bind(&arm.pat, &mut inside);
+                    self.bind(&arm.pat, &matched, &mut inside);
                     self.value(&mut arm.body, &mut inside);
+                    made = made.or(std::mem::take(&mut self.made));
                     after.join(inside);
 
                     if is_same && arm.guard.is_none() {
@@ -387,13 +533,17 @@ impl<'p> Prover<'p> {
                 }
 
                 *st = after;
-                None
+                made.number()
             }
             Kind::Block(stmts, last) => {
                 stmts.iter_mut().for_each(|s| self.stmt(s, st));
-                last.as_mut().and_then(|x| self.value(x, st))
+                let found = last.as_mut().and_then(|x| self.value(x, st));
+                made = if last.is_some() { std::mem::take(&mut self.made) } else { Shape::Any };
+                found
             }
-            Kind::Closure { body, .. } | Kind::Scope(_, body) => {
+            Kind::Closure { .. } | Kind::Scope(..) => {
+                let params = if let Kind::Closure { params, .. } = &e.kind { params.clone() } else { vec![] };
+                let (Kind::Closure { body, .. } | Kind::Scope(_, body)) = &mut e.kind else { unreachable!() };
                 // It runs later, when a name that changes may have changed.
                 let mut inside = State::default();
                 let is_fixed = |name: &String| !self.names.assigned.contains(name);
@@ -403,8 +553,16 @@ impl<'p> Prover<'p> {
                 inside.facts.end(&self.names.lists);
                 let (loops, added) = (std::mem::take(&mut self.loops), std::mem::take(&mut self.added));
                 let returns = self.returns.take();
+                let gives = self.gives.replace(Shape::Never);
+
+                for (i, (name, ty)) in params.into_iter().enumerate() {
+                    let shape = given.get(i).cloned().unwrap_or_default();
+                    self.bind(&Pat::Bind(name, ty, false), &shape, &mut inside);
+                }
+
                 self.value(body, &mut inside);
-                (self.loops, self.added, self.returns) = (loops, added, returns);
+                made = std::mem::take(&mut self.made).or(self.gives.take().unwrap_or_default());
+                (self.loops, self.added, self.returns, self.gives) = (loops, added, returns, gives);
 
                 // It has what it changes from here on.
                 let mut changed = Names::default();
@@ -413,14 +571,18 @@ impl<'p> Prover<'p> {
                 None
             }
             Kind::Inline(body) => {
-                let around = self.returns.replace(Vec::new());
+                let around = (self.returns.replace(Vec::new()), self.gives.replace(Shape::Never));
                 self.value(body, st);
-                let returns = std::mem::replace(&mut self.returns, around);
+                made = std::mem::take(&mut self.made).or(self.gives.take().unwrap_or_default());
+                let returns = self.returns.take();
+                (self.returns, self.gives) = around;
                 returns.into_iter().flatten().for_each(|s| st.join(s));
-                None
+                made.number()
             }
             Kind::Return(x) => {
                 self.value(x, st);
+                let shape = std::mem::take(&mut self.made);
+                self.gives = self.gives.take().map(|gives| gives.or(shape));
 
                 if let Some(returns) = &mut self.returns {
                     returns.push(st.clone());
@@ -453,14 +615,27 @@ impl<'p> Prover<'p> {
         };
 
         // What doesn't fit has stopped the program.
-        let any = any?;
-        Some(found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))))
+        let found = any.map(|any| found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))));
+
+        self.made = match (found, &e.kind) {
+            _ if st.is_over => Shape::Never,
+            // Who has the borrow can change it.
+            (_, Kind::RefMut(_)) => Shape::Any,
+            // A function that gives a number, and not a number.
+            (_, Kind::Closure { .. } | Kind::Scope(..)) => made,
+            (Some(r), _) => Shape::Number(r),
+            (None, _) if matches!(e.ty.strip(), Ty::Int(_)) => Shape::Any,
+            _ => made,
+        };
+
+        found
     }
 
     /// Go through the parts of `e`. Rust doesn't always run them in the order in
     /// which they are written: `rows[i + 1].push x` works out `x` first. So when
     /// one of them changes a name, the others know nothing about it.
-    fn operands(&mut self, e: &mut Expr, st: &mut State) {
+    /// What each of them is.
+    fn operands(&mut self, e: &mut Expr, st: &mut State) -> Vec<Shape> {
         let (mut count, mut changed) = (0, Names::default());
         e.parts(&mut |x| {
             count += 1;
@@ -474,11 +649,36 @@ impl<'p> Prover<'p> {
             changed = Names::default();
         }
 
+        let method = if let Kind::Std(name, _) = &e.kind { Some(*name) } else { None };
+        let mut shapes = Vec::new();
+
         e.parts(&mut |x| {
             st.forget(&changed);
+
+            if let (Some(method), Kind::Closure { .. }) = (method, &x.kind) {
+                self.given = calls::given_by(method, &shapes);
+            }
+
             self.value(x, st);
+            shapes.push(self.shape(x, st));
         });
         st.forget(&changed);
+        shapes
+    }
+
+    /// What `x` is, which `value` just went through.
+    fn shape(&mut self, x: &Expr, st: &State) -> Shape {
+        let made = std::mem::take(&mut self.made);
+
+        if !matches!(x.ty.strip(), Ty::Vector(_)) || matches!(x.kind, Kind::RefMut(_)) || made == Shape::Never {
+            return made;
+        }
+
+        match (made, self.least(x, st)) {
+            (Shape::List(item, count), least) => Shape::List(item, count.max(least)),
+            (made, 0) => made,
+            (_, least) => Shape::List(Box::default(), least),
+        }
     }
 
     /// `a op b`, if it could be any size.
@@ -535,13 +735,14 @@ impl<'p> Prover<'p> {
         match s {
             Stmt::Let { pat, value, else_ } => {
                 let found = self.value(value, st);
+                let shape = self.shape(value, st);
 
                 if let Some(e) = else_ {
                     self.value(e, &mut st.clone());
                 }
 
                 let rooms = self.rooms(value, st);
-                bind(pat, st);
+                self.bind(pat, &shape, st);
 
                 if let Pat::Bind(name, ty, _) = pat {
                     match ty {
@@ -562,9 +763,12 @@ impl<'p> Prover<'p> {
             }
             Stmt::Assign(place, value) => {
                 let found = self.value(value, st);
+                let shape = self.shape(value, st);
                 let rooms = self.rooms(value, st);
                 self.value(place, st);
+                self.puts(place, shape);
                 end_lists(place, st);
+                self.remember(place, found, st);
 
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
@@ -581,7 +785,9 @@ impl<'p> Prover<'p> {
                     .map(|(a, b)| lengths::rooms_after(*op, (self.rooms(place, st), a), (self.rooms(value, st), b)));
                 let found = self.calculated(*op, (place, before), (value, by), st);
                 let found = self.settle(*op, found, range_of(&place.ty), fits);
+                self.puts(place, found.map_or(Shape::Any, Shape::Number));
                 end_lists(place, st);
+                self.remember(place, found, st);
 
                 if let (Kind::Local(name), Ty::Int(_)) = (&place.kind, &place.ty) {
                     self.set(name, found, st);
@@ -612,6 +818,15 @@ impl<'p> Prover<'p> {
             }
             Stmt::Expr(e) => {
                 self.value(e, st);
+            }
+        }
+    }
+
+    /// A field has this number now.
+    fn remember(&self, place: &Expr, found: Option<Range>, st: &mut State) {
+        if let (Kind::Field(..), Ty::Int(_), Some(found)) = (&place.kind, &place.ty, found) {
+            if let Some(path) = lengths::path(place).filter(|path| !self.names.has_address(path)) {
+                st.facts.set_number_at(path, found);
             }
         }
     }
@@ -680,12 +895,14 @@ impl<'p> Prover<'p> {
     fn for_loop(&mut self, pat: &mut Pat, iter: &mut Iter, body: &mut Expr, st: &mut State) {
         let mut rooms = lengths::Rooms::new();
         let mut filled = lengths::Rooms::new();
+        let mut shape = Shape::Any;
         let (item, times) = match iter {
             Iter::Range(a, b, inclusive) => self.numbers(a, b, *inclusive, &mut rooms, st),
             Iter::Items(x) => match range_backwards(x) {
                 Some((a, b, inclusive)) => self.numbers(a, b, inclusive, &mut rooms, st),
                 None => {
                     self.value(x, st);
+                    shape = self.shape(x, st).item();
                     // The steps of a chain aren't in the memory.
                     let is_stored = !matches!(x.kind, Kind::Std(..) | Kind::Each(..));
                     let list = matches!(x.ty.strip(), Ty::Vector(_)).then(|| lengths::path(x)).flatten();
@@ -693,7 +910,12 @@ impl<'p> Prover<'p> {
                     (None, (is_stored && self.takes_memory(x.ty.strip())).then_some(LONGEST))
                 }
             },
-            Iter::User(x, _) | Iter::Rust(x, _) => {
+            Iter::User(x, next) => {
+                self.value(x, st);
+                shape = self.talk.ask(Place::Result(next.clone()), self.others).inside();
+                (None, None)
+            }
+            Iter::Rust(x, _) => {
                 self.value(x, st);
                 (None, None)
             }
@@ -709,12 +931,12 @@ impl<'p> Prover<'p> {
         filled.retain(|(list, _)| !ends(list));
         self.repeat(st, changed, times, &mut |p, st| {
             let done = st.clone();
-            bind(pat, st);
+            p.bind(pat, &shape, st);
             // There is a round, so there is an item.
             p.learn_least(0, &filled, st);
 
             if let Pat::Bind(name, Ty::Int(_), _) = pat {
-                p.set(name, item, st);
+                p.set(name, item.or(shape.number()), st);
                 p.set_rooms(name, rooms.clone(), st);
             }
 
@@ -738,6 +960,7 @@ impl<'p> Prover<'p> {
     ) {
         let around = std::mem::take(&mut self.added);
         let returned = self.returns.as_ref().map_or(0, Vec::len);
+        let (said, gives) = (self.talk.said.len(), self.gives.clone());
         let mut start = st.clone();
         start.forget_in_loop(&changed);
         let (end, mut after) = self.round(&start, round);
@@ -757,10 +980,12 @@ impl<'p> Prover<'p> {
             }
         }
 
-        if self.loops.len() < DEEP && known.ranges.len() > start.ranges.len() {
+        if self.loops.len() < DEEP && known.size() > start.size() {
             self.added.clear();
             // The second reading finds the same ones, and knows more.
             self.returns.iter_mut().for_each(|all| all.truncate(returned));
+            self.talk.said.truncate(said);
+            self.gives = gives;
             after = self.round(&known, round).1;
         }
 
@@ -802,7 +1027,15 @@ impl<'p> Prover<'p> {
         match &test.kind {
             Kind::Bool(b) => st.is_over |= *b != is_true,
             Kind::Not(x) => self.learn_from(x, !is_true, st),
-            Kind::Call(..) if !is_true => self.learn_not_empty(test, st),
+            Kind::Copy(x) => self.learn_from(x, is_true, st),
+            Kind::Block(stmts, Some(last)) if stmts.is_empty() => self.learn_from(last, is_true, st),
+            Kind::Call(name, xs) => {
+                if !is_true {
+                    self.learn_not_empty(test, st);
+                }
+
+                self.learn_call(name, xs, is_true, st);
+            }
             Kind::And(a, b) if is_true => {
                 self.learn_from(a, true, st);
                 self.learn_from(b, true, st);
@@ -879,8 +1112,29 @@ impl<'p> Prover<'p> {
                     self.limit(a, plus(to, rb), st);
                     self.limit(b, minus(ra, to), st);
                 }
+
+                if self.is_of_locals(e) {
+                    st.facts.limit(e, to);
+                }
+            }
+            Kind::Arith(..) if self.is_of_locals(e) => st.facts.limit(e, to),
+            Kind::Field(..) if matches!(e.ty, Ty::Int(_)) => {
+                let Some(now) = self.known(e, st) else { return };
+                let both = (now.0.max(to.0), now.1.min(to.1));
+                self.remember(e, Some(both).filter(|r| r.0 <= r.1), st);
             }
             _ => {}
+        }
+    }
+
+    /// Is it made of numbers in variables that only change where that is written?
+    fn is_of_locals(&self, e: &Expr) -> bool {
+        match &e.kind {
+            Kind::Int(_) => true,
+            Kind::Local(name) => matches!(e.ty, Ty::Int(_)) && !self.names.shared.contains(name),
+            Kind::Copy(x) => self.is_of_locals(x),
+            Kind::Arith(_, a, b, _) => self.is_of_locals(a) && self.is_of_locals(b),
+            _ => false,
         }
     }
 
@@ -892,16 +1146,39 @@ impl<'p> Prover<'p> {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
             Kind::Local(name) => st.ranges.get(name).copied(),
             Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::Deref(x) => self.known(x, st),
+            Kind::Field(of, name) => {
+                let place = lengths::path(e).and_then(|place| st.facts.number_at(&place));
+                place.or_else(|| self.field(of, name).number())
+            }
             Kind::Arith(op, a, b, _) => {
-                let found = arith(*op, self.known(a, st)?, self.known(b, st)?);
-                self.settle(*op, found, Some(any), &mut false)
+                let (a, b) = (self.known(a, st), self.known(b, st));
+                let found = a.zip(b).and_then(|(a, b)| arith(*op, a, b));
+                st.facts.both(e, self.settle(*op, found, Some(any), &mut false))
             }
             Kind::Neg(x) => self.known(x, st).map(|x| (-x.1, -x.0)),
             Kind::Std(name, xs) if is_of_number(name) => {
                 let args: Vec<_> = xs.iter().map(|x| self.known(x, st)).collect();
                 of_number(name, &args, Some(any))
             }
-            Kind::Call(..) => self.length(e, st),
+            Kind::Call(name, xs) => {
+                let found = self.known_call(name, xs, st);
+                let result = self.talk.ask(Place::Result(name.clone()), self.others);
+                self.length(e, st).or_else(|| narrower(found, result.number()))
+            }
+            Kind::Block(stmts, Some(last)) if stmts.is_empty() => self.known(last, st),
+            Kind::If(test, then, Some(other)) => {
+                let either = [(then, true), (other, false)].map(|(x, is_true)| {
+                    let mut inside = st.clone();
+                    self.learn_from(test, is_true, &mut inside);
+                    self.known(x, &inside)
+                });
+                let [Some(a), Some(b)] = either else { return Some(any) };
+                Some((a.0.min(b.0), a.1.max(b.1)))
+            }
+            Kind::Match(_, arms) => {
+                let all: Option<Vec<_>> = arms.iter().map(|arm| self.known(&arm.body, st)).collect();
+                all.and_then(|all| all.into_iter().reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))))
+            }
             _ => None,
         };
 
@@ -927,6 +1204,14 @@ fn end_lists(place: &Expr, st: &mut State) {
 /// How many bits a type with this range has.
 fn bits(any: Range) -> i128 {
     i128::from((any.1 - any.0).count_ones())
+}
+
+/// What both say about a number.
+fn narrower(a: Option<Range>, b: Option<Range>) -> Option<Range> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some((a.0.max(b.0), a.1.min(b.1))).filter(|r| r.0 <= r.1),
+        (a, b) => a.or(b),
+    }
 }
 
 /// Is it a method of a whole number that `of_number` knows?
@@ -962,20 +1247,4 @@ fn of_number(method: &str, args: &[Option<Range>], any: Option<Range>) -> Option
 
 fn is_unsigned(ty: &Ty) -> bool {
     range_of(ty).is_some_and(|r| r.0 == 0)
-}
-
-/// The names of a pattern are new ones: nothing is known about them.
-fn bind(pat: &Pat, st: &mut State) {
-    match pat {
-        Pat::Bind(name, ..) => st.rebind(name),
-        Pat::Tuple(_, ps) | Pat::Variant(_, _, ps) | Pat::Or(ps) => ps.iter().for_each(|p| bind(p, st)),
-        Pat::Struct(_, fields) => fields.iter().for_each(|f| bind(&f.1, st)),
-        Pat::Slice { before, rest, after, .. } => {
-            before.iter().chain(after).for_each(|p| bind(p, st));
-            rest.iter().for_each(|p| bind(p, st));
-        }
-        Pat::Deref(_, p) | Pat::Rust(_, p) => bind(p, st),
-        Pat::As(a, b) => [a, b].iter().for_each(|p| bind(p, st)),
-        Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
-    }
 }

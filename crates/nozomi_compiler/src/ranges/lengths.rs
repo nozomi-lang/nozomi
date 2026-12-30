@@ -75,11 +75,17 @@ impl Fact {
 pub(super) type Rooms = Vec<(Rc<str>, i128)>;
 
 #[derive(Clone, Default)]
-pub(super) struct Facts(Vec<Fact>);
+pub(super) struct Facts {
+    all: Vec<Fact>,
+    /// What a test said about something like `x + 1`, which has the numbers of variables.
+    results: Vec<(Expr, Range)>,
+    /// The numbers that fields have now: `self.count`
+    fields: Vec<(String, Range)>,
+}
 
 impl Facts {
     fn of(&self, name: &str, is_length: bool) -> Rooms {
-        let facts = self.0.iter().filter(|f| f.is_length == is_length && *f.name == *name);
+        let facts = self.all.iter().filter(|f| f.is_length == is_length && *f.name == *name);
         facts.map(|f| (f.list.clone(), f.room)).collect()
     }
 
@@ -88,7 +94,7 @@ impl Facts {
             return;
         }
 
-        let known = self.0.iter_mut().find(|f| f.is_length == is_length && *f.name == *name && f.list == list);
+        let known = self.all.iter_mut().find(|f| f.is_length == is_length && *f.name == *name && f.list == list);
 
         if let Some(f) = known {
             f.room = f.room.max(room);
@@ -98,15 +104,15 @@ impl Facts {
         let fact = Fact { name: name.into(), is_length, list, room };
 
         // An index gains more than a `-`.
-        if self.0.len() == MOST {
-            match self.0.iter().position(Fact::is_of_numbers) {
-                Some(i) => drop(self.0.remove(i)),
+        if self.all.len() == MOST {
+            match self.all.iter().position(Fact::is_of_numbers) {
+                Some(i) => drop(self.all.remove(i)),
                 None if fact.is_of_numbers() => return,
-                None => drop(self.0.remove(0)),
+                None => drop(self.all.remove(0)),
             }
         }
 
-        self.0.push(fact);
+        self.all.push(fact);
     }
 
     /// How many items a list has at least.
@@ -114,11 +120,59 @@ impl Facts {
         self.of(ZERO, false).iter().filter(|r| *r.0 == *list).map(|r| r.1).max().unwrap_or(0)
     }
 
+    /// `e` is in this range, a result of variables.
+    pub(super) fn limit(&mut self, e: &Expr, to: Range) {
+        if let Some(known) = self.results.iter_mut().find(|r| is_same(&r.0, e)) {
+            known.1 = (known.1 .0.max(to.0), known.1 .1.min(to.1));
+            return;
+        }
+
+        if self.results.len() == MOST {
+            self.results.remove(0);
+        }
+
+        self.results.push((e.clone(), to));
+    }
+    /// What such a test says about `e`, together with `found`.
+    pub(super) fn both(&self, e: &Expr, found: Option<Range>) -> Option<Range> {
+        let known = self.results.iter().find(|r| is_same(&r.0, e)).map(|r| r.1);
+        let (Some(known), Some(any)) = (known, range_of(&e.ty)) else { return found };
+        let found = found.unwrap_or(any);
+        Some((found.0.max(known.0), found.1.min(known.1))).filter(|r| r.0 <= r.1).or(Some(found))
+    }
+
+    pub(super) fn fields(&self) -> usize {
+        self.fields.len()
+    }
+    pub(super) fn number_at(&self, field: &str) -> Option<Range> {
+        self.fields.iter().find(|f| f.0 == field).map(|f| f.1)
+    }
+    pub(super) fn set_number_at(&mut self, field: String, now: Range) {
+        self.fields.retain(|f| f.0 != field);
+
+        if self.fields.len() == MOST {
+            self.fields.remove(0);
+        }
+
+        self.fields.push((field, now));
+    }
+
     /// What holds in both.
     pub(super) fn join(&mut self, other: &Facts) {
-        self.0.retain_mut(|f| {
+        self.results.retain_mut(|(e, r)| {
+            let Some((_, o)) = other.results.iter().find(|o| is_same(&o.0, e)) else { return false };
+            *r = (r.0.min(o.0), r.1.max(o.1));
+            true
+        });
+        self.fields.retain_mut(|(field, r)| {
+            let Some(o) = other.number_at(field) else { return false };
+            *r = (r.0.min(o.0), r.1.max(o.1));
+            true
+        });
+
+        self.all.retain_mut(|f| {
             let same = |o: &&Fact| o.is_length == f.is_length && o.name == f.name && o.list == f.list;
-            let Some(o) = other.0.iter().find(same) else { return false };
+            let Some(o) = other.all.iter().find(same) else { return false };
             f.room = f.room.min(o.room);
             true
         });
@@ -126,17 +180,20 @@ impl Facts {
 
     /// These names get other values.
     pub(super) fn forget(&mut self, names: &HashSet<String>) {
-        self.0.retain(|f| !f.has(|name| names.contains(name)));
+        self.all.retain(|f| !f.has(|name| names.contains(name)));
+        self.results.retain(|r| !has_name(&r.0, &|name| names.contains(name)));
     }
     pub(super) fn forget_name(&mut self, name: &str) {
-        self.0.retain(|f| !f.has(|n| n == name));
+        self.all.retain(|f| !f.has(|n| n == name));
+        self.results.retain(|r| !has_name(&r.0, &|n| n == name));
     }
 
     /// The same at the start of a round. A name that something is only taken from still fits
     /// where it did, but what fitted in it may not.
     pub(super) fn forget_in_loop(&mut self, assigned: &HashSet<String>, raised: &HashSet<String>) {
         self.forget(raised);
-        self.0.retain(|f| !is_number_in(&f.list, assigned));
+        self.results.retain(|r| !has_name(&r.0, &|name| assigned.contains(name)));
+        self.all.retain(|f| !is_number_in(&f.list, assigned));
     }
 
     /// These lists may get another length.
@@ -144,8 +201,16 @@ impl Facts {
         lists.iter().for_each(|list| self.end_list(list));
     }
     pub(super) fn end_list(&mut self, list: &str) {
-        self.0.retain(|f| !is_related(&f.list, list) && !(f.is_length && is_related(&f.name, list)));
+        self.fields.retain(|f| !is_related(&f.0, list));
+        self.all.retain(|f| !is_related(&f.list, list) && !(f.is_length && is_related(&f.name, list)));
     }
+}
+
+/// Is there a variable in it for which `is_one` is true?
+fn has_name(e: &Expr, is_one: &dyn Fn(&str) -> bool) -> bool {
+    let mut found = matches!(&e.kind, Kind::Local(name) if is_one(name));
+    e.parts_ref(&mut |x| found = found || has_name(x, is_one));
+    found
 }
 
 /// Is one of these places inside the other, as `world.rows` is in `world`?
@@ -214,7 +279,7 @@ fn compared(subject: &Expr, op: BinOp, n: &nozomi_syntax::whole::Whole) -> Expr 
 
 /// Is it made of names, numbers and lengths only? Then nothing in it changes
 /// what another part of it reads.
-fn is_plain(e: &Expr) -> bool {
+pub(super) fn is_plain(e: &Expr) -> bool {
     match &e.kind {
         Kind::Int(_) | Kind::Local(_) => true,
         Kind::Field(x, _) | Kind::Deref(x) | Kind::Copy(x) | Kind::Ref(x) => is_plain(x),
@@ -446,16 +511,17 @@ impl Prover<'_> {
         }
     }
 
-    pub(super) fn fits_in(&self, list: &Expr, index: &Expr, st: &State) -> bool {
+    /// Is `index` inside? `found` is what `value` says about it.
+    pub(super) fn fits_in(&self, list: &Expr, index: &Expr, found: Option<Range>, st: &State) -> bool {
         if !matches!(list.ty, Ty::Vector(_)) {
             return false;
         }
 
-        let place = path(list);
-        let least = written(list).or(place.as_ref().map(|list| st.facts.least(list))).unwrap_or(0);
+        let least = self.least(list, st);
+        let found = found.or_else(|| self.known(index, st).filter(|_| is_plain(index)));
 
-        is_plain(index) && self.known(index, st).is_some_and(|i| i.1 < least)
-            || place.is_some_and(|list| self.rooms(index, st).iter().any(|r| *r.0 == *list && r.1 >= 1))
+        found.is_some_and(|i| i.1 < least)
+            || path(list).is_some_and(|list| self.rooms(index, st).iter().any(|r| *r.0 == *list && r.1 >= 1))
     }
 
     /// What `a - b` is at least, if something shows that `a` isn't smaller. Both were worked out
@@ -485,14 +551,18 @@ impl Prover<'_> {
         }
     }
 
-    /// Leaves out the check of `list[index]`, or puts it back.
-    pub(super) fn settle_index(&self, list: &Expr, index: &mut Expr, st: &State) {
-        if self.fits_in(list, index, st) {
-            let bare = Expr { kind: Kind::Unit, ty: index.ty.clone(), span: index.span.clone() };
-            let inner = std::mem::replace(index, bare);
-            index.kind = Kind::Std("index.inside", vec![inner]);
+    /// Leaves out the check of `list[index]`.
+    pub(super) fn settle_index(&self, list: &Expr, index: &mut Expr, found: Option<Range>, st: &State) {
+        if self.fits_in(list, index, found, st) {
+            unchecked(index);
         }
     }
+}
+
+fn unchecked(index: &mut Expr) {
+    let bare = Expr { kind: Kind::Unit, ty: index.ty.clone(), span: index.span.clone() };
+    let inner = std::mem::replace(index, bare);
+    index.kind = Kind::Std("index.inside", vec![inner]);
 }
 
 /// An index as the program has it, with its check.

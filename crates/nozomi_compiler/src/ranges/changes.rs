@@ -112,7 +112,7 @@ fn always_fits(e: &Expr, empty: &HashSet<Ty>) -> bool {
     let mut e = e.clone();
     let mut names = Names::default();
     names.read(&mut e, false);
-    Prover::new(names, empty).value(&mut e, &mut State::default());
+    Prover::new(&names, empty, &Others::default()).value(&mut e, &mut State::default());
     !without_checks(&mut e)
 }
 

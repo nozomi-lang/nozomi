@@ -1245,7 +1245,7 @@ let count (x: usize) (y: usize) (size: usize) =
     b += 1
   (a, b)
 
-let main () = print \"#{count 4 9 10:?}\"
+let main ~(x = 4usize) ~(y = 9usize) = print \"#{count x y 10:?}\"
 ";
     let rust = nozomi_compiler::build::to_rust("loop.nz", source).map_err(show).unwrap().source;
     let rust = rust.split("fn count_").nth(1).unwrap().split("\nfn ").next().unwrap();

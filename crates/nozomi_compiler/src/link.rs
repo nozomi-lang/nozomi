@@ -227,6 +227,12 @@ pub fn library_names() -> impl Iterator<Item = (&'static str, Option<&'static st
     modules.chain(STD_NAMES.iter().map(|n| (n.0, Some(n.1))))
 }
 
+/// Is this type in a module of the library?
+pub fn is_of_library(ty: &str) -> bool {
+    let module = ty.split('.').next().unwrap_or(ty);
+    module == "Nozomi" || library_types(module).is_some()
+}
+
 /// The types and docs of a library module.
 pub fn library_types(module: &str) -> Option<&'static str> {
     STD.iter().find(|m| m.0.eq_ignore_ascii_case(module)).map(|m| m.3)
