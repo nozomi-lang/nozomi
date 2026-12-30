@@ -2,3 +2,9 @@ editors/tree-sitter-nozomi/src/grammar.json linguist-generated
 editors/tree-sitter-nozomi/src/node-types.json linguist-generated
 editors/tree-sitter-nozomi/src/parser.c linguist-generated
 editors/tree-sitter-nozomi/src/tree_sitter/** linguist-generated
+
+# The same files on every computer, also when git on Windows would change the line ends.
+* text=auto eol=lf
+comparisons/search/files/windows.txt -text
+tests/programs/text_loop_steps.out -text
+tests/programs/text_loops.out -text
