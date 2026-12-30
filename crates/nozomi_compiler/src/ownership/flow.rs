@@ -340,6 +340,10 @@ struct Flow<'a> {
     looked_at: BTreeSet<usize>,
     /// What each variable that gets another borrow ever holds. See `states_for_rust`.
     ever: BTreeMap<usize, Borrows>,
+    /// Do variables keep the borrows of what is gone? To Rust, that is where the mistake is.
+    keeps_ended: bool,
+    /// The variables that had a borrow, and are given back with another one.
+    had_by: BTreeMap<usize, usize>,
     /// The variables that never had a borrow, but got others from where that one was.
     takers: BTreeMap<usize, BTreeSet<usize>>,
     /// See `Closures::lending` and `Lending::together`.
@@ -444,6 +448,8 @@ impl<'a> Flow<'a> {
             brief,
             looked_at: BTreeSet::new(),
             ever: BTreeMap::new(),
+            keeps_ended: false,
+            had_by: BTreeMap::new(),
             takers: BTreeMap::new(),
             lending,
             together,
@@ -478,7 +484,7 @@ impl<'a> Flow<'a> {
     fn find_errors(&mut self) {
         self.find_uses();
         let states = self.states_of_closures();
-        let mut there = self.returned(&states);
+        let mut there = self.returned_everywhere(&states);
         self.find_shared(&states, &mut there);
 
         for b in 0..self.blocks.len() {
@@ -848,7 +854,7 @@ impl<'a> Flow<'a> {
                     state.moved.retain(|&m| self.moved_place(m).local != *local);
                 }
 
-                if self.has_any_borrow[*local] {
+                if self.has_any_borrow[*local] && !self.keeps_ended {
                     self.forget_local(state, *local, true, |at| at.local == *local);
                 }
             }
@@ -1287,14 +1293,23 @@ impl<'a> Flow<'a> {
 
     /// Borrows that the function returns, on any of its ways out. To `rustc`
     /// they last from where they are made until every way out.
-    fn returned(&self, states: &BlockStates) -> Vec<Borrows> {
-        let mut returned = Borrows::new();
+    fn returned_everywhere(&mut self, states: &BlockStates) -> Vec<Borrows> {
+        let all = self.returned(states);
+        let is_long = |b: &usize| self.borrowed(*b).0.is_behind_reference();
+        let mut returned: Borrows = all.iter().copied().filter(is_long).collect();
+        let lends = self.nodes.iter().any(|n| matches!(n.act, Act::Return(value) if self.locals[value].holds));
+        let replaced = if lends { self.replaced(states) } else { BTreeSet::new() };
 
-        self.for_each_state(states, |i, state| {
-            if let Act::Return(value) = self.nodes[i].act {
-                returned.extend(state.held(value).iter().filter(|&&b| self.borrowed(b).0.is_behind_reference()));
-            }
-        });
+        if !replaced.is_empty() {
+            self.keeps_ended = true;
+            let states = self.states_for_rust(&replaced);
+            let more = &self.returned(&states) - &all;
+            let ever = std::mem::take(&mut self.ever);
+            self.keeps_ended = false;
+            let had_by = |b: &usize| ever.iter().find(|(_, held)| held.contains(b)).map(|(&l, _)| (*b, l));
+            self.had_by = more.iter().filter_map(had_by).collect();
+            returned.extend(more);
+        }
 
         let mut at = vec![Borrows::new(); self.nodes.len()];
 
@@ -1305,6 +1320,17 @@ impl<'a> Flow<'a> {
         }
 
         at
+    }
+    fn returned(&self, states: &BlockStates) -> Borrows {
+        let mut returned = Borrows::new();
+
+        self.for_each_state(states, |i, state| {
+            if let Act::Return(value) = self.nodes[i].act {
+                returned.extend(state.held(value));
+            }
+        });
+
+        returned
     }
     /// Borrows that more than one variable has at some point. To `rustc` they last as
     /// long as any of these is used, also on a way where only another one got it:
@@ -2156,7 +2182,18 @@ impl<'a> Flow<'a> {
             e.fix = None;
         }
 
+        if let Some(help) = self.given_back_later(borrow) {
+            (e.help, e.fix) = (Some(help), None);
+        }
+
         self.errors.push(e);
+    }
+    fn given_back_later(&self, borrow: usize) -> Option<String> {
+        let name = self.name(&Place { local: *self.had_by.get(&borrow)?, path: vec![] });
+        Some(format!(
+            "{name} is given back later, and to Rust all that {name} ever borrows has to last as long: \
+             use a new name for the other borrow"
+        ))
     }
     fn too_short(&self, borrow: usize, place: &Place, span: &Span) -> CheckError {
         let message = format!("{} doesn't live long enough for this borrow", self.name(place));
@@ -2442,7 +2479,9 @@ impl<'a> Flow<'a> {
 
         let e = CheckError {
             notes: self.note(borrow, i, "it is borrowed here"),
-            help: Some(if borrow == i {
+            help: Some(if let Some(help) = self.given_back_later(borrow) {
+                help
+            } else if borrow == i {
                 "the last round of the loop still has it, so only one round can use it".into()
             } else if is_here {
                 "finish using the borrow first, or copy what you need with `.clone`".into()

@@ -466,7 +466,8 @@ differences:
   `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
   `age` stays with the old one. If the closure gives back `last` itself, that is an error.
 - What a function gives back from a variable is a borrow of all that the variable ever had.
-  After `let mut best = one` and `best = &all[1]`, giving back `best` borrows `one` too.
+  After `let mut best = one` and `best = &all[1]`, giving back `best` borrows `one` too. So a
+  variable that had a borrow of something in the function can't be given back: use a new name.
 - A closure can lend what it is called with, and what is around it:
   `let find = fun name -> people.get name`, or `people.map fun p -> &p.name`. It can't lend
   what it owns or changes, so not after `move`, and no `&mut xs[i]` of an `xs` around it. If

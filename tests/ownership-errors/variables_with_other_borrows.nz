@@ -10,6 +10,34 @@ let second (one: &Person) (all: &Vector<Person>) : &Person =
   best = &all[1]
   best
 
+/// `best` ends as a borrow of `one`, but had one of `words`, which are gone by then.
+let own (one: &String) : &String =
+  let words = ["a", "b"]
+  let mut best = &words[0]
+  print best
+  best = one
+  best
+
+/// After the loop, `one` is only a borrow of what came in.
+let from_loop (mut one: &Person) : &Person =
+  let people = [person "Ada" 36]
+
+  for mut p in &people
+    p = one
+    one = p
+
+  one
+
+/// A new name has a lifetime of its own.
+let renamed (one: &String) : &String =
+  let words = ["a", "b"]
+  let mut best = &words[0]
+  print best
+  best = &words[1]
+  print best
+  let last = one
+  last
+
 let main () =
   let all = [person "Ada" 36, person "Bob" 40]
   let kept = second (person "Zed" 1) all
@@ -19,3 +47,4 @@ let main () =
   let later = second zed all
   zed.age += 1
   print later.name
+  print "#{own zed.name} #{(from_loop zed).name} #{renamed zed.name}"
