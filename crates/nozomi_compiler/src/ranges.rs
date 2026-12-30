@@ -640,14 +640,18 @@ impl<'p> Prover<'p> {
 
     /// Go through the parts of `e`. Rust doesn't always run them in the order in
     /// which they are written: `rows[i + 1].push x` works out `x` first. So when
-    /// one of them changes a name, the others know nothing about it.
-    /// What each of them is.
+    /// one of them changes a name, the others know nothing about it. Gives what
+    /// each of them is.
     fn operands(&mut self, e: &mut Expr, st: &mut State) -> Vec<Shape> {
         let (mut count, mut changed) = (0, Names::default());
         e.parts(&mut |x| {
             count += 1;
 
-            if !self.names.assigned.is_empty() || !self.names.lists.is_empty() {
+            // Nobody else can use a list that is moved away here, before or after.
+            let is_moved =
+                matches!(&x.kind, Kind::Move(list) if matches!(x.ty, Ty::Vector(_)) && lengths::path(list).is_some());
+
+            if !is_moved && !(self.names.assigned.is_empty() && self.names.lists.is_empty()) {
                 changed.read(x, false);
             }
         });

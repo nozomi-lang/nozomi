@@ -172,6 +172,17 @@ for { at } in &mut all\n  at += 2\nprint [5, 6, 7u32][all[1].at]",
         "let mut r = Rows@ { rows: Vector.filled 3 7 }\nprint r.rows[2]\nr.drop_one\nprint r.rows[2]",
     ),
     (
+        "a list with a name that gets a shorter one",
+        "struct Named@\n  total: usize\n  items: Vector<u32>",
+        "let mut items: Vector<u32> = [1, 2, 3, 4]\nlet a = Named@ { total: 0, items }\nprint a.items[3]\nitems = Vector.filled one 7\nlet b = Named@ { total: a.total, items }\nprint b.items[3]",
+    ),
+    (
+        "a list that another field makes shorter",
+        "struct Named@\n  total: usize\n  items: Vector<u32>\n
+let shorter@ (items: &mut Vector<u32>) (to: usize) =\n  items.truncate to\n  to",
+        "let mut items: Vector<u32> = [1, 2, 3, 4]\nprint items[3]\nlet a = Named@ { total: shorter@ &mut items one, items }\nprint (a.items[3] + u32.truncate_from a.total)",
+    ),
+    (
         "a list in a field that is swapped",
         "struct Rows@\n  rows: Vector<u32>",
         "let mut r = Rows@ { rows: Vector.filled 3 7 }\nprint r.rows[2]\n_ = replace &mut r.rows (Vector.filled one 7)\nprint r.rows[2]",
@@ -271,6 +282,14 @@ let at@ (c: char) = [5, 6, 7u32][index@ c]", "print (at@ 'c')"),
 impl Rows@\n  let at &self (side: bool) (n: usize) = self.rows[(if side then 3 else 0) + n % 3]\n
 let at@ (r: &Rows@) (side: bool) (n: usize) : u32 =\n  let first = if side then 3 else 0\n  r.rows[first..first + 3].fold 0 (||) + r.rows[first + n % 3]",
         "let mut r = Rows@ { rows: Vector.filled 6 0 }\nr.rows[one] = 5\nprint (r.at true one)\nprint (at@ &r (one == 1) 7)",
+    ),
+    (
+        "a list with a name that becomes a field",
+        "at",
+        "struct Named@\n  items: Vector<u32>\n  total: u32\n
+impl Named@\n  let at &self (n: usize) = self.items[n % 4]\n
+let at@ (n: &Named@) (i: usize) : u32 = n.items[i % 4]",
+        "let items: Vector<u32> = [1, 2, 3, 4]\nlet n = Named@ { items, total: 0 }\nprint (n.at one + at@ &n 7 + n.total)",
     ),
     (
         "steps from a constant list",

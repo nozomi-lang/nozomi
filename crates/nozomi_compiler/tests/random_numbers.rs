@@ -140,7 +140,24 @@ impl Writer<'_> {
     fn new_struct(&mut self) -> String {
         let items: Vec<String> = (0..2 + self.rng.below(3)).map(|_| self.literal()).collect();
         let (x, y) = (self.known_number(), self.number(1));
-        format!("{} {{ x: {x}, y: {y}, row: [{}] }}", self.shared, items.join(", "))
+        let mut row = format!("[{}]", items.join(", "));
+
+        // The list may have a name first, and another length by then.
+        if self.rng.below(2) == 0 {
+            let name = self.fresh("r");
+            self.line(&format!("let mut {name}: Vector<{}> = {row}", self.of.0));
+
+            match self.rng.below(4) {
+                0 => self.line(&format!("{name}.push {x}")),
+                1 => self.line(&format!("_ = {name}.pop")),
+                2 => self.line(&format!("{name} = [{x}]")),
+                _ => {}
+            }
+
+            row = name;
+        }
+
+        format!("{} {{ x: {x}, y: {y}, row: {row} }}", self.shared)
     }
     fn knows_struct(&mut self, name: String) {
         for field in ["x", "y"] {
