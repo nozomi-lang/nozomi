@@ -2159,8 +2159,7 @@ impl Builder<'_> {
         if let Some(result) = result {
             let has_borrows = params.iter().any(|(_, t)| self.holds(t));
             self.gives_outside |= has_borrows && captures.iter().any(|c| self.locals[c.place.local].holds);
-            let env = self.unnamed();
-            self.locals[env].is_env = true;
+            let env = self.own_values();
 
             // One call uses what the closure changes only once.
             for c in captures.iter_mut().filter(|c| !c.is_own) {
@@ -2272,6 +2271,12 @@ impl Builder<'_> {
         all
     }
 
+    /// Stands for what a closure owns or changes. See `Local::is_env`.
+    fn own_values(&mut self) -> usize {
+        let env = self.unnamed();
+        self.locals[env].is_env = true;
+        env
+    }
     /// What the body stores in variables from outside, they can hold as soon as
     /// the closure is made: nobody knows when it runs, or how often. So its
     /// steps come here too, without those that only the closure's own checks
@@ -2301,6 +2306,9 @@ impl Builder<'_> {
         let end = self.add(Act::Nothing, span);
         let offset = self.nodes.len();
         let env = result.and_then(|r| self.locals[r].closure.as_ref()).map(|c| c.env);
+        // A closure in it can lend what this one owns, also if this one lends nothing.
+        let has_closures = self.locals[first..].iter().any(|l| l.given.is_some());
+        let env = env.or_else(|| has_closures.then(|| self.own_values()));
         let mut lent = Vec::new();
 
         for (i, node) in inner.iter().enumerate() {

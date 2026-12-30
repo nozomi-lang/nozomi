@@ -1826,7 +1826,8 @@ impl<'a> Flow<'a> {
                 let Some(closure) = &self.locals[into.local].closure else { return };
 
                 let held = state.held(*from).iter().copied();
-                let Some(b) = held.into_iter().find(|&b| self.locals[self.borrowed(b).0.local].is_env) else { return };
+                // It can lend what a closure around it owns.
+                let Some(b) = held.into_iter().find(|&b| self.borrowed(b).0.local == closure.env) else { return };
 
                 if closure.gives_future {
                     self.lending.insert(closure.span.clone());

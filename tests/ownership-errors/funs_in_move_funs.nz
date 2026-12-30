@@ -1,0 +1,13 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// What a `fun` inside gives can be something that the `move fun` owns.
+let main () =
+  let zed = person "Zed" 1
+  let of = move fun (x: &Person) ->
+    let pick = fun (a: &Person) -> if a.age > 37 then a else &zed
+    pick x
+  print (of (person "Ada" 40)).name

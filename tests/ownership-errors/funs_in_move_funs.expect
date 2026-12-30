@@ -1,0 +1,1 @@
+12: error[borrow-outlives-value]: a `fun` can't give a borrow of what it owns

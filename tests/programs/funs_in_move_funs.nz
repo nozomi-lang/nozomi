@@ -1,0 +1,31 @@
+struct Person
+  name: String
+  age: u32
+
+let person (name: &String) (age: u32) = Person { name: name.clone, age }
+
+/// A `fun` inside a `move fun` can lend what the outer one owns, as long as that doesn't give it
+/// away.
+let main () =
+  let zed = person "Zed" 1
+  let mut names = ["a"]
+  let show = move fun (x: &Person) ->
+    let pick = fun (a: &Person) (b: &Person) -> if a.age > 37 then b else &zed
+    let deep = fun (a: &Person) ->
+      let own = fun () -> &zed
+      if a.age > 37 then a else (own ())
+    let kept = pick x x
+    let more = [person "In" 3]
+    names.push (deep &more[0]).name.clone
+    print "#{(pick &more[0] &more[0]).name} #{(more.map fun m -> (pick m m).age).sum}"
+    print "#{kept.name} #{names.len}"
+    (deep x).age
+  print (show (person "Ada" 40))
+  print (show (person "Bob" 30))
+
+  let eve = person "Eve" 1
+  let same = move fun (x: &Person) ->
+    let pick = fun (a: &Person) -> if a.age > 37 then a else &eve
+    print (pick x).name
+    x
+  print (same (person "Ada" 40)).name
