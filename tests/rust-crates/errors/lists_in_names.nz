@@ -1,0 +1,12 @@
+use Rust.shapes.bindings.{ask, Bump}
+
+let main () =
+  // Only a list that is written out is an array.
+  let all = [1i64, 2]
+  print (ask &all)
+
+  // Rust would change a text of its own, and not this one.
+  let mut name = "Assam".clone
+  let up: &mut dyn Bump = dyn &mut name
+  up.bump
+  print name

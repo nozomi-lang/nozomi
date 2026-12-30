@@ -1883,6 +1883,12 @@ impl Importer {
                 partial: [String::new()].into_iter().collect(),
             };
             self.crates.types.insert(name.clone(), ty);
+
+            // For `dyn &x`: which types have the trait?
+            if generics.is_empty() && !STD.contains(&origin.name.as_str()) {
+                self.answered(asked_name(public), |s| s.impls_of(&origin, own_id));
+            }
+
             self.objects.insert(name.clone(), generics);
             self.queue.push(Pending { name: name.clone(), docs: origin, id: own_id, span: self.span.clone() });
         }

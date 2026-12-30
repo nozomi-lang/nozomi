@@ -4,6 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
+use crate::rust_crates::trait_of_dyn;
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -88,6 +89,41 @@ impl<'a> Checker<'a> {
             // Only an `impl` makes a type of the program a future.
             _ if short == "Future" && self.is_our_own(&t) => true,
             _ => !self.may_have(&t, tr, &mut vec![]),
+        }
+    }
+
+    /// `dyn &x` for the `dyn` type `of` of a crate.
+    pub(super) fn check_rust_dyn(&mut self, value: &Ty, of: &str, span: &Span) {
+        let Some(tr) = trait_of_dyn(of) else { return };
+        let given = self.resolve(value);
+
+        if matches!(&given, Ty::Con(n, _) if n == of) {
+            return;
+        }
+
+        if self.surely_lacks(&given, &format!("{ASKED}{tr}")) {
+            self.impl_error(value, &tr, span, None);
+
+            if let Ty::Con(name, _) = &given {
+                let help = format!("write an `impl {} for {name}`", crate::link::short_name(&tr));
+                let is_own = self.structs.contains_key(name) || self.enums.contains_key(name);
+
+                if let Some(e) = self.errors.last_mut().filter(|_| is_own) {
+                    e.help = Some(help);
+                }
+            }
+
+            return;
+        }
+
+        // A `&dyn Shape` can't be a `&(dyn Shape + Sync)`: nobody knows any more if it is `Sync`.
+        let Ty::Con(name, _) = &given else { return };
+        let autos = |name: &str| name.split(" + ").skip(1).map(String::from).collect::<Vec<_>>();
+        let had = autos(name);
+
+        if let Some(lacks) = autos(of).into_iter().find(|t| trait_of_dyn(name).is_some() && !had.contains(t)) {
+            let (given, tr) = (self.show(&given), lacks);
+            self.error("missing-impl", span, format!("`{given}` doesn't implement `{tr}`"));
         }
     }
 

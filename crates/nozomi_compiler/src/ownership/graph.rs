@@ -25,6 +25,8 @@ pub struct Local {
     pub is_part: bool,
     /// What Rust gets instead of a value whose type is another one there.
     pub is_rust_copy: bool,
+    /// It is what a `dyn` of a Rust crate leads to: the `&str` of a text.
+    pub is_for_dyn: bool,
     /// Rust lent this text from something longer, and Nozomi copied it.
     pub is_rust_lent: bool,
     /// Does it have a `drop` that can still use what it holds?
@@ -123,6 +125,7 @@ impl Local {
             function: FnValue::default(),
             is_part: false,
             is_rust_copy: false,
+            is_for_dyn: false,
             is_rust_lent: false,
             has_drop: false,
             drop_uses: Uses::Part,
@@ -1235,6 +1238,25 @@ impl Builder<'_> {
                 result
             }
             Kind::Dyn(x) => self.value(x),
+            Kind::RustDyn(x, t) => {
+                if !t.is_lent_as_copy(Some(x.ty.strip())) {
+                    self.lasts = lasts;
+                    let value = self.value(x);
+                    self.lasts = None;
+                    return value;
+                }
+
+                // In a `let`, what is made for Rust here lasts as long as the variable. What it
+                // is made from does so only if nothing in there leads to it.
+                let RustTy::Ref(_, copy) = t else { unreachable!("it is a borrow") };
+                self.lasts = lasts.filter(|_| !copy.holds_borrow());
+                let value = self.value(x);
+                self.lasts = None;
+                let local = self.temporary(None, x.ty.strip(), span, lasts);
+                self.locals[local].is_for_dyn = true;
+                let made = self.borrow_local(local, span);
+                Some(self.held([Some(made), value].into_iter().flatten().map(From::Same).collect(), span))
+            }
             Kind::Exit(code) => {
                 self.value(code);
                 self.stop();

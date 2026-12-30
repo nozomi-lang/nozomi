@@ -1,0 +1,112 @@
+use Rust.shapes.bindings.{ask, ask_all, ask_one, turn, Bump, Cell, Turn, Value}
+
+// Lists that are lent to a crate as `&[…]`, and values as a `dyn` of its traits.
+
+struct Tea
+  name: String
+  note: String?
+
+impl Value for Tea
+  let text &self : String = "Tea #{self.name}"
+
+struct Held
+  value: &dyn Value
+  n: i64
+
+/// It is gone at the end.
+struct Loud
+  n: i64
+
+impl Drop for Loud
+  let drop &mut self = print "#{self.n} is gone"
+
+impl Value for Loud
+  let text &self : String = "Loud #{self.n}"
+
+let twice (text: &String) : String = "#{text}#{text}"
+let double (n: i64) : i64 = n * 2
+
+let lists (n: i64) (name: &String) =
+  let tea = Tea { name: "Assam", note: None }
+  let same = 5i64
+  print (ask &[])
+  print (ask &[&n, &same])
+  print (ask &[n, double n, 3])
+  print (ask &[name, "Oolong"])
+  print (ask &[&tea.name, &(twice name)])
+  print (ask &[&tea, &(Tea { name: "Sencha", note: None })])
+  print (ask &[&(Cell.new 1), &(Cell.new 2)])
+  print (ask &[&tea.note])
+  print (ask &[Some n, None])
+  print (ask &[&(Loud { n: 1 }), &(Loud { n: 2 })])
+
+  print (ask &[(":n", &n), (":same", &same)])
+  print (ask &[(":n", n), (":double", double n), (":three", 3)])
+  print (ask &[(":name", name), (":other", "Oolong")])
+  print (ask &[(":twice", twice name)])
+  print (ask &[(name, &tea.note), (&tea.name, &(Some "green"))])
+  print (ask &[("tea", &tea)])
+
+  // Of different types.
+  let (a, b): (&dyn Value, &dyn Value) = (dyn &n, dyn &*name)
+  print (ask &[a, b])
+  print (ask &[(":a", a), (":b", b)])
+
+let values (n: i64) (name: &String) (bytes: &Vector<u8>) =
+  let tea = Tea { name: "Assam", note: Some "malty" }
+  print (ask_all &[])
+  print (ask_all &[dyn &n, dyn &*name, dyn &"lit", dyn &true, dyn &tea, dyn &tea.note, dyn &bytes[1..]])
+
+  let text: &dyn Value = dyn &tea.name
+  print text.text
+  print (ask_one text)
+  let list: &dyn Value = dyn &*bytes
+  print list.text
+  let made: &dyn Value = dyn &(twice name)
+  print made.text
+  let cell: &dyn Value = dyn &(Cell.new 8)
+  print (ask_one cell)
+
+  let held = Held { value: dyn &tea.name, n }
+  print "#{held.value.text}, #{held.n}"
+  let numbers: Vector<&dyn Value> = [dyn &n, dyn &held.n, cell]
+  print (numbers.map (fun v -> v.text) |> .join ", ")
+
+  let mut last: &dyn Value = dyn &n
+  print last.text
+  last = if n > 3 then dyn &tea.name else dyn &tea.note
+  print last.text
+
+  let perhaps: (&dyn Value)? = Some (dyn &tea.name)
+  let other: (&dyn Value)? = Some (dyn &(Tea { name: twice name, note: None }))
+  print (perhaps.map (fun v -> v.text) |> .unwrap_or "none")
+  print (other.map (fun v -> v.text) |> .unwrap_or "none")
+  let chosen: &dyn Value = match n with
+    | 4 -> dyn &tea.name
+    | 5 -> dyn &(twice name)
+    | _ -> dyn &tea
+  print chosen.text
+
+  for i in 0i64..2
+    let in_turn: &dyn Value = if i == 1 then dyn &tea.name else dyn &i
+    print in_turn.text
+
+  print (first (dyn &n) (dyn &held.n)).text
+  let ask_it = fun (v: &dyn Value) -> ask_one v
+  print (ask_it (dyn &tea.name))
+
+let first (a: &dyn Value) (_b: &dyn Value) : &dyn Value = a
+
+let main () =
+  lists 4 "Assam"
+  values 4 "Assam" [1, 2, 3]
+
+  let mut n: i64 = 1
+  let up: &mut dyn Bump = dyn &mut n
+  up.bump
+  up.bump
+  print n
+  print (turn &n)
+
+  let loud: &dyn Value = dyn &(Loud { n: 3 })
+  print loud.text

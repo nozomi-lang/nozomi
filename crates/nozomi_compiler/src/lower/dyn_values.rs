@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::core::DynMethod;
+use crate::rust_crates::{trait_of_dyn, Text};
 
 impl<'a> Lowerer<'a> {
     /// A borrow as a `&dyn Shape` or a `&mut dyn Shape`.
@@ -13,6 +14,10 @@ impl<'a> Lowerer<'a> {
             return x;
         }
 
+        if matches!(&to, Ty::Named(n, _) if trait_of_dyn(n).is_some()) {
+            return self.as_rust_dyn(x, &of, to);
+        }
+
         let pair = (of, to.clone());
 
         if !self.dyns.contains(&pair) {
@@ -22,6 +27,37 @@ impl<'a> Lowerer<'a> {
         let ty = if matches!(x.ty, Ty::RefMut(_)) { Ty::RefMut(bx(to)) } else { to.by_ref() };
         let span = x.span.clone();
         ex(Kind::Dyn(bx(x)), ty, &span)
+    }
+
+    /// The same for a trait of a crate, for which Rust gets the value as in a call.
+    fn as_rust_dyn(&mut self, x: Expr, of: &Ty, to: Ty) -> Expr {
+        let span = x.span.clone();
+        let is_new_text = matches!(&x.kind, Kind::Ref(of) if of.ty == Ty::Str && !is_place(of));
+
+        let t = match self.crates.inside(of) {
+            RustTy::Text(_) if !is_new_text => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
+            RustTy::Vec(item) if item.is_same() && !item.holds_borrow() => {
+                RustTy::Ref(false, RustTy::Slice(item).boxed())
+            }
+            t => self.settled_type(&t),
+        };
+
+        let ty = match &x.ty {
+            Ty::RefMut(_) if !t.is_same() || t.holds_borrow() => {
+                self.unsupported(&span, &format!("a `&mut dyn` of a Rust crate for a `{of}`"));
+                return ex(Kind::Todo, Ty::RefMut(bx(to)), &span);
+            }
+            Ty::RefMut(_) => Ty::RefMut(bx(to)),
+            _ => to.by_ref(),
+        };
+        let lent = RustTy::Ref(matches!(ty, Ty::RefMut(_)), t.boxed());
+
+        if lent.lends_copies() {
+            self.unsupported(&span, &format!("a `dyn` of a Rust crate for a `{of}`"));
+            return ex(Kind::Todo, ty, &span);
+        }
+
+        ex(Kind::RustDyn(bx(x), lent), ty, &span)
     }
 
     pub(super) fn dyn_methods(&mut self, ty: &Ty) -> Vec<DynMethod> {

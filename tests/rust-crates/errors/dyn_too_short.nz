@@ -1,0 +1,22 @@
+use Rust.shapes.bindings.Value
+
+let lend (name: &String) : &dyn Value = dyn &*name
+
+let main () =
+  let n: i64 = 4
+  let name = "Assam".clone
+
+  // What Rust sees of a text ends too early.
+  let names: Vector<&dyn Value> = [dyn &n, dyn &name]
+  print (names.map (fun v -> v.text) |> .join ", ")
+  let mut last: &dyn Value = dyn &n
+
+  if n > 3 then
+    let inside = "#{n}"
+    last = dyn &inside
+
+  print last.text
+  let mut text = "Oolong".clone
+  let changed: &dyn Value = dyn &text
+  text.push '!'
+  print changed.text

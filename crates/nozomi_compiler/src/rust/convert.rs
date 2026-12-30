@@ -427,7 +427,7 @@ impl Printer<'_> {
     }
 
     /// One argument, converted.
-    fn argument(&mut self, x: &Expr, t: &RustTy) {
+    pub(super) fn argument(&mut self, x: &Expr, t: &RustTy) {
         // `&dyn Fn(u32)` and `Box<dyn Fn(u32)>`
         if let RustTy::Ref(_, f) | RustTy::Box(f) = t {
             if let RustTy::Fn(..) = **f {

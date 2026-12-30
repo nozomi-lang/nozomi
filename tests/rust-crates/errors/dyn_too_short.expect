@@ -1,0 +1,4 @@
+3: error[borrow-outlives-value]: a `dyn` of a Rust crate for a `String` doesn't live long enough here
+10: error[borrow-outlives-value]: a `dyn` of a Rust crate for a `String` doesn't live long enough here
+16: error[borrow-outlives-value]: a `dyn` of a Rust crate for a `String` doesn't live long enough here
+21: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here

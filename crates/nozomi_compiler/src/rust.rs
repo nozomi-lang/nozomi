@@ -3104,18 +3104,25 @@ impl{args} nz::Show for {name}{args} {{
                 put!(self, ".map(|{v}| {x})");
             }
             Kind::Dyn(x) => {
-                // A Rust trait object takes the `&str` or `&[T]` inside Nozomi's own text or list.
-                let is_rust = matches!(&e.ty, Ty::Ref(t) if matches!(&**t, Ty::Named(n, _) if n.starts_with("Rust.")));
-                if is_rust && is_wide(&x.ty) {
-                    put!(self, "(&((");
-                    self.expr(x);
-                    put!(self, ").0) as {})", self.ty(&e.ty));
-                } else {
+                put!(self, "(");
+                self.expr(x);
+                put!(self, " as {})", self.ty(&e.ty));
+            }
+            Kind::RustDyn(x, t) => match self.unmade.remove(&std::ptr::from_ref(e)) {
+                Some(name) => {
+                    // What is made for Rust here comes as `&…`.
+                    put!(self, "{{ {name} = *");
+                    let start = self.out.len();
+                    self.argument(x, t);
+                    self.out.replace_range(start - 1..=start, "  ");
+                    put!(self, "; &{name} as {} }}", self.ty(&e.ty));
+                }
+                None => {
                     put!(self, "(");
-                    self.expr(x);
+                    self.argument(x, t);
                     put!(self, " as {})", self.ty(&e.ty));
                 }
-            }
+            },
             Kind::C(name) => self.c_call(name),
             Kind::Dispatch(name, params) => put!(self, "{}.m_{name}({})", params[0], params[1..].join(", ")),
             Kind::Todo => {
@@ -4000,6 +4007,13 @@ fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
                 find_borrowed(of, is_let, all);
             }
         }
+        // The value is what is made for Rust, not what it is made from.
+        Kind::RustDyn(x, t) if t.is_lent_as_copy(Some(x.ty.strip())) => {
+            if !is_let {
+                all.push(e);
+            }
+        }
+        Kind::RustDyn(x, _) => find_borrowed(x, is_let, all),
         Kind::Tuple(xs) => xs.iter().for_each(|x| find_borrowed(x, is_let, all)),
         Kind::Variant(_, xs) => xs.iter().for_each(|x| find_borrowed(x, false, all)),
         Kind::Struct(fields) => fields.iter().for_each(|f| find_borrowed(&f.1, false, all)),

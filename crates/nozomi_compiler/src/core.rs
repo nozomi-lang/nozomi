@@ -781,7 +781,12 @@ macro_rules! each_part {
             Kind::Field(x, ..) | Kind::Deref(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::RefMut(x) => {
                 $f(x)
             }
-            Kind::Not(x) | Kind::Neg(x) | Kind::Dyn(x) | Kind::FromRust(_, x) | Kind::Each(_, x) => $f(x),
+            Kind::Not(x)
+            | Kind::Neg(x)
+            | Kind::Dyn(x)
+            | Kind::RustDyn(x, _)
+            | Kind::FromRust(_, x)
+            | Kind::Each(_, x) => $f(x),
             Kind::Return(x) | Kind::Exit(x) => $f(x),
             Kind::Closure { body, .. } | Kind::Scope(_, body) | Kind::Await(body) | Kind::Inline(body) => $f(body),
             Kind::Keeping(values, x) => {
@@ -993,6 +998,8 @@ pub enum Kind {
     Update(Box<Expr>, Vec<(String, Expr)>),
     /// A borrow of a value as a borrow of the `dyn` that `Expr::ty` says.
     Dyn(Box<Expr>),
+    /// The same for a `dyn` of a Rust crate, which sees the value as this borrow: `& &str` for a text.
+    RustDyn(Box<Expr>, RustTy),
     /// The body of a method of a `dyn`: the value's own method, called with
     /// the function's parameters.
     Dispatch(String, Vec<String>),

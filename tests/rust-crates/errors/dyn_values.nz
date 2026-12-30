@@ -1,0 +1,14 @@
+use Rust.shapes.bindings.{ask, ask_all, Value}
+
+struct Tea
+  name: String
+
+let main () =
+  let n: i64 = 4
+  let tea = Tea { name: "Assam" }
+  let plain: &dyn Value = dyn &n
+
+  // They lack the trait, or nobody knows if they are `Sync`.
+  print (ask_all &[dyn &tea])
+  print (ask_all &[dyn &[n]])
+  print (ask_all &[dyn &*plain])

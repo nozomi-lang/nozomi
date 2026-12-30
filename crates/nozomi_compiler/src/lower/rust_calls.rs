@@ -630,6 +630,15 @@ impl<'a> Lowerer<'a> {
             }
             t if t.holds_borrow() => {
                 let want = self.plain(t, span);
+
+                // `&[]` has no items that say that they are borrows.
+                if let (Arg::Ast(e), Ty::Vector(item)) = (a, &want) {
+                    if is_empty_list(e) && has_dyn(t) {
+                        let empty = ex(Kind::Vector(vec![]), vector(item.clone().by_ref()), &e.span);
+                        return self.borrow(empty);
+                    }
+                }
+
                 // `Some &texts` stays a borrow of them.
                 let held = match a {
                     Arg::Ast(e) if is_made_here(e) => Some(self.held_type(e)).filter(|t| self.holds(t)),
@@ -892,7 +901,7 @@ impl<'a> Lowerer<'a> {
             let written = borrowed.or(items).map(|e| &e.kind);
 
             match written {
-                Some(ExprKind::Array(items)) if items.is_empty() && borrowed.is_none() => {
+                Some(ExprKind::Array(items)) if items.is_empty() => {
                     types.insert(name.clone(), RustTy::Unit);
                     *a = Arg::Core(unit(span));
                 }
@@ -912,6 +921,8 @@ impl<'a> Lowerer<'a> {
                     let e =
                         self.error("missing-impl", span, "this Rust function takes a list only if it is written out");
                     e.help = Some("write the items in the call, as in `[a, b]`".into());
+                    types.insert(name.clone(), RustTy::Unit);
+                    *a = Arg::Core(unit(span));
                 }
             }
         }
@@ -2261,18 +2272,33 @@ fn could_be(t: &RustTy, is: &Ty) -> bool {
     }
 }
 
-/// Each field of a tuple that is lent as a borrow rather than a copy: `(&str, &i64)`.
+/// Is it `[]` or `&[]`?
+fn is_empty_list(e: E) -> bool {
+    match &e.kind {
+        ExprKind::Ref { mutable: false, expr } => is_empty_list(expr),
+        ExprKind::Array(items) => items.is_empty(),
+        _ => false,
+    }
+}
+/// Is it a list of `&dyn Shape`?
+fn has_dyn(t: &RustTy) -> bool {
+    let RustTy::Ref(false, list) = t else { return false };
+    let (RustTy::Slice(item) | RustTy::Vec(item)) = &**list else { return false };
+    matches!(&**item, RustTy::Ref(false, t) if t.is_unboxed())
+}
+
+/// An item of a list that Rust only borrows, as a borrow too and not a copy: `&i64`. In a tuple
+/// each field is one: `(&str, &i64)`.
 fn lent_item(t: &RustTy) -> RustTy {
+    let lent = |t: &RustTy| match t {
+        RustTy::Ref(..) => t.clone(),
+        RustTy::Text(_) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
+        t => RustTy::Ref(false, t.clone().boxed()),
+    };
+
     match t {
-        RustTy::Tuple(ts) => {
-            let fields = ts.iter().map(|t| match t {
-                RustTy::Ref(..) => t.clone(),
-                RustTy::Text(_) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
-                t => RustTy::Ref(false, t.clone().boxed()),
-            });
-            RustTy::Tuple(fields.collect())
-        }
-        t => t.clone(),
+        RustTy::Tuple(ts) => RustTy::Tuple(ts.iter().map(lent).collect()),
+        t => lent(t),
     }
 }
 

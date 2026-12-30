@@ -266,7 +266,9 @@ Tried](rust-crates-tried.md) has 40 more examples, and what to do where one need
 
 rusqlite takes the values of a query as a list that is written out, `[id, count]`,
 or as a tuple when their types differ, `(name, 2.5)`. For a list whose length isn't
-known, use its `params_from_iter`.
+known, use its `params_from_iter`. Values with a name are pairs in a list that is lent:
+`&[(":id", &id), (":count", &count)]`. If their types differ, make each value
+[a `dyn`](#values-of-different-types) first.
 
 Other examples tried include `chrono` 0.4 (`Utc.now`), `uuid` 1.30 (`new_v4`
 with the `v4` feature), `walkdir` 2.5 (iterating over paths), `base64` 0.22 (`STANDARD.encode`) and `tempfile` 3.27 (write, seek and read). For the
@@ -291,6 +293,28 @@ let main () =
   tera.register_filter "shout" shout
   print (try tera.render_str "{{ 1 | shout }}" &Context.new)
 ```
+
+## Values of Different Types
+
+A Rust function can take values of different types in one list, as long as they all have a trait:
+`postgres` has a `&[&(dyn ToSql + Sync)]` for the values of a query. In Rust `&[&name, &price]` is
+enough. Here you write `dyn` before each one:
+
+```fsharp
+let add (db: &mut Client) (name: &String) (price: i32) : Result<u64, Error> =
+  Ok (try db.execute "INSERT INTO tea VALUES ($1, $2)" &[dyn &*name, dyn &price])
+```
+
+A `dyn` can have a name too, whose type says which trait it is for. It has the methods of that trait:
+
+```fsharp
+let name: &dyn ToSql = dyn &tea.name
+```
+
+Rust can't look into a text of Nozomi. So the `dyn` of a text, or of a value with one in it such as
+a `String?`, leads to something that is made for Rust and is gone at the end of the block. It can't
+be returned or put into a list that has a name. The `dyn` of a number, of your own type or of a
+Rust type lasts as long as the value itself. A `&mut dyn` of a text or a list isn't supported.
 
 ## Paths and Other Texts
 

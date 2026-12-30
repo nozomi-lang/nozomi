@@ -1,6 +1,7 @@
 //! Type variables: what they stand for so far, and making two types equal.
 
 use super::*;
+use crate::rust_crates::trait_of_dyn;
 
 impl<'a> Checker<'a> {
     pub(super) fn fresh(&mut self, kind: Kind, span: &Span) -> Ty {
@@ -246,6 +247,9 @@ impl<'a> Checker<'a> {
                 .is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(&e, &t));
             let from = self.from_hint(&e, &f, span);
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
+            let is_dyn = |t: &Ty| matches!(t, Ty::Con(n, _) if is_dyn(n) || trait_of_dyn(n).is_some());
+            let has_dyn = |t: &Ty| matches!(t, Ty::Con(n, args) if n == "Vector" && is_dyn(&self.resolve(&args[0])));
+            let needs_dyn = (is_dyn(&e) && !is_dyn(&f), has_dyn(&e) && !has_dyn(&f));
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
 
@@ -253,8 +257,10 @@ impl<'a> Checker<'a> {
                 err.help = Some("a function value has no labels: call it without `~`".into());
             } else if has_labels(&f) && !has_labels(&e) {
                 err.help = Some("only a call by its name has labels: pass a closure that calls it".into());
-            } else if is_dyn(&es) && !is_dyn(&fs) {
+            } else if needs_dyn.0 {
                 err.help = Some("make one with `dyn &…`".into());
+            } else if needs_dyn.1 && fs.starts_with("Vector<") {
+                err.help = Some("make each item one with `dyn &…`, as in `[dyn &a, dyn &b]`".into());
             } else if inside_e.is_some_and(|t| t == f || fs.starts_with('{')) {
                 err.help = Some(format!("make one with `{es}.from`"));
             } else if inside_f.is_some_and(|t| t == e) {

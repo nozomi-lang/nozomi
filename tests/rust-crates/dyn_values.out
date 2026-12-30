@@ -1,0 +1,42 @@
+
+i64 4, i64 5
+i64 4, i64 8, i64 3
+str "Assam", str "Oolong"
+str "Assam", str "AssamAssam"
+Tea Assam, Tea Sencha
+Cell 1, Cell 2
+nothing
+i64 4, nothing
+Loud 1, Loud 2
+2 is gone
+1 is gone
+:n = i64 4, :same = i64 5
+:n = i64 4, :double = i64 8, :three = i64 3
+:name = str "Assam", :other = str "Oolong"
+:twice = str "AssamAssam"
+Assam = nothing, Assam = String "green"
+tea = Tea Assam
+i64 4, str "Assam"
+:a = i64 4, :b = str "Assam"
+
+i64 4, str "Assam", String "lit", bool true, Tea Assam, String "malty", [u8] [2, 3]
+str "Assam"
+str "Assam"
+[u8] [1, 2, 3]
+String "AssamAssam"
+Cell 8
+str "Assam", 4
+i64 4, i64 4, Cell 8
+i64 4
+str "Assam"
+str "Assam"
+Tea AssamAssam
+str "Assam"
+i64 0
+str "Assam"
+i64 4
+str "Assam"
+3
+3 by 7
+Loud 3
+3 is gone

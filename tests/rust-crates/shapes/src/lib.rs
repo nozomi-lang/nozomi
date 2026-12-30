@@ -12,6 +12,7 @@ pub use shapes_base::*;
 
 pub mod asks;
 pub mod bells;
+pub mod bindings;
 pub mod books;
 pub mod calls;
 pub mod changes;

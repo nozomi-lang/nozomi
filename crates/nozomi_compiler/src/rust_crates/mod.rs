@@ -794,6 +794,14 @@ pub fn with_dyn_first(text: &str) -> String {
     out
 }
 
+/// `Rust.shapes.Shape` for the type behind a `&dyn Shape`, whatever else is in its name:
+/// `Rust.shapes.dyn Shape + Send + ?Sized`.
+pub fn trait_of_dyn(name: &str) -> Option<String> {
+    let (home, rest) = name.strip_suffix(UNBOXED)?.split_once(OBJECT)?;
+    let short = rest.split(" + ").next()?;
+    Some(format!("{home}.{short}"))
+}
+
 /// Is this name of a type a number, as the `3` in `Matrix<f64, 3>`?
 pub fn is_number(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_digit())

@@ -1216,7 +1216,7 @@ impl<'a> Lowerer<'a> {
     /// An argument that the function changes needs a `&mut` at the call. Is
     /// there one?
     pub(super) fn said_mut(&mut self, x: &Expr, function: &str) -> bool {
-        let borrow = if let Kind::Dyn(x) = &x.kind { x } else { x };
+        let borrow = if let Kind::Dyn(x) | Kind::RustDyn(x, _) = &x.kind { x } else { x };
 
         if matches!(borrow.kind, Kind::RefMut(_)) {
             return true;
@@ -1258,7 +1258,7 @@ impl<'a> Lowerer<'a> {
             }
             Kind::Field(of, _) | Kind::Index(of, _) => self.place_mutability(of),
             Kind::Deref(of) => Some(matches!(of.ty, Ty::RefMut(_))),
-            Kind::Dyn(inner) => self.place_mutability(inner),
+            Kind::Dyn(inner) | Kind::RustDyn(inner, _) => self.place_mutability(inner),
             _ => None,
         }
     }

@@ -1,0 +1,3 @@
+12: error[missing-impl]: `Tea` doesn't implement `Rust.shapes.bindings.Value`
+13: error[missing-impl]: `Vector<i64>` doesn't implement `Rust.shapes.bindings.Value`
+14: error[missing-impl]: `dyn Rust.shapes.bindings.Value` doesn't implement `Sync`
