@@ -923,6 +923,7 @@ impl Builder<'_> {
         let result = self.tail(body);
         self.use_lasting();
         self.give_back(result, &last(body).span);
+        self.end_params();
         self.then(Act::Nothing, &body.span);
         self.scopes.pop();
         origins
@@ -960,6 +961,12 @@ impl Builder<'_> {
         for local in self.lasting.clone() {
             self.then(Act::Use(local), &(0..0));
         }
+    }
+    /// A value that the function was given is gone at its end, and what its borrows lead to isn't.
+    fn end_params(&mut self) {
+        let own: Vec<usize> = self.scopes[0].locals.iter().copied().filter(|l| !self.lasting.contains(l)).collect();
+        self.end(&own);
+        self.use_lasting();
     }
     fn give_back(&mut self, result: Option<usize>, span: &Span) {
         if let Some(result) = result {
@@ -1191,6 +1198,7 @@ impl Builder<'_> {
                 }
 
                 self.give_back(value, &last(x).span);
+                self.end_params();
                 self.stop();
                 None
             }

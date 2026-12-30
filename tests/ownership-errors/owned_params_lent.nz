@@ -1,0 +1,46 @@
+// A value that a function was given is gone at its end, so what outlives the call can't keep a
+// borrow of it.
+struct Person
+  name: String
+
+struct Names
+  all: Vector<&String>
+
+let whole (people: &mut Vector<&Person>) (p: Person) = people.push &p
+
+let part (names: &mut Names) (p: Person) =
+  names.all.push &p.name
+  print p.name
+
+let replaced (name: &mut &String) (p: Person) =
+  name = &p.name
+
+let early (people: &mut Vector<&Person>) (p: Person) (is_first: bool) =
+  if is_first then
+    people.push &p
+    return
+  print p.name
+
+let from_a_fun () =
+  let mut people = Vector.new
+  let add = fun (p: Person) -> people.push &p
+  add (Person { name: "eve" })
+  print people.len
+
+// What is borrowed already is there after the call.
+let fine (people: &mut Vector<&Person>) (p: &Person) (other: Person) =
+  people.push p
+  print other.name
+
+let main () =
+  let ada = Person { name: "ada" }
+  let mut people = Vector.new
+  let mut name = &ada.name
+  let mut names = Names { all: [] }
+  whole &mut people (Person { name: "bob" })
+  part &mut names (Person { name: "bob" })
+  replaced &mut name (Person { name: "bob" })
+  early &mut people (Person { name: "bob" }) true
+  fine &mut people ada (Person { name: "bob" })
+  from_a_fun
+  print "#{people.len} #{names.all.len} #{name}"
