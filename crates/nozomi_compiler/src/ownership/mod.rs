@@ -10,6 +10,8 @@
 //!
 //! `fields.rs` lets a call borrow only a part of `self`.
 //!
+//! `last_calls.rs` finds the calls that a function makes of itself as its last step.
+//!
 //! `stopping.rs` finds futures of Rust crates that a `within` can't stop.
 //!
 //! `handlers.rs` finds what a function can't wait for if a Rust crate awaits it.
@@ -24,12 +26,14 @@ mod fields;
 mod flow;
 pub(crate) mod graph;
 mod handlers;
+pub(crate) mod last_calls;
 mod lending;
 mod rust_traits;
 pub mod stopping;
 mod threads;
 
 pub use handlers::split as split_handlers;
+pub use last_calls::find as find_last_calls;
 pub use lending::find as find_lending;
 
 use crate::ast::Span;

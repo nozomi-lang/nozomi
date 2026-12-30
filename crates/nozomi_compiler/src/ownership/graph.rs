@@ -8,6 +8,7 @@ use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, source_name};
 use crate::rust_crates::{RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::ops::Range;
 
 /// A variable, or a value that has no name.
 pub struct Local {
@@ -324,6 +325,19 @@ pub struct Graph {
     pub origins: Vec<(usize, usize, Origin)>,
     /// Errors that need no more than one step to see.
     pub errors: Vec<CheckError>,
+    /// What `build_returned` is for.
+    pub returned: Vec<Returned>,
+}
+
+/// A `return` that leaves the function.
+pub struct Returned {
+    pub call: Span,
+    /// The step after its value.
+    pub at: usize,
+    /// The variables that are there then.
+    pub left: Vec<usize>,
+    /// What was made for the value.
+    pub made: Range<usize>,
 }
 
 /// How a function calls the closure that it gets.
@@ -394,23 +408,31 @@ struct Builder<'a> {
     origins: Vec<(usize, usize, Origin)>,
     gives_outside: bool,
     errors: Vec<CheckError>,
+    returned: Option<Vec<Returned>>,
 }
 
 pub fn build(p: &Program, f: &Function) -> Graph {
-    let (graph, gives_outside) = build_as(p, f, false);
+    build_with(p, f, false)
+}
+/// With what is there at each `return`.
+pub fn build_returned(p: &Program, f: &Function) -> Graph {
+    build_with(p, f, true)
+}
+fn build_with(p: &Program, f: &Function, has_returned: bool) -> Graph {
+    let (graph, gives_outside) = build_as(p, f, false, has_returned);
     // What a closure gives can come from a parameter, so that needs its borrows as well.
     if gives_outside {
-        build_as(p, f, true).0
+        build_as(p, f, true, has_returned).0
     } else {
         graph
     }
 }
 /// With a stand-in for everything that the parameters borrow.
 pub fn build_open(p: &Program, f: &Function) -> Graph {
-    build_as(p, f, true).0
+    build_as(p, f, true, false).0
 }
 /// The second one: can a closure that is called with borrows give one of a parameter?
-fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> (Graph, bool) {
+fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bool) -> (Graph, bool) {
     let mut b = Builder {
         program: p,
         function: f,
@@ -439,6 +461,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> (Graph, bool)
         origins: Vec::new(),
         gives_outside: false,
         errors: Vec::new(),
+        returned: has_returned.then(Vec::new),
     };
     b.body(&f.params, &f.body);
     let nodes = std::mem::take(&mut b.nodes);
@@ -461,6 +484,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool) -> (Graph, bool)
         bodies: b.bodies,
         origins: b.origins,
         errors: b.errors,
+        returned: b.returned.unwrap_or_default(),
     };
     (graph, gives_outside)
 }
@@ -1107,6 +1131,7 @@ impl Builder<'_> {
                 value
             }),
             Kind::Return(x) => {
+                let first = self.locals.len();
                 let value = self.tail(x);
 
                 if let Some((end, result)) = &self.inline {
@@ -1116,6 +1141,15 @@ impl Builder<'_> {
                     self.go_to(exit);
                     self.stop();
                     return None;
+                }
+
+                if self.returned.is_some() {
+                    self.then(Act::Nothing, span);
+                }
+
+                if let Some(returned) = &mut self.returned {
+                    let left = self.scopes.iter().flat_map(|s| s.locals.clone()).collect();
+                    returned.push(Returned { call: span.clone(), at: self.at, left, made: first..self.locals.len() });
                 }
 
                 if !self.lasting.is_empty() {

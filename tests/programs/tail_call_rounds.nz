@@ -1,0 +1,66 @@
+/// Loops whose changed parameter is a `&`, with everything that could be in the way of a round.
+struct Item
+  name: String
+  next: Item?
+
+/// A `return`, a `try`, and a list that is kept.
+let find (item: &Item) (name: &String) (seen: &mut Vector<String>) : Result<u32, String> =
+  seen.push item.name.clone
+  let first = try first_of item.name
+  return Ok first if item.name == name
+  match item.next with
+    | None -> Err "no #{name}"
+    | Some next -> find next name &mut seen
+
+let first_of (text: &String) : Result<u32, String> =
+  match text.chars.first with
+    | None -> Err "empty"
+    | Some c -> Ok (u32.from c)
+
+/// The `&mut` gets another name, so it moves.
+let gather (item: &Item) (all: &mut Vector<String>) =
+  let into = &mut all
+  into.push item.name.clone
+  match item.next with
+    | None -> ()
+    | Some next -> gather next &mut into
+
+/// Two that change, and a result with a borrow.
+let longer (a: &Item) (b: &Item) (best: &String) : &String =
+  let best = if a.name.len > best.len then &a.name else best
+  match (&a.next, &b.next) with
+    | (Some x, Some y) -> longer y x best
+    | (Some x, None) -> longer x b best
+    | _ -> best
+
+/// A function that is only called, and a text that is given back.
+let count_if (item: &Item) (test: &String -> bool) (n: u32) (label: String) : String =
+  let n = if test item.name then n + 1 else n
+  match item.next with
+    | None -> "#{label}#{n}"
+    | Some next -> count_if next test n label
+
+/// A loop with a jump inside a round, and a closure with its own `return`.
+let search (rows: &[Vector<u32>]) (wanted: u32) (tries: &mut u32) : usize? =
+  let [row, ..rest] = rows else return None
+  let is_near = fun x ->
+    return true if x == wanted
+    x + 1 == wanted
+  for (i, x) in row.iter.enumerate
+    tries += 1
+    if x == 0 then continue
+    if x > 90 then break
+    return Some i if is_near x
+  search rest wanted &mut tries
+
+let item (name: &String) (next: Item?) = Item { name: name.clone, next }
+
+let main () =
+  let list = item "a" (Some (item "bcd" (Some (item "ef" None))))
+  let mut seen: Vector<String> = []
+  print "#{find list "ef" &mut seen:?} #{find list "x" &mut seen:?} #{seen:?}"
+  let mut all: Vector<String> = []
+  gather list &mut all
+  print "#{all:?} #{longer list list ""} #{count_if list (_.len > 1) 0 "n = "}"
+  let mut tries = 0
+  print "#{search [[0, 91, 5], [3, 4], [9]] 5 &mut tries:?} #{search [[1], [2]] 50 &mut tries:?} #{tries}"

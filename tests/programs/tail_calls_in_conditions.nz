@@ -1,0 +1,53 @@
+/// The right side of `||` and `&&` is a last step too: `a || f x` is `if a then true else f x`.
+struct Node
+  key: u32
+  next: Node?
+
+impl Node
+  let has &self (key: u32) : bool =
+    self.key == key || (match self.next with
+      | None -> false
+      | Some next -> next.has key)
+
+let is_even (n: u32) : bool = n == 0 || n != 1 && is_even (n - 2)
+
+/// Is one of them 0?
+let any_zero (xs: &[u32]) : bool =
+  match xs with
+    | [] -> false
+    | [x, ..rest] -> *x == 0 || any_zero rest
+
+let all_below<T: Ord> (xs: &[T]) (limit: &T) : bool = xs.is_empty || xs[0] < limit && all_below xs[1..] limit
+
+/// What the left side changes is there for the right side, and in the next round.
+let counts_down (n: &mut u32) (rounds: &mut u32) : bool =
+  rounds += 1
+  take_one &mut n || counts_down &mut n &mut rounds
+
+let take_one (n: &mut u32) : bool =
+  n -= 1
+  *n == 0
+
+/// The left side isn't a last step, and neither is a call in brackets that `!` turns around.
+let odd_ones (n: u32) : bool = n != 0 && !(odd_ones (n - 1))
+
+let both_sides (n: u32) (seen: &mut Vector<u32>) : bool =
+  seen.push n
+  n < 3 && both_sides (n + 1) &mut seen || n == 1 || n < 2 && both_sides (n + 2) &mut seen
+
+/// Whole numbers have `||` for their bits, so this one is a call.
+let bits (n: u32) : u32 = if n == 0 then 0 else n || bits (n - 1)
+
+let main () =
+  let many: Vector<u32> = (1..=1_000).collect
+  let mut last = many.clone
+  last.push 0
+  print "#{is_even 1_000_000} #{is_even 1_000_001}"
+  print "#{any_zero many} #{any_zero last} #{all_below many 1_001} #{all_below many 500}"
+  let list = Node { key: 1, next: Some (Node { key: 2, next: None }) }
+  print "#{list.has 2} #{list.has 3}"
+  let mut n = 1_000_000
+  let mut rounds = 0
+  print "#{counts_down &mut n &mut rounds} #{n} #{rounds}"
+  let mut seen: Vector<u32> = []
+  print "#{both_sides 0 &mut seen} #{seen:?} #{odd_ones 7} #{bits 5}"

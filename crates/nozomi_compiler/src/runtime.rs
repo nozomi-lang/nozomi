@@ -2419,3 +2419,8 @@ pub fn time_now() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as u64
 }
+/// What a round of a function gives that calls itself as its last step.
+pub enum Round<A, R> { Again(A), End(R) }
+/// `rustc` knows more about the parameters of `f` than about variables.
+#[inline(always)]
+pub fn round<T, A, R>(given: T, f: impl FnOnce(T) -> Round<A, R>) -> Round<A, R> { f(given) }

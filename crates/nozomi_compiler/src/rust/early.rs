@@ -12,9 +12,8 @@
 //! callers, and only the rest is called. `rustc` doesn't do that by itself: a
 //! call that finds nothing would save and load the registers of a whole one.
 
-use super::{called, is_quiet};
+use super::is_quiet;
 use crate::core::{Expr, Function, Kind, Stmt, Ty};
-use nozomi_syntax::table::{HashSet, New};
 
 /// `if test then end`, and what follows it.
 pub(super) struct Early<'a> {
@@ -31,9 +30,15 @@ pub(super) enum Rest<'a> {
 
 pub(super) fn find(f: &Function) -> Option<Early<'_>> {
     let early = split(&f.body)?;
-    let mut calls = HashSet::new();
-    called(&mut f.body.clone(), &mut calls);
-    (!f.is_async && calls.contains(&f.name) && is_short_test(early.test) && is_short(early.end)).then_some(early)
+    let is_short = is_short_test(early.test) && is_short(early.end);
+    (!f.is_async && is_short && calls_itself(&mut f.body.clone(), f)).then_some(early)
+}
+
+/// Is there a call of itself that isn't a loop?
+fn calls_itself(e: &mut Expr, f: &Function) -> bool {
+    let mut found = matches!(&e.kind, Kind::Call(name, _) if *name == f.name && !f.last_calls.contains(&e.span));
+    e.parts(&mut |x| found = found || calls_itself(x, f));
+    found
 }
 
 fn split(body: &Expr) -> Option<Early<'_>> {

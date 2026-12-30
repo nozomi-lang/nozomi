@@ -205,7 +205,10 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
 
         if errors.is_empty() {
             match lowered(&file, typed, &crates, &sources, &crate::lower::lower_all) {
-                Ok(program) => changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library),
+                Ok(program) => {
+                    changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
+                    facts.last_calls = crate::ownership::last_calls::in_all(&program);
+                }
                 Err(found) => errors = found,
             }
 
@@ -371,6 +374,7 @@ fn lowered<'a>(
     }
 
     crate::ownership::split_handlers(&mut program);
+    crate::ownership::find_last_calls(&mut program, &file.library);
     Ok(program)
 }
 

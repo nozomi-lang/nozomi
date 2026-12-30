@@ -1,0 +1,36 @@
+/// The next step of a default method can be the method of another type.
+trait Chain
+  type Next: Chain
+  val next : self -> Self.Next
+  val left : &self -> u32
+
+  default val go : self -> u32 -> u32
+  let go self n = if self.left == 0 then n else self.next.go (n + 1)
+
+struct Same
+  n: u32
+
+struct First
+  n: u32
+
+struct Second
+  n: u32
+
+impl Chain for Same
+  type Next = Same
+  let next self = Same { n: self.n - 1 }
+  let left &self = self.n
+
+impl Chain for First
+  type Next = Second
+  let next self = Second { n: self.n }
+  let left &self = self.n
+
+impl Chain for Second
+  type Next = Same
+  let next self = Same { n: self.n }
+  let left &self = self.n
+  let go self n = n * 100 + self.n
+
+let main () =
+  print "#{Same { n: 200_000 }.go 0} #{First { n: 3 }.go 0} #{Second { n: 3 }.go 0}"

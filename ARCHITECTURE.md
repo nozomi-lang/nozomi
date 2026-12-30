@@ -31,7 +31,7 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 | Link | `link.rs` | Joins the files of a program and the library into one, and gives each item its full name. A `.nzi` file says what is public |
 | Check | `check/` | Gives everything a type, and finds missing cases in a `match` |
 | Lower | `lower/` | Writes the program again in a small language, `core.rs`: each generic function once for each type, and every copy, move and borrow written out |
-| Ownership | `ownership/` | Finds uses after a move, and borrows that clash or last too long |
+| Ownership | `ownership/` | Finds uses after a move, and borrows that clash or last too long. `last_calls.rs` finds the calls that a function makes of itself as its last step and that can be a loop |
 | Ranges | `ranges.rs` | Finds the arithmetic that can't overflow, so that it needs no check |
 | Rust | `rust.rs`, `build.rs` | Prints the core as one Rust file, with `runtime.rs` in it, and gives it to `rustc`. A big program has its functions in modules, each a file (`rust/parts.rs`): `rustc` compiles modules at the same time, and some of its checks read a file again for every place that they look at |
 | Interpreter | `eval.rs`, `builtins.rs` | Runs the `ast` that `link` made, after all the checks |

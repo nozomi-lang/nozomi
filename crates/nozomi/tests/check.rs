@@ -338,7 +338,7 @@ struct Bank
 impl Bank
   let take &mut self (i: usize) = self.rows.remove i
 
-let last (bank: &mut Bank) (n: usize) : u32 = if n == 0 then bank.take 9 else last &mut bank (n - 1)
+let last (bank: &mut Bank) (n: usize) : u32 = if n == 0 then bank.take 9 else 1 + last &mut bank (n - 1)
 
 let main () =
   let mut bank = Bank { rows: [1] }
@@ -352,7 +352,7 @@ let main () =
     let errors = String::from_utf8_lossy(&out.stderr);
     let calls = "
   in `Bank.take`, called at bank.nz:7:62
-  in `last`, called at bank.nz:7:79, 3 times
+  in `last`, called at bank.nz:7:83, 3 times
   in `last`, called at bank.nz:11:9
 ";
     assert!(!out.status.success() && errors.ends_with(calls), "{errors}");

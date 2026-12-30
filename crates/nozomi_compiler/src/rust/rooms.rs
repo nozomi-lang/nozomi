@@ -61,7 +61,7 @@ impl Printer<'_> {
         let ("vector_push", [place, item]) = (name, given) else { return false };
         let room = variable(place).and_then(|name| self.rooms.iter().find(|(of, _)| of == name));
         let Some((_, room)) = room.cloned() else { return false };
-        let item = self.early(None, std::slice::from_ref(item));
+        let item = self.early(None, std::iter::once(item));
         put!(self, "{room}.push({item}) }}");
         true
     }

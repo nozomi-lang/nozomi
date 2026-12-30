@@ -624,6 +624,8 @@ pub struct Function {
     pub split: usize,
     /// Its variables and parameters that are functions, if those can't be copied.
     pub functions: HashMap<String, FnValue>,
+    /// The calls of itself that become a loop. `ownership/last_calls.rs` finds them.
+    pub last_calls: HashSet<Span>,
 }
 
 /// A function value that is no plain borrow of what it uses. `lower/changing.rs` finds

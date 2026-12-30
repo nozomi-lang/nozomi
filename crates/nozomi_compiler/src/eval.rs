@@ -38,6 +38,19 @@ pub enum Ctrl<'a> {
     Return(Value<'a>),
     Break,
     Continue,
+    /// The function calls itself as its last step, so it starts again.
+    Again(Box<Again<'a>>),
+}
+
+pub struct Again<'a> {
+    receiver: Option<Value<'a>>,
+    args: Vec<(Option<String>, Value<'a>)>,
+    /// Where the receiver and each `&mut` argument live, by its number.
+    receiver_at: Option<Slot<'a>>,
+    places: Vec<(usize, Slot<'a>)>,
+    /// `Walker.go_down walker 1`, where the receiver is the first argument.
+    is_named: bool,
+    span: Span,
 }
 
 const TOO_LARGE: &str = "`nozomi run` can't make a range of numbers this large: build the program";
@@ -156,6 +169,9 @@ pub struct Interp<'a> {
     map_targets: HashSet<Span>,
     value_params: Rc<HashSet<Span>>,
     dropped_results: HashSet<Span>,
+    last_calls: HashSet<Span>,
+    /// The next one of those has something to do after it.
+    is_not_last: bool,
     main_types: Vec<Ty>,
     /// The program ends with the number that `main` gives.
     gives_code: bool,
@@ -222,6 +238,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.map_targets = facts.map_targets;
     it.value_params = facts.value_params.into();
     it.dropped_results = facts.dropped_results;
+    it.last_calls = facts.last_calls;
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -260,6 +277,8 @@ impl<'a> Interp<'a> {
             map_targets: HashSet::new(),
             value_params: Rc::default(),
             dropped_results: HashSet::new(),
+            last_calls: HashSet::new(),
+            is_not_last: false,
             main_types: Vec::new(),
             gives_code: false,
             lent: Lent::default(),
@@ -1423,7 +1442,13 @@ impl<'a> Interp<'a> {
 
                 // `x.pow 2` has its type at `x.pow`.
                 let at = if self.int_ops.contains_key(&f.span) { &f.span } else { &e.span };
-                let r = self.apply_step(&callee, argv, at)?;
+                self.note_last(at, receiver.iter().chain(places.iter().map(|p| &p.1)));
+
+                let r = match self.apply_step(&callee, argv, at) {
+                    Err(Ctrl::Again(next)) => return next.with(receiver, places),
+                    r => r?,
+                };
+
                 let r = if wants_steps { r } else { self.collected(r)? };
                 // `NAMES.get 0`
                 let r = if is_const(&receiver) { r.deep_clone() } else { r };
@@ -1761,7 +1786,12 @@ impl<'a> Interp<'a> {
                 };
 
                 argv.insert(0, (None, lhs.copied()));
-                let r = self.apply(&callee, argv, span)?;
+                self.note_last(span, places.iter().map(|p| &p.1));
+
+                let r = match self.apply(&callee, argv, span) {
+                    Err(Ctrl::Again(next)) => return next.with(None, places),
+                    r => r?,
+                };
 
                 let args = match &step.kind {
                     ExprKind::Call(_, args) => args.as_slice(),
@@ -2307,7 +2337,13 @@ impl<'a> Interp<'a> {
         let is_read = is_const(&at) && only_reads(&b, name);
         let b = if is_const(&at) && !is_read { b.deep_clone() } else { b };
         self.lent = Lent::default();
-        let r = self.member(&b, name, &e.span)?;
+        self.note_last(&e.span, at.iter());
+
+        let r = match self.member(&b, name, &e.span) {
+            Err(Ctrl::Again(next)) => return next.with(at, Vec::new()).map(|v| (v, None, None)),
+            r => r?,
+        };
+
         let r = if wants_steps { r } else { self.collected(r)? };
         let r = if is_read { r.deep_clone() } else { r };
 
@@ -2740,6 +2776,26 @@ impl<'a> Interp<'a> {
             );
         };
 
+        if self.last_calls.contains(span) {
+            let receiver = match &**f {
+                Func::Bound { recv, method } if self.is_running(method, span) => Some(Some(recv.clone())),
+                f if self.is_running(f, span) => Some(None),
+                _ => None,
+            };
+
+            if let Some(receiver) = receiver.filter(|_| !std::mem::take(&mut self.is_not_last)) {
+                let (receiver_at, places, span) = (None, Vec::new(), span.clone());
+                return Err(Ctrl::Again(Box::new(Again {
+                    receiver,
+                    args,
+                    receiver_at,
+                    places,
+                    is_named: false,
+                    span,
+                })));
+            }
+        }
+
         if self.calls == self.world.max_calls {
             let limit = match (self.calls / 1000, self.calls % 1000) {
                 (0, calls) => calls.to_string(),
@@ -2764,6 +2820,23 @@ impl<'a> Interp<'a> {
         self.calls -= 1;
         self.nested_left += CALL_COST;
         r
+    }
+
+    /// Is the call at `span` in the function that it calls? A default method can also go on
+    /// with the method of another type.
+    fn is_running(&self, f: &Func<'a>, span: &Span) -> bool {
+        let Func::User { def, self_ty, .. } = f else { return false };
+        let is_same = |of: &Rc<_>| self.self_ty.last().is_some_and(|running| Rc::ptr_eq(running, of));
+        def.body.span.start <= span.start && span.end <= def.body.span.end && self_ty.iter().all(is_same)
+    }
+
+    /// A part of a list goes back into it after the call, and a constant gives a copy.
+    fn note_last<'s>(&mut self, span: &Span, mut places: impl Iterator<Item = &'s Slot<'a>>)
+    where
+        'a: 's,
+    {
+        let has_more = |at: &Slot| matches!(at, Slot::Part(_) | Slot::Const(_) | Slot::New(_));
+        self.is_not_last = self.last_calls.contains(span) && places.any(has_more);
     }
 
     /// Calls a function of the built-in types.
@@ -2892,7 +2965,12 @@ impl<'a> Interp<'a> {
                 let mut args = args;
                 let recv = args.remove(0).1.read();
                 self.lent = Lent::default();
-                let method = self.member(&recv, name, named)?;
+                let is_last = self.last_calls.contains(span);
+
+                let method = match self.member(&recv, name, if is_last { span } else { named }) {
+                    Err(Ctrl::Again(next)) => return Err(Ctrl::Again(next.named())),
+                    r => r?,
+                };
 
                 let r = if args.is_empty() {
                     method
@@ -2906,7 +2984,10 @@ impl<'a> Interp<'a> {
                         }
                     }
 
-                    self.apply_step(&method, args, at)?
+                    match self.apply_step(&method, args, if is_last { span } else { at }) {
+                        Err(Ctrl::Again(next)) => return Err(Ctrl::Again(next.named())),
+                        r => r?,
+                    }
                 };
 
                 // Its receiver is the first argument here.
@@ -2921,22 +3002,21 @@ impl<'a> Interp<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn call_user(
+    /// The parameters of a function with what it is called with.
+    fn scope_of(
         &mut self,
         def: &'a FnDef,
         env: &Env<'a>,
-        fallible: bool,
-        self_ty: Option<Rc<TypeInfo<'a>>>,
-        recv: Option<Value<'a>>,
-        args: Vec<(Option<String>, Value<'a>)>,
-        span: &Span,
-    ) -> R<'a, Value<'a>> {
+        given: Again<'a>,
+        is_lent: &dyn Fn(&Param) -> bool,
+    ) -> R<'a, Env<'a>> {
+        let Again { receiver, args, receiver_at, mut places, span, .. } = given;
+        let span = &span;
         let scope = Scope::new(Some(env.clone()));
 
-        if let Some(r) = recv {
+        if let Some(r) = receiver {
             let slot = match def.receiver {
-                Some(Receiver::RefMut) => Slot::own(r).lent(),
+                Some(Receiver::RefMut) => receiver_at.unwrap_or_else(|| Slot::own(r)).lent(),
                 // `tasks.sorted` puts its own list in order.
                 Some(Receiver::Value) => Slot::own(match &r {
                     Value::List(items) => Value::list(items.borrow().clone()),
@@ -2950,18 +3030,18 @@ impl<'a> Interp<'a> {
             return err(span, format!("`{}` is a method: call it on a value", def.name));
         }
 
-        let mut positional: Vec<Value> = Vec::new();
-        let mut labelled: Vec<(String, Value)> = Vec::new();
+        let mut positional: Vec<(usize, Value)> = Vec::new();
+        let mut labelled: Vec<(String, (usize, Value))> = Vec::new();
 
-        for (l, v) in args {
+        for (i, (l, v)) in args.into_iter().enumerate() {
             match l {
-                Some(l) => labelled.push((l, v)),
-                None => positional.push(v),
+                Some(l) => labelled.push((l, (i, v))),
+                None => positional.push((i, v)),
             }
         }
 
         if def.unit_param && def.params.is_empty() {
-            if let [Value::Unit] = positional.as_slice() {
+            if let [(_, Value::Unit)] = positional.as_slice() {
                 positional.clear();
             }
         }
@@ -2982,18 +3062,14 @@ impl<'a> Interp<'a> {
         }
 
         let mut pos = positional.into_iter();
-        let lends = |t: &Option<Type>| matches!(t, Some(Type::Ref { mutable: true, .. }));
-        let value_params = self.value_params.clone();
-        // Without a type, the call says whether it is a `&mut`.
-        let is_lent = |p: &Param| lends(&p.ty) || p.ty.is_none() && !value_params.contains(&p.pat.span);
 
         for p in &def.params {
-            let v = match &p.label {
+            let (i, v) = match &p.label {
                 None => pos.next().unwrap(),
                 Some(label) => match labelled.iter().position(|(l, _)| l == label) {
                     Some(i) => labelled.remove(i).1,
                     None => match &p.default {
-                        Some(d) => self.eval(d, &scope)?,
+                        Some(d) => (usize::MAX, self.eval(d, &scope)?),
                         None => return err(span, format!("`{}` needs the labelled argument `~{label}`", def.name)),
                     },
                 },
@@ -3004,6 +3080,13 @@ impl<'a> Interp<'a> {
                 (Value::Char(c), Some(t)) if t.is_lent_text() => Value::str(c.to_string()),
                 _ => v,
             };
+
+            let place = places.iter().position(|(at, _)| *at == i).map(|at| places.swap_remove(at).1);
+
+            if let (Some(at), PatKind::Bind { name, .. }, true) = (place, &p.pat.kind, is_lent(p)) {
+                scope.define(name, at.lent());
+                continue;
+            }
 
             let mut binds = Vec::new();
 
@@ -3020,6 +3103,27 @@ impl<'a> Interp<'a> {
             return err(span, format!("`{}` has no parameter `~{l}`", def.name));
         }
 
+        Ok(scope)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_user(
+        &mut self,
+        def: &'a FnDef,
+        env: &Env<'a>,
+        fallible: bool,
+        self_ty: Option<Rc<TypeInfo<'a>>>,
+        recv: Option<Value<'a>>,
+        args: Vec<(Option<String>, Value<'a>)>,
+        span: &Span,
+    ) -> R<'a, Value<'a>> {
+        let lends = |t: &Option<Type>| matches!(t, Some(Type::Ref { mutable: true, .. }));
+        let value_params = self.value_params.clone();
+        // Without a type, the call says whether it is a `&mut`.
+        let is_lent = |p: &Param| lends(&p.ty) || p.ty.is_none() && !value_params.contains(&p.pat.span);
+        let first =
+            Again { receiver: recv, args, receiver_at: None, places: Vec::new(), is_named: false, span: span.clone() };
+        let scope = self.scope_of(def, env, first, &is_lent)?;
         let pushed = self_ty.is_some();
 
         if let Some(t) = self_ty {
@@ -3031,7 +3135,13 @@ impl<'a> Interp<'a> {
             t => lends(t),
         };
 
-        let result = match self.eval(&def.body, &scope) {
+        let mut result = self.eval(&def.body, &scope);
+
+        while let Err(Ctrl::Again(next)) = result {
+            result = self.scope_of(def, env, *next, &is_lent).and_then(|scope| self.eval(&def.body, &scope));
+        }
+
+        let result = match result {
             Ok(v) | Err(Ctrl::Return(v)) if lends_result && !lendable(&v) => err(
                 span,
                 format!("`nozomi run` can't return a `&mut` to this value ({}) yet; `nozomi build` can", v.type_name()),
@@ -3069,6 +3179,25 @@ impl<'a> Interp<'a> {
             Ok(Value::Unit) if fallible => Ok(Value::ok(Value::Unit)),
             other => other,
         }
+    }
+}
+
+impl<'a> Again<'a> {
+    /// With the places of what the call changes, so that the function goes on with those.
+    fn with(mut self: Box<Self>, receiver: Option<Slot<'a>>, places: Vec<(usize, Slot<'a>)>) -> R<'a, Value<'a>> {
+        (self.receiver_at, self.places) = (receiver, places);
+
+        if self.is_named {
+            let (first, others): (Vec<_>, Vec<_>) = self.places.into_iter().partition(|(i, _)| *i == 0);
+            self.receiver_at = first.into_iter().next().map(|(_, at)| at);
+            self.places = others.into_iter().map(|(i, at)| (i - 1, at)).collect();
+        }
+
+        Err(Ctrl::Again(self))
+    }
+    fn named(mut self: Box<Self>) -> Box<Self> {
+        self.is_named = true;
+        self
     }
 }
 

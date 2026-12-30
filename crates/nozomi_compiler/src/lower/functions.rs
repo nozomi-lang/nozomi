@@ -834,6 +834,7 @@ impl<'a> Lowerer<'a> {
             lending: Lending::default(),
             closures: Closures::default(),
             functions: HashMap::new(),
+            last_calls: HashSet::new(),
             split: 0,
             own_fields: match &def.listed_self {
                 Some(crate::ast::ListedSelf { fields: Some(fields), span }) => {

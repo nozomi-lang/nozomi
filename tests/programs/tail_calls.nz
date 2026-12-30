@@ -1,0 +1,104 @@
+/// A function that calls itself as its last step goes on as a loop, however often it does.
+let count (n: u64) (sum: u64) : u64 = if n == 0 then sum else count (n - 1) (sum + n)
+
+/// Through a `match`, a block and a `return`.
+let steps (n: u64) (taken: u32) : u32 =
+  match n with
+    | 1 -> taken
+    | n when n % 2 == 0 ->
+      let half = n / 2
+      steps half (taken + 1)
+    | _ ->
+      return steps (n - 1) taken if n > 1_000
+      steps (n * 3 + 1) (taken + 1)
+
+/// All new arguments are there before a parameter changes.
+let turned (a: String) (b: String) (n: u32) : String = if n == 0 then "#{a}#{b}" else turned b a (n - 1)
+
+let gcd (a: u64) (b: u64) : u64 = if b == 0 then a else gcd b (a % b)
+
+let sum_of (xs: &[i64]) (sum: i64) : i64 =
+  match xs with
+    | [] -> sum
+    | [x, ..rest] -> sum_of rest (sum + x)
+
+let last_of<T: Clone> (xs: &[T]) (found: T?) : T? =
+  match xs with
+    | [] -> found
+    | [x, ..rest] -> last_of rest (Some x.clone)
+
+/// It gives nothing, and only changes what it gets.
+let fill (xs: &mut Vector<u32>) (n: u32) =
+  if n > 0 then
+    xs.push n
+    fill &mut xs (n - 1)
+
+let raise (xs: &mut Vector<u32>) (at: usize) (by: u32) =
+  return if at == xs.len
+  xs[at] += by
+  raise &mut xs (at + 1) (by + xs[at])
+
+/// The two change places each time.
+let move_over (from: &mut u32) (to: &mut u32) (n: u32) =
+  if n > 0 then
+    from -= 1
+    to += 2
+    move_over &mut to &mut from (n - 1)
+
+struct Walker
+  at: i32
+  seen: u32
+
+impl Walker
+  let home self : Walker =
+    if self.at == 0 then self else Walker { at: self.at - 1, seen: self.seen + 1 }.home
+
+  let go_down &mut self (by: i32) =
+    self.at -= by
+    self.seen += 1
+
+    if self.at > 0 then self.go_down by
+
+  let depth &self (n: u32) : u32 = if n >= 1_000_000 then n + self.seen else self.depth (n + 1)
+
+/// A function that is kept has the value of its own round.
+let adders (n: i32) (made: Vector<i32 -> i32>) : Vector<i32 -> i32> =
+  if n == 0 then
+    made
+  else
+    let mut made = made
+    made.push (move fun x -> x + n)
+    adders (n - 1) made
+
+/// Only the last of these two calls is a last step.
+let tree (depth: u32) (leaves: u32) : u32 =
+  if depth == 0 then leaves + 1 else tree (depth - 1) (tree (depth - 1) leaves)
+
+/// Something is left to do after this call.
+let slow (n: u64) : u64 = if n == 0 then 0 else 1 + slow (n - 1)
+
+let main () =
+  print "#{count 1_000_000 0}"
+  print "#{steps 27 0} #{steps 3_000_000 0}"
+  print "#{turned "a" "b" 1_000_001} #{gcd 1_071 462}"
+
+  let xs: Vector<i64> = (1..=2_000).collect
+  print "#{sum_of xs 0} #{last_of ["x", "y", "z"] None:?}"
+
+  let mut made: Vector<u32> = []
+  fill &mut made 1_000_000
+  let mut few: Vector<u32> = [1, 2, 3]
+  raise &mut few 0 10
+  print "#{made.len} #{made[999_999]} #{few:?}"
+
+  let mut a = 2_000_000u32
+  let mut b = 0u32
+  move_over &mut a &mut b 1_000_000
+  print "#{a} #{b}"
+
+  let mut walker = Walker { at: 1_000_000, seen: 0 }
+  walker.go_down 1
+  let walker = Walker { at: 1_000_000, seen: walker.seen }.home
+  print "#{walker.at} #{walker.seen} #{walker.depth 0}"
+
+  print "#{(adders 3 []).map (fun f -> f 10):?} #{tree 10 0} #{slow 1_000}"

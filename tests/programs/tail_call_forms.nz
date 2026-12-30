@@ -1,0 +1,70 @@
+/// Every way to write a call can be a last one.
+struct Steps
+  left: u64
+  taken: u64
+
+impl Steps
+  let step self : Steps = Steps { left: self.left - 1, taken: self.taken + 1 }
+
+  let all self : u64 =
+    return self.taken if self.left == 0
+    self.step |> .all
+
+  let named self (by: u64) : u64 = if self.left < by then self.taken else Steps.named self.step by
+
+  let run_down &mut self : u64 =
+    if self.left == 0 then
+      self.taken
+    else
+      self.left -= 1
+      self.taken += 2
+      self.run_down
+
+trait Shrinks
+  val size : &self -> u64
+  val smaller : self -> Self
+
+  default val shrunk : self -> u64 -> u64
+  let shrunk self rounds = if self.size == 0 then rounds else self.smaller.shrunk (rounds + 1)
+
+impl Shrinks for Steps
+  let size &self = self.left
+  let smaller self = self.step
+
+let piped (n: u64) (sum: u64) : u64 = if n == 0 then sum else n - 1 |> piped (sum + n)
+
+let labelled (n: u64) ~(by = 1u64) ~sum:u64 = if n < by then sum else labelled (n - by) ~by ~sum:(sum + 1)
+
+/// Out of the middle of a loop.
+let search (from: u64) (wanted: u64) : u64 =
+  for n in from..from + 10
+    return n if n * n >= wanted
+    if n % 10 == 9 then return search (n + 1) wanted
+  0
+
+/// The error of a `try` leaves the function, and the last call gives the result of all.
+let checked (n: u64) (limit: u64) : Result<u64, String> =
+  let next = try smaller n
+  if next <= limit then Ok next else checked next limit
+
+let smaller (n: u64) : Result<u64, String> = if n == 0 then Err "nothing left" else Ok (n - 1)
+
+/// `try` still has to look at the result, so this is a call.
+let tried (n: u64) : Result<u64, String> = if n == 0 then Ok 0 else Ok (try tried (n - 1))
+
+let same<T> (n: u64) (last: T) : T = if n == 0 then last else same (n - 1) last
+
+let main () =
+  let many = 200_000u64
+  let start () = Steps { left: many, taken: 0 }
+  print "#{start.all} #{start.named 1} #{Steps { left: many, taken: 5 }.shrunk 0}"
+  let mut steps = start
+  print "#{steps.run_down} #{steps.left} #{steps.taken}"
+  print "#{piped many 0} #{labelled many ~sum:0} #{labelled many ~by:2 ~sum:0}"
+  print "#{search 0 40_000_000_000} #{checked many 7:?} #{checked 0 7:?} #{tried 100:?}"
+  print "#{same many 7u32} #{same many "text":?}"
+
+  // A local function that uses what is around it.
+  let step = 3u64
+  let climb (n: u64) (high: u64) : u64 = if n == 0 then high else climb (n - 1) (high + step)
+  print "#{climb many 1}"
