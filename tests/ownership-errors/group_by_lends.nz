@@ -1,0 +1,15 @@
+struct Order
+  item: String
+  amount: u32
+
+let orders () = [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }]
+let item (order: &Order) : &String = &order.item
+
+let main () =
+  print "#{orders.group_by (fun order -> &order.item) |> .len}"
+  print "#{orders.group_by item |> .len}"
+  print "#{orders.group_by .item.clone |> .len}"
+
+  // The groups borrow the items of a list that stays.
+  let kept = orders
+  print "#{kept.group_by item |> .len}"

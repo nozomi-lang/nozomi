@@ -714,6 +714,10 @@ impl<'a> Lowerer<'a> {
             });
         }
 
+        if let ([list, function], Some(Some(key))) = (actual.as_slice(), given.first()) {
+            self.check_groups(def, list, key, function);
+        }
+
         self.read_beside_values(&given, &ps[first..], &mut actual[first..]);
 
         let captures: Vec<String> = local.map(|l| l.captures.iter().map(|c| c.1.clone()).collect()).unwrap_or_default();
@@ -1582,6 +1586,19 @@ impl<'a> Lowerer<'a> {
         }
 
         self.std_method(recv, name, args, t, span)
+    }
+
+    /// `new_orders.group_by .name`: each item moves into its group, so its key can't borrow from it.
+    fn check_groups(&mut self, def: &FnDef, list: &Ty, key: &Arg<'a>, function: &Ty) {
+        let function = if let Ty::Stored(function) = function { function } else { function };
+        let (Ty::Vector(item), Arg::Ast(key), Ty::Fn(_, ret)) = (list, key, function) else { return };
+        let is_library = self.library.iter().any(|l| l.contains(&def.span.start));
+
+        if is_library && def.name == "group_by" && self.holds(ret) && !self.holds(item) {
+            let message = "`group_by` moves each item into its group, so the key can't borrow from it";
+            let help = "copy the key, as in `fun x -> x.name.clone`, or give the list a name before: the groups borrow its items then";
+            self.error("borrow-outlives-value", &key.span, message).help = Some(help.into());
+        }
     }
 
     /// The count of `tasks.top (tasks.len / 2)` can ask for the length of what is given

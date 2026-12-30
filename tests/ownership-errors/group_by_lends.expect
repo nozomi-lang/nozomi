@@ -1,0 +1,2 @@
+9: error[borrow-outlives-value]: `group_by` moves each item into its group, so the key can't borrow from it
+10: error[borrow-outlives-value]: `group_by` moves each item into its group, so the key can't borrow from it
