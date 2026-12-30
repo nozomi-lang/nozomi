@@ -1019,6 +1019,7 @@ impl Importer {
             needs: HashMap::new(),
             send: OnThreads::default(),
             sync: OnThreads::default(),
+            waits: None,
             display: false,
             debug: false,
             lacks: vec![],
@@ -1876,6 +1877,7 @@ impl Importer {
                 needs: HashMap::new(),
                 send: OnThreads::default(),
                 sync: OnThreads::default(),
+                waits: Some(is_waiting(short)),
                 display: false,
                 debug: false,
                 lacks: vec![],
@@ -4189,6 +4191,7 @@ impl Importer {
 
         let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
         ty.lacks = ASKED_AS_GIVEN.to_vec();
+        ty.waits = Some(false);
 
         for id in ids(data.get("impls")) {
             let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
@@ -4205,6 +4208,10 @@ impl Importer {
             let key = named.map(|n| answer(n));
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
             ty.lacks.retain(|tr| named.is_none_or(|n| n != tr));
+
+            if named.is_some_and(|n| is_waiting(n)) {
+                ty.waits = Some(true);
+            }
 
             if let Some(key) = key.filter(|key| self.asked.contains_key(key)) {
                 let of = having(imp.get("for").unwrap_or(&Json::Null), &self.params_of(&p.docs, imp), &p.docs);
@@ -5309,6 +5316,11 @@ pub(super) fn future_impl<'a>(docs: &'a Docs, of: Id, data: &'a Json) -> Option<
     };
     let impls = ids(data.get("impls")).into_iter().filter_map(|id| docs.item(id));
     impls.map(|i| inner(i).1).find(is_it)
+}
+
+/// Does this trait make a type a future or a stream, or something that becomes one?
+fn is_waiting(tr: &str) -> bool {
+    matches!(tr, "Future" | "IntoFuture" | "AsyncIterator") || tr.ends_with("Stream")
 }
 
 fn is_from(tr: &Json) -> bool {

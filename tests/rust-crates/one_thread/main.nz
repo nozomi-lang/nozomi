@@ -1,0 +1,183 @@
+use Rust.tokio.io.{AsyncReadExt, AsyncWriteExt}
+use Rust.tokio.net.{TcpListener, TcpStream}
+use Rust.tokio.sync.mpsc.{Receiver, Sender, channel}
+use Rust.tokio.time.{interval, sleep}
+
+// Nothing here needs a thread of Tokio, so this one looks after its sockets and times, next to
+// Nozomi's own.
+
+const CLIENTS: usize = 20
+const MESSAGES: usize = 30
+
+let async say_after (time: u64) (is_ours: bool) (said: &Mutex<Vector<u64>>) =
+  if is_ours then
+    _ = await Time.sleep (millis time)
+  else
+    await sleep (millis time)
+
+  said.lock.value.push time
+
+/// Nozomi's own times always come in the right order, and Tokio's too. Those of both together do if
+/// the computer isn't so busy that two are over at once.
+let are_in_order (all: &Vector<u64>) (is_ours: &u64 -> bool) : bool =
+  let ours = all.iter.filter is_ours
+  let theirs = all.iter.filter (fun time -> !is_ours time)
+  assert ours.is_sorted
+  assert theirs.is_sorted
+  all.is_sorted
+
+let async times_in_order () : bool =
+  let said = Mutex.new []
+
+  await Task.scope fun tasks ->
+    for n in (1u64..=8).reversed
+      tasks.spawn (say_after (n * 15) (n % 2 == 0) said)
+
+  are_in_order said.lock.value (fun time -> time % 2 == 0)
+
+let calculate (time: Duration) =
+  let start = Time.now
+  let mut n = 0u64
+
+  while start.elapsed < time
+    n = n *% 31 +% 7
+
+  assert n != 1
+
+/// What was over meanwhile is seen right after it, and before the rest.
+let async a_long_calculation () : bool =
+  let said = Mutex.new []
+
+  await Task.scope fun tasks ->
+    tasks.spawn (say_after 10 true said)
+    tasks.spawn (say_after 21 false said)
+    tasks.spawn (say_after 90 true said)
+    tasks.spawn (say_after 105 false said)
+    _ = await Time.sleep (millis 1)
+    calculate (millis 60)
+
+  are_in_order said.lock.value (fun time -> time % 2 == 0)
+
+let async their_server (listener: &TcpListener) : Result<(), Error> =
+  await Task.scope fun tasks ->
+    for _ in 0..CLIENTS
+      let (socket, _) = try await listener.accept
+      tasks.spawn (their_echo socket)
+
+    Ok ()
+
+let async their_echo (mut socket: TcpStream) : Result<(), Error> =
+  let mut bytes: Vector<u8> = Vector.filled 100 0
+
+  while true
+    let count = try await socket.read &mut bytes
+    return Ok () if count == 0
+    try await socket.write_all bytes[..count]
+
+let async our_client (address: &String) (n: usize) : Result<usize, Error> =
+  let socket = try await Net.connect address
+  let mut buffer = []
+  let mut count = 0
+
+  for i in 0..MESSAGES
+    try await socket.write_text "#{n} #{i}"
+    let bytes = try await socket.read &mut buffer
+    if (String.from_utf8 bytes.clone |> .unwrap_or "") == "#{n} #{i}" then count += 1
+
+  Ok count
+
+let async our_server (listener: &Net.TcpListener) : Result<(), Error> =
+  await Task.scope fun tasks ->
+    for _ in 0..CLIENTS
+      tasks.spawn (our_echo (try await listener.accept))
+
+    Ok ()
+
+let async our_echo (socket: Net.TcpStream) : Result<(), Error> =
+  let mut buffer = []
+
+  while true
+    let bytes = try await socket.read &mut buffer
+    return Ok () if bytes.is_empty
+    try await socket.write bytes
+
+let async their_client (address: &String) (n: usize) : Result<usize, Error> =
+  let mut socket = try await TcpStream.connect address
+  let mut bytes: Vector<u8> = Vector.filled 100 0
+  let mut count = 0
+
+  for i in 0..MESSAGES
+    let text = "#{n} #{i}"
+    try await socket.write_all text.bytes
+    let len = try await socket.read &mut bytes
+    if bytes[..len] == text.bytes then count += 1
+
+  Ok count
+
+/// Sockets of both talk to each other. A name is looked up on another thread.
+let async sockets () : Result<(), Error> =
+  let theirs = try await TcpListener.bind "127.0.0.1:0"
+  let ours = try Net.listen "127.0.0.1:0"
+  let to_theirs = "#{try theirs.local_addr}"
+  let to_ours = "localhost:#{ours.address.split ":" |> .last |> .unwrap}"
+  let our_clients = join_all ((0..CLIENTS).map fun n -> our_client to_theirs n)
+  let their_clients = join_all ((0..CLIENTS).map fun n -> their_client to_ours n)
+  let servers = join (their_server theirs) (our_server ours)
+  let (_, (first, second)) = await join servers (join our_clients their_clients)
+  let mut all = [0, 0]
+
+  for count in move first
+    all[0] += try count
+
+  for count in move second
+    all[1] += try count
+
+  print "#{all:?}"
+  Ok ()
+
+let async count_ticks () : u32 =
+  let mut tick = interval (millis 2)
+  let mut count = 0
+
+  while count < 10
+    _ = await tick.tick
+    count += 1
+
+  count
+
+let async send_all (send: Sender<u32>) =
+  for n in 0u32..500
+    _ = await send.send n
+
+    if n % 100 == 0 then
+      _ = await Time.sleep (millis 1)
+
+let async add_all (mut numbers: Receiver<u32>) : u32 =
+  let mut sum = 0
+
+  while true
+    let Some n = await numbers.recv else return sum
+    sum += n
+
+/// Some tasks always go on, and the times are seen all the same.
+let async busy () =
+  let (send, numbers): (Sender<u32>, Receiver<u32>) = channel 1
+  let ((_, sum), ticks) = await join (join (send_all send) (add_all numbers)) count_ticks
+  print "#{sum} #{ticks}"
+
+let async too_late () : Result<u32, Time.Stopped> =
+  await sleep (secs 20)
+  Ok 1
+
+let async main () : Result<(), Error> =
+  let (mut waits, mut calculates) = (false, false)
+
+  for _ in 0..5
+    waits = waits || await times_in_order
+    calculates = calculates || await a_long_calculation
+
+  print "#{waits} #{calculates}"
+  try await sockets
+  await busy
+  print "#{await within (millis 5) too_late:?}"
+  Ok ()

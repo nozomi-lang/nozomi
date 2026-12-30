@@ -616,6 +616,11 @@ You don't have to list or start Tokio: a program with such a crate has one, with
 of threads. Your own tasks stay on their thread, next to `Time.sleep` and `Net`, so a future of a
 crate may borrow and doesn't have to be `Send`. Every core of a `par for` can use the same `Client`.
 
+If only your program uses `tokio`, with its feature `net`, and nothing needs other threads, such as
+a `par`, a `tokio.spawn`, a handler or a `block_on`, then your thread looks after Tokio's sockets
+and times itself, which saves a switch between two threads for each message. There, `Time.sleep`
+counts in whole milliseconds, as Tokio does, so it can end one or two later.
+
 A crate can also run your tasks. This asks 16 addresses at a time:
 
 ```fsharp

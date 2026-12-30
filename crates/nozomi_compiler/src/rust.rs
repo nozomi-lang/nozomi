@@ -65,6 +65,8 @@ const POLLED_BY_CRATES: &str = concat!(include_str!("runtime/polled_by_crates.rs
 const POLLED_BY_US: &str = include_str!("runtime/polled_by_us.rs");
 const FROM_RUST: &str = include_str!("runtime/from_rust.rs");
 const TOKIO: &str = include_str!("runtime/tokio.rs");
+const TOKIO_HERE: &str = include_str!("runtime/tokio_here.rs");
+const OWN_WAIT: &str = include_str!("runtime/own_wait.rs");
 const SENT: &str = include_str!("runtime/sent.rs");
 const SENT_TIMES: &str = include_str!("runtime/sent_times.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
@@ -243,7 +245,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 30] = [
+const RUNTIME_SOURCES: [&str; 32] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -260,6 +262,8 @@ const RUNTIME_SOURCES: [&str; 30] = [
     FROM_RUST,
     POLLED_BY_CRATES,
     TOKIO,
+    TOKIO_HERE,
+    OWN_WAIT,
     SENT,
     SENT_TIMES,
     RUNNING,
@@ -483,6 +487,49 @@ impl<'a> Printer<'a> {
         let starts_some = ["nz::par_", "nz::vector_par_", "nz::net_", "nz::running_", "nz::process_"];
         starts_some.iter().any(|name| self.out.contains(name))
     }
+    /// Does the thread of a program look after Tokio itself? That saves a switch between two
+    /// threads for each event. Otherwise Tokio has its own threads, as in most Rust programs.
+    ///
+    /// It does if nothing needs Tokio while that thread is busy or waits for something else:
+    /// - Only the program uses `tokio`, and it has the feature `net`. The tasks that another crate
+    ///   gives to Tokio, as `reqwest` does, can go on next to a long calculation, and
+    ///   `block_in_place` needs Tokio's threads.
+    /// - No crate runs functions of the program, such as the handlers of `axum`, which may run on
+    ///   all cores.
+    /// - The program gives no work to Tokio.
+    /// - It gives no future and no stream to a function of a crate, unless that gives one back. Such a
+    ///   function, as `block_on`, could wait for it right there, while nobody looks after Tokio.
+    /// - It has no `par` and no threads of its own, which would wait for this one.
+    ///
+    /// The tests set `NOZOMI_TOKIO`: `threads` is never, and `here` is also next to other crates.
+    fn drives_tokio(&self) -> bool {
+        const GIVES_WORK: [&str; 4] =
+            ["::tokio::spawn(", "::tokio::task::spawn", "::tokio::task::JoinSet", "::tokio::runtime::"];
+        const THREADS: [&str; 5] =
+            ["nz::par_", "nz::vector_par_", "::std::thread::spawn", "::std::thread::scope", "::std::thread::Builder"];
+        let has_some = |names: &[&str]| names.iter().any(|name| self.out.contains(name));
+        let crates = &self.program.crates;
+        let asked = std::env::var("NOZOMI_TOKIO").unwrap_or_default();
+
+        self.out.contains("nz::run_beside_tokio(")
+            && asked != "threads"
+            && crates.libraries.tokio_has_net
+            && (!crates.libraries.others_use_tokio || asked == "here")
+            && self.program.sent.is_empty()
+            && !has_some(&GIVES_WORK)
+            && !has_some(&THREADS)
+            && !self.program.fns.iter().any(|f| self.can_wait_in_crate(&f.body))
+    }
+    /// Is there a function of a crate that gets something to wait for, and gives back nothing that
+    /// the program could await itself?
+    fn can_wait_in_crate(&self, e: &Expr) -> bool {
+        let crates = &self.program.crates;
+        let mut found = matches!(&e.kind, Kind::Rust(_, xs)
+            if !crates.is_waiting(&e.ty) && xs.iter().any(|x| crates.has_waiting(&x.ty) != Some(false)));
+
+        e.parts_ref(&mut |x| found = found || self.can_wait_in_crate(x));
+        found
+    }
     fn runtime_of_program(&mut self, has_lanes: bool) {
         // A Rust crate or a C library may start threads, and end the program.
         let (thread, crates_end) = match self.program.crates.has_others() {
@@ -508,6 +555,8 @@ impl<'a> Printer<'a> {
             String::new()
         };
 
+        // The runtime itself has some of the names that this looks for.
+        let drives_tokio = parts.contains(&PROGRAM) && self.drives_tokio();
         let has_par_sort = ["nz::vector_par_sort", "nz::par_keyed"].iter().any(|f| self.out.contains(f));
         let has_threads = has_par_sort || self.out.contains("nz::par_");
         let starts_tasks = ["nz::run(", "nz::run_beside_tokio(", "nz::Fut<"];
@@ -522,7 +571,7 @@ impl<'a> Printer<'a> {
         let has_threads = has_threads || self.out.contains("nz::cores(");
         let has_core_waiters = self.out.contains("nz::core_");
         let has_from_rust = self.out.contains("nz::from_rust(");
-        let has_bell = has_core_waiters || has_from_rust;
+        let has_bell = has_core_waiters || has_from_rust || drives_tokio;
 
         if has_threads {
             self.out.push_str(THREADS);
@@ -554,6 +603,7 @@ impl<'a> Printer<'a> {
 
         if has_bell {
             self.out.push_str(BELL);
+            self.out.push_str(if drives_tokio { TOKIO_HERE } else { OWN_WAIT });
         }
 
         if has_core_waiters {
@@ -564,7 +614,7 @@ impl<'a> Printer<'a> {
             self.out.push_str(FROM_RUST);
         }
 
-        if self.out.contains("nz::run_beside_tokio(") {
+        if self.out.contains("nz::run_beside_tokio(") && !drives_tokio {
             self.out.push_str(TOKIO);
         }
 

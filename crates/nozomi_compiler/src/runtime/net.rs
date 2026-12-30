@@ -54,7 +54,7 @@ impl Socket {
         let socket = Rc::new(Socket { file, closes, can_end, peer, ends: [end(), end()] });
         EVENTS.with(|events| events.watch(&socket, sides))?;
         // `CoreChannel` may have its own way to look, which does this too.
-        HERE.with(|h| if h.look.get().is_none() { h.look.set(Some(|time| EVENTS.with(|events| events.look(time)))) });
+        HERE.with(|h| if h.look.get().is_none() { h.look.set(Some(|time| _ = EVENTS.with(|events| events.look(time)))) });
         Ok(socket)
     }
     fn of_stream(stream: TcpStream, peer: Option<SocketAddr>, is_ready: bool) -> io::Result<Rc<Socket>> {
@@ -433,15 +433,19 @@ impl Events {
     }
     /// Waits this long for events, or until there is one, and wakes their
     /// tasks. A socket that is closed has no events, so all of these are there.
-    fn look(&self, time: Option<Duration>) {
-        let Some(queue) = self.queue.get() else { return };
-        events::look(queue.as_raw_fd(), time, |socket, side, is_over| {
+    /// Says if there can be more.
+    fn look(&self, time: Option<Duration>) -> bool {
+        let Some(queue) = self.queue.get() else { return false };
+        let count = events::look(queue.as_raw_fd(), time, |socket, side, is_over| {
             // The bell of this thread has no socket.
             if let Some(socket) = unsafe { socket.as_ref() } { socket.event(side, is_over) }
         });
+        count == AT_ONCE
     }
 }
 
+/// How many events the system gives in one call.
+const AT_ONCE: usize = 256;
 fn checked(result: i32) -> io::Result<i32> { if result == -1 { Err(io::Error::last_os_error()) } else { Ok(result) } }
 
 /// Reading is watched from the start, and an event comes only when something is
@@ -488,17 +492,19 @@ mod events {
     }
     /// Closing the file does it.
     pub fn forget(_queue: i32, _file: i32) {}
-    pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
-        let mut events = [const { MaybeUninit::<Event>::uninit() }; 256];
+    pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) -> usize {
+        let mut events = [const { MaybeUninit::<Event>::uninit() }; AT_ONCE];
         let time = time.map(|t| Time { seconds: t.as_secs() as i64, nanos: t.subsec_nanos().into() });
         let time = time.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
-        let count = unsafe { kevent(queue, std::ptr::null(), 0, events.as_mut_ptr().cast(), 256, time) };
+        let count = unsafe { kevent(queue, std::ptr::null(), 0, events.as_mut_ptr().cast(), AT_ONCE as i32, time) }.max(0) as usize;
 
-        for e in &events[..count.max(0) as usize] {
+        for e in &events[..count] {
             // SAFETY: the system has filled this many.
             let e = unsafe { e.assume_init_ref() };
             each(e.socket, if e.filter == FOR_READ { READ } else { WRITE }, e.flags & AT_END != 0);
         }
+
+        count
     }
     pub fn start_connecting(to: SocketAddr) -> io::Result<(TcpStream, bool)> { connect_with(to, FAMILY_V6, IN_PROGRESS, |size, family| [size, family]) }
 }
@@ -540,13 +546,13 @@ mod events {
     pub fn forget(queue: i32, file: i32) {
         unsafe { epoll_ctl(queue, 2, file, std::ptr::null_mut()) };
     }
-    pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) {
-        let mut events = [const { MaybeUninit::<Event>::uninit() }; 256];
+    pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) -> usize {
+        let mut events = [const { MaybeUninit::<Event>::uninit() }; AT_ONCE];
         // Never too early.
         let millis = time.map_or(-1, |t| t.as_micros().div_ceil(1000).min(1 << 30) as i32);
-        let count = unsafe { epoll_wait(queue, events.as_mut_ptr().cast(), 256, millis) };
+        let count = unsafe { epoll_wait(queue, events.as_mut_ptr().cast(), AT_ONCE as i32, millis) }.max(0) as usize;
 
-        for e in &events[..count.max(0) as usize] {
+        for e in &events[..count] {
             // SAFETY: the system has filled this many.
             let Event { what, socket } = unsafe { e.assume_init() };
             let is_over = what & (ERROR | HANG_UP) != 0;
@@ -559,6 +565,8 @@ mod events {
                 each(socket as *const Socket, WRITE, is_over);
             }
         }
+
+        count
     }
     pub fn start_connecting(to: SocketAddr) -> io::Result<(TcpStream, bool)> { connect_with(to, FAMILY_V6, IN_PROGRESS, |_, family| [family, 0]) }
 }

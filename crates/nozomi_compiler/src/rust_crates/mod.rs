@@ -231,6 +231,44 @@ impl Crates {
             parts.into_iter().zip(are).for_each(|(t, is)| self.learn_sources(t, is, types));
         }
     }
+    /// Does a value of this type have a future or a stream in it, or a function that gives one?
+    /// `None` if that isn't known.
+    pub fn has_waiting(&self, t: &Ty) -> Option<bool> {
+        let any = |ts: &[&Ty]| {
+            let found: Vec<_> = ts.iter().map(|t| self.has_waiting(t)).collect();
+            if found.contains(&Some(true)) {
+                Some(true)
+            } else {
+                found.into_iter().find(|f| f.is_none()).unwrap_or(Some(false))
+            }
+        };
+
+        match t {
+            Ty::Future(_) => Some(true),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) | Ty::Stored(t) | Ty::Lazy(t) | Ty::Fn(_, t) => {
+                self.has_waiting(t)
+            }
+            Ty::Map(a, b) | Ty::Result(a, b) => any(&[a, b]),
+            Ty::Tuple(ts) => any(&ts.iter().collect::<Vec<_>>()),
+            Ty::Named(n, args) => match (self.types.get(n).map(|t| t.waits), any(&args.iter().collect::<Vec<_>>())) {
+                (Some(Some(true)), _) | (_, Some(true)) => Some(true),
+                (Some(None), _) | (_, None) => None,
+                _ if exact_name(t).is_some_and(|(name, args)| name == UNNAMED && args.is_empty()) => None,
+                _ => Some(false),
+            },
+            _ => Some(false),
+        }
+    }
+    /// Is it a future or a stream, or some of them?
+    pub fn is_waiting(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Future(_) => true,
+            Ty::Vector(t) | Ty::Option(t) => self.is_waiting(t),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.is_waiting(t)),
+            Ty::Named(n, _) => self.types.get(n).is_some_and(|t| t.waits == Some(true)),
+            _ => false,
+        }
+    }
     /// How a type of the program is spelled inside a Rust type: the `String`
     /// of an `IndexMap<String, u32>` is Rust's.
     pub fn inside(&self, t: &Ty) -> RustTy {
@@ -306,6 +344,10 @@ pub struct Libraries {
     pub package: Vec<(String, String)>,
     /// The C libraries in the program's `extern` blocks.
     pub c: Vec<CLibrary>,
+    /// `tokio` is one of `crates`, with its sockets.
+    pub tokio_has_net: bool,
+    /// Another crate is built on Tokio.
+    pub others_use_tokio: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -467,6 +509,8 @@ pub struct RustType {
     /// Can it go to another thread (`Send`), and can threads share it (`Sync`)?
     pub send: OnThreads,
     pub sync: OnThreads,
+    /// Is it a future or a stream, or does it become one? `None` if nobody has looked.
+    pub waits: Option<bool>,
     pub display: bool,
     pub debug: bool,
     /// Which of `Clone`, `Copy` and `Debug` it surely doesn't have.

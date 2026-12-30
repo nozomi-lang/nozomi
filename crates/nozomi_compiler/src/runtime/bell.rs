@@ -38,6 +38,7 @@ impl Bell {
 
         if is_here {
             _ = WAITING.try_with(|waiting| waiting.borrow().items[place].as_ref().map(wake));
+            end_wait();
         } else {
             self.tell(place);
             way.ring();
@@ -78,7 +79,7 @@ fn look_at_bell(time: Option<Duration>) {
     let is_stuck = falls_asleep && HERE.with(|h| h.times.get() == 0 && h.waiting_outside.get() == FOR_CORES.get());
     let has_news = bell.read(falls_asleep, is_stuck);
     let time = if has_news { Some(Duration::ZERO) } else { time };
-    EVENTS.with(|events| events.look(time));
+    wait_for_events(time);
     if !has_news { bell.read(false, false); }
 }
 

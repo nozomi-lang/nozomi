@@ -1,0 +1,5 @@
+[package]
+name = "one_thread"
+
+[rust]
+tokio = { version = "1", features = ["io-util", "net", "sync", "time"] }

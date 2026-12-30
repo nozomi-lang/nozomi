@@ -317,6 +317,7 @@ impl Package {
             self.macros.insert(id, used);
         }
 
+        self.find_tokio(nodes, root);
         self.libraries.crates = node
             .get("deps")?
             .items()
@@ -324,6 +325,22 @@ impl Package {
             .filter_map(|d| Some((d.get("name")?.str()?.to_string(), PathBuf::new())))
             .collect();
         Some(())
+    }
+
+    /// `root` is the package of the program.
+    fn find_tokio(&mut self, nodes: &[Json], root: &str) {
+        let is = |id: &str, name: &str| self.own_names.get(id).is_some_and(|own| own == name);
+        let features = nodes
+            .iter()
+            .filter(|n| n.get("id").and_then(Json::str).is_some_and(|id| is(id, "tokio")))
+            .filter_map(|n| n.get("features"))
+            .flat_map(|all| all.items());
+        let has_net = features.filter_map(Json::str).any(|name| name == "net");
+        let is_listed = self.ids.iter().any(|(name, id)| name == "tokio" && self.uses[root].contains(id));
+        let mut others = self.uses.iter().filter(|(id, _)| *id != root && !is(id, TOKIO));
+
+        self.libraries.tokio_has_net = has_net && is_listed;
+        self.libraries.others_use_tokio = others.any(|(_, uses)| uses.iter().any(|id| is(id, "tokio")));
     }
 
     /// Where Cargo put each crate.
