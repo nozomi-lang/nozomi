@@ -22,7 +22,8 @@
 //! - A loop does one of these in its body: then nothing is known at the start
 //!   of a round.
 //!
-//! `xs[i] = x` changes an item, and not how many there are.
+//! `xs[i] = x` changes an item, and not how many there are. After `xs.push x` there is one more,
+//! so what fitted still does.
 //!
 //! After `let part = &xs[a..a + n]`, `n <= part.len`.
 //!
@@ -200,6 +201,15 @@ impl Facts {
     pub(super) fn end(&mut self, lists: &HashSet<String>) {
         lists.iter().for_each(|list| self.end_list(list));
     }
+    /// `list` has so many more items now.
+    pub(super) fn grow(&mut self, list: &str, by: i128) {
+        self.fields.retain(|f| !is_related(&f.0, list));
+        self.all.retain(|f| !(f.is_length && is_related(&f.name, list)));
+
+        for fact in self.all.iter_mut().filter(|f| *f.list == *list) {
+            fact.room = fact.room.saturating_add(by).min(LONGEST);
+        }
+    }
     pub(super) fn end_list(&mut self, list: &str) {
         self.fields.retain(|f| !is_related(&f.0, list));
         self.all.retain(|f| !is_related(&f.list, list) && !(f.is_length && is_related(&f.name, list)));
@@ -242,6 +252,42 @@ pub(super) fn path(place: &Expr) -> Option<String> {
 /// of a Vector isn't one: the Vector still has as many.
 pub(super) fn changed(place: &Expr) -> Option<String> {
     path(place).filter(|_| !matches!((&place.kind, &place.ty), (Kind::Local(_), Ty::Int(_))))
+}
+
+/// The place whose list this pushes to, and its name.
+pub(super) fn pushed(e: &Expr) -> Option<(&Expr, String)> {
+    let Kind::Call(name, xs) = &e.kind else { return None };
+    let [Expr { kind: Kind::RefMut(place), .. }, _] = &xs[..] else { return None };
+    let list = path(place).filter(|_| name == "vector_push" && matches!(place.ty, Ty::Vector(_)))?;
+    Some((place, list))
+}
+
+/// The lists that each whole round of a loop pushes to, and how often, if no round ends early.
+pub(super) fn pushes_of_each_round(body: &Expr) -> Vec<(String, i128)> {
+    fn ends_early(e: &Expr) -> bool {
+        let mut found = matches!(e.kind, Kind::Break | Kind::Continue | Kind::Return(_));
+        e.parts_ref(&mut |x| found = found || ends_early(x));
+        found
+    }
+
+    let mut lists: Vec<(String, i128)> = Vec::new();
+    let Kind::Block(stmts, last) = &body.kind else {
+        return pushed(body).map(|(_, list)| (list, 1)).into_iter().collect();
+    };
+    let each = stmts.iter().filter_map(|s| if let Stmt::Expr(e) = s { Some(e) } else { None });
+
+    for (_, list) in each.chain(last.as_deref()).filter_map(pushed) {
+        match lists.iter_mut().find(|known| known.0 == list) {
+            Some(known) => known.1 += 1,
+            None => lists.push((list, 1)),
+        }
+    }
+
+    if lists.is_empty() || ends_early(body) {
+        return vec![];
+    }
+
+    lists
 }
 
 /// The Vector whose length this is. A String has as many bytes as its own one.

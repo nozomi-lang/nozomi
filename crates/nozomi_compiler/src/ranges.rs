@@ -175,13 +175,17 @@ impl State {
             self.facts.forget(&changed.assigned);
         }
 
-        self.facts.end(&changed.lists);
+        self.end_lists(changed);
     }
     /// The same for a loop: what is known at the start of each round.
     fn forget_in_loop(&mut self, changed: &Names) {
         self.ranges.retain(|name, _| !changed.assigned.contains(name));
         self.facts.forget_in_loop(&changed.assigned, &changed.raised);
-        self.facts.end(&changed.lists);
+        self.end_lists(changed);
+    }
+    fn end_lists(&mut self, changed: &Names) {
+        self.facts.end(&changed.shorter);
+        changed.lists.difference(&changed.shorter).for_each(|list| self.facts.grow(list, 0));
     }
     fn rebind(&mut self, name: &str) {
         self.set(name, None);
@@ -205,6 +209,8 @@ struct Names {
     raised: HashSet<String>,
     /// The places whose lists may get another length, see `lengths.rs`.
     lists: HashSet<String>,
+    /// Those of them that something else than a `push` changes, so they can get shorter.
+    shorter: HashSet<String>,
     /// The places that a raw pointer leads to. No borrow says when it is used.
     addresses: HashSet<String>,
 }
@@ -227,12 +233,25 @@ impl Names {
             None
         };
 
+        if let Some((place, list)) = lengths::pushed(e) {
+            change(place, true);
+            self.lists.insert(list);
+            let Kind::Call(_, xs) = &mut e.kind else { unreachable!("a `push`") };
+            return self.read(&mut xs[1], in_closure);
+        }
+
+        let mut shorter = |place: &Expr| {
+            let list = lengths::changed(place);
+            self.shorter.extend(list.clone());
+            self.lists.extend(list);
+        };
+
         match &e.kind {
             Kind::RefMut(place) => {
                 change(place, true);
-                self.lists.extend(lengths::changed(place));
+                shorter(place);
             }
-            Kind::Move(place) => self.lists.extend(lengths::changed(place)),
+            Kind::Move(place) => shorter(place),
             Kind::Std("ptr.from_mut" | "ptr.from_ref" | "ptr.place_mut" | "ptr.place", xs) => {
                 self.addresses.extend(lengths::changed(&xs[0]));
             }
@@ -240,7 +259,7 @@ impl Names {
                 for s in stmts {
                     let (Stmt::Assign(place, _) | Stmt::Update(place, ..)) = s else { continue };
                     let name = change(place, in_closure);
-                    self.lists.extend(lengths::changed(place));
+                    shorter(place);
 
                     // `n -= x` stops the program if `n` would get below 0.
                     let is_lowered = matches!(s, Stmt::Update(_, BinOp::Sub, x, ..) if is_unsigned(&x.ty));
@@ -326,6 +345,16 @@ impl<'p> Prover<'p> {
         let any = range_of(&e.ty);
         let given = std::mem::take(&mut self.given);
         let mut made = Shape::Any;
+
+        if let Some((place, list)) = lengths::pushed(e) {
+            let place = place.clone();
+            let Kind::Call(_, xs) = &mut e.kind else { unreachable!("a `push`") };
+            self.value(&mut xs[1], st);
+            self.puts(&place, Shape::Any);
+            st.facts.grow(&list, 1);
+            self.made = if st.is_over { Shape::Never } else { Shape::Any };
+            return None;
+        }
 
         let found = match &mut e.kind {
             Kind::Int(n) => n.to_string().parse().ok().map(|n| (n, n)),
@@ -907,13 +936,23 @@ impl<'p> Prover<'p> {
         let mut rooms = lengths::Rooms::new();
         let mut filled = lengths::Rooms::new();
         let mut shape = Shape::Any;
+        let mut least = 0;
         let (item, times) = match iter {
-            Iter::Range(a, b, inclusive) => self.numbers(a, b, *inclusive, &mut rooms, st),
+            Iter::Range(a, b, inclusive) => {
+                let found = self.numbers(a, b, *inclusive, &mut rooms, st);
+                // Then working out one end doesn't change the other.
+                let is_plain = lengths::is_plain(a) && lengths::is_plain(b);
+                let ends = self.known(a, st).zip(self.known(b, st)).filter(|_| is_plain);
+                least = ends.map_or(0, |(a, b)| b.0 - a.1 + i128::from(*inclusive));
+                found
+            }
             Iter::Items(x) => match range_backwards(x) {
                 Some((a, b, inclusive)) => self.numbers(a, b, inclusive, &mut rooms, st),
                 None => {
                     self.value(x, st);
-                    shape = self.shape(x, st).item();
+                    shape = self.shape(x, st);
+                    least = shape.count();
+                    shape = shape.item();
                     // The steps of a chain aren't in the memory.
                     let is_stored = !matches!(x.kind, Kind::Std(..) | Kind::Each(..));
                     let list = matches!(x.ty.strip(), Ty::Vector(_)).then(|| lengths::path(x)).flatten();
@@ -936,10 +975,20 @@ impl<'p> Prover<'p> {
         changed.read(body, false);
         // They were found before the first round.
         let ends = |list: &str| {
-            changed.lists.iter().any(|c| lengths::is_related(c, list)) || lengths::is_number_in(list, &changed.assigned)
+            changed.shorter.iter().any(|c| lengths::is_related(c, list))
+                || lengths::is_number_in(list, &changed.assigned)
         };
         rooms.retain(|(list, _)| !ends(list));
         filled.retain(|(list, _)| !ends(list));
+        // Each round adds as many items to these.
+        let longer: Vec<(String, i128)> = lengths::pushes_of_each_round(body)
+            .into_iter()
+            .filter(|(list, _)| least > 0 && !changed.shorter.iter().any(|c| lengths::is_related(c, list)))
+            .map(|(list, count)| {
+                let all = st.facts.least(&list) + least.min(LONGEST) * count;
+                (list, all.min(LONGEST))
+            })
+            .collect();
         self.repeat(st, changed, times, &mut |p, st| {
             let done = st.clone();
             p.bind(pat, &shape, st);
@@ -958,6 +1007,10 @@ impl<'p> Prover<'p> {
             p.value(body, st);
             done
         });
+
+        for (list, count) in longer {
+            self.learn_count(Some(list), count, st);
+        }
     }
 
     /// A loop that changes `changed`, and goes round at most `times`. `round`

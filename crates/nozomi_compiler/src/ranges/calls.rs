@@ -67,7 +67,7 @@ impl Shape {
             Shape::Any
         }
     }
-    fn count(&self) -> i128 {
+    pub(super) fn count(&self) -> i128 {
         if let Shape::List(_, count) = self {
             *count
         } else {

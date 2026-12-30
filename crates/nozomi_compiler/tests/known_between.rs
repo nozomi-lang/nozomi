@@ -183,6 +183,61 @@ let shorter@ (items: &mut Vector<u32>) (to: usize) =\n  items.truncate to\n  to"
         "let mut items: Vector<u32> = [1, 2, 3, 4]\nprint items[3]\nlet a = Named@ { total: shorter@ &mut items one, items }\nprint (a.items[3] + u32.truncate_from a.total)",
     ),
     (
+        "a `pop` after a `push`",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  xs.push 3\n  _ = xs.pop\n  xs[2]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop that pushes and ends early",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0u32..3\n    break if usize.from i == one\n    xs.push i\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a round that ends before its `push`",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0u32..3\n    continue if usize.from i == one\n    xs.push i\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop that pushes only sometimes",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0u32..3\n    if usize.from i != one then xs.push i\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop that has fewer rounds",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0..one + 1\n    xs.push (u32.truncate_from i)\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop over a list that is shorter",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  let more: Vector<u32> = Vector.filled one 5\n  for x in more\n    xs.push x\n  xs[3]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop that pushes and takes away",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0u32..3\n    xs.push i\n    xs.truncate (one + 2)\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a loop that pushes to a list of its own",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  for i in 0u32..3\n    let mut xs: Vector<u32> = [i]\n    xs.push i\n  xs[4]",
+        "print (at@ one)",
+    ),
+    (
+        "a `push` in a function that is called later",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  let mut more = fun (x: u32) -> xs.push x\n  if one > 1 then more 1\n  xs[2]",
+        "print (at@ one)",
+    ),
+    (
+        "a list that gets another one after a `push`",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  xs.push 3\n  xs = Vector.filled one 1\n  xs[2]",
+        "print (at@ one)",
+    ),
+    (
+        "a number that fits in a list before another `push`",
+        "let at@ (one: usize) : u32 =\n  let mut xs: Vector<u32> = [1, 2]\n  let mut i = one\n  while i < xs.len\n    if xs.len < 3 then xs.push 1\n    i += 1\n  xs[i]",
+        "print (at@ one)",
+    ),
+    (
         "a list in a field that is swapped",
         "struct Rows@\n  rows: Vector<u32>",
         "let mut r = Rows@ { rows: Vector.filled 3 7 }\nprint r.rows[2]\n_ = replace &mut r.rows (Vector.filled one 7)\nprint r.rows[2]",
@@ -290,6 +345,21 @@ let at@ (r: &Rows@) (side: bool) (n: usize) : u32 =\n  let first = if side then 
 impl Named@\n  let at &self (n: usize) = self.items[n % 4]\n
 let at@ (n: &Named@) (i: usize) : u32 = n.items[i % 4]",
         "let items: Vector<u32> = [1, 2, 3, 4]\nlet n = Named@ { items, total: 0 }\nprint (n.at one + at@ &n 7 + n.total)",
+    ),
+    (
+        "a list that `push` makes",
+        "at",
+        "struct Pushed@\n  items: Vector<u32>\n
+impl Pushed@\n  let new () =
+    let mut items: Vector<u32> = [1, 2]\n    items.push 3\n    for i in 1..3\n      items.push items[i]\n    for x in [7, 8]\n      items.push x\n    Self { items }\n
+let at@ (n: &Pushed@) (i: usize) : u32 = n.items[i % 7]",
+        "print (at@ &Pushed@.new 6)",
+    ),
+    (
+        "an index that fits before a `push`",
+        "double",
+        "let double@ (xs: &mut Vector<u32>) =\n  for i in 0..xs.len\n    xs.push xs[i]",
+        "let mut xs = [1, 2, 3u32]\ndouble@ &mut xs\nprint xs.len",
     ),
     (
         "steps from a constant list",
