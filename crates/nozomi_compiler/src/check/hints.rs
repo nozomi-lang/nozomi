@@ -141,12 +141,10 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("int" | "uint", "overflowing_add" | "overflowing_sub" | "overflowing_mul") => {
             "`checked_add`, `checked_sub` and `checked_mul` give an Option, which is `None` if the number doesn't fit"
         }
+        ("int" | "uint", "sqrt") => "write `f64.from x |> .sqrt`, or `x.isqrt`, which is rounded down",
         ("int" | "uint", "is_even" | "even") => "write `x % 2 == 0`",
         ("int" | "uint", "is_odd" | "odd") => "write `x % 2 != 0`",
-        (
-            "int" | "uint",
-            "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10" | "sqrt",
-        ) => {
+        ("int" | "uint", "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10") => {
             return Some(format!("write `f64.from x |> .{name}`"));
         }
         ("float", "log") => "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",

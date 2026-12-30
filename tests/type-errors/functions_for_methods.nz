@@ -10,4 +10,5 @@ let main () =
   print (Math.sqrt n)
   print (Math.log x)
   print (Math.gcd 4 6)
+  print (Math.isqrt n)
   print (floor x)

@@ -29,7 +29,7 @@ pub const STAND_INS: &[&str] = &[
     "String: len is_empty lower upper trim trim_start trim_end lines words chars bytes parse clone share push_str push insert remove clear contains starts_with ends_with split replace repeat find find_from parse_base get",
     "Vector: len is_empty pop first last last_mut clone share sum count max min reverse reversed sort enumerate push get contains insert remove swap split_off map filter fold any all find join zip sort_by sort_with par_sort par_sort_by par_sort_with extend take skip",
     "Map: len is_empty keys values clone get get_mut insert remove contains_key",
-    "integers: abs pow min max clamp div_ceil is_power_of_two next_power_of_two; floats: sqrt abs floor ceil round trunc fract ieee_eq min max clamp mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit lower upper",
+    "integers: abs pow isqrt min max clamp div_ceil is_power_of_two next_power_of_two; floats: sqrt abs floor ceil round trunc fract ieee_eq min max clamp mul_add total_cmp; char: is_digit is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit lower upper",
     "Option: is_some is_none unwrap expect unwrap_or unwrap_or_else map; Result: is_ok is_err unwrap expect unwrap_or map map_err",
     "Vector.new Vector.from Vector.filled Map.new String.new String.from String.with_capacity, <int>.from <int>.try_from f64.from, <int>.MAX <int>.MIN f64.PI",
     "Io.read_line Io.read_all Io.write_bytes",
@@ -838,6 +838,7 @@ const ZERO_ARG: &[&str] = &[
     "int.abs",
     "int.is_power_of_two",
     "int.next_power_of_two",
+    "int.isqrt",
     "int.count_ones",
     "int.leading_zeros",
     "int.trailing_zeros",
@@ -1889,7 +1890,8 @@ pub fn call<'a>(
         | "int.to_be_bytes"
         | "int.div_ceil"
         | "int.is_power_of_two"
-        | "int.next_power_of_two" => {
+        | "int.next_power_of_two"
+        | "int.isqrt" => {
             let n = as_whole(&r, span)?;
             let ty = it.int_ops.get(span).map_or_else(|| some_int_type(&[n]), |t| t.name);
             let times = || a(0).and_then(|n| as_int(&n, span)).map(|n| n as u32);
@@ -1915,6 +1917,8 @@ pub fn call<'a>(
                             Ok(Value::whole(Whole::from(x / y)))
                         }
                     }
+                    "int.isqrt" if n.is_negative() => err(span, "`isqrt` of a negative number"),
+                    "int.isqrt" => Ok(Value::whole(Whole::from(x.isqrt()))),
                     "int.is_power_of_two" => Ok(Value::Bool(x > 0 && x.count_ones() == 1)),
                     "int.next_power_of_two" => {
                         let one: T = 1;

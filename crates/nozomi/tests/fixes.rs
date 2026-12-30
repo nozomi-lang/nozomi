@@ -2058,6 +2058,9 @@ fn a_function_of_other_languages_becomes_a_method() {
         ("print (sqrt (half x) + 1.0)", "print ((half x).sqrt + 1.0)"),
         ("print (sin x * cos x)", "print (x.sin * x.cos)"),
         ("print (atan2 (-y) x)", "print ((-y).atan2 x)"),
+        // It was in the module `Math` once.
+        ("print (Math.isqrt n)", "print n.isqrt"),
+        ("print (n |> Math.isqrt)", "print (n |> .isqrt)"),
         ("print Math.max(n, 2)", "print (n.max 2)"),
         ("print (abs &n)", "print n.abs"),
         ("print round(x).floor", "print x.round.floor"),
@@ -2073,8 +2076,9 @@ fn a_function_of_other_languages_becomes_a_method() {
     let hints = hints_for("type-errors/functions_for_methods.nz");
     let expected = [
         "it is a method: write `x.sqrt`",
-        "write `f64.from x |> .sqrt`",
+        "write `f64.from x |> .sqrt`, or `x.isqrt`, which is rounded down",
         "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",
+        "it is a method: write `x.isqrt`",
     ];
     assert_eq!(hints, expected);
 }

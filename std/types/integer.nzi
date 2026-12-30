@@ -29,6 +29,9 @@ impl Integer
   val abs : self -> Self
   /// The number times itself so many times: `x.pow 2`.
   val pow : self -> u32 -> Self
+  /// The square root, rounded down: `15u64.isqrt` is 3. Of a negative number it stops
+  /// the program.
+  val isqrt : self -> Self
   /// The smaller one of two.
   val min : self -> Self -> Self
   /// The larger one of two.

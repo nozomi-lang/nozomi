@@ -4,7 +4,5 @@
 val gcd : u64 -> u64 -> u64
 /// The smallest number that both divide.
 val lcm : u64 -> u64 -> u64
-/// The whole number square root, rounded down: `Math.isqrt 15` is 3.
-val isqrt : u64 -> u64
 /// The point a fraction `t` of the way from `a` to `b`: `Math.lerp a b t`.
 val lerp : f64 -> f64 -> f64 -> f64

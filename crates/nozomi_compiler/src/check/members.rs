@@ -1060,7 +1060,7 @@ const BUILT_IN: &str = "len is_empty lower upper trim trim_start trim_end clone 
     is_alphabetic is_alphanumeric is_whitespace is_uppercase is_lowercase is_punctuation to_digit is_some is_none unwrap expect \
     unwrap_or unwrap_or_else is_ok is_err map_err new default from filled with_capacity from_utf8 cores scope \
     read_line read_all write_bytes null_mut null from_mut from_ref truncate_from try_from MAX MIN INFINITY PI get_mut last_mut \
-    sin cos tan asin acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
+    isqrt sin cos tan asin acos atan atan2 exp ln log2 log10 is_nan is_infinite is_finite count_ones leading_zeros trailing_zeros \
     rotate_left rotate_right div_ceil is_power_of_two next_power_of_two to_le_bytes to_be_bytes from_le_bytes from_be_bytes \
     checked_add checked_sub checked_mul saturating_add saturating_sub saturating_mul";
 
@@ -1179,7 +1179,7 @@ pub(super) fn builtin_method(key: &str, name: &str) -> Option<&'static str> {
         ("Map", "get" | "get_mut" | "remove") => "Map<K, V> -> K -> V?",
         ("Map", "insert") => "Map<K, V> -> K -> V -> V?",
         ("Map", "contains_key") => "Map<K, V> -> K -> bool",
-        ("int" | "uint", "abs") => "N -> N",
+        ("int" | "uint", "abs" | "isqrt") => "N -> N",
         ("int" | "uint", "pow") => "N -> u32 -> N",
         ("int" | "uint", "min" | "max") => "N -> N -> N",
         ("int" | "uint", "clamp") => "N -> N -> N -> N",

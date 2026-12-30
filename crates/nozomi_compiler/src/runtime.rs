@@ -78,6 +78,7 @@ pub trait Int: Num + Ord {
     fn shr(self, o: Self, at: &str) -> Self;
     fn abs(self, at: &str) -> Self;
     fn pow(self, e: u32, at: &str) -> Self;
+    fn root(self, at: &str) -> Self;
     fn ones(self) -> u32;
     fn div_ceil(self, o: Self, at: &str) -> Self;
     fn is_power_of_two(self) -> bool;
@@ -182,6 +183,10 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn abs(self, at: &str) -> Self { if self < Self::zero() { Num::neg(self, at) } else { self } }
         fn pow(self, e: u32, at: &str) -> Self {
             match self.checked_pow(e) { Some(x) => x, None => trap("integer overflow in `pow`", at) }
+        }
+        #[inline(always)] fn root(self, at: &str) -> Self {
+            if self < Self::zero() { trap("`isqrt` of a negative number", at) }
+            self.isqrt()
         }
         #[inline(always)] fn ones(self) -> u32 { self.count_ones() }
         fn div_ceil(self, o: Self, at: &str) -> Self {
@@ -372,6 +377,7 @@ pub fn int_pow<T: Int>(x: T, e: u32, at: &str) -> T { x.pow(e, at) }
 #[inline(always)] pub fn int_saturating_add<T: Int>(x: T, o: T) -> T { x.sat_add(o) }
 #[inline(always)] pub fn int_saturating_sub<T: Int>(x: T, o: T) -> T { x.sat_sub(o) }
 #[inline(always)] pub fn int_saturating_mul<T: Int>(x: T, o: T) -> T { x.sat_mul(o) }
+pub fn int_isqrt<T: Int>(x: T, at: &str) -> T { x.root(at) }
 pub fn int_count_ones<T: Int>(x: T) -> u32 { x.ones() }
 pub fn int_div_ceil<T: Int>(x: T, o: T, at: &str) -> T { x.div_ceil(o, at) }
 pub fn int_is_power_of_two<T: Int>(x: T) -> bool { x.is_power_of_two() }

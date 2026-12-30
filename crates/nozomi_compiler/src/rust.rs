@@ -3840,6 +3840,7 @@ impl{args} nz::Show for {name}{args} {{
                         | "int.clamp"
                         | "int.div_ceil"
                         | "int.next_power_of_two"
+                        | "int.isqrt"
                         | "float.clamp"
                         | "int.abs"
                         | "int.pow"

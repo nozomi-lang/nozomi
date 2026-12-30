@@ -1,9 +1,20 @@
+/// The largest number whose square is not above `n`, counted up.
+let counted_up (n: i64) =
+  let mut root = 0
+  while (root + 1) * (root + 1) <= n
+    root += 1
+  root
+
 let main () =
-  print (Math.isqrt 0)
-  print (Math.isqrt 1)
-  print (Math.isqrt 15)
-  print (Math.isqrt 16)
-  print (Math.isqrt 15999999999999999999)
-  print (Math.isqrt 16000000000000000000)
-  print (Math.isqrt 16000000000000000001)
-  print (Math.isqrt u64.MAX)
+  print "#{0u64.isqrt} #{1u64.isqrt} #{15u64.isqrt} #{16u64.isqrt}"
+  print "#{15999999999999999999u64.isqrt} #{16000000000000000000u64.isqrt} #{16000000000000000001u64.isqrt}"
+  print "#{u8.MAX.isqrt} #{u16.MAX.isqrt} #{u32.MAX.isqrt} #{u64.MAX.isqrt} #{usize.MAX.isqrt} #{u128.MAX.isqrt}"
+  print "#{i8.MAX.isqrt} #{i16.MAX.isqrt} #{i32.MAX.isqrt} #{i64.MAX.isqrt} #{i128.MAX.isqrt}"
+
+  // The type stays the same.
+  let small = 99u8
+  let root: u8 = small.isqrt
+  print "#{root} #{[0i32, 8, 9, 10].map .isqrt:?} #{26i16 |> .isqrt} #{u32.isqrt 48}"
+
+  assert (0i64..2000).all (fun n -> n.isqrt == counted_up n)
+  assert (0u8..255).all (fun n -> i64.from n.isqrt == counted_up (i64.from n))

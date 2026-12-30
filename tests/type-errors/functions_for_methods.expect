@@ -1,3 +1,4 @@
 error[unknown-name]: `sqrt` is not defined
 error[unknown-name]: the module `Math` has no `sqrt`
 error[unknown-name]: the module `Math` has no `log`
+error[unknown-name]: the module `Math` has no `isqrt`

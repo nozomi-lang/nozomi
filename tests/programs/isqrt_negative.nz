@@ -1,0 +1,3 @@
+let main () =
+  let below = [9i32, -1].last |> .unwrap
+  print "#{below.isqrt}"

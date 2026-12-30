@@ -284,6 +284,7 @@ impl<'a> Lowerer<'a> {
                 let n = match (&base, name) {
                     (Ty::Int(_), "abs") => "int.abs",
                     (Ty::Int(_), "pow") => "int.pow",
+                    (Ty::Int(_), "isqrt") => "int.isqrt",
                     (Ty::Int(_), "min") => "int.min",
                     (Ty::Int(_), "max") => "int.max",
                     (Ty::Int(_), "clamp") => "int.clamp",

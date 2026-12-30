@@ -13,21 +13,6 @@ let lcm a b =
   return 0 if a == 0 || b == 0
   a / (gcd a b) * b
 
-let isqrt n =
-  let mut rest = n
-  let mut root = 0
-  let mut place = 1 << 62
-
-  while place > 0
-    if rest >= root + place then
-      rest = rest - root - place
-      root = root / 2 + place
-    else
-      root = root / 2
-    place = place / 4
-
-  root
-
 let lerp a b t =
   // A NaN can't be compared.
   let sum = a + b + t
