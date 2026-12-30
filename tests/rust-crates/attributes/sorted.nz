@@ -1,0 +1,16 @@
+// A SortedMap in a type with a derive of `serde` is a `BTreeMap` for Rust.
+use Nozomi.SortedMap
+
+struct Shop deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  prices: SortedMap<String, u32>
+  shelves: SortedMap<u32, Shelf>?
+
+struct Shelf deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  cups: SortedMap<String, Vector<u32>>
+
+let main () =
+  let json = "{\"prices\":{\"tea\":3,\"fig\":1},\"shelves\":{\"7\":{\"cups\":{\"red\":[1],\"blue\":[]}},\"2\":{\"cups\":{}}}}"
+  let mut shop: Shop = try Rust.serde_json.from_str json
+  shop.prices["pear"] = 2
+  print (try Rust.serde_json.to_string shop)
+  print "#{shop.prices.first:?}"

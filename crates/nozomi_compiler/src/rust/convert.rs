@@ -685,15 +685,17 @@ impl Printer<'_> {
             RustTy::Array(t, n) => {
                 format!("nz::rust_array::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", each(t))
             }
-            RustTy::Set(_, t) => format!(
-                "{x}.f_items.into_iter().map(|(x, ())| {}).collect::<::std::collections::HashSet<_>>()",
-                each(t)
+            RustTy::Set(_, item) => format!(
+                "{x}.{}.into_iter().map(|(x, ())| {}).collect::<::std::collections::HashSet<_>>()",
+                self.field_path(&owned(t), "items"),
+                each(item)
             ),
             RustTy::SortedMap(_, k, v) => format!(
-                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![{x}.f_root]; \
+                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![{x}.{}]; \
                  while let Some(node) = stack.pop() {{ \
                  for (k, v) in node.f_keys.into_iter().zip(node.f_values.into_iter()) {{ out.insert({}, {}); }} \
                  for child in node.f_nodes.into_iter() {{ stack.push(child); }} }} out }}",
+                self.field_path(&owned(t), "root"),
                 self.give("k", k),
                 self.give("v", v)
             ),
@@ -765,14 +767,16 @@ impl Printer<'_> {
                 _ => x.to_string(),
             },
             RustTy::Text(_) => self.give(&format!("nz::lend({x}).own()"), t),
-            RustTy::Set(_, t) => {
-                format!("{x}.f_items.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(t))
+            RustTy::Set(_, item) => {
+                let items = self.field_path(&owned(t), "items");
+                format!("{x}.{items}.iter().map(|(x, _)| {}).collect::<::std::collections::HashSet<_>>()", each(item))
             }
             RustTy::SortedMap(_, k, v) => format!(
-                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![&{x}.f_root]; \
+                "{{ let mut out = ::std::collections::BTreeMap::new(); let mut stack = ::std::vec![&{x}.{}]; \
                  while let Some(node) = stack.pop() {{ \
                  for (k, v) in node.f_keys.0.iter().zip(node.f_values.0.iter()) {{ out.insert({}, {}); }} \
                  for child in node.f_nodes.0.iter() {{ stack.push(child); }} }} out }}",
+                self.field_path(&owned(t), "root"),
                 part("k", 0, k),
                 part("v", 1, v)
             ),
