@@ -346,7 +346,11 @@ fn used_at(thing: &Path) -> Option<SystemTime> {
 }
 
 fn is_free(thing: &Path) -> bool {
-    File::open(thing.join("lock")).map_or(true, |lock| Locked::now(lock).is_some())
+    match File::open(thing.join("lock")) {
+        Ok(lock) => Locked::now(lock).is_some(),
+        // Without one, or in a file, nobody can hold it. Any other error says nothing about that.
+        Err(e) => matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+    }
 }
 
 /// Was it made from a file that is gone? Then nobody will use it.
@@ -470,6 +474,20 @@ pub mod tests {
         drop(lock);
         own.tidy();
         assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, false, true]);
+    }
+
+    /// Such as when too many files are open. Nobody knows then whether someone uses the folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_that_cannot_be_opened_is_not_free() {
+        let own = store("locks", 0);
+        let (busy, folder, file) = (add(&own, "work/busy", 1), add(&own, "work/a", 1), own.folder.join("programs/b"));
+        std::os::unix::fs::symlink("lock", busy.join("lock")).unwrap();
+        fs::create_dir_all(own.folder.join("programs")).unwrap();
+        fs::write(&file, "tea").unwrap();
+        assert_eq!([&busy, &folder, &file].map(|t| is_free(t)), [false, true, true]);
+        drop(Work::within(&own, "run"));
+        assert_eq!([&busy, &folder].map(|t| t.exists()), [true, false]);
     }
 
     #[test]
