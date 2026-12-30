@@ -1,0 +1,53 @@
+//! What a fold collects can hold borrows of the items, as what a loop collects can.
+
+use Nozomi.SortedMap
+
+struct Task
+  name: String
+  hours: u32
+
+/// The type is written here.
+let long (tasks: &Vector<Task>) : Vector<&Task> =
+  tasks.fold [] fun found task ->
+    let mut found = found
+    if task.hours > 2 then found.push task
+    found
+
+let longest (tasks: &Vector<Task>) : &Task? =
+  tasks.fold None fun best task ->
+    match best with
+      | Some old when old.hours >= task.hours -> best
+      | _ -> Some task
+
+/// And these start with a type that the function says.
+let main () =
+  let tasks = [Task { name: "sew", hours: 3 }, Task { name: "cook", hours: 1 }, Task { name: "dig", hours: 5 }]
+
+  for task in long tasks
+    print task.name
+
+  if let Some task = longest tasks then print task.name
+
+  let hours = tasks.fold Map.new fun hours task ->
+    let mut hours: Map<&String, u32> = hours
+    hours[&task.name] += task.hours
+    hours
+
+  print "#{hours.to_vector:?}"
+
+  let sorted: SortedMap<&String, u32> = tasks.fold SortedMap.new fun hours task ->
+    let mut hours = hours
+    _ = hours.insert &task.name task.hours
+    hours
+
+  print "#{sorted.to_vector:?} #{tasks.len}"
+
+  // Numbers and new values stay what they are.
+  let sum: u32 = tasks.fold 0 fun sum task -> sum + task.hours
+
+  let names: Vector<String> = tasks.fold [] fun names task ->
+    let mut names = names
+    names.push task.name.upper
+    names
+
+  print "#{sum} #{names:?}"

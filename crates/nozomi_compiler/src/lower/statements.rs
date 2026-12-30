@@ -152,6 +152,7 @@ impl<'a> Lowerer<'a> {
                 self.from_text = self.whole_of(&value);
                 let pat = self.pat(pat, &value.ty.clone());
                 self.from_text = None;
+                self.same_start(&pat, &value);
                 out.push(Stmt::Let { pat, value, else_ });
             }
             ast::Stmt::Fns { fns, .. } => self.local_fns(fns),

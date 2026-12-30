@@ -766,6 +766,7 @@ impl<'a> Lowerer<'a> {
             }
             "fold" => {
                 let ty = match &a(0) {
+                    Arg::Ast(e) if empty::is_empty(e) => self.fold_starts_with(e, &a(1), ty),
                     Arg::Ast(e) => self.held_type(e),
                     _ => ty,
                 };

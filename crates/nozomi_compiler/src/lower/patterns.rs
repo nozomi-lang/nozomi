@@ -30,6 +30,7 @@ impl<'a> Lowerer<'a> {
 
                 if let Pat::Bind(core, ..) = &bound {
                     self.bound.insert(core.clone(), p.span.start);
+                    self.empty.forget(core);
 
                     if let Some(from) = &self.from {
                         self.lent_from.insert(p.span.start, from.clone());

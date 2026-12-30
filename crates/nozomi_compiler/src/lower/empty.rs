@@ -18,6 +18,15 @@ pub(super) struct Empty {
     lends: HashMap<Started, Ty>,
     /// The ones that need values, and where that shows.
     owns: HashMap<Started, Span>,
+    /// Names for a value that started in another variable, with the place of that one.
+    same: HashMap<String, usize>,
+}
+
+impl Empty {
+    /// A function that is lowered again gives its names again.
+    pub(super) fn forget(&mut self, name: &str) {
+        self.same.remove(name);
+    }
 }
 
 impl<'a> Lowerer<'a> {
@@ -43,6 +52,31 @@ impl<'a> Lowerer<'a> {
         self.empty.lends.get(&(pat.span.start, ty)).cloned()
     }
 
+    /// The same for `words.fold Map.new fun counts word -> …`, where `counts` starts empty.
+    pub(super) fn fold_starts_with(&mut self, start: E<'a>, f: &Arg<'a>, wanted: Ty) -> Ty {
+        if let Arg::Ast(ast::Expr { kind: ExprKind::Closure { params, .. }, .. }) = f {
+            if let Some(ty) = params.first().and_then(|name| self.starts_with(name, None, start)) {
+                return ty;
+            }
+        }
+
+        let ty = self.type_of(start);
+        if borrows::adds_borrows(&wanted, &ty) {
+            wanted
+        } else {
+            ty
+        }
+    }
+
+    /// `let mut found = found`: what goes into the new one goes into the old one.
+    pub(super) fn same_start(&mut self, pat: &Pat, value: &Expr) {
+        let of = if let Kind::Move(of) = &value.kind { of } else { value };
+
+        if let (Pat::Bind(name, ..), Kind::Local(_), Some((at, _))) = (pat, &of.kind, self.started(of)) {
+            self.empty.same.insert(name.clone(), at);
+        }
+    }
+
     fn started(&self, e: &Expr) -> Option<Started> {
         let mut e = e;
 
@@ -51,7 +85,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let Kind::Local(name) = &e.kind else { return None };
-        let at = *self.bound.get(name)?;
+        let at = *self.empty.same.get(name).or_else(|| self.bound.get(name))?;
         Some((at, self.empty.types.get(&at)?.clone()))
     }
 

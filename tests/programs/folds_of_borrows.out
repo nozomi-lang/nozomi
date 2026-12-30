@@ -1,0 +1,6 @@
+sew
+dig
+dig
+[("sew", 3), ("cook", 1), ("dig", 5)]
+[("cook", 1), ("dig", 5), ("sew", 3)] 3
+9 ["SEW", "COOK", "DIG"]
