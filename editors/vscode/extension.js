@@ -29,11 +29,12 @@ function isProgram(file) {
   }
 }
 
-// The full path, so that a `nozomi` in the opened folder is never taken.
-function findOnPath() {
+// The full path, so that a `nozomi` in the opened folder is never taken. `cargo install` puts it in
+// a folder that an editor which wasn't started from a terminal may not know.
+function findInstalled() {
   const name = process.platform === 'win32' ? 'nozomi.exe' : 'nozomi';
-  return (process.env.PATH ?? '')
-    .split(path.delimiter)
+  const cargo = process.env.CARGO_HOME ?? path.join(os.homedir(), '.cargo');
+  return [...(process.env.PATH ?? '').split(path.delimiter), path.join(cargo, 'bin')]
     .filter((folder) => path.isAbsolute(folder))
     .map((folder) => path.join(folder, name))
     .find(isProgram);
@@ -50,8 +51,8 @@ async function sayNotFound(message) {
 function findProgram() {
   const setting = workspace.getConfiguration('nozomi').get('path').trim();
   if (setting === '') {
-    const found = findOnPath();
-    if (!found) sayNotFound('`nozomi` is not on the PATH, so Nozomi files only have colours.');
+    const found = findInstalled();
+    if (!found) sayNotFound('`nozomi` is neither on the PATH nor in `~/.cargo/bin`, so Nozomi files only have colours.');
     return found;
   }
   const file = setting.replace(/^~(?=[/\\])/, os.homedir());

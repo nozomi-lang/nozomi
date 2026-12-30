@@ -93,7 +93,8 @@ VS Code and Helix show it from the start. Zed has a setting for it, which is bel
 
 ## VS Code
 
-You need Node.js.
+You need Node.js 22 or newer, and the command `code`. On a Mac, VS Code adds it when you run `Shell
+Command: Install 'code' command in PATH` from its command palette.
 
 ```sh
 cd editors/vscode
@@ -102,7 +103,8 @@ npx @vscode/vsce package
 code --install-extension nozomi-0.1.0.vsix
 ```
 
-If VS Code doesn't find `nozomi`, set `nozomi.path` in your user settings.
+VS Code looks for `nozomi` on the `PATH` and in `~/.cargo/bin`. If it is elsewhere, set
+`nozomi.path` in your user settings.
 
 ## Zed
 
