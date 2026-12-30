@@ -124,6 +124,27 @@ fn fix_translates_habits_from_other_languages() {
     assert_eq!(out, "1\n2\n3\n2 0.0\n31.0\n1.0 1\n", "{err}");
 }
 
+/// Two enums have a `Sweet`, but that isn't what is wrong with `.Sweet -n`.
+#[test]
+fn fix_puts_a_negative_value_of_a_variant_in_parentheses() {
+    let program = "\
+enum Taste deriving Debug
+  | Sweet f64
+
+enum Smell
+  | Sweet f64
+
+let taste (n: f64) : Taste? = Some (.Sweet -n)
+
+let main () = print \"#{taste 1.5:?}\"
+";
+    let path = file("negative", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "Some (Sweet (-1.5))\n", "{err}");
+}
+
 /// `set ()`, where the name `set` has already called it.
 #[test]
 fn fix_leaves_out_a_second_call() {
@@ -322,6 +343,15 @@ fn a_closure_that_is_kept_cant_lend_its_captures() {
     let copy = "a `fun` can't lend this after it is gone: give a copy, made with `.clone`";
     let expected = ["store or give a copy, made with `.clone`", copy, copy, copy];
     assert_eq!(hints_for("ownership-errors/lending_closures.nz"), expected);
+}
+
+#[test]
+fn a_part_of_a_text_and_a_character_have_their_own_hints() {
+    let expected = [
+        "`.get (a..b)` gives a part of it as an Option, counted in bytes",
+        "use `s.chars.get 0` for a character, or `s.bytes.get 0` for a byte",
+    ];
+    assert_eq!(hints_for("type-errors/parts_of_a_text.nz"), expected);
 }
 
 /// Methods of other languages, on each kind of built-in type.

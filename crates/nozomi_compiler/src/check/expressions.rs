@@ -1131,7 +1131,9 @@ impl<'a> Checker<'a> {
         }
 
         let errors = self.errors.len();
-        let lt = self.infer(a);
+        // `.Move -x`: which enum it is doesn't matter for that.
+        let is_variant = op == Sub && matches!(a.kind, ExprKind::Variant(_));
+        let lt = if is_variant { Ty::Fn(vec![], Box::new(Ty::Error)) } else { self.infer(a) };
 
         if matches!(op, Sub | Mul) {
             if let Some(result) = self.argument_with_sign(op, a, b, &lt, errors, span) {

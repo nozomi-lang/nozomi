@@ -859,6 +859,9 @@ impl<'a> Checker<'a> {
                 let has = |name| matches!(other, Ty::Con(n, _) if self.has_method(n, name));
 
                 let help = match () {
+                    _ if *other == con("String") && matches!(idx, Ty::Con(n, _) if n == "Range") => {
+                        Some("`.get (a..b)` gives a part of it as an Option, counted in bytes")
+                    }
                     _ if *other == con("String") => {
                         Some("use `s.chars.get 0` for a character, or `s.bytes.get 0` for a byte")
                     }

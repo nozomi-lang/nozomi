@@ -1,0 +1,2 @@
+error[type-mismatch]: a `String` can't be indexed
+error[type-mismatch]: a `String` can't be indexed
