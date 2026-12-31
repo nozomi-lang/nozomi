@@ -2984,7 +2984,13 @@ impl Importer {
 
         for n in &generics {
             let bounds = open.iter().find(|o| o.0 == *n).map(|o| o.1.as_slice()).unwrap_or_default();
-            let function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
+            let mut function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
+
+            // `F: Filter + 'static` is a function that stays, as in `F: Fn() + 'static`.
+            if let Some(RustTy::Fn(_, _, called)) = &mut function {
+                called.is_kept |= is_static(bounds);
+            }
+
             let is_awaited =
                 bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|tr| self.is_awaited(&scope.docs, tr)));
             let bounds: Vec<_> = bounds.iter().filter(|b| bound(b).is_none_or(|b| b.trait_ != "Sized")).collect();

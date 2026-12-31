@@ -1,0 +1,3 @@
+5: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't use the function `f`
+12: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it has to be written here
+14: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `name`

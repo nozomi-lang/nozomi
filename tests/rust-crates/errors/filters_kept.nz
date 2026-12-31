@@ -1,0 +1,19 @@
+use Rust.shapes.ShapeError
+use Rust.shapes.filters.{Filters, Part}
+
+let put (filters: &mut Filters) (f: &Part -> &Map<String, Part> -> Result<Part, ShapeError>) =
+  filters.add "given" f
+
+// `Filter` is a trait that functions have, and `add` asks for a `Filter + 'static`.
+let main () =
+  let mut filters = Filters.new
+  let name = "x".upper
+  let first = fun value _ -> Ok value.clone
+  filters.add "first" first
+  filters.add "named" fun value _ ->
+    print name
+    Ok value.clone
+  filters.add "moved" move fun value _ ->
+    print name
+    Ok value.clone
+  put &mut filters (fun value _ -> Ok value.clone)
