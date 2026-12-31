@@ -3788,7 +3788,10 @@ impl Importer {
         let asks: Vec<String> = any.iter().filter_map(|(own, b)| self.asked_of_self(&p.docs, own, b)).collect();
 
         scope.self_ty = Some(of.clone());
-        let args = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
+        let trait_ = imp.get("trait").ok_or("a trait is unknown")?;
+        let args = self.args(trait_, &scope)?;
+        // The `Self::Iter` of an `IntoParallelRefIterator<'data>` borrows for `'data`.
+        scope.lifetimes = lifetimes_in(trait_);
         let own = ids(imp.get("items"));
         let own: Vec<&Json> = own.iter().filter_map(|id| p.docs.item(*id)).collect();
 
@@ -3805,6 +3808,7 @@ impl Importer {
         let provided = provided.filter(|i| !own.iter().any(|o| name(o) == name(i)));
         let mut trait_scope = scope.clone();
         trait_scope.types.extend(type_params(about).into_iter().map(|p| p.0).zip(args.iter().cloned()));
+        trait_scope.lifetimes = lifetime_params(about);
         let all: Vec<(&Json, &Scope)> =
             own.iter().map(|i| (*i, &scope)).chain(provided.map(|i| (i, &trait_scope))).collect();
         for (item, scope) in all {
@@ -5533,6 +5537,10 @@ fn lifetimes_of_bounds(own: &str, generics: &[(String, Vec<&Json>)]) -> Vec<(Opt
     let args = bounds.filter_map(|bound| trait_of(bound)?.has("args"));
     args.flat_map(|args| borrows(args, &[])).filter(|b| b.0.as_ref().is_some_and(|n| n.starts_with('\''))).collect()
 }
+/// The `'a` of a `Trait<'a>`.
+fn lifetimes_in(t: &Json) -> Vec<String> {
+    borrows(t, &[]).into_iter().filter_map(|b| b.0).filter(|n| n.starts_with('\'')).collect()
+}
 
 /// The arguments that can stay in what a `&mut` argument leads to: those with a lifetime
 /// or a type parameter that is in there too, as in `put(&mut Sink<'a>, &'a str)`. Also
@@ -5787,8 +5795,15 @@ fn numbers_in(data: &Json) -> Vec<bool> {
     kinds.map(|(kind, _)| kind == "const").collect()
 }
 fn lifetimes(data: &Json) -> usize {
+    lifetime_params(data).len()
+}
+fn lifetime_params(data: &Json) -> Vec<String> {
     let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
-    params.iter().filter(|p| p.get("kind").is_some_and(|k| k.get("lifetime").is_some())).count()
+    params
+        .iter()
+        .filter(|p| p.get("kind").is_some_and(|k| k.get("lifetime").is_some()))
+        .map(|p| name(p).into())
+        .collect()
 }
 
 /// What the parameters in `made` are, where it is the type `given`.

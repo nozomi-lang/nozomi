@@ -1321,6 +1321,7 @@ pub fn rust_vec<T>(items: impl Into<Vector<T>>) -> Vec<T> {
 pub struct PutBack<'a, T, R, F: FnMut(T) -> R> { value: Option<T>, place: &'a mut R, back: F }
 impl<'a, T, R, F: FnMut(T) -> R> PutBack<'a, T, R, F> {
     pub fn new(value: T, place: &'a mut R, back: F) -> Self { PutBack { value: Some(value), place, back } }
+    pub fn lent(place: &'a mut R, out: impl FnOnce(&mut R) -> T, back: F) -> Self { Self::new(out(place), place, back) }
     pub fn value(&mut self) -> &mut T {
         match &mut self.value {
             Some(x) => x,
@@ -1343,6 +1344,10 @@ pub struct SliceBack<'a, R, N, F: FnMut(N) -> R> {
 impl<'a, R, N, F: FnMut(N) -> R> SliceBack<'a, R, N, F> {
     pub fn new(value: impl Into<Vector<N>>, slice: &'a mut [R], back: F) -> Self {
         SliceBack { value: Some(value.into()), slice, back }
+    }
+    pub fn lent(slice: &'a mut [R], mut out: impl FnMut(&mut R) -> N, back: F) -> Self {
+        let value: Vec<N> = slice.iter_mut().map(|x| out(x)).collect();
+        Self::new(vector_from(value), slice, back)
     }
     pub fn value(&mut self) -> &mut Vector<N> {
         match &mut self.value {

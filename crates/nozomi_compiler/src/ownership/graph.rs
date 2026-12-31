@@ -1545,8 +1545,16 @@ impl Builder<'_> {
                 let mut copies = HashMap::new();
 
                 for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
-                    let local = self.temporary(None, x.ty.strip(), &x.span, None);
+                    // What Rust changes goes back into the list at the end of the statement.
+                    let goes_back = values[i].filter(|_| matches!(f.params[i], RustTy::Ref(true, _)));
+                    let local = self.temporary(goes_back, x.ty.strip(), &x.span, None);
                     self.locals[local].is_rust_copy = true;
+
+                    if goes_back.is_some() {
+                        self.locals[local].has_drop = true;
+                        self.locals[local].drop_uses = Uses::All;
+                    }
+
                     copies.insert(i, self.borrow_local(local, &x.span));
                 }
 

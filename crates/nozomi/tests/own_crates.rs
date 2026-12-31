@@ -877,6 +877,74 @@ let async main () =
     }
 }
 
+/// What a crate lends to other threads is let go of once at most, also if one of them fails half way.
+#[test]
+fn a_function_that_fails_while_it_changes_something_ends_the_program() {
+    let folder = for_test("own-crates-half-way").canonicalize().unwrap();
+    write(&folder, "lists/Cargo.toml", "[package]\nname = \"lists\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "lists/src/lib.rs",
+        r#"#[derive(Clone, Debug)]
+pub struct Loud(pub u32);
+impl Loud { pub fn new(number: u32) -> Loud { Loud(number) } }
+impl Drop for Loud { fn drop(&mut self) { eprintln!("dropped {}", self.0) } }
+pub fn on_threads<T: Send>(all: &mut [T], change: impl Fn(&mut T) + Sync) {
+    std::thread::scope(|s| all.iter_mut().for_each(|x| { s.spawn(|| change(x)); }));
+}
+pub fn catching(change: impl Fn(&mut Vec<Loud>)) {
+    let mut all = vec![Loud(1), Loud(2)];
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| change(&mut all)));
+}
+"#,
+    );
+    write(&folder, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nlists = { path = \"lists\" }\n");
+    let source = r##"use Rust.lists.{Loud, catching, on_threads}
+
+let main (how: String) =
+  let mut rows = [["a"], ["b"], ["c"]]
+
+  if how == "threads" then
+    on_threads (&mut rows) fun row ->
+      row.push "half"
+      print row[5]
+
+  if how == "values" then
+    catching fun all ->
+      all.push (Loud.new 3)
+      all.swap 0 7
+
+  if how == "longer" then
+    on_threads (&mut rows) fun row -> row.push "end"
+
+  print "#{rows:?}"
+"##;
+    write(&folder, "src/main.nz", source);
+    assert_eq!(nozomi(&folder, &["build"]), ok("built target/release/tool\n"));
+
+    for (how, why) in [("threads", "index 5 is out of bounds"), ("values", "index 7 is out of bounds"), ("longer", "")]
+    {
+        for (program, args) in
+            [(env!("CARGO_BIN_EXE_nozomi"), &["run", "src/main.nz", how][..]), ("target/release/tool", &[how])]
+        {
+            let mut command = Command::new(program);
+            let out = command.args(args).current_dir(&folder).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
+            let (printed, said) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+
+            if why.is_empty() {
+                assert_eq!(printed, "[[\"a\", \"end\"], [\"b\", \"end\"], [\"c\", \"end\"]]\n", "{program}: {said}");
+                continue;
+            }
+
+            assert!(printed.is_empty() && said.contains(why), "{program} {how}: {printed}{said}");
+            // It ends by itself, without a signal.
+            assert!(out.status.code().is_some_and(|code| code != 0), "{program} {how}: {said}");
+            (1..=3)
+                .for_each(|n| assert!(said.matches(&format!("dropped {n}")).count() <= 1, "{program} {how}: {said}"));
+        }
+    }
+}
+
 /// `rustdoc` shows `impl<I: Flow> IntoFlow for I` once more at each type of another crate.
 
 /// A `within`, a `join`, a `race` and a `Time.sleep` do the same in a function that a crate

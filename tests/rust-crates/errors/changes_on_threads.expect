@@ -1,0 +1,5 @@
+12: error[borrow-outlives-value]: Rust gets a copy of this `Vector<String>`, which doesn't live long enough for this borrow
+14: error[borrow-outlives-value]: Rust gets a copy of this `Vector<String>`, which doesn't live long enough for this borrow
+17: error[borrow-conflict]: `names` is still borrowed with `&mut`, so it can't be used here
+19: error[borrow-conflict]: `names` is still borrowed with `&mut`, so it can't be used here
+26: error[borrow-conflict]: `numbers` is still borrowed, so it can't be changed or moved here

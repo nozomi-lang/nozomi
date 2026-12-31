@@ -1,0 +1,96 @@
+use Rust.rayon.prelude.{
+  IndexedParallelIterator,
+  IntoParallelRefMutIterator,
+  ParallelIterator,
+  ParallelSliceMut,
+}
+use Rust.shapes.edits.edit_on_threads
+
+struct Site deriving Clone, Debug, Rust.shapes.Part
+  hits: u32
+  tags: Vector<String>
+
+struct Page
+  names: Vector<String>
+
+let mark (names: &mut Vector<String>) = names.par_iter_mut.for_each fun name -> name.push '?'
+
+/// `rayon` lends the parts of a list to many threads, and each change reaches the list.
+let main () =
+  let mut names = ["c", "a", "d", "b"]
+  names.par_iter_mut.for_each fun name -> name.push '!'
+  print "#{names:?}"
+  names.par_chunks_mut 2 |> .for_each .sort
+  print "#{names:?}"
+
+  names.par_chunks_mut 3 |> .enumerate |> .for_each fun (i, part) ->
+    part[0] = "#{i}"
+
+  mark &mut names
+  print "#{names:?}"
+
+  let sizes: Vector<usize> = names.par_iter_mut.map (fun name ->
+    name.push '.'
+    name.len) |> .collect
+
+  print "#{sizes:?} #{names:?}"
+
+  let mut pairs = [(1u32, "a"), (2, "b")]
+  pairs.par_iter_mut.for_each fun pair ->
+    pair.0 += 1
+    pair.1.push '!'
+
+  print "#{pairs:?}"
+
+  let mut sites = [Site { hits: 1, tags: ["a"] }, Site { hits: 2, tags: [] }]
+  sites.par_iter_mut.for_each fun site ->
+    site.hits += 1
+    site.tags.push "new"
+
+  print "#{sites:?}"
+
+  let mut page = Page { names: ["a", "b"] }
+  page.names.par_iter_mut.rev |> .enumerate |> .for_each fun (i, name) -> name.push_str "#{i}"
+  print "#{page.names:?}"
+
+  let mut rows = [["b", "a"], ["d", "c"]]
+  rows.par_iter_mut.for_each fun row ->
+    row.sort
+    row.par_iter_mut.for_each fun name -> name.push '!'
+
+  edit_on_threads &mut rows fun row -> row.push "end"
+  print "#{rows:?}"
+
+  if names.par_iter_mut.count == 4 then names.push "e"
+  while names.par_iter_mut.count < 7
+    names.push "f"
+
+  print "#{names:?}"
+
+  let mut numbers: Vector<u32> = Vector.new
+  let mut words: Vector<String> = Vector.new
+  let mut lists: Vector<Vector<String>> = Vector.new
+
+  for i in 0u32..20_000
+    numbers.push (20_000 - i)
+    words.push "w#{i % 7}"
+    lists.push ["b#{i}", "a#{i}"]
+
+  numbers.par_chunks_mut 1000 |> .for_each .sort
+  words.par_chunks_mut 7 |> .for_each .reverse
+  words.par_iter_mut.for_each fun word -> word.push '!'
+  lists.par_chunks_mut 100 |> .for_each fun part ->
+    for mut list in part
+      list.sort
+      list.push "end"
+
+  let mut wrong = 0u32
+
+  for part in numbers.chunks 1000
+    if !part.is_sorted then wrong += 1
+
+  for i in 0..19_999
+    if words[i] != "w#{6 - i % 7}!" then wrong += 1
+    if lists[i] != ["a#{i}", "b#{i}", "end"] then wrong += 1
+
+  print wrong

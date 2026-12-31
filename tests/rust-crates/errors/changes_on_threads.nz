@@ -1,0 +1,28 @@
+use Rust.rayon.prelude.{
+  IndexedParallelIterator,
+  IntoParallelRefMutIterator,
+  ParallelIterator,
+  ParallelSliceMut,
+}
+
+let main () =
+  let mut names = ["c", "a"]
+
+  // What Rust changes goes back at the end of the statement.
+  let kept = names.par_iter_mut
+  kept.for_each fun name -> name.push '!'
+  let parts = names.par_chunks_mut 1
+  parts.for_each fun part -> part.sort
+
+  let sum = names.par_iter_mut.count + names.len
+  names.par_iter_mut.for_each fun name ->
+    if names.len > 1 then name.push '!'
+
+  print sum
+
+  // Numbers are the same in Rust, so this can have a name.
+  let mut numbers = [3u32, 1]
+  let steps = numbers.par_iter_mut
+  numbers.push 2
+  steps.for_each fun n ->
+    n += 1

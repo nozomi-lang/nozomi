@@ -279,6 +279,10 @@ This prints `[7, 0, 0, 8, 0, 0]`. The function has a Vector or a String of its o
 to its place when the function ends. For a slice, as here, that copies the items twice. A list that
 holds borrows can only be read.
 
+Text, lists and types with a derive have another form in Rust. A list of those goes back when the
+statement ends, so use `names.par_iter_mut` in the statement that makes it: `nozomi check` refuses
+a name for it.
+
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried. [Rust Crates We

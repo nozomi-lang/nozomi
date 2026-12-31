@@ -318,7 +318,8 @@ impl Printer<'_> {
         let early = early_for_rust(f, xs);
         // Text and lists that the call changes: Rust gets its own kind, and
         // what it leaves is put back.
-        let swapped: Vec<usize> = (0..xs.len()).filter(|i| f.params[*i].is_swapped()).collect();
+        let (held, swapped): (Vec<usize>, Vec<usize>) =
+            (0..xs.len()).filter(|i| f.params[*i].is_swapped()).partition(|i| self.is_held_by_result(f, *i));
         let mut names = HashMap::new();
 
         for i in &swapped {
@@ -413,6 +414,7 @@ impl Printer<'_> {
                     }
                 ),
                 Some(v) => put!(self, "{v}"),
+                None if held.contains(&i) => self.lent_to_result(x, t),
                 None => self.argument(x, t),
             }
 
@@ -451,6 +453,36 @@ impl Printer<'_> {
         }
 
         self.map.push((start..self.out.len(), span.clone()));
+    }
+
+    /// Does the result lead to what Rust gets for this `&mut`, as the iterator of
+    /// `names.par_iter_mut` does?
+    fn is_held_by_result(&self, f: &RustFn, i: usize) -> bool {
+        let leads_there = |t: &RustTy| match t {
+            RustTy::Named(n, _) => self.crates.types[n].lifetimes > 0,
+            RustTy::Ref(_, t) => self.is_same(t),
+            _ => false,
+        };
+        // `Unit` is what a call has that stays in Rust, such as `part_of &mut numbers |> .sort`.
+        let stays = f.ret == RustTy::Core(Ty::Unit);
+        !f.is_async && f.lends.contains(&(i, false)) && (stays || f.ret.any(&leads_there))
+    }
+
+    /// Text or a list in Rust's own kind, for a result that still changes it after the call. It
+    /// goes back at the end of the statement.
+    fn lent_to_result(&mut self, x: &Expr, t: &RustTy) {
+        let RustTy::Ref(_, inside) = t else { unreachable!("only a `&mut` is changed") };
+
+        let (guard, given, back, part) = match &**inside {
+            RustTy::Slice(item) if is_lent_part(x) => {
+                let given = self.give(&self.taken_out("x", item), item);
+                ("SliceBack", given, self.take("x", item), "[..]")
+            }
+            _ => ("PutBack", self.give(&self.taken_out("x", inside), inside), self.take("x", inside), ""),
+        };
+        put!(self, "{}nz::{guard}::lent(", if part.is_empty() { "" } else { "&mut " });
+        self.expr(x);
+        put!(self, ", |x| {given}, |x| {back}).value(){part}");
     }
 
     /// What goes around a future of a Rust crate. Rust's own runtime awaits it in a function that

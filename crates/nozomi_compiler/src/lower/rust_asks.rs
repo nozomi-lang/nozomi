@@ -36,6 +36,15 @@ impl<'a> Lowerer<'a> {
                         continue;
                     }
 
+                    if item.is_swapped() {
+                        let RustTy::Ref(_, of) = &item else { unreachable!("it is a `&mut`") };
+                        let of = self.shown(of, span);
+                        let message = format!("a list can't keep the `&mut` of a `{of}` that Rust has in its own form");
+                        let help = "change each one where it is, with `.for_each`";
+                        self.error("missing-impl", span, message).help = Some(help.into());
+                        continue;
+                    }
+
                     if !self.may_extend(t, &item, span) {
                         format!("a `{}` can't be collected from a `{}`", self.shown(t, span), self.shown(&item, span))
                     } else if owns_what_is_lent(t, &item) {

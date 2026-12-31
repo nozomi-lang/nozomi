@@ -1,7 +1,10 @@
 //! Functions that lend what they have to another function, which changes it.
 
+use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 fn words() -> Vec<String> {
     vec!["a".to_string(), "b".to_string()]
@@ -63,6 +66,106 @@ pub fn edit_result(change: impl Fn(&mut Result<u32, String>)) -> Result<u32, Str
     change(&mut found);
     found
 }
+pub fn edit_by_ref(change: &mut dyn FnMut(u32, &mut String)) -> String {
+    let mut text = "a".to_string();
+    change(1, &mut text);
+    change(2, &mut text);
+    text
+}
+pub fn edit_number_list(change: impl Fn(&mut Vec<u32>)) -> Vec<u32> {
+    let mut all = vec![3, 1, 2];
+    change(&mut all);
+    all
+}
+pub fn edit_number_part(change: impl Fn(&mut [u32])) -> Vec<u32> {
+    let mut all = vec![3, 1, 2];
+    change(&mut all[1..]);
+    all
+}
+pub fn edit_maybe_number(change: impl Fn(&mut Option<u32>)) -> Option<u32> {
+    let mut number = None;
+    change(&mut number);
+    number
+}
+pub fn edit_groups(change: impl Fn(&mut [Vec<String>])) -> Vec<Vec<String>> {
+    let mut groups = vec![vec!["b".to_string(), "a".to_string()], words()];
+    change(&mut groups);
+    groups
+}
+pub fn edit_guarded(change: impl Fn(MutexGuard<Vec<String>>)) -> Vec<String> {
+    let all = Mutex::new(words());
+    change(all.lock().unwrap());
+    all.into_inner().unwrap()
+}
+pub fn edit_behind_guard(change: impl Fn(&mut MutexGuard<Vec<String>>)) -> Vec<String> {
+    let all = Mutex::new(words());
+    change(&mut all.lock().unwrap());
+    all.into_inner().unwrap()
+}
+pub fn edit_in_cell(change: impl Fn(RefMut<Vec<String>>)) -> Vec<String> {
+    let all = RefCell::new(words());
+    change(all.borrow_mut());
+    all.into_inner()
+}
+pub fn edit_locked(change: impl Fn(&Mutex<Vec<String>>)) -> Vec<String> {
+    let all = Mutex::new(words());
+    change(&all);
+    all.into_inner().unwrap()
+}
+/// Each part goes to a thread of its own.
+pub fn edit_on_threads<T: Send>(all: &mut [T], change: impl Fn(&mut T) + Sync) {
+    std::thread::scope(|scope| {
+        for x in all {
+            scope.spawn(|| change(x));
+        }
+    });
+}
+
+static DROPPED: AtomicUsize = AtomicUsize::new(0);
+
+/// It counts how often one is dropped.
+#[derive(Clone, Debug)]
+pub struct Dropped {
+    pub number: usize,
+}
+impl Drop for Dropped {
+    fn drop(&mut self) {
+        DROPPED.fetch_add(1, Ordering::SeqCst);
+    }
+}
+pub fn count_drops(change: impl Fn(&mut Vec<Dropped>)) -> usize {
+    let mut all: Vec<Dropped> = (0..10).map(|number| Dropped { number }).collect();
+    change(&mut all);
+    drop(all);
+    DROPPED.load(Ordering::SeqCst)
+}
+
+/// It changes the list after the call that made it, and once more at its end.
+pub struct Adding<'a>(&'a mut Vec<String>);
+pub fn adding(all: &mut Vec<String>) -> Adding<'_> {
+    Adding(all)
+}
+impl Adding<'_> {
+    pub fn add(self, text: &str) -> Self {
+        self.0.push(text.to_string());
+        self
+    }
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+}
+impl Drop for Adding<'_> {
+    fn drop(&mut self) {
+        self.0.push("end".to_string());
+    }
+}
+pub fn first_peg(pegs: &mut Vec<Peg>) -> &mut Peg {
+    &mut pegs[0]
+}
+pub fn from_second(numbers: &mut Vec<u32>) -> &mut [u32] {
+    &mut numbers[1..]
+}
+
 /// It keeps the function.
 pub struct Editor(Box<dyn FnMut(&mut String) + Send>);
 impl Editor {
@@ -100,6 +203,14 @@ where
 #[derive(Debug)]
 pub struct Peg {
     pub number: u32,
+}
+impl Peg {
+    pub fn new(number: u32) -> Peg {
+        Peg { number }
+    }
+    pub fn double(&mut self) {
+        self.number *= 2;
+    }
 }
 pub fn with_pegs(change: impl Fn(&mut [Peg])) -> u32 {
     let mut pegs = [Peg { number: 1 }];

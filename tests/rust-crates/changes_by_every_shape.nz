@@ -1,0 +1,71 @@
+use Rust.shapes.edits.{
+  Peg,
+  adding,
+  count_drops,
+  edit,
+  edit_behind_guard,
+  edit_by_ref,
+  edit_groups,
+  edit_guarded,
+  edit_in_cell,
+  edit_locked,
+  edit_maybe_number,
+  edit_number_list,
+  edit_number_part,
+  first_peg,
+  from_second,
+}
+
+/// What a function of the program changes through a `&mut`, a slice or the guard of a lock.
+let main () =
+  let mut calls = 0u32
+  let by_ref = edit_by_ref fun number text ->
+    calls += number
+    text.push 'b'
+
+  print "#{by_ref} #{calls}"
+
+  let list = edit_number_list fun all ->
+    all.sort
+    all.push 4
+
+  print "#{list:?} #{edit_number_part .reverse:?}"
+
+  let number = edit_maybe_number fun number ->
+    number = Some 1
+
+  print "#{number:?}"
+
+  let groups = edit_groups fun groups ->
+    for mut group in groups
+      group.sort
+      group.push "z"
+
+    groups[1][0] = "first"
+    groups.swap 0 1
+
+  print "#{groups:?}"
+
+  print "#{edit_guarded (fun mut all -> all.push "c"):?}"
+  print "#{edit_behind_guard (fun all -> all.push "c"):?}"
+  print "#{edit_in_cell (fun mut all -> all.push "c"):?}"
+  print "#{edit_locked (fun all -> all.lock.unwrap.push "c"):?}"
+
+  let dropped = count_drops fun all ->
+    _ = all.pop
+    all.swap 0 1
+
+  print dropped
+
+  // What these give still changes the list, up to the end of the statement.
+  let mut names = ["a"]
+  let count = adding &mut names |> .add "b" |> .add "c" |> .count
+  print "#{count} #{names:?}"
+
+  let mut pegs = [Peg.new 2, Peg.new 3]
+  first_peg &mut pegs |> .double
+  print "#{pegs:?}"
+
+  let mut numbers = [9u32, 3, 1, 2]
+  from_second &mut numbers |> .sort
+  print "#{numbers:?}"

@@ -1,0 +1,10 @@
+use Rust.rayon.prelude.{IntoParallelRefMutIterator, ParallelIterator}
+
+let main () =
+  let mut names = ["c", "a"]
+  let all: Vector<&mut String> = names.par_iter_mut.collect
+  print all.len
+
+  let mut numbers = [3u32, 1]
+  let all: Vector<&mut u32> = numbers.par_iter_mut.collect
+  print all.len
