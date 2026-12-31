@@ -735,7 +735,7 @@ const SLICE: &str = "[_]";
 const ARRAY: &str = "[_; _]";
 const VEC: &str = "Vec";
 /// The name that a program has for the Tokio of its crates.
-const TOKIO: &str = "nozomi_tokio";
+pub const TOKIO: &str = "nozomi_tokio";
 const BOX: &str = "Box";
 const COW_OF: &str = "Cow";
 const RANGE: &str = "std::ops::Range";

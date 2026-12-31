@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dev-dependencies]
+teas = { path = "../teas" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

@@ -13,7 +13,7 @@ use crate::link::{embedded_std_files, short_name, Sources};
 use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
-use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy};
+use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy, TOKIO};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -78,8 +78,8 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
     let manifest = manifest(path, &head, &name, &out, &parts).map_err(BuildError::Tool)?;
-    let files =
-        vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", parts[1].to_string())];
+    let nozomi = parts[1].replace(&format!("::{TOKIO}::"), "::tokio::");
+    let files = vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", nozomi)];
     Ok(Made { files, warnings: t.warnings, sources: t.sources })
 }
 
@@ -695,12 +695,30 @@ fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Re
         crates = dependencies(&text, &folder_of(&manifest), &others, is_used, |folder| way(out, &real(folder)))?;
     }
 
+    let tokio = tokio_of_runtime(code);
+    let between = if crates.is_empty() || tokio.is_empty() { "" } else { "\n" };
+    let crates = crates + between + &tokio;
+
     Ok(format!(
         "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\
          rust-version = \"1.{}\"\n\n[lib]\ntest = false\ndoctest = false\n{}{crates}",
         crate::build::OLDEST,
         if crates.is_empty() { "" } else { "\n" }
     ))
+}
+
+/// The features of Tokio that the runtime needs. The crate may have a line of its own for `tokio`,
+/// and Cargo adds up two of them only if one is for a target. This one is for each target.
+fn tokio_of_runtime(code: &[&str]) -> String {
+    let has = |name: &str| code.iter().any(|text| text.contains(&format!("::{TOKIO}::{name}")));
+
+    if !has("") {
+        return String::new();
+    }
+
+    let threads = if has("runtime::Builder") { "rt-multi-thread" } else { "rt" };
+    let line = format!("tokio = {{ version = \"1\", features = [\"{threads}\", \"time\"] }}");
+    format!("[target.'cfg(all())'.dependencies]\n{line}\n")
 }
 
 /// Does the code use this crate? A path starts with its name, and an attribute may have it

@@ -1,0 +1,11 @@
+use Rust.tokio.time.sleep
+
+/// Its threads wait with a Tokio of the crate's own.
+let brew_all (minutes: &Vector<u32>) : u32 =
+  let total = Atomic.new 0
+
+  par for m in minutes
+    _ = await sleep (millis 1)
+    _ = total.fetch_add m .Relaxed
+
+  total.load .Relaxed

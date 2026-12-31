@@ -282,6 +282,15 @@ fn a_type_can_have_rust_derives() {
     assert!(ok, "{said}");
 }
 
+/// Functions that wait, also with the Tokio of the program that calls them.
+#[test]
+fn rust_can_wait_for_it() {
+    let folder = copy_to(kept_for_test("crate-awaited"), "tests/crate-for-rust/awaited");
+    make(&folder, "teas");
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--quiet"]);
+    assert!(ok, "{said}");
+}
+
 /// The interface, the code, where the error is, and what it says.
 const REFUSED: &[(&str, &str, &str, &str)] = &[
     (
