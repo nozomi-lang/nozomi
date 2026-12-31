@@ -436,6 +436,9 @@ let place: Ref<Place> = (world.get one).unwrap
 let (place, count): (&mut Place, &u32) = (world.query_one_mut one).unwrap
 ```
 
+Some types aren't in the result, as in `bytes.read_u16::<BigEndian>()` with `byteorder`. Then
+start from the type, if its trait has a function for that: `BigEndian.read_u16 &bytes`.
+
 A struct whose fields have no names has them one after the other in a pattern, as in Rust. If
 the value is an enum with a variant of that name, it is the variant:
 
