@@ -3042,6 +3042,27 @@ fn a_struct_without_its_name_needs_the_only_one() {
     }
 }
 
+/// `(name.clone)` had no edit: without its end, the text had one bracket too few.
+#[test]
+fn a_copy_in_brackets_loses_only_its_clone() {
+    let path = file(
+        "clone-in-brackets",
+        "\
+let twice (n: u32) = n * 2
+
+let main () =
+  let n = 3u32
+  let name = \"ann\"
+  let other = (name.clone)
+  print \"#{twice (n.clone)} #{other}\"
+",
+    );
+    let (is_good, out, err) = nozomi(&["fix", "--allow-dirty", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.ends_with("  let other = name\n  print \"#{twice n} #{other}\"\n"), "{fixed}");
+}
+
 /// `let SUM = …` would look for a variant `SUM`.
 #[test]
 fn a_const_in_capitals_has_no_edit() {

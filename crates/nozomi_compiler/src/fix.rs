@@ -705,7 +705,8 @@ impl Fix {
         let edit = |at, new: &str| Edit { span: at..at, new: new.into(), from: None, after: None };
         Some(Fix { applies, edits: vec![edit(span.start, "("), edit(span.end, ")")] })
     }
-    /// `(move f)` without its `move` keeps both parentheses.
+    /// `(move f)` without its `move` keeps both parentheses, and so does `(n.clone)` without its
+    /// `.clone`.
     pub fn keep_parens(mut self, text: impl Fn(&Span) -> String) -> Fix {
         let mut kept = 0;
 
@@ -718,6 +719,11 @@ impl Fix {
             } else if kept > 0 && old.ends_with(')') && !old.contains('(') {
                 edit.span.end -= 1;
                 kept -= 1;
+            } else if old.starts_with('.') {
+                let count = |c| old.matches(c).count();
+                let more = count(')').saturating_sub(count('('));
+                let at_end = old.bytes().rev().take_while(|b| *b == b')').count();
+                edit.span.end -= more.min(at_end);
             }
         }
 
