@@ -2,6 +2,7 @@
 
 mod changeable;
 mod constants;
+pub(crate) mod slip;
 pub(crate) mod tried;
 mod values;
 

@@ -3863,6 +3863,90 @@ fn a_module_in_braces_is_a_file_of_its_own() {
     assert!(err.contains("into the file `shapes.nz`") && err.contains("1 error"), "{err}");
 }
 
+/// One sign or some spaces too many or too few, and nothing else is wrong.
+#[test]
+fn a_slip_is_taken_out() {
+    let program = "\
+struct Item
+  name: String
+  price: i64
+
+trait Named
+  val name_of : &self -> i64 -> String
+
+impl Named for Item
+  let name_of &self n = \"#{self.name} #{n}\"
+
+let total (items: &Vector<Item>) (extra: i64) =
+  let sum = items.fold 0 (fun sum x -> sum + x.price)
+  sum + extra
+
+let main () =
+  let items = [Item { name: \"tea\", price: 2 }]
+  let mut count = 0i64
+  for item in &items
+    count += item.price
+    print (item.name_of count)
+  count = (count + 1) * 2
+  print count
+  print (total items 1)
+";
+    let slips = [
+        // (right, wrong, what the only error says)
+        ("(fun sum x -> sum + x.price)", "(fun sum x -> sum + x.price", "nothing closes this `(`"),
+        ("(fun sum x -> sum + x.price)", "((fun sum x -> sum + x.price)", "this `(` is one too many"),
+        ("let main () =", "let main (() =", "this `(` is one too many"),
+        ("let main () =", "let main ()) =", "this `)` is one too many"),
+        ("(extra: i64) =", "(extra: i64)) =", "this `)` is one too many"),
+        ("(extra: i64) =", "(extra: i64)", "the first line of a function ends with `=`"),
+        ("(item.name_of count)", "item.name_of count)", "a `(` is missing in this line"),
+        ("(fun sum x ->", "(sum x ->", "a closure starts with `fun`"),
+        ("sum x -> sum", "sum x sum", "a `->` is missing in this line"),
+        ("&self -> i64", "&self i64", "a `->` is missing in this line"),
+        ("  count = (count", "  count (count", "a `=` is missing in this line"),
+        ("  price: i64", "price: i64", "this line starts with no space, and the one above it with 2 spaces"),
+        ("  print (total", "    print (total", "this line starts with 4 spaces, and the one above it with 2 spaces"),
+        ("  let name_of", "let name_of", "this line starts with no space, like the one above it"),
+        ("  sum + extra", "    sum + extra", "this line starts with 4 spaces, and the one above it with 2 spaces"),
+        ("  let mut count", "let mut count", "this line starts with no space, and the one above it with 2 spaces"),
+        ("  let mut count", "     let mut count", "this line starts with 5 spaces, and the one above it with 2 spaces"),
+    ];
+
+    for (right, wrong, message) in slips {
+        let text = program.replacen(right, wrong, 1);
+        let path = file("slip", &text);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(message) && err.contains("1 error\n"), "{wrong}: {err}");
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{wrong}: {out}{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), program, "{wrong}");
+    }
+}
+
+/// The value of the next line isn't meant for this `print`.
+#[test]
+fn a_line_of_its_own_is_no_argument() {
+    let text = "let main () =\n  let shout () = print \"called\"\n    shout\n";
+    assert_eq!(printed_after_fix("own-line", text), "called\n");
+}
+
+/// Two places would be right, and `nozomi fix` doesn't choose one.
+#[test]
+fn a_slip_with_two_places_is_only_told() {
+    for (text, message) in [
+        ("let main () =\n  let n = 2i64\n  print (n + 3 * n - (n + 1)\n", "nothing closes this `(`"),
+        (
+            "let main () =\n  let mut n = 2i64\n  for i in 0..3\n    if i == n then\n      print i\n     n += 1\n  print n\n",
+            "this line starts with 5 spaces, and the one above it with 6 spaces",
+        ),
+    ] {
+        let path = file("slip-with-two-places", text);
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains(message) && err.contains("1 error\n"), "{err}");
+        assert!(!err.contains("  |\n3 -"), "{err}");
+    }
+}
+
 /// These would be accepted then, and do something else.
 #[test]
 fn what_may_be_another_mistake_has_no_edit() {

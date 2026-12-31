@@ -127,7 +127,7 @@ fn all_edits(of: &[usize], found: &Found) -> Option<Vec<Edit>> {
 }
 
 /// The files that these edits change, with their new texts.
-fn edited(edits: &[Edit], sources: &Sources) -> Edited {
+pub(super) fn edited(edits: &[Edit], sources: &Sources) -> Edited {
     let mut files = Edited::new();
     let mut edits: Vec<&Edit> = edits.iter().collect();
     edits.sort_by_key(|e| e.span.start);

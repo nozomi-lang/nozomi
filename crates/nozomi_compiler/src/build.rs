@@ -4,6 +4,7 @@ use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart,
 use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::crash_report;
+use crate::fix::slip::one_slip;
 use crate::fix::tried::{self, Step};
 use crate::kept;
 use crate::last_build::LastBuild;
@@ -211,8 +212,19 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
         step("link", || link_for_build(path, source, with_examples, None, CratesFor::Run));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
+    let again = Again {
+        path: path.into(),
+        source: source.into(),
+        lower: &crate::lower::lower_all,
+        with_examples,
+        edited: Vec::new(),
+        crates_for: CratesFor::Run,
+        read: read.into(),
+    };
 
-    if errors.is_empty() {
+    if !errors.is_empty() {
+        errors = again.with_one_slip(errors, &sources);
+    } else {
         let typed;
         (errors, facts, typed, _) = step("check", || check_file_typed(&file));
 
@@ -224,21 +236,11 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                     facts.own_names = program.own_names;
                     facts.copied_windows = program.copied_windows;
                 }
-                Err(found) => {
-                    let again = Again {
-                        path: path.into(),
-                        source: source.into(),
-                        lower: &crate::lower::lower_all,
-                        with_examples,
-                        edited: Vec::new(),
-                        crates_for: CratesFor::Run,
-                        read: read.into(),
-                    };
-                    errors = again.with_tried_helps(found, &sources);
-                }
+                Err(found) => errors = again.with_tried_helps(found, &sources),
             }
         } else {
             crate::fix::write_fixes(&mut errors, &sources);
+            errors = again.with_one_slip(errors, &sources);
         }
     }
 
@@ -321,31 +323,30 @@ fn translate_program(
 ) -> Result<Translated, BuildError> {
     let crate::link::Linked { file, sources, errors, names, crates, warnings, read, .. } =
         step("link", || link_for_build(path, source, with_examples, edited, crates_for.clone()));
+    let again = Again {
+        path: path.into(),
+        source: source.into(),
+        lower,
+        with_examples,
+        edited: edited.map(|(file, text)| (file.into(), text.into())).into_iter().collect(),
+        crates_for,
+        read: read.into(),
+    };
+
     if !errors.is_empty() {
-        return Err(BuildError::Program(errors, sources));
+        return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
 
     let (mut errors, _, typed, mut found) = step("check", || check_file_typed(&file));
 
     if !errors.is_empty() {
         crate::fix::write_fixes(&mut errors, &sources);
-        return Err(BuildError::Program(errors, sources));
+        return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
 
     let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
-        Err(found) => {
-            let again = Again {
-                path: path.into(),
-                source: source.into(),
-                lower,
-                with_examples,
-                edited: edited.map(|(file, text)| (file.into(), text.into())).into_iter().collect(),
-                crates_for,
-                read: read.into(),
-            };
-            return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources));
-        }
+        Err(found) => return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources)),
     };
 
     step("unread", || crate::unread::leave_out(&mut program));
@@ -378,6 +379,10 @@ impl Again<'_> {
         found.errors.iter_mut().for_each(CheckError::with_written_names);
         tried::keep_what_helps(&mut found, sources, &|edited| self.check(edited));
         found.errors
+    }
+
+    fn with_one_slip(&self, errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
+        one_slip(errors, sources, &|edited| self.check(edited))
     }
 
     fn check(&self, mut edited: tried::Edited) -> tried::Found {
