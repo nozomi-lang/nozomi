@@ -1,0 +1,46 @@
+use Rust.shapes.{Names, Token}
+
+/// Functions that lend what Rust lends them, without a copy.
+let marks (t: &Token) : &[u8] = t.marks
+
+let text (t: &Token) : &String = t.as_str
+
+let longest (a: &Token) (b: &Token) : &[u8] = if a.marks.len > b.marks.len then a.marks else b.marks
+
+struct Seen
+  marks: &[u8]
+  text: &String
+
+let seen (t: &Token) : Seen = Seen { marks: t.marks, text: t.as_str }
+
+struct Page
+  token: Token
+  other: Vector<u8>
+
+impl Page
+  let marks &self or_other : &[u8] =
+    let own = &*self.token.marks
+
+    if or_other then &self.other else own
+
+let main () =
+  let words = "some words"
+  let token = Rust.shapes.first_token words
+  print "#{marks &token:?} #{text &token} #{longest &token &token:?}"
+  let both = seen token
+  print "#{both.marks:?} #{both.text}"
+
+  // Borrows of them can stay in a list.
+  let mut all: Vector<&String> = []
+  all.push token.as_str
+  all.push (text token)
+  print "#{all:?}"
+
+  let page = Page { token: token.clone, other: [9] }
+  print "#{page.marks true:?} #{page.marks false:?}"
+
+  // This is a copy, so the other one can change.
+  let mut names = Names.of "a" "b"
+  let old = names.first
+  names.reverse
+  print "#{old:?} #{names[0]}"

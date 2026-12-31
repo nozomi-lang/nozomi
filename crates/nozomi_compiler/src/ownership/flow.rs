@@ -2359,11 +2359,11 @@ impl<'a> Flow<'a> {
                 format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);
             e.help = Some("use the result in the same statement, and keep only a `.clone` of what is in it".into());
         } else if local.is_rust_lent {
-            e.help = Some(
-                "keep a `String` instead of a `&String`: Rust lent this text from a value that lasts longer, \
+            let (ty, what) = (local.ty.strip(), if local.ty == Ty::Str { "text" } else { "list" });
+            e.help = Some(format!(
+                "keep a `{ty}` instead of a `&{ty}`: Rust lent this {what} from a value that lasts longer, \
                  and Nozomi copies it"
-                    .into(),
-            );
+            ));
         } else if self.nodes[borrow].part.as_ref().is_some_and(|p| p.kind == PartKind::Bytes) {
             let or_name = if local.name.is_none() { ", or give the text a name first" } else { "" };
             e.help = Some(format!("the bytes are gone when the text is: copy them with `.clone`{or_name}"));

@@ -336,6 +336,7 @@ pub struct Body {
 
 /// The steps of a function, and of each closure in it.
 pub struct Graph {
+    pub has_lent_by_rust: bool,
     pub locals: Vec<Local>,
     /// Is there a `let count = &mut …`?
     pub keeps_mut_borrow: bool,
@@ -440,6 +441,11 @@ struct Builder<'a> {
     gives_outside: bool,
     errors: Vec<CheckError>,
     returned: Option<Vec<Returned>>,
+    /// Is text or a list that Rust lends a borrow from there, and not one of a copy?
+    stays_in_rust: bool,
+    has_lent_by_rust: bool,
+    /// The next value is such a borrow.
+    is_lent_by_rust: bool,
 }
 
 pub fn build(p: &Program, f: &Function) -> Graph {
@@ -450,20 +456,33 @@ pub fn build_returned(p: &Program, f: &Function) -> Graph {
     build_with(p, f, true)
 }
 fn build_with(p: &Program, f: &Function, has_returned: bool) -> Graph {
-    let (graph, gives_outside) = build_as(p, f, false, has_returned);
+    let (graph, gives_outside) = build_as(p, f, false, has_returned, false);
     // What a closure gives can come from a parameter, so that needs its borrows as well.
     if gives_outside {
-        build_as(p, f, true, has_returned).0
+        build_as(p, f, true, has_returned, false).0
     } else {
         graph
     }
 }
 /// With a stand-in for everything that the parameters borrow.
 pub fn build_open(p: &Program, f: &Function) -> Graph {
-    build_as(p, f, true, false).0
+    build_as(p, f, true, false, true).0
+}
+/// With text and lists that Rust lends as borrows from the Rust value. Otherwise they can be
+/// copies that end in this function. `None` if there are none.
+pub fn build_lent_by_rust(p: &Program, f: &Function) -> Option<Graph> {
+    let (graph, gives_outside) = build_as(p, f, false, false, true);
+    let graph = if gives_outside { build_as(p, f, true, false, true).0 } else { graph };
+    graph.has_lent_by_rust.then_some(graph)
 }
 /// The second one: can a closure that is called with borrows give one of a parameter?
-fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bool) -> (Graph, bool) {
+fn build_as<'a>(
+    p: &'a Program,
+    f: &'a Function,
+    is_open: bool,
+    has_returned: bool,
+    stays_in_rust: bool,
+) -> (Graph, bool) {
     let mut b = Builder {
         program: p,
         function: f,
@@ -496,6 +515,9 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
         gives_outside: false,
         errors: Vec::new(),
         returned: has_returned.then(Vec::new),
+        stays_in_rust,
+        has_lent_by_rust: false,
+        is_lent_by_rust: false,
     };
     b.body(&f.params, &f.body);
     let nodes = std::mem::take(&mut b.nodes);
@@ -514,6 +536,7 @@ fn build_as<'a>(p: &'a Program, f: &'a Function, is_open: bool, has_returned: bo
     let gives_outside = b.gives_outside && f.params.iter().any(|(_, t)| p.holds(t));
     let graph = Graph {
         has_mixed,
+        has_lent_by_rust: b.has_lent_by_rust,
         locals: b.locals,
         keeps_mut_borrow: b.keeps_mut_borrow,
         bodies: b.bodies,
@@ -1072,6 +1095,11 @@ impl Builder<'_> {
             Kind::Std(LENT | VALUE, _) => Some(self.held(vec![], span)),
             // It is a borrow of what the part is in, and needs nothing that ends here.
             Kind::Ref(p) if is_part(p) => self.value(p),
+            Kind::Ref(p) if self.stays_in_rust && p.from_rust().is_some_and(RustTy::is_lent_as_it_is) => {
+                self.has_lent_by_rust = true;
+                self.is_lent_by_rust = true;
+                self.value(p)
+            }
             Kind::Ref(p) => Some(self.borrow(p, false, lasts, span)),
             Kind::RefMut(p) => Some(self.borrow(p, true, lasts, span)),
             Kind::Arith(_, a, b, _) | Kind::Compare(_, a, b) | Kind::Range(a, b, _) => {
@@ -1295,6 +1323,7 @@ impl Builder<'_> {
             }
             Kind::C(_) => self.result(&e.ty),
             Kind::Rust(f, xs) => {
+                let is_held = std::mem::take(&mut self.is_lent_by_rust) || self.holds(&e.ty);
                 // In `place = value`, Rust has the value first.
                 let is_set = matches!(f.path, Path::Set);
                 let early = if is_set { vec![] } else { early_for_rust(f, xs) };
@@ -1320,7 +1349,6 @@ impl Builder<'_> {
                 }
 
                 self.use_all(&values, span);
-                let is_held = self.holds(&e.ty);
                 // Rust makes a list of its own kind of text, for one.
                 let is_copied = |i: usize, inside: bool| {
                     let from = xs.get(i).map(|x| x.ty.strip());
@@ -1365,8 +1393,10 @@ impl Builder<'_> {
                 is_held.then(|| self.held(from, span))
             }
             Kind::FromRust(_, x) => {
+                let is_held = self.is_lent_by_rust || self.holds(&e.ty);
                 let v = self.value(x);
-                self.holds(&e.ty).then(|| self.held(v.into_iter().map(From::Same).collect(), span))
+                self.is_lent_by_rust = false;
+                is_held.then(|| self.held(v.into_iter().map(From::Same).collect(), span))
             }
             Kind::InRust { name, place, body, .. } => self.scope(false, |b| {
                 let there = b.value(place);
@@ -1432,10 +1462,10 @@ impl Builder<'_> {
         }
     }
 
-    /// Remembers a temporary that is a copy of text that Rust lends from longer.
+    /// Remembers a temporary that is a copy of text or a list that Rust lends from longer.
     fn mark_rust_lent(&mut self, local: usize, e: &Expr) {
         let is_lent = matches!(e.from_rust(), Some(RustTy::Ref(false, _)));
-        self.locals[local].is_rust_lent = is_lent && matches!(e.ty, Ty::Str);
+        self.locals[local].is_rust_lent = is_lent && matches!(e.ty, Ty::Str | Ty::Vector(_));
     }
 
     /// The index of an item in `place`, which has to stay as it is until then.

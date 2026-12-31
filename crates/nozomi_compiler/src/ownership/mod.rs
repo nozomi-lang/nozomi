@@ -194,7 +194,21 @@ type Seen = (Vec<CheckError>, Closures);
 
 /// The errors in a function, and its closures.
 fn look_at(p: &Program, i: usize) -> Seen {
-    let g = graph::build(p, &p.fns[i]);
+    let seen = errors_of(graph::build(p, &p.fns[i]));
+
+    // The copy of a text that Rust lends ends too early, so there can't be one.
+    if seen.0.iter().any(|e| e.code == "borrow-outlives-value") {
+        let other = graph::build_lent_by_rust(p, &p.fns[i]).map(errors_of);
+
+        if let Some(other) = other.filter(|o| o.0.is_empty()) {
+            return other;
+        }
+    }
+
+    seen
+}
+
+fn errors_of(g: graph::Graph) -> Seen {
     let (errors, closures) = flow::errors(&g);
     ([errors, g.errors].concat(), closures)
 }

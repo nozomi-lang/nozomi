@@ -355,8 +355,9 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   that owns its text. Given away to Rust again, it isn't copied either, so a path can go
   through your functions from one crate to another.
 - What Rust only lends is copied: a `&Path`, a `&OsStr`, and a `Cow` that borrows its text.
-  [`nozomi why alloc`](commands.md#what-gets-memory) shows where. A `&str` is copied only if
-  it is kept.
+  [`nozomi why alloc`](commands.md#what-gets-memory) shows where. A `&str` and a list of
+  numbers are copied only if they are kept. A function can lend them too, as in
+  `let text (url: &Url) : &String = url.as_str`.
 - A path doesn't have to be UTF-8, and a `String` does. Each part of a path that isn't
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.

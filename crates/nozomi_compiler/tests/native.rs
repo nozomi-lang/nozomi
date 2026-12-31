@@ -1136,7 +1136,8 @@ fn a_value_of_a_crate_says_how_it_becomes_another_one() {
     );
 }
 
-/// Text that Rust lends is copied, so keeping a borrow of it in a list needs a `String`.
+/// Text that Rust lends is copied if what it is from changes, so keeping a borrow of it in a list
+/// needs a `String` then.
 #[test]
 fn text_from_rust_says_to_keep_a_string() {
     let folder = for_test("rust-lent-text");
@@ -1150,9 +1151,10 @@ fn text_from_rust_says_to_keep_a_string() {
 use Rust.engine.first_word
 
 let main () =
-  let text = \"ab 12 cd\"
+  let mut text = \"ab 12 cd\"
   let mut all: Vector<&String> = []
   all.push (first_word text)
+  text.push 'e'
   print \"#{all:?}\"
 ";
     let path = folder.join("main.nz");

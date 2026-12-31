@@ -1183,6 +1183,16 @@ impl RustTy {
             _ => false,
         }
     }
+    /// Is it a borrow that Nozomi can have as it is, without a copy?
+    pub fn is_lent_as_it_is(&self) -> bool {
+        let RustTy::Ref(false, t) = self else { return false };
+
+        match &**t {
+            RustTy::Text(text) => matches!(text, Text::Str | Text::String),
+            RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) => matches!(**t, RustTy::Prim(_)),
+            _ => false,
+        }
+    }
     /// Are the items of this Vector already such borrows: a `Vector<&Rule>` for a `&[&Rule]`?
     pub fn is_item_of(&self, list: Option<&Ty>) -> bool {
         matches!((self, list), (RustTy::Ref(false, _), Some(Ty::Vector(t))) if self.is_same() && self.exactly() == **t)

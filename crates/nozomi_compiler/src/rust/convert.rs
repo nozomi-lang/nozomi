@@ -891,19 +891,13 @@ impl Printer<'_> {
     /// A borrow from Rust as a Nozomi one, for the types where that needs no
     /// copy.
     fn lent(&self, x: &str, t: &RustTy) -> Option<String> {
-        let RustTy::Ref(false, t) = t else { return None };
-
-        match &**t {
-            RustTy::Text(Text::Str | Text::String) => Some(format!("nz::Str(&{x}[..])")),
-            RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) if matches!(**t, RustTy::Prim(_)) => {
-                Some(format!("nz::List(&{x}[..])"))
-            }
-            _ => None,
-        }
+        let is_text = matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Text(_)));
+        let made = if is_text { "nz::Str" } else { "nz::List" };
+        t.is_lent_as_it_is().then(|| format!("{made}(&{x}[..])"))
     }
     /// A borrow of text or a list from Rust, if it can stay where it is.
     pub(super) fn lend_from_rust(&mut self, e: &Expr) -> bool {
-        if self.copied.contains(&e.span) || e.from_rust().is_none_or(|t| self.lent("", t).is_none()) {
+        if self.copied.contains(&e.span) || !e.from_rust().is_some_and(RustTy::is_lent_as_it_is) {
             return false;
         }
 
