@@ -4,9 +4,10 @@ use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart,
 use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::crash_report;
+use crate::fix::tried::{self, Step};
 use crate::kept;
 use crate::last_build::LastBuild;
-use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
+use crate::link::{link_edited, link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
@@ -222,7 +223,12 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                     facts.own_names = program.own_names;
                     facts.copied_windows = program.copied_windows;
                 }
-                Err(found) => errors = found,
+                Err(found) => {
+                    let lower = &crate::lower::lower_all;
+                    let crates_for = CratesFor::Run;
+                    let again = Again { path, source, lower, with_examples, edited: None, crates_for };
+                    errors = again.with_tried_helps(found, &sources);
+                }
             }
         } else {
             crate::fix::write_fixes(&mut errors, &sources);
@@ -307,7 +313,7 @@ fn translate_program(
     crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
     let crate::link::Linked { file, sources, errors, names, crates, warnings, .. } =
-        step("link", || link_for_build(path, source, with_examples, edited, crates_for));
+        step("link", || link_for_build(path, source, with_examples, edited, crates_for.clone()));
     if !errors.is_empty() {
         return Err(BuildError::Program(errors, sources));
     }
@@ -321,7 +327,10 @@ fn translate_program(
 
     let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
-        Err(errors) => return Err(BuildError::Program(errors, sources)),
+        Err(found) => {
+            let again = Again { path, source, lower, with_examples, edited, crates_for };
+            return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources));
+        }
     };
 
     step("unread", || crate::unread::leave_out(&mut program));
@@ -337,6 +346,51 @@ fn translate_program(
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
 }
 
+/// How a program with errors about ownership was checked, to check it again with an edit.
+struct Again<'a> {
+    path: &'a str,
+    source: &'a str,
+    lower: &'a Lower<'a>,
+    with_examples: bool,
+    edited: Option<(&'a str, &'a str)>,
+    crates_for: CratesFor,
+}
+
+impl Again<'_> {
+    fn with_tried_helps(&self, mut found: tried::Found, sources: &Sources) -> Vec<CheckError> {
+        found.errors.iter_mut().for_each(CheckError::with_written_names);
+        tried::keep_what_helps(&mut found, sources, &|edited| self.check(edited));
+        found.errors
+    }
+
+    fn check(&self, mut edited: tried::Edited) -> tried::Found {
+        let main = edited.iter().find(|(file, _)| same_file(file, self.path));
+        let source = main.map_or(self.source, |(_, text)| text).to_string();
+
+        if let Some((file, text)) = self.edited {
+            if !edited.iter().any(|(other, _)| same_file(other, file)) {
+                edited.push((file.to_string(), text.to_string()));
+            }
+        }
+
+        let linked = link_edited(self.path, &source, self.with_examples, &edited, self.crates_for.clone());
+        let mut found = tried::Found { errors: linked.errors, step: Step::Types };
+
+        if found.errors.is_empty() {
+            let (errors, _, typed, _) = check_file_typed(&linked.file);
+            found.errors = errors;
+
+            if found.errors.is_empty() {
+                let done = lowered(&linked.file, typed, &linked.crates, &linked.sources, self.lower);
+                found = done.err().unwrap_or(found);
+            }
+        }
+
+        found.errors.iter_mut().for_each(CheckError::with_written_names);
+        found
+    }
+}
+
 /// The core of a program that the type checker found nothing wrong in, or what is wrong
 /// with who owns what.
 fn lowered<'a>(
@@ -345,14 +399,14 @@ fn lowered<'a>(
     crates: &'a Crates,
     sources: &Sources,
     lower: &Lower,
-) -> Result<Program, Vec<CheckError>> {
+) -> Result<Program, tried::Found> {
     let mut program = step("lower", || lower(file, typed, crates)).map_err(|mut errors| {
         for e in &mut errors {
             e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
         }
 
         crate::fix::write_copies(&mut errors, sources);
-        errors
+        tried::Found { errors, step: Step::Lowering }
     })?;
 
     let mut errors = step("ownership", || {
@@ -378,7 +432,7 @@ fn lowered<'a>(
     crate::fix::write_copies(&mut errors, sources);
 
     if !errors.is_empty() {
-        return Err(errors);
+        return Err(tried::Found { errors, step: Step::Ownership });
     }
 
     crate::ownership::split_handlers(&mut program);

@@ -1,6 +1,7 @@
 //! Edits that solve an error.
 
 mod changeable;
+pub(crate) mod tried;
 
 pub use changeable::{Changed, GivenTo, Held};
 

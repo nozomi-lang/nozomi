@@ -391,3 +391,37 @@ fn try_helps(path: &str) -> (usize, Vec<String>) {
 
     (tried, wrong)
 }
+
+/// With a copy of `two`, the pair would take `one` too, which is still used.
+#[test]
+fn an_edit_that_brings_a_new_error_isnt_shown() {
+    let program = |end: &str| {
+        format!(
+            "struct Pair<T>\n  left: T\n  right: T\n\nlet main () =\n  let one = \"one\"\n  let two = \"two\"\n  \
+             let pair = Pair {{ left: one, right: &two }}\n  print \"#{{pair.left}} #{{pair.right}}{end}\"\n"
+        )
+    };
+
+    for (end, is_shown) in [("", true), (" #{one}", false)] {
+        let (errors, _) = errors_of(PATH, &program(end));
+        let [error] = &errors[..] else { panic!("{errors:?}") };
+        assert_eq!(error.fix.is_some(), is_shown, "{:?}", error.fix);
+        assert!(error.help.is_some());
+    }
+}
+
+/// The next mistake was there before, and it is no reason to leave out the edit of the first one.
+#[test]
+fn an_edit_is_shown_if_another_mistake_is_left() {
+    let program = "\
+let main () =
+  let names = [\"ann\"]
+  names.push \"bob\"
+  let other = names
+  print \"#{names.len} #{other.len}\"
+";
+    let (errors, sources) = errors_of(PATH, program);
+    let text = with_help(PATH, program, &errors[0], &sources.unwrap()).expect("an edit");
+    let (errors, _) = errors_of(PATH, &text);
+    assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["use-after-move"]);
+}

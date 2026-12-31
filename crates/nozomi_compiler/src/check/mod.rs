@@ -175,6 +175,8 @@ pub struct CheckError {
     pub notes: Vec<(Span, String)>,
     pub help: Option<String>,
     pub fix: Option<Fix>,
+    /// A help that is better than `help`, if its edit solves the error. Only trying it says so.
+    pub better: Option<(String, Fix)>,
     /// Where the name of a `wrapping_` method ends that an operator can
     /// replace. The fix is made later, since it needs the text.
     pub wraps: Option<usize>,
@@ -198,6 +200,7 @@ impl CheckError {
             notes: vec![],
             help: None,
             fix: None,
+            better: None,
             wraps: None,
             of_type: None,
             changes: None,

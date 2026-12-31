@@ -1910,14 +1910,15 @@ fn output(path: &str, text: &str) -> String {
     format!("{out}{:?}", result.map_err(|e| e.msg))
 }
 
-/// Where a type with a borrow is written, a copy is no value for it.
+/// Where a type with a borrow is written, a copy is no value for it. The edit can change the type
+/// of a variable, and there is no edit for a field that is declared somewhere else.
 #[test]
 fn a_copy_that_needs_another_type_is_for_someone_to_decide() {
     let program = |line: &str| {
         format!(
             "struct Kept\n  all: Vector<&String>\n\nenum Shown\n  | Words (Vector<&String>)\n  | One {{ word: &String }}\n\n\
              struct Any<T>\n  all: T\n\nlet main () =\n  let mut text = \"a b\"\n  let mut one = \"c\".trim\n  {line}\n  \
-             text.push_str \"c\"\n  print \"#{{one}} #{{(kept, 1u32).1}}\"\n  drop kept\n"
+             text.push_str \"c\"\n  print \"#{{one}} #{{(&kept, 1u32).1}}\"\n  drop kept\n"
         )
     };
 
@@ -1926,15 +1927,17 @@ fn a_copy_that_needs_another_type_is_for_someone_to_decide() {
         ("let kept = Any { all: text.words }", "machine"),
         ("let kept: Vector<&String> = text.words", "maybe"),
         ("let kept: &String = text.trim", "maybe"),
-        ("let kept = Kept { all: text.words }", "maybe"),
-        ("let kept = Shown.Words text.words", "maybe"),
-        ("let kept = Shown.One { word: text.trim }", "maybe"),
+        ("let kept = Kept { all: text.words }", ""),
+        ("let kept = Shown.Words text.words", ""),
+        ("let kept = Shown.One { word: text.trim }", ""),
         ("let kept = 1u32\n  one = text.trim", "maybe"),
     ] {
         let path = file("typed", &program(line));
         let (_, out, _) = nozomi(&["check", "--json", path.to_str().unwrap()]);
-        let found = out.lines().find(|l| l.contains("\"code\":\"borrow-conflict\""));
-        assert!(found.is_some_and(|l| l.contains(&format!("\"applies\":\"{applies}\""))), "{line}: {out}");
+        let found = out.lines().find(|l| l.contains("\"code\":\"borrow-conflict\"")).expect(line);
+        let edit = found.split_once("\"applies\":\"").map_or("", |(_, rest)| rest.split_once('"').unwrap().0);
+        assert_eq!(edit, applies, "{line}: {out}");
+        assert!(found.contains("\"help\":\"copy the part"), "{line}: {out}");
     }
 }
 

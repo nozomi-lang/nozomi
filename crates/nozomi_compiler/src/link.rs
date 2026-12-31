@@ -533,6 +533,17 @@ pub fn link_for_build(
     link_with(path, source, CORE, with_examples, &edited, crates_for)
 }
 
+/// The same with several edited files.
+pub fn link_edited(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+    edited: &[(String, String)],
+    crates_for: CratesFor,
+) -> Linked {
+    link_with(path, source, CORE, with_examples, edited, crates_for)
+}
+
 /// The text of an edited file that counts as if it didn't exist.
 pub const NOT_THERE: &str = "\0";
 
