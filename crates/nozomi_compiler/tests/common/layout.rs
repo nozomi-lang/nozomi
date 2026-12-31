@@ -87,13 +87,44 @@ pub fn changed(rng: &mut Rng, source: &str, tries: usize) -> (String, Vec<String
         let comment = format!("c{i}c");
         let Some(new) = change(rng, &text, &comment) else { continue };
 
-        if new != text && meaning(&new).is_some_and(|m| m == wanted) {
+        if new != text && glued_tuples(&new) <= glued_tuples(&text) && meaning(&new).is_some_and(|m| m == wanted) {
             comments.extend(new.contains(&comment).then_some(comment));
             text = new;
         }
     }
 
     (text, comments)
+}
+
+/// How many tuples touch what is in front of them. The parser takes `f(a, b)` for `f (a, b)`,
+/// but `fmt` reads two arguments of another language, which is another program.
+fn glued_tuples(text: &str) -> usize {
+    let lexed = lex(text);
+    let tokens = &lexed.tokens;
+
+    let is_glued = |i: usize| {
+        let before = tokens[i - 1].text(text);
+        let can_be_called = before.ends_with(|c: char| c.is_alphanumeric() || "_)]?".contains(c));
+        tokens[i].text(text) == "(" && tokens[i].touches(&tokens[i - 1]) && can_be_called && holds_comma(&lexed, i)
+    };
+
+    (1..tokens.len()).filter(|i| is_glued(*i)).count()
+}
+
+/// Whether the bracket at `open` has a comma of its own.
+fn holds_comma(lexed: &Lexed, open: usize) -> bool {
+    let Some(close) = matching(lexed, open) else { return false };
+    let mut at = open + 1;
+
+    while at < close {
+        if lexed.tokens[at].kind == TokenKind::Punct(Punct::Comma) {
+            return true;
+        }
+
+        at = matching(lexed, at).unwrap_or(at) + 1;
+    }
+
+    false
 }
 
 /// One change, which can be wrong.
