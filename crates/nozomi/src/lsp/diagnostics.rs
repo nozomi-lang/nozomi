@@ -54,7 +54,7 @@ pub fn collect(analysis: &Analysis, std_cache: &StdCache, encoding: PositionEnco
 /// Where problems are, as an editor counts. A file can have thousands of them, so its lines are only
 /// looked for once.
 pub struct Places<'a> {
-    sources: &'a Sources,
+    pub sources: &'a Sources,
     encoding: PositionEncoding,
     /// By file.
     lines: HashMap<&'a str, LineIndex<'a>>,

@@ -1567,6 +1567,36 @@ fn check_references(name: &str, source: &str, names: &[&str]) {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// An editor asks for the places of a name each time the cursor moves. Before the lines and the
+/// words of the file were looked for once, this took 5 to 7 seconds for each question.
+#[test]
+fn references_in_a_long_file_are_quick() {
+    let step = |i: usize| format!("let step{i} (a: &Order) (b: &Order) : u32 =\n  let c = a.total\n  c + b.total\n\n");
+    let steps: String = (0..2500).map(step).collect();
+    let source = format!("struct Order\n  total: u32\n\n{steps}let main () = print 1u8\n");
+
+    let dir = workspace("references-long");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, &source);
+    c.next_diagnostics_for(&uri);
+
+    for (line, column) in [(0, 8), (1, 3)] {
+        for method in ["textDocument/references", "textDocument/documentHighlight"] {
+            let Json::Object(mut params) = td_pos(&uri, line, column) else { unreachable!() };
+            params.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(true))])));
+            let start = std::time::Instant::now();
+            let answer = c.call(method, Json::Object(params));
+            let took = start.elapsed();
+            assert_eq!(answer.get("result").unwrap().items().len(), 5001);
+            assert!(took.as_secs_f64() < 1.5, "{method} at {line}:{column} took {took:?}");
+        }
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 const SHARED: &str = "\
 use Rust.std.rc.Rc
 use Rust.std.sync.{Arc, Mutex}

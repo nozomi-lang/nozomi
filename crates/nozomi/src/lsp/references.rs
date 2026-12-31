@@ -2,6 +2,7 @@
 //! that means the same thing as the word at the cursor.
 
 use crate::lsp::definition::location_json;
+use crate::lsp::diagnostics::Places;
 use crate::lsp::nav::{find_name_span, find_source_file, resolve_at, word_at, Resolved, SymbolIndex};
 use crate::lsp::position::{path_to_uri, LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
@@ -160,7 +161,8 @@ pub fn references(
 ) -> Json {
     let Some(found) = find(analysis, path, offset, std_cache) else { return Json::Array(Vec::new()) };
     let uses = found.uses.iter().filter(|u| with_definition || u.span != found.home);
-    Json::Array(uses.filter_map(|u| location_json(analysis, &u.span, std_cache, encoding)).collect())
+    let mut places = Places::new(&analysis.sources, encoding);
+    Json::Array(uses.filter_map(|u| location_json(&mut places, &u.span, std_cache)).collect())
 }
 
 /// The uses in the file itself, which an editor marks.
