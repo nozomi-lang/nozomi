@@ -1,0 +1,11 @@
+struct Money
+  cents: u32
+
+impl Money
+  let from_str (text: &String) : Result<Money, String> =
+    let cents = try text.parse
+    Ok (Money { cents })
+
+let price (text: &String) : Result<Money, String> = text.parse
+
+let main () = print "#{price "5" |> .map .cents:?}"

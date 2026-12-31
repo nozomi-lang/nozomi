@@ -548,11 +548,15 @@ impl<'a> Checker<'a> {
         }
     }
     fn cant_parse(&mut self, to: &Ty, span: &Span) {
+        let has_own = matches!(self.resolve(to), Ty::Con(n, _) if self.has_method(&n, "from_str"));
         let to = self.show(to);
         let e = self.error("missing-impl", span, format!("a text can't be parsed into a `{to}`"));
-        e.help = Some(format!(
-            "`parse` makes numbers: write a function for this, as in `let read (text: &String) : {to}? = …`"
-        ));
+        e.help = Some(match has_own {
+            true => format!("`parse` makes numbers and types of Rust: call `{to}.from_str` with the text"),
+            false => format!(
+                "`parse` makes numbers: write a function for this, as in `let read (text: &String) : {to}? = …`"
+            ),
+        });
     }
 
     /// Whether `t` is of that kind; if not, it has told so.

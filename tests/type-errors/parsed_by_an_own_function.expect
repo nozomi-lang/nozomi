@@ -1,0 +1,1 @@
+error[missing-impl]: a text can't be parsed into a `Money`

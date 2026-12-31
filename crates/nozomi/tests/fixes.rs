@@ -371,6 +371,12 @@ fn a_borrow_of_what_is_gone_or_needed_gives_a_hint() {
 }
 
 #[test]
+fn a_type_with_its_own_from_str_is_named() {
+    let help = "`parse` makes numbers and types of Rust: call `Money.from_str` with the text";
+    assert_eq!(hints_for("type-errors/parsed_by_an_own_function.nz"), [help]);
+}
+
+#[test]
 fn to_string_becomes_a_text_with_the_value() {
     let program = |[one, sum, inside]: [&str; 3]| {
         format!(
