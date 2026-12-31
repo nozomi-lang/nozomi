@@ -282,6 +282,16 @@ impl Client {
         );
     }
 
+    /// The time that the server has worked, which other programs on the computer don't change.
+    #[cfg(unix)]
+    fn processor_seconds(&self) -> f64 {
+        let id = self.child.id().to_string();
+        let out = Command::new("ps").args(["-o", "time=", "-p", &id]).output().unwrap();
+        // `0:01.25`, or `00:00:01` on Linux.
+        let parts = String::from_utf8(out.stdout).unwrap();
+        parts.trim().split(':').fold(0.0, |all, part| all * 60.0 + part.parse::<f64>().unwrap())
+    }
+
     fn shutdown_and_exit(mut self) -> i32 {
         let resp = self.call("shutdown", Json::Null);
         assert_eq!(resp.get("result"), Some(&Json::Null), "{resp:?}");
@@ -1569,6 +1579,7 @@ fn check_references(name: &str, source: &str, names: &[&str]) {
 
 /// An editor asks for the places of a name each time the cursor moves. Before the lines and the
 /// words of the file were looked for once, this took 5 to 7 seconds for each question.
+#[cfg(unix)]
 #[test]
 fn references_in_a_long_file_are_quick() {
     let step = |i: usize| format!("let step{i} (a: &Order) (b: &Order) : u32 =\n  let c = a.total\n  c + b.total\n\n");
@@ -1582,18 +1593,20 @@ fn references_in_a_long_file_are_quick() {
     c.did_open(&uri, 1, &source);
     c.next_diagnostics_for(&uri);
 
+    let before = c.processor_seconds();
+
     for (line, column) in [(0, 8), (1, 3)] {
         for method in ["textDocument/references", "textDocument/documentHighlight"] {
             let Json::Object(mut params) = td_pos(&uri, line, column) else { unreachable!() };
             params.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(true))])));
-            let start = std::time::Instant::now();
             let answer = c.call(method, Json::Object(params));
-            let took = start.elapsed();
             assert_eq!(answer.get("result").unwrap().items().len(), 5001);
-            assert!(took.as_secs_f64() < 1.5, "{method} at {line}:{column} took {took:?}");
         }
     }
 
+    // All four together. It was 15 seconds when each place read the file again.
+    let took = c.processor_seconds() - before;
+    assert!(took < 4.0, "{took} s");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
