@@ -2720,7 +2720,7 @@ impl{args} Default for {name}{args} {{
                 put!(self, "{{ ");
 
                 for (name, value) in values {
-                    put!(self, "let {name} = ");
+                    put!(self, "let mut {name} = ");
 
                     if is_part(value) {
                         self.lend_whole(value);

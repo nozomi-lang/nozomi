@@ -15,6 +15,13 @@ let start (text: &String) =
   print "started"
   say text
 
+let async each (names: &Vector<String>) (tell: &mut (&String -> ())) (all: &mut Vector<u32>) =
+  _ = await Time.sleep (millis 1)
+  for name in names
+    tell name
+  all.push 8
+  print "#{all:?}"
+
 let async main () =
   let work = Work { name: "work".upper, run: later 1 }
   print "#{work:?}"
@@ -32,3 +39,10 @@ let async main () =
   match maybe with
     | Some _ -> print "still there"
     | None -> print "gone"
+
+  // It keeps the function and the Vector that it changes too.
+  let mut seen = ""
+  let visit = each ["x", "y"] (fun name -> seen.push_str name) &mut [7]
+  print "kept"
+  await visit
+  print seen

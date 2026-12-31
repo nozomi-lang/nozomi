@@ -214,9 +214,23 @@ impl<'a> Lowerer<'a> {
                 let mut values = Vec::new();
 
                 for (x, is_taken) in xs.iter_mut().zip(taken) {
-                    let given = std::mem::replace(x, unit(&span));
+                    let mut given = std::mem::replace(x, unit(&span));
                     let name = self.fresh("kept");
                     let (at, ty) = (given.span.clone(), given.ty.clone());
+
+                    // Such a value has to last as long as the future, and not only its borrow.
+                    let is_made_here = match &given.kind {
+                        Kind::Ref(of) => matches!(of.kind, Kind::Closure { .. }),
+                        Kind::RefMut(of) => !is_place(of),
+                        _ => false,
+                    };
+
+                    if let (true, Kind::Ref(of) | Kind::RefMut(of)) = (is_made_here, &mut given.kind) {
+                        let local = ex(Kind::Local(name.clone()), of.ty.clone(), &at);
+                        values.push((name, std::mem::replace(&mut **of, local)));
+                        *x = given;
+                        continue;
+                    }
 
                     if !is_taken {
                         *x = ex(Kind::Move(bx(ex(Kind::Local(name.clone()), ty.clone(), &at))), ty, &at);
