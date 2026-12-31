@@ -612,6 +612,56 @@ let rec sum n =
     assert_eq!(format(bad), canonical);
 }
 
+/// A comment goes with the code in its column, below it or above it.
+#[test]
+fn comments_move_with_the_code() {
+    let bad = "\
+let main () =
+    // first
+    if a then
+        /* two
+           lines */
+
+        // deep
+        print a
+        print 2 // here
+        // the end of it
+    // back
+    print 3
+      // deeper than the code
+    match a with
+        // one
+        | 1 -> 2
+// at the left
+    print 4
+    // last
+";
+    let canonical = "\
+let main () =
+  // first
+  if a then
+    /* two
+       lines */
+
+    // deep
+    print a
+    print 2 // here
+    // the end of it
+  // back
+  print 3
+    // deeper than the code
+  match a with
+    // one
+    | 1 -> 2
+// at the left
+  print 4
+  // last
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+    assert_eq!(format("let main () =\n\t// first\n\tprint 1\n"), "let main () =\n  // first\n  print 1\n");
+}
+
 /// Continuation lines keep their indent: where a call or a chain breaks
 /// is layout the formatter does not own yet, and a nested block inside
 /// brackets is re-indented only when it is a boundary line.

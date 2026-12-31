@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 /// The layout pass: a block is two spaces deeper than the line that opened it.
 /// A line that continues the one above moves with it, and
-/// comment lines take the place of the line below them.
+/// a comment with the line it stands beside.
 pub(super) fn indentation(source: &str) -> String {
     let lexed = lex(source);
     let layouted = layout(&lexed);
@@ -109,9 +109,11 @@ pub(super) fn indentation(source: &str) -> String {
         }
     }
 
+    let lines: Vec<&str> = source.split('\n').collect();
+    move_comments(&lexed, &lines, &mut columns, &mut in_text);
     let mut out = String::with_capacity(source.len() + 16);
 
-    for (index, line) in source.split('\n').enumerate() {
+    for (index, line) in lines.into_iter().enumerate() {
         if index > 0 {
             out.push('\n');
         }
@@ -138,6 +140,43 @@ pub(super) fn indentation(source: &str) -> String {
     }
 
     out
+}
+
+/// A comment on a line of its own goes where the code in its column goes: the line below it, or
+/// one above it, as at the end of a block. Any other one moves as far as the line below.
+fn move_comments(lexed: &Lexed, lines: &[&str], columns: &mut [Option<u32>], in_text: &mut [Option<i64>]) {
+    let indent = |line: usize| (lines[line].len() - lines[line].trim_start_matches([' ', '\t']).len()) as i64;
+    let mut moves = Vec::new();
+
+    for comment in lexed.trivia.iter().filter(|t| t.kind.is_comment()) {
+        let line = lexed.lines.partition_point(|&start| start <= comment.range.start) - 1;
+        let own = indent(line);
+
+        if columns[line].is_some() || in_text[line].is_some() || lexed.lines[line] + own as usize != comment.range.start
+        {
+            continue;
+        }
+
+        let moved = |line: usize| columns[line].map(|new| new as i64 - indent(line));
+        let below = (line + 1..lines.len()).find(|&l| columns[l].is_some());
+        let above = (0..line).rev().filter(|&l| columns[l].is_some()).find(|&l| indent(l) <= own);
+        let beside = below.filter(|&l| indent(l) == own).or(above.filter(|&l| indent(l) == own));
+
+        if let Some(moved) = beside.or(below).or(above).and_then(moved) {
+            moves.push((line, lexed.lines.partition_point(|&start| start < comment.range.end), moved));
+        }
+    }
+
+    for (line, end, moved) in moves {
+        let moved = moved.max(-indent(line));
+        let inside = (line + 1..end).filter(|&l| !lines[l].trim().is_empty());
+        let shared = inside.clone().map(indent).min().unwrap_or(0);
+        columns[line] = Some((indent(line) + moved) as u32);
+
+        for l in inside.filter(|&l| columns[l].is_none()) {
+            in_text[l] = Some(moved.max(-shared));
+        }
+    }
 }
 
 /// Where each `then` is, and the `if` it belongs to; each `with`, and its `match`.
