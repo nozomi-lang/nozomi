@@ -9,6 +9,7 @@ use super::import::STD;
 use super::private_types::add_private_types;
 use super::progress::{output_of, Line, WAITING};
 use super::rustdoc::Rustdoc;
+use super::shared::{remove_unused, take, Shared, MADE};
 use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
 use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_comment, would_change, LOCKED, OFFLINE};
@@ -21,7 +22,7 @@ use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::UNIX_EPOCH;
 
@@ -47,6 +48,48 @@ impl CratesFor {
     }
 }
 
+/// What Cargo said about each of them.
+const BUILDS: [&str; 3] = ["build.json", "release.json", "joined.json"];
+
+/// Where Cargo builds the crates of a project.
+enum Place {
+    /// In the folder of the project.
+    Own,
+    /// With those of all other projects.
+    Shared(Shared),
+    /// Where the user wants everything that Cargo builds. `None`: Cargo knows it itself.
+    Theirs(Option<PathBuf>),
+}
+
+impl Place {
+    /// `has_own`: some crates are in folders, and may have changed. Then each command asks Cargo, and
+    /// would wait for the builds of all other projects.
+    fn of(has_own: bool) -> Place {
+        let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+        let user = cargo_home().map(|home| ["config.toml", "config"].map(|name| home.join(name)));
+        let mut texts = user.into_iter().flatten().filter_map(|file| std::fs::read_to_string(file).ok());
+
+        if var("CARGO_BUILD_BUILD_DIR").is_some() || texts.any(|text| text.contains("build-dir")) {
+            return Place::Theirs(None);
+        }
+
+        if let Some(folder) = var("CARGO_TARGET_DIR") {
+            return Place::Theirs(std::path::absolute(folder).ok());
+        }
+
+        let shared = if has_own { None } else { Shared::new(&cache()) };
+        shared.map_or(Place::Own, Place::Shared)
+    }
+}
+
+fn cargo_home() -> Option<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+    home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))
+}
+
+/// Cargo says it of a crate that was not up to date.
+const BUILT_NOW: &str = "\"fresh\":false";
+
 /// Cargo's name for the way that crates are compiled which are joined with a program.
 const JOINED: &str = "joined";
 
@@ -57,6 +100,10 @@ pub struct Package {
     lock: Option<std::fs::File>,
     /// `target/nozomi`, next to `package.toml`.
     dir: PathBuf,
+    /// Some of its crates are in folders.
+    local: bool,
+    /// Only known once Cargo or the docs of others are needed.
+    place: OnceLock<Place>,
     pub libraries: Libraries,
     /// What Cargo said when it built them.
     built: PathBuf,
@@ -71,6 +118,8 @@ pub struct Package {
     uses: HashMap<String, Vec<String>>,
     /// Where Cargo put the library of each package.
     files: HashMap<String, PathBuf>,
+    /// The same for a package of macros, which `rustc` loads.
+    macro_files: HashMap<String, PathBuf>,
     /// The crates of macros that each package uses.
     macros: HashMap<String, Vec<String>>,
     /// The `lib.rs` of each package that `cargo doc` can read.
@@ -181,6 +230,8 @@ impl Package {
         Package {
             lock: Some(lock),
             dir,
+            local: false,
+            place: OnceLock::new(),
             libraries: Libraries { package: about, ..Libraries::default() },
             built: PathBuf::new(),
             stamp: String::new(),
@@ -189,6 +240,7 @@ impl Package {
             versions: HashMap::new(),
             uses: HashMap::new(),
             files: HashMap::new(),
+            macro_files: HashMap::new(),
             macros: HashMap::new(),
             sources: HashMap::new(),
             wanted: Mutex::default(),
@@ -206,6 +258,7 @@ impl Package {
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
         let lock = locked(&dir).map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
         let mut package = Package::new(lock, dir, about(text));
+        package.local = local;
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
         let cargo = |locked: &str| {
@@ -273,8 +326,15 @@ impl Package {
                 said = package.cargo(&about, &line)?;
             }
 
+            // What it says is not true any more if this is stopped from here on. It stays there: for
+            // others who look now, this project is not a new one.
+            if package.dir.join(files[0]).exists() {
+                write(files[0], "")?;
+            }
+
             write("metadata.json", &said)?;
-            write(files[1], &package.cargo(&how, &line)?)?;
+            write(files[1], &package.build_crates(&how, &line)?)?;
+            remove_unused(&package.dir.join("crates"), &BUILDS.map(|file| package.dir.join(file)));
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
 
@@ -294,8 +354,54 @@ impl Package {
         Ok(package)
     }
 
+    fn place(&self) -> &Place {
+        self.place.get_or_init(|| Place::of(self.local))
+    }
+
+    /// What Cargo says about its build. All that this project needs is in its own folder then.
+    fn build_crates(&self, how: &How, line: &Line) -> Result<String, String> {
+        let own = std::path::absolute(&self.dir).map_err(|e| e.to_string())?;
+        let take = |said: &str| take(said, &own, &own.join("crates"));
+
+        match self.place() {
+            Place::Own => self.cargo(how, line),
+            Place::Shared(shared) => {
+                let alone = shared.alone().map_err(|e| format!("cannot lock `{}`: {e}", shared.build().display()))?;
+                let said = self.cargo(how, line)?;
+                let taken = take(&said)?;
+                shared.use_now(&said);
+
+                if said.contains(BUILT_NOW) {
+                    shared.tidy(&alone);
+                }
+
+                Ok(taken)
+            }
+            Place::Theirs(_) => {
+                let mut said = self.cargo(how, line)?;
+
+                // A Cargo of the user can build a crate again before it is copied: then the next
+                // answer isn't the same.
+                for _ in 0..3 {
+                    let taken = take(&said)?;
+                    said = self.cargo(how, line)?;
+
+                    if !said.contains(BUILT_NOW) {
+                        return Ok(taken);
+                    }
+                }
+
+                Err("another Cargo builds the same crates again and again".into())
+            }
+        }
+    }
+
     fn cargo(&self, how: &How, line: &Line) -> Result<String, String> {
-        let mut cargo = self.cargo_into("target")?;
+        let mut cargo = match self.place() {
+            Place::Own => self.cargo_into("target")?,
+            Place::Shared(shared) => self.cargo_with("target", Some(&shared.build()))?,
+            Place::Theirs(theirs) => self.cargo_with("target", theirs.as_deref())?,
+        };
         cargo.args(&how.args);
 
         if let Some(flags) = &how.flags {
@@ -308,10 +414,19 @@ impl Package {
     /// The Cargo that writes to this folder of ours only. It also reads the settings in
     /// a `.cargo` above it, and those of a team's workspace are for the team's own builds.
     fn cargo_into(&self, target: &str) -> Result<Command, String> {
+        self.cargo_with(target, Some(Path::new(target)))
+    }
+    /// `build`: where the crates go. `None` is where Cargo's settings say.
+    fn cargo_with(&self, target: &str, build: Option<&Path>) -> Result<Command, String> {
         let mut cargo = cargo_in(&self.dir)?;
         // Not as variables: a build script that starts another Cargo would get them too.
         cargo.args(["--config", &format!("build.target-dir='{target}'")]);
-        cargo.args(["--config", &format!("build.build-dir='{target}'")]);
+
+        if let Some(build) = build {
+            let build = Json::Str(build.display().to_string()).to_json_string();
+            cargo.args(["--config", &format!("build.build-dir={build}")]);
+        }
+
         // `read_build` knows the crates of the program by this.
         cargo.args(["--config", "profile.release.opt-level=3"]);
         Ok(cargo)
@@ -441,7 +556,13 @@ impl Package {
                         }
 
                         // `rustc` loads a crate of macros, such as `pest_derive`, itself.
-                        if is_library || (is_macros && is(std::env::consts::DLL_EXTENSION)) {
+                        let is_loaded = is_macros && is(std::env::consts::DLL_EXTENSION);
+
+                        if is_loaded {
+                            self.macro_files.insert(id.to_string(), file.clone());
+                        }
+
+                        if is_library || is_loaded {
                             for (name, path) in &mut self.libraries.crates {
                                 if self.ids.iter().any(|(n, i)| n == name && i == id) {
                                     *path = file.clone();
@@ -532,6 +653,13 @@ impl Package {
 
         if let Some(text) = super::kept::read(&self.kept(name), &self.docs_stamp(name, id)).filter(|_| can_be_kept) {
             return Ok(text);
+        }
+
+        if let Some((file, made)) = self.shared_docs(name, id) {
+            if let Some(text) = super::kept::read(&file, &made) {
+                self.keep_docs(name, id, &text);
+                return Ok(text);
+            }
         }
 
         if self.guessed.contains(name) {
@@ -741,7 +869,6 @@ impl Package {
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
         add_private_types(&mut docs, &|| self.private_docs(name));
-        let kept = self.kept(name);
         let folder = self.dir.join("docs");
         let _ = std::fs::create_dir_all(&folder);
         let id = self.id(name).unwrap_or(name);
@@ -755,10 +882,38 @@ impl Package {
         }
 
         let text = docs.write();
-        let _ = super::kept::write(&kept, &text, &self.docs_stamp(name, id));
+        self.keep_docs(name, id, &text);
+
+        if let Some((file, made)) = self.shared_docs(name, id) {
+            let _ = file.parent().map(std::fs::create_dir_all);
+            let _ = super::kept::write(&file, &text, &made);
+        }
+
+        Ok(text)
+    }
+
+    fn keep_docs(&self, name: &str, id: &str, text: &str) {
+        let kept = self.kept(name);
+        let _ = std::fs::create_dir_all(self.dir.join("docs"));
+        let _ = super::kept::write(&kept, text, &self.docs_stamp(name, id));
         // Of an older version of Nozomi.
         ["json", "txt"].iter().for_each(|end| _ = std::fs::remove_file(kept.with_extension(end)));
-        Ok(text)
+    }
+
+    /// Where other projects find what `rustdoc` says about this crate, and what that is made from:
+    /// Cargo's own hash of everything that decides what is in the crate.
+    fn shared_docs(&self, name: &str, id: &str) -> Option<(PathBuf, String)> {
+        let Place::Shared(shared) = self.place() else { return None };
+        // One in a folder can change, and Cargo sees that by the time of its files.
+        let is_fixed = ["registry+", "git+", "sparse+"].iter().any(|source| id.starts_with(source));
+
+        if !is_fixed || has_settings(&self.dir) {
+            return None;
+        }
+
+        let library = self.files.get(id).or_else(|| self.macro_files.get(id))?;
+        let made = std::fs::read_to_string(library.with_extension(MADE)).ok()?;
+        Some((shared.docs(name, &made)?, format!("{id}\n{made}")))
     }
 
     fn id(&self, name: &str) -> Option<&str> {
@@ -833,8 +988,7 @@ fn has_settings(folder: &Path) -> bool {
         return true;
     }
 
-    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-    let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
+    let home = cargo_home();
     let folder = std::path::absolute(folder).unwrap_or(folder.to_path_buf());
     let folders = folder.ancestors().map(|f| f.join(".cargo")).chain(home);
     let files = folders.flat_map(|f| [f.join("config.toml"), f.join("config")]);
@@ -998,7 +1152,12 @@ impl How {
     }
 
     fn stamp(&self) -> String {
-        format!("\n{:?} {:?}", self.args, self.flags)
+        // Those of the user count too: `RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS` and more.
+        let vars = std::env::vars_os().filter(|(name, _)| name.to_string_lossy().ends_with("RUSTFLAGS"));
+        let mut flags: Vec<String> = vars.map(|var| format!(" {var:?}")).collect();
+        flags.sort();
+        let flags = flags.concat();
+        format!("\n{:?} {:?}{flags}", self.args, self.flags)
     }
 }
 

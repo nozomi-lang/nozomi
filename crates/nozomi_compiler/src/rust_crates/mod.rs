@@ -20,6 +20,7 @@ mod private_types;
 mod progress;
 mod rustdoc;
 mod same_docs;
+mod shared;
 
 pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, rust, version_in, CratesFor, Newer, Package,

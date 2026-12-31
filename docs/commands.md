@@ -297,9 +297,10 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `packages` | The [packages](packages.md) that programs use |
 | `std` | Nozomi's library, for editors |
 | `rustc-…` | What is in Rust's library, one folder for each version |
+| `crates` | The Rust crates that Cargo built for your projects: see [below](#rust-crates-of-all-projects) |
 | `work` | The files of commands that run now. After one that was stopped, the next one removes them |
 
-All of it together takes about 1 GB at most: builds look at it once a minute. If it is more, what
+All of it together, without `crates`, takes about 1 GB at most: builds look at it once a minute. If it is more, what
 nobody used for the longest time goes first, but nothing that was used in the last minute. With
 `NOZOMI_CACHE` in the environment, the files go into that folder.
 
@@ -312,6 +313,28 @@ until you build it again.
 
 `nozomi toolchain install` puts Rust in `~/.local/share/nozomi`. That stays until
 `nozomi toolchain remove`. Miri keeps its own files, about 90 MB, in a folder of its own.
+
+### Rust Crates of All Projects
+
+Cargo builds the crates of all your projects in one folder, `crates` in the cache. So the second
+project with `serde_json` doesn't build it again. Cargo itself decides what fits: another version
+of a crate, other features, flags or variables, another `rustc` and another target each get a
+build of their own.
+
+- A project copies what it needs into its `target/nozomi`. On a Mac, and on some file systems of
+  Linux, a copy takes no space until one of the two changes. A project that is built needs neither
+  the folder nor Cargo, until its crates change.
+- One project at a time can build crates there. Another one waits, and says so on a terminal.
+- The folder takes about 2 GB at most. After a build that is more, the crates that no project
+  used for the longest time go first, but nothing of the last minute.
+- To empty it, delete `~/Library/Caches/nozomi/crates` on a Mac, or `~/.cache/nozomi/crates` on
+  Linux, while no command of Nozomi builds something.
+- If you chose a folder for Cargo yourself, crates are built there, and Nozomi never removes
+  anything in it. That is `CARGO_TARGET_DIR` or `CARGO_BUILD_BUILD_DIR` in the environment, or
+  `build-dir` in the `config.toml` of your `~/.cargo`.
+- A project with [crates in folders](rust-crates.md#your-own-crates) of its own, `{ path = "../shop" }`, builds all
+  its crates in its own `target/nozomi`. It asks Cargo each time, and would often wait for others.
+  So does everything with a Cargo older than 1.91.
 
 ### What a Debug Build Keeps
 

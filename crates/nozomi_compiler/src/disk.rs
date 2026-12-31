@@ -46,6 +46,10 @@ impl Locked {
         file.try_lock().ok()?;
         Some(Locked(file))
     }
+    /// Of a file that is locked already.
+    pub fn held(file: File) -> Locked {
+        Locked(file)
+    }
     pub fn use_now(&self) {
         let _ = self.0.set_modified(SystemTime::now());
     }
@@ -114,7 +118,8 @@ impl Store {
         let is_group = |f: &Path| GROUPS.iter().any(|g| f.file_name().is_some_and(|name| name == *g));
         let folders = files_in(&self.folder).into_iter().filter(|f| f.is_dir());
         let things = folders.flat_map(|f| if is_group(&f) { files_in(&f) } else { vec![f] });
-        things.filter(|f| !f.ends_with("lock")).collect()
+        // The crates of all projects have a limit of their own.
+        things.filter(|f| !f.ends_with("lock") && *f != self.folder.join("crates")).collect()
     }
 }
 

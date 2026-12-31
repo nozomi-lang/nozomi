@@ -355,6 +355,24 @@ fn a_person_who_waits_sees_what_happens() {
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
 }
 
+/// A command that runs beside a build must not take the project for a new one: it would first look at
+/// the program without its crates, and could say something else about a mistake.
+#[test]
+fn a_project_that_is_built_again_is_not_a_new_one() {
+    let team = team("beside");
+    let cargo = "case \"$*\" in *' build '*) cp \"$TEAM/tool/target/nozomi/built.txt\" \"$TEAM/beside.txt\";; esac\n\
+                 exec \"$REAL\" \"$@\"";
+    let check = || {
+        let mut command = with_tools(&team, &[("cargo", cargo)]);
+        command.env_remove("NOZOMI_CACHE").arg("check").output().unwrap()
+    };
+    // The first time there is nothing to copy.
+    assert!(check().status.success() && !team.join("beside.txt").exists());
+    assert!(check().status.success());
+    // It is there, but if this one had been stopped, the next one would ask Cargo again.
+    assert_eq!(fs::read_to_string(team.join("beside.txt")).unwrap(), "");
+}
+
 /// The first time, `rustdoc` reads Rust's own library beside Cargo. If the crates have a mistake,
 /// nobody waits for that, and nothing of it stays.
 #[test]
