@@ -1,0 +1,27 @@
+// What a loop goes to can be more than a number: Rust writes these calls as blocks.
+struct Room
+  sizes: Vector<u32>
+
+impl Room
+  let set &mut self (n: u32) : u32 =
+    self.sizes.push n
+    n
+
+let bump (n: &mut u32) (by: u32) : u32 =
+  n += by
+  *n
+
+let main () =
+  let mut n = 1u32
+  for i in 0..bump &mut n (n + 1)
+    print i
+  let mut room = Room { sizes: [1] }
+  for i in 0..room.set room.sizes[0]
+    print i
+  while bump &mut n (n + 1) < 20
+    print n
+  for i in (match n with | 1 -> 2u32 | _ -> 1)..(unsafe n - 20)
+    print i
+  let times = 2u32
+  for i in 0..((fun () -> times) ())
+    print i

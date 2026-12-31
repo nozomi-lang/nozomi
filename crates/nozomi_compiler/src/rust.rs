@@ -1782,9 +1782,9 @@ impl{args} Default for {name}{args} {{
                 let ty = match iter {
                     Iter::Range(a, b, inclusive) => {
                         put!(self, "{head}");
-                        self.expr(a);
+                        self.bound(a);
                         put!(self, "{}", if *inclusive { "..=" } else { ".." });
-                        self.expr(b);
+                        self.bound(b);
                         a.ty.clone()
                     }
                     Iter::Items(x) => {
@@ -2496,6 +2496,15 @@ impl{args} Default for {name}{args} {{
         }
 
         self.map.push((start..self.out.len(), e.span.clone()));
+    }
+
+    /// The start or the end of a loop. A block there needs parentheses: Rust takes its `{` for
+    /// that of the loop.
+    fn bound(&mut self, e: &Expr) {
+        let is_simple = matches!(&e.kind, Kind::Int(_) | Kind::Copy(_) | Kind::Local(_));
+        put!(self, "{}", if is_simple { "" } else { "(" });
+        self.expr(e);
+        put!(self, "{}", if is_simple { "" } else { ")" });
     }
 
     /// What a `&` is in front of. If a function takes a `&Vector`, Rust looks
