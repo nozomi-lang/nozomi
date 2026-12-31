@@ -1,0 +1,4 @@
+bb [2, 3]
+[Row { n: 1, t: "a" }, Row { n: 2, t: "bb" }] [Row { n: 2, t: "bb" }]
+Some [Row { n: 2, t: "bb" }] Ok [Row { n: 1, t: "a" }, Row { n: 2, t: "bb" }] Err "none"
+[Spot { n: 1 }, Spot { n: 2 }] 2

@@ -321,9 +321,9 @@ struct Lowerer<'a> {
     last_steps: HashSet<Span>,
     /// The value of the last `let [a, b] = …`, and the pattern.
     taken_apart: Option<(Span, &'a ast::Pat)>,
-    /// The call in the last `let place: &mut Place = (world.one id).unwrap`, how many
-    /// Options and Results are taken off what it gives, and the written type.
-    annotated: Option<(Span, usize, Ty)>,
+    /// For the call in `let place: &mut Place = (world.one id).unwrap`, and the last one of a
+    /// function: how many Options and Results are taken off what it gives, and the written type.
+    annotated: HashMap<Span, (usize, Ty)>,
     /// What the closures that come next were asked for: their parameters, and what they give.
     asked_results: HashMap<*const ast::Expr, (Vec<Ty>, Ty)>,
     /// The function that is being made a value.
@@ -459,7 +459,7 @@ fn lower_from<'a>(
         starts: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,
-        annotated: None,
+        annotated: HashMap::new(),
         mutable: HashMap::new(),
         changed_names: HashSet::new(),
         same_names: Vec::new(),

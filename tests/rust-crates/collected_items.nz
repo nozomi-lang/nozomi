@@ -1,0 +1,37 @@
+/// A chain of a crate that ends with a list of borrows. Its written type says what it collects.
+use Rust.rayon.prelude.*
+
+struct Row
+  n: u32
+  t: String
+
+struct Spot deriving Clone, Copy
+  n: u32
+
+/// Through a `|>`, in each branch, and in what is around it, the written type says what it is.
+let above (xs: &Vector<u32>) (least: u32) : Vector<&u32> = xs.par_iter.filter (fun n -> *(*n) > least) |> .collect
+
+let rows (xs: &Vector<Row>) (all: bool) : Vector<&Row> =
+  if all then xs.par_iter.collect
+  else
+    let least: u32 = 1
+    xs.par_iter.filter (fun r -> r.n > least) |> .collect
+
+let long (xs: &Vector<Row>) : Vector<&Row>? =
+  match xs.len with
+    | 0 -> None
+    | _ -> Some (xs.par_iter.filter (fun r -> r.t.len > 1) |> .collect)
+
+let every (xs: &Vector<Row>) : Result<Vector<&Row>, String> =
+  if xs.is_empty then fail "none"
+  Ok xs.par_iter.collect
+
+let main () =
+  let all = [Row { n: 1, t: "a" }, Row { n: 2, t: "bb" }]
+  let some: Vector<&Row> = all.par_iter.filter (fun r -> r.n == 2) |> .collect
+  print "#{some[0].t} #{above [1, 2, 3] 1:?}"
+  print "#{rows all true:?} #{rows all false:?}"
+  print "#{long all:?} #{every all:?} #{every []:?}"
+  let spots = [Spot { n: 1 }, Spot { n: 2 }]
+  let both: Vector<&Spot> = spots.par_iter.collect
+  print "#{both:?} #{both[1].n}"

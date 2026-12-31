@@ -1,0 +1,6 @@
+use Rust.rayon.prelude.*
+
+let main () =
+  let rows = [[1u32], [2, 3]]
+  let wide: Vector<&Vector<u32>> = rows.par_iter.collect
+  print "#{wide:?}"

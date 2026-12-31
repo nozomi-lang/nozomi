@@ -1153,7 +1153,7 @@ impl<'a> Lowerer<'a> {
         }
 
         // The checker leaves out the borrows, and a written type has them.
-        if let Some((_, taken, is)) = self.annotated.as_ref().filter(|a| a.0 == *span) {
+        if let Some((taken, is)) = self.annotated.get(span) {
             let mut given = Some(&f.ret);
 
             for _ in 0..*taken {

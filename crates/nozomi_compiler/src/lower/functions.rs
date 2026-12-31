@@ -846,6 +846,11 @@ impl<'a> Lowerer<'a> {
         self.lent_texts.clear();
         last_values(&def.body, &mut self.results);
 
+        if let Some(written) = def.ret.as_ref().filter(|t| borrows::has_borrow(t)) {
+            let exact = self.in_brackets("Rust.", |l| l.with_borrows(written, ret.clone()));
+            self.annotate(&def.body, &exact);
+        }
+
         let mut body = if def.is_c {
             self.c_function(def, &params, &ret)
         } else if is_method_of_dyn {

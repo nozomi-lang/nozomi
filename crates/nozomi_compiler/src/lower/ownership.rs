@@ -846,10 +846,19 @@ impl<'a> Lowerer<'a> {
         if without_borrows(&e.ty) == e.ty {
             let message = format!("expected `{want}`, found `{}`", e.ty);
             // The same types, but for a `&`.
-            let help = "a `&` inside a type counts too: write the type that the value has, or take the borrows \
-                        of all items, as in `.map (fun x -> x)`";
+            let help = match &e.kind {
+                // A list in a list is one of Rust there, and what it lends of that is gone after the call.
+                Kind::Rust(f, _) => {
+                    let is_collect = matches!(&f.path, Path::Method(_, _, name) if name == "collect");
+                    let first = if is_collect { ", with `.cloned` before the `.collect`" } else { "" };
+                    format!("Rust gets a copy of these, and can't lend yours: write `{}`{first}", e.ty)
+                }
+                _ => "a `&` inside a type counts too: write the type that the value has, or take the borrows of all \
+                      items, as in `.map (fun x -> x)`"
+                    .into(),
+            };
             let is_same = without_borrows(want) == e.ty;
-            self.error("type-mismatch", &e.span, message).help = is_same.then(|| help.into());
+            self.error("type-mismatch", &e.span, message).help = is_same.then_some(help);
             return e;
         }
 

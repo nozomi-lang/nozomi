@@ -22,6 +22,30 @@ impl<'a> Lowerer<'a> {
 
         self.own_as(x, want)
     }
+    /// Keeps the written type of this value for the calls that it can come from.
+    pub(super) fn annotate(&mut self, value: &ast::Expr, is: &Ty) {
+        match &value.on_its_own_line().kind {
+            ExprKind::Block(stmts) => {
+                if let Some(ast::Stmt::Expr(e)) = stmts.last() {
+                    self.annotate(e, is);
+                }
+            }
+            ExprKind::If { then, else_, .. } | ExprKind::IfLet { then, else_, .. } => {
+                self.annotate(then, is);
+                else_.iter().for_each(|e| self.annotate(e, is));
+            }
+            ExprKind::Match { arms, .. } => arms.iter().for_each(|arm| self.annotate(&arm.body, is)),
+            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Name(n) if n == "Some" || n == "Ok") => {
+                if let (Ty::Option(is) | Ty::Result(is, _), [arg]) = (is, args.as_slice()) {
+                    self.annotate(&arg.value, is);
+                }
+            }
+            _ => {
+                let (call, taken) = call_inside(value);
+                self.annotated.insert(rust_calls::end_of(call).span.clone(), (taken, is.clone()));
+            }
+        }
+    }
     pub(super) fn discard(&mut self, x: Expr) -> Expr {
         if is_place(&x) {
             self.borrow(x)
@@ -97,11 +121,9 @@ impl<'a> Lowerer<'a> {
                         let found = self.type_of(value);
                         let want =
                             self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
-                        let (call, taken) = call_inside(value);
-                        let call = rust_calls::end_of(call);
                         // Here a `&u32` isn't a `u32`.
                         let exact = self.in_brackets("Rust.", |l| l.with_borrows(ty, want.clone()));
-                        self.annotated = Some((call.span.clone(), taken, exact));
+                        self.annotate(value, &exact);
                         self.tail(value, &want)
                     }
                     None => match self.starts_with(pat, None, value) {
