@@ -1767,6 +1767,10 @@ fn attributes_stay_as_they_are() {
         format(&format!("struct A\n    {attribute}\n    x:u32\n")),
         format!("struct A\n  {attribute}\n  x: u32\n")
     );
+
+    // The parser keeps nothing but tokens of a variant.
+    let variant = format!("enum A\n  | B {{\n      {attribute}\n      x: u32,\n    }}\n");
+    assert_eq!(format(&variant), variant);
 }
 
 /// After a call `Ok ()` stays: the call could have a result itself.

@@ -1,6 +1,5 @@
 //! What the passes share.
 
-use super::view::View;
 use super::*;
 use std::ops::Range;
 
@@ -53,12 +52,38 @@ fn push_apart(out: &mut String, text: &str, is_joined: bool) {
 /// Attributes such as `#[arg(value_parser = path::parse)]`. What is in them is Rust,
 /// so it stays as it is.
 fn rust_attributes(source: &str) -> Vec<Range<usize>> {
+    let mut all = Vec::new();
+
     if !source.contains("#[") {
-        return vec![];
+        return all;
     }
 
-    let view = View::new(source);
-    view.all(NodeKind::Attribute).filter_map(|a| view.span(a)).map(|(start, end)| start..end).collect()
+    let tokens = lex(source).tokens;
+    let text = |t: &Token| &source[t.range.clone()];
+    let mut left = tokens.iter().peekable();
+
+    while let Some(hash) = left.next() {
+        if text(hash) != "#" || !left.peek().is_some_and(|t| text(t) == "[") {
+            continue;
+        }
+
+        let mut depth = 0;
+
+        for token in left.by_ref() {
+            match text(token) {
+                "[" => depth += 1,
+                "]" => depth -= 1,
+                _ => {}
+            }
+
+            if depth == 0 {
+                all.push(hash.range.start..token.range.end);
+                break;
+            }
+        }
+    }
+
+    all
 }
 
 /// The parent node id of `node` (a fresh walk; both removal passes use it).
