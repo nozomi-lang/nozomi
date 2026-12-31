@@ -294,7 +294,7 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `programs` | Programs that `nozomi build` made, and those that `nozomi run` and `nozomi test` had to |
 | `lines` | On a Mac, the line numbers of built programs, for the calls that led to a crash |
 | `changes` | Debug builds of files without a project: see [below](#what-a-debug-build-keeps) |
-| `runtimes` | The compiled runtime of debug builds, which most programs share |
+| `runtimes` | The compiled runtime of debug builds, which most programs share, and the part of every program that says what an error was and which calls led to it |
 | `packages` | The [packages](packages.md) that programs use |
 | `std` | Nozomi's library, for editors |
 | `rustc-…` | What is in Rust's library, one folder for each version |

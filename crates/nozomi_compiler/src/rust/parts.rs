@@ -7,7 +7,7 @@
 //! and the runtime has a file of its own.
 
 use super::apart::named;
-use super::{Output, Printer};
+use super::{crash, Output, Printer, CRASH_CRATE};
 use crate::ast::Span;
 use nozomi_syntax::table::{HashSet, New};
 use std::borrow::Cow;
@@ -25,7 +25,7 @@ const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
 const SMALL: usize = 1_500;
 
-/// Line 5 of the first part is this and 5 in the table of calls. See `runtime/calls.rs`.
+/// Line 5 of the first part is this and 5 in the table of calls. See `runtime/crash.rs`.
 const LINES_OF_FILE: usize = 1 << 22;
 
 /// The number of a module and what is in it, or `None` for the runtime.
@@ -264,6 +264,10 @@ impl Output {
         });
         let parts = self.parts.iter();
         files.chain(parts.map(|(n, part)| (file_name(*n), self.source[part.clone()].into()))).collect()
+    }
+    /// The text of the main file for a program that is linked to the crate in `crash_report.rs`.
+    pub(crate) fn beside_crash_crate(main: &str) -> Option<String> {
+        Some(format!("{}{CRASH_CRATE}", main.strip_suffix(&crash())?))
     }
     pub(crate) fn is_divided(&self) -> bool {
         !self.parts.is_empty()

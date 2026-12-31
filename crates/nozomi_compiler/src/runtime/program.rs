@@ -164,6 +164,9 @@ pub fn test_record(value: Str<'_>, expected: Str<'_>, at: &str) {
     }
     stop(&format!("the recorded output changed\n  expected: {:?}\n  got:      {:?}", expected.0, value.0), at, "")
 }
+fn tables() -> crash::Tables {
+    crash::Tables { names: crate::NAMES, files: crate::FILES, calls: crate::CALLS, from_rust: crate::FROM_RUST }
+}
 /// `more` is what a Rust crate adds, before the calls.
 fn stop(message: &str, at: &str, more: &str) -> ! {
     // When several threads trap at once, only the first reports it.
@@ -171,14 +174,10 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
     let _first = FIRST.lock().unwrap();
     flush();
 
-    let place = if at.is_empty() { std::string::String::new() } else { format!("\n --> {at}") };
-    // A panic here would call stop again while we hold FIRST.
-    let _ = writeln!(std::io::stderr(), "error: {message}{place}{more}{}", calls::show(&calls::lines()));
-
-    if let Ok(checks) = CHECKS.try_lock() {
-        let _ = write!(std::io::stderr(), "{}", checks.1);
-    }
-
+    let checks = CHECKS.try_lock();
+    let note = checks.as_ref().map_or("", |checks| &checks.1);
+    crash::show_error(message, at, more, note, &tables());
+    drop(checks);
     flush_records();
     std::process::exit(1)
 }
@@ -204,7 +203,7 @@ pub fn start(main: impl FnOnce() + Send + 'static) {
         keep_blocks();
 
         if !cfg!(miri) {
-            show_panics();
+            crash::show_panics(stop, tables);
         }
 
         main();
@@ -222,10 +221,7 @@ fn command_line() -> Vec<std::string::String> {
 /// A program without parameters does no more with its arguments, and is smaller
 /// for it.
 pub fn check_arguments() {
-    if let Some(arg) = std::env::args_os().skip(1).find(|arg| arg.to_str().is_none()) {
-        eprintln!("error: the argument {arg:?} isn't valid UTF-8");
-        std::process::exit(2)
-    }
+    crash::check_arguments()
 }
 pub struct Args {
     usage: &'static str,

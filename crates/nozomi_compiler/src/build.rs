@@ -3,6 +3,7 @@
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
 use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
+use crate::crash_report;
 use crate::kept;
 use crate::last_build::LastBuild;
 use crate::link::{link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
@@ -1185,6 +1186,15 @@ pub(crate) fn write_rust(rust: &crate::rust::Output, extra: &str, work: &Path) -
     Ok(())
 }
 
+/// Lets the program use the compiled crash report, if there can be one: with this option.
+fn link_crash_report(rust: &crate::rust::Output, extra: &str, toolchain: &Rust, work: &Path) -> Option<String> {
+    let (name, main) = rust.files().swap_remove(0);
+    let main = crate::rust::Output::beside_crash_crate(&main)?;
+    let library = crash_report::compiled(toolchain, work)?;
+    std::fs::write(work.join(name), main + extra).ok()?;
+    Some(format!("--extern={}={}", crash_report::CRATE, library.display()))
+}
+
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
 /// source where something is borrowed for too long.
 fn compile(
@@ -1204,6 +1214,11 @@ fn compile(
     };
     write_rust(rust, options.extra, work)?;
     let mut found = Vec::new();
+
+    // `asm` shows exactly what a program has.
+    if let Goal::Program(..) | Goal::ToRead(..) = goal {
+        found.extend(link_crash_report(rust, options.extra, toolchain, work));
+    }
 
     for (name, file) in &libraries.crates {
         found.extend(["--extern".to_string(), format!("{name}={}", file.display())]);

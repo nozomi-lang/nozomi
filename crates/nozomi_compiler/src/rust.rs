@@ -87,7 +87,10 @@ const LOCKS: &str = include_str!("runtime/locks.rs");
 const SMALL_BLOCKS: &str = include_str!("runtime/small_blocks.rs");
 const SORT_GROUPS: &str = include_str!("runtime/sort_groups.rs");
 const PAR_SORT: &str = include_str!("runtime/par_sort.rs");
-const CALLS: &str = include_str!("runtime/calls.rs");
+/// What a program shows when it stops with an error.
+pub(crate) const CRASH: &str = include_str!("runtime/crash.rs");
+/// What there is of it in a program that is linked to its crate.
+const CRASH_CRATE: &str = "extern crate nozomi_crash as crash;\n";
 const UTF8: &str = include_str!("runtime/utf8.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
 const BOXES: &str = include_str!("runtime/boxes.rs");
@@ -248,7 +251,12 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str(MEMORY);
     w.runtime_of_program(has_lanes);
     w.table_of_calls();
+    w.out.push_str(&crash());
     w.output(vec![("main.rs".into(), 0)])
+}
+
+fn crash() -> String {
+    format!("mod crash {{\n{CRASH}}}\n")
 }
 
 /// All that the runtime of a program can have.
@@ -281,7 +289,7 @@ const RUNTIME_SOURCES: [&str; 32] = [
     SMALL_BLOCKS,
     SORT_GROUPS,
     PAR_SORT,
-    CALLS,
+    CRASH,
     UTF8,
     TUPLES,
     BOXES,
@@ -545,8 +553,9 @@ impl<'a> Printer<'a> {
             false if self.starts_threads() => ("on_rust_thread", ""),
             false => ("on_own_thread", ""),
         };
-        let start = format!("use {thread} as on_large_stack;\n");
-        self.runtime(&[PROGRAM, &start, LARGE_STACK, crates_end, SMALL_BLOCKS, CALLS], has_lanes);
+        let crash = if self.is_apart { crash() } else { "use crate::crash;\n".into() };
+        let start = format!("use {thread} as on_large_stack;\n{crash}");
+        self.runtime(&[PROGRAM, &start, LARGE_STACK, crates_end, SMALL_BLOCKS], has_lanes);
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
@@ -711,7 +720,7 @@ impl<'a> Printer<'a> {
         let is_own = self.written.contains_key(self.current);
         self.written.get(f).filter(|_| is_own).map(|name| (span.clone(), *name))
     }
-    /// What `runtime/calls.rs` needs, at the end of the program.
+    /// What `runtime/crash.rs` needs, at the end of the program.
     fn table_of_calls(&mut self) {
         let place = self.place_in_files();
         let (mut names, mut files) = (Numbered::default(), Numbered::default());

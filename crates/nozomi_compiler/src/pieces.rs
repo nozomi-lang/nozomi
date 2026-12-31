@@ -12,6 +12,7 @@ use crate::rust::{self, Output};
 use crate::rust_crates::{rust_word, Libraries};
 use crate::toolchain::Rust;
 use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::ffi::OsString;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{BufRead, BufReader};
@@ -343,12 +344,6 @@ impl Pieces<'_> {
 
     /// What a piece depends on besides its text.
     fn hash_of_all(&self) -> u64 {
-        let env = std::env::vars_os().filter(|(name, _)| {
-            let name = name.to_string_lossy();
-            name.starts_with("RUST") || name.ends_with("_DEPLOYMENT_TARGET")
-        });
-        let mut env: Vec<_> = env.collect();
-        env.sort();
         let crates = self.libraries.crates.iter().map(|(name, file)| {
             // Cargo writes a crate again when anything in it changed.
             (name, file, file.metadata().and_then(|m| m.modified()).ok())
@@ -357,7 +352,7 @@ impl Pieces<'_> {
         let libraries = (crates, &self.libraries.folders, &self.libraries.native, &self.libraries.package);
         // The flags are in here too.
         let command = format!("{:?}", self.rustc_anywhere(""));
-        hash(&(&self.toolchain.version, command, env, libraries))
+        hash(&(&self.toolchain.version, command, environment(), libraries))
     }
 
     fn rustc(&self, name: &str, root: &Path) -> Command {
@@ -522,13 +517,24 @@ fn copy(from: &Path, to: &Path) -> std::io::Result<u64> {
     Ok(bytes)
 }
 
+/// The variables that change what `rustc` makes.
+pub fn environment() -> Vec<(OsString, OsString)> {
+    let env = std::env::vars_os().filter(|(name, _)| {
+        let name = name.to_string_lossy();
+        name.starts_with("RUST") || name.ends_with("_DEPLOYMENT_TARGET")
+    });
+    let mut env: Vec<_> = env.collect();
+    env.sort();
+    env
+}
+
 fn hash(x: &impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     x.hash(&mut hasher);
     hasher.finish()
 }
 
-fn named(piece: &str, from: &impl Hash) -> String {
+pub fn named(piece: &str, from: &impl Hash) -> String {
     format!("{piece}-{:016x}", hash(from))
 }
 
@@ -548,7 +554,7 @@ impl Made {
 }
 
 /// What `rustc` says, if it can't compile this.
-fn finish(rustc: &mut Command) -> Result<(), String> {
+pub fn finish(rustc: &mut Command) -> Result<(), String> {
     let done = rustc.output().map_err(|e| e.to_string())?;
     done.status.success().then_some(()).ok_or_else(|| String::from_utf8_lossy(&done.stderr).into_owned())
 }

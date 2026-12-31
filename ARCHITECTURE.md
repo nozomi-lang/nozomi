@@ -44,8 +44,9 @@ of a large program, and gives what they found in the order of the functions.
 The rest:
 
 - **The runtime**, `runtime.rs` and `runtime/`, is Rust code that is pasted into each
-  built program: stopping with a message, threads, tasks, sockets. `runtime/calls.rs` finds
-  the calls that led to a crash in Rust's backtrace, with a table that `rust.rs` writes.
+  built program: stopping with a message, threads, tasks, sockets. `runtime/crash.rs` finds
+  the calls that led to a crash in Rust's backtrace, with a table that `rust.rs` writes. It is
+  the same in all programs, so `crash_report.rs` compiles it only once, as a crate.
   `runtime/large_stack.rs` starts `main` with room for a deep recursion.
 - **The library**, `std/`, is Nozomi, and is built into the compiler. `x.nzi` lists
   what `x.nz` offers. `std/core` has the Vector, String and Map of built programs.

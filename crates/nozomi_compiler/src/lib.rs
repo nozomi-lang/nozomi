@@ -11,6 +11,7 @@ mod c_libraries;
 pub mod check;
 mod constants;
 pub mod core;
+mod crash_report;
 pub mod disk;
 mod dyn_traits;
 pub mod eval;

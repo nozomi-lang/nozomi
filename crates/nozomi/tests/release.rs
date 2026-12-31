@@ -280,3 +280,31 @@ fn a_run_of_the_program_teaches_the_next_build() {
 fn is_profile(file: &Path) -> bool {
     file.extension().is_some_and(|e| e == "profraw" || e == "profdata")
 }
+
+#[test]
+fn what_a_crash_shows_is_compiled_only_once() {
+    let place = Place::new("report");
+    place.write("small.nz", "let small n =\n  assert n < 3\n  n\n\nlet main (n: u32) = print (small n)\n");
+    let build = |options: &[&str]| place.nozomi(&[&["build", "small.nz", "-o", "small"], options].concat());
+    let stopped = "\
+error: this isn't true: `n < 3`
+  left:  5
+  right: 3
+ --> small.nz:2:10
+  in `small`, called at small.nz:5:27
+";
+
+    for (options, times) in [(&[][..], 1), (&["--lto=fat"], 0), (&["--target-cpu=native"], 0), (&["--debug"], 0)] {
+        assert_eq!(build(options), ok(""));
+        assert_eq!(place.calls("nozomi_crash").len(), times, "{options:?}");
+        assert_eq!(place.run("small", &["2"]), ok("2\n"));
+        assert_eq!(place.run("small", &["5"]), (false, stopped.into()), "{options:?}");
+    }
+
+    // If it can't be kept, the program has all of it itself.
+    fs::remove_dir_all(place.0.join("cache")).unwrap();
+    fs::create_dir(place.0.join("cache")).unwrap();
+    place.write("cache/runtimes", "");
+    assert_eq!(build(&[]), ok(""));
+    assert_eq!(place.run("small", &["5"]), (false, stopped.into()));
+}
