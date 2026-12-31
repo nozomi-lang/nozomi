@@ -766,6 +766,11 @@ impl<'a> Printer<'a> {
         format!("{:?}", self.sources.place(span))
     }
 
+    /// `run` marks all of `(x |> .max 1)`, not just the call at its end.
+    fn start_of_index<'e>(&'e self, i: &'e Expr) -> &'e Span {
+        self.program.piped_indexes.get(&i.span).unwrap_or(&i.span)
+    }
+
     // ------------------------------------------------------------- types
 
     fn ty(&self, t: &Ty) -> String {
@@ -2506,7 +2511,7 @@ impl{args} nz::Show for {name}{args} {{
                 };
                 put!(self, "(*nz::{of}(&mut ");
                 self.indexed_place(b);
-                let at = self.at(if is_part { &e.span } else { &i.span });
+                let at = self.at(if is_part { &e.span } else { self.start_of_index(i) });
                 put!(self, ", {n}, {at}))");
             }
             Kind::Field(b, n) => {
@@ -2806,7 +2811,7 @@ impl{args} nz::Show for {name}{args} {{
 
                 put!(self, ", ");
                 self.expr(i);
-                let at = self.at(if is_part { &e.span } else { &i.span });
+                let at = self.at(if is_part { &e.span } else { self.start_of_index(i) });
                 put!(self, ", {at}))");
             }
             Kind::Deref(b) => {

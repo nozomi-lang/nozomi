@@ -157,9 +157,13 @@ impl<'a> Lowerer<'a> {
 
                 let i = self.scalar(idx);
 
+                if i.span.start != idx.span.start {
+                    self.piped_indexes.insert(i.span.clone(), idx.span.clone());
+                }
+
                 if let Ty::Lanes(of, _) = b.ty {
                     let (x, of) = (self.take(b), self.named(of, vec![]));
-                    return ex(Kind::Std("lanes.at", vec![x, i]), of, span);
+                    return ex(Kind::Std("lanes.at", vec![x, i]), of, &idx.span);
                 }
 
                 if let Ty::Named(n, _) = &b.ty {

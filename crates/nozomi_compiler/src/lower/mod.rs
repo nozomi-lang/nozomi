@@ -316,6 +316,8 @@ struct Lowerer<'a> {
     crates: &'a Crates,
     /// Checked access to an item by key, supplied by the library.
     index_places: HashMap<Ty, String>,
+    /// See `Program::piped_indexes`.
+    piped_indexes: HashMap<Span, Span>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
     filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
@@ -445,6 +447,7 @@ fn lower_from<'a>(
         cx: Ctx::default(),
         crates,
         index_places: HashMap::new(),
+        piped_indexes: HashMap::new(),
         filled: HashMap::new(),
         twins: HashSet::new(),
         is_exact: false,

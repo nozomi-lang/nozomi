@@ -214,6 +214,7 @@ impl<'a> Lowerer<'a> {
         }
 
         p.index_places = std::mem::take(&mut self.index_places);
+        p.piped_indexes = std::mem::take(&mut self.piped_indexes);
         p.filled_maps = std::mem::take(&mut self.filled);
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);

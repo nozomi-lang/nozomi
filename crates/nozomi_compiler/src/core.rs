@@ -244,6 +244,8 @@ pub struct Program {
     pub crates: Crates,
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,
+    /// The place of an index that ends in a call, as `(x |> .max 1)`, by that call's own.
+    pub piped_indexes: HashMap<Span, Span>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
     pub filled_maps: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
