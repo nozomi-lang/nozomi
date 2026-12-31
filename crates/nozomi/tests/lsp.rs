@@ -1295,6 +1295,13 @@ let main () =
         assert_eq!(one(&source.replace(from, to), "sum_of").unwrap(), expected);
     }
 
+    // An error about ownership hides none that the new name makes.
+    let moved = source.replace("  print ", "  let all = [order]\n  let again = [order]\n  print ");
+    let marked = moved.replacen("  total: u32", "  to‸tal: u32", 1);
+    let e = one(&marked, "name").unwrap_err();
+    assert!(e.contains("`name` is declared twice"), "{e}");
+    assert!(one(&marked, "cents").is_ok());
+
     // It would mean something else then.
     let marked = source.replace("#{t} ", "#{‸t} ");
     let e = one(&marked, "name").unwrap_err();

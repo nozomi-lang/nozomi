@@ -328,10 +328,12 @@ fn check(
     let source =
         files.iter().find(|(p, _)| nozomi_compiler::program::same_file(&p.to_string_lossy(), &path.to_string_lossy()));
     let source = source.map(|s| s.1.clone()).or_else(|| std::fs::read_to_string(path).ok()).unwrap_or_default();
-    let after = build::analyze(&path.to_string_lossy(), &source, files);
+    // Ownership doesn't depend on names.
+    let after = build::analyze_while(&path.to_string_lossy(), &source, files, || false);
+    let known = if before.are_types_right { &[][..] } else { &before.errors };
 
-    if after.errors.len() > before.errors.len() {
-        let known: Vec<&str> = before.errors.iter().map(|e| e.message.as_str()).collect();
+    if after.errors.len() > known.len() {
+        let known: Vec<&str> = known.iter().map(|e| e.message.as_str()).collect();
         let error = after.errors.iter().find(|e| !known.contains(&e.message.as_str())).unwrap_or(&after.errors[0]);
         let place = after.sources.place(&error.span);
         return Err(format!("`{}` can't be called `{new}`: {} ({place})", found.name, error.message));

@@ -447,6 +447,8 @@ pub struct Analysis {
     pub sources: Sources,
     pub names: Names,
     pub errors: Vec<CheckError>,
+    /// All `errors` are about ownership then.
+    pub are_types_right: bool,
     pub warnings: Vec<CheckError>,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
     /// See `Typed::pats`.
@@ -518,6 +520,17 @@ pub fn expr_kind_tag(kind: &ExprKind) -> u8 {
 /// `open`. Runs type checking even after syntax/link errors (catching panics) so
 /// hover and go-to-definition still work on the valid parts of a broken file.
 pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Analysis {
+    analyze_while(path, source, open, || true)
+}
+
+/// The same, but once `goes_on` says no, it stops after the names and types: then there are no
+/// warnings, and no errors about ownership. Those take most of the time.
+pub fn analyze_while(
+    path: &str,
+    source: &str,
+    open: &HashMap<PathBuf, String>,
+    goes_on: impl Fn() -> bool,
+) -> Analysis {
     let (main_path, main_source) = match main_file_with(Path::new(path), open) {
         Some(main) => {
             let main_str = main.to_string_lossy().into_owned();
@@ -567,6 +580,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
     let mut made_errors = HashMap::new();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    let mut are_types_right = false;
 
     if !link_errors.is_empty() {
         // Still try to gather types for the valid parts of the file.
@@ -608,7 +622,9 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         variants = facts.variants;
         made_errors = facts.made_errors;
 
-        if !type_errors.is_empty() {
+        are_types_right = type_errors.is_empty();
+
+        if !are_types_right || !goes_on() {
             errors = type_errors;
         } else {
             match crate::lower::lower_all(&file, typed, &crates) {
@@ -655,6 +671,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         sources,
         names,
         errors,
+        are_types_right,
         warnings,
         expr_types,
         pats,
