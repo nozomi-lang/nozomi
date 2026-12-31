@@ -957,7 +957,7 @@ fn each(e: &Expr, see: &mut dyn FnMut(&Expr)) {
     parts(e, &mut |x, _| each(x, see), &mut |_| {}, &mut |stmts| blocks.extend(stmts.iter().cloned()));
     blocks.iter().for_each(|s| each_in(s, see));
 }
-fn each_in(s: &Stmt, see: &mut dyn FnMut(&Expr)) {
+pub fn each_in(s: &Stmt, see: &mut dyn FnMut(&Expr)) {
     parts_of(s, &mut |e| each(e, see), &mut |_| {});
 }
 
