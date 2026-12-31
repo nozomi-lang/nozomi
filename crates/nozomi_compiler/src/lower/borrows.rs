@@ -12,7 +12,12 @@ impl<'a> Lowerer<'a> {
     pub(super) fn with_borrows(&mut self, written: &Type, ty: Ty) -> Ty {
         match (written, ty) {
             (Type::Ref { mutable: true, inner }, t) => {
-                let t = if let Ty::RefMut(t) = t { *t } else { t };
+                let t = match t {
+                    Ty::RefMut(t) => *t,
+                    // Without a sign, a `dyn` is a `&dyn`.
+                    Ty::Ref(t) if matches!(&*t, Ty::Named(n, _) if is_dyn(n)) => *t,
+                    t => t,
+                };
                 Ty::RefMut(bx(self.with_borrows(inner, t)))
             }
             (Type::Ref { inner, .. }, t) => {
@@ -171,6 +176,8 @@ pub(super) fn adds_borrows(want: &Ty, t: &Ty) -> bool {
     match (want, t) {
         _ if want == t || without_borrows(want) == *t => true,
         (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) if adds_borrows(a, b) => true,
+        // Without a sign, a `dyn` is a `&dyn`.
+        (Ty::RefMut(a), Ty::Ref(b)) if matches!(&**b, Ty::Named(n, _) if is_dyn(n)) => a == b,
         (Ty::Ref(a) | Ty::RefMut(a), _) => adds_borrows(a, t),
         (Ty::Vector(a), Ty::Vector(b)) | (Ty::Option(a), Ty::Option(b)) => adds_borrows(a, b),
         (Ty::Map(a, b), Ty::Map(c, d)) | (Ty::Result(a, b), Ty::Result(c, d)) => {

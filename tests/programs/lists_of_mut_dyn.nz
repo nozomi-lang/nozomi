@@ -1,0 +1,35 @@
+/// A list that has a written type with `&mut dyn` in it.
+trait Plugin
+  val run : &mut self -> u32
+
+struct Counter
+  n: u32
+
+impl Plugin for Counter
+  let run &mut self =
+    self.n += 1
+    self.n
+
+let run_all (plugins: &mut Vector<&mut dyn Plugin>) : u32 =
+  let mut sum = 0
+  for mut p in plugins
+    sum += p.run
+  sum
+
+let count (plugins: &Vector<&mut dyn Plugin>) = plugins.len
+
+let main () =
+  let mut a = Counter { n: 1 }
+  let mut b = Counter { n: 5 }
+  let mut all: Vector<&mut dyn Plugin> = [dyn &mut a, dyn &mut b]
+  print "#{run_all &mut all} #{run_all &mut all}"
+  for mut p in all
+    print p.run
+  print "#{all[0].run} #{count all}"
+
+  let mut last: &mut dyn Plugin? = all.pop
+  if let Some p = &mut last then print p.run
+  let mut named: Map<String, &mut dyn Plugin> = Map.new
+  named["a"] = dyn &mut a
+  if let Some p = named.get_mut "a" then print p.run
+  print "#{a.n} #{b.n}"
