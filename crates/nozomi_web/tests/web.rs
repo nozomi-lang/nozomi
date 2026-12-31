@@ -62,18 +62,18 @@ fn a_move_is_explained_with_a_change() {
     assert_eq!(at(MOVED, e), "all");
     let [label] = e.get("labels").unwrap().items() else { panic!("{e:?}") };
     assert_eq!((at(MOVED, label).as_str(), string(label, "text")), ("all", "it was moved here"));
-    assert!(string(e, "help").contains(".clone"));
+    assert!(string(e, "help").contains("`&`"), "{}", string(e, "help"));
 
     let [suggestion] = e.get("suggestions").unwrap().items() else { panic!("{e:?}") };
     assert_eq!(suggestion.get("is_safe"), Some(&Json::Bool(false)));
     let edits = suggestion.get("edits").unwrap().items();
     let changed = changed(MOVED, edits);
-    assert!(changed.contains("take all.clone\n"), "{changed}");
+    assert!(changed.contains("(names: &Vector<String>)"), "{changed}");
     assert_eq!(check(&changed).get("diagnostics").unwrap().items(), &[]);
 
     let text = string(e, "text");
     assert!(text.starts_with("error[use-after-move]: "), "{text}");
-    assert!(text.contains("--> main.nz:6:12\n") && text.contains("5 +   take all.clone\n"), "{text}");
+    assert!(text.contains("--> main.nz:6:12\n") && text.contains("1 + let take (names: &Vector<String>) ="), "{text}");
     assert!(text.ends_with("= run `nozomi explain use-after-move` to learn more\n"), "{text}");
 }
 

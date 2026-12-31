@@ -53,7 +53,7 @@ use crate::ast::{
 use crate::check::{self, CheckError, Typed};
 use crate::core::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
-use crate::fix::{Applies, Changed, Fix, Held};
+use crate::fix::{Applies, Changed, Fix, GivenTo, Held};
 use crate::lanes::lanes;
 use crate::rust::is_duration;
 use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, FROM, NEG, NOT};
@@ -532,6 +532,7 @@ fn lower_from<'a>(
     }
 
     if !l.errors.is_empty() {
+        crate::ownership::find_readers(&program, &mut l.errors);
         l.errors.append(&mut l.if_others);
     }
 

@@ -191,6 +191,25 @@ fn a_borrow_that_is_in_the_way_becomes_a_small_copy() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// Nobody needs a copy for a function that only looks at what it gets.
+#[test]
+fn a_function_that_only_reads_a_value_borrows_it() {
+    let page = "struct Page\n  title: String\n\n";
+    let main = "let main () =\n  let page = Page { title: \"a\" }";
+    let programs = [
+        format!("{page}let size (page: Page) : usize = page.title.len => let size (page: &Page) : usize = page.title.len\n\n{main}\n  print (size page)\n  print page.title"),
+        format!("{page}let size (page: Page) : usize = page.title.len => let size (page: &Page) : usize = page.title.len\n\n{main}\n  let pages = [page]\n  print (size pages[0])\n  print pages.len"),
+        format!("{page}let is_new (page: Page?) : bool = page.is_none => let is_new (page: &(Page?)) : bool = page.is_none\n\n{main}\n  let last = Some page\n  print (is_new last)\n  print last.is_some"),
+        format!("{page}impl Page\n  let size self = self.title.len => let size &self = self.title.len\n\n{main}\n  print page.size\n  print page.title"),
+        format!("{page}impl Page\n  let name self : &String = &self.title => let name &self : &String = &self.title\n\n{main}\n  print page.name"),
+        // These need a value of their own.
+        format!("{page}let title_of (page: Page) : String = page.title\n\n{main}\n  print (title_of page) => print (title_of page.clone)\n  print page.title"),
+        format!("{page}trait Sized\n  val size: self -> usize\n\nimpl Sized for Page\n  let size self : usize = self.title.len\n\n{main}\n  print page.size => print page.clone.size\n  print page.title"),
+        format!("{page}impl Drop for Page\n  let drop &mut self = print self.title\n\nimpl Clone for Page\n  let clone &self : Page = Page {{ title: self.title.clone }}\n\nlet close (page: Page) = print page.title.len\n\n{main}\n  close page => close page.clone\n  print page.title"),
+    ];
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
 /// The first error of each program, whose help has no edit.
 #[test]
 fn a_help_in_words_says_what_works_here() {

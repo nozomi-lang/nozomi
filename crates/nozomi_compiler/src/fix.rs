@@ -2,7 +2,7 @@
 
 mod changeable;
 
-pub use changeable::{Changed, Held};
+pub use changeable::{Changed, GivenTo, Held};
 
 use crate::ast::Span;
 use crate::check::CheckError;
@@ -320,6 +320,7 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
 pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     let text = sources.whole();
     changeable::write(errors, text);
+    changeable::write_readers(errors, sources);
     let mut places = Places::new(text);
 
     for error in errors.iter_mut() {

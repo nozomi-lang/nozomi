@@ -280,11 +280,18 @@ pub struct Node {
     pub copy: Option<Fix>,
     /// Can what is moved or borrowed here be copied with `.clone`?
     pub can_copy: bool,
-    /// The name that a `let` gives to all that is moved here.
-    pub named: Option<usize>,
+    /// What gets all that is moved here.
+    pub moved_to: Option<To>,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
+}
+
+pub enum To {
+    /// The name that a `let` gives it.
+    Name(usize),
+    /// A function of the program, and the number of its parameter.
+    Call(String, usize),
 }
 
 /// `text.trim` borrows `text`, and gives a part of it.
@@ -368,6 +375,7 @@ pub struct Graph {
     pub gets_no_borrow: Option<(String, Span)>,
     /// Does it give a future that nothing in it awaits?
     pub gives_future: bool,
+    pub span: Span,
 }
 
 /// A `return` that leaves the function.
@@ -563,6 +571,7 @@ fn build_as<'a>(
         returned: b.returned.unwrap_or_default(),
         gets_no_borrow: gets_no_borrow(p, f),
         gives_future: !f.is_async && matches!(f.ret, Ty::Future(_)),
+        span: f.span.clone(),
     };
     (graph, gives_outside)
 }
@@ -671,6 +680,39 @@ fn is_called(x: &Expr) -> bool {
     }
 }
 
+/// Does the function need no more than a borrow of this parameter? Its end isn't what the call is for,
+/// as that of a file would be.
+pub fn only_reads(p: &Program, f: &Function, param: usize) -> Option<String> {
+    let (core, ty) = f.params.get(param)?;
+    let name = source_name(core).filter(|_| f.written.is_some() && !f.is_async && is_data(p, ty, &mut Vec::new()))?;
+    let graph = build(p, f);
+    let is_it = |l: &Local| l.is_param && l.name.as_deref() == Some(name);
+    let local = graph.locals.iter().position(is_it)?;
+    let needs_more = |node: &Node| match &node.act {
+        Act::Move(p) | Act::Write(p) | Act::Change(p) | Act::Borrow { place: p, mutable: true, .. } => p.local == local,
+        _ => false,
+    };
+    (!graph.bodies.iter().any(|b| b.nodes.iter().any(needs_more))).then(|| name.to_string())
+}
+fn is_data(p: &Program, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
+    match ty {
+        Ty::Str => true,
+        Ty::Vector(t) | Ty::Option(t) => is_data(p, t, seen),
+        Ty::Map(a, b) | Ty::Result(a, b) => is_data(p, a, seen) && is_data(p, b, seen),
+        Ty::Tuple(ts) => ts.iter().all(|t| is_data(p, t, seen)),
+        Ty::Named(..) if !seen.contains(ty) => {
+            seen.push(ty.clone());
+            let fields = |def: &TypeDef| match &def.kind {
+                TypeKind::Struct(fields) => fields.iter().map(|f| f.ty.clone()).collect::<Vec<_>>(),
+                TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).map(|f| f.ty.clone()).collect(),
+            };
+            let def = p.types.get(ty).filter(|t| t.drop.is_none() && !is_rust(ty));
+            def.is_some_and(|def| fields(def).iter().all(|t| is_data(p, t, seen)))
+        }
+        ty => matches!(ty, Ty::Named(..) | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Unit | Ty::Error),
+    }
+}
+
 /// See `Builder::can_copy`.
 fn copies(p: &Program, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
     match ty {
@@ -731,7 +773,7 @@ impl Builder<'_> {
             part: None,
             copy: None,
             can_copy: true,
-            named: None,
+            moved_to: None,
             act,
             span,
             next,
@@ -1957,6 +1999,15 @@ impl Builder<'_> {
         self.scope(false, |b| {
             let first = b.nodes.len();
             let values = b.arguments(name, xs);
+
+            for (i, x) in xs.iter().enumerate().filter(|_| f.is_some_and(|f| f.written.is_some())) {
+                if matches!(x.kind, Kind::Move(_)) {
+                    let is_it = |n: &&mut Node| matches!(n.act, Act::Move(_)) && n.span == x.span;
+                    let moved = b.nodes[first..].iter_mut().filter(is_it);
+                    moved.for_each(|n| n.moved_to = Some(To::Call(name.into(), i)));
+                }
+            }
+
             b.use_all(&values, &e.span);
             b.give_functions(name, xs, &values, &e.span);
 
@@ -2517,7 +2568,7 @@ impl Builder<'_> {
             let (is_for_later, part, copy) = (node.is_for_later, node.part.clone(), node.copy.clone());
             self.nodes.push(Node {
                 can_copy: true,
-                named: None,
+                moved_to: None,
                 clone_until: None,
                 is_inside: true,
                 is_call,
@@ -2750,7 +2801,7 @@ impl Builder<'_> {
                         let local = self.names[name];
                         self.locals[local].copy = self.copy_of(value, start);
                         let is_it = |n: &&mut Node| matches!(n.act, Act::Move(_)) && n.span == value.span;
-                        self.nodes[first..].iter_mut().filter(is_it).for_each(|n| n.named = Some(local));
+                        self.nodes[first..].iter_mut().filter(is_it).for_each(|n| n.moved_to = Some(To::Name(local)));
                     }
                 }
 

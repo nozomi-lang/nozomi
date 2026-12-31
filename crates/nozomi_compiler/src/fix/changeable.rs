@@ -3,6 +3,7 @@
 use super::{Applies, Edit, Fix};
 use crate::ast::Span;
 use crate::check::CheckError;
+use crate::link::Sources;
 use nozomi_syntax::lexer::{lex, Token, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,6 +25,71 @@ pub enum Held {
     Borrow,
     /// The value was a `&` already, before it got this name.
     StoredBorrow,
+}
+
+/// The parameter of a function that takes a value.
+#[derive(Debug, Clone)]
+pub struct GivenTo {
+    pub function: String,
+    pub param: usize,
+    /// Where the function is, and the name of the parameter, if that is only read there.
+    pub reads: Option<(Span, String)>,
+}
+
+/// `let size (text: String) = text.len` doesn't need a text of its own, so nobody has to copy one.
+pub fn write_readers(errors: &mut [CheckError], sources: &Sources) {
+    for error in errors {
+        let Some((of, param)) = error.given_to.take().and_then(|g| g.reads) else { continue };
+
+        if sources.locate(&of).0 != sources.locate(&error.span).0 {
+            continue;
+        }
+
+        let Some((function, fix)) = reads(sources.whole(), of, &param) else { continue };
+        let there = if param == "self" { "take `&self`" } else { "take a `&`" };
+
+        error.help = Some(match (error.code, &param[..]) {
+            ("borrow-outlives-value", "self") => {
+                format!("let `{function}` {there}, or give back a copy, made with `.clone`")
+            }
+            ("borrow-outlives-value", _) => {
+                format!("`{function}` owns `{param}` until it ends: let it {there}, or give back a copy, made with `.clone`")
+            }
+            (_, "self") => {
+                format!("`{function}` only reads its value: let it {there}, or copy the value here with `.clone`")
+            }
+            _ => format!("`{function}` only reads `{param}`: let it {there}, or copy the value here with `.clone`"),
+        });
+        error.fix = Some(fix);
+    }
+}
+
+/// The name of a function, and what lets it borrow this parameter.
+fn reads(text: &str, of: Span, param: &str) -> Option<(String, Fix)> {
+    // What an `impl` of a trait takes is written in the trait.
+    let is_top = |l: &&str| !l.is_empty() && !l.starts_with([' ', '/', '#']);
+    let line = text.get(..of.start)?.rfind('\n').map_or(0, |i| i + 1);
+    let around = text[..line].lines().rev().find(is_top).filter(|_| text[line..].starts_with(' '));
+
+    if around.is_some_and(|l| l.starts_with("trait") || l.starts_with("impl") && l.contains(" for ")) {
+        return None;
+    }
+
+    let tokens = lex(text.get(line..of.end)?).tokens;
+    let mut name = Name { text, start: line, tokens, at: 0, held: Held::Itself };
+    let first = (0..name.tokens.len()).find(|&i| name.word(i) == "let")?;
+    let function = name.word((first..).find(|&i| !matches!(name.word(i), "let" | "async" | "unsafe"))?);
+    let end = (first..name.tokens.len()).find(|&i| name.word(i) == "=")?;
+    name.at = (first + 2..end).find(|&i| name.word(i) == param)?;
+
+    let fix = if param == "self" {
+        insert(name.starts(name.at), "&")
+    } else if name.word(name.at + 1) == ":" && name.word(name.at - 1) != "mut" {
+        name.lent(name.at + 2, "&")
+    } else {
+        return None;
+    };
+    Some((function.to_string(), fix))
 }
 
 pub fn write(errors: &mut [CheckError], text: &str) {
@@ -121,7 +187,7 @@ impl<'a> Name<'a> {
             "nothing uses `{name}` after this. Write `&mut` before its type to change what the caller has, \
              or `mut {name}` to change only a copy"
         );
-        Some((help, Some(self.lent(ty))))
+        Some((help, Some(self.lent(ty, "&mut "))))
     }
 
     /// `let grow x =`, where only the calls or a trait say what `x` is.
@@ -219,7 +285,7 @@ impl<'a> Name<'a> {
     }
 
     /// `&mut u32`, and `&mut (u32?)`
-    fn lent(&self, ty: usize) -> Fix {
+    fn lent(&self, ty: usize, sign: &str) -> Fix {
         let mut depth = 0;
         let ends = |i: &usize| {
             depth += matches!(self.word(*i), "(" | "[" | "{" | "<") as i32;
@@ -227,7 +293,7 @@ impl<'a> Name<'a> {
             depth < 0 || depth == 0 && self.word(*i) == "="
         };
         let end = (ty..self.tokens.len()).find(ends).unwrap_or(self.tokens.len());
-        let mut fix = insert(self.starts(ty), "&mut ");
+        let mut fix = insert(self.starts(ty), sign);
 
         if (ty..end).any(|i| matches!(self.word(i), "?" | "->")) {
             let last = self.start + self.tokens[end - 1].range.end;

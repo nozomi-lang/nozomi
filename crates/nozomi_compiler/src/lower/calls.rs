@@ -689,6 +689,15 @@ impl<'a> Lowerer<'a> {
         self.error("type-mismatch", span, message).help = Some(help);
     }
 
+    /// The errors about an argument say which parameter it is for.
+    fn note_given(&mut self, before: usize, end: usize, function: &str, param: usize) {
+        if let [e] = &mut self.errors[before..] {
+            if e.code == "move-out-of-borrow" && e.span.end == end && e.given_to.is_none() {
+                e.given_to = Some(GivenTo { function: function.into(), param, reads: None });
+            }
+        }
+    }
+
     /// Call a function written in Nozomi.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn call_fn(
@@ -807,12 +816,19 @@ impl<'a> Lowerer<'a> {
             let t = tys.next().unwrap();
             out.push(match t {
                 Ty::RefMut(_) => self.borrow_mut(r),
-                t => self.own_as(r, &t),
+                t => {
+                    let errors = self.errors.len();
+                    let end = r.span.end;
+                    let x = self.own_as(r, &t);
+                    self.note_given(errors, end, &name, 0);
+                    x
+                }
             });
         }
 
         for (i, (g, p)) in given.iter().zip(&def.params).enumerate() {
             let t = tys.next().unwrap();
+            let errors = self.errors.len();
 
             if let (Some(a), false) = (g, can_hold(i)) {
                 if matches!(t, Ty::Ref(_)) || self.is_copy(&t) {
@@ -880,6 +896,14 @@ impl<'a> Lowerer<'a> {
                     x
                 }
             });
+
+            // Without a `&` that is written here, the value is right.
+            let has_sign = |a: &Arg| matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { .. }));
+
+            if let Some(a) = g.as_ref().filter(|a| !has_sign(a)) {
+                let end = if let Arg::Ast(e) = a { e.span.end } else { out[first + i].span.end };
+                self.note_given(errors, end, &name, first + i);
+            }
         }
 
         for c in &captures {

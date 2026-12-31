@@ -178,7 +178,16 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
     errors.sort_by_key(|e| (e.span.start, e.span.end));
     // A generic function is here once for each type.
     errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
+    find_readers(p, &mut errors);
     errors
+}
+
+/// Which values go to parameters that a borrow would be enough for?
+pub fn find_readers(p: &Program, errors: &mut [CheckError]) {
+    for given in errors.iter_mut().filter_map(|e| e.given_to.as_mut()) {
+        let Some(f) = p.fns.get(&given.function) else { continue };
+        given.reads = graph::only_reads(p, f, given.param).map(|name| (f.span.clone(), name));
+    }
 }
 
 fn errors_in(p: &mut Program, i: usize, library: &[Span]) -> Vec<CheckError> {

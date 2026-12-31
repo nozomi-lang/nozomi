@@ -183,6 +183,8 @@ pub struct CheckError {
     pub of_type: Option<String>,
     /// The name that this changes. Only the text says what is written where it gets its value.
     pub changes: Option<crate::fix::Changed>,
+    /// The parameter that takes the value that is wrong here.
+    pub given_to: Option<crate::fix::GivenTo>,
 }
 
 impl CheckError {
@@ -199,6 +201,7 @@ impl CheckError {
             wraps: None,
             of_type: None,
             changes: None,
+            given_to: None,
         }
     }
 

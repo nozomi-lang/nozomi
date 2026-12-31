@@ -51,10 +51,10 @@ error[use-after-move]: `name` was moved, so it can't be used here
 6 |   print name
   |         ^^^^
   |
-  = help: copy it with `.clone` where it is moved, or borrow it instead
+  = help: `send` only reads `name`: let it take a `&`, or copy the value here with `.clone`
   |
-5 -   if name.len > 3 then send name
-5 +   if name.len > 3 then send name.clone
+1 - let send (name: String) = print "sent #{name}"
+1 + let send (name: &String) = print "sent #{name}"
   |
 ```
 

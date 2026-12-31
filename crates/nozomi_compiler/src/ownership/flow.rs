@@ -2,12 +2,12 @@
 
 use super::graph::{
     short_capture, Act, Body, Capture, From, Given, Graph, How, LentTo, Local, Node, Origin, PartKind, Place, Step,
-    TextPart, Uses,
+    TextPart, To, Uses,
 };
 use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Closures, Kept, Lending, Ty};
-use crate::fix::{Applies, Fix};
+use crate::fix::{Applies, Fix, GivenTo};
 use crate::lower::no_borrow_to_return;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -1851,6 +1851,13 @@ impl<'a> Flow<'a> {
                     fix,
                     ..CheckError::new("use-after-move", &self.nodes[i].span, message)
                 };
+                let given_to = match &self.nodes[m].moved_to {
+                    Some(To::Call(function, param)) => {
+                        Some(GivenTo { function: function.clone(), param: *param, reads: None })
+                    }
+                    _ => None,
+                };
+                let e = CheckError { given_to, ..e };
                 self.errors.push(e);
                 return;
             }
@@ -1873,7 +1880,9 @@ impl<'a> Flow<'a> {
             return (help, None);
         }
 
-        if node.named.is_some_and(|name| self.is_only_read(name, step) && self.is_only_read(place.local, step)) {
+        let named = if let Some(To::Name(local)) = node.moved_to { Some(local) } else { None };
+
+        if named.is_some_and(|name| self.is_only_read(name, step) && self.is_only_read(place.local, step)) {
             let fix = Fix::insert(Applies::Maybe, node.span.start, "&");
             return ("borrow it with `&` where it is moved, or copy it there with `.clone`".into(), fix);
         }
@@ -1971,6 +1980,7 @@ impl<'a> Flow<'a> {
                         ..self.too_short(b, place, &self.nodes[i].span)
                     },
                 };
+                let e = if e.help.is_none() { self.given_back(e, place) } else { e };
                 self.errors.push(e);
             }
         }
@@ -2361,7 +2371,9 @@ impl<'a> Flow<'a> {
             (e.help, e.fix) = (Some(help), None);
         }
 
-        if e.help.is_none() {
+        if e.help.is_none() && self.is_result(i) {
+            e = self.given_back(e, place);
+        } else if e.help.is_none() {
             if let Some((help, note)) = self.lasting_longer(i, borrow, place, state) {
                 e.help = Some(help);
                 e.notes.extend(note);
@@ -2369,6 +2381,22 @@ impl<'a> Flow<'a> {
         }
 
         self.errors.push(e);
+    }
+    /// The function gives a borrow of what is gone when it ends.
+    fn given_back(&self, e: CheckError, place: &Place) -> CheckError {
+        let name = self.name(&Place { local: place.local, path: vec![] });
+        let help = match self.graph.gives_future {
+            true => "the function gives back work that still needs {name}: `await` it here, in an `async` function",
+            false => {
+                "the function gives back a borrow of it: give a copy, made with `.clone`, or take {name} as a \
+                      `&` parameter"
+            }
+        };
+        let local = &self.locals[place.local];
+        let param = local.name.clone().filter(|_| local.is_param && !self.is_closure);
+        let given_to =
+            param.map(|p| GivenTo { function: String::new(), param: 0, reads: Some((self.graph.span.clone(), p)) });
+        CheckError { help: Some(help.replace("{name}", &name)), given_to, ..e }
     }
     /// What still has this borrow when the variable is gone, and what can be done about that.
     fn lasting_longer(
@@ -2379,17 +2407,6 @@ impl<'a> Flow<'a> {
         state: &State,
     ) -> Option<(String, Option<(Span, String)>)> {
         let name = self.name(&Place { local: place.local, path: vec![] });
-
-        if self.is_result(end) {
-            let help = match self.graph.gives_future {
-                true => "the function gives back work that still needs {name}: `await` it here, in an `async` function",
-                false => {
-                    "the function gives back a borrow of it: give a copy, made with `.clone`, or take {name} as a \
-                          `&` parameter"
-                }
-            };
-            return Some((help.replace("{name}", &name), None));
-        }
 
         let is_later = |l: &usize| self.used_after[end].contains(*l) || self.dropped_after[end].contains(*l);
         let is_other = |l: &usize| *l != place.local && self.locals[*l].name.is_some();
