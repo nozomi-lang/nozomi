@@ -102,16 +102,16 @@ let main () =
   let floats_2: Vector<f32> = [-0.0, 0.0, 1.0, nan_f32, 2.0, 3.4028235e38, 1e-30, nan_f32]
   let (x, y) = (f32x8.load floats 0, f32x8.load floats_2 0)
   print "#{x:?} #{x + y:?} #{x - y:?} #{x * y:?} #{x / y:?} #{-x:?} #{x.abs:?} #{x.sqrt:?}"
-  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less (x.abs):?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
+  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less x.abs:?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{x.min y:?} #{x.max y:?}"
   let nan_f64: f64 = 0.0 / 0.0
   let doubles: Vector<f64> = [0.0, -0.0, nan_f64, 1.0 / 0.0, -1.0 / 0.0, 1.7976931348623157e308, 1e-30, -2.5]
   let doubles_2: Vector<f64> = [-0.0, 0.0, 1.0, nan_f64, 2.0, 1.7976931348623157e308, 1e-30, nan_f64]
   let (x, y) = (f64x4.load doubles 0, f64x4.load doubles_2 0)
   print "#{x:?} #{x + y:?} #{x - y:?} #{x * y:?} #{x / y:?} #{-x:?} #{x.abs:?} #{x.sqrt:?}"
-  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less (x.abs):?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
+  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less x.abs:?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{x.min y:?} #{x.max y:?}"
   let (x, y) = (f64x4.load doubles 4, f64x4.load doubles_2 4)
   print "#{x:?} #{x + y:?} #{x - y:?} #{x * y:?} #{x / y:?} #{-x:?} #{x.abs:?} #{x.sqrt:?}"
-  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less (x.abs):?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
+  print "#{x.equal y:?} #{x.less y:?} #{x.greater y:?} #{x.max y |> .less x.abs:?} #{x.mul_add y x:?} #{x.largest} #{x.smallest}"
   print "#{(x.less y).choose x y:?} #{x.min y:?} #{x.max y:?}"

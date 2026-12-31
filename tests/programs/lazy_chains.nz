@@ -84,7 +84,7 @@ let main () =
   let sums = sums.scan 0u32 (fun sum t -> (sum + t, sum + t))
   print "#{sums.clone.max:?} #{sums.first:?}"
   let twice = orders.lazy.map (fun o -> [o.total, o.total]) |> .flatten
-  print "#{twice.clone.take 3 |> .sum} #{twice.reduce (fun a b -> a + b):?}"
+  print "#{twice.clone.take 3 |> .sum} #{twice.reduce (+):?}"
   let (tens, ones) = orders.lazy.map (fun o -> (o.total / 10, o.total % 10)) |> .unzip
   print "#{tens:?} #{ones:?}"
 

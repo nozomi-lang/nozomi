@@ -21,7 +21,7 @@ let main () =
   let mut counts: Map<String, u32> = Map.new
   counts["x"] = 1
   counts["y"] = 1
-  print "#{add (&mut counts) "x":?} #{add (&mut counts) "z":?} #{counts:?}"
+  print "#{add &mut counts "x":?} #{add &mut counts "z":?} #{counts:?}"
 
   let n = counts.get_mut "x" |> .unwrap
   n += 1
@@ -57,7 +57,7 @@ let main () =
     sorted[key] = 1
   let n = sorted.get_mut 60 |> .unwrap
   n += 5
-  print "#{add_sorted (&mut sorted) 60:?} #{add_sorted (&mut sorted) 100:?} #{sorted.len}"
+  print "#{add_sorted &mut sorted 60:?} #{add_sorted &mut sorted 100:?} #{sorted.len}"
 
   let (a, b) = ("a", "b")
   let mut refs: Map<u8, &String> = Map.new

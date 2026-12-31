@@ -41,11 +41,11 @@ let main () =
   let mut n = 0
   book.pages[next &mut n "index"].size = u32.truncate_from (next &mut n "value")
   n = 0
-  book.pages[next &mut n "index"].title = "#{next (&mut n) "value"}"
+  book.pages[next &mut n "index"].title = "#{next &mut n "value"}"
   n = 0
   book.pages[next &mut n "index"].counts.push (u32.truncate_from (next &mut n "value"))
   print "#{book.pages[0].size} #{book.pages[0].title} #{book.pages[0].counts:?}"
   n = 0
-  book.first.lines[next &mut n "from"..][next &mut n "index"] = "#{next (&mut n) "value"}"
+  book.first.lines[next &mut n "from"..][next &mut n "index"] = "#{next &mut n "value"}"
   book.first.counts[1..][0] += book.first.counts[1..][1]
   print "#{book.first.lines:?} #{book.first.counts:?}"

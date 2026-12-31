@@ -51,7 +51,7 @@ let variables () =
   let mut n: u32 = 1
   print (add &mut n (n + n))
   let r = &mut n |> add (n + 1)
-  print "#{r} #{n + grow (&mut n)} #{n}"
+  print "#{r} #{n + grow &mut n} #{n}"
   n += grow &mut n
   print n
 

@@ -39,7 +39,7 @@ let main () =
   for i in 0..text.len
     if text.bytes[i] == 44 then print "a comma at #{i}"
 
-  print "#{bytes.map (_ + 1) |> .filter (_ > 100) |> .count} #{bytes.max:?} #{text.bytes.fold 0 (fun a b -> a ^ b)}"
+  print "#{bytes.map (_ + 1) |> .filter (_ > 100) |> .count} #{bytes.max:?} #{text.bytes.fold 0 (^)}"
   print "#{bytes.zip text.bytes |> .all (fun (a, b) -> a == b)} #{bytes.skip 5 |> .take 2 |> .collect:?}"
 
   let list: Vector<u8> = [104, 105]

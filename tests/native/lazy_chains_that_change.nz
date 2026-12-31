@@ -13,7 +13,7 @@ let mapped (orders: &Vector<Order>) (f: &Order -> u32) = orders.lazy.map f
 let main () =
   let orders = [Order { name: "tea", total: 5 }, Order { name: "cake", total: 12 }]
   let mut n = 0u32
-  print "#{(counted orders (&mut n)).collect:?}"
+  print "#{(counted orders &mut n).collect:?}"
   print n
   let mut m = 0u32
   let add = fun (o: &Order) ->

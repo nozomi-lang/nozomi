@@ -13,6 +13,7 @@ mod assert_parens;
 mod calls;
 mod calls_with_parens;
 mod edits;
+mod holes;
 mod lines;
 mod old_spellings;
 mod spacing;
@@ -30,6 +31,7 @@ use assert_parens::assert_parens;
 use calls::*;
 use calls_with_parens::call_parens;
 use edits::*;
+use holes::holes;
 use lines::*;
 use old_spellings::*;
 use spacing::*;
@@ -56,7 +58,7 @@ pub use wrapping::wrapping_operator;
 /// unless comments stand below each other, no spaces at the end of a line,
 /// statement-`if` line breaking (one line when it fits in 80
 /// columns, two otherwise) and blank lines (a run of empty
-/// lines collapses to one). Everything else — continuation-line breaks and
+/// lines collapses to one). The code in a `#{…}` has the same form. Everything else — continuation-line breaks and
 /// other spacing inside a line — is left as the author wrote it.
 pub fn format(source: &str) -> String {
     format_report(source).0
@@ -105,6 +107,7 @@ const PASSES: &[(&str, fn(&str) -> String)] = &[
     ("word_spacing", word_spacing),
     ("comment_spacing", comment_spacing),
     ("statement_if_lines", statement_if_lines),
+    ("holes", holes),
     ("blank_lines", blank_lines),
     ("indentation", indentation),
 ];

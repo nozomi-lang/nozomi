@@ -303,7 +303,8 @@ fn no_space_at_the_end_of_a_line() {
     assert_eq!(format("#[test]   let   f () = 1\n"), "#[test] let f () = 1\n");
 
     // What a text, a comment or an attribute holds is as it was.
-    let kept = "/* a   b */\n#[cmd(name  =  \"x\")]\nstruct A\n  /// one   two\n  b: u32\n\nlet f () = \"a   #{b  +  1}   c\"\n";
+    let kept =
+        "/* a   b */\n#[cmd(name  =  \"x\")]\nstruct A\n  /// one   two\n  b: u32\n\nlet f () = \"a   #{b + 1}   c\"\n";
     assert_eq!(format(kept), kept);
 }
 
@@ -2067,6 +2068,34 @@ fn an_optional_function_has_parentheses() {
 fn new_literals_and_labels_in_holes_stay() {
     let source = "let a = [1e-5, 1e+5, 1_000e3]\nlet b = [0o17]\nlet c = ['\\u{41}', '\\u{10FFFF}']\nlet d = \"#{f ~a:b:>5} #{f ~a:x}\"\n";
     assert_eq!(format(source), source);
+}
+
+/// The code in a text has the same form as elsewhere.
+#[test]
+fn the_code_in_a_text_has_one_form() {
+    let text = |code: &str| format!("let a = \"é #{{{code}}} b\"\n");
+
+    for (old, new) in [
+        ("total(items)", "total items"),
+        ("f(1,2):>5", "f 1 2:>5"),
+        (" a+b ", "a + b"),
+        ("f (&mut n)", "f &mut n"),
+        ("xs.map(fun x->x+1):?", "xs.map (fun x -> x + 1):?"),
+        ("f \"#{g(1)}\"", "f \"#{g 1}\""),
+        ("f ~a:b:>5", "f ~a:b:>5"),
+        ("{ p with x: 1 }.x", "{ p with x: 1 }.x"),
+        ("a +", "a +"),
+    ] {
+        assert_eq!(format(&text(old)), text(new));
+        assert_eq!(format(&text(new)), text(new));
+    }
+
+    assert_becomes(&[
+        ("let a = \"\n  #{f(1)}\n    and \\#{f(1)}\n\"\n", "let a = \"\n  #{f 1}\n    and \\#{f(1)}\n\"\n"),
+        ("let a = sql\"id = #{f(1)}\"\n", "let a = sql\"id = #{f 1}\"\n"),
+        ("let a = r\"#{f(1)}\"\n", "let a = r\"#{f(1)}\"\n"),
+        ("#[doc = \"#{f(1)}\"]\nstruct A\n  x: i64\n", "#[doc = \"#{f(1)}\"]\nstruct A\n  x: i64\n"),
+    ]);
 }
 
 /// A `{` touches the parenthesis around its pattern, and what touches a `}`

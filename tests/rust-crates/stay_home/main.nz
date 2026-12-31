@@ -27,7 +27,7 @@ let lists () =
   changed.extend [7, 7]
   changed.dedup
   print "#{changed:?} #{changed.iter.map (fun n -> *n * 2):?}"
-  print "#{(0u32..5).map fun n -> n * n:?} #{(0u32..5).all fun n -> n < 5} #{(1u32..4).fold 1 fun a b -> a * b}"
+  print "#{(0u32..5).map fun n -> n * n:?} #{(0u32..5).all fun n -> n < 5} #{(1u32..4).fold 1 (*)}"
 
 let texts () =
   let text = "one two\nthree"

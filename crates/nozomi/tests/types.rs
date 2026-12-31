@@ -149,7 +149,7 @@ let main () =
     std::fs::write(&file, program).unwrap();
     let written = types(&file);
     let calls = r##"  add &mut *board "Kit"
-  print "#{count (&*(*around)) 1} #{count (&*board) 2} #{count (&*(Arc.new (Board { names: [] }))) 3}"
+  print "#{count &*(*around) 1} #{count &*board 2} #{count &*(Arc.new (Board { names: [] })) 3}"
   print "#{(&*(Arc.new (Board { names: [] }))) |> size}"
 "##;
     assert!(written.ends_with(calls), "{written}");

@@ -85,7 +85,7 @@ let main () =
   set_all &mut tree b
   show tree
   let mut some = [&a, &long, &a]
-  print "#{find (&mut some) b} #{some:?}"
+  print "#{find &mut some b} #{some:?}"
 
   // A name for a borrow is only a name.
   let mut x = &mut xs[0]

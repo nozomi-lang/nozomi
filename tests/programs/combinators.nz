@@ -43,10 +43,10 @@ let main () =
   print "#{same:?} #{seen:?}"
 
   // reduce: fold with the first item as the start, and None if there are none.
-  print "#{xs.reduce (fun a b -> a + b):?}"
+  print "#{xs.reduce (+):?}"
   print "#{xs.reduce (fun a b -> if a > b then a else b):?}"
-  print "#{kept.reduce (fun a b -> a + b):?}"
-  print "#{[7i32].reduce (fun a b -> a + b):?}"
+  print "#{kept.reduce (+):?}"
+  print "#{[7i32].reduce (+):?}"
 
   // unzip: pairs into two Vectors.
   let pairs = [(1i32, "a".clone), (2, "bb".clone)]
@@ -109,7 +109,7 @@ let main () =
   print "#{remaining:?} #{watched:?}"
 
   // A function that ends in a step gives its own items away.
-  print "#{noted_words [ "f".clone, "g".clone ]:?}"
+  print "#{noted_words ["f".clone, "g".clone]:?}"
 
   // A loop over such a chain can stop, and return.
   print "#{first_over 5 xs more:?} #{first_over 100 xs []:?}"

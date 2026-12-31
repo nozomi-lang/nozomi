@@ -57,7 +57,7 @@ let main () =
   let mut n: u32? = Some 3
   print "#{take_from &mut n:?} #{n:?} #{n.take:?}"
   let mut seats = [Some "ann", None, Some "cy"]
-  print "#{seats[0].take:?} #{take_from (&mut seats[2]):?} #{seats:?}"
+  print "#{seats[0].take:?} #{take_from &mut seats[2]:?} #{seats:?}"
   let mut pair = (Some [1.5], 2.5)
   print "#{pair.0.take:?} #{pair:?}"
   let mut more = [Some "x", Some "y"]

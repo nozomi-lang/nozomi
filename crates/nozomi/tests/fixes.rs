@@ -2478,7 +2478,27 @@ fn fix_makes_a_program_of_another_language_run() {
         let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
         let comma = if name == "rust" { "," } else { "" };
         assert_eq!(out, format!("2 items cost 8\nmany (8){comma} tea\n"), "{name}: {err}");
+
+        // What came out of the braces is indented as `nozomi fmt` does it.
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (before, after) = text.split_once(" = [\n").unwrap();
+        let line = before.lines().last().unwrap();
+        let indent = &line[..line.len() - line.trim_start().len()];
+        let items: Vec<&str> = after.lines().take(3).collect();
+        let is_item = |line: &&str| line.starts_with(&format!("{indent}  Item {{ "));
+        assert!(items[..2].iter().all(is_item) && items[2] == format!("{indent}]"), "{text}");
     }
+}
+
+/// What a call of another language becomes, it becomes in a text too.
+#[test]
+fn a_call_in_a_text_becomes_one_of_ours() {
+    let program = "let twice (n: i64) : i64 = n * 2\n\nlet main () =\n  println!(\"{} or {}\", twice(4), twice(1));\n";
+    let path = file("call-in-text", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.ends_with("  print \"#{twice 4} or #{twice 1}\"\n"), "{text}");
 }
 
 /// Fixes `text`, and gives what it prints then.

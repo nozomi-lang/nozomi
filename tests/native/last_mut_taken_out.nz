@@ -15,7 +15,7 @@ let add (numbers: &mut Vector<u32>) : u32? =
 
 let main () =
   let mut numbers = [1, 2, 3u32]
-  print "#{add (&mut numbers):?} #{add (&mut Vector.new):?}"
+  print "#{add &mut numbers:?} #{add &mut Vector.new:?}"
 
   let n = numbers.last_mut |> .unwrap
   n += 1

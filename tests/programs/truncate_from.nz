@@ -7,7 +7,7 @@ let main () =
   let n: i64 = -1
   print "#{u8.truncate_from n} #{u128.truncate_from n} #{i16.truncate_from n}"
   let big: u32 = 70000
-  print "#{u16.truncate_from big} #{i8.truncate_from big} #{u8.truncate_from (u128.MAX)}"
+  print "#{u16.truncate_from big} #{i8.truncate_from big} #{u8.truncate_from u128.MAX}"
   let parts: Vector<u8> = [1.5, 2.5].map u8.truncate_from
   print "#{parts.len} #{parts[1]}"
   print "#{u32.from 'a'} #{u8.from true} #{f64.from big}"

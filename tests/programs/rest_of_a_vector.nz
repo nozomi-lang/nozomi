@@ -52,7 +52,7 @@ let describe (words: &Vector<&String>) : String =
 let main () =
   let numbers = [1i64, 2, 3, 4]
   print "#{sum numbers} #{sum numbers[1..]} #{sum []}"
-  print "#{is_same_backwards ("level".chars.collect)} #{is_same_backwards ("levers".chars.collect)}"
+  print "#{is_same_backwards "level".chars.collect} #{is_same_backwards "levers".chars.collect}"
 
   let names = ["ann", "bob", "cid"]
   print "#{last_of names:?} #{without_last names:?} #{without_last (without_last names):?}"

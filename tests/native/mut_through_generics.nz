@@ -105,6 +105,6 @@ let main () =
   print "in other functions: #{n}"
 
   let mut word = "a".clone
-  print "only read: #{look (&mut n) (fun n -> n + 1)} #{count_keys &mut n} #{count_keys &mut word}"
+  print "only read: #{look &mut n (fun n -> n + 1)} #{count_keys &mut n} #{count_keys &mut word}"
   of_param &mut n
   print "a parameter: #{n}, and its name: #{of_name &mut n} #{n}"

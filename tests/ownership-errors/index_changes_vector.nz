@@ -34,6 +34,6 @@ let main () =
   let mut rows: Vector<Vector<u32>> = [[1, 2], [3]]
   print rows[0][grow &mut rows[0]]
   rows[grow &mut rows[1]][0] = 5
-  print "#{xs[grow (&mut xs)..2]:?}"
+  print "#{xs[grow &mut xs..2]:?}"
   print (Table { rows, at: 0 }).current
   print xs[eat xs]

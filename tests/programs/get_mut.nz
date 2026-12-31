@@ -40,7 +40,7 @@ let of_structs () =
     | None -> print "nobody"
   if let Some p = players.get_mut "nobody" then p.score = 99
   print "#{players.get_mut "nobody" |> .is_none} #{players.len}"
-  print "#{reward (&mut players) "eve":?} #{reward (&mut players) "zoe":?}"
+  print "#{reward &mut players "eve":?} #{reward &mut players "zoe":?}"
   if let Some p = find &mut players "eve" then p.tags.push "found"
   if let Some p = players.get_mut "bob" then p = Player { score: 5, tags: replace &mut p.tags [] }
   if let Some ({ score, tags }) = players.get_mut "ada" then

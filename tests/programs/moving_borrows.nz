@@ -43,7 +43,7 @@ let main () =
   rename_last &mut list "z"
   print (last list)
   if let Some name = find &mut list "b" then name.push '!'
-  print "#{(find (&mut list) "z").is_some} #{(find (&mut list) "c").is_some}"
+  print "#{(find &mut list "z").is_some} #{(find &mut list "c").is_some}"
   print (longest ["a", "ccc", "bb"])
   let mut walk = Walk { node: &list }
   walk.node = &walk.node.next[0]

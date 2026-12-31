@@ -4,12 +4,12 @@ let main () =
   let text = "aaabcc".chars.collect
   for run in text.chunk_by (==)
     print "#{run[0]} x #{run.len}"
-  print "#{text.chunk_by (fun a b -> a == b):?}"
+  print "#{text.chunk_by (==):?}"
 
   let none: Vector<u32> = []
   let one = [7u32]
-  print "#{none.chunk_by (fun a b -> a == b):?} #{one.chunk_by (fun a b -> a == b):?}"
-  print "#{[1u32, 1, 1].chunk_by (fun a b -> a == b):?} #{[1u32, 2, 3].chunk_by (fun a b -> a == b):?}"
+  print "#{none.chunk_by (==):?} #{one.chunk_by (==):?}"
+  print "#{[1u32, 1, 1].chunk_by (==):?} #{[1u32, 2, 3].chunk_by (==):?}"
 
   let words = ["aa", "ab", "ba", "bb", "ca"]
   print "#{words.chunk_by (fun a b -> a.chars.get 0 == b.chars.get 0) |> .map .len:?}"

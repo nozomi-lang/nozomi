@@ -51,11 +51,11 @@ let main () =
   let mut names = ["a", "b", "c"]
   let old = replace &mut names[1] "x"
   print "#{old} #{names:?}"
-  print "#{swap_in (&mut names[0]) "y"} #{swap_in (&mut n) 3} #{names:?} #{n}"
+  print "#{swap_in &mut names[0] "y"} #{swap_in &mut n 3} #{names:?} #{n}"
   let whole = swap_in &mut names ["new"]
   print "#{whole:?} #{names:?}"
   let mut pair = ("left", [1.5])
-  print "#{replace &mut pair.0 "right"} #{swap_in (&mut pair.1) [2.5]:?} #{pair:?}"
+  print "#{replace &mut pair.0 "right"} #{swap_in &mut pair.1 [2.5]:?} #{pair:?}"
 
   for mut name in names
     print (replace &mut name "last")

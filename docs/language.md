@@ -687,7 +687,7 @@ let is_same_backwards (letters: &Vector<char>) : bool =
 
 let main () =
   let scores = [3, 4, 5]
-  print "#{sum scores} #{is_same_backwards ("level".chars.collect)}"
+  print "#{sum scores} #{is_same_backwards "level".chars.collect}"
   let [..start, last] = scores else return ()
   print "#{start:?} #{last}"
 ```

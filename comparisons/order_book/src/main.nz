@@ -39,10 +39,10 @@ let main
     assert sum == expected
     print "trades: #{sum.count} #{sum.value:016x}"
     print "all: #{all}"
-    print "single: #{measured (&mut book) messages 1 expected}"
-    print "batch: #{measured (&mut book) messages batch expected}"
+    print "single: #{measured &mut book messages 1 expected}"
+    print "batch: #{measured &mut book messages batch expected}"
     let first = &messages[..messages.len.min 1_000_000]
-    print "average: #{averages (&mut book) first days}"
+    print "average: #{averages &mut book first days}"
     print "clock: #{clock first.len days}"
     Ok ()
 
