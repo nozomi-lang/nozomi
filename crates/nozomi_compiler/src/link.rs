@@ -410,6 +410,8 @@ pub struct Linked {
     pub only_built: Vec<Span>,
     /// To link it again with an edit.
     pub read: AlreadyRead,
+    /// The program uses crates, which weren't looked at.
+    left_out_crates: bool,
 }
 
 /// The type `nozomi build` uses for `Map`. `nozomi run` has its own.
@@ -563,12 +565,25 @@ fn link_with(
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: CratesFor,
-    mut read: AlreadyRead,
+    read: AlreadyRead,
 ) -> Linked {
+    // To build the crates for the first time can take minutes. Errors that need none come before.
+    let is_new = read.package.is_none() && Package::is_new(Path::new(path), &crates_for);
+    let mut read = (!is_new).then_some(read);
+
     // The first time, nothing is known about the crates. Each round finds out more, and the
     // last one knows all that it asks for.
     loop {
         let mut linked = link_once(path, source, core, with_examples, edited, &crates_for, read);
+
+        if linked.left_out_crates {
+            if !linked.errors.is_empty() {
+                return linked;
+            }
+
+            read = Some(AlreadyRead::default());
+            continue;
+        }
 
         if !linked.read.package.as_ref().is_some_and(Package::wants) {
             if linked.errors.is_empty() && !linked.file.shared_names.is_empty() {
@@ -580,8 +595,20 @@ fn link_with(
         }
 
         let package = linked.read.package.and_then(Package::read_wanted);
-        read = AlreadyRead::of(package);
+        read = Some(AlreadyRead::of(package));
     }
+}
+/// `regex` of `Rust.regex.Regex`
+fn crate_of(path: &str) -> &str {
+    path.split('.').nth(1).unwrap_or_default()
+}
+
+/// The errors that a look at the crates can't change: those from before the names were looked up,
+/// and those that no name of a crate can be the reason for.
+fn certain(errors: &[CheckError], loaded: usize) -> Vec<CheckError> {
+    let (before, after) = errors.split_at(loaded);
+    let after = after.iter().filter(|e| !matches!(e.code, "rust-crate" | "type-mismatch" | "duplicate-name"));
+    before.iter().chain(after).cloned().collect()
 }
 fn link_once(
     path: &str,
@@ -590,10 +617,12 @@ fn link_once(
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: &CratesFor,
-    read: AlreadyRead,
+    read: Option<AlreadyRead>,
 ) -> Linked {
     let (edited, crates_for) = (edited.to_vec(), crates_for.clone());
-    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, read, ..Linker::default() };
+    let (without_crates, read) = (read.is_none(), read.unwrap_or_default());
+    let program = path.to_string();
+    let mut l = Linker { program, with_examples, edited, crates_for, read, without_crates, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
     // What the rest of a library's own package sees of it, or a crate for Rust shows.
     let interface = l.interface(Path::new(path), &(0..0));
@@ -610,6 +639,7 @@ fn link_once(
     }
 
     l.load_mods(main);
+    let loaded = l.errors.len();
     // Resolving a name can bring in a library module, so the list grows.
     let mut i = 0;
 
@@ -622,6 +652,7 @@ fn link_once(
         }
     }
 
+    let certain = l.left_out_crates.then(|| certain(&l.errors, loaded));
     let mut items = Vec::new();
 
     for m in l.modules.iter_mut().skip(1) {
@@ -696,6 +727,7 @@ fn link_once(
     });
     let trait_methods = trait_methods.collect();
     let shared_names = shared_names::separate(&mut items, |span| !is_std(span), &trait_methods, &mut l.errors);
+    l.errors = certain.unwrap_or(l.errors);
     crate::fix::find_types(&mut l.errors, &l.sources);
     l.errors.sort_by_key(|e| e.span.start);
     let signatures = |(tr, about): (&String, &RustTrait)| {
@@ -770,6 +802,7 @@ fn link_once(
         module_scopes: l.module_scopes,
         only_built,
         read: imported.read,
+        left_out_crates: l.left_out_crates,
     }
 }
 
@@ -1051,6 +1084,12 @@ struct Linker {
     rust: Option<Importer>,
     /// About its crates, from the round before.
     read: AlreadyRead,
+    /// Only what needs no crate is looked at.
+    without_crates: bool,
+    /// And something would have needed one.
+    left_out_crates: bool,
+    /// What a module uses of them, or `*`.
+    left_out: HashSet<(usize, String)>,
     /// Those of `package.toml`, once something may need them.
     packages: Option<Packages>,
     has_package_error: bool,
@@ -2165,7 +2204,23 @@ impl Linker {
             return Some(t);
         }
 
+        if self.is_left_out(name) {
+            return None;
+        }
+
         self.from_stars(name, span).or_else(|| self.from_library(name, span))
+    }
+
+    /// Can it be from a crate that nothing is known of yet?
+    fn is_left_out(&self, name: &str) -> bool {
+        self.left_out_crates && [name, EVERYTHING].iter().any(|n| self.left_out.contains(&(self.at, n.to_string())))
+    }
+    fn leave_out(&mut self, path: &[String]) {
+        if let (true, [first, .., last]) = (self.left_out_crates, path) {
+            if first == "Rust" {
+                self.left_out.insert((self.at, last.clone()));
+            }
+        }
     }
 
     /// The library's names that need no `use`.
@@ -2256,7 +2311,8 @@ impl Linker {
                 is_there.then(|| self.step(*m, name, span)).flatten()
             }
             Place::Rust(module) => {
-                let is_there = self.importer()?.has(module, name);
+                let krate = module.path.first()?;
+                let is_there = self.importer(krate)?.has(module, name);
                 let names: Vec<&str> = module.path.iter().map(String::as_str).chain([name]).collect();
                 is_there.then(|| self.rust_path(&names, span)).flatten().map(|(t, _)| t)
             }
@@ -2296,7 +2352,7 @@ impl Linker {
 
             if !is_own || is_from_module {
                 self.suggest(names, span);
-                self.note_unknown_name(names);
+                self.note_unknown_name(names, span);
             }
 
             return None;
@@ -2388,7 +2444,7 @@ impl Linker {
                 continue;
             }
 
-            let Some(rust) = self.importer() else { return };
+            let Some(rust) = self.importer(path[1]) else { return };
 
             let mut own = HashSet::new();
 
@@ -2464,8 +2520,13 @@ impl Linker {
         self.modules[time].full("Duration")
     }
 
-    /// What reads the Rust crates, unless they can't be built.
-    fn importer(&mut self) -> Option<&mut Importer> {
+    /// What reads this Rust crate, unless they can't be built.
+    fn importer(&mut self, of: &str) -> Option<&mut Importer> {
+        if self.without_crates && of != "std" {
+            self.left_out_crates = true;
+            return None;
+        }
+
         if self.rust.is_none() {
             let others = self.packages(&(0..0)).others();
             // A crate can give a `Duration` to a program that names none.
@@ -2486,7 +2547,7 @@ impl Linker {
     /// The item of a Rust crate that `regex.Regex.new` starts with.
     fn rust_path(&mut self, names: &[&str], span: &Span) -> Option<(Target, usize)> {
         let is_impl = self.is_impl;
-        let rust = self.importer()?;
+        let rust = self.importer(names.first()?)?;
         rust.is_impl = is_impl;
         let found = rust.resolve(names, span);
 
@@ -2549,6 +2610,7 @@ impl Linker {
     fn rust_impl(&mut self, d: &mut ImplDef) {
         let last = crate::eval::type_last_name;
         let Some(tr) = d.trait_name.as_ref().and_then(last).filter(|tr| tr.starts_with("Rust.")) else { return };
+        let krate = crate_of(&tr).to_string();
         let fns = d.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
         let has_args = |t: &Type| matches!(t, Type::Path { args, .. } if !args.is_empty());
         let imp = Implemented {
@@ -2560,7 +2622,7 @@ impl Linker {
             span: d.span.clone(),
         };
 
-        if let Some(Err(problem)) = self.importer().map(|rust| rust.implement(imp)) {
+        if let Some(Err(problem)) = self.importer(&krate).map(|rust| rust.implement(imp)) {
             self.rust_error(&d.span, problem);
         }
     }
@@ -2568,6 +2630,11 @@ impl Linker {
     /// An unknown name that is a module somewhere, or a package: say how to reach it.
     fn suggest(&mut self, names: &[&str], span: &Span) {
         let name = names[0];
+
+        if self.is_left_out(name) {
+            return;
+        }
+
         // `use Crate.Order.*` leaves out what is private.
         let hidden = self.stars.iter().find_map(|s| match s.from {
             Place::Module(m) if self.inside(m, name).is_some() => Some(m),
@@ -2867,7 +2934,7 @@ impl Linker {
                 }
             }
             [first, names @ ..] if first == "Rust" => {
-                return match self.importer()?.module(names, span) {
+                return match self.importer(names.first()?)?.module(names, span) {
                     Ok(module) => Some(Place::Rust(module)),
                     Err(problem) => {
                         self.rust_error(span, problem);
@@ -2890,7 +2957,9 @@ impl Linker {
     }
 
     fn use_star(&mut self, path: &[String], span: &Span) {
-        let Some(from) = self.place(path, span) else { return };
+        let Some(from) = self.place(path, span) else {
+            return self.leave_out(&[path, &[EVERYTHING.to_string()]].concat());
+        };
 
         if let Place::Module(m) = from {
             let start = self.modules[m].range.start;
@@ -2910,7 +2979,7 @@ impl Linker {
             }
         }
 
-        let Some(target) = self.used(path, span) else { return };
+        let Some(target) = self.used(path, span) else { return self.leave_out(path) };
         let last = path.last().expect("a name");
         let interface = self.modules[self.at].interface.as_ref();
         let is_shown = self.is_root(self.at) && interface.is_some_and(|l| l.range.contains(&span.start));
@@ -3293,7 +3362,7 @@ impl Linker {
                 self.traits(std::slice::from_mut(name), span);
 
                 if name.starts_with("Rust.") {
-                    *t = match self.importer().map(|rust| rust.dyn_named(name)) {
+                    *t = match self.importer(crate_of(name)).map(|rust| rust.dyn_named(name)) {
                         Some(Ok(object)) => Type::Path { segments: vec![object], args: vec![] },
                         Some(Err(problem)) => {
                             self.rust_error(span, problem);

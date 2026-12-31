@@ -30,8 +30,9 @@ impl Linker {
     }
 
     /// Notes what a name in the code can stand for, if nothing outside the function has it. The
-    /// checker knows the names inside.
-    pub(super) fn note_unknown_name(&mut self, names: &[&str]) {
+    /// checker knows the names inside. It comes only after the crates are built, so before the first
+    /// time this is the error.
+    pub(super) fn note_unknown_name(&mut self, names: &[&str], span: &Span) {
         let name = names[0];
 
         if self.is_local(name) || self.near_names.contains_key(name) {
@@ -46,9 +47,30 @@ impl Linker {
             all.extend(self.modules_here());
         }
 
-        if let Some(near) = nearest(name, all.iter().map(String::as_str)).map(String::from) {
-            self.near_names.insert(name.to_string(), near);
+        let is_open = |l: &Self| l.modules[l.at].std() || name == "Self" || l.is_left_out(name);
+        let is_wrong = self.left_out_crates && !is_open(self) && !all.iter().any(|known| known == name);
+
+        if is_wrong {
+            let mut inside: Vec<String> = self.locals.iter().flatten().cloned().collect();
+            inside.sort();
+            all.splice(0..0, inside);
+            all.extend(self.left_out.iter().filter(|(m, _)| *m == self.at).map(|(_, name)| name.clone()));
         }
+
+        let Some(near) = nearest(name, all.iter().map(String::as_str)).map(String::from) else { return };
+
+        if is_wrong {
+            let at = span.start..span.start + name.len();
+            let before = self.errors.len();
+            let help = format!("did you mean `{near}`?");
+            self.error("unknown-name", &at, format!("`{name}` is not defined"), Some(help));
+
+            if let Some(e) = self.errors.get_mut(before) {
+                e.fix = Fix::replace(Applies::Maybe, at, near.clone());
+            }
+        }
+
+        self.near_names.insert(name.to_string(), near);
     }
 
     /// The name at `i` of a `use` line has none of the names that can be there. The `help` is for one

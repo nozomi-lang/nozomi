@@ -357,6 +357,34 @@ fn problem(tool: &Path, listed: &str, used: &str) -> [String; 2] {
     [line("error[rust-crate]: "), line("= help: ")]
 }
 
+/// The first build of the crates can take minutes, and this needs none of them.
+#[test]
+fn a_mistake_that_needs_no_crate_comes_before_they_are_built() {
+    let tool = team("before").join("tool");
+    let good = fs::read_to_string(tool.join("src/main.nz")).unwrap();
+    let wrong = [
+        (good.replace("Store.new", "Stoer.new"), "`Stoer` is not defined"),
+        (good.replace("store.total", "stoer.total"), "did you mean `store`?"),
+        (good.replace("let mut store", "let mut = store"), "error[syntax]"),
+        (good.replace("let main", "struct Site deriving Money\n  at: u32\n\nlet main"), "`Money` can't be derived"),
+    ];
+
+    for (text, message) in &wrong {
+        write(&tool, "src/main.nz", text);
+
+        for command in ["check", "run", "build"] {
+            let (worked, said) = nozomi(&tool, &[command]);
+            assert!(!worked && said.contains(message), "{command}:\n{text}\n{said}");
+            assert!(!said.contains("building the Rust crates"), "{command}:\n{said}");
+            assert!(!tool.join("target/nozomi/Cargo.toml").exists(), "{command} asked Cargo");
+        }
+    }
+
+    // A name that a crate may give says nothing yet.
+    write(&tool, "src/main.nz", &good.replace("my_store.Store", "my_store.*"));
+    assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
+}
+
 #[test]
 fn a_wrong_folder_is_an_error() {
     let team = team("wrong");

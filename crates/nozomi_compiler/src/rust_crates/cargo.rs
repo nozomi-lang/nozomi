@@ -32,6 +32,17 @@ pub enum CratesFor {
     Release { cpu: Option<String>, joined: bool },
 }
 
+impl CratesFor {
+    /// They take turns in one folder, so each has its own files: what was built, and what Cargo said.
+    fn files(&self) -> [&'static str; 2] {
+        match self {
+            CratesFor::Run => ["built.txt", "build.json"],
+            CratesFor::Release { joined: false, .. } => ["release.txt", "release.json"],
+            CratesFor::Release { joined: true, .. } => ["joined.txt", "joined.json"],
+        }
+    }
+}
+
 /// Cargo's name for the way that crates are compiled which are joined with a program.
 const JOINED: &str = "joined";
 
@@ -109,6 +120,13 @@ pub fn find_manifest(program: &Path) -> Option<PathBuf> {
 }
 
 impl Package {
+    /// Is this program in a package whose crates were never built for this?
+    pub fn is_new(program: &Path, crates_for: &CratesFor) -> bool {
+        let is_built =
+            |manifest: PathBuf| manifest.with_file_name("target/nozomi").join(crates_for.files()[0]).exists();
+        find_manifest(program).is_some_and(|manifest| !is_built(manifest))
+    }
+
     /// Build the crates that `manifest` lists, and those of the packages that the
     /// program uses: their folders, and what is in their `package.toml`.
     pub fn build(manifest: PathBuf, others: &[(PathBuf, String)], crates_for: &CratesFor) -> Result<Package, Problem> {
@@ -189,16 +207,12 @@ impl Package {
             let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
             format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
-        // They take turns, so each has its own files.
-        let (how, files) = match crates_for {
-            CratesFor::Run => (How::plain(), ["built.txt", "build.json"]),
-            CratesFor::Release { cpu, joined: false } => {
-                (How::for_release("release", &rust, cpu.as_deref())?, ["release.txt", "release.json"])
-            }
-            CratesFor::Release { cpu, joined: true } => {
-                (How::for_release(JOINED, &rust, cpu.as_deref())?, ["joined.txt", "joined.json"])
-            }
+        let how = match crates_for {
+            CratesFor::Run => How::plain(),
+            CratesFor::Release { cpu, joined: false } => How::for_release("release", &rust, cpu.as_deref())?,
+            CratesFor::Release { cpu, joined: true } => How::for_release(JOINED, &rust, cpu.as_deref())?,
         };
+        let files = crates_for.files();
         let built = package.dir.join(files[1]);
         let metadata = package.dir.join("metadata.json");
         let is = |name: &str, text: &str| std::fs::read_to_string(package.dir.join(name)).is_ok_and(|s| s == text);
