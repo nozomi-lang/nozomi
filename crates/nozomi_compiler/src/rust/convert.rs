@@ -1634,7 +1634,8 @@ impl Printer<'_> {
         let paths = paths.iter().map(|p| p.as_str());
         // What a crate for Rust shows looks as in Rust.
         let has_debug = || self.is_in_error(&t.ty) || self.shows_parts(t, derives);
-        let debug = (self.is_shown(&t.ty) && derives.lack("Debug") && has_debug()).then_some("Debug");
+        let debug = !is_lent && self.is_shown(&t.ty) && derives.lack("Debug") && has_debug();
+        let debug = debug.then_some("Debug");
         let own = if is_lent || self.is_shown(&t.ty) { vec![] } else { self.derived_by_twin(t, derives) };
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).chain(own).collect();
         let attributes = |s: &mut Self, member: &str| {
@@ -1791,7 +1792,8 @@ impl Printer<'_> {
         has_text && self.types.get(t).is_some_and(|def| !def.cloneable)
     }
     fn lent_path(&self, t: &Ty) -> String {
-        self.twin_path(t).replacen("::rust_", "::lent_", 1)
+        let Ty::Named(n, _) = t else { unreachable!("only a type with a name has a derive") };
+        format!("{}::lent_{}::{}", self.root, self.names[t], crate::link::short_name(n))
     }
     /// The type of a field of that type, and its value from a borrow `x` of the program's field.
     fn lent_part(&self, f: &Field, x: &str) -> (String, String) {

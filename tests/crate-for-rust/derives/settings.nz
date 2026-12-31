@@ -1,3 +1,5 @@
 use Rust.serde_json.from_str
 
 let read text = (from_str text).map_err fun e -> "#{e}"
+
+let load text = Ok (try from_str text)

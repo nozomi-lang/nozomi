@@ -9,3 +9,10 @@ struct Settings deriving Eq, Rust.serde.Serialize, Rust.serde.Deserialize
   next: Settings?
 
 val read : &String -> Result<Settings, String>
+
+enum LoadError deriving Rust.thiserror.Error
+  #[error("these aren't settings")]
+  | Json Rust.serde_json.Error from
+
+/// Like `read`, with an error of its own.
+val load : &String -> Result<Settings, LoadError>

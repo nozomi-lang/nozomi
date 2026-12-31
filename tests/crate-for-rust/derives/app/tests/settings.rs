@@ -12,3 +12,9 @@ fn json() {
     assert_eq!(serde_json::to_string(&bob).unwrap(), r#"{"userName":"bob","maxSize":3,"next":null}"#);
     assert_eq!(settings::read("{").unwrap_err(), "EOF while parsing an object at line 1 column 1");
 }
+
+#[test]
+fn an_error_that_cannot_be_copied() {
+    let error = settings::load("{").unwrap_err();
+    assert_eq!(error.to_string(), "these aren't settings");
+}

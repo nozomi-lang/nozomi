@@ -275,7 +275,8 @@ fn a_type_can_have_rust_derives() {
     // Only the crates that the code uses, and the version of the package.
     let manifest = files(&folder, "settings").remove(0);
     assert!(manifest.contains("version = \"1.2.3\"\n"), "{manifest}");
-    let crates = "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\n";
+    let crates =
+        "[dependencies]\nserde = { version = \"1\", features = [\"derive\"] }\nserde_json = \"1\"\nthiserror = \"2\"\n";
     assert!(manifest.ends_with(crates), "{manifest}");
     let (ok, said) = run("cargo", &folder.join("app"), &["test", "--quiet"]);
     assert!(ok, "{said}");
