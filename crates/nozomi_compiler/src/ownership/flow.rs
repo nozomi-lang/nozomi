@@ -2747,16 +2747,21 @@ impl<'a> Flow<'a> {
 
         let user = self.user(i, borrow, how, state).filter(|_| is_here && borrow != i);
         let copy = self.nodes[borrow].copy.as_ref().filter(|_| is_here && borrow != i);
+        let is_one = user.as_ref().is_some_and(|u| u.is_one);
         // To copy one item is less than to copy the list that it is in.
-        let is_one = user.as_ref().is_some_and(|u| u.copy.is_some() && u.is_one);
+        let is_less = is_one && user.as_ref().is_some_and(|u| u.copy.is_some());
+        let is_kept = user.as_ref().is_some_and(|u| u.is_kept);
 
-        if let Some(fix) = copy.filter(|_| !is_one) {
+        if let Some(fix) = copy.filter(|_| !is_less && !is_kept) {
             let written = fix.edits[0].new.trim_start_matches(" |> ");
             let mut notes = self.note(borrow, i, "its items are lent here");
             notes.extend(user.and_then(|u| u.note));
             self.errors.push(CheckError {
                 notes,
-                help: Some(format!("finish using the items first, or copy them with `{written}`")),
+                help: Some(match is_one {
+                    true => format!("finish using it first, or copy it with `{written}`"),
+                    false => format!("finish using the items first, or copy them with `{written}`"),
+                }),
                 fix: Some(fix.clone()),
                 ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
             });
@@ -2799,7 +2804,12 @@ impl<'a> Flow<'a> {
         let holders: BTreeSet<usize> = self.holders_of(borrow, state).filter(|l| is_used(l) || is_dropped(l)).collect();
         let named: BTreeSet<usize> = holders.iter().copied().filter(|&l| self.locals[l].name.is_some()).collect();
         let (node, is_mutable) = (&self.nodes[borrow], self.borrowed(borrow).1);
-        let is_lent = |l: usize| node.can_copy && !is_mutable && self.locals[l].copy.is_some();
+        let is_new = |l: &usize| self.nodes[borrow..].iter().any(|n| matches!(n.act, Act::Start(s) if s == *l));
+        let is_kept = !named.iter().all(is_new);
+        // With another one that has it too, only a copy of what both got is enough.
+        let is_first = |l: usize| named.len() < 2 || self.locals[l].first <= borrow;
+        let has_copy = |l: usize| self.locals[l].copy.is_some() && is_first(l);
+        let is_lent = |l: usize| node.can_copy && !is_mutable && !is_kept && has_copy(l);
 
         let has_tasks = |l: usize| matches!(self.locals[l].ty.strip(), Ty::Tasks(_));
 
@@ -2808,7 +2818,7 @@ impl<'a> Flow<'a> {
                 true => "a task can still use it: do this after the `Task.scope`",
                 false => "a task can still use it: do this after the `Task.scope`, or give the task a copy",
             };
-            return Some(User { help: help.into(), copy: None, is_one: false, note: None });
+            return Some(User { help: help.into(), copy: None, is_one: false, is_kept, note: None });
         }
 
         if let Some(&all) = holders.iter().find(|&&l| self.locals[l].is_loop) {
@@ -2818,7 +2828,7 @@ impl<'a> Flow<'a> {
                 None if how == Use::Look => "do this before the loop, or after it",
                 None => "do this after the loop",
             };
-            return Some(User { help: help.into(), copy, is_one: false, note: None });
+            return Some(User { help: help.into(), copy, is_one: false, is_kept, note: None });
         }
 
         let (local, note) = match self.next_use(i, &named) {
@@ -2846,8 +2856,8 @@ impl<'a> Flow<'a> {
             None if node.is_capture => format!("{done}, or let the `fun` use a copy that has a name of its own"),
             None => format!("{done}, or copy what it needs with `.clone`"),
         };
-        let is_one = first.is_some_and(|l| matches!(self.locals[l].ty, Ty::Ref(_) | Ty::Option(_)));
-        Some(User { help, copy, is_one, note })
+        let is_one = named.first().is_some_and(|&l| matches!(self.locals[l].ty, Ty::Ref(_) | Ty::Option(_)));
+        Some(User { help, copy, is_one, is_kept, note })
     }
 
     /// `f &mut n (g &mut n)`, and `xs[grow &mut xs]`.
@@ -2921,6 +2931,9 @@ struct User<'a> {
     copy: Option<&'a Fix>,
     /// Has it no more than one of the items?
     is_one: bool,
+    /// Has a variable from before the borrow got it too? A copy of the value here isn't
+    /// enough then.
+    is_kept: bool,
     note: Option<(Span, String)>,
 }
 

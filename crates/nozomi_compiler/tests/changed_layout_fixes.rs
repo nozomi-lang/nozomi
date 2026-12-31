@@ -67,7 +67,10 @@ fn problem(path: &str, wanted: &[(String, String)], text: &str) -> Option<(&'sta
             continue;
         }
 
-        if !all.iter().any(|(m, _)| m.as_ref() == Some(&right)) {
+        // `(text).bytes |> .clone` is as good as `text.bytes.clone`.
+        let is_shorter = |text: &str| meaning(&text.replace(" |> .clone", ".clone")).as_ref() == Some(&right);
+
+        if !all.iter().any(|(m, text)| m.as_ref() == Some(&right) || is_shorter(text)) {
             let kind = if all.iter().any(|(m, _)| m.is_none()) { "doesn't parse" } else { "means something else" };
             let now = all[0].0.clone().unwrap_or_default();
             let at = right.bytes().zip(now.bytes()).take_while(|(a, b)| a == b).count();

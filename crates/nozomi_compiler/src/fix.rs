@@ -375,7 +375,8 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
 /// A copy in `let words: Vector<&String> = text.words` needs a type without the `&`.
 fn without_borrows(text: &str, fix: &Fix) -> Vec<Edit> {
     let ([edit], Applies::Maybe) = (&fix.edits[..], &fix.applies) else { return Vec::new() };
-    let line = text[..edit.span.start].rfind('\n').map_or(0, |i| i + 1);
+    // The value can go on in the next lines.
+    let line = text[..edit.after.unwrap_or(edit.span.start)].rfind('\n').map_or(0, |i| i + 1);
     let before = &text[line..edit.span.end];
     let is_copy = edit.new.ends_with(".clone") || edit.new.starts_with(" |>");
     let Some((left, value)) = before.split_once(" = ").filter(|_| is_copy) else { return Vec::new() };

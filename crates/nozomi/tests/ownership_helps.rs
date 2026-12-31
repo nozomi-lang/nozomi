@@ -191,6 +191,42 @@ fn a_borrow_that_is_in_the_way_becomes_a_small_copy() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// `others.first` lends one item, and a copy of the list would cost much more.
+#[test]
+fn one_item_is_copied_and_not_the_whole_list() {
+    let pages = |lines: &str| {
+        format!(
+            "struct Page\n  title: String\n  n: u32\n\nlet main () =\n  \
+             let mut pages = [Page {{ title: \"a\", n: 1 }}]\n  {lines}\n    pages.clear\n    print one"
+        )
+    };
+    let programs = [
+        "if let Some (Page { title: one, .. }) = pages.get 0 then => if let Some (Page { title: one, .. }) = pages.get 0 |> .map .clone then",
+        "if let Some (Page { title: one, .. }) = pages.max_by .n then => if let Some (Page { title: one, .. }) = pages.max_by .n |> .map .clone then",
+        "if let Some (Page { title: one, .. }) = pages[0..].last then => if let Some (Page { title: one, .. }) = pages[0..].last |> .map .clone then",
+        "if let Some (Page { title: one, .. }) = pages |> .first then => if let Some (Page { title: one, .. }) = pages |> .first |> .map .clone then",
+        "if let Some one = pages.first |> .map (fun p -> &p.title) then => if let Some one = pages.first |> .map (fun p -> &p.title) |> .map .clone then",
+    ]
+    .map(pages);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// `last` is older than the loop, and `one` and `two` have what `find` holds.
+#[test]
+fn a_copy_is_only_offered_where_it_is_enough() {
+    let programs = [
+        "let main () =\n  let mut names = [\"a\"]\n  let mut last = &names[0]\n  \
+         for name in &names\n    last = name\n  names.clear\n  print last\n",
+        "let main () =\n  let mut names = [\"a\"]\n  let find = fun (n: &u32) -> [&names[0]]\n  \
+         let one = find &1\n  let two = find &2\n  names.clear\n  print \"#{two:?} #{one:?}\"\n",
+    ];
+
+    for program in programs {
+        let (errors, _) = errors_of(PATH, program);
+        assert!(errors[0].fix.is_none(), "{program}\n{:?}", errors[0].fix);
+    }
+}
+
 /// Nobody needs a copy for a function that only looks at what it gets.
 #[test]
 fn a_function_that_only_reads_a_value_borrows_it() {

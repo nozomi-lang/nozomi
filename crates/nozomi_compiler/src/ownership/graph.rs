@@ -58,6 +58,8 @@ pub struct Local {
     pub is_param: bool,
     /// What gives it a copy instead of the borrow that it has.
     pub copy: Option<Fix>,
+    /// The first step of the value that `copy` is for.
+    pub first: usize,
 }
 
 pub struct Closure {
@@ -147,6 +149,7 @@ impl Local {
             is_loop: false,
             is_param: false,
             copy: None,
+            first: 0,
         }
     }
 }
@@ -2123,7 +2126,10 @@ impl Builder<'_> {
                 b.check_items(&walk.ty, body, &e.span);
             }
 
-            if is_step || name == "items.collect" {
+            // To copy the one item that `people.first` gives is less than to copy the list.
+            let is_one = matches!(e.ty, Ty::Option(_)) && (name.starts_with("items.") || name.starts_with("option."));
+
+            if is_step || is_one || name == "items.collect" {
                 b.mark_items(first, xs, e);
             }
 
@@ -2199,7 +2205,8 @@ impl Builder<'_> {
     /// Remembers how to copy what a chain lends.
     fn mark_items(&mut self, first: usize, xs: &[Expr], e: &Expr) {
         let of = &xs[0].span;
-        let is_step = e.span.start == of.start && e.span.end > of.end || e.span == *of;
+        let is_piped = e.span.start >= of.end;
+        let is_step = e.span.start == of.start && e.span.end > of.end || e.span == *of || is_piped;
         let is_enough = is_step && !self.still_lends(&e.ty);
         let copy = copier(&e.ty).and_then(|copy| self.copy_after(e, &copy)).filter(|_| is_enough);
 
@@ -2800,6 +2807,7 @@ impl Builder<'_> {
                     if let Some(&start) = self.program.named_values.get(&value.span.end) {
                         let local = self.names[name];
                         self.locals[local].copy = self.copy_of(value, start);
+                        self.locals[local].first = first;
                         let is_it = |n: &&mut Node| matches!(n.act, Act::Move(_)) && n.span == value.span;
                         self.nodes[first..].iter_mut().filter(is_it).for_each(|n| n.moved_to = Some(To::Name(local)));
                     }
