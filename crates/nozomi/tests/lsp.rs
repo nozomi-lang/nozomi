@@ -1515,6 +1515,53 @@ val total : &Vector<u32> -> u32
 
 /// A package that others use, open in an editor: they are in the folder that is open, but not in
 /// the program of the file.
+/// `use Crate.Money` brings the type `Money.Money`, and with another name it is `Money.Coin`.
+#[test]
+fn renames_a_type_with_the_name_of_its_module() {
+    let dir = workspace("rename-module");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let (money, main) = (dir.join("money.nz"), dir.join("main.nz"));
+    let of_money = "\
+struct Money deriving Debug
+  cents: i64
+
+impl Money
+  let zero () = Money { cents: 0 }
+
+let sum (all: &Vector<Money>) : i64 = all.map .cents |> .sum
+";
+    let of_main = "\
+mod Money
+use Crate.Money
+
+let one (m: &Money) : i64 = m.cents
+
+let main () =
+  let all: Vector<Money> = [Money.zero, Money.Money { cents: 4 }]
+  let Money { cents } = Money { cents: 9 }
+  print \"#{one &all[0]} #{Money.sum &all} #{cents}\"
+";
+    let expected = "\
+mod Money
+use Crate.Money
+
+let one (m: &Money.Coin) : i64 = m.cents
+
+let main () =
+  let all: Vector<Money.Coin> = [Money.Coin.zero, Money.Coin { cents: 4 }]
+  let Money.Coin { cents } = Money.Coin { cents: 9 }
+  print \"#{one &all[0]} #{Money.sum &all} #{cents}\"
+";
+    let marked = of_money.replacen("struct Money", "struct ‸Money", 1);
+    std::fs::write(&money, of_money).unwrap();
+    std::fs::write(&main, of_main).unwrap();
+    let after = rename(&mut c, &[(&main, of_main), (&money, &marked)], "Coin").unwrap();
+    assert_eq!(after[0], expected);
+    assert_eq!(after[1], of_money.replace("Money", "Coin"));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn refuses_to_rename_what_another_package_uses() {
     let dir = workspace("rename-packages");

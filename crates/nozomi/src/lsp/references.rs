@@ -14,6 +14,7 @@ use nozomi_compiler::packages;
 use nozomi_compiler::program::{main_file_with, source_files};
 use nozomi_compiler::rust_crates::find_manifest;
 use nozomi_syntax::lexer::{lex, TokenKind};
+use nozomi_syntax::parser::parse_file;
 use nozomi_syntax::table::HashMap;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -55,6 +56,13 @@ fn find(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -
         }
 
         for word in words(text, name) {
+            // The first one in `Money.Money` is the module.
+            let next = text[word.end..].strip_prefix('.').and_then(|next| word_at(next, 0));
+
+            if is_type(name) && next.is_some_and(|(next, _)| next == name) {
+                continue;
+            }
+
             let Some(at) = resolve_at(analysis, &idx, Path::new(file), word.start, std_cache) else { continue };
             let is_it = |r: &Resolved| self::home(analysis, &idx, r).as_ref() == Some(&home);
 
@@ -264,13 +272,18 @@ pub fn rename(
         return Err(format!("`{new}` can't be a name"));
     }
 
-    let is_type = |name: &str| name.starts_with(char::is_uppercase);
-
     if is_type(new) != is_type(&found.name) {
         let first = if is_type(&found.name) { "a capital" } else { "a small" };
         return Err(format!("`{}` starts with {first} letter, so its new name must too", found.name));
     }
 
+    let own_name = format!("{0}.{0}", found.name);
+    let has_name_of_module = analysis.file.items.iter().any(|item| match item {
+        Stmt::Struct(StructDef { name, span, .. }) | Stmt::Enum(EnumDef { name, span, .. }) => {
+            name.ends_with(&own_name) && span.contains(&found.home.start)
+        }
+        _ => false,
+    });
     let mut files = open.clone();
     let mut changes = Vec::new();
     // Where the uses are when it is done.
@@ -284,6 +297,8 @@ pub fn rename(
         }
 
         let lines = LineIndex::new(text);
+        // `use Crate.Money` brings the type `Money.Money` too, but not a `Money.Coin`.
+        let is_of_module = has_name_of_module && brings_module(text, &found.name);
         let mut edits = Vec::new();
         let mut changed = String::new();
         let mut done = 0;
@@ -301,6 +316,9 @@ pub fn rename(
             let (before, after) = match u.short {
                 Some(true) => (String::new(), format!(":{space}{its_mut}{}", found.name)),
                 Some(false) => (format!("{}:{space}{its_mut}", found.name), String::new()),
+                None if is_of_module && !text[..span.start].ends_with('.') => {
+                    (format!("{}.", found.name), String::new())
+                }
                 None => (String::new(), String::new()),
             };
 
@@ -330,6 +348,19 @@ pub fn rename(
     }
 
     Ok(Json::Object(vec![("changes".into(), Json::Object(changes))]))
+}
+
+fn is_type(name: &str) -> bool {
+    name.starts_with(char::is_uppercase)
+}
+
+/// Does this file have a `use Crate.Money`, and none of the type in it?
+fn brings_module(text: &str, name: &str) -> bool {
+    let items = parse_file(text).0.items;
+    let mut used =
+        items.iter().filter_map(|item| if let Stmt::Use { names, .. } = item { Some(names) } else { None }).flatten();
+    let is_module = |path: &[String]| path.len() < 2 || path[path.len() - 2] != name;
+    used.any(|u| u.path.last().is_some_and(|last| last == name) && is_module(&u.path))
 }
 
 /// Where the `mut` before this name starts, or the name itself.

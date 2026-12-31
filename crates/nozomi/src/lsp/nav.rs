@@ -1925,8 +1925,17 @@ fn resolve_word_in_scope<'a>(
             }
         }
 
+        // `use Crate.Money` brings the type `Money.Money` too. In `Money.sum` it is the module.
+        let of_its_module = |ts: &Span| {
+            let module = &analysis.module_scopes.iter().find(|m| m.range.start == ts.start)?.name;
+            let next = after.strip_prefix('.').and_then(|next| word_at(next, 0));
+            let is_module = next.is_some_and(|(next, at)| idx.resolve_item(&format!("{module}.{next}"), at).is_some());
+            (!is_module).then(|| idx.resolve_item(&format!("{module}.{word}"), gspan.clone()))?
+        };
+
         if let Some(target) = scope.uses.get(word) {
             return match target {
+                UseTarget::Module(ts) if of_its_module(ts).is_some() => of_its_module(ts),
                 UseTarget::Module(ts) => {
                     Some(Resolved::Module { name: word.to_string(), target_span: ts.clone(), at_span: gspan })
                 }
@@ -1936,6 +1945,10 @@ fn resolve_word_in_scope<'a>(
         }
 
         if let Some(ts) = scope.mods.get(word) {
+            if let Some(ty) = of_its_module(ts) {
+                return Some(ty);
+            }
+
             return Some(Resolved::Module { name: word.to_string(), target_span: ts.clone(), at_span: gspan });
         }
     }
