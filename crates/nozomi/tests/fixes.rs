@@ -4058,3 +4058,30 @@ fn a_whole_number_that_may_be_meant_stays() {
     let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
     assert!(is_good && std::fs::read_to_string(&path).unwrap().contains("99i64"), "{out}{err}");
 }
+
+/// Each call of `size` had an error with the same edit in the first line. Another function may
+/// give it away on purpose, so that has its own.
+#[test]
+fn a_function_without_its_borrow_is_one_error() {
+    let text = "\
+let size (names: Vector<String>) = names.len
+
+let twice (names: Vector<String>) =
+  print (size names)
+  print (size names)
+
+let main () =
+  let names = [\"b\", \"a\"]
+  print (size names)
+  print (size names)
+  print (size names)
+  let more = [\"c\"]
+  print (size more)
+  print (size more)
+  twice more.clone
+";
+    let path = file("one-borrow", text);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert_eq!(err.matches("`size` only reads `names`: let it take a `&`").count(), 2, "{err}");
+    assert!(err.contains("2 errors\n") && err.contains("main.nz:5:") && err.contains("main.nz:10:"), "{err}");
+}

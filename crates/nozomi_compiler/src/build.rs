@@ -246,7 +246,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
 
     if !errors.is_empty() {
         errors.iter_mut().for_each(CheckError::with_written_names);
-        crate::fix::one_error_for_each_edit(&mut errors);
+        crate::fix::one_error_for_each_edit(&mut errors, &sources);
         return Err(BuildError::Program(errors, sources));
     }
 
@@ -307,9 +307,9 @@ pub(crate) fn translate_with(
 
     match &mut done {
         Ok(t) => t.warnings.iter_mut().for_each(CheckError::with_written_names),
-        Err(BuildError::Program(errors, _)) => {
+        Err(BuildError::Program(errors, sources)) => {
             errors.iter_mut().for_each(CheckError::with_written_names);
-            crate::fix::one_error_for_each_edit(errors);
+            crate::fix::one_error_for_each_edit(errors, sources);
         }
         Err(_) => {}
     }
@@ -515,7 +515,7 @@ impl Analysis {
     pub fn try_edits(&mut self) {
         if let Some((again, found)) = self.untried.take() {
             self.errors = again.with_tried_helps(found, &self.sources);
-            crate::fix::one_error_for_each_edit(&mut self.errors);
+            crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
         }
     }
 
@@ -734,7 +734,7 @@ pub fn analyze_while(
         read: read.into(),
     };
     let untried = untried.map(|step| (again, tried::Found { errors: errors.clone(), step }));
-    crate::fix::one_error_for_each_edit(&mut errors);
+    crate::fix::one_error_for_each_edit(&mut errors, &sources);
 
     Analysis {
         untried,

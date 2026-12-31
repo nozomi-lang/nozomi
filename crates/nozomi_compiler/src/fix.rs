@@ -10,6 +10,7 @@ pub use changeable::{Changed, GivenTo, Held};
 
 use crate::ast::{Span, Stmt};
 use crate::check::CheckError;
+use crate::link::Sources;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::{names_of_types, own_line, parse_file};
 use std::collections::{BTreeMap, HashSet};
@@ -679,16 +680,51 @@ pub struct Fix {
     pub edits: Vec<Edit>,
 }
 
-/// A name that lacks its `mut` is one mistake, however often it is changed: of the errors that
-/// say the same and that one edit solves, only the first stays.
-pub(crate) fn one_error_for_each_edit(errors: &mut Vec<CheckError>) {
-    let mut known = std::collections::HashSet::new();
+/// A name that lacks its `mut` is one mistake, however often it is changed, and so is a function
+/// that lacks a `&`, however often it is called: of the errors in one function that one edit in
+/// another line solves, only the first stays.
+pub(crate) fn one_error_for_each_edit(errors: &mut Vec<CheckError>, sources: &Sources) {
+    let mut known = HashSet::new();
 
     errors.retain(|e| {
-        let Some(fix) = e.fix.as_ref().filter(|fix| fix.applies == Applies::Machine) else { return true };
+        let Some(fix) = e.fix.as_ref().filter(|fix| !fix.edits.is_empty()) else { return true };
+        let line = line_of(&e.span, sources);
+        let is_elsewhere = fix.edits.iter().all(|edit| line_of(&edit.span, sources) != line);
+        let is_safe = fix.applies == Applies::Machine;
+
+        if !is_elsewhere && !is_safe {
+            return true;
+        }
+
         let edits: Vec<(Span, String)> = fix.edits.iter().map(|e| (e.span.clone(), e.new.clone())).collect();
-        known.insert((e.code, e.message.clone(), edits))
+        let message = (!is_elsewhere).then(|| (e.code, e.message.clone()));
+        known.insert((function_around(&e.span, sources), message, is_safe, edits))
     });
+}
+
+fn line_of<'a>(at: &Span, sources: &'a Sources) -> (&'a str, usize) {
+    let (path, text, at) = sources.locate(at);
+    (path, text[..at.start].rfind('\n').map_or(0, |i| i + 1))
+}
+
+/// Where the function, or another part of the file, starts that has `at` in it.
+fn function_around<'a>(at: &Span, sources: &'a Sources) -> (&'a str, usize) {
+    let (path, line) = line_of(at, sources);
+    let (_, text, _) = sources.locate(at);
+    let above = |is_inside: fn(&str) -> bool| {
+        let mut start = line;
+
+        while start > 0 && is_inside(&text[start..]) {
+            start = text[..start - 1].rfind('\n').map_or(0, |i| i + 1);
+        }
+
+        start
+    };
+    let item = above(|line| line.starts_with([' ', '\n']));
+
+    // The functions of an `impl` are parts of it.
+    let has_functions = text[item..].starts_with("impl") || text[item..].starts_with("trait");
+    (path, if has_functions { above(|line| line.starts_with("   ") || line.starts_with('\n')) } else { item })
 }
 
 impl Fix {

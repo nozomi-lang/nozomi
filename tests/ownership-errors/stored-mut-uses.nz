@@ -19,7 +19,8 @@ let read_only (e: &Editor) = e.words.push "x"
 let through_two (e: &mut Editor) =
   let shared = &e
   shared.count += 1
-  shared.words.push "x"
+  let other = &e
+  other.words.push "x"
 
 let through_a_match (t: &mut Target) =
   match t with
