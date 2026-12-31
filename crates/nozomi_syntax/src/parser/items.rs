@@ -711,6 +711,12 @@ impl Parser<'_> {
             }
 
             let ty = self.annotation()?;
+
+            if self.at_line_end() {
+                let value = self.missing("expected `=`")?;
+                return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
+            }
+
             self.expect_p(Punct::Assign)?;
             // `let Ok x = try f y else fail …`: a pattern that can fail
             // claims the `else`.
@@ -750,6 +756,11 @@ impl Parser<'_> {
     /// `: Type`, when there is one.
     pub(super) fn annotation(&mut self) -> PResult<Option<Type>> {
         if !self.eat_p(Punct::Colon) {
+            return Ok(None);
+        }
+
+        if self.is_cut_off() {
+            self.missing("expected a type")?;
             return Ok(None);
         }
 
@@ -838,6 +849,11 @@ impl Parser<'_> {
                     def.params.push(Param { pat, label: None, default: None, ty: None });
                 }
                 _ if self.lacks_equals(start) => return Err(()),
+                _ if self.at_line_end() => {
+                    self.missing("expected a parameter or `=`")?;
+                    def.span = self.span_from(start);
+                    return Ok(def);
+                }
                 _ if self.at_word_as_name() => self.error_here("expected a name")?,
                 _ => self.error_here("expected a parameter or `=`")?,
             }
@@ -859,8 +875,14 @@ impl Parser<'_> {
         if def.ret.is_none() {
             def.ret = self.annotation()?;
 
-            if self.peek().first_on_line && self.lacks_equals(start) {
+            if (self.at_line_end() || self.peek().first_on_line) && self.lacks_equals(start) {
                 return Err(());
+            }
+
+            if self.at_line_end() {
+                self.missing("expected `=`")?;
+                def.span = self.span_from(start);
+                return Ok(def);
             }
 
             self.expect_p(Punct::Assign)?;

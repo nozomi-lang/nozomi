@@ -144,9 +144,22 @@ fn a_line_that_ends_too_early_has_the_error() {
         ("let a =   // later", "2:10 syntax: expected an expression, found the end of the line"),
         ("print 1u8 +", "2:14 syntax: expected an expression, found the end of the line"),
         ("if n > 3", "2:11 syntax: expected `then`, found the end of the line"),
+        ("let", "2:6 syntax: expected a pattern, found the end of the line"),
         ("for i in 0..n", "2:16 syntax: expected an indented block, found the end of the line"),
     ] {
         let source = format!("let show (n: u32) =\n  {line}\n  print n\n\nlet main () = show 1\n");
+        assert_eq!(errors(&source), [expected], "{line}");
+    }
+}
+
+#[test]
+fn a_bracket_that_nothing_closes_has_the_error() {
+    for (line, expected) in [
+        ("print (n + 1", "2:9 syntax: nothing closes this `(`"),
+        ("print (n +", "2:13 syntax: expected an expression, found the end of the line"),
+        ("let pair = (n, 1", "2:14 syntax: nothing closes this `(`"),
+    ] {
+        let source = format!("let show (n: u32) =\n  {line}\n\nlet main () = show 1\n");
         assert_eq!(errors(&source), [expected], "{line}");
     }
 }

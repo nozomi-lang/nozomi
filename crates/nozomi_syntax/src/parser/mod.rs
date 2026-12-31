@@ -139,6 +139,11 @@ pub fn parse_type(src: &str) -> Result<Type, Vec<ParseError>> {
     }
 }
 
+/// The end of a line, or of what is in brackets.
+fn is_end(kind: K) -> bool {
+    matches!(kind, K::Newline | K::Dedent | K::Eof | K::P(Punct::RParen | Punct::RBracket | Punct::RBrace))
+}
+
 impl<'s> Parser<'s> {
     fn new(src: &'s str, toks: Vec<Tok>, errors: Vec<ParseError>) -> Self {
         Parser {
@@ -262,14 +267,26 @@ impl<'s> Parser<'s> {
         let goes_on = matches!(self.kind(), K::Kw(If | When | Then | Else | With | In | And | True | False | Mut));
         matches!(self.kind(), K::Kw(_)) && !goes_on
     }
+    fn starts_line(&self) -> bool {
+        self.pos.checked_sub(1).is_none_or(|last| self.toks[last].token.is_none())
+    }
+    /// Is what comes next on another line? In a bracket no NEWLINE says so, but a `let` does.
+    fn is_line_over(&self) -> bool {
+        use Keyword::*;
+        let starts = |k| matches!(k, Let | Struct | Enum | Impl | Trait | Use | Const | Type | For | While | Return);
+
+        match self.kind() {
+            K::Newline | K::Indent | K::Dedent | K::Eof => true,
+            K::Kw(k) => self.peek().first_on_line && starts(k) && !self.starts_line(),
+            _ => false,
+        }
+    }
     /// Where something is missing: at the next word, or right behind the last one of a line that is
     /// over. The next line has nothing to do with it.
     fn place_here(&self) -> Span {
-        let is_over = matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof);
-
         let last = self.toks[..self.pos].iter().rfind(|t| t.token.is_some());
 
-        match last.filter(|_| is_over) {
+        match last.filter(|_| self.is_line_over()) {
             Some(last) => last.span.end..last.span.end,
             None => self.peek().span.clone(),
         }
@@ -284,16 +301,16 @@ impl<'s> Parser<'s> {
             _ => false,
         };
 
-        if let (K::Kw(_), true) = (self.kind(), is_name) {
+        if let (K::Kw(_), true, false) = (self.kind(), is_name, self.is_line_over()) {
             self.error(span, format!("`{}` is a word of the language, so it can't be a name", self.text()));
             return Err(());
         }
 
         let found = match self.kind() {
-            K::Newline => "the end of the line".to_string(),
             K::Indent => "an indented block".to_string(),
             K::Dedent => "the end of the block".to_string(),
             K::Eof => "the end of the file".to_string(),
+            _ if self.is_line_over() => "the end of the line".to_string(),
             K::Kw(Keyword::Then) => "`then`, which is reserved and can't be a name".to_string(),
             _ => format!("`{}`", self.text()),
         };
@@ -309,6 +326,22 @@ impl<'s> Parser<'s> {
 
         self.error(span, format!("{msg}, found {found}"));
         Err(())
+    }
+    /// Does the line end here? Editors close a bracket as soon as it is opened.
+    fn is_cut_off(&self) -> bool {
+        is_end(self.kind())
+    }
+    /// What is missing at the end of a line that isn't finished is a `...` in the program, after the
+    /// error. So the rest of the line stays there, and an editor knows its names and types.
+    fn missing(&mut self, msg: impl Into<String>) -> PResult<Expr> {
+        let (is_cut_off, span) = (self.is_cut_off(), self.place_here());
+        let error = self.error_here(msg);
+
+        if !is_cut_off {
+            error?;
+        }
+
+        Ok(Expr { kind: ExprKind::Todo, span: span.start..span.start })
     }
     fn expect_p(&mut self, p: Punct) -> PResult<Tok> {
         if self.at_p(p) {
@@ -340,8 +373,18 @@ impl<'s> Parser<'s> {
 
     /// The bracket for the one that opened at `start`.
     fn close(&mut self, start: usize, p: Punct) -> PResult<()> {
-        if self.at_p(p) || !matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof) {
+        let is_over = matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof);
+
+        // Lines go on in a bracket, so this can be far below.
+        if self.at_p(p) || !is_over && !self.peek().first_on_line {
             return self.expect_p(p).map(drop);
+        }
+
+        let end = self.place_here();
+
+        // `(1 +` lacks the number first.
+        if self.errors.iter().any(|e| e.range == end) {
+            return Ok(());
         }
 
         let open = &self.src[start..start + 1];
@@ -353,7 +396,12 @@ impl<'s> Parser<'s> {
             _ => format!("write a `{}` where it ends", p.text()),
         };
         self.mistake(start..start + 1, &format!("nothing closes this `{open}`"), &help, Vec::new());
-        Err(())
+        // What is far below isn't a part of this.
+        if is_over {
+            Ok(())
+        } else {
+            Err(())
+        }
     }
 
     /// The `then` or `with` between what started at `start` and its block.

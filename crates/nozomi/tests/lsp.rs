@@ -1842,6 +1842,47 @@ fn a_number_without_a_type_is_called_a_number() {
 }
 
 #[test]
+fn names_are_known_in_a_line_that_is_not_finished() {
+    let dir = workspace("unfinished-line");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut version = 1;
+    c.did_open(&uri, version, "");
+
+    // The line, and what hover shows for its last word.
+    for (line, shown) in [
+        ("if order", "let order: Order"),
+        ("if order.total > 3 && limit", "let limit: u32"),
+        ("match order", "let order: Order"),
+        ("for line in order.lines", "lines: Vector<u32>"),
+        ("while order.total < limit", "let limit: u32"),
+        ("let x: u32 = limit +\n  let y = limit", "let limit: u32"),
+        ("print (order.total + )\n  let y = limit", "let limit: u32"),
+        ("order.lines.map fun line", "let line: u32"),
+        ("match order.lines.first with\n    | Some line", "let line: u32"),
+        ("let next = limit", "let limit: u32"),
+    ] {
+        let start = "struct Order\n  total: u32\n  lines: Vector<u32>\n\nlet show (order: Order) (limit: u32) =\n  ";
+        let source = format!("{start}{line}\n  print limit\n\nlet main () = ()\n");
+        version += 1;
+        c.did_change_full(&uri, version, &source);
+
+        let last_line = line.lines().last().unwrap();
+        let word = last_line.rsplit([' ', '.']).next().unwrap();
+        let at = start.len() + line.len() - word.len();
+        let row = source[..at].matches('\n').count() as i64;
+        let column = (at - source[..at].rfind('\n').unwrap() - 1) as i64;
+        let answer = c.call("textDocument/hover", td_pos(&uri, row, column));
+        let contents = answer.get("result").and_then(|r| r.get("contents")).and_then(|c| c.get("value"));
+        let found = contents.and_then(Json::str).unwrap_or("").lines().nth(1).unwrap_or("");
+        assert_eq!(found, shown, "{line}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");
     let mut c = Client::start(&dir.join("std-cache"));
@@ -3093,7 +3134,7 @@ fn signature_help_works_where_the_line_is_no_program_yet() {
             ("if item.cost ‸", COST),
             ("if item.tags.contains ‸", tags),
             ("match item.tags.contains ‸", tags),
-            ("for t in item.tags.first.unwrap.contains ‸", "nothing"),
+            ("for t in item.tags.first.unwrap.contains ‸", "val contains : &self -> [String] -> bool"),
             ("while Item.cost ‸", "val cost : [&self] -> u32 -> ~off:u32 = 0 -> u32"),
             ("if step ‸", "let step: [u32] -> u32"),
             ("if area2 1 ‸", "val area2 : u32 -> [u32] -> u32"),

@@ -2,7 +2,7 @@
 //! and `match`.
 
 use super::tokens::K;
-use super::{is_layout, is_upper, PResult, Parser};
+use super::{is_end, is_layout, is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
@@ -702,6 +702,13 @@ impl Parser<'_> {
     pub(super) fn member(&mut self, e: Expr, start: usize) -> PResult<Expr> {
         self.node(NodeKind::Member, |p| {
             p.bump(); // .
+
+            // `order.`
+            if p.is_cut_off() {
+                p.missing("expected a name after `.`")?;
+                return Ok(e);
+            }
+
             let name = p.member_name()?;
 
             let kind = if name == "await" {
@@ -1099,7 +1106,7 @@ impl Parser<'_> {
             let next = self.peek_at(1).clone();
 
             match t.kind {
-                K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) => {
+                K::P(Punct::Dot) if matches!(next.kind, K::Ident | K::Kw(_)) || is_end(next.kind) => {
                     e = self.member(e, start)?;
 
                     if let Some(name) = self.at_fields().then(|| type_path(&e)).flatten() {
@@ -1402,15 +1409,18 @@ impl Parser<'_> {
                 let (scrutinee, arms) = self.node(NodeKind::MatchExpr, |p| {
                     p.bump();
                     let scrutinee = p.expr()?;
+
+                    if p.at_line_end() {
+                        p.missing("expected `with`")?;
+                        return Ok((scrutinee, Vec::new()));
+                    }
+
                     p.expect_word_before_block(start, Keyword::With)?;
                     Ok((scrutinee, p.node(NodeKind::Block, |p| p.arms())?))
                 })?;
                 ExprKind::Match { scrutinee: Box::new(scrutinee), arms }
             }
-            _ => {
-                self.error_here("expected an expression")?;
-                unreachable!()
-            }
+            _ => return self.missing("expected an expression"),
         };
 
         Ok(Expr { kind, span: self.span_from(start) })
@@ -1546,6 +1556,11 @@ impl Parser<'_> {
         let (mut params, mut types, mut unit) = (Vec::new(), Vec::new(), false);
 
         while !self.at_p(Punct::Arrow) && !self.at_fat_arrow() {
+            if self.is_cut_off() {
+                let body = Box::new(self.missing("expected `->`")?);
+                return Ok(ExprKind::Closure { params, types, unit, body });
+            }
+
             let group = matches!(self.kind(), K::P(Punct::LParen | Punct::LBracket | Punct::LBrace));
             let param = self.flat_node(if group { NodeKind::Params } else { NodeKind::Param }, |p| {
                 if p.at_p(Punct::LParen) {
@@ -1684,8 +1699,7 @@ impl Parser<'_> {
                 return Err(());
             }
 
-            self.expect_word_before_block(start, Keyword::Then)?;
-            let then = self.with_else_taken(true, |p| p.body())?;
+            let then = self.then_body(start)?;
             let else_ = self.else_branch()?;
             return Ok(Expr {
                 kind: ExprKind::IfLet { pat, value: Box::new(value), then: Box::new(then), else_ },
@@ -1694,13 +1708,22 @@ impl Parser<'_> {
         }
 
         let cond = self.condition()?;
-        self.expect_word_before_block(start, Keyword::Then)?;
-        let then = self.with_else_taken(true, |p| p.body())?;
+        let then = self.then_body(start)?;
         let else_ = self.else_branch()?;
         Ok(Expr {
             kind: ExprKind::If { cond: Box::new(cond), then: Box::new(then), else_ },
             span: self.span_from(start),
         })
+    }
+
+    /// The `then` of the `if` at `start`, and what is behind it.
+    fn then_body(&mut self, start: usize) -> PResult<Expr> {
+        if self.at_line_end() {
+            return self.missing("expected `then`");
+        }
+
+        self.expect_word_before_block(start, Keyword::Then)?;
+        self.with_else_taken(true, |p| p.body())
     }
 
     /// What stands behind `if` or `while`.
@@ -1850,6 +1873,10 @@ impl Parser<'_> {
                 } else {
                     None
                 };
+
+                if p.at_line_end() {
+                    return Ok((Arm { pat, guard, body: p.missing("expected `->`")? }, waits_for));
+                }
 
                 p.expect_p(Punct::Arrow)?;
                 Ok((Arm { pat, guard, body: p.body()? }, waits_for))

@@ -1005,6 +1005,12 @@ impl Parser<'_> {
             pat.span.start = first;
         }
 
+        if self.at_line_end() {
+            let iter = self.missing("expected `in`")?;
+            let body = Box::new(iter.clone());
+            return Ok(Stmt::For { par, mutable, pat, iter, body, span: self.span_from(start) });
+        }
+
         self.expect_kw(Keyword::In)?;
         let iter = self.expr()?;
         let body = self.loop_body(start)?;
@@ -1069,8 +1075,7 @@ impl Parser<'_> {
             let stmts = self.node(NodeKind::Block, |p| p.with_else_taken(false, |p| p.block_body()));
             Ok(Expr { kind: ExprKind::Block(stmts), span: self.span_from(start) })
         } else {
-            self.error_here("expected an indented block")?;
-            unreachable!()
+            self.missing("expected an indented block")
         }
     }
 
