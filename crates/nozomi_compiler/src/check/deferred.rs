@@ -125,7 +125,10 @@ impl<'a> Checker<'a> {
                         format!("the type of this value isn't known here, so `.{name}` can't be looked up"),
                     );
                     e.label = Some("a method call or a field needs the receiver's type".into());
-                    e.help = Some("annotate the binding or parameter this value comes from".into());
+                    e.help = Some(match name.as_str() {
+                        "into" => "`T.from x` makes a `T` of `x`: write the type that is needed for the `T`".into(),
+                        _ => "annotate the binding or parameter this value comes from".into(),
+                    });
                 }
                 Deferred::Dyn { result, span, .. } => {
                     if matches!(self.resolve(&result), Ty::Var(_)) {

@@ -109,6 +109,8 @@ fn instead(kind: &str, name: &str) -> Option<String> {
             "String",
             "to_i" | "to_int" | "to_f" | "to_float" | "int" | "float" | "parse_int" | "parse_float" | "atoi",
         ) => "`.parse` reads a number from text, and gives a Result",
+        ("String", "is_ascii") => "write `.bytes.all (fun b -> b < 128)`",
+        ("char", "is_ascii") => "write `u32.from c < 128`",
         ("char", "to_string" | "to_s" | "to_str" | "str") => "write `\"#{x}\"` or `String.from x`",
         ("char", "to_i" | "to_int") => {
             "`.to_digit` gives the value of a digit, and `u32.from x` the number of a `char`"
@@ -512,6 +514,9 @@ impl Checker<'_> {
 
     pub(super) fn function_hint(&self, of: &str, name: &str) -> Option<String> {
         match (of, name) {
+            ("Io", "write" | "write_all" | "write_str" | "print") => Some(
+                "`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break".into(),
+            ),
             ("Io", _) => Some("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one".into()),
             ("String", "from_utf8_lossy" | "from_utf8_unchecked") => {
                 Some("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text".into())

@@ -2362,7 +2362,14 @@ impl<'a> Flow<'a> {
         if self.is_closure && self.is_result(i) && e.help.is_none() {
             let name = self.name(&Place { local: place.local, path: vec![] });
             e.message = format!("{name} is gone when the `fun` ends, so it can't be lent");
-            e.help = Some(match self.borrowed(borrow).0.path.is_empty() {
+            let is_all = self.borrowed(borrow).0.path.is_empty();
+            let result = self.nodes.iter().find(|n| matches!(n.act, Act::Return(_)));
+            // `Path.parent p` and not `&p`: a call lends a part of it.
+            let is_found = result.is_some_and(|r| r.span.start + 1 < self.nodes[borrow].span.start);
+            e.help = Some(match is_all {
+                true if is_found => "give a copy of what this finds: put `.clone` after it, or `|> .map .clone` if it \
+                                     is an Option"
+                    .into(),
                 true => format!("give {name} itself, without the `&`"),
                 false => format!("give a copy, made with `.clone`, or let the `fun` borrow {name} from outside"),
             });

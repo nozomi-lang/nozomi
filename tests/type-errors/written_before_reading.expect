@@ -1,0 +1,7 @@
+error[unknown-name]: `Io.write` isn't defined
+error[type-mismatch]: expected `() -> u32`, found `{integer}`
+error[type-mismatch]: expected `u32 -> u32 -> u32`, found `{integer}`
+error[type-mismatch]: a `String` has no field or method `is_ascii`
+error[type-mismatch]: a `char` has no field or method `is_ascii`
+error[annotation-needed]: the type of this value isn't known here, so `.into` can't be looked up
+error[annotation-needed]: the type of this number isn't known

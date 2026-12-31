@@ -1,0 +1,7 @@
+let base () : String? = Some "/a/b"
+
+let main () =
+  let folder = base |> .and_then (fun p -> Path.parent p)
+  print folder.is_some
+  let same = base |> .map (fun p -> &p)
+  print same.is_some

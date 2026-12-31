@@ -1,0 +1,2 @@
+7: error[move-out-of-borrow]: `door` is borrowed here, so its value can't be moved
+12: error[move-out-of-borrow]: `door` is borrowed here, so its value can't be moved

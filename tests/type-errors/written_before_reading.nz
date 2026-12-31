@@ -1,0 +1,13 @@
+/// `make` and `join` call what they get.
+let make (f: () -> u32) = f ()
+
+let join (f: u32 -> u32 -> u32) = f 1 2
+
+let main () =
+  let text = "tea"
+  Io.write text
+  print (make 4)
+  print (join 4)
+  print text.is_ascii
+  print (text.chars.all .is_ascii)
+  let n = 48.into

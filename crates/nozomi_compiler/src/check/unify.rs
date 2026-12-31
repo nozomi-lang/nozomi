@@ -241,6 +241,14 @@ impl<'a> Checker<'a> {
                 Ty::Fn(params, ret) if self.could_be(ret, &e) => params.iter().map(|p| self.show(&p.ty)).collect(),
                 _ => Vec::new(),
             };
+            // `make KeyspaceOptions.default`, where `make` calls what it gets.
+            let needs_fun = match &e {
+                Ty::Fn(params, _) if !matches!(&f, Ty::Fn(..)) => Some(match params.len() {
+                    1 if self.resolve(&params[0].ty) == unit() => "()".to_string(),
+                    n => ["a", "b", "c", "d"].iter().take(n).copied().collect::<Vec<_>>().join(" "),
+                }),
+                _ => None,
+            };
             let as_error = self.as_error(&e, &f);
             let is_behind = self
                 .rust_target(&f, span)
@@ -275,6 +283,8 @@ impl<'a> Checker<'a> {
                 err.help = Some("`await` it first".into());
             } else if let [argument] = missing.as_slice() {
                 err.help = Some(format!("it needs an argument, a `{argument}`"));
+            } else if let Some(params) = needs_fun {
+                err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
             } else if as_error.is_some() {

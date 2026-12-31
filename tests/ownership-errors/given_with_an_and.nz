@@ -1,0 +1,12 @@
+struct Door
+  name: String
+
+impl Drop for Door
+  let drop &mut self = print "closed #{self.name}"
+
+let keep (doors: &mut Vector<Door>) (door: &Door) = doors.push &door
+
+let main () =
+  let door = Door { name: "a" }
+  let mut doors: Vector<Door> = []
+  doors.push &door

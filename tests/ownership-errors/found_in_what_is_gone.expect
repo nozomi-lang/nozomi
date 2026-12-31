@@ -1,0 +1,2 @@
+4: error[borrow-outlives-value]: `p` is gone when the `fun` ends, so it can't be lent
+6: error[borrow-outlives-value]: `p` is gone when the `fun` ends, so it can't be lent

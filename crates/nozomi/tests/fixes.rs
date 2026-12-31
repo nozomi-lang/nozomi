@@ -340,6 +340,36 @@ fn a_function_of_another_language_gives_a_hint() {
     assert_eq!(hints_for("type-errors/other_languages_functions.nz"), expected);
 }
 
+/// What people write before they know the language.
+#[test]
+fn a_first_try_gives_a_hint() {
+    let expected = [
+        "`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break",
+        "a function is needed here: write `(fun () -> …)`",
+        "a function is needed here: write `(fun a b -> …)`",
+        "write `.bytes.all (fun b -> b < 128)`",
+        "write `u32.from c < 128`",
+        "`T.from x` makes a `T` of `x`: write the type that is needed for the `T`",
+        "write its type after the digits, as in `48i64`",
+    ];
+    assert_eq!(hints_for("type-errors/written_before_reading.nz"), expected);
+}
+
+#[test]
+fn a_borrow_of_what_is_gone_or_needed_gives_a_hint() {
+    let expected = [
+        "give a copy of what this finds: put `.clone` after it, or `|> .map .clone` if it is an Option",
+        "give `p` itself, without the `&`",
+    ];
+    assert_eq!(hints_for("ownership-errors/found_in_what_is_gone.nz"), expected);
+
+    let expected = [
+        "it can't be copied, and only what owns it can give it away",
+        "it can't be copied: leave out the `&`, which gives the value itself away",
+    ];
+    assert_eq!(hints_for("ownership-errors/given_with_an_and.nz"), expected);
+}
+
 #[test]
 fn a_whole_path_needs_a_use() {
     let expected = [
@@ -455,6 +485,9 @@ let main () =
   print \"#{c} #{String.from c} #{u32.from c} #{f64.from xs[0]} #{u64.from xs[0]}\"
   print (i64.truncate_from 2.5)
   print (f64.from xs[0] |> .sqrt |> .floor)
+  print (s.bytes.all (fun b -> b < 128))
+  print (u32.from c < 128)
+  Io.write_bytes s.bytes
   print (xs.skip 1 |> .fold 1 (*))
   print (m.values.contains 2)
   print (m.get 1 |> .unwrap_or 0)

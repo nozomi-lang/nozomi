@@ -194,7 +194,15 @@ impl<'a> Lowerer<'a> {
                 Some(from) => format!(", or take it with `move` in the {} that borrows it", from.by),
                 None => String::new(),
             };
-            err.help = Some(format!("it can't be copied: borrow it with `&`{owned}{or_way_out}"));
+            let is_local = |e: &Expr| matches!(&e.kind, Kind::Ref(x) if matches!(x.kind, Kind::Local(_)));
+            let is_own = matches!(&place.kind, Kind::Deref(b) if is_local(b));
+            let help = match &and_sign {
+                Some(_) if is_own => "it can't be copied: leave out the `&`, which gives the value itself away".into(),
+                Some(_) => "it can't be copied, and only what owns it can give it away".into(),
+                None => format!("it can't be copied: borrow it with `&`{owned}"),
+            };
+            err.help = Some(help + &or_way_out);
+            err.fix = and_sign.filter(|_| is_own).and_then(|sign| Fix::replace(Applies::Maybe, sign, ""));
             return;
         }
 
@@ -756,9 +764,11 @@ impl<'a> Lowerer<'a> {
 
         if without_borrows(&e.ty) == e.ty {
             let message = format!("expected `{want}`, found `{}`", e.ty);
+            // The same types, but for a `&`.
             let help = "a `&` inside a type counts too: write the type that the value has, or take the borrows \
                         of all items, as in `.map (fun x -> x)`";
-            self.error("type-mismatch", &e.span, message).help = Some(help.into());
+            let is_same = without_borrows(want) == e.ty;
+            self.error("type-mismatch", &e.span, message).help = is_same.then(|| help.into());
             return e;
         }
 

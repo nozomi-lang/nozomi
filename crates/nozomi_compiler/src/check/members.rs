@@ -179,6 +179,11 @@ impl<'a> Checker<'a> {
             let e = self.error("missing-impl", span, format!("`{pn}` has no method `{name}`"));
             e.help = Some(if bounds.is_empty() {
                 format!("`{pn}` has no bounds, so nothing is known about it: add one, as in `<{pn}: Shape>`")
+            } else if let Some(tr) = bounds.iter().find_map(|b| b.strip_prefix("Rust.std.")) {
+                let short = crate::link::short_name(tr);
+                format!(
+                    "the methods of Rust's `{short}` can't be called here: take the type itself, as in `text: &String`"
+                )
             } else {
                 format!("its bounds ({}) don't have `{name}`", bounds.join(", "))
             });
