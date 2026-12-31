@@ -1,3 +1,5 @@
+use Rust.shapes.read_me.InTurnExt
+
 /// An iterator around two others, as itertools' `interleave` gives.
 let main () =
   for n in Rust.shapes.read_me.in_turn [1, 2, 3] [20i32, 30]
@@ -5,3 +7,11 @@ let main () =
 
   let names = Rust.shapes.read_me.in_turn ["Ada", "Alan"] ["Grace"] |> .collect
   print "#{names:?}"
+
+  // A range has such a method too.
+  let range = 1i32..4
+  let all = range.in_turn_with [-1, -2] |> .map (fun n -> n * 10) |> .collect
+  print "#{all:?} #{range:?}"
+
+  for n in (7u8..=8).in_turn_with (1..3)
+    print n

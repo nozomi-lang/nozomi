@@ -1664,6 +1664,12 @@ impl<'a> Lowerer<'a> {
                 let args = [(None, Arg::Core(recv))].into_iter().chain(args).collect();
                 return self.call_rust(def, None, None, args, Some(t), None, span);
             }
+
+            // A Rust trait for every iterator.
+            if let Ty::Range(item) = &base {
+                let (items, _) = self.items(recv, item);
+                return self.member(collect(items), name, f, args, Some(t), site, want);
+            }
         }
 
         // Methods that the program or the library adds to a built-in type.

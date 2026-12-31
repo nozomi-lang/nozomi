@@ -305,6 +305,15 @@ impl<'a> Checker<'a> {
             return t;
         }
 
+        // A Range works as a Vector of its items.
+        if let (Ty::Con(_, args), "Range") = (&rt, tn.as_str()) {
+            let items = Ty::Con("Vector".into(), args.clone());
+
+            if let Some(t) = self.trait_member(&items, name, span) {
+                return t;
+            }
+        }
+
         if name == "drop" && self.has_destructor(tn) {
             return self.dropped_by_hand(span);
         }
