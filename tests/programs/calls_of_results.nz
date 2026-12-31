@@ -1,0 +1,24 @@
+// Some methods and functions take nothing and give a function, which gets the arguments.
+struct Held
+  by: u32
+  f: (u32 -> u32)?
+
+impl Held
+  let times &self : u32 -> u32 =
+    let by = self.by
+    move fun x -> x * by
+  let doubled () : u32 -> u32 = fun x -> x * 2
+
+let twice () = fun (x: u32) -> x * 2
+
+let main () =
+  let held = Held { by: 3, f: Some (fun x -> x + 1) }
+  let local () = fun (x: u32) -> x * 5
+  print (held.times 3)
+  print (3u32 |> held.times)
+  print (twice 3)
+  print (local 3)
+  print (4u32 |> twice)
+  print (Held.doubled 7)
+  print ([5u32, 6].map twice |> .collect.len)
+  print (held.f.unwrap 7)

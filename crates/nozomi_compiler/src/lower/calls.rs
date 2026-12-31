@@ -94,6 +94,11 @@ fn is_left(x: &Expr) -> bool {
     }
 }
 
+/// Are these arguments for the function that `def` gives? It has no parameters itself.
+fn gives_function(def: &FnDef, args: &Args) -> bool {
+    def.params.is_empty() && !args.is_empty()
+}
+
 /// Is this a value that can hold borrows because of what is written in it?
 pub(super) fn is_made_here(e: E) -> bool {
     match &e.kind {
@@ -437,6 +442,11 @@ impl<'a> Lowerer<'a> {
                             return self.function_value(f, want);
                         }
 
+                        if gives_function(lf.def, &args) {
+                            let made = self.apply(f, vec![], None, f, None);
+                            return self.call_value(made, args, span);
+                        }
+
                         let t = result(self);
                         return self.call_fn(lf.def, None, Some(&lf), None, args, Some(t), span);
                     }
@@ -446,6 +456,11 @@ impl<'a> Lowerer<'a> {
                 if let Some(def) = self.t.free_fns.get(n).copied() {
                     if args.is_empty() && !def.params.is_empty() {
                         return self.function_value(f, want);
+                    }
+
+                    if gives_function(def, &args) {
+                        let made = self.apply(f, vec![], None, f, None);
+                        return self.call_value(made, args, span);
                     }
 
                     let t = result(self);
@@ -980,6 +995,12 @@ impl<'a> Lowerer<'a> {
         if let Some(def) = self.method_of(tn, name) {
             if args.is_empty() && (!def.params.is_empty() || def.receiver.is_some()) {
                 return self.function_value(f, want);
+            }
+
+            if def.receiver.is_none() && gives_function(def, &args) {
+                let given = self.type_of(f);
+                let made = self.associated((tn, of), name, f, vec![], given, None, &f.span);
+                return self.call_value(made, args, span);
             }
 
             let recv = if def.receiver.is_some() { Some(self.arg(&args.remove(0).1, None)) } else { None };
@@ -1532,6 +1553,12 @@ impl<'a> Lowerer<'a> {
         self.starts_chain(e, name).unwrap_or_else(|| self.expr(e, None))
     }
 
+    /// `f.unwrap 3`: the method takes nothing and gives a function, which gets the arguments.
+    fn call_given(&mut self, recv: Expr, name: &str, f: E<'a>, args: Args<'a>, span: &Span) -> Expr {
+        let made = self.member(recv, name, f, vec![], None, f, None);
+        self.call_value(made, args, span)
+    }
+
     /// `recv.name args`
     #[allow(clippy::too_many_arguments)]
     pub(super) fn member(
@@ -1629,6 +1656,10 @@ impl<'a> Lowerer<'a> {
             if let Some(def) = own.filter(|_| !self.is_meant_behind(&base, name)) {
                 if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {
                     return self.function_value(f, want);
+                }
+
+                if gives_function(def, &args) {
+                    return self.call_given(recv, name, f, args, span);
                 }
 
                 if let Some(x) = self.read_guard(&recv, name, span) {
@@ -1732,7 +1763,15 @@ impl<'a> Lowerer<'a> {
                 return self.function_value(f, want);
             }
 
+            if gives_function(def, &args) {
+                return self.call_given(recv, name, f, args, span);
+            }
+
             return self.call_fn(def, builtin.map(Owner::from), None, Some(recv), args, Some(t), span);
+        }
+
+        if matches!(name, "unwrap" | "clone" | "share") && !args.is_empty() {
+            return self.call_given(recv, name, f, args, span);
         }
 
         if args.is_empty() && matches!(t, Ty::Fn(..)) && name != "unwrap" {
