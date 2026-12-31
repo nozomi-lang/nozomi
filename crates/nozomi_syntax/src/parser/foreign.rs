@@ -180,6 +180,7 @@ impl Parser<'_> {
     }
 
     /// The loops of C, Go and TypeScript, after their `for`.
+    #[inline(never)]
     pub(super) fn foreign_for(&mut self, start: usize) -> Option<PResult<Stmt>> {
         self.counting_for(start).or_else(|| self.for_range(start)).or_else(|| self.for_of(start))
     }

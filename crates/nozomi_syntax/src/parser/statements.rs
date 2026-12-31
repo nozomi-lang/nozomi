@@ -344,8 +344,42 @@ impl Parser<'_> {
         stmt
     }
 
+    /// Blocks can be in blocks many times, so what holds one needs little of the stack here.
     fn statement_inner(&mut self, start: usize) -> PResult<Stmt> {
-        match self.kind() {
+        let read: Option<(NodeKind, fn(&mut Self, usize) -> PResult<Stmt>)> = match self.kind() {
+            K::Kw(Keyword::Type) => Some((NodeKind::TypeAlias, Self::type_item)),
+            K::Kw(Keyword::Struct) => Some((NodeKind::StructItem, Self::struct_item)),
+            K::Kw(Keyword::Enum) => Some((NodeKind::EnumItem, Self::enum_item)),
+            K::Kw(Keyword::Impl) => Some((NodeKind::ImplItem, Self::impl_item)),
+            K::Kw(Keyword::Trait) => Some((NodeKind::TraitItem, Self::trait_item)),
+            K::Kw(Keyword::Const) => Some((NodeKind::ConstItem, Self::const_item)),
+            K::Kw(Keyword::For | Keyword::Par) => Some((NodeKind::ForStmt, |p, _| p.for_statement())),
+            K::Kw(Keyword::While) => Some((NodeKind::WhileStmt, Self::while_statement)),
+            K::Ident if self.text() == "select" && self.peek_at(1).kind == K::Indent => {
+                Some((NodeKind::SelectStmt, |p, start| {
+                    p.bump();
+                    p.select(start).map(Stmt::Expr)
+                }))
+            }
+            _ => None,
+        };
+
+        if let Some((kind, read)) = read {
+            return self.node(kind, |p| read(p, start));
+        }
+
+        if let Some(stmt) = self.statement_with_word(start)? {
+            return Ok(stmt);
+        }
+
+        let target = self.expr()?;
+        self.starts_with(target, start)
+    }
+
+    /// Any other statement that isn't an expression, or a change of one.
+    #[inline(never)]
+    fn statement_with_word(&mut self, start: usize) -> PResult<Option<Stmt>> {
+        let stmt = match self.kind() {
             K::P(Punct::Hash) if self.peek_at(1).kind != K::P(Punct::LBracket) => {
                 let hash = self.peek().span.clone();
                 if self.peek_at(1).kind == K::Ident && self.text_of(self.peek_at(1)) == "include" {
@@ -373,7 +407,7 @@ impl Parser<'_> {
             }
             K::Kw(Keyword::Use) => {
                 if let Some(stmt) = self.use_of_rust(start) {
-                    return stmt;
+                    return stmt.map(Some);
                 }
 
                 let mut names = self.node(NodeKind::UseItem, |p| {
@@ -434,33 +468,11 @@ impl Parser<'_> {
 
                 Ok(line)
             }
-            K::Kw(Keyword::Type) => self.node(NodeKind::TypeAlias, |p| p.type_item(start)),
-            K::Ident if self.text() == "select" && self.peek_at(1).kind == K::Indent => {
-                let select = self.node(NodeKind::SelectStmt, |p| {
-                    p.bump();
-                    p.select(start)
-                })?;
-                Ok(Stmt::Expr(select))
-            }
             // A function can have the name `extern` too.
             K::Ident if self.text() == "extern" && self.text_of(self.peek_at(1)).starts_with('"') => {
                 self.node(NodeKind::ExternItem, |p| p.extern_item(start))
             }
-            K::Kw(Keyword::Struct) => self.node(NodeKind::StructItem, |p| p.struct_item(start)),
-            K::Kw(Keyword::Enum) => self.node(NodeKind::EnumItem, |p| p.enum_item(start)),
-            K::Kw(Keyword::Impl) => self.node(NodeKind::ImplItem, |p| p.impl_item(start)),
-            K::Kw(Keyword::Trait) => self.node(NodeKind::TraitItem, |p| p.trait_item(start)),
-            K::Kw(Keyword::Const) => self.node(NodeKind::ConstItem, |p| p.const_item(start)),
             K::Kw(Keyword::Let) => self.let_statement(),
-            K::Kw(Keyword::For) | K::Kw(Keyword::Par) => self.node(NodeKind::ForStmt, |p| p.for_statement()),
-            K::Kw(Keyword::While) => {
-                let (cond, body) = self.node(NodeKind::WhileStmt, |p| {
-                    p.bump();
-                    let cond = if p.at_kw(Keyword::Let) { p.while_let(start)? } else { p.condition()? };
-                    Ok((cond, p.loop_body(start)?))
-                })?;
-                Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
-            }
             K::Ident if self.text() == "loop" && self.at_block_after(1) => {
                 let body = self.node(NodeKind::WhileStmt, |p| {
                     let word = p.bump().span;
@@ -486,104 +498,85 @@ impl Parser<'_> {
             K::Ident if matches!(self.text(), "break" | "fail") => self.jump(),
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
             _ => {
-                if let Some(stmt) = self.reserved_foreign_statement(start) {
-                    return stmt;
-                }
+                let other = self.reserved_foreign_statement(start);
+                let other = other.or_else(|| self.typed_value_binding(start));
+                return other.or_else(|| self.several_names(start)).transpose();
+            }
+        };
+        stmt.map(Some)
+    }
 
-                if let Some(stmt) = self.typed_value_binding(start) {
-                    return stmt;
-                }
+    /// What an expression at the start of a line is: also a change of it, or a new name without a `let`.
+    /// A block in the expression is read before, and so needs no room for this on the stack.
+    #[inline(never)]
+    fn starts_with(&mut self, target: Expr, start: usize) -> PResult<Stmt> {
+        if self.is_short_let(0) {
+            let op = self.bump().span.start..self.bump().span.end;
+            let mut edits = vec![(op.clone(), "=".into())];
+            if let ExprKind::Name(name) = target.kind {
+                edits.insert(0, (target.span.start..target.span.start, "let ".into()));
+                self.mistake(
+                    op,
+                    "variables are bound with `let`, not `:=`",
+                    &format!("write `let {name} = ...`"),
+                    edits,
+                );
+                let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
+                let value = self.expr_or_block()?;
+                return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
+            }
+            self.mistake(op, "variables are bound with `let`, not `:=`", "write `let x = ...`", Vec::new());
+            let _ = self.expr_or_block()?;
+            return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+        }
 
-                if let Some(stmt) = self.several_names(start) {
-                    return stmt;
-                }
+        // `x: int = 5`
+        if let (ExprKind::Name(name), true, K::Ident) = (&target.kind, self.at_p(Punct::Colon), self.peek_at(1).kind) {
+            let (name, at) = (name.clone(), target.span.start);
+            let help = format!("write `let {name}: … = …`, or only `let {name} = …`");
+            self.mistake(target.span.clone(), "a new name starts with `let`", &help, vec![(at..at, "let ".into())]);
+            let ty = self.annotation()?;
+            self.expect_p(Punct::Assign)?;
+            let value = self.expr_or_block()?;
+            let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
+            return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
+        }
 
-                let target = self.expr()?;
+        if let Some(op) = self.assign_op() {
+            let value = self.assignment()?;
 
-                if self.is_short_let(0) {
-                    let op = self.bump().span.start..self.bump().span.end;
-                    let mut edits = vec![(op.clone(), "=".into())];
-                    if let ExprKind::Name(name) = target.kind {
-                        edits.insert(0, (target.span.start..target.span.start, "let ".into()));
-                        self.mistake(
-                            op,
-                            "variables are bound with `let`, not `:=`",
-                            &format!("write `let {name} = ...`"),
-                            edits,
-                        );
-                        let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
-                        let value = self.expr_or_block()?;
-                        return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
-                    }
-                    self.mistake(op, "variables are bound with `let`, not `:=`", "write `let x = ...`", Vec::new());
-                    let _ = self.expr_or_block()?;
-                    return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
-                }
+            if op.is_none() && matches!(&target.kind, ExprKind::Name(n) if n == "_") {
+                // `_ = queue.pop` throws a result away.
+                let pat = Pat { kind: PatKind::Wild, span: target.span };
+                return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
+            }
 
-                // `x: int = 5`
-                if let (ExprKind::Name(name), true, K::Ident) =
-                    (&target.kind, self.at_p(Punct::Colon), self.peek_at(1).kind)
-                {
-                    let (name, at) = (name.clone(), target.span.start);
-                    let help = format!("write `let {name}: … = …`, or only `let {name} = …`");
-                    self.mistake(
-                        target.span.clone(),
-                        "a new name starts with `let`",
-                        &help,
-                        vec![(at..at, "let ".into())],
-                    );
-                    let ty = self.annotation()?;
-                    self.expect_p(Punct::Assign)?;
-                    let value = self.expr_or_block()?;
-                    let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: target.span };
-                    return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
-                }
-
-                if let Some(op) = self.assign_op() {
-                    let value = self.assignment()?;
-
-                    if op.is_none() && matches!(&target.kind, ExprKind::Name(n) if n == "_") {
-                        // `_ = queue.pop` throws a result away.
-                        let pat = Pat { kind: PatKind::Wild, span: target.span };
-                        return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
-                    }
-
-                    // `var x = 5`: a function call can never be assigned to in Nozomi.
-                    if op.is_none() {
-                        if let ExprKind::Call(f, args) = &target.kind {
-                            if matches!(&f.kind, ExprKind::Name(n) if n == "var")
-                                && args.len() == 1
-                                && args[0].label.is_none()
-                            {
-                                if let ExprKind::Name(name) = &args[0].value.kind {
-                                    self.mistake(
-                                        f.span.clone(),
-                                        "mutable variables are bound with `let mut`, not `var`",
-                                        &format!("write `let mut {name} = ...`"),
-                                        vec![(f.span.clone(), "let mut".into())],
-                                    );
-                                    let pat = Pat {
-                                        kind: PatKind::Bind { name: name.clone(), mutable: true },
-                                        span: args[0].value.span.clone(),
-                                    };
-                                    return Ok(Stmt::Let {
-                                        pat,
-                                        ty: None,
-                                        value,
-                                        else_: None,
-                                        span: self.span_from(start),
-                                    });
-                                }
-                            }
+            // `var x = 5`: a function call can never be assigned to in Nozomi.
+            if op.is_none() {
+                if let ExprKind::Call(f, args) = &target.kind {
+                    if matches!(&f.kind, ExprKind::Name(n) if n == "var") && args.len() == 1 && args[0].label.is_none()
+                    {
+                        if let ExprKind::Name(name) = &args[0].value.kind {
+                            self.mistake(
+                                f.span.clone(),
+                                "mutable variables are bound with `let mut`, not `var`",
+                                &format!("write `let mut {name} = ...`"),
+                                vec![(f.span.clone(), "let mut".into())],
+                            );
+                            let pat = Pat {
+                                kind: PatKind::Bind { name: name.clone(), mutable: true },
+                                span: args[0].value.span.clone(),
+                            };
+                            return Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) });
                         }
                     }
-
-                    return Ok(Stmt::Assign { target, op, value, span: self.span_from(start) });
                 }
-
-                Ok(Stmt::Expr(target))
             }
+
+            return Ok(Stmt::Assign { target, op, value, span: self.span_from(start) });
         }
+
+        Ok(Stmt::Expr(target))
     }
 
     /// `var x = 5` or `val x = 5`: bind it as a `let` so later lines don't cascade.
@@ -610,6 +603,7 @@ impl Parser<'_> {
 
     /// `int x = 5`, as in C, C++, Java or C#: the value starts with its type.
     /// It is bound with `let` anyway, so the later lines still know `x`.
+    #[inline(never)]
     fn typed_value_binding(&mut self, start: usize) -> Option<PResult<Stmt>> {
         let next = self.peek_at(1);
         let after = self.peek_at(2);
@@ -985,6 +979,13 @@ impl Parser<'_> {
             || [RParen, RBracket, RBrace, Comma, Pipe].into_iter().any(|p| self.at_p(p))
     }
 
+    fn while_statement(&mut self, start: usize) -> PResult<Stmt> {
+        self.bump();
+        let cond = if self.at_kw(Keyword::Let) { self.while_let(start)? } else { self.condition()? };
+        let body = Box::new(self.loop_body(start)?);
+        Ok(Stmt::While { cond, body, span: self.span_from(start) })
+    }
+
     pub(super) fn for_statement(&mut self) -> PResult<Stmt> {
         let start = self.peek().span.start;
         let par = self.eat_kw(Keyword::Par);
@@ -1023,6 +1024,7 @@ impl Parser<'_> {
     }
 
     /// `for { … }` and `for i < 5 { … }` of Go.
+    #[inline(never)]
     fn for_as_while(&mut self, start: usize) -> Option<PResult<Stmt>> {
         let word = start..start + "for".len();
 
