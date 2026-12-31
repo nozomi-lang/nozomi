@@ -31,6 +31,7 @@ pub mod dates {
 pub use calls::Answer as __Answer;
 pub mod counts;
 pub mod defaults;
+pub mod doors;
 pub mod error_from;
 pub mod every;
 pub mod filters;

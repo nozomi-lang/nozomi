@@ -773,8 +773,10 @@ impl<'a> Lowerer<'a> {
             many => {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
+                let is_lent = args.first().is_some_and(|(_, a)| matches!(self.lent_type(a), Ty::Ref(_)));
                 let written = args.first().and_then(|(_, a)| if let Arg::Ast(e) = a { Some(*e) } else { None });
-                let Some((f, own)) = self.version_for(many, &first, given.strip(), written, want, span) else {
+                let Some((f, own)) = self.version_for(many, &first, (given.strip(), is_lent), written, want, span)
+                else {
                     let has_list = self.crates.inside(&given).any(&|t| matches!(t, RustTy::Vec(_)));
                     let e = self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
                     e.help = has_list.then(|| "a list in it may have to be written out, as in `([a, b], c)`".into());
@@ -1163,7 +1165,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         many: &'f [RustFn],
         known: &HashMap<String, RustTy>,
-        given: &Ty,
+        (given, is_lent): (&Ty, bool),
         written: Option<E>,
         wanted: Option<&Ty>,
         span: &Span,
@@ -1184,6 +1186,12 @@ impl<'a> Lowerer<'a> {
                 }
             }
             _ => 1,
+        };
+        // `From<Door>` and `From<&Door>` can both be there.
+        let is_other_way = |f: &RustFn| match &f.params[0] {
+            RustTy::Named(..) => is_lent,
+            RustTy::Ref(_, t) if matches!(**t, RustTy::Named(..)) => !is_lent,
+            _ => false,
         };
         // Only a text that is written out lasts that long.
         let is_too_short = |f: &RustFn| f.is_static && !is_text;
@@ -1211,14 +1219,25 @@ impl<'a> Lowerer<'a> {
                 t = f.params[0].with(&own);
             }
 
-            if l.plain(&t, span) != *given {
+            if l.plain(&t, span).strip() != given {
                 return None;
             }
 
             let is_wanted = wanted.is_some_and(|wanted| l.plain(&made.with(&own), span) == *wanted.strip());
             let own = own.into_iter().map(|(name, t)| (name, t.exactly())).collect();
             // An `Arc<str>` comes before an `Arc<String>`, unless that is what it has to be.
-            Some(((!is_wanted, is_too_short(f), matches!(f.params[0], RustTy::Param(_)), is_open, rank(&t)), f, own))
+            Some((
+                (
+                    !is_wanted,
+                    is_too_short(f),
+                    matches!(f.params[0], RustTy::Param(_)),
+                    is_open,
+                    is_other_way(f),
+                    rank(&t),
+                ),
+                f,
+                own,
+            ))
         };
 
         let fitting = many.iter().filter_map(|f| fits(self, f));

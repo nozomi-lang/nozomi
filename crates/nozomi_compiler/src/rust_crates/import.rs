@@ -4434,6 +4434,22 @@ impl Importer {
         let mut all: Vec<(Pending, Vec<Id>)> =
             named.filter_map(|t| here(&t.docs, ids(inner(t.docs.item(t.id)?).1.get("implementations")))).collect();
 
+        // `socket2` says how its `Socket` becomes a `TcpListener`.
+        let mut others: Vec<Rc<Docs>> = self.docs.values().filter_map(|docs| docs.clone().ok()).collect();
+        others.retain(|docs| docs.name != p.docs.name && !STD.contains(&docs.name.as_str()));
+        others.sort_by(|a, b| a.name.cmp(&b.name));
+
+        for docs in others {
+            let Some((of, _)) = here(&docs, vec![]) else { continue };
+            let is_new = |id: &Id| !all.iter().any(|(p, impls)| p.docs.name == docs.name && impls.contains(id));
+            let makes = |id: &Id| docs.item(*id).and_then(|i| inner(i).1.has("trait")).is_some_and(is_from);
+            let impls: Vec<Id> = docs.impls_for(of.id).iter().copied().filter(|id| makes(id) && is_new(id)).collect();
+
+            if !impls.is_empty() {
+                all.push((of, impls));
+            }
+        }
+
         if !STD.contains(&p.docs.name.as_str()) {
             return all;
         }

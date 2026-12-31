@@ -1,0 +1,13 @@
+use Rust.shapes.doors.{Door, Gate}
+use Rust.std.net.SocketAddr
+use Rust.std.num.Saturating
+
+/// `shapes` has an `impl From<Door>` for types of Rust's library, and one for a `&Door`.
+let main () =
+  let door = Door 80
+  let lent = &door
+  let next: Saturating<u16> = Saturating.from &door
+  print "#{next.0} #{(Gate.from &door).0} #{(Gate.from lent).0}"
+  print "#{SocketAddr.from door} #{(Gate.from (Door 5)).0}"
+  print (SocketAddr.from ([127u8, 0, 0, 1], 81u16))
+  print (Saturating.from (Door 7)).0
