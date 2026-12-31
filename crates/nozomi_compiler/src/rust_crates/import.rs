@@ -2797,7 +2797,7 @@ impl Importer {
             }
         }
 
-        // The type of an iterator around a callback can't be named, but its items can.
+        // The type of an iterator around a callback or another iterator can't be named, but its items can.
         let ret = self.without_callbacks(&ret);
         let text = |own: &String| {
             let bounds = open.iter().find(|o| o.0 == *own).map(|o| o.1.as_slice()).unwrap_or_default();
@@ -3707,10 +3707,10 @@ impl Importer {
     }
 
     /// A result with the items of each iterator that keeps a callback, as rusqlite's
-    /// `MappedRows` does.
+    /// `MappedRows` does, or another iterator, as itertools' `Interleave` does.
     fn without_callbacks(&mut self, t: &RustTy) -> RustTy {
         match t {
-            RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..))) => {
+            RustTy::Named(_, args) if args.iter().any(|a| matches!(a, RustTy::Fn(..) | RustTy::Iter(_))) => {
                 self.items_of(t).map_or(t.clone(), |item| RustTy::Iter(item.boxed()))
             }
             RustTy::Option(t) => RustTy::Option(self.without_callbacks(t).boxed()),

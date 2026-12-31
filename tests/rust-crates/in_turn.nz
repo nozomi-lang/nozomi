@@ -1,0 +1,7 @@
+/// An iterator around two others, as itertools' `interleave` gives.
+let main () =
+  for n in Rust.shapes.read_me.in_turn [1, 2, 3] [20i32, 30]
+    print n
+
+  let names = Rust.shapes.read_me.in_turn ["Ada", "Alan"] ["Grace"] |> .collect
+  print "#{names:?}"
