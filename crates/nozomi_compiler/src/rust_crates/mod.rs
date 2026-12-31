@@ -58,6 +58,11 @@ pub fn renamed(asked: &str) -> String {
 
 /// `Output = T` of a type parameter: a pair of types that are the same.
 pub const SAME: &str = "asked same";
+/// Before the name of a trait with types in its brackets, as in `P: Parser<I, O>`: those types, and
+/// the function that has this trait, and those types for a text.
+pub const LIKE: &str = "asked like ";
+/// The same after it for `(A, B): Alt<I, O>`, where the `A` and the `B` are each a `Parser<I, O>`.
+pub const PARTS: &str = "parts of ";
 /// Before the name of a trait of a type that a function only gives, where the program has to say
 /// which type that is.
 pub const SAID: &str = "asked by name ";
@@ -478,9 +483,11 @@ pub struct Walk {
 impl RustFn {
     /// Can a value of this type parameter still be somewhere after the call?
     pub fn keeps_type(&self, param: &str) -> bool {
-        self.ret.any(&|t| matches!(t, RustTy::Impl(_)))
-            || self.ret.mentions(param)
-            || self.keeps.iter().any(|k| self.params[k.1].mentions(param))
+        self.ret.any(&|t| matches!(t, RustTy::Impl(_))) || self.says_where(param)
+    }
+    /// Does the signature say where such a value is after the call?
+    pub fn says_where(&self, param: &str) -> bool {
+        self.ret.mentions(param) || self.keeps.iter().any(|k| self.params[k.1].mentions(param))
     }
 }
 
@@ -510,6 +517,19 @@ impl Path {
     }
 }
 
+/// What a trait with types in its brackets says about them: see `LIKE`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Like {
+    pub trait_: String,
+    pub args: Vec<RustTy>,
+    /// `FnMut(&mut I) -> Result<O, E>`, which has the trait.
+    pub function: RustTy,
+    /// What is in the brackets for a text: `impl<I: Stream> Parser<I, I::Slice> for &str`.
+    pub text: Vec<RustTy>,
+    /// A tuple whose parts have it.
+    pub is_for_parts: bool,
+}
+
 /// A type parameter of a function, and how text is passed for it.
 #[derive(Debug, Clone)]
 pub struct Generic {
@@ -522,6 +542,10 @@ pub struct Generic {
     pub is_carried: bool,
     /// The function it can be, if it can: `FnMut(&Captures) -> String`.
     pub function: Option<RustTy>,
+    /// The same where the trait has types in its brackets, as in `P: Parser<I, O>`.
+    pub like: Option<Like>,
+    /// The type parameters in its bounds, as the `O` in `C: Accumulate<O>`.
+    pub made_of: Vec<String>,
     /// Its trait is there for a `[T; 2]` and not for a `Vec<T>`.
     pub is_array: bool,
     /// It can be a `String` too, where text is lent as a `&str`.
@@ -650,6 +674,8 @@ pub enum Handed<'a> {
     Back(&'a RustTy),
     /// The same for an `Option<&mut T>`.
     MaybeBack(&'a RustTy),
+    /// The borrow in a `&mut &str`, which it can move on.
+    MovedOn(&'a RustTy),
     Parts(&'a [RustTy]),
     /// A copy that can't go back, so nothing can change it.
     OnlyRead,
@@ -1204,6 +1230,7 @@ impl RustTy {
     }
     pub fn handed(&self) -> Handed<'_> {
         match self {
+            t if t.moved_on().is_some() => Handed::MovedOn(t.moved_on().expect("checked just now")),
             t if !t.leads_to_a_copy() => Handed::AsItIs,
             RustTy::Ref(true, t) if t.can_go_back() => Handed::Back(t),
             RustTy::Tuple(ts) => Handed::Parts(ts),
@@ -1220,6 +1247,7 @@ impl RustTy {
 
         match self {
             Named(..) | Core(_) | Fn(..) => false,
+            t if t.moved_on().is_some() => true,
             Ref(true, t) => match &**t {
                 Box(t) => !matches!(**t, Prim(_) | Named(..) | Core(_) | Fn(..)),
                 t => !matches!(t, Prim(_) | Named(..) | Core(_) | Fn(..) | Ref(..)) && !t.is_table(),

@@ -334,6 +334,8 @@ struct Lowerer<'a> {
     asked_results: HashMap<*const ast::Expr, (Vec<Ty>, Ty)>,
     /// The function that is being made a value.
     value_of: Option<E<'a>>,
+    /// Rust gets the function that comes next, and calls it itself.
+    is_for_rust: bool,
     /// The function whose result has to be of the type that is wanted.
     gives_this: Option<E<'a>>,
     cx: Ctx<'a>,
@@ -473,6 +475,7 @@ fn lower_from<'a>(
         guards: guards::Guards::default(),
         asked_results: HashMap::new(),
         value_of: None,
+        is_for_rust: false,
         gives_this: None,
         cx: Ctx::default(),
         crates,

@@ -1,0 +1,41 @@
+use Rust.shapes.parsers.{digits, first_of, listed, Parse}
+
+let number (input: &mut &String) : u32? =
+  let found: String = try digits input
+  found.parse.ok
+
+/// Rust would keep `input` in a name from around the function.
+let kept_by_rust () =
+  let text = "1,2"
+  let mut rest = &text
+  let mut last = &text
+
+  let mut keep = listed (fun input ->
+    last = input
+    number &mut input) ","
+
+  let all: Vector<u32>? = keep.read &mut rest
+  print "#{all:?} #{last}"
+
+let by_name () =
+  let mut rest = &"1,2"
+  let all: Vector<u32>? = listed number "," |> .read &mut rest
+  print "#{all:?}"
+
+let tuple_with_a_name () =
+  let mut rest = &"1,2"
+  let both = ((fun input -> number &mut input), (fun input -> number &mut input))
+  let one: u32? = first_of both |> .read &mut rest
+  print "#{one:?}"
+
+/// The function gives a `String` of its own, and the text a part of the input.
+let two_kinds_of_text () =
+  let mut rest = &"1,2"
+  let one: String? = first_of ("x", digits) |> .read &mut rest
+  print "#{one:?}"
+
+let main () =
+  kept_by_rust
+  by_name
+  tuple_with_a_name
+  two_kinds_of_text

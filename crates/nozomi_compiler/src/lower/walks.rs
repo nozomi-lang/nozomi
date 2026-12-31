@@ -83,7 +83,8 @@ fn does_nothing(x: &Expr) -> bool {
         _ => false,
     }
 }
-fn locals(x: &Expr) -> HashSet<String> {
+/// The names that are used in it.
+pub(super) fn locals(x: &Expr) -> HashSet<String> {
     fn collect(x: &mut Expr, out: &mut HashSet<String>) {
         if let Kind::Local(name) = &x.kind {
             out.insert(name.clone());

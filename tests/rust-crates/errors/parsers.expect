@@ -1,0 +1,8 @@
+13: error[unsupported]: Nozomi can't compile a `fun` that can change where borrows are kept yet
+22: error[missing-mut-borrow]: `number` changes this argument
+27: error[not-mutable]: `input` can't be changed
+27: error[type-mismatch]: expected a `&mut` of a `&String`, found one of the `String` itself
+27: error[not-mutable]: `input` can't be changed
+27: error[type-mismatch]: expected a `&mut` of a `&String`, found one of the `String` itself
+28: error[unsupported]: Nozomi can't compile a tuple of functions that has a name here yet
+34: error[unsupported]: Nozomi can't compile a function that returns a borrow to Rust yet

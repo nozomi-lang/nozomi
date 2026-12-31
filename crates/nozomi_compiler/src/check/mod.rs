@@ -41,7 +41,8 @@ use crate::link::{written_name, Sources, STOPPED};
 use crate::lint::Found;
 use crate::rust_crates::{
     is_behind_own, is_by_use, is_family, is_foreign, is_version_of, operator_key, operator_trait, refused_key,
-    trait_method, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM, LENT_ITEM, NEG, NOT, OBJECT, OUTPUT, SAME,
+    trait_method, trait_of_object, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM, LENT_ITEM, LIKE, NEG, NOT, OBJECT,
+    OUTPUT, PARTS, SAME,
 };
 use crate::Whole;
 use exhaustive::*;

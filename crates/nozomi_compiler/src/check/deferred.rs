@@ -811,6 +811,38 @@ impl<'a> Checker<'a> {
 
                 None
             }
+            // `P: Parser<I, O>`, where the `P` is an `impl Parser<A, B>` or a function.
+            Deferred::Item { of, name, result, span } if name.starts_with(LIKE) => {
+                let Ty::Tuple(all) = self.resolve(&result) else { return None };
+                let [asked, function, text] = &all[..] else { return None };
+
+                if let (Ty::Tuple(parts), Some(tr)) = (self.resolve(&of), name[LIKE.len()..].strip_prefix(PARTS)) {
+                    for of in parts {
+                        let (name, result, span) = (format!("{LIKE}{tr}"), result.clone(), span.clone());
+                        self.deferred.push(Deferred::Item { of, name, result, span });
+                    }
+
+                    return None;
+                }
+
+                match (self.resolve(&of), self.resolve(asked)) {
+                    (Ty::Var(_), _) => return Some(Deferred::Item { of, name, result, span }),
+                    (t @ Ty::Fn(..), _) => self.expect(function, &t, &span),
+                    (Ty::Con(n, _), Ty::Tuple(asked)) if n == "String" => {
+                        if let Ty::Tuple(has) = self.resolve(text) {
+                            asked.iter().zip(&has).for_each(|(asked, has)| self.expect(asked, has, &span));
+                        }
+                    }
+                    (Ty::Con(n, has), Ty::Tuple(asked))
+                        if trait_of_object(&n).as_deref() == name.strip_prefix(LIKE) =>
+                    {
+                        asked.iter().zip(&has).for_each(|(asked, has)| self.expect(asked, has, &span));
+                    }
+                    _ => {}
+                }
+
+                None
+            }
             Deferred::Item { of, name, result, span } if name.starts_with(ASKED) => {
                 let key = self.resolve(&result);
 

@@ -1,0 +1,81 @@
+use Rust.winnow.ascii.{alpha1, dec_uint, digit1, space0}
+use Rust.winnow.combinator.{
+  alt,
+  delimited,
+  opt,
+  repeat,
+  separated,
+  separated_pair,
+}
+use Rust.winnow.token.{literal, take_while}
+use Rust.winnow.{ModalResult, Parser}
+
+enum Value
+  | Number u32
+  | Name String
+  | All (Vector<Value>)
+
+struct Setting
+  name: String
+  value: Value
+
+let number (input: &mut &String) : ModalResult<Value> =
+  let number: u32 = try dec_uint input
+  Ok (Value.Number number)
+
+let name (input: &mut &String) : ModalResult<Value> =
+  let name = try alpha1 input
+  Ok (Value.Name name)
+
+let comma (input: &mut &String) : ModalResult<()> =
+  let _: String = try (literal "," |> .parse_next input)
+  _ = try space0 input
+  Ok ()
+
+let list (input: &mut &String) : ModalResult<Value> =
+  let _: String = try (literal "[" |> .parse_next input)
+  let all: Vector<Value> =
+    try (separated (0..100) (fun input -> value &mut input) (fun input -> comma &mut input) |> .parse_next input)
+  let _: String = try (literal "]" |> .parse_next input)
+  Ok (Value.All all)
+
+let value (input: &mut &String) : ModalResult<Value> =
+  alt ((fun input -> number &mut input), (fun input -> name &mut input), (fun input -> list &mut input))
+    |> .parse_next input
+
+let setting (input: &mut &String) : ModalResult<Setting> =
+  let name =
+    try (take_while (1..20) (fun c -> c.is_lowercase || c == '_') |> .parse_next input)
+  _ = try space0 input
+  let _: String = try (literal "=" |> .parse_next input)
+  _ = try space0 input
+  Ok Setting { name, value: try value &mut input }
+
+let main () =
+  let text = "max_size = 12\nnames = [anna, 7, [x, y]]\n!"
+  let mut rest = &text
+
+  let settings: ModalResult<Vector<Setting>> =
+    repeat (0..10) (fun input -> line &mut input) |> .parse_next &mut rest
+
+  for setting in settings.unwrap
+    print "#{setting.name}: #{setting.value:?}"
+
+  print "left: #{rest:?}"
+
+  // Texts are parsers too, and so are the functions of the crate.
+  let mut rest = &"yes no yes12-34 (56)"
+  let words: ModalResult<Vector<String>> = separated (1..9) (alt ("yes", "no")) " " |> .parse_next &mut rest
+  let pair: ModalResult<(String, String)> = separated_pair digit1 '-' digit1 |> .parse_next &mut rest
+  let sign: ModalResult<String?> = opt "+" |> .parse_next &mut rest
+  let inside: ModalResult<String> = delimited " (" digit1 ")" |> .parse_next &mut rest
+  print "#{words.unwrap:?} #{pair.unwrap:?} #{sign.unwrap:?} #{inside.unwrap:?} #{rest:?}"
+
+  // What isn't there is an error, and nothing is taken.
+  let mut rest = &"= 3"
+  print "#{(setting &mut rest).is_err} #{rest:?}"
+
+let line (input: &mut &String) : ModalResult<Setting> =
+  let found = try setting &mut input
+  let _: String = try (literal "\n" |> .parse_next input)
+  Ok found

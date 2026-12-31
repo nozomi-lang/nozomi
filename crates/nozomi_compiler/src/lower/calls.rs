@@ -922,7 +922,8 @@ impl<'a> Lowerer<'a> {
                     let errors = self.errors.len();
                     // The borrow that a `&mut &String` needs is there, and only the `&mut` isn't.
                     let has_borrow = borrow_there(&t).is_some_and(|lent| x.ty == *lent || x.ty == t);
-                    let lacks_mut = !is_given && has_borrow && is_place(&x);
+                    let is_value = self.value_of.is_some_and(|f| f.span == x.span);
+                    let lacks_mut = !is_given && has_borrow && !is_value && is_place(&x);
 
                     if lacks_mut {
                         self.needs_mut(&x.span, &def.name, Fix::insert(Applies::Machine, x.span.start, "&mut "));
@@ -1793,6 +1794,16 @@ impl<'a> Lowerer<'a> {
                 let recv = match &self.crates.fns[&def.name][0].params[0] {
                     RustTy::Ref(true, t) if matches!(**t, RustTy::Slice(_)) && is_part_of_vector(&recv) => {
                         self.borrow_part_mut(recv)
+                    }
+                    // `"," |> .parse_next input`: Rust moves on a borrow that nothing else has.
+                    t if t.moved_on().is_some() && !is_place(&recv) => {
+                        let lent = self.borrow(recv);
+                        let (ty, at) = (Ty::RefMut(bx(lent.ty.clone())), lent.span.clone());
+                        ex(Kind::RefMut(bx(lent)), ty, &at)
+                    }
+                    t if t.moved_on().is_some() => {
+                        let lent = recv.ty.strip().clone().by_ref();
+                        self.borrow_mut_to(recv, &lent)
                     }
                     RustTy::Ref(true, _) => self.borrow_mut(recv),
                     _ => recv,

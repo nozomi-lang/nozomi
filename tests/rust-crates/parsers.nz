@@ -1,0 +1,57 @@
+use Rust.shapes.parsers.{digits, first_of, listed, twice, Parse}
+
+let number (input: &mut &String) : u32? =
+  let found: String = try digits input
+  found.parse.ok
+
+let word (input: &mut &String) : u32? =
+  let _: String = try ("ten" |> .read input)
+  Some 10
+
+let main () =
+  let text = "12,34,ten;56"
+  let mut rest = &text
+
+  // Nozomi's own functions, which Rust calls.
+  let more = 1u32
+  let numbers: Vector<u32>? =
+    listed (fun input -> number &mut input |> .map (fun n -> n + more)) "," |> .read &mut rest
+  print "#{numbers:?} #{rest:?}"
+
+  let mut rest = &text
+  let numbers: Vector<u32>? =
+    listed (first_of ((fun input -> number &mut input), (fun input -> word &mut input))) "," |> .read &mut rest
+  print "#{numbers:?} #{rest:?}"
+
+  // Texts and functions of the crate.
+  let mut rest = &text
+  let parts: Vector<String>? = listed digits "," |> .read &mut rest
+  print "#{parts:?} #{rest:?}"
+  let end: String? = first_of (",x", ",ten") |> .read &mut rest
+  print "#{end:?} #{rest:?}"
+
+  let mut rest = &"abab-"
+  let both: (String, String)? = twice "ab" |> .run &mut rest
+  print "#{both:?} #{rest:?}"
+
+  // A parser that has a name, and one inside of another.
+  let mut either = first_of ("a", "b")
+  let mut rest = &"ba-ab"
+  let one: String? = either.read &mut rest
+  let two: String? = either.read &mut rest
+  let three: String? = either.read &mut rest
+  print "#{one:?} #{two:?} #{three:?} #{rest:?}"
+  let _: String? = "-" |> .read &mut rest
+  let pairs: Vector<String>? = listed (first_of ("a", "b")) "" |> .read &mut rest
+  print "#{pairs:?} #{rest:?}"
+
+  // A text that has a name is moved on itself.
+  let mut key = &"ab"
+  let found: String? = key.read &mut rest
+  print "#{found:?} #{key:?} #{rest:?}"
+
+  // Bytes.
+  let bytes = "12,3".bytes
+  let mut left = &bytes
+  let first: Vector<u8>? = digits &mut left
+  print "#{first:?} #{left.len}"

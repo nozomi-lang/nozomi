@@ -9,8 +9,8 @@ use super::types::builtin_name;
 use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Handed, Path, RustFn, Text, TextAs, INDEX,
-    INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, SAID, TO_STRING,
+    has_unnamed, is_version_of, near, trait_of_object, Ask, Called, Event, Generic, Handed, Like, Path, RustFn, Text,
+    TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, SAID, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -478,6 +478,7 @@ impl<'a> Lowerer<'a> {
 
                 return Ty::RefMut(bx(ty));
             }
+            Handed::MovedOn(of) => return Ty::RefMut(bx(self.plain(of, span).by_ref())),
             Handed::Parts(ts) => return Ty::Tuple(ts.iter().map(|t| self.handed(t, span)).collect()),
             Handed::MaybeBack(of) => {
                 return option(self.handed(&RustTy::Ref(true, of.clone().boxed()), span));
@@ -845,7 +846,12 @@ impl<'a> Lowerer<'a> {
                 // Rust can only make a value of its own from one that isn't borrowed.
                 let written = written_fn(a).filter(|_| !ret.is_same());
                 let around = std::mem::replace(&mut self.gives_this, written);
+                self.is_for_rust = written_fn(a).is_some_and(|f| match &f.kind {
+                    ExprKind::Closure { .. } | ExprKind::Function(_) => true,
+                    kind => matches!(kind, ExprKind::Name(_) | ExprKind::Field(..)),
+                });
                 let work = self.arg_to_lend(a, Some(&want));
+                self.is_for_rust = false;
                 self.gives_this = around;
                 let is_ready = is_ready_function(&work);
 
@@ -861,6 +867,18 @@ impl<'a> Lowerer<'a> {
                     work
                 }
             }
+            RustTy::Tuple(ts) if ts.iter().any(is_function) => match a {
+                Arg::Ast(ast::Expr { kind: ExprKind::Tuple(items), .. }) if items.len() == ts.len() => {
+                    let parts: Vec<Expr> =
+                        items.iter().zip(ts).map(|(e, t)| self.given(&Arg::Ast(e), t, span)).collect();
+                    let ty = Ty::Tuple(parts.iter().map(|x| x.ty.clone()).collect());
+                    ex(Kind::Tuple(parts), ty, span)
+                }
+                _ => {
+                    self.unsupported_so(span, "a tuple of functions that has a name here", "write it in the call");
+                    unit(span)
+                }
+            },
             // `Some (&mut space)` isn't borrowed once more.
             RustTy::Option(inner) if matches!(**inner, RustTy::Ref(true, _)) => {
                 let of = self.plain(inner, span).strip().clone();
@@ -895,6 +913,82 @@ impl<'a> Lowerer<'a> {
             t => {
                 let want = self.plain(t, span);
                 self.arg_as(a, &want)
+            }
+        }
+    }
+
+    /// What a `P: Parser<I, O>` says about the `I` and the `O`: they are those of an `impl Parser`
+    /// that it gets, those of a text, or what a function takes and gives.
+    fn learn_like(&self, f: &RustFn, known: &[(String, Ty)], types: &mut HashMap<String, RustTy>) {
+        for g in &f.generics {
+            let own = known.iter().find(|k| k.0 == g.name).map(|k| &k.1);
+            let (Some(like), Some(is), Some(own)) = (&g.like, types.get(&g.name).cloned(), own) else { continue };
+
+            let parts = match (is, own) {
+                (RustTy::Tuple(is), Ty::Tuple(own)) if like.is_for_parts => is.into_iter().zip(own).collect(),
+                one => vec![one],
+            };
+
+            for part in parts {
+                match part {
+                    (RustTy::Named(n, has), _) if trait_of_object(&n).as_ref() == Some(&like.trait_) => {
+                        for (asked, has) in like.args.iter().zip(has) {
+                            if let RustTy::Param(name) = asked {
+                                types.insert(name.clone(), has);
+                            }
+                        }
+                    }
+                    (is, _) if is_lent_text(&is) => {
+                        for (asked, has) in like.args.iter().zip(&like.text) {
+                            if let (RustTy::Param(name), true) = (asked, asked != has) {
+                                types.insert(name.clone(), self.crates.settled(&has.with(types)));
+                            }
+                        }
+                    }
+                    (RustTy::Fn(_, gives, _), own) => {
+                        let own = if let Ty::Stored(own) = own { own } else { own };
+                        let Ty::Fn(_, ret) = own else { continue };
+
+                        for (name, t) in gives.filled_as(&self.crates.inside(ret)).unwrap_or_default() {
+                            types.entry(name).or_insert(t);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let given = types.clone();
+        let is_lent = |name: &String| given.get(name).is_some_and(|t| t.any(&is_lent_text));
+
+        for g in &f.generics {
+            let Some(t) = types.get_mut(&g.name) else { continue };
+
+            if t.any(&is_function) {
+                *t = t.with(&given);
+            } else if g.like.is_none() && g.made_of.iter().any(is_lent) {
+                // A list of the `&str`s that a parser gives.
+                *t = with_texts_lent(t);
+            }
+        }
+    }
+
+    /// The `I` of a `&mut I` that gets a `&mut &String` is a `&str`, which Rust can move on.
+    fn learn_moved_on(&mut self, f: &RustFn, args: &Args<'a>, types: &mut HashMap<String, RustTy>) {
+        let first = f.params.len() - args.len();
+
+        for ((_, a), t) in args.iter().zip(&f.params[first..]) {
+            let RustTy::Ref(true, of) = t else { continue };
+            let RustTy::Param(name) = &**of else { continue };
+
+            let ty = match a {
+                Arg::Ast(e) => self.tried(|l| Some(l.expr(e, None).ty)),
+                Arg::Core(x) => Some(x.ty.clone()),
+            };
+            let Some(lent) = ty.as_ref().and_then(borrow_there).map(|t| self.crates.inside(t)) else { continue };
+
+            if RustTy::Ref(true, lent.clone().boxed()).moved_on().is_some() {
+                types.insert(name.clone(), lent);
             }
         }
     }
@@ -990,8 +1084,17 @@ impl<'a> Lowerer<'a> {
         let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
         let mut actual: Vec<Ty> = recv.iter().map(|r| r.ty.strip().clone()).collect();
 
+        let takes_parts = matches!(all.as_slice(), [f] if f.generics.iter().any(|g| parts_like(Some(g)).is_some()));
+
         for (_, a) in &args {
-            actual.push(self.arg_type(a));
+            let is = match a {
+                // One of them can be a `fun` whose own type isn't enough to lower it.
+                Arg::Ast(ast::Expr { kind: ExprKind::Tuple(parts), .. }) if takes_parts => {
+                    Ty::Tuple(parts.iter().map(|e| self.arg_type(&Arg::Ast(e))).collect())
+                }
+                a => self.arg_type(a),
+            };
+            actual.push(is);
         }
 
         let mut subst = Subst::default();
@@ -1099,6 +1202,21 @@ impl<'a> Lowerer<'a> {
                     return (name.clone(), shape.clone());
                 }
 
+                // Of the texts, only a `&str` is a parser.
+                if own.and_then(|g| g.like.as_ref()).is_some_and(|like| !like.text.is_empty()) && *t == Ty::Str {
+                    return (name.clone(), lent_text());
+                }
+
+                // `alt (digit1, "x")`: each part is what it is for a `P: Parser<I, O>`.
+                if let (Ty::Tuple(ts), Some(like)) = (t, parts_like(own)) {
+                    let part = |t: &Ty| match t {
+                        Ty::Fn(..) | Ty::Stored(_) => like.function.clone(),
+                        t if *t.strip() == Ty::Str => lent_text(),
+                        t => self.crates.inside(t),
+                    };
+                    return (name.clone(), RustTy::Tuple(ts.iter().map(part).collect()));
+                }
+
                 // `from_fn` of `axum` takes anything, and only what gets its result says more. All
                 // that Rust can do with an `async` function is to call it and await that.
                 let is_async = matches!(t, Ty::Fn(_, gives) if matches!(**gives, Ty::Future(_)));
@@ -1137,7 +1255,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 // For an `Into<Range<usize>>`, it is one of Rust's own.
-                if let (Ty::Range(of), Some(_)) = (t, own.filter(|g| !f.keeps_type(&g.name))) {
+                if let (Ty::Range(of), Some(_)) = (t, own.filter(|g| !f.says_where(&g.name))) {
                     return (name.clone(), RustTy::Range(self.crates.inside(of).boxed()));
                 }
 
@@ -1164,6 +1282,8 @@ impl<'a> Lowerer<'a> {
                 (name.clone(), t)
             })
             .collect();
+        self.learn_moved_on(f, &args, &mut types);
+        self.learn_like(f, &known, &mut types);
         let has_lent_items = self.learn_items(f, &actual, &mut types) || learn_tuples(def, f, &mut types);
         let known = types.len();
 
@@ -2955,6 +3075,13 @@ pub(super) fn has_lent_text(t: &Ty) -> bool {
 fn lent_text() -> RustTy {
     RustTy::Ref(false, RustTy::Text(Text::Str).boxed())
 }
+fn is_function(t: &RustTy) -> bool {
+    matches!(t, RustTy::Fn(..))
+}
+/// What the parts of a tuple have to be for this type parameter.
+fn parts_like(g: Option<&Generic>) -> Option<&Like> {
+    g?.like.as_ref().filter(|like| like.is_for_parts)
+}
 fn is_lent_text(t: &RustTy) -> bool {
     *t == lent_text()
 }
@@ -2998,6 +3125,13 @@ fn with_items_lent(t: &RustTy) -> RustTy {
         RustTy::Slice(item) if matches!(**item, RustTy::Text(_)) => RustTy::Slice(lent_text().boxed()),
         RustTy::Ref(false, t) => RustTy::Ref(false, with_items_lent(t).boxed()),
         t => t.clone(),
+    }
+}
+/// The same type with a `&str` for each `String` in it.
+fn with_texts_lent(t: &RustTy) -> RustTy {
+    match t {
+        RustTy::Text(Text::String) => lent_text(),
+        t => t.map(&mut with_texts_lent),
     }
 }
 /// The step in `x |> .step`, or the call itself.

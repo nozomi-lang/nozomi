@@ -332,7 +332,10 @@ impl<'a> Lowerer<'a> {
                 let mut stmts = Vec::new();
 
                 for (p, x) in params.iter().zip(ps) {
-                    let value = if matches!(x.ty, Ty::RefMut(_)) { l.borrow_mut(x) } else { l.take(x) };
+                    let value = match x.ty.clone() {
+                        Ty::RefMut(to) => l.borrow_mut_to(x, &to),
+                        _ => l.take(x),
+                    };
                     let pat = l.pat(p, &value.ty.clone());
                     stmts.push(Stmt::Let { pat, value, else_: None });
                 }
@@ -865,6 +868,7 @@ impl<'a> Lowerer<'a> {
         want: Option<&Ty>,
         body: impl FnOnce(&mut Self, Vec<Expr>, &Ty) -> Expr,
     ) -> Expr {
+        let is_for_rust = std::mem::take(&mut self.is_for_rust);
         let mut found = self.type_of(e);
 
         if let Ty::Fn(ps, _) = &mut found {
@@ -911,7 +915,9 @@ impl<'a> Lowerer<'a> {
         }
 
         // What a stored function does with it is known where it is made.
-        if !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t))) {
+        let moves_borrow = !is_stored && ps.iter().any(|p| matches!(p, Ty::RefMut(t) if self.holds(t)));
+
+        if moves_borrow && !(is_for_rust && ps.len() == 1) {
             let what = "a `fun` that can change where borrows are kept";
             self.unsupported_so(&e.span, what, "write a function outside of this one");
             return Expr { ty: want, ..unit(&e.span) };
@@ -944,11 +950,25 @@ impl<'a> Lowerer<'a> {
         });
         self.cx.ret.pop();
 
+        // Rust would keep what comes from around the function.
+        if moves_borrow && self.uses_borrow_around(&b, before) {
+            let what = "a `fun` that can change where borrows are kept";
+            self.unsupported_so(&e.span, what, "write a function outside of this one");
+        }
+
         if is_stored {
             self.offer_lending_type(e, errors);
         }
 
         ex(Kind::Closure { params: names, body: bx(b), moves: false }, want, &e.span)
+    }
+
+    /// Does this body, whose own names come after `before`, use a value from around it that it
+    /// could borrow?
+    fn uses_borrow_around(&mut self, body: &Expr, before: usize) -> bool {
+        let around = super::walks::locals(body).into_iter().filter(|name| number(name) < before);
+        let types: Vec<Option<Ty>> = around.map(|name| self.cx.vars.get(&name).map(|var| var.ty.clone())).collect();
+        types.into_iter().any(|t| t.is_none_or(|t| self.holds(&t) || !self.is_copy(&t)))
     }
 
     /// A named function used as a value.

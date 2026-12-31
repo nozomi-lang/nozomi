@@ -3047,7 +3047,19 @@ impl Importer {
 
         for n in &generics {
             let bounds = open.iter().find(|o| o.0 == *n).map(|o| o.1.as_slice()).unwrap_or_default();
-            let mut function = bounds.iter().find_map(|b| self.function_for(&scope.docs, bound(b)?.id?));
+            let shape = bounds.iter().filter_map(|b| bound(b)).find_map(|b| {
+                let function = self.function_for(&scope.docs, &b, &scope)?;
+                let like = self.like(&b, &scope, function.clone());
+                Some((function, like))
+            });
+            let (mut function, mut like) = shape.map_or((None, None), |(function, like)| (Some(function), like));
+
+            if function.is_none() {
+                like = bounds.iter().filter_map(|b| bound(b)).find_map(|b| self.like_parts(&b, &scope));
+            }
+
+            let made_of = bounds.iter().filter_map(|b| self.args_in(bound(b)?.args, &scope).ok()).flatten();
+            let made_of = made_of.filter_map(|t| if let RustTy::Param(name) = t { Some(name) } else { None }).collect();
 
             // `F: Filter + 'static` is a function that stays, as in `F: Fn() + 'static`.
             if let Some(RustTy::Fn(_, _, called)) = &mut function {
@@ -3079,6 +3091,8 @@ impl Importer {
                 is_free,
                 is_carried,
                 function,
+                like,
+                made_of,
                 is_array,
                 takes_string,
                 is_lent,
@@ -3130,7 +3144,8 @@ impl Importer {
                 }
             }
 
-            if let Some(t) = &g.function {
+            // One with other type parameters in it is in what `related` finds.
+            if let Some(t) = g.function.as_ref().filter(|t| !t.any(&|t| matches!(t, RustTy::Param(_)))) {
                 let key = format!("function {}", self.shapes.len());
                 self.shapes.insert(key.clone(), written_type(t));
                 traits.push(key);
@@ -3151,7 +3166,14 @@ impl Importer {
                 traits.extend(said.map(|b| format!("{SAID}{}", b.trait_)));
             }
 
-            let items = self.related(&g.name, &asked, data, &scope);
+            let mut items = self.related(&g.name, &asked, data, &scope);
+
+            if let Some(like) = &g.like {
+                let [args, text] = [&like.args, &like.text].map(|ts| RustTy::Tuple(ts.clone()));
+                let all = RustTy::Tuple(vec![args, like.function.clone(), text]);
+                let of = if like.is_for_parts { PARTS } else { "" };
+                items.push((format!("{LIKE}{of}{}", like.trait_), written_type(&all)));
+            }
 
             if !traits.is_empty() || !items.is_empty() {
                 bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items });
@@ -3728,25 +3750,23 @@ impl Importer {
     }
 
     /// The function that has this trait, if one does: regex's `Replacer` is
-    /// there for text, and for `FnMut(&Captures) -> T`.
-    fn function_for(&mut self, docs: &Rc<Docs>, tr: Id) -> Option<RustTy> {
-        let (docs, tr) = self.origin(docs, tr).ok().filter(|o| !STD.contains(&o.0.name.as_str()))?;
+    /// there for text, and for `FnMut(&Captures) -> T`. The `Parser<I, O>` of `winnow` is there for
+    /// `FnMut(&mut I) -> Result<O, E>`.
+    fn function_for(&mut self, docs: &Rc<Docs>, asked: &Bounded, asked_in: &Scope) -> Option<RustTy> {
+        let (docs, tr) = self.origin(docs, asked.id?).ok().filter(|o| !STD.contains(&o.0.name.as_str()))?;
+        let args = self.args_in(asked.args, asked_in).ok()?;
 
         for id in ids(inner(docs.item(tr)?).1.get("implementations")) {
             let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
             let Some(of) = imp.get("for").and_then(|f| f.get("generic")).and_then(Json::str) else { continue };
             let bounds = bounds_of(imp);
-            let mut scope = Scope {
-                docs: docs.clone(),
-                self_ty: None,
-                types: HashMap::new(),
-                associated: HashMap::new(),
-                is_result: false,
-                lifetimes: vec![],
-                asked: vec![],
-            };
+            let mut scope = scope_of_impl(&docs, imp, &args);
 
             for (p, bounds) in bounds.iter().filter(|b| b.0 != of) {
+                if scope.types.contains_key(p) {
+                    continue;
+                }
+
                 // It makes a value of its own, so text is a `String`.
                 let t = match self.from_bounds(bounds, &scope) {
                     Ok(Some(RustTy::Ref(false, t))) if matches!(*t, RustTy::Text(_)) => RustTy::Text(Text::String),
@@ -3760,13 +3780,55 @@ impl Importer {
             let bounds = &bounds.iter().find(|b| b.0 == of)?.1;
 
             if let Ok(Some(t @ RustTy::Fn(..))) = self.from_bounds(bounds, &scope) {
-                if !t.any(&|t| matches!(t, RustTy::Param(_))) {
+                if !t.any(&|t| matches!(t, RustTy::Param(p) if !args.iter().any(|a| a.mentions(p)))) {
                     return Some(t);
                 }
             }
         }
 
         None
+    }
+
+    /// `P: Parser<I, O>`, which this function has.
+    fn like(&mut self, asked: &Bounded, scope: &Scope, function: RustTy) -> Option<Like> {
+        let args = self.args_in(asked.args, scope).ok().filter(|args| !args.is_empty())?;
+        let trait_ = format!("Rust.{}", self.trait_path(&scope.docs, asked.id?)?.replace("::", "."));
+        let (docs, tr) = self.origin(&scope.docs, asked.id?).ok()?;
+
+        let text = ids(inner(docs.item(tr)?).1.get("implementations")).into_iter().find_map(|id| {
+            let imp = inner(docs.item(id)?).1;
+            let is_text = imp.get("for")?.get("borrowed_ref")?.get("type")?.get("primitive")?.str()? == "str";
+            let own = imp.get("trait")?.has("args").filter(|_| is_text)?;
+            self.args_in(Some(own), &scope_of_impl(&docs, imp, &args)).ok()
+        });
+
+        Some(Like { trait_, args, function, text: text.unwrap_or_default(), is_for_parts: false })
+    }
+    /// The same for the parts of a tuple, as in
+    /// `impl<I, O, A: Parser<I, O>, B: Parser<I, O>> Alt<I, O> for (A, B)`.
+    fn like_parts(&mut self, asked: &Bounded, asked_in: &Scope) -> Option<Like> {
+        let (docs, tr) = self.origin(&asked_in.docs, asked.id?).ok()?;
+        let args = self.args_in(asked.args, asked_in).ok().filter(|args| !args.is_empty())?;
+
+        ids(inner(docs.item(tr)?).1.get("implementations")).into_iter().find_map(|id| {
+            let imp = inner(docs.item(id)?).1;
+            let parts = imp.get("for")?.get("tuple")?.items();
+            let [first, rest @ ..] = parts else { return None };
+            let all = bounds_of(imp);
+            let of = |t: &Json| {
+                let name = t.get("generic")?.str()?;
+                all.iter().find(|b| b.0 == name)?.1.iter().find_map(|b| bound(b))
+            };
+
+            let (first, scope) = (of(first)?, scope_of_impl(&docs, imp, &args));
+
+            if rest.is_empty() || rest.iter().any(|t| of(t).is_none_or(|b| b.id != first.id)) {
+                return None;
+            }
+
+            let function = self.function_for(&docs, &first, &scope)?;
+            Some(Like { is_for_parts: true, ..self.like(&first, &scope, function)? })
+        })
     }
 
     /// Is this trait there for each `async` function whose parameters it can make? In
@@ -5384,6 +5446,8 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 is_free: bounds.is_empty(),
                 is_carried: bounds.is_empty(),
                 function: None,
+                like: None,
+                made_of: vec![],
                 is_array: false,
                 takes_string: false,
                 is_lent: false,
@@ -5802,6 +5866,25 @@ fn asks_std(bounds: &[&Json], tr: &str, docs: &Docs) -> bool {
     bounds.iter().filter_map(|b| bound(b)).any(|b| b.trait_ == tr && b.id.is_some_and(is_std))
 }
 
+/// The types in the brackets of an `impl<I, O> Parser<I, O> for …`, for what is asked there.
+fn scope_of_impl(docs: &Rc<Docs>, imp: &Json, args: &[RustTy]) -> Scope {
+    let own = imp.get("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
+    let own = own.map(|a| a.items()).unwrap_or_default().iter().filter(|a| a.get("lifetime").is_none());
+    let named = own.zip(args).filter_map(|(own, given)| {
+        let name = own.get("type")?.get("generic")?.str()?;
+        Some((name.to_string(), given.clone()))
+    });
+
+    Scope {
+        docs: docs.clone(),
+        self_ty: None,
+        types: named.collect(),
+        associated: HashMap::new(),
+        is_result: false,
+        lifetimes: vec![],
+        asked: vec![],
+    }
+}
 fn owned_generic(name: String) -> Generic {
     Generic {
         name,
@@ -5809,6 +5892,8 @@ fn owned_generic(name: String) -> Generic {
         is_free: false,
         is_carried: false,
         function: None,
+        like: None,
+        made_of: vec![],
         is_array: false,
         takes_string: false,
         is_lent: false,

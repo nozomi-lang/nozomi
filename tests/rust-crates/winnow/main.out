@@ -1,0 +1,5 @@
+max_size: Number 12
+names: All [Name "anna", Number 7, All [Name "x", Name "y"]]
+left: "!"
+["yes", "no", "yes"] ("12", "34") None "56" ""
+true "= 3"

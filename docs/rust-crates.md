@@ -670,6 +670,33 @@ let main () =
 `FastMap.default` and `FastMap.with_hasher` make one, and `IndexMap.with_hasher` still wants the
 usual hasher.
 
+### Parsers
+
+A parser of `winnow` is a function that changes its input, and such a function goes to Rust in a
+`fun` that calls it. Texts, functions of the crate and tuples of parsers work as in Rust:
+
+```fsharp
+use Rust.winnow.ascii.dec_uint
+use Rust.winnow.combinator.{alt, separated}
+use Rust.winnow.{ModalResult, Parser}
+
+let number (input: &mut &String) : ModalResult<u32> =
+  dec_uint input
+
+let dozen (input: &mut &String) : ModalResult<u32> =
+  let _: String = try ("dozen" |> .parse_next input)
+  Ok 12
+
+let main () =
+  let mut rest = &"3,dozen,5!"
+  let one = alt ((fun input -> number &mut input), (fun input -> dozen &mut input))
+  let numbers: ModalResult<Vector<u32>> = separated (1..100) one "," |> .parse_next &mut rest
+  print "#{numbers.unwrap:?} #{rest}"
+```
+
+This prints `[3, 12, 5] !`. The `fun` can't use a borrow, a text or a list from around it, and
+where Rust has `1..`, name an end, as in `1..100`.
+
 ## Async Crates
 
 `await` an `async` function of a crate like one of your own. Crates that are built on Tokio, such
@@ -1384,7 +1411,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `Index` and `Deref` of `derive_more`.
 - A type of yours that a derive adds something to that only its macro knows, such as the
   `Source` of a `logos` token.
-- The parsers of `winnow`, which take many types of input.
+- A [parser](#parsers) of `winnow` whose parts are a tuple that is itself a parser, and a choice
+  between a text and a function that gives text.
 - A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`.
 - [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work

@@ -83,6 +83,7 @@ fn handed(t: &RustTy) -> Ty {
     match t.handed() {
         Handed::AsItIs => taken(t),
         Handed::Back(t) => Ty::RefMut(Box::new(owned(t))),
+        Handed::MovedOn(t) => Ty::RefMut(Box::new(owned(t).by_ref())),
         Handed::MaybeBack(t) => Ty::Option(Box::new(Ty::RefMut(Box::new(owned(t))))),
         Handed::Parts(ts) => Ty::Tuple(ts.iter().map(handed).collect()),
         Handed::OnlyRead => taken(t).by_ref(),
@@ -231,8 +232,19 @@ impl Printer<'_> {
             return;
         }
 
+        // `Repeat<&str, &str, Vec<&str>>` can need that these are the same lifetime. The two of a
+        // `&mut &str` never are.
+        let (lifetime, name) = match name.matches('&').count() > 1 && !name.contains("&mut ") {
+            true => ("<'a>", name.replace('&', "&'a ")),
+            false => ("", name),
+        };
+
         let body = |how: &str| show_as(n, "self", how);
-        put!(self, "impl nz::Show for {name} {{\n    fn debug(&self, out: &mut String) {{ {} }}\n", body("debugged"));
+        put!(
+            self,
+            "impl{lifetime} nz::Show for {name} {{\n    fn debug(&self, out: &mut String) {{ {} }}\n",
+            body("debugged")
+        );
 
         if info.display {
             put!(self, "    fn display(&self, out: &mut String) {{ {} }}\n", body("displayed"));
@@ -748,6 +760,14 @@ impl Printer<'_> {
         }
 
         let lent = t.holds_borrow();
+        // `(&name, &note)` lends each of them by itself.
+        let tuple = if let Kind::Ref(x) = &x.kind { x } else { x };
+
+        if let (Kind::Tuple(items), RustTy::Tuple(ts)) = (&tuple.kind, t) {
+            if lent || ts.iter().any(|t| matches!(t, RustTy::Fn(..))) {
+                return self.parts_given(items, ts);
+            }
+        }
 
         // The items of Rust's own list can go to another thread.
         if let (RustTy::Iter(_), Ty::Vector(_), false) = (t, &x.ty, lent || is_steps(x)) {
@@ -755,30 +775,28 @@ impl Printer<'_> {
         }
 
         if let Some(copies) = t.copies_to_lend().filter(|_| t.lends_copies()) {
-            // `(&name, &note)` lends each of them by itself.
-            let tuple = if let Kind::Ref(x) = &x.kind { x } else { x };
-
-            if let (Kind::Tuple(items), RustTy::Tuple(ts)) = (&tuple.kind, t) {
-                put!(self, "(");
-
-                for (item, t) in items.iter().zip(ts) {
-                    if t.holds_borrow() && !matches!(item.ty, Ty::Ref(_)) {
-                        let lent = Kind::Ref(Box::new(item.clone()));
-                        self.argument(&Expr { kind: lent, ty: item.ty.clone().by_ref(), span: item.span.clone() }, t);
-                    } else {
-                        self.argument(item, t);
-                    }
-
-                    put!(self, ", ");
-                }
-
-                return put!(self, ")");
-            }
-
             return self.converted(x, |s, v| s.lend_copies(&s.lend(v, &copies, x.ty.strip()), t));
         }
 
         self.converted(x, |s, v| if lent { s.lend(v, t, x.ty.strip()) } else { s.give(v, t) });
+    }
+
+    /// A tuple that is written out, where each part is given by itself.
+    fn parts_given(&mut self, items: &[Expr], ts: &[RustTy]) {
+        put!(self, "(");
+
+        for (item, t) in items.iter().zip(ts) {
+            if t.holds_borrow() && !matches!(item.ty, Ty::Ref(_)) {
+                let lent = Kind::Ref(Box::new(item.clone()));
+                self.argument(&Expr { kind: lent, ty: item.ty.clone().by_ref(), span: item.span.clone() }, t);
+            } else {
+                self.argument(item, t);
+            }
+
+            put!(self, ", ");
+        }
+
+        put!(self, ")");
     }
 
     /// The borrows that a `lends_copies` type has, of these copies. What a `match` is about
@@ -921,6 +939,13 @@ impl Printer<'_> {
                 *made += &format!("let ({},) = {x}; ", names.join(", "));
                 let parts: Vec<String> = names.iter().zip(ts).map(|(x, t)| self.handed(x, t, made)).collect();
                 self.tuple(&ts.iter().map(handed).collect::<Vec<_>>(), &parts)
+            }
+            Handed::MovedOn(of) => {
+                let own = self.fresh("own");
+                let made_of = if let RustTy::Ref(_, of) = of { &**of } else { of };
+                let kind = if let RustTy::Text(_) = made_of { "Str" } else { "List" };
+                *made += &format!("let mut {own} = nz::PutBack::lent({x}, |x| nz::{kind}(*x), |x| x.0); ");
+                format!("{own}.value()")
             }
             Handed::MaybeBack(of) if self.is_same(of) => x.to_string(),
             Handed::MaybeBack(of) => {

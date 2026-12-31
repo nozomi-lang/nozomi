@@ -736,7 +736,7 @@ impl<'a> Checker<'a> {
 
         for p in &s.params {
             for (name, item) in self.params[*p as usize].items.clone() {
-                if name == SAME {
+                if name == SAME || name.starts_with(LIKE) {
                     // The `Item` of an `F: Future<Output = Option<(Item, T)>>` can be only there.
                     let mut only_here = Vec::new();
                     self.free_params(&item, &mut only_here);

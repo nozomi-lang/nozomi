@@ -1,8 +1,8 @@
 # Rust Crates We Tried
 
 We took 210 popular Rust crates and wrote programs with them in Nozomi, many of them after an
-example in the documentation of the crate. This page says how that went: 190 work, 17 work if you
-write something in another way, and 3 don't work.
+example in the documentation of the crate. This page says how that went: 191 work, 17 work if you
+write something in another way, and 2 don't work.
 
 This was tried on 29 and 31 December 2026, on macOS 27.2 with an Apple processor and Rust
 1.100.1. Each program was checked, run with `nozomi run` and built with `nozomi build`, and both
@@ -201,6 +201,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | uuid 1.30.0 | Make a random id and read one |
 | walkdir 3.1.1 | Go through a folder |
 | which 8.0.7 | Find a program on `PATH` |
+| winnow 0.7.15 | Read settings and lists in lists with parsers of your own |
 | x25519-dalek 3.0.0 | Agree on a key from two sides |
 | xxhash-rust 0.8.21 | Hash bytes with XXH3 |
 | yaml-rust2 0.13.2 | Read YAML and write it |
@@ -377,4 +378,3 @@ let main () =
 | --- | --- |
 | logos 0.15.1 | Only its macro says what a `Lexer` of your type reads and what its error is |
 | pest 2.9.7 | Its macro makes the enum `Rule`, and Nozomi doesn't see what a macro makes |
-| winnow 0.7.15 | Its parsers cut what they read from a `&mut &str`, and Nozomi has only a `&mut String` |
