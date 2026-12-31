@@ -908,7 +908,13 @@ impl<'a> Lowerer<'a> {
                 l.cx.vars.insert(n.clone(), Var { ty: t.clone(), mutable: true, param: None });
             }
 
-            let args = names.iter().map(|(n, _)| l.local(n, &e.span)).collect();
+            let mut args: Vec<Expr> = names.iter().map(|(n, _)| l.local(n, &e.span)).collect();
+
+            // Nothing calls `fun x -> x`, so `x` can be `()`, and Rust's closure takes nothing.
+            if args.is_empty() && takes_one(e) {
+                args.push(unit(&e.span));
+            }
+
             let b = body(l, args, &ret);
             let b = l.own_as(b, &ret);
 
@@ -943,5 +949,14 @@ impl<'a> Lowerer<'a> {
         });
         self.value_of = around;
         value
+    }
+}
+
+/// Does this function value have one parameter, by how it is written?
+fn takes_one(f: E) -> bool {
+    match &f.kind {
+        ExprKind::Closure { params, .. } => params.len() == 1,
+        ExprKind::Function(_) | ExprKind::Binary(BinOp::Shr | BinOp::Compose, ..) => true,
+        _ => false,
     }
 }

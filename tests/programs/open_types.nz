@@ -1,0 +1,22 @@
+//! Nothing says these types, and nothing needs them.
+
+let ignore _f = print "ignored"
+
+let main () =
+  let _same = fun x -> x
+  let _show = fun x -> print x
+  let _pair = fun (a, _b) -> a
+  let _first = function | Some x -> x | None -> 1u8
+  let _any = function | x -> x
+  let _both = (fun x -> x) >> (fun y -> y)
+  ignore (fun x -> x)
+  ignore (fun (x, _y) -> x)
+  let kept = [fun x -> x]
+  print kept.len
+  let maybe = Some (fun x -> x)
+  print maybe.is_some
+  let empty = []
+  for x in empty
+    print x
+  print empty.len
+  if let Some x = None then print x
