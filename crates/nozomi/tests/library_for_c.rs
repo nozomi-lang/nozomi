@@ -163,6 +163,36 @@ fn a_stop_says_why_and_ends_the_process() {
     assert_eq!(said, (None, "error: `pricing_left` got a null pointer as its `x`\n".into()));
 }
 
+const PLACES_IN_C: &str = "\
+#include \"out/pricing.h\"
+#include <stdio.h>
+int main(int count, char **args) {
+  (void)args;
+  pricing_Spot spot = { 3 };
+  if (count == 1) printf(\"%u\\n\", pricing_last());
+  return count > 2 ? (int)pricing_of(spot) : count > 1 ? (int)pricing_at(3) : 0;
+}
+";
+
+/// What the library itself gives its functions and types isn't all that they get.
+#[test]
+fn c_gives_more_than_the_library_does() {
+    let interface = "\
+struct Spot deriving Copy, Clone\n  at: usize\n
+val at : usize -> u32\nval of : Spot -> u32\nval last : () -> u32\n";
+    let code = "\
+let at i = [5, 6, 7u32][i]\nlet of spot = [5, 6, 7u32][spot.at]\nlet last () = at 2 + of (Spot { at: 1 })\n";
+    let folder = files("places", interface, code);
+    make(&folder);
+    assert_eq!(in_c(&folder, PLACES_IN_C), (Some(0), "13\n".into()));
+
+    for args in [&["number"][..], &["a", "field"]] {
+        let (code, said) = run("./app", &folder, args);
+        assert_eq!(code, None);
+        assert!(said.starts_with("error: index 3 is out of bounds for length 3"), "{said}");
+    }
+}
+
 const LISTS_NZI: &str = "\
 struct Item deriving Copy, Clone
   id: u32
