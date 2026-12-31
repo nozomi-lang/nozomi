@@ -225,10 +225,15 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                     facts.copied_windows = program.copied_windows;
                 }
                 Err(found) => {
-                    let lower = &crate::lower::lower_all;
-                    let crates_for = CratesFor::Run;
-                    let again =
-                        Again { path, source, lower, with_examples, edited: None, crates_for, read: read.into() };
+                    let again = Again {
+                        path: path.into(),
+                        source: source.into(),
+                        lower: &crate::lower::lower_all,
+                        with_examples,
+                        edited: Vec::new(),
+                        crates_for: CratesFor::Run,
+                        read: read.into(),
+                    };
                     errors = again.with_tried_helps(found, &sources);
                 }
             }
@@ -330,7 +335,15 @@ fn translate_program(
     let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
         Err(found) => {
-            let again = Again { path, source, lower, with_examples, edited, crates_for, read: read.into() };
+            let again = Again {
+                path: path.into(),
+                source: source.into(),
+                lower,
+                with_examples,
+                edited: edited.map(|(file, text)| (file.into(), text.into())).into_iter().collect(),
+                crates_for,
+                read: read.into(),
+            };
             return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources));
         }
     };
@@ -350,11 +363,11 @@ fn translate_program(
 
 /// How a program with errors about ownership was checked, to check it again with an edit.
 struct Again<'a> {
-    path: &'a str,
-    source: &'a str,
+    path: String,
+    source: String,
     lower: &'a Lower<'a>,
     with_examples: bool,
-    edited: Option<(&'a str, &'a str)>,
+    edited: tried::Edited,
     crates_for: CratesFor,
     /// About its crates. Each check takes it, and leaves it for the next.
     read: RefCell<AlreadyRead>,
@@ -368,17 +381,17 @@ impl Again<'_> {
     }
 
     fn check(&self, mut edited: tried::Edited) -> tried::Found {
-        let main = edited.iter().find(|(file, _)| same_file(file, self.path));
-        let source = main.map_or(self.source, |(_, text)| text).to_string();
+        let main = edited.iter().find(|(file, _)| same_file(file, &self.path));
+        let source = main.map_or(&self.source, |(_, text)| text).to_string();
 
-        if let Some((file, text)) = self.edited {
+        for (file, text) in &self.edited {
             if !edited.iter().any(|(other, _)| same_file(other, file)) {
-                edited.push((file.to_string(), text.to_string()));
+                edited.push((file.clone(), text.clone()));
             }
         }
 
         let (crates_for, read) = (self.crates_for.clone(), self.read.take());
-        let linked = link_edited(self.path, &source, self.with_examples, &edited, crates_for, read);
+        let linked = link_edited(&self.path, &source, self.with_examples, &edited, crates_for, read);
         self.read.replace(linked.read);
         let mut found = tried::Found { errors: linked.errors, step: Step::Types };
 
@@ -455,6 +468,8 @@ pub struct Analysis {
     pub errors: Vec<CheckError>,
     /// All `errors` are about ownership then.
     pub are_types_right: bool,
+    /// The step that found the errors, whose edits weren't tried yet.
+    untried: Option<(Again<'static>, Step)>,
     pub warnings: Vec<CheckError>,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
     /// See `Typed::pats`.
@@ -478,6 +493,15 @@ pub struct Analysis {
 }
 
 impl Analysis {
+    /// Leaves the edits that `nozomi check` shows for the errors. That takes as long as a check, so
+    /// it is only for someone who asks for them.
+    pub fn try_edits(&mut self) {
+        if let Some((again, step)) = self.untried.take() {
+            let errors = std::mem::take(&mut self.errors);
+            self.errors = again.with_tried_helps(tried::Found { errors, step }, &self.sources);
+        }
+    }
+
     /// Does an interface hide this method, or this field, from the code at `at`?
     pub fn is_hidden(&self, of: &str, member: &str, is_field: bool, at: usize) -> bool {
         let Some(i) = self.file.interfaces.iter().find(|i| i.types.contains_key(of)) else { return false };
@@ -570,6 +594,7 @@ pub fn analyze_while(
         mod_targets,
         use_targets,
         module_scopes,
+        read,
         ..
     } = link_with_open(&main_path, &main_source, &edited);
 
@@ -584,6 +609,7 @@ pub fn analyze_while(
     let mut own_fields = HashMap::new();
     let mut variants = HashMap::new();
     let mut made_errors = HashMap::new();
+    let mut untried = None;
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut are_types_right = false;
@@ -641,6 +667,7 @@ pub fn analyze_while(
 
                     crate::fix::write_copies(&mut lower_errors, &sources);
                     errors = lower_errors;
+                    untried = Some(Step::Lowering);
                 }
                 Ok(mut program) => {
                     crate::ownership::find_lending(&mut program, &file.library);
@@ -656,6 +683,7 @@ pub fn analyze_while(
 
                         crate::fix::write_copies(&mut own_errors, &sources);
                         errors = own_errors;
+                        untried = Some(Step::Ownership);
                     } else {
                         found.warnings.extend(link_warnings);
                         found.warnings.append(&mut program.warnings);
@@ -671,7 +699,18 @@ pub fn analyze_while(
     errors.iter_mut().for_each(CheckError::with_written_names);
     warnings.iter_mut().for_each(CheckError::with_written_names);
 
+    let again = Again {
+        path: main_path.clone(),
+        source: main_source,
+        lower: &crate::lower::lower_all,
+        with_examples: false,
+        edited,
+        crates_for: CratesFor::Run,
+        read: read.into(),
+    };
+
     Analysis {
+        untried: untried.map(|step| (again, step)),
         main_path,
         file,
         sources,

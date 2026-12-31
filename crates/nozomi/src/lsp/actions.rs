@@ -88,7 +88,7 @@ fn common_suffix_bytes(a: &str, b: &str) -> usize {
 /// Returns an empty list if the document changed since `analysis` was produced.
 #[allow(clippy::too_many_arguments)]
 pub fn code_actions(
-    analysis: &Analysis,
+    analysis: &mut Analysis,
     doc_path: &Path,
     doc_text: &str,
     doc_version: Option<i64>,
@@ -110,6 +110,17 @@ pub fn code_actions(
 
     if analyzed_text != Some(doc_text) {
         return Vec::new();
+    }
+
+    let is_asked = |e: &CheckError, places: &mut Places| {
+        let edits = e.fix.iter().flat_map(|f| &f.edits).map(|edit| &edit.span);
+        let is_here = |(path, range): (&str, LspRange)| same_file(path, &doc_str) && range.overlaps(request_range);
+        std::iter::once(&e.span).chain(edits).any(|span| is_here(places.range(span)))
+    };
+    let mut places = Places::new(&analysis.sources, encoding);
+
+    if analysis.errors.iter().any(|e| is_asked(e, &mut places)) {
+        analysis.try_edits();
     }
 
     let mut actions = Vec::new();
@@ -225,12 +236,14 @@ mod tests {
         let path = PathBuf::from("/virtual/stale.nz");
         let old = "let main () =\n  let a = \"hi\"\n  let b = a\n  print \"#{a} #{b}\"\n";
         let new = "let main () =\n  let a = \"hi\"\n  let b = a.clone\n  print \"#{a} #{b}\"\n";
-        let analysis = build::analyze(&path.to_string_lossy(), old, &HashMap::new());
+        let mut analysis = build::analyze(&path.to_string_lossy(), old, &HashMap::new());
         let cache = StdCache::init();
         let range = LspRange { start: Position { line: 0, character: 0 }, end: Position { line: 4, character: 0 } };
-        let same = code_actions(&analysis, &path, old, Some(1), range, None, false, &cache, PositionEncoding::Utf16);
+        let same =
+            code_actions(&mut analysis, &path, old, Some(1), range, None, false, &cache, PositionEncoding::Utf16);
         assert!(!same.is_empty());
-        let stale = code_actions(&analysis, &path, new, Some(2), range, None, false, &cache, PositionEncoding::Utf16);
+        let stale =
+            code_actions(&mut analysis, &path, new, Some(2), range, None, false, &cache, PositionEncoding::Utf16);
         assert!(stale.is_empty(), "stale document must receive no edits");
     }
 }

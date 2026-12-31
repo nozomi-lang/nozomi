@@ -1,10 +1,11 @@
 //! What an ownership error says to write is right: it solves the problem, brings no other, and the
 //! program then does what was meant.
 
-use nozomi_compiler::build::{check, BuildError};
+use nozomi_compiler::build::{analyze, check, Analysis, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::side_by_side;
 use nozomi_compiler::link::Sources;
+use nozomi_syntax::table::HashMap;
 use std::path::{Path, PathBuf};
 
 const PATH: &str = "main.nz";
@@ -451,4 +452,31 @@ fn a_fun_gives_a_borrow_where_that_is_enough() {
     ]
     .map(pages);
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// The editor tries no edit while someone writes, and has the same ones once they are asked for.
+#[test]
+fn the_editor_offers_the_edits_of_check() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/ownership-errors");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
+    files.retain(|f| f.extension().is_some_and(|e| e == "nz"));
+    let shown = |errors: &[CheckError]| -> Vec<String> {
+        errors.iter().map(|e| format!("{:?} {} {:?} {:?}", e.span, e.message, e.help, e.fix)).collect()
+    };
+
+    side_by_side(&files, |file| {
+        let path = file.to_str().unwrap();
+        let text = std::fs::read_to_string(file).unwrap();
+        let mut analysis = analyze(path, &text, &HashMap::default());
+        analysis.try_edits();
+        assert_eq!(shown(&analysis.errors), shown(&errors_of(path, &text).0), "{path}");
+    });
+
+    let program = "struct Page\n  title: String\n\nlet main () =\n  let pages = [Page { title: \"a\" }]\n  \
+                   let titles = pages.map fun p -> p.title\n  print titles.len\n";
+    let mut analysis = analyze(PATH, program, &HashMap::default());
+    let edit = |a: &Analysis| a.errors[0].fix.as_ref().unwrap().edits[0].new.clone();
+    assert_eq!(edit(&analysis), ".clone");
+    analysis.try_edits();
+    assert_eq!(edit(&analysis), "&");
 }

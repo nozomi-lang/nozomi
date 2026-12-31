@@ -917,9 +917,9 @@ impl<W: Write> Server<W> {
         let Some(prog_key) = self.ensure_program_for(&path) else {
             return Ok(Json::Array(Vec::new()));
         };
-        let analysis = &self.programs[&prog_key].analysis;
+        let Some(program) = self.programs.get_mut(&prog_key) else { return Ok(Json::Array(Vec::new())) };
         let items = actions::code_actions(
-            analysis,
+            &mut program.analysis,
             &path,
             &doc_text,
             doc_version,
