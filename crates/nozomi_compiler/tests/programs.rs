@@ -7,7 +7,7 @@
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::{run_in, Output, World};
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
@@ -39,11 +39,13 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
         .into_iter()
         .map(|a| if root.join(&a).exists() { root.join(&a).to_string_lossy().into_owned() } else { a })
         .collect();
+    // It reads nothing: the input of the test itself can stay open for ever.
+    let world = World { input: Some(Default::default()), ..World::new(args, Output::Capture(String::new())) };
     // Deep recursion needs a large stack, as `nozomi run` gives it.
     let (result, out) = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(1 << 30)
-            .spawn_scoped(s, || run_checked(&file, args, Output::Capture(String::new()), facts))
+            .spawn_scoped(s, || run_in(world, &file, "main", facts))
             .unwrap()
             .join()
             .unwrap()
