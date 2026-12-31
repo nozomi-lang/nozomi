@@ -189,6 +189,20 @@ fn has_default(t: &RustTy) -> bool {
         _ => false,
     }
 }
+/// Can Rust call this as often as it likes, without a name for it? A function that this one was
+/// given is passed on as `&mut f`.
+fn is_ready_function(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Closure { .. } => true,
+        Kind::Ref(x) | Kind::RefMut(x) => is_place(x),
+        Kind::Std("function.store", xs) => is_ready_function(&xs[0]),
+        Kind::If(when, a, Some(b)) => {
+            let is_seen = matches!(&when.kind, Kind::Copy(x) if is_place(x)) || is_place(when);
+            is_seen && is_ready_function(a) && is_ready_function(b)
+        }
+        _ => is_place(e),
+    }
+}
 /// Does this have a type with a Rust derive in it?
 fn has_twin(t: &RustTy) -> bool {
     t.any(&|t| matches!(t, RustTy::Twin(_)))
@@ -766,7 +780,7 @@ impl<'a> Lowerer<'a> {
                 let around = std::mem::replace(&mut self.gives_this, written);
                 let work = self.arg_to_lend(a, Some(&want));
                 self.gives_this = around;
-                let is_ready = matches!(work.kind, Kind::Closure { .. }) || is_place(&work);
+                let is_ready = is_ready_function(&work);
 
                 // `apply numbers (times 5)`: Rust calls what `times` gives, and `times` runs once.
                 let work = match &want {
