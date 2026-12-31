@@ -101,7 +101,9 @@ fn words_of_other_languages_are_names() {
 
         for _ in 0..3.min(names.len()) {
             let (name, word) = (*rng.pick(&names), *rng.pick(OTHER_WORDS));
-            let plain = meaning(&renamed(&source, name, "zzq"));
+            // In a text, `\nword` is a line end and a word.
+            let read = |text: &str| meaning(text).map(|m| m.replace("\\n", "\\n "));
+            let plain = read(&renamed(&source, name, "zzq"));
 
             if source.contains(word) || plain.is_none() {
                 continue;
@@ -109,7 +111,7 @@ fn words_of_other_languages_are_names() {
 
             tried += 1;
 
-            if meaning(&renamed(&source, name, word)).map(|m| renamed(&m, word, "zzq")) != plain {
+            if read(&renamed(&source, name, word)).map(|m| renamed(&m, word, "zzq")) != plain {
                 wrong.push(format!("{}: `{name}` as `{word}`", file.display()));
             }
         }

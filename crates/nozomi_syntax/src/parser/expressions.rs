@@ -1,7 +1,7 @@
 //! Expressions: operators, calls and their arguments, chains, closures, `if`
 //! and `match`.
 
-use super::tokens::{Tok, K};
+use super::tokens::K;
 use super::{is_end, is_layout, is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::layout::ELIF;
@@ -1087,14 +1087,14 @@ impl Parser<'_> {
     /// Is what follows the `|` that is `n` tokens from here the rest of `A _ | B -> …`, the next arm
     /// on a line? The body of a closure has no `->` behind a pattern.
     fn at_arm_after(&self, n: usize) -> bool {
-        let goes_on = |t: &Tok| matches!(t.kind, K::P(Punct::Pipe | Punct::Dot));
         let mut depth = 0;
 
         for n in n + 1.. {
             let t = self.peek_at(n);
 
             match t.kind {
-                _ if t.first_on_line && depth == 0 && !goes_on(self.peek_at(n - 1)) => return false,
+                // `|x| x` and an arm on the next line
+                K::P(Punct::Pipe) if t.first_on_line && depth == 0 => return false,
                 // `|x| -> u32 { … }`
                 K::P(Punct::Arrow) => return depth == 0 && !matches!(self.peek_at(n - 1).kind, K::P(Punct::Pipe)),
                 K::Kw(Keyword::When) => return depth == 0,
@@ -1792,7 +1792,11 @@ impl Parser<'_> {
         // `if ready then elif else 0` has a variable with this name.
         if rest[at].kind != K::Ident
             || !ELIF.contains(&self.text_of(&rest[at]))
-            || line.peek().is_none_or(|t| matches!(t.kind, K::Kw(Keyword::Else | Keyword::Then)))
+            || line.peek().is_none_or(|t| match t.kind {
+                K::Kw(Keyword::Else | Keyword::Then) => true,
+                K::P(Punct::Dot) => t.touches,
+                _ => false,
+            })
         {
             return false;
         }
@@ -1802,8 +1806,11 @@ impl Parser<'_> {
         while let Some(t) = line.next() {
             match t.kind {
                 K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) if depth == 0 => return false,
                 K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
                 K::P(Punct::Colon) if depth == 0 && line.peek().is_some_and(|next| !next.touches) => return true,
+                // `{ note: if big then Some elsif else None, seen: 1 }`
+                K::P(Punct::Comma) | K::Kw(Keyword::Else) if depth == 0 => return false,
                 _ => {}
             }
 

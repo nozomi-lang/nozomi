@@ -52,6 +52,41 @@ fn all_fixed(path: &str, text: &str) -> Option<Vec<(String, String)>> {
     Some(fixes.flatten().collect())
 }
 
+/// The tree with each block that is one value as that value: `let x =` can have it on the next line.
+fn without_lone_blocks(tree: &str) -> String {
+    const BLOCK: &str = "Expr { kind: Block([Expr(";
+    let mut out = tree.to_string();
+    let mut from = 0;
+
+    while let Some(start) = out[from..].find(BLOCK).map(|at| from + at) {
+        let inside = start + BLOCK.len();
+        let (mut depth, mut in_text, mut escaped) = (1, false, false);
+
+        let close = out[inside..].find(|c: char| {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_text = !in_text,
+                '(' if !in_text => depth += 1,
+                ')' if !in_text => depth -= 1,
+                _ => {}
+            }
+
+            depth == 0
+        });
+
+        let end = close.map(|n| inside + n).filter(|end| out[*end..].starts_with(")]), span:  }"));
+        let Some(end) = end else {
+            from = inside;
+            continue;
+        };
+        out = format!("{}{}{}", &out[..start], &out[inside..end], &out[end + ")]), span:  }".len()..]);
+        from = start;
+    }
+
+    out
+}
+
 /// The first fix that makes something else of `text` than of `source`.
 fn problem(path: &str, wanted: &[(String, String)], text: &str) -> Option<(&'static str, String)> {
     let found = std::panic::catch_unwind(|| all_fixed(path, text));
@@ -69,8 +104,10 @@ fn problem(path: &str, wanted: &[(String, String)], text: &str) -> Option<(&'sta
 
         // `(text).bytes |> .clone` is as good as `text.bytes.clone`.
         let is_shorter = |text: &str| meaning(&text.replace(" |> .clone", ".clone")).as_ref() == Some(&right);
+        let is_plain =
+            |m: &Option<String>| m.as_ref().is_some_and(|m| without_lone_blocks(m) == without_lone_blocks(&right));
 
-        if !all.iter().any(|(m, text)| m.as_ref() == Some(&right) || is_shorter(text)) {
+        if !all.iter().any(|(m, text)| is_plain(m) || is_shorter(text)) {
             let kind = if all.iter().any(|(m, _)| m.is_none()) { "doesn't parse" } else { "means something else" };
             let now = all[0].0.clone().unwrap_or_default();
             let at = right.bytes().zip(now.bytes()).take_while(|(a, b)| a == b).count();

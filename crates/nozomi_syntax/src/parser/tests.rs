@@ -120,6 +120,19 @@ fn closures_and_blocks() {
 }
 
 #[test]
+fn right_programs_are_no_other_language() {
+    // The second arm on a line is no closure `|_| Up`, wherever its pattern goes on.
+    let arms = "  | Left n when n > 2 -> 1 | Left _ | Box { .. }\n      -> 2\n";
+    check(&format!("let f x =\n  match x with\n  {arms}"));
+    check("let f x =\n  match x with\n    | Up -> 1 | Left _ | Down\n      (_, 1) -> 2\n");
+    check("let f x =\n  match x with\n    | Up -> 1 | Left _ | Down { // both\n      .. } -> 2\n");
+
+    // `elsif` is only the name of a parameter.
+    check("let f (elsif: String) (n: u32) = Site { note: if n > 2 then Some elsif.clone else None, seen: n }\n");
+    check("let f (elsif: String) (n: u32) = Site { note: if n > 2 then Some elsif else None, seen: n }\n");
+}
+
+#[test]
 fn broken_input_is_kept_not_dropped() {
     // Nonsense still reconstructs byte for byte.
     let source = "= ) ] , ~ ~ =\n";

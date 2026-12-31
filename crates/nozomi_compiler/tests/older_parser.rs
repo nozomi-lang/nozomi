@@ -117,7 +117,11 @@ fn right_programs_are_read_as_before() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
     let reader = reader_of(&root, &std::env::var("NOZOMI_BEFORE").unwrap_or(BEFORE.into()));
     let seed = setting("NOZOMI_FUZZ_SEED").unwrap_or(1);
-    let files = programs(&["std", "tests", "examples", "benches", "packages", "comparisons", "crates"]);
+    let mut files = programs(&["std", "tests", "examples", "benches", "packages", "comparisons", "crates"]);
+    // What the older parser passed over in these is an error now.
+    files.retain(|file| {
+        !std::fs::read_to_string(file.with_extension("expect")).is_ok_and(|text| text.contains("error[syntax]"))
+    });
     let (next, right, tried) = (AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
     let wrong = Mutex::new(BTreeMap::<String, PathBuf>::new());
 

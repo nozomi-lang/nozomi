@@ -201,8 +201,16 @@ pub fn change(rng: &mut Rng, text: &str, comment: &str) -> Option<String> {
 
     // `x.f()` is what other languages write for `x.f`, so `fmt` doesn't take it for a call with `()`.
     let is_unit = tokens[i + 1].text(text) == "(" && tokens[i + 2].text(text) == ")";
+    let next = tokens[i + 1].text(text);
+
+    // `...` and `???` are several tokens, but nobody writes a space into them.
+    if gap.is_empty() && matches!(next.trim_matches(['.', '?']), "") && next.starts_with(tokens[i].text(text)) {
+        return None;
+    }
 
     match rng.below(12) {
+        0..=4 if next == "." && in_type_params(&lexed, text, i + 1) => None,
+        7 | 8 if in_type_params(&lexed, text, i + 1) => None,
         0 | 1 if is_blank && is_unit => None,
         0 | 1 if is_blank => with(gap, " ".repeat(rng.below(4)).as_str()),
         2 if is_blank => with(gap, &format!("\n{indent}")),
@@ -244,6 +252,31 @@ pub fn change(rng: &mut Rng, text: &str, comment: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Is the token at `at` in the `<T: Named>` of a new function or type, or before the `=` in the first
+/// line of a trait or of a `type`? Names stand there, and no brackets around them.
+fn in_type_params(lexed: &Lexed, text: &str, at: usize) -> bool {
+    let word = |i: usize| lexed.tokens.get(i).map_or("", |t| t.text(text));
+    let starts = |i: &usize| matches!(word(*i), "let" | "and" | "val" | "struct" | "enum" | "trait" | "impl" | "type");
+    let Some(start) = (0..at).rev().find(starts) else { return false };
+
+    if matches!(word(start), "trait" | "type") {
+        return !(start..at).any(|i| word(i) == "=");
+    }
+
+    let Some(open) = (start + 1..at).take(4).find(|i| word(*i) == "<") else { return false };
+    let mut depth = 0;
+
+    for i in open..at {
+        depth += i32::from(word(i) == "<") - i32::from(word(i) == ">");
+
+        if depth == 0 {
+            return false;
+        }
+    }
+
+    true
 }
 
 /// The token that ends a part which starts at `first`: one, or several with whole brackets.
