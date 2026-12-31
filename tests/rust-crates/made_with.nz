@@ -1,0 +1,16 @@
+use Rust.shapes.made_with.{Doubled, Inches, Measured, Width, Yards}
+
+/// What a `Width` is made of says what is in its brackets.
+let main () =
+  let one = Width.measured (Inches 2.5f64)
+  let two = Width.doubled (Inches "a".upper)
+  print "#{one:?} #{two:?}"
+
+  let three = Width.from (Inches 3u16)
+  let four = Width.from (Yards 4u16)
+  let five = Width.from [4i8, 5i8]
+  let six = Width.from true
+  print "#{three:?} #{four:?} #{five:?} #{six:?}"
+
+  let seven: Width<f32> = Width.from (Inches 7.0)
+  print "#{seven:?}"

@@ -1,0 +1,6 @@
+use Rust.shapes.made_with.{Inches, Measured, Width}
+
+let main () =
+  let one: Width<f32> = Width.measured (Inches 2.5f64)
+  let two: Width<f32> = Width.from (Inches 2.5f64)
+  print "#{one:?} #{two:?}"

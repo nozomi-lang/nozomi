@@ -2,3 +2,4 @@ Feet { long: 10.0 }
 11.0
 Metres { long: 2.5 }
 1.5
+Feet { long: 6.0 }

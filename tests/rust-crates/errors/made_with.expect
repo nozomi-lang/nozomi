@@ -1,0 +1,2 @@
+4: error[missing-impl]: `Rust.shapes.made_with.Width<f32>` doesn't implement `Measured<Rust.shapes.made_with.Inches<f64>>`, which this Rust function needs
+5: error[missing-impl]: `Rust.shapes.made_with.Width<f32>` doesn't implement `From<Rust.shapes.made_with.Inches<f64>>`, which this Rust function needs

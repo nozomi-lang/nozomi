@@ -1569,8 +1569,15 @@ impl Importer {
                     asked: vec![],
                 };
                 let of = imp.get("for").map(|t| self.type_for(t, &mut scope, None));
-                let (params, args) = match (of, self.ty(given, &scope)) {
-                    (Some(Ok(of)), Ok(given)) => (bounds_of(imp).into_iter().map(|b| b.0).collect(), vec![of, given]),
+                // Here, `impl<T> From<T> for T` is one for `Feet<T>`, but its `T` is all of that.
+                let is_same = imp.has("blanket_impl") == Some(given);
+                let given = of.clone().filter(|_| is_same).unwrap_or_else(|| self.ty(given, &scope));
+                let (params, args) = match (of, given) {
+                    (Some(Ok(of)), Ok(given)) => {
+                        let both = [of.names(), given.names()].concat();
+                        let own = bounds_of(imp).into_iter().map(|b| b.0).filter(|p| !both.contains(p));
+                        (own.chain(both.iter().cloned()).collect(), vec![of, given])
+                    }
                     // It could be for anything: then nothing follows from the others.
                     _ => {
                         let any = ["A", "B"].map(String::from);
@@ -4965,12 +4972,9 @@ impl Importer {
             _ => None,
         });
         let asked = only.as_ref().and_then(|p| self.impls_for(imp, p, &about_trait.name, &scope));
-        let of_impls = asked.map(|family| {
-            self.impls_asked.push((family.0.clone(), p.docs.clone(), family.1, p.id));
-            self.crates.families.entry(family.0.clone()).or_default();
-            let args = vec![of.clone(), RustTy::Param(only.clone().unwrap_or_default())];
-            (SAME.to_string(), written_type(&RustTy::Tuple(vec![RustTy::Assoc(family.0, args), RustTy::Unit])))
-        });
+        let param = only.as_deref().unwrap_or_default();
+        let of_impls = asked.map(|(family, tr)| self.from_impls(family, tr, p, &of, param));
+        let is_open = of.any(&|t| matches!(t, RustTy::Param(_))) && !STD.contains(&p.docs.name.as_str());
 
         // `impl<K: Ord, V> BTreeMap<K, V>`: a call of its methods asks this of the `K`.
         let asked_of_all = if blanket { vec![] } else { bounds_of(imp) };
@@ -5088,6 +5092,13 @@ impl Importer {
                 def.generics.push("From".into());
                 def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
                 def.walks.clear();
+
+                // It also says what the `T` of an `impl<T> From<Metres<T>> for Feet<T>` is.
+                if let (true, Some(path), Some(tr)) = (is_open, &trait_path, trait_id) {
+                    let family = format!("{IMPLS}{}>.{}", path.join("."), path.last().expect("it has a name"));
+                    let items = vec![self.from_impls(family, tr, p, &of, "From")];
+                    def.bounds.push(Bound { param: "From".into(), traits: vec![], places: vec![], items });
+                }
             }
 
             let one = OneTaken { of_trait: trait_path.clone(), of: of.clone(), key: key.clone() };
@@ -5142,7 +5153,15 @@ impl Importer {
         Ok(())
     }
 
-    /// Where the program can name an item of a crate.
+    /// What `param` and `of` have to do with each other: one of the impls of this trait for `p` has
+    /// both.
+    fn from_impls(&mut self, family: String, tr: Id, p: &Pending, of: &RustTy, param: &str) -> (String, Type) {
+        self.impls_asked.push((family.clone(), p.docs.clone(), tr, p.id));
+        self.crates.families.entry(family.clone()).or_default();
+        let args = vec![of.clone(), RustTy::Param(param.into())];
+        (SAME.to_string(), written_type(&RustTy::Tuple(vec![RustTy::Assoc(family, args), RustTy::Unit])))
+    }
+
     /// The trait that `impl<T, U: Raw<T>> MadeFrom<T> for U` asks of its `U` with this `T`, and the
     /// name of the family with its impls.
     fn impls_for(&self, imp: &Json, param: &str, of: &str, scope: &Scope) -> Option<(String, Id)> {
@@ -5165,6 +5184,7 @@ impl Importer {
         None
     }
 
+    /// Where the program can name an item of a crate.
     fn public_path(&mut self, docs: &Docs, id: Id, declared: &[String]) -> Option<String> {
         self.known_path(docs, id, declared).or_else(|| self.public_unlisted(declared))
     }

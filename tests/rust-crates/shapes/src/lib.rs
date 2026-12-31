@@ -55,6 +55,7 @@ pub mod locks;
 pub mod machines;
 pub mod macros;
 pub mod made_of;
+pub mod made_with;
 pub mod mut_str;
 pub mod nameless;
 pub mod names;

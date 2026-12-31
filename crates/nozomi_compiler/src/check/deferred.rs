@@ -30,6 +30,11 @@ impl<'a> Checker<'a> {
         self.settle_keys();
         self.settle_made_of();
 
+        // In `let far: Feet<f32> = Feet.from (Metres 2.5)`, the impl says what the number is.
+        while self.settle_families(|name| name.starts_with(IMPLS)) {
+            self.solve(false);
+        }
+
         if self.is_eval {
             self.numbers_are_i64();
         }
@@ -74,7 +79,7 @@ impl<'a> Checker<'a> {
         self.solve(false);
 
         // What one of them tells can be inside another: `(&Place, &u32)`.
-        while self.settle_families() {
+        while self.settle_families(|_| true) {
             self.solve(false);
         }
 
@@ -260,9 +265,11 @@ impl<'a> Checker<'a> {
     ///
     /// Of `let place: Ref<Place> = (world.get one).unwrap` only the result is known: that is
     /// the `Ref` of `&Place`.
-    fn settle_families(&mut self) -> bool {
+    fn settle_families(&mut self, is_meant: impl Fn(&str) -> bool) -> bool {
         let open = self.deferred.iter().filter_map(|d| match d {
-            Deferred::Family { name, args, is, span } => Some((name.clone(), args.clone(), is.clone(), span.clone())),
+            Deferred::Family { name, args, is, span } if is_meant(name) => {
+                Some((name.clone(), args.clone(), is.clone(), span.clone()))
+            }
             _ => None,
         });
         let mut is_new = false;

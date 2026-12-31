@@ -15,3 +15,6 @@ let main () =
 
   let again: Metres<f32> = Metres.made_from Feet { long: 6.0f32 }
   print "#{again.long}"
+
+  let short: Feet<f32> = Feet.made_from Metres { long: 1.5 }
+  print "#{short:?}"
