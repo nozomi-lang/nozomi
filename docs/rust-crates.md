@@ -79,7 +79,8 @@ in the workspace, neither its `Cargo.lock` nor its `target`. So three things are
 - The versions of other crates. Nozomi picks its own, and keeps them in `package.lock`.
   To start with those of the workspace, copy its `Cargo.lock` to `package.lock`.
 - `[profile]` in the `Cargo.toml` of the workspace, and a `[build] target` in its
-  `.cargo/config.toml`. They don't count here, but its `[patch]` tables do.
+  `.cargo/config.toml`. They don't count here, but its `[patch]` tables do. If a patch doesn't
+  fit the version that a crate needs, a warning says so.
 - The members. Cargo wants a `Cargo.toml` in each folder that `members = ["crates/*"]`
   finds, so put the Nozomi program somewhere else, or name it under `exclude`.
 

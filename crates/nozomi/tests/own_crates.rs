@@ -215,6 +215,18 @@ fn a_patch_of_the_team_counts() {
     assert_eq!(printed(&tool), "three new\n");
     write(&team, "Cargo.toml", &workspace);
     assert_eq!(printed(&tool), "1 theirs\n");
+
+    // One that doesn't fit is a warning, and one for a crate that the program doesn't have is none.
+    write(&team, "ours/tea/Cargo.toml", "[package]\nname = \"tea\"\nversion = \"2.0.0\"\nedition = \"2021\"\n");
+    write(&team, "ours/milk/Cargo.toml", "[package]\nname = \"milk\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(&team, "ours/milk/src/lib.rs", "");
+    write(&team, "crates/numbers/Cargo.toml", &numbers.replace("tea\" }", "tea\", version = \"1\" }"));
+    write(&team, "Cargo.toml", &(workspace + &patch + "milk = { path = \"ours/milk\" }\n"));
+    let warning = "warning: the patch `tea 2.0.0` isn't used: other crates need `tea 1.0.0`\n";
+    // The first one tries to use it, and the second one knows.
+    assert_eq!(nozomi(&tool, &["check"]), ok(warning));
+    assert_eq!(nozomi(&tool, &["check"]), ok(warning));
+    assert_eq!(nozomi(&tool, &["run"]), ok(&format!("1 theirs\n{warning}")));
 }
 
 #[test]

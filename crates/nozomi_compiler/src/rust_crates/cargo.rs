@@ -332,7 +332,7 @@ impl Package {
             let lock_now = || std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
 
             // `package.lock` names those that don't fit, once that was tried.
-            if unused_patches(&lock_now()) != unused_patches(locked) && package.use_patches()? {
+            if unpatched(&lock_now()) != unpatched(locked) && package.use_patches()? {
                 said = package.cargo(&about, &line)?;
             }
 
@@ -360,6 +360,8 @@ impl Package {
 
             write(files[0], &(stamp(&locked) + &how.stamp()))?;
             package.stamp = stamp(&locked);
+            drop(line);
+            warn_of(&unpatched(&locked));
         }
 
         let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
@@ -375,9 +377,9 @@ impl Package {
         let lock = self.dir.join("Cargo.lock");
         let before = std::fs::read_to_string(&lock).unwrap_or_default();
 
-        for args in unused_patches(&before) {
+        for other in unpatched(&before) {
             let mut cargo = cargo_in(&self.dir)?;
-            cargo.arg("update").args(&args);
+            cargo.arg("update").args(other.update());
 
             match output(cargo.output()) {
                 // Other crates need another version of it.
@@ -1572,9 +1574,32 @@ fn patches(crates: &[Listed]) -> Result<String, String> {
     Ok(out)
 }
 
-/// What `cargo update` needs to use each patch in this lock file that isn't used, for each crate
-/// with its name.
-fn unused_patches(lock: &str) -> Vec<Vec<String>> {
+/// A crate that the program gets from elsewhere, although there is a patch with its name.
+#[derive(Debug, PartialEq)]
+struct Unpatched {
+    name: String,
+    /// The versions of the patch, and of the crate.
+    patch: String,
+    used: String,
+    is_git: bool,
+}
+
+impl Unpatched {
+    /// What `cargo update` needs to use the patch.
+    fn update(&self) -> Vec<String> {
+        let mut args = vec!["-p".to_string(), format!("{}@{}", self.name, self.used)];
+
+        // For a crate from Git that would be a commit.
+        if !self.is_git {
+            args.extend(["--precise".to_string(), self.patch.clone()]);
+        }
+
+        args
+    }
+}
+
+/// Those in this lock file. A patch for a crate that the program doesn't have isn't one.
+fn unpatched(lock: &str) -> Vec<Unpatched> {
     let mut crates = Vec::new();
 
     for part in lock.split("\n[[").skip(1) {
@@ -1588,20 +1613,29 @@ fn unused_patches(lock: &str) -> Vec<Vec<String>> {
 
     let mut all = Vec::new();
 
-    for (_, name, wanted, _) in crates.iter().filter(|c| c.0) {
-        for (_, _, version, source) in crates.iter().filter(|c| !c.0 && c.1 == *name && !c.3.is_empty()) {
-            let mut args = vec!["-p".to_string(), format!("{name}@{version}")];
-
-            // For a crate from Git that would be a commit.
-            if !source.starts_with("git+") {
-                args.extend(["--precise".to_string(), wanted.to_string()]);
-            }
-
-            all.push(args);
+    for (_, name, patch, _) in crates.iter().filter(|c| c.0) {
+        for (_, _, used, source) in crates.iter().filter(|c| !c.0 && c.1 == *name && !c.3.is_empty()) {
+            let [name, patch, used] = [name, patch, used].map(|text| text.to_string());
+            all.push(Unpatched { name, patch, used, is_git: source.starts_with("git+") });
         }
     }
 
     all
+}
+
+/// Cargo's warning about them, in one line for each. It is the same for all that one command does.
+fn warn_of(all: &[Unpatched]) {
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+
+    for Unpatched { name, patch, used, .. } in all {
+        let line = format!("warning: the patch `{name} {patch}` isn't used: other crates need `{name} {used}`");
+
+        if !said.contains(&line) {
+            eprintln!("{line}");
+            said.push(line);
+        }
+    }
 }
 
 /// What each `[patch.…]` in a `Cargo.toml` says about each crate.
@@ -1911,12 +1945,12 @@ mod tests {
                     [[package]]\nname = \"itoa\"\nversion = \"0.4.8\"\nsource = \"registry+https://x.org\"\n\n\
                     [[package]]\nname = \"ryu\"\nversion = \"1.0.0\"\nsource = \"registry+https://x.org\"\n\n\
                     [[package]]\nname = \"tea\"\nversion = \"1.0.0\"\nsource = \"git+https://x.org/tea#1a\"\n";
-        assert!(unused_patches(lock).is_empty());
+        assert!(unpatched(lock).is_empty());
         let patches = "\n[[patch.unused]]\nname = \"itoa\"\nversion = \"1.0.99\"\n\n\
                        [[patch.unused]]\nname = \"log\"\nversion = \"1.0.0\"\n\n\
                        [[patch.unused]]\nname = \"tea\"\nversion = \"1.1.0\"\n";
         assert_eq!(
-            unused_patches(&(lock.to_string() + patches)),
+            unpatched(&(lock.to_string() + patches)).iter().map(Unpatched::update).collect::<Vec<_>>(),
             [
                 vec!["-p", "itoa@1.0.19", "--precise", "1.0.99"],
                 vec!["-p", "itoa@0.4.8", "--precise", "1.0.99"],
