@@ -238,6 +238,9 @@ struct Scope {
     is_result: bool,
     /// The `'t` of an `impl Words<'t>`: what a `Self` borrows from.
     lifetimes: Vec<String>,
+    /// What is in the brackets of a trait that a type has, `S` for `L: Layer<S>`: an `L::Service`
+    /// doesn't say it again.
+    asked: Vec<(RustTy, String, Vec<RustTy>)>,
 }
 
 /// A trait bound: the trait's name, its number and what is in its brackets.
@@ -1397,9 +1400,15 @@ impl Importer {
             });
         }
 
-        let family = format!("Rust.<{}>.{name}", declared.path.join("."));
+        let path = declared.path.join(".");
+        let family = format!("Rust.<{path}>.{name}");
         let about = docs.item(id).map(|i| inner(i).1).ok_or("a trait is unknown")?;
-        let given = self.args(tr, scope)?;
+        let mut given = self.args(tr, scope)?;
+
+        if let Some(asked) = scope.asked.iter().find(|a| given.is_empty() && a.0 == of && a.1 == path) {
+            given = asked.2.clone();
+        }
+
         let (given, inside) = self.with_defaults(&docs, about, given, Some(of.clone()))?;
 
         // The `Elem` of a `Data` is in `RawData`, which each `Data` is too.
@@ -1578,6 +1587,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
 
         // The `I::Item` that `impl<I: Iterator> Stream for Iter<I>` gives.
@@ -1596,6 +1606,7 @@ impl Importer {
         let of = self.type_for(imp.get("for").ok_or("a type is unknown")?, &mut scope, kind);
         self.may_hide = may_hide;
         let of = self.follow_bounds(imp, of?, &mut scope);
+        self.read_asked(imp, &mut scope);
         scope.self_ty = Some(of.clone());
         let given = self.args(imp.get("trait").ok_or("a trait is unknown")?, &scope)?;
         let mut args = vec![of.clone()];
@@ -1621,6 +1632,25 @@ impl Importer {
         }
 
         Err("it doesn't say".into())
+    }
+
+    fn read_asked(&mut self, data: &Json, scope: &mut Scope) {
+        for (own, bounds) in bounds_of(data).into_iter().chain(bounds_of_others(data)) {
+            let of = scope.types.get(&own).cloned().unwrap_or(RustTy::Param(own));
+
+            for tr in bounds.into_iter().filter_map(trait_of) {
+                let has_args = tr.has("args").and_then(|a| a.get("angle_bracketed")?.get("args"));
+                let Some(id) = tr.get("id").and_then(id).filter(|_| has_args.is_some_and(|a| !a.items().is_empty()))
+                else {
+                    continue;
+                };
+                let Some(path) = scope.docs.declared(id).map(|d| d.path.join(".")) else { continue };
+
+                if let Ok(args) = self.args(tr, scope) {
+                    scope.asked.push((of.clone(), path, args));
+                }
+            }
+        }
     }
 
     /// The types between a path's `<` and `>`.
@@ -1930,6 +1960,7 @@ impl Importer {
                 associated: known.clone(),
                 is_result: false,
                 lifetimes: vec![],
+                asked: vec![],
             };
 
             for b in about.get("bounds").map(|b| b.items()).unwrap_or_default().iter().filter_map(bound) {
@@ -2066,6 +2097,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let mut fns = Vec::new();
         let (mut left, mut seen) = (vec![(p.docs.clone(), p.id)], HashSet::new());
@@ -2235,6 +2267,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let (def, f) = self.signature(item, full, Path::Free(rust_path(&path)), &scope)?;
         self.crates.fns.insert(full.into(), vec![f]);
@@ -2270,6 +2303,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let mut t = self.ty(data.get("type").ok_or("a type is unknown")?, &scope)?;
         let mut path = rust_path(&path);
@@ -2362,6 +2396,7 @@ impl Importer {
                     associated: HashMap::new(),
                     is_result: false,
                     lifetimes: vec![],
+                    asked: vec![],
                 };
                 let part = |s: &mut Self, p: &Json| s.ty(inner(docs.item(super::docs::id(p)?)?).1, &scope).ok();
                 let params: Option<Vec<RustTy>> = parts.items().iter().map(|p| part(self, p)).collect();
@@ -2457,6 +2492,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let mut args = args.into_iter();
         let mut all = Vec::new();
@@ -2661,6 +2697,8 @@ impl Importer {
                 None => generics.push(items_of(own, bounds, data).unwrap_or_else(|| own.clone())),
             }
         }
+
+        self.read_asked(data, &mut scope);
 
         let items =
             open.iter().filter_map(|(own, bounds)| Some((items_of(own, bounds, data)?, bounds_of_items(own, data))));
@@ -3411,6 +3449,7 @@ impl Importer {
                 associated: HashMap::new(),
                 is_result: false,
                 lifetimes: vec![],
+                asked: vec![],
             };
 
             for (p, bounds) in bounds.iter().filter(|b| b.0 != of) {
@@ -3484,6 +3523,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let mut bounds = bounds_of(imp);
 
@@ -3700,6 +3740,7 @@ impl Importer {
                 associated: HashMap::new(),
                 is_result: false,
                 lifetimes: vec![],
+                asked: vec![],
             };
             let RustTy::Named(_, params) = self.ty(imp.get("for")?, &scope).ok()? else { return None };
 
@@ -3890,6 +3931,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
         let bounds = bounds_of(imp);
 
@@ -3987,6 +4029,7 @@ impl Importer {
             associated: HashMap::new(),
             is_result: false,
             lifetimes: vec![],
+            asked: vec![],
         };
 
         if let Some(kind) = self.kind_called(&p.name) {
@@ -4251,6 +4294,7 @@ impl Importer {
                 associated: HashMap::new(),
                 is_result: false,
                 lifetimes: vec![],
+                asked: vec![],
             };
             let for_args =
                 imp.get("for").and_then(|f| self.type_for(f, &mut imp_scope, kind).ok()).and_then(|t| match t {

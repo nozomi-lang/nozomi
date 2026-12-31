@@ -1,0 +1,12 @@
+/// Layers around a function of the program, as with the `ServiceBuilder` of `tower`.
+use Rust.shapes.services.{NameLayer, ServiceBuilder, ServiceExt, service_fn}
+
+let async double (n: u32) : Result<u32, String> = Ok (n * 2)
+
+let async main () =
+  let builder = ServiceBuilder.new |> .layer (NameLayer.new "outer") |> .layer (NameLayer.new "inner")
+  let one = builder.service (service_fn double)
+  print "#{one.name} #{one.inner.name}"
+  print "#{await one.oneshot 4u32:?}"
+  let other = builder.service_fn double
+  print "#{await other.oneshot 5u32:?}"

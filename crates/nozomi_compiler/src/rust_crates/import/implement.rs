@@ -387,6 +387,7 @@ impl Importer {
                 associated: HashMap::new(),
                 is_result: false,
                 lifetimes: vec![],
+                asked: vec![],
             };
             let path = Path::Method(self_ty.clone(), Some((path.clone(), vec![])), n.clone());
 
