@@ -2065,6 +2065,32 @@ let main () =
     }
 }
 
+/// One of them leaves a warning with the same words behind, and another place has them too.
+#[test]
+fn copies_of_a_copy_are_gone_at_once() {
+    let program = "\
+let twice (n: u32) = n.clone.clone + 1
+
+let main () =
+  let small: u32 = 7
+  let text = \"a\"
+  print \"#{twice small.clone} #{small.clone.clone.clone:x} #{text.clone.clone}\"
+  let last = text.clone.clone
+  print last
+";
+    let right = "\
+let twice (n: u32) = n + 1
+
+let main () =
+  let small: u32 = 7
+  let text = \"a\"
+  print \"#{twice small} #{small:x} #{text.clone.clone}\"
+  let last = text
+  print last
+";
+    assert_eq!(fixed("copies", program), right);
+}
+
 #[test]
 fn words_with_no_use_are_left_out() {
     for (wrong, right) in [

@@ -155,7 +155,11 @@ fn fix(path: &str, source: &str, mut check: impl FnMut(&str) -> Checked) -> (Str
         let is_worse = after.is_err() && (result.is_ok() || unread(left) > unread(all));
         let (known, still) = (counted(all.iter().map(name)), counted(left.iter().map(name)));
         let is_gone = |(of, made): (&Name, &usize)| still.get(of).unwrap_or(&0) + made <= known[of];
-        let is_solved = !is_worse && counted(made.of.iter().cloned()).iter().all(is_gone);
+        // `x.clone.clone` has the same warning again with one copy less.
+        let is_less = after.is_ok() && left.len() <= all.len();
+        let is_copy = |of: &Name| of.0 == "needless-clone";
+        let is_solved = !is_worse
+            && counted(made.of.iter().cloned()).iter().all(|(of, made)| is_less && is_copy(of) || is_gone((of, made)));
 
         if is_solved && !matches!(after, Err(BuildError::Tool(_))) {
             let level = if result.is_ok() { "warning" } else { "error" };
