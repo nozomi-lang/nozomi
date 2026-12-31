@@ -272,42 +272,38 @@ fn what_is_private_is_read_once_and_not_kept() {
     assert!(!tool.join("target/nozomi/target/private").exists());
 }
 
+/// `nozomi build` with other tools before the real ones, which they call as `$REAL`.
+fn build_with(team: &Path, tools: &[(&str, &str)]) -> (bool, String) {
+    let all = std::env::var_os("PATH").unwrap();
+    let real = |tool: &str| std::env::split_paths(&all).map(|p| p.join(tool)).find(|p| p.is_file()).unwrap();
+
+    for (tool, script) in tools {
+        write(team, &format!("bin/{tool}"), &format!("#!/bin/sh\nREAL='{}'\n{script}\n", real(tool).display()));
+        fs::set_permissions(team.join("bin").join(tool), fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let path = std::env::join_paths([team.join("bin")].into_iter().chain(std::env::split_paths(&all)));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    command.arg("build").current_dir(team.join("tool")).env_remove("RUSTUP_TOOLCHAIN");
+    let out = command.env("PATH", path.unwrap()).env("NOZOMI_CACHE", team.join("cache")).env("TEAM", team).output();
+    let out = out.unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
 /// The first time, `rustdoc` reads Rust's own library beside Cargo. If the crates have a mistake,
 /// nobody waits for that, and nothing of it stays.
 #[test]
 fn a_mistake_in_a_crate_stops_reading_rusts_library() {
     let team = team("stops");
-    let tool = team.join("tool");
-    let real = |tool: &str| {
-        let path = std::env::var_os("PATH").unwrap();
-        std::env::split_paths(&path).map(|p| p.join(tool)).find(|p| p.is_file()).unwrap().display().to_string()
-    };
     write(&team, "crates/numbers/src/lib.rs", "pub fn next() -> u32 { missing }\n");
-    write(
-        &team,
-        "bin/rustdoc",
-        "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\nmkdir \"$2\"\necho half > \"$2/core.json\"\n\
-                echo $$ > \"$TEAM/started\"\nexec sleep 100\n",
-    );
+    let rustdoc = "while [ \"$1\" != -o ]; do shift; done\nmkdir \"$2\"\necho half > \"$2/core.json\"\n\
+                   echo $$ > \"$TEAM/started\"\nexec sleep 100";
     // It builds the crates when the other has started, or after ten seconds.
-    let wait = "case \"$*\" in *' build '*)\n  i=0\n  while [ $i -lt 100 ] && ! [ -s \"$TEAM/started\" ]; \
-                do sleep 0.1; i=$((i+1)); done;;\nesac\n";
-    write(&team, "bin/cargo", &format!("#!/bin/sh\n{wait}exec '{}' \"$@\"\n", real("cargo")));
-
-    for tool in ["rustdoc", "cargo"] {
-        fs::set_permissions(team.join("bin").join(tool), fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    let path = std::env::join_paths(
-        [team.join("bin")].into_iter().chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-    );
-    let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-    command.arg("build").current_dir(&tool).env_remove("RUSTUP_TOOLCHAIN");
-    command.env("PATH", path.unwrap()).env("NOZOMI_CACHE", team.join("cache")).env("TEAM", &team);
+    let cargo = "case \"$*\" in *' build '*)\n  i=0\n  while [ $i -lt 100 ] && ! [ -s \"$TEAM/started\" ]; \
+                 do sleep 0.1; i=$((i+1)); done;;\nesac\nexec \"$REAL\" \"$@\"";
     let began = std::time::Instant::now();
-    let out = command.output().unwrap();
-    let said = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && said.contains("cannot find value `missing`"), "{said}");
+    let (built, said) = build_with(&team, &[("rustdoc", rustdoc), ("cargo", cargo)]);
+    assert!(!built && said.contains("cannot find value `missing`"), "{said}");
     assert!(began.elapsed().as_secs() < 90, "it waited for `rustdoc`");
 
     let started = fs::read_to_string(team.join("started")).expect("`rustdoc` starts before the crates are built");
@@ -315,6 +311,21 @@ fn a_mistake_in_a_crate_stops_reading_rusts_library() {
     assert!(!is_there.status.success(), "`rustdoc` still runs");
     let left = files(&team.join("cache"));
     assert!(!left.keys().any(|file| file.ends_with("core.json")), "{left:?}");
+}
+
+/// `rustdoc` uses one processor for a crate.
+#[test]
+fn several_crates_are_read_at_the_same_time() {
+    let team = team("beside");
+    // Each waits for another one, or ten seconds.
+    let rustdoc = "case \"$*\" in *'--crate-name core '*) exec \"$REAL\" \"$@\";; esac\n\
+                   echo one >> \"$TEAM/started\"\ni=0\n\
+                   while [ $i -lt 100 ] && [ $(wc -l < \"$TEAM/started\") -lt 2 ]; do sleep 0.1; i=$((i+1)); done\n\
+                   [ $i -lt 100 ] || echo one >> \"$TEAM/alone\"\nexec \"$REAL\" \"$@\"";
+    let (built, said) = build_with(&team, &[("rustdoc", rustdoc)]);
+    assert!(built, "{said}");
+    assert!(team.join("started").exists());
+    assert!(!team.join("alone").exists(), "a crate waited for the one before it");
 }
 
 /// An editor checks a program while someone builds it.

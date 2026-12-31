@@ -2,6 +2,7 @@
 //! and describe them.
 
 use super::aliases::add_aliases;
+use super::directly::Built;
 use super::docs::Docs;
 use super::ends::add_ends;
 use super::private_types::add_private_types;
@@ -17,6 +18,7 @@ use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
@@ -41,6 +43,8 @@ pub struct Package {
     /// `target/nozomi`, next to `package.toml`.
     dir: PathBuf,
     pub libraries: Libraries,
+    /// What Cargo said when it built them.
+    built: PathBuf,
     /// All that decides what is in the crates.
     stamp: String,
     /// The Cargo package of each crate, by the name it has in code.
@@ -135,6 +139,7 @@ impl Package {
             _lock,
             dir,
             libraries: Libraries { package: about, ..Libraries::default() },
+            built: PathBuf::new(),
             stamp: String::new(),
             ids: vec![],
             own_names: HashMap::new(),
@@ -247,6 +252,7 @@ impl Package {
         let read = |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
         package.read_metadata(&read(&metadata)?).ok_or("cannot read what `cargo metadata` says")?;
         package.read_build(&read(&built)?);
+        package.built = built;
         Ok(package)
     }
 
@@ -578,6 +584,12 @@ impl Package {
     /// build scripts that are already built.
     fn document(&self, names: &[String]) -> Result<PathBuf, String> {
         let folder = self.dir.join("target/doc");
+        let left = self.document_directly(names, &folder, &[]);
+        self.document_with_cargo(&left)
+    }
+
+    fn document_with_cargo(&self, names: &[String]) -> Result<PathBuf, String> {
+        let folder = self.dir.join("target/doc");
 
         if names.is_empty() {
             return Ok(folder);
@@ -601,6 +613,35 @@ impl Package {
         // Flags for one `target` in the user's settings count more than ours.
         let is_there = names.iter().all(|name| folder.join(format!("{}.json", self.own_name(name))).exists());
         is_there.then_some(folder).ok_or_else(|| "there is no JSON".to_string())
+    }
+
+    /// The same without Cargo, which would check all that these crates use once more. It gives
+    /// back the names that Cargo has to do.
+    fn document_directly(&self, names: &[String], out: &Path, flags: &[&str]) -> Vec<String> {
+        let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+        let built = || Built::read(&read(&self.dir.join("metadata.json")), &read(&self.built));
+        let (Some(built), false) = (built(), has_settings(&self.dir)) else { return names.to_vec() };
+        let command = |name: &str| {
+            let rust = rust().ok()?;
+            let mut rustdoc = rust.rustdoc();
+            rustdoc.env("RUSTC_BOOTSTRAP", "1").env("RUSTUP_TOOLCHAIN", rust.sysroot().ok()?);
+            let mut rustdoc = built.rustdoc(rustdoc, self.id(name)?, out)?;
+            rustdoc.args(AS_JSON).args(flags);
+            Some(rustdoc)
+        };
+        let (left, jobs) = (Mutex::new(vec![]), Mutex::new(names.iter().map(|n| (n, command(n))).collect::<Vec<_>>()));
+        // Not in the loop itself, which would hold the lock while it works.
+        let next = || jobs.lock().unwrap().pop();
+        let work = || {
+            while let Some((name, rustdoc)) = next() {
+                if rustdoc.and_then(|mut rustdoc| output(rustdoc.output()).ok()).is_none() {
+                    left.lock().unwrap().push(name.clone());
+                }
+            }
+        };
+        let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(names.len());
+        std::thread::scope(|threads| (0..workers).for_each(|_| _ = threads.spawn(work)));
+        left.into_inner().unwrap()
     }
 
     /// A `rustdoc` that may use unstable options, which JSON needs. As a variable for all of
@@ -639,7 +680,12 @@ impl Package {
 
     /// The same with everything that is private. That is much, and we need little of it once.
     fn private_docs(&self, name: &str) -> Option<Docs> {
-        let folder = self.document_into("target/private", name, &["--document-private-items"]);
+        let flags = ["--document-private-items"];
+        let folder = self.dir.join("target/private/doc");
+        let folder = match &self.document_directly(&[name.to_string()], &folder, &flags)[..] {
+            [] => Ok(folder),
+            _ => self.document_into("target/private", name, &flags),
+        };
         let text = std::fs::read_to_string(folder.ok()?.join(format!("{}.json", self.own_name(name))));
         let _ = std::fs::remove_dir_all(self.dir.join("target/private"));
         Docs::read(name, Rustdoc::read(name, &text.ok()?)?.write(), &|_| None)
@@ -710,6 +756,21 @@ fn cargo_in(folder: &Path) -> Result<Command, String> {
     cargo.current_dir(folder).env_remove("CARGO_TARGET_DIR");
     cargo.args(LOCKED.load(Relaxed).then_some("--locked")).args(OFFLINE.load(Relaxed).then_some("--offline"));
     Ok(cargo)
+}
+
+/// Does the user have flags or variables for `rustdoc` in the settings of Cargo?
+fn has_settings(folder: &Path) -> bool {
+    if std::env::vars_os().any(|(name, _)| name.to_string_lossy().ends_with("RUSTDOCFLAGS")) {
+        return true;
+    }
+
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
+    let folder = std::path::absolute(folder).unwrap_or(folder.to_path_buf());
+    let folders = folder.ancestors().map(|f| f.join(".cargo")).chain(home);
+    let files = folders.flat_map(|f| [f.join("config.toml"), f.join("config")]);
+    let mut texts = files.filter_map(|file| std::fs::read_to_string(file).ok());
+    texts.any(|text| ["rustdocflags", "env", "include"].iter().any(|word| text.contains(word)))
 }
 
 /// For `rustdoc`. A public type that a crate says nothing about is still used: `state::Prepare`.
@@ -1302,12 +1363,54 @@ mod tests {
         Ok((cargo_table(&crates), crates.iter().any(|c| c.folder.is_some())))
     }
 
+    /// Of the crates that programs list, and all that those use.
+    #[test]
+    fn rustdoc_says_the_same_with_and_without_cargo() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+        for project in
+            ["comparisons/json", "examples/ids", "tests/rust-crates/database", "tests/rust-crates/one_thread"]
+        {
+            let manifest = root.join(project).join("package.toml");
+            let package = Package::build(manifest, &[], &CratesFor::Run).unwrap_or_else(|(e, _)| panic!("{e}"));
+            let mut own_names = HashSet::new();
+            let has_docs = |id: &String| package.sources.contains_key(id) && !id.starts_with("path+");
+            let names = package.ids.iter().filter(|(_, id)| has_docs(id)).map(|(name, _)| name.clone());
+            let names: Vec<String> = names.filter(|n| own_names.insert(package.own_name(n).to_string())).collect();
+            let direct = package.dir.join("target/direct");
+            let _ = std::fs::remove_dir_all(&direct);
+            let left = package.document_directly(&names, &direct, &[]);
+            let cargo = package.document_with_cargo(&names).unwrap();
+            assert!(left.is_empty(), "{project}: only Cargo can read {left:?}");
+
+            for name in names {
+                let read = |folder: &Path| {
+                    let file = folder.join(format!("{}.json", package.own_name(&name)));
+                    Rustdoc::read(&name, &std::fs::read_to_string(file).unwrap()).unwrap().write()
+                };
+                let (direct, cargo) = (read(&direct), read(&cargo));
+                let other = direct.lines().zip(cargo.lines()).find(|(a, b)| a != b);
+                assert!(direct == cargo, "{project}: {name}: {other:?}");
+            }
+
+            let _ = std::fs::remove_dir_all(&direct);
+        }
+    }
+
     #[test]
     fn a_program_knows_its_package() {
         let of = |manifest: &str| about(manifest).into_iter().map(|(_, value)| value).collect::<Vec<_>>();
         let manifest = "[package]\nname = \"notes\"\nversion=\"1.2.3\" # \"new\" # \nauthors = [\"Ada\", \"Bob\"]\n\n[rust]\ndescription = \"no\"\n";
         assert_eq!(of(manifest), ["notes", "1.2.3", "", "Ada:Bob"]);
         assert_eq!(of("[rust]\n"), ["", "0.0.0", "", ""]);
+    }
+
+    #[test]
+    fn settings_of_cargo_are_seen() {
+        let folder = crate::disk::for_test("cargo-settings");
+        std::fs::create_dir_all(folder.join(".cargo")).unwrap();
+        std::fs::write(folder.join(".cargo/config.toml"), "build.rustdocflags = ['--cfg=docs']\n").unwrap();
+        assert!(has_settings(&folder.join("tool/target/nozomi")));
     }
 
     /// Cargo says of each crate when it is finished, and that is another order each time. If ours

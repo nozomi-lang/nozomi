@@ -10,6 +10,7 @@
 mod aliases;
 mod ask;
 mod cargo;
+mod directly;
 mod docs;
 mod ends;
 mod events;

@@ -101,6 +101,22 @@ fn ok(text: &str) -> (bool, String) {
     (true, text.to_string())
 }
 
+/// `rustdoc` uses the crates as they were built for the program.
+#[test]
+fn what_a_crate_uses_is_compiled_once() {
+    let place = Place::with_crate("once");
+    fs::create_dir_all(place.0.join("colors/src")).unwrap();
+    place.write("colors/Cargo.toml", "[package]\nname = \"colors\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
+    place.write("colors/src/lib.rs", "pub struct Color(pub u32);\n");
+    let manifest = fs::read_to_string(place.0.join("shapes/Cargo.toml")).unwrap();
+    place.write("shapes/Cargo.toml", &(manifest + "\n[dependencies]\ncolors = { path = \"../colors\" }\n"));
+    place.write("shapes/src/lib.rs", &format!("{SHAPES}pub fn red() -> colors::Color {{ colors::Color(1) }}\n"));
+    assert!(place.nozomi(&["build", "main.nz"]).0);
+    let calls = place.all_calls();
+    let of_colors = calls.lines().filter(|call| call.contains("--crate-name colors "));
+    assert_eq!(of_colors.count(), 1, "{calls}");
+}
+
 #[test]
 fn only_a_release_build_takes_time_to_be_fast() {
     let place = Place::new("quick");
