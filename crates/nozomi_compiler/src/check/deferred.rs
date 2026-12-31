@@ -2,7 +2,7 @@
 
 use super::rust_types::{is_for_text, is_of_std};
 use super::*;
-use crate::rust_crates::{trait_of_dyn, IMPLS};
+use crate::rust_crates::{trait_of_dyn, IMPLS, SAID};
 
 impl<'a> Checker<'a> {
     pub(super) fn solve(&mut self, final_pass: bool) {
@@ -203,7 +203,9 @@ impl<'a> Checker<'a> {
                             self.resolve(&ty),
                             Ty::Con(ref n, ref args) if n == "Vector" && matches!(args.first().map(|a| self.resolve(a)), Some(Ty::Var(_)))
                         ) && self.may_have(&unit(), &tr, &mut Vec::new());
-                        if !self.may_have(&as_unit, &tr, &mut Vec::new()) && !empty_list_as_unit {
+                        let is_said = tr.starts_with(SAID);
+
+                        if is_said || !self.may_have(&as_unit, &tr, &mut Vec::new()) && !empty_list_as_unit {
                             let mut open = Vec::new();
                             self.free_vars(&ty, &mut open);
                             // A number gets its type later, and a function without written
@@ -211,11 +213,17 @@ impl<'a> Checker<'a> {
                             let is_number = |v: u32| self.vars[v as usize].kind != Kind::Any;
                             open.retain(|v| !is_number(*v) && !self.left_to_calls.contains(v));
                             if open.into_iter().any(|v| seen_open.insert(v)) {
-                                let short = crate::link::short_name(&tr);
+                                let short = crate::link::short_name(tr.trim_start_matches(SAID));
                                 let message =
                                     format!("the type of this isn't known, and this Rust call needs `{short}`");
                                 self.error("annotation-needed", &span, message).help = Some(
-                                    "give the binding or argument a type, as in `let out: Vector<u8> = []`".into(),
+                                    match is_said {
+                                        true => "say what it gives: `let pairs: Vector<(&u32, &u32)> = …`",
+                                        false => {
+                                            "give the binding or argument a type, as in `let out: Vector<u8> = []`"
+                                        }
+                                    }
+                                    .into(),
                                 );
                             }
                         }

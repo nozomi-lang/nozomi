@@ -55,6 +55,9 @@ pub struct Crates {
     /// Structs and enums, by `Rust.regex.Regex`.
     pub types: HashMap<String, RustType>,
     /// The types of the program with a Rust derive.
+/// Before the name of a trait of a type that a function only gives, where the program has to say
+/// which type that is.
+pub const SAID: &str = "asked by name ";
     pub derives: HashMap<String, Derives>,
     /// The library Set may be called Nozomi.Set if the program has a Set too.
     pub set: Option<String>,

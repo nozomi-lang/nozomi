@@ -3083,6 +3083,16 @@ impl Importer {
             if !traits.is_empty() || !items.is_empty() {
                 bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items });
             }
+            // `fn tuple_combinations<T: HasCombination<Self>>(self) -> TupleCombinations<Self, T>`
+            if ret.mentions(&g.name) && !params.iter().any(|(_, t)| t.mentions(&g.name)) {
+                let is_of_crate = |b: &Bounded| {
+                    let declared = b.id.and_then(|id| scope.docs.declared(id));
+                    declared.is_some_and(|d| !STD.contains(&d.path[0].as_str())) && has_type_args(b, "")
+                };
+                let said = asked.iter().filter_map(|b| bound(b)).filter(is_of_crate);
+                traits.extend(said.map(|b| format!("{SAID}{}", b.trait_)));
+            }
+
         }
 
         let written = params[receiver.is_some() as usize..]

@@ -1,0 +1,2 @@
+6: error[annotation-needed]: the type of this isn't known, and this Rust call needs `HasCombination`
+7: error[annotation-needed]: the type of this isn't known, and this Rust call needs `HasCombination`

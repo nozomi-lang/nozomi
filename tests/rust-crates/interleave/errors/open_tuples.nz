@@ -1,0 +1,12 @@
+use Rust.itertools.Itertools
+
+let main () =
+  let names = ["b", "a", "c"]
+  let numbers = [2i32, 1, 3]
+  print (names.iter.tuple_combinations |> .filter (fun (a, b) -> a < b) |> .count)
+  print numbers.iter.tuple_combinations.count
+
+  // These say it.
+  let pairs: Vector<(&i32, &i32)> = numbers.iter.tuple_combinations |> .collect_vec
+  let ordered = numbers.iter.tuple_combinations |> .filter fun ((a, b): (&i32, &i32)) -> a < b
+  print "#{pairs:?} #{ordered.count}"
