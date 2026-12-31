@@ -1,5 +1,9 @@
 [package]
 name = "anyhow"
 
+[dependencies]
+http = { path = "../../../packages/http" }
+teas = { path = "teas" }
+
 [rust]
 anyhow = "1"

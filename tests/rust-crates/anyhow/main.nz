@@ -1,4 +1,6 @@
+use Http
 use Rust.anyhow.{Context, Result}
+use Teas
 
 let first (words: &Vector<String>) : Result<String> =
   let word = try words.first.context "no words"
@@ -19,7 +21,14 @@ let ours (n: u32) : Result<u32> = Ok (try small n)
 
 let read (path: &String) : Result<String> = Ok (try Fs.read path)
 
-let main () =
+// An error of another package goes over as its text, unless it has a derive or an `impl` for Rust.
+let tea (name: &String) : Result<u32> = Ok (try Teas.find name)
+
+let count (text: &String) : Result<u32> = Ok (try Teas.count text)
+
+let async page (url: &String) : Result<String> = Ok (try await Http.read url)
+
+let async main () =
   print (try first ["tea"])
   let none: Vector<String> = []
   match first none with
@@ -36,3 +45,9 @@ let main () =
       | Ok n -> print n
       | Err error -> print "err #{error}"
   if let Err error = read "no/such/file" then print "err #{error}"
+  for name in ["mint", "fog", ""]
+    match tea name with
+      | Ok n -> print n
+      | Err error -> print "err #{error}"
+  if let Err error = count "many" then print "err #{error}: #{error.root_cause}"
+  if let Err error = await page "no address" then print "err #{error}"

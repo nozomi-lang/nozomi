@@ -4,7 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
-use crate::rust_crates::{renamed, trait_of_dyn, traits_of};
+use crate::rust_crates::{is_error_trait, renamed, trait_of_dyn, traits_of};
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -608,15 +608,15 @@ impl<'a> Checker<'a> {
         })
     }
 
-    /// Would Rust take this type of ours as an error? The library's have only their text there.
+    /// Would Rust take this type of ours as an error? One of the library or of another package can
+    /// go there as its text.
     fn is_error_for_rust(&self, t: &Ty) -> bool {
         let Ty::Con(name, _) = self.resolve(t) else { return false };
-        let is_library = self.is_declared_in(&name, self.library) && self.implements(t, "Display") == Some(true);
-        let has_it = |tr: &String| tr.starts_with("Rust.") && matches!(crate::link::short_name(tr), "Error" | "Snafu");
+        let is_from_outside = [self.library, self.other_packages].iter().any(|all| self.is_declared_in(&name, all));
 
         matches!(name.as_str(), "Error" | "Io.Error")
-            || is_library
-            || self.impls.get(&name).is_some_and(|all| all.iter().any(has_it))
+            || is_from_outside && self.implements(t, "Display") == Some(true)
+            || self.impls.get(&name).is_some_and(|all| all.iter().any(is_error_trait))
     }
     fn is_declared_in(&self, name: &str, parts: &[Span]) -> bool {
         let at = self.enums.get(name).map(|e| e.at).or_else(|| self.structs.get(name).map(|s| s.at));

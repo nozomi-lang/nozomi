@@ -1153,7 +1153,8 @@ let load (path: &String) : Result<Rust.serde_json.Value, Rust.anyhow.Error> =
 
 It takes what Rust takes as an error. An error of yours needs a derive for that, such as
 `Rust.thiserror.Error`, or an `impl Rust.std.error.Error for TooLong` next to its `Display`. The
-errors of Nozomi's library go over as their text. A `String` is no error.
+errors of Nozomi's library and of other packages, such as `Http.Error`, go over as their text if they
+have none of these. A `String` is no error.
 
 ## Calling Nozomi From Rust
 

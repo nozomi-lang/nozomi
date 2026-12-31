@@ -1,0 +1,13 @@
+impl Display for Error
+  let fmt &self =
+    match self with
+      | .Empty -> "no teas"
+      | .Missing name -> "no tea called #{name}"
+
+let find name =
+  match name with
+    | "" -> Err .Empty
+    | "mint" -> Ok 3
+    | _ -> Err (.Missing name.clone)
+
+let count text = Rust.serde_json.from_str text |> .map_err (fun source -> FileError { source })

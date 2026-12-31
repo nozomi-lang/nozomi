@@ -1,7 +1,7 @@
 //! Expressions, operators and closures.
 
 use super::*;
-use crate::rust_crates::has_unnamed;
+use crate::rust_crates::{has_unnamed, is_error_trait};
 use nozomi_syntax::parser::{as_operator, spec_help};
 
 impl<'a> Lowerer<'a> {
@@ -797,8 +797,7 @@ impl<'a> Lowerer<'a> {
             return ex(Kind::Variant(variant, vec![e]), target.clone(), span);
         }
 
-        // Rust gets the text of an error of the library.
-        let e = if self.is_of_library(&e.ty) { self.convert_error(e, &Ty::Error, span) } else { e };
+        let e = if self.has_only_its_text(&e.ty) { self.convert_error(e, &Ty::Error, span) } else { e };
 
         if let Some(def) = self.rust_impl(FROM, &[&e], Some(target), span) {
             return self.call_rust(def, None, None, vec![(None, Arg::Core(e))], None, None, span);
@@ -807,10 +806,11 @@ impl<'a> Lowerer<'a> {
         self.unsupported(span, "this error conversion");
         e
     }
-    fn is_of_library(&self, t: &Ty) -> bool {
-        let Ty::Named(n, _) = t else { return false };
-        let at = self.enums.get(n).map(|e| e.span.start).or_else(|| self.structs.get(n).map(|s| s.span.start));
-        at.is_some_and(|at| self.library.iter().any(|part| part.contains(&at)))
+    /// Is this an error of ours that Rust doesn't know as one? It gets the text of it.
+    fn has_only_its_text(&self, t: &Ty) -> bool {
+        let Ty::Named(name, _) = t else { return false };
+        let is_ours = !name.starts_with("Rust.") && (self.enums.contains_key(name) || self.structs.contains_key(name));
+        is_ours && !self.t.impls.get(name).is_some_and(|all| all.iter().any(is_error_trait))
     }
 
     /// The variant with `from` that an error of this type becomes.

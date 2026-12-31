@@ -953,6 +953,10 @@ pub fn trait_of_object(name: &str) -> Option<String> {
     let short = rest.split(" + ").next()?;
     Some(format!("{home}.{short}"))
 }
+/// Does a type with this trait implement Rust's `Error`? The derive of `snafu` does that too.
+pub fn is_error_trait(name: &String) -> bool {
+    name.starts_with("Rust.") && matches!(crate::link::short_name(name), "Error" | "Snafu")
+}
 
 /// Is this name of a type a number, as the `3` in `Matrix<f64, 3>`?
 pub fn is_number(name: &str) -> bool {
