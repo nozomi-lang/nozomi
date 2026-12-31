@@ -1,0 +1,5 @@
+use Rust.shapes.known.Table
+
+const LATER = Table.made_later 1
+
+let main () = print "#{LATER.start}"

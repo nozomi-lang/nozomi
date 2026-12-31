@@ -260,6 +260,8 @@ pub struct FnDef {
     pub docs: Vec<String>,
     /// A function of a C library, which the last part of `name` is the name of. It has no body.
     pub is_c: bool,
+    /// A `const fn` of a Rust crate, or a constant of one: a `const` can use it.
+    pub is_const: bool,
 }
 
 /// `extern "sqlite3" as Sqlite`: what a program uses of a C library.

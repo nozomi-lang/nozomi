@@ -191,6 +191,7 @@ that in `main` and pass the value along.
 
 A constant can't call a function that is written in Nozomi, yours or one of the library such as
 `Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
+It can call [some functions of Rust crates](rust-crates.md#constants).
 
 ## Text
 

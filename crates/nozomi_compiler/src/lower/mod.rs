@@ -233,6 +233,7 @@ struct Lowerer<'a> {
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
+    rust_constants: Vec<(String, Expr)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
     copied_windows: HashSet<Span>,
@@ -410,6 +411,7 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         enums: HashMap::new(),
         consts: HashMap::new(),
+        rust_constants: Vec::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),
         copied_windows: HashSet::new(),
@@ -549,6 +551,11 @@ fn lower_from<'a>(
 
     if !matches!(what, What::All) {
         program.unused = l.unused_part(file, own_main).map(Box::new);
+    }
+
+    if crates.is_used() {
+        l.constants_of_rust(file);
+        program.rust_constants = std::mem::take(&mut l.rust_constants);
     }
 
     crate::constants::lend(&mut program);

@@ -1,0 +1,12 @@
+use Rust.shapes.known.{Counter, Name, Table}
+use Rust.std.num.NonZeroU32
+use Rust.std.sync.Mutex
+
+const ZERO = NonZeroU32.new 0 |> .unwrap
+const NOBODY = Name.new ""
+const MANY = Table.of [1, 2, 3, 4] (1, false)
+const COUNTER = Counter.new "visits"
+const SHARED: Mutex<u32> = Mutex.new 5
+const LENGTH = Table.new ("a".repeat 3 |> .len |> u32.truncate_from)
+
+let main () = print "never"

@@ -1,6 +1,7 @@
 A `const` is a value that is there from the start, so it can't call a function of
 the program or of a library module. It can use numbers, texts, lists, structs,
-other constants, and the `from` of a `distinct` type.
+other constants, the `from` of a `distinct` type, and what a Rust crate marks as
+`const`.
 
 ```nozomi
 const LIMIT = double 50

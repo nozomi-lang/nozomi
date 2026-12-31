@@ -28,6 +28,12 @@ pub fn lend(program: &mut Program) {
     program.fns = fns;
 }
 
+/// Why a call of this can't be in a `const`.
+pub fn cannot_use(function: &str) -> String {
+    format!("a `const` can't use the function `{function}`")
+}
+pub const NOT_CONST: &str = "Rust doesn't mark it as `const`, so only a running program can call it";
+
 fn in_code(e: &mut Expr, program: &Program) {
     #[cfg(test)]
     CONSTANT_STEPS.set(CONSTANT_STEPS.get() + 1);
@@ -54,6 +60,11 @@ fn in_code(e: &mut Expr, program: &Program) {
         }
     } else if let Some(item) = item(e, program) {
         *e = own(item, program);
+    }
+
+    // `rustc` works this out from the numbers and texts in it.
+    if matches!(&e.kind, Kind::Rust(f, _) if f.is_constant) {
+        return;
     }
 
     if let Kind::Block(stmts, _) = &mut e.kind {
@@ -205,12 +216,17 @@ fn list(e: &Expr, program: &Program) -> Option<Expr> {
 fn value(e: &Expr, program: &Program) -> Option<Expr> {
     let has_parts = matches!(&e.kind, Kind::Struct(_) | Kind::Tuple(_) | Kind::Variant(..));
 
-    if !has_parts || has_any_part(program, &e.ty, &is_open, &mut vec![]) {
+    if !(has_parts || is_of_rust(e)) || has_any_part(program, &e.ty, &is_open, &mut vec![]) {
         return None;
     }
 
     let value = constant(e, program)?;
     Some(Expr { kind: Kind::Std(VALUE, vec![value]), ty: e.ty.clone().by_ref(), span: e.span.clone() })
+}
+
+/// Does `rustc` work this out, and is it for Nozomi what it is for Rust?
+fn is_of_rust(e: &Expr) -> bool {
+    matches!(&e.kind, Kind::Rust(f, _) if f.is_constant && f.ret.is_same())
 }
 
 /// Can a value of this type have something that the program itself can't keep, or that changes
@@ -234,6 +250,7 @@ fn constant(e: &Expr, program: &Program) -> Option<Expr> {
             e.kind.clone()
         }
         Kind::Ref(x) if matches!(x.kind, Kind::Str(_)) => e.kind.clone(),
+        Kind::Rust(..) if is_of_rust(e) => e.kind.clone(),
         Kind::Neg(x) if matches!(x.kind, Kind::Int(_) | Kind::Float(_)) => e.kind.clone(),
         Kind::Arith(op, a, b, _) => Kind::Int(whole(*op, &constant(a, program)?, &constant(b, program)?)?),
         Kind::Vector(xs) => Kind::Vector(all(xs)?),

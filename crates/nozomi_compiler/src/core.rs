@@ -254,6 +254,8 @@ pub struct Program {
     pub filled_maps: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     pub twins: HashSet<Ty>,
+    /// What each `const` needs of a crate, with the name of that constant.
+    pub rust_constants: Vec<(String, Expr)>,
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,

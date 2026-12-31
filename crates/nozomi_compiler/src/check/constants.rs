@@ -70,6 +70,7 @@ impl<'a> Checker<'a> {
             refs_expr(all[i].value, &mut names, &mut members);
             all[i].is_plain = all[i].uses.iter().all(|n| all[*n].is_plain)
                 && !names.iter().chain(&members).any(|name| NOT_NOW.contains(&name.as_str()))
+                && !names.iter().any(|name| name.starts_with("Rust."))
                 && is_plain(all[i].value, &is_built_in);
         }
 

@@ -15,13 +15,13 @@ mod docs;
 mod ends;
 mod events;
 mod import;
-mod kept;
+pub(crate) mod kept;
 mod private_types;
 mod rustdoc;
 mod same_docs;
 
 pub use cargo::{
-    cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
+    cache, dependencies, find_manifest, line_for, name_in, new_lock, rust, version_in, CratesFor, Newer, Package,
 };
 pub use events::Event;
 pub use import::AlreadyRead;
@@ -361,6 +361,18 @@ impl Crates {
     }
 }
 
+impl Libraries {
+    /// Tells `rustc` where they are.
+    pub fn add_to(&self, rustc: &mut std::process::Command) {
+        for (name, file) in &self.crates {
+            rustc.arg(format!("--extern={name}={}", file.display()));
+        }
+
+        rustc.args(self.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
+        rustc.envs(self.package.iter().cloned());
+    }
+}
+
 /// What `rustc` needs to find the built crates.
 #[derive(Debug, Clone, Default)]
 pub struct Libraries {
@@ -396,6 +408,8 @@ pub struct RustFn {
     pub is_async: bool,
     /// A constant: its name is all there is to call.
     pub is_value: bool,
+    /// `rustc` works out this call for a `const` of the program.
+    pub is_constant: bool,
     /// The arguments whose borrows the result holds. `true`: not the borrow
     /// itself, but those inside what it points to.
     pub lends: Vec<(usize, bool)>,

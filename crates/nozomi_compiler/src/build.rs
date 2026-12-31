@@ -454,6 +454,12 @@ fn lowered<'a>(
         return Err(tried::Found { errors, step: Step::Ownership });
     }
 
+    let errors = crate::rust::constants::check(&program, sources, &crates.libraries);
+
+    if !errors.is_empty() {
+        return Err(tried::Found { errors, step: Step::Ownership });
+    }
+
     crate::ownership::split_handlers(&mut program);
     crate::ownership::find_last_calls(&mut program, &file.library);
     Ok(program)
@@ -677,6 +683,11 @@ pub fn analyze_while(
                 Ok(mut program) => {
                     crate::ownership::find_lending(&mut program, &file.library);
                     let mut own_errors = crate::ownership::check(&mut program, &file.library);
+
+                    if own_errors.is_empty() {
+                        own_errors = crate::rust::constants::check(&program, &sources, &crates.libraries);
+                    }
+
                     borrows = std::mem::take(&mut program.borrows);
                     own_fields = std::mem::take(&mut program.own_fields);
 

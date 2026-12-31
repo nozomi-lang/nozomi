@@ -38,7 +38,7 @@ fn lends_as(from: &Ty, want: &Ty) -> bool {
     }
 }
 
-fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, span: &Span) -> Expr {
+pub(super) fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, span: &Span) -> Expr {
     let lends = (0..xs.len()).map(|i| (i, false)).collect();
     let f = RustFn {
         path,
@@ -49,6 +49,7 @@ fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, ty: Ty, spa
         is_unsafe: false,
         is_async: false,
         is_value: false,
+        is_constant: false,
         lends,
         keeps: vec![],
         to_threads: vec![],

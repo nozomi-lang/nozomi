@@ -46,6 +46,7 @@ pub mod grids;
 mod hidden;
 pub mod iterators;
 pub mod kept_lists;
+pub mod known;
 pub mod layers;
 pub mod lent;
 pub mod lent_impls;

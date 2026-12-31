@@ -5,6 +5,7 @@
 use super::*;
 use crate::builtins::{int_neg, int_op};
 use crate::check::int_range;
+use crate::rust_crates::{Path, Text};
 use crate::Whole;
 
 impl<'a> Lowerer<'a> {
@@ -12,7 +13,7 @@ impl<'a> Lowerer<'a> {
         let (ty, value) = self.consts[name];
         self.start_names();
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
-        let x = self.constant_value(ty, value);
+        let x = self.global_constant(name, ty, value);
         let (core, ret) = (self.function_name(crate::link::short_name(name), ""), x.ty.clone());
         let constant = self.settled(&x, false);
         let listed = ListedFn { constant, ..ListedFn::new(core, vec![], ret, span) };
@@ -49,11 +50,76 @@ impl<'a> Lowerer<'a> {
 
         for name in self.t.late_constants.clone() {
             let (ty, value) = self.consts[&name];
-            all.push(Stmt::Expr(self.constant_value(ty, value)));
+            let x = self.global_constant(&name, ty, value);
+
+            if !matches!(&x.kind, Kind::Rust(f, _) if f.is_constant) {
+                all.push(Stmt::Expr(x));
+            }
         }
 
         self.cx.scopes = scopes;
         all
+    }
+
+    /// The same for all constants of the program, also one that nothing uses.
+    pub(super) fn constants_of_rust(&mut self, file: &ast::File) {
+        let is_library = |at: &Span| file.library.iter().any(|part| part.contains(&at.start));
+
+        for item in &file.items {
+            if let ast::Stmt::Const { name, span, .. } = item {
+                if !is_library(span) {
+                    let (ty, value) = self.consts[name];
+                    self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
+                    self.global_constant(name, ty, value);
+                }
+            }
+        }
+    }
+
+    /// What a use of a constant at the top of a file is.
+    pub(super) fn global_constant(&mut self, name: &str, ty: Option<&Type>, value: E<'a>) -> Expr {
+        let mut x = self.constant_value(ty, value);
+
+        if self.crates.is_used() {
+            self.worked_out_by_rust(name, &mut x);
+        }
+
+        x
+    }
+
+    /// Marks each call of a crate in this constant, so that `rustc` works it out and no use of it
+    /// does.
+    fn worked_out_by_rust(&mut self, constant: &str, x: &mut Expr) {
+        if let Some(call) = in_rust(x) {
+            *x = call;
+        }
+
+        if matches!(x.kind, Kind::Closure { .. }) {
+            return;
+        }
+
+        if !uses_rust(x) {
+            return x.parts(&mut |part| self.worked_out_by_rust(constant, part));
+        }
+
+        x.parts(&mut |part| self.settle(part));
+        let Kind::Rust(f, _) = &mut x.kind else { unreachable!() };
+        f.is_constant = true;
+
+        if !self.rust_constants.iter().any(|(_, other)| other.span == x.span) {
+            self.rust_constants.push((constant.to_string(), x.clone()));
+        }
+    }
+
+    fn settle(&mut self, x: &mut Expr) {
+        if let Some(settled) = self.settled(x, false) {
+            *x = settled;
+        } else if let Some(call) = in_rust(x) {
+            *x = call;
+            self.settle(x);
+        } else {
+            x.parts(&mut |part| self.settle(part));
+        }
     }
 
     /// What a use of a constant is. If its type has a `&`, as in `[&String; 3]`, it holds borrows.
@@ -125,6 +191,22 @@ impl<'a> Lowerer<'a> {
     fn has_box(&mut self, t: &Ty) -> bool {
         self.variants(t).iter().flat_map(|v| &v.fields).any(|f| f.boxed)
     }
+}
+
+/// Is this a call of a crate that is more than a variant or a struct?
+fn uses_rust(x: &Expr) -> bool {
+    let Kind::Rust(f, xs) = &x.kind else { return false };
+    !matches!(f.path, Path::Variant(..) | Path::Record(..)) || xs.iter().any(uses_rust)
+}
+/// `NonZeroU32.new 3 |> .unwrap` as Rust writes it, so that `rustc` finds one that stops.
+fn in_rust(x: &Expr) -> Option<Expr> {
+    let Kind::Std(name @ ("option.unwrap" | "option.expect"), xs) = &x.kind else { return None };
+    let Kind::Rust(f, _) = &xs[0].kind else { return None };
+    let RustTy::Option(t) = &f.ret else { return None };
+    let text = RustTy::Ref(false, RustTy::Text(Text::Str).boxed());
+    let params = [f.ret.clone(), text].into_iter().take(xs.len()).collect();
+    let path = Path::Method(f.ret.clone(), None, name.trim_start_matches("option.").into());
+    Some(rust_calls::made(path, params, xs.clone(), (**t).clone(), x.ty.clone(), &x.span))
 }
 
 /// `a op b` on two whole numbers, unless it overflows.

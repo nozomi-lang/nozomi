@@ -466,6 +466,26 @@ let parts (area: Rect) =
 The array can also be a field, `let [r, g, b, _] = pixel.0` with `image`, or a part of a tuple,
 `let (_, [key, value]) = found.extract` with `regex`.
 
+## Constants
+
+A `const` can use the constants of a crate, and call what Rust marks as `const`:
+
+```fsharp
+use Rust.std.net.Ipv4Addr
+use Rust.std.num.NonZeroU32
+use Rust.std.time.Duration
+
+const HOME = Ipv4Addr.new 127 0 0 1
+const PAUSE: Duration = Duration.from_secs 5
+const TRIES = NonZeroU32.new 3 |> .unwrap
+
+let main () = print "#{HOME} #{PAUSE:?} #{TRIES}"
+```
+
+`rustc` works them out before the program runs, so a use costs nothing. If one stops, as with
+`NonZeroU32.new 0`, `nozomi check` says so. They can get numbers, texts, lists of them and other
+values of Rust. Something that changes, such as a `Mutex`, can't be a constant.
+
 ## What Rust Writes in Another Way
 
 A call takes no types in brackets. What Rust says with them, as in `world.get::<&Place>(one)`,

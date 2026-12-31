@@ -1,0 +1,49 @@
+use Rust.shapes.known.{LIMIT, Name, Pair, Table, twice}
+use Rust.std.net.{IpAddr, Ipv4Addr}
+use Rust.std.num.NonZeroU32
+use Rust.std.time.Duration
+
+// A `const` can call what Rust marks as `const`. `rustc` works it out, once for each use.
+
+const SECONDS = 60u64 * 60
+const PAUSE: Duration = Duration.from_secs (SECONDS * 2)
+const HOME = Ipv4Addr.LOCALHOST
+const NEAR = [HOME, Ipv4Addr.new 10 0 0 1]
+const ANY: IpAddr = IpAddr.V4 HOME
+const THREE = NonZeroU32.new 3 |> .unwrap
+const FOUR = NonZeroU32.new 4 |> .expect "four isn't zero" |> .get
+
+const SQUARES = Table.new 1
+const EMPTY = Table.EMPTY
+const STEPS = Table.of [2, 3] (5, true)
+const PAIR = Pair.both 7u8
+const ONE = Pair 1.5f64 2.5
+const LEFT = match LIMIT with
+  | Some n -> n + twice 1
+  | None -> 0
+const NAME = Name.new "a name"
+
+struct Limits
+  wait: Duration
+  most: u32
+
+const LIMITS = Limits { wait: PAUSE, most: twice FOUR }
+
+/// A constant is there for ever.
+let home () : &Ipv4Addr = HOME
+
+let table () : &Table = SQUARES
+
+let sum () : u32 =
+  let mut sum = 0
+
+  for i in 0..256usize
+    sum += SQUARES.square i
+
+  sum
+
+let main () =
+  print "#{PAUSE:?} #{home} #{NEAR:?} #{ANY} #{THREE} #{FOUR}"
+  print "#{SQUARES.square 9} #{EMPTY.square 9} #{STEPS.start} #{table.square 3} #{sum}"
+  print "#{PAIR:?} #{ONE.1} #{LEFT} #{LIMITS.wait:?} #{LIMITS.most}"
+  print NAME.text

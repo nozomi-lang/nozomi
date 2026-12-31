@@ -501,7 +501,7 @@ impl<'a> Lowerer<'a> {
 
                 if let Some((ty, value)) = self.consts.get(n).copied() {
                     let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
-                    let mut x = self.constant_value(ty, value);
+                    let mut x = self.global_constant(n, ty, value);
                     self.cx.scopes = scopes;
 
                     // An error about it is one about this use. What stops in it stops there.

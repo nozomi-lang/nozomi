@@ -517,6 +517,12 @@ impl<'a> Checker<'a> {
             }
         }
 
+        for n in 0..self.free_fns.len() {
+            if self.free_fns[n].is_const {
+                self.name_free_fn(n);
+            }
+        }
+
         for item in &file.items {
             if let Stmt::Const { name, ty, value, span } = item {
                 self.in_constant = Some(name);
@@ -534,15 +540,7 @@ impl<'a> Checker<'a> {
         self.check_endless(&file.items);
 
         for n in 0..self.free_fns.len() {
-            let def = self.free_fns[n];
-            self.scopes[0].insert(
-                def.name.clone(),
-                Binding {
-                    scheme: Scheme::mono(Ty::Error),
-                    auto_call: def.unit_param && def.params.is_empty(),
-                    constant: None,
-                },
-            );
+            self.name_free_fn(n);
         }
 
         for group in self.sccs(&nodes, &file.library) {
@@ -1244,6 +1242,13 @@ impl<'a> Checker<'a> {
 
     pub(super) fn need(&mut self, ty: &Ty, tr: &str, span: &Span) {
         self.deferred.push(Deferred::Impl { ty: ty.clone(), tr: tr.to_string(), span: span.clone(), param: None });
+    }
+
+    fn name_free_fn(&mut self, n: usize) {
+        let def = self.free_fns[n];
+        let auto_call = def.unit_param && def.params.is_empty();
+        let binding = Binding { scheme: Scheme::mono(Ty::Error), auto_call, constant: None };
+        self.scopes[0].insert(def.name.clone(), binding);
     }
 
     pub(super) fn node_def(&self, n: NodeId) -> &'a FnDef {

@@ -179,11 +179,17 @@ impl<'a> Checker<'a> {
     }
 
     /// A built program works out a constant at each use, and the interpreter only once.
-    pub(super) fn call_in_constant(&mut self, function: &str, span: &Span) -> Ty {
+    pub(super) fn call_in_constant(&mut self, n: NodeId, span: &Span) -> Ty {
         let constant = crate::link::short_name(self.in_constant.unwrap_or_default()).to_lowercase();
-        let message = format!("a `const` can't use the function `{}`", crate::link::short_name(function));
-        self.error("const-call", span, message).help =
-            Some(format!("write a function in place of the constant: `let {constant} () = …`"));
+        let def = self.node_def(n);
+        let is_foreign = crate::rust_crates::is_foreign(def);
+        let e = self.error("const-call", span, crate::constants::cannot_use(crate::link::short_name(&def.name)));
+        e.help = Some(format!("write a function in place of the constant: `let {constant} () = …`"));
+
+        if is_foreign {
+            e.label = Some(crate::constants::NOT_CONST.into());
+        }
+
         Ty::Error
     }
 
@@ -223,8 +229,8 @@ impl<'a> Checker<'a> {
             return self.instantiate(&s, span);
         }
 
-        if self.in_constant.is_some() {
-            return self.call_in_constant(&self.node_def(n).name.clone(), span);
+        if self.in_constant.is_some() && !self.node_def(n).is_const {
+            return self.call_in_constant(n, span);
         }
 
         // With every type written there is nothing to work out first, so a

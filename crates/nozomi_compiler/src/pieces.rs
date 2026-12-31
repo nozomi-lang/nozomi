@@ -386,17 +386,8 @@ impl Pieces<'_> {
         // As in `compile`.
         rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
         rustc.arg("-Cllvm-args=-generate-arange-section=false");
-        self.with_libraries(&mut rustc);
+        self.libraries.add_to(&mut rustc);
         rustc
-    }
-
-    fn with_libraries(&self, rustc: &mut Command) {
-        for (name, file) in &self.libraries.crates {
-            rustc.arg(format!("--extern={name}={}", file.display()));
-        }
-
-        rustc.args(self.libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
-        rustc.envs(self.libraries.package.iter().cloned());
     }
 
     fn emit(&self, files: &[(&str, &str)], piece: &str) -> String {
@@ -458,7 +449,7 @@ impl Pieces<'_> {
         rustc.arg(format!("-Lnative={}", self.compiled.display()));
         let objects = made.iter().filter(|m| m.is_object());
         rustc.args(objects.map(|m| format!("-lstatic:+verbatim={}", m.file)));
-        self.with_libraries(&mut rustc);
+        self.libraries.add_to(&mut rustc);
         rustc.args(&self.libraries.native).arg("-o").arg(out).arg(root);
 
         match rustc.output()?.status.success() {

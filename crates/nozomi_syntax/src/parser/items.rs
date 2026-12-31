@@ -845,6 +845,7 @@ impl Parser<'_> {
             walks: Vec::new(),
             docs: Vec::new(),
             is_c: false,
+            is_const: false,
         }
     }
 

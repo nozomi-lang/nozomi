@@ -481,6 +481,7 @@ fn function(name: &str, body: Expr) -> FnDef {
         walks: vec![],
         docs: vec![],
         is_c: false,
+        is_const: false,
     }
 }
 

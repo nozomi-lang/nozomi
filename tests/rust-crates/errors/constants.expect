@@ -1,0 +1,6 @@
+5: error[const-stops]: this constant can't be made: called `Option::unwrap()` on a `None` value
+6: error[const-stops]: this constant can't be made: assertion failed: !text.is_empty()
+7: error[const-stops]: this constant can't be made: a table is made of 3 numbers
+8: error[const-call]: a `const` can't have the type `Counter`
+9: error[const-call]: a `const` can't have the type `Mutex<u32>`
+10: error[const-call]: a `const` can't call `new` with these values

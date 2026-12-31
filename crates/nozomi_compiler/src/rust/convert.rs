@@ -249,6 +249,119 @@ impl Printer<'_> {
 
     // ------------------------------------------------------------- calls
 
+    /// A call up to its arguments, the names of those if it has any, and how the call ends.
+    fn call_in_rust<'f>(&self, f: &'f RustFn, is_empty: bool) -> (String, &'f [String], &'static str) {
+        let mut names_of: &[String] = &[];
+
+        let path = match &f.path {
+            Path::Free(p) => p.clone(),
+            Path::Method(of, None, name) => format!("<{}>::{}", self.rust_ty(of), rust_word(name)),
+            Path::Method(of, Some((tr, args)), name) => {
+                let args: Vec<String> = args.iter().map(|t| self.rust_ty(t)).collect();
+                let of = match of {
+                    RustTy::Twin(t) if self.is_lent_for_text(t) => self.lent_path(t),
+                    of => self.object(of).unwrap_or_else(|| self.rust_ty(of)),
+                };
+                format!("<{of} as {tr}{}>::{}", angled(&args), rust_word(name))
+            }
+            Path::Variant(of, name) => {
+                let path = match of {
+                    RustTy::Named(n, _) => self.crates.types[n].path.clone(),
+                    _ => String::new(),
+                };
+
+                let name = rust_word(name);
+
+                if is_empty {
+                    let of = self.rust_ty(of);
+                    return (format!("<{of}>::{name}"), names_of, "");
+                }
+
+                format!("{path}::{name}")
+            }
+            Path::Record(of, variant, names) => {
+                names_of = names;
+                let RustTy::Named(n, _) = of else { unreachable!("only a Rust type has a record") };
+                let variant = variant.as_ref().map(|v| format!("::{}", rust_word(v))).unwrap_or_default();
+                format!("{}{variant}", self.crates.types[n].path)
+            }
+            Path::Set | Path::Update(_) => unreachable!("written above"),
+        };
+
+        let brackets: Vec<String> = f.brackets.iter().map(|t| self.rust_ty(t)).collect();
+        let brackets = if brackets.is_empty() { String::new() } else { format!("::<{}>", brackets.join(", ")) };
+
+        let (open, close) = match &f.path {
+            Path::Record(..) => (" { ", " }"),
+            _ if f.is_value => ("", ""),
+            _ => ("(", ")"),
+        };
+
+        (format!("{path}{brackets}{open}"), names_of, close)
+    }
+
+    /// Does the result say what a type parameter is?
+    fn says_type(&self, f: &RustFn) -> bool {
+        let has_name = !f.ret.any(&|t| matches!(t, RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..) | RustTy::Error));
+        !f.generics.is_empty() && has_name
+    }
+
+    /// A call that a `const` of the program needs, as Rust can have it in one of its own. `None` if
+    /// it gets something that only a running program can make.
+    pub(super) fn constant_call(&mut self, f: &RustFn, xs: &[Expr]) -> Option<String> {
+        if f.is_unsafe || f.is_async || matches!(f.path, Path::Set | Path::Update(_)) {
+            return None;
+        }
+
+        let args = xs.iter().zip(&f.params).map(|(x, t)| self.constant_argument(x, t));
+        let args = args.collect::<Option<Vec<_>>>()?;
+        let (open, names, close) = self.call_in_rust(f, xs.is_empty());
+        let name = |i: usize| names.get(i).map(|name| format!("{}: ", rust_word(name))).unwrap_or_default();
+        let args: Vec<String> = args.iter().enumerate().map(|(i, x)| name(i) + x).collect();
+        let call = format!("{open}{}{close}", args.join(", "));
+
+        if self.says_type(f) {
+            return Some(format!("{{ let x: {} = {call}; x }}", self.rust_ty(&f.ret)));
+        }
+
+        Some(call)
+    }
+
+    fn constant_argument(&mut self, x: &Expr, t: &RustTy) -> Option<String> {
+        let mut all = |xs: &[Expr], ts: &mut dyn Iterator<Item = &RustTy>| {
+            let all: Option<Vec<_>> = xs.iter().zip(ts).map(|(x, t)| self.constant_argument(x, t)).collect();
+            Some(all?.iter().map(|x| format!("{x}, ")).collect::<String>())
+        };
+
+        match (&x.kind, t) {
+            (Kind::Copy(x) | Kind::Move(x), t) => self.constant_argument(x, t),
+            (Kind::Vector(xs), RustTy::Array(t, _)) => Some(format!("[{}]", all(xs, &mut std::iter::repeat(&**t))?)),
+            (Kind::Tuple(xs), RustTy::Tuple(ts)) => Some(format!("({})", all(xs, &mut ts.iter())?)),
+            (Kind::Variant(name, xs), RustTy::Option(t)) if xs.is_empty() || name == "Some" => match &xs[..] {
+                [] => Some("None".into()),
+                xs => Some(format!("Some({})", all(xs, &mut std::iter::once(&**t))?)),
+            },
+            (Kind::Str(s), RustTy::Ref(false, t)) if **t == RustTy::Text(Text::Str) => Some(format!("{s:?}")),
+            (Kind::Vector(_), RustTy::Ref(false, list)) => match &**list {
+                RustTy::Slice(t) => {
+                    Some(format!("&{}", self.constant_argument(x, &RustTy::Array(t.clone(), String::new()))?))
+                }
+                _ => None,
+            },
+            (Kind::Ref(x), RustTy::Ref(false, inside)) => match &x.kind {
+                Kind::Str(_) | Kind::Vector(_) => self.constant_argument(x, t),
+                _ => Some(format!("&{}", self.constant_argument(x, inside)?)),
+            },
+            (Kind::Rust(f, xs), t) if f.ret == *t => self.constant_call(f, xs),
+            (Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Limit(_), t) if self.is_same(t) => {
+                let start = self.out.len();
+                self.expr(x);
+                Some(self.out.split_off(start))
+            }
+            _ => None,
+        }
+    }
+
     /// `lent`: the program only borrows the result, so it isn't copied.
     pub(super) fn rust_call(&mut self, f: &RustFn, xs: &[Expr], lent: bool, span: &Span) {
         let start = self.out.len();
@@ -275,51 +388,14 @@ impl Printer<'_> {
             return self.map.push((start..self.out.len(), span.clone()));
         }
 
-        let mut names_of: &[String] = &[];
+        if let Some(call) = f.is_constant.then(|| self.constant_call(f, xs)).flatten() {
+            let value = format!("(const {{ {call} }})");
+            let taken = self.lent(&value, &f.ret).filter(|_| lent).unwrap_or_else(|| self.take(&value, &f.ret));
+            put!(self, "{taken}");
+            return self.map.push((start..self.out.len(), span.clone()));
+        }
 
-        let path = match &f.path {
-            Path::Free(p) => p.clone(),
-            Path::Method(of, None, name) => format!("<{}>::{}", self.rust_ty(of), rust_word(name)),
-            Path::Method(of, Some((tr, args)), name) => {
-                let args: Vec<String> = args.iter().map(|t| self.rust_ty(t)).collect();
-                let of = match of {
-                    RustTy::Twin(t) if self.is_lent_for_text(t) => self.lent_path(t),
-                    of => self.object(of).unwrap_or_else(|| self.rust_ty(of)),
-                };
-                format!("<{of} as {tr}{}>::{}", angled(&args), rust_word(name))
-            }
-            Path::Variant(of, name) => {
-                let path = match of {
-                    RustTy::Named(n, _) => self.crates.types[n].path.clone(),
-                    _ => String::new(),
-                };
-
-                let name = rust_word(name);
-
-                if xs.is_empty() {
-                    let of = self.rust_ty(of);
-                    return put!(self, "<{of}>::{name}");
-                }
-
-                format!("{path}::{name}")
-            }
-            Path::Record(of, variant, names) => {
-                names_of = names;
-                let RustTy::Named(n, _) = of else { unreachable!("only a Rust type has a record") };
-                let variant = variant.as_ref().map(|v| format!("::{}", rust_word(v))).unwrap_or_default();
-                format!("{}{variant}", self.crates.types[n].path)
-            }
-            Path::Set | Path::Update(_) => unreachable!("written above"),
-        };
-
-        let brackets: Vec<String> = f.brackets.iter().map(|t| self.rust_ty(t)).collect();
-        let brackets = if brackets.is_empty() { String::new() } else { format!("::<{}>", brackets.join(", ")) };
-
-        let (open, close) = match &f.path {
-            Path::Record(..) => (" { ", " }"),
-            _ if f.is_value => ("", ""),
-            _ => ("(", ")"),
-        };
+        let (open, names_of, close) = self.call_in_rust(f, xs.is_empty());
 
         // A `match` keeps what these borrow from until the call ends.
         let early = early_for_rust(f, xs);
@@ -389,8 +465,7 @@ impl Printer<'_> {
         }
 
         // The result may be all that says what a type parameter is.
-        let has_name = !f.ret.any(&|t| matches!(t, RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..) | RustTy::Error));
-        let typed = !f.generics.is_empty() && has_name;
+        let typed = self.says_type(f);
 
         if typed {
             let ty = self.rust_ty(&f.ret);
@@ -399,7 +474,7 @@ impl Printer<'_> {
 
         let [before_wait, wait] = if f.is_async { self.wait_for_rust() } else { ["", ""] };
         put!(self, "{before_wait}");
-        put!(self, "{}{path}{brackets}{open}", if f.is_unsafe { "unsafe { " } else { "" });
+        put!(self, "{}{open}", if f.is_unsafe { "unsafe { " } else { "" });
 
         for (i, (x, t)) in xs.iter().zip(&f.params).enumerate() {
             if let Some(name) = names_of.get(i) {
@@ -426,6 +501,7 @@ impl Printer<'_> {
             }
 
             if f.keeps_thread {
+                let (Path::Free(path) | Path::Method(.., path)) = &f.path else { unreachable!("a function") };
                 let name = path.rsplit("::").next().unwrap_or_default();
                 let message = format!(
                     "`{name}` keeps the thread that this task needs to go on. Use `await` in place of \

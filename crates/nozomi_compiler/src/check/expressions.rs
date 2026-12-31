@@ -2512,8 +2512,8 @@ impl<'a> Checker<'a> {
             return self.sig(sig, span);
         }
 
-        if self.in_constant.is_some() && self.free_fns.iter().any(|f| f.name == n) {
-            return self.call_in_constant(n, span);
+        if let Some(&i) = self.free_by_name.get(n).filter(|_| self.in_constant.is_some()) {
+            return self.call_in_constant(NodeId::Free(i), span);
         }
 
         if self.is_type_name(n) {

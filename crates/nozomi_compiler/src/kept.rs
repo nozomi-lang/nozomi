@@ -139,10 +139,7 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
         return built;
     }
 
-    for old in old_ones(&folder()) {
-        let _ = std::fs::remove_file(old);
-    }
-
+    remove_old(&folder());
     Store::shared().tidy_sometimes();
     place
 }
@@ -239,6 +236,13 @@ fn old_ones(folder: &Path) -> Vec<PathBuf> {
     let is_new = |written: &SystemTime| written.elapsed().is_ok_and(|age| age < NEW);
     let count = all.len().saturating_sub(MOST);
     all.into_iter().take(count).filter(|(written, _)| !is_new(written)).map(|(_, path)| path).collect()
+}
+
+/// Leaves only the newest files there.
+pub fn remove_old(folder: &Path) {
+    for old in old_ones(folder) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 fn folder() -> PathBuf {

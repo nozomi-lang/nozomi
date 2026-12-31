@@ -2508,7 +2508,8 @@ impl Importer {
             path = format!("&{path}");
         }
 
-        let (def, f) = self.value(full, Path::Free(path), t);
+        let (mut def, f) = self.value(full, Path::Free(path), t);
+        def.is_const = kind == "constant";
         self.crates.fns.insert(full.into(), vec![f]);
         self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
         Ok(())
@@ -2528,6 +2529,7 @@ impl Importer {
                 is_unsafe: false,
                 is_async: false,
                 is_value: true,
+                is_constant: false,
                 lends: vec![],
                 keeps: vec![],
                 to_threads: vec![],
@@ -2557,6 +2559,7 @@ impl Importer {
             walks: vec![],
             docs: vec![],
             is_c: false,
+            is_const: false,
         }
     }
 
@@ -2579,6 +2582,7 @@ impl Importer {
                 let (mut def, mut f) = self.value(name, path, ret);
                 f.generics = generics.iter().cloned().map(owned_generic).collect();
                 def.generics = generics;
+                def.is_const = true;
                 (def, f)
             }
             Some(k) => {
@@ -2596,6 +2600,7 @@ impl Importer {
                 let params: Option<Vec<RustTy>> = parts.items().iter().map(|p| part(self, p)).collect();
                 let Some(params) = params else { return };
                 let mut def = self.declaration(name, &params, &ret);
+                def.is_const = true;
                 def.generics = generics.clone();
                 let generics = generics.into_iter().map(owned_generic).collect();
                 let lends = (0..params.len()).map(|i| (i, false)).collect();
@@ -2608,6 +2613,7 @@ impl Importer {
                     is_unsafe: false,
                     is_async: false,
                     is_value: false,
+                    is_constant: false,
                     lends,
                     keeps: vec![],
                     to_threads: vec![],
@@ -3125,6 +3131,7 @@ impl Importer {
             .collect::<Vec<_>>();
         let mut def = FnDef {
             is_unsafe: header("is_unsafe"),
+            is_const: header("is_const"),
             is_async,
             name: name.into(),
             generics: generics.iter().map(|g| g.name.clone()).collect(),
@@ -3184,6 +3191,7 @@ impl Importer {
             is_unsafe,
             is_async,
             is_value,
+            is_constant: false,
             lends,
             keeps,
             to_threads,
@@ -5049,7 +5057,9 @@ impl Importer {
             let path = Path::Method(of.clone(), from_trait.clone(), n.clone());
 
             let made = match data.get("type").filter(|_| kind == "assoc_const") {
-                Some(t) => self.ty(t, &scope).map(|t| self.value(&key, path, t)),
+                Some(t) => self.ty(t, &scope).map(|t| self.value(&key, path, t)).map(|(def, f)| {
+                    (FnDef { is_const: true, ..def }, f)
+                }),
                 None => self.signature(item, &key, path, &scope),
             };
 
