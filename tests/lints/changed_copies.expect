@@ -1,0 +1,5 @@
+changed_copies.nz:13:11: warning[changed-copy]: `age` is a copy, so `ages` doesn't change, and nothing reads `age`
+changed_copies.nz:15:11: warning[changed-copy]: `age` is a copy, so `ages` doesn't change, and nothing reads `age`
+changed_copies.nz:17:11: warning[changed-copy]: `count` is a copy, so `shop.counts` doesn't change, and nothing reads `count`
+changed_copies.nz:19:11: warning[changed-copy]: `count` is a copy, so `shop.pairs` doesn't change, and nothing reads `count`
+changed_copies.nz:22:11: warning[unused-variable]: `size` gets a value, but nothing reads it

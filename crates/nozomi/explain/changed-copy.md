@@ -61,3 +61,15 @@ let main () =
     totals[i] += more[i]
   print "#{totals:?}"
 ```
+
+In a pattern, a name with a `mut` is a copy too. `for (_, mut age) in ages` with an `age += 1`
+in it changes nothing in `ages`, and that is a warning if nothing reads `age`. Write this instead:
+
+```nozomi
+let main () =
+  let mut ages: Map<String, u32> = Map.new
+  ages["ann"] = 1
+  for (_, age) in &mut ages
+    age += 1
+  print "#{ages:?}"
+```

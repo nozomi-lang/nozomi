@@ -1,0 +1,40 @@
+struct Shop
+  counts: Map<String, u32>
+  pairs: Vector<(String, u32)>
+
+impl Shop
+  let sizes &self : Vector<(String, usize)> = self.pairs.map fun (name, _) -> (name.clone, name.len)
+
+/// A name with a `mut` in a pattern is a copy, so these loops do nothing.
+let lost () =
+  let mut ages: Map<String, u32> = Map.new
+  _ = ages.insert "ann" 1
+  let shop = Shop { counts: ages.clone, pairs: [("a", 1)] }
+  for (_, mut age) in ages
+    age += 1
+  for (_, mut age) in &ages
+    age = 3
+  for (_, mut count) in shop.counts
+    count += 1
+  for (_, mut count) in shop.pairs
+    count += 1
+  // Nothing has these numbers after the loop.
+  for (_, mut size) in shop.sizes
+    size += 1
+  print "#{ages:?}"
+
+let right () =
+  let mut ages: Map<String, u32> = Map.new
+  _ = ages.insert "ann" 1
+  for (_, age) in &mut ages
+    age += 1
+  for (_, mut age) in ages
+    age += 1
+    print age
+  for (_, mut age) in &mut ages
+    age += 1
+  print "#{ages:?}"
+
+let main () =
+  lost
+  right

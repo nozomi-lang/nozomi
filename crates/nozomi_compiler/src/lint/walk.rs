@@ -203,6 +203,43 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         }
     }
 
+    /// `for (_, mut n) in ages` with `n += 1`, which nothing sees. What is unread from `first` on is
+    /// about this loop.
+    fn changed_copies(&mut self, first: usize, pat: &Pat, items: &Expr) {
+        let (place, sign) = match &items.kind {
+            ExprKind::Ref { mutable: false, expr } => (&**expr, items.span.start..expr.span.start),
+            _ => (items, items.span.start..items.span.start),
+        };
+        let Some(name) = self.name_of(place) else { return };
+
+        for w in &mut self.out.unread[first..] {
+            if !(pat.span.start < w.span.start && w.span.end <= pat.span.end) {
+                continue;
+            }
+
+            let Some(copy) = w.message.split('`').nth(1).map(String::from) else { continue };
+            w.code = "changed-copy";
+            w.message = format!("`{copy}` is a copy, so `{name}` doesn't change, and nothing reads `{copy}`");
+            w.help = Some(format!("write `&mut` before `{name}` to change what is in it"));
+            w.fix = Fix::replace(Applies::Maybe, sign.clone(), "&mut ");
+        }
+    }
+
+    /// `book.pages`, if `pages` is a field.
+    fn name_of(&self, place: &Expr) -> Option<String> {
+        match &place.kind {
+            ExprKind::Name(name) => Some(name.clone()),
+            ExprKind::Field(of, field) => {
+                let ty = self.typed.exprs.get(&(&**of as *const Expr))?;
+                let crate::check::Ty::Con(n, _) = ty else { return None };
+                let mut methods = self.typed.methods.get(n).into_iter().flatten();
+                let is_method = methods.any(|(m, _)| m.name == *field) || crate::builtins::is_builtin_type(n);
+                (!is_method).then(|| self.name_of(of).map(|of| format!("{of}.{field}")))?
+            }
+            _ => None,
+        }
+    }
+
     /// `let main =` in a script was meant to be the function `main`.
     fn main_value(&mut self, script: &FnDef) {
         let ExprKind::Block(statements) = &script.body.kind else { return };
@@ -422,6 +459,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 // In `for (mut x, y) in …`, `x` is a variable of its own.
                 let items = self.typed.exprs.get(&(iter as *const Expr)).map(&self.show);
                 let has_own = !mutable && items.is_some_and(|t| !t.contains("&mut"));
+                let before = self.out.unread.len();
                 self.scope(|w| {
                     w.pat(pat, What::Variable(false), None);
 
@@ -431,6 +469,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
                     w.expr(body);
                 });
+                self.changed_copies(before, pat, iter);
             }
             Stmt::While { cond, body, .. } => {
                 self.expr(cond);
