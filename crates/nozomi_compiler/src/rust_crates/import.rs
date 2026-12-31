@@ -116,6 +116,8 @@ pub struct Importer {
     family_traits: HashMap<Vec<String>, Vec<(Rc<Docs>, Id, String)>>,
     /// The impls that were already read for them: the crate, the impl and the name.
     read_impls: HashSet<(String, Id, String)>,
+    /// What the brackets of an `impl Trait<Name = u32>` say, for the family of each name.
+    families_of_nameless: Vec<(String, RustFamily)>,
     queue: Vec<Pending>,
     /// The names in the brackets of each `dyn Trait`.
     objects: HashMap<String, Vec<String>>,
@@ -234,11 +236,14 @@ struct Kind {
 }
 
 /// Where a value is of which only its traits are known.
+#[derive(Clone, Copy)]
 enum Held {
     /// `lent`: it borrows from something.
     Boxed { lent: bool },
     /// Behind the `&` of a `&dyn Shape`, or in an `Arc<dyn Shape>`.
     Behind,
+    /// An `impl Shape` that can't be in a box: a value of a type without a name.
+    Nameless { lent: bool },
 }
 
 /// What the names in a signature mean.
@@ -382,6 +387,7 @@ impl Importer {
             homes: HashMap::new(),
             family_traits: HashMap::new(),
             read_impls: HashSet::new(),
+            families_of_nameless: Vec::new(),
             queue: Vec::new(),
             objects: HashMap::new(),
             traits: Vec::new(),
@@ -1323,7 +1329,11 @@ impl Importer {
                     Some(t) => t,
                     None if scope.is_result => {
                         let lent = bounds.iter().any(|b| b.get("outlives").is_some_and(|l| l.str() != Some("'static")));
-                        RustTy::Impl(self.object(&bounds, Held::Boxed { lent }, scope)?.boxed())
+
+                        match self.fits_in_box(&bounds, scope) {
+                            true => RustTy::Impl(self.object(&bounds, Held::Boxed { lent }, scope)?.boxed()),
+                            false => self.object(&bounds, Held::Nameless { lent }, scope)?,
+                        }
                     }
                     None => return Err("it uses an `impl Trait` that Nozomi has no type for".into()),
                 }
@@ -1477,6 +1487,14 @@ impl Importer {
     }
     /// `sha2` says what the `OutputSize` of its `Sha256` is, for a trait of another crate.
     fn families_of_types(&mut self) {
+        // The brackets of an `impl Collector<Fruit = u32>` say it too.
+        for (family, of) in std::mem::take(&mut self.families_of_nameless) {
+            match self.crates.families.get_mut(&family) {
+                Some(all) => all.insert(0, of),
+                None => self.families_of_nameless.push((family, of)),
+            }
+        }
+
         let mut homes: Vec<_> = self.homes.iter().map(|(name, home)| (name.clone(), home.clone())).collect();
         homes.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -1884,7 +1902,9 @@ impl Importer {
         let (origin, own_id) = self.origin(&scope.docs, id)?;
         let about = origin.item(own_id).map(|i| inner(i).1).ok_or("rustdoc doesn't describe one of its traits")?;
 
-        if about.get("is_dyn_compatible").is_some_and(|b| !b.is_true()) {
+        let is_nameless = matches!(held, Held::Nameless { .. });
+
+        if !is_nameless && about.get("is_dyn_compatible").is_some_and(|b| !b.is_true()) {
             return Err(format!("a value with the trait `{short}` can't be in a box"));
         }
 
@@ -1898,6 +1918,43 @@ impl Importer {
         autos.sort_unstable();
         let name = self.object_of(&public, (origin, own_id), generics, names, &autos, held)?;
         Ok(RustTy::Named(name, args))
+    }
+
+    /// Can an `impl Trait` be a `Box<dyn Trait>`? Rust asks for each associated type of the trait
+    /// there: with only the `Fruit` of `impl Collector<Fruit = u32>` it can't.
+    fn fits_in_box(&mut self, bounds: &[&Json], scope: &Scope) -> bool {
+        let Some(main) = bounds.iter().filter_map(|b| bound(b)).find(|b| !AUTO.contains(&b.trait_.as_str())) else {
+            return true;
+        };
+        let constraints = main.args.and_then(|a| a.get("angle_bracketed")).and_then(|a| a.get("constraints"));
+        let named: Vec<&str> = constraints.map(|c| c.items()).unwrap_or_default().iter().map(name).collect();
+        let mut left: Vec<_> = main.id.and_then(|id| self.origin(&scope.docs, id).ok()).into_iter().collect();
+        let mut seen = HashSet::new();
+
+        while let Some((docs, id)) = left.pop() {
+            let Some(item) = docs.item(id).filter(|_| seen.insert((docs.name.clone(), id))) else { continue };
+            let about = inner(item).1;
+
+            if about.get("is_dyn_compatible").is_some_and(|b| !b.is_true()) {
+                return false;
+            }
+
+            let items = ids(about.get("items")).into_iter().filter_map(|id| docs.item(id));
+            let is_left_out = |i: &Json| inner(i).0 == "assoc_type" && !named.contains(&name(i));
+
+            if items.into_iter().any(is_left_out) {
+                return false;
+            }
+
+            // What is in the brackets of a `trait Walk: Iterator<Item = u32>` is known.
+            for b in about.get("bounds").map(|b| b.items()).unwrap_or_default().iter().filter_map(bound) {
+                let given = b.args.and_then(|a| a.get("angle_bracketed")?.get("constraints"));
+                let is_plain = given.is_none_or(|c| c.items().is_empty());
+                left.extend(b.id.filter(|_| is_plain).and_then(|id| self.origin(&docs, id).ok()));
+            }
+        }
+
+        true
     }
 
     /// The name of such a type: `names` are the associated types in its brackets.
@@ -1914,24 +1971,35 @@ impl Importer {
         let bound = names.iter().zip(&holes[generics.len()..]).map(|(n, hole)| format!("{n} = {hole}"));
         let inside: Vec<String> = holes[..generics.len()].iter().cloned().chain(bound).collect();
         let inside = if inside.is_empty() { String::new() } else { format!("<{}>", inside.join(", ")) };
-        generics.extend(names);
-        let lent = matches!(held, Held::Boxed { lent: true });
+        generics.extend(names.clone());
+        let lent = matches!(held, Held::Boxed { lent: true } | Held::Nameless { lent: true });
         let more = autos.iter().map(|a| format!(" + {a}")).chain(lent.then(|| " + '_".to_string())).collect::<String>();
         let (home, short) = public.rsplit_once("::").ok_or("a trait is unknown")?;
-        let kind = if matches!(held, Held::Behind) { UNBOXED } else { "" };
+        let kind = match held {
+            Held::Boxed { .. } => "",
+            Held::Behind => UNBOXED,
+            Held::Nameless { .. } => NAMELESS,
+        };
         let name = format!("Rust.{}{OBJECT}{short}{more}{kind}", home.replace("::", "."));
 
         if !self.crates.types.contains_key(&name) {
             let autos = autos.iter().map(|a| format!(" + ::std::marker::{a}")).collect::<String>();
-            let object = format!("dyn {}{inside}{autos}{}", rust_path(public), if lent { " + '_" } else { "" });
+            let object = match held {
+                Held::Nameless { .. } => "_".into(),
+                _ => format!("dyn {}{inside}{autos}{}", rust_path(public), if lent { " + '_" } else { "" }),
+            };
             let ty = RustType {
-                path: if kind.is_empty() { format!("Box<{object}>") } else { format!("({object})") },
+                path: match held {
+                    Held::Boxed { .. } => format!("Box<{object}>"),
+                    Held::Behind => format!("({object})"),
+                    Held::Nameless { .. } => object.clone(),
+                },
                 object: Some(object),
                 numbers: vec![],
                 changed: vec![],
                 lifetimes: lent as usize,
                 // It could be anything.
-                uses_borrows: lent && kind.is_empty(),
+                uses_borrows: lent,
                 fixes_borrows: false,
                 is_struct: true,
                 clone: false,
@@ -1955,6 +2023,18 @@ impl Importer {
                 self.answered(asked_name(public), |s| s.impls_of(&origin, own_id));
             }
 
+            if let (Held::Nameless { .. }, Some(declared)) = (held, origin.declared(own_id)) {
+                let params: Vec<RustTy> = generics.iter().map(|g| RustTy::Param(g.clone())).collect();
+                let own = params[..params.len() - names.len()].iter().cloned();
+                let args: Vec<RustTy> = [RustTy::Named(name.clone(), params.clone())].into_iter().chain(own).collect();
+
+                for n in &names {
+                    let family = format!("Rust.<{}>.{n}", declared.path.join("."));
+                    let of = RustFamily { params: generics.clone(), args: args.clone(), is: RustTy::Param(n.clone()) };
+                    self.families_of_nameless.push((family, of));
+                }
+            }
+
             self.objects.insert(name.clone(), generics);
             self.queue.push(Pending { name: name.clone(), docs: origin, id: own_id, span: self.span.clone() });
         }
@@ -1969,6 +2049,7 @@ impl Importer {
         let params: Vec<RustTy> = generics.iter().map(|g| RustTy::Param(g.clone())).collect();
         let self_ty = RustTy::Named(p.name.clone(), params.clone());
         let known: HashMap<String, RustTy> = generics.iter().cloned().zip(params.iter().cloned()).collect();
+        let is_nameless = p.name.ends_with(NAMELESS);
         let (mut left, mut seen) = (vec![(p.docs.clone(), p.id, params)], HashSet::new());
         let (mut fns, mut display) = (Vec::new(), false);
 
@@ -2009,7 +2090,10 @@ impl Importer {
                 let path = Path::Method(self_ty.clone(), Some((rust_path(&path), args.clone())), n.clone());
 
                 match self.signature(item, &n, path, &scope) {
-                    Ok((def, f)) if def.generics.is_empty() && matches!(f.params.first(), Some(RustTy::Ref(..))) => {
+                    Ok((def, f))
+                        if def.generics.is_empty()
+                            && (is_nameless || matches!(f.params.first(), Some(RustTy::Ref(..)))) =>
+                    {
                         self.crates.fns.insert(full, vec![f]);
                         fns.push(def);
                     }

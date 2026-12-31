@@ -1,0 +1,28 @@
+use Rust.shapes.collectors.{search, steps, Collector, Count, Doubled, Top}
+
+/// `by_size` gives an `impl Collector<Fruit = …>`, and Rust can't put that in a box. What
+/// `search` gives for it is its `Fruit`.
+let main () : Result<(), Error> =
+  let sizes = [3u32, 9, 4, 7]
+  let largest = try search &sizes &(Top.with_limit 2).by_size
+  for (size, name) in largest
+    print "#{name} is #{size}"
+
+  let collector = (Top.with_limit 3).by_size
+  print collector.limit
+  let found: Vector<(u32, String)> = try search &sizes &collector
+  print found.len
+  print (try search &sizes &Count)
+
+  let walk = steps 4
+  print walk.size
+  print walk.done
+
+  let walks = [steps 1, steps 2]
+  for walk in walks
+    print walk.size
+  let twice = walks.map (fun walk -> walk.size * 2)
+  print "#{twice:?}"
+  let doubled = walks[1].twice
+  print doubled.size
+  Ok ()

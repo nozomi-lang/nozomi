@@ -1203,7 +1203,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - Functions that take lists of texts more than one borrow deep, as in `&[&[&[String]]]`.
   `&[&[String]]` works.
 - A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its
-  brackets, can be used only where it is made. It can't be shown, stored or given to a
+  brackets, or the `impl Collector` that `order_by_score` of `tantivy` gives, can be used only
+  where it is made. It can't be shown, stored or given to a
   function of yours, and what is in it can't be taken out.
 - `check` doesn't know everything that a Rust function wants of its arguments. It finds
   a value of Nozomi's own type, or of a type of Rust's library, that lacks a trait of the

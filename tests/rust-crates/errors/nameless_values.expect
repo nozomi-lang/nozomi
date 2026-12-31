@@ -1,0 +1,3 @@
+7: error[unsupported]: `best` gives a `impl Rust.shapes.collectors.Collector<Vector<(u32, String)>>`, and a part of that type has no name
+12: error[unsupported]: a `Kept<impl Rust.shapes.collectors.Doubled>` can't be made, because a part of its type has no name
+14: error[unsupported]: a `impl Rust.shapes.collectors.Doubled` can't be shown, because a part of its type has no name

@@ -1,0 +1,14 @@
+use Rust.shapes.collectors.{steps, Collector, Doubled, Top}
+
+struct Kept<T>
+  inside: T
+
+/// The type of an `impl Collector` that can't be in a box has no name.
+let best (n: usize) = (Top.with_limit n).by_size
+
+let main () =
+  let collector = best 3
+  print collector.limit
+  let kept = Kept { inside: steps 1 }
+  print kept.inside.size
+  print "#{steps 3:?}"

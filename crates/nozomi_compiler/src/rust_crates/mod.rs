@@ -746,7 +746,8 @@ fn has(t: &Ty, test: &impl Fn(&str) -> bool) -> bool {
             let is_rust = n.starts_with("Rust.");
             let has_inside =
                 |t: &Ty| is_rust && matches!(t, Ty::Fn(..) | Ty::Stored(_)) && test(UNNAMED) || has(t, test);
-            exact_name(t).is_some_and(|t| test(t.0)) || ts.iter().any(has_inside)
+            let is_nameless = n.ends_with(NAMELESS) && test(UNNAMED);
+            is_nameless || exact_name(t).is_some_and(|t| test(t.0)) || ts.iter().any(has_inside)
         }
         _ => false,
     }
@@ -855,6 +856,8 @@ pub const INTO_FUTURE: &str = "into_future";
 pub const OBJECT: &str = ".dyn ";
 /// Without the box, as in `&dyn Shape`, there is this after it.
 const UNBOXED: &str = " + ?Sized";
+/// For an `impl Shape` that can't be in a box, so that its type has no name.
+const NAMELESS: &str = " + ?Named";
 
 /// `Rust.shapes.dyn Shape` in a message is `dyn Rust.shapes.Shape`.
 pub fn with_dyn_first(text: &str) -> String {
@@ -862,9 +865,11 @@ pub fn with_dyn_first(text: &str) -> String {
 
     while let Some(at) = out.find(OBJECT) {
         let start = out[..at].rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').map_or(0, |i| i + 1);
+        let end = out[at..].find(['<', '>', ',', '`']).map_or(out.len(), |i| at + i);
+        let is_nameless = out[at..end].contains(NAMELESS);
         out.replace_range(at..at + OBJECT.len(), ".");
-        out.insert_str(start, "dyn ");
-        out = out.replace(" + '_", "").replace(UNBOXED, "");
+        out.insert_str(start, if is_nameless { "impl " } else { "dyn " });
+        out = out.replace(" + '_", "").replace(UNBOXED, "").replace(NAMELESS, "");
     }
 
     out
@@ -1126,7 +1131,7 @@ impl RustTy {
     }
     /// Is it a box with a trait's value in it: `Box<dyn Shape>`?
     pub fn is_object(&self) -> bool {
-        matches!(self, RustTy::Named(n, _) if n.contains(OBJECT))
+        matches!(self, RustTy::Named(n, _) if n.contains(OBJECT) && !n.ends_with(NAMELESS))
     }
     /// Text, a list or anything else that has to be put back after a call that
     /// changes it.
