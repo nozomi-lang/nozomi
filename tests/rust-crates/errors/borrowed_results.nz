@@ -1,0 +1,13 @@
+use Rust.shapes.rename
+use Rust.shapes.carried.{Drawer, Texts, give_to, shown}
+
+/// Rust makes a `String` of its own from each of these.
+let copies (text: &String) =
+  let (a, b) = shown (fun () -> text)
+  let (_, c) = give_to Texts.new (fun () -> if text.len > 1 then text else "none")
+  let mut drawer = Drawer.new
+  drawer.put (fun () -> [text])
+  let d = rename ["x", "y"] (fun _ _ -> text)
+  print "#{a} #{b:?} #{c} #{d:?}"
+
+let main () = copies "a"

@@ -4,7 +4,7 @@
 //! borrowed String for a `&str`, a Vector for a `Vec<T>`. `rust/convert.rs`
 //! prints the conversions.
 
-use super::calls::is_made_here;
+use super::calls::{is_made_here, written_fn};
 use super::types::builtin_name;
 use super::*;
 use crate::ownership::stopping::name_of;
@@ -723,7 +723,12 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let want = self.plain(t, span);
+                // Rust can only make a value of its own from one that isn't borrowed.
+                let written = written_fn(a).filter(|_| !ret.is_same());
+                let around = std::mem::replace(&mut self.gives_this, written);
                 let work = self.arg_to_lend(a, Some(&want));
+                self.gives_this = around;
+
                 if called.is_awaited {
                     with_await(work)
                 } else {
@@ -877,6 +882,26 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        let lent_by_fun = self.lent_by_functions(f, &ps, &args, &actual);
+        // What stays in a value of the crate, such as a `JoinHandle<T>`, is Rust's. To make it the
+        // program's too, each such type needs one form for all of a program, since `inside` spells
+        // it for fields, `impl`s and trait objects as well. That is only right if no function of the
+        // type asks more of its `T`, and if the crate never gives one with a `String` in it, as a
+        // `JoinHandle<String>` that it made by itself. Few programs would gain from it: a text that
+        // Rust gets for good isn't copied anyway.
+        let is_carried = |g: &Generic| {
+            let is_inside = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(&g.name));
+            g.is_carried && !f.params.iter().chain([&f.ret]).any(is_inside)
+        };
+
+        for (name, t) in &mut known {
+            let own = f.generics.iter().find(|g| g.name == *name);
+
+            if let (Some(lent), true) = (lent_by_fun.get(name), own.is_some_and(is_carried)) {
+                *t = lent.clone();
+            }
+        }
+
         let mut types: HashMap<String, RustTy> = known
             .iter()
             .map(|(name, t)| {
@@ -912,9 +937,9 @@ impl<'a> Lowerer<'a> {
                 // Rust does nothing with such a value itself, so it can have
                 // Nozomi's own, without a copy.
                 let is_inside = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(name));
-                let is_free = own.is_some_and(|g| g.is_carried) && !f.params.iter().chain([&f.ret]).any(is_inside);
+                let is_free = own.is_some_and(is_carried);
 
-                if is_free && !self.crates.inside(t).holds_borrow() {
+                if is_free && (lent_by_fun.contains_key(name) || !self.crates.inside(t).holds_borrow()) {
                     return (name.clone(), RustTy::Core(t.clone()));
                 }
 
@@ -1237,6 +1262,32 @@ impl<'a> Lowerer<'a> {
         let keeps_thread = keeps_thread && matches!((&path, &f.params[..]), (Path::Free(_), [RustTy::Param(_)]));
         let call = RustFn { path, params, ret, brackets, keeps_thread, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
+    }
+
+    /// The type parameters for which a function among the arguments gives something with a borrow
+    /// in it, which the checker leaves out: the `T` of `make: impl FnOnce() -> T`.
+    fn lent_by_functions(
+        &mut self,
+        f: &RustFn,
+        ps: &[check::FnParam],
+        args: &Args<'a>,
+        actual: &[Ty],
+    ) -> HashMap<String, Ty> {
+        let skipped = f.params.len() - args.len();
+        let mut found = Subst::default();
+
+        for (i, (_, a)) in args.iter().enumerate() {
+            let (check::Ty::Fn(_, ret), Ty::Fn(given, gives)) = (&ps[i + skipped].ty, actual[i + skipped].strip())
+            else {
+                continue;
+            };
+            let held = self.held_result(a, given, gives);
+            self.learn_inside(ret, &held, &mut found);
+        }
+
+        let mut lent = found.params;
+        lent.retain(|_, t| self.holds(t));
+        lent.into_iter().map(|(id, t)| (self.t.params[id as usize].0.clone(), t)).collect()
     }
 
     /// The `from` whose parameter takes this argument, and its type parameters. `known` are

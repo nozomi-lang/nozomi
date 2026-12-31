@@ -26,6 +26,14 @@ Some [("k", Some "v")]
 a b c ["a", "b", "c"] D E ["D", "E"]
 ["D", "E"]
 a b c 1
+["A B C", "A B C"] D E
+Some "D E" false
+["A", "B", "C"] ["X"]
+Some "Z"
+["X", "Z"] Some 4
+A B C ("D E", 3)
+Ok ["A", "B", "C"]
+["OWN"]
 2 2
   dropped left 1
   dropped left 2

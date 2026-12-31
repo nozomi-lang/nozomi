@@ -82,6 +82,32 @@ let borrows () =
   let (f, g, _) = read [part text] (fun all -> all.len)
   print "#{f[0].name} #{g}"
 
+let words_of (text: &String) : Vector<&String> = text.split " " |> .collect
+
+/// Nothing is copied: what comes back is still borrowed.
+let borrowed_results () =
+  let text = "a b c".upper
+  let other = "d e".upper
+  let names = ["x".upper, "y".upper, "z".upper]
+  let (a, b) = both (fun () -> [&text, &text]) (fun () -> &other)
+  print "#{a:?} #{b}"
+  let (c, is_of_rust) = made (fun () -> Some &other)
+  print "#{c:?} #{is_of_rust}"
+  let (d, e) = both (fun () -> words_of text) (fun () -> &names[..1])
+  print "#{d:?} #{e:?}"
+  let (f, _) = made (fun () -> names.last)
+  print "#{f:?}"
+  let turned = [&names[2], &names[0]]
+  let (g, h) = both (fun () -> turned.sorted) (fun () -> [3i64, 4].iter.max)
+  print "#{g:?} #{h:?}"
+  let (i, j) = both (fun () -> if a.len > 1 then &text else &other) (fun () -> (&other, 3i64))
+  print "#{i} #{j:?}"
+  let k: Result<Vector<&String>, String> = tried (fun () -> Ok (words_of text))
+  print "#{k:?}"
+  // A type that is written says it too.
+  let (l, _): (Vector<String>, u32) = both (fun () -> ["own".upper]) (fun () -> 2u32)
+  print "#{l:?}"
+
 let main () =
   print "#{words 0 9:?}"
 
@@ -142,4 +168,5 @@ let main () =
   print "#{unit:?} #{never}"
 
   borrows
+  borrowed_results
   drops

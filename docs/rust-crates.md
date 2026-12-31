@@ -360,7 +360,9 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   `let text (url: &Url) : &String = url.as_str`.
 - A function that only carries a value gets your own one as it is, also a `Vector<String>` or a
   Map, whose items would have to become Rust's one by one. In `join` of `rayon`, that is what
-  the two functions give: Rust asks only that it is `Send`.
+  the two functions give: Rust asks only that it is `Send`. They can give borrows too, as in
+  `join (fun () -> &names[..5]) (fun () -> words_of text)`. Where Rust makes a value of its own
+  from what your function gives, it can't be a borrow: give a copy, made with `.clone`.
 - A path doesn't have to be UTF-8, and a `String` does. Each part of a path that isn't
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.

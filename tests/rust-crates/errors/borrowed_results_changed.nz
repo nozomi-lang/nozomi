@@ -1,0 +1,7 @@
+use Rust.shapes.carried.made
+
+let main () =
+  let mut text = "a b".upper
+  let (all, _) = made (fun () -> [&text])
+  text.push_str "c"
+  print "#{all:?}"

@@ -1,6 +1,6 @@
 //! Methods of the built-in types.
 
-use super::calls::is_method_step;
+use super::calls::{is_method_step, written_fn};
 use super::*;
 
 /// The items of a step such as `.map f`, one by one: it does nothing until
@@ -1047,11 +1047,7 @@ impl<'a> Lowerer<'a> {
 
     /// A function that has to give exactly this. Others can lend what they should give.
     fn arg_giving(&mut self, f: &Arg<'a>, takes: Vec<Ty>, gives: Ty) -> Expr {
-        let written = match f {
-            Arg::Ast(f) => Some(if let ExprKind::Move(f) = &f.kind { &**f } else { *f }),
-            Arg::Core(_) => None,
-        };
-        let around = std::mem::replace(&mut self.gives_this, written);
+        let around = std::mem::replace(&mut self.gives_this, written_fn(f));
         let f = self.arg(f, Some(&Ty::Fn(takes, bx(gives))));
         self.gives_this = around;
         f

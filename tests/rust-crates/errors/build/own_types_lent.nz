@@ -1,5 +1,5 @@
 use Rust.rayon.join
-use Rust.shapes.carried.{both, made}
+use Rust.shapes.carried.both
 
 struct Part
   name: &String
@@ -12,8 +12,18 @@ let first () : Part =
   let (a, _) = join (fun () -> part text) (fun () -> 1i64)
   a
 
+let longer () : Vector<&String> =
+  let text = "a b c".upper
+  let (words, _) = both (fun () -> text.split " " |> .collect) (fun () -> 1i64)
+  words
+
 let main () =
   let mut text = "a b".upper
   let (a, _) = both (fun () -> part text) (fun () -> 1i64)
   text.push_str "c"
   print "#{first.name} #{a.name}"
+  print "#{longer:?}"
+  let mut names = ["d", "e"]
+  let (last, _) = both (fun () -> names.last) (fun () -> 1i64)
+  names.push "f"
+  print "#{last:?}"

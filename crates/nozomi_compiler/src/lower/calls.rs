@@ -99,6 +99,15 @@ fn gives_function(def: &FnDef, args: &Args) -> bool {
     def.params.is_empty() && !args.is_empty()
 }
 
+/// A function that is written right here.
+pub(super) fn written_fn<'a>(a: &Arg<'a>) -> Option<E<'a>> {
+    match a {
+        Arg::Ast(ast::Expr { kind: ExprKind::Move(f), .. }) => Some(f),
+        Arg::Ast(f) => Some(f),
+        Arg::Core(_) => None,
+    }
+}
+
 /// Is this a value that can hold borrows because of what is written in it?
 pub(super) fn is_made_here(e: E) -> bool {
     match &e.kind {
