@@ -1411,8 +1411,18 @@ impl<'a> Checker<'a> {
         // A fallible body that ends in a statement ends with `Ok ()`.
         if fallible && matches!(self.resolve(&body), Ty::Tuple(ref t) if t.is_empty()) {
             let e = self.fresh(Kind::Any, &def.span);
-            let r = Ty::Con("Result".into(), vec![unit(), e]);
-            self.expect(ret, &r, &def.body.span);
+            let ok = match self.resolve(ret) {
+                Ty::Con(n, args) if n == "Result" => self.resolve(&args[0]),
+                other => other,
+            };
+
+            // `Ok ()` is of no use where a value is missing.
+            let made = match ok {
+                Ty::Var(_) | Ty::Error => Ty::Con("Result".into(), vec![unit(), e]),
+                ok if ok == unit() => Ty::Con("Result".into(), vec![unit(), e]),
+                _ => unit(),
+            };
+            self.expect(ret, &made, &last_expr_span(&def.body));
         } else {
             let span = last_expr_span(&def.body);
             let lacks_ok = self.wrapper(ret, &body) == Some("Ok");
@@ -1423,7 +1433,7 @@ impl<'a> Checker<'a> {
                 if lacks_ok {
                     let mut edits = Vec::new();
                     put_in_ok(&def.body, &mut edits);
-                    e.fix = Some(Fix { applies: Applies::Machine, edits });
+                    e.fix = (!edits.is_empty()).then_some(Fix { applies: Applies::Machine, edits });
                 }
 
                 if let Some([text, _]) = in_rust {

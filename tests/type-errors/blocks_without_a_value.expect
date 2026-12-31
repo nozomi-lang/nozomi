@@ -1,0 +1,6 @@
+error[type-mismatch]: expected `u32`, found `()`
+error[type-mismatch]: expected `u32`, found `()`
+error[type-mismatch]: expected `Result<u32, String>`, found `()`
+error[type-mismatch]: expected `Result<(), String>`, found `()`
+error[type-mismatch]: expected `u32`, found `()`
+error[type-mismatch]: expected `u32`, found `()`

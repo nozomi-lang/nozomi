@@ -752,6 +752,9 @@ pub struct Checker<'a> {
     variant_args: usize,
     jumps: Jumps,
     self_ty: Vec<Ty>,
+    /// The blocks whose last line has no value, and each `if` without an `else`: where the value is
+    /// missing, and a variable that may be meant. It has no name if it is what the `if` gives.
+    valueless: HashMap<Span, (Span, Option<(String, Ty)>)>,
     expr_types: HashMap<*const Expr, Ty>,
     pats: Vec<(Span, Ty)>,
     chains: lazy::Chains<'a>,
@@ -1061,6 +1064,7 @@ impl<'a> Checker<'a> {
             holes: Vec::new(),
             ret: Vec::new(),
             self_ty: Vec::new(),
+            valueless: HashMap::new(),
             expr_types: HashMap::new(),
             pats: Vec::new(),
             chains: lazy::Chains::default(),

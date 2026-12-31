@@ -223,6 +223,10 @@ impl<'a> Checker<'a> {
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
 
+            if let Some((at, made)) = self.valueless.get(span).cloned() {
+                return self.lacks_value(&e, &at, made);
+            }
+
             if let Some(to) = self.not_parsed(&e, &f) {
                 self.give_up(&f);
                 return self.cant_parse(&to, span);
@@ -336,6 +340,38 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// A block that should give an `expected` ends in a line such as a `let` or a loop.
+    fn lacks_value(&mut self, expected: &Ty, at: &Span, made: Option<(String, Ty)>) {
+        let wanted = match expected {
+            Ty::Con(n, args) if n == "Result" => self.resolve(&args[0]),
+            _ => expected.clone(),
+        };
+        let shown = self.show(expected);
+        let made = made.filter(|(_, ty)| self.could_be(&wanted, ty));
+
+        // This says what a number is.
+        if let Some((_, ty)) = made.as_ref().filter(|_| !matches!(wanted, Ty::Var(_))) {
+            let _ = self.unify(&wanted, ty, at);
+        }
+
+        // What the `if` gives is of use as soon as it has an `else`.
+        self.ignored.retain(|(of, ..)| of.start < at.start || of.end > at.end);
+
+        let e = self.error("type-mismatch", at, format!("expected `{shown}`, found `()`"));
+        let is_end = at.is_empty();
+        let label =
+            if is_end { "the block ends here, without a value" } else { "without an `else`, this `if` has no value" };
+        e.label = Some(label.into());
+        let name = made.as_ref().map(|(name, _)| name.as_str()).or((wanted == unit()).then_some("Ok ()"));
+        e.help = Some(match name {
+            Some(name) if !name.is_empty() => {
+                format!("the last line of a block is its value: write `{name}` below this one")
+            }
+            None if is_end => "the last line of a block is its value".into(),
+            _ => "write an `else` with the other value".into(),
+        });
     }
 
     /// The type of an argument for a parameter that takes a `wanted`. A call looks inside a

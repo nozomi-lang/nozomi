@@ -163,3 +163,16 @@ fn a_bracket_that_nothing_closes_has_the_error() {
         assert_eq!(errors(&source), [expected], "{line}");
     }
 }
+
+#[test]
+fn a_block_without_a_value_has_the_error_where_it_ends() {
+    let source = "\
+let total (xs: &Vector<u32>) : u32 =
+  let mut sum = 0
+  for x in xs
+    sum += x
+
+let main () = print (total &[1])
+";
+    assert_eq!(errors(source), ["4:13 type-mismatch: expected `u32`, found `()`"]);
+}

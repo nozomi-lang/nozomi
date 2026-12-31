@@ -457,6 +457,7 @@ impl<'a> Checker<'a> {
                         self.sides((then, tt), (el, et))
                     }
                     None => {
+                        self.lacks_else(span, &tt);
                         self.ignore(then, tt);
                         unit()
                     }
@@ -482,6 +483,7 @@ impl<'a> Checker<'a> {
                         self.sides((then, tt), (el, et))
                     }
                     None => {
+                        self.lacks_else(span, &tt);
                         self.ignore(then, tt);
                         unit()
                     }
@@ -514,6 +516,8 @@ impl<'a> Checker<'a> {
 
                 if stmts.last().is_some_and(|s| always_jumps(s) || is_endless(s)) {
                     last = self.fresh(Kind::Any, span);
+                } else if let Some(end) = stmts.last() {
+                    self.note_valueless(span, stmts, end);
                 }
 
                 self.offer_drop(stmts, &[], known);
@@ -808,6 +812,46 @@ impl<'a> Checker<'a> {
             }
             _ => {}
         }
+    }
+
+    fn lacks_else(&mut self, span: &Span, then: &Ty) {
+        let made = (self.resolve(then) != unit()).then(|| (String::new(), then.clone()));
+        self.valueless.insert(span.clone(), (span.clone(), made));
+    }
+
+    fn note_valueless(&mut self, block: &Span, stmts: &[Stmt], last: &Stmt) {
+        let end = crate::link::stmt_span(last).end;
+
+        match last {
+            Stmt::Expr(e) => {
+                if let Some((_, made)) = self.valueless.get(&e.span) {
+                    let made = made.clone().or_else(|| self.made_in(stmts));
+                    self.valueless.insert(e.span.clone(), (e.span.clone(), made));
+                }
+            }
+            _ => {
+                let made = self.made_in(stmts);
+                self.valueless.insert(block.clone(), (end..end, made));
+            }
+        }
+    }
+
+    /// The variable that a block most likely makes: the one of its last line, or the last `let mut`.
+    fn made_in(&self, stmts: &[Stmt]) -> Option<(String, Ty)> {
+        let last = stmts.len() - 1;
+
+        let name = stmts.iter().enumerate().rev().find_map(|(i, s)| match s {
+            Stmt::Let { pat, .. } => match &pat.kind {
+                PatKind::Bind { name, mutable } if *mutable || i == last => Some(name),
+                _ => None,
+            },
+            Stmt::Assign { target, .. } if i == last => match &target.kind {
+                ExprKind::Name(name) => Some(name),
+                _ => None,
+            },
+            _ => None,
+        })?;
+        Some((name.clone(), self.lookup(name)?.scheme.ty))
     }
 
     /// Does nothing use it, and does it end with calls whose result needs no use?
