@@ -1,4 +1,4 @@
-// The function that gets the chain has no parameter for it.
+// The function that gets the chain has no parameter for it: it gives one that has.
 let total () = .sum
 
 let main () =
