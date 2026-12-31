@@ -6,6 +6,7 @@ use super::directly::Built;
 use super::docs::Docs;
 use super::ends::add_ends;
 use super::import::STD;
+use super::one_processor;
 use super::private_types::add_private_types;
 use super::progress::{output_of, Line, WAITING};
 use super::rustdoc::Rustdoc;
@@ -1276,12 +1277,12 @@ impl StdDocs {
         Ok(())
     }
 
-    /// What is in one of them, as JSON.
+    /// What is in one of them, as text for `Docs::read`.
     pub fn read(&self, name: &str) -> Result<String, String> {
         let rust = rust()?;
         let name = STD.iter().copied().find(|std| *std == name).ok_or("that isn't a part of Rust's library")?;
         let kept = kept_std_docs(&rust, name);
-        let read = || super::kept::read(&kept, &rust.version);
+        let read = || Source::all_for(name).iter().find_map(|of| super::kept::read(&kept, &of.stamp(&rust)));
 
         if let Some(text) = read() {
             crate::disk::use_now(kept.parent().unwrap());
@@ -1304,8 +1305,16 @@ impl StdDocs {
             self.start(&rust);
         }
 
-        let reading = self.0.lock().unwrap().remove(name);
-        reading.ok_or("nothing reads it")?.wait()
+        let reading = self.0.lock().unwrap().remove(name).ok_or("nothing reads it")?;
+        let source = reading.source;
+        let text = reading.wait();
+
+        // Our folder may not fit a newer Rust.
+        if text.is_err() && source == Source::OneProcessor {
+            return Reading::start_with(&rust, name, Source::Toolchain)?.wait();
+        }
+
+        text
     }
 }
 
@@ -1314,66 +1323,80 @@ fn kept_std_docs(rust: &Rust, name: &str) -> PathBuf {
     cache().join(version).join(format!("{name}-{}.docs", super::kept::VERSION))
 }
 
+/// What `rustdoc` reads.
+#[derive(Clone, Copy, PartialEq)]
+enum Source {
+    /// A `core` with the functions of this processor only.
+    OneProcessor,
+    /// The library as it is in the toolchain.
+    Toolchain,
+}
+
+impl Source {
+    /// Those to try for this part of the library, the fastest one first.
+    fn all_for(name: &str) -> &'static [Source] {
+        if name == "core" {
+            &[Source::OneProcessor, Source::Toolchain]
+        } else {
+            &[Source::Toolchain]
+        }
+    }
+    /// What the docs that are kept say about what they are made from.
+    fn stamp(self, rust: &Rust) -> String {
+        match self {
+            Source::OneProcessor => format!("{}\none processor", rust.version),
+            Source::Toolchain => rust.version.clone(),
+        }
+    }
+}
+
 /// A `rustdoc` at work on `core`, `alloc` or `std`, and a thread that reads what it says. Without
 /// anyone who waits for it, it stops.
 struct Reading {
+    source: Source,
     rustdoc: Arc<Mutex<Child>>,
     thread: Option<JoinHandle<Result<String, String>>>,
 }
 
 impl Reading {
     fn start(rust: &Rust, name: &'static str) -> Result<Reading, String> {
-        let sysroot = PathBuf::from(rust.sysroot()?);
-        let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
+        Reading::start_with(rust, name, Source::all_for(name)[0])
+    }
 
-        if !source.is_file() {
+    fn start_with(rust: &Rust, name: &'static str, mut source: Source) -> Result<Reading, String> {
+        let sysroot = PathBuf::from(rust.sysroot()?);
+        let library = sysroot.join("lib/rustlib/src/rust/library");
+        let mut file = library.join(name).join("src/lib.rs");
+
+        if !file.is_file() {
             return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
         }
 
-        let host = rust.host()?;
-        let libraries = sysroot.join("lib/rustlib").join(&host).join("lib");
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Relaxed);
         let kept = kept_std_docs(rust, name);
         let folder = kept.parent().unwrap();
         std::fs::create_dir_all(folder).map_err(|e| format!("cannot make `{}`: {e}", folder.display()))?;
-        // `rustdoc` makes this one.
-        let work = folder.join(format!("{name}-{}-{number}", std::process::id()));
-        let mut rustdoc = rust.rustdoc();
-        rustdoc
-            .args(["--crate-name", name, "--edition", "2024", "--cap-lints", "allow", "-Zunstable-options"])
-            .args(["--output-format", "json", "-Zforce-unstable-if-unmarked", "--cfg", "backtrace_in_libstd"])
-            .args(["--cfg", "feature=\"panic-unwind\"", "--cfg", "feature=\"backtrace\"", "-o"])
-            .arg(&work)
-            .arg("-L")
-            .arg(&libraries)
-            .env("RUSTC_BOOTSTRAP", "1")
-            .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
-        if name == "std" {
-            // The crates it is made of.
-            for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
-                let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
-                    continue;
-                };
+        let work = Work(folder.join(format!("{name}-{}-{number}", std::process::id())));
 
-                if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
-                    rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
-                }
+        if source == Source::OneProcessor {
+            match one_processor::core_in(&work.0.join("library"), &library) {
+                Some(own) => file = own,
+                None => source = Source::Toolchain,
             }
         }
 
-        rustdoc.arg(&source).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut rustdoc = rustdoc_for(rust, name, &work.0)?;
+        rustdoc.arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
 
         let mut rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
         let says = rustdoc.stderr.take();
         let rustdoc = Arc::new(Mutex::new(rustdoc));
         let (rust, child) = (rust.clone(), rustdoc.clone());
-        let work = Work(work);
-        let read = move || Reading::finish(&rust, name, &child, says, &work.0);
+        let read = move || Reading::finish(&rust, name, source, &child, says, &work.0);
         // The types there are deep.
         let thread = std::thread::Builder::new().stack_size(STACK).spawn(read);
-        let mut reading = Reading { rustdoc, thread: None };
+        let mut reading = Reading { source, rustdoc, thread: None };
         reading.thread = Some(thread.map_err(|e| format!("cannot start a thread: {e}"))?);
         Ok(reading)
     }
@@ -1382,6 +1405,7 @@ impl Reading {
     fn finish(
         rust: &Rust,
         name: &str,
+        source: Source,
         rustdoc: &Mutex<Child>,
         says: Option<ChildStderr>,
         work: &Path,
@@ -1399,7 +1423,7 @@ impl Reading {
         add_ends(&mut docs, &|| rust.rustc(), work);
         let text = docs.write();
         // Another program may be doing the same: the last one wins.
-        let done = super::kept::write(&kept, &text, &rust.version);
+        let done = super::kept::write(&kept, &text, &source.stamp(rust));
         done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
         remove_older(kept.parent().unwrap(), name);
         crate::disk::Store::shared().tidy();
@@ -1419,6 +1443,37 @@ impl Drop for Reading {
         _ = self.rustdoc.lock().unwrap().kill();
         _ = thread.join();
     }
+}
+
+/// A `rustdoc` for this part of the library, which writes to `out`. The file isn't there yet.
+fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
+    let host = rust.host()?;
+    let libraries = Path::new(rust.sysroot()?).join("lib/rustlib").join(&host).join("lib");
+    let mut rustdoc = rust.rustdoc();
+    rustdoc
+        .args(["--crate-name", name, "--edition", "2024", "--cap-lints", "allow", "-Zunstable-options"])
+        .args(["--output-format", "json", "-Zforce-unstable-if-unmarked", "--cfg", "backtrace_in_libstd"])
+        .args(["--cfg", "feature=\"panic-unwind\"", "--cfg", "feature=\"backtrace\"", "-o"])
+        .arg(out)
+        .arg("-L")
+        .arg(&libraries)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
+    if name == "std" {
+        // The crates it is made of.
+        for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
+            let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
+                continue;
+            };
+
+            if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
+                rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
+            }
+        }
+    }
+
+    Ok(rustdoc)
 }
 
 /// A folder that goes away with this.
@@ -1915,6 +1970,115 @@ mod tests {
 
             let _ = std::fs::remove_dir_all(&direct);
         }
+    }
+
+    /// `core` for one processor, and the one of the toolchain, on the systems that Nozomi is for.
+    /// This takes about two minutes. Run it for a new version of Rust, and after a change to what is left out:
+    ///
+    /// ```sh
+    /// cargo test -p nozomi_compiler --lib one_processor_leaves_out -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "reads Rust's `core` six times"]
+    fn one_processor_leaves_out_nothing_that_is_kept() {
+        let rust = rust().unwrap();
+        let library = Path::new(rust.sysroot().unwrap()).join("lib/rustlib/src/rust/library");
+        let folder = crate::disk::for_test("one-processor");
+        let own = one_processor::core_in(&folder.join("library"), &library).expect("the file is another one now");
+
+        for system in ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"] {
+            let read = |(name, file): &(&str, PathBuf)| {
+                let out = folder.join(format!("{name}-{system}"));
+                let mut rustdoc = rustdoc_for(&rust, "core", &out).unwrap();
+                output(rustdoc.args(["--target", system]).arg(file).output()).unwrap();
+                let text = std::fs::read_to_string(out.join("core.json")).unwrap();
+                // The types there are deep.
+                let read = move || without_numbers(&Rustdoc::read("core", &text).unwrap().write());
+                let thread = std::thread::Builder::new().stack_size(STACK).spawn(read);
+                thread.unwrap().join().unwrap()
+            };
+            let both = [("one", own.clone()), ("all", library.join("core/src/lib.rs"))];
+            let both = side_by_side(&both, read);
+            assert!(both[0].len() > 10_000, "{system}: only {} lines", both[0].len());
+            let other = both[0].iter().zip(&both[1]).find(|(a, b)| a != b);
+            assert!(both[0] == both[1], "{system}: {} and {} lines, {other:?}", both[0].len(), both[1].len());
+        }
+    }
+
+    /// The lines of what is kept, in order, with what an item is for its number: `rustdoc` counts
+    /// them, so one item less gives others another number.
+    fn without_numbers(text: &str) -> Vec<String> {
+        use crate::json::parse_nested;
+        use crate::rust_crates::docs::MAX_DEPTH;
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        /// `None` is for the number of an item that isn't there, which nobody finds.
+        fn with(json: &mut Json, name: &impl Fn(i64) -> Option<String>) {
+            match json {
+                Json::Int(number) => *json = Json::Str(name(*number).unwrap_or_default()),
+                Json::Array(all) => {
+                    all.retain(|one| !matches!(one, Json::Int(number) if name(*number).is_none()));
+                    all.iter_mut().for_each(|one| with(one, name));
+                }
+                // `align` and others are numbers of another kind.
+                Json::Object(all) => {
+                    let all = all.iter_mut().filter(|(key, one)| key == "id" || !matches!(one, Json::Int(_)));
+                    all.for_each(|(_, one)| with(one, name));
+                }
+                _ => {}
+            }
+        }
+
+        let mut lines = text.lines();
+        let mut tables: Vec<(&str, Vec<(i64, &str)>)> = Vec::new();
+
+        while let Some((table, count)) = lines.next().and_then(|line| line.split_once(' ')) {
+            let count = if table == "format" { 0 } else { count.parse().unwrap() };
+            let all = lines.by_ref().take(count).map(|line| {
+                let (number, rest) = line.split_once(' ').unwrap_or((line, ""));
+                (number.parse().unwrap(), rest)
+            });
+            tables.push((table, all.collect()));
+        }
+
+        let rows = |wanted: &str| tables.iter().find(|(table, _)| *table == wanted).unwrap().1.clone();
+        let mut names: HashMap<i64, String> =
+            rows("declared").into_iter().map(|(id, about)| (id, about.to_string())).collect();
+        let items: Vec<(i64, Json)> =
+            rows("items").into_iter().map(|(id, item)| (id, parse_nested(item, MAX_DEPTH).unwrap())).collect();
+        items.iter().for_each(|(id, _)| _ = names.entry(*id).or_default());
+
+        // Each round, an item also stands for what is one step further away.
+        for _ in 0..5 {
+            let named = |(id, item): &(i64, Json)| {
+                let (mut item, mut text) = (item.clone(), String::new());
+                with(&mut item, &|number| names.get(&number).cloned());
+                item.write(&mut text);
+                let mut hasher = DefaultHasher::new();
+                text.hash(&mut hasher);
+                (*id, format!("{:016x}", hasher.finish()))
+            };
+            let next: Vec<_> = items.iter().map(named).collect();
+            names.extend(next);
+        }
+
+        let mut out = Vec::new();
+
+        for (table, rows) in &tables {
+            for (id, rest) in rows {
+                let name = &names[id];
+                let rest = match rest.parse() {
+                    Ok(number) => names[&number].as_str(),
+                    // The name stands for all that is in the item.
+                    Err(_) if *table == "items" => "",
+                    Err(_) => rest,
+                };
+                out.push(format!("{table} {name} {rest}"));
+            }
+        }
+
+        out.sort();
+        out
     }
 
     #[test]

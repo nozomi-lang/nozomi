@@ -428,6 +428,30 @@ fn a_person_who_waits_sees_what_happens() {
     assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
 }
 
+/// `rustdoc` gets a `core` without the functions of other processors. If it can't read that, it reads
+/// the one of the toolchain, and nobody has to know.
+#[test]
+fn a_core_that_cannot_be_read_is_not_the_end() {
+    let team = team("other-core");
+    let rustdoc =
+        "for file; do :; done\ncase \"$*\" in *'--crate-name core '*) echo \"$file\" >> \"$TEAM/read\";; esac\n\
+                   case \"$file\" in \"$TEAM/cache/\"*) echo 'error: no such module' >&2; exit 1;; esac\n\
+                   exec \"$REAL\" \"$@\"";
+
+    for _ in 0..2 {
+        let out = with_tools(&team, &[("rustdoc", rustdoc)]).arg("check").output().unwrap();
+        assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+        // What is kept is enough for the next project.
+        let read = fs::read_to_string(team.join("read")).unwrap();
+        let is_ours: Vec<bool> = read.lines().map(|file| Path::new(file).starts_with(team.join("cache"))).collect();
+        assert_eq!(is_ours, [true, false], "{read}");
+        fs::remove_dir_all(team.join("tool/target/nozomi")).unwrap();
+    }
+
+    let left = files(&team.join("cache")).into_keys().find(|file| file.ends_with("core/src/lib.rs"));
+    assert_eq!(left, None);
+}
+
 /// A command that runs beside a build must not take the project for a new one: it would first look at
 /// the program without its crates, and could say something else about a mistake.
 #[test]

@@ -2,9 +2,10 @@
 //!
 //! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc` what is in them.
 //! `private_types.rs` finds what that leaves out, and `aliases.rs` and `ends.rs` ask `rustc` for the
-//! rest. `rustdoc.rs` writes what matters of it, `kept.rs` keeps that, `docs.rs` reads it, and
-//! `import.rs` turns what the program uses into Nozomi declarations without bodies. The checker
-//! treats those like any others. `events.rs` lists what a `select` can wait for.
+//! rest. `one_processor.rs` makes that short for Rust's own `core`. `rustdoc.rs` writes what matters
+//! of it, `kept.rs` keeps that, `docs.rs` reads it, and `import.rs` turns what the program uses into
+//! Nozomi declarations without bodies. The checker treats those like any others. `events.rs` lists
+//! what a `select` can wait for.
 //! `lower/rust_calls.rs` and `rust/convert.rs` make calls to them real calls of the crate.
 
 mod aliases;
@@ -16,6 +17,7 @@ mod ends;
 mod events;
 mod import;
 pub(crate) mod kept;
+mod one_processor;
 mod private_types;
 mod progress;
 mod rustdoc;

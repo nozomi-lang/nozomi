@@ -1053,7 +1053,8 @@ impl Importer {
         // Another crate's type, seen through this one.
         let origin = if declared.own { docs.clone() } else { self.docs(&declared.path[0])? };
         let own_id = if declared.own { Some(id) } else { origin.find(&declared.path) };
-        let own_id = own_id.ok_or_else(|| format!("`{short}` is private"))?;
+        let name = format!("Rust.{}.({short})", declared.path[..declared.path.len() - 1].join("."));
+        let own_id = own_id.ok_or_else(|| is_private(&name))?;
         let is_std = STD.contains(&origin.name.as_str());
 
         let public = if is_std {
@@ -1065,8 +1066,6 @@ impl Importer {
         };
 
         let Some(public) = public else {
-            let name = format!("Rust.{}.({short})", declared.path[..declared.path.len() - 1].join("."));
-
             if !self.may_hide || is_std {
                 return Err(is_private(&name));
             }

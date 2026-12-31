@@ -105,11 +105,14 @@ pub(super) fn is_hidden(item: &Json) -> bool {
     attributes.iter().any(|a| a.get("other").and_then(Json::str) == Some("#[doc(hidden)]"))
 }
 
+/// For what this was compiled, and the file and line that say so: `#[attr = CfgTrace(…)]`.
+fn is_cfg(attribute: &Json) -> bool {
+    attribute.get("other").and_then(Json::str).is_some_and(|text| text.starts_with("#[attr = Cfg"))
+}
+
 fn is_useful(item: &Json) -> bool {
     // Only a nightly compiler has the unstable parts of `std`.
     let level = item.has("stability").and_then(|s| s.get("level"));
-    // One function for each instruction of every processor.
-    let file = item.has("span").and_then(|s| s.get("filename")).and_then(Json::str).unwrap_or("");
     let (kind, data) = inner(item);
     let flag = |key: &str| data.get(key).is_some_and(Json::is_true);
     // `impl Cursor` counts as unstable, because `core::io` is. Each function in it says for itself.
@@ -118,7 +121,6 @@ fn is_useful(item: &Json) -> bool {
     let is_left_out = matches!(kind, "struct_field" | "variant") && is_hidden(item);
     (level.and_then(Json::str) != Some("unstable") || is_own)
         && !is_left_out
-        && !file.contains("/stdarch/")
         && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_threads(data))
 }
 /// `rustdoc` works out itself for which types these are.
@@ -127,12 +129,37 @@ fn is_about_threads(imp: &Json) -> bool {
     matches!(path.rsplit("::").next(), Some("Send" | "Sync"))
 }
 
+/// What `core` has for processors: one function for each instruction of every one, and their types.
+fn is_of_processor(item: &Json) -> bool {
+    let file = item.has("span").and_then(|s| s.get("filename")).and_then(Json::str).unwrap_or("");
+    file.contains("/stdarch/")
+}
+
+/// Leaves that out, and the general `impl`s that `rustdoc` repeats for each of those types. So it
+/// doesn't matter for how many processors `core` was read.
+fn without_processors(items: Vec<(String, Json)>) -> (Vec<(String, Json)>, HashSet<Id>) {
+    let (theirs, mut items): (Vec<_>, Vec<_>) = items.into_iter().partition(|(_, item)| is_of_processor(item));
+    let theirs: HashSet<Id> = theirs.iter().filter_map(|(number, _)| number.parse().ok()).collect();
+
+    if !theirs.is_empty() {
+        let is_one = |t: &Json| t.get("id").and_then(id).is_some_and(|id| theirs.contains(&id));
+        let is_for_one = |item: &Json| {
+            let (kind, imp) = inner(item);
+            kind == "impl" && ["for", "trait"].iter().any(|key| imp.has(key).is_some_and(|t| t.any(&is_one)))
+        };
+        items.retain(|(_, item)| !is_for_one(item));
+    }
+
+    (items, theirs)
+}
+
 impl Rustdoc {
     /// `name` is what the program calls the crate. Leaves out what the compiler never reads, such
     /// as the comments: nine tenths or more.
     pub fn read(name: &str, text: &str) -> Option<Rustdoc> {
         let (mut root, mut format, mut items) = (None, 0.0, Vec::new());
         let (mut declared, mut order) = (HashMap::new(), Vec::new());
+        let mut left_out = HashSet::new();
 
         for (key, value) in parse_nested(text, MAX_DEPTH)?.fields() {
             match key.as_str() {
@@ -140,8 +167,18 @@ impl Rustdoc {
                 "format_version" => format = value.number().unwrap_or(0.0),
                 "index" => {
                     let kept = |f: &(String, Json)| matches!(f.0.as_str(), "name" | "inner" | "attrs");
-                    let keep = |item: Json| Json::Object(item.fields().into_iter().filter(kept).collect());
-                    let useful = value.fields().into_iter().filter(|(_, item)| is_useful(item));
+                    let keep = |item: Json| {
+                        let mut item = Json::Object(item.fields().into_iter().filter(kept).collect());
+
+                        if let Some(Json::Array(attributes)) = item.at_mut(&["attrs"]) {
+                            attributes.retain(|a| !is_cfg(a));
+                        }
+
+                        item
+                    };
+                    let (all, of_processors) = without_processors(value.fields());
+                    left_out = of_processors;
+                    let useful = all.into_iter().filter(|(_, item)| is_useful(item));
                     items = useful.map(|(id, item)| (id, keep(item))).collect();
                     complete_paths(&mut items);
                 }
@@ -157,6 +194,8 @@ impl Rustdoc {
             }
         }
 
+        declared.retain(|id, _| !left_out.contains(id));
+        order.retain(|id| !left_out.contains(id));
         let index = items.into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v))).collect();
         let (paths, whole) = (Vec::new(), Vec::new());
         let mut docs = Rustdoc { name: name.into(), format, index, declared, order, paths, whole };
