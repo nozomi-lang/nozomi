@@ -47,7 +47,9 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
         let value = &text[edit.span.clone()];
 
         let new = if let Some(word) = edit.new.strip_prefix(INSIDE) {
-            Some(inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
+            // Someone who writes `Some x` means that, and not what is in it.
+            let is_made_here = word == "try" && ["Some ", "Ok ", "Err "].iter().any(|case| value.starts_with(case));
+            (!is_made_here).then(|| inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
         } else if edit.new == AS_TEXT {
             // The sides of an `if` can be a number and a text.
             (!value.starts_with("if ")).then(|| as_text(value))

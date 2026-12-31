@@ -670,6 +670,14 @@ fn a_name_has_the_type_that_is_written() {
     assert_eq!(errors_of(constant).map_or(0, |(errors, _)| errors.len()), 1);
 }
 
+/// `try Some m` would only hide the mistake before it.
+#[test]
+fn a_value_made_here_is_not_taken_out() {
+    let held = "let held (m: u32?) : u32? = Some m\n";
+    let (help, line) = first_help(held, "print 1u8");
+    assert!(help.is_some_and(|help| help.starts_with("it may be `None`")) && line.is_none(), "{line:?}");
+}
+
 #[test]
 fn what_stands_for_a_call_is_said_once() {
     let count = |line: &str| {
