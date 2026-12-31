@@ -44,6 +44,8 @@ pub const BEFORE_NAME: &str = "(.)";
 /// last in the place of the edit.
 const FIRST_NAME: &str = "(<)";
 const LAST_NAME: &str = "(>)";
+/// `x.to_string` becomes `"#{x}"`.
+const AS_TEXT: &str = "(#)";
 
 /// Before the wrong name of a field and the right one. The edit is at the value of the field.
 const FIELD: &str = "(:)";
@@ -67,6 +69,15 @@ fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
         (VALUE, None) => return Some((edit.span.clone(), format!("{wrong}: {right}"))),
         (VALUE, Some(_)) => return Some((edit.span.clone(), right.to_string())),
         _ => {}
+    }
+
+    if mark == AS_TEXT {
+        let value = text[edit.span.clone()].strip_suffix(wrong)?.trim_end().strip_suffix('.')?;
+        let value = if has_parentheses(value) { &value[1..value.len() - 1] } else { value };
+        let is_one = !value.is_empty() && !value.contains(['"', '\n']) && !text[edit.span.end..].starts_with('(');
+        let is_in_text = text[..edit.span.start].ends_with("#{");
+        let new = if is_in_text { value.to_string() } else { format!("\"#{{{value}}}\"") };
+        return is_one.then(|| (edit.span.clone(), new));
     }
 
     let is_last = mark == LAST_NAME;
@@ -162,7 +173,8 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     values::write(errors, text, &mut places);
 
     for error in errors.iter_mut() {
-        let is_name = |e: &&mut Edit| [FIRST_NAME, LAST_NAME, FIELD, VALUE].iter().any(|mark| e.new.starts_with(mark));
+        let is_name =
+            |e: &&mut Edit| [FIRST_NAME, LAST_NAME, AS_TEXT, FIELD, VALUE].iter().any(|mark| e.new.starts_with(mark));
         let mut names = error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(is_name);
         let are_there =
             names.all(|edit| renamed(text, edit).map(|(at, new)| (edit.span, edit.new) = (at, new)).is_some());
@@ -607,6 +619,10 @@ impl Fix {
     /// The last `wrong` in this place becomes `right`: that of `x.wrong`.
     pub fn rename_last(span: &Span, wrong: &str, right: &str) -> Option<Fix> {
         Fix::replace(Applies::Maybe, span.clone(), format!("{LAST_NAME}{wrong} {right}"))
+    }
+    /// `x.method`, which is here, becomes the text of `x`.
+    pub fn text_of(span: &Span, method: &str) -> Option<Fix> {
+        Fix::replace(Applies::Machine, span.clone(), format!("{AS_TEXT}{method} "))
     }
     /// The first `wrong` in this place becomes `right`: that of `.Wrong x`.
     pub fn rename_first(span: &Span, wrong: &str, right: &str) -> Option<Fix> {

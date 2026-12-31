@@ -371,6 +371,20 @@ fn a_borrow_of_what_is_gone_or_needed_gives_a_hint() {
 }
 
 #[test]
+fn to_string_becomes_a_text_with_the_value() {
+    let program = |[one, sum, inside]: [&str; 3]| {
+        format!(
+            "let main () =\n  let n = 5u32\n  let all = [n]\n  print {one}\n  print {sum}\n  print \"#{{{inside}}}\"\n"
+        )
+    };
+    let path = file("to-string", &program(["all.len.to_string", "(n + 1).to_string", "n.to_string"]));
+    let (_, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let fixed = program(["\"#{all.len}\"", "\"#{n + 1}\"", "n"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed, "{out}{err}");
+    assert_eq!(nozomi(&["run", path.to_str().unwrap()]).1, "1\n6\n5\n");
+}
+
+#[test]
 fn a_whole_path_needs_a_use() {
     let expected = [
         "add `use Nozomi.Deque`, and write `Deque` here",

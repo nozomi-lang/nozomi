@@ -14,6 +14,8 @@ const BOTH_RESULTS: &str =
     "one Result says whether there was an answer in time, and the one in it what came. Take both \
                             apart: `let answer = try try await within (secs 5) (client.get url).send`";
 
+const AS_TEXT: &str = "write `\"#{x}\"`";
+
 /// Names from other languages. Several can be right: the type decides.
 fn known_as(name: &str) -> &'static [&'static str] {
     match name {
@@ -247,7 +249,11 @@ impl super::CheckError {
     /// The help for a `wrong` name after a dot.
     pub(super) fn offer(&mut self, wrong: &str, hint: Option<Hint>) {
         let Some(hint) = hint else { return };
-        self.fix = hint.name.and_then(|right| Fix::rename_last(&self.span, wrong, &right));
+        self.fix = match hint.name {
+            Some(right) => Fix::rename_last(&self.span, wrong, &right),
+            None if hint.help.starts_with(AS_TEXT) => Fix::text_of(&self.span, wrong),
+            None => None,
+        };
         self.help = Some(hint.help);
     }
 }
@@ -461,7 +467,7 @@ impl<'a> Checker<'a> {
         }
 
         match as_here.as_str() {
-            "to_string" | "to_s" | "to_str" => return words("write `\"#{x}\"`, which makes text of any value".into()),
+            "to_string" | "to_s" | "to_str" => return words(format!("{AS_TEXT}, which makes text of any value")),
             "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec"
             | "to_vector" => {
                 return words(format!("leave out `.{name}`"));
