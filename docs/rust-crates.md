@@ -783,6 +783,33 @@ let router () : Router =
   Router.new |> .route "/live" (get live) |> .layer (from_fn count)
 ```
 
+To answer open requests before the service ends, give `with_graceful_shutdown` a future of a crate.
+An `async` function of yours can't be used there. The `CancellationToken` of `tokio-util` has a
+future that fits:
+
+```fsharp
+use Rust.tokio.signal.ctrl_c
+use Rust.tokio_util.sync.CancellationToken
+
+let async stop (token: CancellationToken) : Result<(), Error> =
+  try await ctrl_c
+  token.cancel
+  Ok ()
+
+let async listen (listener: TcpListener) (token: CancellationToken) : Result<(), Error> =
+  let app = Router.new |> .route "/" (get hello)
+  try await (serve listener app |> .with_graceful_shutdown token.cancelled_owned)
+  Ok ()
+
+let async main () : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:8080"
+  let token = CancellationToken.new
+  _ = try await try_join (listen listener token.clone) (stop token)
+  Ok ()
+```
+
+A `race` with `ctrl_c` would cut them off.
+
 [`examples/teas`](../examples/teas) is a small service with JSON, and
 [`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
 
