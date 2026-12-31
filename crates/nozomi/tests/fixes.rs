@@ -327,6 +327,12 @@ fn hints_for(program: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_function_of_a_module_named_as_a_type_is_found() {
+    let help = "the type `Money` has none, but its module has: add `use Crate.Money.sum`, and write `sum` here";
+    assert_eq!(hints_for("module-errors/same_name/main.nz"), [help]);
+}
+
+#[test]
 fn the_error_of_files_is_found() {
     assert_eq!(hints_for("type-errors/error_of_files.nz"), ["the error of files and folders is `Io.Error`"]);
 }

@@ -706,6 +706,7 @@ pub struct Checker<'a> {
     interfaces: &'a [Interface],
     /// The standard library's part of the text.
     library: &'a [Span],
+    other_packages: &'a [Span],
     /// See `File::shared_names`.
     shared_names: Option<&'a HashSet<String>>,
     /// See `File::unknown_types`.
@@ -1022,6 +1023,7 @@ impl<'a> Checker<'a> {
             trusted: false,
             interfaces: &[],
             library: &[],
+            other_packages: &[],
             shared_names: None,
             unknown_types: None,
             near_names: None,

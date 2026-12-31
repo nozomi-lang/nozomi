@@ -626,10 +626,23 @@ impl<'a> Checker<'a> {
                     None if of == "Io" => {
                         words("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one")
                     }
-                    None => None,
+                    None => self.in_module_of(of, name),
                 }
             }
         }
+    }
+
+    /// `Money.sum` means the type `Money`, but its module of the same name has a `sum`.
+    fn in_module_of(&self, of: &str, name: &str) -> Option<Hint> {
+        let (module, _) = of.rsplit_once('.').filter(|(module, of)| module == of)?;
+        let function = format!("{module}.{name}");
+        let function = self.free_fns.iter().find(|f| f.name == function)?;
+        let is_own = !self.library.iter().chain(self.other_packages).any(|part| part.contains(&function.span.start));
+        is_own.then(|| {
+            Hint::words(format!(
+            "the type `{module}` has none, but its module has: add `use Crate.{module}.{name}`, and write `{name}` here"
+        ))
+        })
     }
 
     /// `of` has none of the name that the `value` was given for, but these.

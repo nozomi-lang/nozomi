@@ -1,0 +1,4 @@
+struct Money
+  cents: u32
+
+let sum (all: &Vector<Money>) : u32 = all.fold 0 fun sum m -> sum + m.cents

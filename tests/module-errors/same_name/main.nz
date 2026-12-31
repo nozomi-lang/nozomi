@@ -1,0 +1,8 @@
+mod Money
+use Crate.Money
+use Crate.Money.Money
+
+let main () =
+  let all = [Money { cents: 3 }]
+  print (Money.sum all)
+  print (Money.most all)

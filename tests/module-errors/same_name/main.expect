@@ -1,0 +1,2 @@
+error[unknown-name]: `Money.Money.sum` isn't defined
+error[unknown-name]: `Money.Money.most` isn't defined

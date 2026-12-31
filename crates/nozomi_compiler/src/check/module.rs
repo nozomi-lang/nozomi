@@ -416,6 +416,7 @@ impl<'a> Checker<'a> {
     pub(super) fn check(&mut self, file: &'a File) {
         self.interfaces = &file.interfaces;
         self.library = &file.library;
+        self.other_packages = &file.other_packages;
         self.shared_names = Some(&file.shared_names).filter(|names| !names.is_empty());
         self.unknown_types = Some(&file.unknown_types);
         self.near_names = Some(&file.near_names);
