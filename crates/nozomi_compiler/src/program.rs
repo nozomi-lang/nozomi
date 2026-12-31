@@ -4,17 +4,20 @@ use crate::ast::Stmt;
 use crate::link::snake;
 pub use crate::packages::folders as package_folders;
 use nozomi_syntax::table::{HashMap, New};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::SystemTime;
 
 /// The main file of the program that `file` is a module of: the one whose
 /// `mod` lines lead to it. `None` for a main file, and for a file on its own.
 pub fn main_file(file: &Path) -> Option<PathBuf> {
-    find(file, &HashMap::new(), &mut Vec::new())
+    main_file_with(file, &HashMap::new())
 }
 
 /// The same, reading open unsaved files from `open` instead of disk.
 pub fn main_file_with(file: &Path, open: &HashMap<PathBuf, String>) -> Option<PathBuf> {
-    find(file, open, &mut Vec::new())
+    Open::new(open).find(file, &mut Vec::new())
 }
 
 /// The `.nz` and `.nzi` files in a folder, and in those inside it.
@@ -50,80 +53,114 @@ pub fn files_with_tests(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn find(file: &Path, open: &HashMap<PathBuf, String>, seen: &mut Vec<PathBuf>) -> Option<PathBuf> {
-    if seen.iter().any(|s| s == file) {
-        return None;
+/// The files that are open in an editor, whose text counts instead of the one on disk.
+struct Open<'a> {
+    /// The key in the map, where that file really is, and its text.
+    files: Vec<(&'a PathBuf, PathBuf, &'a String)>,
+}
+
+impl<'a> Open<'a> {
+    fn new(open: &'a HashMap<PathBuf, String>) -> Self {
+        let files = open.iter().map(|(path, text)| (path, place(path).unwrap_or(path.clone()), text));
+        Open { files: files.collect() }
     }
 
-    seen.push(file.to_path_buf());
-    let folder = file.parent()?;
-    // `order/pricing.nz` is a module of `order.nz`.
-    let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
-    let name = folder
-        .canonicalize()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_owned()))
-        .or_else(|| folder.file_name().map(|n| n.to_owned()))?;
-    let around = if folder.file_name().is_some() { folder.with_file_name(name) } else { folder.join("..").join(name) };
-    let parent = around.with_extension("nz");
+    fn find(&self, file: &Path, seen: &mut Vec<PathBuf>) -> Option<PathBuf> {
+        if seen.iter().any(|s| s == file) {
+            return None;
+        }
 
-    if has_mod(&parent, file, open) {
-        return find(&parent, open, seen);
-    }
+        seen.push(file.to_path_buf());
+        let folder = file.parent()?;
+        // `order/pricing.nz` is a module of `order.nz`.
+        let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        let real_folder = folder.canonicalize().ok();
+        let name = real_folder.as_ref().and_then(|p| p.file_name()).or_else(|| folder.file_name())?.to_owned();
+        let around =
+            if folder.file_name().is_some() { folder.with_file_name(name) } else { folder.join("..").join(name) };
+        let parent = around.with_extension("nz");
 
-    // The files of a program's own modules are next to its main file.
-    let mut mains: Vec<PathBuf> = std::fs::read_dir(folder)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| Some(file.with_file_name(e.ok()?.file_name())))
-        .collect();
-    for path in open.keys() {
-        if let Some(p_folder) = path.parent() {
-            let p_folder = if p_folder.as_os_str().is_empty() { Path::new(".") } else { p_folder };
+        if place(&parent).is_some_and(|real| self.has_mod(&real, file)) {
+            return self.find(&parent, seen);
+        }
 
-            if same_dir(p_folder, folder)
-                && !mains.iter().any(|m| same_file(&m.to_string_lossy(), &path.to_string_lossy()))
-            {
-                mains.push(path.clone());
+        // The files of a program's own modules are next to its main file.
+        let real_folder = real_folder.unwrap_or_else(|| folder.to_path_buf());
+        let mut mains: Vec<(PathBuf, PathBuf)> = Vec::new();
+
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+
+            if Path::new(&name).extension().is_none_or(|e| e != "nz") {
+                continue;
+            }
+
+            let path = file.with_file_name(&name);
+            let is_link = entry.file_type().is_ok_and(|t| t.is_symlink());
+            let real = if is_link { place(&path) } else { Some(real_folder.join(&name)) };
+            mains.extend(real.map(|real| (path, real)));
+        }
+
+        // One that isn't saved yet.
+        for (path, real, _) in &self.files {
+            if real.parent() == Some(&real_folder) && !mains.iter().any(|m| m.1 == *real) {
+                mains.push((path.to_path_buf(), real.clone()));
             }
         }
+
+        let own = place(file);
+        mains.sort();
+        mains
+            .into_iter()
+            .filter(|(_, real)| Some(real) != own.as_ref() && self.has_mod(real, file))
+            .map(|(path, _)| path)
+            .find(|m| self.find(m, seen).is_none())
     }
 
-    mains.sort();
-    mains
-        .into_iter()
-        .filter(|m| !same_file(&m.to_string_lossy(), &file.to_string_lossy()) && has_mod(m, file, open))
-        .find(|m| find(m, open, seen).is_none())
+    /// Does the file at `real` have the `mod` line for `module`?
+    fn has_mod(&self, real: &Path, module: &Path) -> bool {
+        if real.extension().is_none_or(|e| e != "nz") {
+            return false;
+        }
+
+        let mods = match self.files.iter().find(|(_, place, _)| place == real) {
+            Some((_, _, text)) => mods_in(text),
+            None => mods_on_disk(real),
+        };
+        module.file_stem().is_some_and(|m| mods.iter().any(|name| *m == **name))
+    }
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
-    a == b || a.canonicalize().ok().is_some_and(|ca| b.canonicalize().ok() == Some(ca))
+/// The files that the `mod` lines of this text name.
+fn mods_in(text: &str) -> Rc<[String]> {
+    if !text.contains("mod ") {
+        return Rc::default();
+    }
+
+    let items = nozomi_syntax::parser::parse_file(text).0.items;
+    items.iter().filter_map(|s| if let Stmt::Mod { name, .. } = s { Some(snake(name)) } else { None }).collect()
 }
 
-fn read_text(file: &Path, open: &HashMap<PathBuf, String>) -> Option<String> {
-    if let Some(text) = open.get(file) {
-        return Some(text.clone());
+/// The same for a file on disk. An editor asks at each key, and `nozomi test` for each file: only a
+/// file that changed is read again.
+fn mods_on_disk(file: &Path) -> Rc<[String]> {
+    type Read = (Option<SystemTime>, u64, Rc<[String]>);
+
+    thread_local! {
+        static READ: RefCell<HashMap<PathBuf, Read>> = RefCell::new(HashMap::new());
     }
 
-    let key = file.to_string_lossy();
+    let Ok(about) = std::fs::metadata(file) else { return Rc::default() };
+    let (changed, len) = (about.modified().ok(), about.len());
+    let known = READ.with_borrow(|read| read.get(file).filter(|r| r.0 == changed && r.1 == len).map(|r| r.2.clone()));
 
-    if let Some((_, text)) = open.iter().find(|(p, _)| same_file(&p.to_string_lossy(), &key)) {
-        return Some(text.clone());
+    if let Some(mods) = known.filter(|_| changed.is_some()) {
+        return mods;
     }
 
-    std::fs::read_to_string(file).ok()
-}
-
-/// Does this file have the `mod` line for `module`?
-fn has_mod(file: &Path, module: &Path, open: &HashMap<PathBuf, String>) -> bool {
-    if file.extension().is_none_or(|e| e != "nz") {
-        return false;
-    }
-
-    let Some(text) = read_text(file, open) else { return false };
-    let is_it =
-        |s: &Stmt| matches!(s, Stmt::Mod { name, .. } if module.file_stem().is_some_and(|m| *m == *snake(name)));
-    text.contains("mod ") && nozomi_syntax::parser::parse_file(&text).0.items.iter().any(is_it)
+    let mods = std::fs::read_to_string(file).map(|text| mods_in(&text)).unwrap_or_default();
+    READ.with_borrow_mut(|read| read.insert(file.to_path_buf(), (changed, len, mods.clone())));
+    mods
 }
 
 pub fn same_file(a: &str, b: &str) -> bool {
@@ -131,12 +168,35 @@ pub fn same_file(a: &str, b: &str) -> bool {
         return true;
     }
 
-    let place = |path: &str| {
-        let p = Path::new(path);
-        p.canonicalize().ok().or_else(|| {
-            let parent = p.parent()?.canonicalize().ok()?;
-            Some(parent.join(p.file_name()?))
-        })
-    };
-    place(a).is_some_and(|a| place(b) == Some(a))
+    place(Path::new(a)).is_some_and(|a| place(Path::new(b)) == Some(a))
+}
+
+/// Where a file really is, also if only its folder is there yet.
+fn place(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().or_else(|| {
+        let parent = path.parent()?.canonicalize().ok()?;
+        Some(parent.join(path.file_name()?))
+    })
+}
+
+#[test]
+fn a_main_file_is_read_again_when_it_changed() {
+    let dir = std::env::temp_dir().join(format!("nozomi-main-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (main, order) = (dir.join("main.nz"), dir.join("order.nz"));
+    std::fs::write(&order, "let cents = 5\n").unwrap();
+    std::fs::write(&main, "print 1\n").unwrap();
+    assert_eq!(main_file(&order), None);
+
+    std::fs::write(&main, "mod Order\n\nprint Order.cents\n").unwrap();
+    assert_eq!(main_file(&order), Some(main.clone()));
+    assert_eq!(main_file(&main), None);
+
+    // What an editor has open counts, saved or not.
+    let open = |path: &Path, text: &str| [(path.to_path_buf(), text.to_string())].into_iter().collect();
+    assert_eq!(main_file_with(&order, &open(&main, "print 1\n")), None);
+    std::fs::remove_file(&main).unwrap();
+    let new = dir.join("new.nz");
+    assert_eq!(main_file_with(&order, &open(&new, "mod Order\n")), Some(new));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
