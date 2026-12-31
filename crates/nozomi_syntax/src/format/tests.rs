@@ -733,6 +733,39 @@ let main () =
     assert_eq!(format(source), source);
 }
 
+/// What comes after a block and goes on with the line above the block stays deeper than that line.
+#[test]
+fn a_line_goes_on_after_a_block() {
+    for (old, new) in [
+        (
+            "let f x =\n  match x with| 1 ->\n\n      2\n    | 3\n    -> 4\n",
+            "let f x =\n  match x with | 1 ->\n\n    2\n  | 3\n    -> 4\n",
+        ),
+        (
+            "let a =\n  xs |> .map fun n ->\n    n\n   |> .take 3\n",
+            "let a =\n  xs |> .map fun n ->\n    n\n   |> .take 3\n",
+        ),
+        (
+            "let a =\n    xs.map fun n ->\n        n\n    .sum\nlet b = 1\n",
+            "let a =\n  xs.map fun n ->\n    n\n  .sum\nlet b = 1\n",
+        ),
+        // Lines of a block in a bracket are no items of the bracket.
+        (
+            "let a = [\n                fun f ->\n    f 1\n    f\n        2]\n",
+            "let a = [\n  fun f ->\n    f 1\n    f\n        2]\n",
+        ),
+        // What isn't deeper than the line with `->` is no block, and stays none.
+        (
+            "let main () =\n  g (\n      fun () ->\n  S { a: 1 })\n",
+            "let main () =\n  g (\n    fun () ->\n  S { a: 1 })\n",
+        ),
+    ] {
+        assert!(crate::parse(old).errors.is_empty() && crate::parse(new).errors.is_empty(), "{old}{new}");
+        assert_eq!(format(old), new);
+        assert_eq!(format(new), new);
+    }
+}
+
 /// The block after `then` is two spaces deeper than the line with its `if`, and arms than
 /// the one with their `match`.
 #[test]

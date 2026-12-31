@@ -19,11 +19,13 @@ pub(super) fn indentation(source: &str) -> String {
     let mut closed = None;
     let mut boundary = true;
     let mut last_line = None;
-    // How far the logical line moved to the right, and its first token.
-    let mut shift = 0i64;
+    // How far the last line in each open block moved, and where the first one was. What goes on
+    // after a block goes on with the line that opened it.
+    let mut shifts = vec![(0i64, None)];
     // The column of the line with each open bracket that has its items below it, and how far these
-    // move. They are two spaces deeper, as a block is.
-    let mut brackets: Vec<Option<(i64, Option<i64>)>> = Vec::new();
+    // move. They are two spaces deeper, as a block is. A block inside it has its own lines, so the
+    // number of open blocks is kept too.
+    let mut brackets: Vec<Option<(i64, usize, Option<i64>)>> = Vec::new();
     let mut is_after_pipe = false;
     let mut head: Option<u32> = None;
     let mut last_token = None;
@@ -58,12 +60,17 @@ pub(super) fn indentation(source: &str) -> String {
                 });
 
                 blocks.push(opener.and_then(|l: usize| columns[l]).map_or(2, |column| column + 2));
+                shifts.push((0, None));
                 boundary = true;
             }
             EventKind::Dedent => {
                 if blocks.len() > 1 {
                     closed = blocks.pop();
+                    shifts.pop();
                 }
+
+                // Only a line that goes on with the one above the block has no `Newline` now.
+                boundary = false;
             }
             EventKind::Newline => boundary = true,
             EventKind::Token => {
@@ -73,34 +80,43 @@ pub(super) fn indentation(source: &str) -> String {
 
                 if last_line != Some(line) && line < columns.len() {
                     let old = lexed.line_indent(token) as i64;
-                    // `.sum` and `)` go on with the line that opened the
-                    // block above them.
-                    let next = lexed.tokens.get(event.token as usize + 1);
 
-                    let goes_on = match token.kind {
-                        TokenKind::Punct(Punct::Dot) => {
-                            next.is_some_and(|t| t.text(source).starts_with(char::is_lowercase))
-                        }
-                        TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => true,
-                        _ => false,
-                    };
-
-                    if boundary && !goes_on {
+                    if boundary {
                         head = Some(event.token);
                         let new = *blocks.last().unwrap();
-                        shift = new as i64 - old;
+                        let (shift, first) = shifts.last_mut().unwrap();
+                        *shift = new as i64 - old;
+                        first.get_or_insert(old);
                         columns[line] = Some(new);
-                    } else if let Some(Some((outer, moved))) = brackets.last_mut() {
+                    } else if let Some((outer, _, moved)) =
+                        brackets.last_mut().and_then(Option::as_mut).filter(|(_, depth, _)| *depth == blocks.len())
+                    {
                         let is_end =
                             matches!(token.kind, TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace));
                         let moved = *moved.get_or_insert(*outer + 2 - old);
                         let new = if is_end { *outer } else { (old + moved).max(*outer + 2) };
+                        // `fun () ->` has no block if what is below it isn't deeper.
+                        let is_item = last_token.is_some_and(|t: u32| {
+                            let opens = [Punct::LParen, Punct::LBracket, Punct::LBrace, Punct::Comma];
+                            opens.iter().any(|p| lexed.tokens[t as usize].kind == TokenKind::Punct(*p))
+                        });
+                        let was_deeper = shifts.last().unwrap().1.is_none_or(|first| old > first);
+                        let block = i64::from(*blocks.last().unwrap());
+                        let new = if is_end || is_item || was_deeper { new } else { new.min(block) };
                         columns[line] = Some(new as u32);
                     } else {
-                        // `.sum` in the column of the block would belong to the last line in it.
-                        let limit = closed.filter(|_| boundary && token.kind == TokenKind::Punct(Punct::Dot));
+                        let (shift, first) = *shifts.last().unwrap();
+                        let block = *blocks.last().unwrap();
                         let new = (old + shift).max(0) as u32;
-                        columns[line] = Some(limit.map_or(new, |c: u32| new.min(c.saturating_sub(2))));
+                        // In the column of its block it would start a line of its own.
+                        let was_deeper = first.is_some_and(|first| old > first);
+                        let new = if was_deeper && new <= block { block + 2 } else { new };
+                        // As deep as the block above it, it would belong to the last line in there.
+                        columns[line] = Some(match (closed, token.kind) {
+                            (Some(c), TokenKind::Punct(Punct::Dot | Punct::Pipe)) => new.min(c.saturating_sub(2)),
+                            (_, TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace)) | (None, _) => new,
+                            (Some(c), _) => new.min(c.saturating_sub(1)),
+                        });
                     }
                     is_after_pipe = token.kind == TokenKind::Punct(Punct::Pipe);
                 }
@@ -117,7 +133,7 @@ pub(super) fn indentation(source: &str) -> String {
                         let is_last = lexed.tokens.get(event.token as usize + 1).is_some_and(|t| t.line > token.line);
                         // The fields of `| Circle {` are deeper than the name.
                         let column = columns[line].map(|c| c as i64 + if is_after_pipe { 2 } else { 0 });
-                        brackets.push(column.filter(|_| is_last).map(|column| (column, None)));
+                        brackets.push(column.filter(|_| is_last).map(|column| (column, blocks.len(), None)));
                     }
                     TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => drop(brackets.pop()),
                     _ => {}
