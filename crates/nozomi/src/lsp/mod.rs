@@ -207,6 +207,8 @@ struct Server<W: Write> {
     supports_label_offsets: bool,
     can_watch_files: bool,
     std_cache: StdCache,
+    /// Those that are open in the editor.
+    folders: Vec<PathBuf>,
     open_docs: HashMap<PathBuf, OpenDoc>,
     /// Keyed by program main file path.
     programs: HashMap<PathBuf, CachedProgram>,
@@ -262,6 +264,7 @@ pub fn command(_args: &[String]) -> ExitCode {
         supports_label_offsets: false,
         can_watch_files: false,
         std_cache: StdCache::init(),
+        folders: Vec::new(),
         open_docs: HashMap::new(),
         programs: HashMap::new(),
         file_to_program: HashMap::new(),
@@ -454,6 +457,10 @@ impl<W: Write> Server<W> {
             .and_then(|w| w.get("didChangeWatchedFiles"))
             .and_then(|f| f.get("dynamicRegistration"))
             .is_some_and(Json::is_true);
+
+        let folders = params.get("workspaceFolders").map(Json::items).unwrap_or_default();
+        let folders = folders.iter().filter_map(|f| f.get("uri")).chain(params.get("rootUri"));
+        self.folders = folders.filter_map(|uri| uri_to_path(uri.str()?)).collect();
 
         let capabilities = Json::Object(vec![
             ("positionEncoding".into(), Json::Str(self.encoding.as_str().into())),
@@ -825,7 +832,8 @@ impl<W: Write> Server<W> {
         let new = new.ok_or_else(|| (ERR_INVALID_PARAMS, "missing newName".to_string()))?;
         let analysis = &self.programs[&key].analysis;
         let open = self.open_texts();
-        let edit = references::rename(analysis, &path, offset, new, &open, &self.std_cache, self.encoding);
+        let edit =
+            references::rename(analysis, &path, offset, new, &open, &self.folders, &self.std_cache, self.encoding);
         edit.map_err(|message| (ERR_REQUEST_FAILED, message))
     }
 

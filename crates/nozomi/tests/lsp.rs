@@ -219,6 +219,18 @@ impl Client {
         resp
     }
 
+    /// With a folder that is open in the editor.
+    fn initialize_in(&mut self, folder: &Path) {
+        let folder = Json::Object(vec![
+            ("uri".into(), Json::Str(path_to_uri(folder))),
+            ("name".into(), Json::Str("folder".into())),
+        ]);
+        let params =
+            vec![("capabilities".into(), Json::Object(vec![])), ("workspaceFolders".into(), Json::Array(vec![folder]))];
+        self.call("initialize", Json::Object(params));
+        self.notify("initialized", Json::Object(vec![]));
+    }
+
     fn did_open(&mut self, uri: &str, version: i64, text: &str) {
         self.notify(
             "textDocument/didOpen",
@@ -1459,6 +1471,47 @@ val total : &Vector<u32> -> u32
     let marks = c.call("textDocument/documentHighlight", td_pos(&path_to_uri(&paths[0]), 4, 8));
     assert_eq!(marks.get("result").unwrap().items().len(), 4);
 
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// A package that others use, open in an editor: they are in the folder that is open, but not in
+/// the program of the file.
+#[test]
+fn refuses_to_rename_what_another_package_uses() {
+    let dir = workspace("rename-packages");
+    let write = |file: &str, text: &str| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    write("prices/package.toml", "[package]\nname = \"prices\"\n");
+    write("app/package.toml", "[package]\nname = \"app\"\n\n[dependencies]\nprices = { path = \"../prices\" }\n");
+    write("other/package.toml", "[package]\nname = \"other\"\n");
+    write("app/src/main.nz", "use Prices.total\n\nlet main () = print (total [1, 2])\n");
+    // A name of its own.
+    write("other/src/main.nz", "let half x = x / 2\n\nlet main () = print (half 4)\n");
+    let lib = "let half (x: i32) = x / 2\n\nlet total (all: &Vector<i32>) = half all.sum\n";
+    let path = write("prices/src/lib.nz", lib);
+
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize_in(&dir);
+
+    let refused = rename(&mut c, &[(&path, &lib.replace("total", "to‸tal"))], "sum_of").unwrap_err();
+    let main = Path::new("app").join("src").join("main.nz");
+    assert!(refused.starts_with("another package uses `total` too, in "), "{refused}");
+    assert!(refused.contains(&*main.to_string_lossy()), "{refused}");
+    assert!(refused.ends_with("A rename changes only this one, so change the name in both by hand"), "{refused}");
+
+    // The same while the file of the other package is open too.
+    let app = dir.join(&main);
+    let uses = std::fs::read_to_string(&app).unwrap();
+    let files = [(app.as_path(), uses.as_str()), (path.as_path(), &*lib.replace("total", "to‸tal"))];
+    assert_eq!(rename(&mut c, &files, "sum_of").unwrap_err(), refused);
+
+    // Nobody else uses this one.
+    let after = rename(&mut c, &[(&path, &lib.replace("let half", "let ha‸lf"))], "part").unwrap();
+    assert_eq!(after, [lib.replace("half", "part")]);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

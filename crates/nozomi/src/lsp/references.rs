@@ -9,8 +9,12 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::short_name;
+use nozomi_compiler::packages;
+use nozomi_compiler::program::{main_file_with, source_files};
+use nozomi_compiler::rust_crates::find_manifest;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use nozomi_syntax::table::HashMap;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// A place where a name is used, or defined.
@@ -247,6 +251,7 @@ pub fn rename(
     offset: usize,
     new: &str,
     open: &HashMap<PathBuf, String>,
+    folders: &[PathBuf],
     std_cache: &StdCache,
     encoding: PositionEncoding,
 ) -> Result<Json, String> {
@@ -311,6 +316,12 @@ pub fn rename(
     }
 
     check(analysis, &found, new, path, &files, &expected, std_cache)?;
+
+    if let Some(place) = used_by_others(analysis, &found, path, offset, folders, open, std_cache) {
+        let message = format!("{place}. A rename changes only this one, so change the name in both by hand");
+        return Err(message);
+    }
+
     Ok(Json::Object(vec![("changes".into(), Json::Object(changes))]))
 }
 
@@ -352,6 +363,62 @@ fn check(
     } else {
         Err(format!("`{}` can't be called `{new}`: there is another `{new}`, and they would be mixed up", found.name))
     }
+}
+
+/// Another program with the package of this file that uses the name: one of the same package, or
+/// of another one. It is looked for in the `folders` of the editor, and in the repository.
+fn used_by_others(
+    analysis: &Analysis,
+    found: &Found,
+    path: &Path,
+    offset: usize,
+    folders: &[PathBuf],
+    open: &HashMap<PathBuf, String>,
+    std_cache: &StdCache,
+) -> Option<String> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let package = |file: &Path| Some(real(find_manifest(file)?.parent()?));
+
+    let here = real(path);
+    let own = package(path)?;
+    let known: Vec<PathBuf> = analysis.sources.files().map(|(file, _, _)| real(Path::new(file))).collect();
+    let open: HashMap<PathBuf, String> = open.iter().map(|(p, text)| (real(p), text.clone())).collect();
+    let text_of = |file: &Path| {
+        let written = open.get(file).cloned();
+        written.or_else(|| std::fs::read_to_string(file).ok()).unwrap_or_default()
+    };
+
+    let around = folders.iter().map(|f| real(f)).filter(|f| here.starts_with(f));
+    let repository = here.ancestors().find(|f| f.join(".git").exists()).map(Path::to_path_buf);
+    let files: BTreeSet<PathBuf> = around.chain(repository).flat_map(|folder| source_files(&folder)).collect();
+    let mut seen = Vec::new();
+
+    for file in files.iter().filter(|f| !known.contains(f)) {
+        let text = text_of(file);
+
+        if !text.contains(&found.name) || words(&text, &found.name).is_empty() {
+            continue;
+        }
+
+        let main = main_file_with(file, &open).unwrap_or_else(|| file.clone());
+
+        if seen.contains(&main) || !packages::folders(&main).iter().any(|f| real(f) == own) {
+            continue;
+        }
+
+        let other = build::analyze_while(&main.to_string_lossy(), &text_of(&main), &open, || false);
+        let uses = find(&other, &here, offset, std_cache).map(|f| f.uses).unwrap_or_default();
+        let theirs = uses.iter().find(|u| !known.contains(&real(Path::new(other.sources.locate(&u.span).0))));
+
+        if let Some(at) = theirs {
+            let what = if package(&main).as_ref() == Some(&own) { "program" } else { "package" };
+            return Some(format!("another {what} uses `{}` too, in {}", found.name, other.sources.place(&at.span)));
+        }
+
+        seen.push(main);
+    }
+
+    None
 }
 
 /// The offset of a position in the text that was checked.
