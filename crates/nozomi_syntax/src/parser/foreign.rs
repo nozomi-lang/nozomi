@@ -159,7 +159,8 @@ impl Parser<'_> {
             self.bump();
         }
 
-        if self.is_result_of_go(&names) {
+        // `if x := {`
+        if binding.end <= value || self.is_result_of_go(&names) {
             return;
         }
 

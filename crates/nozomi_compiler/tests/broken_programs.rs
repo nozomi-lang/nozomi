@@ -228,6 +228,13 @@ fn a_second_name_for_an_error_is_one_mistake() {
     }
 }
 
+#[test]
+fn a_name_without_a_value_before_a_condition_is_an_error() {
+    for line in ["if x := {", "if x := ; x > 2 {", "if x :="] {
+        assert!(!errors(&format!("let main () =\n  {line}\n    print 1\n")).is_empty(), "{line}");
+    }
+}
+
 /// The lines in braces are read twice.
 #[test]
 fn a_wrong_token_in_braces_is_found_once() {
