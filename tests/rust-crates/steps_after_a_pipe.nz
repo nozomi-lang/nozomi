@@ -1,0 +1,24 @@
+// `x |> .rev.cloned.collect` is one chain: what `x` borrows is there until its end.
+use Rust.rayon.prelude.*
+
+struct Town
+  name: String
+  size: u32
+
+let main () =
+  let names = ["a", "bb", "ccc"]
+  let least = 1
+  let some: Vector<&String> = names.par_iter.filter (fun n -> n.len > least) |> .collect
+  let copies = names.par_iter.filter (fun n -> n.len > least) |> .cloned.collect_vec_list
+  let own: Vector<String> = names.par_iter.skip 1 |> .rev.cloned.collect
+  let last: &String? = names.par_iter.skip 1 |> .rev.max
+  let back: Vector<(usize, &String)> = names.par_iter.enumerate.skip 1 |> .rev.collect
+  print "#{some:?} #{copies:?} #{own:?} #{last:?} #{back:?}"
+  let towns = [Town { name: "Bern", size: 3 }, Town { name: "Thun", size: 2 }]
+  let big: Vector<&Town> = towns.par_iter.skip 1 |> .rev.collect
+  let sum: u32 = towns.par_iter.map .size |> .rev.sum
+  print "#{big[0].name} #{sum}"
+  let numbers = [1u32, 2, 3]
+  let few: Vector<&u32> = numbers.par_iter.skip 1 |> .rev.collect
+  let texts: Vector<String> = names.par_iter.map (fun n -> "<#{n}") |> .rev.map (fun n -> "#{n}!") |> .collect
+  print "#{few:?} #{texts:?} #{names:?} #{towns.len}"
