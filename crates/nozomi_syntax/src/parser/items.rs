@@ -1,6 +1,6 @@
 //! `struct`, `enum`, `trait`, `impl`, `const`, `val` and `let`.
 
-use super::patterns::can_fail;
+use super::patterns::{can_fail, MUT_TWICE};
 use super::statements::keep_next;
 use super::tokens::K;
 use super::{is_upper, PResult, Parser};
@@ -62,88 +62,110 @@ impl Parser<'_> {
     }
 
     pub(super) fn generic_params_inner(&mut self, out: &mut Vec<Bound>) -> PResult<()> {
-        self.bump();
+        self.bump(); // <
+        self.not_empty();
 
-        loop {
-            match self.kind() {
-                K::P(Punct::Gt) => {
-                    self.bump();
-                    break;
-                }
-                K::Eof | K::Newline | K::Indent => break,
-                K::P(Punct::Comma) | K::Lifetime => {
-                    self.bump();
-                }
-                K::Kw(Keyword::Const) => {
-                    self.bump();
-                    let param = self.ident()?;
-
-                    if self.eat_p(Punct::Colon) {
-                        self.ty_atom()?;
-                    }
-
-                    out.push(Bound { param, traits: Vec::new(), places: Vec::new(), items: Vec::new() });
-                }
-                K::Ident => {
-                    let param = self.bump_text();
-                    let bound = self.trait_list()?;
-                    out.push(Bound { param, ..bound });
-                }
-                _ => {
-                    self.bump();
-                }
+        while !self.at_p(Punct::Gt) {
+            if self.generic_param(out).is_err() || !self.at_p(Punct::Gt) && !self.eat_p(Punct::Comma) {
+                let _ = self.error_here("expected `>`");
+                self.skip_generics();
+                return Ok(());
             }
+        }
+
+        self.bump(); // >
+        Ok(())
+    }
+
+    fn generic_param(&mut self, out: &mut Vec<Bound>) -> PResult<()> {
+        if self.eat_lifetime() {
+            return Ok(());
+        }
+
+        if self.eat_kw(Keyword::Const) {
+            let param = self.ident()?;
+            self.expect_p(Punct::Colon)?;
+            self.ty_atom()?;
+            out.push(Bound { param, traits: Vec::new(), places: Vec::new(), items: Vec::new() });
+        } else {
+            let param = self.ident()?;
+            let bound = self.trait_list()?;
+            out.push(Bound { param, ..bound });
         }
 
         Ok(())
     }
 
-    /// `: Shape + Iterator<Item = u32>`, up to a comma, a `>`, an `=` or the
-    /// end of the line: the traits, and the types they are given.
+    /// Goes behind the `>` of type parameters with a mistake, or to the end of the line.
+    fn skip_generics(&mut self) {
+        let mut depth = 1;
+
+        while depth > 0 && !matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof) {
+            match self.bump().kind {
+                K::P(Punct::Lt) => depth += 1,
+                K::P(Punct::Gt) => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+
+    /// `: Shape + Iterator<Item = u32>`: the traits, and the types they are given.
     pub(super) fn trait_list(&mut self) -> PResult<Bound> {
         let mut bound = Bound { param: String::new(), traits: Vec::new(), places: Vec::new(), items: Vec::new() };
-        let (mut depth, mut is_new) = (0, true);
 
         if !self.eat_p(Punct::Colon) {
             return Ok(bound);
         }
 
         loop {
-            match self.kind() {
-                K::P(Punct::Lt) => depth += 1,
-                K::P(Punct::Gt | Punct::Comma | Punct::Assign) if depth == 0 => break,
-                K::Ident if depth == 1 && self.peek_at(1).kind == K::P(Punct::Assign) => {
-                    let name = self.bump_text();
-                    self.bump(); // =
-                    bound.items.push((name, self.ty()?));
-                    continue;
-                }
-                K::P(Punct::Gt) => depth -= 1,
-                K::P(Punct::Plus) if depth == 0 => is_new = true,
-                K::Ident if depth == 0 => {
-                    let (name, span) = (self.text().to_string(), self.peek().span.clone());
+            let start = self.peek().span.start;
 
-                    match (bound.traits.last_mut(), bound.places.last_mut()) {
-                        (Some(last), Some(place)) if !is_new => {
-                            *last = format!("{last}.{name}");
-                            place.end = span.end;
-                        }
-                        _ => {
-                            bound.traits.push(name);
-                            bound.places.push(span);
-                        }
-                    }
+            if !self.eat_lifetime() {
+                let mut name = self.ident()?;
 
-                    is_new = false;
+                while self.at_p(Punct::Dot) && self.peek().touches {
+                    self.bump();
+                    name = format!("{name}.{}", self.ident()?);
                 }
-                K::Eof | K::Newline | K::Indent => break,
-                _ => {}
+
+                bound.traits.push(name);
+                bound.places.push(self.span_from(start));
+
+                if self.at_p(Punct::Lt) {
+                    self.bound_items(&mut bound.items)?;
+                }
             }
 
-            self.bump();
+            if !self.eat_p(Punct::Plus) {
+                return Ok(bound);
+            }
+        }
+    }
+
+    /// The `<Item = u32>` of a bound.
+    fn bound_items(&mut self, items: &mut Vec<(String, Type)>) -> PResult<()> {
+        self.bump(); // <
+        self.not_empty();
+
+        while !self.at_p(Punct::Gt) {
+            if self.kind() == K::Ident && self.peek_at(1).kind == K::P(Punct::Assign) {
+                let name = self.bump_text();
+                self.bump(); // =
+                items.push((name, self.ty()?));
+            } else if !self.eat_lifetime() {
+                let start = self.peek().span.start;
+                self.ty()?;
+                let range = self.span_from(start);
+                self.mistake(range, "a type in a bound has a name", "as in `Iterator<Item = u32>`", Vec::new());
+            }
+
+            if !self.eat_p(Punct::Comma) {
+                break;
+            }
         }
 
-        Ok(bound)
+        self.expect_p(Punct::Gt)?;
+        Ok(())
     }
 
     /// `type Item: Eq` in a trait, `type Item = u32` elsewhere.
@@ -731,7 +753,7 @@ impl Parser<'_> {
             Stmt::Fns { rec, fns }
         } else {
             let from = self.peek().span.start;
-            let mutable = self.eat_kw(Keyword::Mut);
+            let mutable = self.eat_mut();
             let errors = self.errors.len();
             let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
             self.types_behind(&pat, errors);
@@ -741,8 +763,12 @@ impl Parser<'_> {
                     self.error(pat.span, "`mut` goes before a single name");
                     return Err(());
                 };
-                *mutable = true;
+                let is_twice = std::mem::replace(mutable, true);
                 pat.span.start = from;
+
+                if is_twice {
+                    self.mistake(pat.span.clone(), MUT_TWICE, "leave one out", Vec::new());
+                }
             }
 
             let ty = self.annotation()?;
@@ -858,6 +884,7 @@ impl Parser<'_> {
         let nothing = Expr { kind: ExprKind::Todo, span: start..start };
         let mut def = FnDef { is_async, ..self.empty_function(name, bounds, nothing) };
         let is_main = def.name == "main";
+        let mut units = Vec::new();
 
         if is_main {
             def.docs.push(self.doc_text(start));
@@ -889,7 +916,10 @@ impl Parser<'_> {
                 K::P(Punct::LParen) if self.peek_at(1).kind == K::P(Punct::Tilde) => {
                     self.flat_node(NodeKind::Params, |p| p.labelled_param(&mut def))?
                 }
-                K::P(Punct::LParen) => self.flat_node(NodeKind::Params, |p| p.group_param(&mut def))?,
+                K::P(Punct::LParen) => match self.flat_node(NodeKind::Params, |p| p.pattern_group())? {
+                    Some((pat, ty)) => def.params.push(Param { pat, label: None, default: None, ty }),
+                    None => units.push(self.span_from(param)),
+                },
                 K::Ident | K::P(Punct::LBrace | Punct::LBracket) | K::Kw(Keyword::Mut) => {
                     let pat = self.node(NodeKind::Param, |p| p.pattern_atom())?;
                     def.params.push(Param { pat, label: None, default: None, ty: None });
@@ -917,6 +947,9 @@ impl Parser<'_> {
                 def.docs.push(docs);
             }
         }
+
+        def.unit_param = !units.is_empty();
+        self.one_unit(units);
 
         if def.ret.is_none() {
             def.ret = self.annotation()?;
@@ -1009,7 +1042,7 @@ impl Parser<'_> {
         let start = self.peek().span.start;
         let grouped = self.eat_p(Punct::LParen);
         self.bump(); // ~
-        let grouped = self.eat_p(Punct::LParen) || grouped;
+        let grouped = grouped || self.eat_p(Punct::LParen);
         let mut span = self.peek().span.clone();
         let label = self.ident()?;
         let (mut ty, mut default) = (None, None);
@@ -1026,14 +1059,13 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// `()`, `(mut order)`, `(a, b)`, `(price: Money)`.
-    pub(super) fn group_param(&mut self, def: &mut FnDef) -> PResult<()> {
-        match self.pattern_group()? {
-            Some((pat, ty)) => def.params.push(Param { pat, label: None, default: None, ty }),
-            None => def.unit_param = true,
+    /// A second `()` of a function.
+    pub(super) fn one_unit(&mut self, units: Vec<Span>) {
+        for unit in units.into_iter().skip(1) {
+            let start = self.src[..unit.start].trim_end().len();
+            let edits = vec![(start..unit.end, String::new())];
+            self.mistake(unit, "`()` stands here twice", "leave one out", edits);
         }
-
-        Ok(())
     }
 
     /// `(a: u32, b: u32)` can mean two parameters or a tuple. Each of the `types` starts

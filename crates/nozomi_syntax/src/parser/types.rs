@@ -59,10 +59,7 @@ impl Parser<'_> {
             K::P(Punct::Amp) => self.node(NodeKind::TypeRef, |p| {
                 p.bump();
 
-                if p.kind() == K::Lifetime {
-                    p.bump();
-                }
-
+                p.eat_lifetime();
                 let mutable = p.eat_kw(Keyword::Mut);
                 Ok(Type::Ref { mutable, inner: Box::new(p.ty_whole()?) })
             })?,
@@ -97,11 +94,20 @@ impl Parser<'_> {
             K::P(Punct::Star) => self.node(NodeKind::TypePtr, |p| {
                 p.bump();
                 let mutable = p.eat_kw(Keyword::Mut);
-                p.eat_kw(Keyword::Const);
+
+                if p.at_kw(Keyword::Const) {
+                    let range = p.bump().span.start..p.peek().span.start;
+
+                    if mutable {
+                        let edits = vec![(range.clone(), String::new())];
+                        p.mistake(range, "a pointer is a `*const` or a `*mut`", "leave one out", edits);
+                    }
+                }
+
                 Ok(Type::Ptr { mutable, inner: Box::new(p.ty_whole()?) })
             })?,
             K::Lifetime => {
-                self.bump();
+                self.eat_lifetime();
                 return self.ty_whole();
             }
             K::Ident if self.text() == "_" => {
@@ -186,15 +192,40 @@ impl Parser<'_> {
         Ok(Type::Path { segments, args })
     }
 
+    /// `'a` or `'a: 'b`, which Rust writes. `link` says that there are none.
+    pub(super) fn eat_lifetime(&mut self) -> bool {
+        if self.kind() != K::Lifetime {
+            return false;
+        }
+
+        self.bump();
+
+        while matches!(self.kind(), K::P(Punct::Colon | Punct::Plus)) && self.peek_at(1).kind == K::Lifetime {
+            self.bump();
+            self.bump();
+        }
+
+        true
+    }
+
+    /// The `<>` whose `<` was just read.
+    pub(super) fn not_empty(&mut self) {
+        if self.at_p(Punct::Gt) {
+            let range = self.toks[self.pos - 1].span.start..self.peek().span.end;
+            let edits = vec![(range.clone(), String::new())];
+            self.mistake(range, "there is nothing between `<` and `>`", "leave them out", edits);
+        }
+    }
+
     /// `<T, U>` after a type's or a function's name.
     pub(super) fn type_args(&mut self) -> PResult<Vec<Type>> {
         self.flat_node(NodeKind::Generics, |p| {
             p.bump(); // <
+            p.not_empty();
             let mut args = Vec::new();
 
             while !p.at_p(Punct::Gt) {
-                if p.kind() == K::Lifetime {
-                    p.bump();
+                if p.eat_lifetime() {
                 } else if p.kind() == K::Lit && p.text().chars().all(|c| c.is_ascii_digit()) {
                     // The `3` of a Rust crate's `Matrix<f64, 3>`.
                     args.push(Type::Path { segments: vec![p.bump_text()], args: vec![] });

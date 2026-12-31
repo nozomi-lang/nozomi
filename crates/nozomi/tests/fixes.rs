@@ -2065,6 +2065,23 @@ let main () =
     }
 }
 
+#[test]
+fn words_with_no_use_are_left_out() {
+    for (wrong, right) in [
+        ("let mut mut n = 1u32\n  n += 1\n  print n", "let mut n = 1u32\n  n += 1\n  print n"),
+        ("for mut mut n in [1u32]\n    n += 1\n    print n", "for mut n in [1u32]\n    n += 1\n    print n"),
+        (
+            "let At { mut x: n } = At { x: 1 }\n  n += 1\n  print n",
+            "let At { x: mut n } = At { x: 1 }\n  n += 1\n  print n",
+        ),
+        ("let f = fun () () -> 1u32\n  print (f ())", "let f = fun () -> 1u32\n  print (f ())"),
+        ("let n: u32<> = 1\n  print n", "let n: u32 = 1\n  print n"),
+    ] {
+        let program = |body: &str| format!("struct At\n  x: u32\n\nlet main () =\n  {body}\n");
+        assert_eq!(fixed("no-use", &program(wrong)), program(right), "{wrong}");
+    }
+}
+
 /// Each marks the name of the type, and not the whole line of a function.
 #[test]
 fn an_error_about_a_type_marks_its_name() {

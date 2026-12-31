@@ -61,6 +61,18 @@ impl Parser<'_> {
         Ok(e)
     }
 
+    /// `...` or `???`, for what isn't written yet.
+    fn three_of(&mut self, p: Punct, written: &str) {
+        let start = self.peek().span.start;
+        while self.eat_p(p) {}
+        let range = self.span_from(start);
+
+        if &self.src[range.clone()] != written {
+            let edits = vec![(range.clone(), written.to_string())];
+            self.mistake(range, "what isn't written yet is a `...`", &format!("write `{written}`"), edits);
+        }
+    }
+
     /// Exactly two dots: `...` is a body that isn't written yet.
     pub(super) fn at_two_dots(&self) -> bool {
         self.at_p(Punct::Dot)
@@ -1251,16 +1263,11 @@ impl Parser<'_> {
                 }
             }
             K::P(Punct::Dot) if self.peek_at(1).kind == K::P(Punct::Dot) => {
-                // `...` in a body.
-                self.node(NodeKind::Variant, |p| while p.eat_p(Punct::Dot) {});
+                self.node(NodeKind::Variant, |p| p.three_of(Punct::Dot, "..."));
                 ExprKind::Todo
             }
             K::P(Punct::Question) if self.peek_at(1).kind == K::P(Punct::Question) => {
-                // `???`, a typed hole.
-                while self.at_p(Punct::Question) {
-                    self.bump();
-                }
-
+                self.three_of(Punct::Question, "???");
                 ExprKind::Todo
             }
             K::P(Punct::Dot) if self.peek_at(1).kind == K::Lit => {
@@ -1510,15 +1517,16 @@ impl Parser<'_> {
     /// `fun x (y: u32) () -> body`
     pub(super) fn closure(&mut self) -> PResult<ExprKind> {
         self.bump(); // fun
-        let (mut params, mut types, mut unit) = (Vec::new(), Vec::new(), false);
+        let (mut params, mut types, mut units) = (Vec::new(), Vec::new(), Vec::new());
 
         while !self.at_p(Punct::Arrow) && !self.at_fat_arrow() {
             if self.is_cut_off() {
                 let body = Box::new(self.missing("expected `->`")?);
-                return Ok(ExprKind::Closure { params, types, unit, body });
+                return Ok(ExprKind::Closure { params, types, unit: !units.is_empty(), body });
             }
 
             let group = matches!(self.kind(), K::P(Punct::LParen | Punct::LBracket | Punct::LBrace));
+            let start = self.peek().span.start;
             let param = self.flat_node(if group { NodeKind::Params } else { NodeKind::Param }, |p| {
                 if p.at_p(Punct::LParen) {
                     return p.pattern_group();
@@ -1532,10 +1540,12 @@ impl Parser<'_> {
                     params.push(pat);
                     types.push(ty);
                 }
-                None => unit = true,
+                None => units.push(self.span_from(start)),
             }
         }
 
+        let unit = !units.is_empty();
+        self.one_unit(units);
         self.expect_p(Punct::Arrow)?;
         let is_condition = std::mem::replace(&mut self.in_condition, false);
         let body = self.expr_or_block();

@@ -1,5 +1,6 @@
 //! Statements, and how the parser goes on after a mistake.
 
+use super::patterns::MUT_TWICE;
 use super::tokens::K;
 use super::uses::IMPORT_HELP;
 use super::{is_upper, PResult, Parser};
@@ -1090,12 +1091,16 @@ impl Parser<'_> {
         }
 
         let first = self.peek().span.start;
-        let mutable = self.eat_kw(Keyword::Mut);
+        let mutable = self.eat_mut();
         let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
 
         if let (true, PatKind::Bind { mutable, .. }) = (mutable, &mut pat.kind) {
-            *mutable = true;
+            let is_twice = std::mem::replace(mutable, true);
             pat.span.start = first;
+
+            if is_twice {
+                self.mistake(pat.span.clone(), MUT_TWICE, "leave one out", Vec::new());
+            }
         }
 
         if self.at_line_end() {

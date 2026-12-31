@@ -7,8 +7,21 @@ use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
 const A_TYPE: &str = "a part of a pattern has no type";
+pub(super) const MUT_TWICE: &str = "`mut` stands here twice";
 
 impl Parser<'_> {
+    /// The `mut` before a name.
+    pub(super) fn eat_mut(&mut self) -> bool {
+        let is_mut = self.eat_kw(Keyword::Mut);
+
+        while is_mut && self.at_kw(Keyword::Mut) {
+            let range = self.bump().span.start..self.peek().span.start;
+            self.mistake(range.clone(), MUT_TWICE, "leave one out", vec![(range, String::new())]);
+        }
+
+        is_mut
+    }
+
     pub(super) fn pattern(&mut self) -> PResult<Pat> {
         let start = self.peek().span.start;
         let first = self.cons_pattern()?;
@@ -337,10 +350,15 @@ impl Parser<'_> {
                 rest = true;
             } else {
                 let start = self.peek().span.start;
-                let mutable = self.eat_kw(Keyword::Mut);
+                let mutable = self.eat_mut();
+                let at = self.peek().span.start;
                 let name = self.ident()?;
 
                 let pat = if self.eat_p(Punct::Colon) {
+                    if mutable {
+                        self.mut_before_field(start..at, &name);
+                    }
+
                     self.pattern()?
                 } else {
                     Pat { kind: PatKind::Bind { name: name.clone(), mutable }, span: self.span_from(start) }
@@ -356,6 +374,23 @@ impl Parser<'_> {
 
         self.expect_p(Punct::RBrace)?;
         Ok((fields, rest))
+    }
+
+    /// The `mut` in `{ mut x: y }`, whose new name comes next.
+    fn mut_before_field(&mut self, place: Span, field: &str) {
+        let next = self.peek().clone();
+        let is_name = next.kind == K::Ident && !is_upper(self.text());
+        let message = "`mut` goes before the new name, and not before the field";
+
+        let (help, edits) = match is_name {
+            true => (
+                format!("write `{field}: mut {}`", self.text()),
+                vec![(place.clone(), String::new()), (next.span.start..next.span.start, "mut ".to_string())],
+            ),
+            false => ("leave it out, and put it before a name".to_string(), vec![(place.clone(), String::new())]),
+        };
+
+        self.mistake(place, message, &help, edits);
     }
 
     pub(super) fn pattern_atom(&mut self) -> PResult<Pat> {
@@ -382,7 +417,7 @@ impl Parser<'_> {
             }
             K::Ident => PatKind::Bind { name: self.bump_text(), mutable: false },
             K::Kw(Keyword::Mut) => {
-                self.bump();
+                self.eat_mut();
                 PatKind::Bind { name: self.ident()?, mutable: true }
             }
             K::P(Punct::Amp) => {

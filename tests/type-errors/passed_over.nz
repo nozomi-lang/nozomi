@@ -1,0 +1,28 @@
+struct Pair<A, B
+  a: A
+  b: B
+
+struct Box<T.clone>
+  it: T
+
+let first<(T.clone)> (x: &T) : T = x.clone
+let show<T Display> (x: T) = "#{x}"
+let count<T: Iterator<u32>> (_: &T) = 1u32
+let sized<T: + Display> (x: T) = "#{x}"
+let empty<> () : Vector<> = []
+let twice () () = 2u32
+let cells (p: *mut const u8) = 1u32
+
+let main () =
+  let mut mut n = 1u32
+  let mut (mut m) = 2u32
+  for mut mut x in [1u32]
+    x += n + m
+    print x
+  let Pair { mut a: b, b: Some c } = Pair { a: 1u32, b: Some 2u32 } else return
+  print (b + c)
+  let next = fun () () -> ....
+  print (next ())
+  let later : u32 = ????
+
+let label (~(top: u32) = top

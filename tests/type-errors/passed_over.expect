@@ -1,0 +1,18 @@
+error[syntax]: expected `>`, found an indented block
+error[syntax]: expected `>`, found `.`
+error[syntax]: expected a name, found `(`
+error[syntax]: expected `>`, found `Display`
+error[syntax]: a type in a bound has a name
+error[syntax]: expected a name, found `+`
+error[syntax]: there is nothing between `<` and `>`
+error[syntax]: there is nothing between `<` and `>`
+error[syntax]: `()` stands here twice
+error[syntax]: a pointer is a `*const` or a `*mut`
+error[syntax]: `mut` stands here twice
+error[syntax]: `mut` stands here twice
+error[syntax]: `mut` stands here twice
+error[syntax]: `mut` goes before the new name, and not before the field
+error[syntax]: `()` stands here twice
+error[syntax]: what isn't written yet is a `...`
+error[syntax]: what isn't written yet is a `...`
+error[syntax]: expected a name, found `(`
