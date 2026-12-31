@@ -1,0 +1,3 @@
+3: error[missing-impl]: `Friend` can't derive `Eq`, which `Rust.shapes.Nick` lacks
+9: error[missing-impl]: `Rust.shapes.Nick` has no `==`
+10: error[missing-impl]: `Vector<Rust.shapes.Nick>` has no `==`

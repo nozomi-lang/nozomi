@@ -4511,7 +4511,7 @@ impl Importer {
         }
 
         let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
-        ty.lacks = ASKED_AS_GIVEN.to_vec();
+        ty.lacks = [ASKED_AS_GIVEN, &["Eq"]].concat();
         ty.waits = Some(false);
 
         for id in ids(data.get("impls")) {
@@ -4529,6 +4529,11 @@ impl Importer {
             let key = named.map(|n| answer(n));
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
             ty.lacks.retain(|tr| named.is_none_or(|n| n != tr));
+
+            // `Name: PartialEq<str>` doesn't compare two names.
+            if named.is_some_and(|n| n.starts_with("Partial")) && is_with_another(imp, tr) {
+                continue;
+            }
 
             if named.is_some_and(|n| is_waiting(n)) {
                 ty.waits = Some(true);
@@ -5763,6 +5768,13 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
+}
+
+/// Is it an `impl PartialEq<Other> for Type`?
+fn is_with_another(imp: &Json, tr: &Json) -> bool {
+    let of = |t: &Json| t.get("resolved_path").and_then(|p| p.get("id")).and_then(id);
+    let other = only_type_arg(tr.get("args"));
+    other.is_some_and(|t| t.get("generic").is_none() && of(t) != imp.get("for").and_then(of))
 }
 
 /// What makes this type a future, or something that becomes one.

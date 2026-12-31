@@ -561,9 +561,9 @@ impl Printer<'_> {
                         "Clone" => def.cloneable && !def.is_single,
                         "Copy" => def.copy,
                         "PartialEq" => derives("Eq"),
-                        "Eq" => derives("Eq") && !self.has_float(def),
+                        "Eq" => derives("Eq") && self.is_whole(def),
                         "PartialOrd" => derives("Ord"),
-                        "Ord" => derives("Ord") && !self.has_float(def),
+                        "Ord" => derives("Ord") && self.is_whole(def),
                         "Hash" => derives("Hash"),
                         _ => false,
                     };
@@ -1078,7 +1078,7 @@ fn inherent_name(of: &str, name: &str) -> String {
     format!("{}__method_{name}", crate::link::short_name(of))
 }
 
-fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {
+pub(super) fn fields(t: &TypeDef) -> impl Iterator<Item = &Field> {
     let (own, variants) = match &t.kind {
         TypeKind::Struct(fields) => (&fields[..], &[][..]),
         TypeKind::Enum(variants) => (&[][..], &variants[..]),

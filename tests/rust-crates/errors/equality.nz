@@ -1,0 +1,10 @@
+use Rust.shapes.Nick
+
+struct Friend deriving Eq
+  nick: Nick
+
+let main () =
+  // It is only equal to texts and numbers.
+  let tag = Nick.new "Tea" 7
+  print (tag == tag)
+  print ([tag.clone] == [])

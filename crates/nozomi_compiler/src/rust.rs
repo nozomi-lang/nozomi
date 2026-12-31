@@ -46,6 +46,7 @@ use convert::show_directly;
 pub(crate) use convert::taken;
 use early::Early;
 pub use for_c::{print_for_c, ForC, Hidden};
+use library::fields;
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
 use parts::has_parts;
@@ -1151,8 +1152,8 @@ impl<'a> Printer<'a> {
                 derives.push(rust);
 
                 if tr != "Hash" {
-                    // `Eq` and `Ord` themselves can't hold for floats.
-                    if !self.has_float(t) {
+                    // `Eq` and `Ord` themselves can't hold for all types.
+                    if self.is_whole(t) {
                         derives.push(if tr == "Eq" { "Eq" } else { "Ord" });
                     }
                 }
@@ -1438,20 +1439,28 @@ impl{args} Default for {name}{args} {{
             );
         }
     }
-    fn has_float(&self, t: &TypeDef) -> bool {
-        fn float(t: &Ty) -> bool {
-            match t {
-                Ty::Float(_) => true,
-                Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) => float(t),
-                Ty::Map(a, b) | Ty::Result(a, b) => float(a) || float(b),
-                Ty::Tuple(ts) => ts.iter().any(float),
-                _ => false,
-            }
+    /// Is `==` of this type a whole `Eq`? It isn't with a float in it, or with a type of a crate
+    /// that only has `PartialEq`.
+    fn is_whole(&self, t: &TypeDef) -> bool {
+        self.are_whole(t, &mut vec![&t.ty])
+    }
+    fn are_whole<'t>(&'t self, t: &'t TypeDef, seen: &mut Vec<&'t Ty>) -> bool {
+        fields(t).all(|f| self.has_whole_eq(&f.ty, seen))
+    }
+    fn has_whole_eq<'t>(&'t self, t: &'t Ty, seen: &mut Vec<&'t Ty>) -> bool {
+        match t {
+            Ty::Float(_) => return false,
+            Ty::Named(n, _) if self.crates.types.get(n).is_some_and(|of| of.lacks.contains(&"Eq")) => return false,
+            _ => {}
         }
 
-        match &t.kind {
-            TypeKind::Struct(fs) => fs.iter().any(|f| float(&f.ty)),
-            TypeKind::Enum(vs) => vs.iter().any(|v| v.fields.iter().any(|f| float(&f.ty))),
+        match self.types.get(t) {
+            _ if seen.contains(&t) => true,
+            Some(def) => {
+                seen.push(t);
+                def.eq.is_some() || self.are_whole(def, seen)
+            }
+            None => t.inside().all(|t| self.has_whole_eq(t, seen)),
         }
     }
     fn show_fields(&mut self, fields: &[Field], mut place: impl FnMut(&Field) -> String) {

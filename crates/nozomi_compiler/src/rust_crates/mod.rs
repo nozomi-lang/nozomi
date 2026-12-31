@@ -540,7 +540,7 @@ pub struct RustType {
     pub waits: Option<bool>,
     pub display: bool,
     pub debug: bool,
-    /// Which of `Clone`, `Copy` and `Debug` it surely doesn't have.
+    /// Which of `Clone`, `Copy`, `Debug` and `Eq` it surely doesn't have.
     pub lacks: Vec<&'static str>,
     /// Its fields, or those of each variant, by `field` or `Variant.0`.
     pub fields: HashMap<String, RustTy>,

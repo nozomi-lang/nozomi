@@ -1,0 +1,30 @@
+use Rust.shapes.Shape
+
+/// What crates give has a `==`, but not always an `Eq` in Rust.
+struct Drawing deriving Eq, Clone
+  name: String
+  shapes: Vector<Shape>
+
+struct Book deriving Eq
+  first: Drawing
+  others: Map<String, Drawing>
+
+enum Page deriving Eq
+  | Empty
+  | Drawn Drawing
+  | Next Option<Page>
+
+struct Pair<T> deriving Eq
+  a: T
+  b: T
+
+let main () =
+  let shapes = [Shape.Circle 1.0]
+  let a = Drawing { name: "a", shapes }
+  let b = Drawing { name: "a", shapes: [] }
+  print "#{a == a.clone} #{a == b}"
+  let pair = Pair { a: a.clone, b }
+  print (pair == pair)
+  let book = Book { first: a.clone, others: Map.new }
+  print (book == book)
+  print (Page.Drawn a == Page.Empty)

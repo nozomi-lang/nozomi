@@ -112,7 +112,7 @@ impl Printer<'_> {
     /// `impl PartialOrd` and `Ord` for a type that has these fields in the
     /// other order, which is the one that Rust would derive them from.
     pub(super) fn orders(&mut self, t: &TypeDef, name: &str, args: &str) {
-        let (own, is_whole) = (&self.names[&t.ty], !self.has_float(t));
+        let (own, is_whole) = (&self.names[&t.ty], self.is_whole(t));
 
         let body = match &t.kind {
             TypeKind::Struct(fields) => {
