@@ -257,7 +257,20 @@ impl<'a> Checker<'a> {
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let is_dyn = |t: &Ty| matches!(t, Ty::Con(n, _) if is_dyn(n) || trait_of_dyn(n).is_some());
             let has_dyn = |t: &Ty| matches!(t, Ty::Con(n, args) if n == "Vector" && is_dyn(&self.resolve(&args[0])));
+            let is_number = |t: &Ty| self.is_number(t);
+            let has_text = |t: &Ty| is_number(t) || matches!(t, Ty::Con(n, _) if n == "bool" || n == "char");
+            let (wants_text, wants_number) = (es == "String" && has_text(&f), fs == "String" && is_number(&e));
+            let as_number = (is_number(&e) && is_number(&f)).then(|| self.as_number(&es, &fs, span)).flatten();
             let needs_dyn = (is_dyn(&e) && !is_dyn(&f), has_dyn(&e) && !has_dyn(&f));
+
+            // What a number is follows from the mistake, or nothing says it. It gets no error of its
+            // own.
+            match &e {
+                Ty::Con(_, args) if wrapper.is_some() => drop(self.unify(&args[0], &f, span)),
+                _ if fs == "{integer}" => self.give_up(&f),
+                _ => {}
+            }
+
             let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
             err.label = Some(format!("this is a `{fs}`"));
 
@@ -271,6 +284,7 @@ impl<'a> Checker<'a> {
                 err.help = Some("make each item one with `dyn &…`, as in `[dyn &a, dyn &b]`".into());
             } else if inside_e.is_some_and(|t| t == f || fs.starts_with('{')) {
                 err.help = Some(format!("make one with `{es}.from`"));
+                err.fix = Fix::inside(span, &format!("{es}.from"));
             } else if inside_f.is_some_and(|t| t == e) {
                 err.help = Some(format!("the `{es}` in it is `.value`"));
             } else if is_behind {
@@ -287,8 +301,17 @@ impl<'a> Checker<'a> {
                 err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
+                err.fix = Fix::inside(span, wrapper);
             } else if as_error.is_some() {
                 err.help = as_error;
+            } else if let Some((help, fix)) = as_number {
+                (err.help, err.fix) = (Some(help), fix);
+            } else if wants_text {
+                err.help = Some("`\"#{x}\"` makes a text of it".into());
+                err.fix = Fix::as_text(span);
+            } else if wants_number {
+                err.help = Some("`.parse` reads a number from a text, and gives a Result".into());
+                err.fix = Fix::without_quotes(span);
             } else if (es.as_str(), fs.as_str()) == ("u8", "char") {
                 let help = "`char.from b` makes a character of a byte `b`, and `u8.try_from c` a byte of a \
                             character `c`, as a Result";
@@ -420,6 +443,41 @@ impl<'a> Checker<'a> {
                 _ => return None,
             }
         }
+    }
+
+    /// What makes one type of number of another.
+    fn as_number(&self, to: &str, from: &str, span: &Span) -> Option<(String, Option<Fix>)> {
+        let is_int = |t: &str| INTS.contains(&t);
+        let converted = || {
+            let word = format!("{to}.from");
+            Some((format!("write `{word} x`"), Fix::inside(span, &word)))
+        };
+
+        match from {
+            "{integer}" if FLOATS.contains(&to) || to == "{float}" => {
+                Some(("a float has a point, as in `2.0`".into(), Fix::with_point(span)))
+            }
+            _ if is_int(from) && is_int(to) && !always_fits(from, to) => {
+                let what = format!("`{to}.try_from x` gives a Result, as not every `{from}` fits");
+                Some((format!("{what}, and `{to}.truncate_from x` keeps what fits"), None))
+            }
+            _ if is_int(from) && (is_int(to) || FLOATS.contains(&to)) => converted(),
+            "f32" if to == "f64" => converted(),
+            "f64" if to == "f32" => Some(("`f32.from x` rounds it".into(), Fix::inside(span, "f32.from"))),
+            "f32" | "f64" | "{float}" if is_int(to) => {
+                Some((format!("`{to}.truncate_from x` drops what is after the point"), None))
+            }
+            _ => None,
+        }
+    }
+
+    fn is_number(&self, t: &Ty) -> bool {
+        self.is_float(t)
+            || match self.resolve(t) {
+                Ty::Var(v) => self.vars[v as usize].kind != Kind::Any,
+                Ty::Con(n, _) => INTS.contains(&n.as_str()),
+                _ => false,
+            }
     }
 
     pub(super) fn is_float(&self, t: &Ty) -> bool {

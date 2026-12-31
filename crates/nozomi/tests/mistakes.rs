@@ -310,3 +310,114 @@ let main () =
         ],
     );
 }
+
+#[test]
+fn a_number_where_a_text_belongs_and_the_other_way() {
+    let program = "\
+let greet (name: String) (times: u32) = \"#{name} #{times}\"
+
+let main () =
+  let words = [\"a\", \"5\"]
+  let count = 2u32
+  print (greet \"3\" 4)
+  print (greet \"#{count + 1}\" (4 * count))
+  print (words.contains \"true\")
+  let half: f64 = 0.5
+  if count == 7 then print \"#{half} #{words[0]}\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("\"3\" 4", "3 4"),
+            ("\"3\" 4", "\"3\" \"4\""),
+            ("\"a\", \"5\"", "\"a\", 5"),
+            ("contains \"true\"", "contains true"),
+            ("= 0.5", "= \"0.5\""),
+            ("== 7", "== \"7\""),
+        ],
+    );
+    let shown = |right: &str, wrong: &str| repaired(&program.replacen(right, wrong, 1));
+    assert!(shown("\"#{count + 1}\"", "(count + 1)").contains("greet (\"#{count + 1}\")"));
+    assert!(shown("\"3\" 4", "count 4").contains("greet \"#{count}\" 4"));
+    let sides = program.replacen("\"3\" 4", "(if count > 1 then 1 else \"b\") 4", 1);
+    assert!(errors_of(&sides).unwrap().0[0].fix.is_none());
+}
+
+#[test]
+fn a_value_that_belongs_in_another() {
+    let program = "\
+type Id = distinct u32
+
+let half (n: i64) : i64? = if n % 2 == 0 then Some (n / 2) else None
+
+let checked (n: i64) : Result<i64, String> =
+  if n < 0 then fail \"negative\"
+  Ok (n + 1)
+
+let named (n: i64) : String? =
+  match n with
+    | 1 -> Some \"one\"
+    | 2 -> Some \"two\"
+    | _ -> None
+
+let shown (id: Id) (n: i64?) = \"#{id.value} #{n:?}\"
+
+let main () =
+  let first = 3
+  let title: String? = Some \"a b\"
+  print (shown (Id.from 3) (Some first))
+  print \"#{half 4:?} #{checked 2:?} #{title:?} #{named 1:?}\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("Some (n / 2)", "n / 2"),
+            ("Ok (n + 1)", "n + 1"),
+            ("(Id.from 3)", "3"),
+            ("(Some first)", "first"),
+            ("Some \"a b\"", "\"a b\""),
+            ("Some \"one\"", "\"one\""),
+            ("Some \"two\"", "\"two\""),
+        ],
+    );
+}
+
+#[test]
+fn a_number_of_another_type() {
+    let program = "\
+let half (x: f64) = x / 2.0
+
+let twice (n: i64) = n * 2
+
+let main () =
+  let n = 3i32
+  let small = 4u8
+  let price: f64 = 10.0
+  print (half 3.0)
+  print (half (f64.from n))
+  print (twice (i64.from (n + 1)))
+  print (price * f64.from n)
+  print (f64.from n / price)
+  print (price / 4.0)
+  print (n + (i32.from small))
+  print ((i32.from small) - n)
+";
+    assert_taken_out(
+        program,
+        &[
+            ("x / 2.0", "x / 2"),
+            ("= 10.0", "= 10"),
+            ("half 3.0", "half 3"),
+            ("(f64.from n)", "n"),
+            ("(i64.from (n + 1))", "(n + 1)"),
+            ("price / 4.0", "price / 4"),
+            ("(i32.from small))", "small)"),
+        ],
+    );
+    let shown = |right: &str, wrong: &str| repaired(&program.replacen(right, wrong, 1));
+    assert_eq!(
+        shown("(i32.from small) - n", "small - n"),
+        program.replace("(i32.from small) - n", "i32.from small - n")
+    );
+    assert_eq!(shown("price * f64.from n", "price * n"), program.replace("* f64.from n", "* (f64.from n)"));
+}

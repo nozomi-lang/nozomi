@@ -1071,7 +1071,7 @@ impl System for Clock
   let finish self = \"done\"
 
 let main () =
-  print (Clock { time: 1 }).time
+  print (Clock { time: 1.0 }).time
 ";
     let path = folder.join("main.nz");
     std::fs::write(&path, source).unwrap();

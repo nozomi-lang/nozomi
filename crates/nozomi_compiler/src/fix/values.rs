@@ -1,0 +1,114 @@
+//! What makes the value that was wanted of the one that is there. The checker knows the types, and
+//! only the text says how it is written.
+
+use super::{has_parentheses, is_argument, Applies, Fix, Places};
+use crate::check::{CheckError, FLOATS, INTS};
+use nozomi_syntax::ast::Span;
+use nozomi_syntax::lexer::lex;
+
+/// Before the word that goes in front: `Some x`.
+const INSIDE: &str = "(+)";
+/// `"#{x}"`
+const AS_TEXT: &str = "(\")";
+/// `2.0` for `2`
+const WITH_POINT: &str = "(.0)";
+/// `5` for `"5"`
+const WITHOUT_QUOTES: &str = "(1)";
+
+impl Fix {
+    pub fn inside(value: &Span, word: &str) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), format!("{INSIDE}{word}"))
+    }
+    pub fn as_text(value: &Span) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), AS_TEXT)
+    }
+    /// Only if it is a number as it is written.
+    pub fn with_point(value: &Span) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), WITH_POINT)
+    }
+    /// Only if a number is all that the text holds.
+    pub fn without_quotes(value: &Span) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), WITHOUT_QUOTES)
+    }
+}
+
+pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) {
+    for error in errors {
+        let Some([edit]) = error.fix.as_mut().map(|f| &mut f.edits[..]) else { continue };
+
+        if ![INSIDE, AS_TEXT, WITH_POINT, WITHOUT_QUOTES].iter().any(|mark| edit.new.starts_with(mark)) {
+            continue;
+        }
+
+        if has_parentheses(&text[edit.span.clone()]) {
+            edit.span = edit.span.start + 1..edit.span.end - 1;
+        }
+
+        let value = &text[edit.span.clone()];
+
+        let new = if let Some(word) = edit.new.strip_prefix(INSIDE) {
+            Some(inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
+        } else if edit.new == AS_TEXT {
+            // The sides of an `if` can be a number and a text.
+            (!value.starts_with("if ")).then(|| as_text(value))
+        } else if edit.new == WITH_POINT {
+            is_number(value.strip_prefix('-').unwrap_or(value)).then(|| format!("{value}.0"))
+        } else {
+            let number = number_in(value);
+            let is_written = value.starts_with('"');
+            error.help = match number {
+                Some(_) => Some("leave out the quotes".into()),
+                None => error.help.take().filter(|_| !is_written),
+            };
+            number.map(String::from)
+        };
+
+        // The place of a `match` is only its first line.
+        match new.filter(|_| !value.contains('\n') && !value.starts_with("match ")) {
+            Some(new) => edit.new = new,
+            None => error.fix = None,
+        }
+    }
+}
+
+fn inside(word: &str, value: &str, is_argument_itself: bool) -> String {
+    let is_one = is_argument(value) || lex(value).tokens.len() == 1;
+    let written = if is_one { format!("{word} {value}") } else { format!("{word} ({value})") };
+    if is_argument_itself {
+        format!("({written})")
+    } else {
+        written
+    }
+}
+
+fn as_text(value: &str) -> String {
+    match without_type(value) {
+        Some(literal) => format!("\"{literal}\""),
+        None => format!("\"#{{{value}}}\""),
+    }
+}
+
+/// `5` of `5u8`, and `true`.
+fn without_type(value: &str) -> Option<&str> {
+    if matches!(value, "true" | "false") {
+        return Some(value);
+    }
+
+    let digits = value.strip_prefix('-').unwrap_or(value);
+    let has_type = |t: &&&str| digits.strip_suffix(**t).is_some_and(is_number);
+    let types = INTS.iter().chain(FLOATS);
+    let without = types.filter(has_type).map(|t| &value[..value.len() - t.len()]).next().unwrap_or(value);
+    is_number(without.strip_prefix('-').unwrap_or(without)).then_some(without)
+}
+
+/// The number in `"5"`.
+fn number_in(value: &str) -> Option<&str> {
+    let inside = value.strip_prefix('"')?.strip_suffix('"')?;
+    is_number(inside).then_some(inside)
+}
+
+fn is_number(text: &str) -> bool {
+    let is_digit = |c: char| c.is_ascii_digit();
+    let mut parts = text.split('.');
+    parts.clone().count() <= 2 && parts.all(|part| part.starts_with(is_digit) && part.chars().all(is_digit))
+}

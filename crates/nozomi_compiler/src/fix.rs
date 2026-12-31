@@ -2,6 +2,7 @@
 
 mod changeable;
 pub(crate) mod tried;
+mod values;
 
 pub use changeable::{Changed, GivenTo, Held};
 
@@ -157,6 +158,8 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         let is_long = |e: &Edit| e.new == "\n" && text[e.span.clone()].contains('\n');
         error.fix.take_if(|f| f.edits.iter().any(is_long));
     }
+
+    values::write(errors, text, &mut places);
 
     for error in errors.iter_mut() {
         let is_name = |e: &&mut Edit| [FIRST_NAME, LAST_NAME, FIELD, VALUE].iter().any(|mark| e.new.starts_with(mark));

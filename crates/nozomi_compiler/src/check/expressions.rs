@@ -439,7 +439,7 @@ impl<'a> Checker<'a> {
             ExprKind::Function(arms) => {
                 let p = self.fresh(Kind::Any, span);
                 let r = self.fresh(Kind::Any, span);
-                self.arms(arms, &p, &r, span, "`function`");
+                let r = self.arms(arms, &p, r, span, "`function`");
                 fn_ty(vec![p], r)
             }
             ExprKind::If { cond, then, else_ } => {
@@ -492,8 +492,7 @@ impl<'a> Checker<'a> {
                 let r = self.fresh(Kind::Any, span);
                 let head = scrutinee.span.start..scrutinee.span.end;
                 let span = e.span.start..head.end;
-                self.arms(arms, &st, &r, &span, if is_event_result(scrutinee) { "`select`" } else { "`match`" });
-                r
+                self.arms(arms, &st, r, &span, if is_event_result(scrutinee) { "`select`" } else { "`match`" })
             }
             ExprKind::Block(stmts) => {
                 self.scopes.push(HashMap::new());
@@ -689,9 +688,10 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn arms(&mut self, arms: &'a [Arm], st: &Ty, r: &Ty, span: &Span, what: &str) {
+    pub(super) fn arms(&mut self, arms: &'a [Arm], st: &Ty, mut r: Ty, span: &Span, what: &str) -> Ty {
         let mut rec = Vec::new();
         let mut ignorable = Vec::new();
+        let mut given = Vec::new();
 
         for arm in arms {
             self.scopes.push(HashMap::new());
@@ -708,8 +708,15 @@ impl<'a> Checker<'a> {
 
             if self.is_ignorable(&arm.body) {
                 ignorable.push((&arm.body, bt));
+            } else if self.lacks_wrapper(&r, &bt) {
+                for (body, was) in std::mem::take(&mut given) {
+                    self.expect(&bt, &was, &last_expr_span(body));
+                }
+
+                r = bt;
             } else {
-                self.expect(r, &bt, &last_expr_span(&arm.body));
+                self.expect(&r, &bt, &last_expr_span(&arm.body));
+                given.push((&arm.body, bt));
             }
 
             self.scopes.pop();
@@ -717,14 +724,43 @@ impl<'a> Checker<'a> {
         }
 
         for (body, t) in ignorable {
-            if self.resolve(r) == unit() {
+            if self.resolve(&r) == unit() {
                 self.ignore(body, t);
             } else {
-                self.expect(r, &t, &last_expr_span(body));
+                self.expect(&r, &t, &last_expr_span(body));
             }
         }
 
         self.matches.push(MatchRecord { span: span.clone(), ty: st.clone(), arms: rec, what: what.to_string() });
+        r
+    }
+
+    /// `if n > 0 then n else None`: the side that comes first is the wrong one.
+    fn lacks_wrapper(&self, first: &Ty, second: &Ty) -> bool {
+        self.wrapper(second, first).is_some() && !self.could_be(first, second)
+    }
+
+    /// `count * 1.5`, or `small + large`: the left side is the one to convert.
+    fn convert_a_side(&mut self, left: &str, right: &str, at: &Span) {
+        let is_int = |t: &str| INTS.contains(&t);
+        let is_float = |t: &str| FLOATS.contains(&t);
+        let word = format!("{right}.from");
+
+        if is_int(left) && is_float(right) {
+            let help = format!("integers and floats aren't mixed: convert one with `{word} x`");
+            self.last_help(&help, Fix::inside(at, &word));
+        } else if is_int(left) && is_int(right) && !always_fits(right, left) && always_fits(left, right) {
+            self.last_help(
+                &format!("both sides have one type: write `{word}` before the left one"),
+                Fix::inside(at, &word),
+            );
+        }
+    }
+
+    fn last_help(&mut self, help: &str, fix: Option<Fix>) {
+        if let Some(e) = self.errors.last_mut() {
+            (e.help, e.fix) = (Some(help.into()), fix);
+        }
     }
 
     /// What an `if` with an `else` gives. If nothing uses it and one side gives nothing, the
@@ -735,6 +771,11 @@ impl<'a> Checker<'a> {
                 self.ignore(side, t.clone());
                 return unit();
             }
+        }
+
+        if self.lacks_wrapper(&then.1, &else_.1) {
+            self.expect(&else_.1, &then.1, &last_expr_span(then.0));
+            return else_.1;
         }
 
         self.expect(&then.1, &else_.1, &last_expr_span(else_.0));
@@ -1270,25 +1311,15 @@ impl<'a> Checker<'a> {
                 self.expect(&lt, &rt, &b.span);
                 if self.errors.len() > errors {
                     let (l, r) = (self.resolve(&lt), self.resolve(&rt));
+
                     if let (Ty::Con(ln, _), Ty::Con(rn, _)) = (&l, &r) {
-                        let (li, lf) = (INTS.contains(&ln.as_str()), FLOATS.contains(&ln.as_str()));
-                        let (ri, rf) = (INTS.contains(&rn.as_str()), FLOATS.contains(&rn.as_str()));
-                        if (li && rf) || (lf && ri) {
-                            let target = if lf { ln } else { rn };
-                            if let Some(e) = self.errors.last_mut().filter(|e| e.help.is_none()) {
-                                e.help = Some(format!(
-                                    "integers and floats aren't mixed: convert one with `{target}.from x`"
-                                ));
-                            }
-                        }
+                        self.convert_a_side(ln, rn, &a.span);
                     } else if self.mixes_numbers(&l, &r) {
-                        if let Some(e) = self.errors.last_mut().filter(|e| e.help.is_none()) {
-                            let help =
-                                "integers and floats aren't mixed: write `3.0`, or convert one with `f64.from x`";
-                            e.help = Some(help.into());
-                        }
+                        let help = "integers and floats aren't mixed: write `3.0`, or convert one with `f64.from x`";
+                        self.last_help(help, None);
                     }
                 }
+
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
                 self.int_ops.push((span.clone(), lt.clone()));
 
