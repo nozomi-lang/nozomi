@@ -1,0 +1,3 @@
+error[missing-impl]: `f64?` has no `==`
+error[missing-impl]: `Vector<number with a point>` has no `==`
+error[missing-impl]: `(number with a point, u32)` has no `==`

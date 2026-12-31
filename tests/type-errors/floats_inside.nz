@@ -1,0 +1,5 @@
+let main () =
+  let size : f64? = Some 0.5
+  let sizes = [1.5, 2.5]
+  let pair = (1.5, 2u32)
+  print "#{size == Some 0.5} #{sizes == [1.5]} #{pair == (1.5, 2u32)}"

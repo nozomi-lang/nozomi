@@ -1076,6 +1076,14 @@ impl<'a> Checker<'a> {
             "Eq" if is_float => {
                 ("floats have no `==`".to_string(), Some("use `.ieee_eq` or compare with a tolerance".to_string()))
             }
+            "Eq" if self.has_float(&rt) => (
+                format!("`{t}` has no `==`"),
+                Some(
+                    "floats have none, so nothing that holds one has it: take the numbers out, and use `.ieee_eq` or \
+                     compare with a tolerance"
+                        .to_string(),
+                ),
+            ),
             "Eq" => (format!("`{t}` has no `==`"), None),
             "Compare" => (format!("`{t}` can't be compared with `<`"), None),
             "Ord" if is_float => (format!("`{t}` has no total order"), Some(FLOAT_ORDER.to_string())),
@@ -1104,6 +1112,8 @@ impl<'a> Checker<'a> {
             (Some((_, n)), _) if self.is_own_trait(tr) || tr == "Clone" && self.has_destructor(n) => {
                 Some(format!("add `impl {tr} for {n}`"))
             }
+            // These are the language's own.
+            (Some((_, n)), _) if n == "Option" || n == "Result" => None,
             (Some((kind, n)), _) => Some(format!("derive it: `{kind} {n} deriving {tr}`")),
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
             _ => None,
@@ -1111,6 +1121,20 @@ impl<'a> Checker<'a> {
         let help = self.uncalled(&rt).or(help);
         let e = self.error("missing-impl", span, message);
         e.help = help;
+    }
+
+    /// An `f64?`, a tuple with an `f32` or a list of them, but no type of the program.
+    fn has_float(&self, t: &Ty) -> bool {
+        match self.resolve(t) {
+            Ty::Con(n, args) => {
+                FLOATS.contains(&n.as_str())
+                    || matches!(n.as_str(), "Option" | "Result" | "Vector" | "Map")
+                        && args.iter().any(|t| self.has_float(t))
+            }
+            Ty::Tuple(all) => all.iter().any(|t| self.has_float(t)),
+            Ty::Var(v) => self.vars[v as usize].kind == Kind::Float,
+            _ => false,
+        }
     }
 
     /// Not for a type parameter: only its calls say what it is.

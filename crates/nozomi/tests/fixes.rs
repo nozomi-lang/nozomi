@@ -381,6 +381,13 @@ fn a_whole_path_needs_a_use() {
 }
 
 #[test]
+fn a_float_inside_another_value_has_no_equality_either() {
+    let help = "floats have none, so nothing that holds one has it: take the numbers out, and use `.ieee_eq` or \
+                compare with a tolerance";
+    assert_eq!(hints_for("type-errors/floats_inside.nz"), [help; 3]);
+}
+
+#[test]
 fn not_of_python_gives_a_hint() {
     let hint = "write `!` before the value, as in `!ready` or `!(a && b)`";
     assert_eq!(hints_for("type-errors/not_of_python.nz"), [hint, hint]);
