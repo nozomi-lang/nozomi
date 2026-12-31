@@ -2325,6 +2325,9 @@ fn what_is_taken_out_leaves_its_comments_and_a_space() {
         "for x in &mut /* a */ xs\n  x += 1\n",
         "use Crate.Shop.{/* a */ open}\n",
         "let f (x: &mut u32) =\n  * /* a */ x += 1\n",
+        "for x in xs.iter(/* a */)\n  print x\n",
+        "for x in xs.into_iter(/* a */)\n  print x\n",
+        "let n = xs.iter(/* a */).count\n",
     ];
     becomes(&kept.map(|source| (source, source)));
     becomes(&[("let f () =\n  await(x)\n  fail(why)\n", "let f () =\n  await x\n  fail why\n")]);

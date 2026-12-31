@@ -551,7 +551,7 @@ pub(super) fn iter_removal(source: &str) -> String {
         });
         let only_parens = arg_children.iter().all(|&c| {
             let child = tree.node(c);
-            matches!(child.kind, NodeKind::Trivia(_))
+            matches!(child.kind, NodeKind::Trivia(_)) && text(&child.range).trim().is_empty()
                 || (child.kind == NodeKind::Token && (text(&child.range) == "(" || text(&child.range) == ")"))
         });
 
@@ -670,7 +670,7 @@ pub(super) fn member_call_removal(source: &str, method: &str, insert: &str) -> S
         });
         let only_parens = arg_children.iter().all(|&c| {
             let child = tree.node(c);
-            matches!(child.kind, NodeKind::Trivia(_))
+            matches!(child.kind, NodeKind::Trivia(_)) && text(&child.range).trim().is_empty()
                 || (child.kind == NodeKind::Token && (text(&child.range) == "(" || text(&child.range) == ")"))
         });
 
