@@ -4552,6 +4552,7 @@ impl Importer {
         let mut is_order = false;
         let mut about_trait = TraitMethod::default();
         let mut is_of_std = false;
+        let mut is_named = false;
 
         if let Some(id) = trait_id {
             let declared = p.docs.declared(id).ok_or("a trait is unknown")?;
@@ -4582,6 +4583,7 @@ impl Importer {
             let args = self.args(tr, &scope)?;
             let used = self.used_trait(&declared.path).map(String::from);
 
+            is_named = used.is_some();
             about_trait.name = used.clone().unwrap_or_else(|| public.clone());
             about_trait.is_known = std && KNOWN_TRAITS.contains(&short);
 
@@ -4669,14 +4671,21 @@ impl Importer {
                 (same || e.of_trait.is_none()) && e.of.covers(&of) && (!same || of.covers(&e.of))
             });
 
-            if is_covered && !again {
+            // `FileExt.lock file` calls the one of the trait, also if a `File` has a `lock` itself.
+            let is_behind = is_covered && !again && trait_id.is_some() && is_named;
+
+            if is_covered && !again && !is_behind {
                 continue;
             }
 
             // Rust has it without a `use` only if the type's own `impl` writes it.
             let is_provided = is_of_std && !is_order && !own.iter().any(|o| name(o) == n);
             let version = earlier.iter().filter(|e| is_by_use(&e.key) == is_provided).count();
-            let key = if is_provided { by_use(&n, version) } else { numbered(&n, version) };
+            let key = match is_provided {
+                _ if is_behind => behind_own(&n, earlier.len()),
+                true => by_use(&n, version),
+                false => numbered(&n, version),
+            };
             let first = format!("{}.{n}", p.name);
             let path = Path::Method(of.clone(), from_trait.clone(), n.clone());
 
@@ -4687,6 +4696,7 @@ impl Importer {
 
             let (mut def, mut f) = match made {
                 Ok(x) => x,
+                Err(_) if is_behind => continue,
                 Err(why) => {
                     if trait_id.is_some() {
                         let known = &mut self.crates.trait_methods;
@@ -4717,7 +4727,7 @@ impl Importer {
                 continue;
             }
 
-            if is_covered {
+            if is_covered && !is_behind {
                 continue;
             }
 

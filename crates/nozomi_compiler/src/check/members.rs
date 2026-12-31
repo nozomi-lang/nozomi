@@ -138,7 +138,10 @@ impl<'a> Checker<'a> {
 
         if let Some((plain, tr)) = self.method_of_crate(&rt, name) {
             let before = self.meant_trait.replace(tr.into());
-            let found = self.member(&rt, plain, span);
+            let is_of_language = matches!(&rt, Ty::Con(tn, _) if !tn.starts_with("Rust."));
+            // A text has a `parse` itself, and `ValueExt.parse text` calls the other one.
+            let of_trait = if is_of_language { self.trait_member(&rt, plain, span) } else { None };
+            let found = of_trait.unwrap_or_else(|| self.member(&rt, plain, span));
             self.meant_trait = before;
             return found;
         }

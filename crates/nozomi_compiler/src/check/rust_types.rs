@@ -785,7 +785,8 @@ impl<'a> Checker<'a> {
         let all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
         let is_here = |id: &NodeId| self.trait_with(tn, *id).is_some_and(|tr| is_named_here(tr, span));
         let all = all.filter(|(_, id)| self.is_of_meant_trait(self.trait_with(tn, *id)));
-        all.filter(|(m, id)| !is_by_use(m) || is_here(id)).map(|m| m.1).collect()
+        let is_asked = |m: &str| self.meant_trait.is_some() || !is_behind_own(m);
+        all.filter(|(m, id)| is_asked(m) && (!is_by_use(m) || is_here(id))).map(|m| m.1).collect()
     }
 
     /// In a `Heat.level x`, only those of `Heat` count.

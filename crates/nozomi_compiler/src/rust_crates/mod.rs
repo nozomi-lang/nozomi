@@ -826,6 +826,14 @@ pub fn numbered(name: &str, version: usize) -> String {
 pub fn by_use(name: &str, version: usize) -> String {
     format!("{name}#use{version}")
 }
+/// The name of a method of a trait where the type has one of its own, so that only `FileExt.lock x`
+/// calls it.
+pub fn behind_own(name: &str, version: usize) -> String {
+    format!("{name}#behind{version}")
+}
+pub fn is_behind_own(name: &str) -> bool {
+    name.contains("#behind")
+}
 pub fn is_by_use(name: &str) -> bool {
     name.contains("#use")
 }

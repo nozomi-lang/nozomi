@@ -91,14 +91,14 @@ too: `(StatusCode.NOT_FOUND, "no tea").into_response` with the `IntoResponse` of
 
 As in Rust, these methods are only there in a file with the `use`. A method that Nozomi's type has
 itself comes first: with `use Rust.itertools.Itertools`, `names.sorted` is still the one of the
-Vector.
+Vector. The name of the trait calls the other one, as in Rust: `FileExt.lock &file` where a `File` has
+a `lock` too.
 
 Two traits can give a Rust type a method of the same name. The file of the call says which one it
 means: where `Heat` and `Water` both have a `level`, a file with a `use` of `Water` gets the one of
 `Water`, whatever other files name. A file that names both traits, or neither, gets an error with
-their names. There is no other way to say it yet: leave one of them out of the `use` lines, and call
-the other in another file. A method that only the trait writes, such as the `read_exact` of
-`Rust.std.io.Read`, is there in the files that name the trait.
+their names. There, `Heat.level kettle` says which one. A method that only the trait writes, such as
+the `read_exact` of `Rust.std.io.Read`, is there in the files that name the trait.
 
 A Rust type can have a field and a method of one name. As in Rust, `style.fg` is the
 field, and `style.fg Color.Green` calls the method.

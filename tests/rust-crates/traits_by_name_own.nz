@@ -1,0 +1,23 @@
+use Rust.shapes.behind.{Read, Told}
+use Rust.shapes.same_names.{Heat, Pot, Water}
+use Rust.std.collections.VecDeque
+
+/// A type can have a method itself that a trait has too. `pot.level` is its own one, and
+/// `Heat.level pot` the one of the trait.
+let main () =
+  let pot = Pot
+  print "#{pot.level} #{Heat.level pot} #{Water.level &pot} #{pot |> Heat.level}"
+  print ([Pot, Pot].map Heat.level |> .sum)
+
+  let mut all: VecDeque<u32> = VecDeque.new
+  all.push_back 3
+  all.push_back 4
+  print "#{all.len}, #{Told.len all}, #{Told.clear &mut all}, #{all.len}"
+
+  // A text has both of them in the language.
+  let text = "12"
+  let number: Result<u32, u32> = Read.parse text
+  let none: Result<u32, u32> = Read.parse "tea"
+  let own: Result<u32, String> = "tea".parse
+  print "#{number:?} #{none:?} #{own:?}"
+  print "#{Read.lines "a\nb"} #{"a\nb".lines.len}"
