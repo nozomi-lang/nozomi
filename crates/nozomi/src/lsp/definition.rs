@@ -21,7 +21,7 @@ pub fn definition(
     let sym_idx = SymbolIndex::build(&analysis.file);
     let resolved = resolve_at(analysis, &sym_idx, doc_path, byte_offset, std_cache)?;
 
-    let target_span = resolved.definition(&analysis.sources)?;
+    let target_span = resolved.definition(analysis)?;
     location_json(analysis, &target_span, std_cache, encoding)
 }
 
@@ -36,6 +36,12 @@ pub fn location_json(
     }
 
     let (path, text, local) = analysis.sources.locate(span);
+
+    // What the compiler wrote itself, such as the `default` of a type, is in no file.
+    if StdCache::is_std_compiler_path(path) && !std_cache.has(path) {
+        return None;
+    }
+
     let real_path = std_cache.resolve_path(path);
     let uri = path_to_uri(&real_path);
     let range = LineIndex::new(text).span_to_range(&local, encoding);

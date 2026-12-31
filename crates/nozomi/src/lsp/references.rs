@@ -8,6 +8,7 @@ use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::json::Json;
+use nozomi_compiler::link::short_name;
 use nozomi_syntax::lexer::{lex, TokenKind};
 use nozomi_syntax::table::HashMap;
 use std::path::{Path, PathBuf};
@@ -80,7 +81,7 @@ fn home(analysis: &Analysis, idx: &SymbolIndex, resolved: &Resolved) -> Option<S
             }
         }
         Resolved::Fn { def, .. } => Some(home_of_fn(analysis, idx, def)),
-        other => other.definition(sources),
+        other => other.definition(analysis),
     }
 }
 
@@ -194,6 +195,10 @@ pub fn renameable(
 }
 
 fn can_rename(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -> Result<Found, String> {
+    if let Some(why) = keeps_its_name(analysis, path, offset, std_cache) {
+        return Err(why);
+    }
+
     let found = find(analysis, path, offset, std_cache).ok_or("only a name that the program defines can be renamed")?;
     let is_in = |parts: &[Span]| parts.iter().any(|part| part.contains(&found.home.start));
 
@@ -210,6 +215,29 @@ fn can_rename(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCa
     }
 
     Ok(found)
+}
+
+/// Why something has to be called what it is, if others gave it the name.
+fn keeps_its_name(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -> Option<String> {
+    let idx = SymbolIndex::build(&analysis.file);
+    let (_, text) = find_source_file(analysis, path, std_cache)?;
+    let (name, word) = word_at(text, offset)?;
+    let resolved = resolve_at(analysis, &idx, path, word.start, std_cache)?;
+
+    if resolved.name_in_crate().is_some() {
+        return Some(format!("`{name}` belongs to a Rust crate"));
+    }
+
+    let Resolved::Fn { def, .. } = &resolved else { return None };
+
+    if def.is_c {
+        return Some(format!("`{name}` is what the C library calls it"));
+    }
+
+    // `drop` for `Drop`, which has no code.
+    let of = idx.methods.values().flatten().find(|(f, _)| f.span == def.span)?.1.as_ref()?;
+    let is_known = idx.traits.contains_key(of.as_str());
+    (!is_known).then(|| format!("`{name}` is a method of the trait `{}`, so it keeps that name", short_name(of)))
 }
 
 pub fn rename(

@@ -70,6 +70,10 @@ impl StdCache {
         self.files.contains_key(&key).then_some(key)
     }
 
+    pub fn has(&self, compiler_path: &str) -> bool {
+        self.files.contains_key(compiler_path)
+    }
+
     pub fn is_std_compiler_path(compiler_path: &str) -> bool {
         compiler_path.starts_with("std/")
     }

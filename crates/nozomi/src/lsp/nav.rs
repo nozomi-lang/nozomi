@@ -10,7 +10,7 @@ use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
 };
 use nozomi_compiler::program::same_file;
-use nozomi_compiler::rust_crates::{trait_method, ASKED};
+use nozomi_compiler::rust_crates::{is_foreign, trait_method, ASKED};
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, New};
@@ -420,7 +420,7 @@ fn walk_items<'a>(
 ) -> Option<Resolved<'a>> {
     let global = file_range.start + offset;
     let mut locals = Vec::new();
-    let mut items = analysis.file.items.iter();
+    let mut items = analysis.file.items.iter().filter(|item| !is_from_crate(item));
     items.find_map(|item| walk_top_item(analysis, idx, scope, file_range, file_text, offset, global, item, &mut locals))
 }
 
@@ -507,28 +507,73 @@ impl<'a> LocalEntry<'a> {
 
 impl Resolved<'_> {
     /// Where the thing itself is defined, by its name.
-    pub fn definition(&self, sources: &Sources) -> Option<Span> {
+    pub fn definition(&self, analysis: &Analysis) -> Option<Span> {
+        let sources = &analysis.sources;
+        let named = |span: &Span, name: &str| find_name_span(sources, span, name);
+
+        // The code of a crate isn't here. The `use` of a thing stands for it, or the first place
+        // that names it in full.
+        if let Some(name) = self.name_in_crate() {
+            let is_it = |t: &UseTarget| matches!(t, UseTarget::Item(full) if full == name);
+
+            if let Some((used, _)) = analysis.use_targets.iter().find(|(_, target)| is_it(target)) {
+                return Some(named(used, name));
+            }
+
+            let asked = match self {
+                Resolved::Fn { def, .. } => &def.span,
+                Resolved::Struct { def, .. } => &def.span,
+                Resolved::Enum { def, .. } => &def.span,
+                Resolved::Trait { def, .. } => &def.span,
+                Resolved::TypeAlias { def, .. } => &def.span,
+                _ => return None,
+            };
+            let written = sources.text(asked).find(name).filter(|_| name.starts_with("Rust."))?;
+            let end = asked.start + written + name.len();
+            return Some(end - short_name(name).len()..end);
+        }
+
         Some(match self {
-            Resolved::Fn { def, .. } => find_name_span(sources, &def.span, &def.name),
+            Resolved::Fn { def, .. } => named(&def.span, &def.name),
             Resolved::Local { def_span, .. } => def_span.clone(),
-            Resolved::Const { name, def_span, .. } => find_name_span(sources, def_span, name),
-            Resolved::Struct { def, .. } => find_name_span(sources, &def.span, &def.name),
-            Resolved::Enum { def, .. } => find_name_span(sources, &def.span, &def.name),
-            Resolved::Trait { def, .. } => find_name_span(sources, &def.span, &def.name),
-            Resolved::TypeAlias { def, .. } => find_name_span(sources, &def.span, &def.name),
+            Resolved::Const { name, def_span, .. } => named(def_span, name),
+            Resolved::Struct { def, .. } => named(&def.span, &def.name),
+            Resolved::Enum { def, .. } => named(&def.span, &def.name),
+            Resolved::Trait { def, .. } => named(&def.span, &def.name),
+            Resolved::TypeAlias { def, .. } => named(&def.span, &def.name),
             Resolved::Field { struct_def, field_name, .. } => find_field_span(sources, &struct_def.span, field_name)
-                .unwrap_or_else(|| find_name_span(sources, &struct_def.span, &struct_def.name)),
+                .unwrap_or_else(|| named(&struct_def.span, &struct_def.name)),
             Resolved::Variant { enum_def, variant, .. } => find_variant_span(sources, &enum_def.span, &variant.name)
-                .unwrap_or_else(|| find_name_span(sources, &enum_def.span, &enum_def.name)),
-            Resolved::TraitVal { val, .. } => find_name_span(sources, &val.span, &val.name),
+                .unwrap_or_else(|| named(&enum_def.span, &enum_def.name)),
+            Resolved::TraitVal { val, .. } => named(&val.span, &val.name),
             Resolved::BuiltinMethod { std_def, .. } => {
                 let (def, _) = std_def.as_ref()?;
-                find_name_span(sources, &def.span, &def.name)
+                named(&def.span, &def.name)
             }
             Resolved::Module { target_span, .. } | Resolved::InterfaceJump { target_span, .. } => target_span.clone(),
-            Resolved::Both { local, .. } => local.definition(sources)?,
+            Resolved::Both { local, .. } => local.definition(analysis)?,
             Resolved::Cursor { .. } => return None,
         })
+    }
+
+    /// The name of something that a Rust crate defines.
+    pub fn name_in_crate(&self) -> Option<&str> {
+        let name = match self {
+            Resolved::Fn { def, .. } if is_foreign(def) => return Some(&def.name),
+            Resolved::Struct { def, .. } => &def.name,
+            Resolved::Enum { def, .. } => &def.name,
+            Resolved::Trait { def, .. } => &def.name,
+            Resolved::TypeAlias { def, .. } => &def.name,
+            Resolved::Field { struct_def, field_name, .. } if struct_def.name.starts_with("Rust.") => {
+                return Some(field_name);
+            }
+            Resolved::Variant { enum_def, variant, .. } if enum_def.name.starts_with("Rust.") => {
+                return Some(&variant.name);
+            }
+            _ => return None,
+        };
+
+        name.starts_with("Rust.").then_some(name)
     }
 }
 
@@ -565,6 +610,20 @@ fn variant_of(e: &Expr, ty: Option<&Ty>) -> Option<Place> {
             _ => None,
         })
     })
+}
+
+/// What a crate brings in has the place of the word that asked for it, and isn't written there.
+fn is_from_crate(item: &Stmt) -> bool {
+    let is_foreign_fns = |item: &Stmt| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(is_foreign));
+
+    match item {
+        Stmt::Impl(imp) => imp.items.iter().any(is_foreign_fns),
+        Stmt::Struct(StructDef { name, .. })
+        | Stmt::Enum(EnumDef { name, .. })
+        | Stmt::Trait(TraitDef { name, .. })
+        | Stmt::Type(TypeItem { name, .. }) => name.starts_with("Rust."),
+        item => is_foreign_fns(item),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1876,16 +1935,39 @@ pub fn word_at(text: &str, offset: usize) -> Option<(&str, Span)> {
     (start < end).then(|| (&text[start..end], start..end))
 }
 
+/// The first line of a declaration, after its attributes: `struct Args deriving Parser`.
+pub fn head_line(sources: &Sources, item_span: &Span) -> Span {
+    let text = sources.text(item_span);
+    let tokens = lex(text).tokens;
+    let mut words = tokens.iter().map(|t| &text[t.range.clone()]).enumerate().peekable();
+
+    while words.next_if(|(_, word)| *word == "#").is_some() {
+        let mut open = 0;
+
+        for (_, word) in words.by_ref() {
+            open += i32::from(word == "[") - i32::from(word == "]");
+
+            if open == 0 {
+                break;
+            }
+        }
+    }
+
+    let start = item_span.start + words.peek().map_or(0, |(i, _)| tokens[*i].range.start);
+    let line = sources.whole()[start..item_span.end].lines().next().unwrap_or("");
+    start..start + line.len()
+}
+
 /// Narrow a declaration's full span (`let foo ... = ...` or `struct Foo ...`)
 /// to its identifier token span.
 pub fn find_name_span(sources: &Sources, item_span: &Span, full_name: &str) -> Span {
     let want = short_name(full_name);
-    let text = sources.text(item_span);
-    let head = text.lines().next().unwrap_or(text);
+    let head = head_line(sources, item_span);
+    let head_text = sources.text(&head);
 
-    for t in lex(head).tokens {
-        if t.kind == TokenKind::Ident && &head[t.range.clone()] == want {
-            return (item_span.start + t.range.start)..(item_span.start + t.range.end);
+    for t in lex(head_text).tokens {
+        if t.kind == TokenKind::Ident && &head_text[t.range.clone()] == want {
+            return (head.start + t.range.start)..(head.start + t.range.end);
         }
     }
 
@@ -2207,7 +2289,7 @@ pub fn format_fn_val(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> Str
 /// The type the check found for a function. A Rust function has none of its own: all of
 /// them are at the `use` that brings them in, and their types are written.
 pub fn fn_type<'a>(analysis: &'a Analysis, f: &FnDef) -> Option<&'a Ty> {
-    if nozomi_compiler::rust_crates::is_foreign(f) {
+    if is_foreign(f) {
         return None;
     }
 

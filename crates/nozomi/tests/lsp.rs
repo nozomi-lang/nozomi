@@ -1292,6 +1292,36 @@ let main () =
     let e = one(&marked, "name").unwrap_err();
     assert!(e.starts_with("`t` can't be called `name`: "), "{e}");
 
+    // A label, and a variable that is passed with it.
+    let labels = "\
+use Rust.std.rc.Rc
+
+extern \"c\" as LibC
+  val abs : i32 -> i32
+
+struct Guard
+  name: String
+
+impl Drop for Guard
+  let drop &mut self = print self.name
+
+let step (n: u32) ~(by: u32) = n + by
+
+let main () =
+  let by = 2
+  let _guard = Rc.new (Guard { name: \"a\" })
+  print \"#{step 1 ~by} #{step 2 ~by:3} #{unsafe (LibC.abs 4)}\"
+";
+    for (from, to, new, why) in [
+        ("Rc.new", "R‸c.new", "Shared", "`Rc` belongs to a Rust crate"),
+        ("Rc.new", "Rc.ne‸w", "of", "`new` belongs to a Rust crate"),
+        ("let drop", "let dr‸op", "close", "`drop` is a method of the trait `Drop`"),
+        ("LibC.abs", "LibC.ab‸s", "size", "`abs` is what the C library calls it"),
+    ] {
+        let e = one(&labels.replacen(from, to, 1), new).unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
+
     for (from, to, new, why) in [
         ("print", "pri‸nt", "show", "only a name that the program defines can be renamed"),
         ("main", "ma‸in", "start", "a program starts at `main`"),
@@ -1437,6 +1467,8 @@ let main () =
         ("for (i, (n, text))", "n", "let n: u32"),
         ("if let Some word", "word", "let word: String"),
         ("~(name: String)", "String", "struct String deriving Eq, Ord"),
+        ("use Rust.std.rc.Rc", "Rc", "struct Rust.std.rc.Rc<T>"),
+        ("Rc.new", "Rc", "struct Rust.std.rc.Rc<T>"),
     ] {
         assert_eq!(hovered(&mut c, &uri, source, line, word), code, "`{word}` in `{line}`");
     }

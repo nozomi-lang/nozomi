@@ -1,8 +1,8 @@
 //! `textDocument/hover`: inferred `val` signatures, types, and `///` doc comments.
 
 use crate::lsp::nav::{
-    doc_above, doc_comment, expr_type, find_field_span, find_source_file, find_variant_span, format_fn_val, resolve_at,
-    Resolved, SymbolIndex, TypeFormatter,
+    doc_above, doc_comment, expr_type, find_field_span, find_source_file, find_variant_span, format_fn_val, head_line,
+    resolve_at, Resolved, SymbolIndex, TypeFormatter,
 };
 use crate::lsp::position::{LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
@@ -87,18 +87,15 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
             (format!("val {} : {ty_str}", short_name(name)), doc, at_span)
         }
         Resolved::Struct { def, at_span } => {
-            let header = analysis.sources.text(&def.span).lines().next().unwrap_or("").trim().to_string();
-            let doc = doc_comment(analysis, &def.span);
+            let (header, doc) = header(analysis, "struct", &def.name, &def.generics, &def.span);
             (header, doc, at_span)
         }
         Resolved::Enum { def, at_span } => {
-            let header = analysis.sources.text(&def.span).lines().next().unwrap_or("").trim().to_string();
-            let doc = doc_comment(analysis, &def.span);
+            let (header, doc) = header(analysis, "enum", &def.name, &def.generics, &def.span);
             (header, doc, at_span)
         }
         Resolved::Trait { def, at_span } => {
-            let header = analysis.sources.text(&def.span).lines().next().unwrap_or("").trim().to_string();
-            let doc = doc_comment(analysis, &def.span);
+            let (header, doc) = header(analysis, "trait", &def.name, &[], &def.span);
             (header, doc, at_span)
         }
         Resolved::TypeAlias { def, at_span } => {
@@ -157,6 +154,17 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
         }
         Resolved::Cursor { .. } | Resolved::Both { .. } => return None,
     })
+}
+
+/// The first line of a type, and its doc comment.
+fn header(analysis: &Analysis, kind: &str, name: &str, generics: &[String], span: &Span) -> (String, Option<String>) {
+    // The code of a crate isn't here.
+    if name.starts_with("Rust.") {
+        let generics = if generics.is_empty() { String::new() } else { format!("<{}>", generics.join(", ")) };
+        return (format!("{kind} {name}{generics}"), None);
+    }
+
+    (analysis.sources.text(&head_line(&analysis.sources, span)).trim().to_string(), doc_comment(analysis, span))
 }
 
 pub fn format_builtin_val(name: &str, sig: &str, is_static: bool, std_def: Option<&FnDef>) -> String {
