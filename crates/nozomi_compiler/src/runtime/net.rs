@@ -462,16 +462,16 @@ mod events {
     const ADD_AND_CLEAR: u16 = 0x1 | 0x20;
     const ONCE: u16 = 0x10;
     const AT_END: u16 = 0x8000;
+    const DO_NOT_WAIT: u32 = 0x1;
 
     #[repr(C)]
-    #[derive(Clone, Copy)]
-    pub struct Event { pub file: usize, pub filter: i16, pub flags: u16, pub more: u32, pub data: isize, pub socket: *const Socket }
+    pub struct Event { file: u64, filter: i16, flags: u16, more: u32, data: i64, socket: *const Socket, unused: [u64; 2] }
     #[repr(C)]
     pub struct Time { seconds: i64, nanos: i64 }
 
     unsafe extern "C" {
         fn kqueue() -> i32;
-        pub fn kevent(queue: i32, new: *const Event, count: i32, out: *mut Event, room: i32, time: *const Time) -> i32;
+        fn kevent64(queue: i32, new: *const Event, count: i32, out: *mut Event, room: i32, flags: u32, time: *const Time) -> i32;
     }
 
     pub fn queue() -> io::Result<OwnedFd> { checked(unsafe { kqueue() }).map(|q| unsafe { OwnedFd::from_raw_fd(q) }) }
@@ -487,16 +487,26 @@ mod events {
         add(queue, file, FOR_WRITE, ADD_AND_CLEAR | ONCE, socket)
     }
     fn add(queue: i32, file: i32, filter: i16, flags: u16, socket: *const Socket) -> io::Result<()> {
-        let new = Event { file: file as usize, filter, flags, more: 0, data: 0, socket };
-        checked(unsafe { kevent(queue, &new, 1, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
+        change(queue, Event { file: file as u64, filter, flags, more: 0, data: 0, socket, unused: [0; 2] })
+    }
+    /// An event that has nothing to do with a file.
+    pub fn change_other(queue: i32, filter: i16, flags: u16, more: u32) -> io::Result<()> {
+        change(queue, Event { file: 0, filter, flags, more, data: 0, socket: std::ptr::null(), unused: [0; 2] })
+    }
+    fn change(queue: i32, new: Event) -> io::Result<()> {
+        // SAFETY: it reads one event, and has no room to give any.
+        checked(unsafe { kevent64(queue, &new, 1, std::ptr::null_mut(), 0, 0, std::ptr::null()) }).map(|_| ())
     }
     /// Closing the file does it.
     pub fn forget(_queue: i32, _file: i32) {}
     pub fn look(queue: i32, time: Option<Duration>, mut each: impl FnMut(*const Socket, usize, bool)) -> usize {
         let mut events = [const { MaybeUninit::<Event>::uninit() }; AT_ONCE];
+        // With a time of zero alone, macOS puts the thread to sleep for more than 0.1 ms.
+        let flags = if time == Some(Duration::ZERO) { DO_NOT_WAIT } else { 0 };
         let time = time.map(|t| Time { seconds: t.as_secs() as i64, nanos: t.subsec_nanos().into() });
         let time = time.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
-        let count = unsafe { kevent(queue, std::ptr::null(), 0, events.as_mut_ptr().cast(), AT_ONCE as i32, time) }.max(0) as usize;
+        // SAFETY: there is room for this many.
+        let count = unsafe { kevent64(queue, std::ptr::null(), 0, events.as_mut_ptr().cast(), AT_ONCE as i32, flags, time) }.max(0) as usize;
 
         for e in &events[..count] {
             // SAFETY: the system has filled this many.

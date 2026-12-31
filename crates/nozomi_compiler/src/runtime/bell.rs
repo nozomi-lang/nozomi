@@ -101,9 +101,7 @@ mod bell {
         pub fn ring(&self) { send(&self.0, 0, RING).expect("the queue is open"); }
     }
     fn send(queue: &OwnedFd, flags: u16, more: u32) -> io::Result<()> {
-        let new = events::Event { file: 0, filter: BY_USER, flags, more, data: 0, socket: std::ptr::null() };
-        // SAFETY: it reads one event, and has no room to give any.
-        checked(unsafe { events::kevent(queue.as_raw_fd(), &new, 1, std::ptr::null_mut(), 0, std::ptr::null()) }).map(|_| ())
+        events::change_other(queue.as_raw_fd(), BY_USER, flags, more)
     }
 }
 /// A file that counts, watched by the queue of the thread. Nobody reads it: each write is

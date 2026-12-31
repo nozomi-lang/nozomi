@@ -1,0 +1,69 @@
+// Tasks that always have something to do share a thread with others that wait for a socket or
+// a time. Those get their turn, and waiting for them costs the busy ones next to nothing.
+
+let async hand_over (from: &Channel<u32>) (to: &Channel<u32>) (is_over: &Atomic<bool>) =
+  while true
+    let Ok n = await from.recv else break
+    if n == 0 || is_over.load .Relaxed then break
+    _ = await to.send (n - 1)
+  to.close
+
+/// Two tasks hand a number back and forth until it is 0, or until `is_over`.
+let async busy (rounds: u32) (is_over: &Atomic<bool>) =
+  let there: Channel<u32> = Channel.new 1
+  let back: Channel<u32> = Channel.new 1
+  _ = await there.send rounds
+  _ = await join (hand_over there back is_over) (hand_over back there is_over)
+
+let async answer (listener: &Net.TcpListener) : Result<(), Net.Error> =
+  let socket = try await listener.accept
+  let mut buffer = []
+  for _ in 0..20
+    try await socket.write (try await socket.read &mut buffer)
+
+let async ask (address: &String) : Result<(), Net.Error> =
+  let socket = try await Net.connect address
+  let mut buffer = []
+  for _ in 0..20
+    try await socket.write_text "?"
+    _ = try await socket.read &mut buffer
+
+let async asks_and_sleeps (listener: &Net.TcpListener) (is_over: &Atomic<bool>) : Result<(), Net.Error> =
+  _ = try await try_join (answer listener) (ask listener.address)
+  print "20 answers"
+  for _ in 0..5
+    _ = await Time.sleep (millis 1)
+  print "5 times"
+  is_over.store true .Relaxed
+  Ok ()
+
+let async time_of (is_over: &Atomic<bool>) : Duration =
+  let start = Time.now
+  await busy 20_000 is_over
+  start.elapsed
+
+/// Waits for a visitor that never comes.
+let async nobody (listener: &Net.TcpListener) : Duration =
+  _ = await listener.accept
+  secs 60
+
+/// The best of each, in turns, as the computer has other things to do too.
+let async costs_little (listener: &Net.TcpListener) (is_over: &Atomic<bool>) : bool =
+  let (mut alone, mut beside) = (secs 60, secs 60)
+
+  for _ in 0..20
+    let (one, other) = (await time_of is_over, await race (time_of is_over) (nobody listener))
+    if one < alone then alone = one
+    if other < beside then beside = other
+    return true if beside < alone * 3
+
+  false
+
+let async main () : Result<(), Net.Error> =
+  let is_over = Atomic.new false
+  let listener = try Net.listen "127.0.0.1:0"
+  print (await costs_little listener is_over)
+
+  // The busy tasks only end when the others are done.
+  let (_, done) = await join (busy u32.MAX is_over) (asks_and_sleeps listener is_over)
+  done
