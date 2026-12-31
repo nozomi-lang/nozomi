@@ -838,6 +838,7 @@ impl Parser<'_> {
                     def.params.push(Param { pat, label: None, default: None, ty: None });
                 }
                 _ if self.lacks_equals(start) => return Err(()),
+                _ if self.at_word_as_name() => self.error_here("expected a name")?,
                 _ => self.error_here("expected a parameter or `=`")?,
             }
 

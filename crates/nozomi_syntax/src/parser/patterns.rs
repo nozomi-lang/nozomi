@@ -259,6 +259,10 @@ impl Parser<'_> {
             args.push(self.pattern_atom()?);
         }
 
+        if self.at_word_as_name() {
+            self.error_here("expected a name")?;
+        }
+
         Ok(Pat { kind: PatKind::Variant { path, name, args, record: None }, span: self.span_from(start) })
     }
 

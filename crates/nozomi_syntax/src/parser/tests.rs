@@ -262,6 +262,11 @@ fn a_reserved_word_is_not_a_name() {
         ("let continue = 1\n", "`continue` is a word of the language, so it can't be a name"),
         ("let f x =\n  x + then\n", "expected an expression, found `then`, which is reserved and can't be a name"),
         ("let f x =\n  then = x\n", "expected an expression, found `then`, which is reserved and can't be a name"),
+        ("let f type = 1\n", "`type` is a word of the language, so it can't be a name"),
+        (
+            "let f x =\n  match x with\n    | Some val -> val\n",
+            "`val` is a word of the language, so it can't be a name",
+        ),
         ("use Rust.syn.token.move\n", "`move` is a word of the language, so it can't be a name"),
         ("use Rust.syn.token.{Dot, move}\n", "`move` is a word of the language, so it can't be a name"),
     ] {

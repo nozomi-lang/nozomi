@@ -256,6 +256,12 @@ impl<'s> Parser<'s> {
     fn mistake(&mut self, range: Span, message: &str, help: &str, edits: Vec<(Span, String)>) {
         self.errors.push(ParseError { help: Some(help.into()), edits, ..ParseError::new(range, message) });
     }
+    /// Is this a word of the language that stands where only a name makes sense?
+    fn at_word_as_name(&self) -> bool {
+        use Keyword::*;
+        let goes_on = matches!(self.kind(), K::Kw(If | When | Then | Else | With | In | And | True | False | Mut));
+        matches!(self.kind(), K::Kw(_)) && !goes_on
+    }
     fn error_here(&mut self, msg: impl Into<String>) -> PResult<()> {
         let span = self.peek().span.clone();
         let msg = msg.into();

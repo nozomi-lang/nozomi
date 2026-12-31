@@ -1,0 +1,14 @@
+enum Arg
+  | Value String
+  | Flag
+
+let first val = val
+
+let show arg =
+  match arg with
+    | .Value val when val == "tea" -> 1
+    | .Value _ -> 2
+    | .Flag -> 3
+
+let main () =
+  if let Some type = Some 1u32 then print 1
