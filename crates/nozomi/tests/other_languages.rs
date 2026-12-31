@@ -1,0 +1,154 @@
+//! Functions of other languages, in `check/other_languages.rs`.
+
+use nozomi_compiler::disk::for_test;
+use std::path::PathBuf;
+use std::process::Command;
+
+fn nozomi(args: &[&str]) -> (bool, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    (out.status.success(), text(&out.stdout), text(&out.stderr))
+}
+
+fn file(name: &str, text: &str) -> PathBuf {
+    let path = for_test(&format!("other-languages-{name}")).join("main.nz");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// Each line has a call that does the same as ours, and what it prints.
+#[test]
+fn fix_writes_our_function() {
+    let calls = [
+        ("print strlen(text)", "9"),
+        ("print \"[#{strings.TrimSpace(text)}]\"", "[one two]"),
+        ("print (strings.Contains text \"two\")", "true"),
+        ("print strings.HasPrefix(text, \" one\")", "true"),
+        ("print strings.Join(names, \"-\")", "b-a"),
+        ("print (strings.Split \"a,b\" \",\").len", "2"),
+        ("print strings.ReplaceAll(text, \" \", \"\")", "onetwo"),
+        ("print \"-\".join(names)", "b-a"),
+        ("print (\"-\".join(names) + \"!\")", "b-a!"),
+        ("std::sort(xs.begin(), xs.end())\n  print \"#{xs:?}\"", "[1, 2, 3]"),
+        ("std::reverse(xs.begin(), xs.end())\n  print \"#{xs:?}\"", "[3, 2, 1]"),
+        ("print std::max(xs[0], 2)", "3"),
+        ("print math.Sqrt(x)", "1.5"),
+        ("print math.Pow(x + 1.0, 2.0)", "10.5625"),
+        ("print (math.Pi > 3.0)", "true"),
+        ("ages.set(\"Ana\", 3 + 4)\n  print ages.has(\"Ana\")", "true"),
+        ("print ages.get(\"Ana\", 0)", "7"),
+        ("print (ages.get(\"Ben\", 0) + 1)", "1"),
+        ("print (strconv.Itoa(xs[0]) + \"!\")", "3!"),
+        ("print (float64(xs[0]) / 2.0)", "1.5"),
+        ("print (xs.includes(2) && text.startsWith(\" \"))", "true"),
+        ("print os.path.exists(\"/nothing/here\")", "false"),
+        ("sys.exit(0)\n  print 1", ""),
+    ];
+
+    let mut text = String::from(
+        "\
+let main () =
+  let text = \" one two \"
+  let mut xs = [3i64, 1, 2]
+  let names = [\"b\", \"a\"]
+  let mut ages: Map<String, i64> = Map.new
+  let x = 2.25
+",
+    );
+    calls.iter().for_each(|(call, _)| text += &format!("  {call}\n"));
+
+    let path = file("same", &text);
+    let (_, _, left) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    let printed: Vec<&str> = calls.iter().map(|(_, out)| *out).filter(|out| !out.is_empty()).collect();
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(out.lines().collect::<Vec<_>>(), printed, "{fixed}\n{left}\n{err}");
+}
+
+/// The names of a crate are whole by the time this is looked up.
+#[test]
+fn a_shared_value_of_rust_is_cloned_by_its_method() {
+    let text = "\
+use Rust.std.rc.Rc
+
+let main () =
+  let shared = Rc.new (String.from \"tea\")
+  let other = Rc::clone(&shared)
+  print \"#{other} #{Rc.strong_count &shared}\"
+";
+    let path = file("rc", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(is_good && fixed.contains("let other = shared.clone\n"), "{fixed}{out}{err}");
+}
+
+/// Where ours does something else for some input, the error says what, and `fix` changes nothing.
+#[test]
+fn a_function_that_differs_is_only_told() {
+    let calls = [
+        ("strings.ToUpper text", "`ß`"),
+        ("strings.Index text \"a\"", "-1"),
+        ("strings.Split text sep", "empty"),
+        ("atoi text", "gives 0"),
+        ("parseInt text", "NaN"),
+        ("Math.round x", "-2.5"),
+        ("math.sqrt x", "NaN"),
+        ("math.floor x", "i64.truncate_from"),
+        ("x.toFixed 1", "#{a:.2}"),
+        ("random.randint 1 6", "Random.below"),
+        ("ages.count text", "contains_key"),
+        ("sys.argv", "Env.args"),
+        ("text.split()", "a.words"),
+        ("text.length", "bytes"),
+        ("std::sort(fs.begin(), fs.end())", "total_cmp"),
+    ];
+
+    std::thread::scope(|all| {
+        for (i, (call, help)) in calls.iter().enumerate() {
+            all.spawn(move || {
+                let text = format!(
+                    "\
+let main () =
+  let text = \"a\"
+  let sep = \"\"
+  let x = 2.5
+  let mut fs = [2.5, 1.5]
+  let mut ages: Map<String, i64> = Map.new
+  let y = {call}
+"
+                );
+                let path = file(&format!("differs-{i}"), &text);
+                let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+                assert!(err.contains(help), "{call}: {err}");
+                let errors = err.lines().filter(|line| line.starts_with("error")).count();
+                assert_eq!(errors, 1, "{call}: {err}");
+
+                let name = call.split([' ', '(']).next().unwrap().replace("::", ".");
+                let (is_good, ..) = nozomi(&["fix", path.to_str().unwrap()]);
+                assert!(!is_good && std::fs::read_to_string(&path).unwrap().contains(&name), "{call}");
+            });
+        }
+    });
+}
+
+/// A function of the program with such a name is that one.
+#[test]
+fn a_name_of_the_program_stays() {
+    let text = "\
+struct Strings
+  sep: String
+
+impl Strings
+  let shout &self (text: &String) = \"#{text}#{self.sep}\"
+
+let strlen (text: &String) = text.len + 1
+
+let main () =
+  let strings = Strings { sep: \"!\" }
+  print (strings.shout \"a\")
+  print (strlen \"a\")
+";
+    let path = file("own", text);
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "a!\n2\n", "{err}");
+}

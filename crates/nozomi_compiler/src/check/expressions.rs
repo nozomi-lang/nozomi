@@ -12,9 +12,15 @@ const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 
 impl<'a> Checker<'a> {
     pub(super) fn infer(&mut self, e: &'a Expr) -> Ty {
+        let errors = self.errors.len();
         let t = self.infer_kind(e);
         self.note_chain(e, &t);
         self.expr_types.insert(e, t.clone());
+
+        if self.errors.len() > errors {
+            self.offer_ours(e, errors);
+        }
+
         t
     }
 

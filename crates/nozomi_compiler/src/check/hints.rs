@@ -170,27 +170,6 @@ fn instead(kind: &str, name: &str) -> Option<String> {
     Some(text.into())
 }
 
-/// Is a method with this name of another language the one that is here, whatever it is given?
-fn is_the_same(name: &str) -> bool {
-    matches!(
-        name,
-        "length"
-            | "size"
-            | "to_upper"
-            | "to_uppercase"
-            | "to_upper_case"
-            | "upcase"
-            | "to_lower"
-            | "to_lowercase"
-            | "to_lower_case"
-            | "downcase"
-            | "has_prefix"
-            | "has_suffix"
-            | "push_back"
-            | "append"
-    )
-}
-
 /// `get_u32` and `read_u16_le` of Rust crates. They are for a `&[u8]` that gets shorter by it.
 fn number_of_bytes(name: &str) -> Option<String> {
     let number = name.strip_prefix("get_").or_else(|| name.strip_prefix("read_"))?;
@@ -250,7 +229,6 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
         "console" => ("`print x` writes a line", None),
         "strings" => ("texts have methods for it, such as `text.upper` and `text.split \",\"`", None),
         "sort" => ("a list has methods for it: `xs.sort`, and `xs.sorted` for a new list", None),
-        "strlen" => ("write `text.len`", None),
         "strcmp" => ("write `a == b`", None),
         "malloc" | "calloc" | "free" => {
             ("memory is freed by itself, and `Vector.filled 10 0` makes a list of a length", None)
@@ -483,7 +461,11 @@ impl<'a> Checker<'a> {
             ));
         }
 
-        if let Some(hint) = instead(builtin_key(tn), &as_here) {
+        if let Some((m, is_sure)) = self.renamed(t, name).filter(|(m, _)| has(m)) {
+            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.into()), is_sure });
+        }
+
+        if let Some(hint) = self.differs(t, name).or_else(|| instead(builtin_key(tn), &as_here)) {
             return words(hint);
         }
 
@@ -506,9 +488,7 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(m) = known_as(&as_here).iter().find(|m| has(m)) {
-            // A text is as long as its characters elsewhere, and as its bytes here.
-            let is_sure = is_the_same(&as_here) && (tn != "String" || *m != "len");
-            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.to_string()), is_sure });
+            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.to_string()), is_sure: false });
         }
 
         match as_here.as_str() {

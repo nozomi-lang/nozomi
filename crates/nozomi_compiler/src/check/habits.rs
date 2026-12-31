@@ -227,7 +227,7 @@ impl<'a> Checker<'a> {
 }
 
 /// `names` and `names`, or `self.names` and `self.names`
-fn is_same_place(a: &Expr, b: &Expr) -> bool {
+pub(super) fn is_same_place(a: &Expr, b: &Expr) -> bool {
     match (&a.kind, &b.kind) {
         (ExprKind::Name(a), ExprKind::Name(b)) => a == b,
         (ExprKind::Field(a, f), ExprKind::Field(b, g)) => f == g && is_same_place(a, b),

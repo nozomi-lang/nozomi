@@ -2,6 +2,7 @@
 
 mod changeable;
 mod constants;
+mod ours;
 mod results;
 pub(crate) mod slip;
 pub(crate) mod tried;
@@ -179,6 +180,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         error.fix.take_if(|f| f.edits.iter().any(is_long));
     }
 
+    ours::write(errors, text, &mut places);
     values::write(errors, text, &mut places);
     errors.iter_mut().filter(|e| e.code == "const-call").for_each(|e| let_for_const(e, sources));
 
