@@ -880,7 +880,8 @@ impl Parser<'_> {
         self.errors.truncate(errors);
         self.steps.truncate(steps);
         let span = self.peek().span.clone();
-        self.mistake(span, &msg, help, Vec::new());
+        let edits = self.import_of_python(start);
+        self.mistake(span, &msg, help, edits);
         self.skip_foreign_block();
         out.push(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
         true

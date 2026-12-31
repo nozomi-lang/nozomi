@@ -2,7 +2,7 @@
 //! a new name.
 
 use super::hints::{nearest, own_word, word_of_others};
-use super::{con, Checker, Ty};
+use super::{con, Checker, Kind, Ty};
 use crate::arguments::distance;
 use crate::ast::{Arg, BinOp, Expr, ExprKind, Span};
 use crate::fix::{Applies, Edit, Fix};
@@ -108,6 +108,52 @@ impl<'a> Checker<'a> {
         Some(con("bool"))
     }
 
+    /// `xs = append(xs, x)` of Go
+    #[inline(never)]
+    pub(super) fn append_of_go(&mut self, target: &'a Expr, op: Option<BinOp>, value: &'a Expr) -> bool {
+        let ExprKind::Call(f, args) = &value.kind else { return false };
+        let (items, has_commas): (Vec<&Expr>, _) = match &args[..] {
+            [Arg { value: Expr { kind: ExprKind::Tuple(items), .. }, .. }] => (items.iter().collect(), true),
+            _ => (args.iter().map(|a| &a.value).collect(), false),
+        };
+        let [list, ref added @ ..] = items[..] else { return false };
+
+        if op.is_some() || !self.is_call_of(f, "append") || !is_same_place(target, list) {
+            return false;
+        }
+
+        let t = self.infer(target);
+        let item = self.fresh(Kind::Any, &target.span);
+        self.expect(&Ty::Con("Vector".into(), vec![item.clone()]), &t, &target.span);
+
+        for &one in added {
+            let t = self.infer(one);
+            self.expect(&item, &t, &one.span);
+        }
+
+        let e = self.error("unknown-name", &f.span, "`append` is not defined");
+        e.help = Some("write `xs.push x`, which changes the Vector where it is".into());
+
+        if let [first, .., last] = added {
+            let end = last.span.end..value.span.end;
+            e.help = Some("write `xs.extend [x, y]`, which changes the Vector where it is".into());
+
+            if has_commas {
+                e.fix = edits(vec![(target.span.end..first.span.start, ".extend ["), (end, "]")]);
+            }
+        } else if let [one] = added {
+            let is_one = matches!(
+                one.kind,
+                ExprKind::Name(_) | ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Str(_) | ExprKind::Field(..)
+            );
+            let (open, close) = if is_one { (".push ", "") } else { (".push (", ")") };
+            let end = one.span.end..value.span.end;
+            e.fix = edits(vec![(target.span.end..one.span.start, open), (end, close)]);
+        }
+
+        true
+    }
+
     /// `str(x)`
     pub(super) fn text_of_value(&mut self, f: &Expr, args: &'a [Arg]) -> Option<Ty> {
         let [Arg { value, label: None }] = args else { return None };
@@ -177,5 +223,14 @@ impl<'a> Checker<'a> {
         e.help = Some(help.into());
         e.fix = edits(fix);
         Some(Ty::Con("Range".into(), vec![types[0].clone()]))
+    }
+}
+
+/// `names` and `names`, or `self.names` and `self.names`
+fn is_same_place(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Name(a), ExprKind::Name(b)) => a == b,
+        (ExprKind::Field(a, f), ExprKind::Field(b, g)) => f == g && is_same_place(a, b),
+        _ => false,
     }
 }

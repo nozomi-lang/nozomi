@@ -2899,6 +2899,42 @@ let main () = print (count [3i64, 4])
     assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
 }
 
+/// Names and marks of other languages that stand in lines of ours.
+#[test]
+fn names_of_other_languages_have_an_edit() {
+    let program = "\
+import math
+import os, sys
+use std::rc::Rc;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Dog
+  name: String
+
+let greet (all: Array<string>) = \"hi \" + all[0]
+
+let main () =
+  let mut names: Vector<String> = []
+  names = append names \"rex\"
+  names = append(names, \"ana\", \"bob\")
+  let dog = Rc.new (Dog { name: \"rex\" })
+  print \"#{names.len} #{dog.name == names[0]}\"
+  print (greet names)
+";
+    assert_eq!(printed_after_fix("names-of-others", program), "3 true\nhi rex\n");
+}
+
+/// Where someone has to decide, there are only words.
+#[test]
+fn what_needs_a_decision_has_no_edit() {
+    for (name, line, message) in [("deferred", "defer print 1", "`defer` is not defined")] {
+        let path = file(name, &format!("let main () =\n  {line}\n"));
+        let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains(message), "{line}: {err}");
+        assert!(!err.contains("nozomi fix"), "{line}: {err}");
+    }
+}
+
 /// In a function of JavaScript a `const` holds any value.
 #[test]
 fn a_const_of_javascript_becomes_a_let() {

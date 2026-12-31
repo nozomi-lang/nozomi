@@ -1473,13 +1473,56 @@ impl Linker {
             }
             "derive" => {
                 let help = "write `struct Order deriving Eq`, as `nozomi fmt` does".to_string();
+                let fix = self.as_deriving(span);
                 self.error("syntax", span, "this does nothing here".into(), Some(help));
+
+                if let Some(e) = self.errors.last_mut() {
+                    e.fix = fix;
+                }
             }
             _ => {
                 let help = "there are two: `#[test]` and `#[expect(…)]`".to_string();
                 self.error("unknown-name", span, format!("there is no attribute `{name}`"), Some(help));
             }
         }
+    }
+
+    /// `struct Dog deriving Debug, Clone` for the `#[derive(Debug, Clone)]` above it
+    fn as_deriving(&self, span: &Span) -> Option<Fix> {
+        let text = self.sources.text(span).trim();
+        let names = text.strip_prefix("#[derive(")?.strip_suffix(")]")?;
+        let mut known = Vec::new();
+
+        for name in names.split(',').map(str::trim).filter(|name| !name.is_empty()) {
+            let own = match name {
+                "PartialEq" => "Eq",
+                "PartialOrd" => "Ord",
+                "Eq" | "Ord" | "Hash" | "Copy" | "Clone" | "Debug" | "Default" => name,
+                _ => return None,
+            };
+
+            if !known.contains(&own) {
+                known.push(own);
+            }
+        }
+
+        let after = &self.sources.text[span.end..];
+        let head = after.trim_start();
+        let is_type = head.starts_with("struct ") || head.starts_with("enum ");
+        let line = head.lines().next()?;
+        let is_name = |c: char| c.is_alphanumeric() || "_ <>,".contains(c);
+        let end = line.find(|c| !is_name(c)).unwrap_or(line.len());
+
+        if !is_type || line.contains(" deriving ") || known.is_empty() {
+            return None;
+        }
+
+        let start = span.end + after.len() - head.len();
+        let end = start + line[..end].trim_end().len();
+        let edit = |span: Span, new: String| crate::fix::Edit { span, new, from: None, after: None };
+        let edits =
+            vec![edit(span.start..start, String::new()), edit(end..end, format!(" deriving {}", known.join(", ")))];
+        Some(Fix { applies: Applies::Machine, edits })
     }
 
     /// What the parser reads and leaves out: `'a`, which nothing in a program
@@ -2241,7 +2284,7 @@ impl Linker {
         if has_main {
             let mut reported_foreign = false;
             for stmt in &statements {
-                if let Stmt::Expr(Expr { kind: ExprKind::Call(f, _), .. }) = stmt {
+                if let Stmt::Expr(Expr { kind: ExprKind::Call(f, args), .. }) = stmt {
                     if let ExprKind::Name(n) = &f.kind {
                         if n == "package" {
                             self.error(
@@ -2265,6 +2308,16 @@ impl Linker {
                                 format!("imports use `use`, not `{n}`"),
                                 Some(nozomi_syntax::parser::IMPORT_HELP.into()),
                             );
+
+                            // What `math` has are methods here.
+                            let is_standard = |name: &str| nozomi_syntax::parser::STANDARD_OF_PYTHON.contains(&name);
+                            let is_plain =
+                                args.iter().all(|a| matches!(&a.value.kind, ExprKind::Name(m) if is_standard(m)));
+
+                            if let Some(e) = self.errors.last_mut().filter(|_| n == "import" && is_plain) {
+                                e.fix = Fix::replace(Applies::Machine, stmt_span(stmt), "");
+                            }
+
                             reported_foreign = true;
                             continue;
                         }

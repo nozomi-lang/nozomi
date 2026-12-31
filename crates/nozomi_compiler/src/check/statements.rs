@@ -121,7 +121,7 @@ impl<'a> Checker<'a> {
             | Stmt::Use { .. }
             | Stmt::Val(_) => {}
             Stmt::Assign { target, op, value, span } => {
-                if !self.first_value(target, *op, value) {
+                if !self.append_of_go(target, *op, value) && !self.first_value(target, *op, value) {
                     // The value has the error, and not its place.
                     self.takes_chain(target);
                     let errors = self.errors.len();

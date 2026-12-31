@@ -1608,6 +1608,7 @@ value is marked with `!`, which isn't part of its name.
 | `text.parse::<u32>()`, `Pair<u8>.new` | `let n: Result<u32, _> = text.parse`: the type goes where the value does |
 | `a + b` for text | `"#{a}#{b}"`, or `text.push_str b` |
 | `vec![1, 2]`, `HashMap::new()` | `[1, 2]`, `Map.new` |
+| `import math` | nothing: the standard library is there |
 | `Shape::Circle(r) => …` | `\| .Circle r -> …` |
 | `\|x\| x + 1` | `fun x -> x + 1` or `_ + 1` |
 | `next` to skip a round | `continue` |
@@ -1647,6 +1648,7 @@ value is marked with `!`, which isn't part of its name.
 | `x: int = 5` | `let x: i64 = 5` |
 | `total = 0` for a new name | `let total = 0`, or `let mut total = 0` if it changes later |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
+| `xs = append(xs, x)` | `xs.push x` |
 | `const best = cheapest(items);` in a function | `let best = cheapest items`: a `const` is known before the program runs |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
 | `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |

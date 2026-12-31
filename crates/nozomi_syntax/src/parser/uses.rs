@@ -14,7 +14,6 @@ const DOTS: &str = "a path has a `.` between its parts";
 
 /// What Nozomi has of Rust's library, and whether it needs a `use`.
 const OWN: &[(&str, &str, bool)] = &[
-    ("Arc", "Arc", false),
     ("BTreeMap", "SortedMap", true),
     ("BinaryHeap", "Heap", true),
     ("Debug", "Debug", false),
@@ -25,7 +24,6 @@ const OWN: &[(&str, &str, bool)] = &[
     ("HashSet", "Set", false),
     ("Mutex", "Mutex", false),
     ("Path", "Path", false),
-    ("Rc", "Rc", false),
     ("VecDeque", "Deque", true),
     ("collections", "Map", false),
     ("env", "Env", false),
@@ -35,6 +33,22 @@ const OWN: &[(&str, &str, bool)] = &[
 
 /// Packages of Go for what the language or its library does here, without a `use`.
 const STANDARD_OF_GO: &[&str] = &["errors", "fmt", "math", "math/rand", "os", "sort", "strconv", "strings", "time"];
+
+pub const STANDARD_OF_PYTHON: &[&str] = &[
+    "collections",
+    "functools",
+    "io",
+    "itertools",
+    "json",
+    "math",
+    "os",
+    "random",
+    "re",
+    "string",
+    "sys",
+    "time",
+    "typing",
+];
 
 impl<'s> Parser<'s> {
     /// `use std::fs;` and `use serde::{Serialize, Deserialize};`
@@ -75,6 +89,24 @@ impl<'s> Parser<'s> {
         let after = if next.kind == K::P(Punct::LParen) { self.peek_at(2) } else { next };
         let is_text = after.kind == K::Lit && self.text_of(after).starts_with('"');
         self.at_ident_text("import") && !next.first_on_line && is_text && self.is_no_name()
+    }
+
+    /// The edit that leaves out `import math, sys`, whose functions are elsewhere here.
+    #[inline(never)]
+    pub(super) fn import_of_python(&self, start: usize) -> Vec<(Span, String)> {
+        let line: Vec<&Tok> =
+            self.toks[self.pos..].iter().take_while(|t| !is_layout(t.kind) && t.kind != K::Eof).collect();
+        let is_name = |t: &&&Tok| STANDARD_OF_PYTHON.contains(&self.text_of(t));
+        let is_plain = self.text() == "import"
+            && line.len() % 2 == 0
+            && line.iter().skip(1).step_by(2).all(|t| is_name(&t))
+            && line.iter().skip(2).step_by(2).all(|t| t.kind == K::P(Punct::Comma));
+
+        if is_plain {
+            self.without_line(&(start..line[line.len() - 1].span.end))
+        } else {
+            Vec::new()
+        }
     }
 
     #[inline(never)]

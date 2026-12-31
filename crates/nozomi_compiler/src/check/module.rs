@@ -1670,10 +1670,12 @@ fn builtin_arity(name: &str) -> usize {
 
 /// Does everyone who writes it mean the same type? A `float` has 64 bits in Python and 32 in C.
 fn has_one_meaning(name: &str) -> bool {
-    !matches!(
-        name.to_lowercase().as_str(),
-        "number" | "float" | "text" | "list" | "array" | "slice" | "hash" | "rune" | "void" | "unit"
-    )
+    // `Array<string>` of TypeScript
+    name == "Array"
+        || !matches!(
+            name.to_lowercase().as_str(),
+            "number" | "float" | "text" | "list" | "array" | "slice" | "hash" | "rune" | "void" | "unit"
+        )
 }
 
 /// What a type of another language is called here.

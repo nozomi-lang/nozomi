@@ -228,6 +228,7 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
             ("what may be missing is an Option, such as an `i32?`: `None`, or `Some x`", Some("None"))
         }
         "this" => ("it is called `self`", None),
+        "float" | "double" | "float64" => ("write `f64.from x`, which makes one of another number", None),
         "or" => ("write `||`", None),
         "input" | "readline" | "read_line" | "readLine" | "gets" => {
             ("`Io.read_line` reads a line. It gives an Option, which is `None` at the end of the input", None)
@@ -247,6 +248,14 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
             ("`Time.now` starts a clock, and `Time.unix_secs` is the time in seconds since 1970", None)
         }
         "console" => ("`print x` writes a line", None),
+        "strings" => ("texts have methods for it, such as `text.upper` and `text.split \",\"`", None),
+        "sort" => ("a list has methods for it: `xs.sort`, and `xs.sorted` for a new list", None),
+        "strlen" => ("write `text.len`", None),
+        "strcmp" => ("write `a == b`", None),
+        "malloc" | "calloc" | "free" => {
+            ("memory is freed by itself, and `Vector.filled 10 0` makes a list of a length", None)
+        }
+        "defer" => ("files and locks close by themselves. Write what else comes last on the last line", None),
         _ => return None,
     };
     Some(said)

@@ -1380,6 +1380,14 @@ impl<'a> Checker<'a> {
                     let e = self.error("type-mismatch", span, NO_PLUS);
                     e.help = Some("build the string with holes: \"#{a}#{b}\"".into());
                     e.fix = as_text(span, &parts, "");
+                    let is_text = |part: &&&Expr| self.type_seen(part) == con("String");
+
+                    // A number would be another text elsewhere.
+                    if parts.iter().filter(is_text).count() == parts.len() {
+                        let fix = self.errors.last_mut().and_then(|e| e.fix.as_mut());
+                        fix.into_iter().for_each(|fix| fix.applies = Applies::Machine);
+                    }
+
                     return con("String");
                 }
 
@@ -2322,7 +2330,13 @@ impl<'a> Checker<'a> {
                 }
 
                 let s = self.show(&other);
-                self.error("type-mismatch", span, format!("a `{s}` can't be called"));
+                let is_number = self.is_number(&other);
+                let e = self.error("type-mismatch", span, format!("a `{s}` can't be called"));
+
+                if is_number {
+                    e.help = Some("for the bits that both have, write `a && b`".into());
+                }
+
                 Ty::Error
             }
         }
