@@ -1,0 +1,12 @@
+use Rust.rayon.prelude.*
+
+let main () =
+  let xs: Vector<u32> = [1, 2]
+  print xs.clone.into_par_iter.sum
+  let all = xs.par_iter.product
+  print all
+
+  // Each of these says it.
+  let total: u32 = xs.clone.into_par_iter.sum
+  let half = xs.par_iter.sum / 2u32
+  print "#{total} #{half}"

@@ -226,6 +226,17 @@ impl<'a> Checker<'a> {
                         self.open_calls.push((span, tr));
                     }
                 }
+                // Rust gives a sum of numbers as any type that can add them up.
+                Deferred::Item { of, name, result, span } if matches!(&*name, "asked Sum" | "asked Product") => {
+                    let is_told = self.errors.iter().any(|e| e.span.start == span.start);
+
+                    if !is_told && matches!(self.resolve(&of), Ty::Var(_)) && !self.holds_error(&result) {
+                        let item = self.resolve(&result);
+                        let like = if self.has_open(&item) { "u32".into() } else { self.show(&item) };
+                        self.error("annotation-needed", &span, "the type of this result isn't known").help =
+                            Some(format!("give it a name with a type, as in `let total: {like} = …`"));
+                    }
+                }
                 Deferred::Impl { .. }
                 | Deferred::Item { .. }
                 | Deferred::Items { .. }
