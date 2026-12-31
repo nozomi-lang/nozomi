@@ -454,6 +454,21 @@ fn a_fun_gives_a_borrow_where_that_is_enough() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// `|>` comes after the operators and after a `try`.
+#[test]
+fn the_parentheses_go_around_all_steps() {
+    assert_followed(&[
+        "let main () =\n  let ids = [4u32, 2]\n  \
+         let next = 1 + ids.map (fun id -> id * 2) |> .max |> .unwrap_or 0 => \
+         let next = 1 + (ids.map (fun id -> id * 2) |> .max |> .unwrap_or 0)\n  print next",
+        "let main () =\n  let ids = [4u32, 2]\n  \
+         let left = 2 * 5usize - ids |> .len => let left = 2 * 5usize - (ids |> .len)\n  print left",
+        "let read (text: &String) : Result<u32, String> =\n  \
+         let n = try text |> .trim |> .parse => let n = try (text |> .trim |> .parse)\n  Ok n\n\n\
+         let main () = print \"#{read \" 5 \":?}\"",
+    ]);
+}
+
 /// Several parts of a value need one `move`, unless the value is needed later.
 #[test]
 fn a_value_is_taken_whole_for_several_parts() {

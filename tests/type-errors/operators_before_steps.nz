@@ -1,0 +1,6 @@
+let main () =
+  let ids = [4u32, 2]
+  let limit = 5usize
+  let next = 1 + ids.map (fun id -> id * 2) |> .max |> .unwrap_or 0
+  let left = 2 * limit - ids |> .len
+  print "#{next} #{left}"

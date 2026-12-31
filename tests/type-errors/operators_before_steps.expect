@@ -1,0 +1,2 @@
+error[type-mismatch]: `+` comes before `|>`, so the next step gets all of this
+error[type-mismatch]: `-` comes before `|>`, so the next step gets all of this

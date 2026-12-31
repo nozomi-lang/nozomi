@@ -1176,8 +1176,13 @@ impl<'a> Checker<'a> {
         if op == Pipe {
             // `x |> f a` means `f x a`; `x |> try await f` applies, then
             // awaits, then `try`.
-            let lt = self.infer(a);
-            self.try_before_pipe(a, b);
+            let errors = self.errors.len();
+            let mut lt = self.infer(a);
+            self.try_before_pipe(a, b, span);
+
+            if self.operator_before_steps(errors, a, span) {
+                lt = Ty::Error;
+            }
 
             let (awaiting, label) = match &b.kind {
                 ExprKind::Try { expr, label } => {
@@ -1560,14 +1565,70 @@ impl<'a> Checker<'a> {
     }
 
     /// The same if `x` has nothing to `try`: `try builder.size 3 |> .build`.
-    fn try_before_pipe(&mut self, value: &Expr, step: &Expr) {
-        if !matches!(value.kind, ExprKind::Try { label: None, .. }) || matches!(step.kind, ExprKind::Try { .. }) {
+    fn try_before_pipe(&mut self, value: &Expr, step: &Expr, whole: &Span) {
+        let value = first_of_steps(value);
+        let ExprKind::Try { expr, label: None } = &value.kind else { return };
+
+        if matches!(step.kind, ExprKind::Try { .. }) || value.span.end != expr.span.end {
             return;
         }
 
         if let Some(e) = self.errors.last_mut().filter(|e| e.span == value.span && e.message.starts_with(TRY_NEEDS)) {
             e.help = Some("put the parentheses around all of it: `try (… |> …)`".into());
+            e.fix = Fix::around(Applies::Maybe, expr.span.start..whole.end);
         }
+    }
+
+    /// `1 + xs |> .len` is `(1 + xs) |> .len`. Says so if only the steps give what the operator needs.
+    fn operator_before_steps(&mut self, errors: usize, value: &Expr, whole: &Span) -> bool {
+        let first = first_of_steps(value);
+        let ExprKind::Binary(op, _, right) = &first.kind else { return false };
+
+        if first.span.end != right.span.end {
+            return false;
+        }
+
+        let mut last = right;
+
+        while let ExprKind::Binary(_, _, right) = &last.kind {
+            if last.span.end != right.span.end {
+                return false;
+            }
+
+            last = right;
+        }
+
+        let message = format!("`{}` comes before `|>`, so the next step gets all of this", op.text());
+        let fix = Fix::around(Applies::Maybe, last.span.start..whole.end);
+
+        // The step before this one found it, and this one is meant too.
+        if let Some(e) = self.errors.iter_mut().rev().find(|e| e.span == first.span && e.message == message) {
+            e.fix = fix;
+            return true;
+        }
+
+        let is_of_it = |e: &CheckError| e.code == "type-mismatch" && (e.span == last.span || e.span == first.span);
+        let has_wrong_type = match &self.errors[errors..] {
+            [e] => is_of_it(e) && !self.expr_types.get(&(&raw const **last)).is_some_and(|t| self.is_number(t)),
+            _ => false,
+        };
+
+        if !has_wrong_type || !std::ptr::eq(first, value) {
+            return false;
+        }
+
+        // Nothing says what the numbers in it are then.
+        for var in self.vars.iter_mut().filter(|v| v.link.is_none()) {
+            if whole.start <= var.born_at.start && var.born_at.end <= whole.end {
+                var.link = Some(Ty::Error);
+            }
+        }
+
+        self.errors.truncate(errors);
+        let e = self.error("type-mismatch", &first.span, message);
+        e.help = Some(format!("put parentheses around the steps: `… {} (… |> …)`", op.text()));
+        e.fix = fix;
+        true
     }
 
     /// `try x |> .map_err f` is `(try x) |> .map_err f`, and the same goes for `await`. Says so if
@@ -2461,6 +2522,14 @@ fn is_negative(e: &Expr) -> bool {
 }
 
 const NO_PLUS: &str = "String has no `+`";
+
+/// `x` of `x |> f |> g`.
+fn first_of_steps(value: &Expr) -> &Expr {
+    match &value.kind {
+        ExprKind::Binary(BinOp::Pipe, first, _) => first_of_steps(first),
+        _ => value,
+    }
+}
 
 /// One text with these parts in it, `sep` apart, in the place of `whole`.
 fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {

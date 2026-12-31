@@ -517,7 +517,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn is_number(&self, t: &Ty) -> bool {
+    pub(super) fn is_number(&self, t: &Ty) -> bool {
         self.is_float(t)
             || match self.resolve(t) {
                 Ty::Var(v) => self.vars[v as usize].kind != Kind::Any,
