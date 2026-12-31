@@ -42,7 +42,7 @@ let said (x: i64) =
 const OVERFLOW: &str = "integer overflow in `+`";
 
 /// A sum that goes in blocks, and what it prints or the start of its error. `one` is 1, which the
-/// compiler doesn't know.
+/// compiler doesn't know. Ones from 0 up always have room, so that sum would need no blocks.
 const SUMS: &[(&str, &str, &str)] = &[
     (
         "a Vector",
@@ -56,11 +56,11 @@ print sum",
     (
         "an index",
         "let xs = ones 700
-let mut sum: i64 = 0
+let mut sum: i64 = 5
 for i in 0..xs.len
   sum += xs[i]
 print sum",
-        "700",
+        "705",
     ),
     (
         "an index in a part of `n` items",
@@ -76,11 +76,11 @@ print sum",
     (
         "the rest after a division by a constant",
         "let xs = ones 700
-let mut sum: i64 = 0
+let mut sum: i64 = 5
 for x in xs
   sum += x % SIZE + x / SIZE
 print sum",
-        "700",
+        "705",
     ),
     (
         "no items",
@@ -266,13 +266,13 @@ print count",
     (
         "a name in the loop",
         "let xs = ones 700
-let mut sum: i64 = 0
+let mut sum: i64 = 5
 for x in xs
   let half = x / 2
   let all = half +% x
   sum += all
 print sum",
-        "700",
+        "705",
     ),
     (
         "a field",
@@ -294,11 +294,11 @@ print sum",
     ),
     (
         "a range that ends with the largest number",
-        "let mut sum: i64 = 0
+        "let mut sum: i64 = i64.MAX / 2
 for i in (i32.MAX - i32.truncate_from (one * 300))..=i32.MAX
   sum += i64.from i
 print sum",
-        "646392532597",
+        "4611686664819920500",
     ),
     (
         "a range of small numbers",

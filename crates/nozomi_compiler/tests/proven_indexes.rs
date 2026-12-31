@@ -1437,3 +1437,59 @@ fn a_small_shift_has_no_check() {
         assert!(of_case.contains("nz::Fits::") && !checked, "{}:\n{of_case}", case.0);
     }
 }
+
+/// Counters that a loop takes one step too far.
+const ONE_TOO_MANY: &[(&str, &str)] = &[
+    ("a round too many", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..256u32\n  if i < few then n += 1"),
+    ("one more after the loop", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..255u32\n  if i < few then n += 1\nprint n\nprint (n + 1)"),
+    (
+        "one more after a `break` in the last round",
+        "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..255u32\n  n += 1\n  if i == few - 746 then break\nprint n\nprint (n + 1)",
+    ),
+    ("one more in the last round", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..255u32\n  if i < few then n += 1\n  if n == 255 then print (n + 1)"),
+    ("two in each round", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..128u32\n  if i < few then n += 1\n  n += 1"),
+    ("another start", "let few = u32.truncate_from one * 1000\nlet mut n = u8.truncate_from one\nfor i in 0..255u32\n  if i < few then n += 1"),
+    ("a loop in a loop", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..16u32\n  for k in 0..16u32\n    if i + k < few then n += 1"),
+    ("a second loop", "let few = u32.truncate_from one * 1000\nlet mut n = 0u8\nfor i in 0..200u32\n  if i < few then n += 1\nfor i in 0..56u32\n  if i < few then n += 1"),
+    (
+        "both ways through a round",
+        "let mut n = 0u8\nfor i in 0..256u32\n  if i % 2 == 0 then\n    n += 1\n    continue\n  n += 1",
+    ),
+    ("down", "let few = u32.truncate_from one * 1000\nlet mut n = 0i8\nfor i in 0..129u32\n  if i < few then n -= 1"),
+];
+
+/// Counters that can't get further than the loop has rounds.
+const COUNTED: &[(&str, &str)] = &[
+    (
+        "a number of rounds that nobody knows",
+        "let mut n = 0u64\nfor i in 0..u64.from one\n  if i % 3 == 0 then n += 1\nprint n",
+    ),
+    ("as many as there is room for", "let mut n = 0u8\nfor i in 0..255u32\n  if i % 3 == 0 then n += 1\nprint n"),
+    (
+        "two in each round",
+        "let mut n = 1u8\nfor i in 0..127u32\n  if i % 3 == 0 then n += 1\n  if i % 5 == 0 then n += 1\nprint n",
+    ),
+    (
+        "a loop in a loop",
+        "let mut n = 0u8\nfor i in 0..15u32\n  for k in 0..17u32\n    if i % 3 == k then n += 1\nprint n",
+    ),
+    (
+        "a loop that may end before",
+        "let mut n = 0u8\nfor i in 0..255u32\n  if i % 7 == 6 then break\n  n += 1\nprint n",
+    ),
+];
+
+#[test]
+fn a_counter_ends_in_time() {
+    stops(ONE_TOO_MANY, "test-counters", "overflow");
+}
+
+#[test]
+fn a_counter_below_the_number_of_rounds_has_no_check() {
+    for case in COUNTED {
+        let rust = to_rust("main.nz", &program(&[*case])).unwrap_or_else(|e| panic!("{}: {}", case.0, messages(e)));
+        let of_case = rust.source.split("\nfn case_0").nth(1).unwrap().split("\nfn ").next().unwrap().to_string();
+        // The first one is `one + 4`.
+        assert_eq!(of_case.matches("nz::Num::add").count(), 1, "{}:\n{of_case}", case.0);
+    }
+}

@@ -1057,15 +1057,23 @@ impl<'p> Prover<'p> {
         // round before it left.
         let mut known = st.clone();
         known.join(end);
-        let total = |by: Option<Range>| by.zip(times).and_then(|(by, times)| arith(BinOp::Mul, by, (times, times)));
+        let total = |by: Option<Range>, times: Option<i128>| {
+            by.zip(times).and_then(|(by, times)| arith(BinOp::Mul, by, (times, times)))
+        };
+        // At the start of a round, at least one of them is still to come.
+        let before = times.map(|times| (times - 1).max(0));
+        let mut ends = Vec::new();
 
         for name in &changed.assigned {
             let by = self.added.get(name).copied().flatten();
+            let Some(first) = st.ranges.get(name) else { continue };
+            let after = |times| total(by, times).and_then(|by| arith(BinOp::Add, *first, by));
 
-            if let (Some(first), Some(by)) = (st.ranges.get(name), total(by)) {
-                let Some(all) = arith(BinOp::Add, *first, by) else { continue };
-                let now = known.ranges.get(name).unwrap_or(&all);
-                known.ranges.insert(name.clone(), (now.0.max(all.0), now.1.min(all.1)));
+            if let Some((start, end)) = after(before).zip(after(times)) {
+                let now = known.ranges.get(name).copied();
+                let both = |all: Range| now.map_or(all, |now| (now.0.max(all.0), now.1.min(all.1)));
+                known.ranges.insert(name.clone(), both(start));
+                ends.push((name, both(end)));
             }
         }
 
@@ -1076,13 +1084,19 @@ impl<'p> Prover<'p> {
             self.talk.said.truncate(said);
             self.gives = gives;
             after = self.round(&known, round).1;
+
+            // What is known there is from the start of the last round.
+            for (name, end) in ends {
+                let all = after.ranges.get(name).map(|r| (r.0.min(end.0), r.1.max(end.1)));
+                after.set(name, all);
+            }
         }
 
         *st = after;
         let added = std::mem::replace(&mut self.added, around);
 
         for (name, by) in added {
-            let by = if by == Some((0, 0)) { by } else { total(by) };
+            let by = if by == Some((0, 0)) { by } else { total(by, times) };
             self.add(&name, by);
         }
     }
