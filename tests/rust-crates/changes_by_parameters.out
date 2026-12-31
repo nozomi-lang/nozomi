@@ -1,0 +1,12 @@
+a!!
+b
+0
+["a!", "added", "a!", "a", "b"]
+(["a", "a"], Some "b!")
+(["c"], None) (["a", "a"], Some "b!")
+Site { hits: 1, tags: ["a", "a"] } Plain { hits: 1, tags: ["a!"] }
+Site { hits: 2, tags: ["b"] } Plain { hits: 2, tags: ["b"] }
+Site { hits: 0, tags: [] } Plain { hits: 0, tags: [] }
+[Site { hits: 0, tags: [] }, Site { hits: 1, tags: ["a", "a"] }]
+[Site { hits: 1, tags: ["a", "b!", "a"] }]
+["b!", "a"]

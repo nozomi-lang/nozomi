@@ -145,3 +145,27 @@ impl<A, B: Edited> Edited for (A, B) {
         self.1.edit();
     }
 }
+pub fn edit_one<T: Edited>(x: &mut T) {
+    x.edit();
+}
+pub fn edit_impl(x: &mut impl Edited) {
+    x.edit();
+}
+pub fn put_copy<T: Clone>(x: &mut T, other: &T) {
+    *x = other.clone();
+}
+pub fn reset<T: Default>(x: &mut T) {
+    *x = T::default();
+}
+pub fn swap_copies<T: Clone>(a: &mut T, b: &mut T) {
+    std::mem::swap(a, b);
+}
+pub fn turn<T: Clone>(all: &mut [T]) {
+    all.reverse();
+}
+pub fn double_first<T: Clone>(all: &mut Vec<T>) {
+    all.push(all[0].clone());
+}
+pub fn add_to<E: Extend<String>>(all: &mut E) {
+    all.extend(["added".to_string()]);
+}

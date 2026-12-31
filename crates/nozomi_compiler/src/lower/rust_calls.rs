@@ -704,6 +704,10 @@ impl<'a> Lowerer<'a> {
                     self.unsupported(span, "a Rust function that changes a `HashMap`");
                 }
 
+                if t.any(&|t| matches!(t, RustTy::Twin(_))) {
+                    self.plain(t, span);
+                }
+
                 if let (RustTy::Slice(_), Some(part)) = (&**t, self.given_part(a)) {
                     return part;
                 }

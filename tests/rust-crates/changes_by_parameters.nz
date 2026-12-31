@@ -1,0 +1,84 @@
+use Rust.shapes.edits.{
+  add_to,
+  double_first,
+  edit_impl,
+  edit_one,
+  put_copy,
+  reset,
+  swap_copies,
+  turn,
+}
+use Rust.std.cell.RefCell
+use Rust.std.sync.Mutex
+
+struct Site deriving Clone, Debug, Default, Rust.shapes.Part
+  hits: u32
+  tags: Vector<String>
+
+struct Plain deriving Clone, Debug, Default
+  hits: u32
+  tags: Vector<String>
+
+let inner (words: &mut Vector<String>) =
+  edit_one words
+  edit_one &mut words[0]
+
+/// What a crate changes through a `&mut T` is there after the call, whatever it asks of `T`.
+let main () =
+  let mut text = "a"
+  edit_one &mut text
+  edit_impl &mut text
+  print text
+  put_copy &mut text &"b"
+  print text
+  reset &mut text
+  print text.len
+
+  let mut words = ["a", "b"]
+  inner &mut words
+  double_first &mut words
+  add_to &mut words
+  turn &mut words[1..]
+  print "#{words:?}"
+
+  let mut both = (["a"], Some "b")
+  edit_one &mut both
+  edit_one &mut both.0
+  print "#{both:?}"
+
+  let mut other = (["c"], None)
+  swap_copies &mut both &mut other
+  print "#{both:?} #{other:?}"
+
+  let mut site = Site { hits: 1, tags: ["a"] }
+  let mut plain = Plain { hits: 1, tags: ["a"] }
+  edit_one &mut site.tags
+  edit_one &mut plain.tags[0]
+  print "#{site:?} #{plain:?}"
+  put_copy &mut site &(Site { hits: 2, tags: ["b"] })
+  put_copy &mut plain &(Plain { hits: 2, tags: ["b"] })
+  print "#{site:?} #{plain:?}"
+  reset &mut site
+  reset &mut plain
+  print "#{site:?} #{plain:?}"
+
+  let mut sites = [Site { hits: 1, tags: ["a"] }]
+  double_first &mut sites
+
+  for mut site in sites
+    edit_one &mut site.tags
+
+  reset &mut sites[0]
+  print "#{sites:?}"
+
+  let shared = Mutex.new [Site { hits: 1, tags: ["a", "b"] }]
+  let mut there = shared.lock.unwrap
+  edit_one &mut there[0].tags
+  edit_one &mut there[0].tags[1]
+  turn &mut there[0].tags
+  print "#{*there:?}"
+
+  let cell = RefCell.new ["a", "b"]
+  edit_one &mut cell.borrow_mut[1]
+  turn &mut cell.borrow_mut
+  print "#{*cell.borrow:?}"
