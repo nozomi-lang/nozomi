@@ -1,0 +1,1 @@
+4: error[unsupported]: `Rust.shapes.closed.Level.from_str` can't be used yet: the type `NoLevel` can't be named: it is private in the crate `shapes`

@@ -22,6 +22,7 @@ pub mod calls;
 pub mod carried;
 pub mod cased;
 pub mod changes;
+pub mod closed;
 pub mod collectors;
 pub mod content;
 /// Some types of a crate that a program doesn't list.

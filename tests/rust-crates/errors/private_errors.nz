@@ -1,0 +1,5 @@
+use Rust.shapes.closed.Level
+
+let main () =
+  let level = Level.from_str "3" |> .unwrap
+  print "#{level.0}"

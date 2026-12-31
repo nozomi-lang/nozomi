@@ -1417,7 +1417,7 @@ impl Importer {
                         Ok(RustTy::Fn(_, made, _)) if name == "Output" => *made,
                         Ok(of) => {
                             let found = self.associated(data, of, name, scope)?;
-                            found.ok_or_else(|| format!("it uses the associated type `{name}`"))?
+                            found.ok_or_else(|| uses_part(name))?
                         }
                         Err(why) => return Err(why),
                     },
@@ -5064,11 +5064,15 @@ impl Importer {
             from_trait = Some((rust_path(&public), args));
         }
 
+        let mut unknown_parts = HashMap::new();
+
         for item in own {
-            if let ("assoc_type", t) = inner(item) {
-                if let Some(t) = t.has("type").and_then(|t| self.ty(t, &scope).ok()) {
-                    scope.associated.insert(name(item).into(), t);
-                }
+            let ("assoc_type", t) = inner(item) else { continue };
+
+            match t.has("type").map(|t| self.ty(t, &scope)) {
+                Some(Ok(t)) => drop(scope.associated.insert(name(item).into(), t)),
+                Some(Err(why)) => drop(unknown_parts.insert(uses_part(name(item)), why)),
+                None => {}
             }
         }
 
@@ -5182,6 +5186,9 @@ impl Importer {
                 Ok(x) => x,
                 Err(_) if is_behind => continue,
                 Err(why) => {
+                    // `Self::Err` can be a type that nobody can name.
+                    let why = unknown_parts.get(&why).cloned().unwrap_or(why);
+
                     if trait_id.is_some() {
                         let known = &mut self.crates.trait_methods;
                         let i = (0..).find(|i| !known.contains_key(&refused_key(&first, *i))).unwrap_or(0);
@@ -5479,6 +5486,10 @@ fn on_threads(imp: &Json) -> OnThreads {
         send_if: parameters_with(imp, "Send"),
         sync_if: parameters_with(imp, "Sync"),
     }
+}
+
+fn uses_part(name: &str) -> Refused {
+    format!("it uses the associated type `{name}`")
 }
 
 /// The type parameters of an item that a call works out, with their bounds.
