@@ -3461,15 +3461,18 @@ impl{args} Default for {name}{args} {{
                         put!(self, ") + ");
                         0
                     }
-                    Ty::Int("u8" | "i8") => 4,
-                    Ty::Int("u16" | "i16") => 6,
-                    // Most numbers of 64 bits are as short as those of 32.
-                    Ty::Int(_) => 10,
-                    Ty::Bool => 5,
-                    Ty::Char => 4,
+                    ty => usual_length(ty),
+                },
+                Part::Hole(x, Some(spec)) => match self.types.get(x.ty.strip()) {
+                    // As in `Point { x: 1, y: 2 }`.
+                    Some(TypeDef { ty: Ty::Named(name, _), kind: TypeKind::Struct(fields), collection: None, .. })
+                        if spec == "?" =>
+                    {
+                        let fields = fields.iter().map(|f| f.name.len() + 4 + usual_length(&f.ty));
+                        crate::link::short_name(name).len() + 3 + fields.sum::<usize>()
+                    }
                     _ => 16,
                 },
-                Part::Hole(_, Some(_)) => 16,
             };
         }
 
@@ -3485,11 +3488,8 @@ impl{args} Default for {name}{args} {{
                     // as the guard of a lock.
                     put!(self, "match {}", if is_wide(&x.ty) { "&" } else { "" });
                     self.expr(x);
-                    let show = |out: &str, debug: bool| {
-                        format!("nz::Show::{}(v, {out})", if debug { "debug" } else { "display" })
-                    };
                     let Some(spec) = spec else {
-                        put!(self, " {{ v => {} }} ", show("text", false));
+                        put!(self, " {{ v => nz::Show::display(v, text) }} ");
                         continue;
                     };
                     let s = parse_spec(spec).expect("checked while lowering");
@@ -3500,14 +3500,18 @@ impl{args} Default for {name}{args} {{
                         if self.crates.types.get(n).is_some_and(|t| t.display));
 
                     let body = match (s.kind, s.precision) {
-                        (Some('?'), _) => show("out", true),
-                        (None, _) if is_shown_by_rust => format!("out.push_str(&format!(\"{{:{spec}}}\", v))"),
-                        (Some(kind), _) => format!("out.push_str(&format!(\"{{:{kind}}}\", *v))"),
-                        (None, Some(p)) => format!("out.push_str(&format!(\"{{:.{p}}}\", *v))"),
-                        _ => show("out", false),
+                        (Some('?'), _) => "nz::Show::debug(v, text)".to_string(),
+                        (None, _) if is_shown_by_rust => format!("nz::by_rust(text, format_args!(\"{{:{spec}}}\", v))"),
+                        (Some(kind), _) => format!("nz::by_rust(text, format_args!(\"{{:{kind}}}\", *v))"),
+                        (None, Some(p)) => format!("nz::fixed(text, f64::from(*v), {p})"),
+                        _ => "nz::Show::display(v, text)".to_string(),
                     };
 
-                    put!(self, " {{ v => nz::pad(text, {align:?}, {}, |out| {body}) }} ", s.width);
+                    if s.width == 0 {
+                        put!(self, " {{ v => {body} }} ");
+                    } else {
+                        put!(self, " {{ v => {{ let start = text.len(); {body}; nz::pad(text, start, {align:?}, {}) }} }} ", s.width);
+                    }
                 }
             }
         }
@@ -4199,6 +4203,18 @@ fn is_quick_test(e: &Expr) -> bool {
 /// Has `ranges.rs` shown that this index needs no check?
 fn is_inside(index: &Expr) -> bool {
     matches!(index.kind, Kind::Std("index.inside", _))
+}
+/// How many bytes the text of a value has, for most values.
+fn usual_length(ty: &Ty) -> usize {
+    match ty {
+        Ty::Int("u8" | "i8") => 4,
+        Ty::Int("u16" | "i16") => 6,
+        // Most numbers of 64 bits are as short as those of 32.
+        Ty::Int(_) => 10,
+        Ty::Bool => 5,
+        Ty::Char => 4,
+        _ => 16,
+    }
 }
 /// Is this a variable, a field of one, or a borrow of those?
 fn is_variable(e: &Expr) -> bool {

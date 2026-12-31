@@ -69,6 +69,45 @@ fn random_decimals_are_as_rust_writes_them() {
     }
 }
 
+/// Is it known? Then it has to be right.
+fn is_fixed(x: f64, places: usize) -> bool {
+    let Some(number) = Fixed::new(x, places) else { return false };
+    let mut place = vec![MaybeUninit::new(b'?'); number.size()];
+    number.write(&mut place);
+    // SAFETY: as above.
+    let text: String = place.iter().map(|byte| unsafe { byte.assume_init() } as char).collect();
+    assert_eq!(text, format!("{:.places$}", x.abs()), "{x:?} with {places}");
+    true
+}
+
+#[test]
+fn decimals_of_a_certain_length_are_as_rust_writes_them() {
+    let mut seed = 153;
+    let mut known = 0;
+
+    for n in 0..300_000 {
+        let bits = random(&mut seed);
+        let places = n % 20;
+        let usual = (bits % 1_000_000_000) as f64 / 10_f64.powi((bits >> 40) as i32 % 8);
+        // Exactly in the middle of two decimals: a few eighths, and a half of all sizes.
+        let tie = (bits % 100_000) as f64 / 8.0;
+        let half = ((bits >> 12 >> (bits % 50)) as f64) + 0.5;
+        known += usize::from(is_fixed(usual, n % 7));
+        _ = is_fixed(tie, n % 4) && is_fixed(half, n % 2) && is_fixed(f64::from_bits(bits), places);
+        _ = is_fixed(-usual, places);
+    }
+
+    assert_eq!(known, 300_000, "the usual ones aren't left to Rust");
+
+    for exponent in 0..0x7ff_u64 {
+        for rest in [0, 1, (1 << 51), (1 << 52) - 1] {
+            (0..=20).for_each(|places| _ = is_fixed(f64::from_bits(exponent << 52 | rest), places));
+        }
+    }
+
+    assert!([f64::NAN, f64::INFINITY, 1e300].iter().all(|x| !is_fixed(*x, 2)) && !is_fixed(0.5, 20));
+}
+
 #[test]
 fn whole_numbers_have_the_right_digits() {
     let tens = (0..20).map(|n| 10_u64.pow(n));

@@ -1,0 +1,42 @@
+/// Each kind of format, with a width and without, in the middle of a text.
+struct Point
+  x: i32
+  name: String
+
+let floats (x: f64) =
+  print "[#{x}|#{x:.0}|#{x:.1}|#{x:.2}|#{x:.9}|#{x:.25}]"
+  print "[#{x:12.2}|#{x:<12.2}|#{x:^12.2}|#{x:012.2}|#{x:3.1}]"
+
+let whole (n: i64) =
+  print "[#{n:8}|#{n:<8}|#{n:^8}|#{n:08}|#{n:2}|#{n:?}|#{n:8?}]"
+
+let texts (text: String) =
+  print "[#{text:8}|#{text:>8}|#{text:^8}|#{text:^9}|#{text:2}|#{text:?}|#{text:>12?}]"
+
+let main () =
+  for x in [0.0, -0.0, 0.5, 1.5, 2.5, 0.125, 0.375, -0.001, 1.005, 3.14159, -273.15, 99.995]
+    floats x
+
+  for x in [1e15, 123456789012345680.0, 1e22, 1e-7, 5e-324, 1.7976931348623157e308]
+    print "[#{x:.2}]"
+
+  for x in [0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0]
+    floats x
+
+  for n in [0, 7, -7, 1234567, -1234567, 9223372036854775807]
+    whole n
+
+  for text in ["", "a", "-a", "žaba", "日本", "a \"b\"\n", "longer than all"]
+    texts text
+
+  let small: f32 = 0.1
+  let point = Point { x: -4, name: "ž" }
+  let some = Some 2.5
+  print "[#{small:.10}|#{small:8.2}|#{255u8:x}|#{255u8:6X}|#{-1i16:06x}|#{48879i64:<8x}|#{true:7}|#{'ž':>3}|#{'ž':?}]"
+  print "[#{point:?}|#{point:32?}|#{point:>32?}|#{some:?}|#{some:^12?}|#{[1.5, 2.0]:?}|#{[1.5, 2.0]:>12?}]"
+
+  // A text that has something in it already.
+  let mut all = "ž-"
+  for n in 0i64..4
+    all.push_str "#{n:^3}#{f64.from n / 3.0:>6.2};"
+  print all

@@ -142,6 +142,48 @@ impl Decimal {
     }
 }
 
+/// A decimal with a certain number of digits after the point, as Rust's `{:.2}` writes it.
+pub struct Fixed { whole: u64, rest: u64, places: usize }
+impl Fixed {
+    /// `None` if the number is so large, or has so many places, that it needs more than 64 bits.
+    #[inline]
+    pub fn new(x: f64, places: usize) -> Option<Fixed> {
+        let bits = x.to_bits();
+        let power = (bits >> 52) as i32 & 0x7ff;
+        // `x` is `whole / 2^down`, and here exactly.
+        let whole = bits & ((1 << 52) - 1) | ((power > 0) as u64) << 52;
+        let down = 1075 - power.max(1);
+        let ten = *TENS.get(places)?;
+
+        if down <= 0 {
+            // A number this large has nothing after the point.
+            let whole = if down > -11 { whole << -down } else { return None };
+            return Some(Fixed { whole, rest: 0, places });
+        }
+
+        // It has at most 53 + 64 bits. So nothing but 0 is left if more than that go.
+        let scaled = whole as u128 * ten as u128;
+        let (kept, cut) = if down < 118 { (scaled >> down, scaled << (128 - down)) } else { (0, 0) };
+        // Just in the middle, it is the even one.
+        let is_more = cut > 1 << 127 || cut == 1 << 127 && kept & 1 == 1;
+        let kept = u64::try_from(kept + is_more as u128).ok()?;
+        Some(Fixed { whole: kept / ten, rest: kept % ten, places })
+    }
+    #[inline]
+    pub fn size(&self) -> usize { digits_of(self.whole) + if self.places > 0 { 1 + self.places } else { 0 } }
+    /// Fills all of `place`.
+    #[inline]
+    pub fn write(&self, place: &mut [MaybeUninit<u8>]) {
+        let (whole, rest) = place.split_at_mut(digits_of(self.whole));
+        write_digits(whole, self.whole);
+
+        if let [point, rest @ ..] = rest {
+            point.write(b'.');
+            write_digits(rest, self.rest);
+        }
+    }
+}
+
 /// What makes eight digits text.
 const AS_TEXT: u64 = u64::from_ne_bytes([b'0'; 8]);
 

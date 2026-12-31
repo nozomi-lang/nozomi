@@ -4,7 +4,7 @@
 // for a crate that Rust code uses.
 
 use super::{Items, String, Vector};
-use decimals::{digits_of, write_digits, Decimal};
+use decimals::{digits_of, write_digits, Decimal, Fixed};
 pub use decimals::nearest;
 use std::cell::Cell;
 use std::cmp::Ordering;
@@ -534,13 +534,13 @@ pub trait RustDisplay {
     fn displayed(&self, name: &str, out: &mut String);
 }
 impl<T: std::fmt::Display + ?Sized> RustDisplay for Rusty<'_, T> {
-    fn displayed(&self, _: &str, out: &mut String) { out.push_str(&format!("{}", self.0)) }
+    fn displayed(&self, _: &str, out: &mut String) { by_rust(out, format_args!("{}", self.0)) }
 }
 pub trait RustDebug {
     fn debugged(&self, name: &str, out: &mut String);
 }
 impl<T: std::fmt::Debug + ?Sized> RustDebug for Rusty<'_, T> {
-    fn debugged(&self, _: &str, out: &mut String) { out.push_str(&format!("{:?}", self.0)) }
+    fn debugged(&self, _: &str, out: &mut String) { by_rust(out, format_args!("{:?}", self.0)) }
 }
 pub trait RustName {
     fn displayed(&self, name: &str, out: &mut String) { out.push_str(name) }
@@ -587,11 +587,11 @@ impl<T: Show + ?Sized> Show for Box<T> {
 impl Show for () { fn debug(&self, out: &mut String) { out.push_str("()") } }
 impl Show for bool { fn debug(&self, out: &mut String) { out.push_str(if *self { "true" } else { "false" }) } }
 impl Show for char {
-    fn debug(&self, out: &mut String) { out.push_str(&format!("{self:?}")) }
+    fn debug(&self, out: &mut String) { by_rust(out, format_args!("{self:?}")) }
     fn display(&self, out: &mut String) { out.push(*self) }
 }
 impl Show for String {
-    fn debug(&self, out: &mut String) { out.push_str(&format!("{:?}", &**self)) }
+    fn debug(&self, out: &mut String) { by_rust(out, format_args!("{:?}", &**self)) }
     fn display(&self, out: &mut String) { super::string_push_str(out, Str(self)) }
 }
 fn list<T: Show>(items: impl Iterator<Item = T>, out: &mut String) {
@@ -685,23 +685,32 @@ tuples!(
     (A 0 B 1 C 2 D 3 E 4 F 5 G 6 H 7 I 8 J 9 K 10 L 11)
 );
 
-pub fn pad(out: &mut String, align: char, width: usize, body: impl FnOnce(&mut String)) {
-    let mut s = String::new();
-    body(&mut s);
-    let gap = width.saturating_sub(s.chars().count());
+/// Fills up what is in the text from `start` on, until it has `width` characters.
+#[inline(never)]
+pub fn pad(out: &mut String, start: usize, align: char, width: usize) {
+    let shown = &out[start..];
+    let sign = usize::from(align == '0' && shown.starts_with('-'));
+    let gap = width.saturating_sub(shown.chars().count());
+    let end = out.len();
+    (0..gap).for_each(|_| out.push(if align == '0' { '0' } else { ' ' }));
+    let left = match align { '<' => 0, '^' => gap / 2, _ => gap };
 
-    if align == '0' {
-        let sign = s.starts_with("-") as usize;
-        out.push_str(&s[..sign]);
-        (0..gap).for_each(|_| out.push('0'));
-        out.push_str(&s[sign..]);
-        return;
-    }
-
-    let left = match align { '<' => 0, '>' => gap, _ => gap / 2 };
-    (0..left).for_each(|_| out.push(' '));
-    out.push_str(&s);
-    (left..gap).for_each(|_| out.push(' '));
+    // All of it is after the text now, and `left` characters of it have to be before.
+    if left > 0 { out.f_utf8[start + sign..end + left].rotate_right(left) }
+}
+/// Text that Rust writes.
+#[inline(never)]
+pub fn by_rust(out: &mut String, text: std::fmt::Arguments<'_>) {
+    use std::fmt::Write;
+    out.write_fmt(text).expect("a `Display` or a `Debug` doesn't fail when there is room")
+}
+/// `#{x:.2}`
+#[inline(never)]
+pub fn fixed(out: &mut String, x: f64, places: usize) {
+    let Some(number) = Fixed::new(x, places) else { return by_rust(out, format_args!("{x:.places$}")) };
+    if x.is_sign_negative() { out.push_str("-") }
+    let size = number.size();
+    write_more(out, size, size, |place| number.write(place))
 }
 
 #[derive(Clone, PartialEq, Eq)]
