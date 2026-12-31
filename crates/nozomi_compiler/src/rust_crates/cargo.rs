@@ -136,6 +136,15 @@ impl Package {
         find_manifest(program).is_some_and(|manifest| !is_built(manifest))
     }
 
+    /// Does a `[rust]` of the program or of the packages it uses list something?
+    pub fn lists_crates(program: &Path, others: &[(PathBuf, String)]) -> bool {
+        find_manifest(program).is_some_and(|manifest| {
+            let text = std::fs::read_to_string(&manifest).unwrap_or_default();
+            let root = manifest.parent().unwrap_or(Path::new(""));
+            !all_crates(&text, root, others).is_ok_and(|crates| crates.is_empty())
+        })
+    }
+
     /// Build the crates that `manifest` lists, and those of the packages that the
     /// program uses: their folders, and what is in their `package.toml`.
     pub fn build(manifest: PathBuf, others: &[(PathBuf, String)], crates_for: &CratesFor) -> Result<Package, Problem> {

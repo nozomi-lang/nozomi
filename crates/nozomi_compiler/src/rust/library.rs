@@ -586,8 +586,9 @@ impl Printer<'_> {
         docs.iter().for_each(|line| put!(self, "{line}\n"));
         let name = rust_word(name);
         let (names, typed, ret) = self.rust_signature(f, |t| self.shown_ty(t));
-        self.shown_head(&format!("pub fn {name}"), &typed, &ret);
-        put!(self, "    nozomi::from_rust::{name}({})\n}}\n", names.join(", "));
+        let (start, end) = if f.is_async { ("pub async fn", ".await") } else { ("pub fn", "") };
+        self.shown_head(&format!("{start} {name}"), &typed, &ret);
+        put!(self, "    nozomi::from_rust::{name}({}){end}\n}}\n", names.join(", "));
     }
     fn shown_method(&mut self, of: &str, name: &str, receiver: Option<Receiver>, docs: &[String], f: &ListedFn) {
         let ty = rust_word(crate::link::short_name(of));
@@ -608,17 +609,18 @@ impl Printer<'_> {
             names[0] = self_arg.into();
         }
 
+        let (start, end) = if f.is_async { ("pub async fn", ".await") } else { ("pub fn", "") };
         put!(self, "impl {ty} {{\n");
         docs.iter().for_each(|line| put!(self, "    {line}\n"));
-        let line = format!("    pub fn {method}({}){ret} {{", typed.join(", "));
+        let line = format!("    {start} {method}({}){ret} {{", typed.join(", "));
         if line.len() <= WIDTH {
             put!(self, "{line}\n");
         } else {
-            put!(self, "    pub fn {method}(\n");
+            put!(self, "    {start} {method}(\n");
             typed.iter().for_each(|p| put!(self, "        {p},\n"));
             put!(self, "    ){ret} {{\n");
         }
-        put!(self, "        nozomi::from_rust::{bridge}({})\n    }}\n}}\n", names.join(", "));
+        put!(self, "        nozomi::from_rust::{bridge}({}){end}\n    }}\n}}\n", names.join(", "));
     }
     fn shown_generic_method(
         &mut self,
@@ -885,13 +887,14 @@ impl Printer<'_> {
             true => self.give("result", &ret),
             false => self.lend("(&result)", &ret, &f.ret),
         };
-        put!(
-            self,
-            "\n    #[inline]\n    pub fn {}({}) -> {} {{\n",
-            rust_word(name),
-            typed.join(", "),
-            self.rust_ty(&ret)
-        );
+        let gives = self.rust_ty(&ret);
+        // `rustc` looks here whether all that it holds can go to another thread.
+        let (gives, open, wait, close) = match f.is_async {
+            true => (format!("impl ::std::future::Future<Output = {gives}> + Send"), " async move {", ".await", "} "),
+            false => (gives, "", "", ""),
+        };
+        let typed = typed.join(", ");
+        put!(self, "\n    #[inline]\n    pub fn {}({typed}) -> {gives} {{{open}\n", rust_word(name));
 
         for p in &params {
             if let Some(made) = &p.made {
@@ -900,8 +903,8 @@ impl Printer<'_> {
         }
 
         let given: Vec<&str> = params.iter().map(|p| p.given.as_str()).collect();
-        put!(self, "        let result = super::{}({});\n", f.core, given.join(", "));
-        put!(self, "        let result = {result};\n        result\n    }}\n");
+        put!(self, "        let result = super::{}({}){wait};\n", f.core, given.join(", "));
+        put!(self, "        let result = {result};\n        result\n    {close}}}\n");
     }
     fn params_from_rust(&self, f: &ListedFn) -> Vec<Param> {
         let mut names: Vec<String> = Vec::new();
@@ -920,9 +923,9 @@ impl Printer<'_> {
                 rust_word(n)
             }
         });
-        names.zip(&f.params).map(|(name, (_, t))| self.param_from_rust(name, t)).collect()
+        names.zip(&f.params).map(|(name, (_, t))| self.param_from_rust(name, t, f.is_async)).collect()
     }
-    fn param_from_rust(&self, name: String, t: &Ty) -> Param {
+    fn param_from_rust(&self, name: String, t: &Ty, is_async: bool) -> Param {
         let (is, made, given) = match t {
             Ty::Ref(of) | Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(params, ret) = &**of else { unreachable!("matched just now") };
@@ -931,7 +934,13 @@ impl Printer<'_> {
                 let changes = matches!(t, Ty::RefMut(_));
                 let called = Called { changes, ..Called::default() };
                 let made = self.take(&name, &RustTy::Fn(params.clone(), ret.clone().boxed(), called));
-                let (how, end) = if changes { ("FnMut", "") } else { ("Fn", " + Sync") };
+                // A future goes to another thread with all that it was given.
+                let (how, end) = match (changes, is_async) {
+                    (true, false) => ("FnMut", ""),
+                    (true, true) => ("FnMut", " + Send"),
+                    (false, false) => ("Fn", " + Sync"),
+                    (false, true) => ("Fn", " + Send + Sync"),
+                };
                 // Nozomi may have it as a function that changes something, also if Rust's doesn't.
                 (Passed::Function { name: how, params, ret, end }, Some(made), format!("&mut {name}"))
             }

@@ -34,6 +34,8 @@ pub enum ListedAs {
 /// Help for a value that Rust gets a copy of, or that is borrowed.
 const OWNED: &str = "give Rust the value itself";
 
+const ONE_TYPE: &str = "list one that says the types, as in `val load : &String -> async String`";
+
 /// The parameters with their names, or an empty one for a pattern.
 pub(super) fn named(def: &FnDef, types: Vec<Ty>, listed: &Listed, number: usize) -> Vec<(String, Ty)> {
     let own = def.receiver.map(|_| "self".to_string());
@@ -140,10 +142,12 @@ impl<'a> Lowerer<'a> {
     fn free_function(&mut self, def: &'a FnDef, span: &Span, listed: &Listed, number: usize) -> ListedFn {
         let name = crate::link::written_name(&def.name);
 
+        let is_concrete = functions::is_concrete(&self.t.fns[&(def as *const _)]);
+
         let (why, help) = match () {
-            _ if def.is_async => ("it is `async`", "list a function that waits for it"),
+            _ if def.is_async && !is_concrete => ("it is `async`, and has type parameters", ONE_TYPE),
             _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
-            _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
+            _ if is_concrete => {
                 return self.listed_function(def, None, name, span, listed, number);
             }
             _ => return self.generic_function(def, None, name, span, listed, number),
@@ -162,10 +166,12 @@ impl<'a> Lowerer<'a> {
         listed: &Listed,
         number: usize,
     ) -> ListedFn {
+        let is_concrete = functions::is_concrete(&self.t.fns[&(def as *const _)]);
+
         let (why, help) = match () {
-            _ if def.is_async => ("it is `async`", "list a function that waits for it"),
+            _ if def.is_async && !is_concrete => ("it is `async`, and has type parameters", ONE_TYPE),
             _ if def.is_unsafe => ("it is `unsafe`", "list a safe function that calls it"),
-            _ if functions::is_concrete(&self.t.fns[&(def as *const _)]) => {
+            _ if is_concrete => {
                 return self.listed_function(def, Some(of), shown, span, listed, number);
             }
             _ => return self.generic_function(def, Some(of), shown, span, listed, number),
@@ -186,7 +192,9 @@ impl<'a> Lowerer<'a> {
         number: usize,
     ) -> ListedFn {
         let (core, types, ret) = self.root(of.cloned(), def);
-        let f = ListedFn::new(core, named(def, types, listed, number), ret, span);
+        let ret = if let Ty::Future(ret) = ret { *ret } else { ret };
+        let f =
+            ListedFn { is_async: def.is_async, ..ListedFn::new(core, named(def, types, listed, number), ret, span) };
         self.check_listed(&f, shown, listed);
         self.take_from_rust(&f);
         f

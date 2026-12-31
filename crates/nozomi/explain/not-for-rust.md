@@ -15,5 +15,6 @@ Right:
 
 A `struct Counter` without its fields has private fields in Rust, and can hold
 anything. A constant is a `pub const`, or a function if Rust can't have it as one.
+An `async` function can't have type parameters, and gets only what can go to another thread.
 A method can be a function that takes the value: `val price : &Item -> u64`.
 What isn't for Rust doesn't have to be in the `.nzi` at all.

@@ -78,6 +78,8 @@ const TOKIO_HERE: &str = include_str!("runtime/tokio_here.rs");
 const OWN_WAIT: &str = include_str!("runtime/own_wait.rs");
 const SENT: &str = include_str!("runtime/sent.rs");
 const SENT_TIMES: &str = include_str!("runtime/sent_times.rs");
+const SENT_CLOCK: &str = include_str!("runtime/sent_clock.rs");
+const SENT_CLOCK_OF_CALLER: &str = include_str!("runtime/sent_clock_of_caller.rs");
 const RUNNING: &str = include_str!("runtime/running.rs");
 const BELL: &str = include_str!("runtime/bell.rs");
 const CORE_WAITERS: &str = include_str!("runtime/core_waiters.rs");
@@ -278,7 +280,7 @@ fn crash() -> String {
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 32] = [
+const RUNTIME_SOURCES: [&str; 34] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -298,6 +300,8 @@ const RUNTIME_SOURCES: [&str; 32] = [
     TOKIO_HERE,
     OWN_WAIT,
     SENT,
+    SENT_CLOCK,
+    SENT_CLOCK_OF_CALLER,
     SENT_TIMES,
     RUNNING,
     TOOLS,
@@ -660,12 +664,16 @@ impl<'a> Printer<'a> {
         // A crate can wait for Tokio's clock in a program that has no `let async main`.
         let has_times = ["within", "time_sleep"].iter().any(|n| self.out.contains(&format!("nz::sent::{n}")));
 
-        if (has_times || self.out.contains("nz::run_beside_tokio(")) && !drives_tokio {
+        let has_own_clock = has_times && parts.contains(&PROGRAM);
+
+        if (has_own_clock || self.out.contains("nz::run_beside_tokio(")) && !drives_tokio {
             self.out.push_str(TOKIO);
         }
 
         if self.out.contains("nz::sent::") {
-            put!(self, "pub mod sent {{\n{SENT}{}}}\n", if has_times { SENT_TIMES } else { "" });
+            let clock = if has_own_clock { SENT_CLOCK } else { SENT_CLOCK_OF_CALLER };
+            let [times, clock] = if has_times { [SENT_TIMES, clock] } else { [""; 2] };
+            put!(self, "pub mod sent {{\n{SENT}{times}{clock}}}\n");
         }
 
         if has_running {

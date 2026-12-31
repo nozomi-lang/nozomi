@@ -459,6 +459,18 @@ impl Importer {
         self.package = Some(package);
         Ok(())
     }
+
+    /// Build them also if no code names one.
+    pub fn load(&mut self) -> Result<(), Problem> {
+        if self.package.is_some() {
+            return Ok(());
+        }
+
+        let built = rust().map_err(|e| (e, None)).and_then(|_| self.build());
+        self.failed = built.is_err();
+        built
+    }
+
     /// Does `[rust]` list this crate?
     fn lists(&self, krate: &str) -> bool {
         self.package.as_ref().is_some_and(|p| p.names().any(|n| n == krate))

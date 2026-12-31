@@ -2,4 +2,4 @@
 name = "teas"
 
 [rust]
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["sync", "time"] }

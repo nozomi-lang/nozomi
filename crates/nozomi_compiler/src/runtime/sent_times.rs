@@ -2,11 +2,6 @@
 //
 // Tokio's clock wakes the task.
 
-fn clock(until: Instant) -> ::nozomi_tokio::time::Sleep {
-    let _entered = TOKIO.enter();
-    ::nozomi_tokio::time::sleep_until(until.into())
-}
-
 pub async fn time_sleep(nanos: u64) -> u8 {
     let limits = LIMITS.with_borrow(Clone::clone);
     let until = Instant::now().checked_add(Duration::from_nanos(nanos));

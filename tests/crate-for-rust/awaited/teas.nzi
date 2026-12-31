@@ -1,3 +1,32 @@
 /// Teas that take some time.
 
+use Rust.tokio.sync.Notify
+
+struct Cup deriving Clone
+  name: String
+  is_clean: bool
+
+struct Pot
+  cups: u32
+
+/// What it costs, in cents.
+val price : &String -> async Result<u64, Error>
+/// Orders one after the other, and writes down each of them.
+val order : &Vector<String> -> &mut Vector<String> -> async Result<u64, Error>
+val longest : &Vector<String> -> async &String?
+/// Asks for both prices at once.
+val both : &String -> &String -> async Result<u64, Error>
+/// The price, or an error after a minute.
+val first : &String -> async Result<u64, Error>
+val in_time : Duration -> Duration -> async String
+val greet : () -> async String
+/// Goes on with the next cup after each `done`.
+val tidy : &mut Vector<Cup> -> &Notify -> async ()
 val brew_all : &Vector<u32> -> u32
+
+impl Pot
+  val pour : &mut self -> u32 -> async u32
+  val is_empty : &self -> async bool
+
+/// Each one that `wanted` takes, and what `tell` gets to know.
+val pick : &Vector<String> -> (&String -> bool) -> &mut (&String -> ()) -> async Vector<String>

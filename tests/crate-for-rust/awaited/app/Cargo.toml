@@ -7,4 +7,4 @@ edition = "2021"
 
 [dev-dependencies]
 teas = { path = "../teas" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

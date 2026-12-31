@@ -1,7 +1,72 @@
+use Rust.tokio.sync.Notify
 use Rust.tokio.time.sleep
 
+let async price name : Result<u64, Error> =
+  _ = await Time.sleep (millis 1)
+  fail "a tea without a name" if name.is_empty
+  Ok (u64.from name.len * 100)
+
+let async order names left =
+  let mut sum = 0u64
+
+  for name in names
+    sum += try await price name
+    left.push "#{name} is taken"
+
+  Ok sum
+
+let async longest names =
+  await sleep (millis 1)
+  names.max_by .len
+
+let async both a b =
+  let (a, b) = try await try_join (price a) (price b)
+  Ok (a + b)
+
+let async first name = await race too_late (price name)
+
+let async too_late () : Result<u64, Error> =
+  _ = await Time.sleep (secs 60)
+  fail "too late"
+
+let async in_time wait most =
+  match await within most (Time.sleep wait) with
+    | Ok () -> "done"
+    | Err _ -> "too late"
+
+let async greet () = "hello"
+
+let async tidy cups done =
+  let mut taken = 0u32
+
+  for mut cup in cups
+    cup.is_clean = true
+    taken += 1
+    print "cleaned #{taken}"
+    await done.notified
+
+let async pick names wanted tell =
+  let mut found = []
+
+  for name in names
+    _ = await Time.sleep (millis 1)
+    tell name
+    if wanted name then found.push name.clone
+
+  found
+
+impl Pot
+  let async pour &mut self (cups: u32) =
+    _ = await Time.sleep (millis 1)
+    self.cups -= cups
+    self.cups
+
+  let async is_empty &self =
+    _ = await Time.sleep (millis 1)
+    self.cups == 0
+
 /// Its threads wait with a Tokio of the crate's own.
-let brew_all (minutes: &Vector<u32>) : u32 =
+let brew_all minutes =
   let total = Atomic.new 0
 
   par for m in minutes

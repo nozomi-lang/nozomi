@@ -355,10 +355,10 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`impl Iterator for P` can't be in a crate for Rust: Rust can't go over it yet",
     ),
     (
-        "val load : String -> async String",
+        "val load<T> : T -> async T",
         "let async load path = path",
         "a.nzi:1:1",
-        "`load` can't be in a crate for Rust: it is `async`",
+        "`load` can't be in a crate for Rust: it is `async`, and has type parameters",
     ),
     (
         "/// Runs it later.\nval keep : (u32 -> u32) -> u32",
@@ -476,6 +476,69 @@ fn it_says_what_rust_cannot_have() {
     let (ok, said) = check(&folder, "a");
     assert!(!ok && said.contains("so it can't change things in Rust\n --> a.nzi:1:1\n"), "{said}");
     assert!(said.contains("= help: leave out the `&mut` in the `.nzi`"), "{said}");
+}
+
+/// Rust can go on with an `async` function on another thread, where Nozomi's own tasks aren't.
+#[test]
+fn it_says_what_an_async_function_cannot_do_there() {
+    let folder = copy_to(kept_for_test("crate-awaited-errors"), "tests/crate-for-rust/awaited");
+    let says = |interface: &str, code: &str, parts: &[&str]| {
+        write(&folder, "a.nzi", interface);
+        write(&folder, "a.nz", code);
+        let (ok, said) = check(&folder, "a");
+        assert!(!ok && said.ends_with("\n1 error\n"), "{said}");
+        parts.iter().for_each(|part| assert!(said.contains(part), "{part}\n\n{said}"));
+    };
+
+    says(
+        "val load : &Vector<String> -> async ()",
+        "let async one (name: &String) = print name\n\nlet async all names =\n  \
+         await Task.scope fun tasks ->\n    for name in names\n      tasks.spawn (one name)\n\n\
+         let async load names = await all names\n",
+        &[
+            "error[wait-in-handler]: `Task.scope` can't be awaited in a function that a Rust crate runs\n --> a.nz:4:9\n",
+            "= note: a.nzi:1:1: this gives `load` to Rust, which can run it on any thread\n",
+            "= help: wait for a few at once with `join` or `try_join`, or for one after the other in a loop\n",
+        ],
+    );
+    says(
+        "val load : () -> async u32",
+        "use Rust.std.rc.Rc\n\nlet async load () =\n  let name = Rc.new 5u32\n  \
+         _ = await Time.sleep (millis 1)\n  *name\n",
+        &["error[data-race]: `name` can't be held during this `await`: a `Rust.std.rc.Rc<u32>` stays on the thread"],
+    );
+    says(
+        "use Rust.std.rc.Rc\n\nval load : Rc<u32> -> async u32",
+        "use Rust.std.rc.Rc\n\nlet async load name = *name\n",
+        &[
+            "error[not-for-rust]: `load` can't be in a crate for Rust: it is `async`, and a `Rust.std.rc.Rc<u32>` \
+             stays on the thread that made it\n --> a.nzi:3:1\n",
+            "= help: take a value that can go to another thread",
+        ],
+    );
+    says(
+        "val load : u32 -> async u32",
+        "let async load n =\n  if n == 0 then 0 else await load (n - 1)\n",
+        &["error[wait-in-handler]: `load`, which calls itself, can't be awaited in a function that a Rust crate runs"],
+    );
+}
+
+#[test]
+fn only_the_package_has_to_name_tokio() {
+    let code = "let async nap () =\n  _ = await Time.sleep (millis 1)\n";
+    let folder = small("nap", "val nap : () -> async ()\n", code);
+    let make = || nozomi(&folder, &["build", "--crate", "a.nz", "-o", "nap"]);
+    let (ok, said) = make();
+    let help =
+        "it needs the clock of Tokio there, and no crate of this program has it. Add `tokio = \"1\"` to `[rust]`";
+    assert!(
+        !ok && said.contains("error[wait-in-handler]: `Time.sleep` can't be awaited") && said.contains(help),
+        "{said}"
+    );
+
+    write(&folder, "package.toml", "[package]\nname = \"naps\"\nversion = \"0.1.0\"\n\n[rust]\ntokio = \"1\"\n");
+    let (ok, said) = make();
+    assert!(ok, "{said}");
 }
 
 #[test]

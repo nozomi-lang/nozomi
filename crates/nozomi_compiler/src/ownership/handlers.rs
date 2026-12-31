@@ -1,7 +1,7 @@
-//! The `async` functions that a Rust crate calls and awaits itself, such as the handlers of
-//! `axum`. The crate does that on its own threads, where Nozomi's tasks aren't. So these functions
-//! can only wait for a Rust crate and for what `runtime/sent.rs` has, and what they hold while they
-//! wait goes along to another thread.
+//! The `async` functions that Rust calls and awaits itself: the ones that a crate gets, such as the
+//! handlers of `axum`, and the ones that a crate for Rust gives. Rust does that on its own threads,
+//! where Nozomi's tasks aren't. So these functions can only wait for a Rust crate and for what
+//! `runtime/sent.rs` has, and what they hold while they wait goes along to another thread.
 
 use super::threads::{stays, Need};
 use crate::ast::Span;
@@ -11,10 +11,11 @@ use crate::lower::source_name;
 use crate::rust_crates::{Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
-/// A function that Rust gets, and which one of Rust gets it.
+/// A function that Rust gets.
 struct Given {
     work: Expr,
-    by: String,
+    /// Which one of Rust gets it, or none if an interface lists it.
+    by: Option<String>,
 }
 
 /// Finds `Program::sent`.
@@ -68,6 +69,28 @@ pub fn split(p: &mut Program) {
             });
         }
     }
+
+    if p.listed.iter().any(|f| f.is_async) {
+        p.listed.iter_mut().filter(|f| f.is_async).for_each(|f| f.core = sent_name(&f.core));
+        leave_out(p, &sent);
+    }
+}
+
+/// In a crate for Rust, often nothing but Rust awaits these functions.
+fn leave_out(p: &mut Program, sent: &HashSet<String>) {
+    loop {
+        let mut used = HashSet::new();
+
+        for f in p.fns.iter() {
+            let mut inside = HashSet::new();
+            calls(p, &mut f.body.clone(), &mut inside);
+            used.extend(inside.into_iter().filter(|name| *name != f.name));
+        }
+
+        let is_unused = |name: &&String| p.fns.get(*name).is_some() && !used.contains(*name);
+        let Some(name) = sent.iter().filter(is_unused).min() else { return };
+        p.fns.remove(name);
+    }
 }
 
 fn can_stop(e: &mut Expr) -> bool {
@@ -91,16 +114,19 @@ fn rename(e: &mut Expr, sent: &HashSet<String>) {
 }
 
 fn given(p: &Program) -> Vec<Given> {
+    let listed = p.listed.iter().filter(|f| f.is_async).map(|f| {
+        let work = Expr { kind: Kind::Call(f.core.clone(), vec![]), ty: Ty::Unit, span: f.span.clone() };
+        Given { work, by: None }
+    });
+    let mut all: Vec<Given> = listed.collect();
     let awaits = |f: &RustFn| f.generics.iter().any(|g| g.is_awaited || g.is_free) || f.params.iter().any(is_awaited);
 
     if !p.fns.iter().any(|f| f.is_async) || !p.crates.fns.values().flatten().any(awaits) {
-        return vec![];
+        return all;
     }
 
-    let mut all = Vec::new();
-
     for f in p.fns.iter() {
-        each_given(&mut f.body.clone(), &mut |x, by| all.push(Given { work: x.clone(), by: by.into() }));
+        each_given(&mut f.body.clone(), &mut |x, by| all.push(Given { work: x.clone(), by: Some(by.into()) }));
     }
 
     all
@@ -142,7 +168,7 @@ fn calls(p: &Program, e: &mut Expr, all: &mut HashSet<String>) {
 pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
     let mut look =
         Look { p, library, current: String::new(), inside: HashMap::new(), found: Vec::new(), staying: Vec::new() };
-    let mut errors = Vec::new();
+    let mut errors = listed_staying(p);
     let mut seen = HashSet::new();
 
     for mut given in given(p) {
@@ -174,7 +200,10 @@ pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
         for (what, at) in look.found.drain(..) {
             let message = format!("{what} can't be awaited in a function that a Rust crate runs");
             let mut e = CheckError::new("wait-in-handler", &at, message);
-            let why = format!("`{}` runs {handler} on the threads of its crate", given.by);
+            let why = match &given.by {
+                Some(by) => format!("`{by}` runs {handler} on the threads of its crate"),
+                None => format!("this gives {handler} to Rust, which can run it on any thread"),
+            };
             e.notes.push((given.work.span.clone(), why));
             e.help = Some(help(&what, p.crates.has_tokio()));
             errors.push(e);
@@ -184,6 +213,20 @@ pub fn check(p: &Program, library: &[Span]) -> Vec<CheckError> {
     }
 
     errors
+}
+
+/// Its future has them from the start.
+fn listed_staying(p: &Program) -> Vec<CheckError> {
+    let refused = p.listed.iter().filter(|f| f.is_async).filter_map(|f| {
+        let ty = f.params.iter().find_map(|(_, t)| stays(p, t, Need::Send))?;
+        let name = shown(&f.core);
+        let message = format!(
+            "{name} can't be in a crate for Rust: it is `async`, and a `{ty}` stays on the thread that made it"
+        );
+        let help = "take a value that can go to another thread, such as an `Arc` and not an `Rc`";
+        Some(CheckError { help: Some(help.into()), ..CheckError::new("not-for-rust", &f.span, message) })
+    });
+    refused.collect()
 }
 
 fn help(what: &str, has_tokio: bool) -> String {

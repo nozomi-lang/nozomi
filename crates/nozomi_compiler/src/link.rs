@@ -655,6 +655,10 @@ fn link_once(
         }
     }
 
+    if let Some(span) = l.gives_futures.take() {
+        l.load_crates(&span);
+    }
+
     let certain = l.left_out_crates.then(|| certain(&l.errors, loaded));
     let mut items = Vec::new();
 
@@ -1191,6 +1195,8 @@ struct Linker {
     /// And something would have needed one, or Rust's library.
     left_out_crates: bool,
     uses_crates: bool,
+    /// An `async` function that an interface lists, in a program whose main file has one.
+    gives_futures: Option<Span>,
     /// What a module uses of them, or `*`.
     left_out: HashSet<(usize, String)>,
     /// Those of `package.toml`, once something may need them.
@@ -1858,6 +1864,10 @@ impl Linker {
             Type::Path { segments, mut args } if def.is_async && segments == [ASYNC] => (args.remove(0), true),
             ret => (ret, false),
         };
+
+        if is_async && self.modules.first().is_none_or(|main| main.interface.is_some()) {
+            self.gives_futures.get_or_insert(v.span.clone());
+        }
 
         let same = v.receiver == def.receiver
             && v.is_unsafe == def.is_unsafe
@@ -2705,6 +2715,20 @@ impl Linker {
 
         let rust = self.rust.as_mut()?;
         (!rust.failed).then_some(rust)
+    }
+
+    /// Where Rust awaits a function, `Time.sleep` and `within` need the Tokio of the package, also if
+    /// no code names a crate.
+    fn load_crates(&mut self, span: &Span) {
+        let others = self.packages(&(0..0)).others();
+
+        if !Package::lists_crates(Path::new(&self.program), &others) {
+            return;
+        }
+
+        if let Some(Err(problem)) = self.importer("").map(Importer::load) {
+            self.rust_error(span, problem);
+        }
     }
 
     fn rust_error(&mut self, span: &Span, (message, help): Problem) {

@@ -1286,6 +1286,7 @@ fn emit_deps(deps: &str) {
 | A struct or an enum that the `.nzi` shows, also generic (`struct Grid<T>`) | The same, with public fields. `deriving Eq` is `PartialEq` and `Eq`, and so on. All have `Debug` |
 | `struct Counter`, without its fields | A struct with private fields. Rust has the value that Nozomi works with, so `&Counter` and `&mut Counter` copy nothing. It can hold what Rust can't have, such as functions |
 | `impl Order` or `impl Grid<T>` with `val` methods (`&self`, `&mut self`, `self`, or associated) | `impl Order { pub fn … }` (generic methods get a trait for each matching type combination) |
+| `val price : &String -> async Result<u64, Error>`, also as a method | [`pub async fn price(name: &str) -> Result<u64, Error>`](#async-functions-for-rust) |
 | `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
 | `impl Eq for Word`, and `Ord` or `Default` | `PartialEq` and `Eq`, `PartialOrd` and `Ord`, or `Default`, which call yours. A struct that shows its fields is copied for each `==`, and one that hides them isn't |
 | `val largest<T: Ord> : &Vector<T> -> &T?`, or `val pair<A, B> : A -> B -> (A, B)` | `pub fn largest<T: Largest>(xs: &[T]) -> Option<T>`, or `pub fn pair<A: Pair<B>, B>(a: A, b: B) -> (A, B)`. The trait comes with it, and has code for each matching type combination |
@@ -1314,9 +1315,30 @@ the message and the line in the `.nz`, and `catch_unwind` can catch it.
   process ends with the message.
 - If you write `unsafe` yourself, it has to be right when an error leaves the function halfway.
 
+### Async Functions for Rust
+
+Rust awaits an `async` function of the crate like one of its own, and can start a task with it:
+
+```rust
+let cents = teas::price("mint").await?;
+let task = tokio::spawn(async move { teas::price(&name).await });
+```
+
+It borrows its arguments until it is done, and runs on the threads of the Rust program. So the
+[rules for handlers](#handlers) hold for it and for what it awaits, and `nozomi build` says where
+one is broken. Besides:
+
+- `Time.sleep` and `within` use the clock of the Tokio that awaits the function. Without one, they
+  are a panic that says so. Your `package.toml` needs `tokio = "1"` for them.
+- If Rust drops the future, the function ends at its `await`, and nothing after that runs. What it
+  changed through a `&mut` up to there stays changed.
+- [What stops it](#errors-that-stop) is a panic in the task that awaits it. With `tokio::spawn`,
+  that is a `JoinError`.
+- It can't have type parameters.
+
 ### What a Crate Can't Have
 
-Not yet: hidden generic types, your own traits, `async` functions, and functions that are kept
+Not yet: hidden generic types, your own traits, generic `async` functions, and functions that are kept
 or given back. Nor SIMD types, which Rust has only in its nightly version. `nozomi build` says
 where one is, and what to do instead. A function can use all of them inside.
 

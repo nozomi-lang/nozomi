@@ -1,7 +1,8 @@
 Some Rust crates call an `async` function and await it themselves, as `axum` does with its
 handlers. They do so on their own threads, where Nozomi's tasks aren't. So what needs those can't
 be awaited in such a function, and in the ones that it calls: `join_all`, `Task.scope`, and
-everything of `Net`, `Http` and `Channel`.
+everything of `Net`, `Http` and `Channel`. The same goes for an `async` function in a crate for
+Rust, which `nozomi build --crate` makes.
 
 Wrong:
 

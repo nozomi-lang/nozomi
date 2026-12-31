@@ -198,6 +198,11 @@ impl<K: Eq + Hash, T> Table<K, T> {
     {
         self.places.get(key).map(|&i| &self.items[i])
     }
+    pub fn remove(&mut self, key: &K) {
+        let Some(place) = self.places.remove(key) else { return };
+        self.items.remove(place);
+        self.places.values_mut().filter(|i| **i > place).for_each(|i| *i -= 1);
+    }
 }
 
 impl<K, T> Default for Table<K, T> {
@@ -303,7 +308,7 @@ pub type MethodFields = HashMap<[String; 2], Vec<String>>;
 
 impl ListedFn {
     pub fn new(core: String, params: Vec<(String, Ty)>, ret: Ty, span: &Span) -> ListedFn {
-        ListedFn { core, params, ret, constant: None, instances: vec![], span: span.clone() }
+        ListedFn { core, params, ret, constant: None, instances: vec![], is_async: false, span: span.clone() }
     }
 }
 
@@ -526,6 +531,8 @@ pub struct ListedFn {
     pub constant: Option<Expr>,
     /// A generic function has no `core`, but one of these for each combination of types.
     pub instances: Vec<(Vec<Ty>, ListedFn)>,
+    /// Rust awaits it, on any thread.
+    pub is_async: bool,
     /// Its line in the `.nzi`.
     pub span: Span,
 }
