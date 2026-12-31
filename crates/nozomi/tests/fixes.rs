@@ -2618,6 +2618,26 @@ let main () =
     assert_eq!(printed_after_fix("closures", program), "middle 7\n3, 4\n");
 }
 
+/// In Python the condition of a choice stands behind its first value.
+#[test]
+fn a_choice_of_python_becomes_ours() {
+    let program = "\
+let sign (x: i64) : string =
+  if x == 7: return \"seven\" if x > 0 else \"never\"
+  return \"plus\" if x > 0 else \"zero\" if x == 0 else \"minus\"
+
+let main () =
+  let xs = [3i64, 4]
+  let best = xs[1] if len(xs) > 1 and xs[0] > 2 else 0
+  let mut sum = 0
+  sum += best if best > 3 else 1
+  print(sum if best == 4 else 0)
+  print([1 if sum > 3 else 0i64][0])
+  print(sign(7), sign(-1), sign(0))
+";
+    assert_eq!(printed_after_fix("python-choice", program), "4\n1\nseven minus zero\n");
+}
+
 /// Fixes `text`, and gives what it prints then.
 fn printed_after_fix(name: &str, text: &str) -> String {
     let path = file(name, text);

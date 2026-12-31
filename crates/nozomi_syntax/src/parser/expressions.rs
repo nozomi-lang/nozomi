@@ -54,6 +54,10 @@ impl Parser<'_> {
             });
         }
 
+        if self.at_kw(Keyword::If) && self.at_choice_of_python() {
+            self.choice_of_python(&e.span);
+        }
+
         Ok(e)
     }
 

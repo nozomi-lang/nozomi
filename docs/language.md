@@ -1611,6 +1611,7 @@ value is marked with `!`, which isn't part of its name.
 | `switch (x) { case 1: case 2: … default: … }` | `match x with`, and arms such as `\| 1 \| 2 -> …` and `\| _ -> …` |
 | `while let Some x = f` | `while true`, and `let Some x = f else break` in it |
 | `total = 0 if late` | `if late then total = 0` |
+| `a if x > 3 else b`, `x > 3 ? a : b` | `if x > 3 then a else b` |
 | `\| Some n if n > 9 -> …` | `\| Some n when n > 9 -> …` |
 | `x as u64` | `u64.from x` |
 | `&'a str`, `*x += 1` | `&String`, `x += 1` |

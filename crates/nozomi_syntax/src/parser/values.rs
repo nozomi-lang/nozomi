@@ -1,4 +1,4 @@
-//! `|x| x + 1`, `lambda x: x + 1` and `a ? b : c`.
+//! `|x| x + 1`, `lambda x: x + 1`, `a ? b : c` and `b if a else c`.
 
 use super::tokens::K;
 use super::Parser;
@@ -112,6 +112,63 @@ impl Parser<'_> {
 
         let help = "write `if condition then a else b`";
         self.mistake(mark, "Nozomi has no `? :` ternary operator", help, edits);
+        self.errors[at..].rotate_right(1);
+    }
+
+    /// Is this the `if` of `b if a else c`? The one of `return b if a` has no `else`.
+    pub(super) fn at_choice_of_python(&self) -> bool {
+        let mut depth = 0;
+
+        for t in &self.toks[self.pos + 1..] {
+            match t.kind {
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) if depth == 0 => return false,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+                K::Kw(Keyword::Else) if depth == 0 => return !t.first_on_line,
+                K::Kw(Keyword::Then) | K::P(Punct::Comma | Punct::Colon) if depth == 0 => return false,
+                K::Newline | K::Indent | K::Dedent | K::Eof => return false,
+                _ => {}
+            }
+        }
+
+        false
+    }
+
+    /// The `if a else c` that is here, after the `b` in `value`.
+    #[inline(never)]
+    pub(super) fn choice_of_python(&mut self, value: &Span) {
+        let start = self.pos;
+        let word = self.bump().span;
+        let at = self.errors.len();
+        let condition = self.expr();
+        let mut edits = Vec::new();
+
+        if self.at_kw(Keyword::Else) {
+            let end = self.bump().span.end;
+
+            if let Ok(condition) = condition.as_ref().map(|c| &self.src[c.span.clone()]) {
+                // A `return if a` is a condition of the `return`.
+                let before = self.toks[..start].iter().rev().find(|t| t.span.end <= value.start);
+                let is_jump = before.is_some_and(|t| matches!(self.text_of(t), "return" | "fail"));
+                let open = if is_jump { "(" } else { "" };
+                edits.push((value.start..value.start, format!("{open}if {condition} then ")));
+                edits.push((value.end..end, " else".into()));
+
+                // The condition gets its own edits first.
+                if self.errors.len() > at {
+                    edits.clear();
+                }
+
+                let last = self.expr().map_or(end, |e| e.span.end);
+
+                if is_jump && !edits.is_empty() {
+                    edits.push((last..last, ")".into()));
+                }
+            }
+        }
+
+        let help = "write `if condition then a else b`";
+        self.mistake(word, "the condition of a choice comes first", help, edits);
         self.errors[at..].rotate_right(1);
     }
 
