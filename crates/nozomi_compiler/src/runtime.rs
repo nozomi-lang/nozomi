@@ -547,6 +547,12 @@ pub trait RustName {
     fn debugged(&self, name: &str, out: &mut String) { out.push_str(name) }
 }
 impl<T: ?Sized> RustName for &Rusty<'_, T> {}
+/// A part of a value that Rust has, and whether it needs parentheses inside a variant.
+pub struct Seen<'a, T: ?Sized>(pub &'a T, pub bool);
+impl<T: std::fmt::Debug + ?Sized> Show for Seen<'_, T> {
+    fn debug(&self, out: &mut String) { by_rust(out, format_args!("{:?}", self.0)) }
+    fn compound(&self) -> bool { self.1 }
+}
 pub fn payload(x: &impl Show, out: &mut String) {
     out.push(' ');
 

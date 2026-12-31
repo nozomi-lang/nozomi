@@ -953,6 +953,9 @@ enum StoreError deriving Rust.thiserror.Error, Debug
 let main () = print (StoreError.Missing "tea")
 ```
 
+`{0:?}` in that text, and a crate that reports the error, show it as Nozomi prints it:
+`Missing "tea"`. Only an Option that is a field of its own, as in `{name:?}`, is a `Some("tea")`.
+
 Most errors of crates have no `Clone`. Such a value can be a part of yours, as in
 `| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
 Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.

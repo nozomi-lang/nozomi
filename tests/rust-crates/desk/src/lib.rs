@@ -635,3 +635,12 @@ pub trait KeepExt: Flow {
     }
 }
 impl<W: Flow> KeepExt for W {}
+
+/// Shows it as an error report does.
+pub fn seen<T: std::fmt::Debug>(x: &T) -> String {
+    format!("{x:?}")
+}
+/// The same for the error in a result.
+pub fn seen_error<E: std::error::Error>(e: E) -> String {
+    format!("{e:?}: {e}")
+}

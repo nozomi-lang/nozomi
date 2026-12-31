@@ -1,0 +1,13 @@
+Key "tea \"x\"": no key "tea \"x\""
+Several { first: Some "a", rest: [Row 1, Cell { x: 1, y: 2 }, Whole] }: Some("a") and [Row 1, Cell { x: 1, y: 2 }, Whole]
+Nothing: nothing
+no key "tea \"x\"" Some("a") and [Row 1, Cell { x: 1, y: 2 }, Whole]
+Inside (Key "tea \"x\""): inside: Key "tea \"x\""
+inside: Several { first: Some "a", rest: [Row 1, Cell { x: 1, y: 2 }, Whole] }
+Json Error("expected value", line: 1, column: 1): no JSON
+at Some(Row 3): expected value at line 1 column 1
+all of [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End]
+Many [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End] (1, Some Cell { x: 1, y: 2 })
+r: Some(Many [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End] (1, Some Cell { x: 1, y: 2 }))
+Report { name: "r", trouble: Some (Many [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End] (1, Some Cell { x: 1, y: 2 })) }
+Report { name: "r", trouble: Some (Many [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End] (1, Some Cell { x: 1, y: 2 })) }: r: Some(Many [At { at: Some (Row 3), why: Error("expected value", line: 1, column: 1) }, End] (1, Some Cell { x: 1, y: 2 }))

@@ -1,0 +1,61 @@
+use Rust.desk.{seen, seen_error}
+
+/// Rust shows an error as Nozomi does, also one that has no `Clone`.
+enum Lost deriving Clone, Rust.thiserror.Error
+  #[error("no key {0:?}")]
+  | Key String
+  #[error("{first:?} and {rest:?}")]
+  | Several { first: String?, rest: Vector<Place> }
+  #[error("nothing")]
+  | Nothing
+
+enum Place deriving Clone, Rust.thiserror.Error
+  #[error("a place")]
+  | Row u32
+  #[error("a place")]
+  | Cell { x: u32, y: u32 }
+  #[error("a place")]
+  | Whole
+
+enum Trouble deriving Rust.thiserror.Error
+  #[error("no JSON")]
+  | Json Rust.serde_json.Error from
+  #[error("inside: {0:?}")]
+  | Inside Lost from
+  #[error("at {at:?}: {why}")]
+  | At { at: Place?, why: Rust.serde_json.Error }
+  #[error("all of {0:?}")]
+  | Many (Vector<Trouble>) (u32, Place?)
+  #[error("end")]
+  | End
+
+#[error("{name}: {trouble:?}")]
+struct Report deriving Rust.thiserror.Error
+  name: String
+  trouble: Trouble?
+
+let number (text: &String) : Result<u32, Trouble> = Ok (try Rust.serde_json.from_str text)
+
+let main () =
+  let key = Lost.Key "tea \"x\""
+  let several = Lost.Several { first: Some "a", rest: [.Row 1, .Cell { x: 1, y: 2 }, .Whole] }
+  print (seen_error key.clone)
+  print (seen_error several.clone)
+  print (seen_error Lost.Nothing)
+  print "#{key} #{several}"
+  print (seen_error (Trouble.Inside key))
+  print "#{Trouble.Inside several}"
+
+  let Err json = number "x" else return
+  print (seen_error json)
+  let parsed: Result<u32, _> = Rust.serde_json.from_str "y"
+  let Err why = move parsed else return
+  let at = Trouble.At { at: Some (.Row 3), why }
+  print "#{at}"
+  let many = Trouble.Many [at, .End] (1, Some (.Cell { x: 1, y: 2 }))
+  print "#{many}"
+  print "#{many:?}"
+  let report = Report { name: "r", trouble: Some many }
+  print "#{report}"
+  print "#{report:?}"
+  print (seen_error report)

@@ -1436,6 +1436,12 @@ impl Printer<'_> {
 
         if !self.is_shown(&t.ty) && t.cloneable {
             self.twin_impls(t, derives, &twin, lifetime);
+        } else if !self.is_shown(&t.ty) && self.shows_parts(t, derives) {
+            self.show_parts(t, &twin, false);
+        }
+
+        if self.is_lent_for_text(&t.ty) && self.shows_parts(t, derives) {
+            self.show_parts(t, &self.lent_path(&t.ty), true);
         }
 
         self.map.push((start..self.out.len(), derives.span.clone()));
@@ -1449,8 +1455,7 @@ impl Printer<'_> {
         let start = |tr: &str| format!("impl{lifetime} {tr} for {twin}");
         let shows = "fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result";
 
-        // A `Debug` in an error is derived.
-        if lacks(derives, "Debug") && !self.is_in_error(&t.ty) {
+        if lacks(derives, "Debug") {
             let start = start("::std::fmt::Debug");
             put!(self, "{start} {{ {shows} {{ nz::rust_debug(&{}, f) }} }}\n", itself("self"));
         }
@@ -1474,6 +1479,114 @@ impl Printer<'_> {
                 "{partial} {{ fn partial_cmp(&self, o: &Self) -> Option<{order}> {{ Some(Ord::cmp(self, o)) }} }}\n"
             );
             put!(self, "{whole} {{ fn cmp(&self, o: &Self) -> {order} {{ Ord::cmp({both}) }} }}\n");
+        }
+    }
+    /// Does Rust get a `Debug` for this type, which can't be copied?
+    fn shows_parts(&self, t: &TypeDef, derives: &Derives) -> bool {
+        let has_debug = || self.is_in_error(&t.ty) || self.has_trait(&t.ty, "Debug", &mut vec![]);
+        !t.cloneable && lacks(derives, "Debug") && has_debug()
+    }
+    /// Shows a type that can't be copied as Nozomi does, one part after the other.
+    fn show_parts(&mut self, t: &TypeDef, rust: &str, is_lent: bool) {
+        let Ty::Named(n, _) = &t.ty else { return };
+        let short = crate::link::short_name(n);
+        let part = |s: &Self, f: &Field, x: String| match s.crates.in_field(&f.ty) {
+            RustTy::Option(t) if f.has_box_in_rust() => {
+                format!("({x}).as_ref().map(|x| {})", s.shown_part("(&**x)", &t, is_lent))
+            }
+            t if f.has_box_in_rust() => s.shown_part(&format!("(&**{x})"), &t, is_lent),
+            t => s.shown_part(&x, &t, is_lent),
+        };
+        let record = |s: &Self, fields: &[Field], x: &dyn Fn(usize, &Field) -> String| {
+            let each = fields.iter().enumerate();
+            let each = each.map(|(i, f)| (if i == 0 { "" } else { ", " }, &f.name, part(s, f, x(i, f))));
+            let shown = |(sep, name, x)| format!("out.push_str(\"{sep}{name}: \"); nz::Show::debug(&{x}, &mut out); ");
+            each.map(shown).collect::<String>()
+        };
+
+        let body = match &t.kind {
+            TypeKind::Struct(fields) => {
+                let fields = record(self, fields, &|_, f| format!("(&self.{})", self.field_in_rust(&t.ty, &f.name)));
+                format!("out.push_str(\"{short} {{ \"); {fields}out.push_str(\" }}\");")
+            }
+            TypeKind::Enum(variants) => {
+                let mut arms = String::new();
+
+                for v in variants {
+                    let names: Vec<String> = (0..v.fields.len()).map(|i| format!("p{i}")).collect();
+                    let (of, name) = (rust_word(&v.name), &v.name);
+
+                    arms += &match (names.is_empty(), v.record) {
+                        (true, _) => format!("Self::{of} => out.push_str(\"{name}\"), "),
+                        (_, true) => {
+                            let labels =
+                                v.fields.iter().zip(&names).map(|(f, x)| format!("{}: {x}", rust_word(&f.name)));
+                            let labels = labels.collect::<Vec<_>>().join(", ");
+                            let fields = record(self, &v.fields, &|i, _| names[i].clone());
+                            format!(
+                                "Self::{of} {{ {labels} }} => {{ out.push_str(\"{name} {{ \"); {fields}out.push_str(\" }}\") }} "
+                            )
+                        }
+                        _ => {
+                            let parts = v.fields.iter().zip(&names);
+                            let parts =
+                                parts.map(|(f, x)| format!("nz::payload(&{}, &mut out); ", part(self, f, x.clone())));
+                            let parts = parts.collect::<String>();
+                            format!("Self::{of}({}) => {{ out.push_str(\"{name}\"); {parts}}} ", names.join(", "))
+                        }
+                    };
+                }
+
+                format!("match self {{ {arms}}}")
+            }
+        };
+
+        let lifetime = if rust.ends_with("<'a>") { "<'a>" } else { "" };
+        put!(self, "impl{lifetime} ::std::fmt::Debug for {rust} {{\n");
+        put!(self, "    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {{\n");
+        put!(
+            self,
+            "        let mut out = String::new();\n        {body}\n        f.pad(&nz::rust_text(out))\n    }}\n}}\n"
+        );
+    }
+    /// Something with an `nz::Show` that shows `x`, which borrows a value of this type.
+    fn shown_part(&self, x: &str, t: &RustTy, is_lent: bool) -> String {
+        let one = |t: &RustTy| self.shown_part("x", t, is_lent);
+
+        match t {
+            RustTy::Unit | RustTy::Prim(_) => x.into(),
+            RustTy::Option(t) => format!("{x}.as_ref().map(|x| {})", one(t)),
+            RustTy::Vec(t) => format!("{x}.iter().map(|x| {}).{LIST}", one(t)),
+            RustTy::Result(a, b) => format!("{x}.as_ref().map(|x| {}).map_err(|x| {})", one(a), one(b)),
+            RustTy::Tuple(ts) => {
+                let all = ts.iter().enumerate().map(|(i, t)| self.shown_part(&format!("(&{x}.{i})"), t, is_lent));
+                format!("({},)", all.collect::<Vec<_>>().join(", "))
+            }
+            RustTy::Duration(_) => self.take(&format!("(*{x})"), t),
+            RustTy::Twin(of) | RustTy::Core(of) => format!("nz::Seen({x}, {})", self.is_compound(x, of, is_lent)),
+            _ => format!("nz::Seen({x}, false)"),
+        }
+    }
+    /// Does this value need brackets in a variant, as `Some (Missing 1)` does?
+    fn is_compound(&self, x: &str, of: &Ty, is_lent: bool) -> String {
+        let Some(TypeDef { kind: TypeKind::Enum(variants), .. }) = self.types.get(of).copied() else {
+            return "false".into();
+        };
+        let path = match self.crates.inside(of) {
+            RustTy::Twin(_) if self.crates.is_hidden(of) => return "false".into(),
+            RustTy::Twin(_) if is_lent && self.is_lent_for_text(of) => self.lent_path(of),
+            RustTy::Twin(_) => self.twin_path(of),
+            _ => self.names[of].clone(),
+        };
+        let is_twin = matches!(self.crates.inside(of), RustTy::Twin(_));
+        let start = if is_twin { "" } else { "V_" };
+        let path = path.replacen('<', "::<", 1);
+        let with_parts = variants.iter().filter(|v| !v.record && !v.fields.is_empty());
+        let all = with_parts.map(|v| format!("{path}::{start}{} {{ .. }}", rust_word(&v.name))).collect::<Vec<_>>();
+
+        match all.is_empty() {
+            true => "false".into(),
+            false => format!("matches!({x}, {})", all.join(" | ")),
         }
     }
     /// The traits of Rust that the twin derives because the type does.
@@ -1501,8 +1614,9 @@ impl Printer<'_> {
         let open = self.open;
         let paths = if is_lent { &derives.for_text.0 } else { &derives.paths };
         let paths = paths.iter().map(|p| p.as_str());
-        let has_debug = self.is_in_error(&t.ty) || !t.cloneable && self.has_trait(&t.ty, "Debug", &mut vec![]);
-        let debug = (has_debug && lacks(derives, "Debug")).then_some("Debug");
+        // What a crate for Rust shows looks as in Rust.
+        let has_debug = || self.is_in_error(&t.ty) || self.shows_parts(t, derives);
+        let debug = (self.is_shown(&t.ty) && lacks(derives, "Debug") && has_debug()).then_some("Debug");
         let own = if is_lent || self.is_shown(&t.ty) { vec![] } else { self.derived_by_twin(t, derives) };
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).chain(own).collect();
         let attributes = |s: &mut Self, member: &str| {
