@@ -4647,6 +4647,12 @@ impl Importer {
                 return Ok(());
             };
             scope.types.insert(of.into(), self_ty.clone());
+
+            // The `T` of `impl<T, U> From<T> for U` isn't the one of a `Table<T>`.
+            for p in params.iter().filter(|p| *p != of && self_ty.mentions(p)) {
+                scope.types.insert(p.clone(), RustTy::Param(another_name(p, &|n| self_ty.mentions(n))));
+            }
+
             self.follow_blanket(imp, of, &self_ty, &mut scope);
             params = match &self_ty {
                 RustTy::Named(_, args) => {
@@ -4769,6 +4775,13 @@ impl Importer {
             .collect();
         // `impl<T: From<u8>> Take<T> for Coin`: this `T` is for each call to say.
         let mut by_call = bounds_of(imp);
+
+        for (p, _) in by_call.iter_mut().filter(|_| blanket) {
+            if let Some(RustTy::Param(own)) = scope.types.get(p) {
+                *p = own.clone();
+            }
+        }
+
         by_call.retain(|(p, _)| !of.mentions(p));
         // The methods that ask the same are in one `impl`.
         let mut fns: Vec<(Vec<Vec<String>>, Vec<FnDef>)> = Vec::new();
@@ -4855,7 +4868,10 @@ impl Importer {
                 continue;
             }
 
-            let is_clear = is_from_any(imp) || self.from_lists.contains(&p.name);
+            // Rust allows no other one beside `impl<T, U: …> MadeFrom<T> for U`.
+            let is_only =
+                blanket && from_trait.as_ref().is_some_and(|(_, args)| matches!(args[..], [RustTy::Param(_)]));
+            let is_clear = is_only || is_from_any(imp) || self.from_lists.contains(&p.name);
 
             if one_of_many && !is_clear && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
@@ -5525,6 +5541,16 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
+}
+/// `K2` for a `K`, or `K22` if that is taken too.
+fn another_name(name: &str, is_taken: &dyn Fn(&str) -> bool) -> String {
+    let mut own = format!("{name}2");
+
+    while is_taken(&own) {
+        own.push('2');
+    }
+
+    own
 }
 
 /// What makes this type a future, or something that becomes one.

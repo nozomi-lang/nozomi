@@ -1,0 +1,13 @@
+use Rust.shapes.converted.{Feet, MadeFrom, MadeInto, Metres}
+
+/// The `T` of `MadeFrom<T>` isn't the one of a `Feet<T>`.
+let main () =
+  let far: Metres<f64> = Metres { long: 2.5 }
+  let feet: Feet<f64> = Feet.made_from far
+  print "#{feet:?}"
+
+  let back: Metres<f64> = feet.made_into
+  print "#{back:?}"
+
+  let again: Metres<f32> = Metres.made_from Feet { long: 6.0f32 }
+  print "#{again.long}"
