@@ -1,0 +1,18 @@
+use Rust.shapes.cased.{shout, shout_both}
+
+const NAME = "ana"
+
+let loud (text: &String) = shout text
+
+let louder (text: &String) = shout &mut text
+
+let main () =
+  shout &mut NAME
+  shout &mut "ana"
+  shout "ana"
+  let name = "ana".clone
+  shout &mut name
+  let mut city = "zadar"
+  shout city
+  loud name
+  louder name

@@ -786,6 +786,16 @@ impl<'a> Lowerer<'a> {
 
                 let x = self.arg(a, None);
 
+                // The letters of a constant stay, and a changed copy of them would be lost.
+                if **t == RustTy::Text(Text::Str) {
+                    let of = if let Kind::RefMut(of) | Kind::Ref(of) = &x.kind { of } else { &x };
+
+                    if let Kind::Str(_) = of.kind {
+                        self.not_a_place(&of.span);
+                        return x;
+                    }
+                }
+
                 if !matches!(x.kind, Kind::RefMut(_)) && !matches!(x.ty, Ty::RefMut(_)) {
                     let sign = self.written_and(&x);
                     let e = self.error("missing-mut-borrow", &x.span, "this Rust function changes this argument");

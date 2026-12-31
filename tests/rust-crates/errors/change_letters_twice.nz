@@ -1,0 +1,5 @@
+use Rust.shapes.cased.shout_both
+
+let main () =
+  let mut city = "zadar"
+  print (shout_both &mut city &mut city)

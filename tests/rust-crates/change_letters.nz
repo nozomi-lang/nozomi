@@ -1,0 +1,48 @@
+/// Rust changes the letters of a String where they are, with a `&mut str`.
+use Rust.shapes.cased.Loud
+use Rust.shapes.cased.capitalize
+use Rust.shapes.cased.quiet_word
+use Rust.shapes.cased.shout
+use Rust.shapes.cased.shout_both
+use Rust.shapes.cased.shout_later
+
+struct Page
+  title: String
+  lines: Vector<String>
+
+let shout_twice (text: &mut String) =
+  shout text
+  text.push '!'
+  shout text
+
+let async whisper_and_shout (text: String) : String =
+  let mut text = text
+  let size = await shout_later &mut text
+  "#{text} #{size}"
+
+let async main () =
+  let mut name = "ana čić".clone
+  shout &mut name
+  print name
+
+  shout_twice &mut name
+  print name
+
+  let mut city = "zadar"
+  print "#{capitalize &mut city:?} #{city}"
+
+  let mut page = Page { title: "First Page", lines: ["one", "two"] }
+  shout &mut page.title
+  shout &mut page.lines[1]
+  print "#{page:?}"
+
+  let word = quiet_word &mut page.title
+  print word
+
+  print "#{shout_both &mut city &mut page.title} #{city} #{page.title}"
+
+  let mut loud = Loud.new
+  let mut small = "small"
+  loud.apply &mut small
+  print "#{small} #{loud.times}"
+  print (await whisper_and_shout "tea")

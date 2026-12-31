@@ -1,0 +1,1 @@
+5: error[borrow-conflict]: `city` is still borrowed, so it can't be changed or moved here
