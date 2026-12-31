@@ -913,6 +913,7 @@ program here runs in the crate tests:
 | `params!` of `rusqlite` | [A tuple](../tests/rust-crates/database/main.nz), as in `(name, 2.5)` |
 | `select!` of `tokio` | [`select`](../tests/rust-crates/select/main.nz), and [`race` with an enum of events](../tests/rust-crates/events/main.nz) for what a `select` can't wait for |
 | `query!` of `sqlx` | [`query_as` and a struct with `FromRow`](../tests/rust-crates/people/main.nz). Nothing checks the SQL before the program runs |
+| `info!` and the others of `log` and `tracing` | A function for each in [a crate of your own](#your-own-crates): `pub fn info(text: &str) { tracing::info!("{text}") }` |
 
 A [`select`](language.md#channels) drops the futures that lose, as `select!` does. So it waits only
 for functions whose documentation says that nothing is lost then, which Tokio calls "cancel safe",
