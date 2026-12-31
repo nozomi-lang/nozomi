@@ -37,6 +37,7 @@ pub mod dates {
 #[doc(hidden)]
 pub use calls::Answer as __Answer;
 pub mod converted;
+pub mod counted;
 pub mod counts;
 pub mod cursors;
 pub mod defaults;

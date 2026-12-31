@@ -1,0 +1,15 @@
+use Rust.shapes.counted.{Shelf, numbers_from}
+
+let grams () : Lazy<u32> =
+  let shelf = Shelf.new ["plum"]
+  shelf.grams.lazy
+
+let main () =
+  let mut shelf = Shelf.new ["plum", "fig"]
+  let kept = shelf.grams.lazy
+  shelf.add "pear"
+  print "#{kept.sum}"
+
+  let once = (numbers_from 1).lazy
+  print "#{once.first:?}"
+  print "#{once.first:?}"

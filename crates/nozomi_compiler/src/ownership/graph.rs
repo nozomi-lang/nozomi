@@ -1655,9 +1655,14 @@ impl Builder<'_> {
                 b.use_all(&[there], span);
                 value
             }),
+            // The iterator keeps what it goes through, also if its items are only numbers.
             Kind::Each(_, x) => {
-                let v = self.value(x);
-                self.holds(&e.ty).then(|| self.held(v.into_iter().map(From::Same).collect(), span))
+                self.is_lent_by_rust = matches!(x.kind, Kind::Rust(..));
+                let from = vec![From::Same(self.value(x)?)];
+                let items = if self.holds(&e.ty) { from.clone() } else { vec![] };
+                let (steps, items) = (self.held(from, span), self.held(items, span));
+                self.items.insert(steps, items);
+                Some(steps)
             }
         }
     }

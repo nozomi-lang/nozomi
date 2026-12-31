@@ -1,0 +1,6 @@
+use Rust.shapes.counted.numbers_from
+
+let main () =
+  let numbers = (numbers_from 1).lazy
+  let copy = numbers.clone
+  print "#{numbers.first:?} #{copy.first:?}"

@@ -47,8 +47,11 @@ impl<'a> Lowerer<'a> {
     /// Where the steps of `recv.lazy` start.
     pub(super) fn lazy_start(&mut self, recv: Expr, span: &Span) -> Expr {
         let of = recv.ty.strip().clone();
+        let is_iterator = matches!(recv.from_rust(), Some(RustTy::Iter(_)));
 
         match of {
+            // A name would make a Vector of these, but the chain asks the iterator itself.
+            Ty::Vector(_) if is_iterator => self.as_items(recv),
             Ty::Vector(_) | Ty::Range(_) => self.only_read(recv),
             _ if self.entries_of(&of).is_some() || self.is_set(&of) => self.entries(recv, span),
             _ => self.as_items(recv),

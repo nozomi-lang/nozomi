@@ -219,6 +219,26 @@ let main () =
   `DoubleEndedIterator` or an iterator with `Clone`, and for a `Box<dyn Iterator>` or a `&mut`
   to an iterator.
 
+An `impl Iterator` that a crate gives makes one item after the other in a `for` and in a chain.
+With a name, it is a Vector of all items. `.lazy` keeps the iterator itself, for one use, so it
+can have no end:
+
+```rust
+pub fn numbers_from(first: u32) -> impl Iterator<Item = u32> {
+    first..
+}
+```
+
+```fsharp
+use Rust.my_engine.numbers_from
+
+let main () =
+  let numbers = (numbers_from 5).lazy
+  for n in numbers
+    if n > 7 then break
+    print n
+```
+
 What can't be implemented yet: a trait with lifetimes in its brackets, or with types that have
 no usual one there, as `T` has in `ApplicationHandler<T = ()>`; an `unsafe trait`; one that
 needs a constant; and one with a method that is generic, or takes or returns a function or an

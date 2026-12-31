@@ -1,0 +1,61 @@
+use Rust.shapes.counted.{Jar, Shelf, made, numbers_from, numbers_to}
+
+let first_three (numbers: Lazy<u32>) : Vector<u32> = numbers.take 3 |> .collect
+let big_ones (first: u32) : Lazy<u32> = (numbers_from first).lazy.filter fun n -> n > 100
+let heavy_ones (shelf: &Shelf) : Lazy<&Jar> = shelf.all.lazy.filter fun jar -> jar.grams > 100
+
+/// The items are numbers, and the chain still borrows the shelf.
+let light_ones (shelf: &Shelf) (most: u32) : Lazy<u32> =
+  shelf.grams.lazy.filter move fun grams -> grams <= most
+
+let main () =
+  // Nothing is made before something asks for it, and these numbers have no end.
+  let numbers = (numbers_from 5).lazy
+  print "kept: #{made}"
+  for n in numbers
+    if n > 7 then break
+    print n
+  print "one loop: #{made}"
+
+  let _unused = (numbers_from 1).lazy
+  print "unused: #{made}"
+
+  let squares = (numbers_from 1).lazy.map fun n -> n * n
+  print "#{(squares.take_while fun n -> n < 30).collect:?}"
+  print "steps: #{made}"
+
+  print "#{first_three (numbers_from 3).lazy:?} #{first_three (big_ones 99):?}"
+  print "in functions: #{made}"
+
+  let boxed = (numbers_to 1000).lazy
+  print "#{boxed.find fun n -> n > 3:?}"
+  print "in a box: #{made}"
+
+  let mut shelf = Shelf.new ["plum", "fig", "cherry"]
+  let jars = shelf.all.lazy
+  for jar in jars
+    print jar.label
+    break
+  print "lent: #{made}"
+
+  let labels = shelf.labels.lazy
+  print "#{labels.first:?}"
+  let grams = shelf.grams.lazy
+  print "#{grams.any fun n -> n == 200}"
+  print "#{(heavy_ones &shelf).first:?}"
+  print "#{(light_ones &shelf 200).collect:?}"
+  print "texts, numbers and a function: #{made}"
+
+  let changed = shelf.all_mut.lazy
+  for jar in changed
+    jar.grams += 7
+    break
+  shelf.add "pear"
+  print "#{shelf.grams.sum}"
+  print "changed: #{made}"
+
+  let own = shelf.into_all.lazy
+  for jar in own
+    print jar.label
+    break
+  print "own: #{made}"
