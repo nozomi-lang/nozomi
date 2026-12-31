@@ -1,0 +1,2 @@
+12: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow
+18: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here

@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 
 /// How many more things may happen before the panic. Below zero, there is none.
 static LEFT: AtomicI64 = AtomicI64::new(-1);
+/// How many values there are now.
+static ALIVE: AtomicI64 = AtomicI64::new(0);
 
 pub fn stop_after(steps: i64) {
     LEFT.store(steps, SeqCst);
@@ -19,11 +21,31 @@ pub fn step() {
     }
 }
 
+pub fn alive() -> i64 {
+    ALIVE.load(SeqCst)
+}
+
+/// Both at once, like `join` of `rayon`. A panic of one goes on here.
+pub fn both<A, B, RA, RB>(a: A, b: B) -> (RA, RB)
+where
+    A: FnOnce() -> RA + Send,
+    B: FnOnce() -> RB + Send,
+    RA: Send,
+    RB: Send,
+{
+    std::thread::scope(|scope| {
+        let b = scope.spawn(b);
+        let a = a();
+        (a, b.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    })
+}
+
 /// Its number is in memory of its own, so freeing it twice is found.
 pub struct Touchy(Box<u32>);
 
 impl Touchy {
     pub fn new(number: u32) -> Touchy {
+        ALIVE.fetch_add(1, SeqCst);
         Touchy(Box::new(number))
     }
 
@@ -35,7 +57,7 @@ impl Touchy {
 impl Clone for Touchy {
     fn clone(&self) -> Touchy {
         step();
-        Touchy(self.0.clone())
+        Touchy::new(*self.0)
     }
 }
 
@@ -83,6 +105,7 @@ impl fmt::Display for Touchy {
 
 impl Drop for Touchy {
     fn drop(&mut self) {
+        ALIVE.fetch_sub(1, SeqCst);
         step();
     }
 }

@@ -9,6 +9,8 @@ val maps : &Vector<Touchy> -> usize
 val map_loops : &Vector<Touchy> -> usize
 val sets : &Vector<Touchy> -> usize
 val library : &Vector<Touchy> -> usize
+/// A function of Rust carries what these make from one thread to another.
+val carried : &Vector<Touchy> -> usize
 val texts : &Vector<Touchy> -> String
 val shared : () -> usize
 

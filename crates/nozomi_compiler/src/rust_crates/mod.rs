@@ -472,6 +472,9 @@ pub struct Generic {
     pub text: TextAs,
     /// It has no bounds, so a value of the program fits as it is.
     pub is_free: bool,
+    /// Can the function only carry it from one place to another? `Send` and such say nothing about
+    /// what is in a value, so here too one of the program fits as it is.
+    pub is_carried: bool,
     /// The function it can be, if it can: `FnMut(&Captures) -> String`.
     pub function: Option<RustTy>,
     /// Its trait is there for a `[T; 2]` and not for a `Vec<T>`.

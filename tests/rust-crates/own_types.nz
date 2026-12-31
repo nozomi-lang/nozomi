@@ -1,0 +1,145 @@
+/// A function of Rust that only carries a value gets the one of the program, as it is.
+use Nozomi.SortedMap
+use Rust.shapes.carried.{
+  Drawer,
+  Texts,
+  both,
+  change,
+  count,
+  give_to,
+  given,
+  made,
+  numbered,
+  put_in,
+  read,
+  shown,
+  tried,
+}
+
+struct Point
+  name: String
+  at: Vector<f64>
+
+/// Each half is made by another thread, as with `join` of `rayon`.
+let words (from: u32) (to: u32) : Vector<String> =
+  if to - from <= 2 then return (from..to).map (fun n -> "word #{n}") |> .collect
+  let middle = (from + to) / 2
+  let (mut left, right) = both (fun () -> words from middle) (fun () -> words middle to)
+  left.extend right
+  left
+
+/// Whoever calls it says which type Rust carries.
+let pair<T> (first: T) (second: T) : (T, T) = both (fun () -> first) (fun () -> second)
+
+let halves () : Result<(Vector<String>, u32), Error> =
+  let (a, b) = both (fun () -> Fs.read "no such file") (fun () -> 2u32)
+  Ok ([try a], b)
+
+struct Noisy
+  name: String
+
+impl Drop for Noisy
+  let drop &mut self = print "  dropped #{self.name}"
+
+let noisy (name: String) : Vector<Noisy> = [Noisy { name: "#{name} 1" }, Noisy { name: "#{name} 2" }]
+
+/// Each value goes once.
+let drops () =
+  let before = noisy "before"
+  let (a, b) = both (fun () -> noisy "left") (fun () -> noisy "right")
+  print "#{a.len} #{b.len}"
+  drop (move a)
+  let (c, _) = made (fun () -> Some (noisy "made"))
+  print c.is_some
+  _ = given (noisy "given")
+  let (_, name, _) = read (noisy "read") (fun all -> all[0].name.clone)
+  print name
+  let changed = change (noisy "changed") (fun mut all ->
+    _ = all.pop)
+  print changed.len
+  let all = put_in (noisy "first") [noisy "rest"]
+  if let Some all = all then print all.len
+  let failed: Result<Vector<Noisy>, String> = tried (fun () ->
+    let held = noisy "held"
+    if held.len == 2 then Err "it failed" else Ok held)
+  if let Err why = failed then print why
+  print before.len
+
+struct Part
+  name: &String
+  words: Vector<&String>
+
+let part (text: &String) : Part = Part { name: text, words: text.split " " |> .collect }
+
+/// Lists of values that borrow something from outside.
+let borrows () =
+  let text = "a b c"
+  let other = "d e".upper
+  let (a, b) = both (fun () -> part text) (fun () -> [part other])
+  print "#{a.name} #{a.words:?} #{b[0].name} #{b[0].words:?}"
+  let (c, _) = made (fun () -> Some (part other))
+  if let Some c = c then print "#{c.words:?}"
+  let (f, g, _) = read [part text] (fun all -> all.len)
+  print "#{f[0].name} #{g}"
+
+let main () =
+  print "#{words 0 9:?}"
+
+  let (text, is_of_rust) = made (fun () -> "a text")
+  print "#{text} #{is_of_rust}"
+  let (texts, is_of_rust) = made (fun () -> ["a", "b"])
+  print "#{texts:?} #{is_of_rust}"
+  let mut numbers: Map<String, Vector<i32>> = Map.new
+  numbers["c"] = [1, 2]
+  let (found, is_of_rust) = given (Some numbers)
+  print "#{found:?} #{is_of_rust}"
+  let (points, is_of_rust) = given [Point { name: "here", at: [1.5, 2.5] }]
+  print "#{points:?} #{is_of_rust}"
+
+  let (texts, length, is_of_rust) = read ["one", "three"] (fun texts -> texts.iter.map .len |> .sum)
+  print "#{texts:?} #{length} #{is_of_rust}"
+  let (maybe, length, is_of_rust) = read (Some "seven") (fun text -> if let Some text = text then text.len else 0)
+  print "#{maybe:?} #{length} #{is_of_rust}"
+  print "#{change ["x"] (fun mut texts -> texts.push "y"):?}"
+  print (change "to" (fun mut text -> text.push_str " be"))
+
+  print "#{put_in "last" ["first"]:?}"
+  print "#{numbered ["in", "a map"]:?}"
+  print (count [["a"], [], ["b", "c"]] (fun texts -> !texts.is_empty))
+  let one: Result<Vector<String>, String> = tried (fun () -> Ok ["fine"])
+  let other: Result<Vector<String>, String> = tried (fun () -> Err "not fine")
+  print "#{one:?} #{other:?}"
+
+  // These ask for more than that, so they get Rust's own.
+  let mut drawer = Drawer.with_title
+  drawer.put (fun () -> ["a", "list"])
+  let title: String? = drawer.take
+  let list: Vector<String>? = drawer.take
+  print "#{title:?} #{list:?}"
+  let (given_to, same) = give_to Texts.new (fun () -> "given")
+  print "#{given_to.all:?} #{same}"
+  print "#{shown (fun () -> "shown"):?}"
+
+  let mut set: Set<String> = Set.new
+  _ = set.insert "in a set"
+  let mut sorted: SortedMap<String, Vector<u32>> = SortedMap.new
+  sorted["b"] = [1]
+  sorted["a"] = [2]
+  let (set, sorted) = both (fun () -> set) (fun () -> sorted)
+  print "#{set:?} #{sorted:?}"
+  print "#{pair "a" "b":?} #{pair [1.5] []:?} #{pair (secs 1) (millis 2):?}"
+  print halves.is_err
+  let (nested, _) = given [[Some "x", None], []]
+  print "#{nested:?}"
+  let (bytes, n, _) = read "žaba".bytes.clone (fun bytes -> bytes[0])
+  print "#{bytes:?} #{n}"
+  let (pairs, first, _) = read [("a", 1u8), ("b", 2)] (fun pairs -> pairs[1].0.clone)
+  print "#{pairs:?} #{first}"
+  let table = numbered [("k", Some "v")]
+  print "#{table.get 7:?}"
+  print (count ["a", "", "b"] (fun text -> text.is_empty))
+  let (unit, never) = both (fun () -> ()) (fun () -> 'x')
+  print "#{unit:?} #{never}"
+
+  borrows
+  drops

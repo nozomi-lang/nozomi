@@ -2987,6 +2987,8 @@ impl Importer {
                 && !texts.contains_key(n)
                 && !is_number(n)
                 && !predicates.iter().any(|(p, _)| p.as_ref() == Some(n));
+            let is_carried =
+                is_free || !texts.contains_key(n) && !is_number(n) && is_only_carried(n, &open, data, &scope.docs);
             let is_array =
                 bounds.iter().any(|b| bound(b).and_then(|b| b.id).is_some_and(|b| self.is_for_arrays(&scope.docs, b)));
             let takes_string =
@@ -3001,6 +3003,7 @@ impl Importer {
                 name: n.clone(),
                 text: text(n),
                 is_free,
+                is_carried,
                 function,
                 is_array,
                 takes_string,
@@ -5198,6 +5201,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 name: p.clone(),
                 text,
                 is_free: bounds.is_empty(),
+                is_carried: bounds.is_empty(),
                 function: None,
                 is_array: false,
                 takes_string: false,
@@ -5529,6 +5533,36 @@ fn to_threads(inputs: &[Json], generics: &[(String, Vec<&Json>)], docs: &Docs) -
     out
 }
 
+/// Is all that this item asks of the type parameter `own` on which threads it can be, and that a
+/// function takes or gives it? With `'static`, a crate could ask which type it is.
+fn is_only_carried(own: &str, open: &[(String, Vec<&Json>)], data: &Json, docs: &Docs) -> bool {
+    let is_own = |t: &Json| t.get("generic").and_then(Json::str) == Some(own);
+    let is_mark = |b: &&Json| {
+        let is_maybe = b.get("trait_bound").and_then(|b| b.get("modifier")).and_then(Json::str) == Some("maybe");
+        !is_maybe && ["Send", "Sync", "Unpin", "Sized"].iter().any(|tr| asks_std(&[*b], tr, docs))
+    };
+
+    open.iter().all(|(name, bounds)| match name == own {
+        true => bounds.iter().all(is_mark),
+        false => !bounds.iter().any(|b| is_asked_in(b, own)),
+    }) && predicates(data)
+        .filter(|(t, _)| !is_own(t))
+        .all(|(t, bounds)| !is_asked_in(t, own) && !bounds.iter().any(|b| is_asked_in(b, own)))
+}
+
+/// Is the type parameter in there, and not only as what an `FnOnce(A) -> B` takes or gives?
+fn is_asked_in(t: &Json, own: &str) -> bool {
+    match t {
+        Json::Array(all) => all.iter().any(|t| is_asked_in(t, own)),
+        Json::Object(fields) => fields.iter().any(|(key, t)| match key.as_str() {
+            "generic" => t.str() == Some(own),
+            "parenthesized" => false,
+            _ => is_asked_in(t, own),
+        }),
+        _ => false,
+    }
+}
+
 /// Is this trait of Rust's library one of the bounds?
 fn asks_std(bounds: &[&Json], tr: &str, docs: &Docs) -> bool {
     let is_std = |id| docs.declared(id).is_some_and(|d| STD.contains(&d.path[0].as_str()));
@@ -5540,6 +5574,7 @@ fn owned_generic(name: String) -> Generic {
         name,
         text: TextAs::Owned,
         is_free: false,
+        is_carried: false,
         function: None,
         is_array: false,
         takes_string: false,

@@ -1,4 +1,4 @@
-use Rust.touchy.{Touchy, step}
+use Rust.touchy.{Touchy, both, step}
 use Nozomi.{Deque, Heap, List, Mutex, Pool, Set, SortedMap, Time}
 
 let vectors items =
@@ -173,3 +173,12 @@ let wait_for numbers most =
 let triple (numbers: &mut Vector<i32>) =
   for mut n in numbers
     n = n * 3 + 1
+
+let carried items =
+  let (mut left, (some, named)) = both (fun () -> items.clone) fun () ->
+    let named = items.map fun item -> ("#{item}", [item.clone])
+    (Some items[0].clone, named)
+  let (right, count) = both (fun () -> items.map .clone |> .collect) (fun () -> items.top 2 |> .len)
+  left.extend right
+  if let Some item = move some then left.push item
+  left.len + named.len + count

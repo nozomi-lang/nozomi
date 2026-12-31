@@ -358,6 +358,9 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   [`nozomi why alloc`](commands.md#what-gets-memory) shows where. A `&str` and a list of
   numbers are copied only if they are kept. A function can lend them too, as in
   `let text (url: &Url) : &String = url.as_str`.
+- A function that only carries a value gets your own one as it is, also a `Vector<String>` or a
+  Map, whose items would have to become Rust's one by one. In `join` of `rayon`, that is what
+  the two functions give: Rust asks only that it is `Send`.
 - A path doesn't have to be UTF-8, and a `String` does. Each part of a path that isn't
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.

@@ -2,7 +2,7 @@
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Mutex, MutexGuard, Once};
-use touchy::{step, stop_after, Touchy};
+use touchy::{alive, step, stop_after, Touchy};
 
 /// `touchy` counts for the whole process, also when a value is dropped. So one test runs at a
 /// time, and takes this before it makes a value.
@@ -78,6 +78,21 @@ fn the_library() {
     let _alone = alone();
     let items = items();
     at_each_step(|| stops::library(&items));
+}
+
+/// No value that a function of Rust carries goes twice, wherever it stops. Some may stay, as a copy
+/// of a list that stops halfway doesn't free the ones it has.
+#[test]
+fn values_that_are_carried() {
+    let _alone = alone();
+    let items = items();
+    let mut before = alive();
+    at_each_step(|| {
+        assert!(alive() >= before);
+        before = alive();
+        stops::carried(&items)
+    });
+    assert_eq!(alive(), before);
 }
 
 #[test]

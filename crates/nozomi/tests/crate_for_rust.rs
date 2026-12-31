@@ -171,6 +171,7 @@ fn a_panic_leaves_memory_as_it_should_be() {
         "functions_that_stop",
         "what_was_changed_stays",
         "all_cores",
+        "values_that_are_carried",
     ];
     std::thread::scope(|threads| tests.iter().for_each(|test| drop(threads.spawn(|| miri(test)))));
 }

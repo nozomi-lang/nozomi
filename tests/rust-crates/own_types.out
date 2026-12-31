@@ -1,0 +1,55 @@
+["word 0", "word 1", "word 2", "word 3", "word 4", "word 5", "word 6", "word 7", "word 8"]
+a text false
+["a", "b"] false
+Some {"c": [1, 2]} false
+[Point { name: "here", at: [1.5, 2.5] }] false
+["one", "three"] 8 false
+Some "seven" 5 false
+["x", "y"]
+to be
+Some ["first", "last"]
+{7: ["in", "a map"]}
+2
+Ok ["fine"] Err "not fine"
+Some "a title" Some ["a", "list"]
+["given"] given
+("Some(\"shown\")", Some "shown")
+{"in a set"} {"a": [2], "b": [1]}
+("a", "b") ([1.5], []) (1s, 2ms)
+true
+[[Some "x", None], []]
+[197, 190, 97, 98, 97] 197
+[("a", 1), ("b", 2)] b
+Some [("k", Some "v")]
+1
+() x
+a b c ["a", "b", "c"] D E ["D", "E"]
+["D", "E"]
+a b c 1
+2 2
+  dropped left 1
+  dropped left 2
+true
+  dropped given 1
+  dropped given 2
+read 1
+  dropped changed 2
+1
+2
+  dropped held 1
+  dropped held 2
+it failed
+2
+  dropped rest 1
+  dropped rest 2
+  dropped first 1
+  dropped first 2
+  dropped changed 1
+  dropped read 1
+  dropped read 2
+  dropped made 1
+  dropped made 2
+  dropped right 1
+  dropped right 2
+  dropped before 1
+  dropped before 2

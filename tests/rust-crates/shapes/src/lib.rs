@@ -16,6 +16,7 @@ pub mod bells;
 pub mod bindings;
 pub mod books;
 pub mod calls;
+pub mod carried;
 pub mod changes;
 pub mod collectors;
 pub mod content;

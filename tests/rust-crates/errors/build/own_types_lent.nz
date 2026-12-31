@@ -1,0 +1,19 @@
+use Rust.rayon.join
+use Rust.shapes.carried.{both, made}
+
+struct Part
+  name: &String
+  words: Vector<&String>
+
+let part (text: &String) : Part = Part { name: text, words: text.split " " |> .collect }
+
+let first () : Part =
+  let text = "a b c".upper
+  let (a, _) = join (fun () -> part text) (fun () -> 1i64)
+  a
+
+let main () =
+  let mut text = "a b".upper
+  let (a, _) = both (fun () -> part text) (fun () -> 1i64)
+  text.push_str "c"
+  print "#{first.name} #{a.name}"

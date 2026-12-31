@@ -901,7 +901,7 @@ impl<'a> Lowerer<'a> {
                 // Rust does nothing with such a value itself, so it can have
                 // Nozomi's own, without a copy.
                 let is_inside = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(name));
-                let is_free = own.is_some_and(|g| g.is_free) && !f.params.iter().chain([&f.ret]).any(is_inside);
+                let is_free = own.is_some_and(|g| g.is_carried) && !f.params.iter().chain([&f.ret]).any(is_inside);
 
                 if is_free && !self.crates.inside(t).holds_borrow() {
                     return (name.clone(), RustTy::Core(t.clone()));
