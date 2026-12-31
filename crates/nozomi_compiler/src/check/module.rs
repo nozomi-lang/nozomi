@@ -970,6 +970,7 @@ impl<'a> Checker<'a> {
                         "Display" => Some(false),
                         "Copy" if matches!(n, "Vector" | "Map") => Some(false),
                         "Ord" | "Hash" if n == "Map" => Some(false),
+                        "Ord" if n == "Range" => Some(false),
                         _ => all(self, &args),
                     }
                 } else if is_dyn(n) {
@@ -982,9 +983,12 @@ impl<'a> Checker<'a> {
                         "Clone" if has("Copy") => self.implements(ty, "Copy"),
                         _ => Some(false),
                     }
+                } else if matches!(n, ASYNC | "Tasks") {
+                    Some(tr == "Debug")
+                } else if matches!(n, "Error" | "Io.Error") {
+                    Some(!matches!(tr, "Copy" | "Default" | "Ord"))
                 } else {
-                    // A type the checker doesn't know yet (`Io.Error`).
-                    Some(true)
+                    Some(tr != "Default")
                 }
             }
         }

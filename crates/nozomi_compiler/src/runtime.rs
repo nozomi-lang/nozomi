@@ -501,7 +501,7 @@ in_order! { is_lt <, is_le <=, is_gt >, is_ge >= }
 
 pub fn cmp<T: PartialOrd + ?Sized>(a: &T, b: &T) -> i32 { a.partial_cmp(b).map_or(0, |o| o as i32) }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Range<T> { pub start: T, pub end: T }
 impl<T: Int> Range<T> {
     pub fn new(start: T, end: T, inclusive: bool, at: &str) -> Self {
@@ -713,7 +713,7 @@ pub fn fixed(out: &mut String, x: f64, places: usize) {
     write_more(out, size, size, |place| number.write(place))
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Error(String);
 impl Show for Error {
     fn debug(&self, out: &mut String) { self.0.debug(out) }

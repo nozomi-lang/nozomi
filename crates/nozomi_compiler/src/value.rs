@@ -680,6 +680,7 @@ impl<'a> Value<'a> {
             Value::Large(n) => Key::Large(**n),
             Value::Char(c) => Key::Char(*c),
             Value::Str(s) => Key::Str(s.borrow().to_string()),
+            Value::Range(ends) => Key::Tuple(vec![Value::number(ends.0).key()?, Value::number(ends.1).key()?]),
             Value::List(l) => Key::List(l.borrow().iter().map(Value::key).collect::<Option<_>>()?),
             Value::Tuple(t) => Key::Tuple(t.borrow().iter().map(|v| v.key()).collect::<Option<_>>()?),
             Value::Variant(v) => {

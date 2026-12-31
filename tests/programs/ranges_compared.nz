@@ -1,0 +1,27 @@
+/// Ranges and errors have a `==`, and can be in a key.
+struct Part deriving Eq, Hash, Clone
+  at: Range<usize>
+  line: u32
+
+struct Refused deriving Eq, Hash, Clone
+  why: Error
+
+let read (text: &String) : Result<u32, Error> =
+  Ok (try text.parse)
+
+let main () =
+  let r: Range<u32> = 0..4
+  print "#{r == (0..4)} #{r == (0..=3)} #{r != (1..4)}"
+  print "#{[0u8..2, 1..3] == [0..2, 1..3]} #{Some (0u8..2) == None}"
+
+  let mut found: Map<Part, u32> = Map.new
+  let part = Part { at: 1..3, line: 1 }
+  found[part.clone] = 1
+  found[Part { at: 1..4, line: 1 }] = 2
+  found[Part { at: 1..3, line: 1 }] = 3
+  print "#{found:?} #{part == part.clone}"
+
+  let mut reasons: Map<Refused, String> = Map.new
+  for text in ["x", "7", "y"]
+    if let Err why = read text then reasons[Refused { why }] = text.clone
+  print "#{reasons.len} #{reasons.values:?}"

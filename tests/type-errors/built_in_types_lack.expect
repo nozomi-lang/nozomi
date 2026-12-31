@@ -1,0 +1,6 @@
+error[missing-impl]: `Work` can't derive `Eq`, `Hash` and `Clone`, which `async u32` lacks
+error[missing-impl]: `Later` can't derive `Default`, which `async u32` lacks
+error[missing-impl]: `Refused` can't derive `Ord`, `Copy` and `Default`, which `Error` lacks
+error[missing-impl]: `Part` can't derive `Ord`, which `Range<u32>` lacks
+error[missing-impl]: `Range<u32>` can't be compared with `<`
+error[missing-impl]: `async u32` has no `==`

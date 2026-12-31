@@ -72,7 +72,7 @@ fn default_impl(s: &StructDef) -> String {
 
 fn default_of(ty: &Type) -> String {
     match ty {
-        Type::Path { segments, .. } => format!("{}.default", segments.join(".")),
+        Type::Path { segments, .. } if *segments != [crate::ast::ASYNC] => format!("{}.default", segments.join(".")),
         Type::Option(_) => "None".into(),
         Type::Array { .. } | Type::Slice(_) => "[]".into(),
         Type::Tuple(ts) => format!("({})", ts.iter().map(default_of).collect::<Vec<_>>().join(", ")),

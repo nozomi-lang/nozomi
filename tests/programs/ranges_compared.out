@@ -1,0 +1,4 @@
+true true true
+true false
+{Part { at: 1..3, line: 1 }: 3, Part { at: 1..4, line: 1 }: 2} true
+2 ["x", "y"]

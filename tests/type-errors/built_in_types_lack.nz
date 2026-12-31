@@ -1,0 +1,19 @@
+struct Work deriving Eq, Hash, Clone
+  run: async u32
+
+struct Later deriving Default
+  run: async u32
+
+struct Refused deriving Ord, Copy, Default
+  why: Error
+
+struct Part deriving Ord
+  at: Range<u32>
+
+let async later (x: u32) : u32 = x * 10
+
+let main () =
+  let r: Range<u32> = 0..4
+  print (r < (0..5))
+  let (a, b) = (later 1, later 1)
+  print (a == b)
