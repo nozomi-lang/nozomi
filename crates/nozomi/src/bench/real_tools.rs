@@ -73,6 +73,8 @@ impl Ready {
     }
 }
 
+const BY_HAND: &str = "`sum` is SHA-256 written by hand. The tools use instructions that the processor has just for \
+                       this. Without them, GNU's needs about four times as long.";
 const SPACES: &str = "GNU's `wc` puts other spaces between the numbers, so they don't count.";
 const CSV: &str = "`xan` knows quotes in CSV. `cut` and `columns` don't.";
 const TOTALS: &str = "`xan` gives the names in another order and calls the column something else, so that doesn't \
@@ -138,7 +140,7 @@ fn races() -> Vec<Race> {
     }
 
     let what = "Work out the SHA-256 of a file of 41 MB";
-    add("checksum", what, "", as_it_is, "sum text.txt", &["sha256sum text.txt"]);
+    add("checksum", what, BY_HAND, as_it_is, "sum text.txt", &["sha256sum text.txt"]);
 
     let what = "Print the name of each of 250,000 things in a JSON file";
     let args = "'.items[].name' orders.json";

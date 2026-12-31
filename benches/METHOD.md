@@ -168,17 +168,17 @@ the Rust, the smaller one counts. A size is always the same, so there is no rang
 Go brings along what runs its tasks and cleans up its memory. C++ uses the library that the system
 has, which isn't counted. A Python program isn't a file of its own, so it isn't in this race.
 
-`hello` has 498 KB in Nozomi and 472 KB in Rust, on a Mac. Its code and data are 25 KB more. This
+`hello` has 496 KB in Nozomi and 471 KB in Rust, on a Mac. Its code and data are 28 KB more. This
 is how much smaller they get without each piece:
 
 | What | Size |
 | --- | ---: |
-| Showing a crash with the lines of the program that it went through | 17 KB |
-| Keeping small blocks of memory, to use them again | 4 KB |
+| Showing a crash with the lines of the program that it went through | 11 KB |
+| Keeping small blocks of memory, to use them again | 3 KB |
 | Checking that the arguments are UTF-8 | 3 KB |
 | A large stack for `main`, so that a function may call itself very often | 1 KB |
 
-A program that starts threads, with `par for` for example, has 18 KB more for them, as in Rust. On
+A program that starts threads, with `par for` for example, has 27 KB more, and in Rust 16 KB. On
 Linux every program has these, because the large stack comes from a thread of Rust's library there.
 
 Races about size have a sentence of their own at the top of the page. The number of races that

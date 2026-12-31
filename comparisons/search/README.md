@@ -65,7 +65,9 @@ difference that is smaller than the noise isn't called one. The computer had no 
   threads change nothing there.
 - **In the log** the two are close. `ripgrep` is up to 1.04x faster where little or nothing
   matches, and Nozomi up to 1.24x where many lines do. Both read a file in parts, look for a
-  word or a pattern in each part, and find the ends of the lines only around a match.
+  word or a pattern in each part, and find the ends of the lines only around a match. But Nozomi
+  also checks that the log is UTF-8, since every text is. That takes 1.8 ms, and is why it falls
+  behind where nothing else takes long.
 - **In the folder** Nozomi is a little faster with one thread. With many, most of the time goes
   into opening files, and on a Mac the threads wait for each other there. So Nozomi is faster
   here mostly because it takes 8 threads and not 12. With the same number, 4, 8 or 12, it was

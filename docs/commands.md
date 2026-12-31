@@ -266,19 +266,18 @@ see that `rustc` removed all of them.
 
 ## A Small Program
 
-A program that prints one line has about 530 KB on a Mac, and most of that is Rust's library.
+A program that prints one line has about 500 KB on a Mac, and most of that is Rust's library.
 About 150 KB of it read the line numbers for a crash, and a program in Rust has that too.
-If the size matters, there are two ways to get less:
+If the size matters, remove the names of the functions:
 
 ```sh
-nozomi build --lto=fat shop.nz
+nozomi build shop.nz
 strip shop
 ```
 
-`--lto=fat` leaves out more of Rust's library, but the build of a small program then takes
-two seconds more. `strip` removes the names of the functions. A crash still says what went
-wrong and where, but no longer which calls led there. Together they make a program about a
-third smaller.
+That makes a program about 30% smaller. A crash still says what went wrong and where, but no
+longer which calls led there. `nozomi build --lto=fat` leaves out more of Rust's library too. But
+after `strip`, that is at most 4% less, and the build of a small program takes two seconds more.
 
 A function that takes another function is in the program once for each one that it's given, as
 with `impl Fn` in Rust: that's fast, but a very long one that's given a hundred different

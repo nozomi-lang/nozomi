@@ -56,27 +56,31 @@ million words, and `primes` goes to 20 million.
 
 | word_count | median | fastest | memory |
 | --- | ---: | ---: | ---: |
-| Nozomi | 113 ms | 104 ms | 74 MB |
-| Rust | 139 ms | 121 ms | 70 MB |
-| Go | 223 ms | 196 ms | 67 MB |
-| Python | 503 ms | 455 ms | 366 MB |
+| Nozomi | 69 ms | 69 ms | 74 MB |
+| Rust | 119 ms | 118 ms | 70 MB |
+| Go | 196 ms | 188 ms | 67 MB |
+| Python | 454 ms | 451 ms | 366 MB |
 
 | primes | median | fastest | memory |
 | --- | ---: | ---: | ---: |
-| Nozomi | 307 ms | 301 ms | 2 MB |
+| Nozomi | 306 ms | 302 ms | 2 MB |
 | Rust | 292 ms | 291 ms | 3 MB |
-| Go | 259 ms | 258 ms | 5 MB |
+| Go | 259 ms | 259 ms | 5 MB |
 
 Ten runs each, in turns, of optimized programs: an Apple M4 Max with 14 cores, macOS
-27.2.1, rustc 1.100.1, Go 1.27.5 and Python 3.15.3. The computer had other work at the
-time, with a load of about 9, so read small differences as none.
+27.2.1, rustc 1.100.1, Go 1.27.5 and Python 3.15.3. Measured on 2026-12-31, after commit
+`ea2dd0edc`. The computer had no other work.
 
 - In `word_count`, Nozomi is faster than the ordinary Rust program because its `Map` has a
   faster hash than Rust's `HashMap`, whose hash is chosen to resist attacks. With the
-  `HashMap` of the crate `hashbrown` instead, the Rust program took 110 ms next to 118 ms
-  for Nozomi. The script doesn't measure that one.
-- In `primes`, Go is the fastest and Nozomi the slowest, by a little. Nozomi stops a program
-  whose numbers overflow, and the other two go on with a wrong number.
+  `HashMap` of the crate `hashbrown` instead, the Rust program took 87 ms in the same run. The
+  script doesn't measure that one.
+- In `primes`, Go is the fastest and Nozomi the slowest: 1.18x behind Go, and 1.05x behind Rust.
+  Nozomi stops a program whose numbers overflow, but that isn't the reason. On one core, the loop
+  takes as long with that check as without. The compilers put the same few instructions of this
+  loop in another order, and the one of Go is better here. Written by hand in both orders, Go's
+  took 17% fewer cycles, wherever it was in memory. LLVM makes the code for both Nozomi and Rust.
+  We don't know yet why the processor likes that order, or where the 5% between these two come from.
 - Building isn't in these numbers. Go is the fastest at that, and Python doesn't need it.
   Nozomi first makes Rust, and then `rustc` compiles all of it, which
   takes about half a second for `word_count`.
