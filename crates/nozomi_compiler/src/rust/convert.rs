@@ -111,12 +111,6 @@ fn filled(text: &str, args: &[String]) -> String {
     let each = args.iter().enumerate();
     each.fold(text.to_string(), |text, (i, t)| text.replace(&format!("{{{i}}}"), t))
 }
-/// Does no Rust derive of a type give it this trait? Some say in an attribute what they give.
-fn lacks(derives: &Derives, tr: &str) -> bool {
-    let in_path = derives.paths.iter().any(|p| p.ends_with(&format!("::{tr}")));
-    let is_word = |(text, _): &(String, Span)| text.split(|c: char| !c.is_alphanumeric()).any(|word| word == tr);
-    !in_path && !derives.attributes.get("").into_iter().flatten().any(is_word)
-}
 const LIST: &str = "collect::<Vector<_>>()";
 const RUST_LIST: &str = "collect::<::std::vec::Vec<_>>()";
 /// Only `lend_rust_…` makes one, for a value that is asked for its text and dropped before what
@@ -1455,7 +1449,7 @@ impl Printer<'_> {
         let start = |tr: &str| format!("impl{lifetime} {tr} for {twin}");
         let shows = "fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result";
 
-        if lacks(derives, "Debug") {
+        if derives.lack("Debug") {
             let start = start("::std::fmt::Debug");
             put!(self, "{start} {{ {shows} {{ nz::rust_debug(&{}, f) }} }}\n", itself("self"));
         }
@@ -1466,12 +1460,12 @@ impl Printer<'_> {
             put!(self, "{start} {{ {shows} {{ f.pad(&nz::rust_text({shown}({itself}))) }} }}\n");
         }
 
-        if t.eq.is_some() && lacks(derives, "PartialEq") {
+        if t.eq.is_some() && derives.lack("PartialEq") {
             put!(self, "{} {{ fn eq(&self, o: &Self) -> bool {{ PartialEq::eq({both}) }} }}\n", start("PartialEq"));
             put!(self, "{} {{}}\n", start("Eq"));
         }
 
-        if t.cmp.is_some() && lacks(derives, "PartialOrd") {
+        if t.cmp.is_some() && derives.lack("PartialOrd") {
             let (partial, whole) = (start("PartialOrd"), start("Ord"));
             let order = "::std::cmp::Ordering";
             put!(
@@ -1481,10 +1475,34 @@ impl Printer<'_> {
             put!(self, "{whole} {{ fn cmp(&self, o: &Self) -> {order} {{ Ord::cmp({both}) }} }}\n");
         }
     }
+    /// Does Rust get the `Eq` or `Ord` of each part of this type? It needs a copy for one that the
+    /// program wrote.
+    fn is_compared(&self, t: &Ty, tr: &str, seen: &mut Vec<Ty>) -> bool {
+        let Some(def) = self.types.get(t).copied().filter(|def| !def.cloneable && !seen.contains(t)) else {
+            return true;
+        };
+        seen.push(t.clone());
+
+        let fields: Vec<&Field> = match &def.kind {
+            TypeKind::Struct(fields) => fields.iter().collect(),
+            TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
+        };
+        let mut left: Vec<RustTy> = fields.iter().map(|f| self.crates.inside(&f.ty)).collect();
+
+        while let Some(part) = left.pop() {
+            left.extend(part.parts().into_iter().cloned());
+
+            if matches!(&part, RustTy::Twin(of) if !self.is_compared(of, tr, seen)) {
+                return false;
+            }
+        }
+
+        def.eq.is_none() && (tr != "Ord" || def.cmp.is_none())
+    }
     /// Does Rust get a `Debug` for this type, which can't be copied?
     fn shows_parts(&self, t: &TypeDef, derives: &Derives) -> bool {
         let has_debug = || self.is_in_error(&t.ty) || self.has_trait(&t.ty, "Debug", &mut vec![]);
-        !t.cloneable && lacks(derives, "Debug") && has_debug()
+        !t.cloneable && derives.lack("Debug") && has_debug()
     }
     /// Shows a type that can't be copied as Nozomi does, one part after the other.
     fn show_parts(&mut self, t: &TypeDef, rust: &str, is_lent: bool) {
@@ -1594,7 +1612,7 @@ impl Printer<'_> {
         let mut all = vec![];
 
         for (tr, partial, whole) in [("Eq", "PartialEq", "Eq"), ("Ord", "PartialOrd", "Ord"), ("Hash", "Hash", "")] {
-            if t.deriving.iter().any(|d| d == tr) && lacks(derives, partial) {
+            if t.deriving.iter().any(|d| d == tr) && derives.lack(partial) && self.is_compared(&t.ty, tr, &mut vec![]) {
                 all.push(partial);
                 all.extend(Some(whole).filter(|whole| !whole.is_empty() && self.is_whole(t)));
             }
@@ -1616,7 +1634,7 @@ impl Printer<'_> {
         let paths = paths.iter().map(|p| p.as_str());
         // What a crate for Rust shows looks as in Rust.
         let has_debug = || self.is_in_error(&t.ty) || self.shows_parts(t, derives);
-        let debug = (self.is_shown(&t.ty) && lacks(derives, "Debug") && has_debug()).then_some("Debug");
+        let debug = (self.is_shown(&t.ty) && derives.lack("Debug") && has_debug()).then_some("Debug");
         let own = if is_lent || self.is_shown(&t.ty) { vec![] } else { self.derived_by_twin(t, derives) };
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).chain(own).collect();
         let attributes = |s: &mut Self, member: &str| {

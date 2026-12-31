@@ -4,6 +4,7 @@ use Rust.shapes.derived.{
   Single,
   all_seen,
   are_same,
+  first_twice,
   have_one_hash,
   is_less,
   said,
@@ -49,6 +50,19 @@ struct Page<T> deriving Clone, Debug, Eq, Rust.shapes.Part
 struct Box deriving Eq, Rust.shapes.Silent
   inside: Single
 
+/// Rust would need a copy for this `==`, so it has none there, and neither has what holds it.
+struct Lid deriving Rust.shapes.Silent
+  inside: Single
+
+impl Eq for Lid
+  let eq &self (_: &Lid) = true
+
+struct Jar deriving Eq, Ord, Rust.shapes.Silent
+  lids: Vector<Lid>
+
+impl Ord for Lid
+  let cmp &self (_: &Lid) = 1u32.cmp 1
+
 let main () =
   let ann = User { name: "ann", roles: [.Member 3 "x", .Guest], next: None }
   let bob = User { name: "bob", roles: [.Admin { since: 2020 }], next: Some ann.clone }
@@ -78,3 +92,5 @@ let main () =
 
   let box = Box { inside: single 4 }
   print (seen box)
+  print (first_twice [Box { inside: single 1 }, Box { inside: single 1 }])
+  print (seen (Jar { lids: [Lid { inside: single 5 }] }))

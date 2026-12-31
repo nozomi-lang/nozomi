@@ -1,0 +1,8 @@
+28: error[missing-impl]: `Card` doesn't implement `PartialEq`, which this Rust function needs
+29: error[missing-impl]: `Card` doesn't implement `PartialOrd`, which this Rust function needs
+30: error[missing-impl]: `Card` doesn't implement `Display`, which this Rust function needs
+31: error[missing-impl]: `Card` doesn't implement `PartialEq`, which this Rust function needs
+32: error[missing-impl]: `Hand` doesn't implement `PartialEq`, which this Rust function needs
+33: error[missing-impl]: `Hand` doesn't implement `PartialOrd`, which this Rust function needs
+36: error[missing-impl]: `Card` doesn't implement `Ord`, which this Rust function needs
+38: error[missing-impl]: `Hand` doesn't implement `Ord`, which this Rust function needs

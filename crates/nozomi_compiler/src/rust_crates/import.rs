@@ -373,6 +373,8 @@ const ASKED_OF_RUST: &[&str] = &["Default", "Display", "Eq", "Hash", "Ord", "Par
 /// Traits that a borrow can have when the value doesn't, or the other way around. Only lowering
 /// knows which one Rust gets.
 const ASKED_AS_GIVEN: &[&str] = &["Clone", "Copy", "Debug"];
+/// Those that a program can write itself for a type with a Rust derive.
+const WRITTEN: &[&str] = &["PartialEq", "Eq", "PartialOrd", "Ord", "Display"];
 /// Traits that a `&[T]` has, and neither a `Vec` nor an array.
 const ONLY_LENT: &[&str] = &["BufRead", "Read", "ToSocketAddrs"];
 /// Traits that say something about a value, and give it no methods.
@@ -3250,6 +3252,9 @@ impl Importer {
             let ask = match (short, b.id) {
                 _ if is_std && ASKED_AS_GIVEN.contains(&short) => {
                     ASKED_AS_GIVEN.iter().find(|tr| **tr == short).map(|tr| Ask::Std(tr))
+                }
+                _ if is_std && WRITTEN.contains(&short) && !has_type_args(&b, own) => {
+                    WRITTEN.iter().find(|tr| **tr == short).map(|tr| Ask::Written(tr))
                 }
                 ("Extend", _) if is_std => item(self).map(Ask::Extend),
                 ("FromIterator", _) if is_std => item(self).map(Ask::Collect),

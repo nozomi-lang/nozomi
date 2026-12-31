@@ -13,3 +13,5 @@ true false true
 Hand { cards: [Card { number: 1, note: "c" }], worth: 2 }
 true Page { items: [Card { number: 2, note: "b" }], sizes: {} }
 Box { inside: Single(4) }
+true
+Jar { lids: [Lid { inside: Single(5) }] }

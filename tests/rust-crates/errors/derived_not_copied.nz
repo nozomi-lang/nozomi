@@ -1,0 +1,38 @@
+use Rust.shapes.derived.{Single, are_same, first_twice, larger, say, single}
+use Rust.std.collections.BinaryHeap
+
+struct Card deriving Rust.shapes.Silent
+  number: u32
+  inside: Single
+
+impl Eq for Card
+  let eq &self (other: &Card) = self.number == other.number
+
+impl Ord for Card
+  let cmp &self (other: &Card) = other.number.cmp self.number
+
+impl Display for Card
+  let fmt &self = "##{self.number}"
+
+struct Hand deriving Eq, Ord, Rust.shapes.Silent
+  cards: Vector<Card>
+
+struct Plain deriving Eq, Rust.shapes.Silent
+  inside: Single
+
+let card (number: u32) = Card { number, inside: single number }
+
+let hand () = Hand { cards: [card 1] }
+
+let main () =
+  print (are_same &(card 1) &(card 2))
+  print "#{larger (card 1) (card 2)}"
+  print (say (card 1))
+  print (first_twice [card 1, card 1])
+  print (first_twice [hand, hand])
+  print (larger hand hand).cards.len
+  print (first_twice [Plain { inside: single 1 }])
+  let mut heap: BinaryHeap<Card> = BinaryHeap.new
+  heap.push (card 1)
+  let mut other: BinaryHeap<Hand> = BinaryHeap.new
+  other.push hand

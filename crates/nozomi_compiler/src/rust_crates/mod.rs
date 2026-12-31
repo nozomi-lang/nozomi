@@ -146,6 +146,15 @@ pub struct Derives {
     pub is_hidden: bool,
 }
 
+impl Derives {
+    /// Does none of them give the type this trait? Some say in an attribute what they give.
+    pub fn lack(&self, tr: &str) -> bool {
+        let in_path = self.paths.iter().any(|p| p.ends_with(&format!("::{tr}")));
+        let words = |text: &str| text.split(|c: char| !c.is_alphanumeric()).any(|word| word == tr);
+        !in_path && !self.attributes.get("").into_iter().flatten().any(|(text, _)| words(text))
+    }
+}
+
 impl Crates {
     /// The function of the runtime that runs an `async` function.
     pub fn run(&self) -> &'static str {
@@ -434,6 +443,8 @@ pub struct RustFn {
 pub enum Ask {
     /// `Clone`, `Copy` or `Debug`
     Std(&'static str),
+    /// `PartialEq`, `PartialOrd`, `Display` and the like, which a program can write itself.
+    Written(&'static str),
     /// `Extend` with this type in its brackets.
     Extend(RustTy),
     /// `FromIterator` with this type in its brackets, or the one of `rayon`.

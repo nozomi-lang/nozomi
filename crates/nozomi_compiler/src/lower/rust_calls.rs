@@ -1388,7 +1388,10 @@ impl<'a> Lowerer<'a> {
             };
         }
 
-        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)) {
+        // The error for an own `impl` that needs a copy says it already.
+        let is_said = self.errors.last().is_some_and(|e| e.span == *span);
+
+        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)).filter(|_| !is_said) {
             let e = self.error("missing-impl", span, format!("Rust gets a copy of a `{t}`, which can't be copied"));
             e.help = Some("it holds a Rust value without `Clone`".into());
         }

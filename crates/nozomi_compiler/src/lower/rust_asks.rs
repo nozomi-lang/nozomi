@@ -19,6 +19,20 @@ impl<'a> Lowerer<'a> {
                     let why = if whole == lacks { String::new() } else { format!(", because `{lacks}` doesn't") };
                     format!("`{whole}` doesn't implement `{tr}`, which this Rust function needs{why}")
                 }
+                Ask::Written(tr) => {
+                    let Some(lacks) = self.first_not_copied(t, tr, &mut HashSet::new()) else { continue };
+                    let (whole, lacks) = (self.shown(t, span), self.shown(&RustTy::Twin(lacks), span));
+                    let message = format!("`{whole}` doesn't implement `{tr}`, which this Rust function needs");
+                    let own = tr.trim_start_matches("Partial");
+                    let help = format!("Rust uses your `impl {own}` with a copy, and a `{lacks}` can't be copied");
+
+                    if !said.contains(&message) {
+                        self.error("missing-impl", span, message.clone()).help = Some(help);
+                        said.push(message);
+                    }
+
+                    continue;
+                }
                 Ask::Extend(item) => {
                     let item = self.crates.settled(&item.with(types));
 
@@ -147,6 +161,41 @@ impl<'a> Lowerer<'a> {
             | RustTy::Tuple(_) => t.parts().into_iter().find_map(|t| self.first_without(t, tr)),
             _ => None,
         }
+    }
+
+    /// The type in this one whose own `impl` Rust can't use, because it would need a copy.
+    fn first_not_copied(&mut self, t: &RustTy, tr: &str, seen: &mut HashSet<Ty>) -> Option<Ty> {
+        let RustTy::Twin(of) = t else {
+            return t.parts().into_iter().find_map(|t| self.first_not_copied(t, tr, seen));
+        };
+
+        if self.crates.is_hidden(of) || !seen.insert(of.clone()) || self.cloneable(of, &mut HashSet::new()) {
+            return None;
+        }
+
+        let Ty::Named(name, _) = of else { return None };
+        let has_own = |(here, there): &(&str, &str)| {
+            let mut written = self.t.methods.get(name).into_iter().flatten();
+            written.any(|(f, tr)| tr.as_deref() == Some(here) && !is_foreign(f))
+                && self.crates.derives.get(name).is_some_and(|derives| derives.lack(there))
+        };
+        let asked = match tr {
+            "Display" => &[("Display", "Display")][..],
+            "PartialEq" | "Eq" => &[("Eq", "PartialEq")],
+            // What has an order has an `==` too.
+            _ => &[("Eq", "PartialEq"), ("Ord", "PartialOrd")],
+        };
+
+        if asked.iter().any(has_own) {
+            return Some(of.clone());
+        }
+
+        if tr == "Display" {
+            return None;
+        }
+
+        let fields: Vec<Ty> = self.variants(of).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
+        fields.iter().find_map(|t| self.first_not_copied(&self.crates.inside(t), tr, seen))
     }
 
     /// The same for a type with a Rust derive. Rust shows a copy of it, or else each part.

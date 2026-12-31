@@ -54,3 +54,13 @@ pub struct Dark(u32);
 pub fn dark(number: u32) -> Dark {
     Dark(number)
 }
+
+pub fn larger<T: PartialOrd>(a: T, b: T) -> T {
+    if a < b { b } else { a }
+}
+pub fn say<T: Display>(x: T) -> String {
+    x.to_string()
+}
+pub fn first_twice<T: PartialEq>(all: Vec<T>) -> bool {
+    all.iter().skip(1).any(|x| *x == all[0])
+}

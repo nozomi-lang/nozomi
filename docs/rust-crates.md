@@ -878,7 +878,8 @@ with its own ones in it. The derived trait's functions are there too, so a struc
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
 The twin also has what the type itself has: how it is shown, its `Eq`, `Ord`, `Hash` and `Default`.
-An `impl Eq` or an `impl Ord` of your own gets a copy of both values for each comparison.
+An `impl Eq` or an `impl Ord` of your own gets a copy of both values for each comparison, and an
+`impl Display` one of its value. If a part can't be copied, the twin has none of these.
 
 With `serde`, a field can borrow its text: a `&String` is a `&str` there, and a `&Vector<u8>` is a
 `&[u8]`. The value lasts as long as the text that it is read from, and no text is copied:
