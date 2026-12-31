@@ -1,0 +1,13 @@
+use Rust.shapes.parsers.{digits, listed, Parse}
+
+let text_is_gone () =
+  let mut rest = &"1,2"
+
+  let mut parser =
+    let between = ",".clone
+    listed digits &between
+
+  let all: Vector<String>? = parser.read &mut rest
+  print "#{all:?}"
+
+let main () = text_is_gone

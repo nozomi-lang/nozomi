@@ -5738,6 +5738,12 @@ fn lends(
         }
     }
 
+    // An `impl Trait` can have all that is of a type parameter in it.
+    if to.any(&|t| t.get("impl_trait").is_some()) {
+        let is_open = |g: &&(usize, Option<String>, bool)| g.1.as_ref().is_some_and(|n| !n.starts_with('\''));
+        out.extend(all.iter().filter(is_open).map(|g| (g.0, g.2)));
+    }
+
     out.sort_unstable();
     out.dedup();
     out
