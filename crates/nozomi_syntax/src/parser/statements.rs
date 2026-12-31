@@ -1061,7 +1061,12 @@ impl Parser<'_> {
 
     fn while_statement(&mut self, start: usize) -> PResult<Stmt> {
         self.bump();
-        let cond = if self.at_kw(Keyword::Let) { self.while_let(start)? } else { self.condition()? };
+        let cond = if self.at_kw(Keyword::Let) {
+            self.while_let(start)?
+        } else {
+            self.block_after_parens();
+            self.condition()?
+        };
         let body = Box::new(self.loop_body(start)?);
         Ok(Stmt::While { cond, body, span: self.span_from(start) })
     }
@@ -1152,6 +1157,7 @@ impl Parser<'_> {
             return self.block_in_braces("", NO_BRACES, "leave them out, and indent the lines of the loop below it");
         }
 
+        self.block_on_line();
         self.block_expr()
     }
 

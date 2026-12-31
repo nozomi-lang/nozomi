@@ -1,7 +1,7 @@
 //! Expressions: operators, calls and their arguments, chains, closures, `if`
 //! and `match`.
 
-use super::tokens::K;
+use super::tokens::{Tok, K};
 use super::{is_end, is_layout, is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::layout::ELIF;
@@ -1680,6 +1680,7 @@ impl Parser<'_> {
         }
 
         self.let_before_condition(start);
+        self.then_after_parens();
         let cond = self.condition()?;
         let then = self.then_body(start)?;
         let else_ = self.else_branch()?;
@@ -1701,6 +1702,7 @@ impl Parser<'_> {
             return self.with_else_taken(true, |p| p.block_in_braces("then", message, help));
         }
 
+        self.then_for_colon();
         self.expect_word_before_block(start, Keyword::Then)?;
         self.with_else_taken(true, |p| p.body())
     }
@@ -1758,7 +1760,7 @@ impl Parser<'_> {
         }
 
         if self.at_p(Punct::Colon) {
-            self.leave_out_before_block(end, "an `else`");
+            self.colon_after_else(end);
         }
 
         if self.at_p(Punct::LBrace) && !self.brace_has_with(0) {
@@ -1778,8 +1780,10 @@ impl Parser<'_> {
             return false;
         }
 
-        let mut line = rest[at + 1..].iter().take_while(|t| !matches!(t.kind, K::Newline | K::Dedent | K::Eof));
-        line.any(|t| matches!(t.kind, K::Kw(Keyword::Then) | K::Indent))
+        let line = rest[at + 1..].iter().take_while(|t| !matches!(t.kind, K::Newline | K::Dedent | K::Eof));
+        let mut pairs = line.clone().zip(line.skip(1));
+        let is_colon = |a: &Tok, b: &Tok| a.kind == K::P(Punct::Colon) && !b.touches;
+        pairs.any(|(a, b)| matches!(b.kind, K::Kw(Keyword::Then) | K::Indent) || is_colon(a, b))
     }
 
     /// `| pat [when guard] -> body`, inline or one per line in a block.

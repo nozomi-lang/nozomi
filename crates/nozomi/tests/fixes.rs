@@ -2501,6 +2501,36 @@ fn a_call_in_a_text_becomes_one_of_ours() {
     assert!(text.ends_with("  print \"#{twice 4} or #{twice 1}\"\n"), "{text}");
 }
 
+/// A statement on the line of its `if` or its loop.
+#[test]
+fn a_statement_beside_its_condition_gets_its_word() {
+    let program = "\
+let f (n: i64) : i64 =
+  if (n <= 1) return 1;
+  if (n == 2)
+    return 5;
+  else if (n == 3) return 7;
+  else return 2;
+
+let main () =
+  let mut i = 0
+  while i < 5
+    i += 1
+    if i == 3: continue
+    if i == 4: print \"four\"
+    elif i == 2: print \"two\"
+    else: print i
+  for x in [1, 2]: print x
+  while (i > 3) i -= 1;
+  for (int k = 0; k < 2; k++) print(k);
+  for (const y of [7, 8]) print(y);
+  if (i == 3) print \"three\"
+  if (!(i == 0)) i = 9
+  print (f i)
+";
+    assert_eq!(printed_after_fix("one-line", program), "1\ntwo\nfour\n5\n1\n2\n0\n1\n7\n8\nthree\n2\n");
+}
+
 /// Fixes `text`, and gives what it prints then.
 fn printed_after_fix(name: &str, text: &str) -> String {
     let path = file(name, text);
