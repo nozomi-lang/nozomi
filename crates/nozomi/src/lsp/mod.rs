@@ -7,6 +7,7 @@ mod diagnostics;
 mod folding;
 mod hints;
 mod hover;
+mod implementation;
 mod nav;
 mod position;
 mod protocol;
@@ -454,6 +455,7 @@ impl<W: Write> Server<W> {
             "textDocument/hover" => self.on_hover(params),
             "textDocument/definition" => self.on_definition(params),
             "textDocument/references" => self.on_references(params),
+            "textDocument/implementation" => self.on_implementation(params),
             "textDocument/documentHighlight" => self.on_highlight(params),
             "textDocument/prepareRename" => self.on_prepare_rename(params),
             "textDocument/rename" => self.on_rename(params),
@@ -519,6 +521,7 @@ impl<W: Write> Server<W> {
             ("hoverProvider".into(), Json::Bool(true)),
             ("definitionProvider".into(), Json::Bool(true)),
             ("referencesProvider".into(), Json::Bool(true)),
+            ("implementationProvider".into(), Json::Bool(true)),
             ("documentHighlightProvider".into(), Json::Bool(true)),
             ("renameProvider".into(), Json::Object(vec![("prepareProvider".into(), Json::Bool(true))])),
             (
@@ -861,6 +864,15 @@ impl<W: Write> Server<W> {
         };
         let analysis = &self.programs[&prog_key].analysis;
         Ok(definition::definition(analysis, &path, pos, &self.std_cache, self.encoding).unwrap_or(Json::Null))
+    }
+
+    fn on_implementation(&mut self, params: &Json) -> Result<Json, (i64, String)> {
+        let (path, pos) = parse_text_doc_position(params)?;
+        let Some(prog_key) = self.ensure_program_for(&path) else {
+            return Ok(Json::Null);
+        };
+        let analysis = &self.programs[&prog_key].analysis;
+        Ok(implementation::implementation(analysis, &path, pos, &self.std_cache, self.encoding).unwrap_or(Json::Null))
     }
 
     /// The files as the editor has them now, saved or not.

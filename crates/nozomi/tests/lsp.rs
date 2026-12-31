@@ -1683,6 +1683,80 @@ let main () : Result<(), String> =
     check_references("references-forms", source, &["tm", "abs", "Range", "checked", "size", "by", "other", "step"]);
 }
 
+/// From a trait, from one of its methods, and from a call through a generic bound, the editor
+/// goes to the `impl` blocks of the trait, or to the methods in them.
+#[test]
+fn implementations_of_a_trait_and_its_methods() {
+    let dir = workspace("implementations");
+    let main_path = dir.join("main.nz");
+    let pens_path = dir.join("pens.nz");
+    let pens = "\
+use Crate.Price
+
+struct Pen
+  ink: u64
+
+impl Price for Pen
+  let cents &self = self.ink
+";
+    std::fs::write(&pens_path, pens).unwrap();
+    let source = "\
+mod Pens
+use Crate.Pens.Pen
+
+trait Price
+  val cents : &self -> u64
+
+struct Book
+  pages: u64
+
+impl Price for Book
+  let cents &self = self.pages * 2
+
+let total<T: Price> (x: &T) : u64 = x.cents
+
+let main () = print \"done\"
+";
+    std::fs::write(&main_path, source).unwrap();
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&main_path);
+    let pens_uri = path_to_uri(&pens_path);
+    c.did_open(&uri, 1, source);
+    let errors = c.next_diagnostics_for(&uri);
+    assert!(errors.iter().all(|e| e.get("severity") != Some(&Json::Int(1))), "{errors:?}");
+
+    // The `impl`s are the `Book` one in main.nz and the `Pen` one in pens.nz.
+    let call = source.lines().nth(12).unwrap().rfind("cents").unwrap() as i64;
+    let cases: [(&str, i64, i64, Vec<(String, i64, i64)>); 3] = [
+        ("the trait", 3, 6, vec![(uri.clone(), 9, 0), (pens_uri.clone(), 5, 0)]),
+        ("a trait method", 4, 6, vec![(uri.clone(), 10, 6), (pens_uri.clone(), 6, 6)]),
+        ("a call through the bound", 12, call + 1, vec![(uri.clone(), 10, 6), (pens_uri.clone(), 6, 6)]),
+    ];
+
+    for (what, line, column, mut expected) in cases {
+        let answer = c.call("textDocument/implementation", td_pos(&uri, line, column));
+        let mut found: Vec<(String, i64, i64)> = answer
+            .get("result")
+            .unwrap()
+            .items()
+            .iter()
+            .map(|place| {
+                let at = place.get("uri").unwrap().str().unwrap().to_string();
+                let start = place.get("range").unwrap().get("start").unwrap();
+                let Some(Json::Int(l)) = start.get("line") else { panic!("{place:?}") };
+                let Some(Json::Int(ch)) = start.get("character") else { panic!("{place:?}") };
+                (at, *l, *ch)
+            })
+            .collect();
+        found.sort();
+        expected.sort();
+        assert_eq!(found, expected, "{what} at {line}:{column}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// All that hover shows for a word, at the first place of `line` in the program.
 fn hover_text(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> String {
     let at = source.find(line).unwrap() + line.find(word).unwrap();
