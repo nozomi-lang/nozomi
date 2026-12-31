@@ -1,0 +1,32 @@
+// A constant can hold functions that print, as long as making it calls none of them.
+struct Step
+  name: String
+  run: u32 -> ()
+
+let say (n: u32) = print "say #{n}"
+let twice (n: u32) : u32 = n * 2
+let handler () : u32 -> () = fun n -> say n
+
+const SHOUT = fun (n: u32) -> print "#{n}!"
+const ALL = [SHOUT, fun n -> print n]
+const STEPS = [Step { name: "one", run: fun n -> print "step #{n}" }]
+const FIRST = Some SHOUT
+
+let main () =
+  const KEPT = handler
+  const SAID = [say]
+  const DOUBLE = twice 21
+  const EACH = [1u32, 2].map twice
+  const LATER = fun () -> Io.read_line
+  let quiet (n: u32) = n + 1
+  const MORE = quiet 3
+  print "#{DOUBLE} #{EACH:?} #{MORE} #{STEPS.len} #{ALL.len}"
+
+  for run in &ALL
+    run 1
+
+  STEPS[0].run 2
+  KEPT 3
+  SAID[0] 3
+  if let Some run = FIRST then run 4
+  print "#{LATER ():?}"

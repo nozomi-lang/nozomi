@@ -589,6 +589,7 @@ impl<'a> Checker<'a> {
 
             let start = self.deferred.len();
             let candidate = self.node_scheme_ty(id, span);
+            self.uses.pop();
             let pending = self.deferred.split_off(start);
             let Ty::Fn(params, ret) = candidate else { continue };
             // `impl<T> Trait for T` comes after one for exactly this type.
@@ -620,6 +621,7 @@ impl<'a> Checker<'a> {
 
         let (_, id, params, ret) = found?;
         self.deferred.extend(obligations);
+        self.uses.push((span.clone(), outside::Use::Function(id)));
         self.expect(&params[0].ty, t, span);
         self.trait_calls.insert(span.clone(), self.node_def(id).name.clone());
         let rest = params[1..].to_vec();
@@ -905,6 +907,10 @@ impl<'a> Checker<'a> {
                 ("Intrinsics", "resize") => self.need_unsafe(span, "resizing memory"),
                 ("Intrinsics", "c_list") => self.need_unsafe(span, "looking at memory of C"),
                 _ => {}
+            }
+
+            if let Some(what) = outside::outside(&tn, name) {
+                self.uses.push((span.clone(), outside::Use::Outside(what)));
             }
 
             let s = sig.replace("Self", &tn);

@@ -19,3 +19,15 @@ let double (n: u32) : u32 = n * 2
 
 let main () = print limit
 ```
+
+Nothing that makes a constant can reach outside the program: it can't print, read
+input or files, or ask for the time, a random number or the environment. That goes
+for a `const` in a function too, which can call functions that only give a value.
+In place of `const NAME = Io.read_line`, write a `let` in `main` and pass the value
+along:
+
+```nozomi
+let main () =
+  let name = Io.read_line
+  print "#{name:?}"
+```

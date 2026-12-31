@@ -1,0 +1,16 @@
+error[const-call]: a `const` can't use `print`, which reaches outside the program
+error[const-call]: a `const` can't use `louder`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `new`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `twice`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `Env.get`, which reaches outside the program
+error[const-call]: a `const` can't use `louder`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `Time.now`, which reaches outside the program
+error[const-call]: a `const` can't use `Io.read_line`, which reaches outside the program
+error[const-call]: a `const` can't use `G`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `inner`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `louder`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `eq`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `even`, which reaches outside the program with `print`
+error[const-call]: a `const` can't use `Fs.read`, which reaches outside the program
+error[const-call]: a `const` can't use `Process.exit`, which reaches outside the program
+error[const-call]: a `const` can't use `Random.below`, which reaches outside the program

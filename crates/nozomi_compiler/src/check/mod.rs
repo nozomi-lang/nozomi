@@ -26,6 +26,7 @@ mod module;
 mod names;
 mod null;
 pub mod open_types;
+mod outside;
 mod par_for;
 mod patterns;
 mod rust_types;
@@ -695,6 +696,14 @@ pub struct Checker<'a> {
     /// The constant that is being checked.
     in_constant: Option<&'a str>,
     constants: Vec<Constant<'a>>,
+    /// Each `const`, for `outside.rs`.
+    written_constants: Vec<outside::WrittenConstant<'a>>,
+    /// What names stand for, by where they are.
+    uses: Vec<(Span, outside::Use<'a>)>,
+    /// The methods of the program's own impls: of which type and trait.
+    own_impls: Vec<(String, String, NodeId)>,
+    /// Functions in functions, with their types.
+    local_defs: HashMap<&'a str, (&'a FnDef, Ty)>,
     deferred: Vec<Deferred>,
     /// The types that a function without written ones leaves to each of its calls.
     left_to_calls: HashSet<u32>,
@@ -931,6 +940,10 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     }
 
     if c.errors.is_empty() {
+        c.check_what_constants_do(&typed);
+    }
+
+    if c.errors.is_empty() {
         typed.late_constants = c.check_constants(file, &typed, &facts);
     }
 
@@ -1125,6 +1138,10 @@ impl<'a> Checker<'a> {
             checked: HashSet::new(),
             in_constant: None,
             constants: Vec::new(),
+            written_constants: Vec::new(),
+            uses: Vec::new(),
+            own_impls: Vec::new(),
+            local_defs: HashMap::new(),
             deferred: Vec::new(),
             left_to_calls: HashSet::new(),
             shifts: HashMap::new(),

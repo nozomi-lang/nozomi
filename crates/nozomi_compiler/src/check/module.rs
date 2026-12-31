@@ -503,6 +503,12 @@ impl<'a> Checker<'a> {
         }
 
         self.is_scheme = false;
+        for (i, (of, def, tr)) in self.method_defs.iter().enumerate() {
+            if let Some(tr) = tr.as_ref().filter(|_| !self.is_library(&def.span)) {
+                self.own_impls.push((of.clone(), tr.clone(), NodeId::Method(i)));
+            }
+        }
+
         // Constants before functions, which may read them. All they can call is the `from`
         // of a `distinct` type.
         for &n in &nodes {
@@ -515,6 +521,7 @@ impl<'a> Checker<'a> {
             if let Stmt::Const { name, ty, value, span } = item {
                 self.in_constant = Some(name);
                 let vt = self.constant(ty.as_ref(), value, span);
+                self.note_written(name, value, false);
                 let constant = self.note_constant(name, value, span, false);
                 let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
                 self.scopes[0].insert(name.clone(), binding);

@@ -420,8 +420,10 @@ fn let_for_const(error: &mut CheckError, sources: &crate::link::Sources) {
 
     if is_script && !is_needed && file[span.start..].starts_with("const") {
         let start = error.span.start - at.start + span.start;
-        error.help = Some(format!("write `let {name} = …`: the lines of this file run from top to bottom"));
-        error.fix = Fix::replace(Applies::Machine, start..start + "const".len(), "let");
+        let small = name.to_lowercase();
+        error.help = Some(format!("write `let {small} = …`: the lines of this file run from top to bottom"));
+        // `let SUM = …` would look for a variant.
+        error.fix = Fix::replace(Applies::Machine, start..start + "const".len(), "let").filter(|_| small == *name);
     }
 }
 

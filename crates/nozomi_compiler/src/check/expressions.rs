@@ -575,6 +575,7 @@ impl<'a> Checker<'a> {
                 t
             }
             ExprKind::Exit(code) => {
+                self.uses.push((span.clone(), outside::Use::Outside("Process.exit")));
                 let t = self.infer(code);
                 self.expect(&con("u8"), &t, &code.span);
                 self.fresh(Kind::Any, span)
@@ -2479,6 +2480,7 @@ impl<'a> Checker<'a> {
                 }
             }
 
+            self.note_named_fun(n, &b, span);
             let t = self.instantiate(&b.scheme, span);
             return if b.auto_call { self.call(&t, vec![], span) } else { t };
         }
@@ -2495,6 +2497,8 @@ impl<'a> Checker<'a> {
             "print" | "eprint" => {
                 let shown = self.fresh(Kind::Any, span);
                 self.need(&shown, "Display", span);
+                let what = if n == "print" { "print" } else { "eprint" };
+                self.uses.push((span.clone(), outside::Use::Outside(what)));
                 return fn_ty(vec![shown], unit());
             }
             _ => {}

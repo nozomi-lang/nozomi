@@ -173,7 +173,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The file in `std/core` that a method is from.
-    fn core_file(&self, n: NodeId) -> Option<&'static str> {
+    pub(super) fn core_file(&self, n: NodeId) -> Option<&'static str> {
         let NodeId::Method(i) = n else { return None };
         crate::link::core_files().find(|f| self.method_defs[i].0.starts_with(f))
     }
@@ -188,6 +188,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
+        self.uses.push((span.clone(), outside::Use::Function(n)));
         let t = self.written_scheme_ty(n, span);
         self.with_walks(n, t, span)
     }

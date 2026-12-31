@@ -918,7 +918,10 @@ impl<'a> Checker<'a> {
             }
             Deferred::Impl { ty, tr, span, param } => match self.implements(&ty, &tr) {
                 None => Some(Deferred::Impl { ty, tr, span, param }),
-                Some(true) => None,
+                Some(true) => {
+                    self.note_impl(&ty, &tr, &span);
+                    None
+                }
                 Some(false) => {
                     self.impl_error(&ty, &tr, &span, param);
                     None

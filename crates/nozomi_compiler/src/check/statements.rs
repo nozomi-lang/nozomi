@@ -91,6 +91,7 @@ impl<'a> Checker<'a> {
                         },
                     );
                     self.local_fns.push((f, t.clone()));
+                    self.local_defs.insert(&f.name, (f, t.clone()));
                     types.push(t);
                 }
 
@@ -104,6 +105,7 @@ impl<'a> Checker<'a> {
             }
             Stmt::Const { name, ty, value, span } => {
                 let vt = self.constant(ty.as_ref(), value, span);
+                self.note_written(name, value, true);
                 let constant = self.note_constant(name, value, span, true);
                 let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
                 self.scopes.last_mut().unwrap().insert(name.clone(), binding);

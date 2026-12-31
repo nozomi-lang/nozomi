@@ -3042,6 +3042,16 @@ fn a_struct_without_its_name_needs_the_only_one() {
     }
 }
 
+/// `let SUM = …` would look for a variant `SUM`.
+#[test]
+fn a_const_in_capitals_has_no_edit() {
+    let path = file("const-capitals", "const SUM = print \"a\"\nprint \"b\"\n");
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(!is_good);
+    assert!(err.contains("write `let sum = …`"), "{err}");
+    assert!(!err.contains("nozomi fix"), "{err}");
+}
+
 /// The `const` of TypeScript holds what its line gives.
 #[test]
 fn a_const_in_a_script_is_a_let() {
