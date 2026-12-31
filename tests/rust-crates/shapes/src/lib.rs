@@ -11,6 +11,7 @@ use std::str::FromStr;
 pub use shapes_base::*;
 
 pub mod any_error;
+pub mod as_texts;
 pub mod asks;
 pub mod behind;
 pub mod bells;

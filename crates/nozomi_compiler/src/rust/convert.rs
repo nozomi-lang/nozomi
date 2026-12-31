@@ -1333,7 +1333,15 @@ impl Printer<'_> {
                 format!("{{ let mut f = {x}; move |{typed}| {{ {inside}{result} }} }}")
             }
             RustTy::Box(t) | RustTy::Cow(t) => self.take(&format!("(*{x})"), t),
-            RustTy::Impl(t) => format!("(Box::new({x}) as {})", self.rust_ty(t)),
+            RustTy::Impl(t) => match &**t {
+                // `impl Into<String>`
+                RustTy::Text(_) => self.take(&format!("::std::convert::Into::<{}>::into({x})", self.rust_ty(t)), t),
+                // `impl AsRef<str>`
+                RustTy::Ref(false, of) if matches!(**of, RustTy::Text(_)) => {
+                    self.take(&format!("::std::convert::AsRef::<{}>::as_ref(&{x})", self.rust_ty(of)), t)
+                }
+                _ => format!("(Box::new({x}) as {})", self.rust_ty(t)),
+            },
             RustTy::Range(_) => format!("nz::range_from({x})"),
             RustTy::Duration(_) => format!("nz::duration_from::<{}>({x})", self.ty(&owned(t))),
             RustTy::Error => error_from(x),

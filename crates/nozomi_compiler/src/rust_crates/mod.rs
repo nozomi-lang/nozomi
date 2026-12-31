@@ -649,7 +649,8 @@ pub enum RustTy {
     Error,
     /// A type of a crate, `Rust.regex.Match`, or one of the program.
     Named(String, Vec<RustTy>),
-    /// `impl Trait` in a result, as the type of a box with it.
+    /// `impl Trait` in a result, as the type of a box with it, or the text of an
+    /// `impl AsRef<str>` and an `impl Into<String>`.
     Impl(Box<RustTy>),
     /// The `3` of a `Matrix<f64, 3>`.
     Number(String),

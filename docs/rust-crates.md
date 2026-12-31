@@ -390,6 +390,7 @@ Rust type lasts as long as the value itself. A `&mut dyn` of a text or a list is
 
 Rust has many types for text. A `PathBuf`, an `OsString` and a `Cow<str>` are each a `String`
 in Nozomi, and so are borrows of them, also in an Option, a Result, a tuple or a Vector.
+An `impl AsRef<str>` or an `impl Into<String>` that a function gives is one too.
 Functions and structs of yours can take, keep and return them. Here with `url = "2"` and
 `walkdir = "2"`:
 

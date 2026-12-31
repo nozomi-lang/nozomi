@@ -1371,7 +1371,12 @@ impl Importer {
             }
             "borrowed_ref" => {
                 let mutable = part("is_mutable")?.is_true();
-                RustTy::Ref(mutable, self.ty_behind(part("type")?, scope)?.boxed())
+
+                match self.ty_behind(part("type")?, scope)? {
+                    // An `&impl AsRef<str>` has the text too.
+                    RustTy::Impl(t) if matches!(*t, RustTy::Ref(..)) => RustTy::Impl(t),
+                    t => RustTy::Ref(mutable, t.boxed()),
+                }
             }
             "impl_trait" => {
                 let bounds: Vec<&Json> = data.items().iter().collect();
@@ -2461,13 +2466,19 @@ impl Importer {
                     }
                 }
                 "AsRef" => {
-                    if let Some(RustTy::Text(_)) = first(self) {
-                        return Ok(Some(RustTy::Ref(false, RustTy::Text(Text::Str).boxed())));
+                    if let Some(t @ RustTy::Text(_)) = first(self) {
+                        return Ok(Some(match scope.is_result {
+                            true => RustTy::Impl(RustTy::Ref(false, t.boxed()).boxed()),
+                            false => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
+                        }));
                     }
                 }
                 "Into" => {
-                    if let Some(RustTy::Text(_)) = first(self) {
-                        return Ok(Some(RustTy::Text(Text::String)));
+                    if let Some(t @ RustTy::Text(_)) = first(self) {
+                        return Ok(Some(match scope.is_result {
+                            true => RustTy::Impl(t.boxed()),
+                            false => RustTy::Text(Text::String),
+                        }));
                     }
                 }
                 name => {

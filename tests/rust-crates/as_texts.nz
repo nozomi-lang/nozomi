@@ -1,0 +1,28 @@
+use Rust.shapes.as_texts.{
+  Sign,
+  all_tagged,
+  folder,
+  if_large,
+  tagged,
+  tagged_and_shown,
+  title,
+}
+
+let loud (text: &String) = text.upper
+
+let main () =
+  let text = tagged 3
+  print text
+  print "#{text.len} #{loud &(title 4)} #{tagged_and_shown 5} #{folder 6}"
+  print "#{[tagged 1, "tea"]:?} #{if_large 3:?} #{if_large 30:?}"
+
+  print "#{all_tagged 2:?}"
+  for text in all_tagged 2
+    print text
+
+  // The text is a copy, so the sign can change.
+  let mut sign = Sign.new "open today"
+  let word = sign.first_word
+  print "#{sign.if_long:?}"
+  sign.text = "closed"
+  print "#{word} #{sign.first_word}"
