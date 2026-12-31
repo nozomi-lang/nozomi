@@ -1,0 +1,22 @@
+/// Collections of `&mut` borrows compare what those lead to.
+struct Marks deriving Eq
+  all: Map<String, &mut u32>
+
+let main () =
+  let (mut a, mut b) = ("tea", "tea")
+
+  let mut one = Map.new
+  _ = one.insert 1u8 &mut a
+  let mut two = Map.new
+  _ = two.insert 1u8 &mut b
+  print (one == two)
+
+  if let Some text = two.get_mut 1 then text.push '!'
+  print (one == two)
+
+  let (mut x, mut y) = (1u32, 1u32)
+  let mut left = Marks { all: Map.new }
+  _ = left.all.insert "x" &mut x
+  let mut right = Marks { all: Map.new }
+  _ = right.all.insert "x" &mut y
+  print (left == right)

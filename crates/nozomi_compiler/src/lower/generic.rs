@@ -176,7 +176,7 @@ impl<'a> Lowerer<'a> {
                 }),
                 None => self.marker(n) || all(args),
             },
-            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) => self.compares(t, tr),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Range(t) | Ty::Ref(t) | Ty::RefMut(t) => self.compares(t, tr),
             Ty::Map(a, b) => tr == "Eq" && self.compares(a, tr) && self.compares(b, tr),
             Ty::Result(a, b) => self.compares(a, tr) && self.compares(b, tr),
             Ty::Tuple(ts) => all(ts),
