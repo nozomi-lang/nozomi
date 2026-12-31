@@ -209,3 +209,59 @@ let main () =
         ],
     );
 }
+
+#[test]
+fn a_misspelt_field() {
+    let program = "\
+struct Order
+  id: u32
+  name: String
+
+enum Event
+  | Sent { order: u32, to: String }
+  | Lost
+
+let main () =
+  let name = \"a\"
+  let first = Order { id: 1, name }
+  let second = Order {
+    id: 2,
+    name: \"b\"
+  }
+  let third = { second with name: \"c\" }
+  let Order { id, .. } = third
+  let event = Event.Sent { order: id, to: \"d\" }
+  match event with
+    | .Sent { order, to } -> print \"#{order} #{to} #{first.name} #{first.id}\"
+    | .Lost -> print \"lost\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("{ id: 1", "{ di: 1"),
+            ("name: \"b\"", "naem: \"b\""),
+            ("with name", "with nmae"),
+            ("1, name }", "1, nmae }"),
+            ("{ order: id", "{ ordre: id"),
+        ],
+    );
+
+    // The name of a variable stays.
+    let short = |right: &str, wrong: &str| repaired(&program.replacen(right, wrong, 1));
+    let value = short("name = \"a\"", "nmae = \"a\"");
+    assert!(value.contains("Order { id: 1, name: nmae }"), "{value}");
+    let pattern = short("| .Sent { order, to }", "| .Sent { ordr, to }");
+    assert!(pattern.contains("| .Sent { order: ordr, to }"), "{pattern}");
+}
+
+#[test]
+fn a_field_with_another_name() {
+    let program = "struct Order\n  id: u32\n  name: String\n\nlet main () = print (Order { id: 1, title: \"a\" }).id\n";
+    let (errors, _) = errors_of(program).unwrap();
+    let helps: Vec<_> = errors.iter().map(|e| (e.message.as_str(), e.help.as_deref())).collect();
+    let expected = [
+        ("the field `name` of `Order` is missing", None),
+        ("`Order` has no field `title`", Some("its fields are `id` and `name`")),
+    ];
+    assert_eq!(helps, expected);
+}

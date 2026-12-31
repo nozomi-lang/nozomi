@@ -2,6 +2,7 @@
 
 use super::expressions::is_int;
 use super::members::{builtin_key, builtin_members, builtin_method};
+use super::module::few;
 use super::{always_fits, con, Checker, Kind, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
 use crate::ast::{Arg, Expr, ExprKind, File, Span, Stmt};
@@ -250,6 +251,11 @@ impl super::CheckError {
     }
 }
 
+/// The `x` of "did you mean `x`?".
+fn nearest_in_help(e: &super::CheckError) -> Option<String> {
+    Some(e.help.as_ref()?.strip_prefix("did you mean `")?.strip_suffix("`?")?.to_string())
+}
+
 /// Where the code of each function and method is.
 fn functions(items: &[Stmt]) -> Vec<Span> {
     items
@@ -278,7 +284,7 @@ impl Hint {
     }
 }
 
-impl Checker<'_> {
+impl<'a> Checker<'a> {
     /// Is there a trait with this name? If not, it has told so. The name alone is at `span`
     /// if `is_name`.
     pub(super) fn is_known_trait(&mut self, name: &str, span: &Span, is_name: bool) -> bool {
@@ -563,6 +569,51 @@ impl Checker<'_> {
                 let near = nearest(name, functions.chain(variants).chain(known).chain(of_lanes))?;
                 Some(Hint { help: format!("did you mean `{of}.{near}`?"), name: Some(near.into()) })
             }
+        }
+    }
+
+    /// `of` has none of the name that the `value` was given for, but these.
+    pub(super) fn no_field(&mut self, of: &str, field: &str, fields: &[String], value: &Span) {
+        let near = nearest(field, fields.iter().map(String::as_str));
+        let quoted: Vec<String> = fields.iter().map(|f| format!("`{f}`")).collect();
+        let e = self.error("type-mismatch", value, format!("`{of}` has no field `{field}`"));
+        e.fix = near.and_then(|near| Fix::rename_field(value, field, near));
+        e.help = match (near, fields) {
+            (Some(near), _) => Some(format!("did you mean `{near}`?")),
+            (None, []) => None,
+            (None, [only]) => Some(format!("its field is `{only}`")),
+            (None, _) => Some(format!("its fields are {}", few(&quoted))),
+        };
+    }
+
+    /// The value in `Order { name }`: if no variable has this name, the edit keeps that of the
+    /// field.
+    pub(super) fn field_value(&mut self, field: &str, value: &'a Expr) -> Ty {
+        let before = self.errors.len();
+        let ty = self.infer(value);
+
+        if matches!(&value.kind, ExprKind::Name(name) if name == field) {
+            for e in self.errors[before..].iter_mut().filter(|e| e.code == "unknown-name" && e.span == value.span) {
+                let right = e.fix.as_ref().and_then(|fix| fix.edits.first()).map(|edit| edit.new.clone());
+                e.fix = right.and_then(|right| Fix::rename_value(&value.span, field, &right));
+            }
+        }
+
+        ty
+    }
+
+    /// `Order { nmae }` is one mistake, if the field and the variable are both called `name`.
+    pub(super) fn misspelt_both(&mut self, field: &str, value: &Expr) {
+        let is_here = |e: &super::CheckError| e.span == value.span && e.help.is_some();
+        let of_value = self.errors.iter().position(|e| is_here(e) && e.message == format!("`{field}` is not defined"));
+        let no_field = format!("has no field `{field}`");
+        let of_field = self.errors.iter().position(|e| is_here(e) && e.message.ends_with(&no_field));
+        let (Some(of_value), Some(of_field)) = (of_value, of_field) else { return };
+
+        if self.errors[of_value].help == self.errors[of_field].help {
+            let right = nearest_in_help(&self.errors[of_field]);
+            self.errors[of_field].fix = right.and_then(|right| Fix::replace(Applies::Maybe, value.span.clone(), right));
+            self.errors.remove(of_value);
         }
     }
 

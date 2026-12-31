@@ -353,7 +353,7 @@ impl<'a> Checker<'a> {
                 let bt = self.infer(base);
 
                 for (f, fe) in fields {
-                    let vt = self.infer(fe);
+                    let vt = self.field_value(f, fe);
 
                     if let Ty::Var(_) = self.resolve(&bt) {
                         self.deferred.push(Deferred::Member {
@@ -368,6 +368,7 @@ impl<'a> Checker<'a> {
 
                     let ft = self.field_type(&bt, f, &fe.span);
                     self.expect(&ft, &vt, &fe.span);
+                    self.misspelt_both(f, fe);
                 }
 
                 bt
@@ -2016,7 +2017,7 @@ impl<'a> Checker<'a> {
                 }
             };
             let given: Vec<GivenField> =
-                fields.iter().map(|(f, fe)| (f.clone(), self.infer(fe), fe.span.clone())).collect();
+                fields.iter().map(|(f, fe)| (f.clone(), self.field_value(f, fe), fe.span.clone())).collect();
             let is_unclear = name.len() == 1 && self.enums_with.get(vname).is_some_and(|enums| enums.len() > 1);
 
             if is_unclear {
@@ -2065,12 +2066,18 @@ impl<'a> Checker<'a> {
             self.structs.get(&sn).map(|s| s.fields.iter().map(|f| f.0.clone()).collect()).unwrap_or_default();
         for (f, fe) in fields {
             let ft = self.field_type(&st, f, &fe.span);
-            let vt = self.infer(fe);
+            let vt = self.field_value(f, fe);
             self.expect(&ft, &vt, &fe.span);
+            self.misspelt_both(f, fe);
         }
 
-        for d in declared {
-            if !fields.iter().any(|(f, _)| *f == d) {
+        // A misspelt field has been told already.
+        let known = || declared.iter().map(String::as_str);
+        let misspelt = fields.iter().filter(|(f, _)| !declared.contains(f)).filter_map(|(f, _)| nearest(f, known()));
+        let misspelt: Vec<&str> = misspelt.collect();
+
+        for d in &declared {
+            if !misspelt.contains(&d.as_str()) && !fields.iter().any(|(f, _)| f == d) {
                 self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));
             }
         }
@@ -2086,9 +2093,7 @@ impl<'a> Checker<'a> {
         for (field, ty, place) in given {
             match names.iter().position(|n| n == field) {
                 Some(i) => self.expect(&payload[i], ty, place),
-                None => {
-                    self.error("type-mismatch", place, format!("`.{variant}` has no field `{field}`"));
-                }
+                None => self.no_field(&format!(".{variant}"), field, &names, place),
             }
         }
 

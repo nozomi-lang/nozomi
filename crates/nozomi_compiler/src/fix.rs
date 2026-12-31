@@ -44,10 +44,31 @@ pub const BEFORE_NAME: &str = "(.)";
 const FIRST_NAME: &str = "(<)";
 const LAST_NAME: &str = "(>)";
 
+/// Before the wrong name of a field and the right one. The edit is at the value of the field.
+const FIELD: &str = "(:)";
+
+/// Before the name of a field and the right name of its value, which the edit is at.
+const VALUE: &str = "(=)";
+
 /// Where an edit with one of these is, and what it writes there.
 fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
-    let is_last = edit.new.starts_with(LAST_NAME);
-    let (wrong, right) = edit.new[LAST_NAME.len()..].split_once(' ')?;
+    let (mark, names) = edit.new.split_at(FIELD.len());
+    let (wrong, right) = names.split_once(' ')?;
+    let start = edit.span.start;
+    // Without one, it is `{ x }`: a field and its value have the same name.
+    let field = text[..start].trim_end().strip_suffix(':').map(str::trim_end);
+
+    match (mark, field) {
+        (FIELD, None) => return Some((start..start, format!("{right}: "))),
+        (FIELD, Some(name)) => {
+            return name.ends_with(wrong).then(|| (name.len() - wrong.len()..name.len(), right.to_string()));
+        }
+        (VALUE, None) => return Some((edit.span.clone(), format!("{wrong}: {right}"))),
+        (VALUE, Some(_)) => return Some((edit.span.clone(), right.to_string())),
+        _ => {}
+    }
+
+    let is_last = mark == LAST_NAME;
     let place = &text[edit.span.clone()];
     let tokens = lex(place).tokens;
     let mut found = tokens.iter().map(|t| t.range.clone()).filter(|at| &place[at.clone()] == wrong);
@@ -138,7 +159,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     }
 
     for error in errors.iter_mut() {
-        let is_name = |e: &&mut Edit| e.new.starts_with(FIRST_NAME) || e.new.starts_with(LAST_NAME);
+        let is_name = |e: &&mut Edit| [FIRST_NAME, LAST_NAME, FIELD, VALUE].iter().any(|mark| e.new.starts_with(mark));
         let mut names = error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(is_name);
         let are_there =
             names.all(|edit| renamed(text, edit).map(|(at, new)| (edit.span, edit.new) = (at, new)).is_some());
@@ -587,6 +608,14 @@ impl Fix {
     /// The first `wrong` in this place becomes `right`: that of `.Wrong x`.
     pub fn rename_first(span: &Span, wrong: &str, right: &str) -> Option<Fix> {
         Fix::replace(Applies::Maybe, span.clone(), format!("{FIRST_NAME}{wrong} {right}"))
+    }
+    /// The field `wrong`, whose value is here, becomes `right`.
+    pub fn rename_field(value: &Span, wrong: &str, right: &str) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), format!("{FIELD}{wrong} {right}"))
+    }
+    /// The value here, which has the name of its `field`, becomes `right`.
+    pub fn rename_value(value: &Span, field: &str, right: &str) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), format!("{VALUE}{field} {right}"))
     }
     /// Parentheses around this.
     pub fn around(applies: Applies, span: Span) -> Option<Fix> {

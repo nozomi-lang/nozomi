@@ -93,7 +93,7 @@ impl<'a> Checker<'a> {
                         match names.iter().position(|n| n == f) {
                             Some(i) => self.pat(fp, &payload[i].clone(), binds),
                             None => {
-                                self.error("type-mismatch", &fp.span, format!("`.{name}` has no field `{f}`"));
+                                self.no_field(&format!(".{name}"), f, &names, &fp.span);
                                 self.broken_pats(std::slice::from_ref(fp), binds);
                             }
                         }
@@ -492,7 +492,8 @@ impl<'a> Checker<'a> {
         let Some(info) = self.structs.get(&n) else { return Ty::Error };
         let params = info.params.clone();
         let Some((_, ft)) = info.fields.iter().find(|(f, _)| f == field) else {
-            self.error("type-mismatch", span, format!("`{n}` has no field `{field}`"));
+            let fields: Vec<String> = info.fields.iter().map(|f| f.0.clone()).collect();
+            self.no_field(&n, field, &fields, span);
             return Ty::Error;
         };
         let ft: &Type = ft;
