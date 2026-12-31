@@ -248,6 +248,8 @@ struct Lowerer<'a> {
     structs: HashMap<String, &'a StructDef>,
     /// See `link::Core::Guessed`.
     lacks_core: bool,
+    /// See `needs_no_body`.
+    leaves_core_empty: bool,
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
@@ -409,7 +411,17 @@ pub const LACKS_CORE: &str = "lacks-core";
 /// With every function of the program, also those that `main` doesn't use. It
 /// needs no `main`.
 pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All)
+    lower_from(file, typed, crates, What::All { whole_core: true })
+}
+
+/// The same, only to look for mistakes in: the functions of `std/core` have no body where nobody
+/// needs one.
+pub fn lower_to_check<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+) -> Result<Program, Vec<CheckError>> {
+    lower_from(file, typed, crates, What::All { whole_core: false })
 }
 
 /// What a crate for Rust code has in it.
@@ -425,7 +437,7 @@ pub fn lower_listed<'a>(
 enum What<'l> {
     Main,
     Tests,
-    All,
+    All { whole_core: bool },
     Listed(&'l Listed),
 }
 
@@ -441,6 +453,7 @@ fn lower_from<'a>(
         t: typed,
         structs: HashMap::new(),
         lacks_core: false,
+        leaves_core_empty: matches!(what, What::All { whole_core: false }),
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
@@ -563,7 +576,7 @@ fn lower_from<'a>(
         return Err(l.errors);
     }
 
-    let roots = if let What::All = what { l.roots(file) } else { Default::default() };
+    let roots = if let What::All { .. } = what { l.roots(file) } else { Default::default() };
     let is_test = |def: &&FnDef| file.tests.iter().any(|t| t.name == def.name);
     let functions = file.items.iter().filter_map(|i| if let ast::Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
     let functions: Vec<&FnDef> = functions.flatten().collect();
@@ -591,7 +604,7 @@ fn lower_from<'a>(
 
     program.warnings = l.warnings();
 
-    if !matches!(what, What::All) {
+    if !matches!(what, What::All { .. }) {
         program.unused = l.unused_part(file, own_main).map(Box::new);
     }
 

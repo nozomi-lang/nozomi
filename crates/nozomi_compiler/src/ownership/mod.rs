@@ -34,7 +34,7 @@ mod threads;
 
 pub use handlers::split as split_handlers;
 pub use last_calls::find as find_last_calls;
-pub use lending::find as find_lending;
+pub use lending::{find as find_lending, says_by_types};
 
 use crate::ast::Span;
 use crate::check::CheckError;

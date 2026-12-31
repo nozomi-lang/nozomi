@@ -10,14 +10,14 @@ struct Vector<T>
   count: usize
 
 impl Vector<T>
-  let new () = Self.with_capacity 0
-  let with_capacity size = Self { block: Block.new size, count: 0 }
+  let new () : Self = Self.with_capacity 0
+  let with_capacity (size: usize) : Self = Self { block: Block.new size, count: 0 }
 
-  let len &self = self.count
-  let capacity &self = self.block.len
-  let is_empty &self = self.count == 0
+  let len &self : usize = self.count
+  let capacity &self : usize = self.block.len
+  let is_empty &self : bool = self.count == 0
 
-  let push &mut self item =
+  let push &mut self (item: T) : () =
     if self.count == self.block.len then self.block.resize (next_size self.count (self.count + 1))
     // SAFETY: there is room, and the first slot after the items is empty.
     unsafe self.block.write self.count item
@@ -25,15 +25,15 @@ impl Vector<T>
     self.count = self.count +% 1
 
   /// Makes room for this many more items.
-  let reserve &mut self (more: usize) =
+  let reserve &mut self (more: usize) : () =
     let needed = self.count + more
     return () if needed <= self.block.len
     self.block.resize (next_size self.block.len needed)
 
   /// Gives back most of the room that has no items. A literal has none.
-  let fit &mut self = self.block.fit self.count
+  let fit &mut self : () = self.block.fit self.count
 
-  let pop &mut self =
+  let pop &mut self : T? =
     return None if self.is_empty
     self.count -= 1
     // SAFETY: the slot was filled, and `count` no longer covers it.
@@ -51,7 +51,7 @@ impl Vector<T>
     unsafe &*(self.block.slots.add i)
 
   /// The caller checks that `i` is at most `len`.
-  unsafe let insert &mut self i item =
+  unsafe let insert &mut self (i: usize) (item: T) : () =
     self.reserve 1
 
     // SAFETY: there is room to move the items from `i` on up by one, which
@@ -63,7 +63,7 @@ impl Vector<T>
     self.count += 1
 
   /// The caller checks that `i` is less than `len`.
-  unsafe let remove &mut self i =
+  unsafe let remove &mut self (i: usize) : T =
     self.count -= 1
 
     // SAFETY: taking the item empties its slot, and the ones after it close
@@ -73,13 +73,13 @@ impl Vector<T>
       self.block.shift (i + 1) i (self.count - i)
       item
 
-  let reverse &mut self =
+  let reverse &mut self : () =
     for i in 0..self.count / 2
       // SAFETY: both places are less than `count`.
       unsafe self.swap i (self.count - 1 - i)
 
   /// The caller checks that both places are inside the Vector.
-  unsafe let swap &mut self (i: usize) (j: usize) =
+  unsafe let swap &mut self (i: usize) (j: usize) : () =
     // SAFETY: both slots are filled, and both are filled again. When they are
     // the same one, both names hold the same item, and one of them stays.
     unsafe
@@ -87,15 +87,15 @@ impl Vector<T>
       self.block.write i b
       self.block.write j a
 
-  let extend &mut self (more: &mut Self) = more.move_end 0 &mut self
+  let extend &mut self (more: &mut Self) : () = more.move_end 0 &mut self
 
   /// Cuts off the items from `start` on.
-  let split_off &mut self start =
+  let split_off &mut self (start: usize) : Self =
     let mut end = Self.new
     self.move_end start &mut end
     end
 
-  let move_end &mut self start (to: &mut Self) =
+  let move_end &mut self (start: usize) (to: &mut Self) : () =
     to.reserve (self.count - start)
 
     for i in start..self.count
@@ -107,13 +107,13 @@ impl Vector<T>
     self.count = start
 
   /// Moves the items out, for a loop that takes them one by one.
-  let items &mut self =
+  let items &mut self : Items<T> =
     let end = self.count
     self.count = 0
     Items { block: Intrinsics.replace &mut self.block (Block.new 0), start: 0, end }
 
 impl<T: Clone> Vector<T>
-  let filled count (item: T) =
+  let filled (count: usize) (item: T) : Self =
     if Intrinsics.fills_page item count then return Self { block: Block.filled count item, count }
     let mut all = Self.with_capacity count
 
@@ -169,7 +169,7 @@ impl<T: Copy> Vector<T>
     self.count = count
 
 impl<T: Eq> Vector<T>
-  let contains &self (item: &T) =
+  let contains &self (item: &T) : bool =
     for i in 0..self.count
       // SAFETY: every slot below `count` is filled.
       return true if (unsafe self.at i) == item

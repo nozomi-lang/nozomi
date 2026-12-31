@@ -359,11 +359,18 @@ impl<'a> Lowerer<'a> {
         let id = def as *const _;
 
         if !self.t.fns.contains_key(&id) {
-            self.t.check_if_waiting(def);
-            Rc::make_mut(&mut self.types_of).extend(std::mem::take(&mut self.t.exprs));
+            self.check_if_waiting(def);
         }
 
         self.t.fns[&id].clone()
+    }
+
+    fn check_if_waiting(&mut self, def: &'a FnDef) {
+        self.t.check_if_waiting(def);
+
+        if !self.t.exprs.is_empty() {
+            Rc::make_mut(&mut self.types_of).extend(std::mem::take(&mut self.t.exprs));
+        }
     }
 
     /// The methods of the types in `std/core/vector.nz` and
@@ -413,6 +420,10 @@ impl<'a> Lowerer<'a> {
         actual: Vec<Ty>,
         hint: Option<&Ty>,
     ) -> (String, Vec<Ty>, Ty) {
+        if self.leaves_core_empty && !self.t.fns.contains_key(&(def as *const _)) {
+            self.t.give_if_written(def);
+        }
+
         let sig = self.signature(def);
         let check::Ty::Fn(ps, r) = &sig else { unreachable!() };
         let awaited = |r: &'_ check::Ty| match r {
@@ -751,6 +762,12 @@ impl<'a> Lowerer<'a> {
         let is_promised = promised.is_some();
         let sig = self.signature(def);
         let check::Ty::Fn(schemes, gives) = &sig else { unreachable!() };
+        let is_empty = self.needs_no_body(def, &job.generics, &job.params, &job.ret);
+
+        if !is_empty {
+            self.check_if_waiting(def);
+        }
+
         let mut params = Vec::new();
         let mut stmts = Vec::new();
         let mut tys = job.params.iter().cloned();
@@ -866,7 +883,9 @@ impl<'a> Lowerer<'a> {
             self.annotate(&def.body, &exact);
         }
 
-        let mut body = if def.is_c {
+        let mut body = if is_empty {
+            ex(Kind::Todo, ret.clone(), &def.span)
+        } else if def.is_c {
             self.c_function(def, &params, &ret)
         } else if is_method_of_dyn {
             let names = params.iter().map(|p| p.0.clone()).collect();
@@ -912,6 +931,25 @@ impl<'a> Lowerer<'a> {
                 None => OwnFields::Used,
             },
         }
+    }
+
+    /// Is this a function of `std/core` that is only looked at from outside? Its own mistakes would
+    /// be ours, and its types say all that others ask of it, unless there is a borrow or a `fun`
+    /// in what it is given.
+    fn needs_no_body(&mut self, def: &FnDef, generics: &[(String, Vec<String>)], params: &[Ty], ret: &Ty) -> bool {
+        let is_core = self.cx.self_name.as_deref().and_then(crate::link::core_file_of).is_some();
+
+        if !self.leaves_core_empty || !is_core {
+            return false;
+        }
+
+        let says_how = self.t.promised.contains_key(&(def as *const _)) || def.params.iter().all(|p| p.ty.is_some());
+        let subst = &self.cx.subst;
+        let given: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
+        says_how
+            && !params.iter().any(|t| matches!(t.strip(), Ty::Fn(..)))
+            && !given.iter().any(|t| matches!(t, Ty::Fn(..)) || self.holds(t))
+            && (!self.holds(ret) || crate::ownership::says_by_types(generics, params.first(), ret))
     }
 
     /// `type Item = &T` says what a `next` without a written type returns.

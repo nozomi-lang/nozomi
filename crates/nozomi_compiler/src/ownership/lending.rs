@@ -299,16 +299,18 @@ fn holding(p: &Program, f: &Function) -> Vec<(usize, bool)> {
 }
 
 pub fn is_core(f: &Function, library: &[Span]) -> bool {
-    if !library.iter().any(|l| l.contains(&f.span.start)) {
-        return false;
-    }
+    library.iter().any(|l| l.contains(&f.span.start))
+        && says_by_types(&f.generics, f.params.first().map(|p| &p.1), &f.ret)
+}
 
+/// Do the types of a function of the library say what it lends?
+pub fn says_by_types(generics: &[(String, Vec<String>)], first: Option<&Ty>, ret: &Ty) -> bool {
     let of = |t: &Ty| match t.strip() {
         Ty::Named(n, _) => n.starts_with("Nozomi.Core.") || crate::link::BLOCK.contains(&n.as_str()),
         Ty::Map(..) => true,
         _ => false,
     };
-    !f.generics.is_empty() || of(&f.ret) || f.params.first().is_some_and(|(_, t)| of(t))
+    !generics.is_empty() || of(ret) || first.is_some_and(of)
 }
 
 /// The body of such a function reads memory through a pointer, so its types have to say what

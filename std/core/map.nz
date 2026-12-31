@@ -18,10 +18,10 @@ const FEW: usize = 8
 let tag_of (hash: u64) : u64 = hash >> 57
 
 impl<K: Eq + Hash, V> Map<K, V>
-  let new () = Self { entries: Entries.new }
+  let new () : Self = Self { entries: Entries.new }
 
-  let len &self = self.entries.len
-  let is_empty &self = self.len == 0
+  let len &self : usize = self.entries.len
+  let is_empty &self : bool = self.len == 0
 
   let has_table &self = self.entries.has_table
   /// Only a table needs the hash of a key.
@@ -86,7 +86,7 @@ impl<K: Eq + Hash, V> Map<K, V>
 
     None
 
-  let contains_key &self (key: &K) =
+  let contains_key &self (key: &K) : bool =
     if self.has_table then (self.find key (self.hash key)).is_some else (self.find_in_few key).is_some
 
   let get &self (key: &K) : &V? =
@@ -197,7 +197,7 @@ impl<K: Eq + Hash, V> Map<K, V>
       Some (self.entries.take place).value
 
   /// Makes room for this many entries, in a Map that has none.
-  let room_for &mut self (count: usize) =
+  let room_for &mut self (count: usize) : () =
     return self.entries.resize count if count <= FEW
     let mut groups = 2
 
@@ -208,7 +208,7 @@ impl<K: Eq + Hash, V> Map<K, V>
 
   /// Gives back most of the room that has no entries. If there are gaps, the table
   /// still needs every entry where it is.
-  let fit &mut self =
+  let fit &mut self : () =
     return () if self.entries.gaps > 0
     return self.entries.block.fit self.entries.end if !self.has_table || self.entries.end > FEW
     self.entries.table = Table.none

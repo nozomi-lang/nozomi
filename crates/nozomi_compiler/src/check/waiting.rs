@@ -4,6 +4,7 @@
 use super::names::refs_fn;
 use super::*;
 use crate::link::{core_file_of, core_files_used_by};
+use crate::steps::step;
 
 /// Where the numbers of new types and type parameters start.
 #[derive(Default)]
@@ -102,18 +103,27 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Typed<'a> {
+    /// The type of a function of `std/core` that still waits, if all of it is written.
+    pub(crate) fn give_if_written(&mut self, def: *const FnDef) {
+        let Some(c) = &self.waiting else { return };
+        let Some(ty) = c.waiting.get(&def).map(|n| &c.node_ty[n].ty).filter(|t| !c.has_open(t)) else { return };
+        self.fns.insert(def, c.zonk(ty));
+    }
+
     /// Has a function of `std/core` checked, unless it is already.
     pub(crate) fn check_if_waiting(&mut self, def: *const FnDef) {
         let Some(mut c) = self.waiting.take() else { return };
 
         if let Some(&n) = c.waiting.get(&def).filter(|n| !c.checked.contains(n)) {
-            let nodes = c.in_order(c.with_their_calls(vec![n]));
-            c.check_all(nodes);
-            c.finish_all();
-            debug_assert!(c.errors.is_empty(), "{:?}", c.errors);
-            c.give_types(self);
-            let now = std::mem::take(&mut c.now);
-            c.give_signatures(&now, self);
+            step("late check", || {
+                let nodes = c.in_order(c.with_their_calls(vec![n]));
+                c.check_all(nodes);
+                c.finish_all();
+                debug_assert!(c.errors.is_empty(), "{:?}", c.errors);
+                c.give_types(self);
+                let now = std::mem::take(&mut c.now);
+                c.give_signatures(&now, self);
+            });
         }
 
         self.waiting = Some(c);

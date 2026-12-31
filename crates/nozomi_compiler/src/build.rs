@@ -234,7 +234,7 @@ fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) 
     let again = Again {
         path: path.into(),
         source: source.into(),
-        lower: &crate::lower::lower_all,
+        lower: &crate::lower::lower_to_check,
         with_examples,
         edited: Vec::new(),
         crates_for: CratesFor::Run,
@@ -248,7 +248,7 @@ fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) 
         (errors, facts, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
-            match lowered(&file, typed, &crates, &sources, &crate::lower::lower_all) {
+            match lowered(&file, typed, &crates, &sources, &crate::lower::lower_to_check) {
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
@@ -333,7 +333,7 @@ fn translate_to_check(
     with_examples: bool,
     edited: Option<(&str, &str)>,
 ) -> Result<Translated, BuildError> {
-    let lower = &crate::lower::lower_all;
+    let lower = &crate::lower::lower_to_check;
     with_enough_of_core(|core| translate_with_core(path, source, lower, with_examples, edited, CratesFor::Run, core))
 }
 

@@ -1,8 +1,10 @@
 //! `nozomi run` and `nozomi check` read and check only the parts of `std/core` that a program needs.
 
+use nozomi_compiler::build::{check, to_rust, BuildError};
 use nozomi_compiler::check::{check_file_typed, check_to_lower};
-use nozomi_compiler::link::{link_with_core, Core, Linked};
-use nozomi_compiler::lower::{lower_all, LACKS_CORE};
+use nozomi_compiler::core::{Function, Kind, Ty};
+use nozomi_compiler::link::{link_with_core, Core, Linked, CORE_MAP};
+use nozomi_compiler::lower::{lower_all, lower_to_check, LACKS_CORE};
 use nozomi_compiler::rust_crates::CratesFor;
 
 fn linked(path: &str, source: &str, core: Core) -> Linked {
@@ -66,4 +68,104 @@ fn lowering_says_that_a_file_is_missing() {
     }
 
     assert!(missing > 0);
+}
+
+/// How many functions of a Map have a body, of all that a program needs.
+fn bodies(source: &str) -> (usize, usize) {
+    let linked = linked("main.nz", source, Core::All);
+    let (errors, _, typed, _) = check_to_lower(&linked.file);
+    assert!(errors.is_empty(), "{errors:?}");
+    let program = lower_to_check(&linked.file, typed, &linked.crates).unwrap_or_else(|e| panic!("{e:?}"));
+    let is_map = |t: &Ty| matches!(t.strip(), Ty::Named(name, _) if name == CORE_MAP);
+    let is_of_map = |f: &&Function| is_map(f.params.first().map_or(&f.ret, |p| &p.1));
+    let in_map: Vec<_> = program.fns.iter().filter(is_of_map).collect();
+    (in_map.iter().filter(|f| !matches!(f.body.kind, Kind::Todo)).count(), in_map.len())
+}
+
+#[test]
+fn a_check_looks_into_a_map_only_for_borrows_and_functions() {
+    let map = |ty: &str, value: &str, then: &str| {
+        let line = format!("  let mut all: Map<i32, {ty}> = Map.new\n  _ = all.insert 1 {value}\n{then}");
+        format!("let main () =\n  let name = \"a\".upper\n{line}  print \"#{{all.len}} #{{name}}\"\n")
+    };
+    let (plain, all) = bodies(&map("Vector<String>", "[\"a\"]", ""));
+    assert!(plain == 0 && all >= 3, "{plain} of {all}");
+    assert!(bodies(&map("&String", "&name", "")).0 > 0);
+    assert!(bodies(&map("i32", "2", "  all = all.updated 1 fun n -> n.unwrap_or 0 + 1\n")).0 > 0);
+}
+
+/// A check leaves out what `nozomi build` lowers, and has to find the same mistakes.
+#[test]
+fn a_check_finds_what_a_build_finds() {
+    let wrong = [
+        // In a method that only the Map calls.
+        "struct Box<T>
+  item: T
+  more: String
+
+let eat<T> (x: T) = ()
+
+impl<T: Clone> Clone for Box<T>
+  let clone &self =
+    let more = self.more.clone
+    eat more
+    Self { item: self.item.clone, more }
+
+let main () =
+  let mut all: Map<i32, Box<i32>> = Map.new
+  _ = all.insert 1 Box { item: 2, more: \"\" }
+  let other = all.clone
+  print other.len
+",
+        "struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self =
+    let name = self.name
+    print name
+
+let main () =
+  let mut all: Map<i32, Loud> = Map.new
+  _ = all.insert 1 Loud { name: \"a\" }
+  print all.len
+",
+        // What the Map keeps, and what it lends.
+        "let main () =
+  let mut ages: Map<&String, i32> = Map.new
+
+  if true then
+    let name = \"ann\".upper
+    _ = ages.insert &name 1
+
+  print ages.len
+",
+        "let main () =
+  let mut all: Map<String, &mut i32> = Map.new
+  let mut n = 1
+  _ = all.insert \"a\" &mut n
+  let x = all.get_mut \"a\"
+  n += 1
+  print \"#{x.is_some} #{n}\"
+",
+        "let main () =
+  let mut ages: Map<String, Vector<i32>> = Map.new
+  let list = [1]
+  _ = ages.insert \"ann\" list
+  let first = ages.get \"ann\"
+  _ = ages.insert \"bob\" [2]
+  print \"#{first:?} #{list:?}\"
+",
+    ];
+
+    for source in wrong {
+        let errors = |found: Result<(), BuildError>| match found {
+            Err(BuildError::Program(errors, _)) => {
+                errors.into_iter().map(|e| (e.code, e.span, e.message, e.notes, e.help)).collect::<Vec<_>>()
+            }
+            _ => panic!("it has a mistake: {source}"),
+        };
+        let found = errors(check("main.nz", source).map(drop));
+        assert_eq!(found, errors(to_rust("main.nz", source).map(drop)), "{source}");
+    }
 }
