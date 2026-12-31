@@ -501,8 +501,14 @@ impl<'a> Lowerer<'a> {
 
                 if let Some((ty, value)) = self.consts.get(n).copied() {
                     let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
-                    let x = self.constant_value(ty, value);
+                    let mut x = self.constant_value(ty, value);
                     self.cx.scopes = scopes;
+
+                    // An error about it is one about this use. What stops in it stops there.
+                    if !matches!(x.kind, Kind::Arith(..) | Kind::Neg(..) | Kind::Index(..)) {
+                        x.span = f.span.clone();
+                    }
+
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
 

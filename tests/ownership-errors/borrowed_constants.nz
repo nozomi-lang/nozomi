@@ -1,0 +1,15 @@
+struct Both
+  xs: Vector<u32>
+  n: u32
+
+const XS: Vector<u32> = [2, 1]
+const NAME: String = "x"
+
+let take (xs: Vector<u32>) = xs.len
+
+let main () =
+  let mut lists: Vector<Vector<u32>> = [&XS]
+  lists[0] = (&XS)
+  let both = Both { xs: &XS, n: 1 }
+  let name: String = &NAME
+  print "#{take &XS} #{both.xs.len} #{name}"

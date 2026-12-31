@@ -1,0 +1,5 @@
+11: error[move-out-of-borrow]: this is a borrow, because of the `&`
+12: error[move-out-of-borrow]: this is a borrow, because of the `&`
+13: error[move-out-of-borrow]: this is a borrow, because of the `&`
+14: error[move-out-of-borrow]: this is a borrow, because of the `&`
+15: error[move-out-of-borrow]: this is a borrow, because of the `&`
