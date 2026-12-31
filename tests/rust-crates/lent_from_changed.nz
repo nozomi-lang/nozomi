@@ -1,0 +1,14 @@
+/// Rust changes a String or a Vector and gives back a part of it.
+use Rust.shapes.cased.longest
+use Rust.shapes.cased.marked
+
+let main () =
+  let mut name = "ana".clone
+  let word = marked &mut name
+  print "#{word} #{name}"
+
+  if marked &mut name == "ana." then print "two marks: #{name}"
+
+  let mut names = ["c", "bbb", "a"]
+  let long = longest &mut names
+  print "#{long:?} of #{names:?}"

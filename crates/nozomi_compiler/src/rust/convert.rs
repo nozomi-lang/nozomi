@@ -511,6 +511,11 @@ impl Printer<'_> {
         put!(self, "{wait}{}", if typed { ")" } else { "" });
         put!(self, "{}{after}", if early.is_empty() { "" } else { " }" });
 
+        // The result can lead to what is put back now, as in `fn trimmed(text: &mut String) -> &str`.
+        if !swapped.is_empty() && taken != result {
+            put!(self, "let {result} = {taken}; ");
+        }
+
         for i in &swapped {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
             let v = &names[i];
@@ -526,7 +531,7 @@ impl Printer<'_> {
         }
 
         if !swapped.is_empty() {
-            put!(self, "{taken} }}");
+            put!(self, "{result} }}");
         }
 
         self.map.push((start..self.out.len(), span.clone()));

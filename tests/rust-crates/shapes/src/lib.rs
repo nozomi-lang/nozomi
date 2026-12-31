@@ -19,6 +19,7 @@ pub mod books;
 pub mod briefly;
 pub mod calls;
 pub mod carried;
+pub mod cased;
 pub mod changes;
 pub mod collectors;
 pub mod content;
