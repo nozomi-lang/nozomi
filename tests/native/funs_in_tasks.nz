@@ -1,0 +1,22 @@
+/// A function that is written in a call lasts as long as the `join`, `race` or
+/// `within` around it, also after a `&mut` argument.
+let async count_down (xs: &mut Vector<u32>) (f: &mut (u32 -> ())) : u64 =
+  let count = xs.len
+  while true
+    let Some x = xs.pop else break
+    f x
+  u64.from count
+
+let add_nothing (_: u32) = ()
+
+let async in_a_minute () : u64 =
+  _ = await Time.sleep (secs 60)
+  0
+
+let async main () =
+  let mut seen = []
+  let mut more = [4, 5]
+  let both = await join (count_down &mut more (fun x -> seen.push x)) (count_down &mut [6] add_nothing)
+  let first = await race (count_down &mut [7] (fun x -> seen.push x)) in_a_minute
+  let last = await within (secs 60) (count_down &mut [8, 9] (fun x -> seen.push x))
+  print "#{both:?} #{first} #{last} #{more:?} #{seen:?}"

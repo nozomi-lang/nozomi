@@ -658,6 +658,8 @@ fn is_simple(x: &Expr) -> bool {
     match &x.kind {
         Kind::Int(_) | Kind::Bool(_) | Kind::Char(_) | Kind::Float(_) | Kind::Closure { .. } => true,
         Kind::Copy(p) | Kind::Move(p) => matches!(p.kind, Kind::Local(_)),
+        // One with `move` copies what it uses, which can be a part of the place.
+        Kind::Ref(f) | Kind::RefMut(f) => matches!(f.kind, Kind::Closure { moves: false, .. }),
         _ => false,
     }
 }
