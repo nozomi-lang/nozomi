@@ -123,6 +123,12 @@ pub struct Output {
     pub shared: Vec<Shared>,
 }
 
+/// Does this part of the runtime give something that was there before, such as the future in an
+/// Option?
+fn gives_kept(std: &str) -> bool {
+    std == "replace" || ["option.", "result.", "items.", "ptr."].iter().any(|of| std.starts_with(of))
+}
+
 static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };
 
 /// How a matched value is held while it is taken apart.
@@ -2620,7 +2626,7 @@ impl{args} Default for {name}{args} {{
                 self.futures(xs, is_awaited);
                 put!(self, "){}", if from > 0 { ".await) }" } else { "" });
             }
-            Kind::Std(name, xs) => {
+            Kind::Std(name, xs) if !gives_kept(name) => {
                 let both = match (*name, &e.ty) {
                     ("join" | "try_join", Ty::Future(t)) => {
                         if let Ty::Result(t, _) = &**t {
@@ -2724,7 +2730,8 @@ impl{args} Default for {name}{args} {{
         matches!(e.ty, Ty::Future(_))
             && match &e.kind {
                 Kind::Call(f, _) => self.async_calls.contains_key(f.as_str()),
-                Kind::Std(..) | Kind::Keeping(..) | Kind::Scope(..) => true,
+                Kind::Std(name, _) => !gives_kept(name),
+                Kind::Keeping(..) | Kind::Scope(..) => true,
                 _ => false,
             }
     }

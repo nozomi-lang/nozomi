@@ -1,0 +1,21 @@
+// A future can come out of an Option or a list.
+let async one () = 1u32
+
+let async slow (n: u32) =
+  _ = await Time.sleep (millis 1)
+  n
+
+let async main () =
+  let mut all = [one, slow 5]
+  print (await all.pop.unwrap)
+  print (await [slow 2].pop.unwrap)
+  let some = Some (slow 3)
+  print (await some.unwrap)
+  let other = Some (slow 4)
+  print (await other.unwrap_or one)
+  let mut kept = slow 6
+  let before = replace &mut kept one
+  print (await before + await kept)
+  let last = all.pop.expect "one"
+  print (await last)
+  if let Some work = Some (slow 7) then print (await work)
