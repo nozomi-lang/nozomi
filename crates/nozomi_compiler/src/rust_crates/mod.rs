@@ -17,6 +17,7 @@ mod events;
 mod import;
 pub(crate) mod kept;
 mod private_types;
+mod progress;
 mod rustdoc;
 mod same_docs;
 

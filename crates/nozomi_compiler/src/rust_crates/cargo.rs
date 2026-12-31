@@ -7,6 +7,7 @@ use super::docs::Docs;
 use super::ends::add_ends;
 use super::import::STD;
 use super::private_types::add_private_types;
+use super::progress::{output_of, Line, WAITING};
 use super::rustdoc::Rustdoc;
 use super::{Libraries, Problem, TOKIO};
 use crate::json::{parse, Json};
@@ -15,7 +16,7 @@ use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::hash_map::Entry;
-use std::io::{IsTerminal, Read};
+use std::io::Read;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
@@ -87,7 +88,12 @@ pub struct Package {
 /// Only one program at a time works in this folder.
 fn locked(folder: &Path) -> std::io::Result<std::fs::File> {
     let file = std::fs::File::create(folder.join("lock"))?;
-    file.lock()?;
+
+    if file.try_lock().is_err() {
+        let _line = Line::new(WAITING);
+        file.lock()?;
+    }
+
     Ok(file)
 }
 
@@ -227,7 +233,7 @@ impl Package {
         package.stamp = stamp(locked);
 
         if !fresh {
-            say("building the Rust crates");
+            let line = Line::new("building the Rust crates");
             // Almost every crate needs it, and Cargo has parts where it uses only one processor.
             package.std.start(&rust);
             let write = |name: &str, text: &str| {
@@ -250,16 +256,16 @@ impl Package {
             }
 
             let about = How::new(&["metadata", "--format-version", "1"]);
-            let mut said = package.cargo(&about)?;
+            let mut said = package.cargo(&about, &line)?;
             let lock_now = || std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
 
             if !is("Cargo.toml", &cargo(&lock_now())) {
                 write("Cargo.toml", &cargo(&lock_now()))?;
-                said = package.cargo(&about)?;
+                said = package.cargo(&about, &line)?;
             }
 
             write("metadata.json", &said)?;
-            write(files[1], &package.cargo(&how)?)?;
+            write(files[1], &package.cargo(&how, &line)?)?;
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
 
@@ -279,7 +285,7 @@ impl Package {
         Ok(package)
     }
 
-    fn cargo(&self, how: &How) -> Result<String, String> {
+    fn cargo(&self, how: &How, line: &Line) -> Result<String, String> {
         let mut cargo = self.cargo_into("target")?;
         cargo.args(&how.args);
 
@@ -287,7 +293,7 @@ impl Package {
             cargo.env("RUSTFLAGS", flags);
         }
 
-        output(cargo.output()).map_err(|e| missing_linker().unwrap_or(e))
+        output(output_of(&mut cargo, line)).map_err(|e| missing_linker().unwrap_or(e))
     }
 
     /// The Cargo that writes to this folder of ours only. It also reads the settings in
@@ -574,7 +580,7 @@ impl Package {
                 next += 1;
             }
 
-            say(&format!("reading {}", [&together[..], &alone].concat().join(", ")));
+            let _line = Line::new(&format!("reading {}", [&together[..], &alone].concat().join(", ")));
             let folder = self.document(&together);
             let guessed = together.split_off(asked);
 
@@ -831,13 +837,6 @@ fn has_settings(folder: &Path) -> bool {
 const AS_JSON: [&str; 4] =
     ["-Zunstable-options", "--output-format=json", "--cap-lints=allow", "--document-hidden-items"];
 
-/// What takes long, for a person who waits.
-fn say(what: &str) {
-    if std::io::stderr().is_terminal() {
-        eprintln!("{what}");
-    }
-}
-
 /// The start of the `Cargo.toml` that we make.
 const HEAD: &str =
     "[package]\nname = \"nozomi-crates\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\npath = \"lib.rs\"\n\n";
@@ -869,7 +868,8 @@ pub fn new_lock(
         return Err(problem);
     }
 
-    let run = |args: &[&str]| output(cargo_in(folder)?.args(args).output());
+    let line = Line::new("looking for the versions of the Rust crates");
+    let run = |args: &[&str]| output(output_of(cargo_in(folder)?.args(args), &line));
     let work = || {
         write_tokio(folder)?;
         write_package(folder, &with_tokio(&crates, old))?;
@@ -907,7 +907,8 @@ pub fn new_lock(
 pub fn line_for(folder: &Path, wanted: &str) -> Result<String, Problem> {
     let work = || {
         write_package(folder, "")?;
-        output(cargo_in(folder)?.args(["add", wanted]).output())?;
+        let line = Line::new(&format!("looking for the Rust crate {wanted}"));
+        output(output_of(cargo_in(folder)?.args(["add", wanted]), &line))?;
         let file = folder.join("Cargo.toml");
         let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
         let line = text.lines().skip_while(|l| *l != "[dependencies]").nth(1);
@@ -1150,6 +1151,7 @@ impl Reading {
     }
 
     fn wait(mut self) -> Result<String, String> {
+        let _line = Line::new("reading Rust's own library, the first time on this computer");
         let thread = self.thread.take().ok_or("nothing reads it")?;
         thread.join().unwrap_or_else(|why| resume_unwind(why))
     }

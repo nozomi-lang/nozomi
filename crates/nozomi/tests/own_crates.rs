@@ -5,11 +5,15 @@ use nozomi_compiler::disk::{for_test, kept_for_test};
 use nozomi_compiler::link::{link_edited, link_for_build};
 use nozomi_compiler::rust_crates::{AlreadyRead, CratesFor};
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::SystemTime;
+use terminal::terminal;
+
+mod terminal;
 
 /// A workspace whose crates take their version, edition and dependencies from it.
 /// `store` gives back a type of `money`, and `numbers` has a build script.
@@ -276,6 +280,11 @@ fn what_is_private_is_read_once_and_not_kept() {
 
 /// `nozomi build` with other tools before the real ones, which they call as `$REAL`.
 fn build_with(team: &Path, tools: &[(&str, &str)]) -> (bool, String) {
+    let out = with_tools(team, tools).arg("build").output().unwrap();
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+fn with_tools(team: &Path, tools: &[(&str, &str)]) -> Command {
     let all = std::env::var_os("PATH").unwrap();
     let real = |tool: &str| std::env::split_paths(&all).map(|p| p.join(tool)).find(|p| p.is_file()).unwrap();
 
@@ -286,10 +295,64 @@ fn build_with(team: &Path, tools: &[(&str, &str)]) -> (bool, String) {
 
     let path = std::env::join_paths([team.join("bin")].into_iter().chain(std::env::split_paths(&all)));
     let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-    command.arg("build").current_dir(team.join("tool")).env_remove("RUSTUP_TOOLCHAIN");
-    let out = command.env("PATH", path.unwrap()).env("NOZOMI_CACHE", team.join("cache")).env("TEAM", team).output();
-    let out = out.unwrap();
-    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    command.current_dir(team.join("tool")).env_remove("RUSTUP_TOOLCHAIN");
+    command.env("PATH", path.unwrap()).env("NOZOMI_CACHE", team.join("cache")).env("TEAM", team);
+    command
+}
+
+/// What a person sees, who gets the errors on a terminal.
+fn seen(mut command: Command) -> String {
+    let (mut person, terminal) = terminal();
+    let mut child = command.env("TERM", "xterm").stderr(terminal).stdout(Stdio::null()).spawn().unwrap();
+    // The child has the only one left, so reading ends with it.
+    drop(command);
+    let mut said = Vec::new();
+    // Linux ends it with an error.
+    _ = person.read_to_end(&mut said);
+    assert!(child.wait().unwrap().success());
+    String::from_utf8(said).unwrap()
+}
+
+/// Cargo tells a person which crates it builds, and so does Nozomi. A program that reads the
+/// errors gets none of that.
+#[test]
+fn a_person_who_waits_sees_what_happens() {
+    let team = team("waits");
+    // It is slow only once.
+    let cargo = "case \"$*\" in *' build '*) if mkdir \"$TEAM/first\" 2>/dev/null; then \
+                 echo '   Compiling slow v1.0.0' >&2; sleep 3; fi;; esac\nexec \"$REAL\" \"$@\"";
+    let rustdoc = "case \"$*\" in *'--crate-name core '*) sleep 6;; esac\nexec \"$REAL\" \"$@\"";
+    let check = || {
+        let mut command = with_tools(&team, &[("cargo", cargo), ("rustdoc", rustdoc)]);
+        command.arg("check");
+        command
+    };
+    let said = seen(check());
+    let steps = ["building the Rust crates: slow", "reading Rust's own library, the first time on this computer"];
+    let places = steps.map(|step| said.find(step).unwrap_or_else(|| panic!("{step}: {said:?}")));
+    assert!(places.is_sorted(), "{said:?}");
+    // Nothing of it stays.
+    assert!(said.ends_with("\r\u{1b}[K") && !said.contains('\n'), "{said:?}");
+    let began = std::time::Instant::now();
+    let said = seen(check());
+    assert!(said.is_empty() || began.elapsed().as_secs() >= 1, "it was quick: {said:?}");
+
+    let nozomi = team.join("tool/target/nozomi");
+    let other = File::create(nozomi.join("lock")).unwrap();
+    other.lock().unwrap();
+    fs::remove_dir_all(nozomi.join("docs")).unwrap();
+    let waiting = std::thread::scope(|threads| {
+        threads.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            other.unlock().unwrap();
+        });
+        seen(check())
+    });
+    assert!(waiting.contains("waiting for another command that builds Rust crates"), "{waiting:?}");
+
+    fs::remove_dir_all(nozomi).unwrap();
+    let out = check().output().unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
 }
 
 /// The first time, `rustdoc` reads Rust's own library beside Cargo. If the crates have a mistake,
