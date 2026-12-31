@@ -354,7 +354,7 @@ impl<'a> Checker<'a> {
 
                 for i in items {
                     let t = self.infer(i);
-                    self.expect(&elem, &t, &i.span);
+                    self.expect_beside(&elem, &t, &i.span);
                 }
 
                 Ty::Con("Vector".into(), vec![elem])
@@ -738,12 +738,12 @@ impl<'a> Checker<'a> {
                 ignorable.push((&arm.body, bt));
             } else if self.lacks_wrapper(&r, &bt) {
                 for (body, was) in std::mem::take(&mut given) {
-                    self.expect(&bt, &was, &last_expr_span(body));
+                    self.expect_beside(&bt, &was, &last_expr_span(body));
                 }
 
                 r = bt;
             } else {
-                self.expect(&r, &bt, &last_expr_span(&arm.body));
+                self.expect_beside(&r, &bt, &last_expr_span(&arm.body));
                 given.push((&arm.body, bt));
             }
 
@@ -802,11 +802,11 @@ impl<'a> Checker<'a> {
         }
 
         if self.lacks_wrapper(&then.1, &else_.1) {
-            self.expect(&else_.1, &then.1, &last_expr_span(then.0));
+            self.expect_beside(&else_.1, &then.1, &last_expr_span(then.0));
             return else_.1;
         }
 
-        self.expect(&then.1, &else_.1, &last_expr_span(else_.0));
+        self.expect_beside(&then.1, &else_.1, &last_expr_span(else_.0));
         then.1
     }
 
@@ -1392,7 +1392,7 @@ impl<'a> Checker<'a> {
                 }
 
                 let errors = self.errors.len();
-                self.expect(&lt, &rt, &b.span);
+                self.expect_beside(&lt, &rt, &b.span);
 
                 if self.errors.len() > errors {
                     let (l, r) = (self.resolve(&lt), self.resolve(&rt));

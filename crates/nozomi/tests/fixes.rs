@@ -2638,6 +2638,27 @@ let main () =
     assert_eq!(printed_after_fix("python-choice", program), "4\n1\nseven minus zero\n");
 }
 
+/// Of two sides, either can be the wrong one. Beside a `None` it is sure.
+#[test]
+fn a_side_gets_its_some_only_beside_a_none() {
+    let program = "\
+let main () =
+  let xs = [3i64, 4]
+  let last = if xs.len > 1 then xs.last else 0
+";
+    let path = file("sides", program);
+    let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(err.contains("make one with `Some (…)`"), "{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
+    let program = "\
+let main () =
+  let x = 3i64
+  let half = if x % 2 == 0 then x / 2 else None
+  print half.is_none
+";
+    assert_eq!(printed_after_fix("side-of-none", program), "true\n");
+}
+
 /// In a function of JavaScript a `const` holds any value.
 #[test]
 fn a_const_of_javascript_becomes_a_let() {

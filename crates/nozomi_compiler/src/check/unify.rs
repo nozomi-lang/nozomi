@@ -194,6 +194,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The same for two values of which neither says what the other has to be, as the sides of an
+    /// `if` or a `==`. Beside a `None`, the other one surely needs a `Some`, and else either can be
+    /// the wrong one.
+    pub(super) fn expect_beside(&mut self, one: &Ty, other: &Ty, span: &Span) {
+        let is_open = |t: &Ty| matches!(self.resolve(t), Ty::Var(v) if self.vars[v as usize].kind == Kind::Any);
+        let is_none = matches!(self.resolve(one), Ty::Con(name, args) if name == "Option" && is_open(&args[0]));
+        let errors = self.errors.len();
+        self.expect(one, other, span);
+
+        let fixes = self.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut());
+
+        for fix in fixes.filter(|fix| !is_none && fix.edits.iter().any(|e| e.new.ends_with("Some"))) {
+            fix.applies = Applies::Maybe;
+        }
+    }
+
     /// Unify `found` (the type of the code at `span`) with `expected`,
     /// reporting a `type-mismatch` that names the line that fixed the
     /// expected type.
