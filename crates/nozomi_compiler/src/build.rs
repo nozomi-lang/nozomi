@@ -477,6 +477,8 @@ pub struct Analysis {
     pub fn_types: HashMap<Span, Ty>,
     pub self_types: HashMap<Span, Ty>,
     pub params: Vec<(String, Vec<String>)>,
+    /// See `Typed::numbers`.
+    pub numbers: HashMap<u32, &'static str>,
     pub borrows: HashMap<usize, Type>,
     /// See `Typed::led`.
     pub led: HashMap<Span, usize>,
@@ -603,6 +605,7 @@ pub fn analyze_while(
     let mut fn_types = HashMap::new();
     let mut self_types = HashMap::new();
     let mut params = Vec::new();
+    let mut numbers = HashMap::new();
     let mut led = HashMap::new();
     let mut versions = HashMap::new();
     let mut borrows = HashMap::new();
@@ -622,6 +625,7 @@ pub fn analyze_while(
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
+            numbers = typed.numbers;
             (et, typed.pats, ft, st, typed.params, typed.led, typed.versions, facts.variants, facts.made_errors)
         }));
 
@@ -649,6 +653,7 @@ pub fn analyze_while(
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         pats = typed.pats.clone();
         params = typed.params.clone();
+        numbers = typed.numbers.clone();
         led = typed.led.clone();
         versions = typed.versions.clone();
         variants = facts.variants;
@@ -723,6 +728,7 @@ pub fn analyze_while(
         fn_types,
         self_types,
         params,
+        numbers,
         borrows,
         led,
         versions,

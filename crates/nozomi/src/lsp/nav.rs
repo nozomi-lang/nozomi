@@ -2492,6 +2492,16 @@ pub fn doc_above(sources: &Sources, span: &Span) -> Option<String> {
 
 // ------------------------------------------------------------- type formatting
 
+/// The types in `t` that nothing says, in the order they are written.
+fn open_types(t: &Ty) -> Vec<u32> {
+    match t {
+        Ty::Var(v) => vec![*v],
+        Ty::Con(_, items) | Ty::Tuple(items) => items.iter().flat_map(open_types).collect(),
+        Ty::Fn(params, result) => params.iter().map(|p| &p.ty).chain([&**result]).flat_map(open_types).collect(),
+        Ty::Param(_) | Ty::Error => Vec::new(),
+    }
+}
+
 pub struct TypeFormatter<'a> {
     analysis: &'a Analysis,
     at: Span,
@@ -2517,20 +2527,28 @@ impl<'a> TypeFormatter<'a> {
 
     /// Gives all types in `t` that can be any type this name.
     pub fn name_all(&mut self, t: &Ty, name: &str) {
-        match t {
-            Ty::Var(v) => drop(self.var_names.insert(*v, name.into())),
-            Ty::Con(_, items) | Ty::Tuple(items) => items.iter().for_each(|t| self.name_all(t, name)),
-            Ty::Fn(params, result) => {
-                params.iter().map(|p| &p.ty).chain([&**result]).for_each(|t| self.name_all(t, name))
-            }
-            Ty::Param(_) | Ty::Error => {}
+        for v in open_types(t) {
+            self.var_names.insert(v, name.into());
         }
+    }
+
+    /// Gives all types in `t` that can be any type a letter, also those that can only be a number.
+    /// For the header of a function, which says the same whatever a call gives it.
+    pub fn give_letters(&mut self, t: &Ty) {
+        for v in open_types(t) {
+            self.letter(v);
+        }
+    }
+
+    /// Is this only known to be a number?
+    pub fn is_open_number(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Var(v) if self.analysis.numbers.contains_key(v) && !self.var_names.contains_key(v))
     }
 
     /// Is every part of this type one that the program can name?
     pub fn is_known(&self, t: &Ty) -> bool {
         match t {
-            Ty::Var(v) => self.var_names.contains_key(v),
+            Ty::Var(v) => self.var_names.contains_key(v) || self.analysis.numbers.contains_key(v),
             Ty::Con(_, items) | Ty::Tuple(items) => items.iter().all(|t| self.is_known(t)),
             Ty::Fn(params, result) => params.iter().map(|p| &p.ty).chain([&**result]).all(|t| self.is_known(t)),
             Ty::Param(p) => (*p as usize) < self.analysis.params.len(),
@@ -2539,6 +2557,13 @@ impl<'a> TypeFormatter<'a> {
     }
 
     fn name_var(&mut self, v: u32) -> String {
+        match self.analysis.numbers.get(&v) {
+            Some(number) if !self.var_names.contains_key(&v) => number.to_string(),
+            _ => self.letter(v),
+        }
+    }
+
+    fn letter(&mut self, v: u32) -> String {
         if let Some(existing) = self.var_names.get(&v) {
             return existing.clone();
         }
@@ -2559,6 +2584,16 @@ impl<'a> TypeFormatter<'a> {
 
     /// The type, with the borrows that `written` has. The one that was found has none.
     pub fn format_ty_with_borrow(&mut self, t: &Ty, written: Option<&Type>) -> String {
+        let shown = self.shown(t, written);
+
+        // As in the errors: "a whole number", and `Vector<whole number>`.
+        match self.is_open_number(t) && !matches!(written, Some(Type::Ref { .. })) {
+            true => format!("a {shown}"),
+            false => shown,
+        }
+    }
+
+    fn shown(&mut self, t: &Ty, written: Option<&Type>) -> String {
         if let Some(Type::Ref { mutable, inner }) = written {
             let borrow = if *mutable { "&mut " } else { "&" };
             return format!("{borrow}{}", self.part(t, Some(inner), Around::Borrow));
@@ -2619,12 +2654,12 @@ impl<'a> TypeFormatter<'a> {
 
     fn parts(&mut self, items: &[Ty], written: Option<&Type>) -> Vec<String> {
         let count = items.len();
-        items.iter().enumerate().map(|(i, t)| self.format_ty_with_borrow(t, part_of(written, i, count))).collect()
+        items.iter().enumerate().map(|(i, t)| self.shown(t, part_of(written, i, count))).collect()
     }
 
     /// A type inside another one, in parentheses if it needs them there.
     fn part(&mut self, t: &Ty, written: Option<&Type>, around: Around) -> String {
-        let shown = self.format_ty_with_borrow(t, written);
+        let shown = self.shown(t, written);
 
         let is_open = match t {
             _ if matches!(written, Some(Type::Ref { .. })) => false,
@@ -2759,6 +2794,7 @@ pub fn fn_val_parts(analysis: &Analysis, f: &FnDef, owner: Option<&str>) -> (Str
         _ => (None, None),
     };
 
+    param_tys.into_iter().flatten().map(|p| &p.ty).chain(ret_ty).for_each(|t| fmt.give_letters(t));
     let of_rust = trait_method(&f.name);
 
     for (i, p) in f.params.iter().enumerate() {

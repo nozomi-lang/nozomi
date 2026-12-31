@@ -530,6 +530,8 @@ pub struct Typed<'a> {
     pub conditions: HashMap<(String, String), Vec<Vec<String>>>,
     /// The name and the bounds of each type parameter.
     pub params: Vec<(String, Vec<String>)>,
+    /// The open types that can only be a number, and what an error calls it: "whole number".
+    pub numbers: HashMap<u32, &'static str>,
     /// The parameters that are the `T.Item` of another one.
     pub param_items: HashMap<u32, (u32, String)>,
     /// What each `impl` says `Item` is, by the type's name.
@@ -1119,6 +1121,8 @@ impl<'a> Checker<'a> {
             }
         }
 
+        let open = self.vars.iter().enumerate().filter(|(_, v)| v.link.is_none());
+        t.numbers = open.filter_map(|(i, v)| Some((i as u32, kind_of_number(v.kind)?))).collect();
         t.params = self.params.iter().map(|p| (p.name.clone(), p.bounds.clone())).collect();
         t.param_items = self.params.iter().enumerate().filter_map(|(i, p)| Some((i as u32, p.of.clone()?))).collect();
         t.items = self.items.clone();
@@ -1522,6 +1526,16 @@ fn type_for(n: Whole) -> &'static str {
     let types = if n.is_negative() { ["i32", "i64", "i128"] } else { ["u32", "u64", "u128"] };
     let fits = |t: &&str| (int_range(t).0..=int_range(t).1).contains(&n);
     types.into_iter().find(fits).unwrap_or("u128")
+}
+
+/// As `with_kinds_of_numbers` says it.
+fn kind_of_number(k: Kind) -> Option<&'static str> {
+    match k {
+        Kind::Int => Some("whole number"),
+        Kind::Float => Some("number with a point"),
+        Kind::Num | Kind::Parsed => Some("number"),
+        Kind::Any => None,
+    }
 }
 
 fn kind_name(k: Kind) -> &'static str {

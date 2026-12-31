@@ -10,7 +10,7 @@ use nozomi_compiler::annotate::{self, Edit};
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::Analysis;
 use nozomi_compiler::check::open_types::borrows_of_closure;
-use nozomi_compiler::check::Ty;
+use nozomi_compiler::check::{CheckError, Ty};
 use nozomi_compiler::json::Json;
 use nozomi_syntax::parser::is_made_up;
 use std::path::Path;
@@ -157,7 +157,7 @@ impl<'a> Hints<'a> {
         }
 
         let known = names.letters().len();
-        names.format_ty(ty);
+        names.give_letters(ty);
         names.letters()[known..].to_vec()
     }
 
@@ -266,8 +266,15 @@ impl<'a> Hints<'a> {
             return None;
         }
 
+        // The error says it: `1 + "x"` is no number.
+        let is_wrong = |e: &CheckError| value.span.start <= e.span.start && e.span.end <= value.span.end;
+
+        if names.is_open_number(ty) && self.analysis.errors.iter().any(is_wrong) {
+            return None;
+        }
+
         // `let r = &n` is a `&u32`, which only a program without errors knows.
-        if !self.has_borrows && !has_function(ty) && !(is_copied(ty) && self.is_new(value)) {
+        if !self.has_borrows && !has_function(ty) && !(self.is_copied(ty) && self.is_new(value)) {
             return None;
         }
 
@@ -295,7 +302,7 @@ impl<'a> Hints<'a> {
                     Some(ty) => !is_inside || !has_borrow(ty),
                     None => takes_values(&p.ty),
                 });
-                let is_new = self.has_borrows || has_function(result) || is_copied(result) && self.is_new(body);
+                let is_new = self.has_borrows || has_function(result) || self.is_copied(result) && self.is_new(body);
                 is_said && is_new && self.says_borrows(result, body, is_inside)
             }
             (ExprKind::Array(items), Ty::Con(_, of)) if of.len() == 1 => {
@@ -331,6 +338,16 @@ impl<'a> Hints<'a> {
             && !def.ret.as_ref().is_some_and(has_borrow)
     }
 
+    /// Is this a number, `bool`, `char` or `()`?
+    fn is_copied(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Con(name, of) => of.is_empty() && name.starts_with(|c: char| c.is_ascii_lowercase()),
+            Ty::Tuple(items) => items.is_empty(),
+            Ty::Var(v) => self.analysis.numbers.contains_key(v),
+            _ => false,
+        }
+    }
+
     /// Is this a new number, and surely not the place of one?
     fn is_new(&self, value: &'a Expr) -> bool {
         let is_chosen = matches!(
@@ -363,6 +380,7 @@ impl<'a> Hints<'a> {
         match &value.kind {
             ExprKind::Unit | ExprKind::Bool(_) | ExprKind::Char(_) | ExprKind::Str(_) => true,
             ExprKind::Int(_, Some(_)) => true,
+            ExprKind::Int(_, None) => ty == "a whole number",
             ExprKind::Float(..) => ty == "f64",
             ExprKind::Unary(UnOp::Neg, value) => self.says_type(value, ty),
             ExprKind::Struct { .. } => self.names_type(&value.span, ty),
@@ -516,15 +534,6 @@ fn takes_values(ty: &Ty) -> bool {
     match ty {
         Ty::Fn(params, result) => !params.iter().any(|p| has_function(&p.ty)) && !has_function(result),
         _ => !has_function(ty),
-    }
-}
-
-/// Is this a number, `bool`, `char` or `()`?
-fn is_copied(ty: &Ty) -> bool {
-    match ty {
-        Ty::Con(name, of) => of.is_empty() && name.starts_with(|c: char| c.is_ascii_lowercase()),
-        Ty::Tuple(items) => items.is_empty(),
-        _ => false,
     }
 }
 

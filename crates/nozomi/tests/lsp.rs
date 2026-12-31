@@ -1777,6 +1777,58 @@ let main () =
 }
 
 #[test]
+fn a_number_without_a_type_is_called_a_number() {
+    let dir = workspace("open-numbers");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    // Only the missing name is an error here, so nothing says what the numbers are.
+    let source = r#"let main () =
+  let print = 3
+  let _x = print
+  let list = [1, 2]
+  let _y = list
+  let share = 2.5
+  let _z = share
+  let empty = []
+  let _e = empty
+  let read = "3".parse.unwrap
+  let _r = read
+  let next = fun n -> n + 1
+  missing ()
+"#;
+    c.did_open(&uri, 1, source);
+
+    for (line, word, shown) in [
+        ("let _x = print", "print", "let print: a whole number"),
+        ("let _y = list", "list", "let list: Vector<whole number>"),
+        ("let _z = share", "share", "let share: f64"),
+        ("let _e = empty", "empty", "let empty: Vector<A>"),
+        ("let _r = read", "read", "let read: a number"),
+    ] {
+        assert_eq!(hovered(&mut c, &uri, source, line, word), shown);
+    }
+
+    let hints = hinted(&mut c, &uri, source, 0..1000);
+    let expected = r#"let main () =
+  let print = 3
+  let _x: a whole number = print
+  let list = [1, 2]
+  let _y = list
+  let share = 2.5
+  let _z: f64 = share
+  let empty = []
+  let _e = empty
+  let read: a number = "3".parse.unwrap
+  let _r: a number = read
+  let next: whole number -> whole number = fun n -> n + 1
+  missing ()
+"#;
+    assert_eq!(hints, expected);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");
     let mut c = Client::start(&dir.join("std-cache"));
