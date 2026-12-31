@@ -2148,6 +2148,16 @@ fn braces_beside_parentheses_and_fields() {
     assert_eq!(format("let g ( { a } : P) = a\n"), "let g ({ a }: P) = a\n");
 }
 
+/// Without the space, `fail"x"` is a text with a tag, as `sql"x"` is.
+#[test]
+fn a_text_doesnt_touch_the_word_before_it() {
+    assert_becomes(&[
+        ("let f x =\n  let Some y = x else fail(\"no\")\n  y\n", "let f x =\n  let Some y = x else fail \"no\"\n  y\n"),
+        ("let f x =\n  if x then return(\"a\")\n  \"b\"\n", "let f x =\n  if x then return \"a\"\n  \"b\"\n"),
+        ("let f x =\n  fail( 'c' )\n", "let f x =\n  fail 'c'\n"),
+    ]);
+}
+
 #[test]
 fn a_use_line_has_one_form() {
     assert_becomes(&[

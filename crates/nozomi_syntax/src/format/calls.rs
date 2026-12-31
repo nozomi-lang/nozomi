@@ -471,7 +471,9 @@ pub(super) fn atom_paren_removal(source: &str) -> String {
         let atom_start = open_node.range.end + first.range.start;
         let atom_end = open_node.range.end + last.range.end;
 
-        edits.push((open_node.range.start, atom_start, ""));
+        // `fail"x"` would be a text with a tag.
+        let is_after_word = source[..open_node.range.start].ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        edits.push((open_node.range.start, atom_start, if is_after_word { " " } else { "" }));
         edits.push((atom_end, close_node.range.end, ""));
     }
 
