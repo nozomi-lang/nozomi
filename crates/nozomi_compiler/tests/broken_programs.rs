@@ -235,6 +235,13 @@ fn a_name_without_a_value_before_a_condition_is_an_error() {
     }
 }
 
+#[test]
+fn an_open_bracket_in_the_braces_of_a_type_is_an_error() {
+    for source in ["enum A {\n  ((\n}", "struct A {\n  ((\n}", "let f x = match x {\n  ((\n}"] {
+        assert!(!errors(source).is_empty(), "{source}");
+    }
+}
+
 /// The lines in braces are read twice.
 #[test]
 fn a_wrong_token_in_braces_is_found_once() {

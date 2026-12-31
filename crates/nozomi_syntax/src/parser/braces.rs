@@ -62,6 +62,11 @@ impl Parser<'_> {
 
         loop {
             let (last, kind) = (self.toks[at - 1].kind, self.toks[at].kind);
+
+            // A bracket inside isn't closed.
+            if kind == K::Eof {
+                return None;
+            }
             let is_first = depth == 1 && matches!(last, K::Indent | K::Dedent | K::Newline);
 
             if has_bars && is_first && matches!(kind, K::Ident | K::Lit | K::P(Punct::LParen | Punct::Dot)) {
