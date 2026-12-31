@@ -1,7 +1,7 @@
 # Rust Crates We Tried
 
 We took 210 popular Rust crates and wrote programs with them in Nozomi, many of them after an
-example in the documentation of the crate. This page says how that went: 189 work, 18 work if you
+example in the documentation of the crate. This page says how that went: 190 work, 17 work if you
 write something in another way, and 3 don't work.
 
 This was tried on 29 and 31 December 2026, on macOS 27.2 with an Apple processor and Rust
@@ -101,6 +101,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | ignore 0.4.35 | Go through a folder as `.gitignore` says |
 | indexmap 2.15.0 | Fill a map that keeps its order |
 | indicatif 0.18.6 | Show a progress bar |
+| ipnet 2.12.3 | Put a network into a `const` |
 | itertools 0.16.0 | Mix the items of two lists |
 | itoa 1.0.19 | Format an integer into a stack buffer |
 | jiff 0.2.46 | Plan dates across time zones |
@@ -227,7 +228,6 @@ Often it is only an `.into`, which Nozomi doesn't have: name the type that you w
 | fjall 3.1.13 | `String.from_utf8_lossy` | `String.from_utf8`, which gives an Option |
 | hyper 1.13.1 | `service_fn`, whose result has no public name | [Give the connection a `Router`](#hyper) |
 | image 0.25.10 | Writing a picture through `Cursor.new &mut out` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
-| ipnet 2.12.3 | A `const` with `Ipv4Net.new_assert` | A function in place of the `const` |
 | lopdf 0.48.0 | `48.into` in a list | `Object.from 48i64` |
 | minijinja 3.1.0 | The macro `context!` | [Use a Map](#minijinja) |
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
