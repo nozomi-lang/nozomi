@@ -366,6 +366,10 @@ impl<'a> Lowerer<'a> {
 
                 let t = self.type_of(e);
 
+                if matches!(t, Ty::Fn(..)) {
+                    return self.kept_function(e, t);
+                }
+
                 // Only the value itself says what is in the brackets of a Rust type.
                 if has_brackets(&t) {
                     return self.tried(|l| Some(l.expr(e, None).ty)).unwrap_or(t);

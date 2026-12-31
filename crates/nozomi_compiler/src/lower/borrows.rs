@@ -382,7 +382,11 @@ impl<'a> Lowerer<'a> {
 
         let is_number = self.is_copy(&plain) && !lends_mut(e);
 
-        if is_number && !self.may_lend_mut(e, &mut Vec::new()) || matches!(plain, Ty::Fn(..)) && !has_inner {
+        if matches!(plain, Ty::Fn(..)) && !has_inner {
+            return self.kept_function(e, plain);
+        }
+
+        if is_number && !self.may_lend_mut(e, &mut Vec::new()) {
             return plain;
         }
 
@@ -404,6 +408,24 @@ impl<'a> Lowerer<'a> {
         }
 
         self.held_or_plain(held, &plain)
+    }
+
+    /// The type of a function. Only the place that it is kept in says what it borrows.
+    pub(super) fn kept_function(&mut self, e: E<'a>, plain: Ty) -> Ty {
+        let kept = match &e.kind {
+            ExprKind::Ref { .. } => self.tried(|l| Some(l.expr(e, None).ty)),
+            ExprKind::Name(n) => match self.lookup(n) {
+                Some(Entry::Var(core)) => Some(self.cx.vars[&core].ty.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+
+        match kept.as_ref().map(Ty::strip) {
+            Some(Ty::Stored(f)) => (**f).clone(),
+            Some(f @ Ty::Fn(..)) => f.clone(),
+            _ => plain,
+        }
     }
 
     /// The same, or `Ty::Error` if any text in it is written there.

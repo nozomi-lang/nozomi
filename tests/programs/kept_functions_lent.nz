@@ -1,0 +1,30 @@
+// A function that borrows its argument goes into functions without types.
+struct Rule
+  size: &Vector<u32> -> usize
+
+let shown_as x = "#{x:?}"
+let same x = x
+let shown<T> (x: T) = "#{x:?}"
+let twice (f, x) = f &x + f &x
+let size (list: &Vector<u32>) = list.len
+
+let main () =
+  let more =
+    let one = 1usize
+    move fun (list: &Vector<u32>) -> list.len + one
+  let list = [1u32, 2]
+  print "#{shown_as more} #{shown_as size} #{more &list}"
+
+  let adds =
+    let one = 1u32
+    move fun (list: &mut Vector<u32>) -> list.push one
+  let mut all = []
+  adds &mut all
+  print "#{shown_as adds} #{shown adds} #{shown more} #{all:?}"
+
+  let plain = fun (list: &Vector<u32>) -> list.len
+  print "#{(same plain) &all}"
+
+  let rule = Rule { size: fun list -> list.len }
+  print "#{shown_as rule.size} #{shown_as rule}"
+  print "#{twice (more, list)}"
