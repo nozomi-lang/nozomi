@@ -176,6 +176,47 @@ fn a_target_of_the_team_is_not_for_the_program() {
     }
 }
 
+/// The team has a crate of others with a change of its own.
+#[test]
+fn a_patch_of_the_team_counts() {
+    let team = team("patch");
+    let folder = team.display();
+    let tea = |cups: &str| format!("pub fn cups() -> {cups}\npub fn kind() -> &'static str {{ KIND }}\n");
+    write(&team, "tea/Cargo.toml", "[package]\nname = \"tea\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(&team, "tea/src/lib.rs", &(tea("u32 { 1 }") + "const KIND: &str = \"theirs\";\n"));
+
+    for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "1"]] {
+        let user = ["-c", "user.name=tea", "-c", "user.email=tea@example.org"];
+        let (done, said) = run("git", &team.join("tea"), &[&user, args].concat());
+        assert!(done, "{said}");
+    }
+
+    let workspace = TEAM[0].1.replace("[workspace.package]", "exclude = [\"tea\", \"ours\"]\n\n[workspace.package]");
+    let patch = format!("\n[patch.\"file://{folder}/tea\"]\ntea = {{ path = \"ours/tea\" }}\n");
+    write(&team, "ours/tea/Cargo.toml", "[package]\nname = \"tea\"\nversion = \"1.1.0\"\nedition = \"2021\"\n");
+    write(&team, "ours/tea/src/lib.rs", &(tea("u32 { 2 }") + "const KIND: &str = \"ours\";\n"));
+    let numbers = format!("[package]\nname = \"numbers\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\ntea = {{ git = \"file://{folder}/tea\" }}\n");
+    write(&team, "crates/numbers/Cargo.toml", &numbers);
+    write(&team, "crates/numbers/src/lib.rs", "pub use tea::{cups, kind};\n");
+    write(&team, "tool/src/main.nz", "let main () = print \"#{Rust.numbers.cups} #{Rust.numbers.kind}\"\n");
+    let tool = team.join("tool");
+    write(&team, "Cargo.toml", &workspace);
+    assert_eq!(printed(&tool), "1 theirs\n");
+
+    // `package.lock` has the other one, which `--locked` doesn't change.
+    write(&team, "Cargo.toml", &(workspace.clone() + &patch));
+    let (ran, said) = nozomi(&tool, &["run", "--locked"]);
+    assert!(!ran && said.contains("`--locked` doesn't change it"), "{said}");
+    assert_eq!(printed(&tool), "2 ours\n");
+    assert_eq!(nozomi(&tool, &["run", "--locked"]), ok("2 ours\n"));
+
+    // It is a crate of the team like the others.
+    write(&team, "ours/tea/src/lib.rs", &(tea("String { \"three\".into() }") + "const KIND: &str = \"new\";\n"));
+    assert_eq!(printed(&tool), "three new\n");
+    write(&team, "Cargo.toml", &workspace);
+    assert_eq!(printed(&tool), "1 theirs\n");
+}
+
 #[test]
 fn crates_that_did_not_change_are_kept() {
     let team = team("change");

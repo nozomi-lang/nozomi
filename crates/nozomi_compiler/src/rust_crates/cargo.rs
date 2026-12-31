@@ -16,7 +16,7 @@ use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_commen
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
-use std::collections::hash_map::Entry;
+use std::collections::{hash_map::Entry, BTreeMap};
 use std::io::Read;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -264,11 +264,12 @@ impl Package {
         package.local = local;
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
+        let patches = patches(crates)?;
         let cargo = |locked: &str| {
             format!(
                 "{HEAD}\
                  [profile.release]\npanic = \"abort\"\n\n\
-                 [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{}",
+                 [profile.{JOINED}]\ninherits = \"release\"\nlto = \"thin\"\n\n[workspace]\n\n{}{patches}",
                 with_tokio(crates, locked)
             )
         };
@@ -330,6 +331,11 @@ impl Package {
             let mut said = package.cargo(&about, &line)?;
             let lock_now = || std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
 
+            // `package.lock` names those that don't fit, once that was tried.
+            if unused_patches(&lock_now()) != unused_patches(locked) && package.use_patches()? {
+                said = package.cargo(&about, &line)?;
+            }
+
             if !is("Cargo.toml", &cargo(&lock_now())) {
                 write("Cargo.toml", &cargo(&lock_now()))?;
                 said = package.cargo(&about, &line)?;
@@ -361,6 +367,26 @@ impl Package {
         package.read_build(&read(&built)?);
         package.built = built;
         Ok(package)
+    }
+
+    /// Cargo keeps a crate that the lock file has from before its patch, and only warns. This takes
+    /// the patch where it fits, and changes no other crate. Did it?
+    fn use_patches(&self) -> Result<bool, String> {
+        let lock = self.dir.join("Cargo.lock");
+        let before = std::fs::read_to_string(&lock).unwrap_or_default();
+
+        for args in unused_patches(&before) {
+            let mut cargo = cargo_in(&self.dir)?;
+            cargo.arg("update").args(&args);
+
+            match output(cargo.output()) {
+                // Other crates need another version of it.
+                Err(why) if why.contains("failed to select a version") => {}
+                done => _ = done?,
+            }
+        }
+
+        Ok(std::fs::read_to_string(&lock).unwrap_or_default() != before)
     }
 
     fn place(&self) -> &Place {
@@ -1486,6 +1512,126 @@ fn cargo_table(crates: &[Listed]) -> String {
     format!("[dependencies]\n{}", lines.collect::<String>())
 }
 
+/// The `[patch]` tables of the workspaces that these crates are in. A crate of the team can need what
+/// they change, and Cargo reads only those of the workspace that it builds, which is ours.
+fn patches(crates: &[Listed]) -> Result<String, String> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    // By what is patched, such as `crates-io` or an address: each crate, and the workspace.
+    let mut all: BTreeMap<String, Vec<(Listed, PathBuf)>> = BTreeMap::new();
+
+    for folder in crates.iter().filter_map(|c| c.folder.as_ref()?.1.canonicalize().ok()) {
+        let has_patch = |f: &Path| std::fs::read_to_string(f.join("Cargo.toml")).is_ok_and(|t| t.contains("patch"));
+
+        if !folder.ancestors().any(has_patch) {
+            continue;
+        }
+
+        let mut cargo = cargo_in(&folder)?;
+        cargo.args(["locate-project", "--workspace", "--message-format", "plain"]);
+        // If something is wrong there, the build of the crate says so.
+        let Ok(manifest) = output(cargo.output()) else { continue };
+        let manifest = PathBuf::from(manifest.trim());
+        let Some(root) = manifest.parent().map(Path::to_path_buf).filter(|root| !roots.contains(root)) else {
+            continue;
+        };
+        let text = std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+
+        for (source, patch) in patches_in(&text, &root) {
+            let known = all.entry(source).or_default();
+
+            match known.iter().find(|(other, _)| other.name == patch.name) {
+                Some((other, _)) if other.lines == patch.lines => {}
+                Some((_, other)) => {
+                    return Err(format!(
+                        "error: the workspaces in `{}` and `{}` have different `[patch]`es for the crate `{}`",
+                        shown(other),
+                        shown(&root),
+                        patch.name
+                    ))
+                }
+                None => known.push((patch, root.clone())),
+            }
+        }
+
+        roots.push(root);
+    }
+
+    let mut out = String::new();
+
+    for (source, mut patches) in all {
+        out.push_str(&format!("\n[patch.{source}]\n"));
+        patches.sort_by_key(|(patch, _)| patch.is_table);
+
+        for line in patches.iter().flat_map(|(patch, _)| &patch.lines) {
+            // `[dependencies.itoa]`
+            let table = line.strip_prefix("[dependencies.").map(|name| format!("[patch.{source}.{name}"));
+            out.push_str(&(table.unwrap_or(line.clone()) + "\n"));
+        }
+    }
+
+    Ok(out)
+}
+
+/// What `cargo update` needs to use each patch in this lock file that isn't used, for each crate
+/// with its name.
+fn unused_patches(lock: &str) -> Vec<Vec<String>> {
+    let mut crates = Vec::new();
+
+    for part in lock.split("\n[[").skip(1) {
+        let value = |key: &str| {
+            let value = part.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(" = \""))?;
+            Some(value.trim_end_matches('"'))
+        };
+        let Some((name, version)) = value("name").zip(value("version")) else { continue };
+        crates.push((part.starts_with("patch.unused]]"), name, version, value("source").unwrap_or_default()));
+    }
+
+    let mut all = Vec::new();
+
+    for (_, name, wanted, _) in crates.iter().filter(|c| c.0) {
+        for (_, _, version, source) in crates.iter().filter(|c| !c.0 && c.1 == *name && !c.3.is_empty()) {
+            let mut args = vec!["-p".to_string(), format!("{name}@{version}")];
+
+            // For a crate from Git that would be a commit.
+            if !source.starts_with("git+") {
+                args.extend(["--precise".to_string(), wanted.to_string()]);
+            }
+
+            all.push(args);
+        }
+    }
+
+    all
+}
+
+/// What each `[patch.…]` in a `Cargo.toml` says about each crate.
+fn patches_in(text: &str, root: &Path) -> Vec<(String, Listed)> {
+    // `crates-io` and `itoa` of `[patch.crates-io.itoa]`, or an address with dots in quotes.
+    let parts = |line: &str| {
+        let header = without_comment(line).trim().strip_prefix("[patch.")?.strip_suffix(']')?;
+        let quote = header.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let end = match quote {
+            Some(quote) => header[1..].find(quote)? + 2,
+            None => header.find('.').unwrap_or(header.len()),
+        };
+        Some((header[..end].to_string(), header[end..].to_string()))
+    };
+    let mut sources: Vec<String> = text.lines().filter_map(parts).map(|(source, _)| source).collect();
+    sources.sort();
+    sources.dedup();
+    let of = |source: String| {
+        // They are written like the crates under `[rust]`.
+        let lines = text.lines().map(|line| match parts(line) {
+            Some((of, name)) if of == source => format!("[rust{name}]\n"),
+            _ if line.trim_start().starts_with("[rust") => "[other]\n".to_string(),
+            _ => format!("{line}\n"),
+        });
+        let crates = crates_of(&lines.collect::<String>(), root);
+        crates.into_iter().map(move |c| (source.clone(), c)).collect::<Vec<_>>()
+    };
+    sources.into_iter().flat_map(of).collect()
+}
+
 /// With the package that starts Tokio, if a crate is built on that. Cargo's lock file knows.
 fn with_tokio(crates: &[Listed], lock: &str) -> String {
     let table = cargo_table(crates);
@@ -1739,6 +1885,69 @@ mod tests {
         let manifest = "[package]\nname = \"notes\"\nversion=\"1.2.3\" # \"new\" # \nauthors = [\"Ada\", \"Bob\"]\n\n[rust]\ndescription = \"no\"\n";
         assert_eq!(of(manifest), ["notes", "1.2.3", "", "Ada:Bob"]);
         assert_eq!(of("[rust]\n"), ["", "0.0.0", "", ""]);
+    }
+
+    #[test]
+    fn a_patch_gets_whole_paths() {
+        let text = "[workspace]\nmembers = [\"a\"]\n\n[patch.crates-io] # ours\nitoa = { path = \"../itoa\" }\n\
+                    log = { git = \"https://x.org/log\", features = [\n  \"std\",\n] }\n\n\
+                    [patch.crates-io.ryu]\npath = \"ryu\"\n\n[rust]\nno = \"1\"\n\n\
+                    [patch.\"https://x.org/a.git\"]\ntea.path = \"tea\"\n\n[profile.release]\npath = \"no\"\n";
+        let all = patches_in(text, Path::new("/team"));
+        let all: Vec<_> = all.iter().map(|(of, c)| (of.as_str(), c.name.as_str(), c.lines.join("|"))).collect();
+        let expected = [
+            ("\"https://x.org/a.git\"", "tea", "tea.path = \"/team/tea\""),
+            ("crates-io", "itoa", "itoa = { path = \"/team/../itoa\" }"),
+            ("crates-io", "log", "log = { git = \"https://x.org/log\", features = [|  \"std\",|] }"),
+            ("crates-io", "ryu", "[dependencies.ryu]|path = \"/team/ryu\""),
+        ];
+        assert_eq!(all, expected.map(|(of, name, lines)| (of, name, lines.to_string())));
+        assert!(patches_in("[workspace]\n[dependencies]\npatch = \"1\"\n", Path::new("/team")).is_empty());
+    }
+
+    #[test]
+    fn a_patch_takes_the_place_of_a_locked_crate() {
+        let lock = "version = 4\n\n[[package]]\nname = \"itoa\"\nversion = \"1.0.19\"\nsource = \"registry+https://x.org\"\n\n\
+                    [[package]]\nname = \"itoa\"\nversion = \"0.4.8\"\nsource = \"registry+https://x.org\"\n\n\
+                    [[package]]\nname = \"ryu\"\nversion = \"1.0.0\"\nsource = \"registry+https://x.org\"\n\n\
+                    [[package]]\nname = \"tea\"\nversion = \"1.0.0\"\nsource = \"git+https://x.org/tea#1a\"\n";
+        assert!(unused_patches(lock).is_empty());
+        let patches = "\n[[patch.unused]]\nname = \"itoa\"\nversion = \"1.0.99\"\n\n\
+                       [[patch.unused]]\nname = \"log\"\nversion = \"1.0.0\"\n\n\
+                       [[patch.unused]]\nname = \"tea\"\nversion = \"1.1.0\"\n";
+        assert_eq!(
+            unused_patches(&(lock.to_string() + patches)),
+            [
+                vec!["-p", "itoa@1.0.19", "--precise", "1.0.99"],
+                vec!["-p", "itoa@0.4.8", "--precise", "1.0.99"],
+                vec!["-p", "tea@1.0.0"],
+            ]
+        );
+    }
+
+    #[test]
+    fn two_workspaces_can_have_the_same_patch() {
+        let folder = crate::disk::for_test("two-patches");
+        let listed = |name: &str, patch: &str| {
+            let root = folder.join(name);
+            std::fs::create_dir_all(root.join("shop/src")).unwrap();
+            let patch = format!("[workspace]\nmembers = [\"shop\"]\n\n[patch.crates-io]\n{patch}\n");
+            std::fs::write(root.join("Cargo.toml"), patch).unwrap();
+            std::fs::write(root.join("shop/Cargo.toml"), "[package]\nname = \"shop\"\nversion = \"1.0.0\"\n").unwrap();
+            std::fs::write(root.join("shop/src/lib.rs"), "").unwrap();
+            crates_of(&format!("[rust]\n{name} = {{ path = \"shop\" }}\n"), &root).remove(0)
+        };
+        let one = listed("one", "itoa = { git = \"https://x.org/itoa\" }");
+        let same = listed("same", "itoa = { git = \"https://x.org/itoa\" }");
+        let more = listed("more", "ryu = { git = \"https://x.org/ryu\" }");
+        let other = listed("other", "itoa = { git = \"https://x.org/other\" }");
+        let both =
+            "\n[patch.crates-io]\nitoa = { git = \"https://x.org/itoa\" }\nryu = { git = \"https://x.org/ryu\" }\n";
+        let crates = [one, same, more, other];
+        assert_eq!(patches(&crates[..3]).unwrap(), both);
+        let problem = patches(&crates).unwrap_err();
+        assert!(problem.contains("different `[patch]`es for the crate `itoa`"), "{problem}");
+        assert_eq!(patches(&[]).unwrap(), "");
     }
 
     #[test]
