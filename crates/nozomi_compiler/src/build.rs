@@ -431,10 +431,16 @@ impl Again<'_> {
     }
 
     fn with_one_slip(&self, errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
-        one_slip(errors, sources, &|edited| self.check(edited))
+        let slip = one_slip(&errors, sources, &|edited| Some(self.check(edited)));
+        slip.map_or(errors, |slip| vec![slip])
     }
 
-    fn check(&self, mut edited: tried::Edited) -> tried::Found {
+    fn check(&self, edited: tried::Edited) -> tried::Found {
+        self.check_while(edited, &|| true).expect("nobody stops it")
+    }
+
+    /// `None` once `goes_on` says no.
+    fn check_while(&self, mut edited: tried::Edited, goes_on: &dyn Fn() -> bool) -> Option<tried::Found> {
         let main = edited.iter().find(|(file, _)| same_file(file, &self.path));
         let source = main.map_or(&self.source, |(_, text)| text).to_string();
 
@@ -444,23 +450,35 @@ impl Again<'_> {
             }
         }
 
+        if !goes_on() {
+            return None;
+        }
+
         let (crates_for, read) = (self.crates_for.clone(), self.read.take());
         let linked = link_edited(&self.path, &source, self.with_examples, &edited, crates_for, read);
         self.read.replace(linked.read);
         let mut found = tried::Found { errors: linked.errors, step: Step::Types };
 
         if found.errors.is_empty() {
+            if !goes_on() {
+                return None;
+            }
+
             let (errors, _, typed, _) = check_to_lower(&linked.file);
             found.errors = errors;
 
             if found.errors.is_empty() {
+                if !goes_on() {
+                    return None;
+                }
+
                 let done = lowered(&linked.file, typed, &linked.crates, &linked.sources, self.lower);
                 found = done.err().unwrap_or(found);
             }
         }
 
         found.errors.iter_mut().for_each(CheckError::with_written_names);
-        found
+        Some(found)
     }
 }
 
@@ -528,7 +546,8 @@ pub struct Analysis {
     pub errors: Vec<CheckError>,
     /// All `errors` are about ownership then.
     pub are_types_right: bool,
-    /// All errors of the step that found them, if their edits weren't tried yet.
+    /// All errors of the step that found them, if nothing was tried yet: their edits, or for
+    /// `Step::Types` what may be missing around the first one.
     untried: Option<(Again<'static>, tried::Found)>,
     pub warnings: Vec<CheckError>,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
@@ -558,10 +577,39 @@ impl Analysis {
     /// Leaves the edits that `nozomi check` shows for the errors. That takes as long as a check, so
     /// it is only for someone who asks for them.
     pub fn try_edits(&mut self) {
-        if let Some((again, found)) = self.untried.take() {
+        if let Some((again, found)) = self.untried.take_if(|(_, found)| found.step != Step::Types) {
             self.errors = again.with_tried_helps(found, &self.sources);
             crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
         }
+    }
+
+    /// Can all errors come from one sign or space, and nobody has looked?
+    pub fn may_have_one_slip(&self) -> bool {
+        self.untried.as_ref().is_some_and(|(_, found)| found.step == Step::Types)
+    }
+
+    /// Leaves only the error that `nozomi check` shows for one sign or space, if there is one. It
+    /// checks the program many times, and stops once `goes_on` says no. Then it can start again.
+    pub fn find_one_slip(&mut self, goes_on: &dyn Fn() -> bool) -> bool {
+        if !self.may_have_one_slip() {
+            return false;
+        }
+
+        let Some((again, found)) = &self.untried else { return false };
+        let slip = one_slip(&found.errors, &self.sources, &|edited| again.check_while(edited, goes_on));
+
+        if slip.is_none() && !goes_on() {
+            return false;
+        }
+
+        self.untried = None;
+        let is_found = slip.is_some();
+
+        if let Some(slip) = slip {
+            self.errors = vec![slip];
+        }
+
+        is_found
     }
 
     /// Does an interface hide this method, or this field, from the code at `at`?
@@ -672,7 +720,7 @@ pub fn analyze_while(
     let mut own_fields = HashMap::new();
     let mut variants = HashMap::new();
     let mut made_errors = HashMap::new();
-    let mut untried = None;
+    let mut untried = Some(Step::Types);
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut are_types_right = false;
@@ -778,6 +826,7 @@ pub fn analyze_while(
         crates_for: CratesFor::Run,
         read: read.into(),
     };
+    let untried = untried.filter(|_| !errors.is_empty());
     let untried = untried.map(|step| (again, tried::Found { errors: errors.clone(), step }));
     crate::fix::one_error_for_each_edit(&mut errors, &sources);
 

@@ -2115,6 +2115,54 @@ fn errors_in_other_lines_wait_until_nobody_types() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// It shows what `check` shows then. While somebody types in another line it stays where it is.
+#[test]
+fn the_one_missing_sign_is_found_when_nobody_types() {
+    let dir = workspace("one-sign");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let program = "let twice (n: i64) = n * 2\n\nlet main () =\n  let all = [1i64].map (fun x twice x)\n  print all.len\n  print 3i64\n";
+    let shown = |diags: Vec<Json>| {
+        let show = |d: &Json| {
+            let line = d.get("range").unwrap().get("start").unwrap().get("line").and_then(Json::i64).unwrap();
+            format!("{line}: {}", d.get("message").and_then(Json::str).unwrap())
+        };
+        diags.iter().map(show).collect::<Vec<_>>()
+    };
+    let sign = |line: usize| format!("{line}: a `->` is missing in this line");
+
+    c.did_open(&uri, 1, program);
+    assert_ne!(shown(c.next_diagnostics_for(&uri)), [sign(3)]);
+    assert_eq!(shown(c.next_diagnostics_for(&uri)), [sign(3)], "after a pause");
+
+    // Its edit is the one of `nozomi fix`.
+    let document = Json::Object(vec![("uri".into(), Json::Str(uri.clone()))]);
+    let context = Json::Object(vec![("diagnostics".into(), Json::Array(vec![]))]);
+    let params =
+        vec![("textDocument".into(), document), ("range".into(), lsp_range(3, 16, 3, 16)), ("context".into(), context)];
+    let answer = c.call("textDocument/codeAction", Json::Object(params));
+    let action = &answer.get("result").unwrap().items()[0];
+    assert_eq!(action.get("isPreferred"), Some(&Json::Bool(true)));
+    let edit = format!("{:?}", action.get("edit").unwrap());
+    assert!(edit.contains("-> "), "{edit}");
+
+    // Somebody types below it, and then above it.
+    let below = program.replace("3i64", "34i64");
+    c.did_change_full(&uri, 2, &below);
+    assert_eq!(shown(c.next_diagnostics_for(&uri)), [sign(3)]);
+    let above = below.replace("* 2\n", "* 2\n\n");
+    c.did_change_full(&uri, 3, &above);
+    assert_eq!(shown(c.next_diagnostics_for(&uri)), [sign(4)]);
+
+    // In its own line, only what is wrong there now counts.
+    c.did_change_full(&uri, 4, &above.replace("twice x)", "twice x + )"));
+    assert!(!shown(c.next_diagnostics_for(&uri)).contains(&sign(4)));
+    c.did_change_full(&uri, 5, &above.replace("fun x", "fun x ->"));
+    assert_eq!(shown(c.next_diagnostics_for(&uri)), Vec::<String>::new());
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// `mut` can come after `let`, and so can a new name. Only what fits the letters so far is offered.
 #[test]
 fn completes_words_of_the_language_where_a_new_name_can_be() {

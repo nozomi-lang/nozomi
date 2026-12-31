@@ -56,24 +56,28 @@ struct Text<'a> {
     lines: Vec<Line>,
 }
 
-/// The errors of a program, or the one mistake that all of them come from. `check` finds the
-/// errors with some files edited.
-pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn Fn(Edited) -> Found) -> Vec<CheckError> {
+/// The one mistake that all of these errors come from. `check` finds the errors with some files
+/// edited, or nothing if nobody waits for them any more.
+pub(crate) fn one_slip(
+    errors: &[CheckError],
+    sources: &Sources,
+    check: &dyn Fn(Edited) -> Option<Found>,
+) -> Option<CheckError> {
     // An `impl` without its method has the first error, if that starts too far left.
     let is_outside = |e: &&CheckError| e.message.starts_with(OUTSIDE);
-    let Some(first) = errors.iter().find(is_outside).or(errors.first()) else { return errors };
+    let first = errors.iter().find(is_outside).or(errors.first())?;
     let (path, text, at) = sources.locate(&first.span);
     let offset = first.span.start - at.start;
 
     if text.len() > LONGEST || errors.iter().any(|e| sources.locate(&e.span).0 != path) {
-        return errors;
+        return None;
     }
 
     let is_read = parse_file(text).1.is_empty();
     let own = Text::new(text);
 
     if own.lines.is_empty() {
-        return errors;
+        return None;
     }
 
     let mut slips = if is_read { own.slips_when_read(first, at.start) } else { own.slips(at.start) };
@@ -91,15 +95,15 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
     }
 
     // Its own edit is enough.
-    let is_right = |fix: &Fix| check(super::tried::edited(&fix.edits, sources)).errors.is_empty();
+    let own_edit = first.fix.as_ref().filter(|fix| fix.applies == Applies::Machine);
 
-    if first.fix.as_ref().filter(|fix| fix.applies == Applies::Machine).is_some_and(is_right) {
+    if own_edit.is_some() && check(super::tried::edited(&own_edit?.edits, sources))?.errors.is_empty() {
         // But a line of its own isn't an argument of the one above it.
         slips.retain(|slip| is_read && matches!(slip.kind, Kind::Spaces(_)));
     }
 
     if slips.is_empty() {
-        return errors;
+        return None;
     }
 
     // A file with spaces before its first line would be a script, also if it has a `main`.
@@ -113,7 +117,7 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
     let most = if has_crates { MOST_WITH_CRATES } else { MOST_CHECKS.min(MOST_BYTES / text.len().max(1)) };
 
     if slips.len() > most {
-        return errors;
+        return None;
     }
 
     let mut right: Vec<(Slip, String)> = Vec::new();
@@ -124,19 +128,19 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
         let new = edited(text, &slip.edit);
         let program = without_places(&new);
 
-        if right.iter().any(|(_, known)| *known == program) || !check(vec![(path.into(), new)]).errors.is_empty() {
+        if right.iter().any(|(_, known)| *known == program) || !check(vec![(path.into(), new)])?.errors.is_empty() {
             continue;
         }
 
         // Two places that have nothing to do with each other.
         if right.iter().any(|(known, _)| !known.is_like(&slip)) {
-            return errors;
+            return None;
         }
 
         right.push((slip, program));
     }
 
-    let Some((slip, _)) = right.first() else { return errors };
+    let (slip, _) = right.first()?;
     let (message, help) = own.words(slip, right.len() > 1);
     let span = |at: &Span| at.start + offset..at.end + offset;
     let code = if slip.kind == Kind::Point { "type-mismatch" } else { "syntax" };
@@ -161,7 +165,7 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
         error.fix = Some(Fix { applies: Applies::Machine, edits: vec![edit] });
     }
 
-    vec![error]
+    Some(error)
 }
 
 fn is_number(text: &str) -> bool {

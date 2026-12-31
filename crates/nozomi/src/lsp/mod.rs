@@ -152,6 +152,10 @@ impl Inbox {
         }
     }
 
+    fn is_empty(&self) -> bool {
+        self.state.lock().unwrap().queue.is_empty()
+    }
+
     fn generation(&self) -> u64 {
         self.state.lock().unwrap().doc_generation
     }
@@ -176,7 +180,8 @@ const COMPLETION: &str = "textDocument/completion";
 /// An editor asks for a completion this soon after a letter.
 const COMPLETION_COMES: Duration = Duration::from_millis(30);
 
-/// How long nobody types before the errors in other lines are shown.
+/// How long nobody types before the errors in other lines are shown, and before the server looks for
+/// the one sign that they all come from.
 const PAUSE: Duration = Duration::from_secs(1);
 
 /// The editor tells about changes in files that it was asked to watch.
@@ -209,6 +214,10 @@ struct OpenDoc {
     text: String,
 }
 
+fn has_broken_syntax(analysis: &Analysis) -> bool {
+    analysis.errors.iter().any(|e| e.code == "syntax")
+}
+
 /// The program that a request is about, the file and the place in it.
 type InProgram = (PathBuf, PathBuf, usize);
 
@@ -216,6 +225,8 @@ struct CachedProgram {
     analysis: Analysis,
     /// While the syntax is broken: the last check when it wasn't.
     before: Option<Analysis>,
+    /// Also when its errors are about one sign by now.
+    is_broken: bool,
     /// URIs that belong to this program and were previously published.
     uris: HashSet<String>,
 }
@@ -243,15 +254,19 @@ struct Server<W: Write> {
     published: HashMap<String, Vec<Json>>,
     /// The file and the line that something is typed in, if that is all that has changed.
     typed_in: Option<(String, i64)>,
-    /// What to show after the pause.
-    held_back: Option<HeldBack>,
+    /// What is shown for the one sign that is missing or too many in a file. It stays there while
+    /// somebody types in another line.
+    slips: HashMap<String, Json>,
+    after_pause: Option<AfterPause>,
 }
 
 /// While a line is half-written, other lines can have errors only because of it.
-struct HeldBack {
+struct AfterPause {
     until: Instant,
     /// All that there is to show for these URIs.
-    files: Vec<(String, Vec<Json>)>,
+    held_back: Vec<(String, Vec<Json>)>,
+    /// These may have errors that all come from one sign.
+    programs: Vec<PathBuf>,
 }
 
 /// Run the LSP server on stdin/stdout.
@@ -305,7 +320,8 @@ pub fn command(_args: &[String]) -> ExitCode {
         unchecked: Vec::new(),
         published: HashMap::new(),
         typed_in: None,
-        held_back: None,
+        slips: HashMap::new(),
+        after_pause: None,
     };
     server.run()
 }
@@ -319,11 +335,10 @@ impl<W: Write> Server<W> {
 
     fn run(&mut self) -> ExitCode {
         loop {
-            let until = self.held_back.as_ref().map(|held| held.until);
+            let until = self.after_pause.as_ref().map(|after| after.until);
 
             let Some(message) = self.inbox.pop(until) else {
-                let files = self.held_back.take().map(|held| held.files).unwrap_or_default();
-                files.into_iter().for_each(|(uri, diags)| self.publish_diagnostics(uri, diags));
+                self.show_all_after_pause();
                 continue;
             };
 
@@ -340,6 +355,47 @@ impl<W: Write> Server<W> {
                     }
                 }
             }
+        }
+    }
+
+    /// Any message stops the search. It starts again when that is answered, unless it is an edit.
+    fn show_all_after_pause(&mut self) {
+        let Some(mut after) = self.after_pause.take() else { return };
+        let generation = self.inbox.generation();
+
+        while let Some(key) = after.programs.last() {
+            let inbox = Arc::clone(&self.inbox);
+            let program = self.programs.get_mut(key);
+            let search = || program.is_some_and(|p| p.analysis.find_one_slip(&|| inbox.is_empty()));
+            let is_found = catch_unwind(AssertUnwindSafe(search)).unwrap_or_else(|panic_val| {
+                eprintln!("nozomi lsp: compiler panicked while looking for one sign: {}", panic_message(panic_val));
+                false
+            });
+
+            if !is_found && !self.inbox.is_empty() {
+                self.after_pause = Some(after);
+                return;
+            }
+
+            if let Some(program) = self.programs.get(key) {
+                self.slips.retain(|uri, _| !program.uris.contains(uri));
+
+                if is_found {
+                    let all = diagnostics::collect(&program.analysis, &self.std_cache, self.encoding);
+                    let slip = all.iter().find_map(|(uri, diags)| Some((uri.clone(), diags.first()?.clone())));
+                    self.slips.extend(slip);
+                    after.held_back.retain(|(uri, _)| !program.uris.contains(uri));
+                    after.held_back.extend(all.into_iter().filter(|(uri, diags)| {
+                        self.published.get(uri).map(Vec::as_slice).unwrap_or_default() != &diags[..]
+                    }));
+                }
+            }
+
+            after.programs.pop();
+        }
+
+        if self.inbox.generation() == generation {
+            after.held_back.into_iter().for_each(|(uri, diags)| self.publish_diagnostics(uri, diags));
         }
     }
 
@@ -413,7 +469,7 @@ impl<W: Write> Server<W> {
 
         if is_doc_sync_method(&method) {
             let mut dirty = std::mem::take(&mut self.unchecked);
-            self.held_back = None;
+            self.after_pause = None;
             self.apply_doc_sync(&method, &params, &mut dirty);
             let is_typing = method == "textDocument/didChange";
             let until = Instant::now() + if is_typing { COMPLETION_COMES } else { Duration::ZERO };
@@ -616,6 +672,8 @@ impl<W: Write> Server<W> {
 
                 doc.version = version;
                 self.typed_in = typed_line(&before, &doc.text).map(|line| (uri.to_string(), line));
+                let is_enter = doc.text.matches('\n').count() > before.matches('\n').count();
+                self.move_slip(uri, is_enter);
                 push_unique(dirty, path);
             }
             "textDocument/didSave" => {
@@ -661,6 +719,24 @@ impl<W: Write> Server<W> {
             }
             _ => {}
         }
+    }
+
+    /// What is shown for a sign goes down with its line, and is gone when somebody types there.
+    fn move_slip(&mut self, uri: &str, is_enter: bool) {
+        let Some(Json::Object(mut slip)) = self.slips.remove(uri) else { return };
+        let Some((_, typed)) = self.typed_in else { return };
+        let (range, typed) = (&mut slip[0].1, typed as usize);
+        let Some(mut at) = LspRange::from_json(range) else { return };
+
+        if is_enter && at.start.line >= typed {
+            at.start.line += 1;
+            at.end.line += 1;
+        } else if at.start.line == typed {
+            return;
+        }
+
+        *range = at.to_json();
+        self.slips.insert(uri.into(), Json::Object(slip));
     }
 
     fn reanalyze_dirty(&mut self, dirty: Vec<PathBuf>) {
@@ -736,11 +812,22 @@ impl<W: Write> Server<W> {
         let mut to_publish: Vec<(String, Vec<Json>)> = diags_by_uri.into_iter().collect();
         to_publish.sort_by(|a, b| a.0.cmp(&b.0));
         let mut held = Vec::new();
+        let may_have_slip = analysis.may_have_one_slip();
 
         for (uri, diags) in to_publish {
-            let now = self.without_new_in_other_lines(&uri, &diags);
+            if !may_have_slip || self.typed_in.is_none() {
+                self.slips.remove(&uri);
+            }
 
-            if now.len() < diags.len() {
+            let mut now = self.without_new_in_other_lines(&uri, &diags);
+            let place = |d: &Json| d.get("range").and_then(|range| range.get("start")).cloned();
+
+            if let Some(slip) = self.slips.get(&uri).filter(|_| may_have_slip) {
+                now.retain(|d| place(d) != place(slip));
+                now.push(slip.clone());
+            }
+
+            if now != diags {
                 held.push((uri.clone(), diags));
             }
 
@@ -749,10 +836,13 @@ impl<W: Write> Server<W> {
             }
         }
 
-        if !held.is_empty() {
-            let mut files = self.held_back.take().map(|held| held.files).unwrap_or_default();
-            files.append(&mut held);
-            self.held_back = Some(HeldBack { until: Instant::now() + PAUSE, files });
+        if !held.is_empty() || may_have_slip {
+            let known = self.after_pause.take();
+            let (mut held_back, mut programs) =
+                known.map(|after| (after.held_back, after.programs)).unwrap_or_default();
+            held_back.append(&mut held);
+            programs.extend(may_have_slip.then(|| prog_key.clone()));
+            self.after_pause = Some(AfterPause { until: Instant::now() + PAUSE, held_back, programs });
         }
 
         for (src_path, _, _) in analysis.sources.files() {
@@ -761,10 +851,10 @@ impl<W: Write> Server<W> {
             }
         }
 
-        let is_broken = |a: &Analysis| a.errors.iter().any(|e| e.code == "syntax");
-        let last = self.programs.remove(&prog_key).filter(|_| is_broken(&analysis));
-        let before = last.and_then(|p| if is_broken(&p.analysis) { p.before } else { Some(p.analysis) });
-        self.programs.insert(prog_key, CachedProgram { analysis, before, uris: new_uris });
+        let is_broken = has_broken_syntax(&analysis);
+        let last = self.programs.remove(&prog_key).filter(|_| is_broken);
+        let before = last.and_then(|p| if p.is_broken { p.before } else { Some(p.analysis) });
+        self.programs.insert(prog_key, CachedProgram { analysis, before, is_broken, uris: new_uris });
     }
 
     fn is_open_uri(&self, uri: &str) -> bool {
@@ -844,7 +934,9 @@ impl<W: Write> Server<W> {
             }
         }
 
-        self.programs.insert(prog_key.clone(), CachedProgram { analysis, before: None, uris: HashSet::new() });
+        let is_broken = has_broken_syntax(&analysis);
+        let program = CachedProgram { analysis, before: None, is_broken, uris: HashSet::new() };
+        self.programs.insert(prog_key.clone(), program);
         Some(prog_key)
     }
 
