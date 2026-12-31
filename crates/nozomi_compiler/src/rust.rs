@@ -657,12 +657,14 @@ impl<'a> Printer<'a> {
             self.out.push_str(FROM_RUST);
         }
 
-        if self.out.contains("nz::run_beside_tokio(") && !drives_tokio {
+        // A crate can wait for Tokio's clock in a program that has no `let async main`.
+        let has_times = ["within", "time_sleep"].iter().any(|n| self.out.contains(&format!("nz::sent::{n}")));
+
+        if (has_times || self.out.contains("nz::run_beside_tokio(")) && !drives_tokio {
             self.out.push_str(TOKIO);
         }
 
         if self.out.contains("nz::sent::") {
-            let has_times = ["within", "time_sleep"].iter().any(|n| self.out.contains(&format!("nz::sent::{n}")));
             put!(self, "pub mod sent {{\n{SENT}{}}}\n", if has_times { SENT_TIMES } else { "" });
         }
 

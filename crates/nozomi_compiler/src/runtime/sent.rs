@@ -4,7 +4,7 @@
 // is one task of that crate. Whatever wakes that, everything that waits in it looks again.
 
 use super::*;
-use std::sync::atomic::AtomicBool;
+use std::sync::{atomic::AtomicBool, Arc};
 
 /// What can stop the operations under it.
 struct Limits {

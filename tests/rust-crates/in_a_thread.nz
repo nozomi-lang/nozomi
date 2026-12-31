@@ -1,0 +1,16 @@
+// Only a crate waits in this program, on a thread of its own, and for nothing of a crate.
+
+use Rust.desk.{Line, on_line}
+
+let async one () : u32 = 1
+
+let async two () : u32 = 2
+
+let async follow (line: Line) =
+  let first = await race one two
+  drop line
+  print "first: #{first}"
+
+let main () =
+  let is_done = on_line [5, 6] follow |> .join |> .is_ok
+  print is_done

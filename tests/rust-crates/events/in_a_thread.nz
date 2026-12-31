@@ -1,0 +1,18 @@
+// A crate waits with the clock of Tokio here, in a program without a `let async main`.
+
+use Rust.desk.{Line, on_line}
+
+let async one () : u32 = 1
+
+let async two () : u32 = 2
+
+let async follow (mut line: Line) =
+  let first = await race one two
+  let next = await line.next
+  let slept = await Time.sleep (millis 1)
+  let late = await within (millis 5) (Time.sleep (secs 60))
+  print "#{first} #{next:?} #{slept:?} #{late:?}"
+
+let main () =
+  let is_done = on_line [5, 6] follow |> .join |> .is_ok
+  print is_done
