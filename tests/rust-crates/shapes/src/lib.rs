@@ -91,6 +91,7 @@ pub mod widths;
 pub mod wires;
 pub mod worlds;
 pub mod wrapped_error;
+pub mod writers;
 pub use hidden::{Hidden, twice as double};
 
 pub mod text {

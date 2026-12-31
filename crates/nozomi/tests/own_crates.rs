@@ -605,6 +605,31 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
     assert!(!worked && text.contains(help), "{text}");
 }
 
+/// Rust has two traits with this name.
+#[test]
+fn a_missing_write_says_what_is_written() {
+    let team = team("written");
+    let tool = team.join("tool");
+    let crate_with_both =
+        "pub fn text(_: &mut impl std::fmt::Write) {}\npub fn bytes(_: &mut impl std::io::Write) {}\n";
+    write(&team, "crates/numbers/src/lib.rs", crate_with_both);
+    let said = |started: &str, call: &str| {
+        let main = format!("use Rust.numbers\n\nlet main () =\n  let mut out{started}\n  numbers.{call} &mut out\n");
+        write(&tool, "src/main.nz", &main);
+        nozomi(&tool, &["check"])
+    };
+    let (text, bytes) = (" = \"\"", ": Vector<u8> = []");
+
+    assert_eq!(said(text, "text"), ok(""));
+    assert_eq!(said(bytes, "bytes"), ok(""));
+
+    let (worked, error) = said(bytes, "text");
+    assert!(!worked && error.contains("= help: this writes text: it can write into a `String`"), "{error}");
+
+    let (worked, error) = said(text, "bytes");
+    assert!(!worked && error.contains("= help: this writes bytes: it can write into a `Vector<u8>`"), "{error}");
+}
+
 /// Without `package.toml`, Cargo couldn't say anything about the crates.
 #[test]
 fn a_program_is_linked_again_without_cargo() {

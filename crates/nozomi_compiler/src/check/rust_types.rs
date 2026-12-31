@@ -56,6 +56,11 @@ impl<'a> Checker<'a> {
     pub(super) fn may_have(&self, t: &Ty, tr: &str, asked: &mut Vec<(Ty, String)>) -> bool {
         let t = self.resolve(t);
 
+        // Rust writes text into a text, and bytes into a list of bytes.
+        if is_for_text(tr) && self.is_our_own(&t) {
+            return matches!(&t, Ty::Con(n, _) if n == "String");
+        }
+
         let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else {
             return !is_of_std(tr) || self.may_have_of_std(&t, crate::link::short_name(tr));
         };
@@ -472,6 +477,10 @@ impl<'a> Checker<'a> {
             )),
             Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
             None if !takes.is_empty() => Some(format!("it takes {}", few(&takes))),
+            None if is_for_text(tr) => Some("this writes text: it can write into a `String`".into()),
+            None if is_of_std(tr) && short == "Write" => {
+                Some("this writes bytes: it can write into a `Vector<u8>`".into())
+            }
             None => None,
         };
     }
@@ -1192,6 +1201,11 @@ pub(super) fn as_in_rust([rust, here]: &[String; 2]) -> String {
 /// Is this a trait of Rust's own library that a function asks for?
 pub(super) fn is_of_std(asked: &str) -> bool {
     asked.strip_prefix(ASKED).is_some_and(|tr| tr.starts_with("Rust.std."))
+}
+
+/// Is it Rust's `fmt::Write`, and not `io::Write`?
+pub(super) fn is_for_text(asked: &str) -> bool {
+    asked.strip_prefix(ASKED) == Some("Rust.std.fmt.Write")
 }
 
 /// Is this a number, a `bool` or a `char`?

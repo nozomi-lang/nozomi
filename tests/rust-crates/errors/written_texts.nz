@@ -1,0 +1,9 @@
+use Rust.shapes.writers.{greet, greet_in_bytes, Joined}
+
+/// Text is written to a text, and bytes to a list of bytes.
+let main () =
+  let mut bytes: Vector<u8> = []
+  _ = greet &mut bytes "you"
+  _ = Joined.new 3u32
+  let mut text = ""
+  _ = greet_in_bytes &mut text "you"

@@ -1212,11 +1212,10 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `Hash`, `Iterator`, `IntoIterator`, `Extend` and `Fn`. This
   also goes for what a method wants of its type, such as the `Ord` keys of a `BTreeMap`,
   and of the items in a list, such as `Ord` in `par_sort`. It knows what the types of a
-  crate can be made from, as with `Into<Text>`, what has bytes, that only numbers add up,
-  and that a key is looked up by its own type.
+  crate can be made from, as with `Into<Text>`, what has bytes, what text can be written into,
+  that only numbers add up, and that a key is looked up by its own type.
   The rest is found by `run` and `build`:
-  - other traits of Rust's library, such as `Write`, and most with a type in their brackets,
-    such as `Borrow<T>`;
+  - other traits of Rust's library, and most with a type in their brackets, such as `Borrow<T>`;
   - a trait of one crate for a type of another, or for one with a Rust derive. If the crate has
     just a macro for that derive, and no trait, this goes for `Default` too;
   - text inside another type, where only one of `&str` and `String` will do.

@@ -1,6 +1,6 @@
 //! Questions that wait until more types are known.
 
-use super::rust_types::is_of_std;
+use super::rust_types::{is_for_text, is_of_std};
 use super::*;
 use crate::rust_crates::trait_of_dyn;
 
@@ -272,7 +272,8 @@ impl<'a> Checker<'a> {
     fn settle_bytes(&mut self) {
         let lists = self.deferred.iter().filter_map(|d| match d {
             Deferred::Impl { ty, tr, span, .. } => {
-                let is_for_bytes = is_of_std(tr) && matches!(crate::link::short_name(tr), "Read" | "Write");
+                let is_for_bytes =
+                    is_of_std(tr) && !is_for_text(tr) && matches!(crate::link::short_name(tr), "Read" | "Write");
                 is_for_bytes.then(|| (ty.clone(), span.clone()))
             }
             _ => None,

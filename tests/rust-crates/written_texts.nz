@@ -1,0 +1,25 @@
+use Rust.shapes.writers.{greet, greet_all, Emitter, Joined}
+
+/// Rust's `fmt::Write` adds to a text of Nozomi.
+let main () : Result<(), Error> =
+  let mut out = "tree:\n"
+  let mut emitter = Emitter.new &mut out
+  try emitter.line "ä"
+  try emitter.line "b"
+  print out
+
+  let mut names = "names: "
+  try greet_all &mut names ["ann", "bo"]
+  try greet &mut names "you"
+  print names
+
+  let mut joined = Joined.new &mut names
+  try joined.add 1
+  try joined.add 2
+  print names.len
+
+  let mut own = Joined.new "own: "
+  try own.add 3
+  try own.add 4
+  print own.done
+  Ok ()

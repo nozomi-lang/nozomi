@@ -1,0 +1,3 @@
+6: error[missing-impl]: `Vector<u8>` doesn't implement `Write`, which this Rust function needs
+7: error[missing-impl]: `u32` doesn't implement `Write`, which this Rust function needs
+9: error[missing-impl]: `String` doesn't implement `Write`, which this Rust function needs
