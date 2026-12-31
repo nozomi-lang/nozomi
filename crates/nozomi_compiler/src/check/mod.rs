@@ -599,6 +599,9 @@ pub struct Checker<'a> {
     map_keys: Vec<(Span, Ty)>,
     /// The `let`s of a name without a type, which is where a number gets one.
     untyped: Vec<(Span, Ty)>,
+    /// What a function with type parameters leaves open for its calls: a parameter without a
+    /// type, the name of the function, and its type parameters that this call doesn't have.
+    left_open: Vec<(Span, String, Ty, Vec<u32>)>,
     /// The call in an `assert` that ends with a message, if one does, and what
     /// to take away to leave the message out.
     message_of_assert: Option<(Span, Span)>,
@@ -1039,6 +1042,7 @@ impl<'a> Checker<'a> {
             int_lits: Vec::new(),
             map_keys: Vec::new(),
             untyped: Vec::new(),
+            left_open: Vec::new(),
             message_of_assert: None,
             ignored: Vec::new(),
             ignorable: HashSet::new(),

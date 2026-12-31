@@ -214,6 +214,7 @@ impl<'a> Checker<'a> {
         }
 
         if self.checked.contains(&n) {
+            self.note_left_open(n, &s);
             return self.instantiate(&s, span);
         }
 
@@ -235,6 +236,47 @@ impl<'a> Checker<'a> {
         let mut params = Vec::new();
         self.free_params(&s.ty, &mut params);
         self.instantiate(&Scheme { params, ..s }, span)
+    }
+
+    /// `let put<T: Clone> (x: &T) all = all.push x.clone`: a call says what `all` is, and so its
+    /// type is the same for every call. It can't have the `T`, which is another one each time.
+    fn note_left_open(&mut self, n: NodeId, s: &Scheme) {
+        let Ty::Fn(params, _) = &s.ty else { return };
+        let def = self.node_def(n);
+        let here: Vec<&Ty> = self.generics.iter().flat_map(|g| g.values()).collect();
+        let own: Vec<u32> = s.params.iter().copied().filter(|p| !here.contains(&&Ty::Param(*p))).collect();
+
+        if own.is_empty() {
+            return;
+        }
+
+        for (p, t) in def.params.iter().zip(&params[def.receiver.is_some() as usize..]) {
+            let mut open = Vec::new();
+            self.free_vars(&t.ty, &mut open);
+
+            if p.ty.is_none() && open.iter().any(|v| !s.vars.contains(v)) {
+                self.left_open.push((p.pat.span.clone(), def.name.clone(), t.ty.clone(), own.clone()));
+            }
+        }
+    }
+
+    pub(super) fn check_left_open(&mut self) {
+        let mut seen = HashSet::new();
+
+        for (span, function, ty, own) in std::mem::take(&mut self.left_open) {
+            let mut inside = Vec::new();
+            self.free_params(&ty, &mut inside);
+            let Some(p) = inside.iter().find(|p| own.contains(p)) else { continue };
+
+            if !seen.insert(span.start) {
+                continue;
+            }
+
+            let (param, ty) = (self.params[*p as usize].name.clone(), self.show(&ty));
+            let e = self.error("annotation-needed", &span, "the type of this parameter isn't known");
+            e.label = Some(format!("a `{ty}`, and only `{function}` knows the `{param}`"));
+            e.help = Some(format!("write its type: `{ty}`, with a `&` or a `&mut` if a call lends it"));
+        }
     }
 }
 

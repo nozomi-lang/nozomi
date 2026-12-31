@@ -1,0 +1,11 @@
+/// The `T` of `copies` isn't that of `copy`.
+let copy<T: Clone> (x: &T) all =
+  all.push x.clone
+
+let copies<T: Clone> (x: &T) : Vector<T> =
+  let mut all = []
+  copy x &mut all
+  all
+
+let main () =
+  print "#{copies "a":?}"

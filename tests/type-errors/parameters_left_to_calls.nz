@@ -1,0 +1,27 @@
+/// A parameter without a type can't get the type parameter of its function from a call.
+struct Bag<T>
+  items: Vector<T>
+
+impl<T: Clone> Bag<T>
+  let give &self all =
+    for x in self.items
+      all.push x.clone
+
+  // The same `T`, which is right.
+  let add &self more = more.extend self.items.clone
+
+  let twice &self : Vector<T> =
+    let mut all = self.items.clone
+    self.add &mut all
+    all
+
+let put<T: Clone> (x: &T) all =
+  all.push x.clone
+
+let main () =
+  let bag = Bag { items: ["a", "b"] }
+  let mut all = []
+  bag.give &mut all
+  let mut others = []
+  put "c" &mut others
+  print "#{all:?} #{others:?} #{bag.twice:?}"

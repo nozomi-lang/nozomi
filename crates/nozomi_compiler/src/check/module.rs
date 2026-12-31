@@ -557,6 +557,7 @@ impl<'a> Checker<'a> {
         }
 
         self.solve(true);
+        self.check_left_open();
         self.check_map_keys();
         self.finish();
     }

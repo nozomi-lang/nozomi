@@ -315,6 +315,10 @@ impl<'a> Checker<'a> {
                 err.fix = Fix::inside(span, wrapper);
             } else if as_error.is_some() {
                 err.help = as_error;
+            } else if es == fs {
+                let help = "each function has type parameters of its own, also with the same name: write the types \
+                            of the parameters that lead here";
+                err.help = Some(help.into());
             } else if let Some((help, can_try, _)) = held {
                 err.help = Some(help);
                 err.fix = Fix::inside(span, "try").filter(|_| can_try);
