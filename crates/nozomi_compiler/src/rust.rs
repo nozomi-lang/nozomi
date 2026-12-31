@@ -3465,9 +3465,9 @@ impl{args} Default for {name}{args} {{
                 },
                 Part::Hole(x, Some(spec)) => match self.types.get(x.ty.strip()) {
                     // As in `Point { x: 1, y: 2 }`.
-                    Some(TypeDef { ty: Ty::Named(name, _), kind: TypeKind::Struct(fields), collection: None, .. })
-                        if spec == "?" =>
-                    {
+                    Some(TypeDef {
+                        ty: Ty::Named(name, _), kind: TypeKind::Struct(fields), collection: None, ..
+                    }) if spec == "?" => {
                         let fields = fields.iter().map(|f| f.name.len() + 4 + usual_length(&f.ty));
                         crate::link::short_name(name).len() + 3 + fields.sum::<usize>()
                     }
@@ -3510,7 +3510,11 @@ impl{args} Default for {name}{args} {{
                     if s.width == 0 {
                         put!(self, " {{ v => {body} }} ");
                     } else {
-                        put!(self, " {{ v => {{ let start = text.len(); {body}; nz::pad(text, start, {align:?}, {}) }} }} ", s.width);
+                        put!(
+                            self,
+                            " {{ v => {{ let start = text.len(); {body}; nz::pad(text, start, {align:?}, {}) }} }} ",
+                            s.width
+                        );
                     }
                 }
             }
