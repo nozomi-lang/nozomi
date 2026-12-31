@@ -13,9 +13,9 @@ use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::UNIX_EPOCH;
 
@@ -62,6 +62,8 @@ pub struct Package {
     made: HashMap<String, Result<String, String>>,
     /// The crates that `rustdoc` read before anything asked for them.
     guessed: HashSet<String>,
+    /// Started before anything asked for it.
+    core: RefCell<Option<StdDocs>>,
 }
 
 /// What a manifest has in its `[package]`.
@@ -144,6 +146,7 @@ impl Package {
             wanted: RefCell::default(),
             made: HashMap::new(),
             guessed: HashSet::new(),
+            core: RefCell::default(),
         }
     }
 
@@ -226,6 +229,8 @@ impl Package {
             }
 
             write("metadata.json", &said)?;
+            // Almost every crate needs it, and Cargo has parts where it uses only one processor.
+            package.core = RefCell::new(StdDocs::start_if_missing(&rust, "core"));
             write(files[1], &package.cargo(&how)?)?;
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
@@ -491,6 +496,11 @@ impl Package {
 
         self.wanted.borrow_mut().push(name.to_string());
         Err(format!("`{name}` isn't read yet"))
+    }
+
+    /// What is in `core`, `alloc` or `std`.
+    pub fn std_docs(&self, name: &str) -> Result<String, String> {
+        std_docs(name, if name == "core" { self.core.take() } else { None })
     }
 
     /// Reads the crates that `docs` was asked for and didn't know, many with one Cargo. Were
@@ -869,20 +879,18 @@ impl How {
 
 /// What is in `core`, `alloc` or `std`, as JSON. The toolchain has their source,
 /// and reading it takes `rustdoc` a few seconds, so all programs share the
-/// answer.
-pub fn std_docs(name: &str) -> Result<String, String> {
+/// answer. `started` may be at work on it already.
+pub fn std_docs(name: &str, started: Option<StdDocs>) -> Result<String, String> {
     let rust = rust()?;
-    let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
-    let dir = cache().join(version);
-    let kept = dir.join(format!("{name}-{}.docs", super::kept::VERSION));
+    let kept = kept_std_docs(&rust, name);
 
     if let Some(text) = super::kept::read(&kept, &rust.version) {
-        crate::disk::use_now(&dir);
+        crate::disk::use_now(kept.parent().unwrap());
         return Ok(text);
     }
 
-    // Serialize in-process builds so parallel callers don't race on `work` or
-    // run `rustdoc` on the same library at once.
+    // Serialize in-process builds so parallel callers don't run `rustdoc` on
+    // the same library at once.
     static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -890,56 +898,110 @@ pub fn std_docs(name: &str) -> Result<String, String> {
         return Ok(text);
     }
 
-    let sysroot = PathBuf::from(rust.sysroot()?);
-    let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
+    match started {
+        Some(docs) => docs.read(),
+        None => StdDocs::start(&rust, name)?.read(),
+    }
+}
 
-    if !source.is_file() {
-        return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
+fn kept_std_docs(rust: &Rust, name: &str) -> PathBuf {
+    let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
+    cache().join(version).join(format!("{name}-{}.docs", super::kept::VERSION))
+}
+
+/// A `rustdoc` at work on `core`, `alloc` or `std`. Without anyone who reads it, it stops.
+pub struct StdDocs {
+    name: String,
+    rustdoc: Child,
+    work: PathBuf,
+}
+
+impl StdDocs {
+    /// Starts it, unless its docs are there.
+    fn start_if_missing(rust: &Rust, name: &str) -> Option<StdDocs> {
+        if kept_std_docs(rust, name).exists() {
+            return None;
+        }
+
+        StdDocs::start(rust, name).ok()
     }
 
-    let host = output(rust.rustc().args(["--print", "host-tuple"]).output())?;
-    let libraries = sysroot.join("lib/rustlib").join(host.trim()).join("lib");
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let work =
-        dir.join(format!("{name}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    std::fs::create_dir_all(&work).map_err(|e| format!("cannot make `{}`: {e}", work.display()))?;
-    let mut rustdoc = rust.rustdoc();
-    rustdoc
-        .args(["--crate-name", name, "--edition", "2024", "--cap-lints", "allow", "-Zunstable-options"])
-        .args(["--output-format", "json", "-Zforce-unstable-if-unmarked", "--cfg", "backtrace_in_libstd"])
-        .args(["--cfg", "feature=\"panic-unwind\"", "--cfg", "feature=\"backtrace\"", "-o"])
-        .arg(&work)
-        .arg("-L")
-        .arg(&libraries)
-        .env("RUSTC_BOOTSTRAP", "1")
-        .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
-    if name == "std" {
-        // The crates it is made of.
-        for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
-            let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
-                continue;
-            };
+    fn start(rust: &Rust, name: &str) -> Result<StdDocs, String> {
+        let sysroot = PathBuf::from(rust.sysroot()?);
+        let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
 
-            if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
-                rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
+        if !source.is_file() {
+            return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
+        }
+
+        let host = output(rust.rustc().args(["--print", "host-tuple"]).output())?;
+        let libraries = sysroot.join("lib/rustlib").join(host.trim()).join("lib");
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let kept = kept_std_docs(rust, name);
+        let folder = kept.parent().unwrap();
+        std::fs::create_dir_all(folder).map_err(|e| format!("cannot make `{}`: {e}", folder.display()))?;
+        // `rustdoc` makes this one.
+        let work = folder.join(format!("{name}-{}-{number}", std::process::id()));
+        let mut rustdoc = rust.rustdoc();
+        rustdoc
+            .args(["--crate-name", name, "--edition", "2024", "--cap-lints", "allow", "-Zunstable-options"])
+            .args(["--output-format", "json", "-Zforce-unstable-if-unmarked", "--cfg", "backtrace_in_libstd"])
+            .args(["--cfg", "feature=\"panic-unwind\"", "--cfg", "feature=\"backtrace\"", "-o"])
+            .arg(&work)
+            .arg("-L")
+            .arg(&libraries)
+            .env("RUSTC_BOOTSTRAP", "1")
+            .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
+        if name == "std" {
+            // The crates it is made of.
+            for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
+                let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
+                    continue;
+                };
+
+                if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
+                    rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
+                }
             }
         }
+
+        rustdoc.arg(&source).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+
+        let rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
+        Ok(StdDocs { name: name.to_string(), rustdoc, work })
     }
 
-    output(rustdoc.arg(&source).output())?;
-    let file = work.join(format!("{name}.json"));
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
-    add_ends(&mut docs, &|| rust.rustc(), &work);
-    let text = docs.write();
-    // Another program may be doing the same: the last one wins.
-    let done = super::kept::write(&kept, &text, &rust.version);
-    done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
-    remove_older(&dir, name);
-    let _ = std::fs::remove_dir_all(&work);
-    crate::disk::Store::shared().tidy();
-    Ok(text)
+    /// Waits for it, and keeps what it says for the next program.
+    fn read(mut self) -> Result<String, String> {
+        let mut stderr = Vec::new();
+        // It ends when `rustdoc` does.
+        let _ = self.rustdoc.stderr.take().map(|mut e| e.read_to_end(&mut stderr));
+        output(self.rustdoc.wait().map(|status| Output { status, stdout: vec![], stderr }))?;
+
+        let rust = rust()?;
+        let kept = kept_std_docs(&rust, &self.name);
+        let file = self.work.join(format!("{}.json", self.name));
+        let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let mut docs = Rustdoc::read(&self.name, &text).ok_or_else(super::docs::unknown_format)?;
+        add_ends(&mut docs, &|| rust.rustc(), &self.work);
+        let text = docs.write();
+        // Another program may be doing the same: the last one wins.
+        let done = super::kept::write(&kept, &text, &rust.version);
+        done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
+        remove_older(kept.parent().unwrap(), &self.name);
+        crate::disk::Store::shared().tidy();
+        Ok(text)
+    }
+}
+
+impl Drop for StdDocs {
+    fn drop(&mut self) {
+        let _ = self.rustdoc.kill();
+        let _ = self.rustdoc.wait();
+        let _ = std::fs::remove_dir_all(&self.work);
+    }
 }
 
 /// Removes what older versions of Nozomi kept: `core-7.json`.

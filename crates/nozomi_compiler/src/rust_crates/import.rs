@@ -850,7 +850,8 @@ impl Importer {
 
     fn read_docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
         let text = match &self.package {
-            _ if STD.contains(&name) => std_docs(name)?,
+            Some(package) if STD.contains(&name) => package.std_docs(name)?,
+            None if STD.contains(&name) => std_docs(name, None)?,
             Some(package) => package.docs(name)?,
             None => return Err(format!("there is no crate `{name}`")),
         };
