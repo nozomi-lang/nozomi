@@ -13,6 +13,8 @@ pub struct Changed {
     /// From where it gets its value to where the function ends.
     pub of: Span,
     pub held: Held,
+    /// Is its new value a borrow, as the one that it has? A `mut` is enough then too.
+    pub gets_borrow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -76,7 +78,7 @@ fn reads(text: &str, of: Span, param: &str) -> Option<(String, Fix)> {
     }
 
     let tokens = lex(text.get(line..of.end)?).tokens;
-    let mut name = Name { text, start: line, tokens, at: 0, held: Held::Itself };
+    let mut name = Name { text, start: line, tokens, at: 0, held: Held::Itself, gets_borrow: false };
     let first = (0..name.tokens.len()).find(|&i| name.word(i) == "let")?;
     let function = name.word((first..).find(|&i| !matches!(name.word(i), "let" | "async" | "unsafe"))?);
     let end = (first..name.tokens.len()).find(|&i| name.word(i) == "=")?;
@@ -120,14 +122,15 @@ struct Name<'a> {
     /// The token of the name itself.
     at: usize,
     held: Held,
+    gets_borrow: bool,
 }
 
 impl<'a> Name<'a> {
-    fn find(text: &'a str, Changed { of, held }: Changed) -> Option<Name<'a>> {
+    fn find(text: &'a str, Changed { of, held, gets_borrow }: Changed) -> Option<Name<'a>> {
         let start = super::declaration_before(text.get(..of.start)?);
         let tokens = lex(text.get(start..of.end)?).tokens;
         let first = tokens.iter().position(|t| start + t.range.start >= of.start)?;
-        let mut name = Name { text, start, tokens, at: first, held };
+        let mut name = Name { text, start, tokens, at: first, held, gets_borrow };
         // A method has its `self` somewhere behind its start.
         name.at = if name.word(first) == "let" || name.word(first) == "async" || name.word(first) == "unsafe" {
             (first..name.tokens.len()).find(|&i| name.word(i) == "self")?
@@ -169,17 +172,18 @@ impl<'a> Name<'a> {
 
         let ty = self.at + 2;
 
-        if self.word(ty) == "&" && self.word(ty + 1) != "mut" {
+        if self.word(ty) == "&" && self.word(ty + 1) != "mut" && (is_lost || !self.gets_borrow) {
             let help = format!("write `&mut` in the type of `{name}` to change what the caller has");
             return Some((help, Some(insert(self.starts(ty + 1), "mut "))));
         }
 
-        if matches!(self.word(ty), "&" | "") {
+        if self.word(ty).is_empty() || self.word(ty) == "&" && self.word(ty + 1) == "mut" {
             return None;
         }
 
         if !is_lost {
-            let fix = Fix::insert(Applies::Machine, self.starts(self.at), "mut ");
+            let applies = if self.word(ty) == "&" { Applies::Maybe } else { Applies::Machine };
+            let fix = Fix::insert(applies, self.starts(self.at), "mut ");
             return Some((format!("write `mut {name}`"), fix));
         }
 

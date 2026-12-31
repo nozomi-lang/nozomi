@@ -407,7 +407,7 @@ impl<'a> Lowerer<'a> {
         let is_self = source_name(name) == Some("self");
         let start = if is_self { Some(self.cx.start) } else { self.bound.get(name).copied() };
         let end = self.cx.body?.span.end;
-        start.filter(|&at| at < end).map(|at| Changed { of: at..end, held })
+        start.filter(|&at| at < end).map(|at| Changed { of: at..end, held, gets_borrow: false })
     }
 
     /// The `&` that is written for this borrow, if a `&mut` could be there.

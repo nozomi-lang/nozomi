@@ -327,7 +327,10 @@ impl<'a> Lowerer<'a> {
             return self.not_a_place(&place.span);
         }
 
+        let before = self.errors.len();
         self.need_mut(&place);
+
+        let is_refused = self.errors.len() > before;
 
         if op.is_none() {
             self.fill_whole(&place, value);
@@ -354,6 +357,12 @@ impl<'a> Lowerer<'a> {
         self.assigned = if let Kind::Local(name) = &place.kind { Some(name.clone()) } else { None };
         let mut x = self.tail(value, &by);
         self.assigned = None;
+
+        if is_refused && op.is_none() && matches!(place.kind, Kind::Local(_)) {
+            let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of));
+            let changed = self.errors[before].changes.iter_mut();
+            changed.for_each(|c| c.gets_borrow = x.ty == place.ty && !is_new);
+        }
 
         if op.is_none() {
             self.indices_first(&mut place, &mut x, out);

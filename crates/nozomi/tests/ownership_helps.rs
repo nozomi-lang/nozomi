@@ -77,6 +77,11 @@ fn a_change_reaches_what_it_is_meant_for() {
         "let grow (n: u32) = => let grow (n: &mut u32) =\n  n = n + 1\n\nlet main () =\n  let mut n = 1u32\n  grow n => grow &mut n\n  print n",
         "let fill (xs: &Vector<u32>) = xs.push 1 => let fill (xs: &mut Vector<u32>) = xs.push 1\n\nlet main () =\n  let mut xs = []\n  fill &xs => fill &mut xs\n  print xs.len",
         "let name (t: String?) = => let name (t: &mut (String?)) =\n  t = Some \"a\"\n\nlet main () =\n  let mut t = None\n  name &mut t\n  print \"#{t:?}\"",
+        // A name for a borrow gets another one.
+        "let longest (best: &String) (all: &Vector<String>) : &String = => let longest (mut best: &String) (all: &Vector<String>) : &String =\n  \
+         for text in all\n    if text.len > best.len then best = text\n  best\n\nlet main () = print (longest \"\" [\"a\"])",
+        "let either (one: &u32?) (other: &u32) : u32 = => let either (mut one: &u32?) (other: &u32) : u32 =\n  \
+         one = Some other\n  *one.unwrap\n\nlet main () = print (either None &1)",
         // The new value is used, so the function wants its own.
         "let next (n: u32) : u32 = => let next (mut n: u32) : u32 =\n  n += 1\n  n\n\nlet main () = print (next 1)",
         "let down (n: u32) = => let down (mut n: u32) =\n  while n > 0\n    n -= 1\n\nlet main () = down 3",
