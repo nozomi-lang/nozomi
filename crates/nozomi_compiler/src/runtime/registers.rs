@@ -23,6 +23,12 @@ mod registers {
     #[inline(always)] pub fn any(a: Register) -> bool { unsafe { vmaxvq_u8(a) != 0 } }
     /// Is one of the answers true? The sum of two halves with answers is only 0 if both are.
     #[inline(always)] pub fn any_true(a: Register) -> bool { unsafe { vpaddd_u64(transmute(a)) != 0 } }
+    /// The same for eight answers. Those for numbers of 64 bits come from four registers, and LLVM
+    /// looks them up in a table of all four, unless it sees that two halves are enough.
+    #[inline(always)] pub fn any_of_eight(a: Register) -> bool { unsafe {
+        let a: uint16x8_t = transmute(a);
+        vget_lane_u64::<0>(transmute(vorr_u16(vget_low_u16(a), vget_high_u16(a)))) != 0
+    } }
     /// Two registers of answers, which have `size` bytes, as one with answers that are half as wide.
     /// LLVM sees that this and `widen` undo each other, which it doesn't for bytes that change places.
     #[inline(always)] pub fn narrow(size: usize, a: Register, b: Register) -> Register { unsafe { match size {
@@ -159,6 +165,7 @@ mod registers {
     #[inline(always)] pub fn any(a: Register) -> bool { unsafe { _mm_movemask_epi8(_mm_cmpeq_epi8(a, ZERO)) != 0xffff } }
     /// Is one of the answers true?
     #[inline(always)] pub fn any_true(a: Register) -> bool { unsafe { _mm_movemask_epi8(a) != 0 } }
+    #[inline(always)] pub fn any_of_eight(a: Register) -> bool { any_true(a) }
     #[inline(always)] pub fn narrow(_: usize, a: Register, b: Register) -> Register { unsafe { _mm_packs_epi16(a, b) } }
     #[inline(always)] pub fn narrow_one(size: usize, a: Register) -> Register { narrow(size, a, ZERO) }
     #[inline(always)] pub fn widen(_: usize, a: Register, upper: bool) -> Register { unsafe { if upper { _mm_unpackhi_epi8(a, a) } else { _mm_unpacklo_epi8(a, a) } } }
@@ -300,6 +307,7 @@ mod registers {
     #[inline(always)] pub fn choose(_: usize, which: Register, a: Register, b: Register) -> Register { which & a | !which & b }
     #[inline(always)] pub fn any(a: Register) -> bool { a != 0 }
     #[inline(always)] pub fn any_true(a: Register) -> bool { a != 0 }
+    #[inline(always)] pub fn any_of_eight(a: Register) -> bool { any_true(a) }
     #[inline(always)] pub fn narrow(_: usize, a: Register, b: Register) -> Register {
         let (a, b) = (a.to_ne_bytes(), b.to_ne_bytes());
         Register::from_ne_bytes(std::array::from_fn(|i| if i < 8 { a[2 * i] } else { b[2 * i - 16] }))

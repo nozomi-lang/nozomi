@@ -561,7 +561,10 @@ impl<const N: usize> Not for Flags<N> where Of: Count<N> {
     #[inline(always)] fn not(self) -> Self { Flags(lanes_of(|i| registers::xor(register(&self.0, i), registers::ALL))) }
 }
 #[inline(always)]
-pub fn lanes_any<const N: usize>(x: Flags<N>) -> bool where Of: Count<N> { registers::any_true(joined::<Flag<N>, N>(|i| register(&x.0, i))) }
+pub fn lanes_any<const N: usize>(x: Flags<N>) -> bool where Of: Count<N> {
+    let all = joined::<Flag<N>, N>(|i| register(&x.0, i));
+    if N == 8 { registers::any_of_eight(all) } else { registers::any_true(all) }
+}
 #[inline(always)]
 pub fn lanes_every<const N: usize>(x: Flags<N>) -> bool where Of: Count<N> { !lanes_any(!x) }
 #[inline(always)]

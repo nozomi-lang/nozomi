@@ -76,6 +76,19 @@ fn loops_keep_whole_registers() {
     assert_eq!(seen, steps);
 }
 
+/// The eight answers for an `f64x8` are in four registers. LLVM looked them up in a table of all
+/// four to ask for `.any`, and `mandelbrot` took a sixth more cycles.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn any_of_eight_lanes_needs_no_table() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches/mandelbrot.nz");
+    let source = std::fs::read_to_string(path).unwrap();
+    let made = assembly(path, &source, &for_test("asm-any")).map_err(show).unwrap();
+    let all: Vec<&str> = made.code.iter().flat_map(|c| &c.instructions).map(|i| i.text.as_str()).collect();
+    assert!(all.iter().any(|text| text.starts_with("uzp1.4s")));
+    assert!(!all.iter().any(|text| text.starts_with("tbl")));
+}
+
 /// `{ order with … }` of a value that is moved changes only the new fields, where the value is: in
 /// this loop, in a register. The other fields aren't copied, and nothing is freed.
 #[cfg(target_arch = "aarch64")]
