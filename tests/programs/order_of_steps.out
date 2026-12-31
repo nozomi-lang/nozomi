@@ -392,6 +392,11 @@ a2
 loop [1, 2]
 a3
 loop [2, 3]
+-- a chain with a name
+nothing yet
+a1
+small 1?
+Some 1
 -- a chain in another
 a1
 b1

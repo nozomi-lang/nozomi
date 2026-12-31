@@ -647,6 +647,11 @@ impl<'a> Lowerer<'a> {
 
     /// A value of exactly type `want`.
     pub(super) fn own_as(&mut self, e: Expr, want: &Ty) -> Expr {
+        if let (Ty::Lazy(_), Ty::Vector(_) | Ty::Range(_)) = (want, &e.ty) {
+            let chain = self.kept_lazy(e);
+            return self.own_as(chain, want);
+        }
+
         if let Ty::RefMut(to) = want {
             if is_place(&e) {
                 let e = self.borrow_mut_to(e, to);

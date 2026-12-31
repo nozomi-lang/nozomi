@@ -1,0 +1,29 @@
+struct Order
+  name: String
+  total: u32
+
+let all_of (orders: &Vector<Order>) : Lazy<&Order> = orders.lazy
+let above (orders: &Vector<Order>) (limit: u32) : Lazy<&Order> = orders.lazy.filter fun o -> o.total > limit
+let local () : Lazy<&Order> =
+  let orders = [Order { name: "a", total: 1 }]
+  orders.lazy
+let named (orders: &Vector<Order>) (name: String) : Lazy<&Order> = orders.lazy.filter fun o -> o.name == name
+let count_of (chain: Lazy<&Order>) = chain.count
+
+let twice () =
+  let orders = [Order { name: "a", total: 1 }]
+  let chain = all_of orders
+  print (count_of chain)
+  print (count_of chain)
+
+let changes () =
+  let mut orders = [Order { name: "a", total: 1 }]
+  let chain = all_of orders
+  orders.clear
+  print (count_of chain)
+
+let main () =
+  let orders = [Order { name: "a", total: 1 }]
+  twice
+  changes
+  print orders.len

@@ -2339,7 +2339,6 @@ impl<'a> TypeFormatter<'a> {
     pub fn is_known(&self, t: &Ty) -> bool {
         match t {
             Ty::Var(v) => self.var_names.contains_key(v),
-            Ty::Con(n, _) if n == LAZY => false,
             Ty::Con(_, items) | Ty::Tuple(items) => items.iter().all(|t| self.is_known(t)),
             Ty::Fn(params, result) => params.iter().map(|p| &p.ty).chain([&**result]).all(|t| self.is_known(t)),
             Ty::Param(p) => (*p as usize) < self.analysis.params.len(),
@@ -2484,7 +2483,6 @@ impl<'a> TypeFormatter<'a> {
             CORE_VECTOR => "Vector".into(),
             CORE_STRING => "String".into(),
             CORE_MAP => "Map".into(),
-            LAZY => "Lazy".into(),
             _ => written_name(full).to_string(),
         }
     }

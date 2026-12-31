@@ -1,0 +1,22 @@
+let twice (chain: Lazy<u32>) = chain.clone.count + chain.count
+let through (chain: Lazy<u32>) = twice chain
+let steps (numbers: &Vector<u32>) (seen: &mut u32) : Lazy<u32> = numbers.lazy.map move fun n ->
+  seen += 1
+  n
+let given (numbers: &Vector<u32>) (f: u32 -> u32) = numbers.lazy.map f
+
+let main () =
+  let mut seen = 0u32
+  let numbers = [1u32, 2]
+  print (twice (steps numbers &mut seen))
+  print (through ([1u32, 2].lazy))
+  print (through numbers.lazy)
+  let chain = steps numbers &mut seen
+  print chain.clone.count
+  let mut n = 0u32
+  let changing = given numbers fun x ->
+    n += 1
+    x
+  print changing.clone.count
+  let fine = given numbers fun x -> x + 1
+  print "#{fine.clone.count} #{fine.count}"

@@ -1495,17 +1495,40 @@ impl{args} nz::Show for {name}{args} {{
 
         let visible = if self.has_parts && !self.is_apart { "pub(crate) " } else { self.open };
         let is_async = if f.is_async { "async " } else { "" };
-        put!(self, "{visible}{is_async}fn {}{end_of_name}{}(", f.name, angled(generics));
+        let (mut generics, mut params) = (generics.to_vec(), Vec::new());
 
-        for (i, (n, t)) in f.params.iter().enumerate() {
-            put!(self, "mut {n}: {}, ", self.param_type(f, i, t));
+        for (i, (_, t)) in f.params.iter().enumerate() {
+            let t = self.param_type(f, i, t);
+            params.push(if matches!(f.ret, Ty::Lazy(_)) { with_name(t, i, &mut generics) } else { t });
+        }
+
+        put!(self, "{visible}{is_async}fn {}{end_of_name}{}(", f.name, angled(&generics));
+
+        for ((n, _), t) in f.params.iter().zip(&params) {
+            put!(self, "mut {n}: {t}, ");
         }
 
         if self.program.refusing.contains(&f.name) {
             put!(self, "at: &str");
         }
 
-        put!(self, ") -> {} {{\n", self.returned(f));
+        put!(self, ") -> {}{} {{\n", self.returned(f), self.captured(f, &generics));
+    }
+
+    /// What a lazy chain that a function gives has in it. Without this Rust thinks that it borrows
+    /// from each parameter.
+    fn captured(&self, f: &Function, generics: &[String]) -> String {
+        if !matches!(f.ret, Ty::Lazy(_)) {
+            return String::new();
+        }
+
+        let names = generics.iter().map(|g| g.split(':').next().unwrap());
+        let ret = self.returned(f);
+        let is_there =
+            |name: &&str| !name.starts_with('\'') || *name == "'r" || needs::words(&ret).any(|w| w == &name[1..]);
+        let all: Vec<&str> = names.filter(is_there).collect();
+        let copy = if self.program.copied_chains.contains(&(f.name.clone(), None)) { " + Clone" } else { "" };
+        format!("{copy} + use{}", angled(&all))
     }
 
     /// The body of the current function: a call of this one in C, with the same parameters.
@@ -4290,12 +4313,22 @@ fn generics(t: &Ty) -> Vec<String> {
     t.params(&mut out);
     out
 }
+/// The type of parameter `i`, with a name for what is only an `impl` in it.
+fn with_name(t: String, i: usize, generics: &mut Vec<String>) -> String {
+    let Some((before, bounds)) = t.split_once("impl ") else { return t };
+    let is_inside = before.ends_with('(');
+    let bounds = if is_inside { bounds.strip_suffix(')').unwrap_or(bounds) } else { bounds };
+    generics.push(format!("A{i}: {bounds}"));
+    format!("{}A{i}", before.strip_suffix('(').unwrap_or(before))
+}
 /// `<A, B>`, or nothing.
-fn angled(xs: &[String]) -> String {
-    if xs.is_empty() {
+fn angled<T: AsRef<str>>(xs: &[T]) -> String {
+    let all: Vec<&str> = xs.iter().map(|x| x.as_ref()).collect();
+
+    if all.is_empty() {
         String::new()
     } else {
-        format!("<{}>", xs.join(", "))
+        format!("<{}>", all.join(", "))
     }
 }
 /// The Rust trait that has the operators of a Nozomi one, floats included.

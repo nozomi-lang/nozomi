@@ -1,0 +1,26 @@
+/// The steps of a chain that a function gives can change something, or be a function that does.
+
+struct Order deriving Debug
+  name: String
+  total: u32
+
+let counted (orders: &Vector<Order>) (seen: &mut u32) : Lazy<u32> = orders.lazy.map move fun o ->
+  seen += 1
+  o.total
+
+let mapped (orders: &Vector<Order>) (f: &Order -> u32) = orders.lazy.map f
+
+let main () =
+  let orders = [Order { name: "tea", total: 5 }, Order { name: "cake", total: 12 }]
+  let mut n = 0u32
+  print "#{(counted orders (&mut n)).collect:?}"
+  print n
+  let mut m = 0u32
+  let add = fun (o: &Order) ->
+    m += o.total
+    m
+  let all = mapped orders add
+  print "#{all.collect:?}"
+  print m
+  let k = 3u32
+  print "#{(mapped orders (fun o -> o.total * k)).collect:?}"

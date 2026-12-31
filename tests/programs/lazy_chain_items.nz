@@ -1,0 +1,60 @@
+/// What the items of a chain can be that goes into a function or out of it.
+
+use Nozomi.Set
+struct Order deriving Debug
+  name: String
+  total: u32
+
+let lengths (text: &String) = text.words.lazy.map .len
+let words (text: &String) : Lazy<&String> = text.words.lazy
+let long (words: &Vector<String>) (least: usize) : Lazy<&String> = words.lazy.filter move fun w -> w.len > least
+let numbered (orders: &Vector<Order>) : Lazy<(usize, &Order)> = orders.lazy.enumerate
+let pairs (orders: &Vector<Order>) : Lazy<&Vector<Order>> = orders.lazy.windows 2
+let stock_of (stock: &Map<String, u32>) : Lazy<(&String, u32)> = stock.lazy.filter fun (_, n) -> n > 0
+let doubled (seen: &Set<u32>) = seen.lazy.map fun n -> n * 2
+let both (a: Lazy<u32>) (b: Lazy<u32>) = a.chain b
+let sides (a: Lazy<&Order>) (b: Lazy<u32>) : Lazy<(&Order, u32)> = a.zip b
+let names (a: Lazy<&Order>) : Lazy<&String> = a.map fun o -> &o.name
+let rows (all: &Vector<Vector<u32>>) : Lazy<&Vector<u32>> = all.lazy.filter fun row -> row.len > 1
+let largest<T: Ord + Copy> (c: Lazy<T>) = c.max
+let ignored (_c: Lazy<u32>) = 3u32
+let after (c: Lazy<u32>) (orders: &Vector<Order>) : Lazy<&Order> =
+  let n = c.count
+  orders.lazy.skip n
+
+let main () =
+  let orders = [Order { name: "tea", total: 5 }, Order { name: "cake", total: 12 }, Order { name: "jam", total: 1 }]
+  print "#{(lengths "a bcd ef").collect:?}"
+  print "#{(words "a bcd ef").collect:?}"
+  let all = ["tea".clone, "jam and".clone, "a".clone]
+  print "#{(long all 2).collect:?}"
+  for (i, o) in numbered orders
+    print "#{i} #{o.name}"
+  for pair in pairs orders
+    print "#{pair[0].name} #{pair[1].name}"
+  let mut stock: Map<String, u32> = Map.new
+  stock["tea"] = 2
+  stock["milk"] = 0
+  for (name, n) in stock_of stock
+    print "#{name} #{n}"
+  let mut seen = Set.new
+  seen.insert 4u32
+  print "#{(doubled seen).collect:?}"
+  let totals = orders.lazy.map .total
+  print "#{(both totals (1u32..3).lazy).collect:?}"
+  for (o, n) in sides orders.lazy (10u32..20).lazy
+    print "#{o.name} #{n}"
+  print ((names (numbered orders |> .map fun (_, o) -> o)).join ",")
+  print "#{(rows [[1u32], [2, 3], [4, 5, 6]]).map .len |> .collect:?}"
+  print "#{largest (orders.lazy.map .total):?} #{ignored (1u32..4).lazy}"
+  print "#{(after (1u32..2).lazy orders).count}"
+  let mut got: Vector<&String> = Vector.new
+  got.extend (names orders.lazy)
+  print "#{got:?}"
+  let c: Lazy<&Order> = orders.lazy.skip 1
+  let ask = fun () -> (names c).last
+  print "#{ask ():?}"
+  let sum (chain: Lazy<u32>) : u32 = chain.sum
+  let add = 2u32
+  let more (chain: Lazy<u32>) = chain.map move fun n -> n + add
+  print (sum (more (1u32..4).lazy))

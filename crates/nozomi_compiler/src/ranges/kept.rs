@@ -59,9 +59,10 @@ fn kept<'e>(s: &'e Stmt, names: &Names) -> Option<(&'e str, &'e Expr)> {
 }
 
 /// Is it the same, whenever it is made?
-fn can_wait(e: &Expr, names: &Names) -> bool {
+pub(super) fn can_wait(e: &Expr, names: &Names) -> bool {
     match &e.kind {
         Kind::Int(_) | Kind::Closure { moves: false, .. } => true,
+        Kind::Closure { params, body, moves: true } => takes_copies(params, &mut body.clone(), names),
         Kind::Local(name) => !names.assigned.contains(name) && !names.shared.contains(name),
         Kind::Copy(x) => can_wait(x, names),
         Kind::Ref(place) => is_place(place),
@@ -79,7 +80,28 @@ fn can_wait(e: &Expr, names: &Names) -> bool {
     }
 }
 
-fn is_place(e: &Expr) -> bool {
+/// Does this `move fun` only take copies of what stays the same?
+fn takes_copies(params: &[(String, Ty)], body: &mut Expr, names: &Names) -> bool {
+    let mut own: HashSet<String> = params.iter().map(|p| p.0.clone()).collect();
+    joined::binders(body, &mut |name| {
+        own.insert(name.clone());
+    });
+    let mut is_good = true;
+    each_local(body, &mut |name, ty| {
+        let is_copy = matches!(ty, Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char | Ty::Ref(_));
+        is_good &= own.contains(name) || is_copy && !names.assigned.contains(name) && !names.shared.contains(name);
+    });
+    is_good
+}
+pub(super) fn each_local(e: &mut Expr, f: &mut dyn FnMut(&str, &Ty)) {
+    if let Kind::Local(name) = &e.kind {
+        f(name, &e.ty);
+    }
+
+    e.parts(&mut |x| each_local(x, f));
+}
+
+pub(super) fn is_place(e: &Expr) -> bool {
     match &e.kind {
         Kind::Local(_) => true,
         Kind::Field(x, _) | Kind::Deref(x) => is_place(x),
@@ -97,7 +119,7 @@ fn put(e: &mut Expr, name: &str, steps: &Expr) {
 }
 
 /// The variable itself, or a copy of it.
-fn is_name(e: &Expr, name: &str) -> bool {
+pub(super) fn is_name(e: &Expr, name: &str) -> bool {
     match &e.kind {
         Kind::Local(n) => n == name,
         Kind::Move(x) | Kind::Ref(x) => is_name(x, name),
@@ -106,7 +128,7 @@ fn is_name(e: &Expr, name: &str) -> bool {
     }
 }
 
-fn count(e: &mut Expr, name: &str, in_closures: bool) -> usize {
+pub(super) fn count(e: &mut Expr, name: &str, in_closures: bool) -> usize {
     if !in_closures && matches!(e.kind, Kind::Closure { .. } | Kind::Scope(..)) {
         return 0;
     }

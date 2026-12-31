@@ -1,0 +1,18 @@
+/// A program can have a type `Lazy` of its own, next to the chains.
+
+struct Lazy
+  left: u32
+
+struct Shop
+  names: Vector<String>
+
+impl Shop
+  let new () = Shop { names: ["a", "bb"].map .clone }
+  let all &self ~(least: usize) : Lazy = Lazy { left: 7 }
+
+let work (l: Lazy) = l.left + 1
+
+let main () =
+  print (work (Lazy { left: 3 }))
+  print (Shop.new.all ~least:4).left
+  print [1u32, 2].lazy.count

@@ -8,7 +8,6 @@ error[unsupported]: a lazy chain can't go here yet
 error[unsupported]: a lazy chain can't go here yet
 error[unsupported]: a lazy chain can't go here yet
 error[unsupported]: a lazy chain can't go here yet
-error[unsupported]: a lazy chain can't go here yet
 error[unused-result]: this gives a `Lazy<u32>` that nothing uses
 error[type-mismatch]: a `Lazy<u32>` has no `len`
 error[type-mismatch]: a `Lazy<u32>` can't be indexed

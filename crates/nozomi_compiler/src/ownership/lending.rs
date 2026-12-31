@@ -139,6 +139,12 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
             let mut found = alone(p, f);
             found.kept.extend(kept_behind_pointer(p, f));
 
+            // To Rust, a chain has all types in it that the function is called with.
+            if matches!(f.ret, Ty::Lazy(_)) {
+                let chains = f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::Lazy(_)));
+                found.returned.extend(chains.map(|(i, _)| (i, true)));
+            }
+
             if f.params.iter().any(|(_, t)| matches!(t, Ty::RefMut(_)) && gives_borrow(p, t)) {
                 found.together.extend(flow::together(&graph::build(p, f)));
             }

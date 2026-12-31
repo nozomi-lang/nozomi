@@ -15,13 +15,14 @@
 //!
 //! On the way, `lengths.rs` finds the indices that are inside their Vector. `sums.rs` then finds
 //! the sums that still need a check, but not one after each item, and `changes.rs` the loops that
-//! only change each item. Before all that, `kept.rs` puts the lazy chains together, and `calls.rs`
-//! says what the functions know about each other.
+//! only change each item. Before all that, `joined.rs` and `kept.rs` put the lazy chains together,
+//! and `calls.rs` says what the functions know about each other.
 
 mod calls;
 mod chains;
 mod changes;
 pub mod claims;
+mod joined;
 mod kept;
 mod lengths;
 mod notes;
@@ -47,6 +48,7 @@ const DEEP: usize = 3;
 pub(crate) fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
 
+    joined::join(program);
     let mut all_names = Vec::new();
 
     for f in program.fns.iter_mut() {

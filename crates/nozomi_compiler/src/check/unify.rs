@@ -476,7 +476,7 @@ impl<'a> Checker<'a> {
                 _ => format!("{}?", self.show(&args[0])),
             },
             Ty::Con(n, args) if n == ASYNC => format!("async {}", self.show(&args[0])),
-            Ty::Con(n, args) if n == LAZY => format!("Lazy<{}>", self.show(&args[0])),
+            Ty::Con(n, args) if n == LAZY && args.len() == 1 => format!("Lazy<{}>", self.show(&args[0])),
             Ty::Con(n, args) if n == "MutPtr" || n == "ConstPtr" => {
                 let kind = if n == "MutPtr" { "mut" } else { "const" };
                 format!("*{kind} {}", crate::print::behind_borrow(self.show(&args[0])))

@@ -1,0 +1,1 @@
+4: error[unsupported]: `deep` calls itself, so it can't take a lazy chain

@@ -51,8 +51,7 @@ pub fn hover(
     Some(Json::Object(fields))
 }
 
-const ABOUT_CHAINS: &str =
-    "A lazy chain: its steps run when something asks for the items. A program can't write this type yet.";
+const ABOUT_CHAINS: &str = "A lazy chain: its steps run once, when something asks for the items.";
 
 /// The line of code that says what something is, its doc comment, and where it was found.
 pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Option<String>, Span)> {

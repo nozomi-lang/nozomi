@@ -160,6 +160,11 @@ let main () =
     print "loop #{pair:?}"
     break if pair[1] == 3
 
+  title "a chain with a name"
+  let kept = xs |> .lazy |> .map a |> .filter is_small
+  print "nothing yet"
+  print "#{kept.first:?}"
+
   title "a chain in another"
   print "#{xs.map a |> .zip (xs.map b |> .chunks 2) |> .take 1:?}"
 

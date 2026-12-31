@@ -349,13 +349,13 @@ fn translate_program(
     };
 
     step("unread", || crate::unread::leave_out(&mut program));
-    step("ranges", || crate::ranges::prove(&mut program));
     found.warnings.extend(warnings);
     found.warnings.append(&mut program.warnings);
     let warnings = step("warnings", || {
         found.warnings.extend(crate::ownership::warnings(&mut program, &file.library));
         crate::lint::settle(found, &program.borrows, &file, &sources)
     });
+    step("ranges", || crate::ranges::prove(&mut program));
     step("in place", || crate::in_place::change(&mut program));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })

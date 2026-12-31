@@ -111,6 +111,9 @@ impl Vector<T>
   val iter : &self -> Vector<&T>
   /// The items of a chain as a Vector.
   val collect : &self -> Vector<&T>
+  /// A chain that a name can keep, and that a function can take or give. Its steps run once, when
+  /// something asks for the items: `let big = xs.lazy.filter f`, and later `big.sum`.
+  val lazy : &self -> Lazy<&T>
   /// What a function makes of each item.
   val map<U> : &self -> (&T -> U) -> Vector<U>
   /// The items that pass the test.

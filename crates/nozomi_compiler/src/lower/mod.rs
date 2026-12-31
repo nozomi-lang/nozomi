@@ -19,6 +19,7 @@ mod c_functions;
 mod calls;
 mod changing;
 mod constants;
+mod copied_chains;
 pub(crate) use calls::{is_method_step, mentions, section};
 pub(crate) use constants::whole;
 mod dyn_values;
@@ -164,6 +165,8 @@ struct Ctx<'a> {
     behind_mut: HashSet<String>,
     /// The names in a pattern for a `&mut` to a Rust value, which have a copy of their part.
     copies_of_rust: HashSet<String>,
+    /// The types of the lazy chains that are arguments.
+    chains: HashMap<*const ast::Expr, Ty>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
     body: Option<E<'a>>,

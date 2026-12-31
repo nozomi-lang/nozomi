@@ -429,6 +429,18 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "a.nzi:4:1",
         "`f` can't be in a crate for Rust: a type with `Rust.std.path.PathBuf` in it can't go there yet",
     ),
+    (
+        "val f : &Vector<String> -> Lazy<&String>",
+        "let f xs = xs.lazy",
+        "a.nzi:1:1",
+        "`f` can't be in a crate for Rust: a `Lazy<&String>` can't cross yet",
+    ),
+    (
+        "val f : Lazy<u32> -> u32",
+        "let f xs = xs.sum",
+        "a.nzi:1:1",
+        "`f` can't be in a crate for Rust: a `Lazy<u32>` can't cross yet",
+    ),
     ("mod inner", "", "a.nzi:1:1", "`inner` can't be in a crate for Rust: it is a module"),
     ("/// Nothing yet.", "", "a.nzi:1:1", "nothing is listed for Rust here"),
 ];

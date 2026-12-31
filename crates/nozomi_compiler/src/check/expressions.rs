@@ -173,6 +173,7 @@ impl<'a> Checker<'a> {
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let is_select =
                     matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT));
+                self.gives_chains(f, &ft, None, args);
                 let mut argv = self.arguments(&ft, None, args);
 
                 if is_select {
@@ -1121,6 +1122,7 @@ impl<'a> Checker<'a> {
                     let (f, ft, mut argv) = match &step.kind {
                         ExprKind::Call(f, args) => {
                             let ft = self.infer(f);
+                            self.gives_chains(f, &ft, Some(a), args);
                             let argv = self.arguments(&ft, Some((&lt, &a.span)), args);
                             (&**f, ft, argv)
                         }
@@ -1145,7 +1147,11 @@ impl<'a> Checker<'a> {
 
                             (step, ft, Vec::new())
                         }
-                        _ => (step, self.infer(step), Vec::new()),
+                        _ => {
+                            let ft = self.infer(step);
+                            self.gives_chains(step, &ft, Some(a), &[]);
+                            (step, ft, Vec::new())
+                        }
                     };
 
                     let given = if let ExprKind::Call(_, args) = &step.kind { &args[..] } else { &[] };

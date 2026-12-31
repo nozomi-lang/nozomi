@@ -83,6 +83,10 @@ impl<'a> Checker<'a> {
             name if text_name(name).is_some() => con("String"),
             // A box is transparent to the checker: `.Add (.Num 1) …`.
             "Box" | "Rc" | "Arc" if args.len() == 1 => args[0].clone(),
+            LAZY if !args.is_empty() => {
+                self.no_chain_here(span);
+                Ty::Error
+            }
             _ => {
                 let n = if let Some(params) = self.params_of(&name) {
                     params.len()
@@ -138,7 +142,7 @@ impl<'a> Checker<'a> {
             // What is missing in a crate has been told where the crate was read.
             || name.starts_with("Rust.")
             || is_dyn(name)
-            || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC);
+            || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC | LAZY);
         let message = format!("there is no type `{name}`");
 
         if !known && !self.errors.iter().any(|e| e.message == message) {
@@ -1203,7 +1207,7 @@ impl<'a> Checker<'a> {
 
         for p in &def.params {
             let ty = match &p.ty {
-                Some(t) => self.conv_type(t, &generics, &p.pat.span),
+                Some(t) => self.whole_type(t, &generics, &p.pat.span),
                 None => self.fresh(Kind::Any, &p.pat.span),
             };
 
@@ -1211,7 +1215,7 @@ impl<'a> Checker<'a> {
         }
 
         let ret = match &def.ret {
-            Some(t) => self.conv_type(t, &generics, &def.span),
+            Some(t) => self.whole_type(t, &generics, &def.span),
             None => self.fresh(Kind::Any, &def.span),
         };
 
@@ -1233,6 +1237,12 @@ impl<'a> Checker<'a> {
 
         for &n in group {
             let t = self.node_ty[&n].ty.clone();
+            let is_of_trait = match n {
+                NodeId::Method(i) => self.method_defs[i].2.is_some(),
+                NodeId::Default(_) => true,
+                NodeId::Free(_) => false,
+            };
+            self.check_chain_passed(self.node_def(n), &t, is_of_trait);
             let s = self.generalize(&t);
             self.node_ty.insert(n, s);
             self.checked.insert(n);
@@ -1354,6 +1364,7 @@ impl<'a> Checker<'a> {
             self.note_unused(&def.body);
         }
 
+        self.returns_chain(&def.body);
         let body = self.infer(&def.body);
         let mut calls = Vec::new();
         last_calls(&def.body, &mut calls);
@@ -1516,7 +1527,7 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
 /// How many types a built-in type holds.
 fn builtin_arity(name: &str) -> usize {
     match name {
-        "Vector" | "Option" | "Range" | "MutPtr" | "ConstPtr" => 1,
+        "Vector" | "Option" | "Range" | "MutPtr" | "ConstPtr" | LAZY => 1,
         "Map" | "Result" => 2,
         _ => 0,
     }

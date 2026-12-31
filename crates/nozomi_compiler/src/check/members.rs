@@ -527,7 +527,7 @@ impl<'a> Checker<'a> {
     pub(super) fn has_items(&self, t: &Ty) -> bool {
         match t {
             Ty::Con(n, _) => {
-                matches!(n.as_str(), "Range" | LAZY) || self.has_method(n, "next") || self.has_method(n, "iter")
+                n == "Range" || self.is_chain(t) || self.has_method(n, "next") || self.has_method(n, "iter")
             }
             Ty::Param(p) => self.with_supers(&self.params[*p as usize].bounds).iter().any(|b| b == "Iterator"),
             _ => false,

@@ -7,8 +7,12 @@ use crate::builtins::steps::gives_steps;
 /// The expressions that give a lazy chain, and those whose chain has a place to go.
 #[derive(Default)]
 pub(super) struct Chains<'a> {
-    made: Vec<&'a Expr>,
+    made: Vec<(&'a Expr, Ty)>,
     taken: HashSet<*const Expr>,
+    /// The functions that are called right there.
+    called: HashSet<*const Expr>,
+    /// The arguments for a parameter whose type isn't known yet: of which function, and its number.
+    given: Vec<(&'a Expr, NodeId, usize)>,
 }
 
 impl<'a> Checker<'a> {
@@ -17,12 +21,12 @@ impl<'a> Checker<'a> {
         let Ty::Con(of, args) = t else { return None };
         let lazy = |item: Ty| Ty::Con(LAZY.into(), vec![item]);
 
-        if of != LAZY {
+        if !self.is_chain(t) {
             let can_start = matches!(of.as_str(), "Vector" | "Map") || self.has_items(t);
-            return (name == LAZY && can_start).then(|| lazy(self.elem_type(t, span)));
+            return (name == "lazy" && can_start).then(|| lazy(self.elem_type(t, span)));
         }
 
-        if matches!(name, LAZY | "clone") {
+        if matches!(name, "lazy" | "clone") {
             return Some(t.clone());
         }
 
@@ -49,8 +53,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn note_chain(&mut self, e: &'a Expr, t: &Ty) {
-        if self.is_chain(t) {
-            self.chains.made.push(e);
+        // What it is can come out later.
+        if matches!(t, Ty::Var(_) | Ty::Fn(..)) || self.is_chain(t) {
+            self.chains.made.push((e, t.clone()));
         }
     }
 
@@ -59,32 +64,122 @@ impl<'a> Checker<'a> {
         self.chains.taken.insert(e);
     }
 
-    /// The steps have no type that a field, a Vector or a parameter could have. So a chain goes
-    /// from its `let` to what uses it.
-    pub(super) fn check_chains(&mut self) {
-        let Chains { made, taken } = std::mem::take(&mut self.chains);
+    /// A call of `f`, which can have parameters for lazy chains. `piped` is the first argument.
+    pub(super) fn gives_chains(&mut self, f: &'a Expr, ft: &Ty, piped: Option<&'a Expr>, args: &'a [Arg]) {
+        self.chains.called.insert(f);
+        let Ty::Fn(params, _) = self.resolve(ft) else { return };
+        let mut places = (0..params.len()).filter(|&i| params[i].label.is_none());
+        let mut given = Vec::new();
 
-        for e in made {
-            // A chain that nothing uses gets another error.
-            let is_ignored = self.ignored.iter().any(|(span, ..)| *span == e.span);
+        if let Some(x) = piped {
+            given.push((x, places.next()));
+        }
 
-            if is_ignored || taken.contains(&(e as *const _)) || self.errors.iter().any(|other| other.span == e.span) {
-                continue;
+        for a in args {
+            let labelled = || params.iter().position(|p| p.label == a.label);
+            given.push((&a.value, if a.label.is_none() { places.next() } else { labelled() }));
+        }
+
+        for (x, i) in given.into_iter().filter_map(|(x, i)| Some((x, i?))) {
+            match (self.resolve(&params[i].ty), &f.kind) {
+                (Ty::Var(_), ExprKind::Name(name)) => {
+                    let function = self.free_by_name.get(name.as_str()).map(|&n| NodeId::Free(n));
+                    self.chains.given.extend(function.map(|n| (x, n, i)));
+                }
+                (t, _) if self.is_chain(&t) => self.takes_chain(x),
+                _ => {}
             }
-
-            let error = self.error("unsupported", &e.span, "a lazy chain can't go here yet");
-            error.help = Some("keep it in a `let`, or make a Vector of its items with `.collect`".into());
         }
     }
 
-    pub(super) fn is_chain(&self, t: &Ty) -> bool {
-        matches!(self.resolve(t), Ty::Con(n, _) if n == LAZY)
+    /// The result of a function can be a lazy chain.
+    pub(super) fn returns_chain(&mut self, body: &'a Expr) {
+        self.takes_chain(body);
+
+        if let ExprKind::Block(stmts) = &body.kind {
+            if let Some(Stmt::Expr(last)) = stmts.last() {
+                self.returns_chain(last);
+            }
+        }
     }
 
-    /// Is there a lazy chain in this type? A program can't write such a type yet.
+    /// The written type of a parameter, a result or a name. All of it can be a `Lazy<T>`, but
+    /// no part of it.
+    pub(super) fn whole_type(&mut self, t: &Type, params: &HashMap<String, Ty>, span: &Span) -> Ty {
+        match t {
+            Type::Path { segments, args } if *segments == [LAZY] && args.len() == 1 => {
+                Ty::Con(LAZY.into(), vec![self.conv_type(&args[0], params, span)])
+            }
+            t => self.conv_type(t, params, span),
+        }
+    }
+
+    /// Rust has no name for the type of the steps. So a chain can be in a name, and go into a
+    /// function and out of it, but not into another value.
+    pub(super) fn check_chains(&mut self) {
+        let Chains { made, mut taken, called, given } = std::mem::take(&mut self.chains);
+
+        for (x, function, i) in given {
+            if matches!(&self.node_ty[&function].ty, Ty::Fn(params, _) if self.is_chain(&params[i].ty)) {
+                taken.insert(x);
+            }
+        }
+
+        for (e, t) in made {
+            // A chain that nothing uses gets another error.
+            let is_ignored = self.ignored.iter().any(|(span, ..)| *span == e.span);
+            let has_place = match self.resolve(&t) {
+                _ if self.is_chain(&t) => taken.contains(&(e as *const _)),
+                t @ Ty::Fn(..) => called.contains(&(e as *const _)) || !self.has_chain(&t),
+                _ => true,
+            };
+
+            if !has_place && !is_ignored && !self.errors.iter().any(|other| other.span == e.span) {
+                self.no_chain_here(&e.span);
+            }
+        }
+    }
+
+    /// The type `t` of a function. The ones that others call by a trait, from C or as a future have
+    /// a fixed type in Rust.
+    pub(super) fn check_chain_passed(&mut self, def: &FnDef, t: &Ty, is_of_trait: bool) {
+        let Ty::Fn(params, ret) = t else { return };
+        let ret = match self.resolve(ret) {
+            Ty::Con(n, mut given) if n == ASYNC => given.remove(0),
+            t => t,
+        };
+        let why = match def {
+            _ if is_of_trait => "a method of a trait",
+            def if def.is_async => "an `async` function",
+            def if def.is_c => "a function of C",
+            def if def.name == "main" => "`main`",
+            _ => return,
+        };
+        let how = match params.iter().any(|p| self.is_chain(&p.ty)) {
+            true => "take",
+            false if self.is_chain(&ret) => "give",
+            false => return,
+        };
+
+        if !self.errors.iter().any(|e| e.span == def.span) {
+            let error = self.error("unsupported", &def.span, format!("{why} can't {how} a lazy chain yet"));
+            error.help = Some("make a Vector of its items with `.collect`".into());
+        }
+    }
+
+    pub(super) fn no_chain_here(&mut self, span: &Span) {
+        let error = self.error("unsupported", span, "a lazy chain can't go here yet");
+        error.help = Some("keep it in a `let`, or make a Vector of its items with `.collect`".into());
+    }
+
+    pub(super) fn is_chain(&self, t: &Ty) -> bool {
+        matches!(self.resolve(t), Ty::Con(n, items) if n == LAZY && items.len() == 1)
+    }
+
+    /// Is there a lazy chain in this type?
     pub(super) fn has_chain(&self, t: &Ty) -> bool {
         match self.resolve(t) {
-            Ty::Con(n, _) if n == LAZY => true,
+            t if self.is_chain(&t) => true,
             Ty::Con(_, items) | Ty::Tuple(items) => items.iter().any(|t| self.has_chain(t)),
             Ty::Fn(params, result) => params.iter().any(|p| self.has_chain(&p.ty)) || self.has_chain(&result),
             Ty::Var(_) | Ty::Param(_) | Ty::Error => false,

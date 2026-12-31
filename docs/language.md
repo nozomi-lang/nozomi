@@ -457,8 +457,8 @@ differences:
   up. To run it twice, start with `big.clone.sum`. That works for a chain that starts at a
   range, or at a Vector or a Map that stays, if no step changes or owns something. What the
   steps borrow can't change until they are done.
-  For now such a chain stays in its function: it can't be an argument, a result, or in
-  another value.
+  A function can take such a chain and give one. Its type is `Lazy<T>`, or `Lazy<&T>` for items
+  that are borrowed: see [Chains between functions](#chains-between-functions).
 - A pattern only looks at the value that it is for. To change a number through a `&mut`
   in that value, write `if let Some n = move last` or `&mut last`. Without it, `n` is a
   copy, and it is an error to change it. In a pattern for a `&` to an enum of a Rust crate,
@@ -729,6 +729,39 @@ got 45
 next: 5
 ["Ann", "Bo"] [31, 27]
 ```
+
+### Chains between functions
+
+A function can take a lazy chain and give one, so parts of a chain can have a name:
+
+```fsharp
+struct Order
+  total: f64
+  is_active: bool
+
+let active (orders: &Vector<Order>) : Lazy<&Order> = orders.lazy.filter .is_active
+let with_tax (totals: Lazy<f64>) (rate: f64) : Lazy<f64> = totals.map move fun t -> t * rate
+
+let main () =
+  let orders = [Order { total: 10.0, is_active: true }, Order { total: 5.0, is_active: false }]
+  let totals = active orders |> .map .total
+  print (with_tax totals 1.25).sum
+```
+
+```text
+12.5
+```
+
+- The steps of all these functions run together, as in one chain that is written in one place.
+  No Vector is made in between.
+- The type says whether the items are borrowed: `Lazy<&Order>` or `Lazy<f64>`. Without a
+  written type, a function can't give a chain whose items are borrowed.
+- A `fun` in a chain that a function gives needs `move` if it uses a parameter.
+- What the chain borrows can't change while the chain is there, and a chain is used once:
+  `.clone` gives a second run, also inside the function that takes it.
+- A chain can't be in a field, a tuple, a Vector or another value yet. A method of a trait, an
+  `async` function and a function that calls itself can't take or give one, and an `if` can't
+  choose between two. There, make a Vector with `.collect`.
 
 ### Giving a collection back
 

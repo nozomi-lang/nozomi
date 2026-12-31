@@ -1,0 +1,45 @@
+/// What a function does before it gives its chain is done when it is called, in the order that
+/// is written.
+
+struct Order
+  name: String
+  total: f64
+  count: u32
+
+let above (counts: Lazy<u32>) (least: &Vector<u32>) : Lazy<u32> = counts.filter move fun c -> (usize.from c) > least.len
+let counts (orders: &Vector<Order>) : Lazy<u32> = orders.lazy.map .count
+let given (numbers: &Vector<u32>) (f: u32 -> u32) : Lazy<u32> = numbers.lazy.map f
+let both (a: Lazy<u32>) (b: Lazy<u32>) : Lazy<(u32, u32)> = b.zip a
+
+let said (numbers: &Vector<u32>) (word: String) : Lazy<u32> =
+  print word
+  numbers.lazy.map fun n -> n * 2
+
+let next (numbers: &Vector<u32>) (seen: &mut u32) : Lazy<u32> =
+  seen += 10
+  numbers.lazy.map fun n -> n + 1
+
+let plus (n: u32) (chain: Lazy<u32>) : Lazy<u32> = chain.map move fun x -> x + n
+
+let first_big (chain: Lazy<u32>) : u32? =
+  for n in chain
+    if n > 2 then return Some n
+  None
+
+let main () =
+  let orders = ["a", "b", "c"].map fun name -> Order { name, total: 1.5, count: 4 }
+  let numbers = [1u32, 2, 3]
+  print "#{(above (counts orders) numbers).collect:?}"
+  print orders.len
+  let factor = 3
+  print (given numbers fun n -> n * factor).sum
+  print "#{(given numbers fun n -> n + 1).collect:?}"
+  for (a, b) in both (said numbers "one") (said numbers "two")
+    print "#{a} #{b}"
+  let mut seen = 1u32
+  print "#{(plus seen (next numbers &mut seen)).collect:?}"
+  print "#{first_big numbers.lazy:?} #{first_big (numbers.lazy.take 2):?}"
+  let mut i = 1u32
+  let later = plus i numbers.lazy
+  i = 100
+  print "#{later.collect:?} #{i}"

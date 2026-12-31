@@ -1,0 +1,7 @@
+let count_up (c: Lazy<u32>) = c.count
+let after (n: u32) = if n == 0 then 0usize else again (0..n).lazy
+let again (c: Lazy<u32>) = after (u32.try_from c.count |> .unwrap) + 1
+let deep (chain: Lazy<u32>) (n: u32) : u32 = if n == 0 then chain.sum else deep (chain.map fun x -> x + 1) (n - 1)
+let main () =
+  print (count_up (0u32..3).lazy)
+  print (deep (0u32..3).lazy 2)

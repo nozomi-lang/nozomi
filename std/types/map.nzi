@@ -47,6 +47,9 @@ impl Map<K, V>
   val values : &self -> Vector<&V>
   /// All entries, as pairs of a key and a value.
   val to_vector : &self -> Vector<(&K, &V)>
+  /// A chain of the entries, whose steps run when something asks for them: see `lazy` of
+  /// a Vector.
+  val lazy : &self -> Lazy<(&K, &V)>
   /// The so many entries with the largest values, largest first. Entries with equal
   /// values keep their order.
   val top : &self -> usize -> Vector<(&K, &V)>

@@ -1,0 +1,5 @@
+6: error[borrow-outlives-value]: `limit` doesn't live long enough for this borrow
+9: error[borrow-outlives-value]: `orders` doesn't live long enough for this borrow
+10: error[borrow-outlives-value]: `name` doesn't live long enough for this borrow
+17: error[use-after-move]: `chain` is a lazy chain, which can be used only once
+22: error[borrow-conflict]: `orders` is still borrowed, so it can't be changed or moved here

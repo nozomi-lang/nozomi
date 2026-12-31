@@ -320,6 +320,7 @@ impl<'a> Lowerer<'a> {
             Ty::Fn(..) | Ty::Stored(_) => {
                 (format!("`{t}` is a function, which can only be an argument"), "give Rust what it returns".into())
             }
+            Ty::Lazy(_) => (format!("a `{t}` can't cross yet"), "give or take a Vector of its items".into()),
             t => (format!("a `{t}` can't cross yet"), OWNED.into()),
         };
         Some((why, help))

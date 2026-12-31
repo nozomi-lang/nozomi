@@ -1,0 +1,22 @@
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: an `async` function can't give a lazy chain yet
+error[unsupported]: an `async` function can't take a lazy chain yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[type-mismatch]: `Lazy` needs the type of what it holds
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet
+error[unsupported]: a lazy chain can't go here yet

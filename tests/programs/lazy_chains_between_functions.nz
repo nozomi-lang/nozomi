@@ -1,0 +1,79 @@
+/// A function can give a lazy chain and take one: the steps of both run together.
+
+struct Order deriving Debug
+  name: String
+  total: u32
+  is_active: bool
+
+struct Shop
+  orders: Vector<Order>
+
+impl Shop
+  let active &self : Lazy<&Order> = self.orders.lazy.filter .is_active
+
+  let total_of &self (chain: Lazy<&Order>) = self.orders.len + chain.count
+
+let order (name: String) (total: u32) (is_active: bool) = Order { name, total, is_active }
+
+let says (what: String) (n: u32) =
+  print "  #{what} #{n}"
+  n
+
+// The items can be made, borrowed or owned.
+let totals (orders: &Vector<Order>) = orders.lazy.map fun o -> says "total" o.total
+let active (orders: &Vector<Order>) : Lazy<&Order> = orders.lazy.filter .is_active
+let names (orders: &Vector<Order>) : Lazy<String> = active orders |> .map fun o -> o.name.upper
+let numbers () = (1u32..=5).lazy.map fun n -> n * n
+let made () = [order "ham" 9 true, order "egg" 1 true].lazy.filter fun o -> o.total > 5
+
+// One that takes a chain, and one that gives it more steps.
+let sum_of (chain: Lazy<u32>) : u32 = chain.sum
+let big (chain: Lazy<u32>) (limit: u32) : Lazy<u32> =
+  chain.filter move fun n -> (says "big" n) > limit
+let dear (chain: Lazy<&Order>) (limit: u32) : Lazy<&Order> = chain.filter move fun o -> o.total > limit
+let first_two chain = big chain 0 |> .take 2
+
+// A chain in a name can be the result too, and a function can be a step.
+let with_step (orders: &Vector<Order>) (step: &Order -> u32) : Lazy<u32> =
+  let chain = orders.lazy.map step
+  chain.skip 1
+
+let both (chain: Lazy<u32>) =
+  let again = chain.clone
+  (again.count, sum_of chain)
+
+let of_type<T> (chain: Lazy<T>) = chain.count
+
+let loop_over (chain: Lazy<&Order>) =
+  let mut seen = 0u32
+  for order in chain
+    seen += 1
+    print "#{seen} #{order.name}"
+
+let main () =
+  let orders = [order "tea" 5 true, order "cake" 12 true, order "milk" 7 false, order "jam" 30 true]
+
+  // Nothing runs until something asks, and then one item after the other.
+  let chain = big (totals orders) 6
+  print "made"
+  for n in chain
+    print "got #{n}"
+
+  print "#{(totals orders).first:?}"
+  print (sum_of (totals orders))
+  print (orders |> totals |> big 10 |> sum_of)
+  print "#{(names orders).collect:?}"
+  print "#{first_two numbers |> .collect:?}"
+  print "#{made.map .name |> .collect:?}"
+  loop_over (active orders |> dear 10)
+  loop_over orders.lazy
+  print "#{(with_step orders (fun o -> o.total * 2)).collect:?}"
+  print (of_type (active orders))
+  print (of_type numbers)
+  let shop = Shop { orders }
+  print "#{shop.active.count} #{shop.total_of shop.active}"
+
+  // A second run needs a copy.
+  let squares = numbers
+  print "#{squares.clone.count} #{squares.max:?}"
+  print "#{both (numbers |> .skip 1):?}"

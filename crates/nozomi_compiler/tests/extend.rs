@@ -48,7 +48,8 @@ let main () =
     assert_eq!(main.matches("nz::items_collect(").count(), 1, "{main}");
 }
 
-/// All that is known about a chain is known about one with a name too.
+/// All that is known about a chain is known about one with a name too, and about one that goes
+/// through functions.
 #[test]
 fn a_lazy_chain_with_a_name_is_as_fast_as_one_in_one_piece() {
     let program = "let whole (xs: &Vector<u32>) =
@@ -62,10 +63,18 @@ let kept (xs: &Vector<u32>) =
   let sum: u32 = half.sum
   list.len + usize.from sum
 
-let main () = print (whole &[1, 2] + kept &[1, 2])";
+let halves (xs: &Vector<u32>) = xs.lazy.map fun x -> x / 2
+let plus (chain: Lazy<u32>) (n: u32) : Lazy<u32> = chain.map move fun x -> x + n
+let sum_of (chain: Lazy<u32>) : u32 = chain.sum
+
+let given (xs: &Vector<u32>) =
+  let list = plus (halves xs) 1 |> .collect
+  list.len + usize.from (sum_of (halves xs))
+
+let main () = print (whole &[1, 2] + kept &[1, 2] + given &[1, 2])";
     let rust = to_rust("main.nz", program).unwrap_or_else(|_| panic!("it has an error")).source;
 
-    for name in ["whole", "kept"] {
+    for name in ["whole", "kept", "given"] {
         let start = format!("\nfn {name}_");
         let body = rust.split(&start).nth(1).unwrap().split("\n}\n").next().unwrap();
         assert_eq!(body.matches("nz::items_collect_counted(").count(), 1, "{body}");

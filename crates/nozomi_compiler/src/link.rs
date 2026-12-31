@@ -3825,7 +3825,7 @@ fn only_in_brackets(text: &str) -> Problem {
 /// Does the language already have a type called this?
 fn is_taken(name: &str) -> bool {
     crate::builtins::is_builtin_type(name)
-        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Vec")
+        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Vec" | LAZY)
         || STD.iter().any(|s| s.0 == name)
 }
 
@@ -3839,7 +3839,7 @@ fn is_built_in(name: &str) -> bool {
         || crate::builtins::is_prelude_fn(name)
         || crate::check::STD_TRAITS.contains(&name)
         || matches!(name, "Tasks" | "str" | "MutPtr" | "ConstPtr")
-        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering")
+        || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | LAZY)
         || is_case(name)
 }
 

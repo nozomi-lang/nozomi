@@ -1,0 +1,11 @@
+struct Order
+  name: String
+
+let all_of (orders: &Vector<Order>) : Lazy<&Order> = orders.lazy
+let without_type (orders: &Vector<Order>) = orders.lazy.filter fun o -> o.name.len > 1
+
+let main () =
+  let orders = [Order { name: "tea" }]
+  let owned: Lazy<Order> = all_of orders
+  print owned.count
+  print (without_type orders).count

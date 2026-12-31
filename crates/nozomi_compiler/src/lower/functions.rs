@@ -586,6 +586,8 @@ impl<'a> Lowerer<'a> {
                     // Its type doesn't say which, so the body does.
                     _ if matches!(t, Ty::Fn(..)) && inferred[i] == Mode::Own => t.clone().stored(),
                     _ if matches!(t, Ty::Fn(..)) => t.clone().by_ref(),
+                    // Its steps run once, so nobody needs it afterwards.
+                    _ if matches!(t, Ty::Lazy(_)) => t.clone(),
                     Mode::Mut => Ty::RefMut(bx(t.clone())),
                     Mode::Read if !self.is_copy(t) => t.clone().by_ref(),
                     _ => t.clone(),

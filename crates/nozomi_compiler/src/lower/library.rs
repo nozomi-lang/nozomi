@@ -53,6 +53,26 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Std("lazy.kept", vec![items]), Ty::Lazy(bx(item)), &span)
     }
 
+    /// The type of the chain that an argument is. Only its steps say if the items are borrowed.
+    pub(super) fn chain_type(&mut self, a: &Arg<'a>) -> Ty {
+        let e = match a {
+            Arg::Ast(e) => *e,
+            Arg::Core(x) => return self.kept_lazy(x.clone()).ty,
+        };
+
+        if let Some(t) = self.cx.chains.get(&(e as *const _)) {
+            return t.clone();
+        }
+
+        let found = self.tried(|l| {
+            let x = l.expr(e, None);
+            Some(l.kept_lazy(x).ty)
+        });
+        let t = found.unwrap_or_else(|| self.type_of(e));
+        self.cx.chains.insert(e, t.clone());
+        t
+    }
+
     /// The items of such a chain, which is used up. Other values stay as they are.
     pub(super) fn used_lazy(&mut self, x: Expr) -> Expr {
         if !matches!(x.ty.strip(), Ty::Lazy(_)) {

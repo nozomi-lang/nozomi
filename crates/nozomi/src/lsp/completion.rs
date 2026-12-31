@@ -38,8 +38,8 @@ const CONSTANT: i64 = 21;
 const STRUCT: i64 = 22;
 
 const BUILT_IN_TYPES: &[&str] = &[
-    "Vector", "Map", "String", "Option", "Result", "Range", "Atomic", "Ptr", "Task", "Io", "bool", "char", "u8", "u16",
-    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+    "Vector", "Map", "String", "Option", "Result", "Range", "Lazy", "Atomic", "Ptr", "Task", "Io", "bool", "char",
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
 ];
 
 const KEYWORDS: &[&str] = &[

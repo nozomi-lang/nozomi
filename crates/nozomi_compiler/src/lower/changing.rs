@@ -5,6 +5,7 @@
 //! `&mut dyn FnMut`. This finds those calls, writes the types down, and reports what
 //! can't work with such a function: threads that share it, or a branch that chooses it.
 
+use super::copied_chains::{Chains, Made};
 use super::*;
 use std::collections::BTreeSet;
 
@@ -58,8 +59,9 @@ struct Walk<'w, 'a> {
     frames: Vec<Frame>,
     /// The functions in the steps of chains that can't be copied.
     steps: HashMap<Span, FnValue>,
-    /// Why the lazy chain in a variable can't be copied.
-    fixed: HashMap<String, (String, Span)>,
+    /// What the lazy chain in a variable is made of.
+    chain_in: HashMap<String, Made>,
+    chains: Chains,
 }
 
 fn is_fn(t: &Ty) -> bool {
@@ -362,6 +364,9 @@ impl Walk<'_, '_> {
 
                     if is_fn(&x.ty) {
                         self.give(name, i, x, found.value);
+                    } else if matches!(x.ty, Ty::Lazy(_)) {
+                        let made = self.made_of(x);
+                        self.chains.given.push((name.clone(), i, made, x.span.clone()));
                     }
                 }
 
@@ -383,7 +388,8 @@ impl Walk<'_, '_> {
             }
             Kind::Std("clone", xs) if matches!(e.ty, Ty::Lazy(_)) => {
                 self.value(&mut xs[0]);
-                self.copy_chain(&xs[0], &span);
+                let made = self.made_of(&xs[0]);
+                self.chains.copies.push((made, span));
                 Found::default()
             }
             Kind::Std(name, xs) => {
@@ -515,47 +521,30 @@ impl Walk<'_, '_> {
             self.values.insert(name.to_string(), found);
         }
     }
-    /// `big.clone`, for a lazy chain.
-    fn copy_chain(&mut self, chain: &Expr, span: &Span) {
-        let Kind::Local(name) = &source(chain).kind else { return };
-        let Some((why, at)) = self.fixed.get(name).cloned() else { return };
-
-        if self.l.errors.iter().any(|e| e.span == *span) {
-            return;
-        }
-
-        let e = self.l.error("missing-impl", span, "this lazy chain can't be copied");
-        e.notes.push((at, why));
-        e.help = Some("write the chain a second time, or make a Vector of its items with `.collect`".into());
-    }
-
-    /// What in these steps can't be copied, if there is something. The items are, if the chain
-    /// only borrows them.
-    fn why_fixed(&self, e: &Expr) -> Option<(String, Span)> {
+    /// What a lazy chain is made of. Its items can be copied if it only borrows them.
+    fn made_of(&self, e: &Expr) -> Made {
         match &e.kind {
-            _ if matches!(e.ty, Ty::Ref(_)) => None,
-            Kind::Local(name) if matches!(e.ty, Ty::Lazy(_)) => self.fixed.get(name).cloned(),
-            Kind::Move(x) if matches!(e.ty, Ty::Lazy(_)) => self.why_fixed(x),
-            Kind::Std("items.range" | "items.copied" | "items.borrowed", _) => None,
-            Kind::Std("clone", _) if matches!(e.ty, Ty::Lazy(_)) => None,
-            Kind::Std(name, _) if name.starts_with("string.each_") => None,
-            Kind::Std(name, xs)
-                if *name != "steps.next" && (name.starts_with("steps.") || name.starts_with("lazy.")) =>
-            {
+            Kind::Local(name) if matches!(e.ty, Ty::Lazy(_)) => self.chain_in.get(name).cloned().unwrap_or_default(),
+            Kind::Move(x) | Kind::Ref(x) | Kind::Inline(x) if matches!(x.ty, Ty::Lazy(_)) => self.made_of(x),
+            Kind::Block(_, Some(x)) => self.made_of(x),
+            Kind::Call(name, _) if matches!(e.ty, Ty::Lazy(_)) => Made { calls: vec![name.clone()], ..Made::default() },
+            Kind::Std("clone", xs) if matches!(e.ty, Ty::Lazy(_)) => self.made_of(&xs[0]),
+            _ if matches!(e.ty, Ty::Ref(_)) => Made::default(),
+            Kind::Std("items.range" | "items.copied" | "items.borrowed", _) => Made::default(),
+            Kind::Std(name, _) if name.starts_with("string.each_") => Made::default(),
+            Kind::Std("steps.next", _) => Made::fixed("these items come from a `next`, and only once", &e.span),
+            Kind::Std(name, xs) if name.starts_with("steps.") || name.starts_with("lazy.") => {
                 let is_step = |x: &&Expr| !matches!(x.ty.strip(), Ty::Int(_)) && !is_fn(&x.ty);
+                let made = xs.iter().filter(is_step).fold(Made::default(), |all, x| all.with(self.made_of(x)));
+                let Some((x, value)) = xs.iter().find_map(|x| Some((x, self.steps.get(&x.span)?))) else { return made };
 
-                xs.iter().filter(is_step).find_map(|x| self.why_fixed(x)).or_else(|| {
-                    let (x, value) = xs.iter().find_map(|x| Some((x, self.steps.get(&x.span)?)))?;
-                    Some(match &value.changes {
-                        Some((what, at)) => (format!("this step changes {what}"), at.clone()),
-                        None => ("this step has something of its own".to_string(), x.span.clone()),
-                    })
+                made.with(match &value.changes {
+                    Some((what, at)) => Made::fixed(format!("this step changes {what}"), at),
+                    None if !value.calls.is_empty() => Made::fixed("this function can change something", &x.span),
+                    None => Made::fixed("this step has something of its own", &x.span),
                 })
             }
-            Kind::Std("steps.next", _) => {
-                Some(("these items come from a `next`, and only once".into(), e.span.clone()))
-            }
-            _ => Some(("the chain takes these items, and doesn't borrow them".into(), e.span.clone())),
+            _ => Made::fixed("the chain takes these items, and doesn't borrow them", &e.span),
         }
     }
 
@@ -565,8 +554,9 @@ impl Walk<'_, '_> {
                 let found = self.value(value);
                 else_.iter_mut().for_each(|x| drop(self.value(x)));
 
-                if let (Pat::Bind(name, Ty::Lazy(_), _), Some(why)) = (&*pat, self.why_fixed(value)) {
-                    self.fixed.insert(name.clone(), why);
+                if let Pat::Bind(name, Ty::Lazy(_), _) = &*pat {
+                    let made = self.made_of(value);
+                    self.chain_in.insert(name.clone(), made);
                 }
 
                 match pat {
@@ -658,6 +648,7 @@ impl Lowerer<'_> {
     pub(super) fn find_changing(&mut self, p: &mut Program, used: usize) {
         let numbers: HashMap<String, usize> = p.fns.iter().enumerate().map(|(i, f)| (f.name.clone(), i)).collect();
         let mut calls = Calls::default();
+        let mut chains_of = HashMap::new();
         let mut work: Vec<usize> = (0..p.fns.len()).collect();
 
         // Rust may give these a function that changes something.
@@ -674,8 +665,12 @@ impl Lowerer<'_> {
             self.is_used = i + used >= numbers.len();
             let by = f.name.clone();
             let (values, made) = (HashMap::new(), HashMap::new());
-            let (frames, steps, fixed) = (Vec::new(), HashMap::new(), HashMap::new());
-            let mut walk = Walk { l: self, calls: &mut calls, by, values, made, frames, steps, fixed };
+            let (frames, steps) = (Vec::new(), HashMap::new());
+            let params = f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::Lazy(_)));
+            let given = |i: usize| Made { params: vec![i], ..Made::default() };
+            let chain_in = params.map(|(i, (name, _))| (name.clone(), given(i))).collect();
+            let chains = Chains::default();
+            let mut walk = Walk { l: self, calls: &mut calls, by, values, made, frames, steps, chain_in, chains };
 
             for (number, (name, ty)) in f.params.iter().enumerate() {
                 let is_changing = is_fn(ty) && walk.calls.given.contains_key(&(f.name.clone(), number));
@@ -693,6 +688,11 @@ impl Lowerer<'_> {
                 walk.l.unsupported(&f.body.span, "a function that returns a function");
             }
 
+            if matches!(f.ret, Ty::Lazy(_)) {
+                walk.chains.result = walk.made_of(&f.body);
+            }
+
+            chains_of.insert(f.name.clone(), walk.chains);
             let all = walk.values.into_iter().map(|(name, found)| (name, found.value));
             f.functions = all.filter(|(_, value)| *value != FnValue::default()).collect();
 
@@ -715,6 +715,8 @@ impl Lowerer<'_> {
         }
 
         self.is_used = true;
+        self.copy_chains(p, &chains_of);
+        self.check_endless_chains(p);
 
         for (param, at, by) in &calls.in_threads {
             for giver in calls.givers(param) {

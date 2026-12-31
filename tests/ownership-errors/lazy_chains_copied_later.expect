@@ -1,0 +1,5 @@
+11: error[missing-impl]: `twice` needs a lazy chain that can be copied
+12: error[missing-impl]: `through` needs a lazy chain that can be copied
+15: error[missing-impl]: this lazy chain can't be copied
+20: error[missing-impl]: this lazy chain can't be copied
+22: error[missing-impl]: this lazy chain can't be copied

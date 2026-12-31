@@ -1,0 +1,35 @@
+/// A method can give a lazy chain too, and what gives one can change something first.
+
+struct View
+  text: &String
+  at: usize
+
+struct Shop
+  names: Vector<String>
+  open: bool
+
+impl Shop
+  let new () = Shop { names: ["a".clone, "bb".clone, "ccc".clone], open: true }
+  let longer &self (least: usize) = self.names.lazy.map .len |> .filter move fun n -> n >= least
+  let views &self : Lazy<View> = self.names.lazy.enumerate |> .map fun (at, text) -> View { text, at }
+  let one &mut self : Lazy<&String> =
+    self.open = false
+    self.names.lazy.take 1
+  let range (n: u32) = (0..n).lazy
+
+let print_all chain =
+  for x in chain
+    print "- #{x}"
+
+let main () =
+  let mut shop = Shop.new
+  print "#{(shop.longer 2).collect:?}"
+  for v in shop.views
+    print "#{v.at} #{v.text}"
+  print_all shop.one
+  print (Shop.range 3).count
+  print shop.open
+  let a = shop.longer 1
+  let b = shop.views |> .map .at
+  for (x, y) in a.zip b
+    print "#{x} #{y}"

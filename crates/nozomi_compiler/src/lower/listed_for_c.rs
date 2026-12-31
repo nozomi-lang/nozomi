@@ -180,6 +180,7 @@ impl<'a> Lowerer<'a> {
             Ty::Result(t, _) => format!("write an `i32` that says what went wrong, and a `&mut {t}` for the value"),
             Ty::Tuple(_) => format!("write a struct with these fields in `{file}`"),
             Ty::Ref(t) | Ty::RefMut(t) => format!("write the `{t}` itself, or a pointer to it"),
+            Ty::Lazy(_) => "make a Vector of its items, and see how C gets that".into(),
             Ty::Fn(..) | Ty::Stored(_) => "take what the function would give, as a number or a struct".into(),
             _ => format!("keep it in a struct that `{file}` shows without its fields, and give a pointer to that"),
         })

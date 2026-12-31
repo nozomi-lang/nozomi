@@ -63,10 +63,10 @@ pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
         || takes_entry_out(p, library)
 }
 
-/// Does it give a `fun` that has the `&mut` of a parameter?
+/// Does it give a `fun` or a lazy chain that has the `&mut` of a parameter?
 fn gives_change(f: &Function) -> bool {
     let is_mut = |i: usize| matches!(f.params[i].1, Ty::RefMut(_));
-    matches!(f.ret, Ty::Stored(_)) && f.lending.returned.iter().any(|r| is_mut(r.0))
+    matches!(f.ret, Ty::Stored(_) | Ty::Lazy(_)) && f.lending.returned.iter().any(|r| is_mut(r.0))
 }
 
 fn stores_mut_in_name(g: &graph::Graph) -> bool {

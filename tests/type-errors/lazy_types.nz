@@ -1,0 +1,48 @@
+struct Order
+  name: String
+  total: u32
+
+trait Lists
+  val list : &self -> Lazy<u32>
+  val take : &self -> Lazy<u32> -> u32
+
+impl Lists for Order
+  let list &self = (0..self.total).lazy
+
+  let take &self c = c.sum
+
+struct Report
+  lines: Lazy<u32>
+
+enum Shape
+  | Rows Lazy<u32>
+  | None
+
+let all_of (orders: &Vector<Order>) : Lazy<&Order> = orders.lazy
+
+let rec deep (chain: Lazy<u32>) (n: u32) : u32 = if n == 0 then chain.sum else deep (chain.map fun x -> x + 1) (n - 1)
+let rec down (n: u32) : Lazy<u32> =
+  _ = if n > 0 then (down (n - 1)).count else 0
+  (0..n).lazy
+
+let async later () = (0u32..3).lazy
+let async eats (chain: Lazy<u32>) : u32 = chain.sum
+let some (orders: &Vector<Order>) : Lazy<&Order>? = Some orders.lazy
+let list (all: Vector<Lazy<u32>>) = all.len
+let lent (chain: &Lazy<u32>) = 1u32
+let nested (chain: Lazy<Lazy<u32>>) = 1u32
+let bare (chain: Lazy) = 1u32
+let same x = x
+let takes (f: Lazy<u32> -> u32) = 1u32
+let either (a: bool) = if a then (0u32..3).lazy else (0u32..4).lazy
+let early (a: bool) : Lazy<u32> =
+  return (0u32..3).lazy if a
+  (0u32..4).lazy
+
+let main () =
+  let orders = [Order { name: "a", total: 1 }]
+  let f = all_of
+  let g = fun (c: Lazy<u32>) -> c.count
+  let h = fun () -> orders.lazy
+  print ([&orders].map all_of |> .len)
+  _ = same (all_of orders)

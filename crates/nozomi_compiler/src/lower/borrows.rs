@@ -45,6 +45,7 @@ impl<'a> Lowerer<'a> {
             (Type::Path { args, .. }, ty) if args.iter().any(says_more) => match (args.as_slice(), ty) {
                 ([t], Ty::Vector(ty)) => Ty::Vector(bx(self.with_borrows(t, *ty))),
                 ([t], Ty::Future(ty)) => Ty::Future(bx(self.with_borrows(t, *ty))),
+                ([t], Ty::Lazy(ty)) => Ty::Lazy(bx(self.with_borrows(t, *ty))),
                 ([t], Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
                 ([a, b], Ty::Result(x, y)) => Ty::Result(bx(self.with_borrows(a, *x)), bx(self.with_borrows(b, *y))),
                 (args, Ty::Map(k, v)) => {
@@ -921,7 +922,9 @@ fn find_args(written: &Type, t: &Ty, generics: &[String], found: &mut [Ty]) -> O
         (Type::Option(w), Ty::Option(t)) => (vec![&**w], vec![&**t]),
         (Type::Array { elem, .. }, Ty::Vector(t)) => (vec![&**elem], vec![&**t]),
         (Type::Tuple(ws), Ty::Tuple(ts)) => (ws.iter().collect(), ts.iter().collect()),
-        (Type::Path { args, .. }, Ty::Vector(t) | Ty::Option(t) | Ty::Future(t)) => (args.iter().collect(), vec![&**t]),
+        (Type::Path { args, .. }, Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) | Ty::Lazy(t)) => {
+            (args.iter().collect(), vec![&**t])
+        }
         (Type::Path { args, .. }, Ty::Map(a, b) | Ty::Result(a, b)) => (args.iter().collect(), vec![&**a, &**b]),
         (Type::Path { args, .. }, Ty::Named(_, ts)) => (args.iter().collect(), ts.iter().collect()),
         _ => return Some(()),

@@ -264,6 +264,8 @@ pub struct Program {
     pub own_names: HashSet<Span>,
     /// Stored signatures that need an exclusive borrow when called.
     pub changing_stored: HashSet<Ty>,
+    /// The lazy chains that something copies: a parameter of a function, or its result.
+    pub copied_chains: HashSet<(String, Option<usize>)>,
     /// The functions that store one that gives a future.
     pub storing_futures: HashSet<String>,
     /// Each `windows` of items that are given away: one that is in two windows is copied.

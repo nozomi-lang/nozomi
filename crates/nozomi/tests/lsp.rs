@@ -2056,19 +2056,21 @@ let main () =
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
-/// A program can't write the type of a lazy chain yet, so it has no hint.
 #[test]
-fn a_lazy_chain_has_a_hover_and_no_hint() {
-    let source = r##"let main () =
+fn a_lazy_chain_has_a_hover_and_a_hint() {
+    let source = r##"let longest (words: Lazy<&String>) : Lazy<&String> = words.filter fun w -> w.len > 1
+
+let main () =
   let words = ["a", "bcd"]
-  let long = words.lazy.filter fun w -> w.len > 1
+  let long = longest words.lazy
   let sizes = words.lazy.map .len
   let total = sizes.sum
   print "#{long.count} #{total}"
 "##;
     let shown = right_hinted("hints-lazy", source);
-    assert!(shown.contains("  let long = words"), "{shown}");
-    assert!(shown.contains("  let sizes = words"), "{shown}");
+    assert!(shown.contains("let longest (words: Lazy<&String>) : Lazy<&String> = words"), "{shown}");
+    assert!(shown.contains("  let long: Lazy<&String> = longest"), "{shown}");
+    assert!(shown.contains("  let sizes: Lazy<usize> = words"), "{shown}");
     assert!(shown.contains("  let total: usize = sizes"), "{shown}");
 
     let dir = workspace("hover-lazy");
@@ -2077,10 +2079,10 @@ fn a_lazy_chain_has_a_hover_and_no_hint() {
     let uri = path_to_uri(&dir.join("main.nz"));
     c.did_open(&uri, 1, source);
 
-    for (line, ty) in [(2, "long: Lazy<&String>"), (3, "sizes: Lazy<usize>")] {
+    for (line, ty) in [(4, "long: Lazy<&String>"), (5, "sizes: Lazy<usize>")] {
         let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line, 7)));
         assert!(hover.contains(&format!("let {ty}\\n")), "{hover}");
-        assert!(hover.contains("can't write this type yet"), "{hover}");
+        assert!(hover.contains("its steps run once"), "{hover}");
     }
 
     assert_eq!(c.shutdown_and_exit(), 0);

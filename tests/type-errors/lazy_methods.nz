@@ -1,0 +1,21 @@
+struct A
+  n: u32
+
+trait Lists
+  val list : &Self -> Lazy<u32>
+
+impl A
+  let own &self = (0..self.n).lazy
+  let less &self (c: Lazy<u32>) = c.count
+
+let main () =
+  let a = A { n: 3 }
+  let f = A.own
+  let g = a.less
+  let h = fun c -> a.less c
+  print (h (0u32..3).lazy)
+  let mut all = Vector.new
+  all.push (0u32..3).lazy
+  let (x, y) = (a.own, 3u32)
+  match a.own with
+    | z -> print z.count

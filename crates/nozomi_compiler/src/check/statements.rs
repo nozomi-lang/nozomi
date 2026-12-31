@@ -29,7 +29,7 @@ impl<'a> Checker<'a> {
                 }
 
                 if let Some(t) = ty {
-                    let at = self.conv_type(t, &HashMap::new(), &pat.span);
+                    let at = self.whole_type(t, &HashMap::new(), &pat.span);
                     self.expect(&at, &vt, &value.span);
                 }
 
@@ -85,9 +85,11 @@ impl<'a> Checker<'a> {
                 }
 
                 for (f, t) in fns.iter().zip(types) {
-                    if let Ty::Fn(ps, r) = t {
-                        self.check_fn_body(f, &ps, &r, None);
+                    if let Ty::Fn(ps, r) = &t {
+                        self.check_fn_body(f, ps, r, None);
                     }
+
+                    self.check_chain_passed(f, &t, false);
                 }
             }
             Stmt::Const { name, ty, value, span } => {

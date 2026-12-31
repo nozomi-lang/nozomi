@@ -766,7 +766,10 @@ impl<'a> Lowerer<'a> {
         let is_mut = |a: &Arg| matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { mutable: true, .. }));
 
         for (i, g) in given.iter().enumerate() {
+            let is_chain = matches!(&ps[first + i].ty, check::Ty::Con(n, _) if n == ast::LAZY);
+
             actual.push(match g {
+                Some(a) if is_chain => self.chain_type(a),
                 Some(a) => match (self.arg_type(a), &def.params[i].ty) {
                     (Ty::Fn(ps, ret), Some(Type::Fn { params, ret: written })) if mentions(written, &def.generics) => {
                         let ps: Vec<Ty> = params.iter().zip(ps).map(|(t, p)| self.with_borrows(t, p)).collect();
@@ -1538,7 +1541,7 @@ impl<'a> Lowerer<'a> {
         let recv = self.used_lazy(recv);
 
         let hint = match hint.or_else(|| Some(self.type_of(site))) {
-            Some(Ty::Lazy(_)) if name == ast::LAZY => return self.lazy_start(recv, span),
+            Some(Ty::Lazy(_)) if name == "lazy" => return self.lazy_start(recv, span),
             Some(Ty::Lazy(_)) if name == "clone" => return recv,
             Some(Ty::Lazy(item)) => {
                 // The steps before it don't run until something asks for the items.

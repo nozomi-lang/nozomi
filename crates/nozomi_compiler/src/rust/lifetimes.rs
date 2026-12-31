@@ -61,9 +61,12 @@ impl Printer<'_> {
             kept.find(|k| param_has_behind(self.program, &f.params[k.into].1)).map(|k| format!("'at{}", k.into))
         };
         let is_mut = matches!(f.params[i].1, Ty::RefMut(_));
+        // The items of a chain with more steps have exactly the type of the first items.
+        let is_given_on = matches!((&f.params[i].1, &f.ret), (Ty::Lazy(_), Ty::Lazy(_)));
+        let here = if is_given_on { Some("'r".into()) } else { into(false).filter(|_| is_mut) };
         Names {
             itself: format!("'p{i}"),
-            here: into(false).filter(|_| is_mut).unwrap_or(format!("'in{i}")),
+            here: here.unwrap_or(format!("'in{i}")),
             lent: format!("'mu{i}"),
             behind: into(true).unwrap_or(format!("'at{i}")),
         }
@@ -199,7 +202,13 @@ impl Printer<'_> {
         let here = if is_named || names.here != format!("'in{i}") { names.here } else { none() };
         let (lent, behind) = if is_named { (names.lent, names.behind) } else { (none(), none()) };
         let outer = if let Ty::Option(_) = t { &here } else { &itself };
-        self.lasting(t, outer, Lifetimes { here: &here, lent: &lent, behind: &behind })
+        let text = self.lasting(t, outer, Lifetimes { here: &here, lent: &lent, behind: &behind });
+        let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
+        if is_copied {
+            text + " + Clone"
+        } else {
+            text
+        }
     }
 
     pub(super) fn returned(&self, f: &Function) -> String {
@@ -244,6 +253,11 @@ impl Printer<'_> {
 
     /// Does the type of a function say how long this borrow of a parameter lasts?
     pub(super) fn is_named(&self, f: &Function, i: usize, inside: bool) -> bool {
+        // Rust wants a name for each borrow in an `impl Iterator<Item = &Order>`.
+        if let (Ty::Lazy(item), true) = (&f.params[i].1, inside) {
+            return self.program.holds(item);
+        }
+
         if let (Ty::Fn(params, ret), true) = (f.params[i].1.strip(), inside) {
             let is_called = f.lending.given.is_some() && !f.lending.brief.contains(&i);
             return if self.any_holds(params) { is_called } else { self.program.holds(ret) };
@@ -265,10 +279,17 @@ impl Printer<'_> {
     /// borrows of the other parameters, which the closure may keep, or with any.
     fn function_type(&self, f: &Function, i: usize, t: &Ty) -> String {
         let Ty::Fn(params, ret) = t.strip() else { unreachable!() };
-        let itself = if self.is_named(f, i, false) { format!("'p{i} ") } else { String::new() };
+        let itself = match self.is_named(f, i, false) {
+            // Rust can't shorten what a `&mut dyn FnMut` leads to.
+            true if matches!(f.ret, Ty::Lazy(_)) => "'r ".to_string(),
+            true => format!("'p{i} "),
+            false => String::new(),
+        };
         let param = (f.name.clone(), i);
         // The pieces of `nozomi run` can only declare functions without types of their own.
-        let is_copied = !self.is_apart && self.functions.copied.contains(&param);
+        // A lazy chain has all such types of its function in it.
+        let is_free = !matches!(f.ret, Ty::Lazy(_)) || f.lending.returned.iter().any(|r| r.0 == i);
+        let is_copied = !self.is_apart && is_free && self.functions.copied.contains(&param);
         // Only one thread can have a function that changes something.
         let is_shared = self.functions.shared.contains(&param) && !matches!(t, Ty::RefMut(_));
         let how = match (is_copied, is_shared) {
