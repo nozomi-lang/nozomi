@@ -1,4 +1,4 @@
-//! What a function takes says what the numbers in a call are.
+//! What a function takes says what the numbers in a call are, or that a list has to be lent.
 
 pub struct Color(pub u8, pub u8, pub u8);
 
@@ -36,4 +36,16 @@ impl From<u32> for Size {
 
 pub fn wide(size: impl Into<Size>) -> u64 {
     size.into().0
+}
+
+pub struct Message<'a>(&'a [u8]);
+
+impl<'a> From<&'a [u8]> for Message<'a> {
+    fn from(bytes: &'a [u8]) -> Message<'a> {
+        Message(bytes)
+    }
+}
+
+pub fn sealed<'a>(message: impl Into<Message<'a>>) -> Vec<u8> {
+    message.into().0.iter().rev().copied().collect()
 }

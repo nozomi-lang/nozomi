@@ -1,8 +1,12 @@
+use Rust.shapes.made_of.sealed
 use Rust.std.net.SocketAddr
 use Rust.std.net.TcpStream
 
 /// Rust takes an array in a tuple, and only a borrow of a list of addresses.
+/// The message of `shapes` is made of a borrowed list too.
 let main () =
   let ip = [127u8, 0, 0, 1]
   let at = SocketAddr.from (ip, 443u16)
   _ = TcpStream.connect [at]
+  let bytes = sealed "abc".bytes
+  print bytes.len

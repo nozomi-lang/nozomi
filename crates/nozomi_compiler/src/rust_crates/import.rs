@@ -2851,6 +2851,8 @@ impl Importer {
                 let path = scope.docs.declared(tr).map(|d| d.path.as_slice()).unwrap_or_default();
                 matches!(path, [krate, .., tr] if STD.contains(&krate.as_str()) && ONLY_LENT.contains(&tr.as_str()))
             });
+            let is_lent = is_lent
+                || bounds.iter().filter_map(|b| bound(b)).any(|b| self.is_made_from_lent_list(&scope.docs, &b));
             shaped.push(Generic {
                 name: n.clone(),
                 text: text(n),
@@ -3400,6 +3402,26 @@ impl Importer {
             }),
             None => from.get("resolved_path").is_some_and(|p| is_named(p, &["String"])),
         })
+    }
+
+    /// Is this an `Into<Payload>` of a type with an `impl From<&[u8]> for Payload`, and with none
+    /// for a list that isn't borrowed?
+    fn is_made_from_lent_list(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> bool {
+        let of = only_type_arg(asked.args).and_then(|t| id(t.get("resolved_path")?.get("id")?));
+        let Some(Ok((home, ty))) = of.filter(|_| asked.trait_ == "Into").map(|of| self.origin(docs, of)) else {
+            return false;
+        };
+
+        let makes = |to: &Json| to.get("resolved_path").and_then(|p| id(p.get("id")?)) == Some(ty);
+        let is_list = |t: &Json| t.get("slice").is_some();
+        let takes_list = |from: &Json| match from.get("resolved_path") {
+            Some(path) => path.get("path").and_then(Json::str).is_none_or(|p| p.rsplit("::").next() != Some("String")),
+            None => from.get("generic").is_some() || from.get("array").is_some(),
+        };
+        let from: Vec<&Json> = home.conversions().filter(|(_, to, _)| makes(to)).map(|(from, ..)| from).collect();
+
+        from.iter().any(|t| t.get("borrowed_ref").and_then(|r| r.get("type")).is_some_and(is_list))
+            && !from.into_iter().any(takes_list)
     }
 
     /// Does a `String` have this trait, or become the `Line` of an `Into<Line>`, and a `&str`

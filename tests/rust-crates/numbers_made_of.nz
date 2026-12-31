@@ -1,4 +1,4 @@
-use Rust.shapes.made_of.{bright, wide}
+use Rust.shapes.made_of.{bright, sealed, wide}
 
 /// `shapes` makes a color of a `(u8, u8, u8)` or a text, so the numbers are `u8`.
 let main () =
@@ -7,3 +7,4 @@ let main () =
   let color = (1, 2, 3)
   print (bright color)
   print (wide 7u16)
+  print "#{sealed &"abc".bytes:?}"

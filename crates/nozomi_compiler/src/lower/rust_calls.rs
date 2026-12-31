@@ -772,6 +772,7 @@ impl<'a> Lowerer<'a> {
             [one] => one,
             many => {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();
+                let first_made = &many[0].ret;
                 let given = actual.first().cloned().unwrap_or(Ty::Unit);
                 let is_lent = args.first().is_some_and(|(_, a)| matches!(self.lent_type(a), Ty::Ref(_)));
                 let written = args.first().and_then(|(_, a)| if let Arg::Ast(e) = a { Some(*e) } else { None });
@@ -780,7 +781,10 @@ impl<'a> Lowerer<'a> {
                     let has_list = self.crates.inside(&given).any(&|t| matches!(t, RustTy::Vec(_)));
                     let e = self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
                     e.help = has_list.then(|| "a list in it may have to be written out, as in `([a, b], c)`".into());
-                    return unit(span);
+                    // The type is known, so that what uses it has no error of its own.
+                    let made = first_made.with(&first);
+                    let is_open = made.any(&|t| matches!(t, RustTy::Param(_) | RustTy::Assoc(..)));
+                    return if is_open { unit(span) } else { ex(Kind::Todo, self.taken(&made, span), span) };
                 };
                 known = own;
                 f
@@ -791,15 +795,24 @@ impl<'a> Lowerer<'a> {
         let is_seen = keeps_thread && self.cx.is_async && self.cx.ret.len() == 1;
         let is_lent = |name: &String| f.generics.iter().any(|g| g.name == *name && g.is_lent);
         let given = actual.iter().zip(&f.params).skip(actual.len() - args.len());
+        let mut lent = Vec::new();
 
-        for ((_, a), (is, t)) in args.iter().zip(given) {
+        for ((_, a), (is, t)) in args.iter_mut().zip(given) {
             let is_borrow = matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { .. }));
 
-            if !is_borrow && matches!((is, t), (Ty::Vector(_), RustTy::Param(name)) if is_lent(name)) {
+            if let (false, Ty::Vector(_), RustTy::Param(name)) = (is_borrow, is, t) {
+                if !is_lent(name) {
+                    continue;
+                }
+
                 let at = if let Arg::Ast(e) = a { &e.span } else { span };
                 let e = self.error("missing-impl", at, "this Rust function takes a list only as a borrow");
                 e.help = Some("write `&` before it".into());
-                return unit(span);
+                e.fix = Fix::insert(Applies::Machine, at.start, "&");
+                // What follows is checked as if it was there.
+                let list = self.arg(a, None);
+                *a = Arg::Core(self.borrow(list));
+                lent.push(name);
             }
         }
 
@@ -875,6 +888,12 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         let known = types.len();
+
+        for name in lent {
+            if let Some(list) = types.remove(name) {
+                types.insert(name.clone(), RustTy::Ref(false, list.boxed()));
+            }
+        }
 
         // The checker leaves out the borrows, and a written type has them.
         if let Some((_, taken, is)) = self.annotated.as_ref().filter(|a| a.0 == *span) {
