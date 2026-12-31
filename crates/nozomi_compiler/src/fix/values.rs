@@ -10,6 +10,8 @@ use nozomi_syntax::lexer::lex;
 const INSIDE: &str = "(+)";
 /// `"#{x}"`
 const AS_TEXT: &str = "(\")";
+/// `"#{x:?}"`
+const AS_DEBUG_TEXT: &str = "(\":?)";
 /// `2.0` for `2`
 const WITH_POINT: &str = "(.0)";
 /// `5` for `"5"`
@@ -44,6 +46,10 @@ impl Fix {
     }
     pub fn as_text(value: &Span) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), AS_TEXT)
+    }
+    pub fn as_debug_text(value: &Span, is_sure: bool) -> Option<Fix> {
+        let applies = if is_sure { Applies::Machine } else { Applies::Maybe };
+        Fix::replace(applies, value.clone(), AS_DEBUG_TEXT)
     }
     /// One text with the values at `parts` in it, `sep` apart, for all of `whole`.
     pub fn joined(whole: &Span, parts: impl Iterator<Item = Span>, sep: &str) -> Fix {
@@ -90,7 +96,7 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
             continue;
         }
 
-        if ![INSIDE, AS_TEXT, WITH_POINT, WITHOUT_QUOTES].iter().any(|mark| edit.new.starts_with(mark)) {
+        if ![INSIDE, AS_TEXT, AS_DEBUG_TEXT, WITH_POINT, WITHOUT_QUOTES].iter().any(|mark| edit.new.starts_with(mark)) {
             continue;
         }
 
@@ -107,6 +113,8 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
         } else if edit.new == AS_TEXT {
             // The sides of an `if` can be a number and a text.
             (!value.starts_with("if ")).then(|| as_text(value))
+        } else if edit.new == AS_DEBUG_TEXT {
+            Some(format!("\"#{{{value}:?}}\""))
         } else if edit.new == WITH_POINT {
             is_number(value.strip_prefix('-').unwrap_or(value)).then(|| format!("{value}.0"))
         } else {

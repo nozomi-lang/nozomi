@@ -195,6 +195,10 @@ impl<'a> Checker<'a> {
 
                 if let ([given], true) = (args.as_slice(), self.makes_text(f)) {
                     self.check_shown(&given.value);
+
+                    if matches!(f.kind, ExprKind::Name(_)) {
+                        self.printed.insert(f.span.start, given.value.span.clone());
+                    }
                 }
 
                 self.offer_wrapping_operator(f, &argv);

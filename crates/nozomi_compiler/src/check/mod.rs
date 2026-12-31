@@ -644,6 +644,8 @@ pub struct Checker<'a> {
     /// The call in an `assert` that ends with a message, if one does, and what
     /// to take away to leave the message out.
     message_of_assert: Option<(Span, Span)>,
+    /// The value of each `print`, by where that word starts.
+    printed: HashMap<usize, Span>,
     /// The values that nothing takes: a statement, or the end of a loop's body.
     ignored: Vec<(Span, Ty, Vec<Span>)>,
     /// Where an `ignorable val` is named.
@@ -1110,6 +1112,7 @@ impl<'a> Checker<'a> {
             untyped: Vec::new(),
             left_open: Vec::new(),
             message_of_assert: None,
+            printed: HashMap::new(),
             ignored: Vec::new(),
             ignorable: HashSet::new(),
             dropped_results: HashSet::new(),

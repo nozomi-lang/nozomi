@@ -3733,3 +3733,37 @@ let main () =
     assert!(!is_good, "{out}");
     assert!(err.contains("`xs.fold 0 (fun a b -> …)`"), "{err}");
 }
+
+#[test]
+fn a_printed_list_is_shown_as_debug_text() {
+    let text = "\
+let show_all (xs: &Vector<i64>) = print xs
+
+let main () =
+  let words = [\"a\", \"b\"]
+  let pair = (1i64, true)
+  let mut ages = Map.new
+  ages.insert \"ana\" 3i64
+  print words
+  print pair
+  print ages
+  print [1i64, 2]
+  show_all [4, 5]
+";
+    let expected = "[\"a\", \"b\"]\n(1, true)\n{\"ana\": 3}\n[1, 2]\n[4, 5]\n";
+    assert_eq!(printed_after_fix("print-list", text), expected);
+
+    // Inside a text, for a type of the program and for what may be missing it is a question.
+    for line in ["print words.first", "print \"all: #{words}\"", "print (Point { x: 1 })", "print word"] {
+        let path = file(
+            "print-question",
+            &format!(
+                "struct Point\n  x: i64\n\nlet main () =\n  let words = [\"a\"]\n  \
+                 let word: Result<i64, String> = Ok 1\n  {line}\n"
+            ),
+        );
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("missing-impl"), "{line}: {err}");
+        assert!(std::fs::read_to_string(&path).unwrap().contains(line), "{line}");
+    }
+}

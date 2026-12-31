@@ -1183,9 +1183,15 @@ impl<'a> Checker<'a> {
         });
         let help = self.uncalled(&rt).or(help);
         let asks = self.asks_for_none(span).filter(|_| tr == "Eq");
+        // `print xs` shows a list in most languages. An Option may have lost its `.unwrap`.
+        let is_option = matches!(&rt, Ty::Con(n, _) if n == "Option");
+        let is_result = matches!(&rt, Ty::Con(n, _) if n == "Result");
+        let is_plain = (user.is_none() || is_option) && !is_param && !is_result;
+        let printed = self.printed.get(&span.start).filter(|_| tr == "Display" && is_plain).cloned();
+        let printed = printed.filter(|_| self.implements(&rt, "Debug") == Some(true));
         let e = self.error("missing-impl", span, message);
         e.help = if asks.is_some() { Some(super::null::IS_THERE.into()) } else { help };
-        e.fix = asks;
+        e.fix = asks.or_else(|| Fix::as_debug_text(&printed?, !is_option));
     }
 
     /// An `f64?`, a tuple with an `f32` or a list of them, but no type of the program.
