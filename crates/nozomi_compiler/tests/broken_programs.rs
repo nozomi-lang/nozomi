@@ -136,3 +136,17 @@ fn a_function_with_a_unit_parameter_as_a_value() {
     let source = "let f () a = a\n\nlet main () =\n  let g = f\n  print \"x\"\n";
     assert_eq!(errors(source), ["4:11 unsupported: Nozomi can't compile a function whose type isn't known yet"]);
 }
+
+#[test]
+fn a_line_that_ends_too_early_has_the_error() {
+    for (line, expected) in [
+        ("let a =", "2:10 syntax: expected an expression, found the end of the line"),
+        ("let a =   // later", "2:10 syntax: expected an expression, found the end of the line"),
+        ("print 1u8 +", "2:14 syntax: expected an expression, found the end of the line"),
+        ("if n > 3", "2:11 syntax: expected `then`, found the end of the line"),
+        ("for i in 0..n", "2:16 syntax: expected an indented block, found the end of the line"),
+    ] {
+        let source = format!("let show (n: u32) =\n  {line}\n  print n\n\nlet main () = show 1\n");
+        assert_eq!(errors(&source), [expected], "{line}");
+    }
+}

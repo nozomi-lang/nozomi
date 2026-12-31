@@ -262,8 +262,20 @@ impl<'s> Parser<'s> {
         let goes_on = matches!(self.kind(), K::Kw(If | When | Then | Else | With | In | And | True | False | Mut));
         matches!(self.kind(), K::Kw(_)) && !goes_on
     }
+    /// Where something is missing: at the next word, or right behind the last one of a line that is
+    /// over. The next line has nothing to do with it.
+    fn place_here(&self) -> Span {
+        let is_over = matches!(self.kind(), K::Newline | K::Indent | K::Dedent | K::Eof);
+
+        let last = self.toks[..self.pos].iter().rfind(|t| t.token.is_some());
+
+        match last.filter(|_| is_over) {
+            Some(last) => last.span.end..last.span.end,
+            None => self.peek().span.clone(),
+        }
+    }
     fn error_here(&mut self, msg: impl Into<String>) -> PResult<()> {
-        let span = self.peek().span.clone();
+        let span = self.place_here();
         let msg = msg.into();
 
         let is_name = match msg.as_str() {
