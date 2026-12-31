@@ -148,7 +148,7 @@ fn a_borrow_comes_before_a_copy() {
 fn an_edit_is_only_shown_where_it_fits() {
     assert_followed(&[
         "let size (text: String) : usize = text.len\n\nlet main () =\n  let text = \"hello world\"\n  print \"#{text.get (0..6) |> .unwrap} #{size (text.get (8..11) |> .unwrap)}\" => print \"#{text.get (0..6) |> .unwrap} #{size (text.get (8..11) |> .unwrap |> .clone)}\"",
-        "struct Page\n  title: String\n\nlet main () =\n  let pages = [Page { title: \"b\" }]\n  print (pages |> .max_by .title |> .unwrap |> .title) => print (pages |> .max_by (fun x -> &x.title) |> .unwrap |> .title)",
+        "struct Page\n  title: String\n\nlet main () =\n  let pages = [Page { title: \"b\" }]\n  print (pages |> .max_by (fun x -> x.title) |> .unwrap |> .title) => print (pages |> .max_by (fun x -> &x.title) |> .unwrap |> .title)",
     ]);
 
     for (program, help) in [

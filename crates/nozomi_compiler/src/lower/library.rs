@@ -1,5 +1,6 @@
 //! Methods of the built-in types.
 
+use super::calls::is_method_step;
 use super::*;
 
 /// The items of a step such as `.map f`, one by one: it does nothing until
@@ -460,32 +461,50 @@ impl<'a> Lowerer<'a> {
         };
         let Ty::Fn(_, key) = of else { return None };
         let key = self.held_result(a, &[item.clone()], &key);
+        let key = if self.is_field_of(a, &item, &key) { key.by_ref() } else { key };
         let before = self.errors.len();
         let f = self.arg(a, Some(&Ty::Fn(vec![item], bx(key))));
 
         // Only a key that is compared often would be copied as often.
         for e in self.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
-            let whole = match a {
-                Arg::Ast(written) if written.span == e.span => Some(&written.kind),
-                _ => None,
+            let lent = "a key can be a borrow, so nothing is copied: `fun x -> &x.name`";
+            let whole = "this function takes the item itself, so each one would be copied: let it take a `&`";
+
+            (e.help, e.fix) = match a {
+                Arg::Ast(f) if f.span != e.span => {
+                    (Some(lent.into()), Fix::insert(Applies::Machine, e.span.start, "&"))
+                }
+                Arg::Ast(f) if matches!(f.kind, ExprKind::Closure { .. }) => (Some(lent.into()), None),
+                _ => (Some(whole.into()), None),
             };
-            let is_section = matches!(whole, Some(ExprKind::Closure { .. }));
-
-            if whole.is_some() && !is_section {
-                let help = "this function takes the item itself, so each one would be copied: let it take a `&`";
-                (e.help, e.fix) = (Some(help.into()), None);
-                continue;
-            }
-
-            let (open, close) = if is_section { ("(fun x -> &x", ")") } else { ("&", "") };
-            let mut fix = Fix::insert(Applies::Machine, e.span.start, open);
-            let end = Fix::insert(Applies::Machine, e.span.end, close).filter(|_| is_section);
-            fix.iter_mut().for_each(|f| f.edits.extend(end.iter().flat_map(|end| end.edits.clone())));
-            e.help = Some("a key can be a borrow, so nothing is copied: `fun x -> &x.name`".into());
-            e.fix = fix;
         }
 
         Some(f)
+    }
+
+    /// Is it the `.name` of `orders.sort_by .name`, which would copy a text? Then the key is lent.
+    fn is_field_of(&mut self, a: &Arg<'a>, item: &Ty, key: &Ty) -> bool {
+        let Arg::Ast(f) = a else { return false };
+        let ExprKind::Closure { params, body, .. } = &f.kind else { return false };
+        let is_field = is_method_step(params) && matches!(body.kind, ExprKind::Field(..));
+
+        if !is_field || self.is_copy(key) {
+            return false;
+        }
+
+        let lent = self.tried(|l| {
+            l.cx.ret.push(key.clone());
+
+            let is_lent = l.scoped(|l| {
+                l.pat(&params[0], item);
+                let field = l.expr(body, None);
+                // The text of a crate's type isn't a place, and can be lent all the same.
+                is_place(&field) || field.from_rust().is_some_and(RustTy::is_lent_as_it_is)
+            });
+            l.cx.ret.pop();
+            is_lent.then(|| key.clone())
+        });
+        lent.is_some()
     }
 
     pub(super) fn vector_method(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {

@@ -178,6 +178,8 @@ fn refusal(of: &str, items: &str, method: &str, shape: &str, way: &str) -> Optio
 
     match way {
         "changing" if method.starts_with("par_sort") => Some("data-race"),
+        // An order only looks at its key, so the field is lent.
+        ".item" | ".note" | ".tags" if method.ends_with("_by") && method != "group_by" => None,
         ".item" | ".note" | ".tags" => (!gives_items).then_some("move-out-of-borrow"),
         // Its result type has to say that it lends.
         "open call" if lends => Some("move-out-of-borrow"),

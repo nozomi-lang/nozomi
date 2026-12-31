@@ -1,0 +1,13 @@
+use Rust.shapes.Branch
+use Rust.shapes.filters.Part
+
+/// A field of a crate's type is lent as the key of an order, too.
+let main () =
+  let mut parts = [Part.new "tea" 3, Part.new "cup" 4, Part.new "pot" 1]
+  parts.sort_by .name
+  print "#{parts:?}"
+  print "#{parts.max_by .name:?} #{parts.top_by 2 .name |> .map .size:?}"
+
+  let mut branches = [Branch.new "b", Branch.new "a"]
+  branches.sort_by .name
+  print "#{branches:?}"

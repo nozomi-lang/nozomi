@@ -1,0 +1,14 @@
+struct Order
+  item: String
+  amount: u32
+
+struct Shop
+  orders: Vector<Order>
+
+/// `sort_by .item` only looks at the key, but these keep it.
+let main () =
+  let mut shop = Shop { orders: [Order { item: "tea", amount: 2 }, Order { item: "milk", amount: 5 }] }
+  shop.orders.sort_by .item
+  print "#{shop.orders.group_by .item |> .len}"
+  let items = shop.orders.map .item
+  print "#{items:?}"

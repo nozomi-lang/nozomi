@@ -133,7 +133,7 @@ struct Tea
 
 let main () =
   let mut teas = [Tea { name: \"oolong\" }, Tea { name: \"mate\" }]
-  teas.sort_by .name
+  teas.sort_by (fun t -> t.name)
   let last = teas.max_by (fun t -> t.name)
   print \"#{teas[0].name} #{last.is_some}\"
 ";
@@ -141,7 +141,7 @@ let main () =
     let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
     assert!(is_good, "{out}{err}");
     let fixed = std::fs::read_to_string(&path).unwrap();
-    assert!(fixed.contains("  teas.sort_by (fun x -> &x.name)\n"), "{fixed}");
+    assert!(fixed.contains("  teas.sort_by (fun t -> &t.name)\n"), "{fixed}");
     assert!(fixed.contains(" teas.max_by (fun t -> &t.name)\n"), "{fixed}");
     let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert_eq!(out, "mate true\n", "{err}");

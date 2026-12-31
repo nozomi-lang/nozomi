@@ -1,0 +1,17 @@
+item [1, 5, 4, 2]
+label [4, 1, 5, 2]
+parts [1, 4, 2, 5]
+note [1, 2, 4, 5]
+part of a pair [4, 1, 5, 2]
+pair [4, 1, 5, 2]
+number [1, 2, 4, 5]
+part of a list [1, 4, 5, 2]
+borrows [1, 4, 5, 2]
+Some 2 Some 4
+[2, 4]
+Some 2 Some 4
+[2, 5]
+Some 2
+Some 0
+[("jam", 1), ("milk", 4), ("milk", 5), ("tea", 2)]
+Some 4

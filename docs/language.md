@@ -391,8 +391,9 @@ Such a type also has the methods of a chain, like the `max` here: `map`, `filter
 
 `deriving Ord` compares field by field and brings `Eq` with it. For another
 order, write the `cmp` yourself: it gives a number below zero when `self` comes
-first. Everything with an order has `cmp`, so it is also what `sort_with` takes. The key of
-`sort_by`, `max_by`, `min_by` and `top_by` can be a borrow: `tasks.sort_by fun t -> &t.name`.
+first. Everything with an order has `cmp`, so it is also what `sort_with` takes. In
+`sort_by`, `max_by`, `min_by` and `top_by`, a field as in `tasks.sort_by .name` is only lent, so no
+text is copied. Any other key can be a borrow too: `tasks.sort_by fun t -> (&t.name, t.hours)`.
 
 ```fsharp
 struct Task deriving Debug

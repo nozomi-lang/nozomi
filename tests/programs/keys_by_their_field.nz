@@ -1,0 +1,61 @@
+// `.item` lends the key where it is only looked at, so nothing is copied.
+
+struct Size
+  label: String
+  parts: Vector<u32>
+  note: String?
+
+struct Order
+  item: String
+  size: Size
+  pair: (String, u32)
+  amount: u32
+
+let order (item: &String) (label: &String) (amount: u32) =
+  let note = if amount > 2 then Some item.upper else None
+  let size = Size { label: label.clone, parts: [amount % 3, amount], note }
+  Order { item: item.clone, size, pair: (label.clone, amount), amount }
+
+let orders () = [order "tea" "xl" 2, order "milk" "s" 5, order "jam" "m" 1, order "milk" "l" 4]
+
+let amounts (all: &[Order]) = all.map .amount
+
+/// The items of the list are borrows already.
+let by_item (all: &[Order]) =
+  let mut lent = all.map fun order -> order
+  lent.sort_by .item
+  lent.map .amount
+
+let best<K: Ord> (all: &[Order]) (key: &Order -> K) = all.max_by key |> .map .amount
+
+let main () =
+  let mut all = orders
+  all.sort_by .item
+  print "item #{amounts all:?}"
+  all.sort_by .size.label
+  print "label #{amounts all:?}"
+  all.sort_by .size.parts
+  print "parts #{amounts all:?}"
+  all.sort_by .size.note
+  print "note #{amounts all:?}"
+  all.sort_by .pair.0
+  print "part of a pair #{amounts all:?}"
+  all.par_sort_by .pair
+  print "pair #{amounts all:?}"
+  all.sort_by .amount
+  print "number #{amounts all:?}"
+  all[1..].sort_by .item
+  print "part of a list #{amounts all:?}"
+  print "borrows #{by_item all:?}"
+
+  print "#{all.max_by .item |> .map .amount:?} #{all.min_by .size.label |> .map .amount:?}"
+  print "#{all.top_by 2 .item |> .map .amount:?}"
+  print "#{orders.max_by .item |> .map .amount:?} #{orders.min_by .size.label |> .map .amount:?}"
+  print "#{orders.top_by 2 .pair.0 |> .map .amount:?}"
+  print "#{all.iter.filter (fun order -> order.amount > 1) |> .max_by .item |> .map .amount:?}"
+  print "#{all.enumerate |> .min_by .1.item |> .map .0:?}"
+
+  let mut pairs = all.map fun order -> (order.item.clone, order.amount)
+  pairs.sort_by .0
+  print "#{pairs:?}"
+  print "#{best all .item.len:?}"
