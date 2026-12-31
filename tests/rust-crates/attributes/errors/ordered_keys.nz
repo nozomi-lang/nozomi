@@ -1,0 +1,25 @@
+use Nozomi.SortedMap
+use Rust.serde_json.{to_value, Value}
+use Rust.std.sync.Mutex
+
+struct Card deriving Rust.serde.Serialize
+  number: u32
+  inside: Mutex<u32>
+
+impl Eq for Card
+  let eq &self (other: &Card) = self.number == other.number
+
+impl Ord for Card
+  let cmp &self (other: &Card) = other.number.cmp self.number
+
+/// Rust gets a `BTreeMap` of its own for it.
+struct Order deriving Rust.serde.Serialize
+  cards: SortedMap<Card, u32>
+
+struct Orders deriving Rust.serde.Serialize
+  all: Vector<Order>
+
+let main () =
+  let json: Result<Value, _> = to_value (Order { cards: SortedMap.new })
+  let all: Result<Value, _> = to_value (Orders { all: [] })
+  print "#{json.is_ok} #{all.is_ok}"

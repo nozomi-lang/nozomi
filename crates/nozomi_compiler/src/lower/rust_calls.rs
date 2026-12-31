@@ -1341,6 +1341,7 @@ impl<'a> Lowerer<'a> {
         let ret = filled(self, &f.ret);
         let ret = if lends { with_texts_kept(&ret, needed.as_ref().unwrap_or(&ret)) } else { ret };
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
+        self.check_keys(params.iter().chain([&ret]).chain(of), span);
 
         // Rust's `Cursor<&mut Vec<u8>>` writes through a trait that is private, and
         // Nozomi's list is not Rust's `Vec`. The list has to belong to the `Cursor`.

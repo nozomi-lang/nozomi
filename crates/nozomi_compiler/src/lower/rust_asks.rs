@@ -23,11 +23,9 @@ impl<'a> Lowerer<'a> {
                     let Some(lacks) = self.first_not_copied(t, tr, &mut HashSet::new()) else { continue };
                     let (whole, lacks) = (self.shown(t, span), self.shown(&RustTy::Twin(lacks), span));
                     let message = format!("`{whole}` doesn't implement `{tr}`, which this Rust function needs");
-                    let own = tr.trim_start_matches("Partial");
-                    let help = format!("Rust uses your `impl {own}` with a copy, and a `{lacks}` can't be copied");
 
                     if !said.contains(&message) {
-                        self.error("missing-impl", span, message.clone()).help = Some(help);
+                        self.error("missing-impl", span, message.clone()).help = Some(needs_copy(tr, &lacks));
                         said.push(message);
                     }
 
@@ -90,6 +88,39 @@ impl<'a> Lowerer<'a> {
                 said.push(message);
             }
         }
+    }
+
+    /// An error if Rust can't order the keys of a SortedMap in one of these types: it gets a
+    /// `BTreeMap` of its own.
+    pub(super) fn check_keys<'t>(&mut self, types: impl Iterator<Item = &'t RustTy>, span: &Span) {
+        if self.crates.sorted_map.is_none() {
+            return;
+        }
+
+        let mut seen = HashSet::new();
+        let Some((key, lacks)) = types.into_iter().find_map(|t| self.first_unordered_key(t, &mut seen)) else { return };
+        let (key, lacks) = (self.shown(&key, span), self.shown(&RustTy::Twin(lacks), span));
+        let message = format!("`{key}` doesn't implement `Ord`, which this Rust function needs");
+        self.error("missing-impl", span, message).help = Some(needs_copy("Ord", &lacks));
+    }
+    /// The key, and the type in it whose own `impl` Rust can't use.
+    fn first_unordered_key(&mut self, t: &RustTy, seen: &mut HashSet<Ty>) -> Option<(RustTy, Ty)> {
+        if let RustTy::SortedMap(_, key, _) = t {
+            if let Some(lacks) = self.first_not_copied(key, "Ord", &mut HashSet::new()) {
+                return Some(((**key).clone(), lacks));
+            }
+        }
+
+        let RustTy::Twin(of) = t else {
+            return t.parts().into_iter().find_map(|t| self.first_unordered_key(t, seen));
+        };
+
+        if self.crates.is_hidden(of) || !seen.insert(of.clone()) {
+            return None;
+        }
+
+        let fields: Vec<Ty> = self.variants(of).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
+        fields.iter().find_map(|t| self.first_unordered_key(&self.crates.inside(t), seen))
     }
 
     /// The type of the program in this one that holds borrows.
@@ -242,6 +273,11 @@ impl<'a> Lowerer<'a> {
     }
 }
 
+/// Why Rust can't use the `impl` that the program wrote for this trait.
+fn needs_copy(tr: &str, lacks: &str) -> String {
+    let own = tr.trim_start_matches("Partial");
+    format!("Rust uses your `impl {own}` with a copy, and a `{lacks}` can't be copied")
+}
 /// Does this list or map own what the items only lend it?
 fn owns_what_is_lent(t: &RustTy, item: &RustTy) -> bool {
     let is_lent = |t: &RustTy| matches!(t, RustTy::Ref(..));

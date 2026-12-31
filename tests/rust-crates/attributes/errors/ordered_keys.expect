@@ -1,0 +1,2 @@
+23: error[missing-impl]: `Card` doesn't implement `Ord`, which this Rust function needs
+24: error[missing-impl]: `Card` doesn't implement `Ord`, which this Rust function needs
