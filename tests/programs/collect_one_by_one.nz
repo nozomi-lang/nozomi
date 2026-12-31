@@ -1,0 +1,26 @@
+// What follows the `.collect` of a lazy chain gets its items one by one, as those of a list.
+let says (n: u32) =
+  print "step #{n}"
+  n
+
+let main () =
+  let xs = [1u32, 2]
+  for n in xs.map .clone |> .map says |> .collect
+    print "a #{n}"
+  for n in xs.lazy.map .clone |> .map says
+    print "b #{n}"
+  let chain = xs.lazy.map .clone |> .map says
+  for n in chain.collect
+    print "c #{n}"
+  for n in xs.map .clone |> .map says
+    print "d #{n}"
+
+  let ys = chain_of xs |> .collect |> .map (fun x -> says (x + 10)) |> .collect
+  print "#{ys:?}"
+  print ((chain_of xs).collect.any fun x -> x == 1)
+
+  // A name keeps all items.
+  let all = (chain_of xs).collect
+  print "#{all:?}"
+
+let chain_of (xs: &Vector<u32>) : Lazy<u32> = xs.lazy.map fun x -> says (*x)

@@ -2762,9 +2762,13 @@ impl<'a> Interp<'a> {
                 return Ok(Value::Steps(steps.copy()));
             }
 
-            if steps.is_lazy() && (name == "collect" || !takes_steps(name)) {
+            if steps.is_lazy() && name == "collect" {
+                return Ok(steps.clone().no_longer_lazy());
+            }
+
+            if steps.is_lazy() && !takes_steps(name) {
                 let items = Value::list(steps.collect(self)?);
-                return if name == "collect" { Ok(items) } else { self.member(&items, name, span) };
+                return self.member(&items, name, span);
             }
         }
 

@@ -160,6 +160,12 @@ impl<'a> Steps<'a> {
         Ok(Value::Steps(steps))
     }
 
+    /// `chain.collect`: what follows takes its items one by one, as those of a Vector.
+    pub fn no_longer_lazy(self: Rc<Self>) -> Value<'a> {
+        self.is_lazy.set(false);
+        Value::Steps(self)
+    }
+
     pub fn is_lazy(&self) -> bool {
         self.is_lazy.get()
     }
