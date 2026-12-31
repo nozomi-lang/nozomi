@@ -563,6 +563,26 @@ impl Printer<'_> {
             return put!(self, ")");
         }
 
+        // The function that a call gives has a name before it: see `made_fn`.
+        if let (RustTy::Fn(..), Kind::Block(first, Some(closure))) = (t, &x.kind) {
+            if let [Stmt::Let { pat: Pat::Bind(name, ..), value, .. }] = &first[..] {
+                // Rust can want it on other threads, where only a borrow of it can go. What a
+                // `match` is about lives as long as the call.
+                if !self.program.changing_stored.contains(&value.ty) {
+                    put!(self, "match &(");
+                    self.expr(value);
+                    put!(self, ") {{ {name} => ");
+                    self.argument(closure, t);
+                    return put!(self, " }}");
+                }
+            }
+
+            put!(self, "{{ ");
+            first.iter().for_each(|s| self.stmt(s));
+            self.argument(closure, t);
+            return put!(self, " }}");
+        }
+
         if let (RustTy::Fn(ps, ret, Called { is_awaited: true, .. }), Kind::Closure { .. }) = (t, &x.kind) {
             return self.awaited_by_rust(ps, ret, x);
         }

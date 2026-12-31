@@ -766,6 +766,13 @@ impl<'a> Lowerer<'a> {
                 let around = std::mem::replace(&mut self.gives_this, written);
                 let work = self.arg_to_lend(a, Some(&want));
                 self.gives_this = around;
+                let is_ready = matches!(work.kind, Kind::Closure { .. }) || is_place(&work);
+
+                // `apply numbers (times 5)`: Rust calls what `times` gives, and `times` runs once.
+                let work = match &want {
+                    Ty::Fn(ps, ret) if !is_ready => self.made_fn(work, &want, ps, ret),
+                    _ => work,
+                };
 
                 if called.is_awaited {
                     with_await(work)

@@ -1,0 +1,47 @@
+/// A crate gets the function that a call gives. The call runs once, however often Rust calls
+/// the function.
+use Rust.shapes.{apply, rename}
+use Rust.rayon.prelude.*
+
+struct Rules
+  most: i32
+
+impl Rules
+  let small &self = fun (n: &i32) -> *n < self.most
+
+let times (by: i32) =
+  print "times #{by}"
+  move fun (n: &i32) -> n * by
+
+let plus (by: i32) =
+  print "plus #{by}"
+  move fun (n: i32) -> n + by
+
+let doubler () =
+  print "doubler"
+  fun (n: &i32) -> n * 2
+
+let numbered (end: &String) =
+  print "numbered"
+  let end = "#{end}!"
+  move fun (name: &String) (i: usize) -> "#{name}#{i}#{end}"
+
+let main () =
+  let numbers = [1i32, 2, 3]
+  print "#{apply numbers (times 5):?}"
+  print "#{apply numbers doubler:?}"
+  print "#{apply numbers (if numbers.len > 2 then times 2 else times 3):?}"
+  print "#{rename ["a", "b"] (numbered "?"):?}"
+
+  let mut made = 0u32
+  let next = fun (y: i32) ->
+    made += 1
+    move fun (x: &i32) -> x + y
+  print "#{apply numbers (next 2):?}"
+  print made
+
+  let twice: Vector<i32> = numbers.par_iter.map (times 2) |> .collect
+  let more: Vector<i32> = numbers.clone.into_par_iter.map (plus 2) |> .collect
+  let rules = Rules { most: 3 }
+  let few: Vector<i32> = numbers.par_iter.filter rules.small |> .cloned |> .collect
+  print "#{twice:?} #{more:?} #{few:?}"
