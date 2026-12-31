@@ -23,7 +23,7 @@ mod each_expr;
 mod examples;
 mod near_names;
 pub mod shared_names;
-mod type_names;
+pub(crate) mod type_names;
 
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
@@ -3284,6 +3284,10 @@ impl Linker {
 
                     *t = meant;
                     return;
+                }
+
+                if let Some(rust) = &mut self.rust {
+                    rust.add_defaults(&full, args);
                 }
 
                 let all = self.rust.as_mut().and_then(|rust| rust.with_all_types(&full, args));

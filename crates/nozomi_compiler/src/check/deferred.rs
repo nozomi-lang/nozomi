@@ -69,7 +69,7 @@ impl<'a> Checker<'a> {
         }
 
         self.settle_bytes();
-        self.settle_units();
+        self.settle_defaults();
 
         self.solve(false);
 
@@ -111,6 +111,7 @@ impl<'a> Checker<'a> {
 
         self.deferred = rest;
         self.solve(false);
+        self.settle_open_defaults();
 
         let mut seen_open = HashSet::new();
 
@@ -432,28 +433,61 @@ impl<'a> Checker<'a> {
     }
 
     /// Nothing says what the `S` of a `Router<S = ()>` is, and Rust asks something of it.
-    fn settle_units(&mut self) {
-        fn find(c: &Checker, t: &Ty, span: &Span, open: &mut Vec<(Ty, Span)>) {
-            let Ty::Con(name, args) = c.resolve(t) else { return };
-
-            for (i, t) in args.iter().enumerate() {
-                if c.is_open(t) && c.starts_as_unit(&name, i) {
-                    open.push((t.clone(), span.clone()));
-                }
-
-                find(c, t, span, open);
-            }
-        }
-
+    fn settle_defaults(&mut self) {
+        let asked = self.deferred.iter().filter_map(|d| match d {
+            Deferred::Family { args, span, .. } => Some((args.clone(), span.clone())),
+            _ => None,
+        });
+        let asked: Vec<(Vec<Ty>, Span)> = asked.collect();
         let mut open = Vec::new();
 
-        for d in &self.deferred {
-            if let Deferred::Family { args, span, .. } = d {
-                args.iter().for_each(|t| find(self, t, span, &mut open));
-            }
+        for (args, span) in asked {
+            args.iter().for_each(|t| self.find_defaults(t, &span, &mut open));
         }
 
-        open.iter().for_each(|(t, span)| self.expect(&unit(), t, span));
+        open.iter().for_each(|(usual, t, span)| self.expect(usual, t, span));
+    }
+
+    /// Nothing at all says what the `T` of a `Metres<T = f32>` is, so it is an `f32`.
+    fn settle_open_defaults(&mut self) {
+        if self.shapes.is_none_or(|all| all.is_empty()) {
+            return;
+        }
+
+        let all: Vec<Ty> = self.expr_types.values().cloned().collect();
+        let mut open = Vec::new();
+        all.iter().for_each(|t| self.find_defaults(t, &NOWHERE, &mut open));
+
+        let mut open: Vec<(u32, Ty)> = open
+            .into_iter()
+            .filter_map(|(usual, t, _)| match self.resolve(&t) {
+                Ty::Var(v) if self.vars[v as usize].kind == Kind::Any => Some((v, usual)),
+                _ => None,
+            })
+            .filter(|(v, _)| !self.left_to_calls.contains(v))
+            .collect();
+        open.sort_by_key(|(v, usual)| (*v, self.show(usual)));
+        open.dedup_by_key(|(v, _)| *v);
+        open.iter().for_each(|(v, usual)| self.expect(usual, &Ty::Var(*v), &NOWHERE));
+        self.solve(false);
+    }
+
+    /// The open parameters in `t` that have a default in Rust, after what it is.
+    fn find_defaults(&mut self, t: &Ty, span: &Span, open: &mut Vec<(Ty, Ty, Span)>) {
+        let parts = match self.resolve(t) {
+            Ty::Con(name, args) => {
+                for (i, t) in args.iter().enumerate() {
+                    let default = self.is_open(t).then(|| self.default_of(&name, &args[..i], span)).flatten();
+                    open.extend(default.map(|usual| (usual, t.clone(), span.clone())));
+                }
+
+                args
+            }
+            Ty::Tuple(parts) => parts,
+            _ => return,
+        };
+
+        parts.iter().for_each(|t| self.find_defaults(t, span, open));
     }
 
     /// An `&&` or `||` between values that nothing says the type of is one

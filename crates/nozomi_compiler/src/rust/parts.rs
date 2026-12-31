@@ -312,6 +312,7 @@ mod tests {
             map: vec![],
             statements: vec![],
             uses_crates: false,
+            with_default: vec![],
             lent: vec![],
             attributes: vec![],
             needs: Default::default(),

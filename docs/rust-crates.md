@@ -558,7 +558,8 @@ Some Rust values keep a borrow that they get through a `&`, such as the `Sender`
 What they borrow has to stay as it is while they are used, too.
 
 A type parameter with a default is written only if a field or a variant has it: the
-`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`. If a crate has a name
+`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`. Even that can be left out
+where the default is meant, as in Rust: `Host` is a `Host<String>`. If a crate has a name
 for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
 `Graph<N, E>` without directions, and neither can be used as the other.
 

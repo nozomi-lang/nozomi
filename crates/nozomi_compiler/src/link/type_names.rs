@@ -317,7 +317,7 @@ impl Linker {
 }
 
 /// `ty` with these types in place of its parameters.
-pub(super) fn fill_in(ty: &mut Type, generics: &[String], args: &[Type]) {
+pub(crate) fn fill_in(ty: &mut Type, generics: &[String], args: &[Type]) {
     match ty {
         Type::Path { segments, args: own } => {
             if let ([name], true) = (&segments[..], own.is_empty()) {

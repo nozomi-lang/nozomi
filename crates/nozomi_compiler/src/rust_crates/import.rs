@@ -1048,6 +1048,7 @@ impl Importer {
             uses_borrows: docs.item(id).is_some_and(|item| inner(item).1.get(USES_BORROWS).is_some()),
             fixes_borrows: docs.item(id).is_some_and(|item| inner(item).1.get(FIXES_BORROWS).is_some()),
             is_struct,
+            has_default: false,
             clone: false,
             copy_if: vec![],
             clone_if: vec![],
@@ -2002,6 +2003,7 @@ impl Importer {
                 uses_borrows: lent,
                 fixes_borrows: false,
                 is_struct: true,
+                has_default: false,
                 clone: false,
                 copy_if: vec![],
                 clone_if: vec![],
@@ -4171,6 +4173,8 @@ impl Importer {
             scope.types.extend(kind.changed.iter().map(|(i, t)| (params[*i].0.clone(), t.clone())));
         }
 
+        self.defaults(p, data);
+
         let mut fields = HashMap::new();
         let mut field = |s: &mut Self, scope: &Scope, id: Id, key: String| -> Option<(String, Type)> {
             let item = p.docs.item(id)?;
@@ -4340,6 +4344,69 @@ impl Importer {
         }
 
         None
+    }
+
+    /// What the `T` of a `struct Metres<T = f32>` is in the type `Metres`. The ones that Nozomi
+    /// always leaves out aren't here.
+    fn defaults(&mut self, p: &Pending, data: &Json) {
+        let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+        let has_own = |param: &Json| {
+            let about = param.get("kind").and_then(|k| k.get("type"));
+            about.is_some_and(|about| about.get(SEEN).is_some() && about.has("default").is_some())
+        };
+        let own: Vec<RustTy> = type_params(data).into_iter().map(|p| RustTy::Param(p.0)).collect();
+
+        for param in params.iter().filter(|p| has_own(p)) {
+            let i = own.iter().position(|t| *t == RustTy::Param(name(param).into())).unwrap_or(0);
+
+            if let Some(t) = self.default_after(&p.docs, data, &own[..i]) {
+                self.shapes.insert(format!("{}.{}", p.name, name(param)), written_type(&t));
+                self.crates.types.entry(p.name.clone()).and_modify(|t| t.has_default = true);
+            }
+        }
+    }
+    /// What the parameter after these is if nobody says it.
+    fn default_after(&mut self, docs: &Rc<Docs>, about: &Json, before: &[RustTy]) -> Option<RustTy> {
+        // What the caller reads isn't about this type.
+        let (usual, kind) = (std::mem::take(&mut self.usual), self.kind.take());
+        let all = self.with_defaults(docs, about, before.to_vec(), None);
+        (self.usual, self.kind) = (usual, kind);
+        all.ok()?.0.into_iter().nth(before.len())
+    }
+
+    /// The type `Metres` is a `Metres<f32>` where Rust has a `struct Metres<T = f32>`.
+    pub fn add_defaults(&mut self, name: &str, args: &mut Vec<Type>) {
+        let Some((docs, id)) = self.homes.get(name).cloned() else { return };
+        let Some(about) = docs.item(id).map(|item| inner(item).1) else { return };
+        let params = type_params(about);
+        let own: Vec<&String> = params.iter().filter(|p| !p.1).map(|p| &p.0).collect();
+
+        if args.len() >= own.len() || self.kind_called(name).is_some() {
+            return;
+        }
+
+        let names: Vec<String> = own[..args.len()].iter().map(|n| n.to_string()).collect();
+        let mut all = Vec::new();
+        let mut written = args.clone();
+
+        for (param, is_left_out) in &params {
+            if names.contains(param) {
+                all.push(RustTy::Param(param.clone()));
+                continue;
+            }
+
+            let Some(default) = self.default_after(&docs, about, &all) else { return };
+
+            if !is_left_out {
+                let mut t = written_type(&default);
+                crate::link::type_names::fill_in(&mut t, &names, args);
+                written.push(t);
+            }
+
+            all.push(default);
+        }
+
+        *args = written;
     }
 
     /// The `Target` of the `Deref` that this kind of the type has.
@@ -5467,16 +5534,21 @@ fn with_own_names<'j>(item: &'j Json, scope: &Scope) -> Cow<'j, Json> {
     let mut item = Cow::Borrowed(item);
 
     for name in params.iter().filter(|p| is_taken(p)) {
-        let mut own = format!("{name}2");
-
-        while is_taken(&own) || params.contains(&own) {
-            own.push('2');
-        }
-
+        let own = another_name(name, &|n| is_taken(n) || params.iter().any(|p| p == n));
         rename(item.to_mut(), name, &own);
     }
 
     item
+}
+/// `K2` for a `K`, or `K22` if that is taken too.
+fn another_name(name: &str, is_taken: &dyn Fn(&str) -> bool) -> String {
+    let mut own = format!("{name}2");
+
+    while is_taken(&own) {
+        own.push('2');
+    }
+
+    own
 }
 
 /// The type parameters of an item, numbers included, and whether each keeps its
@@ -5541,16 +5613,6 @@ fn learn(made: &RustTy, given: &RustTy, types: &mut HashMap<String, RustTy>) {
 /// Is this `impl … for Type`, and not `for &Type`?
 fn is_for_the_type(imp: &Json, ty: Id) -> bool {
     imp.get("for").and_then(|f| f.get("resolved_path")).and_then(|p| p.get("id")).and_then(id) == Some(ty)
-}
-/// `K2` for a `K`, or `K22` if that is taken too.
-fn another_name(name: &str, is_taken: &dyn Fn(&str) -> bool) -> String {
-    let mut own = format!("{name}2");
-
-    while is_taken(&own) {
-        own.push('2');
-    }
-
-    own
 }
 
 /// What makes this type a future, or something that becomes one.

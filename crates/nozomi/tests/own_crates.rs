@@ -605,6 +605,38 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
     assert!(!worked && text.contains(help), "{text}");
 }
 
+/// Rust itself looks for the only `impl` that fits.
+#[test]
+fn a_type_with_the_wrong_default_says_what_to_write() {
+    let team = team("defaults");
+    let tool = team.join("tool");
+    let lengths = "\
+pub struct Metres<T = f32>(pub T);
+pub struct Feet<T = f32>(pub T);
+
+pub trait Raw<T> { fn raw(of: T) -> Self; }
+impl<T> Raw<Metres<T>> for Feet<T> { fn raw(of: Metres<T>) -> Self { Feet(of.0) } }
+
+pub trait Made<T> { fn made(of: T) -> Self; }
+impl<T, U: Raw<T>> Made<T> for U { fn made(of: T) -> Self { U::raw(of) } }
+";
+    write(&team, "crates/numbers/src/lib.rs", lengths);
+    let said = |binding: &str| {
+        let main = format!(
+            "use Rust.numbers.{{Feet, Made, Metres}}\n\n\
+             let main () =\n  let {binding} = Feet.made (Metres 2.5f64)\n  print feet.0\n"
+        );
+        write(&tool, "src/main.nz", &main);
+        nozomi(&tool, &["run"])
+    };
+
+    assert_eq!(said("feet: Feet<f64>"), ok("2.5\n"));
+
+    let (worked, error) = said("feet");
+    let help = "= help: `Feet` alone is the type with its default: for another one, write `let x: Feet<…> = …`";
+    assert!(!worked && error.contains(help), "{error}");
+}
+
 /// Rust has two traits with this name.
 #[test]
 fn a_missing_write_says_what_is_written() {

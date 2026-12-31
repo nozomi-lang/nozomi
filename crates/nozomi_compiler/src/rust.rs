@@ -111,6 +111,8 @@ pub struct Output {
     /// The same for whole statements. Errors name something smaller.
     statements: Vec<(Span, Span)>,
     uses_crates: bool,
+    /// The types of crates with a default for what is in their brackets.
+    with_default: Vec<String>,
     /// Where it borrows text or a list from Rust, in `source` and in Nozomi.
     pub lent: Vec<(Span, Span)>,
     /// The attributes for Rust derives, in Nozomi.
@@ -704,6 +706,8 @@ impl<'a> Printer<'a> {
     }
     fn output(self, files: Vec<(String, usize)>) -> Output {
         let uses_crates = self.program.crates.is_used();
+        let with_default = self.program.crates.types.iter().filter(|(_, t)| t.has_default);
+        let with_default = with_default.map(|(name, _)| crate::link::short_name(name).to_string()).collect();
         Output {
             source: self.out,
             files,
@@ -711,6 +715,7 @@ impl<'a> Printer<'a> {
             map: self.map,
             statements: self.statements,
             uses_crates,
+            with_default,
             lent: self.lent,
             attributes: self.attributes,
             needs: HashMap::new(),
@@ -4488,7 +4493,10 @@ pub fn translate_error(
         ),
         // The checker doesn't know every bound of a Rust function.
         "E0277" if out.uses_crates => {
-            ("missing-impl", format!("this Rust call needs something its types don't have: {message}"), vec![], None)
+            let help = out.first_as_usual(message).map(|name| {
+                format!("`{name}` alone is the type with its default: for another one, write `let x: {name}<…> = …`")
+            });
+            ("missing-impl", format!("this Rust call needs something its types don't have: {message}"), vec![], help)
         }
         _ if out.uses_crates => {
             ("rust-crate", format!("`rustc` refused this use of a Rust crate: {message}"), vec![], None)
@@ -4515,6 +4523,19 @@ pub fn translate_error(
 }
 
 impl Output {
+    /// The first type in what `rustc` says whose brackets have what is usual there, so it shows none.
+    fn first_as_usual(&self, message: &str) -> Option<&String> {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_';
+        let place = |name: &String| {
+            let mut places = message.match_indices(name.as_str()).map(|(at, _)| at);
+            places.find(|at| {
+                let after = message[at + name.len()..].chars().next();
+                !message[..*at].ends_with(is_name) && !after.is_some_and(|c| is_name(c) || c == '<')
+            })
+        };
+        self.with_default.iter().filter_map(|name| Some((place(name)?, name))).min().map(|found| found.1)
+    }
+
     /// The Nozomi code the smallest piece around `span` came from.
     pub(crate) fn nozomi_span(&self, span: &Span) -> Option<Span> {
         self.map
@@ -4589,6 +4610,7 @@ mod tests {
             map: vec![],
             statements: vec![],
             uses_crates: false,
+            with_default: vec![],
             lent: vec![],
             attributes: vec![],
             needs: HashMap::new(),

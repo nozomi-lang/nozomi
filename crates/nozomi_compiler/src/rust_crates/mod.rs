@@ -521,6 +521,8 @@ pub struct RustType {
     /// Can what it gets through a `&` stay in it?
     pub fixes_borrows: bool,
     pub is_struct: bool,
+    /// Has it something in its brackets that can be left out, as the `f32` of a `Metres<f32>`?
+    pub has_default: bool,
     pub clone: bool,
     /// Which of its type parameters have to be `Copy`, `Clone` and `Debug`, so that it is.
     pub copy_if: Vec<bool>,

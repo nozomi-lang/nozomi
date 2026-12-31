@@ -1,0 +1,23 @@
+use Rust.shapes.converted.{Feet, MadeFrom, MadeInto, Metres}
+
+/// `Feet` is a `Feet<f32>`, as in Rust.
+struct Way
+  up: Feet
+  down: Metres<f64>
+
+let twice (feet: &Feet) : f32 = feet.long * 2.0
+
+let main () =
+  let far = Metres { long: 2.5f64 }
+  let feet: Feet<f64> = Feet.made_from far
+  print "#{feet:?}"
+  let back: Metres<f64> = feet.made_into
+  print "#{back:?}"
+
+  let near: Metres = Metres { long: 1.5 }
+  let short: Feet = near.made_into
+  print "#{twice &short} #{short:?}"
+  print "#{Metres.made_from short:?}"
+
+  let way = Way { up: Feet { long: 0.1 }, down: back }
+  print "#{way.up:?} #{way.down:?}"

@@ -102,7 +102,7 @@ impl<'a> Checker<'a> {
 
                 while args.len() < n {
                     let open = self.fresh(Kind::Any, span);
-                    args.push(if self.starts_as_unit(&name, args.len()) { unit() } else { open });
+                    args.push(self.default_of(&name, &args, span).unwrap_or(open));
                 }
 
                 let t = Ty::Con(name, args);
@@ -121,11 +121,12 @@ impl<'a> Checker<'a> {
         self.enums.get(name).map(|e| &e.params).or_else(of_struct)
     }
 
-    /// Is this the `S` of Rust's `struct Router<S = ()>`?
-    pub(super) fn starts_as_unit(&self, name: &str, i: usize) -> bool {
-        let param = self.params_of(name).and_then(|params| params.get(i));
-        let is_listed = |p: &String| self.shapes.is_some_and(|all| all.contains_key(&format!("{name}.{p}")));
-        name.starts_with("Rust.") && param.is_some_and(is_listed)
+    /// The next type in the brackets of Rust's `struct Metres<T = f32>`, if it isn't written.
+    pub(super) fn default_of(&mut self, name: &str, before: &[Ty], span: &Span) -> Option<Ty> {
+        let params = self.params_of(name).filter(|_| name.starts_with("Rust."))?;
+        let known: HashMap<String, Ty> = params.iter().cloned().zip(before.iter().cloned()).collect();
+        let default = self.shapes?.get(&format!("{name}.{}", params.get(before.len())?))?;
+        Some(self.conv_type(default, &known, span))
     }
 
     /// An argument of the type `of`, which is a number in `Matrix<f64, 3>`.
