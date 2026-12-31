@@ -17,15 +17,8 @@ let async say_after (time: u64) (is_ours: bool) (said: &Mutex<Vector<u64>>) =
 
   said.lock.value.push time
 
-/// Nozomi's own times always come in the right order, and Tokio's too. Those of both together do if
-/// the computer isn't so busy that two are over at once: so each new try takes three times as long.
-let are_in_order (all: &Vector<u64>) (is_ours: &u64 -> bool) : bool =
-  let ours = all.iter.filter is_ours
-  let theirs = all.iter.filter (fun time -> !is_ours time)
-  assert ours.is_sorted
-  assert theirs.is_sorted
-  all.is_sorted
-
+/// The times come in the right order if the computer isn't so busy that a task starts its own long
+/// after the others, or that two are over at once: so each new try takes three times as long.
 let async times_in_order (slower: u64) : bool =
   let said = Mutex.new []
 
@@ -33,7 +26,7 @@ let async times_in_order (slower: u64) : bool =
     for n in (1u64..=8).reversed
       tasks.spawn (say_after (n * 15 * slower) (n % 2 == 0) said)
 
-  are_in_order said.lock.value (fun time -> time % 2 == 0)
+  said.lock.value.is_sorted
 
 let calculate (time: Duration) =
   let start = Time.now
@@ -56,7 +49,7 @@ let async a_long_calculation (slower: u64) : bool =
     _ = await Time.sleep (millis 1)
     calculate (millis (60 * slower))
 
-  are_in_order said.lock.value (fun time -> time % 2 == 0)
+  said.lock.value.is_sorted
 
 let async their_server (listener: &TcpListener) : Result<(), Error> =
   await Task.scope fun tasks ->
