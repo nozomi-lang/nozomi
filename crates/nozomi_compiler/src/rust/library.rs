@@ -521,7 +521,7 @@ impl Printer<'_> {
         }
     }
     /// Does the Rust type for this one have a trait that `derive` knows?
-    fn has_trait(&self, t: &Ty, tr: &str, seen: &mut Vec<Ty>) -> bool {
+    pub(super) fn has_trait(&self, t: &Ty, tr: &str, seen: &mut Vec<Ty>) -> bool {
         let mut all = |ts: &[&Ty]| ts.iter().all(|t| self.has_trait(t, tr, seen));
 
         match t {

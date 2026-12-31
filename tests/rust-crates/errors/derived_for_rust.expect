@@ -1,0 +1,2 @@
+10: error[missing-impl]: `Shut` doesn't implement `Debug`, which this Rust function needs, because `Rust.shapes.derived.Dark` doesn't
+11: error[missing-impl]: `Shelf?` doesn't implement `Debug`, which this Rust function needs, because `Rust.shapes.derived.Dark` doesn't

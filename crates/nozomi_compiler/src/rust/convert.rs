@@ -110,6 +110,12 @@ fn filled(text: &str, args: &[String]) -> String {
     let each = args.iter().enumerate();
     each.fold(text.to_string(), |text, (i, t)| text.replace(&format!("{{{i}}}"), t))
 }
+/// Does no Rust derive of a type give it this trait? Some say in an attribute what they give.
+fn lacks(derives: &Derives, tr: &str) -> bool {
+    let in_path = derives.paths.iter().any(|p| p.ends_with(&format!("::{tr}")));
+    let is_word = |(text, _): &(String, Span)| text.split(|c: char| !c.is_alphanumeric()).any(|word| word == tr);
+    !in_path && !derives.attributes.get("").into_iter().flatten().any(is_word)
+}
 const LIST: &str = "collect::<Vector<_>>()";
 const RUST_LIST: &str = "collect::<::std::vec::Vec<_>>()";
 /// Only `lend_rust_…` makes one, for a value that is asked for its text and dropped before what
@@ -1349,7 +1355,60 @@ impl Printer<'_> {
             put!(self, "impl Default for {twin} {{ fn default() -> Self {{ to_rust_{name}({default}()) }} }}\n\n");
         }
 
+        if !self.is_shown(&t.ty) && t.cloneable {
+            self.twin_impls(t, derives, &twin, lifetime);
+        }
+
         self.map.push((start..self.out.len(), derives.span.clone()));
+    }
+    /// What Rust can ask of the twin and only the type itself knows: how it is shown, and an `==`
+    /// or an order that the program wrote for it. A copy of the twin becomes the type again.
+    fn twin_impls(&mut self, t: &TypeDef, derives: &Derives, twin: &str, lifetime: &str) {
+        let name = self.names[&t.ty].clone();
+        let itself = |x: &str| format!("from_rust_{name}({x}.clone())");
+        let both = format!("&{}, &{}", itself("self"), itself("o"));
+        let start = |tr: &str| format!("impl{lifetime} {tr} for {twin}");
+        let shows = "fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result";
+
+        // A `Debug` in an error is derived.
+        if lacks(derives, "Debug") && !self.is_in_error(&t.ty) {
+            let start = start("::std::fmt::Debug");
+            put!(self, "{start} {{ {shows} {{ nz::rust_debug(&{}, f) }} }}\n", itself("self"));
+        }
+
+        if let Some(shown) = &t.display {
+            let start = start("::std::fmt::Display");
+            let itself = format!("{}{}", if t.copy { "" } else { "&" }, itself("self"));
+            put!(self, "{start} {{ {shows} {{ f.pad(&nz::rust_text({shown}({itself}))) }} }}\n");
+        }
+
+        if t.eq.is_some() && lacks(derives, "PartialEq") {
+            put!(self, "{} {{ fn eq(&self, o: &Self) -> bool {{ PartialEq::eq({both}) }} }}\n", start("PartialEq"));
+            put!(self, "{} {{}}\n", start("Eq"));
+        }
+
+        if t.cmp.is_some() && lacks(derives, "PartialOrd") {
+            let (partial, whole) = (start("PartialOrd"), start("Ord"));
+            let order = "::std::cmp::Ordering";
+            put!(
+                self,
+                "{partial} {{ fn partial_cmp(&self, o: &Self) -> Option<{order}> {{ Some(Ord::cmp(self, o)) }} }}\n"
+            );
+            put!(self, "{whole} {{ fn cmp(&self, o: &Self) -> {order} {{ Ord::cmp({both}) }} }}\n");
+        }
+    }
+    /// The traits of Rust that the twin derives because the type does.
+    fn derived_by_twin(&self, t: &TypeDef, derives: &Derives) -> Vec<&'static str> {
+        let mut all = vec![];
+
+        for (tr, partial, whole) in [("Eq", "PartialEq", "Eq"), ("Ord", "PartialOrd", "Ord"), ("Hash", "Hash", "")] {
+            if t.deriving.iter().any(|d| d == tr) && lacks(derives, partial) {
+                all.push(partial);
+                all.extend(Some(whole).filter(|whole| !whole.is_empty() && self.is_whole(t)));
+            }
+        }
+
+        all
     }
     /// The type itself, and the code that makes one of `x` and the other way.
     fn twin_type(&mut self, t: &TypeDef, derives: &Derives, is_lent: bool) -> (String, String) {
@@ -1363,9 +1422,10 @@ impl Printer<'_> {
         let open = self.open;
         let paths = if is_lent { &derives.for_text.0 } else { &derives.paths };
         let paths = paths.iter().map(|p| p.as_str());
-        let has_debug = derives.paths.iter().any(|p| p.ends_with("::Debug"));
-        let debug = (!has_debug && self.is_in_error(&t.ty)).then_some("Debug");
-        let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).collect();
+        let has_debug = self.is_in_error(&t.ty) || !t.cloneable && self.has_trait(&t.ty, "Debug", &mut vec![]);
+        let debug = (has_debug && lacks(derives, "Debug")).then_some("Debug");
+        let own = if is_lent || self.is_shown(&t.ty) { vec![] } else { self.derived_by_twin(t, derives) };
+        let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).chain(own).collect();
         let attributes = |s: &mut Self, member: &str| {
             for (text, span) in derives.attributes.get(member).into_iter().flatten() {
                 let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();

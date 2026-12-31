@@ -19,9 +19,14 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Can Rust get a value of this type that it writes with the program's own `Display`? One
-    /// with a Rust derive has a twin there, whose derives say how it looks.
+    /// with a Rust derive has a twin there, and a derive can say how that looks.
     pub(super) fn is_shown_to_rust(&self, ty: &Ty) -> bool {
-        self.crates.is_used() && matches!(self.crates.inside(ty), RustTy::Core(_))
+        self.crates.is_used()
+            && match self.crates.inside(ty) {
+                RustTy::Core(_) => true,
+                RustTy::Twin(_) => self.own_display(ty).is_some_and(|fmt| !is_foreign(fmt)),
+                _ => false,
+            }
     }
 
     /// Can Rust ask for the `Default` of this type?
@@ -115,7 +120,8 @@ impl<'a> Lowerer<'a> {
     /// Can Rust use the program's own `impl Iterator` for this type?
     fn can_iterate_in_rust(&mut self, ty: &Ty) -> bool {
         let item = self.item_of(ty, "Item");
-        self.is_shown_to_rust(ty) && !matches!(item, Ty::Fn(..)) && !self.holds(&item)
+        let is_same = self.crates.is_used() && matches!(self.crates.inside(ty), RustTy::Core(_));
+        is_same && !matches!(item, Ty::Fn(..)) && !self.holds(&item)
     }
 
     /// Is it a borrow in Rust of what is a value in Nozomi: `&u32`?

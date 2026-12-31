@@ -1,0 +1,11 @@
+use Rust.shapes.derived.{Dark, all_seen, dark, seen}
+
+struct Shut deriving Rust.shapes.Silent
+  inside: Dark
+
+struct Shelf deriving Rust.shapes.Silent
+  all: Vector<Shut>
+
+let main () =
+  print (seen (Shut { inside: dark 1 }))
+  print (seen (Some (Shelf { all: [] })))

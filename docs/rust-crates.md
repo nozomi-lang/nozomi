@@ -839,6 +839,9 @@ It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
 with its own ones in it. The derived trait's functions are there too, so a struct
 that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
 
+The twin also has what the type itself has: how it is shown, its `Eq`, `Ord`, `Hash` and `Default`.
+An `impl Eq` or an `impl Ord` of your own gets a copy of both values for each comparison.
+
 With `serde`, a field can borrow its text: a `&String` is a `&str` there, and a `&Vector<u8>` is a
 `&[u8]`. The value lasts as long as the text that it is read from, and no text is copied:
 

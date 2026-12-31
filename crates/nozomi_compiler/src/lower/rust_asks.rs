@@ -126,6 +126,7 @@ impl<'a> Lowerer<'a> {
                 args.iter().zip(needs).filter(|(_, needs)| **needs).find_map(|(t, _)| self.first_without(t, tr))
             }
             RustTy::Fn(..) | RustTy::Core(Ty::Fn(..)) => lacks(tr == "Debug"),
+            RustTy::Twin(of) if tr == "Debug" => self.first_without_debug(of, &mut HashSet::new()),
             RustTy::Core(of) if tr == "Clone" => {
                 let (can_be_copied, is_single) =
                     (self.cloneable(of, &mut HashSet::new()), self.is_single(of, &mut HashSet::new()));
@@ -146,6 +147,36 @@ impl<'a> Lowerer<'a> {
             | RustTy::Tuple(_) => t.parts().into_iter().find_map(|t| self.first_without(t, tr)),
             _ => None,
         }
+    }
+
+    /// The same for a type with a Rust derive. Rust shows a copy of it, or else each part.
+    fn first_without_debug(&mut self, of: &Ty, seen: &mut HashSet<Ty>) -> Option<RustTy> {
+        if self.crates.is_hidden(of) || !seen.insert(of.clone()) || self.cloneable(of, &mut HashSet::new()) {
+            return None;
+        }
+
+        let fields: Vec<Ty> = self.variants(of).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
+
+        fields.iter().find_map(|t| {
+            let whole = self.crates.inside(t);
+            let mut left = vec![&whole];
+
+            while let Some(t) = left.pop() {
+                left.extend(t.parts());
+
+                let lacks = match t {
+                    RustTy::Twin(of) => self.first_without_debug(of, seen),
+                    RustTy::Named(..) => self.first_without(t, "Debug"),
+                    _ => None,
+                };
+
+                if lacks.is_some() {
+                    return lacks;
+                }
+            }
+
+            None
+        })
     }
 
     /// `false` if Rust surely can't put such an item into this list, map or text.

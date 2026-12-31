@@ -1,0 +1,80 @@
+/// A type with a Rust derive has the traits that the program gives it, for Rust too.
+use Rust.shapes.derived.{
+  Seen,
+  Single,
+  all_seen,
+  are_same,
+  have_one_hash,
+  is_less,
+  said,
+  seen,
+  single,
+  top,
+}
+
+enum Role deriving Clone, Debug, Eq, Ord, Hash, Rust.shapes.Part
+  | Guest
+  | Member u32 String
+  | Admin { since: u32 }
+
+struct User deriving Clone, Debug, Eq, Ord, Hash, Rust.shapes.Part
+  name: String
+  roles: Vector<Role>
+  next: User?
+
+/// It has its own `==` and its own order.
+struct Card deriving Clone, Debug, Rust.shapes.Part
+  number: u32
+  note: String
+
+impl Eq for Card
+  let eq &self (other: &Card) = self.number == other.number
+
+impl Ord for Card
+  let cmp &self (other: &Card) = other.number.cmp self.number
+
+impl Display for Card
+  let fmt &self = "##{self.number}"
+
+/// What is in it has them too.
+struct Hand deriving Clone, Debug, Eq, Ord, Rust.shapes.Part
+  cards: Vector<Card>
+  worth: u32
+
+struct Page<T> deriving Clone, Debug, Eq, Rust.shapes.Part
+  items: Vector<T>
+  sizes: Map<String, u32>
+
+/// It can't be copied, so Rust shows its parts.
+struct Box deriving Eq, Rust.shapes.Silent
+  inside: Single
+
+let main () =
+  let ann = User { name: "ann", roles: [.Member 3 "x", .Guest], next: None }
+  let bob = User { name: "bob", roles: [.Admin { since: 2020 }], next: Some ann.clone }
+  print (seen ann.clone)
+  print "#{ann:?}"
+  print (all_seen [bob.clone])
+  print bob.as_seen
+  print (seen (Some (Role.Member 1 "y")))
+  print (seen [("k", ann.clone)])
+  print "#{are_same &ann &bob} #{are_same &ann &ann.clone} #{is_less &ann &bob}"
+  print "#{have_one_hash &ann &ann.clone} #{have_one_hash &ann &bob}"
+  print "#{(top [ann.clone, bob, ann]).map .name:?}"
+
+  let one = Card { number: 1, note: "a" }
+  let two = Card { number: 2, note: "b" }
+  let other = Card { number: 1, note: "c" }
+  print "#{are_same &one &other} #{are_same &one &two} #{is_less &one &two} #{is_less &two &one}"
+  print "#{top [two.clone, one.clone]:?} #{said &two}"
+
+  let hand = Hand { cards: [one.clone], worth: 1 }
+  let best = Hand { cards: [other], worth: 2 }
+  print "#{are_same &hand &hand.clone} #{are_same &hand &best} #{is_less &hand &best}"
+  print (seen best)
+
+  let page = Page { items: [two], sizes: Map.new }
+  print "#{are_same &page &page.clone} #{seen page}"
+
+  let box = Box { inside: single 4 }
+  print (seen box)

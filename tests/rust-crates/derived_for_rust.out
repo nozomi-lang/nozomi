@@ -1,0 +1,15 @@
+User { name: "ann", roles: [Member 3 "x", Guest], next: None }
+User { name: "ann", roles: [Member 3 "x", Guest], next: None }
+[User { name: "bob", roles: [Admin { since: 2020 }], next: Some User { name: "ann", roles: [Member 3 "x", Guest], next: None } }]
+<User { name: "bob", roles: [Admin { since: 2020 }], next: Some User { name: "ann", roles: [Member 3 "x", Guest], next: None } }>
+Some(Member 1 "y")
+[("k", User { name: "ann", roles: [Member 3 "x", Guest], next: None })]
+false true true
+true false
+Some "bob"
+true false false true
+Some Card { number: 1, note: "a" } [    #2]
+true false true
+Hand { cards: [Card { number: 1, note: "c" }], worth: 2 }
+true Page { items: [Card { number: 2, note: "b" }], sizes: {} }
+Box { inside: Single(4) }
