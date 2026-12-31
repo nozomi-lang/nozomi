@@ -1,0 +1,9 @@
+use Rust.shapes.whole_names.Silent
+
+struct Site deriving Clone, Silent
+  hits: u32
+
+let main () =
+  let mut waiting = VecDeque.new
+  waiting.push_back 1u32
+  print "#{waiting.len} #{(Site { hits: 1 }).hits}"

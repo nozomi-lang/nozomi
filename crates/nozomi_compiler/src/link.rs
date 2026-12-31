@@ -27,7 +27,7 @@ pub(crate) mod type_names;
 
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
-use crate::check::{refs_stmt, CheckError};
+use crate::check::{refs_stmt, CheckError, DERIVABLE};
 use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
@@ -973,6 +973,18 @@ fn declared(items: &[Stmt]) -> HashMap<String, Item> {
 
     declared
 }
+
+/// Types of Rust's own library that functions of crates take and give.
+const RUST_TYPES: &[&str] = &[
+    "cell.Cell",
+    "cell.RefCell",
+    "collections.BinaryHeap",
+    "collections.VecDeque",
+    "rc.Rc",
+    "sync.Arc",
+    "sync.Mutex",
+    "sync.RwLock",
+];
 
 /// What a name or a path means.
 #[derive(Clone, PartialEq)]
@@ -2496,6 +2508,43 @@ impl Linker {
         }
     }
 
+    /// `deriving Serialize` after `use Rust.serde.Serialize`: a derive has its whole path. Goes on as
+    /// if that were there.
+    fn whole_derives(&mut self, deriving: &mut [String], span: &Span) {
+        let lines = self.modules[self.at].use_lines.iter();
+        let used: Vec<UsedName> = lines.flat_map(|(names, _)| names).filter(|u| u.path[0] == "Rust").cloned().collect();
+
+        for name in deriving.iter_mut().filter(|name| !DERIVABLE.contains(&name.as_str())) {
+            let Some(UsedName { path, span: line }) = used.iter().find(|used| used.path.last() == Some(name)) else {
+                continue;
+            };
+            let short = std::mem::replace(name, path.join("."));
+
+            // This error says it too.
+            if self.errors.iter().any(|e| e.span == *line) {
+                continue;
+            }
+
+            let help = format!("a derive of a Rust crate has its whole path: `deriving {name}`");
+            self.error("unsupported", span, format!("`{short}` can't be derived"), Some(help));
+            let at = self.derived_at(&short, span);
+
+            if let (Some(at), Some(e)) = (at, self.errors.last_mut().filter(|e| e.span == *span)) {
+                e.fix = Fix::replace(Applies::Machine, at, name.clone());
+            }
+        }
+    }
+    /// Where a type derives this name.
+    fn derived_at(&self, name: &str, of: &Span) -> Option<Span> {
+        let text = self.sources.text(of);
+        let from = text.find(" deriving ")?;
+        let is_end = |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
+        let is_whole =
+            |at: &usize| is_end(text[..*at].chars().next_back()) && is_end(text[at + name.len()..].chars().next());
+        let at = text[from..].match_indices(name).map(|(at, _)| from + at).find(is_whole)?;
+        Some(of.start + at..of.start + at + name.len())
+    }
+
     /// `impl Rust.my_engine.System for Physics`
     fn rust_impl(&mut self, d: &mut ImplDef) {
         let last = crate::eval::type_last_name;
@@ -2562,6 +2611,10 @@ impl Linker {
             let line = format!("use Nozomi.{name}");
             let help = format!("it is in the standard library: add `{line}`");
             (line, help)
+        } else if let Some(path) = self.rust_name(name) {
+            let line = format!("use {path}");
+            let help = format!("it is from Rust: add `{line}`");
+            (line, help)
         } else {
             return;
         };
@@ -2572,6 +2625,22 @@ impl Linker {
         if let Some(e) = self.errors.last_mut().filter(|e| e.span == *span) {
             e.fix = fix;
         }
+    }
+
+    /// In a program with crates, `Rust.std.collections.VecDeque` for a `VecDeque` that another of its
+    /// files uses, or that Rust itself has. If its own `use` line failed, that has an error already.
+    fn rust_name(&self, name: &str) -> Option<String> {
+        let own = &self.modules[self.at];
+
+        if own.use_lines.iter().flat_map(|(names, _)| names).any(|used| used.path.last().is_some_and(|n| n == name)) {
+            return None;
+        }
+
+        let files = self.modules.iter().filter(|m| m.package == own.package);
+        let used = files.flat_map(|m| &m.use_lines).flat_map(|(names, _)| names).map(|used| used.path.join("."));
+        let used: Vec<String> = used.filter(|path| path.starts_with("Rust.")).collect();
+        let known = RUST_TYPES.iter().map(|path| format!("Rust.std.{path}")).filter(|_| !used.is_empty());
+        used.iter().cloned().chain(known).find(|path| short_name(path) == name)
     }
 
     /// Adds a `use` line to the file that `at` is in.
@@ -2988,6 +3057,7 @@ impl Linker {
             Stmt::Struct(d) => {
                 d.fields.iter_mut().for_each(|f| self.ty(&mut f.1, &d.generics, &d.span));
                 d.name = self.modules[at].full(&d.name);
+                self.whole_derives(&mut d.deriving, &d.span);
                 self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
             }
             Stmt::Enum(d) => {
@@ -3002,6 +3072,7 @@ impl Linker {
                 }
 
                 d.name = self.modules[at].full(&d.name);
+                self.whole_derives(&mut d.deriving, &d.span);
                 self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
             }
             Stmt::Trait(d) => {

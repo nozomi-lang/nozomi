@@ -228,12 +228,18 @@ impl<'a> Checker<'a> {
                 });
             }
 
+            let uses_crates = self.uses_crates;
+
             for tr in others.into_iter().filter(|_| !is_rust) {
                 let e = self.error("unsupported", span, format!("`{tr}` can't be derived"));
                 let near = nearest(tr, DERIVABLE.into_iter());
                 e.fix = near.and_then(|near| Fix::rename_first(span, tr, near));
                 e.help = Some(match near {
                     Some(near) => format!("did you mean `{near}`?"),
+                    None if uses_crates => format!(
+                        "a type can derive {}. A derive of a Rust crate has its whole path, as `Rust.serde.Serialize`",
+                        list(&DERIVABLE)
+                    ),
                     None => format!("a type can derive {}", list(&DERIVABLE)),
                 });
             }

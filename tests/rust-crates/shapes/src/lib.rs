@@ -90,6 +90,7 @@ pub mod text_ranges;
 pub mod trays;
 pub mod usual;
 pub mod walks;
+pub mod whole_names;
 pub mod widths;
 pub mod wires;
 pub mod words_first;
