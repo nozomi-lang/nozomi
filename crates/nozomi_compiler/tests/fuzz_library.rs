@@ -1068,7 +1068,7 @@ use Nozomi.List
 struct Tracker
   counts: Mutex<Vector<u32>>
 
-struct Tracked deriving Clone
+struct Tracked
   id: usize
   payload: String
   counts: &Mutex<Vector<u32>>

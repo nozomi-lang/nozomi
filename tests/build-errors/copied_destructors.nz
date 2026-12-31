@@ -1,0 +1,34 @@
+struct File
+  n: u32
+
+impl Drop for File
+  let drop &mut self = print "closed #{self.n}"
+
+struct Shelf
+  files: Vector<File>
+
+/// This one says how to copy it.
+struct Page
+  n: u32
+
+impl Drop for Page
+  let drop &mut self = print self.n
+
+impl Clone for Page
+  let clone &self : Page = Page { n: self.n + 1 }
+
+let main () =
+  let file = File { n: 1 }
+  let same = file.clone
+  let shelf = Shelf { files: [same] }
+  let pages = [Page { n: 2 }]
+  print "#{shelf.clone.files.len} #{(shelf.files.map .clone).len} #{pages.clone.len} #{pages.len}"
+  let pair = (file, 1u32)
+  print pair.clone.1
+  print pair.1
+  let mut by_name = Map.new
+  by_name["a"] = File { n: 2 }
+  print by_name.clone.len
+  let mut open = Set.new
+  open.insert "b"
+  print open.clone.len

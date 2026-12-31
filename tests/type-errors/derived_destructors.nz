@@ -1,0 +1,26 @@
+struct File
+  n: u32
+
+impl Drop for File
+  let drop &mut self = print "closed #{self.n}"
+
+/// A copy field by field would drop the same thing twice.
+struct Lock deriving Clone
+  n: u32
+
+impl Drop for Lock
+  let drop &mut self = print self.n
+
+let twice<T: Clone> (x: &T) : (T, T) = (x.clone, x.clone)
+
+/// Two of these would close the same thing.
+struct Door deriving Copy
+  n: u32
+
+impl Drop for Door
+  let drop &mut self = print self.n
+
+let main () =
+  let file = File { n: 1 }
+  let (_, same) = twice file
+  print same.n

@@ -1,0 +1,3 @@
+error[missing-impl]: `Lock` can't derive `Clone`: it has an `impl Drop`, which would run for each copy
+error[missing-impl]: `Door` can't derive `Copy`: it has an `impl Drop`, which would run for each copy
+error[missing-impl]: `File` doesn't implement `Clone`, which this call needs (`T: Clone`)

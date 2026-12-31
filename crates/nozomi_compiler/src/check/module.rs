@@ -203,6 +203,16 @@ impl<'a> Checker<'a> {
                 self.error("unsupported", span, message);
             }
 
+            for tr in deriving.iter().filter(|tr| has_drop && matches!(tr.as_str(), "Clone" | "Copy")) {
+                let message =
+                    format!("`{name}` can't derive `{tr}`: it has an `impl Drop`, which would run for each copy");
+                let e = self.error("missing-impl", span, message);
+                e.help = Some(match tr.as_str() {
+                    "Copy" => "leave out the `Copy`, so that the value moves and ends only once".into(),
+                    _ => format!("say how to copy it, with an `impl Clone for {name}`"),
+                });
+            }
+
             for tr in others.into_iter().filter(|_| !is_rust) {
                 let e = self.error("unsupported", span, format!("`{tr}` can't be derived"));
                 e.help = Some(format!("a type can derive {}", list(&DERIVABLE)));
@@ -1021,6 +1031,7 @@ impl<'a> Checker<'a> {
         if let Some(p) = param {
             let pname = self.params[p as usize].name.clone();
             let from_rust = self.rust_derive_for(&rt, tr);
+            let has_drop = user.as_ref().is_some_and(|(_, n)| self.has_destructor(n));
             let e = self.error(
                 "missing-impl",
                 span,
@@ -1028,7 +1039,7 @@ impl<'a> Checker<'a> {
             );
             e.help = match user {
                 _ if from_rust.is_some() => from_rust,
-                Some((kind, n)) if kind == "struct" && DERIVABLE.contains(&tr) => {
+                Some((kind, n)) if kind == "struct" && DERIVABLE.contains(&tr) && !(tr == "Clone" && has_drop) => {
                     Some(format!("derive it: `struct {n} deriving {tr}`"))
                 }
                 Some((_, n)) => Some(format!("add `impl {tr} for {n}`")),
@@ -1063,7 +1074,9 @@ impl<'a> Checker<'a> {
 
         let tr = if tr == "Compare" { "Ord" } else { tr };
         let help = help.or_else(|| match (&user, is_param) {
-            (Some((_, n)), _) if self.is_own_trait(tr) => Some(format!("add `impl {tr} for {n}`")),
+            (Some((_, n)), _) if self.is_own_trait(tr) || tr == "Clone" && self.has_destructor(n) => {
+                Some(format!("add `impl {tr} for {n}`"))
+            }
             (Some((kind, n)), _) => Some(format!("derive it: `{kind} {n} deriving {tr}`")),
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
             _ => None,

@@ -2367,17 +2367,21 @@ impl<'a> Lowerer<'a> {
     }
     /// Has it, or something in it, an `impl Drop` and no `impl Clone`?
     pub(super) fn is_single(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        self.single_in(t, seen).is_some()
+    }
+    /// The type in this one that has an `impl Drop` and no `impl Clone`.
+    pub(super) fn single_in(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> Option<Ty> {
         match t {
-            Ty::Named(..) if !seen.insert(t.clone()) || self.trait_fn(t, "Clone").is_some() => false,
-            Ty::Named(..) if self.trait_fn(t, "Drop").is_some() => true,
+            Ty::Named(..) if !seen.insert(t.clone()) || self.trait_fn(t, "Clone").is_some() => None,
+            Ty::Named(..) if self.trait_fn(t, "Drop").is_some() => Some(t.clone()),
             Ty::Named(..) => {
                 let fields: Vec<Ty> = self.variants(t).into_iter().flat_map(|v| v.fields).map(|f| f.ty).collect();
-                fields.iter().any(|f| self.is_single(f, seen))
+                fields.iter().find_map(|f| self.single_in(f, seen))
             }
-            Ty::Vector(t) | Ty::Option(t) => self.is_single(t, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.is_single(a, seen) || self.is_single(b, seen),
-            Ty::Tuple(ts) => ts.iter().any(|t| self.is_single(t, seen)),
-            _ => false,
+            Ty::Vector(t) | Ty::Option(t) => self.single_in(t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.single_in(a, seen).or_else(|| self.single_in(b, seen)),
+            Ty::Tuple(ts) => ts.iter().find_map(|t| self.single_in(t, seen)),
+            _ => None,
         }
     }
 }

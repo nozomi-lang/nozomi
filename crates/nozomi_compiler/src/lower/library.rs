@@ -80,9 +80,16 @@ impl<'a> Lowerer<'a> {
                 return self.own_as(recv, &ty);
             }
 
+            let is_library = self.library.iter().any(|part| part.contains(&span.start));
+            let single = if is_library { None } else { self.single_in(&base, &mut HashSet::new()) };
+
             if !self.cloneable(&base, &mut HashSet::new()) {
                 let e = self.error("missing-impl", span, "this can't be copied");
                 e.help = Some("it holds a `&mut`, a future, a stored function, or a Rust value without `Clone`".into());
+            } else if let Some(single) = single {
+                let message = format!("a `{single}` can't be copied: it has an `impl Drop` and no `impl Clone`");
+                let e = self.error("missing-impl", span, message);
+                e.help = Some(format!("borrow it with `&`, or say how to copy it, with an `impl Clone for {single}`"));
             }
 
             self.check_clone(&recv, span);

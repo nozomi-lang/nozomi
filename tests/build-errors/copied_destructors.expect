@@ -1,0 +1,5 @@
+22: error[missing-impl]: a `File` can't be copied: it has an `impl Drop` and no `impl Clone`
+25: error[missing-impl]: a `File` can't be copied: it has an `impl Drop` and no `impl Clone`
+25: error[missing-impl]: a `File` can't be copied: it has an `impl Drop` and no `impl Clone`
+27: error[missing-impl]: a `File` can't be copied: it has an `impl Drop` and no `impl Clone`
+31: error[missing-impl]: a `File` can't be copied: it has an `impl Drop` and no `impl Clone`
