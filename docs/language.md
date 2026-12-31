@@ -1632,6 +1632,7 @@ value is marked with `!`, which isn't part of its name.
 | `let x, y = point`, `return a, b` | `let (x, y) = point`, `return (a, b)` |
 | `null`, `x is None` | `None`, `x.is_none` |
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
+| `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |

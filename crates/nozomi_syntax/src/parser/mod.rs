@@ -15,6 +15,7 @@ mod functions;
 mod items;
 mod literals;
 mod patterns;
+mod printing;
 mod select;
 mod statements;
 #[cfg(test)]

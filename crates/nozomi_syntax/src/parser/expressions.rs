@@ -1141,50 +1141,7 @@ impl Parser<'_> {
                     e = Expr { kind: ExprKind::Index(Box::new(e), Box::new(idx)), span: self.span_from(start) };
                 }
                 K::P(Punct::Bang) if matches!(next.kind, K::P(Punct::LParen | Punct::LBracket | Punct::LBrace)) => {
-                    let span = self.bump().span;
-                    let (msg, help) = match &e.kind {
-                        ExprKind::Name(n) if matches!(n.as_str(), "println" | "print" | "eprintln") => (
-                            "Nozomi has no `!` macros: write `print ...`",
-                            "write `print \"hello\"` (no `!` or parentheses needed)",
-                        ),
-                        ExprKind::Name(n) if n == "vec" => (
-                            "Nozomi has no `vec![...]`: write `[1, 2, 3]`",
-                            "list literals are already `Vector`s: `[1, 2, 3]`",
-                        ),
-                        ExprKind::Name(n) if n == "format" => (
-                            "Nozomi has no `format!(...)`: write `\"#{...}\"`",
-                            "strings interpolate directly with `#{...}`",
-                        ),
-                        ExprKind::Name(n) => (
-                            "Nozomi has no `!` macros",
-                            how_to_stop(n).unwrap_or("call an ordinary function without `!`"),
-                        ),
-                        _ => ("Nozomi has no `!` macros", "call an ordinary function without `!`"),
-                    };
-                    self.mistake(span, msg, help, Vec::new());
-                    let close = match self.kind() {
-                        K::P(Punct::LParen) => Punct::RParen,
-                        K::P(Punct::LBracket) => Punct::RBracket,
-                        _ => Punct::RBrace,
-                    };
-                    let open = match close {
-                        Punct::RParen => Punct::LParen,
-                        Punct::RBracket => Punct::LBracket,
-                        _ => Punct::LBrace,
-                    };
-                    let mut depth = 0usize;
-                    while self.kind() != K::Eof {
-                        let k = self.bump().kind;
-                        if k == K::P(open) {
-                            depth += 1;
-                        } else if k == K::P(close) {
-                            depth = depth.saturating_sub(1);
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                    }
-                    return Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) });
+                    e = self.macro_of_rust(&e, start)?;
                 }
                 K::P(Punct::Lt) if self.type_args_ahead() => self.unread_types(&e)?,
                 K::P(Punct::LParen) => e = self.paren_call(e, start)?,
@@ -1227,13 +1184,7 @@ impl Parser<'_> {
                 let tag = self.bump_text();
                 let t = self.bump();
                 if tag == "f" {
-                    self.mistake(
-                        tag_span,
-                        "strings don't need an `f` prefix: write `\"hello #{name}\"`",
-                        "ordinary `\"...\"` strings already interpolate with `#{...}`",
-                        Vec::new(),
-                    );
-                    ExprKind::Str(Vec::new())
+                    self.text_of_python(tag_span, t.span)
                 } else {
                     let parts = self.string_parts(t.span.start + 1, t.span.end - 1, false)?;
                     ExprKind::Tagged { tag, parts }

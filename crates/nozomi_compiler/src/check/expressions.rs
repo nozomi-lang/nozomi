@@ -6,6 +6,7 @@ use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
 use crate::lower::is_method_step;
 use nozomi_syntax::parser::{how_to_stop, DEFAULT_VALUE};
+use nozomi_syntax::templates::{with_percents, Part};
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 
@@ -165,6 +166,10 @@ impl<'a> Checker<'a> {
                             _ => self.message_of_assert = message_in(&asserted.value),
                         }
                     }
+                }
+
+                if let Some(result) = self.prints_like_others(f, args) {
+                    return result;
                 }
 
                 self.variant_args = if matches!(f.kind, ExprKind::Variant(_)) { args.len() } else { 0 };
@@ -1961,12 +1966,75 @@ impl<'a> Checker<'a> {
             e.help = Some("put them in one text, with a `#{…}` for each name: `print \"#{a} and #{b}\"`".into());
             e.fix = as_text(&whole, &parts, " ");
 
-            if let Some(edit) = e.fix.as_mut().and_then(|f| f.edits.first_mut()).filter(|_| touches) {
-                edit.new.insert(0, ' ');
+            // `print("a", b)`: in the languages that write it, this puts spaces between them.
+            if let Some(fix) = e.fix.as_mut().filter(|_| touches) {
+                fix.applies = Applies::Machine;
+                fix.edits[0].new.insert(0, ' ');
             }
         }
 
         true
+    }
+
+    /// `console.log(a, b)`, `fmt.Println(a)` and `printf("%d\n", n)`. Says what they are here.
+    fn prints_like_others(&mut self, f: &'a Expr, args: &'a [Arg]) -> Option<Ty> {
+        let (root, name) = match &f.kind {
+            ExprKind::Name(n) => (n.as_str(), n.clone()),
+            ExprKind::Field(of, n) => match &of.kind {
+                ExprKind::Name(of) => (of.as_str(), format!("{of}.{n}")),
+                _ => return None,
+            },
+            _ => return None,
+        };
+
+        let own = match name.as_str() {
+            "console.log" | "console.info" | "console.debug" | "fmt.Println" | "fmt.Printf" | "printf" => "print",
+            "console.error" | "console.warn" => "eprint",
+            "fmt.Sprintf" => "",
+            _ => return None,
+        };
+
+        let last = args.last()?;
+
+        if self.lookup(root).is_some() || args.iter().any(|a| a.label.is_some()) {
+            return None;
+        }
+
+        let parts = match args {
+            [Arg { value, .. }] => match &value.kind {
+                ExprKind::Tuple(items) => items.iter().collect(),
+                ExprKind::Unit => Vec::new(),
+                _ => vec![value],
+            },
+            // `fmt` has taken the parentheses and commas away.
+            _ => args.iter().map(|a| &a.value).collect(),
+        };
+
+        parts.iter().for_each(|part| drop(self.infer(part)));
+        let has_places = name.ends_with('f');
+        let whole = f.span.start..last.value.span.end;
+
+        let fix = match parts[..] {
+            [text, ref values @ ..] if has_places => in_places(&whole, own, text, values),
+            [] => Fix::replace(Applies::Machine, whole, format!("{own} \"\"")),
+            [_] => Fix::replace(Applies::Machine, f.span.clone(), own),
+            _ => as_text(&whole, &parts, " ").map(|mut fix| {
+                fix.applies = Applies::Machine;
+                fix.edits[0].new.insert_str(0, &format!("{own} "));
+                fix
+            }),
+        };
+
+        let help = match own {
+            "" => "a text holds the values itself: write `\"#{name} is #{age}\"`".to_string(),
+            _ if has_places => format!("write `{own} \"#{{name}} is #{{age}}\"`, which ends the line too"),
+            _ => format!("write `{own} x`, or `{own} \"#{{a}} #{{b}}\"` for more than one"),
+        };
+
+        let e = self.error("unknown-name", &f.span, format!("`{name}` is not defined"));
+        e.help = Some(help);
+        e.fix = fix;
+        Some(if own.is_empty() { con("String") } else { unit() })
     }
 
     /// How a value of this struct is written.
@@ -2571,6 +2639,32 @@ fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
     before.push('"');
     edits.push(Edit { span: at..whole.end, new: before, from: None, after: None });
     Some(Fix { applies: Applies::Maybe, edits })
+}
+
+/// `print "#{a} is #{b}"` for `printf("%s is %d\n", a, b)`, if nobody has to decide anything.
+fn in_places(whole: &Span, own: &str, text: &Expr, values: &[&Expr]) -> Option<Fix> {
+    let ExprKind::Str(written) = &text.kind else { return None };
+    let [StrPart::Text(written)] = &written[..] else { return None };
+    let written = if own.is_empty() { written } else { written.strip_suffix('\n')? };
+    let mut values = values.iter();
+    let mut edits = Vec::new();
+    let mut at = whole.start;
+    let mut before = if own.is_empty() { "\"".to_string() } else { format!("{own} \"") };
+
+    for part in with_percents(written)? {
+        match part {
+            Part::Text(text) => before += &text,
+            Part::Value { spec, .. } => {
+                let Span { start, end } = values.next()?.span;
+                edits.push(Edit { span: at..start, new: before + "#{", from: None, after: None });
+                before = if spec.is_empty() { "}".to_string() } else { format!(":{spec}}}") };
+                at = end;
+            }
+        }
+    }
+
+    edits.push(Edit { span: at..whole.end, new: before + "\"", from: None, after: None });
+    values.next().is_none().then_some(Fix { applies: Applies::Machine, edits })
 }
 
 fn can_be_negative(ty: &Ty) -> bool {

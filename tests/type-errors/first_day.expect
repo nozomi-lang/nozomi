@@ -16,5 +16,5 @@ error[type-mismatch]: an index counts from the start, and can't be negative
 error[missing-impl]: `String?` has no `Display`, so `#{…}` can't show it
 error[type-mismatch]: a `String?` has no field or method `upper`
 error[type-mismatch]: this takes 1 argument, but 2 were given
-error[unknown-name]: `console` is not defined
+error[unknown-name]: `console.log` is not defined
 error[unknown-name]: `range` is not defined

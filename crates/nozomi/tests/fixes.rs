@@ -2407,6 +2407,61 @@ fn a_name_in_braces_gets_a_hash() {
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
 
+#[test]
+fn fix_puts_what_is_printed_in_one_text() {
+    let macros = "\
+let main () =
+  let n = 3u32
+  let xs = vec![1i64, 2, 3]
+  let zeros = vec![0u8; 2]
+  println!(\"{} {n:?} {:.2} {{x}} #{}\", xs.len(), 2.5, n)
+  println!()
+  println!(\"{}\", n + 1)
+  println!(\"{1} {0}\", n, \"a\")
+  print!(\"end {}\\n\", n)
+  println!(\"{}\", format!(\"{:>5}|\", n))
+  assert_eq!(xs.len(), 3)
+  assert!(zeros.len() == 2)
+  let t = f\"{n} is {n:03d}\"
+  println!(\"{t}\")
+";
+    let calls = "\
+let n = 3u32
+let name = \"Ada\"
+print(n, \"x\", name)
+console.log(\"Hello\")
+console.log(\"a\", n, n + 1)
+console.log()
+fmt.Println(n, \"items cost\", 2.5)
+fmt.Printf(\"%s is %5d and %.2f%%\\n\", name, n + 1, 2.5)
+printf(\"\\\"%d\\\"\\n\", n)
+print fmt.Sprintf(\"many (%d)\", n)
+";
+
+    for (text, expected) in [
+        (macros, "3 3 2.50 {x} #3\n\n4\na 3\nend 3\n    3|\n3 is 003\n"),
+        (calls, "3 x Ada\nHello\na 3 4\n\n3 items cost 2.5\nAda is     4 and 2.50%\n\"3\"\nmany (3)\n"),
+    ] {
+        let path = file("printed", text);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{out}{err}");
+        let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert_eq!(out, expected, "{err}");
+    }
+
+    // Nothing here ends no line, spreads a value over several, or takes a message.
+    for (line, help) in [
+        ("print!(\"{n}\")", "every `print` ends its line"),
+        ("printf(\"%d\", n)", "which ends the line too"),
+        ("println!(\"{n:#?}\")", "shows a value on one line"),
+        ("assert!(n > 2, \"small\")", "say what it checks in a comment"),
+    ] {
+        let path = file("undecided", &format!("let n = 3u32\n{line}\n"));
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains(help), "{line}: {out}{err}");
+    }
+}
+
 /// Blocks, loops and results as Rust, C, Go and TypeScript write them.
 #[test]
 fn fix_takes_blocks_out_of_their_braces() {

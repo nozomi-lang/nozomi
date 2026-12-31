@@ -192,7 +192,7 @@ pub fn is_written_as_method(name: &str) -> bool {
 /// What Nozomi calls a word of another language.
 pub(super) fn own_word(name: &str) -> Option<&'static str> {
     match name {
-        "println" | "puts" | "printf" => Some("print"),
+        "println" | "puts" => Some("print"),
         "eprintln" => Some("eprint"),
         _ => None,
     }
