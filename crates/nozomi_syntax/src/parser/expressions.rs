@@ -2034,9 +2034,44 @@ impl Parser<'_> {
         let is_plain = names.chars().all(|c| c.is_alphanumeric() || " _()".contains(c));
         let message = "arrow functions are written `fun x -> …`, not `x => …`";
         self.mistake(arrow, message, &format!("write `{new} …`"), if is_plain { edits } else { Vec::new() });
+        let at = self.errors.len() - 1;
         self.expr()?;
+
+        if self.at_p(Punct::Comma) && self.src[..start].ends_with(".reduce") {
+            self.start_of_reduce(start, at)?;
+        }
+
         self.close(start, Punct::RParen)?;
         Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) })
+    }
+
+    /// The `, 0` of `xs.reduce((sum, x) => sum + x, 0)`, whose arrow is the error at `arrow`.
+    #[inline(never)]
+    fn start_of_reduce(&mut self, open: usize, arrow: usize) -> PResult<()> {
+        let comma = self.toks[self.pos - 1].span.end;
+        self.bump();
+        let errors = self.errors.len();
+        let value = self.expr()?.span;
+        let text = &self.src[value.clone()];
+        let is_one = text.chars().all(|c| c.is_alphanumeric() || "_.".contains(c))
+            || text.starts_with(['[', '"', '(']) && self.peek_at(0).kind == K::P(Punct::RParen);
+        let text = if is_one { text.to_string() } else { format!("({text})") };
+        let can_move = self.errors.len() == errors && !text.contains(['\n', '{']) && !self.goes_on_after_parens(open);
+        let error = &mut self.errors[arrow];
+        let closure = error.edits.last().map_or("fun sum x ->", |(_, new)| new);
+        error.help = Some(format!("write `xs.fold {text} ({closure} …)`"));
+        error.message = "`reduce` starts with the first item: with a start of its own it is a `fold`".into();
+
+        if can_move && !error.edits.is_empty() {
+            error.edits.retain(|(at, _)| !at.is_empty());
+            error.edits.insert(0, (open..open, format!(" {text} ")));
+            error.edits.insert(0, (open - "reduce".len()..open, "fold".into()));
+            error.edits.push((comma..value.end, String::new()));
+        } else {
+            error.edits.clear();
+        }
+
+        Ok(())
     }
 
     /// Is there a `.join` after the parentheses that start at `open`?

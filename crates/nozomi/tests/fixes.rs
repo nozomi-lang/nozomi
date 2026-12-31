@@ -3711,3 +3711,25 @@ fn texts_in_brackets_become_one_text() {
     nozomi(&["fix", path.to_str().unwrap()]);
     assert!(std::fs::read_to_string(&path).unwrap().contains(line));
 }
+
+#[test]
+fn a_reduce_with_a_start_becomes_a_fold() {
+    let text = "\
+struct Item
+  price: i64
+
+let main () =
+  let items = [Item { price: 1 }, Item { price: 2 }]
+  let total = items.reduce((sum, x) => sum + x.price, 0)
+  let more = items.reduce((sum, x) => sum + x.price, 1 + 2);
+  let words = [\"a\", \"b\"].reduce((all, w) => all + w, \"\")
+  print \"#{total} #{more} #{words}\"
+";
+    assert_eq!(printed_after_fix("reduce", text), "3 6 ab\n");
+
+    // The rest of the chain would belong to the start.
+    let path = file("reduce-in-a-chain", "let main () =\n  print [1i64].reduce((a, b) => a + b, 0).abs\n");
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good, "{out}");
+    assert!(err.contains("`xs.fold 0 (fun a b -> …)`"), "{err}");
+}
