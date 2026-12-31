@@ -1056,13 +1056,39 @@ impl Parser<'_> {
         let mut i = 1;
         loop {
             match self.peek_at(i).kind {
-                K::P(Punct::Pipe) => return true,
+                K::P(Punct::Pipe) => return !self.at_arm_after(i),
                 K::Ident | K::Kw(Keyword::Mut) => i += 1,
                 K::P(Punct::Comma | Punct::Colon | Punct::Amp | Punct::LParen | Punct::RParen) => i += 1,
                 K::P(Punct::Lt | Punct::Gt | Punct::Dot) => i += 1,
                 _ => return false,
             }
         }
+    }
+
+    /// Is what follows the `|` that is `n` tokens from here the rest of `A _ | B -> …`, the next arm
+    /// on a line? The body of a closure has no `->` behind a pattern.
+    fn at_arm_after(&self, n: usize) -> bool {
+        let mut depth = 0;
+
+        for n in n + 1.. {
+            let t = self.peek_at(n);
+
+            match t.kind {
+                _ if t.first_on_line => return false,
+                // `|x| -> u32 { … }`
+                K::P(Punct::Arrow) => return depth == 0 && !matches!(self.peek_at(n - 1).kind, K::P(Punct::Pipe)),
+                K::Kw(Keyword::When) => return depth == 0,
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) if depth == 0 => return false,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+                K::Ident | K::Lit | K::Kw(Keyword::Mut | Keyword::True | Keyword::False) => {}
+                K::P(Punct::Pipe | Punct::Comma | Punct::Dot | Punct::Assign) => {}
+                K::P(Punct::Amp | Punct::Minus | Punct::Colon) => {}
+                _ => return false,
+            }
+        }
+
+        false
     }
 
     /// `then.Some`: no value is before the `.`, so it has no field.

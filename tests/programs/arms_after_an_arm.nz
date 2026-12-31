@@ -1,0 +1,26 @@
+// Arms on one line: the `|` after a value starts the next one, and no closure of Rust.
+enum Way
+  | Up
+  | Left u32
+  | Box { width: u32 }
+
+let show_way &way =
+  match way with
+    | Way.Left n when n > 2 -> "far left" | Way.Left _ | Way.Box { .. } -> "elsewhere"
+    | Way.Up -> "up"
+
+let first (pair: (u32?, u32?)) =
+  match pair with
+    | (None, None) -> 0 | (Some n, _) | (_, Some n) -> n
+
+let small (n: u32) =
+  match n with
+    | 0 -> "none" | 1..=2 | 4 -> "few" | n when n > 9 -> "many" | _ -> "some"
+
+let main () =
+  for way in [Way.Up, .Left 1, .Left 3, .Box { width: 1 }]
+    print (show_way way)
+  print (first (None, Some 4))
+  print (first (Some 3, None))
+  print (first (None, None))
+  print ([0, 2, 5, 10].map small |> .join ", ")
