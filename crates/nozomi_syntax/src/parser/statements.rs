@@ -477,7 +477,7 @@ impl Parser<'_> {
                 let body = self.node(NodeKind::WhileStmt, |p| {
                     let edits = vec![(p.bump().span, "while true".to_string())];
                     let help = "write `while true`, and indent the lines of the loop below it";
-                    p.block_without_braces("", "there is no `loop { … }`", help, edits)
+                    p.block_without_braces(p.peek().span.clone(), "", "there is no `loop { … }`", help, edits)
                 })?;
                 let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
                 Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
@@ -657,26 +657,14 @@ impl Parser<'_> {
 
     /// Foreign headers starting with a reserved Nozomi keyword (so they can never be a user identifier).
     fn reserved_foreign_statement(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        if matches!(self.kind(), K::Kw(Keyword::Function | Keyword::Fun | Keyword::Async)) {
+            return self.foreign_function(start);
+        }
+
         let next = self.peek_at(1);
-        let after = self.peek_at(2);
         let same_line = !next.first_on_line;
 
         let (msg, help) = match self.kind() {
-            K::Kw(Keyword::Function) if same_line && next.kind == K::Ident && after.kind == K::P(Punct::LParen) => (
-                "functions are written with `let`, not `function`",
-                "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)",
-            ),
-            K::Kw(Keyword::Fun)
-                if same_line && next.kind == K::Ident && after.kind == K::P(Punct::LParen) && after.touches =>
-            {
-                (
-                    "named functions are written with `let`, not `fun`",
-                    "write `let name (a: i32) = ...` (`fun` is only for anonymous functions: `fun x -> ...`)",
-                )
-            }
-            K::Kw(Keyword::Async) if same_line && next.kind == K::Ident && self.text_of(next) == "fn" => {
-                ("async functions are written `let async`, not `async fn`", "write `let async name () = ...`")
-            }
             K::Kw(Keyword::When) => (
                 "Nozomi has `match`, not `when`",
                 "write `match x with` and indented `| 1 -> ...` arms (`when` is only for match guards)",
@@ -712,6 +700,25 @@ impl Parser<'_> {
         steps: usize,
         out: &mut Vec<Stmt>,
     ) -> bool {
+        let at = std::mem::replace(&mut self.pos, before);
+
+        if self.at_foreign_function() {
+            let found = (self.errors.split_off(errors), self.steps.split_off(steps));
+
+            if let Some(stmt) = self.foreign_function(start) {
+                match stmt {
+                    Ok(stmt) => out.push(stmt),
+                    Err(()) => self.skip_line(),
+                }
+
+                return true;
+            }
+
+            self.errors.extend(found.0);
+            self.steps.extend(found.1);
+        }
+
+        self.pos = at;
         let tok0 = &self.toks[before];
         let (Some(next), Some(after)) = (self.toks.get(before + 1), self.toks.get(before + 2)) else {
             return false;
@@ -731,32 +738,6 @@ impl Parser<'_> {
                     return true;
                 }
                 return false;
-            }
-            K::Ident
-                if matches!(t0, "fn" | "def" | "func")
-                    && same_line
-                    && next.kind == K::Ident
-                    && matches!(after.kind, K::P(Punct::LParen | Punct::Lt)) =>
-            {
-                let msg = format!("functions are written with `let`, not `{t0}`");
-                let help = if t0 == "def" {
-                    "write `let name a b = ...` (no `:` before the body)"
-                } else {
-                    "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)"
-                };
-                Some((msg, help))
-            }
-            K::Ident
-                if matches!(t0, "int" | "void" | "float" | "double" | "long" | "short")
-                    && same_line
-                    && next.kind == K::Ident
-                    && after.kind == K::P(Punct::LParen)
-                    && after.touches =>
-            {
-                Some((
-                    "functions are written with `let`, not a return type in front".into(),
-                    "write `let name () = ...` (blocks use indentation, not `{ ... }`)",
-                ))
             }
             K::Ident
                 if t0 == "class"
@@ -1056,7 +1037,8 @@ impl Parser<'_> {
         if is_endless {
             let edits = vec![(word, "while true".to_string())];
             let help = "write `while true`, and indent the lines of the loop below it";
-            let body = self.block_without_braces("", "a loop without an end is a `while true`", help, edits);
+            let brace = self.peek().span.clone();
+            let body = self.block_without_braces(brace, "", "a loop without an end is a `while true`", help, edits);
             let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
             return Some(body.map(|body| Stmt::While { cond, body: Box::new(body), span: self.span_from(start) }));
         }

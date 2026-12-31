@@ -2186,11 +2186,9 @@ impl Linker {
         }
     }
 
-    /// The lines that `span` is in.
-    fn line_of(&self, span: &Span) -> Span {
+    fn line_end(&self, at: usize) -> usize {
         let text = &self.sources.text;
-        let start = text[..span.start].rfind('\n').map_or(0, |at| at + 1);
-        start..text[span.end..].find('\n').map_or(text.len(), |at| span.end + at)
+        text[at..].find('\n').map_or(text.len(), |end| at + end)
     }
 
     /// The statements of a script become its `main`.
@@ -2230,8 +2228,11 @@ impl Linker {
                 }
             }
             // What can't be read isn't surely a statement.
-            let is_read = |line: &Span| !self.errors.iter().any(|e| e.code == "syntax" && line.contains(&e.span.start));
-            let first = statements.iter().map(stmt_span).find(|s| is_read(&self.line_of(s)));
+            let is_read = |s: &Span| {
+                let rest = s.end..self.line_end(s.end);
+                !self.errors.iter().any(|e| e.code == "syntax" && rest.contains(&e.span.start))
+            };
+            let first = statements.iter().map(stmt_span).find(is_read);
             let Some(first) = first.filter(|_| !reported_foreign) else { return };
             self.error(
                 "statement-beside-main",

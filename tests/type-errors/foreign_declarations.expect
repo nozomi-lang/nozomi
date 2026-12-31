@@ -4,9 +4,10 @@ error[syntax]: functions are written with `let`, not `fn`
 error[syntax]: functions are written with `let`, not `def`
 error[syntax]: functions are written with `let`, not `func`
 error[syntax]: functions are written with `let`, not `function`
-error[syntax]: named functions are written with `let`, not `fun`
-error[syntax]: async functions are written `let async`, not `async fn`
+error[syntax]: functions are written with `let`, not `fun`
+error[syntax]: async functions are written with `let async`
 error[syntax]: functions are written with `let`, not a return type in front
+error[syntax]: a line has no `;` at its end
 error[syntax]: Nozomi has `struct` and `impl`, not `class`
 error[syntax]: Nozomi has `struct` and `impl`, not `data class`
 error[syntax]: Nozomi has `struct` and `impl`, not `public class`

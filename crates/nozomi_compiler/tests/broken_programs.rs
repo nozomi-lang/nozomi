@@ -262,3 +262,20 @@ fn a_line_that_is_not_read_is_one_mistake() {
     assert_eq!(of("static struct Order").len(), 1);
     assert!(of("1i64 + 1")[0].contains("nothing runs outside its functions"));
 }
+
+/// The body of a function from elsewhere is read as one of Nozomi.
+#[test]
+fn a_function_of_another_language_is_one_mistake() {
+    for head in
+        ["fn f(n: i64) -> i64 {", "function f(n: i64): i64 {", "func f(n i64) i64 {", "pub fn f(n: i64) -> i64 {"]
+    {
+        let source = format!("{head}\n  if n > 2 {{ return 1 }}\n  n\n}}\n\nlet main () = ()\n");
+        let found = errors(&source);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].contains("functions are written with `let`"), "{found:?}");
+        assert!(found[1].starts_with("2:12 "), "{found:?}");
+    }
+
+    let found = errors("trait Named\n  fn name(&self) -> String\n\nlet main () = ()\n");
+    assert_eq!(found, ["2:3 syntax: a function without a body is a `val`"]);
+}

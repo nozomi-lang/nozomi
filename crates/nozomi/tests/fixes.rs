@@ -2489,6 +2489,49 @@ let main () =
   let _ = Color.Red
 ";
 
+    let functions = "\
+struct Point
+  x: f64
+  y: f64
+
+impl Point
+  pub fn length(&self) -> f64 {
+    (self.x * self.x + self.y * self.y).sqrt
+  }
+  fn grow(&mut self, by: f64) {
+    self.x += by;
+  }
+
+fn total(xs: &Vector<i64>, mut start: i64,) -> i64 {
+  for x in xs {
+    start += x;
+  }
+  start
+}
+function add(a: i64, b: i64): i64 { return a + b; }
+func both(a, b i64) i64 {
+  return a + b
+}
+def twice(x):
+  let y = 2 * x
+  for i in 0i64..2:
+    if i > 5:
+      return y
+  return y
+def named(x: i64) -> i64:
+  return x + 1
+void greet(String name) {
+  print name
+}
+async fn wait(n: i64) -> i64 { n }
+
+fn main() {
+  let xs = [1, 2];
+  print \"#{total &xs 1} #{add 1 2} #{both 1 2} #{twice 4i64} #{named 1}\"
+  greet \"ana\"
+}
+";
+
     let headers = "\
 let split (n: i64) : (i64, i64) = (n / 10, n % 10)
 
@@ -2537,6 +2580,7 @@ let main () =
 
     for (text, expected) in [
         (loops, "zero\ntwo\n3\nzero\ntwo\n3\nzero\ntwo\n3\nsmall\n9\n"),
+        (functions, "4 3 3 8 2\nana\n"),
         (parts, "Ana\nthree\nno\n2.0\n"),
         (headers, "0\n1\n0\n1\n2\nb\n0 a\n1 b\na\nb\n0\n1\na\nb\na\nb\na\nb\n3\n4 2 1 2 2\n"),
     ] {

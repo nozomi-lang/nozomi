@@ -177,7 +177,10 @@ impl<'a> Layout<'a> {
         let (top, _) = *self.blocks.last().unwrap();
         let deeper = line.indent > top;
         let opens = deeper
-            && (self.opens_block(head, prev_tokens) || self.lacks_word(prev_tokens, line) || self.is_loop(prev_tokens));
+            && (self.opens_block(head, prev_tokens)
+                || self.lacks_word(prev_tokens, line)
+                || self.is_loop(prev_tokens)
+                || self.is_def(prev_tokens));
 
         if opens {
             self.push_event(EventKind::Newline, NO_TOKEN, prev.indent);
@@ -252,6 +255,15 @@ impl<'a> Layout<'a> {
         self.head = line.first;
         let is_elif = self.is_foreign(&self.lexed.tokens[line.first as usize], &ELIF);
         self.open_word = is_elif.then_some(Keyword::If);
+    }
+
+    /// `def total(xs):` of Python: the parser reports it.
+    fn is_def(&self, line: &[Token]) -> bool {
+        let first = &self.lexed.tokens[self.head as usize..];
+        let word = if first[0].kind == TokenKind::Keyword(Keyword::Async) { first.get(1) } else { first.first() };
+        word.is_some_and(|word| word.text(&self.lexed.source) == "def")
+            && line.last().is_some_and(|last| last.kind == TokenKind::Punct(Punct::Colon))
+            && self.depth == self.blocks.last().unwrap().1
     }
 
     /// `loop` as in Rust, alone on its line: the parser reports it.

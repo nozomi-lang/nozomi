@@ -813,31 +813,35 @@ impl Parser<'_> {
             && !(next.kind == K::P(Punct::Lt) && !next.touches)
     }
 
-    pub(super) fn fn_def(&mut self, start: usize, is_async: bool) -> PResult<FnDef> {
-        let (name, bounds) = self.node(NodeKind::DefName, |p| {
-            let name = p.ident()?;
-            let bounds = if p.at_p(Punct::Lt) && p.peek().touches { p.generic_params()? } else { Vec::new() };
-            Ok((name, bounds))
-        })?;
-        let generics: Vec<String> = bounds.iter().map(|b| b.param.clone()).collect();
-        let mut def = FnDef {
+    pub(super) fn empty_function(&self, name: String, bounds: Vec<Bound>, body: Expr) -> FnDef {
+        FnDef {
             is_unsafe: false,
-            is_async,
+            is_async: false,
             name,
-            generics,
+            generics: bounds.iter().map(|b| b.param.clone()).collect(),
             receiver: None,
             unit_param: false,
             params: Vec::new(),
             ret: None,
-            body: Expr { kind: ExprKind::Todo, span: start..start },
-            span: start..start,
+            span: body.span.clone(),
+            body,
             bounds,
             listed_self: None,
             is_ignorable: false,
             walks: Vec::new(),
             docs: Vec::new(),
             is_c: false,
-        };
+        }
+    }
+
+    pub(super) fn fn_def(&mut self, start: usize, is_async: bool) -> PResult<FnDef> {
+        let (name, bounds) = self.node(NodeKind::DefName, |p| {
+            let name = p.ident()?;
+            let bounds = if p.at_p(Punct::Lt) && p.peek().touches { p.generic_params()? } else { Vec::new() };
+            Ok((name, bounds))
+        })?;
+        let nothing = Expr { kind: ExprKind::Todo, span: start..start };
+        let mut def = FnDef { is_async, ..self.empty_function(name, bounds, nothing) };
         let is_main = def.name == "main";
 
         if is_main {

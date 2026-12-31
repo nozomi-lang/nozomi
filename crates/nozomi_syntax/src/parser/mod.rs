@@ -11,6 +11,7 @@
 mod braces;
 mod expressions;
 mod foreign;
+mod functions;
 mod items;
 mod literals;
 mod patterns;

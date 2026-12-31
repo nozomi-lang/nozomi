@@ -11,19 +11,19 @@ use crate::lexer::{Keyword, Punct};
 impl Parser<'_> {
     /// A block that starts with a `{`. `word` stands there in Nozomi, as the `then` of an `if`.
     pub(super) fn block_in_braces(&mut self, word: &str, message: &str, help: &str) -> PResult<Expr> {
-        self.block_without_braces(word, message, help, Vec::new())
+        self.block_without_braces(self.peek().span.clone(), word, message, help, Vec::new())
     }
 
-    /// The same, where `edits` are a part of the mistake.
+    /// The same for a mistake in `range`, where `edits` are a part of it.
     pub(super) fn block_without_braces(
         &mut self,
+        range: Span,
         word: &str,
         message: &str,
         help: &str,
         mut edits: Vec<(Span, String)>,
     ) -> PResult<Expr> {
-        let brace = self.peek().span.clone();
-        let start = brace.end;
+        let start = self.peek().span.end;
         let of_block = self
             .lay_out_braces(word)
             .or_else(|| self.one_line_in_braces(word))
@@ -35,7 +35,7 @@ impl Parser<'_> {
             None => edits.clear(),
         }
 
-        self.mistake(brace, message, help, edits);
+        self.mistake(range, message, help, edits);
 
         if !is_known {
             self.skip_braces();
@@ -109,7 +109,9 @@ impl Parser<'_> {
         inner.pop_if(|last| last.kind == K::P(between));
         let (start, end) = (inner.first()?.span.start, inner.last()?.span.end);
 
-        if self.toks[close].first_on_line || inner.iter().any(|t| t.first_on_line) {
+        let is_empty_part = inner.last()?.kind == K::P(between);
+
+        if is_empty_part || self.toks[close].first_on_line || inner.iter().any(|t| t.first_on_line) {
             return None;
         }
 
