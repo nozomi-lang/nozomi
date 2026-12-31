@@ -11,9 +11,11 @@
 mod braces;
 mod expressions;
 mod foreign;
+mod function_types;
 mod functions;
 mod items;
 mod literals;
+mod of_c;
 mod one_line;
 mod optional;
 mod patterns;

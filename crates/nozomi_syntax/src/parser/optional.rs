@@ -75,25 +75,27 @@ impl Parser<'_> {
         self.errors[at..].rotate_right(1);
     }
 
-    /// `let best: Item?` without a value.
+    /// `let best: Item?` and `let total: number` without a value.
     #[inline(never)]
     pub(super) fn value_that_comes_later(&mut self, pat: &mut Pat, ty: &Option<Type>) -> Option<Expr> {
-        let (PatKind::Bind { mutable, name }, Some(Type::Option(_))) = (&mut pat.kind, ty) else { return None };
+        let (PatKind::Bind { mutable, name }, Some(ty)) = (&mut pat.kind, ty) else { return None };
 
         if !self.at_line_end() && !self.at_p(Punct::Semicolon) {
             return None;
         }
 
         let end = self.toks[self.pos - 1].span.end;
-        let mut edits = vec![(end..end, " = None".to_string())];
+        let written = self.src[pat.span.end..end].trim_start_matches([':', ' ']);
+        let nothing = if matches!(ty, Type::Option(_)) { "None" } else { super::of_c::nothing_of(written)? };
+        let mut edits = vec![(end..end, format!(" = {nothing}"))];
 
         if !*mutable {
             edits.insert(0, (pat.span.start..pat.span.start, "mut ".to_string()));
             *mutable = true;
         }
 
-        let help = format!("write `let mut {name}: … = None`, and change it later");
+        let help = format!("write `let mut {name}: … = {nothing}`, and change it later");
         self.mistake(pat.span.clone(), "a name has a value from the start", &help, edits);
-        Some(Expr { kind: ExprKind::Name("None".into()), span: end..end })
+        Some(Expr { kind: ExprKind::Todo, span: end..end })
     }
 }

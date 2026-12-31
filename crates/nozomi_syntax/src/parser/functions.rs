@@ -11,10 +11,12 @@ enum Style {
     Colon,
     Behind,
     Before,
+    /// `f = (a: T) =>`
+    Arrow,
 }
 
 /// What stands in front of a function elsewhere, and says nothing here.
-const MODIFIERS: &[&str] =
+pub(super) const MODIFIERS: &[&str] =
     &["pub", "export", "default", "public", "private", "protected", "internal", "static", "final", "inline"];
 
 /// The types that a C function can give, as they start its line.
@@ -95,6 +97,37 @@ impl Parser<'_> {
         Some(self.function_after(start, name_at, style))
     }
 
+    /// Is this `const greet = (name: string): string => …`?
+    pub(super) fn at_arrow_binding(&self) -> bool {
+        let is_word = matches!(self.kind(), K::Kw(Keyword::Const | Keyword::Let)) || self.text() == "var";
+        let n = 3 + usize::from(self.peek_at(3).kind == K::Kw(Keyword::Async));
+
+        if !is_word || self.peek_at(1).kind != K::Ident || self.peek_at(2).kind != K::P(Punct::Assign) {
+            return false;
+        }
+
+        if self.peek_at(n).kind != K::P(Punct::LParen) || self.peek_at(n).first_on_line {
+            return false;
+        }
+
+        let Some(close) = self.closing_paren(n) else { return false };
+        let mut at = close + 1;
+
+        // The type of the result.
+        if self.peek_at(at).kind == K::P(Punct::Colon) {
+            while !self.fat_arrow_in(at) && !is_end(self.peek_at(at).kind) && !self.peek_at(at).first_on_line {
+                at += 1;
+            }
+        }
+
+        self.fat_arrow_in(at)
+    }
+
+    #[inline(never)]
+    pub(super) fn arrow_binding(&mut self, start: usize) -> PResult<Stmt> {
+        self.function_after(start, 1, Style::Arrow)
+    }
+
     /// How many tokens from here the parentheses close that start after `n`, or after `<…>` there.
     pub(super) fn closing_paren(&self, n: usize) -> Option<usize> {
         let mut depth = 0;
@@ -129,6 +162,18 @@ impl Parser<'_> {
         let errors = self.errors.len();
         self.bump();
         let bounds = self.generic_params()?;
+
+        if style == Style::Arrow {
+            self.bump();
+
+            if self.eat_kw(Keyword::Async) {
+                is_async = true;
+                edits[0].1 = "let async ".into();
+            }
+
+            edits.push((name.span.end..self.peek().span.start, String::new()));
+        }
+
         let open = self.bump().span; // (
         let mut can_edit = true;
         let mut reads = Vec::new();
@@ -175,7 +220,11 @@ impl Parser<'_> {
             let ty = self.peek().span.start;
             let is_nothing = matches!(self.text(), "void" | "None")
                 || self.at_p(Punct::LParen) && self.peek_at(1).kind == K::P(Punct::RParen);
-            self.ty()?;
+            if style == Style::Arrow {
+                self.ty_atom()?
+            } else {
+                self.ty()?
+            };
             head_end = self.span_from(ty).end;
 
             if is_nothing {
@@ -187,7 +236,7 @@ impl Parser<'_> {
         }
 
         // `where T: Show`
-        if !matches!(self.kind(), K::P(Punct::LBrace | Punct::Assign | Punct::Colon)) {
+        if !matches!(self.kind(), K::P(Punct::LBrace | Punct::Assign | Punct::Colon)) && !self.at_line_end() {
             can_edit = false;
 
             while !is_end(self.kind()) && !self.at_p(Punct::LBrace) {
@@ -198,6 +247,7 @@ impl Parser<'_> {
         let head = with_edits(&self.src[start..head_end], start, &edits);
         let message = match style {
             Style::Before => "functions are written with `let`, not a return type in front".to_string(),
+            Style::Arrow => "a function has its parameters behind its name, and no `=>`".to_string(),
             _ if is_async => "async functions are written with `let async`".to_string(),
             _ => format!("functions are written with `let`, not `{}`", &self.src[word.clone()]),
         };
@@ -208,7 +258,7 @@ impl Parser<'_> {
             "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)".to_string()
         };
 
-        let is_outer = self.src[word.clone()] == *"function" && self.consts.is_none();
+        let is_outer = (style == Style::Arrow || self.src[word.clone()] == *"function") && self.consts.is_none();
 
         if is_outer {
             self.consts = Some(Vec::new());
@@ -228,7 +278,7 @@ impl Parser<'_> {
         let body = body?;
 
         if is_main && style == Style::Before {
-            self.no_exit_code();
+            self.no_exit_code(start);
         }
 
         if let Some(consts) = consts {
@@ -265,18 +315,23 @@ impl Parser<'_> {
             })
         };
         let mutable: Vec<_> = names.iter().filter(|at| is_let(at) && is_changed(at)).map(|at| at.start).collect();
-        let is_head = |e: &&mut crate::tree::ParseError| e.edits.first().is_some_and(|(at, _)| at.start == start);
 
-        if let Some(head) = self.errors.iter_mut().rev().find(is_head) {
-            head.edits.extend(consts.into_iter().map(|word| (word, "let".to_string())));
-            head.edits.extend(mutable.into_iter().map(|at| (at..at, "mut ".to_string())));
-            head.edits.sort_by_key(|(at, _)| at.start);
-            head.edits.dedup();
+        if let Some(head) = self.edits_of_head(start) {
+            head.extend(consts.into_iter().map(|word| (word, "let".to_string())));
+            head.extend(mutable.into_iter().map(|at| (at..at, "mut ".to_string())));
+            head.sort_by_key(|(at, _)| at.start);
+            head.dedup();
         }
     }
 
+    /// What makes a `let` of the function that starts at `start`, if that is known.
+    fn edits_of_head(&mut self, start: usize) -> Option<&mut Vec<(Span, String)>> {
+        let edits = self.errors.iter_mut().rev().map(|e| &mut e.edits);
+        edits.into_iter().find(|edits| edits.first().is_some_and(|(at, _)| at.start == start))
+    }
+
     /// The `return 0;` at the end of the `main` of C, which was just read.
-    fn no_exit_code(&mut self) {
+    fn no_exit_code(&mut self, start: usize) {
         let mut last = self.toks[..self.pos]
             .iter()
             .rev()
@@ -285,9 +340,17 @@ impl Parser<'_> {
 
         if word.kind == K::Kw(Keyword::Return) && self.text_of(code) == "0" {
             let range = word.span.start..code.span.end;
-            let line = self.src[..range.start].trim_end().len()..range.end;
+            let rest = &self.src[range.end..];
+            let end = range.end + if rest.trim_start().starts_with(';') { rest.find(';').unwrap_or(0) + 1 } else { 0 };
+            let line = self.src[..range.start].trim_end().len()..end;
             let help = "leave it out: a program that comes to its end gives a 0 to the shell";
-            self.mistake(range, "`main` gives no number", help, vec![(line, String::new())]);
+            self.mistake(range, "`main` gives no number", help, vec![(line.clone(), String::new())]);
+
+            // Once the head is a `let`, nothing says any more that it was a `main` of C.
+            if let Some(head) = self.edits_of_head(start) {
+                head.push((line, String::new()));
+                head.sort_by_key(|(at, _)| (at.start, at.end));
+            }
         }
     }
 
@@ -311,7 +374,21 @@ impl Parser<'_> {
                 edits.push((head_end..colon.end, " =".to_string()));
             }
         } else if self.at_p(Punct::Assign) {
-            self.bump();
+            let start = self.bump().span.start;
+
+            // `=>`
+            if self.at_p(Punct::Gt) && self.peek().touches {
+                let end = self.bump().span.end;
+
+                if self.at_p(Punct::LBrace) {
+                    edits.push((head_end..end, String::new()));
+                    return self.block_without_braces(word, "=", message, help, edits);
+                }
+
+                if !edits.is_empty() {
+                    edits.push((start..end, "=".to_string()));
+                }
+            }
         }
 
         self.mistake(word, message, help, edits);
@@ -321,6 +398,57 @@ impl Parser<'_> {
         }
 
         self.expr_or_block()
+    }
+
+    /// Is this the `func(n int) int { … }` of Go or the `function (n) { … }` of JavaScript, which
+    /// have no name?
+    pub(super) fn at_nameless_function(&self) -> bool {
+        let is_word = self.at_kw(Keyword::Function) || self.text() == "func";
+
+        if !is_word || self.peek_at(1).kind != K::P(Punct::LParen) || self.keeps_tokens {
+            return false;
+        }
+
+        let Some(close) = self.closing_paren(1) else { return false };
+        let rest = (close + 1..close + 8).map(|n| self.peek_at(n)).take_while(|t| !t.first_on_line && !is_end(t.kind));
+        rest.map(|t| t.kind).any(|kind| kind == K::P(Punct::LBrace))
+    }
+
+    #[inline(never)]
+    pub(super) fn nameless_function(&mut self) -> PResult<Expr> {
+        let word = self.bump().span;
+        let style = if self.src[word.clone()] == *"func" { Style::Behind } else { Style::Colon };
+        self.bump(); // (
+        let errors = self.errors.len();
+        let mut names = Vec::new();
+
+        while !self.at_p(Punct::RParen) {
+            match self.foreign_param(style) {
+                Some(Read { param: Some(param), .. }) => names.push(self.src[param.pat.span.clone()].to_string()),
+                _ => return Err(()),
+            }
+
+            if !self.eat_p(Punct::Comma) {
+                break;
+            }
+        }
+
+        if !self.at_p(Punct::RParen) {
+            return self.expect_p(Punct::RParen).and(Err(()));
+        }
+
+        // The types say nothing that isn't known here.
+        self.errors.truncate(errors);
+
+        while !self.at_p(Punct::LBrace) {
+            self.bump();
+        }
+
+        let names = if names.is_empty() { "()".to_string() } else { names.join(" ") };
+        let end = self.toks[self.pos - 1].span.end;
+        let edits = vec![(word.start..end, format!("fun {names}"))];
+        let help = format!("write `fun {names} -> …`");
+        self.block_without_braces(word, "->", "a function without a name is a `fun x -> …`", &help, edits)
     }
 
     /// One parameter, without the `,` after it.
@@ -346,6 +474,10 @@ impl Parser<'_> {
             return Some(read);
         }
 
+        if style == Style::Before && !is_lent {
+            return self.param_of_c(start);
+        }
+
         let mutable = self.eat_kw(Keyword::Mut);
 
         if self.kind() != K::Ident {
@@ -353,28 +485,6 @@ impl Parser<'_> {
         }
 
         let name = self.peek().clone();
-
-        if style == Style::Before {
-            let ty = self.bump_text();
-
-            // `int main(void)`
-            if ty == "void" && self.at_p(Punct::RParen) {
-                read.edits.push((name.span.clone(), String::new()));
-                read.span = name.span;
-                return Some(read);
-            }
-
-            if self.kind() != K::Ident || !matches!(self.peek_at(1).kind, K::P(Punct::Comma | Punct::RParen)) {
-                return None;
-            }
-
-            let own = self.bump();
-            let text = format!("({}: {ty})", self.text_of(&own));
-            read.span = start..own.span.end;
-            read.edits.push((read.span.clone(), text));
-            read.param = Some(self.typed(&own.span, false, Some(Type::Infer)));
-            return Some(read);
-        }
 
         self.bump();
 
@@ -390,7 +500,7 @@ impl Parser<'_> {
         let is_optional = self.peek_at(1).kind == K::P(Punct::Colon) && self.eat_p(Punct::Question);
         let has_colon = self.at_p(Punct::Colon);
 
-        if has_colon != (style == Style::Colon) {
+        if has_colon != matches!(style, Style::Colon | Style::Arrow) {
             return None;
         }
 
@@ -415,6 +525,91 @@ impl Parser<'_> {
         read.param = Some(self.typed(&name.span, mutable, Some(ty)));
         // A default value has a label here, and that changes the calls.
         matches!(self.kind(), K::P(Punct::Comma | Punct::RParen)).then_some(read)
+    }
+
+    /// `let twice (int n) = …`
+    #[inline(never)]
+    pub(super) fn at_param_of_c(&self) -> bool {
+        let Some((_, name)) = self.type_words().filter(|_| !self.keeps_tokens) else { return false };
+        let is_star = self.peek_at(name).kind == K::P(Punct::Star);
+        self.peek_at(name + usize::from(is_star)).kind == K::Ident
+    }
+
+    #[inline(never)]
+    pub(super) fn lone_param_of_c(&mut self, open: usize) -> PResult<Option<(Pat, Option<Type>)>> {
+        let from = self.peek().span.start;
+
+        if let Some(Read { edits, param: Some(param), .. }) = self.param_of_c(from) {
+            let whole = open..self.expect_p(Punct::RParen)?.span.end;
+            let new = edits.into_iter().map(|(_, new)| new).collect::<String>();
+            let help = format!("write `{new}`");
+            self.mistake(whole.clone(), "a type stands behind the name", &help, vec![(whole, new)]);
+            return Ok(Some((param.pat, param.ty)));
+        }
+
+        while !self.at_p(Punct::RParen) && !is_end(self.kind()) {
+            self.bump();
+        }
+
+        let help = "`(x: &mut i64)` changes the value of the caller, and `(xs: &[i64])` reads a list";
+        self.mistake(self.span_from(open), "only `unsafe` code has pointers", help, Vec::new());
+        self.expect_p(Punct::RParen)?;
+        Ok(Some((Pat { kind: PatKind::Wild, span: self.span_from(open) }, Some(Type::Infer))))
+    }
+
+    /// `int n`, `const char *name`, `struct point p` and `int xs[]`
+    #[inline(never)]
+    fn param_of_c(&mut self, start: usize) -> Option<Read> {
+        let mut read = Read { span: start..start, edits: Vec::new(), param: None, receiver: None };
+
+        // `int main(void)`
+        if self.text() == "void" && self.peek_at(1).kind == K::P(Punct::RParen) {
+            read.span = self.bump().span;
+            read.edits.push((read.span.clone(), String::new()));
+            return Some(read);
+        }
+
+        let known = self.type_words();
+        let n = known.map_or(1 + usize::from(self.at_kw(Keyword::Struct)), |(_, name)| name);
+        let words: Vec<&str> = (0..n).map(|n| self.text_of(self.peek_at(n))).filter(|w| *w != "const").collect();
+        let ty = match known {
+            Some(_) => super::of_c::type_of_c(&words)?.to_string(),
+            None if self.peek_at(n - 1).kind == K::Ident => words.last()?.to_string(),
+            None => return None,
+        };
+        (0..n).for_each(|_| drop(self.bump()));
+        let is_pointer = self.eat_p(Punct::Star);
+
+        if self.kind() != K::Ident {
+            return None;
+        }
+
+        let own = self.bump();
+        let is_list = self.eat_p(Punct::LBracket);
+
+        while is_list && !self.eat_p(Punct::RBracket) {
+            if is_end(self.kind()) {
+                return None;
+            }
+
+            self.bump();
+        }
+
+        let ty = match (ty.as_str(), is_pointer, is_list) {
+            ("u8" | "char", true, false) | ("u8" | "char", false, true) => "&str".to_string(),
+            (_, true, _) => return None,
+            (ty, _, true) => format!("&[{ty}]"),
+            (ty, ..) => ty.to_string(),
+        };
+
+        if !matches!(self.kind(), K::P(Punct::Comma | Punct::RParen)) {
+            return None;
+        }
+
+        read.span = start..own.span.end.max(self.toks[self.pos - 1].span.end);
+        read.edits.push((read.span.clone(), format!("({}: {ty})", self.text_of(&own))));
+        read.param = Some(self.typed(&own.span, false, Some(Type::Infer)));
+        Some(read)
     }
 
     fn typed(&self, name: &Span, mutable: bool, ty: Option<Type>) -> Param {
@@ -483,12 +678,12 @@ impl Parser<'_> {
     }
 }
 
-/// `val area : &Self -> f64`
+/// `val area : &self -> f64`
 fn val_line(name: &str, reads: &[Read], result: &Option<String>, src: &str) -> String {
     let types = reads.iter().filter_map(|read| match (&read.receiver, &read.param) {
-        (Some(Receiver::Ref), _) => Some("&Self".to_string()),
-        (Some(Receiver::RefMut), _) => Some("&mut Self".to_string()),
-        (Some(Receiver::Value), _) => Some("Self".to_string()),
+        (Some(Receiver::Ref), _) => Some("&self".to_string()),
+        (Some(Receiver::RefMut), _) => Some("&mut self".to_string()),
+        (Some(Receiver::Value), _) => Some("self".to_string()),
         (None, Some(param)) => Some(src[param.pat.span.end..read.span.end].trim_start_matches([':', ' ']).to_string())
             .filter(|t| !t.is_empty()),
         _ => None,
@@ -504,7 +699,7 @@ fn val_line(name: &str, reads: &[Read], result: &Option<String>, src: &str) -> S
 }
 
 /// `text`, which starts at `start` in the file, with the edits made.
-fn with_edits(text: &str, start: usize, edits: &[(Span, String)]) -> String {
+pub(super) fn with_edits(text: &str, start: usize, edits: &[(Span, String)]) -> String {
     let (mut out, mut at) = (String::new(), start);
 
     for (span, new) in edits {

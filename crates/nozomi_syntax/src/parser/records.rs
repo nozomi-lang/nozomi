@@ -122,6 +122,16 @@ impl Parser<'_> {
         }
 
         let name = self.text_of(&name).to_string();
+
+        // `type Shape = { … } | { … }`
+        if self.at_p(Punct::Pipe) {
+            self.skip_line();
+            self.errors.truncate(at);
+            let help = format!("write `enum {name}`, and each on a line of its own below it: `| Circle {{ r: f64 }}`");
+            self.mistake(range, "a type that is one of several is an `enum`", &help, Vec::new());
+            return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+        }
+
         let help = format!("write `struct {name}`, and each field on a line of its own below it: `name: String`");
         self.mistake(range, FIELDS, &help, edits);
         // It comes before what is wrong in its fields.

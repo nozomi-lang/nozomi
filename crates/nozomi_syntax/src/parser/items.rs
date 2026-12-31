@@ -174,7 +174,16 @@ impl Parser<'_> {
         let name = self.ident()?;
         let generics = self.generic_names()?;
         let bounds = self.trait_list()?.traits;
-        let has_type = self.eat_p(Punct::Assign);
+        let is_of_go = self.kind() == K::Ident && !self.at_line_end() && !self.keeps_tokens;
+
+        // `type Celsius float64`
+        if is_of_go {
+            let (from, at) = (self.toks[self.pos - 1].span.end, self.peek().span.clone());
+            let help = format!("write `type {name} = {}`", self.text());
+            self.mistake(at.clone(), "a type stands behind a `=`", &help, vec![(from..at.start, " = ".into())]);
+        }
+
+        let has_type = is_of_go || self.eat_p(Punct::Assign);
         // `distinct` is a word only here.
         let is_distinct = has_type && self.at_ident_text("distinct");
 
@@ -395,6 +404,10 @@ impl Parser<'_> {
             let first = attributes.len();
             p.member_attributes(&mut attributes)?;
             p.node(NodeKind::Field, |p| {
+                if p.field_of_others(&mut fields)? {
+                    return Ok(());
+                }
+
                 let fname = p.ident()?;
 
                 for a in &mut attributes[first..] {
@@ -698,17 +711,19 @@ impl Parser<'_> {
         let name = self.ident()?;
         let ty = if self.eat_p(Punct::Colon) { Some(self.node(NodeKind::Type, |p| p.ty())?) } else { None };
         self.expect_p(Punct::Assign)?;
-        let value = self.expr_or_block()?;
-        let is_literal = match value.kind {
-            ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Bool(_) => true,
-            ExprKind::Str(_) => !self.src[value.span.clone()].contains('{'),
-            _ => false,
-        };
+        let from = self.peek().span.start;
+        let value = self.expr_or_block();
+        // A template text of JavaScript is no value yet, but it has places.
+        let is_literal = !self.src[self.span_from(from)].contains('{')
+            && value.as_ref().map_or(true, |value| {
+                matches!(value.kind, ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Bool(_) | ExprKind::Str(_))
+            });
 
         if let Some(consts) = self.consts.as_mut().filter(|_| !is_literal) {
             consts.push(word);
         }
 
+        let value = value?;
         Ok(Stmt::Const { name, ty, value, span: self.span_from(start) })
     }
 
@@ -1106,6 +1121,10 @@ impl Parser<'_> {
         self.bump(); // (
         if self.eat_p(Punct::RParen) {
             return Ok(None);
+        }
+
+        if self.at_param_of_c() {
+            return self.lone_param_of_c(start);
         }
 
         let mut pat = self.pattern()?;

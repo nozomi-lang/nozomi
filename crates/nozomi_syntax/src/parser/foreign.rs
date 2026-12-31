@@ -51,6 +51,74 @@ impl Parser<'_> {
         Some(value.map(|value| Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) }))
     }
 
+    /// Is the name at `i`, which stands behind a bracket or a comma, part of what a line names?
+    fn is_in_pattern(&self, i: usize) -> bool {
+        let line = self.toks[..i].iter().rev().take_while(|t| t.kind != K::P(Punct::Assign));
+        let first = line.scan(false, |done, t| (!std::mem::replace(done, t.first_on_line)).then_some(t)).last();
+        let after = self.toks.get(i + 1).map(|t| t.kind);
+
+        matches!(after, Some(K::P(Punct::Comma | Punct::RParen | Punct::RBrace)))
+            && first.is_some_and(|t| {
+                let starts = K::Kw(Keyword::Let) == t.kind || matches!(t.kind, K::Kw(Keyword::Use | Keyword::For));
+                t.first_on_line && (starts || t.kind == K::P(Punct::Pipe))
+            })
+    }
+
+    /// Is the name at `i` one behind that of a `let` or a `fun`, as in `let twice n =`?
+    fn is_after_let(&self, i: usize) -> bool {
+        let mut depth = 0;
+        let mut is_type = false;
+
+        for t in self.toks[..i].iter().rev() {
+            match t.kind {
+                K::Kw(Keyword::Fun) if depth == 0 => return true,
+                K::P(Punct::RParen) => depth += 1,
+                K::P(Punct::LParen) if depth > 0 => depth -= 1,
+                K::P(Punct::LParen | Punct::Assign | Punct::Arrow) if depth == 0 => return false,
+                // `let half (n: i64) : double`, but not `let Pair { left: double } = …`
+                K::P(Punct::Colon) if depth == 0 => is_type = true,
+                K::P(Punct::LBrace) => is_type = false,
+                _ => {}
+            }
+
+            if t.first_on_line {
+                return !is_type && matches!(t.kind, K::Kw(Keyword::Let | Keyword::And));
+            }
+        }
+
+        false
+    }
+
+    /// Does something in this file have this name?
+    pub(super) fn has_name(&self, word: &str) -> bool {
+        self.toks.iter().enumerate().any(|(i, t)| {
+            if t.kind != K::Ident || self.text_of(t) != word {
+                return false;
+            }
+
+            let is_bound = matches!(self.toks.get(i + 1).map(|t| t.kind), Some(K::P(Punct::Colon | Punct::Arrow)));
+            let before = i.checked_sub(1).map(|i| &self.toks[i]);
+
+            is_bound
+                || before.is_some_and(|before| match before.kind {
+                    K::Kw(
+                        Keyword::Let
+                        | Keyword::Rec
+                        | Keyword::Async
+                        | Keyword::Mut
+                        | Keyword::Fun
+                        | Keyword::And
+                        | Keyword::For,
+                    ) => true,
+                    // `let (double, n) = …` and `use Numbers.{double, half}`
+                    K::P(Punct::LParen | Punct::LBrace | Punct::Comma) => self.is_in_pattern(i),
+                    K::P(Punct::Dot) => true,
+                    _ if !t.first_on_line => self.is_after_let(i),
+                    _ => false,
+                })
+        })
+    }
+
     /// Is there a `:=` in `n` tokens from here?
     pub(super) fn is_short_let(&self, n: usize) -> bool {
         let op = self.peek_at(n + 1);

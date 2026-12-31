@@ -51,6 +51,10 @@ impl Parser<'_> {
     }
 
     fn ty_whole(&mut self) -> PResult<Type> {
+        if self.at_function_type() {
+            return self.type_of_function();
+        }
+
         self.nested(|p| p.ty_whole_inner())
     }
 

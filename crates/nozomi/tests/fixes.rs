@@ -2967,13 +2967,123 @@ def main():
     assert_eq!(printed_after_fix("whole-python", program), "3 2 3\n2 3\n4 and 2\n");
 }
 
+/// A whole program as someone writes it who comes from C.
+#[test]
+fn a_whole_program_of_c_becomes_ours() {
+    let program = "\
+#include <stdio.h>
+#define MAX 10
+#define NAME \"ana\"
+
+struct point {
+  double x, y;
+  char name[20];
+};
+
+typedef int id;
+typedef enum { RED, GREEN } color;
+
+static int twice(int n) {
+  int result = n * 2;
+  return result;
+}
+
+double size(struct point p, const char *unit, int parts[]) {
+  printf(\"%s %d\\n\", unit, parts[0]);
+  return p.x * p.y;
+}
+
+int main(void) {
+  int xs[3] = {1, 2, 3};
+  int grid[2][2] = {{1, 2}, {3, 4}};
+  int zeros[5] = {0};
+  int i, sum = 0;
+  int last;
+  char word[] = \"abc\";
+  unsigned int n = 3;
+  for (int k = 0; k < 3; k++) sum += xs[k];
+  last = grid[1][0] + zeros[4];
+  do {
+    n--;
+  } while (n > 1);
+  i = twice(MAX);
+  printf(\"%d %d %d %d\\n\", sum, i, last, n);
+  printf(\"%s %s\\n\", NAME, word);
+  return 0;
+}
+";
+    assert_eq!(printed_after_fix("whole-c", program), "6 20 3 1\nana abc\n");
+}
+
+/// A whole program as someone writes it who comes from TypeScript.
+#[test]
+fn a_whole_program_of_ts_becomes_ours() {
+    let program = "\
+export const greet = (name: string): string => {
+  const text = `hi ${name}`;
+  return text + \"!\";
+};
+const add = (a: i64, b: i64): i64 => a + b;
+const twice = (f: (x: i64) => i64, x: i64): i64 => f(f(x));
+const later = (x?: string) => x ?? \"nobody\";
+const count = (all: Array<string>) => all.length;
+
+export function main() {
+  console.log(greet(\"ana\"));
+  console.log(add(1, 2));
+  console.log(twice((x) => x + 3, 1));
+  console.log(later(\"b\"));
+  const nick: string | null = null;
+  console.log(nick ?? \"none\");
+  console.log(count([\"a\", \"b\"]));
+}
+";
+    assert_eq!(printed_after_fix("whole-ts", program), "hi ana!\n3\n7\nb\nnone\n2\n");
+}
+
+/// `int`, `make` and the like can be names of a program.
+#[test]
+fn own_functions_with_words_of_other_languages_stay() {
+    let program = "\
+let int (x: i64) = x
+let double (x: i64) = x * 2
+let append (xs: Vector<i64>) (x: i64) = xs.len + usize.truncate_from x
+let func (x: i64) = x
+let var (x: i64) (y: i64) = x + y
+
+struct Pair
+  static: bool
+  int: i64
+
+let last (i: i64) =
+  double i
+
+let two () = ((fun x -> print (x + 1u32)), 3u32)
+
+let main () =
+  let (long, n) = two
+  long n
+  let i = 3i64
+  let pair = Pair { static: true, int: 4 }
+  _ = var i i
+  print (int i + func i + last i)
+  if pair.static then print pair.int
+";
+    let path = file("own-words", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
+}
+
 /// Where someone has to decide, there are only words.
 #[test]
 fn what_needs_a_decision_has_no_edit() {
     for (name, line, message) in [
+        ("pointer", "int *p = &total", "only `unsafe` code has pointers"),
         ("negative", "print xs[-2:]", "slices use `..`, not `:`"),
         ("two-loops", "let all = [x for y in xs for x in y]", "Nozomi has no list comprehensions"),
         ("chained", "print x?.name", "Nozomi has no `?.`"),
+        ("changed-param", "let swap (int *a) (int *b) = ()", "only `unsafe` code has pointers"),
         ("deferred", "defer print 1", "`defer` is not defined"),
     ] {
         let path = file(name, &format!("let main () =\n  {line}\n"));

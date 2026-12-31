@@ -453,6 +453,16 @@ impl Parser<'_> {
             K::Kw(Keyword::Type) | K::Ident if self.at_foreign_struct() => Some(self.foreign_struct(start)),
             K::Ident if self.at_import_of_go() => Some(self.import_of_go(start)),
             K::Ident if self.at_switch() => Some(self.switch(start)),
+            K::Ident if self.at_needless_word() => Some(self.after_needless_words()),
+            K::Ident if self.at_do_while() => Some(self.do_while(start)),
+            K::Kw(Keyword::Struct) if self.at_struct_value() => Some(self.struct_value(start)),
+            K::Ident if self.at_static_of_rust() => Some(self.static_of_rust(start)),
+            K::Ident if self.at_var_of_go() => Some(self.foreign_binding(start, true)),
+            K::Ident if self.at_typedef() => Some(self.typedef(start)),
+            K::Kw(Keyword::Const) | K::Ident if self.at_declaration_of_c() => Some(self.declaration_of_c(start)),
+            K::Kw(Keyword::Const | Keyword::Let) | K::Ident if self.at_arrow_binding() => {
+                Some(self.arrow_binding(start))
+            }
             _ => None,
         }
     }
@@ -463,21 +473,12 @@ impl Parser<'_> {
         let stmt = match self.kind() {
             K::P(Punct::Hash) if self.peek_at(1).kind != K::P(Punct::LBracket) => {
                 let hash = self.peek().span.clone();
-                if self.peek_at(1).kind == K::Ident && self.text_of(self.peek_at(1)) == "include" {
-                    self.mistake(
-                        hash,
-                        "Nozomi has no `#include`: write `use Crate.Name`",
-                        "write `use Crate.Name`",
-                        Vec::new(),
-                    );
-                } else {
-                    self.mistake(
-                        hash.clone(),
-                        "comments start with `//`, not `#`",
-                        "write `// ...`",
-                        vec![(hash, "//".into())],
-                    );
+
+                if !self.line_for_the_preprocessor(hash.clone()) {
+                    let edits = vec![(hash.clone(), "//".into())];
+                    self.mistake(hash, "comments start with `//`, not `#`", "write `// ...`", edits);
                 }
+
                 self.skip_line();
                 Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) })
             }
@@ -580,7 +581,6 @@ impl Parser<'_> {
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
             _ => {
                 let other = self.reserved_foreign_statement(start);
-                let other = other.or_else(|| self.typed_value_binding(start));
                 return other.or_else(|| self.several_names(start)).transpose();
             }
         };
@@ -676,7 +676,7 @@ impl Parser<'_> {
         let name_start = self.peek().span.start;
         let name = self.ident()?;
         let mut pat = Pat { kind: PatKind::Bind { name, mutable }, span: name_start..self.peek().span.start };
-        let ty = self.annotation()?;
+        let ty = if self.at_type_of_go() { Some(self.type_of_go()?) } else { self.annotation()? };
 
         if let Some(value) = self.value_that_comes_later(&mut pat, &ty) {
             return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
@@ -685,54 +685,6 @@ impl Parser<'_> {
         self.expect_p(Punct::Assign)?;
         let value = self.expr_or_block()?;
         Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) })
-    }
-
-    /// `int x = 5`, as in C, C++, Java or C#: the value starts with its type.
-    /// It is bound with `let` anyway, so the later lines still know `x`.
-    #[inline(never)]
-    fn typed_value_binding(&mut self, start: usize) -> Option<PResult<Stmt>> {
-        let next = self.peek_at(1);
-        let after = self.peek_at(2);
-        if self.kind() != K::Ident || next.first_on_line || next.kind != K::Ident || after.kind != K::P(Punct::Assign) {
-            return None;
-        }
-        let ty = match self.text() {
-            "int" | "long" => Some("i64"),
-            "float" | "double" => Some("f64"),
-            "bool" => Some("bool"),
-            "string" => Some("String"),
-            "char" => Some("char"),
-            "auto" => None,
-            _ => return None,
-        };
-
-        let word = self.bump().span;
-        let name_span = self.peek().span.clone();
-        let name = match self.ident() {
-            Ok(name) => name,
-            Err(e) => return Some(Err(e)),
-        };
-        if let Err(e) = self.expect_p(Punct::Assign) {
-            return Some(Err(e));
-        }
-        let value = match self.expr_or_block() {
-            Ok(value) => value,
-            Err(e) => return Some(Err(e)),
-        };
-
-        let value_text = &self.src[value.span.clone()];
-        let (help, mut edits) = match ty {
-            Some(t) => (
-                format!("write `let {name}: {t} = {value_text}`"),
-                vec![(name_span.end..name_span.end, format!(": {t}"))],
-            ),
-            None => (format!("write `let {name} = {value_text}`"), Vec::new()),
-        };
-        edits.insert(0, (word.clone(), "let".into()));
-        self.mistake(word, "a value starts with `let`, not with its type", &help, edits);
-
-        let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: name_span };
-        Some(Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) }))
     }
 
     /// Foreign headers starting with a reserved Nozomi keyword (so they can never be a user identifier).
@@ -876,10 +828,6 @@ impl Parser<'_> {
             {
                 Some(("Nozomi has `trait`, not `interface`".into(), "write `trait Name` with indented `val` methods"))
             }
-            K::Ident if t0 == "do" && same_line && next.kind == K::P(Punct::LBrace) => Some((
-                "Nozomi has no `do { ... } while` loop".into(),
-                "write `while true` and leave it with `break if ...`",
-            )),
             _ => None,
         };
 

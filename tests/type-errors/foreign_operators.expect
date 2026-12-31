@@ -1,4 +1,4 @@
-error[syntax]: Nozomi has no `#include`: write `use Crate.Name`
+error[syntax]: Nozomi has no `#include`
 error[syntax]: Nozomi has no `?.`: use `match` or `.map`
 error[syntax]: Nozomi has no `??`: write `x.unwrap_or default`
 error[syntax]: Nozomi has no `?:`: write `x.unwrap_or default`
@@ -13,7 +13,7 @@ error[syntax]: strings don't need an `f` prefix: write `"hello #{name}"`
 error[syntax]: strings use double quotes and `#{...}`, not backticks: write `"hello #{name}"`
 error[syntax]: anonymous functions are written `fun x -> ...`, not `lambda x: ...`
 error[syntax]: variables are bound with `let`, not `:=`
-error[syntax]: arrow functions are written `fun a -> ...`, not `(a) => ...`
+error[syntax]: a function has its parameters behind its name, and no `=>`
 error[syntax]: Nozomi has no `? :` ternary operator
 error[syntax]: equality is `==`, not `===`
 error[syntax]: Nozomi has no `**`: write `x.pow n`

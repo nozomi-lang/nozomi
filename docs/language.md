@@ -1608,7 +1608,9 @@ value is marked with `!`, which isn't part of its name.
 | `text.parse::<u32>()`, `Pair<u8>.new` | `let n: Result<u32, _> = text.parse`: the type goes where the value does |
 | `a + b` for text | `"#{a}#{b}"`, or `text.push_str b` |
 | `vec![1, 2]`, `HashMap::new()` | `[1, 2]`, `Map.new` |
-| `import math` | nothing: the standard library is there |
+| `pub`, `export`, `public` | nothing: other files can use what a file has, and an `.nzi` file says less |
+| `static LIMIT: u32 = 3;`, `#define LIMIT 3` | `const LIMIT: u32 = 3`, `const LIMIT = 3` |
+| `#include <stdio.h>`, `import math` | nothing: the standard library is there |
 | `Shape::Circle(r) => …` | `\| .Circle r -> …` |
 | `\|x\| x + 1` | `fun x -> x + 1` or `_ + 1` |
 | `next` to skip a round | `continue` |
@@ -1629,6 +1631,7 @@ value is marked with `!`, which isn't part of its name.
 | `a & b`, `a \| b` on numbers | `a && b`, `a \|\| b` |
 | `a <> b`, `not x` | `a != b`, `!x` |
 | `loop { … }` | `while true` |
+| `do { … } while (x > 3);` | `while true`, and `break if !(x > 3)` as its last line |
 | `assert_eq a b` | `assert a == b` |
 | `f !x`, `f a -1`, `Some *x` | `f (!x)`, `f a (-1)`, `Some (*x)` |
 | `Entry { size, ..old }` | `{ old with size }` |
@@ -1646,10 +1649,16 @@ value is marked with `!`, which isn't part of its name.
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
 | `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |
+| `int x = 5;`, `var x int = 5` | `let x: i64 = 5`, with `mut` if it changes later |
+| `int xs[3] = {1, 2, 3};`, `char name[20];` | `let xs: Vector<i64> = [1, 2, 3]`, `name: String` |
+| `int *p = &x;` | `let p = &x` lends it, `let p = &mut x` lends it to change: only `unsafe` code has pointers |
 | `total = 0` for a new name | `let total = 0`, or `let mut total = 0` if it changes later |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
 | `xs = append(xs, x)`, `xs[1:3]` | `xs.push x`, `xs[1..3]` |
+| `func(int) int`, `impl Fn(i64) -> i64`, `(x: number) => string` as a type | `i64 -> i64`, `f64 -> String` |
+| `typedef int id;`, `typedef struct { … } point;` | `type id = i64`, `struct point` |
 | `const best = cheapest(items);` in a function | `let best = cheapest items`: a `const` is known before the program runs |
+| `const add = (a: i64, b: i64) => a + b;` | `let add (a: i64) (b: i64) = a + b` |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
 | `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |
 | `interface Dog { name: string; }`, `type Dog struct { … }` | `struct Dog`, and a line `name: String` below it |
