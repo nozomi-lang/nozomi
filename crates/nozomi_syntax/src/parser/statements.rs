@@ -459,6 +459,10 @@ impl Parser<'_> {
             K::Ident if self.at_static_of_rust() => Some(self.static_of_rust(start)),
             K::Ident if self.at_var_of_go() => Some(self.foreign_binding(start, true)),
             K::Ident if self.at_typedef() => Some(self.typedef(start)),
+            K::Ident if self.at_block_of_rust_module() => Some(self.module_of_rust(start)),
+            K::Kw(Keyword::Const) | K::Ident if self.at_declaration_of_cpp().is_some() => {
+                Some(self.declaration_of_cpp(start))
+            }
             K::Kw(Keyword::Const) | K::Ident if self.at_declaration_of_c() => Some(self.declaration_of_c(start)),
             K::Kw(Keyword::Const | Keyword::Let) | K::Ident if self.at_arrow_binding() => {
                 Some(self.arrow_binding(start))

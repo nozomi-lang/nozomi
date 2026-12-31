@@ -3767,3 +3767,35 @@ let main () =
         assert!(std::fs::read_to_string(&path).unwrap().contains(line), "{line}");
     }
 }
+
+#[test]
+fn declarations_of_cpp_become_lets() {
+    let text = "\
+let main () =
+  std::vector<int> xs = {1, 2, 3};
+  std::vector<std::string> names;
+  const std::string word = \"abc\";
+  std::map<std::string, int> ages;
+  std::vector<std::vector<int>> grid = {{1, 2}, {3}};
+  std::vector<int> ys{4, 5};
+  names.push \"a\"
+  ages.insert \"ana\" 3
+  print \"#{xs:?} #{names:?} #{word} #{ages:?} #{grid:?} #{ys:?}\"
+";
+    let expected = "[1, 2, 3] [\"a\"] abc {\"ana\": 3} [[1, 2], [3]] [4, 5]\n";
+    assert_eq!(printed_after_fix("cpp", text), expected);
+
+    // Ten zeros, not a list of two.
+    let path = file("cpp-sized", "let main () =\n  std::vector<int> xs(10, 0)\n  print xs.len\n");
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("write `let xs: Vector<i64> = …`"), "{err}");
+}
+
+#[test]
+fn a_module_in_braces_is_a_file_of_its_own() {
+    let text = "mod shapes {\n  pub fn area(w: f64) -> f64 {\n    w * w\n  }\n}\n\nlet main () = print 1\n";
+    let path = file("rust-module", text);
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("a module is a file of its own"), "{err}");
+    assert!(err.contains("into the file `shapes.nz`") && err.contains("1 error"), "{err}");
+}

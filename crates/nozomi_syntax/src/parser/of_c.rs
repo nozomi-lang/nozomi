@@ -59,6 +59,31 @@ pub(super) fn type_of_c(words: &[&str]) -> Option<&'static str> {
     })
 }
 
+/// The types of C++ that have a type in `<…>`, and its text.
+const TEMPLATES: &[&str] = &["vector", "map", "unordered_map", "optional", "string"];
+
+/// `Vector<String>` for `std::vector<std::string>`
+fn type_of_cpp(ty: &str) -> Option<String> {
+    let ty = ty.trim();
+    let ty = ty.strip_prefix("std::").unwrap_or(ty);
+    let Some((of, inside)) = ty.split_once('<') else {
+        let words: Vec<&str> = ty.split_whitespace().collect();
+        let is_own = words.len() == 1 && ty.starts_with(char::is_uppercase);
+        return type_of_c(&words).map(String::from).or(is_own.then(|| ty.to_string()));
+    };
+    let inside = inside.trim_end().strip_suffix('>')?;
+
+    match of.trim() {
+        "vector" => Some(format!("Vector<{}>", type_of_cpp(inside)?)),
+        "optional" => Some(format!("{}?", type_of_cpp(inside)?)),
+        "map" | "unordered_map" => {
+            let (key, value) = inside.split_once(',').filter(|(key, _)| !key.contains('<'))?;
+            Some(format!("Map<{}, {}>", type_of_cpp(key)?, type_of_cpp(value)?))
+        }
+        _ => None,
+    }
+}
+
 fn is_type_of_c(word: &str) -> bool {
     matches!(word, "unsigned" | "signed") || type_of_c(&[word]).is_some()
 }
@@ -563,6 +588,107 @@ impl Parser<'_> {
         let pat = Pat { kind: PatKind::Bind { name, mutable: false }, span: at };
         let value = Expr { kind: ExprKind::Todo, span: start..start };
         Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) })
+    }
+
+    /// `std::vector<int> xs = …`: where its type starts, and where its name is.
+    pub(super) fn at_declaration_of_cpp(&self) -> Option<(usize, usize)> {
+        let first = usize::from(self.at_kw(Keyword::Const));
+        let has_std =
+            self.text_of(self.peek_at(first)) == "std" && self.peek_at(first + 1).kind == K::P(Punct::ColonColon);
+        let word = first + if has_std { 2 } else { 0 };
+        let mut n = word + 1;
+        let mut depth = 0;
+
+        if !TEMPLATES.contains(&self.text_of(self.peek_at(word))) || self.keeps_tokens {
+            return None;
+        }
+
+        while depth > 0 || self.peek_at(n).kind == K::P(Punct::Lt) && n == word + 1 {
+            match self.peek_at(n).kind {
+                K::P(Punct::Lt) => depth += 1,
+                K::P(Punct::Gt) => depth -= 1,
+                K::Ident | K::P(Punct::ColonColon | Punct::Comma | Punct::Star) => {}
+                _ => return None,
+            }
+
+            n += 1;
+        }
+
+        let name = self.peek_at(n);
+        let is_type = has_std || n > word + 1;
+        (is_type && name.kind == K::Ident && !name.first_on_line).then_some((first, n))
+    }
+
+    #[inline(never)]
+    pub(super) fn declaration_of_cpp(&mut self, start: usize) -> PResult<Stmt> {
+        let (first, name) = self.at_declaration_of_cpp().ok_or(())?;
+        let word = self.peek_at(first).span.start..self.peek_at(name - 1).span.end;
+        let ty = type_of_cpp(&self.src[word.clone()]);
+        (0..name).for_each(|_| drop(self.bump()));
+        let errors = self.errors.len();
+        let at = self.peek().span.clone();
+        let name = self.bump_text();
+        let has_value = self.eat_p(Punct::Assign);
+        let from = self.peek().span.start;
+        let is_list = ty.as_ref().is_some_and(|ty| ty.starts_with("Vector<"));
+        let is_over = !has_value && (self.at_line_end() || self.at_p(Punct::Semicolon));
+
+        let value = if is_over {
+            let nothing = ty.as_deref().and_then(|ty| if ty.ends_with('?') { Some("None") } else { nothing_of(ty) });
+            nothing.map(|nothing| vec![(at.end..at.end, format!(" = {nothing}"))])
+        } else if self.at_p(Punct::LBrace) {
+            let brackets = self.list_of_c();
+            // `xs{1, 2}`
+            let equals = if has_value { vec![] } else { vec![(at.end..from, " = ".to_string())] };
+            is_list.then(|| [equals, brackets].concat())
+        } else if has_value {
+            self.expr_or_block()?;
+            Some(vec![])
+        } else {
+            // `xs(10, 0)`
+            while !self.at_line_end() && !self.at_p(Punct::Semicolon) {
+                self.bump();
+            }
+
+            None
+        };
+
+        let has_no_calls = has_value && !self.src[from..self.span_from(from).end].contains("::");
+        let help = match (&ty, &value) {
+            (Some(ty), Some(value)) if is_over => format!("write `let mut {name}: {ty}{}`", value[0].1),
+            (Some(ty), _) => format!("write `let {name}: {ty} = …`"),
+            _ => format!("write `let {name} = …`"),
+        };
+        let edits = match (ty, value) {
+            (Some(ty), Some(mut value)) if is_over || is_list || has_no_calls => {
+                let word = if is_over { "let mut " } else { "let " };
+                value.insert(0, (at.end..at.end, format!(": {ty}")));
+                value.insert(0, (start..at.start, word.into()));
+                value
+            }
+            _ => Vec::new(),
+        };
+        self.mistake(word, "a value starts with `let`, not with its type", &help, edits);
+        // The errors in its value come after it.
+        self.errors[errors..].rotate_right(1);
+        let pat = Pat { kind: PatKind::Bind { name, mutable: is_over }, span: at };
+        let value = Expr { kind: ExprKind::Todo, span: start..start };
+        Ok(Stmt::Let { pat, ty: None, value, else_: None, span: self.span_from(start) })
+    }
+
+    /// `mod shapes {` of Rust
+    pub(super) fn at_block_of_rust_module(&self) -> bool {
+        self.text() == "mod" && self.peek_at(1).kind == K::Ident && self.peek_at(2).kind == K::P(Punct::LBrace)
+    }
+
+    #[inline(never)]
+    pub(super) fn module_of_rust(&mut self, start: usize) -> PResult<Stmt> {
+        let name = self.text_of(self.peek_at(1)).to_string();
+        let span = start..self.peek_at(1).span.end;
+        let help = format!("put what is between the braces into the file `{name}.nz`, and write `mod {name}` here");
+        self.mistake(span, "a module is a file of its own", &help, Vec::new());
+        self.skip_foreign_block();
+        Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) })
     }
 
     /// The edits that make `[[1], [2]]` of the `{{1}, {2}}` here.
