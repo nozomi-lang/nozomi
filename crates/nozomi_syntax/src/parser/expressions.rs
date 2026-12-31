@@ -1939,6 +1939,8 @@ impl Parser<'_> {
             self.change_as_value(op, closure, end);
         }
 
+        self.type_after_value(None);
+
         let mut e = if self.at_p(Punct::Comma) {
             let mut items = vec![first];
 

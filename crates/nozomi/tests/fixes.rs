@@ -2213,6 +2213,33 @@ fn a_change_that_is_a_whole_body_gets_its_own_line() {
     assert_eq!(fixed("bodies", &program(" self.hits += 1", " n *= 2")), program("\n    self.hits += 1", "\n  n *= 2"));
 }
 
+/// `"12".parse : u32`, as in OCaml and F#.
+#[test]
+fn a_type_after_a_value_goes_to_its_name() {
+    let program = |line: &str| format!("let main () : Result<(), Error> =\n  {line}\n  print n\n  Ok ()\n");
+
+    for (wrong, right) in [
+        ("let n = try \"12\".parse : u32", "let n: u32 = try \"12\".parse"),
+        ("let mut n = \"12\".parse.unwrap: Vector<u32>", "let mut n: Vector<u32> = \"12\".parse.unwrap"),
+    ] {
+        let path = file("typed", &program(wrong));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("+   {right}\n")) && err.contains("1 error"), "{wrong}\n{err}");
+    }
+
+    for line in [
+        "let n = 1 + try \"12\".parse : u32",
+        "let n = 1 + (try \"12\".parse : u32)",
+        "let n = [1].map (fun x -> x : u32)",
+        "print (try \"12\".parse : u32)",
+    ] {
+        let path = file("typed", &program(line));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        let help = "give the value a name first, with its type: `let x: u32 = …`";
+        assert!(err.contains(help) && err.contains("1 error"), "{line}\n{err}");
+    }
+}
+
 /// As with the crate `bytes`, where the list itself gets shorter.
 #[test]
 fn a_number_is_made_of_bytes() {

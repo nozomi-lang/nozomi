@@ -148,7 +148,10 @@ impl Parser<'_> {
                 out.push(stmt);
 
                 if had_tail_error {
-                    let _ = self.error_here("expected the end of the line");
+                    if !self.type_after_value(out.last()) {
+                        let _ = self.error_here("expected the end of the line");
+                    }
+
                     self.rest_of_line();
                 }
             }
@@ -179,6 +182,46 @@ impl Parser<'_> {
         } else {
             vec![]
         }
+    }
+
+    /// `"12".parse : u32`, where the value of `stmt` or of a pair of parentheses has just ended.
+    pub(super) fn type_after_value(&mut self, stmt: Option<&Stmt>) -> bool {
+        if !self.at_p(Punct::Colon) || self.is_line_over() {
+            return false;
+        }
+
+        let (before, errors, steps) = (self.pos, self.errors.len(), self.steps.len());
+        let colon = self.bump().span;
+        let start = self.peek().span.start;
+        let is_type = self.ty().is_ok() && self.errors.len() == errors;
+        let is_over = if stmt.is_some() { self.at_line_end() } else { self.at_p(Punct::RParen) };
+
+        if !is_type || !is_over {
+            self.pos = before;
+            self.errors.truncate(errors);
+            self.steps.truncate(steps);
+            return false;
+        }
+
+        let ty = self.src[start..self.span_from(start).end].to_string();
+
+        let (help, edits) = match stmt {
+            Some(Stmt::Let { pat, ty: None, value, .. })
+                if matches!(pat.kind, PatKind::Bind { .. })
+                    && !matches!(value.kind, ExprKind::Binary(..))
+                    && value.open_closure().is_none() =>
+            {
+                let name = self.src[pat.span.clone()].trim_end();
+                let after = pat.span.start + name.len();
+                let left_out = value.span.end..self.span_from(start).end;
+                let help = format!("the type goes behind the name: `let {name}: {ty} = …`");
+                (help, vec![(after..after, format!(": {ty}")), (left_out, String::new())])
+            }
+            _ => (format!("give the value a name first, with its type: `let x: {ty} = …`"), vec![]),
+        };
+
+        self.mistake(colon, "a value can't have its type behind it", &help, edits);
+        true
     }
 
     /// `x = 5 if late`
