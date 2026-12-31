@@ -64,8 +64,29 @@ fn leave_out_semicolons(toks: &mut Vec<Tok>, errors: &mut Vec<ParseError>) {
     errors.extend(found.into_iter().rev().map(|span| ParseError {
         help: Some("leave it out".into()),
         edits: vec![(span.clone(), String::new())],
-        ..ParseError::new(span, "a line has no `;` at its end")
+        ..ParseError::new(span, SEMICOLON)
     }));
+}
+
+const SEMICOLON: &str = "a line has no `;` at its end";
+pub(super) const FAT_ARROW: &str = "`=>` is `->` here";
+
+/// Who writes `;` or `=>` does it everywhere. That is one mistake, at the first place.
+pub(super) fn join_habits(errors: &mut Vec<ParseError>) {
+    for habit in [SEMICOLON, FAT_ARROW] {
+        let mut places: Vec<ParseError> = errors.extract_if(.., |e| e.message == habit).collect();
+        places.sort_by_key(|e| e.range.start);
+        let edits = places.iter().flat_map(|e| e.edits.clone()).collect();
+        let others = places.len().saturating_sub(1);
+        let Some(mut first) = places.into_iter().next() else { continue };
+
+        if let (1.., Some(help)) = (others, &mut first.help) {
+            let word = if others == 1 { "place" } else { "places" };
+            help.push_str(&format!(", here and in {others} other {word}"));
+        }
+
+        errors.push(ParseError { edits, ..first });
+    }
 }
 
 pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mut Vec<ParseError>) -> Vec<Tok> {

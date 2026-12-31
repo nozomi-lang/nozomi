@@ -23,7 +23,7 @@ mod types;
 use crate::ast::*;
 use crate::lexer::{Keyword, Lexed, Punct};
 use crate::tree::{Builder, NodeKind, ParseError};
-use tokens::{layout, layout_lexed, Tok, K};
+use tokens::{join_habits, layout, layout_lexed, Tok, FAT_ARROW, K};
 
 pub use crate::lexer::hole_end;
 pub use expressions::{as_operator, how_to_stop, is_made_up, DEFAULT_VALUE};
@@ -43,6 +43,7 @@ pub fn parse_part(source: &str, start: usize) -> (File, Vec<ParseError>) {
     let toks = layout(&source[start..], start, &mut errors);
     let mut p = Parser::new(source, toks, errors);
     let items = p.statements_until_end();
+    join_habits(&mut p.errors);
     (File { items, ..File::default() }, p.errors)
 }
 
@@ -355,7 +356,7 @@ impl<'s> Parser<'s> {
             let start = self.bump().span.start;
             let last = self.bump();
             let span = start..last.span.end;
-            self.mistake(span.clone(), "`=>` is `->` here", "write `->`", vec![(span, "->".to_string())]);
+            self.mistake(span.clone(), FAT_ARROW, "write `->`", vec![(span, "->".to_string())]);
             Ok(last)
         } else {
             self.error_here(format!("expected `{}`", p.text()))?;

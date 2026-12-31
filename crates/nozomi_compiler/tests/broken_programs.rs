@@ -204,3 +204,11 @@ fn a_block_in_braces_is_one_mistake() {
         assert_eq!(errors(source), expected, "{source}");
     }
 }
+
+#[test]
+fn a_semicolon_on_each_line_is_one_mistake() {
+    let source = "let f x = x + 1i64;\n\nlet main () {\n  let a = f 1;\n  while a > 9 {\n    print a;\n  }\n}\n";
+    let found = errors(source);
+    assert_eq!(found.iter().filter(|e| e.contains("`;`")).count(), 1, "{found:?}");
+    assert_eq!(found.len(), 3, "{found:?}");
+}
