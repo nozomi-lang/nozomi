@@ -36,6 +36,42 @@ fn bench_compares_with_the_last_run() {
     assert!(!row(&changed).contains("same program"), "{}", row(&changed));
 }
 
+/// So a difference that comes from the place of a loop doesn't look like one of the program.
+#[test]
+#[cfg(target_os = "macos")]
+fn bench_races_a_program_at_several_places() {
+    let folder = project("places", "let main () = print \"42\"\n", "fn main() { println!(\"42\") }\n");
+    let out = bench(&folder, &["small", "--places"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(text.contains(" ms in the middle of 8 places, from "), "{text}");
+}
+
+/// The instructions before the program do nothing but move it.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_program_can_be_built_at_another_place() {
+    let folder = project("moved", "let main () = print \"42\"\n", "");
+    let build = |place: &str| {
+        let program = folder.join(format!("at-{place}"));
+        let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        build.args(["build", "benches/small.nz", "-o"]).arg(&program).env("NOZOMI_PLACE", place);
+        assert!(build.current_dir(&folder).status().unwrap().success());
+        assert_eq!(Command::new(&program).output().unwrap().stdout, b"42\n");
+        let names = Command::new("nm").arg(&program).output().unwrap().stdout;
+        let names = String::from_utf8(names).unwrap();
+        let of = |name: &str| {
+            let line = names.lines().find(|line| line.ends_with(name))?;
+            usize::from_str_radix(line.split(' ').next()?, 16).ok()
+        };
+        (of(" _nozomi_space"), of(" _main").unwrap())
+    };
+    let (none, main) = build("0");
+    let (space, moved) = build("3");
+    assert_eq!((none, moved), (None, main + 3 * 4));
+    assert!(space.is_some_and(|space| space < moved));
+}
+
 #[test]
 fn bench_fails_when_the_programs_disagree() {
     let folder = project("disagree", "let main () = print \"42\"\n", "fn main() { println!(\"41\") }\n");

@@ -128,6 +128,35 @@ difference comes from the library, and mostly from two choices:
 A Rust program can have both with a crate, and is then about as fast. That is why the
 `Maps` say little about the two languages, and more about what each comes with.
 
+## Luck
+
+Where a loop is in the file of a program can change its speed, although the loop is the same. On an
+M4 it was up to 1.3x. Any change moves the code after it, so a program can get faster or slower by
+luck alone.
+
+So `nozomi bench` looks twice at a program that got up to 1.35x faster or slower than the one
+before it. It builds the program at 8 places, with 0 to 15 instructions in front that do nothing.
+With `--against <commit>` it does the same with the older program, if that compiler can. All of
+them run in turns, 4 to 12 times each. The time of a place is the one in the middle of its runs,
+and then the place in the middle counts. If the two programs are at most 3% apart there, the row
+says `luck`, as in `1.12x slower, luck`.
+
+`nozomi bench spectral_norm --places` shows the places of any program. This one has a loop that
+needs a good one:
+
+```
+spectral_norm      27.9 ms    28.3 ms    1.0%
+  places         27.4 ms in the middle of 8 places, from 25.6 to 33.2 ms
+```
+
+The rivals stay where they are.
+
+- The program of the last run stays at its one place, because the compiler that made it is gone. So
+  luck that it had shows only with `--against`.
+- This is for our own work. What we publish is the program as `nozomi build` makes it, with the luck
+  that it has.
+- It only works on a Mac so far.
+
 ## How Big a Program Is
 
 The programs of `nozomi bench --flagship`, and one that only prints `hello`, also have a race about

@@ -20,6 +20,12 @@ pub enum Lto {
     Fat,
 }
 
+/// Asks a release build for so many instructions that do nothing, before all of the program. They
+/// only move it. `nozomi bench` uses this, because the place of a loop can change its speed.
+pub const PLACE: &str = "NOZOMI_PLACE";
+/// The function with these instructions. The linker of a Mac is told to put it first.
+pub const SPACE: &str = "_nozomi_space";
+
 /// What was asked of a release build.
 #[derive(Debug, Clone, Default)]
 pub struct Release {
@@ -57,7 +63,7 @@ impl Release {
     pub fn options(&self, rust: &Rust) -> Result<Options, String> {
         let arch = arch(rust)?;
         let cpu = cpu(&arch, self.cpu.as_deref());
-        Ok(Options { flags: flags(cpu, self.lto), extra: check(&arch, cpu) })
+        Ok(Options { flags: flags(cpu, self.lto), extra: check(&arch, cpu), place: place() })
     }
 }
 
@@ -67,12 +73,29 @@ pub struct Options {
     pub flags: Vec<String>,
     /// Rust code that comes after the program.
     pub extra: &'static str,
+    /// See `PLACE`.
+    pub place: usize,
 }
 
 impl Options {
     /// Fast to build, and slow to run.
     pub fn debug() -> Options {
-        Options { flags: vec!["-Copt-level=0".into()], extra: "" }
+        Options { flags: vec!["-Copt-level=0".into()], extra: "", place: 0 }
+    }
+
+    /// All the Rust code that comes after the program.
+    pub fn after(&self) -> String {
+        let mut all = self.extra.to_string();
+
+        if self.place > 0 {
+            all.push_str(&format!(
+                "\ncore::arch::global_asm!(\".globl {SPACE}\", \".no_dead_strip {SPACE}\", \".p2align 2\", \
+                 \"{SPACE}:\", \".rept {}\", \"nop\", \".endr\");\n",
+                self.place
+            ));
+        }
+
+        all
     }
 
     fn with(&self, flag: &str, file: &Path) -> Options {
@@ -80,6 +103,12 @@ impl Options {
         all.flags.push(format!("{flag}={}", file.display()));
         all
     }
+}
+
+/// Only a Mac can move a program so far.
+fn place() -> usize {
+    let asked = std::env::var(PLACE).ok().filter(|_| cfg!(target_os = "macos"));
+    asked.and_then(|place| place.parse().ok()).unwrap_or(0)
 }
 
 /// `x86_64` or `aarch64`. A Mac can have a `rustc` for the other one, but to ask takes

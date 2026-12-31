@@ -1,4 +1,4 @@
-//! `nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]`:
+//! `nozomi bench [name…] [--against <git revision>] [--places] [--flagship] [--report[=<dir>]]`:
 //! how fast the programs in `benches/` are. `--publish` times all of them, and
 //! keeps a good run in `benches/results`. `--page` writes `benches/RESULTS.md`
 //! from the newest of those files.
@@ -30,6 +30,7 @@ mod inputs;
 mod languages;
 mod measure;
 mod page;
+mod places;
 mod publish;
 mod real_tools;
 mod report;
@@ -39,7 +40,9 @@ mod sizes;
 use inputs::Input;
 use languages::Target;
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
+use nozomi_compiler::release::PLACE;
 use nozomi_compiler::toolchain::{self, Needs, Rust};
+use places::{may_be_luck, was_luck, Places, PLACES};
 use report::{Entry, Hardware, Report};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -47,7 +50,7 @@ use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [--flagship] [--report[=<dir>]]
+const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [--places] [--flagship] [--report[=<dir>]]
        nozomi bench --compile [lines…] [--against <git revision>]
        nozomi bench --publish
        nozomi bench --page";
@@ -74,6 +77,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let mut wanted = Vec::new();
     let mut against = None;
     let mut flagship_only = false;
+    let mut at_places = false;
     let mut report_dir: Option<Option<PathBuf>> = None;
     let publish = args.iter().any(|a| a == "--publish");
     let mut it = args.iter();
@@ -99,6 +103,8 @@ fn bench(args: &[String]) -> Result<bool, String> {
         match a.as_str() {
             "--against" => against = Some(it.next().ok_or(USAGE)?),
             "--flagship" => flagship_only = true,
+            "--places" if cfg!(target_os = "macos") => at_places = true,
+            "--places" => return Err("only on a Mac can `--places` move a program so far".into()),
             "--report" | "--publish" => report_dir = Some(None),
             a if a.starts_with("--report=") => {
                 let dir = &a["--report=".len()..];
@@ -235,9 +241,28 @@ fn bench(args: &[String]) -> Result<bool, String> {
             Err(message) => (Err(message.clone()), Vec::new()),
         };
 
+        // What is published is the program as it is built.
+        let may_move = cfg!(target_os = "macos") && !publish && tool.is_none();
+        let raced = match (programs, &row) {
+            (Ok(programs), Ok(times)) if may_move && (at_places || times.change().is_some_and(|c| may_be_luck(&c))) => {
+                Some(race_at_places(name, programs, &this, old.as_ref(), target.nozomi, &work)?)
+            }
+            _ => None,
+        };
+
         match &row {
             Ok(times) => {
-                println!("{name:<16} {}", times.row());
+                let luck =
+                    raced.as_ref().is_some_and(|(new, before)| before.as_ref().is_some_and(|b| was_luck(new, b)));
+                println!("{name:<16} {}", times.row(luck));
+
+                if let Some((new, before)) = &raced {
+                    println!("  {:<14} {}", "places", new.text());
+
+                    if let Some(before) = before {
+                        println!("  {:<14} {}", "places before", before.text());
+                    }
+                }
 
                 if verbose {
                     print_details(times, want_tuned && tool.is_none());
@@ -319,6 +344,69 @@ fn bench(args: &[String]) -> Result<bool, String> {
     }
 
     Ok(fine)
+}
+
+/// The new program at several places, and the one before if there is one.
+fn race_at_places(
+    name: &str,
+    programs: &Programs,
+    this: &Path,
+    old: Option<&Old>,
+    flags: &[&str],
+    work: &Path,
+) -> Result<(Places, Option<Places>), String> {
+    let file = inputs::program(name);
+    let folder = work.join("places");
+    std::fs::create_dir_all(&folder).map_err(text)?;
+    let new = moved(&programs.new, this, &source_of(Path::new("benches"), file), &folder.join(name), flags)?;
+    let mut all = vec![new];
+
+    if let Some(before) = &programs.before {
+        all.push(match old {
+            Some(old) => moved(
+                before,
+                &old.compiler,
+                &source_of(&old.benches, file),
+                &folder.join(format!("{name}-before")),
+                &[],
+            )?,
+            // The compiler of the last run is gone, so its program stays where it is.
+            None => vec![before.clone()],
+        });
+    }
+
+    let mut raced = places::race(&all)?.into_iter();
+    Ok((raced.next().unwrap(), raced.next()))
+}
+
+/// A program at each of `PLACES`. An older compiler may not know how to move one, and then there
+/// is only the program itself.
+fn moved(
+    program: &Program,
+    compiler: &Path,
+    source: &Path,
+    out: &Path,
+    flags: &[&str],
+) -> Result<Vec<Program>, String> {
+    let places: Vec<usize> = PLACES.into_iter().filter(|place| *place > 0).collect();
+    let built = in_parallel(&places, |place| {
+        let out = PathBuf::from(format!("{}-{place}", out.display()));
+        let mut build = Command::new(compiler);
+        build.arg("build").arg(source).arg("-o").arg(&out).args(flags).env(PLACE, place.to_string());
+        run(&mut build).map(|()| out)
+    });
+    let same = std::fs::read(&program.path).map_err(text)?;
+    let mut all = vec![program.clone()];
+
+    for path in built {
+        let path = path.map_err(|e| format!("doesn't build at another place:\n{e}"))?;
+
+        if std::fs::read(&path).map_err(text)? != same {
+            all.push(Program { path, ..program.clone() });
+        }
+    }
+
+    Ok(all)
 }
 
 fn print_details(times: &Times, want_tuned: bool) {

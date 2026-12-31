@@ -106,7 +106,7 @@ pub struct Runs {
     pub bytes: Option<u64>,
 }
 
-fn median(numbers: &mut [f64]) -> f64 {
+pub fn median(numbers: &mut [f64]) -> f64 {
     numbers.sort_unstable_by(f64::total_cmp);
     let mid = numbers.len() / 2;
 
@@ -320,17 +320,23 @@ impl Times {
         format!("{}  {:.2}x", megabytes(rival.memory), self.new.memory as f64 / rival.memory as f64)
     }
 
-    pub fn row(&self) -> String {
+    /// How the program did against the one before it.
+    pub fn change(&self) -> Option<Change> {
+        self.before.as_ref().filter(|_| !self.unchanged).map(|before| change(&self.new, before))
+    }
+
+    /// `was_luck` is about the difference from the program before.
+    pub fn row(&self, was_luck: bool) -> String {
         let painted = |code: u8, text: String| painted(code, format!("{text:<18}"));
 
-        let before = match &self.before {
+        let before = match self.change() {
             _ if self.unchanged => painted(2, "same program".into()),
             None => painted(2, "-".into()),
-            Some(before) => match change(&self.new, before) {
-                Change::Same => painted(0, "same".into()),
-                Change::Faster(x) => painted(32, format!("{x:.2}x faster")),
-                Change::Slower(x) => painted(31, format!("{x:.2}x slower")),
-            },
+            Some(Change::Same) => painted(0, "same".into()),
+            Some(Change::Faster(x)) if was_luck => painted(0, format!("{x:.2}x faster, luck")),
+            Some(Change::Slower(x)) if was_luck => painted(0, format!("{x:.2}x slower, luck")),
+            Some(Change::Faster(x)) => painted(32, format!("{x:.2}x faster")),
+            Some(Change::Slower(x)) => painted(31, format!("{x:.2}x slower")),
         };
 
         let rival = self.best_rival().map_or(format!("{:<24}", "-"), |(library, runs)| {
@@ -469,7 +475,7 @@ pub fn same_output(programs: &[(&str, &Program)]) -> Result<(String, Vec<Duratio
 }
 
 /// One run: how long it took, peak RSS in bytes, and what it printed.
-fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
+pub fn once(program: &Program) -> Result<(Duration, u64, Vec<u8>), String> {
     let mut command = Command::new(&program.path);
     command.args(&program.args).stdin(Stdio::null()).stdout(Stdio::piped());
     program.settle(&mut command);
@@ -594,7 +600,7 @@ mod tests {
             output_sha256: "0".repeat(64),
             rounds: 6,
         };
-        let row = times.row();
+        let row = times.row(false);
         assert!(row.contains("2.00x fast") && row.ends_with("106.0 MB   53.0 MB  2.00x"), "{row}");
         assert!(times.against(&times.rivals[0].1).ends_with(" 10.0 MB  10.60x"));
 
@@ -611,7 +617,26 @@ mod tests {
             output_sha256: "0".repeat(64),
             rounds: 6,
         };
-        assert!(alone.row().ends_with("106.0 MB  -"), "{}", alone.row());
+        assert!(alone.row(false).ends_with("106.0 MB  -"), "{}", alone.row(false));
+    }
+
+    #[test]
+    fn a_row_says_that_a_difference_was_luck() {
+        let times = Times {
+            new: runs(&[112.0, 112.0]),
+            itself: None,
+            busy: None,
+            tuned: None,
+            wrapping: None,
+            before: Some(runs(&[100.0, 100.0])),
+            unchanged: false,
+            rivals: vec![],
+            missing_rivals: vec![],
+            output_sha256: "0".repeat(64),
+            rounds: 6,
+        };
+        assert!(times.row(false).contains("1.12x slower  "), "{}", times.row(false));
+        assert!(times.row(true).contains("1.12x slower, luck"), "{}", times.row(true));
     }
 
     #[test]
@@ -656,7 +681,7 @@ mod tests {
         };
         let tax = times.check_tax().unwrap();
         assert!((tax - 0.15).abs() < 1e-6);
-        assert!(times.row().contains("+15.0%"), "{}", times.row());
+        assert!(times.row(false).contains("+15.0%"), "{}", times.row(false));
         assert_eq!(times.gap_above_goal(), Some(("Rust", 1.15)));
         assert_eq!(times.verdict(&times.rivals[0].1), "slower");
     }

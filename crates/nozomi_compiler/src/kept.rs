@@ -22,6 +22,7 @@ pub fn place_for(rust: &str, options: &Options, rustc_version: &str, libraries: 
     let mut hasher = DefaultHasher::new();
     (rust, &options.flags, options.extra, rustc_version, &libraries.folders, &libraries.native, &libraries.package)
         .hash(&mut hasher);
+    options.place.hash(&mut hasher);
 
     for (name, file) in &libraries.crates {
         // Cargo writes a crate again when anything in it changed.
@@ -267,7 +268,7 @@ mod tests {
 
         let rust = "fn main() {}";
         let debug = Options::debug();
-        let release = Options { flags: vec!["-Copt-level=3".into()], extra: "" };
+        let release = Options { flags: vec!["-Copt-level=3".into()], extra: "", place: 0 };
         let mut libs = Libraries::default();
         libs.crates.push(("foo".into(), rlib.clone()));
 

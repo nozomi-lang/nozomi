@@ -10,7 +10,7 @@ use crate::last_build::LastBuild;
 use crate::link::{link_edited, link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
-use crate::release::{Lesson, Options, Release};
+use crate::release::{Lesson, Options, Release, SPACE};
 use crate::rust::{print, print_apart, translate_error, Division};
 use crate::rust_crates::{AlreadyRead, Crates, CratesFor, Libraries};
 use crate::steps::step;
@@ -1336,16 +1336,25 @@ fn compile(
     let options = match goal {
         Goal::Program(_, options) => (*options).clone(),
         Goal::ToRead(_, release) => release.options(toolchain).map_err(BuildError::Tool)?,
-        Goal::Library => Options { flags: Vec::new(), extra: "" },
+        Goal::Library => Options { flags: Vec::new(), extra: "", place: 0 },
         // It can be for other computers too, so there are no parts of a newer processor.
-        Goal::ForC(_) => Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "" },
+        Goal::ForC(_) => {
+            Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "", place: 0 }
+        }
     };
-    write_rust(rust, options.extra, work)?;
+    let after = options.after();
+    write_rust(rust, &after, work)?;
     let mut found = Vec::new();
+
+    if options.place > 0 {
+        let order = work.join("order");
+        std::fs::write(&order, SPACE).map_err(|e| tool("cannot write what comes first in the program", e))?;
+        found.push(format!("-Clink-arg=-Wl,-order_file,{}", order.display()));
+    }
 
     // `asm` shows exactly what a program has.
     if let Goal::Program(..) | Goal::ToRead(..) = goal {
-        found.extend(link_crash_report(rust, options.extra, toolchain, work));
+        found.extend(link_crash_report(rust, &after, toolchain, work));
     }
 
     for (name, file) in &libraries.crates {

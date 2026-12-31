@@ -48,7 +48,7 @@
 //! `nozomi test [file or folder…] [name…]` — run the functions with `#[test]`
 //! (`testing.rs`).
 //!
-//! `nozomi bench [name…] [--against <git revision>]` — time the programs in
+//! `nozomi bench [name…] [--against <git revision>] [--places]` — time the programs in
 //! `benches/` (`bench/`). `--compile` times the compiler itself (`bench/compile.rs`).
 //!
 //! `nozomi toolchain [install | remove]` — the Rust that `build` uses, and one of
@@ -169,9 +169,11 @@ nozomi toolchain                show the Rust that `build` uses: `install`
                                 downloads one for Nozomi only, and `remove`
                                 removes it
 nozomi bench [name…]            time the benchmarks: --against <commit>
-                                compares with an older version, --flagship
-                                times only the ones that do a real job, and
-                                --report[=<folder>] writes the results to files.
+                                compares with an older version, --places shows
+                                how much the place of the code matters,
+                                --flagship times only the ones that do a real
+                                job, and --report[=<folder>] writes the results
+                                to files.
                                 --publish times all for `benches/RESULTS.md`, and
                                 --page only writes that page again.
                                 --compile times `check`, `build` and `run` for
