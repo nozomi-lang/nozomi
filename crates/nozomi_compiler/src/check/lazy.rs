@@ -120,7 +120,8 @@ impl<'a> Checker<'a> {
         let Chains { made, mut taken, called, given } = std::mem::take(&mut self.chains);
 
         for (x, function, i) in given {
-            if matches!(&self.node_ty[&function].ty, Ty::Fn(params, _) if self.is_chain(&params[i].ty)) {
+            if matches!(&self.node_ty[&function].ty, Ty::Fn(params, _) if params.get(i).is_some_and(|p| self.is_chain(&p.ty)))
+            {
                 taken.insert(x);
             }
         }

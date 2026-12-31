@@ -1,0 +1,6 @@
+// The function that gets the chain has no parameter for it.
+let total () = .sum
+
+let main () =
+  let n: u32 = [3u32, 4].map (fun x -> x + 1) |> total
+  print n

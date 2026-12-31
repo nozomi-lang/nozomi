@@ -1,0 +1,1 @@
+error[type-mismatch]: expected `u32`, found `(Vector<u32>) -> u32`
