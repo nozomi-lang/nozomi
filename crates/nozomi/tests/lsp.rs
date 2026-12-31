@@ -1416,6 +1416,81 @@ val total : &Vector<u32> -> u32
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// Where the word `name` is in a text, as `line:column`.
+fn places(text: &str, name: &str) -> Vec<String> {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut found = Vec::new();
+
+    for (l, line) in text.lines().enumerate() {
+        for (i, _) in line.match_indices(name) {
+            let is_whole = !line[..i].ends_with(is_part) && !line[i + name.len()..].starts_with(is_part);
+
+            if is_whole {
+                found.push(format!("{l}:{}", line[..i].chars().count()));
+            }
+        }
+    }
+
+    found
+}
+
+/// These names mean one thing each: from every place of one, the references are all of its places.
+fn check_references(name: &str, source: &str, names: &[&str]) {
+    let dir = workspace(name);
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+    let errors = c.next_diagnostics_for(&uri);
+    assert!(errors.iter().all(|e| e.get("severity") != Some(&Json::Int(1))), "{errors:?}");
+
+    for name in names {
+        let all = places(source, name);
+        assert!(all.len() > 1, "`{name}` is only once in the program");
+
+        for place in &all {
+            let (line, column) = place.split_once(':').unwrap();
+            let place_of = td_pos(&uri, line.parse().unwrap(), column.parse().unwrap());
+            let Json::Object(mut params) = place_of else { unreachable!() };
+            params.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(true))])));
+            let answer = c.call("textDocument/references", Json::Object(params));
+
+            let found = answer.get("result").unwrap().items().iter().map(|found| {
+                let start = found.get("range").unwrap().get("start").unwrap();
+                let Some(Json::Int(line)) = start.get("line") else { panic!("{found:?}") };
+                let Some(Json::Int(column)) = start.get("character") else { panic!("{found:?}") };
+                format!("{line}:{column}")
+            });
+            assert_eq!(found.collect::<Vec<_>>(), all, "`{name}` at {place}");
+        }
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+const SHARED: &str = "\
+use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex}
+
+struct Order
+  total: u32
+
+impl Order
+  let twice &self = self.total * 2
+
+let main () =
+  let near = Rc.new (Order { total: 1 })
+  let far = Arc.new (Mutex.new (Order { total: 2 }))
+  let mut open = far.lock.unwrap
+  open.total += 1
+  print \"#{near.total} #{near.twice} #{open.total} #{open.twice}\"
+";
+
+#[test]
+fn references_go_through_pointers_and_locks() {
+    check_references("references-shared", SHARED, &["Order", "total", "twice", "near", "far", "open"]);
+}
+
 /// The code that hover shows for a word, at the first place of `line` in the program.
 fn hovered(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> String {
     let at = source.find(line).unwrap() + line.find(word).unwrap();
@@ -1466,11 +1541,31 @@ let main () =
         ("for (i, (n, text))", "i", "let i: usize"),
         ("for (i, (n, text))", "n", "let n: u32"),
         ("if let Some word", "word", "let word: String"),
+        ("shared.y", "y", "y: f64"),
         ("~(name: String)", "String", "struct String deriving Eq, Ord"),
         ("use Rust.std.rc.Rc", "Rc", "struct Rust.std.rc.Rc<T>"),
         ("Rc.new", "Rc", "struct Rust.std.rc.Rc<T>"),
     ] {
         assert_eq!(hovered(&mut c, &uri, source, line, word), code, "`{word}` in `{line}`");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn completes_behind_pointers_and_locks() {
+    let dir = workspace("completion-shared");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+
+    for (from, to) in [
+        ("open.total += 1", "open.‸"),
+        ("  let far", "  near.‸\n  let far"),
+        ("  print", "  far.lock.unwrap.‸\n  print"),
+    ] {
+        let found = completions(&mut c, &dir, &SHARED.replacen(from, to, 1));
+        let has = |name: &str| found.iter().any(|f| f.0 == name);
+        assert!(has("total") && has("twice"), "{to}: {found:?}");
     }
 
     assert_eq!(c.shutdown_and_exit(), 0);

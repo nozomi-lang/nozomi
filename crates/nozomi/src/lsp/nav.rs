@@ -135,6 +135,8 @@ pub struct SymbolIndex<'a> {
     pub methods: HashMap<String, Vec<(&'a FnDef, Option<String>)>>,
     /// The traits that a type implements.
     pub impls: HashMap<String, Vec<String>>,
+    /// What `Deref` of a Rust type leads to, as it is written: from `Rc<T>` to `&T`.
+    derefs: HashMap<String, Vec<(&'a Type, &'a Type)>>,
 }
 
 impl<'a> SymbolIndex<'a> {
@@ -148,6 +150,7 @@ impl<'a> SymbolIndex<'a> {
             types: HashMap::new(),
             methods: HashMap::new(),
             impls: HashMap::new(),
+            derefs: HashMap::new(),
         };
 
         for item in &file.items {
@@ -181,6 +184,10 @@ impl<'a> SymbolIndex<'a> {
                         if let Stmt::Fns { fns, .. } = member {
                             for f in fns {
                                 idx.methods.entry(of.clone()).or_default().push((f, tr.clone()));
+
+                                if let ("deref", Some(to), true) = (f.name.as_str(), &f.ret, is_foreign(f)) {
+                                    idx.derefs.entry(of.clone()).or_default().push((&imp.ty, to));
+                                }
                             }
                         }
                     }
@@ -190,6 +197,33 @@ impl<'a> SymbolIndex<'a> {
         }
 
         idx
+    }
+
+    fn is_type(&self, name: &str) -> bool {
+        let is_known = self.structs.contains_key(name) || self.enums.contains_key(name);
+        is_known || name.contains('.') || name.starts_with(char::is_lowercase) || core_type_for(name).is_some()
+    }
+
+    /// The type that the declaration of a Rust type writes, with what its parameters stand for.
+    fn type_of(&self, written: &Type, given: &HashMap<String, Ty>) -> Option<Ty> {
+        let all = |written: &[Type]| written.iter().map(|t| self.type_of(t, given)).collect::<Option<Vec<Ty>>>();
+
+        Some(match written {
+            Type::Path { segments, args } => {
+                let name = segments.join(".");
+
+                match given.get(&name) {
+                    Some(t) => t.clone(),
+                    None if self.is_type(&name) => Ty::Con(name, all(args)?),
+                    None => return None,
+                }
+            }
+            Type::Ref { inner, .. } => self.type_of(inner, given)?,
+            Type::Tuple(parts) => Ty::Tuple(all(parts)?),
+            Type::Option(inner) => Ty::Con("Option".into(), vec![self.type_of(inner, given)?]),
+            Type::Slice(elem) | Type::Array { elem, .. } => Ty::Con("Vector".into(), vec![self.type_of(elem, given)?]),
+            _ => return None,
+        })
     }
 
     /// Look up a method `name` on type `ty_name`, falling back to `std/core/*`
@@ -1493,7 +1527,10 @@ fn resolve_member_on_ty<'a>(
     match bty {
         Ty::Con(tn, _) => {
             let ty = expr_type(analysis, expr).cloned();
-            resolve_member_on_type(idx, tn, member, false, member_span, ty)
+            resolve_member_on_type(idx, tn, member, false, member_span.clone(), ty).or_else(|| {
+                let behind = behind(idx, bty)?;
+                resolve_member_on_ty(analysis, idx, &behind, member, member_span, expr)
+            })
         }
         Ty::Param(p) => {
             for v in idx.bound_methods(analysis, *p) {
@@ -1506,6 +1543,28 @@ fn resolve_member_on_ty<'a>(
         }
         _ => None,
     }
+}
+
+/// What `Deref` leads to: an `Rc<Order>` has the fields and methods of an `Order` too.
+pub fn behind(idx: &SymbolIndex, t: &Ty) -> Option<Ty> {
+    let Ty::Con(of, args) = t else { return None };
+
+    idx.derefs.get(of)?.iter().find_map(|(from, to)| {
+        let Type::Path { args: written, .. } = from else { return None };
+        let mut given = HashMap::new();
+
+        for (written, arg) in written.iter().zip(args) {
+            match written {
+                Type::Path { segments, args } if args.is_empty() && !idx.is_type(&segments.join(".")) => {
+                    given.insert(segments.join("."), arg.clone());
+                }
+                _ if idx.type_of(written, &given).as_ref() == Some(arg) => {}
+                _ => return None,
+            }
+        }
+
+        idx.type_of(to, &given)
+    })
 }
 
 pub fn resolve_member_on_type<'a>(

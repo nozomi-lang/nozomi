@@ -5,8 +5,8 @@
 
 use crate::lsp::hover::format_builtin_val;
 use crate::lsp::nav::{
-    doc_above, doc_comment, find_field_span, find_source_file, find_variant_span, format_fn_val, is_cursor, resolve_at,
-    LocalEntry, Place, Resolved, SymbolIndex, TypeFormatter, CURSOR,
+    behind, doc_above, doc_comment, find_field_span, find_source_file, find_variant_span, format_fn_val, is_cursor,
+    resolve_at, LocalEntry, Place, Resolved, SymbolIndex, TypeFormatter, CURSOR,
 };
 use crate::lsp::position::{LineIndex, PositionEncoding};
 use crate::lsp::references::is_in_hole;
@@ -467,6 +467,8 @@ impl<'a> Finder<'a> {
         }
 
         items.extend(self.library_methods(of));
+        // The first one with a name counts.
+        items.extend(behind(self.idx, t).into_iter().flat_map(|t| self.members(&t)));
         items
     }
 
