@@ -117,7 +117,7 @@ pub(super) fn layout_lexed(lexed: &Lexed, source: &str, base: usize, errors: &mu
     out
 }
 
-fn virt(kind: K, at: usize) -> Tok {
+pub(super) fn virt(kind: K, at: usize) -> Tok {
     Tok { kind, token: None, span: at..at, first_on_line: false, touches: false }
 }
 

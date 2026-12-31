@@ -466,6 +466,17 @@ impl Parser<'_> {
                 let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
                 Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
             }
+            K::Ident
+                if self.text() == "loop" && self.peek_at(1).kind == K::P(Punct::LBrace) && !self.brace_has_with(1) =>
+            {
+                let body = self.node(NodeKind::WhileStmt, |p| {
+                    let edits = vec![(p.bump().span, "while true".to_string())];
+                    let help = "write `while true`, and indent the lines of the loop below it";
+                    p.block_without_braces("", "there is no `loop { … }`", help, edits)
+                })?;
+                let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
+                Ok(Stmt::While { cond, body: Box::new(body), span: self.span_from(start) })
+            }
             K::Kw(Keyword::Return) | K::Kw(Keyword::Continue) => self.jump(),
             K::Ident if matches!(self.text(), "break" | "fail") => self.jump(),
             K::Ident if self.text() == "next" && self.peek_at(1).kind == K::Kw(Keyword::If) => self.jump(),
@@ -974,6 +985,7 @@ impl Parser<'_> {
     fn at_jump_end(&self) -> bool {
         use Punct::{Comma, Pipe, RBrace, RBracket, RParen};
         self.at_line_end()
+            || self.at_p(Punct::Semicolon)
             || self.at_kw(Keyword::If)
             || self.at_kw(Keyword::Else)
             || [RParen, RBracket, RBrace, Comma, Pipe].into_iter().any(|p| self.at_p(p))
@@ -996,6 +1008,10 @@ impl Parser<'_> {
             return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
         }
 
+        if let Some(result) = self.for_as_while(start) {
+            return result;
+        }
+
         let first = self.peek().span.start;
         let mutable = self.eat_kw(Keyword::Mut);
         let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
@@ -1012,9 +1028,42 @@ impl Parser<'_> {
         }
 
         self.expect_kw(Keyword::In)?;
-        let iter = self.expr()?;
+        let before = std::mem::replace(&mut self.in_condition, true);
+        let iter = self.expr();
+        self.in_condition = before;
+        let iter = iter?;
         let body = self.loop_body(start)?;
         Ok(Stmt::For { par, mutable, pat, iter, body: Box::new(body), span: self.span_from(start) })
+    }
+
+    /// `for { … }` and `for i < 5 { … }` of Go.
+    fn for_as_while(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        let word = start..start + "for".len();
+
+        if self.toks[self.pos - 1].span != word {
+            return None;
+        }
+
+        let is_endless = self.at_p(Punct::LBrace) && self.closing_brace().is_some();
+        let compares =
+            |k| matches!(k, K::P(Punct::Lt | Punct::Gt | Punct::EqEq | Punct::NotEq | Punct::LtEq | Punct::GtEq));
+
+        if is_endless {
+            let edits = vec![(word, "while true".to_string())];
+            let help = "write `while true`, and indent the lines of the loop below it";
+            let body = self.block_without_braces("", "a loop without an end is a `while true`", help, edits);
+            let cond = Expr { kind: ExprKind::Bool(true), span: start..start };
+            return Some(body.map(|body| Stmt::While { cond, body: Box::new(body), span: self.span_from(start) }));
+        }
+
+        if self.kind() != K::Ident || !compares(self.peek_at(1).kind) {
+            return None;
+        }
+
+        let edits = vec![(word.clone(), "while".to_string())];
+        self.mistake(word, "a loop with a condition starts with `while`", "write `while`", edits);
+        let parts = self.condition().and_then(|cond| Ok((cond, Box::new(self.loop_body(start)?))));
+        Some(parts.map(|(cond, body)| Stmt::While { cond, body, span: self.span_from(start) }))
     }
 
     fn parens_have_semicolon(&self) -> bool {
@@ -1051,6 +1100,10 @@ impl Parser<'_> {
     fn loop_body(&mut self, start: usize) -> PResult<Expr> {
         if self.at_ident_text("do") || self.at_p(Punct::Colon) || self.at_kw(Keyword::Then) {
             self.leave_out_before_block(self.span_from(start).end, "a loop");
+        }
+
+        if self.at_p(Punct::LBrace) {
+            return self.block_in_braces("", NO_BRACES, "leave them out, and indent the lines of the loop below it");
         }
 
         self.block_expr()
@@ -1110,6 +1163,8 @@ impl Parser<'_> {
         })
     }
 }
+
+const NO_BRACES: &str = "a loop has no `{ … }` around its lines";
 
 pub const CHANGE_IN_CLOSURE: &str = "put it on a line of its own, below the `->`";
 

@@ -2406,3 +2406,96 @@ fn a_name_in_braces_gets_a_hash() {
     let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
+
+/// Blocks as Rust, C, Go and TypeScript write them.
+#[test]
+fn fix_takes_blocks_out_of_their_braces() {
+    let loops = "\
+struct Point {
+  x: i64
+  y: i64
+}
+
+impl Point {
+  let sum &self : i64 {
+    self.x + self.y
+  }
+}
+
+const MAX: i64 = 4
+
+let double (n: i64) : i64 { n * 2 }
+
+let main() {
+  let p = Point { x: 1, y: 2 }
+  let mut i = 0;
+  while (i < p.sum) {
+    i += 1;
+    for k in 0..MAX {
+      if k == 1 { continue; }
+      if (k > 2) {
+        print k
+      } else if (k == 0) {
+        print \"zero\"
+      } else {
+        print \"two\"
+      }
+    }
+  }
+  loop {
+    let small = if i > 5 { \"big\" } else { \"small\" }
+    print small
+    break
+  }
+  for i < 9 {
+    i += double 1
+  }
+  for {
+    break
+  }
+  print i
+}
+";
+    let parts = "\
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+struct User { name: String, tags: Map<String, u32> }
+struct Pair {
+  a: u32,
+  b: u32
+}
+enum Color {
+  Red,
+  Rgb { r: u8, g: u8 },
+}
+
+let area (s: &Shape) : f64 = {
+  match s {
+    Shape::Circle(r) => {
+      let two = 2.0
+      two * r
+    },
+    Shape::Rect(a, b) if a > 1.0 => a * b,
+    _ => { 0.0 }
+  }
+}
+
+let main () =
+  let u = User { name: \"Ana\", tags: Map.new };
+  print u.name
+  match u.name.len { 3 => print \"three\", _ => print \"other\" }
+  let p = Pair { a: 1, b: 2 }
+  if p.a == p.b { return; } else { print \"no\" }
+  print \"#{area &(Shape.Circle 1.0)}\"
+  let _ = Color.Red
+";
+
+    for (text, expected) in
+        [(loops, "zero\ntwo\n3\nzero\ntwo\n3\nzero\ntwo\n3\nsmall\n9\n"), (parts, "Ana\nthree\nno\n2.0\n")]
+    {
+        let path = file("braces", text);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{out}{err}");
+        let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert_eq!(out, expected, "{err}");
+    }
+}

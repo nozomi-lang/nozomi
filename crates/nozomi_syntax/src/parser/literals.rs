@@ -186,7 +186,7 @@ impl Parser<'_> {
         let mut toks = layout(&self.src[start..end], start, &mut errors);
         // A hole is one line: drop the layout's line events before EOF.
         toks.retain(|t| !is_layout(t.kind));
-        let mut p = Parser { depth: self.depth, ..Parser::new(self.src, toks, errors) };
+        let mut p = Parser { depth: self.depth, keeps_tokens: true, ..Parser::new(self.src, toks, errors) };
         let e = p.expr();
 
         if e.is_ok() && p.at_p(Punct::Colon) {

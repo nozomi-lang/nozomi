@@ -176,3 +176,31 @@ let main () = print (total &[1])
 ";
     assert_eq!(errors(source), ["4:13 type-mismatch: expected `u32`, found `()`"]);
 }
+
+/// What is wrong inside the braces is found too, and nothing follows from them.
+#[test]
+fn a_block_in_braces_is_one_mistake() {
+    let of_loop = "syntax: a loop has no `{ … }` around its lines";
+    let of_if = "syntax: `if` uses `then` and indentation, not `{ ... }`";
+    let of_function = "syntax: the lines of a function stand below a `=`, not in `{ … }`";
+    let of_variant = "syntax: a variant starts with `|`";
+
+    for (source, expected) in [
+        ("let main () =\n  for x in [1, 2] {\n    print x\n  }\n", vec![format!("2:19 {of_loop}")]),
+        (
+            "let main () =\n  while true {\n    if (1 > 2) {\n      print 1\n    }\n  }\n",
+            vec![format!("2:14 {of_loop}"), format!("3:16 {of_if}")],
+        ),
+        (
+            "const MAX: u32 = 3\n\nlet main () =\n  for i in 0..MAX {\n    print i\n  }\n",
+            vec![format!("4:19 {of_loop}")],
+        ),
+        ("let main () {\n  print 1\n}\n", vec![format!("1:13 {of_function}")]),
+        ("let f (n: u32) : u32 { n }\n\nlet main () = print (f 1)\n", vec![format!("1:22 {of_function}")]),
+        ("let main () =\n  if 1 > 2 {\n  }\n  print 1\n", vec![format!("2:12 {of_if}")]),
+        ("let main () =\n  if 1 > 2 { print 1", vec![format!("2:12 {of_if}")]),
+        ("enum Way\n  North\n\nlet main () = ()\n", vec![format!("2:3 {of_variant}")]),
+    ] {
+        assert_eq!(errors(source), expected, "{source}");
+    }
+}

@@ -8,6 +8,8 @@ use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
 
+const ARROW: &str = "the type of what a function returns stands behind a `:`";
+
 impl Parser<'_> {
     pub(super) fn deriving(&mut self) -> PResult<Vec<String>> {
         let mut out = Vec::new();
@@ -365,7 +367,7 @@ impl Parser<'_> {
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         self.no_equals("struct");
-        self.no_braces("struct", "`name: String`");
+        let braces = self.no_braces("struct", "`name: String`");
         let mut fields = Vec::new();
         self.lines("field", |p| {
             let first = attributes.len();
@@ -382,6 +384,7 @@ impl Parser<'_> {
                 Ok(())
             })
         });
+        self.end_of_braces(braces);
         Ok(Stmt::Struct(StructDef {
             name,
             generics,
@@ -402,7 +405,7 @@ impl Parser<'_> {
         let generics = self.generic_names()?;
         let deriving = self.deriving()?;
         self.no_equals("enum");
-        self.no_braces("enum", "`| Red`");
+        let braces = self.no_braces("enum", "`| Red`");
         let mut variants = Vec::new();
         self.lines("variant", |p| {
             let first = attributes.len();
@@ -458,6 +461,7 @@ impl Parser<'_> {
                 Ok(())
             })
         });
+        self.end_of_braces(braces);
         Ok(Stmt::Enum(EnumDef { name, generics, variants, attributes, deriving, span: self.span_from(start) }))
     }
 
@@ -480,7 +484,7 @@ impl Parser<'_> {
     }
 
     /// `struct Order:` and `struct Order { name: String }`.
-    fn no_braces(&mut self, word: &str, line: &str) {
+    fn no_braces(&mut self, word: &str, line: &str) -> bool {
         if self.at_p(Punct::Colon) {
             let end = self.src[..self.peek().span.start].trim_end().len();
             self.leave_out_before_block(end, &format!("a line with `{word}`"));
@@ -488,14 +492,32 @@ impl Parser<'_> {
 
         if self.at_p(Punct::LBrace) {
             let brace = self.peek().span.clone();
+            let a = if matches!(word, "enum" | "impl") { "an" } else { "a" };
+            let message = format!("{a} `{word}` has no `{{ … }}`: its parts stand on the lines below");
             let help = format!("write each on a line of its own below, indented with two spaces: {line}");
-            self.mistake(
-                brace,
-                &format!("a `{word}` has no `{{ … }}`: its parts stand on the lines below"),
-                &help,
-                Vec::new(),
-            );
-            self.skip_braces();
+            let edits = match word {
+                "struct" | "enum" => self.parts_in_braces("", word == "enum"),
+                _ => self.lay_out_braces(""),
+            };
+            let has_block = edits.is_some();
+            self.mistake(brace, &message, &help, edits.unwrap_or_default());
+
+            if has_block {
+                self.bump();
+            } else {
+                self.skip_braces();
+            }
+
+            return has_block;
+        }
+
+        false
+    }
+
+    /// The `}` below what `no_braces` found.
+    pub(super) fn end_of_braces(&mut self, is_there: bool) {
+        if is_there && self.at_p(Punct::RBrace) {
+            self.bump();
         }
     }
 
@@ -586,9 +608,10 @@ impl Parser<'_> {
         let bounds = self.generic_params()?;
         let first = self.ty()?;
         let (trait_name, ty) = if self.eat_kw(Keyword::For) { (Some(first), self.ty()?) } else { (None, first) };
-        self.no_braces("impl", "`let area &self = …`");
+        let braces = self.no_braces("impl", "`let area &self = …`");
         self.no_equals("impl");
         let items = self.item_block();
+        self.end_of_braces(braces);
         Ok(Stmt::Impl(ImplDef { trait_name, ty, bounds, items, span: self.span_from(start) }))
     }
 
@@ -603,6 +626,7 @@ impl Parser<'_> {
             self.error(at.start..self.peek().span.start, "a trait can't give a type to a trait it builds on yet");
         }
 
+        let braces = self.no_braces("trait", "`val area : &Self -> f64`");
         self.no_equals("trait");
 
         while !self.at_line_end() && self.kind() != K::Indent {
@@ -610,6 +634,7 @@ impl Parser<'_> {
         }
 
         let items = self.item_block();
+        self.end_of_braces(braces);
         Ok(Stmt::Trait(TraitDef { name, supers, items, span: self.span_from(start) }))
     }
 
@@ -829,6 +854,7 @@ impl Parser<'_> {
 
             match self.kind() {
                 K::P(Punct::Assign | Punct::Colon) => break,
+                K::P(Punct::LBrace) if self.is_block_in_braces() => break,
                 K::P(Punct::Arrow) => {
                     def.ret = Some(self.arrow_result()?);
                     break;
@@ -874,7 +900,20 @@ impl Parser<'_> {
 
         if def.ret.is_none() {
             def.ret = self.annotation()?;
+        }
 
+        // `-> u32 =` and `: u32 =` are followed by the body already.
+        let is_before_equals = self.toks[self.pos - 1].kind != K::P(Punct::Assign);
+
+        if is_before_equals && self.at_p(Punct::LBrace) {
+            let help = "write `let name (n: u32) : u32 =`, and indent the lines below it";
+            let message = "the lines of a function stand below a `=`, not in `{ … }`";
+            def.body = self.node(NodeKind::DefBody, |p| p.block_in_braces("=", message, help))?;
+            def.span = self.span_from(start);
+            return Ok(def);
+        }
+
+        if is_before_equals {
             if (self.at_line_end() || self.peek().first_on_line) && self.lacks_equals(start) {
                 return Err(());
             }
@@ -893,12 +932,23 @@ impl Parser<'_> {
         Ok(def)
     }
 
+    /// `let main () {`, and not a parameter such as `{ name, age }`.
+    fn is_block_in_braces(&self) -> bool {
+        self.closing_brace().is_some() && (self.peek_at(1).first_on_line || !self.at_fields())
+    }
+
     /// `-> int:` and `-> i32 =`, up to the body.
     fn arrow_result(&mut self) -> PResult<Type> {
         let arrow = self.bump().span;
         let ty = self.ty()?;
         let end = self.span_from(arrow.end).end;
         let mut edits = vec![(arrow.clone(), ":".to_string())];
+
+        if self.at_p(Punct::LBrace) {
+            let help = format!("write `: {}`", self.src[arrow.end..end].trim());
+            self.mistake(arrow, ARROW, &help, edits);
+            return Ok(ty);
+        }
 
         let has_colon = self.at_p(Punct::Colon) && self.peek_at(1).first_on_line;
 
@@ -907,7 +957,7 @@ impl Parser<'_> {
         }
 
         let help = format!("write `: {} =`", self.src[arrow.end..end].trim());
-        self.mistake(arrow, "the type of what a function returns stands behind a `:`", &help, edits);
+        self.mistake(arrow, ARROW, &help, edits);
 
         // Without a `=`, the lines below are no block.
         if has_colon {

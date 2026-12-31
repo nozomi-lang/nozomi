@@ -8,6 +8,7 @@
 //! Nothing stops the parse. A rule that fails reports its error and returns
 //! `Err`, and the statement around it skips to the end of its line.
 
+mod braces;
 mod expressions;
 mod items;
 mod literals;
@@ -60,6 +61,7 @@ pub(crate) fn build_tree(source: &str, lexed: &Lexed, builder: &mut Builder) {
     let mut errors = Vec::new();
     let toks = layout_lexed(lexed, source, 0, &mut errors);
     let mut p = Parser::new(source, toks, errors);
+    p.keeps_tokens = true;
     p.statements_until_end();
     builder.open(NodeKind::File);
 
@@ -106,8 +108,10 @@ struct Parser<'s> {
     else_taken: bool,
     /// Between the brackets of `xs[…]`, where a range needs no end.
     in_index: bool,
-    /// In the condition of an `if` or a `while`, where `x = 5` can't be a change.
+    /// Between an `if`, `while` or `in` and its block, where `x = 5` can't be a change.
     in_condition: bool,
+    /// None can be put in or left out: the tree has each token, and a hole in a text is one line.
+    keeps_tokens: bool,
     /// How many parts of the program are around this one.
     depth: usize,
 }
@@ -158,6 +162,7 @@ impl<'s> Parser<'s> {
             else_taken: false,
             in_index: false,
             in_condition: false,
+            keeps_tokens: false,
             depth: 0,
         }
     }
@@ -408,18 +413,17 @@ impl<'s> Parser<'s> {
     fn expect_word_before_block(&mut self, start: usize, word: Keyword) -> PResult<()> {
         if self.at_p(Punct::LBrace) {
             let span = self.peek().span.clone();
-            let (msg, help) = if word == Keyword::Then {
-                (
-                    "`if` uses `then` and indentation, not `{ ... }`",
-                    "write `if condition then` and indent the lines below it",
-                )
-            } else {
-                (
-                    "`match` uses `with` and indentation, not `{ ... }`",
-                    "write `match value with` and indented `| pattern -> body` arms",
-                )
-            };
-            self.mistake(span, msg, help, Vec::new());
+            let msg = "`match` uses `with` and indentation, not `{ ... }`";
+            let help = "write `match value with` and indented `| pattern -> body` arms";
+            let edits = self.parts_in_braces("with", true);
+            let is_known = edits.is_some();
+            self.mistake(span, msg, help, edits.unwrap_or_default());
+
+            if is_known {
+                self.bump();
+                return Ok(());
+            }
+
             self.skip_braces();
             return Err(());
         }

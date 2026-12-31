@@ -481,7 +481,7 @@ impl Parser<'_> {
         match t.kind {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do") && !(self.else_taken && self.at_elif()),
             K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
-            K::P(Punct::LBrace) => self.brace_has_with(),
+            K::P(Punct::LBrace) => self.brace_has_with(0),
             K::P(Punct::Dot) => !t.first_on_line && matches!(self.peek_at(1).kind, K::Ident | K::Lit),
             K::P(Punct::Pipe) if self.at_rust_closure() => true,
             K::Kw(Keyword::Fun | Keyword::Function | Keyword::Move) => true,
@@ -1285,7 +1285,11 @@ impl Parser<'_> {
             K::Ident => {
                 let name = self.bump_text();
 
-                if is_upper(&name) && self.at_p(Punct::LBrace) && !self.peek().touches {
+                if is_upper(&name)
+                    && self.at_p(Punct::LBrace)
+                    && !self.peek().touches
+                    && (!self.in_condition || self.at_fields())
+                {
                     let fields = self.struct_fields()?;
                     ExprKind::Struct { name: vec![name], fields }
                 } else {
@@ -1415,8 +1419,11 @@ impl Parser<'_> {
                         return Ok((scrutinee, Vec::new()));
                     }
 
+                    let braces = p.at_p(Punct::LBrace);
                     p.expect_word_before_block(start, Keyword::With)?;
-                    Ok((scrutinee, p.node(NodeKind::Block, |p| p.arms())?))
+                    let arms = p.node(NodeKind::Block, |p| p.arms())?;
+                    p.end_of_braces(braces);
+                    Ok((scrutinee, arms))
                 })?;
                 ExprKind::Match { scrutinee: Box::new(scrutinee), arms }
             }
@@ -1480,15 +1487,13 @@ impl Parser<'_> {
             return Ok(ExprKind::Unit);
         }
 
-        if !self.brace_has_with() {
-            self.mistake(
-                start,
+        if !self.brace_has_with(0) {
+            let block = self.block_in_braces(
+                "",
                 "blocks use indentation, not `{ ... }`",
                 "leave out `{` and `}`, and indent the lines below `then`, `with`, or `=`",
-                Vec::new(),
             );
-            self.skip_braces();
-            return Ok(ExprKind::Unit);
+            return Ok(block.map_or(ExprKind::Unit, |block| block.kind));
         }
 
         self.bump();
@@ -1508,10 +1513,10 @@ impl Parser<'_> {
         Ok(ExprKind::RecordUpdate { base: Box::new(base), fields })
     }
 
-    /// Does the `{ ... }` starting here contain `with` at depth 1 (a record update)?
-    pub(super) fn brace_has_with(&self) -> bool {
+    /// Does the `{ ... }` starting `n` tokens from here contain `with` at depth 1 (a record update)?
+    pub(super) fn brace_has_with(&self, n: usize) -> bool {
         let mut depth = 0usize;
-        let mut i = 0;
+        let mut i = n;
 
         while let Some(t) = self.toks.get(self.pos + i) {
             match t.kind {
@@ -1587,7 +1592,7 @@ impl Parser<'_> {
     }
 
     /// Is this `{ name: value }`, and not the change of a record, `{ order with … }`?
-    fn at_fields(&self) -> bool {
+    pub(super) fn at_fields(&self) -> bool {
         self.at_p(Punct::LBrace)
             && !self.peek().touches
             && matches!(
@@ -1722,6 +1727,12 @@ impl Parser<'_> {
             return self.missing("expected `then`");
         }
 
+        if self.at_p(Punct::LBrace) {
+            let message = "`if` uses `then` and indentation, not `{ ... }`";
+            let help = "write `if condition then` and indent the lines below it";
+            return self.with_else_taken(true, |p| p.block_in_braces("then", message, help));
+        }
+
         self.expect_word_before_block(start, Keyword::Then)?;
         self.with_else_taken(true, |p| p.body())
     }
@@ -1780,6 +1791,11 @@ impl Parser<'_> {
 
         if self.at_p(Punct::Colon) {
             self.leave_out_before_block(end, "an `else`");
+        }
+
+        if self.at_p(Punct::LBrace) && !self.brace_has_with(0) {
+            let (message, help) = ("an `else` has no `{ … }`", "leave them out, and indent the lines below it");
+            return Ok(Some(Box::new(self.block_in_braces("", message, help)?)));
         }
 
         Ok(Some(Box::new(self.body()?)))
