@@ -4,7 +4,7 @@
 use nozomi_compiler::disk::run_within;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// A copy of the example. The crates stay in its `target`, so they are built only once.
@@ -88,7 +88,65 @@ fn the_shortener_answers() {
 
 #[test]
 fn the_handlers_of_axum_answer() {
-    answers("teas");
+    let folder = answers("teas");
+    #[cfg(unix)]
+    ends_its_open_requests_at_ctrl_c(&folder);
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    /// Tests that a shell runs with `&` ignore ctrl-c, and so would the program they start.
+    fn signal(number: i32, handler: usize) -> usize;
+}
+
+/// It ends with the test, whatever happens.
+#[cfg(unix)]
+struct Service(std::process::Child);
+
+#[cfg(unix)]
+impl Drop for Service {
+    fn drop(&mut self) {
+        _ = self.0.kill();
+        _ = self.0.wait();
+    }
+}
+
+/// Who is still sending a request then gets the answer, and after it the service takes no new ones.
+#[cfg(unix)]
+fn ends_its_open_requests_at_ctrl_c(folder: &Path) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpStream;
+    use std::os::unix::process::CommandExt;
+
+    let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let (is_built, out) = run(build.args(["build", "--locked", "-o", "target/teas"]).current_dir(folder));
+    assert!(is_built, "{out}");
+
+    let mut service = Command::new(folder.join("target/teas"));
+    service.args(["--address", "127.0.0.1:0"]).stdout(Stdio::piped());
+    // SAFETY: `signal` may be called there, and it only takes numbers.
+    let mut service = Service(unsafe { service.pre_exec(|| Ok(_ = signal(2, 0))) }.spawn().unwrap());
+    let mut said = BufReader::new(service.0.stdout.take().unwrap()).lines().map(Result::unwrap);
+    let address = said.next().unwrap().replace("listening on http://", "");
+
+    let mut client = TcpStream::connect(&address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+    let body = r#"{"name": "mint", "cents": 300}"#;
+    let head = "Content-Type: application/json\r\nExpect: 100-continue\r\nContent-Length:";
+    write!(client, "POST /teas HTTP/1.1\r\nHost: teas\r\n{head} {}\r\n\r\n", body.len()).unwrap();
+    // It says this when it waits for the body.
+    let mut goes_on = [0; 25];
+    client.read_exact(&mut goes_on).unwrap();
+    assert_eq!(goes_on.as_slice(), b"HTTP/1.1 100 Continue\r\n\r\n");
+
+    assert!(Command::new("kill").args(["-INT", &service.0.id().to_string()]).status().unwrap().success());
+    assert_eq!(said.next().unwrap(), "answering the open requests");
+    client.write_all(body.as_bytes()).unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 201 Created\r\n"), "{answer}");
+    assert!(service.0.wait().unwrap().success());
+    assert!(TcpStream::connect(&address).is_err());
 }
 
 #[test]
@@ -96,12 +154,13 @@ fn the_measurements_go_out_live() {
     tests_pass(&example("room"));
 }
 
-fn answers(name: &str) {
+fn answers(name: &str) -> PathBuf {
     let folder = example(name);
     let listed = fs::read_to_string(folder.join("package.toml")).unwrap();
     // The copy is one folder deeper, below `target`.
     fs::write(folder.join("package.toml"), listed.replace("../../packages/", "../../../packages/")).unwrap();
     tests_pass(&folder);
+    folder
 }
 
 /// It uses the SQLite of the system, which not every computer has.

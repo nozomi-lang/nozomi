@@ -812,9 +812,10 @@ let async main () : Result<(), Error> =
   Ok ()
 ```
 
-A `race` with `ctrl_c` would cut them off.
+A `race` with `ctrl_c` would cut them off. With `await Process.asked_to_stop` in place of `ctrl_c`,
+the signal of `kill` ends the service in the same way.
 
-[`examples/teas`](../examples/teas) is a small service with JSON, and
+[`examples/teas`](../examples/teas) is a small service with JSON that ends like this, and
 [`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
 
 ## Derives
