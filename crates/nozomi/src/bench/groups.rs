@@ -5,7 +5,7 @@ use super::languages::is_plain;
 /// The headings of a report, in this order. One without a benchmark isn't shown.
 const GROUPS: &[&str] = &[
     "Search", "Tools", "JSON", "Words", "Server", "Zip", "Images", "Numbers", "Text", "Lists", "Maps", "Trees",
-    "Tasks", "Size", OTHER,
+    "Tasks", "Crates", "Size", OTHER,
 ];
 const OTHER: &str = "Other";
 
@@ -80,6 +80,9 @@ const BENCHMARKS: &[(&str, &str, &str)] = &[
     ("trees", "Trees", "Build and drop many trees"),
     ("channels", "Tasks", "Send numbers from task to task"),
     ("tasks", "Tasks", "Start many tasks that wait for each other"),
+    ("sales", "Crates", "Read the sales in a CSV file with `csv` and `serde`"),
+    ("talk", "Crates", "Ask and answer over the channels of `tokio`"),
+    ("tiny_pi", "Crates", "Take many random numbers of `fastrand`"),
 ];
 
 /// The group and the title of a benchmark. Somebody's own benchmarks have
@@ -159,8 +162,9 @@ mod tests {
 
     #[test]
     fn every_benchmark_is_in_one_group_that_exists() {
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches");
-        let files = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        let folders = ["/../../benches", "/../../benches/crates"].map(|f| format!("{}{f}", env!("CARGO_MANIFEST_DIR")));
+        let files = folders.iter().flat_map(|folder| std::fs::read_dir(folder).unwrap());
+        let files = files.map(|e| e.unwrap().file_name().into_string().unwrap());
         let programs = files.filter(|f| !f.ends_with(".wrapping.nz"));
         let names = programs.filter_map(|f| Some(f.strip_suffix(".nz")?.to_string()));
         let mut names: Vec<String> = names.flat_map(super::super::inputs::benchmarks).collect();

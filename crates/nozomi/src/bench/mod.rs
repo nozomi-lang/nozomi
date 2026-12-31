@@ -14,6 +14,9 @@
 //! The tools in `comparisons` race against the real ones, such as `sort`. They are a
 //! group of their own, and `real_tools` has them.
 //!
+//! The programs of the package `benches/crates` use Rust crates. They race against Rust with
+//! the same crates, and are never published.
+//!
 //! If `benches/x.wrapping.nz` exists next to `benches/x.nz`, it is timed in the
 //! same ABBA rounds to measure the always-on overflow check tax against
 //! hand-tuned wrapping (`+%`).
@@ -52,6 +55,9 @@ const USAGE: &str = "usage: nozomi bench [name…] [--against <git revision>] [-
 /// The flags of the tuned programs in a report. An older compiler may not know
 /// them.
 const TUNED_FLAGS: &[&str] = &["--target-cpu=native", "--lto=fat"];
+
+/// The package of `benches` whose programs use Rust crates.
+const WITH_CRATES: &str = "crates";
 
 pub fn command(args: &[String]) -> ExitCode {
     match bench(args) {
@@ -167,7 +173,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
         let input = input.as_ref()?;
         let extra_args = input.args.clone();
         let file = inputs::program(name);
-        let source = PathBuf::from(format!("benches/{file}.nz"));
+        let source = source_of(Path::new("benches"), file);
         let program_path = build(&this, &source, &new.join(name), target.nozomi)?;
 
         let tuned = if tuned_available {
@@ -188,7 +194,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         let before = match &old {
             // An older compiler may not know what the program uses.
-            Some(old) => build(&old.compiler, &old.benches.join(format!("{file}.nz")), &old.programs.join(name), &[])
+            Some(old) => build(&old.compiler, &source_of(&old.benches, file), &old.programs.join(name), &[])
                 .ok()
                 .map(|path| Program::built(path, extra_args.clone())),
             None if publish => None,
@@ -344,11 +350,23 @@ fn text(e: std::io::Error) -> String {
     e.to_string()
 }
 
+/// The program `file` of the folder `benches`, or of its package with Rust crates.
+fn source_of(benches: &Path, file: &str) -> PathBuf {
+    let plain = benches.join(format!("{file}.nz"));
+    if plain.exists() {
+        plain
+    } else {
+        benches.join(WITH_CRATES).join(format!("{file}.nz"))
+    }
+}
+
 /// The programs in `benches/`, or the wanted ones. `*.wrapping.nz` files are
 /// check-tax companions, not standalone benchmarks.
 fn names(wanted: &[String], flagship_only: bool) -> Result<Vec<String>, String> {
     let folder = std::fs::read_dir("benches").map_err(|_| "there is no folder `benches` here")?;
+    let with_crates = std::fs::read_dir(Path::new("benches").join(WITH_CRATES));
     let mut all: Vec<String> = folder
+        .chain(with_crates.into_iter().flatten())
         .filter_map(|e| Some(e.ok()?.path()))
         .filter(|p| p.extension().is_some_and(|e| e == "nz"))
         .filter_map(|p| Some(p.file_stem()?.to_str()?.to_string()))
@@ -472,12 +490,18 @@ fn which(program: &str) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|dir| dir.join(program)).find(|p| p.is_file())
 }
 
+/// A program of `benches/rivals`, and what it calls the benchmark and the library.
+struct Library {
+    program: PathBuf,
+    benchmark: String,
+    name: String,
+}
+
 /// What the package `benches/rivals` has.
 #[derive(Default)]
 struct Libraries {
     program: PathBuf,
-    /// The name of a benchmark and a library.
-    all: Vec<(String, String)>,
+    all: Vec<Library>,
 }
 
 impl Libraries {
@@ -492,19 +516,27 @@ impl Libraries {
         cargo.envs(cpu.libraries.iter().copied());
         cargo.args(["build", "--release", "--quiet", "--manifest-path"]).arg(manifest);
         run(cargo.arg("--target-dir").arg(target))?;
-        let program = target.join("release/rivals");
-        let out = Command::new(&program).output().map_err(text)?;
-        let line = |l: &str| l.split_once(' ').map(|(name, library)| (name.to_string(), library.to_string()));
-        Ok(Libraries { program, all: String::from_utf8_lossy(&out.stdout).lines().filter_map(line).collect() })
+        let mut all = Vec::new();
+
+        for program in ["rivals", "our_allocator"].map(|name| target.join("release").join(name)) {
+            let out = Command::new(&program).output().map_err(text)?;
+            let library = |l: &str| {
+                let (benchmark, name) = l.split_once(' ')?;
+                Some(Library { program: program.clone(), benchmark: benchmark.into(), name: name.into() })
+            };
+            all.extend(String::from_utf8_lossy(&out.stdout).lines().filter_map(library));
+        }
+
+        Ok(Libraries { program: target.join("release/rivals"), all })
     }
 
     fn rivals(&self, name: &str, extra_args: &[String]) -> Vec<Rival> {
-        let rival = |(name, library): &(String, String)| {
-            let mut args = vec![name.clone(), library.clone()];
+        let rival = |library: &Library| {
+            let mut args = vec![name.to_string(), library.name.clone()];
             args.extend(extra_args.iter().cloned());
-            Rival { library: library.clone(), program: Program::shared(self.program.clone(), args) }
+            Rival { library: library.name.clone(), program: Program::shared(library.program.clone(), args) }
         };
-        self.all.iter().filter(|l| l.0 == name).map(rival).collect()
+        self.all.iter().filter(|l| l.benchmark == name).map(rival).collect()
     }
 
     /// The libraries that the package uses and the tools, each with its version.

@@ -55,6 +55,7 @@ fn good_programs_have_no_warnings() {
     let mut files = [programs(&tests().join("programs")), programs(&tests().join("native"))].concat();
     files.extend(programs(&tests().join("../examples")));
     files.extend(programs(&tests().join("../benches")));
+    files.extend(programs(&tests().join("../benches/crates")));
     let modules = std::fs::read_dir(tests().join("modules")).unwrap().map(|m| m.unwrap().path().join("main.nz"));
     files.extend(modules.filter(|f| f.exists()));
     side_by_side(&files, |file| {

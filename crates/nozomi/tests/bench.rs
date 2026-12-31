@@ -148,6 +148,20 @@ fn flagship_benchmarks_lint_and_are_canonical() {
     }
 }
 
+/// Otherwise the race would be between two versions of a crate.
+#[test]
+fn both_sides_have_the_same_versions_of_the_crates() {
+    let benches = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../benches");
+    let crates = |file: &str| -> Vec<String> {
+        let lock = std::fs::read_to_string(benches.join(file)).unwrap().replace("\r\n", "\n");
+        let packages = lock.split("[[package]]\n").skip(1).filter(|p| p.contains("\nsource = "));
+        packages.map(|p| p.lines().take(2).collect::<Vec<_>>().join(" ")).collect()
+    };
+    let (ours, theirs) = (crates("crates/package.lock"), crates("rivals/Cargo.lock"));
+    let missing: Vec<&String> = ours.iter().filter(|c| !theirs.contains(c)).collect();
+    assert!(ours.len() > 4 && missing.is_empty(), "`benches/rivals` has other versions of {missing:?}");
+}
+
 /// A folder with the program that `--compile` makes long.
 fn long_program(tag: &str) -> PathBuf {
     let folder = project(tag, "", "");

@@ -1,0 +1,37 @@
+use Rust.tokio.sync.mpsc
+use Rust.tokio.sync.oneshot
+
+struct Question
+  text: String
+  numbers: Vector<u64>
+  answer: oneshot.Sender<Answer>
+
+struct Answer
+  text: String
+  sum: u64
+
+let async answer_all (mut questions: mpsc.Receiver<Question>) =
+  while true
+    let Some question = await questions.recv else break
+    let sum = question.numbers.iter.sum
+    _ = question.answer.send Answer { text: question.text, sum }
+
+let async ask (send: mpsc.Sender<Question>) (from: u64) (count: u64) : u64 =
+  let mut total = 0
+
+  for n in from..from + count
+    let (answer, get) = oneshot.channel
+    let question = Question { text: "question #{n}", numbers: [n, n + 1, n + 2], answer }
+    _ = await send.send question
+    let Ok given = await get else return total
+    total += given.sum + u64.from given.text.len
+
+  total
+
+let async main ~(count: u64 = 20_000) =
+  let (send, questions): (mpsc.Sender<Question>, mpsc.Receiver<Question>) = mpsc.channel 100
+
+  let asking = (0u64..64).map (fun n -> ask send.clone (n * count) count) |> .collect
+  drop (move send)
+  let (totals, _) = await join (join_all asking) (answer_all questions)
+  print totals.sum

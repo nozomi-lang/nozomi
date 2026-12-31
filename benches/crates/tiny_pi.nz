@@ -1,0 +1,12 @@
+use Rust.fastrand.Rng
+
+/// How many random points of a square are in its circle.
+let main ~(count: u64 = 100_000_000) =
+  let mut rng = Rng.with_seed 7
+  let mut inside = 0u64
+
+  for _ in 0..count
+    let (x, y) = (rng.f64, rng.f64)
+    if x * x + y * y <= 1.0 then inside += 1
+
+  print (4.0 * f64.from inside / f64.from count)

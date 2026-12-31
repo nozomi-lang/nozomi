@@ -1,0 +1,32 @@
+use Rust.csv.Reader
+
+struct Sale deriving Rust.serde.Deserialize
+  time: u64
+  city: String
+  kind: String
+  cents: u32
+  rating: f64
+
+struct Total
+  count: u64
+  cents: u64
+  rating: f64
+
+let main path =
+  let mut file = try Reader.from_path path
+  let mut totals: Map<String, Total> = Map.new
+
+  for row in file.deserialize
+    let sale: Sale = try row
+    if let Some total = totals.get_mut sale.city then
+      total.count += 1
+      total.cents += u64.from sale.cents
+      total.rating += sale.rating
+    else
+      totals[sale.city] = Total { count: 1, cents: u64.from sale.cents, rating: sale.rating }
+
+  let mut all = totals.to_vector
+  all.sort_with fun a b -> a.0.cmp b.0
+
+  for (city, total) in all
+    print "#{city:<12} #{total.count:>8} #{total.cents:>14} #{total.rating / f64.from total.count:.2}"

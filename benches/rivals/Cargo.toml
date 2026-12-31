@@ -4,12 +4,19 @@ name = "rivals"
 version = "0.0.0"
 edition = "2024"
 publish = false
+default-run = "rivals"
+
+[[bin]]
+name = "our_allocator"
+path = "src/our_allocator.rs"
 
 [workspace]
 
 [dependencies]
 bytes = "1"
 compact_str = "0.10"
+csv = "1"
+fastrand = "2"
 hashbrown = "0.17"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }

@@ -18,6 +18,12 @@ what a job needs, it isn't in that race, and the page says so.
 For our own work, `nozomi bench` also races against some of the best libraries and tools. It
 calls them `library or tool`, and a run with one of them is never published.
 
+The same goes for the group "Crates": `sales`, `talk` and `tiny_pi` in `benches/crates` spend most
+of their time in Rust crates. They race against Rust with the same versions of the same crates,
+written as its own people would. That Rust program is there twice: as `same crates`, and as
+`our allocator` with the one part of Nozomi that it can have as well, which keeps small blocks of
+memory. So you can see how much of a difference comes from that alone.
+
 ## Real Tools
 
 The group "Tools" answers another question: how fast is a tool that I write in Nozomi, next to the
@@ -264,6 +270,9 @@ Put `x.nz` in `benches`, and give it a line in `crates/nozomi/src/bench/groups.r
 group and a title in plain words. Next to it, `x.rs`, `x.cpp`, `x.go` and `x.py` do the same
 with what those languages come with, and a test fails if one needs more. A benchmark with none of
 them isn't published. `benches/rivals` has the libraries.
+
+A benchmark with Rust crates goes in `benches/crates`, with its Rust in
+`benches/rivals/src/same_crates.rs`.
 
 The races against real tools are in `crates/nozomi/src/bench/real_tools.rs`, with the commands as
 you would type them.

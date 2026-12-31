@@ -187,8 +187,8 @@ pub fn find(name: &str) -> Option<&'static Flagship> {
 
 /// Ensures the deterministic input file for `name` exists in `dir`.
 fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
-    let Some(spec) = find(name) else { return Ok(None) };
-    let Some(file_name) = spec.input_file else { return Ok(None) };
+    let file_name = if name == "sales" { Some("sales.csv") } else { find(name).and_then(|f| f.input_file) };
+    let Some(file_name) = file_name else { return Ok(None) };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(file_name);
     let stamp = dir.join(format!("{file_name}.stamp"));
@@ -205,6 +205,7 @@ fn ensure_input(name: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
         "json_filter" => write_ndjson(&mut file).map_err(|e| e.to_string())?,
         "word_freq" => write_words(&mut file).map_err(|e| e.to_string())?,
         "csv_stats" => write_csv(&mut file).map_err(|e| e.to_string())?,
+        "sales" => write_sales(&mut file).map_err(|e| e.to_string())?,
         "read_floats" => write_floats(&mut file).map_err(|e| e.to_string())?,
         "binary_hash" => write_binary(&mut file).map_err(|e| e.to_string())?,
         "k_nucleotide" => fasta::write(&mut file, 500_000).map_err(|e| e.to_string())?,
@@ -374,6 +375,20 @@ fn write_csv(out: &mut impl Write) -> std::io::Result<()> {
     }
 
     out.write_all(buf.as_bytes())
+}
+
+/// A million sales in 50 cities (~37 MB), for `benches/crates/sales.nz`.
+fn write_sales(out: &mut impl Write) -> std::io::Result<()> {
+    let kinds = ["tea", "coffee", "cake", "bread", "juice"];
+    let mut rng = Rng(12606);
+    writeln!(out, "time,city,kind,cents,rating")?;
+
+    for time in 1_700_000_000..1_701_000_000 {
+        let (city, kind, cents) = (rng.below(50), kinds[rng.below(kinds.len())], 100 + rng.below(20_000));
+        writeln!(out, "{time},City-{city},{kind},{cents},{}.{}", 1 + rng.below(4), rng.below(10))?;
+    }
+
+    Ok(())
 }
 
 /// The million numbers of `write_floats.nz`, one on each line (~16 MB): places on a map,

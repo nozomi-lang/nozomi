@@ -1,0 +1,8 @@
+[package]
+name = "with-crates"
+
+[rust]
+csv = "1"
+fastrand = "2"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["sync"] }
