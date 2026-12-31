@@ -1,6 +1,9 @@
 //! `packaging/install.sh`: it downloads and checks a release archive, and the program it
 //! installs makes and runs a project without the repository.
 
+// Every test here runs `packaging/install.sh` with `/bin/sh`.
+#![cfg(unix)]
+
 use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::os::unix::fs::{symlink, PermissionsExt};

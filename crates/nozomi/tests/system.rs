@@ -3,8 +3,11 @@
 
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -502,6 +505,7 @@ gone/file: No such file or directory (os error 2)\n.: Is a directory (os error 2
     assert_eq!(works("append", APPEND, |_| {}), expected);
 }
 
+#[cfg(unix)]
 const METADATA: &str = r##"
 use Nozomi.Time
 
@@ -527,6 +531,7 @@ let main () =
 "##;
 
 #[test]
+#[cfg(unix)]
 fn what_the_system_knows_about_a_file() {
     let shown = works("metadata", METADATA, |work| {
         std::fs::write(work.join("file"), "12345").unwrap();
@@ -551,6 +556,7 @@ true
     assert_eq!(shown, expected);
 }
 
+#[cfg(unix)]
 const REMOVE_ALL: &str = r##"
 let main () =
   try Fs.mkdir_all "tmp/out/deep"
@@ -573,6 +579,7 @@ let main () =
 "##;
 
 #[test]
+#[cfg(unix)]
 fn a_folder_with_everything_in_it() {
     let shown = works("remove-all", REMOVE_ALL, |work| {
         for folder in ["kept", "with_links"] {
@@ -655,6 +662,7 @@ fn main_passes_on_any_error() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_file_that_may_not_be_read() {
     let source = r##"
 let main () =
@@ -676,6 +684,7 @@ let main () =
     }
 }
 
+#[cfg(unix)]
 const LINKS: &str = r##"
 let main () =
   for entry in try Fs.read_dir "."
@@ -697,6 +706,7 @@ let main () =
 "##;
 
 #[test]
+#[cfg(unix)]
 fn links_are_not_followed_by_accident() {
     let shown = works("links", LINKS, |work| {
         std::fs::create_dir(work.join("folder")).unwrap();
@@ -725,6 +735,7 @@ to_nothing false false true false
 }
 
 #[test]
+#[cfg(unix)]
 fn a_name_that_is_not_utf_8() {
     let source = "let main () =\n  let Err why = Fs.read_dir \".\" else return print \"none\"\n  print why\n";
     let is_there = std::cell::Cell::new(false);
@@ -737,6 +748,7 @@ fn a_name_that_is_not_utf_8() {
 }
 
 /// `odd` is a link with a plain name to a folder without one.
+#[cfg(unix)]
 const ODD_FOLDER: &str = r##"
 let show (why: Io.Error) =
   let text = "#{why}"
@@ -759,6 +771,7 @@ let main () =
 "##;
 
 #[test]
+#[cfg(unix)]
 fn a_folder_whose_name_is_not_utf_8() {
     let is_there = std::cell::Cell::new(false);
     let shown = works("odd-folder", ODD_FOLDER, |work| {
@@ -822,6 +835,7 @@ let main () =
     assert_eq!(lines.next(), None);
 }
 
+#[cfg(unix)]
 const ENVIRONMENT: &str = r##"
 let main () =
   print "#{Env.args:?}"
@@ -843,6 +857,7 @@ let main () =
 "##;
 
 #[test]
+#[cfg(unix)]
 fn the_environment() {
     let start = |command: &mut Command| {
         command.args(["two words", "--flag", "é🎉", "", "--help", "*"]);
@@ -858,6 +873,7 @@ Some "é 🎉" Some "" None None None None
 }
 
 #[test]
+#[cfg(unix)]
 fn an_argument_that_is_not_utf_8() {
     let start = |command: &mut Command| command.arg("fine").arg(OsStr::from_bytes(b"caf\xe9")).output().unwrap();
     let out = both("odd-argument", "let main () = print \"#{Env.args:?}\"\n", |_| {}, start);
@@ -1237,6 +1253,7 @@ fn a_suffix_gives_a_parameter_its_type() {
     assert_eq!(works("suffix", source, |_| ()), expected);
 }
 
+#[cfg(unix)]
 unsafe extern "C" {
     /// Tests that a shell runs with `&` ignore Ctrl-C, and so would the programs they start.
     fn signal(number: i32, handler: usize) -> usize;
@@ -1244,6 +1261,7 @@ unsafe extern "C" {
 
 /// Runs a program both ways in a process group of its own, as a terminal does. After each of
 /// these numbers of lines, a signal goes to the group or only to the first process.
+#[cfg(unix)]
 fn signalled(name: &str, source: &str, signals: &[(usize, &str)], to_all: bool) -> Output {
     both(
         name,
@@ -1269,6 +1287,7 @@ fn signalled(name: &str, source: &str, signals: &[(usize, &str)], to_all: bool) 
     )
 }
 
+#[cfg(unix)]
 const FINISHES: &str = r#"
 let async say (text: &String) = print text
 
@@ -1284,6 +1303,7 @@ let async main () =
 
 /// One signal is for all threads, and it stays so. It comes from a terminal, or from the system.
 #[test]
+#[cfg(unix)]
 fn a_program_can_finish_when_it_should_stop() {
     let expected = "ready\nready\nready\nfinished\nfinished\nfinished\nover";
 
@@ -1294,6 +1314,7 @@ fn a_program_can_finish_when_it_should_stop() {
 }
 
 #[test]
+#[cfg(unix)]
 fn the_second_signal_ends_a_program() {
     let source = r#"
 let async say (text: &String) = print text
@@ -1314,6 +1335,7 @@ let async main () =
 }
 
 #[test]
+#[cfg(unix)]
 fn a_program_that_does_not_ask_is_ended() {
     let silent = "let async main () =\n  print \"ready\"\n  _ = await Time.sleep (secs 60)\n";
 

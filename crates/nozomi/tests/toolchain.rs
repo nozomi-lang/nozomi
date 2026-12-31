@@ -2,6 +2,9 @@
 //! `PATH` has a `curl` that fails. The downloads themselves are tested in
 //! `toolchain/tests.rs` of the compiler.
 
+// Every test here uses a shell script for `curl` and a pseudo-terminal, which only Unix has.
+#![cfg(unix)]
+
 use nozomi_compiler::disk::for_test;
 use std::fs::{self, File};
 use std::io::{Read, Write};

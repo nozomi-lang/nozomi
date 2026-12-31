@@ -4,10 +4,14 @@
 
 use nozomi_compiler::disk::kept_for_test;
 use std::fs;
+#[cfg(unix)]
 use std::io::{BufRead, BufReader};
+#[cfg(unix)]
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+#[cfg(unix)]
+use std::process::Stdio;
+use std::process::{Command, Output};
 
 const PROGRAMS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/rust-crates");
 /// What `NOZOMI_TOKIO` is for each way.
@@ -146,12 +150,14 @@ fn a_program_ends_the_same_both_ways() {
     }
 }
 
+#[cfg(unix)]
 unsafe extern "C" {
     /// Tests that a shell runs with `&` ignore Ctrl-C, and so would the programs they start.
     fn signal(number: i32, handler: usize) -> usize;
 }
 
 /// Sends a signal to a program after its first line.
+#[cfg(unix)]
 fn signalled(program: &Path, signal_name: &str) -> (Vec<String>, Option<i32>, Option<i32>) {
     let mut command = Command::new(program);
     // SAFETY: `signal` may be called there, and it only takes numbers.
@@ -167,6 +173,7 @@ fn signalled(program: &Path, signal_name: &str) -> (Vec<String>, Option<i32>, Op
 
 /// They come while the thread waits for nothing but these events.
 #[test]
+#[cfg(unix)]
 fn signals_reach_a_program_both_ways() {
     let package = package("tokio-ways-signals", TOKIO);
     let asks = "    await sleep (millis 5)\n    _ = await join Process.asked_to_stop (say \"ready\")\n    \

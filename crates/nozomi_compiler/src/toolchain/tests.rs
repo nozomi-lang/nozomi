@@ -1,26 +1,35 @@
 //! These use small archives in a folder, and never the network.
 
-use super::install::{folder_name, Archive, TARGETS};
+use super::install::TARGETS;
+#[cfg(unix)]
+use super::install::{folder_name, Archive};
 use super::*;
+#[cfg(unix)]
 use crate::disk::for_test;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::{symlink, PermissionsExt};
+#[cfg(unix)]
 use std::path::Path;
 
 /// A folder that has the "server" in it, the programs on `PATH`, and a place
-/// for Nozomi's own files with a space in its name.
+/// for Nozomi's own files with a space in its name. Its programs are shell scripts.
+#[cfg(unix)]
 struct Place {
     root: PathBuf,
     system: System,
 }
 
+#[cfg(unix)]
 fn script(file: &Path, text: &str) {
     fs::write(file, format!("#!/bin/sh\n{text}\n")).unwrap();
     fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 const NEW: &str = "echo 'rustc 1.100.1 (made for a test)'";
 
+#[cfg(unix)]
 impl Place {
     /// `PATH` has a linker and what `install` runs, but no Rust.
     fn new(name: &str) -> Place {
@@ -83,6 +92,7 @@ impl Place {
 }
 
 /// Like those of Rust: `rustc-1/rustc/bin/rustc`, next to files that nobody needs.
+#[cfg(unix)]
 fn archive(server: &Path, part: &str, keep: &'static [&'static str], files: &[(&str, &str)]) -> Archive {
     let name = format!("{part}-1");
 
@@ -101,6 +111,7 @@ fn archive(server: &Path, part: &str, keep: &'static [&'static str], files: &[(&
 }
 
 #[test]
+#[cfg(unix)]
 fn without_a_person_it_says_what_to_run() {
     let mut place = Place::new("error");
     place.release().archives[0].size = 96_100_000;
@@ -112,6 +123,7 @@ fn without_a_person_it_says_what_to_run() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_no_installs_nothing() {
     let place = Place::new("no");
     let question = "Building needs the Rust compiler, which isn't installed.\n\
@@ -131,6 +143,7 @@ fn a_no_installs_nothing() {
 }
 
 #[test]
+#[cfg(unix)]
 fn after_a_yes_the_build_has_its_rust() {
     for (name, answer) in [("enter", "\n"), ("y", "y\n"), ("yes", "maybe\nYES\n")] {
         let place = Place::new(name);
@@ -148,6 +161,7 @@ fn after_a_yes_the_build_has_its_rust() {
 }
 
 #[test]
+#[cfg(unix)]
 fn its_cargo_uses_its_rustc() {
     let place = Place::new("cargo");
     place.program("rustc", "echo 'rustc 1.90.0 (old)'");
@@ -165,6 +179,7 @@ fn its_cargo_uses_its_rustc() {
 }
 
 #[test]
+#[cfg(unix)]
 fn an_old_rust_gets_the_same_offer() {
     let place = Place::new("old");
     let refused = |needs: Needs| place.find(needs, None).0.map(|r| r.version).unwrap_err();
@@ -190,6 +205,7 @@ fn an_old_rust_gets_the_same_offer() {
 }
 
 #[test]
+#[cfg(unix)]
 fn without_a_linker_it_says_how_to_get_one() {
     let place = Place::new("linker");
     fs::remove_file(place.root.join("bin/cc")).unwrap();
@@ -200,6 +216,7 @@ fn without_a_linker_it_says_how_to_get_one() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_wrong_sum_installs_nothing() {
     let mut place = Place::new("sum");
     let right = std::mem::replace(&mut place.release().archives[1].sum, "0".repeat(64));
@@ -213,6 +230,7 @@ fn a_wrong_sum_installs_nothing() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_download_that_stops_installs_nothing() {
     let place = Place::new("half");
     let half = "while [ \"$1\" != --output ]; do shift; done\nprintf half > \"$2\"\n";
@@ -237,6 +255,7 @@ fn a_download_that_stops_installs_nothing() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_full_disk_while_unpacking_installs_nothing() {
     let place = Place::new("full");
     place.program("tar", "for i in 1 2 3 4 5; do echo \"tar: $i: No space left on device\" >&2; done; exit 2");
@@ -246,6 +265,7 @@ fn a_full_disk_while_unpacking_installs_nothing() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_rust_that_does_not_run_here_is_not_installed() {
     let mut place = Place::new("foreign");
     let server = place.root.join("server");
@@ -257,6 +277,7 @@ fn a_rust_that_does_not_run_here_is_not_installed() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_folder_that_cannot_be_written_is_named() {
     let place = Place::new("unwritable");
     fs::write(place.root.join("my files"), "").unwrap();
@@ -265,6 +286,7 @@ fn a_folder_that_cannot_be_written_is_named() {
 }
 
 #[test]
+#[cfg(unix)]
 fn two_at_once_download_it_once() {
     let mut place = Place::new("two");
     let (curl, log) = (System::here().which("curl").unwrap(), place.root.join("log"));
@@ -283,6 +305,7 @@ fn two_at_once_download_it_once() {
 }
 
 #[test]
+#[cfg(unix)]
 fn a_stopped_installation_is_never_used() {
     let place = Place::new("stopped");
     let part = place.folder().join(folder_name() + ".part");
@@ -296,6 +319,7 @@ fn a_stopped_installation_is_never_used() {
 }
 
 #[test]
+#[cfg(unix)]
 fn remove_takes_only_what_install_made() {
     let place = Place::new("remove");
     let remove = || place.system.remove(&mut Vec::new()).unwrap();
@@ -326,6 +350,7 @@ fn remove_takes_only_what_install_made() {
 }
 
 #[test]
+#[cfg(unix)]
 fn install_and_remove_leave_no_trace() {
     let place = Place::new("trace");
     place.install().unwrap();
@@ -335,6 +360,7 @@ fn install_and_remove_leave_no_trace() {
 }
 
 #[test]
+#[cfg(unix)]
 fn status_says_which_rust_is_used() {
     let place = Place::new("status");
     let own = format!("Nozomi's own Rust 1.100.1, in {}", place.folder().join(folder_name()).display());

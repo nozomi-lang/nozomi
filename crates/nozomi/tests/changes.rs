@@ -3,6 +3,7 @@
 
 use nozomi_compiler::build::build_changes_in;
 use nozomi_compiler::disk::{for_test, side_by_side};
+#[cfg(unix)]
 use nozomi_compiler::rust_crates::cache;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -39,6 +40,8 @@ impl Project {
     }
 
     /// Takes what is known of Rust's own library from other programs, which is slow to read.
+    /// It links files, which Windows needs more rights for, so only Unix has it.
+    #[cfg(unix)]
     fn knows_rust(self) -> Project {
         let all = files_or_folders(&cache());
         let of_rust = all.iter().filter(|path| name_of(path).starts_with("rustc-"));
@@ -91,6 +94,7 @@ fn name_of(file: &Path) -> String {
     file.file_name().unwrap().to_string_lossy().into_owned()
 }
 
+#[cfg(unix)]
 fn files_or_folders(folder: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(folder).into_iter().flatten().map(|entry| entry.unwrap().path()).collect()
 }
@@ -543,6 +547,7 @@ fn a_change_leaves_the_generic_code_of_a_crate_as_it_is() {
 
 /// `rustc` may stop with a mistake of its own when it reads what it kept.
 #[test]
+#[cfg(unix)]
 fn broken_files_of_a_program_with_a_crate_are_no_problem() {
     let project = with_a_crate("generic-broken").knows_rust();
     project.write(&uses_the_crate("fig"));

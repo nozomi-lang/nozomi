@@ -1,6 +1,9 @@
 //! What makes the programs of `nozomi build` fast, and that the quick builds of
 //! `nozomi run` and `nozomi test` do none of it.
 
+// Every test here runs a `rustc` that is a shell script.
+#![cfg(unix)]
+
 use nozomi_compiler::disk::for_test;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
