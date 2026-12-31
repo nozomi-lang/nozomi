@@ -4012,3 +4012,49 @@ let main () =
     assert!(err.contains("`names` can't be changed") && err.contains("2 errors"), "{err}");
     assert_eq!(printed_after_fix("one-mut", text), "6 [\"a\", \"b\"]\n");
 }
+
+/// One `0` among floats made each float an error, or offered `0i64`.
+#[test]
+fn a_whole_number_among_floats_gets_its_point() {
+    let program = "\
+let half (x: f64) = x / 2.0
+
+let main () =
+  let part: f32 = 1.0 / 4.0
+  let mixed = [2.0, 2.5, 3.5]
+  let low: Vector<f32> = [-128.0, -128.9, -0.5]
+  let sum = [1.5, 2.5].fold 0.0 (+)
+  let most = [1.5, 2.5].fold 3.0 (fun a b -> if a > b then a else b)
+  let empty: Vector<f64> = Vector.filled 4 6.0
+  let area = 7.0 * 1.5
+  print \"#{part} #{mixed:?} #{low:?} #{sum} #{most} #{empty:?} #{area} #{half 8.0}\"
+";
+
+    for right in ["1.0 /", "[2.0", "-128.0", "fold 0.0", "fold 3.0", "4 6.0", "7.0 *", "half 8.0"] {
+        let wrong = right.replacen(".0", "", 1);
+        let path = file("point", &program.replacen(right, &wrong, 1));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains("found a whole number") && err.contains("1 error\n"), "{wrong}: {err}");
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{wrong}: {out}{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), program, "{wrong}");
+    }
+}
+
+/// Another number is as likely wrong here, or nothing says that it is a float.
+#[test]
+fn a_whole_number_that_may_be_meant_stays() {
+    for text in [
+        "let scale (by: f64) (n: u32) = by * n.to_f64\n\nlet main () = print (scale 2 1.5)\n",
+        "let main () =\n  let sum = 1 + 2 + 1.5\n  print sum\n",
+    ] {
+        let path = file("no-point", text);
+        let (is_good, _, _) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+
+    let path = file("no-point", "let main () =\n  let count = 99\n  print \"ok\"\n");
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good && std::fs::read_to_string(&path).unwrap().contains("99i64"), "{out}{err}");
+}

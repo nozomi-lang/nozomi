@@ -1,6 +1,7 @@
 //! One sign or some spaces too many or too few can break a whole file, and then the errors are
 //! about what the parser made of the rest. So this tries what may be missing around the first
-//! error. If the program is right with one of these edits, that is the only error.
+//! error. If the program is right with one of these edits, that is the only error. The same goes
+//! for a `0` that should be a `0.0`: it can make each float after it an error.
 
 use super::tried::{Edited, Found};
 use super::{Applies, Edit, Fix};
@@ -9,6 +10,7 @@ use crate::check::CheckError;
 use crate::link::Sources;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::parse_file;
+use std::collections::BTreeSet;
 
 /// So many programs are checked. It is a number and not a time, so that a program always gets
 /// the same messages.
@@ -30,6 +32,8 @@ enum Kind {
     TooMany(&'static str),
     /// A line should start with so many spaces.
     Spaces(usize),
+    /// `0` among floats
+    Point,
 }
 
 struct Slip {
@@ -73,6 +77,18 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
     }
 
     let mut slips = if is_read { own.slips_when_read(first, at.start) } else { own.slips(at.start) };
+
+    if is_read && errors.iter().any(is_about_whole_number) {
+        let places: Vec<Span> = errors.iter().map(|e| sources.locate(&e.span).2).collect();
+        let mut points = own.points(&places);
+        // In `"#{half 8}"`, only the error knows where the `8` is.
+        let inside = errors.iter().zip(places).filter(|(e, at)| {
+            e.message.ends_with("found a whole number") && is_number(&text[at.clone()]) && !points.contains(at)
+        });
+        let inside: Vec<Span> = inside.map(|(_, at)| at).collect();
+        points.extend(inside);
+        slips.extend(points.into_iter().map(point));
+    }
 
     // Its own edit is enough.
     let is_right = |fix: &Fix| check(super::tried::edited(&fix.edits, sources)).errors.is_empty();
@@ -123,7 +139,16 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
     let Some((slip, _)) = right.first() else { return errors };
     let (message, help) = own.words(slip, right.len() > 1);
     let span = |at: &Span| at.start + offset..at.end + offset;
-    let mut error = CheckError { help, ..CheckError::new("syntax", &span(&slip.at), message) };
+    let code = if slip.kind == Kind::Point { "type-mismatch" } else { "syntax" };
+    let mut error = CheckError { help, ..CheckError::new(code, &span(&slip.at), message) };
+
+    // It names the type that is needed.
+    if let Some(own) = errors
+        .iter()
+        .find(|e| slip.kind == Kind::Point && e.span == error.span && e.message.ends_with("found a whole number"))
+    {
+        (error.message, error.label) = (own.message.clone(), own.label.clone());
+    }
 
     // The line above needs one, and this error says so.
     if matches!(slip.kind, Kind::Spaces(_)) && first.message.starts_with("expected an indented block") {
@@ -137,6 +162,19 @@ pub(crate) fn one_slip(errors: Vec<CheckError>, sources: &Sources, check: &dyn F
     }
 
     vec![error]
+}
+
+fn is_number(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_digit()) && text.bytes().all(|b| b.is_ascii_digit() || b == b'_')
+}
+
+/// `0.0` for `0`
+fn point(at: Span) -> Slip {
+    Slip { kind: Kind::Point, edit: (at.end..at.end, ".0".into()), at }
+}
+
+fn is_about_whole_number(error: &CheckError) -> bool {
+    error.code == "type-mismatch" && error.message.contains("whole number")
 }
 
 fn edited(text: &str, (at, new): &(Span, String)) -> String {
@@ -414,6 +452,13 @@ impl<'a> Text<'a> {
         signs
     }
 
+    /// The whole numbers in the lines of these places.
+    fn points(&self, places: &[Span]) -> Vec<Span> {
+        let lines: BTreeSet<usize> = places.iter().map(|at| self.line_at(at.start)).collect();
+        let tokens = lines.into_iter().flat_map(|i| self.lines[i].tokens.0..self.lines[i].tokens.1);
+        tokens.map(|i| &self.tokens[i]).filter(|t| is_number(t.text(self.text))).map(|t| t.range.clone()).collect()
+    }
+
     fn words(&self, slip: &Slip, has_more: bool) -> (String, Option<String>) {
         let (message, help) = match slip.kind {
             Kind::Missing(")") => ("nothing closes this `(`".into(), "write a `)` where it ends".into()),
@@ -423,6 +468,10 @@ impl<'a> Text<'a> {
             }
             Kind::TooMany("(") => ("this `(` is one too many".into(), "leave it out".into()),
             Kind::TooMany(old) => (format!("this `{old}` is one too many"), "leave it out".into()),
+            Kind::Point => (
+                "expected a number with a point, found a whole number".into(),
+                format!("a float has a point: `{}.0`", &self.text[slip.at.clone()]),
+            ),
             Kind::Spaces(_) => return self.words_of_spaces(slip, has_more),
         };
         (message, Some(help))
