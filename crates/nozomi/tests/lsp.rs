@@ -1998,6 +1998,43 @@ fn completes_methods_of_rust_that_the_program_does_not_call_yet() {
 }
 
 #[test]
+fn completes_variants_and_types_in_unfinished_lines() {
+    let dir = workspace("completion-parts");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let mut at = |source: &str| {
+        let found = completions(&mut c, &dir, source);
+        found.into_iter().map(|i| i.0).collect::<Vec<_>>()
+    };
+
+    for line in [
+        "  let (to, .‸\n",
+        "  if let Some (.‸\n",
+        "  let Some (.‸) = [first.status].pop else return\n",
+        "  match [first.status].pop with\n    | Some (.‸\n",
+        "  let to = try find first else .‸\n",
+        "  _ = [first.status].contains .‸\n",
+    ] {
+        assert_eq!(at(&format!("{TRAINS}{line}")), ["Left", "Waiting"], "{line}");
+    }
+
+    for (source, name) in [
+        ("let largest<Item: Ord> (a: &‸", "Item"),
+        ("let read_all () : Result<String, Er‸", "Error"),
+        ("struct Train\n\nimpl Train\n  let make () : Result<S‸", "Self"),
+        ("trait Named\n  val same : &self -> ‸\n", "Self"),
+        ("struct Train\n\nlet of (trains: Map<String, ‸", "Train"),
+    ] {
+        let found = at(source);
+        assert!(found.iter().any(|n| n == name), "{source}: {found:?}");
+        assert!(!found.iter().any(|n| n == "print" || n == "match"), "{source}: {found:?}");
+    }
+
+    assert!(!at("let main () =\n  ‸").contains(&"Self".to_string()));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");
     let mut c = Client::start(&dir.join("std-cache"));

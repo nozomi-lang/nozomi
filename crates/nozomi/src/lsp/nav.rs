@@ -1598,6 +1598,7 @@ fn walk_expr<'a>(
                 Some(TryLabel::Variant { payload: Some(p), .. }) if contains(&p.span, global) => {
                     walk_expr(analysis, idx, scope, file_range, file_text, offset, global, p, locals)
                 }
+                Some(TryLabel::Variant { name, .. }) if is_cursor(name) => cursor(Place::Variant(None), locals),
                 Some(TryLabel::Variant { name, .. }) => {
                     let (word, word_span) = word_at(file_text, offset)?;
                     let enum_def = *idx.enums.get(analysis.variants.get(&e.span)?.as_str())?;

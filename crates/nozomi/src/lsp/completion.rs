@@ -39,7 +39,7 @@ const STRUCT: i64 = 22;
 
 const BUILT_IN_TYPES: &[&str] = &[
     "Vector", "Map", "String", "Option", "Result", "Range", "Lazy", "Atomic", "Ptr", "Task", "Io", "bool", "char",
-    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64",
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "Error",
 ];
 
 const KEYWORDS: &[&str] = &[
@@ -97,6 +97,10 @@ pub fn complete(
 
     if words.first() == Some(&"impl") && words.last() == Some(&"for") {
         items.retain(|i| [STRUCT, ENUM, MODULE].contains(&i.kind));
+    } else if is_in_type(&words) {
+        items.retain(|i| [STRUCT, ENUM, TRAIT, MODULE].contains(&i.kind) || i.label == "self" || i.label == "mut");
+        let own = parameters(&words).into_iter().chain(is_in_impl(text, line).then_some("Self"));
+        items.extend(own.map(|name| Item { label: name.into(), kind: STRUCT, detail: None, doc: None, rank: 1 }));
     }
 
     let lines = LineIndex::new(text);
@@ -185,6 +189,64 @@ fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
     }
 }
 
+/// Do the words of a line end within the type of a parameter, or in what a function returns?
+fn is_in_type(before: &[&str]) -> bool {
+    let is_head = ["let", "val"].iter().any(|w| before.first() == Some(w));
+    let mut open = 0;
+    // How many brackets were open at the last `:`.
+    let mut colon = None;
+
+    for word in before {
+        match *word {
+            "(" | "[" | "{" => open += 1,
+            ")" | "]" | "}" => {
+                open -= 1;
+                colon = colon.filter(|at| *at <= open);
+            }
+            ":" => colon = Some(open),
+            // After the head there is the value.
+            "=" if open == 0 => return false,
+            "=" => colon = None,
+            _ => {}
+        }
+    }
+
+    is_head && colon.is_some() && before.last() != Some(&".")
+}
+
+/// The `T` of `let largest<T: Ord> (a: &…`.
+fn parameters<'a>(head: &[&'a str]) -> Vec<&'a str> {
+    let Some(start) = head.iter().position(|w| *w == "<").filter(|i| *i <= 3) else { return Vec::new() };
+    let part = head[start..].iter().take_while(|w| **w != "(").collect::<Vec<_>>();
+    let names = part.windows(2).filter(|w| [&"<", &","].contains(&w[0]) && w[1].starts_with(char::is_uppercase));
+    names.map(|w| *w[1]).collect()
+}
+
+/// Is this line in an `impl` or a `trait`?
+fn is_in_impl(text: &str, line: usize) -> bool {
+    let is_outside = |l: &&str| l.starts_with(|c: char| !c.is_whitespace() && c != '/');
+    let head = text[..line].lines().rev().find(is_outside).unwrap_or("");
+    text[line..].starts_with(' ') && (head.starts_with("impl") || head.starts_with("trait "))
+}
+
+/// The brackets that this part of a line leaves open: `)` for `Some (a, `.
+fn closing(part: &str) -> String {
+    let lexed = lex(part);
+    let mut open = Vec::new();
+
+    for token in &lexed.tokens {
+        match &part[token.range.clone()] {
+            "(" => open.push(')'),
+            "[" => open.push(']'),
+            "{" => open.push('}'),
+            ")" | "]" | "}" => _ = open.pop(),
+            _ => {}
+        }
+    }
+
+    open.iter().rev().collect()
+}
+
 /// `use Nozomi.…`
 fn after_use(before: &str) -> Vec<Item> {
     let module = |name: &str| Item { label: name.into(), kind: MODULE, detail: None, doc: None, rank: 1 };
@@ -231,9 +293,22 @@ fn at_cursor(
     let rest = &text[word.end..];
     let rest_of_line = rest.lines().next().unwrap_or("");
 
-    if text[line..].trim_start().starts_with('|') && !rest_of_line.contains("->") {
+    let is_arm = text[line..].trim_start().starts_with('|') && !rest_of_line.contains("->");
+    // `let Some (.Left`, before its value.
+    let pattern = before[line..].rfind("let ").filter(|at| !before[line + at..].contains('='));
+    let is_let = is_member && !has_base && pattern.is_some() && !rest_of_line.contains('=');
+
+    if is_arm || is_let {
         let word = if is_member && !has_base { &variant } else { CURSOR };
-        tries.insert(0, format!("{before}{word}{rest_of_line} -> ...{}", &rest[rest_of_line.len()..]));
+        let closing = closing(&format!("{}{rest_of_line}", &before[line..]));
+        let is_if = before[line..].trim_start().starts_with("if ") || before[line..].contains("else if ");
+
+        let end = match (is_arm, is_if) {
+            (true, _) => " -> ...",
+            (_, true) => " = ... then ...",
+            _ => " = ...",
+        };
+        tries.insert(0, format!("{before}{word}{rest_of_line}{closing}{end}{}", &rest[rest_of_line.len()..]));
     }
 
     let mut items = Vec::new();
