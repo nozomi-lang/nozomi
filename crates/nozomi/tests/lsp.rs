@@ -1386,6 +1386,64 @@ val total : &Vector<u32> -> u32
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The code that hover shows for a word, at the first place of `line` in the program.
+fn hovered(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> String {
+    let at = source.find(line).unwrap() + line.find(word).unwrap();
+    let (line, column) = (source[..at].matches('\n').count(), source[..at].rsplit('\n').next().unwrap().len());
+    let answer = c.call("textDocument/hover", td_pos(uri, line as i64, column as i64));
+    let contents = answer.get("result").and_then(|r| r.get("contents")).and_then(|c| c.get("value"));
+    contents.and_then(Json::str).unwrap_or("").lines().nth(1).unwrap_or("").to_string()
+}
+
+#[test]
+fn hover_knows_the_types_in_patterns_and_of_a_crate() {
+    let dir = workspace("hover-patterns");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "\
+use Rust.std.rc.Rc
+
+struct Point
+  x: u32
+  y: f64
+
+enum Shape
+  | Dot Point
+  | Line { from: Point, to: Point }
+
+let describe (shape: &Shape) ~(name: String) =
+  match shape with
+    | .Dot point -> print \"#{point.x} #{point.y}\"
+    | .Line { from, to: end } -> print \"#{from.x} #{end.x} #{name}\"
+
+let main () =
+  let shared = Rc.new (Point { x: 1, y: 2.0 })
+  let Point { x: near, y: far } = Point { x: 3, y: 4.0 }
+
+  for (i, (n, text)) in [(1u32, Some \"a\")].iter.enumerate
+    if let Some word = text then print \"#{i} #{n} #{word} #{near} #{far} #{shared.y}\"
+
+  describe (&(.Dot (Point { x: 1, y: 2.0 }))) ~name:\"dot\"
+";
+    c.did_open(&uri, 1, source);
+
+    for (line, word, code) in [
+        ("| .Dot point", "point", "let point: Point"),
+        ("| .Line { from, to: end }", "end", "let end: Point"),
+        ("let Point { x: near, y: far }", "near", "let near: u32"),
+        ("let Point { x: near, y: far }", "far", "let far: f64"),
+        ("for (i, (n, text))", "i", "let i: usize"),
+        ("for (i, (n, text))", "n", "let n: u32"),
+        ("if let Some word", "word", "let word: String"),
+        ("~(name: String)", "String", "struct String deriving Eq, Ord"),
+    ] {
+        assert_eq!(hovered(&mut c, &uri, source, line, word), code, "`{word}` in `{line}`");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// The program as an editor shows it: `source` with the hints for these lines in it.
 fn hinted(c: &mut Client, uri: &str, source: &str, lines: std::ops::Range<i64>) -> String {
     let document = Json::Object(vec![("uri".into(), Json::Str(uri.into()))]);

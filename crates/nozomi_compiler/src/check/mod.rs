@@ -459,6 +459,8 @@ pub struct Facts {
 pub struct Typed<'a> {
     /// The type of each expression.
     pub exprs: HashMap<*const Expr, Ty>,
+    /// The type of what each pattern looks at, for the editor.
+    pub pats: HashMap<Span, Ty>,
     /// The type of each function, method and local function; a receiver is
     /// the first parameter.
     pub fns: HashMap<*const FnDef, Ty>,
@@ -686,6 +688,7 @@ pub struct Checker<'a> {
     jumps: Jumps,
     self_ty: Vec<Ty>,
     expr_types: HashMap<*const Expr, Ty>,
+    pats: Vec<(Span, Ty)>,
     chains: lazy::Chains<'a>,
     local_fns: Vec<(*const FnDef, Ty)>,
     /// What is written without a type; only collected for `open_types`.
@@ -970,6 +973,7 @@ impl<'a> Checker<'a> {
             ret: Vec::new(),
             self_ty: Vec::new(),
             expr_types: HashMap::new(),
+            pats: Vec::new(),
             chains: lazy::Chains::default(),
             local_fns: Vec::new(),
             open: None,
@@ -1033,6 +1037,10 @@ impl<'a> Checker<'a> {
 
         for (e, ty) in std::mem::take(&mut self.expr_types) {
             t.exprs.insert(e, self.zonk(&ty));
+        }
+
+        for (span, ty) in std::mem::take(&mut self.pats) {
+            t.pats.insert(span, self.zonk(&ty));
         }
 
         for (f, ty) in std::mem::take(&mut self.local_fns) {

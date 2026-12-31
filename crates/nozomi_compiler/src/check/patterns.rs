@@ -14,6 +14,8 @@ pub(super) fn written_number(e: &Expr) -> Option<Whole> {
 
 impl<'a> Checker<'a> {
     pub(super) fn pat(&mut self, p: &'a Pat, t: &Ty, binds: &mut Vec<(String, Ty)>) {
+        self.pats.push((p.span.clone(), t.clone()));
+
         match &p.kind {
             PatKind::Wild => {}
             PatKind::Bind { name, .. } => binds.push((name.clone(), t.clone())),

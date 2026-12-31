@@ -740,17 +740,6 @@ fn walk_fn<'a>(
 ) -> Option<Resolved<'a>> {
     let fn_ty = analysis.fn_types.get(&f.span);
 
-    let param_tys: &[nozomi_compiler::check::FnParam] = match fn_ty {
-        Some(Ty::Fn(ps, _)) => {
-            if f.receiver.is_some() && !ps.is_empty() {
-                &ps[1..]
-            } else {
-                ps
-            }
-        }
-        _ => &[],
-    };
-
     let self_ty = match fn_ty {
         Some(Ty::Fn(ps, _)) if f.receiver.is_some() && !ps.is_empty() => Some(ps[0].ty.clone()),
         _ => analysis.self_types.get(&f.span).cloned().or_else(|| owner.map(|o| Ty::Con(o.to_string(), vec![]))),
@@ -764,7 +753,7 @@ fn walk_fn<'a>(
             return Some(Resolved::Fn { def: f, owner, at_span: name_span });
         }
 
-        for (i, p) in f.params.iter().enumerate() {
+        for p in f.params.iter().filter(|_| !f.is_c) {
             if let Some(d) = &p.default {
                 if contains(&d.span, global) {
                     return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, d, locals);
@@ -772,10 +761,9 @@ fn walk_fn<'a>(
             }
 
             if contains(&p.pat.span, global) {
-                let pty = param_tys.get(i).map(|fp| fp.ty.clone());
                 let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
 
-                if let Some(res) = resolve_pat_at(analysis, idx, &p.pat, pty, borrow.map(Cow::Borrowed), global) {
+                if let Some(res) = resolve_pat_at(analysis, idx, &p.pat, borrow.map(Cow::Borrowed), global) {
                     return Some(res);
                 }
             }
@@ -798,10 +786,9 @@ fn walk_fn<'a>(
         });
     }
 
-    for (i, p) in f.params.iter().enumerate() {
-        let pty = param_tys.get(i).map(|fp| fp.ty.clone());
+    for p in &f.params {
         let borrow = p.ty.as_ref().or_else(|| analysis.borrows.get(&p.pat.span.start));
-        bind_pat(&analysis.sources, &p.pat, pty, borrow.map(Cow::Borrowed), &mut fn_scope);
+        bind_pat(analysis, &p.pat, borrow.map(Cow::Borrowed), &mut fn_scope);
     }
 
     locals.push(fn_scope);
@@ -841,7 +828,6 @@ fn walk_stmts<'a>(
                     }
                 }
 
-                let vty = expr_type(analysis, value).cloned();
                 let written = match ty {
                     Some(ty) => Some(Cow::Borrowed(ty)),
                     None => borrows_of(analysis, value, pat.span.start),
@@ -849,7 +835,7 @@ fn walk_stmts<'a>(
                 let borrow = written.or_else(|| borrows_of_value(value, locals));
 
                 if contains(&pat.span, global) {
-                    found = resolve_pat_at(analysis, idx, pat, vty, borrow, global);
+                    found = resolve_pat_at(analysis, idx, pat, borrow, global);
                     break;
                 }
 
@@ -858,7 +844,7 @@ fn walk_stmts<'a>(
                     break;
                 }
 
-                bind_pat(&analysis.sources, pat, vty, borrow, locals.last_mut().unwrap());
+                bind_pat(analysis, pat, borrow, locals.last_mut().unwrap());
             }
             Stmt::Fns { fns, .. } => {
                 for f in fns {
@@ -930,16 +916,14 @@ fn walk_stmts<'a>(
                     break;
                 }
 
-                let elem_ty = iter_elem_type(expr_type(analysis, iter));
-
                 if contains(&pat.span, global) {
-                    found = resolve_pat_at(analysis, idx, pat, elem_ty, None, global);
+                    found = resolve_pat_at(analysis, idx, pat, None, global);
                     break;
                 }
 
                 if contains(&body.span, global) {
                     locals.push(Vec::new());
-                    bind_pat(&analysis.sources, pat, elem_ty, None, locals.last_mut().unwrap());
+                    bind_pat(analysis, pat, None, locals.last_mut().unwrap());
                     found = walk_expr(analysis, idx, scope, file_range, file_text, offset, global, body, locals);
                     locals.pop();
                     break;
@@ -1293,21 +1277,14 @@ fn walk_expr<'a>(
             None
         }
         ExprKind::Closure { params, types, body, .. } => {
-            let fn_params: &[nozomi_compiler::check::FnParam] = match expr_type(analysis, e) {
-                Some(Ty::Fn(ps, _)) => ps,
-                _ => &[],
-            };
-
             for (i, p) in params.iter().enumerate() {
                 let is_short = matches!(&p.kind, PatKind::Bind { name, .. } if is_made_up(name));
 
                 if !is_short && contains(&p.span, global) {
-                    let pty = fn_params.get(i).map(|fp| fp.ty.clone());
                     return resolve_pat_at(
                         analysis,
                         idx,
                         p,
-                        pty,
                         types.get(i).and_then(|t| t.as_ref()).map(Cow::Borrowed),
                         global,
                     );
@@ -1317,11 +1294,9 @@ fn walk_expr<'a>(
             locals.push(Vec::new());
 
             for (i, p) in params.iter().enumerate() {
-                let pty = fn_params.get(i).map(|fp| fp.ty.clone());
                 bind_pat(
-                    &analysis.sources,
+                    analysis,
                     p,
-                    pty,
                     types.get(i).and_then(|t| t.as_ref()).map(Cow::Borrowed),
                     locals.last_mut().unwrap(),
                 );
@@ -1332,12 +1307,7 @@ fn walk_expr<'a>(
             res
         }
         ExprKind::Function(arms) => {
-            let scrut_ty = match expr_type(analysis, e) {
-                Some(Ty::Fn(ps, _)) => ps.first().map(|p| p.ty.clone()),
-                _ => None,
-            };
-
-            walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, scrut_ty, locals)
+            walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, locals)
         }
         ExprKind::If { cond, then, else_ } => {
             walk_expr(analysis, idx, scope, file_range, file_text, offset, global, cond, locals)
@@ -1353,15 +1323,13 @@ fn walk_expr<'a>(
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, value, locals);
             }
 
-            let vty = expr_type(analysis, value).cloned();
-
             if contains(&pat.span, global) {
-                return resolve_pat_at(analysis, idx, pat, vty, None, global);
+                return resolve_pat_at(analysis, idx, pat, None, global);
             }
 
             if contains(&then.span, global) {
                 locals.push(Vec::new());
-                bind_pat(&analysis.sources, pat, vty, None, locals.last_mut().unwrap());
+                bind_pat(analysis, pat, None, locals.last_mut().unwrap());
                 let res = walk_expr(analysis, idx, scope, file_range, file_text, offset, global, then, locals);
                 locals.pop();
                 return res;
@@ -1376,8 +1344,7 @@ fn walk_expr<'a>(
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, scrutinee, locals);
             }
 
-            let sty = expr_type(analysis, scrutinee).cloned();
-            walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, sty, locals)
+            walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, locals)
         }
         ExprKind::Block(stmts) => {
             walk_stmts(analysis, idx, scope, file_range, file_text, offset, global, stmts, locals)
@@ -1418,12 +1385,11 @@ fn walk_arms<'a>(
     offset: usize,
     global: usize,
     arms: &'a [Arm],
-    scrut_ty: Option<Ty>,
     locals: &mut Vec<Vec<LocalEntry<'a>>>,
 ) -> Option<Resolved<'a>> {
     for arm in arms {
         if contains(&arm.pat.span, global) {
-            return resolve_pat_at(analysis, idx, &arm.pat, scrut_ty, None, global);
+            return resolve_pat_at(analysis, idx, &arm.pat, None, global);
         }
 
         let in_guard = arm.guard.as_ref().is_some_and(|g| contains(&g.span, global));
@@ -1431,7 +1397,7 @@ fn walk_arms<'a>(
 
         if in_guard || in_body {
             locals.push(Vec::new());
-            bind_pat(&analysis.sources, &arm.pat, scrut_ty, None, locals.last_mut().unwrap());
+            bind_pat(analysis, &arm.pat, None, locals.last_mut().unwrap());
 
             let res = if in_guard {
                 walk_expr(
@@ -1676,91 +1642,38 @@ fn last_word(sources: &Sources, span: &Span, name: &str) -> Span {
     }
 }
 
-fn bind_pat<'a>(
-    sources: &Sources,
-    p: &'a Pat,
-    ty: Option<Ty>,
-    written: Option<Cow<'a, Type>>,
-    scope: &mut Vec<LocalEntry<'a>>,
-) {
+fn bind_pat<'a>(analysis: &Analysis, p: &'a Pat, written: Option<Cow<'a, Type>>, scope: &mut Vec<LocalEntry<'a>>) {
+    let entry = |name: &'a str, mutable: bool, span: &Span, written_ty: Option<Cow<'a, Type>>| LocalEntry {
+        name,
+        mutable,
+        span: last_word(&analysis.sources, span, name),
+        ty: analysis.pats.get(&p.span).cloned(),
+        written_ty,
+        fn_def: None,
+    };
+
     match &p.kind {
-        PatKind::Bind { name, mutable } => {
-            scope.push(LocalEntry {
-                name: name.as_str(),
-                mutable: *mutable,
-                span: last_word(sources, &p.span, name),
-                ty,
-                written_ty: written,
-                fn_def: None,
-            });
+        PatKind::Bind { name, mutable } => scope.push(entry(name, *mutable, &p.span, written)),
+        PatKind::Tuple(parts) => parts.iter().for_each(|sub| bind_pat(analysis, sub, None, scope)),
+        PatKind::Variant { args, record, .. } => {
+            let fields = record.iter().flat_map(|(fields, _)| fields).map(|(_, sub)| sub);
+            args.iter().chain(fields).for_each(|sub| bind_pat(analysis, sub, None, scope));
         }
-        PatKind::Tuple(ps) => {
-            let tys = match ty {
-                Some(Ty::Tuple(ts)) => ts,
-                _ => vec![],
-            };
-
-            for (i, sub) in ps.iter().enumerate() {
-                bind_pat(sources, sub, tys.get(i).cloned(), None, scope);
-            }
-        }
-        PatKind::Variant { name, args, record, .. } => {
-            let inner = match (name.as_str(), &ty) {
-                ("Some" | "Ok", Some(Ty::Con(_, a))) => a.first().cloned(),
-                ("Err", Some(Ty::Con(_, a))) => a.get(1).cloned(),
-                _ => None,
-            };
-
-            for (i, sub) in args.iter().enumerate() {
-                bind_pat(sources, sub, if i == 0 { inner.clone() } else { None }, None, scope);
-            }
-
-            if let Some((fs, _)) = record {
-                for (_, sub) in fs {
-                    bind_pat(sources, sub, None, None, scope);
-                }
-            }
-        }
-        PatKind::Struct { fields, .. } => {
-            for (_, sub) in fields {
-                bind_pat(sources, sub, None, None, scope);
-            }
-        }
+        PatKind::Struct { fields, .. } => fields.iter().for_each(|(_, sub)| bind_pat(analysis, sub, None, scope)),
         PatKind::Slice { before, rest, after } => {
-            let elem = match &ty {
-                Some(Ty::Con(n, a)) if n == "Vector" => a.first().cloned(),
-                _ => None,
-            };
-
-            for sub in before.iter().chain(after.iter()) {
-                bind_pat(sources, sub, elem.clone(), None, scope);
-            }
+            before.iter().chain(after).for_each(|sub| bind_pat(analysis, sub, None, scope));
 
             if let Some(Rest { name: Some(name), span }) = rest {
-                scope.push(LocalEntry {
-                    name: name.as_str(),
-                    mutable: false,
-                    span: last_word(sources, span, name),
-                    ty,
-                    written_ty: as_borrow(written),
-                    fn_def: None,
-                });
+                scope.push(entry(name, false, span, as_borrow(written)));
             }
         }
         PatKind::As(inner, name) => {
-            scope.push(LocalEntry {
-                name: name.as_str(),
-                mutable: false,
-                span: last_word(sources, &p.span, name),
-                ty: ty.clone(),
-                written_ty: written.clone(),
-                fn_def: None,
-            });
-            bind_pat(sources, inner, ty, written, scope);
+            scope.push(entry(name, false, &p.span, written.clone()));
+            bind_pat(analysis, inner, written, scope);
         }
         PatKind::Or(alts) => {
             if let Some(first) = alts.first() {
-                bind_pat(sources, first, ty, written, scope);
+                bind_pat(analysis, first, written, scope);
             }
         }
         PatKind::Wild | PatKind::Unit | PatKind::Lit(_) | PatKind::Range { .. } => {}
@@ -1771,7 +1684,6 @@ fn resolve_pat_at<'a>(
     analysis: &'a Analysis,
     idx: &SymbolIndex<'a>,
     p: &'a Pat,
-    ty: Option<Ty>,
     written: Option<Cow<'a, Type>>,
     global: usize,
 ) -> Option<Resolved<'a>> {
@@ -1779,44 +1691,33 @@ fn resolve_pat_at<'a>(
         return None;
     }
 
+    let ty = analysis.pats.get(&p.span).cloned();
+
+    let of = match &ty {
+        Some(Ty::Con(name, _)) => Some(name.clone()),
+        _ => None,
+    };
+
+    let local = |name: &str, mutable: bool, span: Span, borrow: Option<Cow<'a, Type>>| Resolved::Local {
+        name: name.to_string(),
+        mutable,
+        def_span: span.clone(),
+        ty: ty.clone(),
+        borrow,
+        at_span: span,
+    };
+
     match &p.kind {
         PatKind::Bind { name, .. } if is_cursor(name) => cursor(Place::Pattern(ty), &[]),
-        PatKind::Variant { name, .. } if is_cursor(name) => {
-            let of = match ty {
-                Some(Ty::Con(n, _)) => Some(n),
-                _ => None,
-            };
-
-            cursor(Place::Variant(of), &[])
+        PatKind::Variant { name, .. } if is_cursor(name) => cursor(Place::Variant(of), &[]),
+        PatKind::Bind { name, mutable } => {
+            // `~(order: Order)` has the type in it.
+            let span = last_word(&analysis.sources, &p.span, name);
+            contains(&span, global).then(|| local(name, *mutable, span, written))
         }
-        PatKind::Bind { name, mutable } => Some(Resolved::Local {
-            name: name.clone(),
-            mutable: *mutable,
-            def_span: last_word(&analysis.sources, &p.span, name),
-            ty,
-            borrow: written,
-            at_span: p.span.clone(),
-        }),
-        PatKind::Tuple(ps) => {
-            let tys = match ty {
-                Some(Ty::Tuple(ts)) => ts,
-                _ => vec![],
-            };
-
-            ps.iter()
-                .enumerate()
-                .find_map(|(i, sub)| resolve_pat_at(analysis, idx, sub, tys.get(i).cloned(), None, global))
-        }
+        PatKind::Tuple(parts) => parts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, None, global)),
         PatKind::Variant { name, args, record, .. } => {
-            let inner = match (name.as_str(), &ty) {
-                ("Some" | "Ok", Some(Ty::Con(_, a))) => a.first().cloned(),
-                ("Err", Some(Ty::Con(_, a))) => a.get(1).cloned(),
-                _ => None,
-            };
-
-            let in_args = args.iter().enumerate().find_map(|(i, sub)| {
-                resolve_pat_at(analysis, idx, sub, if i == 0 { inner.clone() } else { None }, None, global)
-            });
+            let in_args = args.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, None, global));
             let in_record = || {
                 let fields = record.as_ref().map_or(&[][..], |r| &r.0);
                 resolve_in_fields(analysis, idx, idx.find_struct(name), fields, global)
@@ -1841,12 +1742,7 @@ fn resolve_pat_at<'a>(
             Some(Resolved::Variant { enum_def, variant, at_span })
         }
         PatKind::Struct { name, fields, .. } => {
-            let def = match &ty {
-                _ if !name.is_empty() => idx.find_struct(name),
-                Some(Ty::Con(of, _)) => idx.find_struct(of),
-                _ => None,
-            };
-
+            let def = if name.is_empty() { idx.find_struct(&of?) } else { idx.find_struct(name) };
             resolve_in_fields(analysis, idx, def, fields, global)
         }
         PatKind::Slice { before, rest, after } => {
@@ -1854,35 +1750,19 @@ fn resolve_pat_at<'a>(
                 let span = last_word(&analysis.sources, span, name);
 
                 if contains(&span, global) {
-                    return Some(Resolved::Local {
-                        name: name.clone(),
-                        mutable: false,
-                        def_span: span.clone(),
-                        ty,
-                        borrow: as_borrow(written),
-                        at_span: span,
-                    });
+                    return Some(local(name, false, span, as_borrow(written)));
                 }
             }
 
-            let elem = match &ty {
-                Some(Ty::Con(n, a)) if n == "Vector" => a.first().cloned(),
-                _ => None,
-            };
-
-            before
-                .iter()
-                .chain(after.iter())
-                .find_map(|sub| resolve_pat_at(analysis, idx, sub, elem.clone(), None, global))
+            before.iter().chain(after).find_map(|sub| resolve_pat_at(analysis, idx, sub, None, global))
         }
         PatKind::Or(alts) => {
-            let mut found =
-                alts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, ty.clone(), written.clone(), global))?;
+            let mut found = alts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, written.clone(), global))?;
 
             // `| .Left x | .Right x`: both are the same variable.
             if let Resolved::Local { name, def_span, .. } = &mut found {
                 let mut first = Vec::new();
-                bind_pat(&analysis.sources, p, None, None, &mut first);
+                bind_pat(analysis, p, None, &mut first);
 
                 if let Some(entry) = first.iter().find(|e| e.name == name) {
                     *def_span = entry.span.clone();
@@ -1895,17 +1775,10 @@ fn resolve_pat_at<'a>(
             let span = last_word(&analysis.sources, &p.span, name);
 
             if contains(&span, global) {
-                return Some(Resolved::Local {
-                    name: name.clone(),
-                    mutable: false,
-                    def_span: span.clone(),
-                    ty,
-                    borrow: written,
-                    at_span: span,
-                });
+                return Some(local(name, false, span, written));
             }
 
-            resolve_pat_at(analysis, idx, inner, ty, written, global)
+            resolve_pat_at(analysis, idx, inner, written, global)
         }
         _ => None,
     }
@@ -1921,7 +1794,7 @@ fn resolve_in_fields<'a>(
 ) -> Option<Resolved<'a>> {
     for (name, sub) in fields {
         if contains(&sub.span, global) {
-            let local = resolve_pat_at(analysis, idx, sub, None, None, global);
+            let local = resolve_pat_at(analysis, idx, sub, None, global);
             let is_short = is_shorthand(&analysis.sources, name, &sub.span);
             return if is_short { both(field_of(def, name, &sub.span), local) } else { local };
         }
@@ -1939,14 +1812,6 @@ fn resolve_in_fields<'a>(
     }
 
     None
-}
-
-fn iter_elem_type(iter_ty: Option<&Ty>) -> Option<Ty> {
-    match iter_ty? {
-        Ty::Con(n, args) if matches!(n.as_str(), "Vector" | "Range") => args.first().cloned(),
-        Ty::Con(n, args) if n == "Map" && args.len() == 2 => Some(Ty::Tuple(vec![args[0].clone(), args[1].clone()])),
-        _ => None,
-    }
 }
 
 pub fn expr_type<'a>(analysis: &'a Analysis, e: &Expr) -> Option<&'a Ty> {

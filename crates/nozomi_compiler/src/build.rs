@@ -395,6 +395,8 @@ pub struct Analysis {
     pub errors: Vec<CheckError>,
     pub warnings: Vec<CheckError>,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
+    /// See `Typed::pats`.
+    pub pats: HashMap<Span, Ty>,
     pub fn_types: HashMap<Span, Ty>,
     pub self_types: HashMap<Span, Ty>,
     pub params: Vec<(String, Vec<String>)>,
@@ -499,6 +501,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
     } = link_with_open(&main_path, &main_source, &edited);
 
     let mut expr_types = HashMap::new();
+    let mut pats = HashMap::new();
     let mut fn_types = HashMap::new();
     let mut self_types = HashMap::new();
     let mut params = Vec::new();
@@ -519,12 +522,13 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
-            (et, ft, st, typed.params, typed.led, typed.versions, facts.variants, facts.made_errors)
+            (et, typed.pats, ft, st, typed.params, typed.led, typed.versions, facts.variants, facts.made_errors)
         }));
 
         match checked {
-            Ok((et, ft, st, ps, steps, chosen, vs, made)) => {
+            Ok((et, pt, ft, st, ps, steps, chosen, vs, made)) => {
                 expr_types = et;
+                pats = pt;
                 fn_types = ft;
                 self_types = st;
                 params = ps;
@@ -543,6 +547,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         let (mut type_errors, facts, typed, mut found) = check_file_typed(&file);
         crate::fix::write_fixes(&mut type_errors, &sources);
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
+        pats = typed.pats.clone();
         params = typed.params.clone();
         led = typed.led.clone();
         versions = typed.versions.clone();
@@ -598,6 +603,7 @@ pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Ana
         errors,
         warnings,
         expr_types,
+        pats,
         fn_types,
         self_types,
         params,
