@@ -2654,7 +2654,7 @@ fn few_bytes(bytes: &[u8]) -> u64 {
         _ => bytes[0] as u64 | (bytes[n / 2] as u64) << (n / 2 * 8) | (bytes[n - 1] as u64) << ((n - 1) * 8),
     }
 }
-/// Are the bytes the same? Up to 16 are compared without a call of `memcmp`.
+/// Are the bytes the same? Up to 32 are compared without a call of `memcmp`.
 #[inline(always)]
 fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     let n = a.len();
@@ -2666,9 +2666,14 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
             let differs = |at| eight_bytes(List(a), at) ^ eight_bytes(List(b), at);
             differs(0) | differs(n - 8) == 0
         }
+        17..=32 => {
+            let ends = |x: &[u8]| (x.first_chunk().map(sixteen_bytes), x.last_chunk().map(sixteen_bytes));
+            ends(a) == ends(b)
+        }
         _ => a == b,
     }
 }
+fn sixteen_bytes(bytes: &[u8; 16]) -> u128 { u128::from_le_bytes(*bytes) }
 struct Folded(u64);
 impl Folded {
     #[inline(always)]
@@ -2686,16 +2691,21 @@ impl std::hash::Hasher for Folded {
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
         let n = bytes.len();
-        let eight = |i: usize| u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap());
         let mixed = self.0.rotate_left(32) ^ 0x9E37_79B9_7F4A_7C15 ^ n as u64;
+        let mut sixteen = |bytes: &[u8; 16]| {
+            let both = sixteen_bytes(bytes);
+            self.words(both as u64, (both >> 64) as u64 ^ mixed);
+        };
 
-        if n < 8 {
-            return self.words(few_bytes(bytes), mixed);
+        if let Some(last) = bytes.last_chunk() {
+            for block in bytes[..n - 1].chunks_exact(16) { sixteen(block.try_into().unwrap()) }
+            return sixteen(last);
         }
 
-        let last = n.saturating_sub(16);
-        for i in (0..last).step_by(16) { self.words(eight(i), eight(i + 8) ^ mixed) }
-        self.words(eight(last), eight(n - 8) ^ mixed);
+        match (bytes.first_chunk(), bytes.last_chunk()) {
+            (Some(first), Some(last)) => self.words(u64::from_le_bytes(*first), u64::from_le_bytes(*last) ^ mixed),
+            _ => self.words(few_bytes(bytes), mixed),
+        }
     }
     fn write_u8(&mut self, x: u8) { self.word(x as u64) }
     fn write_u32(&mut self, x: u32) { self.word(x as u64) }
