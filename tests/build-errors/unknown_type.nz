@@ -1,0 +1,15 @@
+//! Nothing says which type has to have the method.
+trait Area
+  val area : &self -> u8
+
+struct Tile
+  side: u8
+
+impl Area for Tile
+  let area &self = self.side
+
+let show<T: Area> (x: &T) = print x.area
+
+let main () =
+  show (Tile { side: 1 })
+  if let Some x = None then show x

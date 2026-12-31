@@ -442,8 +442,27 @@ impl<'a> Lowerer<'a> {
                     _ => self.no_std(name, span),
                 }
             }
+            Ty::Unit => self.open_method(name, span),
             _ => self.no_std(name, span),
         }
+    }
+
+    /// Of `show x`, where `show` calls a method and nothing says the type of `x`.
+    fn open_method(&mut self, name: &str, span: &Span) -> Expr {
+        let has_it = |tr: &String| {
+            let mut all = self.t.methods.values().flatten();
+            all.any(|(f, of)| f.name == name && of.as_ref() == Some(tr))
+        };
+        let at = self.t.open_calls.iter().find(|(_, tr)| has_it(tr)).map(|call| call.0.clone());
+
+        if self.is_used {
+            let e =
+                self.error("annotation-needed", &at.unwrap_or(span.clone()), "the type of the value here isn't known");
+            e.label = Some(format!("this calls its `{name}`"));
+            e.help = Some("write the type where the value comes from, as in `let x: u32? = None`".into());
+        }
+
+        unit(span)
     }
 
     pub(super) fn no_std(&mut self, name: &str, span: &Span) -> Expr {

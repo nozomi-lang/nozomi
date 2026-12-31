@@ -212,6 +212,11 @@ impl<'a> Checker<'a> {
                         }
                     }
                 }
+                Deferred::Impl { ty, tr, span, param: Some(_) } => {
+                    if matches!(self.resolve(&ty), Ty::Var(_)) {
+                        self.open_calls.push((span, tr));
+                    }
+                }
                 Deferred::Impl { .. }
                 | Deferred::Item { .. }
                 | Deferred::Items { .. }

@@ -525,6 +525,8 @@ pub struct Typed<'a> {
     pub self_types: HashMap<*const FnDef, Ty>,
     /// Does the script `await` outside its functions?
     pub awaits_at_top: bool,
+    /// The calls that ask a trait of a type which nothing says.
+    pub open_calls: Vec<(Span, String)>,
 }
 
 /// `type Item = u32` in an `impl`, by the type's name and its own.
@@ -584,6 +586,8 @@ pub struct Checker<'a> {
     /// What the call around the next closure passes it.
     closure_params: Vec<Ty>,
     conversions: Vec<Conversion>,
+    /// See `Typed::open_calls`.
+    open_calls: Vec<(Span, String)>,
     vars: Vec<VarInfo>,
     scopes: Vec<HashMap<String, Binding>>,
     structs: HashMap<String, StructInfo<'a>>,
@@ -973,6 +977,7 @@ impl<'a> Checker<'a> {
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),
+            open_calls: Vec::new(),
             vars: Vec::new(),
             scopes: vec![HashMap::new()],
             structs: HashMap::new(),
@@ -1049,6 +1054,7 @@ impl<'a> Checker<'a> {
         t.versions = std::mem::take(&mut self.versions);
         t.led = std::mem::take(&mut self.led);
         t.led_anyway = std::mem::take(&mut self.led_anyway);
+        t.open_calls = std::mem::take(&mut self.open_calls);
 
         for (span, of) in std::mem::take(&mut self.asked) {
             if !self.has_open(&of) {
