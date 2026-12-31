@@ -2829,23 +2829,25 @@ impl Importer {
             let written = t;
 
             // `impl Trait` that isn't one of the known shapes is one more
-            // type parameter.
-            let t = match t.get("impl_trait") {
-                Some(bounds) => {
-                    let bounds: Vec<&Json> = bounds.items().iter().collect();
+            // type parameter, and so is the one in a `&mut impl Trait`.
+            let lent = t.get("borrowed_ref").map(|r| (r, r.get("is_mutable").is_some_and(Json::is_true)));
+            let bounds = lent.map_or(Some(t), |r| r.0.get("type")).and_then(|t| t.get("impl_trait"));
+            let bounds: Option<Vec<&Json>> = bounds.map(|b| b.items().iter().collect());
 
-                    match self.from_bounds(&bounds, &scope)? {
-                        Some(t) => t,
-                        None => {
-                            let own = format!("Any{i}");
-                            generics.push(own.clone());
-                            open.push((own.clone(), bounds));
-                            RustTy::Param(own)
-                        }
+            let t = match bounds {
+                Some(bounds) if self.from_bounds(&bounds, &scope)?.is_none() => {
+                    let own = format!("Any{i}");
+                    generics.push(own.clone());
+                    open.push((own.clone(), bounds));
+                    let own = RustTy::Param(own);
+
+                    match lent {
+                        Some((_, mutable)) => RustTy::Ref(mutable, own.boxed()),
+                        None => own,
                     }
                 }
                 // Any value will do for a `&dyn Trait` too.
-                None => match (self.ty(t, &scope), dyn_param(t)) {
+                _ => match (self.ty(t, &scope), dyn_param(t)) {
                     (t, Some((around, text)))
                         if !self.is_called_by_rust
                             && t.as_ref()

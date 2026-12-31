@@ -43,6 +43,7 @@ pub mod iterators;
 pub mod kept_lists;
 pub mod layers;
 pub mod lent;
+pub mod lent_impls;
 pub mod lent_input;
 pub mod lent_maps;
 pub mod letters;

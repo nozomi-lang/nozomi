@@ -1,0 +1,26 @@
+use Rust.shapes.lent_impls.{doubled, grown, joined, told, Area, Square}
+
+struct Field deriving Debug
+  wide: u32
+  long: u32
+
+impl Area for Field
+  let area &self = self.wide * self.long
+  let grow &mut self =
+    self.long += 1
+
+let main () : Result<(), Error> =
+  let mut square = Square { side: 3 }
+  let mut field = Field { wide: 2, long: 5 }
+  print "#{doubled &square} #{grown &mut square 2} #{square.side}"
+  print "#{doubled &field} #{grown &mut field 3} #{field.long}"
+
+  let mut out = "told: "
+  try told &mut out &square
+  try told &mut out &field
+  try told &mut out "ü"
+  try told &mut out &[1u8, 2]
+  print out
+
+  print (joined &["a", "b"] "-")
+  Ok ()
