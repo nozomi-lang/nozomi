@@ -1,0 +1,28 @@
+use Rust.rayon.prelude.{IntoParallelRefIterator, ParallelIterator}
+
+struct Town deriving Clone
+  name: String
+  size: u32
+
+let large () : Vector<&Town> =
+  let towns = [Town { name: "Bern", size: 3 }]
+  towns.par_iter.filter (fun t -> t.size > 2) |> .collect
+
+let larger (towns: &Vector<Town>) (other: Town) : Vector<&Town> =
+  towns.par_iter.map (fun t -> if t.size > other.size then t else &other) |> .collect
+
+let main () =
+  let mut names = ["Ulm", "Bern"]
+  let all: Vector<&String> = names.par_iter.collect
+  names.push "Rome"
+  print all.len
+
+  let mut towns = [Town { name: "Bern", size: 3 }]
+  let mut other = Town { name: "Ulm", size: 5 }
+  let some: Vector<&Town> = towns.par_iter.filter (fun t -> t.size > 2) |> .collect
+  let both: Vector<&Town> = towns.par_iter.map (fun t -> if t.size > 2 then t else &other) |> .collect
+  other.size += 1
+  print both.len
+  towns.clear
+  print some.len
+  print "#{large.len} #{(larger &towns other).len}"

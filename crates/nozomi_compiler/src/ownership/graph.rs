@@ -182,9 +182,9 @@ impl Place {
 pub enum From {
     /// The same borrows: a copy, or a part of it.
     Same(usize),
-    /// The same without the copies that Rust got: `names` itself for a `&String` out of the
-    /// `Vec<&str>` that was made of it.
-    Original(usize),
+    /// The items of a chain in Rust: the same without what only its closures use. `texts` are
+    /// those of the program, and not of the `Vec<&str>` that Rust got.
+    Items { of: usize, texts: bool },
     /// The borrows inside what it points to: `pop` of a `&mut Vector<&T>`.
     Inside(usize),
     /// The borrows that this function gives when it is called.
@@ -605,6 +605,12 @@ fn gets_no_borrow(p: &Program, f: &Function) -> Option<(String, Span)> {
     let name = f.written.as_ref().filter(|_| matches!(f.ret, Ty::Ref(_)))?;
     let name = name.rsplit('.').next().unwrap_or(name);
     (!f.params.iter().any(|(_, t)| p.holds(t))).then(|| (name.into(), f.span.clone()))
+}
+
+/// Does Rust go through a `&Vector<&Town>` as `&Town`s, which don't need the list itself?
+fn gives_items_inside(t: &RustTy, given: &Ty) -> bool {
+    let is_twice = |t: &RustTy| matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Ref(..)));
+    matches!((t, given), (RustTy::Iter(item), Ty::Ref(_)) if !is_twice(item))
 }
 
 /// Are the other arguments worked out before `&mut xs`?
@@ -1600,6 +1606,7 @@ impl Builder<'_> {
                 let has_inside: Vec<bool> = xs.iter().map(|x| self.holds(x.ty.strip())).collect();
                 let lent = |i: usize, inside: bool| {
                     let v = (*values.get(i)?)?;
+                    let inside = inside || gives_items_inside(&f.params[i], &xs[i].ty) && has_inside[i];
 
                     match copies.get(&i) {
                         Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
@@ -1619,10 +1626,13 @@ impl Builder<'_> {
                     }
                 }
 
-                let keeps_texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
+                let stays_in_rust =
+                    |t: &RustTy| matches!(t, RustTy::Named(..) | RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..));
+                let has_items = !is_rust(e.ty.strip()) && !f.ret.any(&stays_in_rust);
+                let texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
                 let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside));
                 let from = from.map(|from| match from {
-                    From::Same(v) if keeps_texts => From::Original(v),
+                    From::Same(of) if has_items => From::Items { of, texts },
                     from => from,
                 });
                 let from = from.collect();

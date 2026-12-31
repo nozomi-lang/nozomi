@@ -1,0 +1,31 @@
+use Rust.rayon.prelude.{IntoParallelRefIterator, ParallelIterator}
+
+struct Town deriving Debug, Clone
+  name: String
+  size: u32
+
+let longest (names: &Vector<String>) (least: usize) : &String? =
+  names.par_iter.filter (fun n -> n.len > least) |> .max
+
+let largest (towns: &Vector<Town>) (least: usize) : &Town? =
+  towns.par_iter.filter (fun t -> t.name.len > least) |> .max_by_key (fun t -> t.size)
+
+let main () =
+  let names = ["Ulm", "Bern", "Rome"]
+  let towns = [Town { name: "Bern", size: 3 }, Town { name: "Ulm", size: 9 }]
+  print "#{longest names 3:?} #{largest towns 3:?}"
+
+  // What only the functions use can change again.
+  let mut least = 2
+  let large: Vector<&Town> = towns.par_iter.filter (fun t -> t.size > least) |> .collect
+  let short: Vector<&String> = names.par_iter.filter (fun n -> n.len <= 3) |> .collect
+  least += 6
+  let larger: Vector<&Town> = towns.par_iter.filter (fun t -> t.size > least) |> .collect
+  print "#{large.len} #{short.len} #{larger:?}"
+
+  // So can a list whose items aren't needed any more.
+  let mut more = names
+  let all: Vector<&String> = more.par_iter.collect
+  print all.len
+  more.push "Oslo"
+  print more.len

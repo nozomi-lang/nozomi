@@ -3153,7 +3153,8 @@ impl Importer {
         let mut with_items = around.clone();
         with_items.iter_mut().for_each(|(own, bounds)| bounds.extend(bounds_of_items(own, data)));
         let to = sig.has("output");
-        let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items)).unwrap_or_default();
+        let of_self = asked_where(data, "Self");
+        let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
 
         if is_async {
             // The future holds all that the function gets.
@@ -3808,6 +3809,7 @@ impl Importer {
         let args = self.args(trait_, &scope)?;
         // The `Self::Iter` of an `IntoParallelRefIterator<'data>` borrows for `'data`.
         scope.lifetimes = lifetimes_in(trait_);
+        scope.lifetimes.push(OF_SELF.into());
         let own = ids(imp.get("items"));
         let own: Vec<&Json> = own.iter().filter_map(|id| p.docs.item(*id)).collect();
 
@@ -3825,6 +3827,7 @@ impl Importer {
         let mut trait_scope = scope.clone();
         trait_scope.types.extend(type_params(about).into_iter().map(|p| p.0).zip(args.iter().cloned()));
         trait_scope.lifetimes = lifetime_params(about);
+        trait_scope.lifetimes.push(OF_SELF.into());
         let all: Vec<(&Json, &Scope)> =
             own.iter().map(|i| (*i, &scope)).chain(provided.map(|i| (i, &trait_scope))).collect();
         for (item, scope) in all {
@@ -5495,6 +5498,9 @@ fn bounds_of_items<'a>(own: &str, data: &'a Json) -> Vec<&'a Json> {
     about.flat_map(|w| w.get("bounds").map(|b| b.items()).unwrap_or_default()).collect()
 }
 
+/// What a `Self` borrows that can be any type, as in `impl<T: Iterator> Itertools for T`.
+const OF_SELF: &str = "'Self";
+
 /// The lifetimes and type parameters in a type, `None` for a lifetime that is
 /// left out. `true`: behind another borrow.
 fn borrows(t: &Json, of_self: &[String]) -> Vec<(Option<String>, bool)> {
@@ -5548,7 +5554,13 @@ fn is_brief(inputs: &[Json], gives: Option<&Json>) -> bool {
 
 /// The arguments that a result borrows from, as the signature says it. A
 /// lifetime that is left out is the one of `self`, or the only one there is.
-fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(usize, bool)> {
+fn lends(
+    inputs: &[Json],
+    to: &Json,
+    of_self: &[String],
+    generics: &[(String, Vec<&Json>)],
+    asked_of_self: &[&Json],
+) -> Vec<(usize, bool)> {
     let args = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?)));
     let all: Vec<(usize, Option<String>, bool)> = args
         .flat_map(|(i, t)| given(t, of_self, generics).into_iter().map(move |(n, inside)| (i, n, inside)))
@@ -5558,11 +5570,15 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Ve
     let mut out = Vec::new();
 
     // `T: Deserialize<'de>` can be made of borrows for `'de`.
-    let of_bounds = |name: &String| lifetimes_of_bounds(name, generics);
+    // `C: FromIterator<Self::Item>` is made of what `self` has.
+    let of_bounds = |name: &String| lifetimes_of_bounds(name, of_self, generics);
     let named = borrows(to, of_self);
     let of_bounds: Vec<_> = named.iter().filter_map(|b| b.0.as_ref()).flat_map(of_bounds).collect();
+    // `collect_tuple<T>(self) -> Option<T> where Self: Iterator<Item = T::Item>`
+    let is_in_self = asked_of_self.iter().flat_map(|b| borrows(b, &[])).any(|b| b.0.is_some() && named.contains(&b));
+    let of_items = of_self.iter().filter(|_| is_in_self).map(|n| (Some(n.clone()), false));
 
-    for (name, _) in named.into_iter().chain(of_bounds) {
+    for (name, _) in named.iter().cloned().chain(of_bounds).chain(of_items) {
         let is_from = |g: &&(usize, Option<String>, bool)| match &name {
             Some(n) => g.1.as_ref() == Some(n),
             None if has_self => g.0 == 0 && !g.2,
@@ -5584,15 +5600,22 @@ fn lends(inputs: &[Json], to: &Json, of_self: &[String], generics: &[(String, Ve
 /// for `'old`.
 fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
     let mut all = borrows(t, of_self);
-    all.extend(t.get("generic").and_then(Json::str).into_iter().flat_map(|own| lifetimes_of_bounds(own, generics)));
+    all.extend(
+        t.get("generic").and_then(Json::str).into_iter().flat_map(|own| lifetimes_of_bounds(own, &[], generics)),
+    );
     all
 }
 
 /// The `'a` of a `T: Trait<'a>`.
-fn lifetimes_of_bounds(own: &str, generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
+fn lifetimes_of_bounds(
+    own: &str,
+    of_self: &[String],
+    generics: &[(String, Vec<&Json>)],
+) -> Vec<(Option<String>, bool)> {
     let bounds = generics.iter().filter(|g| g.0 == own).flat_map(|g| &g.1);
     let args = bounds.filter_map(|bound| trait_of(bound)?.has("args"));
-    args.flat_map(|args| borrows(args, &[])).filter(|b| b.0.as_ref().is_some_and(|n| n.starts_with('\''))).collect()
+    let is_borrow = |n: &String| n.starts_with('\'') || of_self.contains(n);
+    args.flat_map(|args| borrows(args, of_self)).filter(|b| b.0.as_ref().is_some_and(is_borrow)).collect()
 }
 /// The `'a` of a `Trait<'a>`.
 fn lifetimes_in(t: &Json) -> Vec<String> {

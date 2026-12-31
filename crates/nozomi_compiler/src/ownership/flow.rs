@@ -1041,7 +1041,7 @@ impl<'a> Flow<'a> {
         }
 
         let each = from.iter().flat_map(|f| match f {
-            From::Same(l) | From::Original(l) => self.dropped(state, *l),
+            From::Same(l) | From::Items { of: l, .. } => self.dropped(state, *l),
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 self.dropped(state, *value)
             }
@@ -1123,7 +1123,15 @@ impl<'a> Flow<'a> {
     fn all_from(&self, state: &State, from: &[From]) -> Borrows {
         let each = from.iter().flat_map(|f| match f {
             From::Same(l) => state.held(*l).clone(),
-            From::Original(l) => self.originals(state, state.held(*l), 0),
+            From::Items { of, texts } => {
+                let held = state.held(*of).iter().copied().filter(|&b| !self.nodes[b].is_capture);
+                let items: Borrows = held.chain(self.results(state, *of)).collect();
+                if *texts {
+                    self.originals(state, &items, 0)
+                } else {
+                    items
+                }
+            }
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 state.held(*value).clone()
             }
@@ -1679,7 +1687,7 @@ impl<'a> Flow<'a> {
     }
     fn givers_of(&self, state: &State, from: &[From]) -> BTreeSet<usize> {
         let each = from.iter().flat_map(|f| match f {
-            From::Same(l) | From::Original(l) => BTreeSet::from([*l]),
+            From::Same(l) | From::Items { of: l, .. } => BTreeSet::from([*l]),
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 BTreeSet::from([*value])
             }
@@ -3182,7 +3190,11 @@ fn starts_over(act: &Act) -> Option<usize> {
 
 fn uses(act: &Act) -> Vec<usize> {
     let of = |f: &From| match f {
-        From::Same(l) | From::Original(l) | From::Inside(l) | From::Result(l) | From::Argument { value: l, .. } => *l,
+        From::Same(l)
+        | From::Items { of: l, .. }
+        | From::Inside(l)
+        | From::Result(l)
+        | From::Argument { value: l, .. } => *l,
     };
 
     match act {
