@@ -1,0 +1,8 @@
+["bo", "cleo"] 2 ["bo", "cleo"] [[2, 3]]
+ann cleo 7
+0 ann
+1 bo
+2 cleo
+Some ["ann", "bo", "cleo"]
+[2, 3] 3 4 [3]
+[Spot { n: 2 }]

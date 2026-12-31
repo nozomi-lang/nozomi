@@ -604,6 +604,7 @@ impl<'a> Lowerer<'a> {
                         vector(self.taken(&RustTy::Ref(false, t.clone()), span))
                     }
                     RustTy::Box(t) | RustTy::Cow(t) => self.taken(&RustTy::Ref(m, t.clone()), span),
+                    t if !m && t.is_scalar() => self.plain(t, span),
                     t @ (RustTy::Named(..) | RustTy::Core(_)) => {
                         let t = self.plain(t, span);
 

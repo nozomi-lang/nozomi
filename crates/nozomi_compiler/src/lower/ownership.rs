@@ -804,6 +804,20 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        // Rust lends each item. One that is `Copy` is the value itself here, as a number is.
+        if let (Ty::Vector(lent), Ty::Vector(item)) = (&e.ty, want) {
+            if matches!(&**lent, Ty::Ref(t) if t == item) && self.is_copy(item) {
+                let (lent, span) = ((**lent).clone(), e.span.clone());
+                let name = self.fresh("item");
+                let (items, _) = self.items(e, &lent);
+                let params = vec![(name.clone(), lent.clone())];
+                let body = deref(ex(Kind::Local(name), lent.clone(), &span));
+                let ty = Ty::Fn(vec![lent], item.clone());
+                let copy = ex(Kind::Closure { params, body: bx(body), moves: false }, ty, &span);
+                return super::library::step("steps.map", vec![items, copy], (**item).clone(), &span);
+            }
+        }
+
         // A deliberate `Range` where a Vector is wanted.
         if let (Ty::Range(_), Ty::Vector(_)) = (&e.ty, want) {
             let span = e.span.clone();

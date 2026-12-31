@@ -1,0 +1,27 @@
+/// What a crate gives is a list that lends the items of another one.
+use Rust.shapes.lent_items.{ends, if_any, numbered, those}
+
+struct Spot deriving Clone, Copy
+  n: u32
+
+let texts (names: &Vector<String>) : Vector<&String> = those names 1
+
+let main () =
+  // A text and a list are lent as Nozomi's own.
+  let names = ["ann", "bo", "cleo"]
+  let two: Vector<&String> = those names 1
+  print "#{two:?} #{two[0].len} #{texts names:?} #{those [[1u32], [2, 3]] 1:?}"
+  let (first, last) = ends names
+  print "#{first} #{last} #{first.len + last.len}"
+  for (i, name) in numbered names
+    print "#{i} #{name}"
+  print "#{if_any names:?}"
+
+  // A number is one without a `&`, and so is any other `Copy` value.
+  let ns = [1u32, 2, 3]
+  let few: Vector<&u32> = those ns 1
+  let (low, high) = ends ns
+  print "#{few:?} #{few[0] + 1} #{low + high} #{those ns 2:?}"
+  let spots = [Spot { n: 1 }, Spot { n: 2 }]
+  let one: Vector<&Spot> = those spots 1
+  print "#{one:?}"

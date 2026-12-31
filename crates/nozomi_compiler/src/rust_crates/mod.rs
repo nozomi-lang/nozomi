@@ -1227,6 +1227,10 @@ impl RustTy {
     pub fn is_own(&self) -> bool {
         matches!(self, RustTy::Core(t) if !matches!(t, Ty::Fn(..) | Ty::Future(_) | Ty::Ref(_) | Ty::RefMut(_)))
     }
+    /// Is it a number, a `bool` or a `char`? For Nozomi, a `&u32` is a `u32`.
+    pub fn is_scalar(&self) -> bool {
+        matches!(self, RustTy::Prim(_) | RustTy::Core(Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Char))
+    }
     /// Is a value of this type the same in Rust and in Nozomi?
     pub fn is_same(&self) -> bool {
         use RustTy::*;

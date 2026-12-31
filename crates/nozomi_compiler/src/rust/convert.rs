@@ -58,6 +58,7 @@ pub(crate) fn taken(t: &RustTy) -> Ty {
             }
             (RustTy::Ref(..), RustTy::Map(k, v)) => Ty::Map(Box::new(owned(k)), one(&RustTy::Ref(false, v.clone()))),
             (RustTy::Ref(m, _), RustTy::Box(t) | RustTy::Cow(t)) => taken(&RustTy::Ref(m, t.clone())),
+            (RustTy::Ref(false, _), t) if t.is_scalar() => owned(t),
             (RustTy::Ref(false, _), RustTy::Named(..) | RustTy::Core(_)) => owned(t).by_ref(),
             (RustTy::Ref(true, _), RustTy::Named(..) | RustTy::Core(_) | RustTy::Prim(_)) => {
                 Ty::RefMut(Box::new(owned(t)))
@@ -1085,7 +1086,8 @@ impl Printer<'_> {
         match t {
             RustTy::Prim(p) if p == "never" => format!("{{ let x: () = match {x} {{}}; x }}"),
             RustTy::Ref(m, t) => match (RustTy::behind(*m, t), &**t) {
-                (RustTy::Ref(false, _), RustTy::Prim(_)) => format!("(*{x})"),
+                (RustTy::Ref(false, _), t) if t.is_scalar() => format!("(*{x})"),
+                (RustTy::Ref(false, _), RustTy::Core(t)) if lends_wide(t) => format!("nz::lend({x})"),
                 (RustTy::Ref(..), RustTy::Text(text)) => match text {
                     Text::Str | Text::String | Text::Cow => {
                         format!("nz::text_from(::std::string::String::from(&{x}[..]))")

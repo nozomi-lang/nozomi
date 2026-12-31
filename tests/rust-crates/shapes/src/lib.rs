@@ -50,6 +50,7 @@ pub mod layers;
 pub mod lent;
 pub mod lent_impls;
 pub mod lent_input;
+pub mod lent_items;
 pub mod lent_maps;
 pub mod letters;
 pub mod locks;
