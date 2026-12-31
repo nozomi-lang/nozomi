@@ -69,6 +69,31 @@ fn random_decimals_are_as_rust_writes_them() {
     }
 }
 
+/// Is it found with one product? Then it has to be what three find.
+fn is_quick(whole: u64, power: i32) -> bool {
+    let found = quick(whole, power);
+    assert!(found.is_none_or(|found| found == exact(whole, power, false)), "{whole} * 2^{power}");
+    found.is_some()
+}
+
+#[test]
+fn one_product_finds_the_digits_of_most_decimals() {
+    let mut seed = 135;
+    let mut found = 0;
+
+    for n in 0..1_000_000 {
+        // Of all sizes, and then only of usual ones.
+        let power = if n % 2 == 0 { n % 2046 - 1074 } else { n % 100 - 100 };
+        found += usize::from(is_quick(1 << 52 | random(&mut seed) >> 12, power));
+    }
+
+    // The others have few bits after the point, and are often just in the middle.
+    assert!(found > 990_000, "{found}");
+
+    // 1125899906842624.25 is, and what is read as 18014398509481988 ends at …990.
+    assert!(!is_quick(1 << 52 | 1, -2) && !is_quick(1 << 52 | 1, 2));
+}
+
 /// Is it known? Then it has to be right.
 fn is_fixed(x: f64, places: usize) -> bool {
     let Some(number) = Fixed::new(x, places) else { return false };

@@ -84,18 +84,17 @@ impl Decimal {
     /// smaller number is only half as far away as the next larger one.
     #[inline]
     pub fn new(whole: u64, power: i32, is_near: bool) -> Decimal {
-        let (digits, power) = shortest(whole, power, is_near);
-        let size = digits_of(digits);
-        let digits = digits * TENS[DIGITS - size];
-        let (first, rest) = (digits / TENS[16], digits % TENS[16]);
-        let (left, right) = (eight_digits(rest / TENS[8]), eight_digits(rest % TENS[8]));
+        let quick = if is_near { None } else { quick(whole, power) };
+        let (digits, before) = quick.unwrap_or_else(|| exact(whole, power, is_near));
+        let (start, right) = (digits / TENS[8], eight_digits(digits % TENS[8]));
+        let (first, left) = (start / TENS[8], eight_digits(start % TENS[8]));
         let zeros = (u128::from(right) << 64 | u128::from(left)).leading_zeros() / 8;
 
         let mut text = [b'0'; ROOM];
         text[ZEROS] += first as u8;
         text[ZEROS + 1..ZEROS + 9].copy_from_slice(&(left + AS_TEXT).to_le_bytes());
         text[ZEROS + 9..ZEROS + 17].copy_from_slice(&(right + AS_TEXT).to_le_bytes());
-        Decimal { text, shown: DIGITS - zeros as usize, before: size as i32 + power }
+        Decimal { text, shown: DIGITS - zeros as usize, before }
     }
 
     /// How many bytes the text has, and how many `write` needs.
@@ -246,6 +245,11 @@ static FIVES: [u64; 27] = {
 /// The first 128 bits of 10^k, rounded up.
 #[inline]
 fn power_of_10(k: i32) -> (u64, u64) {
+    // Most numbers need one of these, which has only zeros after its first 64 bits.
+    if let Some(five) = usize::try_from(k).ok().and_then(|k| FIVES.get(k)) {
+        return (*five, 0);
+    }
+
     let place = (k - FIRST_POWER) as u32;
     let [a, b, c] = POWERS[(place / 27) as usize];
     let factor = u128::from(FIVES[(place % 27) as usize]);
@@ -291,6 +295,56 @@ pub fn nearest(digits: u64, decimals: usize) -> Option<f64> {
     let whole = (top >> extra) + (top >> (extra - 1) & 1);
     let power = (k * 1_741_647 >> 19) + 1 + extra as i32 - zeros as i32;
     Some(whole as f64 * f64::from_bits(((power + 1023) as u64) << 52))
+}
+
+/// What `exact` finds, for a number of 53 bits that isn't near to the next smaller one. Both
+/// ends of what is read as it are equally far away then, so one product is enough, not three.
+/// `None` if the last bits, which can be wrong, would matter. They seldom do.
+#[inline]
+fn quick(whole: u64, power: i32) -> Option<(u64, i32)> {
+    if whole < 1 << 52 {
+        return None;
+    }
+
+    let k = (power * 1_262_611) >> 22;
+    let shift = power + ((-k * 1_741_647) >> 19) + 1;
+    let (high, low) = power_of_10(-k);
+    let x = u128::from(whole << shift);
+    let product = u128::from(high) * x + (u128::from(low) * x >> 64);
+    let (digits, after) = ((product >> 64) as u64, product as u64);
+
+    // How far it is from the last number that ends with a 0, and from both ends, in steps of
+    // 2^-60. No sum of them is wrong by more than three steps.
+    const ONE: u64 = 1 << 60;
+    let last = digits % 10;
+    let rest = last * ONE + (after >> 4);
+    let to_end = high >> (5 - shift);
+    let is_close = |a: u64, b: u64| a.wrapping_sub(b).wrapping_add(4) <= 8;
+
+    if is_close(rest, to_end) || is_close(rest + to_end, 10 * ONE) || is_close(after >> 4, ONE / 2) {
+        return None;
+    }
+
+    // One digit less is enough if a number that ends with a 0 is between the ends.
+    let digits = if rest < to_end {
+        digits - last
+    } else if rest + to_end > 10 * ONE {
+        digits - last + 10
+    } else {
+        digits + (after >> 63)
+    };
+    // It has 16 digits or 17.
+    Some(if digits < TENS[16] { (10 * digits, k + 16) } else { (digits, k + 17) })
+}
+
+/// The shortest digits for `whole * 2^power`, with zeros behind them up to `DIGITS`, and how
+/// many of them are before the point.
+#[cold]
+#[inline(never)]
+fn exact(whole: u64, power: i32, is_near: bool) -> (u64, i32) {
+    let (digits, power) = shortest(whole, power, is_near);
+    let size = digits_of(digits);
+    (digits * TENS[DIGITS - size], size as i32 + power)
 }
 
 /// The shortest digits, and the power of 10 of the last one, for `whole * 2^power`.
