@@ -1,0 +1,9 @@
+struct Seat
+  row: i64
+
+// Neither a `Seat` nor a float has an `==`, but that isn't the mistake here.
+let main () =
+  let seat = Seat { row: 1 }
+  print (seat == 3i64)
+  print (seat < 3i64)
+  print (1.5 == "a")

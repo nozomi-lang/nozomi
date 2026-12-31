@@ -1470,13 +1470,25 @@ impl<'a> Checker<'a> {
                     return self.rust_operator(EQ, &given, span);
                 }
 
+                let errors = self.errors.len();
                 self.expect(&lt, &rt, &b.span);
-                self.need(&lt, "Eq", span);
+
+                // One mistake, one error.
+                if self.errors.len() == errors {
+                    self.need(&lt, "Eq", span);
+                }
+
                 con("bool")
             }
             Lt | Le | Gt | Ge => {
+                let errors = self.errors.len();
                 self.expect(&lt, &rt, &b.span);
-                self.need(&lt, "Compare", span);
+
+                // One mistake, one error.
+                if self.errors.len() == errors {
+                    self.need(&lt, "Compare", span);
+                }
+
                 con("bool")
             }
             Pipe => unreachable!(),

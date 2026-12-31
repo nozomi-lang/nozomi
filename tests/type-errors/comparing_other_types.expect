@@ -1,0 +1,3 @@
+error[type-mismatch]: expected `Seat`, found `i64`
+error[type-mismatch]: expected `Seat`, found `i64`
+error[type-mismatch]: expected a number with a point, found `String`
