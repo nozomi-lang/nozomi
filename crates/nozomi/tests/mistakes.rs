@@ -155,3 +155,57 @@ let main () =
         ],
     );
 }
+
+#[test]
+fn a_misspelt_name_after_a_dot() {
+    let program = "\
+struct Order deriving Clone
+  id: u32
+
+impl Order
+  let make id = Self { id }
+
+enum Status
+  | Open
+  | Closed u32
+
+let main () =
+  let order = Order.make 1
+  let mut words = [\"b\", \"a\"]
+  words.sort
+  let status: Status = .Open
+  let all = [order].map .clone |> .map .id
+  let next = Status.Closed (i64.MAX |> u32.truncate_from)
+  let read: Result<Json.Value, Json.Problem> = Json.parse \"1\"
+  let lanes = f32x4.all (f32.from 1u8)
+  for one in [status, next]
+    match one with
+      | .Open -> print \"open\"
+      | Status.Closed n -> print n
+  print \"#{words.len} #{all:?} #{lanes:?} #{read.is_ok} #{words[0].trim.upper}\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("Order.make", "Order.mkae"),
+            ("words.sort", "words.sotr"),
+            (" = .Open", " = .Opne"),
+            (".map .clone", ".map .colne"),
+            (".map .id", ".map .idd"),
+            ("Status.Closed (", "Status.Closd ("),
+            ("i64.MAX", "i64.MXA"),
+            ("u32.truncate_from", "u32.trunctae_from"),
+            ("f32x4.all", "f32x4.al"),
+            ("f32.from", "f32.frmo"),
+            ("Json.parse", "Json.prase"),
+            ("Json.Value", "Json.Valeu"),
+            ("| .Open ->", "| .Oepn ->"),
+            ("| Status.Closed n", "| Statsu.Closed n"),
+            ("| Status.Closed n", "| Status.Colsed n"),
+            ("words.len}", "words.length}"),
+            ("words.len}", "words.lne}"),
+            ("trim.upper", "tirm.upper"),
+            ("trim.upper", "trim.toUpperCase"),
+        ],
+    );
+}

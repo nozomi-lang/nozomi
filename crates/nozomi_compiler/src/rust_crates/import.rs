@@ -2937,8 +2937,8 @@ impl Importer {
                 let path = scope.docs.declared(tr).map(|d| d.path.as_slice()).unwrap_or_default();
                 matches!(path, [krate, .., tr] if STD.contains(&krate.as_str()) && ONLY_LENT.contains(&tr.as_str()))
             });
-            let is_lent = is_lent
-                || bounds.iter().filter_map(|b| bound(b)).any(|b| self.is_made_from_lent_list(&scope.docs, &b));
+            let is_lent =
+                is_lent || bounds.iter().filter_map(|b| bound(b)).any(|b| self.is_made_from_lent_list(&scope.docs, &b));
             shaped.push(Generic {
                 name: n.clone(),
                 text: text(n),

@@ -39,6 +39,22 @@ pub const APART: &str = "(,)";
 /// there after it: `x.pow 2` for `pow x 2`.
 pub const BEFORE_NAME: &str = "(.)";
 
+/// Before a wrong name and the right one: only that name is replaced, where it stands first or
+/// last in the place of the edit.
+const FIRST_NAME: &str = "(<)";
+const LAST_NAME: &str = "(>)";
+
+/// Where an edit with one of these is, and what it writes there.
+fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
+    let is_last = edit.new.starts_with(LAST_NAME);
+    let (wrong, right) = edit.new[LAST_NAME.len()..].split_once(' ')?;
+    let place = &text[edit.span.clone()];
+    let tokens = lex(place).tokens;
+    let mut found = tokens.iter().map(|t| t.range.clone()).filter(|at| &place[at.clone()] == wrong);
+    let at = if is_last { found.next_back() } else { found.next() }?;
+    Some((edit.span.start + at.start..edit.span.start + at.end, right.to_string()))
+}
+
 /// `1` and `(a + b)` for `(1, a + b)`.
 fn apart(tuple: &str) -> Option<Vec<String>> {
     let lexed = lex(tuple);
@@ -119,6 +135,17 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         // A change that has several lines would need more than a new line before it.
         let is_long = |e: &Edit| e.new == "\n" && text[e.span.clone()].contains('\n');
         error.fix.take_if(|f| f.edits.iter().any(is_long));
+    }
+
+    for error in errors.iter_mut() {
+        let is_name = |e: &&mut Edit| e.new.starts_with(FIRST_NAME) || e.new.starts_with(LAST_NAME);
+        let mut names = error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(is_name);
+        let are_there =
+            names.all(|edit| renamed(text, edit).map(|(at, new)| (edit.span, edit.new) = (at, new)).is_some());
+
+        if !are_there {
+            error.fix = None;
+        }
     }
 
     for edit in errors.iter_mut().filter_map(|e| e.fix.as_mut()).flat_map(|f| &mut f.edits) {
@@ -552,6 +579,14 @@ pub struct Fix {
 impl Fix {
     pub fn replace(applies: Applies, span: Span, new: impl Into<String>) -> Option<Fix> {
         Some(Fix { applies, edits: vec![Edit { span, new: new.into(), from: None, after: None }] })
+    }
+    /// The last `wrong` in this place becomes `right`: that of `x.wrong`.
+    pub fn rename_last(span: &Span, wrong: &str, right: &str) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, span.clone(), format!("{LAST_NAME}{wrong} {right}"))
+    }
+    /// The first `wrong` in this place becomes `right`: that of `.Wrong x`.
+    pub fn rename_first(span: &Span, wrong: &str, right: &str) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, span.clone(), format!("{FIRST_NAME}{wrong} {right}"))
     }
     /// Parentheses around this.
     pub fn around(applies: Applies, span: Span) -> Option<Fix> {

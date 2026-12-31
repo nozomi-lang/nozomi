@@ -194,7 +194,8 @@ fn a_whole_package_can_be_used() {
         [
             "error[private]: `secret` is private to the package `Shop`",
             "= help: list it in `lib.nzi` to make it public",
-            "error[unknown-name]: the package `Shop` has no `opne`"
+            "error[unknown-name]: the package `Shop` has no `opne`",
+            "= help: did you mean `open`?"
         ]
     );
 }

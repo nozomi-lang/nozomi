@@ -2312,12 +2312,11 @@ impl Linker {
                     false => format!("module `{module}`"),
                 };
                 let listed = |d: &String| self.modules[m].interface.as_ref().is_none_or(|l| l.names.contains(d));
-                let near = self.modules[m]
-                    .declared
-                    .keys()
-                    .filter(|d| listed(d))
-                    .find(|d| d.eq_ignore_ascii_case(next) || d.starts_with(next) || next.starts_with(d.as_str()))
-                    .cloned();
+                let names_in = || self.modules[m].declared.keys().filter(|d| listed(d));
+                let is_like =
+                    |d: &&String| d.eq_ignore_ascii_case(next) || d.starts_with(next) || next.starts_with(d.as_str());
+                let near = crate::check::nearest(next, names_in().map(String::as_str)).map(String::from);
+                let near = near.or_else(|| names_in().find(is_like).cloned());
                 let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
                 let (help, fix) = match near {
                     Some(n) => {

@@ -1,5 +1,6 @@
 //! `x.name`: fields and methods, and those of the built-in types.
 
+use super::hints::Hint;
 use super::*;
 use crate::builtins::steps::takes_steps;
 use crate::link::shared_names::methods_of_built_in;
@@ -352,10 +353,10 @@ impl<'a> Checker<'a> {
         match why {
             Some(why) => drop(self.error("unsupported", span, format!("`{tn}.{name}` can't be used yet: {why}"))),
             None => {
-                let help = if self.is_future(&rt) {
-                    Some(format!("`await` it first, as in `(await …).{name}`"))
+                let hint = if self.is_future(&rt) {
+                    Some(Hint::words(format!("`await` it first, as in `(await …).{name}`")))
                 } else if let Some(tr) = self.trait_elsewhere(&rt, name, span) {
-                    Some(format!("a Rust trait has it: add `use {tr}` to this file"))
+                    Some(Hint::words(format!("a Rust trait has it: add `use {tr}` to this file")))
                 } else {
                     self.member_hint(&rt, name)
                 };
@@ -364,7 +365,7 @@ impl<'a> Checker<'a> {
                     self.intos.insert(span.clone(), rt);
                 }
 
-                self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).help = help;
+                self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).offer(name, hint);
             }
         }
 
@@ -928,14 +929,14 @@ impl<'a> Checker<'a> {
         match self.refused.and_then(|r| r.get(&format!("{tn}.{name}"))) {
             Some(why) => self.error("unsupported", span, format!("`{tn}.{name}` can't be used yet: {why}")),
             None => {
-                let help = if name == "default" && self.structs.contains_key(&tn) {
-                    Some(format!("derive it: `struct {tn} deriving Default`"))
+                let hint = if name == "default" && self.structs.contains_key(&tn) {
+                    Some(Hint::words(format!("derive it: `struct {tn} deriving Default`")))
                 } else {
                     self.function_hint(&tn, name)
                 };
 
                 let e = self.error("unknown-name", span, format!("`{tn}.{name}` isn't defined"));
-                e.help = help;
+                e.offer(name, hint);
 
                 if (tn.as_str(), name) == ("Io", "lines") {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), "Io.read_all.lines");

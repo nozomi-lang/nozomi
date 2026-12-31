@@ -241,6 +241,15 @@ fn own_trait(name: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+impl super::CheckError {
+    /// The help for a `wrong` name after a dot.
+    pub(super) fn offer(&mut self, wrong: &str, hint: Option<Hint>) {
+        let Some(hint) = hint else { return };
+        self.fix = hint.name.and_then(|right| Fix::rename_last(&self.span, wrong, &right));
+        self.help = Some(hint.help);
+    }
+}
+
 /// Where the code of each function and method is.
 fn functions(items: &[Stmt]) -> Vec<Span> {
     items
@@ -251,6 +260,22 @@ fn functions(items: &[Stmt]) -> Vec<Span> {
             _ => vec![],
         })
         .collect()
+}
+
+/// What to write instead, in words. If it is only another name, that too.
+pub(super) struct Hint {
+    pub help: String,
+    pub name: Option<String>,
+}
+
+impl Hint {
+    pub(super) fn near(name: &str) -> Hint {
+        Hint { help: format!("did you mean `{name}`?"), name: Some(name.into()) }
+    }
+
+    pub(super) fn words(help: String) -> Hint {
+        Hint { help, name: None }
+    }
 }
 
 impl Checker<'_> {
@@ -359,7 +384,8 @@ impl Checker<'_> {
         };
     }
 
-    pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<String> {
+    pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<Hint> {
+        let words = |help: String| Some(Hint::words(help));
         let Ty::Con(tn, args) = t else { return None };
         let has_in = |tn: &str, m: &str| {
             self.has_method(tn, m)
@@ -371,7 +397,7 @@ impl Checker<'_> {
 
         // Like a Mutex.Guard.
         if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
-            return Some(format!("write `.value.{name}`: `value` is what it holds"));
+            return words(format!("write `.value.{name}`: `value` is what it holds"));
         }
 
         // How many times each item is there.
@@ -380,41 +406,41 @@ impl Checker<'_> {
         {
             let item = self.show(item);
             let item = item.strip_prefix('&').unwrap_or(&item);
-            return Some(format!(
+            return words(format!(
                 "count in a loop: `counts[item] += 1`, after `let mut counts: Map<{item}, usize> = Map.new`"
             ));
         }
 
         if let Some(hint) = instead(builtin_key(tn), &as_here) {
-            return Some(hint);
+            return words(hint);
         }
 
         let held = args.first().filter(|_| tn == "Option").map(|a| self.resolve(a));
 
         if let Some(Ty::Con(of, _)) = held {
             if has_in(&of, &as_here) || self.structs.get(&of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name)) {
-                return Some(format!(
+                return words(format!(
                     "it may be `None`: `x.map .{as_here}`, or take the value out with `if let Some v = x then …`"
                 ));
             }
         }
 
         if as_here != name && has(&as_here) {
-            return Some(format!("it is called `{as_here}`"));
+            return Some(Hint { help: format!("it is called `{as_here}`"), name: Some(as_here) });
         }
 
         if let Some(m) = known_as(&as_here).iter().find(|m| has(m)) {
-            return Some(format!("it is called `{m}`"));
+            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.to_string()) });
         }
 
         match as_here.as_str() {
-            "to_string" | "to_s" | "to_str" => return Some("write `\"#{x}\"`, which makes text of any value".into()),
+            "to_string" | "to_s" | "to_str" => return words("write `\"#{x}\"`, which makes text of any value".into()),
             "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec"
             | "to_vector" => {
-                return Some(format!("leave out `.{name}`"));
+                return words(format!("leave out `.{name}`"));
             }
-            "each" | "for_each" => return Some("write a `for` loop".into()),
-            "into" => return Some("`T.from x` makes a `T` of `x`".into()),
+            "each" | "for_each" => return words("write a `for` loop".into()),
+            "into" => return words("`T.from x` makes a `T` of `x`".into()),
             _ => {}
         }
 
@@ -422,10 +448,11 @@ impl Checker<'_> {
         let methods = self.methods.get(tn).into_iter().flatten().map(|m| m.0.as_str()).filter(|m| !m.contains('#'));
         let known = builtin_members(tn, false).map(|m| m.0);
         let listed: Vec<&str> = built_in_methods(builtin_key(tn)).collect();
-        let near = nearest(name, fields.chain(methods).chain(known).chain(listed));
+        let copies = (self.implements(t, "Clone") != Some(false)).then_some("clone");
+        let near = nearest(name, fields.chain(methods).chain(known).chain(listed).chain(copies));
 
         if let Some(near) = near {
-            return Some(format!("did you mean `{near}`?"));
+            return Some(Hint::near(near));
         }
 
         let shown = self.show(t);
@@ -433,6 +460,7 @@ impl Checker<'_> {
         crate::link::library_modules()
             .any(|m| m == module)
             .then(|| format!("`nozomi guide {module}` shows what it has"))
+            .and_then(words)
     }
 
     /// Where a crate's value only leads to `target`, its copy is one step further away.
@@ -512,24 +540,46 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn function_hint(&self, of: &str, name: &str) -> Option<String> {
+    pub(super) fn function_hint(&self, of: &str, name: &str) -> Option<Hint> {
+        let words = |help: &str| Some(Hint::words(help.into()));
+
         match (of, name) {
-            ("Io", "write" | "write_all" | "write_str" | "print") => Some(
-                "`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break".into(),
-            ),
-            ("Io", _) => Some("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one".into()),
+            ("Io", "write" | "write_all" | "write_str" | "print") => {
+                words("`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break")
+            }
+            ("Io", _) => words("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one"),
             ("String", "from_utf8_lossy" | "from_utf8_unchecked") => {
-                Some("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text".into())
+                words("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text")
             }
             ("Map" | "SortedMap", "from" | "from_iter" | "of" | "from_entries") => {
-                Some("start with `.new`, and write `for (k, v) in pairs`, and in it `m[k] = v`".into())
+                words("start with `.new`, and write `for (k, v) in pairs`, and in it `m[k] = v`")
             }
             _ => {
                 let functions = self.methods.get(of).into_iter().flatten().map(|m| m.0.as_str());
                 let functions = functions.filter(|m| !m.contains('#'));
-                nearest(name, functions).map(|near| format!("did you mean `{of}.{near}`?"))
+                let variants = self.enums.get(of).into_iter().flat_map(|e| e.variants.iter().map(|v| v.name.as_str()));
+                let known = builtin_members(of, true).map(|m| m.0).filter(|_| of != "Intrinsics");
+                let of_lanes = ["all", "load", "from"].into_iter().filter(|m| crate::lanes::function(of, m).is_some());
+                let near = nearest(name, functions.chain(variants).chain(known).chain(of_lanes))?;
+                Some(Hint { help: format!("did you mean `{of}.{near}`?"), name: Some(near.into()) })
             }
         }
+    }
+
+    /// The variant that a misspelt one can be: one of `t`, if that is known to be an enum.
+    pub(super) fn near_variant(&self, name: &str, t: &Ty) -> Option<String> {
+        let own = match self.resolve(t) {
+            Ty::Con(of, _) => self.enums.get(&of),
+            _ => None,
+        };
+        let is_seen = |of: &str, at: usize| {
+            matches!(of, "Option" | "Result") || !self.library.iter().any(|part| part.contains(&at))
+        };
+        let all =
+            self.enums.iter().filter(|(of, e)| is_seen(of, e.at) && !self.unnamed.is_some_and(|u| u.contains(*of)));
+        let all = all.map(|(_, e)| e).filter(|_| own.is_none());
+        let variants = own.into_iter().chain(all).flat_map(|e| e.variants.iter().map(|v| v.name.as_str()));
+        nearest(name, variants).map(String::from)
     }
 }
 

@@ -301,7 +301,19 @@ impl<'a> Checker<'a> {
         };
 
         let Some(of) = self.enums.get(&own).filter(|e| e.variants.iter().any(|v| v.name == variant)) else {
-            self.error("unknown-name", span, format!("`{written}` has no variant `{variant}`"));
+            let near = self.near_variant(variant, &Ty::Con(own.clone(), vec![]));
+            let near = near.filter(|_| self.enums.contains_key(&own));
+            let outside = self.near_names.and_then(|names| names.get(written));
+            let e = self.error("unknown-name", span, format!("`{written}` has no variant `{variant}`"));
+
+            if let Some(near) = near {
+                e.fix = Fix::rename_first(span, variant, &near);
+                e.help = Some(format!("did you mean `{written}.{near}`?"));
+            } else if let Some(near) = outside {
+                e.fix = Fix::rename_first(span, written, near);
+                e.help = Some(format!("did you mean `{near}.{variant}`?"));
+            }
+
             return false;
         };
 
@@ -351,7 +363,10 @@ impl<'a> Checker<'a> {
 
                 match cands.len() {
                     0 => {
-                        self.error("unknown-name", span, format!("no enum in scope has a variant `{name}`"));
+                        let near = self.near_variant(name, t);
+                        let e = self.error("unknown-name", span, format!("no enum in scope has a variant `{name}`"));
+                        e.fix = near.as_ref().and_then(|near| Fix::rename_first(span, name, near));
+                        e.help = near.map(|near| format!("did you mean `.{near}`?"));
                         return None;
                     }
                     1 => cands[0].clone(),
