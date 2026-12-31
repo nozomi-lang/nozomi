@@ -2713,6 +2713,11 @@ impl std::hash::Hasher for Folded {
     fn write_usize(&mut self, x: usize) { self.word(x as u64) }
     fn finish(&self) -> u64 { self.0 }
 }
+/// What comes after this seldom runs. So `rustc` keeps it apart from what often does, which then
+/// saves fewer registers. Inlined, this would be gone before `rustc` looks at it.
+#[cold]
+#[inline(never)]
+pub fn rare() {}
 /// 32 bits nobody can predict, for seeding `Random`.
 pub fn entropy() -> u32 {
     use std::hash::{BuildHasher, Hasher};

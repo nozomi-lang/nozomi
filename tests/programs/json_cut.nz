@@ -1,0 +1,41 @@
+/// JSON that ends too early, at each of its bytes, and what else ends a fast way of reading.
+let main () =
+  let whole = "{\"né\": [12345678, -1.5e3, \"a\\n\\ud83d\\ude00\"],\n \"t\": true, \"o\": {}, \"z\": null}"
+
+  for end in 0..=whole.len
+    // Inside of an `é` there is no text to cut.
+    let Some part = whole.get (0..end) else continue
+    print "#{end}: #{again part}"
+
+  // Eight digits are read at once. Another character at each place, and none.
+  for size in 1..=20
+    let digits = "98765432109876543210".get (0..size) |> .unwrap_or ""
+
+    for text in ["#{digits}", "0.#{digits}", "#{digits}.#{digits}"]
+      let expected: Result<f64, String> = text.parse
+      if again text != (Json.Value.Number expected.unwrap).to_text then print "#{text} is wrong"
+
+    for other in ["/", ":", "?", " 1", "é"]
+      if (Json.parse "[#{digits}#{other}#{digits}]").is_ok then print "#{digits}#{other} is read"
+
+  // A text with escapes has its own way from 4096 bytes on.
+  for size in 4090..4100
+    for (json, said) in [("\\n", "\n"), ("\\u00e9", "é"), ("\\ud83d\\ude00", "😀")]
+      let plain = "x".repeat size
+      let text = "#{said}#{plain}#{said}#{said}"
+      let expected = Json.Value.List [.Text text, .Text "#{said}b"]
+      if again "[\"#{json}#{plain}#{json}#{json}\", \"#{json}b\"]" != expected.to_text then print "wrong with #{size} bytes"
+      if (Json.parse "\"#{json}#{plain}").is_ok then print "#{size} bytes without an end"
+
+  for depth in [1, 2, 500]
+    for (start, end) in [("[", "]"), ("{\"a\":", "}"), ("[{\"a\":", "}]")]
+      let json = "#{start.repeat depth}1#{end.repeat depth}"
+      if again json != json then print "wrong at #{depth}"
+      if (Json.parse "#{json}#{end}").is_ok then print "one end too many at #{depth}"
+      if (Json.parse "#{start}#{json}").is_ok then print "one end too few at #{depth}"
+
+/// What was read, written again, or why it can't be read.
+let again (text: &String) : String =
+  match Json.parse text with
+    | Ok value -> value.to_text
+    | Err problem -> "#{problem}"

@@ -6,7 +6,7 @@ impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
 let parse (text: &String) =
-  let mut reader = Reader { bytes: text.bytes, text, at: 0, sizes: 0 }
+  let mut reader = Reader { bytes: text.bytes, text, at: 0, sizes: 0, parts: "" }
   let value = try reader.value
   reader.skip_space
   fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
@@ -107,6 +107,9 @@ let power_of_10 (n: usize) =
 
   power
 
+/// From how many bytes on a text with escapes is long.
+const LONG: usize = 4096
+
 /// The JSON and how far it was read.
 struct Reader
   text: &String
@@ -115,6 +118,8 @@ struct Reader
   /// How many names the last objects had, up to 255. There is a byte for the ones whose
   /// first name has 0, 8 or 16 bytes, one for 1, 9 or 17 bytes, and so on.
   sizes: u64
+  /// Where a text with escapes is put together, since its size is only known at its end.
+  parts: String
 
 impl Reader
   let peek &self = self.bytes.get self.at
@@ -144,11 +149,10 @@ impl Reader
     self.skip_space
     self.skip c
 
-  let expect &mut self (c: char) =
-    fail self.problem "expected `#{c}`" if !(self.eat c)
-    Ok ()
+  let expected &self (c: char) = self.problem "expected `#{c}`"
 
   let problem &self (message: String) =
+    Intrinsics.rare
     Problem { message, line: 1 + (self.bytes.take self.at |> .filter (_ == 10) |> .count) }
 
   let value &mut self : Result<Value, Problem> =
@@ -189,7 +193,7 @@ impl Reader
     while self.eat ','
       items.push (try self.item)
 
-    try self.expect ']'
+    fail self.expected ']' if !(self.eat ']')
     Intrinsics.fit &mut items
     Ok (.List items)
 
@@ -205,18 +209,18 @@ impl Reader
     let mut like: usize = 0
 
     while true
-      try self.expect '"'
+      fail self.expected '"' if !(self.eat '"')
       let name = try self.string
 
       if fields.is_empty then
         like = name.len % 8
         Intrinsics.room_for &mut fields (Eight.at self.sizes like)
 
-      try self.expect ':'
+      fail self.expected ':' if !(self.eat ':')
       fields[name] = try self.value
       break if !(self.eat ',')
 
-    try self.expect '}'
+    fail self.expected '}' if !(self.eat '}')
     Intrinsics.fit &mut fields
     self.sizes = Eight.replace self.sizes like (u64.from (fields.len.min 255))
     Ok (.Object fields)
@@ -242,6 +246,12 @@ impl Reader
   /// after the 19th digit.
   let digits &mut self (before: u64) : u64 =
     let (mut all, mut at) = (before, self.at)
+
+    while at + 8 <= self.bytes.len
+      let eight = Intrinsics.eight_bytes self.bytes at
+      break if !(Eight.are_digits eight)
+      all = all *% 100000000 +% Eight.of_digits eight
+      at += 8
 
     while at < self.bytes.len
       let digit = self.bytes[at] -% 48
@@ -277,6 +287,8 @@ impl Reader
 
   /// Any other number, and what looks like one.
   let long_number &mut self (start: usize) (is_valid: bool) : Result<Value, Problem> =
+    Intrinsics.rare
+
     while self.is_in_number
       self.at += 1
 
@@ -302,21 +314,31 @@ impl Reader
     self.at += 1
     Ok text
 
-  /// A text with an escape, or without an end. It is never longer than its JSON.
+  /// A text with an escape, or without an end. Most are short, and copied from `parts`. A long
+  /// one gets its room at once, and is `parts` itself.
   let long_string &mut self (start: usize) =
-    let mut text = String.with_capacity (self.end_of_string - start)
-    text.push_str (self.text.get (start..self.at)).unwrap
+    Intrinsics.rare
+    let (mut start, mut is_long) = (start, false)
+    self.parts.clear
 
-    while !(self.skip '"')
+    while true
+      if !is_long && self.parts.len + (self.at - start) > LONG then
+        is_long = true
+        let mut all = String.with_capacity (self.parts.len + (self.end_of_string - start))
+        all.push_str self.parts
+        self.parts = all
+
+      self.parts.push_str (self.text.get (start..self.at)).unwrap
+      break if self.skip '"'
       let Some byte = self.peek else fail self.problem "this text has no closing `\"`"
       fail self.problem "a control character must be escaped" if byte < 32
       self.at += 1
-      text.push (try self.escape)
-      let start = self.at
+      let c = try self.escape
+      self.parts.push c
+      start = self.at
       self.at = skip_plain self.bytes start
-      text.push_str (self.text.get (start..self.at)).unwrap
 
-    Ok text
+    Ok (if is_long then Intrinsics.replace &mut self.parts "" else self.parts.clone)
 
   /// Where the closing `"` is, if there is one.
   let end_of_string &self =

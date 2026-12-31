@@ -8,7 +8,7 @@ use crate::eval::type_last_name;
 use nozomi_syntax::table::{HashSet, New};
 
 const ONLY_BUILT: &[&str] =
-    &["from_mut", "from_ref", "hash", "eight_bytes", "part_of", "trailing_zeros", "c_start", "c_start_mut", "c_list"];
+    &["from_mut", "from_ref", "hash", "part_of", "trailing_zeros", "c_start", "c_start_mut", "c_list"];
 
 pub fn must_build(file: &File) -> bool {
     let is_library = |span: &Span| file.library.iter().any(|r| r.contains(&span.start));

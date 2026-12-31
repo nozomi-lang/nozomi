@@ -1074,6 +1074,7 @@ impl<'a> Lowerer<'a> {
             ("Intrinsics", "now") => return std(Kind::Std("time.now", vec![])),
             ("Intrinsics", "unix_millis") => return std(Kind::Std("time.unix_millis", vec![])),
             ("Intrinsics", "entropy") => return std(Kind::Std("entropy", vec![])),
+            ("Intrinsics", "rare") => return std(Kind::Std("rare", vec![])),
             ("Intrinsics", "test_given") => return std(Kind::Std("test.given", vec![])),
             ("Intrinsics", "turn") => return std(Kind::Std("turn", vec![])),
             ("Task", "cores") => return std(Kind::Std("cores", vec![])),

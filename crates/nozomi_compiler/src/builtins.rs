@@ -1118,6 +1118,7 @@ pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) ->
         ("Intrinsics", "replace") => "replace".to_string(),
         ("Intrinsics", "now") => return Ok(Some(Value::Int((it.world.clock)()))),
         ("Intrinsics", "unix_millis") => return Ok(Some(Value::Int((it.world.unix_millis)()))),
+        ("Intrinsics", "rare") => return Ok(Some(Value::Unit)),
         ("Intrinsics", "entropy") => return Ok(Some(Value::Int(entropy((it.world.clock)()) as i64))),
         ("Io", "read_line" | "read_all") => return call(it, &format!("Io.{name}"), None, vec![], span).map(Some),
         ("Io", "write_bytes") => "Io.write_bytes".to_string(),
@@ -1418,6 +1419,16 @@ pub fn call<'a>(
             sink(it, &mut items.borrow_mut(), span)?;
             Ok(Value::Unit)
         }
+        "Intrinsics.eight_bytes" => {
+            let (Value::List(bytes), at) = (a(0)?, size(as_int(&a(1)?, span)?)) else { unreachable!() };
+            let mut eight = 0u64;
+
+            for byte in bytes.borrow()[at..at + 8].iter().rev() {
+                eight = eight << 8 | as_int(byte, span)? as u64;
+            }
+
+            Ok(Value::whole(Whole::from(eight)))
+        }
         // The library then reads the text of the number.
         "Intrinsics.nearest" => Ok(Value::none()),
         "Intrinsics.debug_check" => match a(0)? {
@@ -1438,12 +1449,7 @@ pub fn call<'a>(
             moved.resize(size(as_int(&a(2)?, span)?.max(0)), None);
             Ok(Value::Ptr(Some(Rc::new(RefCell::new(moved))), 0))
         }
-        "Ptr.from_mut"
-        | "Ptr.from_ref"
-        | "Intrinsics.cast"
-        | "Intrinsics.hash"
-        | "Intrinsics.eight_bytes"
-        | "Intrinsics.trailing_zeros" => {
+        "Ptr.from_mut" | "Ptr.from_ref" | "Intrinsics.cast" | "Intrinsics.hash" | "Intrinsics.trailing_zeros" => {
             err(span, format!("`nozomi run` doesn't have `{name}` yet; `nozomi build` does"))
         }
         "ptr.is_null" => Ok(Value::Bool(matches!(r, Value::Ptr(None, _)))),

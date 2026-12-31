@@ -1,0 +1,78 @@
+0: line 1: expected a value, found the end
+1: line 1: expected `"`
+2: line 1: this text has no closing `"`
+3: line 1: this text has no closing `"`
+5: line 1: this text has no closing `"`
+6: line 1: expected `:`
+7: line 1: expected a value, found the end
+8: line 1: expected a value, found the end
+9: line 1: expected a value, found the end
+10: line 1: expected `]`
+11: line 1: expected `]`
+12: line 1: expected `]`
+13: line 1: expected `]`
+14: line 1: expected `]`
+15: line 1: expected `]`
+16: line 1: expected `]`
+17: line 1: expected `]`
+18: line 1: expected a value, found the end
+19: line 1: expected a value, found the end
+20: line 1: `-` is not a number
+21: line 1: expected `]`
+22: line 1: `-1.` is not a number
+23: line 1: expected `]`
+24: line 1: `-1.5e` is not a number
+25: line 1: expected `]`
+26: line 1: expected a value, found the end
+27: line 1: expected a value, found the end
+28: line 1: this text has no closing `"`
+29: line 1: this text has no closing `"`
+30: line 1: this text has no closing `"`
+31: line 1: this text has no closing `"`
+32: line 1: this text has no closing `"`
+33: line 1: expected four hex digits
+34: line 1: expected four hex digits
+35: line 1: expected four hex digits
+36: line 1: expected four hex digits
+37: line 1: expected a low surrogate
+38: line 1: expected a low surrogate
+39: line 1: expected four hex digits
+40: line 1: expected four hex digits
+41: line 1: expected four hex digits
+42: line 1: expected four hex digits
+43: line 1: this text has no closing `"`
+44: line 1: expected `]`
+45: line 1: expected `}`
+46: line 1: expected `"`
+47: line 2: expected `"`
+48: line 2: expected `"`
+49: line 2: this text has no closing `"`
+50: line 2: this text has no closing `"`
+51: line 2: expected `:`
+52: line 2: expected a value, found the end
+53: line 2: expected a value, found the end
+54: line 2: expected a value
+55: line 2: expected a value
+56: line 2: expected a value
+57: line 2: expected `}`
+58: line 2: expected `"`
+59: line 2: expected `"`
+60: line 2: this text has no closing `"`
+61: line 2: this text has no closing `"`
+62: line 2: expected `:`
+63: line 2: expected a value, found the end
+64: line 2: expected a value, found the end
+65: line 2: expected `"`
+66: line 2: expected `}`
+67: line 2: expected `"`
+68: line 2: expected `"`
+69: line 2: this text has no closing `"`
+70: line 2: this text has no closing `"`
+71: line 2: expected `:`
+72: line 2: expected a value, found the end
+73: line 2: expected a value, found the end
+74: line 2: expected a value
+75: line 2: expected a value
+76: line 2: expected a value
+77: line 2: expected `}`
+78: {"né":[12345678,-1500,"a\n😀"],"t":true,"o":{},"z":null}

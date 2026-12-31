@@ -21,6 +21,19 @@ let maybe_space (bytes: u64) : u64 = ((ONES * 0xa0 - (bytes && !UPPER_BITS)) || 
 let first (answer: u64) : usize = usize.from (Intrinsics.trailing_zeros answer / 8)
 let without_first (answer: u64) = answer && (answer - 1)
 
+/// Are all of them digits?
+let are_digits (bytes: u64) : bool =
+  let upper = 0xf0f0f0f0f0f0f0f0
+  // Adding 6 changes the upper half of a byte from `:` to `?`, which come after `9`.
+  (bytes && upper || (bytes +% ONES *% 6 && upper) >> 4) == 0x3333333333333333
+
+/// The number that eight digits are, with the first one in the lowest byte. Each step makes
+/// pairs: of digits, then of numbers up to 99, and then of those up to 9999.
+let of_digits (bytes: u64) : u64 =
+  let pairs = (bytes && 0x0f0f0f0f0f0f0f0f) *% 2561 >> 8 && 0x00ff00ff00ff00ff
+  let fours = pairs *% 6553601 >> 16 && 0x0000ffff0000ffff
+  fours *% 42949672960001 >> 32
+
 let at (bytes: u64) (i: usize) : usize = usize.from (bytes >> u64.from (i * 8) && 0xff)
 
 /// The number with another byte at `i`.
