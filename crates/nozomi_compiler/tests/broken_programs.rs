@@ -235,3 +235,30 @@ fn a_wrong_token_in_braces_is_found_once() {
     let found = errors(source);
     assert_eq!(found.iter().filter(|e| e.starts_with("3:")).count(), 1, "{found:?}");
 }
+
+#[test]
+fn a_use_of_rust_is_one_mistake() {
+    let dots = "1:1 syntax: a path has a `.` between its parts";
+
+    for (line, expected) in [
+        ("use std::fs", "1:1 syntax: `fs` needs no `use`"),
+        ("use std::collections::HashMap", "1:1 syntax: `HashMap` needs no `use`"),
+        ("use std::{fs, env}", "1:1 syntax: these need no `use`"),
+        ("use std::collections::{HashMap, BTreeMap}", dots),
+        ("use serde::{Serialize, de::{self, Visitor}}", dots),
+        ("use crate::shapes::area", dots),
+        ("use std::", dots),
+        ("import { readFile } from \"fs\"", "1:1 syntax: imports use `use`, not `import`"),
+        ("import os.path as p", "1:1 syntax: imports use `use`, not `import`"),
+    ] {
+        assert_eq!(errors(&format!("{line}\n\nlet main () = ()\n")), [expected], "{line}");
+    }
+}
+
+/// A line that can't be read isn't also a statement outside of `main`.
+#[test]
+fn a_line_that_is_not_read_is_one_mistake() {
+    let of = |line: &str| errors(&format!("{line}\n\nlet main () = ()\n"));
+    assert_eq!(of("static struct Order").len(), 1);
+    assert!(of("1i64 + 1")[0].contains("nothing runs outside its functions"));
+}

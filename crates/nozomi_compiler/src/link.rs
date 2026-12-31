@@ -2186,6 +2186,13 @@ impl Linker {
         }
     }
 
+    /// The lines that `span` is in.
+    fn line_of(&self, span: &Span) -> Span {
+        let text = &self.sources.text;
+        let start = text[..span.start].rfind('\n').map_or(0, |at| at + 1);
+        start..text[span.end..].find('\n').map_or(text.len(), |at| span.end + at)
+    }
+
     /// The statements of a script become its `main`.
     fn script(&mut self, items: &mut Vec<Stmt>) {
         let is_item = |s: &mut Stmt| !matches!(s, Stmt::Const { .. }) && !crate::eval::is_item(s);
@@ -2214,11 +2221,7 @@ impl Linker {
                                 "syntax",
                                 &f.span,
                                 format!("imports use `use`, not `{n}`"),
-                                Some(
-                                    "`Fs`, `Json`, `Random` and most of the library need no such line. For your own file \
-                                     `name.nz`, write `mod Name`"
-                                        .into(),
-                                ),
+                                Some(nozomi_syntax::parser::IMPORT_HELP.into()),
                             );
                             reported_foreign = true;
                             continue;
@@ -2226,9 +2229,10 @@ impl Linker {
                     }
                 }
             }
-            if reported_foreign {
-                return;
-            }
+            // What can't be read isn't surely a statement.
+            let is_read = |line: &Span| !self.errors.iter().any(|e| e.code == "syntax" && line.contains(&e.span.start));
+            let first = statements.iter().map(stmt_span).find(|s| is_read(&self.line_of(s)));
+            let Some(first) = first.filter(|_| !reported_foreign) else { return };
             self.error(
                 "statement-beside-main",
                 &first,

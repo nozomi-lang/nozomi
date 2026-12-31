@@ -1,0 +1,132 @@
+//! `use std::fs;` and `import { x } from "y"`: what other files and libraries are named with in
+//! other languages.
+
+use super::tokens::{Tok, K};
+use super::{is_layout, PResult, Parser};
+use crate::ast::*;
+use crate::lexer::Punct;
+
+/// The help for an `import`.
+pub const IMPORT_HELP: &str = "`Fs`, `Json`, `Random` and most of the library need no such line. For your own file \
+                               `name.nz`, write `mod Name`";
+
+const DOTS: &str = "a path has a `.` between its parts";
+
+/// What Nozomi has of Rust's library, and whether it needs a `use`.
+const OWN: &[(&str, &str, bool)] = &[
+    ("Arc", "Arc", false),
+    ("BTreeMap", "SortedMap", true),
+    ("BinaryHeap", "Heap", true),
+    ("Debug", "Debug", false),
+    ("Display", "Display", false),
+    ("Duration", "Duration", false),
+    ("Error", "Error", false),
+    ("HashMap", "Map", false),
+    ("HashSet", "Set", false),
+    ("Mutex", "Mutex", false),
+    ("Path", "Path", false),
+    ("Rc", "Rc", false),
+    ("VecDeque", "Deque", true),
+    ("collections", "Map", false),
+    ("env", "Env", false),
+    ("fs", "Fs", false),
+    ("process", "Process", false),
+];
+
+impl<'s> Parser<'s> {
+    /// `use std::fs;` and `use serde::{Serialize, Deserialize};`
+    pub(super) fn use_of_rust(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        if self.peek_at(1).kind != K::Ident || self.peek_at(2).kind != K::P(Punct::ColonColon) {
+            return None;
+        }
+
+        self.bump(); // use
+        let from = self.pos;
+
+        while !is_layout(self.kind()) && self.kind() != K::Eof {
+            self.bump();
+        }
+
+        let line = self.toks[from..self.pos].to_vec();
+        let mut at = 0;
+        let mut paths = Vec::new();
+        let is_read = self.leaves(&line, &mut at, Vec::new(), &mut paths).is_some() && at == line.len();
+        let range = start..self.span_from(start).end;
+        let first = self.text_of(&line[0]);
+
+        if matches!(first, "crate" | "super" | "self") {
+            let help = "write `use Crate.Order` for the module in `order.nz`";
+            self.mistake(range, DOTS, help, Vec::new());
+        } else if is_read {
+            self.other_use(range, &paths);
+        } else {
+            self.mistake(range, DOTS, "write `use Rust.std.io.Read`", Vec::new());
+        }
+
+        Some(Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) }))
+    }
+
+    /// Each name that `a::{b, c::d}` ends with, with its whole path.
+    fn leaves(&self, line: &[Tok], at: &mut usize, mut path: Vec<&'s str>, out: &mut Vec<Vec<&'s str>>) -> Option<()> {
+        loop {
+            let t = line.get(*at)?;
+            *at += 1;
+
+            match t.kind {
+                K::Ident | K::P(Punct::Star) => path.push(self.text_of(t)),
+                K::P(Punct::LBrace) => {
+                    while line.get(*at)?.kind != K::P(Punct::RBrace) {
+                        self.leaves(line, at, path.clone(), out)?;
+
+                        if line.get(*at)?.kind == K::P(Punct::Comma) {
+                            *at += 1;
+                        }
+                    }
+
+                    *at += 1;
+                    return Some(());
+                }
+                _ => return None,
+            }
+
+            if line.get(*at).is_none_or(|t| t.kind != K::P(Punct::ColonColon)) {
+                path.pop_if(|last| *last == "self");
+                out.push(path);
+                return Some(());
+            }
+
+            *at += 1;
+        }
+    }
+
+    fn other_use(&mut self, range: Span, paths: &[Vec<&str>]) {
+        let (mut lines, mut names) = (Vec::new(), Vec::new());
+
+        for path in paths {
+            let is_of_rust = matches!(path[0], "std" | "core" | "alloc");
+            let own = OWN.iter().find(|(name, ..)| is_of_rust && path.last() == Some(name));
+
+            match own {
+                Some((_, own, true)) => lines.push(format!("use Nozomi.{own}")),
+                Some((name, own, false)) => names.push((*name, *own)),
+                None => lines.push(format!("use Rust.{}", path.join("."))),
+            }
+        }
+
+        let (message, help) = match (&lines[..], &names[..]) {
+            ([], [(name, own)]) => {
+                (format!("`{name}` needs no `use`"), format!("leave the line out, and write `{own}` where you need it"))
+            }
+            ([], names) => {
+                let own: Vec<String> = names.iter().map(|(_, own)| format!("`{own}`")).collect();
+                ("these need no `use`".into(), format!("leave the line out, and write {}", own.join(", ")))
+            }
+            (lines, _) => {
+                let lines: Vec<String> = lines.iter().map(|line| format!("`{line}`")).collect();
+                (DOTS.to_string(), format!("write {}", lines.join(" and ")))
+            }
+        };
+
+        self.mistake(range.clone(), &message, &help, vec![(range, lines.join("\n"))]);
+    }
+}

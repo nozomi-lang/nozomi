@@ -1653,6 +1653,9 @@ fn elsewhere(name: &str) -> Option<&'static str> {
         "vec" | "list" | "array" | "slice" => "Vector",
         "hashmap" | "dict" | "dictionary" | "hash" => "Map",
         "hashset" => "Set",
+        "btreemap" | "treemap" => "SortedMap",
+        "vecdeque" => "Deque",
+        "binaryheap" => "Heap",
         "void" | "unit" => "()",
         _ => return None,
     })

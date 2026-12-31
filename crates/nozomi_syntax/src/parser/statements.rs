@@ -1,6 +1,7 @@
 //! Statements, and how the parser goes on after a mistake.
 
 use super::tokens::K;
+use super::uses::IMPORT_HELP;
 use super::{is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
@@ -371,6 +372,10 @@ impl Parser<'_> {
                 Ok(Stmt::Decl { kind: "attribute", span: self.span_from(start) })
             }
             K::Kw(Keyword::Use) => {
+                if let Some(stmt) = self.use_of_rust(start) {
+                    return stmt;
+                }
+
                 let mut names = self.node(NodeKind::UseItem, |p| {
                     p.bump();
                     p.node(NodeKind::Path, Self::use_path)
@@ -798,6 +803,9 @@ impl Parser<'_> {
             }
             K::Ident if t0 == "switch" && same_line && self.line_has_brace_from(before) => {
                 Some(("Nozomi has `match`, not `switch`".into(), "write `match x with` and indented `| 1 -> ...` arms"))
+            }
+            K::Ident if matches!(t0, "import" | "from") && same_line => {
+                Some((format!("imports use `use`, not `{t0}`"), IMPORT_HELP))
             }
             K::Ident if t0 == "do" && same_line && next.kind == K::P(Punct::LBrace) => Some((
                 "Nozomi has no `do { ... } while` loop".into(),
