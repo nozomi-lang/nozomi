@@ -2773,8 +2773,8 @@ impl Linker {
             };
             let short = std::mem::replace(name, path.join("."));
 
-            // This error says it too.
-            if self.errors.iter().any(|e| e.span == *line) {
+            // The error of the `use` says it too, and is only known with the crates.
+            if self.left_out_crates || self.errors.iter().any(|e| e.span == *line) {
                 continue;
             }
 

@@ -540,7 +540,6 @@ fn a_mistake_that_needs_no_crate_comes_before_they_are_built() {
         (good.replace("Store.new", "Stoer.new"), "`Stoer` is not defined"),
         (good.replace("store.total", "stoer.total"), "did you mean `store`?"),
         (good.replace("let mut store", "let mut = store"), "error[syntax]"),
-        (good.replace("let main", "struct Site deriving Money\n  at: u32\n\nlet main"), "`Money` can't be derived"),
     ];
 
     for (text, message) in &wrong {
@@ -554,9 +553,36 @@ fn a_mistake_that_needs_no_crate_comes_before_they_are_built() {
         }
     }
 
+    // If the crate had a derive with this name, the mistake would be the `use`.
+    write(&tool, "src/main.nz", &good.replace("let main", "struct Site deriving Money\n  at: u32\n\nlet main"));
+    let first = nozomi(&tool, &["check"]);
+    assert!(!first.0 && first.1.contains("`Money` can't be derived"), "{}", first.1);
+    assert_eq!(nozomi(&tool, &["check"]), first);
+
     // A name that a crate may give says nothing yet.
     write(&tool, "src/main.nz", &good.replace("my_store.Store", "my_store.*"));
     assert_eq!(nozomi(&tool, &["run"]), ok(PRINTED));
+}
+
+/// The first command, which has yet to build the crates, says the same as the next one.
+#[test]
+fn a_derive_in_a_use_is_the_same_mistake_each_time() {
+    let team = team("derive");
+    let toml = "[package]\nname = \"parts\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[lib]\nproc-macro = true\n";
+    write(&team, "crates/parts/Cargo.toml", toml);
+    let part = "#[proc_macro_derive(Part)]\n\
+                pub fn part(_: proc_macro::TokenStream) -> proc_macro::TokenStream { Default::default() }\n";
+    write(&team, "crates/parts/src/lib.rs", part);
+    let tool = team.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nparts = { path = \"../crates/parts\" }\n");
+    write(
+        &tool,
+        "src/main.nz",
+        "use Rust.parts.Part\n\nenum Size deriving Part\n  | Small\n\nlet main () = print \"hi\"\n",
+    );
+    let first = nozomi(&tool, &["check"]);
+    assert!(!first.0 && first.1.contains("`Rust.parts.Part` is a derive"), "{}", first.1);
+    assert_eq!(nozomi(&tool, &["check"]), first);
 }
 
 #[test]
