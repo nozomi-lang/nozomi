@@ -3779,6 +3779,17 @@ let main () =
 ";
     assert_eq!(printed_after_fix("reduce", text), "3 6 ab\n");
 
+    // The same behind our closure.
+    let text = "\
+let main () =
+  let xs = [1i64, 2]
+  let a = xs |> .iter |> .reduce (fun a b -> a + b) 10
+  let b = xs.reduce (fun a b -> a + b) (20 + 1)
+  let c = xs.reduce 5 (+)
+  print \"#{a} #{b} #{c}\"
+";
+    assert_eq!(printed_after_fix("reduce-of-ours", text), "13 24 8\n");
+
     // The rest of the chain would belong to the start.
     let path = file("reduce-in-a-chain", "let main () =\n  print [1i64].reduce((a, b) => a + b, 0).abs\n");
     let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);

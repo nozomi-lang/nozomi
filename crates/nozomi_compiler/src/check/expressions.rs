@@ -217,8 +217,8 @@ impl<'a> Checker<'a> {
 
                 self.offer_borrow_of_call(&ft, args, span);
 
-                if let (ExprKind::Field(_, name), [_, _]) = (&f.kind, args.as_slice()) {
-                    self.offer_fold(name, span);
+                if let (ExprKind::Field(_, name), [by, start]) = (&f.kind, args.as_slice()) {
+                    self.offer_fold(name, f.span.end, [&by.value, &start.value], span);
                 }
 
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
@@ -2170,15 +2170,29 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `xs.reduce f 0`, as some languages write it.
-    fn offer_fold(&mut self, name: &str, span: &Span) {
-        if let Some(e) = self.errors.last_mut().filter(|e| name == "reduce" && e.span == *span) {
-            if e.message.starts_with("this takes 1 argument") {
-                e.help = Some(
-                    "`reduce` starts with the first item. With a start of your own, it is `xs.fold start f`".into(),
-                );
+    /// `xs.reduce f 0`, as some languages write it. The name ends at `end`.
+    fn offer_fold(&mut self, name: &str, end: usize, given: [&Expr; 2], span: &Span) {
+        let is_too_many = |e: &&mut CheckError| e.span == *span && e.message.starts_with("this takes 1 argument");
+        let Some(e) = self.errors.last_mut().filter(|_| name == "reduce").filter(is_too_many) else { return };
+        let edit = |span: Span, new: &str, from: Option<&Span>| Edit {
+            span,
+            new: new.into(),
+            from: from.cloned(),
+            after: None,
+        };
+        let mut edits = vec![edit(end - name.len()..end, "fold", None)];
+
+        match given.map(|x| matches!(x.kind, ExprKind::Closure { .. } | ExprKind::Function(_))) {
+            [true, false] => {
+                let [by, start] = given.map(|x| &x.span);
+                edits.extend([edit(by.clone(), "", Some(start)), edit(start.clone(), "", Some(by))]);
             }
+            [false, true] => {}
+            _ => edits.clear(),
         }
+
+        e.help = Some("`reduce` starts with the first item. With a start of your own, it is `xs.fold start f`".into());
+        e.fix = (!edits.is_empty()).then_some(Fix { applies: Applies::Machine, edits });
     }
 
     pub(super) fn call(&mut self, ft: &Ty, args: Vec<(Option<String>, Ty, Span)>, span: &Span) -> Ty {
