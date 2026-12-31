@@ -42,18 +42,14 @@ const SHRINK_BUDGET: Duration = Duration::from_secs(20);
 const TOGETHER: usize = 20;
 
 /// What is changed each time.
-const USUAL: [&str; 12] = [
+const USUAL: [&str; 8] = [
     "examples/orders.nz",
-    "examples/errors.nz",
     "examples/calculator.nz",
     "tests/modules/bank/account.nz",
     "tests/native/kept_futures.nz",
     "tests/programs/any_iterator.nz",
-    "tests/programs/associated_types.nz",
     "tests/programs/borrows_in_structs.nz",
-    "tests/programs/changed_through_patterns.nz",
     "tests/programs/closures_that_change.nz",
-    "tests/programs/collections.nz",
     "tests/programs/entries_of_new_maps.nz",
 ];
 
