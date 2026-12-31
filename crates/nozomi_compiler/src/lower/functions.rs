@@ -859,6 +859,7 @@ impl<'a> Lowerer<'a> {
         last_steps(&def.body, &mut self.last_steps);
         self.lent_texts.clear();
         last_values(&def.body, &mut self.results);
+        self.def = Some(def);
 
         if let Some(written) = def.ret.as_ref().filter(|t| borrows::has_borrow(t)) {
             let exact = self.in_brackets("Rust.", |l| l.with_borrows(written, ret.clone()));

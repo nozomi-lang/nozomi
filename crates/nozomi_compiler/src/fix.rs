@@ -2,6 +2,7 @@
 
 mod changeable;
 mod constants;
+mod results;
 pub(crate) mod slip;
 pub(crate) mod tried;
 mod values;
@@ -457,6 +458,7 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     changeable::write(errors, text);
     changeable::write_readers(errors, sources);
     constants::write(errors, sources);
+    results::write(errors, text);
     let mut places = Places::new(text);
 
     for error in errors.iter_mut() {

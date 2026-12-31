@@ -994,6 +994,50 @@ fn a_missing_write_says_what_is_written() {
     assert!(!worked && error.contains("= help: this writes bytes: it can write into a `Vector<u8>`"), "{error}");
 }
 
+/// An `impl Iterator` and an `impl Display` have no type that a program can name.
+#[test]
+fn the_edits_for_a_value_without_a_name() {
+    let team = team("nameless");
+    let tool = team.join("tool");
+    let trees = "\
+#[derive(Clone)]
+pub struct Tree { pub size: u32 }
+pub struct Wood { trees: Vec<Tree> }
+impl Wood {
+    pub fn new() -> Wood { Wood { trees: (1..4).map(|size| Tree { size }).collect() } }
+    pub fn trees(&self) -> impl Iterator<Item = &Tree> { self.trees.iter() }
+}
+pub fn shown(n: u32) -> impl std::fmt::Display { format!(\"<{n}>\") }
+";
+    write(&team, "crates/numbers/src/lib.rs", trees);
+    let said = |command: &str, function: &str, end: &str| {
+        let main = format!(
+            "use Rust.numbers.{{Tree, Wood, shown}}\n\n{function}\n\n\
+             let main () =\n  let wood = Wood.new\n  print (trees_of &wood).len\n{end}"
+        );
+        write(&tool, "src/main.nz", &main);
+        nozomi(&tool, &[command])
+    };
+    let fixed = |function: &str| {
+        said("fix", function, "");
+        assert_eq!(nozomi(&tool, &["run"]), ok("3\n"));
+        fs::read_to_string(tool.join("src/main.nz")).unwrap()
+    };
+
+    let text = fixed("let trees_of (wood: &Wood) = wood.trees");
+    assert!(text.contains("let trees_of (wood: &Wood) : Vector<&Rust.numbers.Tree> = wood.trees\n"), "{text}");
+
+    // A type that is there stays, and the trees of a wood that is gone need copies.
+    let text = fixed("let trees_of (wood: &Wood) : Vector<Tree> = wood.trees");
+    assert!(text.contains(": Vector<Tree> = wood.trees |> .map .clone\n"), "{text}");
+    let text = fixed("let trees_of (_: &Wood) =\n  let wood = Wood.new\n  wood.trees");
+    assert!(text.contains("\n  wood.trees |> .map .clone\n"), "{text}");
+
+    let text = "  let text: String = shown 3\n  print text\n";
+    let (worked, error) = said("check", "let trees_of (wood: &Wood) : Vector<Tree> = []", text);
+    assert!(!worked && error.contains("+   let text: String = \"#{shown 3}\"\n"), "{error}");
+}
+
 /// Without `package.toml`, Cargo couldn't say anything about the crates.
 #[test]
 fn a_program_is_linked_again_without_cargo() {

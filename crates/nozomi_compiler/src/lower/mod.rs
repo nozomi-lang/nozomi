@@ -387,6 +387,8 @@ struct Lowerer<'a> {
     named_values: HashMap<usize, usize>,
     /// What the functions give back.
     results: Vec<Span>,
+    /// The function that is lowered now.
+    def: Option<&'a FnDef>,
     /// What a `fun` gives back that can lend, unless its type says otherwise.
     fun_results: Vec<Span>,
 }
@@ -519,6 +521,7 @@ fn lower_from<'a>(
         beside_borrows: HashMap::new(),
         named_values: HashMap::new(),
         results: Vec::new(),
+        def: None,
         fun_results: Vec::new(),
     };
     let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());

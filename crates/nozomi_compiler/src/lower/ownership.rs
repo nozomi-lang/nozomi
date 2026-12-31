@@ -940,10 +940,13 @@ impl<'a> Lowerer<'a> {
         }
 
         let label = format!("this is a `{}`", e.ty);
-        let (mut copy, fix) = self.copy_borrowed(&e);
+        let (mut copy, mut fix) = self.copy_borrowed(&e);
 
         if self.is_result(&e.span) && Self::lends_of_caller(&e) {
             copy += &format!(", or write that the function gives a `{}`", e.ty);
+        } else if self.is_result(&e.span) && text_parts::rust_lends_of_caller(&e) {
+            copy = format!("write that the function gives a `{}`, or {copy}", e.ty);
+            fix = self.def.and_then(|def| Fix::result_type(def, &e.ty.to_string())).or(fix);
         }
 
         let err =

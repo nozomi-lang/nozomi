@@ -405,6 +405,23 @@ pub(super) fn lent_list(e: &Expr) -> Option<&Expr> {
         _ => None,
     }
 }
+/// Does a chain start with what a Rust function lends, of something that is still there after
+/// the function?
+pub(super) fn rust_lends_of_caller(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Std(_, xs) => xs.first().is_some_and(rust_lends_of_caller),
+        Kind::Each(_, x) | Kind::FromRust(_, x) => rust_lends_of_caller(x),
+        Kind::Rust(f, xs) => !f.lends.is_empty() && f.lends.iter().all(|&(i, _)| is_of_caller(&xs[i])),
+        _ => false,
+    }
+}
+fn is_of_caller(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Ref(of) | Kind::Field(of, _) | Kind::Index(of, _) => is_of_caller(of),
+        Kind::Deref(_) => true,
+        _ => matches!(x.ty, Ty::Ref(_)) && matches!(x.kind, Kind::Local(_)),
+    }
+}
 /// Does it give items, or parts, of a list that stays?
 fn is_lent(e: &Expr) -> bool {
     match &e.kind {

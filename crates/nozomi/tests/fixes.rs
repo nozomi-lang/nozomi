@@ -2368,8 +2368,8 @@ fn what_stops_a_program_is_named() {
 
 #[test]
 fn a_name_for_a_chain_is_a_vector() {
-    let hint = "a chain with a name, as in `let ys = xs.map f`, is a Vector of its items: loop over it, or take the \
-                last one out with `.pop`. Only `xs.lazy.map f` keeps the chain itself, for one loop";
+    let hint = "with a name, a chain and the iterator of a crate are a Vector of their items: loop over it, or take \
+                the last one out with `.pop`. Only `.lazy`, as in `xs.lazy.map f`, keeps the iterator, for one loop";
     assert_eq!(hints_for("type-errors/chains_are_vectors.nz"), [hint, hint]);
 }
 

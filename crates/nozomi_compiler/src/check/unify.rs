@@ -1,7 +1,7 @@
 //! Type variables: what they stand for so far, and making two types equal.
 
 use super::*;
-use crate::rust_crates::trait_of_dyn;
+use crate::rust_crates::{trait_of_dyn, trait_of_object};
 
 impl<'a> Checker<'a> {
     pub(super) fn fresh(&mut self, kind: Kind, span: &Span) -> Ty {
@@ -325,7 +325,10 @@ impl<'a> Checker<'a> {
             let is_dyn = |t: &Ty| matches!(t, Ty::Con(n, _) if is_dyn(n) || trait_of_dyn(n).is_some());
             let has_dyn = |t: &Ty| matches!(t, Ty::Con(n, args) if n == "Vector" && is_dyn(&self.resolve(&args[0])));
             let is_number = |t: &Ty| self.is_number(t);
-            let has_text = |t: &Ty| is_number(t) || matches!(t, Ty::Con(n, _) if n == "bool" || n == "char");
+            // An `impl Display` of a crate.
+            let is_shown = |n: &str| trait_of_object(n).is_some_and(|of| of == "Rust.std.fmt.Display");
+            let has_text =
+                |t: &Ty| is_number(t) || matches!(t, Ty::Con(n, _) if n == "bool" || n == "char" || is_shown(n));
             let (wants_text, wants_number) = (es == "String" && has_text(&f), fs == "String" && is_number(&e));
             let as_number = (is_number(&e) && is_number(&f)).then(|| self.as_number(&es, &fs, span)).flatten();
             let needs_dyn = (is_dyn(&e) && !is_dyn(&f), has_dyn(&e) && !has_dyn(&f));
