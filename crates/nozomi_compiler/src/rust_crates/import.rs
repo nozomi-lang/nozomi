@@ -4078,11 +4078,12 @@ impl Importer {
 
         for docs in crates {
             // `&path / "name"` rather than `&mut path / "name"`, where a type has both.
-            let mut operators = docs.operators.clone();
-            operators.sort_by_key(|(id, _)| docs.item(*id).is_some_and(is_for_changing));
+            let named = docs.operators.iter().filter(|(_, key)| members.contains(*key));
+            let (changing, others): (Vec<_>, Vec<_>) =
+                named.partition(|(id, _)| docs.item(*id).is_some_and(is_for_changing));
 
-            for (id, key) in operators {
-                let Some(imp) = docs.item(id).map(|i| inner(i).1).filter(|_| members.contains(key)) else { continue };
+            for &(id, key) in others.into_iter().chain(changing) {
+                let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
                 let right = imp.has("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
                 let right = right.and_then(|a| a.items().first()?.get("type"));
                 let known = |t: &Json| {

@@ -20,7 +20,15 @@ const MOST_BYTES: usize = 64;
 /// The type of one lane, and how many there are: `f32` and 8 for `f32x8`.
 pub fn lanes(name: &str) -> Option<(&'static str, usize)> {
     let (of, count) = name.rsplit_once('x')?;
-    let count = [2, 4, 8, 16, 32, 64].into_iter().find(|n| n.to_string() == count)?;
+    let count = match count {
+        "2" => 2,
+        "4" => 4,
+        "8" => 8,
+        "16" => 16,
+        "32" => 32,
+        "64" => 64,
+        _ => return None,
+    };
 
     if of == "bool" {
         return Some(("bool", count));

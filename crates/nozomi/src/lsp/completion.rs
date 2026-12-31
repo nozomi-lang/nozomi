@@ -211,7 +211,9 @@ fn at_cursor(
     let variant = CURSOR[..1].to_uppercase() + &CURSOR[1..];
     let mut tries = Vec::new();
 
-    if is_member && !has_base {
+    let is_step = before.trim_end_matches('.').trim_end().ends_with("|>");
+
+    if is_member && !has_base && !is_step {
         tries.push(format!("{before}{variant}{}", &text[word.end..]));
     }
 
@@ -239,7 +241,7 @@ fn at_cursor(
     let look = |source: &str, types: Vec<String>, items: &mut Vec<Item>| -> Option<Vec<String>> {
         let mut files = open.clone();
         files.insert(path.to_path_buf(), source.to_string());
-        let check = || build::analyze(&path.to_string_lossy(), source, &files);
+        let check = || build::analyze_while(&path.to_string_lossy(), source, &files, || false);
         let analysis = with_all_methods_of(types, check);
         let idx = SymbolIndex::build(&analysis.file);
         let (file, checked) = find_source_file(&analysis, path, std_cache)?;
