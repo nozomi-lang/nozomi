@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::check::CheckError;
-use crate::constants::{cannot_use, NOT_CONST};
+use crate::constants::{cannot_use, MAKE_IN_MAIN, NOT_CONST};
 use crate::json::{parse, Json};
 use crate::release::Options;
 use crate::rust_crates::{cache, kept, Libraries, Path};
@@ -54,8 +54,8 @@ fn error(constant: &str, x: &Expr, code: &str, message: &str) -> CheckError {
         "long_running_const_eval" => "it takes too long",
         "E0492" => return shared(x),
         _ => {
-            let label = Some(NOT_CONST.into());
-            return CheckError { label, ..CheckError::new("const-call", &x.span, cannot_use(called(x))) };
+            let (label, help) = (Some(NOT_CONST.into()), Some(MAKE_IN_MAIN.into()));
+            return CheckError { label, help, ..CheckError::new("const-call", &x.span, cannot_use(called(x))) };
         }
     };
     let label = Some(format!("`{constant}` is worked out before the program runs"));
@@ -63,14 +63,15 @@ fn error(constant: &str, x: &Expr, code: &str, message: &str) -> CheckError {
 }
 fn not_known(x: &Expr) -> CheckError {
     let message = format!("a `const` can't call `{}` with these values", called(x));
-    let help = "only numbers, texts, lists of them and other values of Rust are there before the program runs";
-    CheckError { help: Some(help.into()), ..CheckError::new("const-call", &x.span, message) }
+    let label = "only numbers, texts, lists of them and other values of Rust are there before the program runs";
+    let (label, help) = (Some(label.into()), Some(MAKE_IN_MAIN.into()));
+    CheckError { label, help, ..CheckError::new("const-call", &x.span, message) }
 }
 fn shared(x: &Expr) -> CheckError {
     let of = x.ty.to_string().replace("Rust.", "");
     let message = format!("a `const` can't have the type `{}`", of.rsplit('.').next().unwrap_or(&of));
     let label = Some("each use of the constant would have one of its own, so nobody sees a change".into());
-    let help = Some("make it in `main` and pass it along".into());
+    let help = Some(MAKE_IN_MAIN.into());
     CheckError { label, help, ..CheckError::new("const-call", &x.span, message) }
 }
 /// The name of what is called there.

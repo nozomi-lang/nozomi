@@ -188,6 +188,7 @@ impl<'a> Checker<'a> {
 
         if is_foreign {
             e.label = Some(crate::constants::NOT_CONST.into());
+            e.help = Some(crate::constants::MAKE_IN_MAIN.into());
         }
 
         Ty::Error

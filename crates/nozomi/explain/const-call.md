@@ -32,3 +32,6 @@ let main () =
   let name = Io.read_line
   print "#{name:?}"
 ```
+
+A value of a Rust crate that only a running program can make, such as a `Regex`,
+is made in `main` and passed along. Nothing is made at its first use.

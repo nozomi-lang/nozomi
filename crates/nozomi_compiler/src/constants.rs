@@ -32,6 +32,8 @@ pub fn lend(program: &mut Program) {
 pub fn cannot_use(function: &str) -> String {
     format!("a `const` can't use the function `{function}`")
 }
+/// Nothing that the whole program shares is made at its first use.
+pub const MAKE_IN_MAIN: &str = "make it in `main` and pass it along";
 pub const NOT_CONST: &str = "Rust doesn't mark it as `const`, so only a running program can call it";
 
 fn in_code(e: &mut Expr, program: &Program) {

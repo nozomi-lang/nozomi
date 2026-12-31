@@ -486,6 +486,19 @@ let main () = print "#{HOME} #{PAUSE:?} #{TRIES}"
 `NonZeroU32.new 0`, `nozomi check` says so. They can get numbers, texts, lists of them and other
 values of Rust. Something that changes, such as a `Mutex`, can't be a constant.
 
+Nothing that the whole program shares is made at its first use, as a `LazyLock` does in Rust. Make
+a `Regex` in `main` and pass it along:
+
+```fsharp
+use Rust.regex.Regex
+
+let count (word: &Regex) (text: &String) = (word.find_iter text).count
+
+let main () =
+  let word = Regex.new "[a-z]+" |> .unwrap
+  print (count word "green tea")
+```
+
 ## What Rust Writes in Another Way
 
 A call takes no types in brackets. What Rust says with them, as in `world.get::<&Place>(one)`,

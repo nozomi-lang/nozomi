@@ -666,6 +666,31 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
     assert!(!worked && text.contains(help), "{text}");
 }
 
+/// Nothing that the whole program shares is made at its first use.
+#[test]
+fn a_value_that_only_a_running_program_makes_is_made_in_main() {
+    let team = team("shared");
+    let tool = team.join("tool");
+    let source = "pub struct Word(String);\nimpl Word { pub fn new(text: &str) -> Word { Word(text.into()) } }\n";
+    write(&team, "crates/numbers/src/lib.rs", source);
+
+    let constants = [
+        "const WORD: Rust.numbers.Word = Rust.numbers.Word.new \"tea\"",
+        "const WORD: Rust.std.sync.OnceLock<u32> = Rust.std.sync.OnceLock.new",
+        "const WORD: Rust.std.sync.LazyLock<u32> = Rust.std.sync.LazyLock.new fun () -> 3u32",
+    ];
+
+    for constant in constants {
+        write(&tool, "src/main.nz", &format!("{constant}\n\nlet main () =\n  _ = &WORD\n  print \"tea\"\n"));
+
+        for command in ["check", "run", "build"] {
+            let (worked, text) = nozomi(&tool, &[command]);
+            assert!(!worked && text.contains("error[const-call]: a `const` can't "), "{text}");
+            assert!(text.contains("= help: make it in `main` and pass it along"), "{text}");
+        }
+    }
+}
+
 /// Rust itself looks for the only `impl` that fits.
 #[test]
 fn a_type_with_the_wrong_default_says_what_to_write() {
