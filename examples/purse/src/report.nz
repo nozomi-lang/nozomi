@@ -1,0 +1,71 @@
+use Crate.Entry.{Category, Month}
+use Crate.Money.{Money, sum}
+use Crate.Store.{Store, StoreError, Total}
+use Rust.chrono.{Datelike, NaiveDate}
+
+/// How a month went.
+struct Report deriving Debug
+  month: Month
+  lines: Vector<Line>
+  total: Money
+  last_month: Money
+  /// What it will be at the end, if it goes on like this. Only for the month of today.
+  forecast: Money?
+
+struct Line deriving Debug
+  category: Category
+  spent: Money
+  count: i64
+  budget: Money?
+
+enum Mark deriving Debug, Eq
+  | Fine
+  | Close
+  | Over
+
+impl Line
+  /// How much of the budget is gone.
+  let share &self : f64? = self.budget.map fun budget -> self.spent.share_of budget
+
+  let mark &self : Mark =
+    match self.share with
+      | Some share when share > 1.0 -> .Over
+      | Some share when share > 0.8 -> .Close
+      | _ -> .Fine
+
+let make (store: &Store) (month: Month) (today: NaiveDate) : Result<Report, StoreError> =
+  let budgets = try store.budgets
+  let totals = try store.totals month
+  let before = try store.totals month.before
+
+  let mut lines = totals.map fun t ->
+    Line { category: t.category, spent: t.amount, count: t.count, budget: budgets.get t.category }
+
+  // A budget that nothing was taken from is worth a line too.
+  for (category, budget) in budgets
+    if !(totals.any fun t -> t.category == category) then
+      lines.push Line { category, spent: Money.zero, count: 0, budget: Some budget }
+
+  let total = sum_of totals
+  Ok Report { month, lines, total, last_month: sum_of before, forecast: forecast total month today }
+
+let sum_of (totals: &Vector<Total>) = sum (totals.map .amount)
+
+let forecast (total: Money) (month: Month) (today: NaiveDate) : Money? =
+  return None if Month.of today != month
+
+  let days = i64.from today.day
+  Some Money { cents: total.cents * month.days / days }
+
+#[test]
+let marks_what_is_over () =
+  let line = Line { category: .Food, spent: Money { cents: 850 }, count: 1, budget: Some (Money { cents: 1000 }) }
+  assert line.mark == .Close
+  assert { line with spent: Money { cents: 1001 } }.mark == .Over
+
+#[test]
+let forecasts_only_this_month () =
+  let today = try "2026-12-10".parse
+  let december = Month { year: 2026, month: 12 }
+  assert forecast (Money { cents: 1000 }) december today == Some (Money { cents: 3100 })
+  assert forecast (Money { cents: 1000 }) december.before today == None

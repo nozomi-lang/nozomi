@@ -1,0 +1,237 @@
+use Crate.Entry.{Category, Entry, Month}
+use Crate.Money.Money
+use Rust.chrono.NaiveDate
+use Rust.rusqlite.{Connection, OptionalExtension, Row, params_from_iter}
+use Rust.rusqlite.types.Value
+
+/// What can go wrong with the file that keeps the entries.
+enum StoreError
+  | Database Rust.rusqlite.Error from
+  | NoEntry i64
+  | WrongCategory String
+  | Newer { found: i64, known: i64 }
+
+impl Display for StoreError
+  let fmt &self =
+    match self with
+      | .Database why -> "the database says: #{why}"
+      | .NoEntry id -> "there is no entry #{id}"
+      | .WrongCategory name -> "`#{name}` isn't a category"
+      | .Newer { found, known } -> "the file has version #{found}, and this program knows only #{known}"
+
+const VERSION = 2i64
+
+struct Store
+  db: Connection
+
+/// Which entries to look at. Each part that is there leaves out more.
+struct Filter deriving Clone, Debug, Default
+  month: Month?
+  category: Category?
+  tag: String?
+  text: String?
+
+/// The sum of a category in a month.
+struct Total deriving Debug, Eq
+  category: Category
+  amount: Money
+  count: i64
+
+impl Store
+  let open (path: &String) : Result<Store, StoreError> = Store.with_tables (try Connection.open path)
+
+  let in_memory () : Result<Store, StoreError> = Store.with_tables (try Connection.open_in_memory)
+
+  let with_tables (db: Connection) : Result<Store, StoreError> =
+    let version: i64 = try db.query_row "pragma user_version" [] fun row -> row.get 0
+    fail .Newer { found: version, known: VERSION } if version > VERSION
+
+    if version < 1 then
+      try db.execute_batch
+        "
+        create table entry (
+          id integer primary key,
+          day text not null,
+          cents integer not null,
+          category text not null,
+          note text not null default ''
+        );
+        create table tag (
+          entry integer not null references entry (id) on delete cascade,
+          name text not null,
+          primary key (entry, name)
+        );
+        create index entry_day on entry (day);
+        "
+
+    if version < 2 then
+      try db.execute_batch "create table budget (category text primary key, cents integer not null);"
+
+    try db.execute_batch "pragma foreign_keys = on; pragma user_version = #{VERSION};"
+    Ok Store { db }
+
+  /// Adds one entry with its tags, and gives its number.
+  let add &mut self (entry: &Entry) : Result<i64, StoreError> =
+    let change = try self.db.transaction
+    let id = try insert change entry
+    try change.commit
+    Ok id
+
+  /// Adds all of them, or none if one can't be added.
+  let add_all &mut self (entries: &Vector<Entry>) : Result<usize, StoreError> =
+    let change = try self.db.transaction
+    for entry in entries
+      _ = try insert change entry
+    try change.commit
+    Ok entries.len
+
+  let remove &self (id: i64) : Result<(), StoreError> =
+    let count = try self.db.execute "delete from entry where id = ?1" [id]
+    fail .NoEntry id if count == 0
+
+  let get &self (id: i64) : Result<Entry, StoreError> =
+    let sql = "select id, day, cents, category, note from entry where id = ?1"
+    let found = try (self.db.query_row sql [id] read |> .optional)
+    let mut entry = try found else .NoEntry id
+    entry.tags = try self.tags_of id
+    Ok entry
+
+  let find &self (filter: &Filter) : Result<Vector<Entry>, StoreError> =
+    let mut sql = "select id, day, cents, category, note from entry where 1 = 1"
+    let mut values: Vector<Value> = []
+
+    if let Some month = filter.month then
+      sql.push_str " and day >= ? and day < ?"
+      values.push (Value.Text "#{month.first_day}")
+      values.push (Value.Text "#{month.next.first_day}")
+
+    if let Some category = filter.category then
+      sql.push_str " and category = ?"
+      values.push (Value.Text category.name.clone)
+
+    if let Some tag = &filter.tag then
+      sql.push_str " and id in (select entry from tag where name = ?)"
+      values.push (Value.Text tag.clone)
+
+    if let Some text = &filter.text then
+      sql.push_str " and note like ?"
+      values.push (Value.Text "%#{text}%")
+
+    sql.push_str " order by day, id"
+    let mut query = try self.db.prepare sql
+    let rows = try query.query_map (params_from_iter values) read
+    let mut entries = try rows.all_ok
+
+    for mut entry in entries
+      entry.tags = try self.tags_of entry.id
+
+    Ok entries
+
+  let totals &self (month: Month) : Result<Vector<Total>, StoreError> =
+    let mut query = try self.db.prepare
+      "
+      select category, sum(cents), count(*) from entry
+      where day >= ?1 and day < ?2
+      group by category order by sum(cents) desc
+      "
+    let rows = try query.query_map (month.first_day, month.next.first_day) fun row ->
+      Ok Total { category: try category_in row 0, amount: Money { cents: try row.get 1 }, count: try row.get 2 }
+    Ok (try rows.all_ok)
+
+  let set_budget &self (category: Category) (amount: Money) : Result<(), StoreError> =
+    let sql = "insert into budget values (?1, ?2) on conflict (category) do update set cents = excluded.cents"
+    _ = try self.db.execute sql (category.name, amount.cents)
+
+  let budgets &self : Result<Map<Category, Money>, StoreError> =
+    let mut query = try self.db.prepare "select category, cents from budget"
+    let rows = try query.query_map [] fun row -> Ok (try category_in row 0, Money { cents: try row.get 1 })
+    let mut all = Map.new
+    for row in move rows
+      let (category, amount) = try row
+      all.insert category amount
+    Ok all
+
+  let tags_of &self (id: i64) : Result<Vector<String>, StoreError> =
+    let mut query = try self.db.prepare_cached "select name from tag where entry = ?1 order by name"
+    Ok (try (try query.query_map [id] fun row -> row.get 0).all_ok)
+
+let insert (db: &Connection) (entry: &Entry) : Result<i64, StoreError> =
+  _ = try db.execute
+    "insert into entry (day, cents, category, note) values (?1, ?2, ?3, ?4)"
+    (entry.day, entry.amount.cents, entry.category.name, &entry.note)
+  let id = db.last_insert_rowid
+  for tag in entry.tags
+    _ = try db.execute "insert or ignore into tag values (?1, ?2)" (id, tag)
+  Ok id
+
+let read (row: &Row) : Result<Entry, Rust.rusqlite.Error> =
+  Ok Entry {
+    id: try row.get 0,
+    day: try row.get 1,
+    amount: Money { cents: try row.get 2 },
+    category: try category_in row 3,
+    note: try row.get 4,
+    tags: [],
+  }
+
+let category_in (row: &Row) (at: usize) : Result<Category, Rust.rusqlite.Error> =
+  let name: String = try row.get at
+  Category.from_name name |> .ok_or (Rust.rusqlite.Error.InvalidColumnName name)
+
+#[test]
+let keeps_entries_with_their_tags () =
+  let mut store = try Store.in_memory
+  let id = try store.add (sample "2026-12-03" 1250 .Food "lunch" ["work", "team"])
+  let entry = try store.get id
+
+  assert entry.note == "lunch"
+  assert entry.tags == ["team", "work"]
+  assert entry.day == (NaiveDate.parse_from_str "2026-12-03" "%Y-%m-%d").unwrap
+
+#[test]
+let finds_by_month_category_tag_and_text () =
+  let store = try with_samples
+  let december = Month { year: 2026, month: 12 }
+
+  assert (try store.find Filter.default).len == 4
+  assert (try store.find { Filter.default with month: Some december }).len == 3
+  assert (try store.find { Filter.default with category: Some .Travel }).len == 1
+  assert (try store.find { Filter.default with tag: Some "work" }).len == 2
+  assert (try store.find { Filter.default with month: Some december, text: Some "unch" }).len == 1
+
+#[test]
+let adds_up_each_category () =
+  let store = try with_samples
+  let totals = try store.totals (Month { year: 2026, month: 12 })
+
+  assert totals == [
+    Total { category: .Travel, amount: Money { cents: 4000 }, count: 1 },
+    Total { category: .Food, amount: Money { cents: 1950 }, count: 2 },
+  ]
+
+#[test]
+let removes_the_tags_too () =
+  let store = try with_samples
+  try store.remove 1
+  assert (try store.tags_of 1).is_empty
+  assert store.remove 99 |> .is_err
+
+#[test]
+let changes_a_budget () =
+  let store = try Store.in_memory
+  try store.set_budget .Food (Money { cents: 100 })
+  try store.set_budget .Food (Money { cents: 200 })
+  assert (try store.budgets).get .Food == Some (Money { cents: 200 })
+
+let sample day cents category note (tags: Vector<String>) : Entry =
+  Entry { id: 0, day: day.parse.unwrap, amount: Money { cents }, category, note: note.clone, tags }
+
+let with_samples () : Result<Store, StoreError> =
+  let mut store = try Store.in_memory
+  _ = try store.add_all [
+    sample "2026-12-03" 1250 .Food "lunch" ["work"],
+    sample "2026-12-04" 700 .Food "coffee" [],
+    sample "2026-12-05" 4000 .Travel "train" ["work"],
+    sample "2026-11-30" 1500 .Fun "cinema" [],
+  ]
+  Ok store

@@ -1,0 +1,96 @@
+use Crate.Entry.{Category, Month}
+use Crate.Money.Money
+use Crate.Store.Filter
+use Crate.Transfer.Format
+use Rust.chrono.NaiveDate
+
+/// Keeps track of what you spend.
+#[command(version, about)]
+struct Args deriving Debug, Rust.clap.Parser
+  /// The file with the entries.
+  #[arg(long, env = "PURSE_FILE", default_value = "purse.db", global = true)]
+  file: String
+  /// Leave out all colors.
+  #[arg(long, global = true)]
+  plain: bool
+  #[command(subcommand)]
+  command: Command
+
+enum Command deriving Debug, Rust.clap.Subcommand
+  /// Write down what you paid.
+  | Add {
+      /// How much, such as 12.50.
+      amount: Money,
+      #[arg(value_enum)]
+      category: Category,
+      /// What it was.
+      note: Vector<String>,
+      /// The day, such as 2026-12-31. Today without it.
+      #[arg(short, long)]
+      day: NaiveDate?,
+      #[arg(short, long = "tag")]
+      tags: Vector<String>,
+    }
+  /// Show the entries.
+  | List {
+      #[command(flatten)]
+      which: Which,
+      /// The newest first.
+      #[arg(short, long)]
+      reverse: bool,
+    }
+  /// Show how a month went.
+  | Report {
+      /// Such as 2026-12. This month without it.
+      month: Month?,
+    }
+  /// Set what you want to spend in a month at most.
+  | Budget {
+      #[arg(value_enum)]
+      category: Category,
+      amount: Money,
+    }
+  /// Take an entry out.
+  #[command(visible_alias = "rm")]
+  | Remove { id: i64 }
+  /// Read entries from a file.
+  | Import {
+      path: String,
+      #[arg(long, value_enum)]
+      format: Format?,
+      /// Only say what is in it.
+      #[arg(long)]
+      dry_run: bool,
+    }
+  /// Write entries to a file, or show them.
+  | Export {
+      path: String?,
+      #[arg(long, value_enum, default_value_t = Format::Json)]
+      format: Format,
+      #[command(flatten)]
+      which: Which,
+    }
+
+struct Which deriving Debug, Rust.clap.Args
+  /// Only this month, such as 2026-12.
+  #[arg(short, long)]
+  month: Month?
+  #[arg(short, long, value_enum)]
+  category: Category?
+  #[arg(short, long)]
+  tag: String?
+  /// Only those with this in their note.
+  #[arg(long)]
+  text: String?
+
+impl Which
+  let filter self = Filter { month: self.month, category: self.category, tag: self.tag, text: self.text }
+
+#[test]
+let reads_a_line () : Result<(), Error> =
+  let args = try Args.try_parse_from ["purse", "add", "12.50", "food", "two", "teas", "--tag", "work"]
+  let .Add { amount, note, tags, day, .. } = args.command else fail "another command"
+  assert amount == Money { cents: 1250 }
+  assert note == ["two", "teas"]
+  assert tags == ["work"]
+  assert day == None

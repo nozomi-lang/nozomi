@@ -1,0 +1,49 @@
+mod Cli
+mod Entry
+mod Money
+mod Report
+mod Show
+mod Store
+mod Transfer
+
+use Crate.Cli.Args
+use Crate.Entry.Entry
+use Crate.Entry.Month
+use Crate.Store.Store
+use Rust.chrono.{Local, NaiveDate}
+
+let main () : Result<(), Error> =
+  let args = Args.parse
+  if args.plain then Rust.colored.control.set_override false
+
+  let today = Local.now.date_naive
+  let mut store = try Store.open args.file
+
+  match move args.command with
+    | .Add { amount, category, note, day, tags } ->
+      let entry = Entry { id: 0, day: day.unwrap_or today, amount, category, note: note.join " ", tags }
+      let id = try store.add entry
+      print "#{id}: #{amount} for #{category}"
+    | .List { which, reverse } ->
+      let mut entries = try store.find which.filter
+      if reverse then entries.reverse
+      Show.entries entries
+    | .Report { month } ->
+      Show.report (try Report.make store (month.unwrap_or (Month.of today)) today)
+    | .Budget { category, amount } ->
+      try store.set_budget category amount
+      print "#{category}: at most #{amount} in a month"
+    | .Remove { id } ->
+      try store.remove id
+      print "#{id} is gone"
+    | .Import { path, format, dry_run } ->
+      let Some format = format.or (Transfer.format_of path) else fail "say the format of `#{path}` with --format"
+      let entries = try Transfer.read (try Fs.read path) format
+      if dry_run then Show.entries entries else print "#{try store.add_all entries} entries are new"
+    | .Export { path, format, which } ->
+      let text = try Transfer.write (try store.find which.filter) format
+      match path with
+        | Some path -> try Fs.write path text
+        | None -> print text.trim_end
+
+  Ok ()

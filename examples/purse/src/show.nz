@@ -1,0 +1,43 @@
+use Crate.Money
+use Crate.Entry.Entry
+use Crate.Report.{Line, Report}
+use Rust.colored.{Colorize, ColoredString}
+
+const WIDTH = 24usize
+
+let entries (all: &Vector<Entry>) =
+  for e in all
+    let tags = e.tags.map (fun t -> "##{t}") |> .join " "
+    print "#{"#{e.id}".dimmed:>5}  #{e.day}  #{"#{e.amount}".bold:>10}  #{e.category:<8}#{e.note} #{tags.cyan}"
+
+let report (r: &Report) =
+  print "#{"#{r.month}".bold} #{r.total} in total, #{compared r}"
+  print ""
+
+  for line in r.lines
+    print "#{line.category:<8}#{line.spent:>10}  #{bar line}  #{left line}"
+
+  if let Some forecast = r.forecast then
+    print ""
+    print "If it goes on like this: #{"#{forecast}".yellow}"
+
+let compared (r: &Report) : ColoredString =
+  let change = r.total.cents - r.last_month.cents
+  match change with
+    | 0 -> "as in the month before".normal
+    | n when n > 0 -> "#{Money { cents: n }} more than the month before".red
+    | n -> "#{Money { cents: -n }} less than the month before".green
+
+let bar (line: &Line) : ColoredString =
+  let share = line.share.unwrap_or 0.0
+  let full = usize.truncate_from (share.min 1.0 * f64.from WIDTH).round
+  let text = "#{"█".repeat full}#{"·".repeat (WIDTH - full)}"
+  match line.mark with
+    | .Fine -> text.green
+    | .Close -> text.yellow
+    | .Over -> text.red.bold
+
+let left (line: &Line) : String =
+  match line.budget with
+    | None -> "#{line.count} times"
+    | Some budget -> "#{line.share.unwrap * 100.0:.0} % of #{budget}"

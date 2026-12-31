@@ -1,0 +1,89 @@
+use Crate.Money.Money
+use Rust.chrono.{Datelike, NaiveDate}
+
+/// What the money was for.
+enum Category deriving Clone, Copy, Debug, Eq, Hash, Ord, Rust.clap.ValueEnum, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Food
+  | Home
+  | Travel
+  | Fun
+  | Health
+  | Other
+
+const CATEGORIES: [Category; 6] = [.Food, .Home, .Travel, .Fun, .Health, .Other]
+
+impl Category
+  let name &self : &String =
+    match self with
+      | .Food -> "food"
+      | .Home -> "home"
+      | .Travel -> "travel"
+      | .Fun -> "fun"
+      | .Health -> "health"
+      | .Other -> "other"
+
+  let from_name (name: &String) : Category? = CATEGORIES.find (fun c -> c.name == name) |> .map .clone
+
+impl Display for Category
+  let fmt &self = self.name.clone
+
+/// One thing that was paid.
+struct Entry deriving Clone, Debug, Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default)]
+  id: i64
+  day: NaiveDate
+  amount: Money
+  category: Category
+  #[serde(default)]
+  note: String
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  tags: Vector<String>
+
+impl Entry
+  let month &self = Month.of self.day
+
+  let has_tag &self (tag: &String) = self.tags.contains tag
+
+/// A month of a year, such as 2026-12.
+struct Month deriving Clone, Copy, Debug, Eq, Ord, Hash
+  year: i32
+  month: u32
+
+impl Month
+  let of (day: NaiveDate) = Self { year: day.year, month: day.month }
+
+  let first_day &self : NaiveDate = NaiveDate.from_ymd_opt self.year self.month 1 |> .unwrap
+
+  let next &self =
+    if self.month == 12 then Self { year: self.year + 1, month: 1 }
+    else { self with month: self.month + 1 }
+
+  let before &self =
+    if self.month == 1 then Self { year: self.year - 1, month: 12 }
+    else Self { year: self.year, month: self.month - 1 }
+
+  let days &self : i64 = (self.next.first_day - self.first_day).num_days
+
+impl Rust.std.str.FromStr for Month
+  type Err = String
+
+  let from_str (text: &String) : Result<Month, String> =
+    let day = try NaiveDate.parse_from_str "#{text}-01" "%Y-%m-%d" else "`#{text}` isn't a month, write it as 2026-12"
+    Ok (Month.of day)
+
+impl Display for Month
+  let fmt &self = "#{self.year}-#{self.month:02}"
+
+#[test]
+let months_go_over_the_year () =
+  let december = try Month.from_str "2026-12"
+  assert "#{december.next}" == "2027-01"
+  assert december.next.before == december
+  assert december.days == 31
+  assert (try Month.from_str "2024-02").days == 29
+  assert (Month.from_str "2026-13").is_err
+
+#[test]
+let names_lead_back () =
+  for category in CATEGORIES
+    assert Category.from_name category.name == Some category

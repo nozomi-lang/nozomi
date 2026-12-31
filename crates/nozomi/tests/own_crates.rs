@@ -482,6 +482,39 @@ fn the_example_works() {
     assert_eq!(lock(&copy), lock(&shop));
 }
 
+/// `examples/purse` uses six crates, whose first build takes long, so it isn't with the other examples.
+#[test]
+fn the_purse_adds_up() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/purse").canonicalize().unwrap();
+    let folder = kept_for_test("purse");
+
+    for path in files(&from).into_keys().filter(|path| !path.iter().any(|part| part == "target")) {
+        let path = path.strip_prefix(&from).unwrap();
+        write(&folder, path.to_str().unwrap(), &fs::read_to_string(from.join(path)).unwrap());
+    }
+
+    let (is_good, out) = nozomi(&folder, &["test", "--locked"]);
+    assert!(is_good && out.ends_with("16 tests passed\n"), "{out}");
+    let (is_built, out) = nozomi(&folder, &["build", "--locked"]);
+    assert!(is_built, "{out}");
+
+    let file = folder.join("target/purse.db");
+    _ = fs::remove_file(&file);
+    let purse =
+        |args: &[&str]| run("target/release/purse", &folder, &[&["--file", file.to_str().unwrap()], args].concat());
+    let csv = "day,amount,category,note,tags\n2024-05-01,3.50,food,\"tea, green\",work\n2024-05-02,20,travel,train,\n";
+    write(&folder, "in.csv", csv);
+    assert_eq!(purse(&["import", "in.csv"]), ok("2 entries are new\n"));
+    assert_eq!(purse(&["budget", "food", "4"]), ok("food: at most 4.00 in a month\n"));
+    assert_eq!(purse(&["export", "--format", "csv", "--tag", "work"]), ok(&csv[..csv.find("2024-05-02").unwrap()]));
+
+    let report = "2024-05 23.50 in total, 23.50 more than the month before\n\n\
+                  travel       20.00  ························  1 times\n\
+                  food          3.50  █████████████████████···  88 % of 4.00\n";
+    assert_eq!(purse(&["report", "2024-05"]), ok(report));
+    assert_eq!(purse(&["remove", "7"]), (false, "error: there is no entry 7\n".into()));
+}
+
 /// Types in types in types, as `typenum` has them: more than other JSON may have.
 #[test]
 fn a_crate_can_have_deep_types() {

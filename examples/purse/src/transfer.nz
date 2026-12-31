@@ -1,0 +1,115 @@
+use Crate.Entry.{Category, Entry}
+use Crate.Money.{Money, MoneyError}
+use Rust.chrono.NaiveDate
+use Rust.serde_json.{from_str, to_string_pretty}
+
+/// The formats that entries can be read from and written as.
+enum Format deriving Clone, Copy, Debug, Eq, Rust.clap.ValueEnum
+  | Json
+  | Csv
+
+/// What is wrong with a line of a file.
+struct Problem deriving Debug, Eq
+  line: usize
+  why: Why
+
+enum Why deriving Debug, Eq
+  | Columns usize
+  | Day String
+  | Amount MoneyError
+  | Category String
+  | OpenQuote
+
+impl Display for Problem
+  let fmt &self =
+    let why = match self.why with
+      | .Columns count -> "it has #{count} columns, and not 5"
+      | .Day text -> "`#{text}` isn't a day"
+      | .Amount why -> "#{why}"
+      | .Category name -> "`#{name}` isn't a category"
+      | .OpenQuote -> "a quote isn't closed"
+    "line #{self.line}: #{why}"
+
+const HEAD = "day,amount,category,note,tags"
+
+let format_of (path: &String) : Format? =
+  match Path.extension path with
+    | Some "json" -> Some .Json
+    | Some "csv" -> Some .Csv
+    | _ -> None
+
+let write (entries: &Vector<Entry>) (format: Format) : Result<String, Error> =
+  match format with
+    | .Json -> Ok (try to_string_pretty entries)
+    | .Csv ->
+      let lines = entries.map fun e ->
+        ["#{e.day}", "#{e.amount}", "#{e.category}", quoted e.note, quoted (e.tags.join " ")].join ","
+      Ok "#{HEAD}\n#{lines.join "\n"}\n"
+
+let read (text: &String) (format: Format) : Result<Vector<Entry>, Error> =
+  match format with
+    | .Json -> Ok (try from_str text)
+    | .Csv ->
+      let mut entries = []
+      for (i, line) in text.lines.enumerate
+        continue if line.trim.is_empty || line == HEAD
+        match read_line line with
+          | Ok entry -> entries.push entry
+          | Err why -> fail "#{Problem { line: i + 1, why }}"
+      Ok entries
+
+let read_line (line: &String) : Result<Entry, Why> =
+  let columns = try split line else .OpenQuote
+  let [day, amount, category, note, tags] = &columns else fail .Columns columns.len
+  Ok Entry {
+    id: 0,
+    day: try day.parse else .Day day.clone,
+    amount: try (Money.from_str amount |> .map_err .Amount),
+    category: try Category.from_name category else .Category category.clone,
+    note: note.clone,
+    tags: tags.words.map .clone,
+  }
+
+/// The columns of a line. Between quotes, a comma is a letter as any other, and `""` a quote.
+let split (line: &String) : Vector<String>? =
+  let mut columns = []
+  let mut column = ""
+  let mut in_quotes = false
+  let chars = line.chars.collect
+  let mut at = 0
+
+  while at < chars.len
+    let c = chars[at]
+    at += 1
+    match c with
+      | '"' when in_quotes && chars.get at == Some '"' ->
+        column.push '"'
+        at += 1
+      | '"' -> in_quotes = !in_quotes
+      | ',' when !in_quotes -> columns.push (replace &mut column "")
+      | _ -> column.push c
+
+  return None if in_quotes
+  columns.push column
+  Some columns
+
+let quoted (text: &String) : String =
+  if text.contains "," || text.contains "\"" then "\"#{text.replace "\"" "\"\""}\"" else text.clone
+
+#[test]
+let splits_a_line () =
+  assert split "a,\"b,c\",,\"say \"\"hi\"\"\"" == Some ["a", "b,c", "", "say \"hi\""]
+  assert split "a,\"b" == None
+
+#[test]
+let says_which_line_is_wrong () =
+  let text = "#{HEAD}\n2026-12-01,3.50,food,tea,\n2026-12-02,3.x,food,tea,\n"
+  assert (read text .Csv).map_err (fun e -> "#{e}") == Err "line 3: `3.x` isn't an amount, write it as 12.50"
+
+#[test]
+let writes_what_it_reads () =
+  let text = "#{HEAD}\n2026-12-01,3.50,food,\"tea, green\",work home\n"
+  let entries = try read text .Csv
+  assert write entries .Csv == Ok text
+  let json = try write entries .Json
+  assert (try read json .Json) == entries

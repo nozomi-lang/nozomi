@@ -286,7 +286,8 @@ a name for it.
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried. [Rust Crates We
-Tried](rust-crates-tried.md) has 40 more examples, and what to do where one needs another way.
+Tried](rust-crates-tried.md) has 40 more examples, and what to do where one needs another way. For
+a whole program with six crates, see [examples/purse](../examples/purse).
 
 | Crate | Example |
 | --- | --- |

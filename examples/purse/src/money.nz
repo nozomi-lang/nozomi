@@ -1,0 +1,76 @@
+/// An amount of money in cents, so that nothing gets lost in a float.
+struct Money deriving Clone, Copy, Debug, Default, Eq, Ord, Hash, Rust.serde.Serialize, Rust.serde.Deserialize
+  cents: i64
+
+enum MoneyError deriving Clone, Debug, Eq
+  | Empty
+  | NotANumber String
+  | TooManyDigits String
+
+impl Display for MoneyError
+  let fmt &self =
+    match self with
+      | .Empty -> "an amount is missing"
+      | .NotANumber text -> "`#{text}` isn't an amount, write it as 12.50"
+      | .TooManyDigits text -> "`#{text}` has more than two digits after the point"
+
+impl Rust.std.error.Error for MoneyError
+
+impl Money
+  let zero () = Self { cents: 0 }
+
+  let is_negative &self = self.cents < 0
+
+  let plus &self (other: Money) = Self { cents: self.cents + other.cents }
+
+  /// How much of `whole` this is, from 0.0 to 1.0 and above.
+  let share_of &self (whole: Money) : f64 =
+    if whole.cents == 0 then 0.0 else f64.from self.cents / f64.from whole.cents
+
+impl Rust.std.str.FromStr for Money
+  type Err = MoneyError
+
+  let from_str (text: &String) : Result<Money, MoneyError> =
+    let text = text.trim
+    fail .Empty if text.is_empty
+
+    let (is_minus, digits) = match text.strip_prefix "-" with
+      | Some rest -> (true, rest)
+      | None -> (false, text)
+
+    let (whole, part) = digits.split_once "." |> .unwrap_or (digits, "")
+    fail .TooManyDigits text.clone if part.len > 2
+
+    let Ok whole: Result<i64, _> = whole.parse else fail .NotANumber text.clone
+    let part = match part.len with
+      | 0 -> 0
+      | 1 -> 10 * (try part.parse else .NotANumber text.clone)
+      | _ -> try part.parse else .NotANumber text.clone
+
+    let cents = whole * 100 + part
+    Ok Money { cents: if is_minus then -cents else cents }
+
+impl Display for Money
+  let fmt &self =
+    let sign = if self.cents < 0 then "-" else ""
+    let cents = self.cents.abs
+    "#{sign}#{cents / 100}.#{cents % 100:02}"
+
+let sum (all: &Vector<Money>) : Money = all.fold Money.zero fun sum m -> sum.plus m
+
+#[test]
+let reads_amounts () =
+  assert Money.from_str "12.50" == Ok (Money { cents: 1250 })
+  assert Money.from_str "3" == Ok (Money { cents: 300 })
+  assert Money.from_str " -0.5 " == Ok (Money { cents: -50 })
+
+#[test]
+let refuses_what_is_no_amount () =
+  assert Money.from_str "" == Err .Empty
+  assert Money.from_str "1.234" == Err (.TooManyDigits "1.234")
+  assert Money.from_str "tea" == Err (.NotANumber "tea")
+
+#[test]
+let shows_two_digits () =
+  assert "#{Money { cents: 5 }}" == "0.05"
+  assert "#{Money { cents: -1234 }}" == "-12.34"
