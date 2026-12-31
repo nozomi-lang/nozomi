@@ -9,6 +9,7 @@ pub mod layout;
 pub mod lent;
 pub mod pages;
 pub mod programs;
+pub mod proofs;
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;

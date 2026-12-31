@@ -1473,6 +1473,11 @@ stops! {
         trap(&format!("a bug in the compiler: index {i} is out of bounds for length {len}"), at)
     }
 }
+/// Only in tests of the compiler, see `ranges/claims.rs`.
+pub fn claimed<T: Copy + PartialOrd + std::fmt::Display>(n: T, least: T, most: T, at: &str) -> T {
+    if n < least || n > most { trap(&format!("a bug in the compiler: {n} should be {least} to {most}"), at) }
+    n
+}
 pub fn vector_insert<T>(v: &mut Vector<T>, i: usize, x: T, at: &str) {
     if i > v.len() { trap(&format!("insert index {i} is out of bounds for length {}", v.len()), at) }
     super::vector_insert(v, i, x)

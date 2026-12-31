@@ -35,7 +35,7 @@ mod parallel;
 mod pieces;
 pub mod print;
 pub mod program;
-mod ranges;
+pub mod ranges;
 pub mod release;
 pub mod report;
 pub mod rust;

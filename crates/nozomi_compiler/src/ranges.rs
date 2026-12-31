@@ -21,6 +21,7 @@
 mod calls;
 mod chains;
 mod changes;
+pub mod claims;
 mod kept;
 mod lengths;
 mod notes;
@@ -43,7 +44,7 @@ const LONGEST: i128 = i64::MAX as i128;
 /// Loops deeper than this are read once.
 const DEEP: usize = 3;
 
-pub fn prove(program: &mut Program) {
+pub(crate) fn prove(program: &mut Program) {
     let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
 
     let mut all_names = Vec::new();
@@ -53,6 +54,10 @@ pub fn prove(program: &mut Program) {
         let mut names = Names::default();
         names.read(&mut f.body, false);
         all_names.push(names);
+    }
+
+    if claims::proofs() == claims::Proofs::Left {
+        return;
     }
 
     let mut others = Others::of(program);
@@ -73,6 +78,10 @@ pub fn prove(program: &mut Program) {
     });
 
     program.notes = notes;
+
+    if claims::proofs() == claims::Proofs::Claimed {
+        return claims::write(program, &all_names, &empty, &others);
+    }
 
     for (f, names) in program.fns.iter_mut().zip(&all_names) {
         chains::prove(&mut f.body, names);
@@ -319,6 +328,8 @@ struct Prover<'p> {
     added: HashMap<String, Option<Range>>,
     /// For `nozomi why`.
     notes: Option<Notes>,
+    /// For tests, see `claims.rs`.
+    claims: Option<claims::Claims>,
 }
 
 impl<'p> Prover<'p> {
@@ -337,6 +348,7 @@ impl<'p> Prover<'p> {
             talk: Talk::default(),
             added: HashMap::new(),
             notes: None,
+            claims: None,
         }
     }
 
@@ -394,10 +406,17 @@ impl<'p> Prover<'p> {
                 None
             }
             Kind::Index(_, index) => {
-                lengths::checked_index(index);
+                if self.claims.is_none() {
+                    lengths::checked_index(index);
+                }
+
                 let shapes = self.operands(e, st);
                 let Kind::Index(list, index) = &mut e.kind else { unreachable!() };
-                self.settle_index(list, index, shapes[1].number(), st);
+
+                if self.claims.is_none() {
+                    self.settle_index(list, index, shapes[1].number(), st);
+                }
+
                 self.note_index(list, index, st);
                 made = shapes[0].item();
                 made.number()
@@ -425,7 +444,7 @@ impl<'p> Prover<'p> {
                 self.learn(&mut xs[0], true, st);
                 None
             }
-            Kind::Std("vector.part", xs) => {
+            Kind::Std("vector.part", xs) if self.claims.is_none() => {
                 lengths::checked_index(&mut xs[1]);
                 self.operands(e, st);
                 let Kind::Std(_, xs) = &mut e.kind else { unreachable!() };
@@ -652,6 +671,10 @@ impl<'p> Prover<'p> {
 
         // What doesn't fit has stopped the program.
         let found = any.map(|any| found.map_or(any, |r| (r.0.clamp(any.0, any.1), r.1.clamp(any.0, any.1))));
+
+        if let Some(claims) = &mut self.claims {
+            claims.add(e, found.filter(|_| !st.is_over));
+        }
 
         self.made = match (found, &e.kind) {
             _ if st.is_over => Shape::Never,

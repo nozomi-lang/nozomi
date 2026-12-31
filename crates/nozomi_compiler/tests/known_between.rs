@@ -3,7 +3,7 @@
 //! so each program of `ENDED` does the one thing that such a proof must not miss. It has to stop
 //! with the error that the interpreter gives.
 
-use nozomi_compiler::build::{build, to_rust, BuildError};
+use nozomi_compiler::build::{build, build_tests, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
 use nozomi_compiler::eval::{run_checked, Output};
@@ -319,6 +319,16 @@ let shorter@ (items: &mut Vector<u32>) (to: usize) =\n  items.truncate to\n  to"
     ("a `-` in front", "let less@ (n: i8) : i8 = -n - 100", "print (less@ 28)\nprint (less@ (i8.truncate_from one + 28))"),
     ("the largest `abs`", "let more@ (n: i8) : i8 = n.abs + 100", "print (more@ 27)\nprint (more@ (-(i8.truncate_from one) - 27))"),
     (
+        "a field that another function sets to more than any new struct has",
+        "struct Spot@\n  at: usize\n\nlet set@ (s: &mut Spot@) =\n  s.at = 1",
+        "let mut s = Spot@ { at: 0 }\nset@ &mut s\nprint [5, 6, 7u32][s.at]\nlet t = Spot@ { at: 3 }\nprint [5, 6, 7u32][t.at]",
+    ),
+    (
+        "a `return` in a function that is called where it is written",
+        "",
+        "let mut n: usize = 0\nlet k = one |> fun x ->\n  n = 3\n  return x if x == 1\n  n = 0\n  x + 1\nprint k\nprint [5, 6, 7u32][n]",
+    ),
+    (
         "a test that empties the list that it asks before and after",
         "let empty@ (xs: &mut Vector<u32>) : bool =\n  xs.clear\n  true",
         "let mut xs = [5, 6, 7, 8u32]\nlet i = one - 1\nif xs.len > 3 && empty@ &mut xs && i >= xs.len then print (i - 4)",
@@ -499,6 +509,25 @@ fn a_borrow_in_a_tuple_changes_a_number() {
     let err = run_new(&mut Command::new(&built)).unwrap().stderr;
     let err = String::from_utf8_lossy(&err);
     assert!(err.starts_with("error: index 3 is out of bounds for length 3"), "{err}");
+}
+
+/// What `main` gives a function isn't all that it gets.
+#[test]
+fn a_test_gives_more_than_the_program() {
+    let source = "let at (i: usize) = [5, 6, 7u32][i]\n
+struct Spot\n  at: usize\n\nlet of (s: &Spot) = [5, 6, 7u32][s.at]\n
+let main () = print (at 2 + of &Spot { at: 1 })\n
+#[test]\nlet a_number () = assert at 3 == 1\n
+#[test]\nlet a_field () = assert of &Spot { at: 3 } == 1\n";
+    let work = for_test("test-between-tests");
+    let (program, tests, _) = build_tests("main.nz", source, &work).unwrap_or_else(|e| panic!("{}", messages(e)));
+    assert_eq!(tests.len(), 2);
+
+    for i in 0..2 {
+        let err = run_new(Command::new(&program).args([i.to_string(), "1 1".into()])).unwrap().stderr;
+        let err = String::from_utf8_lossy(&err);
+        assert!(err.starts_with("error: index 3 is out of bounds for length 3"), "{err}");
+    }
 }
 
 #[test]
