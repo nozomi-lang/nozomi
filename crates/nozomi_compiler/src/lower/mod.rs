@@ -246,6 +246,8 @@ struct Lowerer<'a> {
     /// The type of each expression.
     types_of: Rc<HashMap<*const ast::Expr, check::Ty>>,
     structs: HashMap<String, &'a StructDef>,
+    /// See `link::Core::Guessed`.
+    lacks_core: bool,
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
@@ -399,6 +401,9 @@ pub fn lower_tests<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates
     lower_from(file, typed, crates, What::Tests)
 }
 
+/// The code of the only error if `Core::Guessed` was too little.
+pub const LACKS_CORE: &str = "lacks-core";
+
 /// With every function of the program, also those that `main` doesn't use. It
 /// needs no `main`.
 pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) -> Result<Program, Vec<CheckError>> {
@@ -433,6 +438,7 @@ fn lower_from<'a>(
         types_of: Rc::new(std::mem::take(&mut typed.exprs)),
         t: typed,
         structs: HashMap::new(),
+        lacks_core: false,
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
@@ -575,6 +581,11 @@ fn lower_from<'a>(
     tests.sort_by_key(|def| def.span.start);
 
     let mut program = l.lowered(main, &tests, &roots, listed);
+
+    if l.lacks_core {
+        return Err(vec![CheckError::new(LACKS_CORE, &(0..0), "a module of `std/core` is missing")]);
+    }
+
     program.warnings = l.warnings();
 
     if !matches!(what, What::All) {

@@ -1,14 +1,17 @@
 //! `nozomi build`: Nozomi source to a native program, through Rust.
 
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
-use crate::check::{check_file_typed, CheckError, Facts, Ty, Typed};
+use crate::check::{check_file_typed, check_to_lower, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::crash_report;
 use crate::fix::slip::one_slip;
 use crate::fix::tried::{self, Step};
 use crate::kept;
 use crate::last_build::LastBuild;
-use crate::link::{link_edited, link_for_build, link_with_open, ModuleScope, Names, Sources, UseTarget, NOT_THERE};
+use crate::link::{
+    link_edited, link_for_build, link_with_core, link_with_open, Core, ModuleScope, Names, Sources, UseTarget,
+    NOT_THERE,
+};
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release, SPACE};
@@ -111,7 +114,7 @@ fn types_with_holes(path: &str, source: &str, edited: (&str, &str)) -> Result<(S
     let (borrows, fields) = loop {
         let mut l = link_for_build(&main, &text, false, Some(edited), CratesFor::Run);
         crate::interface::without(&mut l.file.items, &holes);
-        let (mut errors, _, typed, _) = check_file_typed(&l.file);
+        let (mut errors, _, typed, _) = check_to_lower(&l.file);
 
         if errors.is_empty() {
             match crate::lower::lower_all(&l.file, typed, &l.crates) {
@@ -156,12 +159,12 @@ fn checked(path: &str, source: &str) -> Result<Translated, BuildError> {
 /// `edited` is a file that isn't as the disk has it: this one, or its interface.
 fn checked_with(path: &str, source: &str, edited: (&str, &str)) -> Result<Translated, BuildError> {
     let Some(main) = crate::program::main_file(Path::new(path)) else {
-        return translate_with(path, source, &crate::lower::lower_all, false, Some(edited), CratesFor::Run);
+        return translate_to_check(path, source, false, Some(edited));
     };
     let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
     let is_here = |file: &str| same_file(&Path::new(file).with_extension("nz").to_string_lossy(), path);
     let main_path = main.to_string_lossy();
-    let done = translate_with(&main_path, &text, &crate::lower::lower_all, false, Some(edited), CratesFor::Run);
+    let done = translate_to_check(&main_path, &text, false, Some(edited));
     let (mut errors, sources) = match done {
         Ok(mut t) => {
             t.warnings.retain(|w| is_here(t.sources.locate(&w.span).0));
@@ -190,7 +193,7 @@ pub fn check_main(
     source: &str,
     with_examples: bool,
 ) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
-    let t = translate_with(path, source, &crate::lower::lower_all, with_examples, None, CratesFor::Run)?;
+    let t = translate_to_check(path, source, with_examples, None)?;
     let changes_copy = crate::ownership::keeps_mut_borrow(&t.program, &t.file.library);
     Ok((t.warnings, t.sources, changes_copy))
 }
@@ -208,8 +211,24 @@ pub struct ToRun {
 /// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
 /// `nozomi run` refuses what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core))
+}
+
+/// Tries it with the modules of `std/core` that the program seems to need, and then with all.
+fn with_enough_of_core<T>(work: impl Fn(Core) -> Result<T, BuildError>) -> Result<T, BuildError> {
+    match work(Core::Guessed) {
+        Err(BuildError::Program(errors, _)) if lacks_core(&errors) => work(Core::All),
+        done => done,
+    }
+}
+
+fn lacks_core(errors: &[CheckError]) -> bool {
+    errors.iter().any(|e| e.code == crate::lower::LACKS_CORE)
+}
+
+fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) -> Result<ToRun, BuildError> {
     let crate::link::Linked { mut file, sources, mut errors, crates, only_built, read, .. } =
-        step("link", || link_for_build(path, source, with_examples, None, CratesFor::Run));
+        step("link", || link_with_core(path, source, with_examples, None, CratesFor::Run, core));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
     let again = Again {
@@ -226,7 +245,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
         errors = again.with_one_slip(errors, &sources);
     } else {
         let typed;
-        (errors, facts, typed, _) = step("check", || check_file_typed(&file));
+        (errors, facts, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
             match lowered(&file, typed, &crates, &sources, &crate::lower::lower_all) {
@@ -236,6 +255,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                     facts.own_names = program.own_names;
                     facts.copied_windows = program.copied_windows;
                 }
+                Err(found) if lacks_core(&found.errors) => return Err(BuildError::Program(found.errors, sources)),
                 Err(found) => errors = again.with_tried_helps(found, &sources),
             }
         } else {
@@ -303,7 +323,30 @@ pub(crate) fn translate_with(
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
-    let mut done = translate_program(path, source, lower, with_examples, edited, crates_for);
+    translate_with_core(path, source, lower, with_examples, edited, crates_for, Core::All)
+}
+
+/// The same, only to look for mistakes in.
+fn translate_to_check(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+    edited: Option<(&str, &str)>,
+) -> Result<Translated, BuildError> {
+    let lower = &crate::lower::lower_all;
+    with_enough_of_core(|core| translate_with_core(path, source, lower, with_examples, edited, CratesFor::Run, core))
+}
+
+fn translate_with_core(
+    path: &str,
+    source: &str,
+    lower: &Lower,
+    with_examples: bool,
+    edited: Option<(&str, &str)>,
+    crates_for: CratesFor,
+    core: Core,
+) -> Result<Translated, BuildError> {
+    let mut done = translate_program(path, source, lower, with_examples, edited, crates_for, core);
 
     match &mut done {
         Ok(t) => t.warnings.iter_mut().for_each(CheckError::with_written_names),
@@ -324,9 +367,10 @@ fn translate_program(
     with_examples: bool,
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
+    core: Core,
 ) -> Result<Translated, BuildError> {
     let crate::link::Linked { file, sources, errors, names, crates, warnings, read, .. } =
-        step("link", || link_for_build(path, source, with_examples, edited, crates_for.clone()));
+        step("link", || link_with_core(path, source, with_examples, edited, crates_for.clone(), core));
     let again = Again {
         path: path.into(),
         source: source.into(),
@@ -341,7 +385,7 @@ fn translate_program(
         return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
 
-    let (mut errors, _, typed, mut found) = step("check", || check_file_typed(&file));
+    let (mut errors, _, typed, mut found) = step("check", || check_to_lower(&file));
 
     if !errors.is_empty() {
         crate::fix::write_fixes(&mut errors, &sources);
@@ -350,6 +394,7 @@ fn translate_program(
 
     let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
+        Err(found) if lacks_core(&found.errors) => return Err(BuildError::Program(found.errors, sources)),
         Err(found) => return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources)),
     };
 
@@ -405,7 +450,7 @@ impl Again<'_> {
         let mut found = tried::Found { errors: linked.errors, step: Step::Types };
 
         if found.errors.is_empty() {
-            let (errors, _, typed, _) = check_file_typed(&linked.file);
+            let (errors, _, typed, _) = check_to_lower(&linked.file);
             found.errors = errors;
 
             if found.errors.is_empty() {

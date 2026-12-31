@@ -370,8 +370,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             return;
         }
 
-        let types = match self.typed.fns.get(&(f as *const FnDef)) {
-            Some(crate::check::Ty::Fn(ps, _)) => ps.iter().map(|p| (self.show)(&p.ty)).collect(),
+        // Without a type, it still waits for its check: a function of `std/core`.
+        let Some(ty) = self.typed.fns.get(&(f as *const FnDef)) else { return };
+        let types = match ty {
+            crate::check::Ty::Fn(ps, _) => ps.iter().map(|p| (self.show)(&p.ty)).collect(),
             _ => Vec::new(),
         };
 

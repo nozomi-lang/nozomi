@@ -90,6 +90,11 @@ must print the same, and most tests run a program both ways. The price is that a
 built-in function often exists twice, in `builtins.rs` and in `runtime.rs` or
 `std/core`.
 
+So that it starts at once, `run` and `check` read a file of `std/core` only if the names
+in the program suggest it (`Core::Guessed` in `link.rs`), and check a function of it
+only when lowering comes to it (`check/waiting.rs`). If the guess was too small, lowering
+says so, and the program is linked again with all of `std/core`.
+
 **Nobody writes lifetimes.** Rust asks for them in signatures, because it checks each
 function alone. Nozomi has the whole program: `ownership/lending.rs` reads the body of
 each function to find which arguments its result borrows from, and callers use that.

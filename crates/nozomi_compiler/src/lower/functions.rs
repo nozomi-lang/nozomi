@@ -230,7 +230,7 @@ impl<'a> Lowerer<'a> {
     }
 
     fn main(&mut self, main: &'a FnDef) -> (String, Vec<MainArg>) {
-        let check::Ty::Fn(ps, _) = self.t.fns[&(main as *const _)].clone() else { unreachable!() };
+        let check::Ty::Fn(ps, _) = self.signature(main) else { unreachable!() };
         let mut args = Vec::new();
         // An argument whose type nothing fixes is text, as in `nozomi run`.
         let text = |t: Ty| if t == Ty::Unit { Ty::Str } else { t };
@@ -287,7 +287,7 @@ impl<'a> Lowerer<'a> {
     fn unused_generic(&mut self, self_name: Option<String>, def: &'a FnDef) {
         let id = def as *const _;
         let of = self.t.self_types.get(&id).cloned();
-        let sig = self.t.fns[&id].clone();
+        let sig = self.signature(def);
         let mut found = BTreeSet::new();
         params_in(&sig, &mut found);
         of.iter().for_each(|of| params_in(of, &mut found));
@@ -328,7 +328,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn root(&mut self, self_name: Option<String>, def: &'a FnDef) -> (String, Vec<Ty>, Ty) {
-        let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
+        let check::Ty::Fn(ps, _) = self.signature(def) else { unreachable!() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let tys = ps.iter().map(|p| self.ty(&p.ty)).collect();
         self.instance(def, self_name.map(Owner::from), None, tys, None)
@@ -354,6 +354,18 @@ impl<'a> Lowerer<'a> {
         Some(self.instance(def, Some(owner), None, actual, None).0)
     }
 
+    /// The type of a function as it is written, for any type parameters.
+    pub(super) fn signature(&mut self, def: &'a FnDef) -> check::Ty {
+        let id = def as *const _;
+
+        if !self.t.fns.contains_key(&id) {
+            self.t.check_if_waiting(def);
+            Rc::make_mut(&mut self.types_of).extend(std::mem::take(&mut self.t.exprs));
+        }
+
+        self.t.fns[&id].clone()
+    }
+
     /// The methods of the types in `std/core/vector.nz` and
     /// `std/core/string.nz`, with those types.
     fn core_methods(&self) -> Vec<(String, &'a FnDef)> {
@@ -370,7 +382,7 @@ impl<'a> Lowerer<'a> {
         let params = self.t.params.iter().enumerate();
         let params = params.map(|(i, (name, _))| (i as u32, Ty::Param(name.clone()))).collect();
         let any = Subst { params, ..Subst::default() };
-        let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
+        let check::Ty::Fn(ps, r) = self.signature(def) else { unreachable!() };
         let actual = ps.iter().map(|p| self.ty_with(&p.ty, &any)).collect();
         let ret = self.ty_with(&r, &any);
         let name = self.instance(def, Some(tn.into()), None, actual, Some(&ret)).0;
@@ -401,7 +413,7 @@ impl<'a> Lowerer<'a> {
         actual: Vec<Ty>,
         hint: Option<&Ty>,
     ) -> (String, Vec<Ty>, Ty) {
-        let sig = self.t.fns[&(def as *const _)].clone();
+        let sig = self.signature(def);
         let check::Ty::Fn(ps, r) = &sig else { unreachable!() };
         let awaited = |r: &'_ check::Ty| match r {
             check::Ty::Con(_, args) if def.is_async => args[0].clone(),
@@ -737,7 +749,7 @@ impl<'a> Lowerer<'a> {
         };
         let promised = self.t.promised.get(&(def as *const _)).copied();
         let is_promised = promised.is_some();
-        let sig = self.t.fns[&(def as *const _)].clone();
+        let sig = self.signature(def);
         let check::Ty::Fn(schemes, gives) = &sig else { unreachable!() };
         let mut params = Vec::new();
         let mut stmts = Vec::new();

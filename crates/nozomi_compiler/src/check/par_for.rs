@@ -136,8 +136,8 @@ impl<'a> Checker<'a> {
         let index_of: HashMap<NodeId, usize> = nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
         let mut methods_by_name: HashMap<&str, Vec<NodeId>> = HashMap::new();
 
-        for (i, (_, f, _)) in self.method_defs.iter().enumerate() {
-            methods_by_name.entry(f.name.as_str()).or_default().push(NodeId::Method(i));
+        for &n in nodes.iter().filter(|n| matches!(n, NodeId::Method(_))) {
+            methods_by_name.entry(self.node_def(n).name.as_str()).or_default().push(n);
         }
 
         let mut edges: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
@@ -151,7 +151,7 @@ impl<'a> Checker<'a> {
             refs_fn(self.node_def(*n), &mut names, &mut members);
             let is_seen = |to: &usize| in_library[*to] || !in_library[i];
             let named = names.iter().filter_map(|name| self.free_by_name.get(name.as_str()));
-            edges[i].extend(named.map(|&f| index_of[&NodeId::Free(f)]).filter(is_seen));
+            edges[i].extend(named.filter_map(|&f| index_of.get(&NodeId::Free(f)).copied()).filter(is_seen));
 
             for name in members {
                 let Some(methods) = methods_by_name.get(name.as_str()) else { continue };
@@ -159,8 +159,9 @@ impl<'a> Checker<'a> {
                 let all = *all_called.entry((name, in_library[i], file)).or_insert_with(|| {
                     // Other files see the built-in `Vector`, not the one in
                     // `std/core/vector.nz`.
-                    let methods = methods.iter().filter(|m| self.core_file(**m).is_none_or(|f| file == Some(f)));
-                    edges.push(methods.map(|m| index_of[m]).filter(is_seen).collect());
+                    let used = file.map(crate::link::core_files_used_by).unwrap_or_default();
+                    let methods = methods.iter().filter(|m| self.core_file(**m).is_none_or(|f| used.contains(f)));
+                    edges.push(methods.filter_map(|m| index_of.get(m).copied()).filter(is_seen).collect());
                     edges.len() - 1
                 });
                 edges[i].push(all);
@@ -243,6 +244,7 @@ impl<'a> Checker<'a> {
             return self.instantiate(&s, span);
         }
 
+        debug_assert!(!self.is_waiting(n) || self.now.contains(&n), "`{}` is called before its check", def.name);
         // What is known already is for any `T`; the rest is worked out along
         // with this function.
         let mut params = Vec::new();

@@ -543,11 +543,8 @@ impl<'a> Checker<'a> {
             self.name_free_fn(n);
         }
 
-        for group in self.sccs(&nodes, &file.library) {
-            if !group.iter().all(|n| self.checked.contains(n)) {
-                self.check_group(&group);
-            }
-        }
+        let nodes = self.without_waiting(nodes);
+        self.check_all(nodes);
 
         // Top-level statements, in order.
         for item in &file.items {
@@ -572,6 +569,11 @@ impl<'a> Checker<'a> {
             }
         }
 
+        self.finish_all();
+    }
+
+    /// What is left once each function is checked.
+    pub(super) fn finish_all(&mut self) {
         self.solve(true);
         self.check_left_open();
         self.check_map_keys();
@@ -1351,7 +1353,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Functions that call each other, or only one.
-    fn check_group(&mut self, group: &[NodeId]) {
+    pub(super) fn check_group(&mut self, group: &[NodeId]) {
         for &n in group {
             self.check_node(n);
         }

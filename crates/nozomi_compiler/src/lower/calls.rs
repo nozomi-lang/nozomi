@@ -811,7 +811,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let sig = self.t.fns[&(def as *const _)].clone();
+        let sig = self.signature(def);
         let check::Ty::Fn(ps, _) = &sig else { unreachable!() };
         let can_hold = |i: usize| can_hold(def, ps, i);
         let is_promised = self.t.promised.contains_key(&(def as *const _));
@@ -1475,9 +1475,21 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Isn't this module of `std/core` linked? Then all that is lowered is for nothing.
+    pub(super) fn lacks(&mut self, core: &str) -> bool {
+        let is_missing = !self.structs.contains_key(core);
+        self.lacks_core |= is_missing;
+        is_missing
+    }
+
     /// A call of a method in `std/core/map.nz`.
     pub(super) fn core_map(&mut self, name: &str, args: Vec<Expr>, ty: Ty, span: &Span) -> Expr {
         let core = crate::link::CORE_MAP;
+
+        if self.lacks(core) {
+            return ex(Kind::Todo, ty, span);
+        }
+
         let as_core = |t: &Ty| match t.strip() {
             Ty::Map(k, v) => Ty::Named(core.into(), vec![(**k).clone(), (**v).clone()]),
             t => t.clone(),
@@ -1538,12 +1550,22 @@ impl<'a> Lowerer<'a> {
     /// it takes them.
     pub(super) fn core_vector(&mut self, name: &str, args: Vec<Expr>, ty: Ty, span: &Span) -> Expr {
         let core = crate::link::CORE_VECTOR;
+
+        if self.lacks(core) {
+            return ex(Kind::Todo, ty, span);
+        }
+
         let def = self.t.methods[core].iter().find(|(d, _)| d.name == name).expect("a method of the core Vector").0;
         ex(Kind::Call(self.generic(core.into(), def), args), ty, span)
     }
     /// The same for `std/core/string.nz`.
     pub(super) fn core_string(&mut self, name: &str, args: Vec<Expr>, ty: Ty, span: &Span) -> Expr {
         let core = crate::link::CORE_STRING;
+
+        if self.lacks(core) {
+            return ex(Kind::Todo, ty, span);
+        }
+
         let def = self.t.methods[core].iter().find(|(d, _)| d.name == name).expect("a method of the core String").0;
         ex(Kind::Call(self.generic(core.into(), def), args), ty, span)
     }

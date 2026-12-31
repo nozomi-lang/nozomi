@@ -28,7 +28,7 @@ impl<'a> Lowerer<'a> {
         number: usize,
     ) -> ListedFn {
         let mut found = Vec::new();
-        ordered_params_in(&self.t.fns[&(def as *const _)], &mut found);
+        ordered_params_in(&self.signature(def), &mut found);
         let bound = match of {
             Some(ty) => format!("{}{}", short_name(ty), trait_name(&def.name)),
             None => trait_name(&def.name),
@@ -125,7 +125,7 @@ impl<'a> Lowerer<'a> {
         listed: &Listed,
         number: usize,
     ) -> ListedFn {
-        let check::Ty::Fn(params, ret) = self.t.fns[&(def as *const _)].clone() else { unreachable!("a function") };
+        let check::Ty::Fn(params, ret) = self.signature(def) else { unreachable!("a function") };
         let subst = Subst { params: params_ids.iter().copied().zip(tys.iter().cloned()).collect(), ..Subst::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();

@@ -32,6 +32,7 @@ mod patterns;
 mod rust_types;
 mod statements;
 mod unify;
+mod waiting;
 
 use crate::ast::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
@@ -595,6 +596,8 @@ pub struct Typed<'a> {
     pub awaits_at_top: bool,
     /// The calls that ask a trait of a type which nothing says.
     pub open_calls: Vec<(Span, String)>,
+    /// The checker, if functions of `std/core` still wait for it.
+    waiting: Option<Box<Checker<'a>>>,
 }
 
 /// `type Item = u32` in an `impl`, by the type's name and its own.
@@ -699,6 +702,13 @@ pub struct Checker<'a> {
     impl_params: HashMap<*const ImplDef, HashMap<String, Ty>>,
     node_ty: HashMap<NodeId, Scheme>,
     checked: HashSet<NodeId>,
+    /// See `waiting.rs`: do the functions of `std/core` wait, and which ones?
+    core_waits: bool,
+    waiting: HashMap<*const FnDef, NodeId>,
+    waiting_by_name: HashMap<&'a str, Vec<NodeId>>,
+    /// Those that are checked now.
+    now: Vec<NodeId>,
+    given: waiting::Given,
     /// The constant that is being checked.
     in_constant: Option<&'a str>,
     constants: Vec<Constant<'a>>,
@@ -875,7 +885,16 @@ pub fn printed_as(file: &File, sources: &Sources) -> Result<(&'static str, bool)
 
 /// Check a whole file and keep every type, for the backends.
 pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
-    let mut c = Checker::new();
+    check_with(Checker::new(), file)
+}
+
+/// The same for a program that is lowered next, which has the functions of `std/core` checked that
+/// it needs.
+pub fn check_to_lower(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
+    check_with(Checker { core_waits: true, ..Checker::new() }, file)
+}
+
+fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts, Typed<'a>, Found) {
     c.check(file);
     let mut typed = c.typed();
     let main = file.items.iter().rev().find_map(|item| match item {
@@ -954,7 +973,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     }
 
     c.say_both_results(file);
-    let mut errors = errors_that_stay(file, c.errors, c.has_near_name);
+    let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
 
@@ -968,6 +987,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     }
 
     errors.sort_by_key(|e| e.span.start);
+    typed.waiting = Some(Box::new(c)).filter(|c| c.core_waits);
     (errors, facts, typed, found)
 }
 
@@ -1143,6 +1163,11 @@ impl<'a> Checker<'a> {
             impl_params: HashMap::new(),
             node_ty: HashMap::new(),
             checked: HashSet::new(),
+            core_waits: false,
+            waiting: HashMap::new(),
+            waiting_by_name: HashMap::new(),
+            now: Vec::new(),
+            given: waiting::Given::default(),
             in_constant: None,
             constants: Vec::new(),
             written_constants: Vec::new(),
@@ -1192,25 +1217,54 @@ impl<'a> Checker<'a> {
     }
 
     fn typed(&mut self) -> Typed<'a> {
-        // A float nothing fixes is an `f64`, as the interpreter has it.
-        for v in &mut self.vars {
-            if v.link.is_none() && v.kind == Kind::Float {
-                v.link = Some(con("f64"));
-            }
-        }
-
         let mut t = Typed { impls: self.impls.clone(), trait_self: self.trait_self.clone(), ..Typed::default() };
         t.conditions = self.conditions.clone();
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();
         t.set = self.set.clone();
         t.starts_empty = self.starts_empty.clone();
-        t.promised = std::mem::take(&mut self.promised);
-        t.trait_calls = std::mem::take(&mut self.trait_calls);
-        t.versions = std::mem::take(&mut self.versions);
-        t.led = std::mem::take(&mut self.led);
-        t.led_anyway = std::mem::take(&mut self.led_anyway);
-        t.open_calls = std::mem::take(&mut self.open_calls);
+        t.items = self.items.clone();
+
+        for f in &self.free_fns {
+            t.free_fns.insert(f.name.clone(), f);
+        }
+
+        for (ty, f, tr) in &self.method_defs {
+            t.methods.entry(ty.clone()).or_default().push((f, tr.clone()));
+        }
+
+        for (tr, f) in &self.default_defs {
+            t.defaults.entry(tr.clone()).or_default().push(f);
+        }
+
+        self.give_types(&mut t);
+        self.give_signatures(&self.node_ty.keys().copied().collect::<Vec<_>>(), &mut t);
+        t
+    }
+
+    fn give_signatures(&self, nodes: &[NodeId], t: &mut Typed<'a>) {
+        for &n in nodes.iter().filter(|n| !self.is_waiting(**n)) {
+            t.fns.insert(self.node_def(n), self.zonk(&self.node_ty[&n].ty));
+        }
+    }
+
+    /// What is known since the last time.
+    fn give_types(&mut self, t: &mut Typed<'a>) {
+        let (vars, params) = (self.given.vars, self.given.params);
+
+        // A float nothing fixes is an `f64`, as the interpreter has it.
+        for v in &mut self.vars[vars..] {
+            if v.link.is_none() && v.kind == Kind::Float {
+                v.link = Some(con("f64"));
+            }
+        }
+
+        t.promised.extend(std::mem::take(&mut self.promised));
+        t.trait_calls.extend(std::mem::take(&mut self.trait_calls));
+        t.versions.extend(std::mem::take(&mut self.versions));
+        t.led.extend(std::mem::take(&mut self.led));
+        t.led_anyway.extend(std::mem::take(&mut self.led_anyway));
+        t.open_calls.append(&mut self.open_calls);
 
         for (span, of) in std::mem::take(&mut self.asked) {
             if !self.has_open(&of) {
@@ -1218,11 +1272,11 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let open = self.vars.iter().enumerate().filter(|(_, v)| v.link.is_none());
-        t.numbers = open.filter_map(|(i, v)| Some((i as u32, kind_of_number(v.kind)?))).collect();
-        t.params = self.params.iter().map(|p| (p.name.clone(), p.bounds.clone())).collect();
-        t.param_items = self.params.iter().enumerate().filter_map(|(i, p)| Some((i as u32, p.of.clone()?))).collect();
-        t.items = self.items.clone();
+        let open = self.vars.iter().enumerate().skip(vars).filter(|(_, v)| v.link.is_none());
+        t.numbers.extend(open.filter_map(|(i, v)| Some((i as u32, kind_of_number(v.kind)?))));
+        t.params.extend(self.params[params..].iter().map(|p| (p.name.clone(), p.bounds.clone())));
+        let of_others = self.params.iter().enumerate().skip(params);
+        t.param_items.extend(of_others.filter_map(|(i, p)| Some((i as u32, p.of.clone()?))));
 
         for (e, ty) in std::mem::take(&mut self.expr_types) {
             t.exprs.insert(e, self.zonk(&ty));
@@ -1240,23 +1294,7 @@ impl<'a> Checker<'a> {
             t.self_types.insert(def, self.zonk(&ty));
         }
 
-        for (id, s) in &self.node_ty {
-            t.fns.insert(self.node_def(*id), self.zonk(&s.ty));
-        }
-
-        for f in &self.free_fns {
-            t.free_fns.insert(f.name.clone(), f);
-        }
-
-        for (ty, f, tr) in &self.method_defs {
-            t.methods.entry(ty.clone()).or_default().push((f, tr.clone()));
-        }
-
-        for (tr, f) in &self.default_defs {
-            t.defaults.entry(tr.clone()).or_default().push(f);
-        }
-
-        t
+        self.given = waiting::Given { vars: self.vars.len(), params: self.params.len() };
     }
 
     fn error(&mut self, code: &'static str, span: &Span, message: impl Into<String>) -> &mut CheckError {

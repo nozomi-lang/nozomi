@@ -178,7 +178,7 @@ impl<'a> Lowerer<'a> {
 
     /// The parameters say which type argument each value belongs to.
     fn fill_named(&mut self, at: &Started, of: &Ty, def: &'a FnDef, args: &Args<'a>) {
-        let check::Ty::Fn(params, _) = self.t.fns[&(def as *const _)].clone() else { return };
+        let check::Ty::Fn(params, _) = self.signature(def) else { return };
         let check::Ty::Con(_, own) = &params[0].ty else { return };
 
         for ((_, arg), p) in args.iter().zip(&params[1..]) {

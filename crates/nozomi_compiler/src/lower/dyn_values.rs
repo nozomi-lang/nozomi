@@ -68,7 +68,7 @@ impl<'a> Lowerer<'a> {
 
     /// A method as its `val` line has it, and the types a call gives it.
     fn dyn_method(&mut self, def: &'a FnDef, n: &str, ty: &Ty) -> (Vec<Ty>, DynMethod) {
-        let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
+        let check::Ty::Fn(ps, _) = self.signature(def) else { unreachable!() };
         let none = Subst::default();
         let given: Vec<Ty> =
             [ty.clone()].into_iter().chain(ps[1..].iter().map(|p| self.ty_with(&p.ty, &none))).collect();

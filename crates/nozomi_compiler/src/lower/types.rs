@@ -96,7 +96,11 @@ impl<'a> Lowerer<'a> {
             "Vector" => Ty::Vector(next()),
             "Map" => {
                 let (key, value) = (next(), next());
-                self.named(crate::link::CORE_MAP, vec![(*key).clone(), (*value).clone()]);
+
+                if !self.lacks(crate::link::CORE_MAP) {
+                    self.named(crate::link::CORE_MAP, vec![(*key).clone(), (*value).clone()]);
+                }
+
                 Ty::Map(key, value)
             }
             "Range" => Ty::Range(next()),

@@ -219,6 +219,16 @@ pub fn built_in_methods(of: &str) -> impl Iterator<Item = &'static str> {
     signatures.filter(|(_, takes)| takes.contains("self")).filter_map(|(name, _)| name.split(['<', ' ']).next())
 }
 
+/// Does a method of a built-in type with this name give a Map, or whatever `of` is?
+fn gives(of: &str, name: &str) -> bool {
+    let lines = BUILT_IN.iter().flat_map(|t| t.1.lines());
+    let mut signatures = lines.filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(" : "));
+    signatures.any(|(own, takes)| {
+        let result = takes.rsplit("->").next().unwrap_or_default();
+        own.split('<').next() == Some(name) && result.contains(of)
+    })
+}
+
 /// Is this a method of integers or of numbers with a point?
 pub fn is_method_of_numbers(name: &str) -> bool {
     ["Integer", "Float"].iter().any(|of| built_in_methods(of).any(|method| method == name))
@@ -453,6 +463,23 @@ const CORE: &[(&str, &str, &str)] = &[
 pub fn is_single(name: &str) -> bool {
     [CORE_VECTOR, CORE_STRING].iter().any(|c| name.starts_with(c))
 }
+/// The module of `std/core` that has something with this full name.
+pub fn core_file_of(name: &str) -> Option<&'static str> {
+    core_files().filter(|_| name.starts_with("Nozomi.Core.")).find(|file| name.starts_with(file))
+}
+/// A module of `std/core`, and those that it uses.
+pub fn core_files_used_by(file: &'static str) -> HashSet<&'static str> {
+    let mut found: HashSet<&'static str> = [file].into_iter().collect();
+    let mut open = vec![file];
+
+    while let Some(file) = open.pop() {
+        let (.., text) = CORE.iter().find(|c| c.0 == file).expect("a module of `std/core`");
+        let lines = text.lines().map_while(|line| line.strip_prefix("use "));
+        open.extend(lines.filter_map(core_file_of).filter(|used| found.insert(used)));
+    }
+
+    found
+}
 /// The modules of `std/core`, which only the library itself can name.
 pub fn core_files() -> impl Iterator<Item = &'static str> {
     CORE.iter().map(|c| c.0)
@@ -520,13 +547,22 @@ pub(crate) fn last_value(main: &FnDef) -> Option<&Expr> {
     }
 }
 
+/// Which modules of `std/core` a program gets, besides those that the library uses.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Core {
+    None,
+    /// Those that it seems to need. Lowering says so if one is missing.
+    Guessed,
+    All,
+}
+
 /// Read a program that starts at the file `path`.
 pub fn link(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], false, &[], CratesFor::Run, AlreadyRead::default())
+    link_with(path, source, Core::None, false, &[], CratesFor::Run, AlreadyRead::default())
 }
 /// The same, and the examples of its docs are tests.
 pub fn link_tests(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], true, &[], CratesFor::Run, AlreadyRead::default())
+    link_with(path, source, Core::None, true, &[], CratesFor::Run, AlreadyRead::default())
 }
 /// With the parts of the library that only a built program needs.
 /// `edited` is the path and text of a module that isn't as the disk has it, or `NOT_THERE`.
@@ -537,8 +573,20 @@ pub fn link_for_build(
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
 ) -> Linked {
+    link_with_core(path, source, with_examples, edited, crates_for, Core::All)
+}
+
+/// The same, with only a part of `std/core`.
+pub fn link_with_core(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+    edited: Option<(&str, &str)>,
+    crates_for: CratesFor,
+    core: Core,
+) -> Linked {
     let edited: Vec<(String, String)> = edited.into_iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
-    link_with(path, source, CORE, with_examples, &edited, crates_for, AlreadyRead::default())
+    link_with(path, source, core, with_examples, &edited, crates_for, AlreadyRead::default())
 }
 
 /// The same for a program that was linked before, with edits: `read` is from then.
@@ -550,7 +598,7 @@ pub fn link_edited(
     crates_for: CratesFor,
     read: AlreadyRead,
 ) -> Linked {
-    link_with(path, source, CORE, with_examples, edited, crates_for, read)
+    link_with(path, source, Core::All, with_examples, edited, crates_for, read)
 }
 
 /// The text of an edited file that counts as if it didn't exist.
@@ -559,12 +607,12 @@ pub const NOT_THERE: &str = "\0";
 /// Like `link_for_build`, reading any number of unsaved `.nz` and `.nzi` files
 /// from memory (`open`) instead of disk.
 pub fn link_with_open(path: &str, source: &str, open: &[(String, String)]) -> Linked {
-    link_with(path, source, CORE, false, open, CratesFor::Run, AlreadyRead::default())
+    link_with(path, source, Core::All, false, open, CratesFor::Run, AlreadyRead::default())
 }
 fn link_with(
     path: &str,
     source: &str,
-    core: &[(&str, &str, &str)],
+    core: Core,
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: CratesFor,
@@ -616,7 +664,7 @@ fn certain(errors: &[CheckError], loaded: usize) -> Vec<CheckError> {
 fn link_once(
     path: &str,
     source: &str,
-    core: &[(&str, &str, &str)],
+    core: Core,
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: &CratesFor,
@@ -637,12 +685,15 @@ fn link_once(
         use_last(&mut l.modules[main].items, spec);
     }
 
-    for (name, path, text) in core {
-        l.add(name, path.to_string(), text, PathBuf::new(), None, None);
+    if core == Core::All {
+        for (name, path, text) in CORE {
+            l.add(name, path.to_string(), text, PathBuf::new(), None, None);
+        }
     }
 
     l.load_mods(main);
     let loaded = l.errors.len();
+    let mut guesses_core = core == Core::Guessed;
     // Resolving a name can bring in a library module, so the list grows.
     let mut i = 0;
 
@@ -652,6 +703,10 @@ fn link_once(
 
         if i == l.modules.len() {
             l.add_std_methods();
+        }
+
+        if i == l.modules.len() && std::mem::take(&mut guesses_core) {
+            l.add_core();
         }
     }
 
@@ -2276,6 +2331,36 @@ impl Linker {
                 );
             }
         }
+    }
+
+    /// Adds the modules of `std/core` that the program seems to need. Those use the others.
+    fn add_core(&mut self) {
+        let types = [("Map", CORE_MAP), ("Vector", CORE_VECTOR), ("String", CORE_STRING)];
+        let needed = types.map(|(of, core)| (core, self.seems_to_need(of)));
+
+        for (name, path, text) in CORE {
+            let is_there = self.modules.iter().any(|m| m.name == *name);
+
+            if !is_there && needed.contains(&(name, true)) {
+                self.add(name, path.to_string(), text, PathBuf::new(), None, None);
+            }
+        }
+    }
+
+    /// Does a file name this type, or call a method that a value of it has or that gives one?
+    fn seems_to_need(&self, of: &str) -> bool {
+        // The library's own files say little: they name types that this program doesn't use.
+        let is_method_file = |m: &Module| self.loaded_methods.iter().any(|n| m.name == format!("Nozomi.{n}"));
+        let files = self.modules.iter().filter(|m| core_file_of(&m.name).is_none() && !is_method_file(m));
+        let mut files = files.flat_map(Module::ranges);
+
+        // Almost each program has a text, and most methods of others don't make one.
+        let is_named = match of {
+            "String" => files.any(|file| self.sources.text(&file).contains("String.")),
+            _ => files.any(|file| self.sources.text(&file).contains(of)) || self.members.iter().any(|m| gives(of, m)),
+        };
+
+        is_named || of != "Map" && built_in_methods(of).any(|name| self.members.contains(name))
     }
 
     fn line_end(&self, at: usize) -> usize {

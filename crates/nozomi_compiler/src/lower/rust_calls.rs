@@ -561,7 +561,7 @@ impl<'a> Lowerer<'a> {
         let ty = self.named("Map", vec![k.clone(), v.clone()]);
         let of = Ty::Named(core.into(), vec![k.clone(), v.clone()]);
 
-        if !self.filled.contains_key(&of) {
+        if !self.filled.contains_key(&of) && !self.lacks(core) {
             let def =
                 self.t.methods[core].iter().find(|(d, _)| d.name == "insert").expect("a method of the core Map").0;
             let (insert, ..) = self.instance(def, Some(core.into()), None, vec![of.clone(), k, v], None);
@@ -1081,7 +1081,7 @@ impl<'a> Lowerer<'a> {
         }
 
         // What the type parameters are.
-        let check::Ty::Fn(ps, r) = self.t.fns[&(def as *const _)].clone() else { unreachable!() };
+        let check::Ty::Fn(ps, r) = self.signature(def) else { unreachable!() };
         let mut actual: Vec<Ty> = recv.iter().map(|r| r.ty.strip().clone()).collect();
 
         let takes_parts = matches!(all.as_slice(), [f] if f.generics.iter().any(|g| parts_like(Some(g)).is_some()));
@@ -1871,7 +1871,7 @@ impl<'a> Lowerer<'a> {
             }
 
             let first = self.crates.fns[&def.name][0].params[0].clone();
-            let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { continue };
+            let check::Ty::Fn(ps, _) = self.signature(def) else { continue };
             let mut subst = Subst::default();
             self.learn(&ps[0].ty, x.ty.strip(), &mut subst);
             let types = subst.params.iter();
@@ -1923,7 +1923,7 @@ impl<'a> Lowerer<'a> {
         for i in 0.. {
             let Some(def) = self.t.free_fns.get(&format!("Rust.{key}.{i}")).copied() else { break };
             let f = &self.crates.fns[&def.name][0];
-            let check::Ty::Fn(ps, _) = self.t.fns[&(def as *const _)].clone() else { continue };
+            let check::Ty::Fn(ps, _) = self.signature(def) else { continue };
             let mut subst = Subst::default();
 
             for (p, a) in ps.iter().zip(args) {
