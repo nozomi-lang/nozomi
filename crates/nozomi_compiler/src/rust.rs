@@ -23,6 +23,7 @@ macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
 mod again;
 mod apart;
+mod asked;
 mod beside;
 mod convert;
 mod early;
@@ -186,6 +187,9 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
+    /// Which types are printed and copied, if nothing outside of the program can do that. A build in
+    /// pieces has the code for all: else the first `print` of a type would compile all types again.
+    asked: Option<asked::Asked<'a>>,
     /// What is known about the parameters that are functions.
     functions: threads::Functions,
     /// Where each call of the program's own functions is in `out`, its place in
@@ -240,6 +244,8 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     w.out.push('\n');
     w.has_parts = has_parts(p.fns.len());
+    // Code of a crate can print and copy what it gets.
+    w.asked = (!p.crates.is_used()).then(|| asked::Asked::new(p));
     let has_lanes = w.code();
 
     if p.main.is_empty() {
@@ -381,6 +387,7 @@ impl<'a> Printer<'a> {
             generics: Vec::new(),
             with_behind: HashMap::new(),
             reversed: HashSet::new(),
+            asked: None,
             functions: threads::functions(p),
             sees_drops: false,
             calls: Vec::new(),
@@ -1060,8 +1067,15 @@ impl<'a> Printer<'a> {
         // run it twice.
         let mut derives = vec![];
 
+        // One that stays generic is there for all types.
+        let asked = self.asked.as_ref().filter(|_| params.is_empty());
+        let is_printed = asked.is_none_or(|asked| asked.is_printed(&t.ty));
+        let is_copied = asked.is_none_or(|asked| asked.is_copied(&t.ty));
+
         if t.clone.is_none() && t.drop.is_none() && t.cloneable {
-            derives.push("Clone");
+            if t.copy || is_copied {
+                derives.push("Clone");
+            }
         } else {
             let body = match &t.clone {
                 Some(f) => format!(
@@ -1201,7 +1215,7 @@ impl<'a> Printer<'a> {
 
                 if is_map {
                     let Ty::Named(_, kv) = &t.ty else { unreachable!() };
-                    self.map_glue(&name, &kv[0], &kv[1]);
+                    self.map_glue(&name, &kv[0], &kv[1], is_printed);
                     return;
                 }
 
@@ -1218,6 +1232,11 @@ impl<'a> Printer<'a> {
                     put!(self, "    fn of(f_nanos: u64) -> Self {{ {name} {{ f_nanos }} }}\n");
                     put!(self, "}}\nimpl nz::Show for {name} {{\n");
                     put!(self, "    fn debug(&self, out: &mut String) {{ nz::Length::debug(*self, out) }}\n}}\n\n");
+                    return;
+                }
+
+                if !is_printed {
+                    put!(self, "}}\n\n");
                     return;
                 }
 
@@ -1262,6 +1281,11 @@ impl<'a> Printer<'a> {
                     };
 
                     put!(self, "    V_{}{payload},\n", v.name);
+                }
+
+                if !is_printed {
+                    put!(self, "}}\n\n");
+                    return;
                 }
 
                 put!(self, "}}\nimpl{args} nz::Show for {name}{args} {{\n    fn debug(&self, out: &mut String) {{\n        match self {{\n");
@@ -1313,7 +1337,7 @@ impl<'a> Printer<'a> {
     }
     /// What loops, `{:?}` and `Default` need of the Map in
     /// `std/core/map.nz`.
-    fn map_glue(&mut self, name: &str, k: &Ty, v: &Ty) {
+    fn map_glue(&mut self, name: &str, k: &Ty, v: &Ty, is_printed: bool) {
         let kv = [k, v];
         let of = Ty::Named(crate::link::CORE_MAP.into(), vec![k.clone(), v.clone()]);
         let (args, long) = self.lifetimes_of(&of);
@@ -1372,12 +1396,13 @@ impl{args} Default for {name}{args} {{
         {name} {{ f_entries: {entries} {{ f_block, f_end: 0, f_table }}.into() }}
     }}
 }}
-impl{args} nz::Show for {name}{args} {{
-    fn debug(&self, out: &mut String) {{ nz::show_map(self.iter(), out) }}
-}}
-
 "
         );
+
+        if is_printed {
+            put!(self, "impl{args} nz::Show for {name}{args} {{\n");
+            put!(self, "    fn debug(&self, out: &mut String) {{ nz::show_map(self.iter(), out) }}\n}}\n\n");
+        }
 
         if let Some(insert) = self.filled_maps.get(&of) {
             put!(

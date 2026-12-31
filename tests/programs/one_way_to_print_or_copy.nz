@@ -1,0 +1,112 @@
+//! Each of these types is printed or copied in one way only.
+struct Inner deriving Debug
+  n: u8
+
+struct Outer deriving Debug
+  inner: Inner
+
+struct Listed deriving Debug
+  n: u8
+
+struct Keyed deriving Debug
+  n: u8
+
+enum Part deriving Debug
+  | One Inside
+  | Two
+
+struct Inside deriving Debug
+  n: u8
+
+struct Compared deriving Debug, Eq
+  n: u8
+
+struct Failed deriving Debug
+  why: String
+
+trait Shape
+  val size : &self -> u8
+
+struct Tile
+  side: u8
+
+impl Shape for Tile
+  let size &self = self.side
+
+struct Cell deriving Clone
+  text: String
+
+struct Row deriving Clone
+  cells: Vector<Cell>
+
+struct Filled deriving Clone
+  text: String
+
+struct Refilled deriving Clone
+  text: String
+
+struct Pair deriving Clone
+  text: String
+
+enum Kind deriving Clone
+  | Named Name
+  | Nothing
+
+struct Name deriving Clone
+  text: String
+
+struct Valued deriving Clone
+  text: String
+
+struct Book deriving Debug, Clone
+  pages: Map<String, Page>
+
+struct Page deriving Debug, Clone
+  text: String
+
+/// Nothing prints or copies this one.
+struct Alone
+  text: String
+
+let shown<T: Debug> (x: &T) = "#{x:?}"
+
+let twice<T: Clone> (x: &T) = [x.clone, x.clone]
+
+let checked (is_right: bool) : Result<u8, Failed> = if is_right then Ok 1 else Err (Failed { why: "wrong" })
+
+let main () =
+  print "#{Outer { inner: Inner { n: 1 } }:?}"
+  print "#{Some [Listed { n: 2 }]:?}"
+  let mut by_name = Map.new
+  by_name["a"] = Keyed { n: 3 }
+  print "#{by_name:?}"
+  print (shown (Part.One (Inside { n: 4 })))
+  print (shown Part.Two)
+  assert Compared { n: 5 } == Compared { n: 5 }
+  print (checked true).unwrap
+  let tile = Tile { side: 6 }
+  let shape: &dyn Shape = dyn &tile
+  print shape.size
+  let row = Row { cells: [Cell { text: "row" }] }
+  let mut other = row.clone
+  other.cells[0].text.push_str "s"
+  print "#{row.cells[0].text} #{other.cells[0].text}"
+  print (Vector.filled 3 (Filled { text: "f" }) |> .map (fun x -> x.text) |> .join "")
+  let mut again = [Refilled { text: "a" }, Refilled { text: "b" }]
+  again[0..].fill (Refilled { text: "c" })
+  print (again.map (fun x -> &x.text) |> .join "")
+  let pairs = [Pair { text: "x" }, Pair { text: "y" }, Pair { text: "z" }]
+  for two in pairs.windows 2
+    print (two.map (fun x -> &x.text) |> .join "")
+  print (twice (Kind.Named (Name { text: "n" })) |> .len)
+  print (twice Kind.Nothing |> .len)
+  let mut valued = Map.new
+  valued["k"] = Valued { text: "v" }
+  let copied = valued.clone
+  print (copied.len + valued.len)
+  print (Alone { text: "alone" }).text
+  let mut book = Book { pages: Map.new }
+  book.pages["one"] = Page { text: "p" }
+  let mut second = book.clone
+  second.pages["two"] = Page { text: "q" }
+  print "#{book:?} #{second.pages.len}"

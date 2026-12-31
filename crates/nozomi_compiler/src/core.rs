@@ -116,17 +116,21 @@ impl Ty {
     pub fn params(&self, out: &mut Vec<String>) {
         match self {
             Ty::Param(p) if !out.contains(p) => out.push(p.clone()),
-            Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => t.params(out),
-            Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => t.params(out),
-            Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => t.params(out),
-            Ty::Map(a, b) | Ty::Result(a, b) => [a, b].iter().for_each(|t| t.params(out)),
-            Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().for_each(|t| t.params(out)),
-            Ty::Fn(ps, r) => {
-                ps.iter().for_each(|t| t.params(out));
-                r.params(out);
-            }
-            _ => {}
+            t => t.inside().for_each(|t| t.params(out)),
         }
+    }
+    /// The types that it is made of: `K` and `V` of a `Map<K, V>`.
+    pub fn inside(&self) -> impl Iterator<Item = &Ty> {
+        let (all, last): (&[Ty], [Option<&Ty>; 2]) = match self {
+            Ty::Vector(t) | Ty::Range(t) | Ty::Atomic(t) | Ty::Option(t) => (&[], [Some(t), None]),
+            Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => (&[], [Some(t), None]),
+            Ty::Ref(t) | Ty::RefMut(t) | Ty::Ptr(t, _) | Ty::Stored(t) => (&[], [Some(t), None]),
+            Ty::Map(a, b) | Ty::Result(a, b) => (&[], [Some(a), Some(b)]),
+            Ty::Tuple(ts) | Ty::Named(_, ts) => (ts, [None, None]),
+            Ty::Fn(ps, r) => (ps, [Some(r), None]),
+            _ => (&[], [None, None]),
+        };
+        all.iter().chain(last.into_iter().flatten())
     }
 }
 

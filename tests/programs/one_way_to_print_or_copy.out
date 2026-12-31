@@ -1,0 +1,17 @@
+Outer { inner: Inner { n: 1 } }
+Some [Listed { n: 2 }]
+{"a": Keyed { n: 3 }}
+One Inside { n: 4 }
+Two
+1
+6
+row rows
+fff
+cc
+xy
+yz
+2
+2
+2
+alone
+Book { pages: {"one": Page { text: "p" }} } 2

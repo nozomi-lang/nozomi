@@ -1,0 +1,11 @@
+//! Only the end of the program prints a `Problem`.
+struct Place deriving Debug
+  row: u8
+
+enum Problem deriving Debug
+  | Missing Place
+  | Empty
+
+let main () : Result<(), Problem> =
+  print "start"
+  fail Problem.Missing (Place { row: 3 })
