@@ -1,0 +1,26 @@
+// The range of a part can have a name.
+struct Row
+  cells: Vector<u32>
+
+let main () =
+  let xs = [6u32, 5, 4, 3, 2, 1]
+  let places = 2..4
+  print "#{xs[places].clone:?} #{xs[places].len} #{xs[places].first:?} #{xs[places]:?} #{xs[1..][places]:?}"
+  let row = Row { cells: xs }
+  print "#{row.cells[places].sorted:?} #{row.cells[places][1]}"
+  for x in row.cells[places]
+    print x
+  for x in &row.cells[places]
+    print x
+  let mut ys = row.cells
+  ys[places].sort
+  print "#{ys:?}"
+  ys[places][..1].reverse
+  let part = &ys[places]
+  print (part.sum + ys[0..=1].sum)
+  match ys[places] with
+    | [a, b] -> print "#{a} #{b}"
+    | _ -> print "other"
+  let texts = ["a", "b", "c"]
+  let one = 1usize..2
+  print "#{texts[one].map .upper |> .collect:?} #{texts[one].join "-"} #{texts[one].contains "b"}"

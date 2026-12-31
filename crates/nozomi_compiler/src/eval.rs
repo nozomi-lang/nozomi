@@ -2271,7 +2271,8 @@ impl<'a> Interp<'a> {
         at: &Span,
     ) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         match b {
-            Value::List(list) => {
+            // A name can have the range of `xs[places]`.
+            Value::List(list) if !matches!(i, Value::Range(_)) => {
                 let n = builtins::index_of(i, list.borrow().len(), at)?;
                 let v = list.borrow()[n].clone();
                 Ok((v, Some(Slot::Place(Container::List(list.clone()), n))))
