@@ -1,0 +1,12 @@
+const Kept: u32 = 4
+
+struct Kept
+  it: u32
+
+const SIZE: u32 = 4
+const SIZE: u32 = 5
+
+let half (n: u32) = n / 2
+const half: u32 = 2
+
+let main () = print "#{SIZE} #{(Kept { it: 3 }).it}"

@@ -71,10 +71,19 @@ impl<'a> Checker<'a> {
             Stmt::Enum(e) => Some((&e.name, &e.span)),
             Stmt::Trait(t) => Some((&t.name, &t.span)),
             Stmt::Type(t) => Some((&t.name, &t.span)),
+            Stmt::Const { name, span, .. } => Some((name, span)),
             _ => None,
         });
         self.once("in this file", types);
-        self.once("in this file", functions(items).filter(|f| !f.name.starts_with('(')).map(|f| (&f.name, &f.span)));
+
+        // A type and the function that makes it may share a name.
+        let called: HashSet<&String> = functions(items).map(|f| &f.name).collect();
+        let functions_and_constants = items.iter().flat_map(|i| match i {
+            Stmt::Fns { fns, .. } => fns.iter().map(|f| (&f.name, &f.span)).collect(),
+            Stmt::Const { name, span, .. } if called.contains(name) => vec![(name, span)],
+            _ => vec![],
+        });
+        self.once("in this file", functions_and_constants.filter(|(name, _)| !name.starts_with('(')));
         functions(items).for_each(|f| self.no_self(f));
         functions(items).for_each(|f| self.not_assert(f));
         let mut methods = Vec::new();

@@ -1,0 +1,3 @@
+error[duplicate-name]: `Kept` is declared twice in this file
+error[duplicate-name]: `SIZE` is declared twice in this file
+error[duplicate-name]: `half` is declared twice in this file
