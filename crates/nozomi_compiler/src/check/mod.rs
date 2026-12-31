@@ -112,6 +112,20 @@ struct VarInfo {
     born_at: Span,
 }
 
+/// `u32.from x`, or a call of a function that does that with what it gets.
+#[derive(Clone, Debug)]
+struct Conversion {
+    span: Span,
+    /// `u32`
+    to: String,
+    /// `from`
+    name: String,
+    /// The type of `x`.
+    from: Ty,
+    /// Is it in a function that is called here?
+    is_inside: bool,
+}
+
 #[derive(Clone, Debug)]
 struct Scheme {
     vars: Vec<u32>,
@@ -120,12 +134,14 @@ struct Scheme {
     params: Vec<u32>,
     /// What Rust functions ask of the types with these variables.
     asks: Vec<(Ty, String)>,
+    /// The numbers that it converts, whose types the calls say.
+    converts: Vec<Conversion>,
     ty: Ty,
 }
 
 impl Scheme {
     fn mono(ty: Ty) -> Self {
-        Scheme { vars: vec![], params: vec![], asks: vec![], ty }
+        Scheme { vars: vec![], params: vec![], asks: vec![], converts: vec![], ty }
     }
 }
 
@@ -567,8 +583,7 @@ pub struct Checker<'a> {
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
     closure_params: Vec<Ty>,
-    /// `u32.from x`: where, `u32`, `from`, and the type of `x`.
-    conversions: Vec<(Span, String, String, Ty)>,
+    conversions: Vec<Conversion>,
     vars: Vec<VarInfo>,
     scopes: Vec<HashMap<String, Binding>>,
     structs: HashMap<String, StructInfo<'a>>,
@@ -1085,19 +1100,34 @@ impl<'a> Checker<'a> {
         self.errors.last_mut().unwrap()
     }
 
-    /// Can a `to` be made from a `t`?
-    fn check_conversion(&mut self, span: &Span, to: &str, name: &str, t: &Ty) {
+    /// Can a `to` be made from this?
+    fn check_conversion(&mut self, Conversion { span, to, name, from: t, is_inside }: &Conversion) {
         let from = match self.resolve(t) {
             Ty::Con(from, _) => from,
             Ty::Var(v) if self.vars[v as usize].kind == Kind::Float => "f64".into(),
-            Ty::Var(_) | Ty::Error => return,
+            Ty::Var(v) => {
+                let is_hole = self.holes.iter().any(|(_, hole)| self.resolve(hole) == Ty::Var(v));
+
+                // That of a number is reported already.
+                if self.vars[v as usize].kind == Kind::Any && !self.left_to_calls.contains(&v) && !is_hole {
+                    let e = self.error("annotation-needed", span, "the type of the value here isn't known");
+                    e.label = Some(match is_inside {
+                        true => format!("this function needs it for `{to}.{name}`"),
+                        false => format!("`{to}.{name}` needs it"),
+                    });
+                    e.help = Some("write the type where the value comes from, as in `let x: u32? = None`".into());
+                }
+
+                return;
+            }
+            Ty::Error => return,
             _ => String::new(),
         };
 
         let is_float = FLOATS.contains(&from.as_str());
         let is_int = INTS.contains(&from.as_str());
         let is_possible = is_int
-            || match to {
+            || match to.as_str() {
                 "String" | "Vector" => true,
                 "f32" | "f64" => is_float,
                 "char" => false,
@@ -1119,7 +1149,7 @@ impl<'a> Checker<'a> {
         let shown = if shown == "{float}" { "f64".into() } else { shown };
 
         let help = match from.as_str() {
-            _ if is_float && INTS.contains(&to) => Some(format!(
+            _ if is_float && INTS.contains(&to.as_str()) => Some(format!(
                 "`{to}.truncate_from x` drops what is after the point; `{to}.truncate_from x.round` rounds"
             )),
             _ if self.wraps(t).is_some() => Some("what is in it is `.value`".into()),
@@ -1127,7 +1157,9 @@ impl<'a> Checker<'a> {
             _ => None,
         };
 
-        self.error("type-mismatch", span, format!("`{to}.{name}` can't take a `{shown}`")).help = help;
+        let e = self.error("type-mismatch", span, format!("`{to}.{name}` can't take a `{shown}`"));
+        e.label = is_inside.then(|| "this function does that with what it gets".into());
+        e.help = help;
     }
 
     /// A test that gives something back checks nothing.
@@ -1299,8 +1331,8 @@ impl<'a> Checker<'a> {
             }
         }
 
-        for (span, to, name, t) in std::mem::take(&mut self.conversions) {
-            self.check_conversion(&span, &to, &name, &t);
+        for conversion in std::mem::take(&mut self.conversions) {
+            self.check_conversion(&conversion);
         }
 
         // Typed holes report what they need.

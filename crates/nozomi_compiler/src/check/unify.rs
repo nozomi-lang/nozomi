@@ -534,6 +534,11 @@ impl<'a> Checker<'a> {
             self.deferred.push(Deferred::Impl { ty, tr: tr.clone(), span: span.clone(), param: None });
         }
 
+        for c in &s.converts {
+            let from = self.subst_vars(&c.from, &map);
+            self.conversions.push(Conversion { span: span.clone(), from, is_inside: true, ..c.clone() });
+        }
+
         let mut pmap = HashMap::new();
 
         for p in &s.params {
@@ -770,7 +775,7 @@ impl<'a> Checker<'a> {
 
         // `deferred` can have questions of the whole program.
         if fv.is_empty() {
-            return Scheme { vars: fv, params, asks: Vec::new(), ty: t.clone() };
+            return Scheme { params, ..Scheme::mono(t.clone()) };
         }
 
         let mut locked = Vec::new();
@@ -835,8 +840,10 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let asks = asks.collect();
+        let is_left = |c: &&Conversion| matches!(self.resolve(&c.from), Ty::Var(v) if vars.contains(&v));
+        let converts = self.conversions.iter().filter(is_left).cloned().collect();
         self.left_to_calls.extend(&vars);
-        Scheme { vars, params, asks, ty: t.clone() }
+        Scheme { vars, params, asks, converts, ty: t.clone() }
     }
 }
 

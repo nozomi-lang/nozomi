@@ -745,7 +745,7 @@ impl<'a> Checker<'a> {
         // Not a `T.Item` of the receiver, which is what it is there.
         let is_own = |p: &u32| self.params[*p as usize].of.as_ref().is_none_or(|(of, _)| *of >= before);
         let own: Vec<u32> = (before..self.params.len() as u32).filter(is_own).collect();
-        self.instantiate(&Scheme { vars: vec![], params: own, asks: vec![], ty: t }, span)
+        self.instantiate(&Scheme { vars: vec![], params: own, ..Scheme::mono(t) }, span)
     }
 
     /// A method found through a trait's `val` line, on a receiver of type

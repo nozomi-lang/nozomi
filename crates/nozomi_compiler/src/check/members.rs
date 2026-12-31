@@ -903,7 +903,8 @@ impl<'a> Checker<'a> {
                 }
                 (Ty::Fn(ps, _), "String", "from") => self.need(&ps[0].ty, "Display", span),
                 (Ty::Fn(ps, _), _, "from" | "try_from" | "truncate_from") => {
-                    self.conversions.push((span.clone(), tn.clone(), name.to_string(), ps[0].ty.clone()));
+                    let (span, to, name) = (span.clone(), tn.clone(), name.to_string());
+                    self.conversions.push(Conversion { span, to, name, from: ps[0].ty.clone(), is_inside: false });
                 }
                 _ => {}
             }

@@ -1,0 +1,38 @@
+trait Area
+  val area : &self -> u8
+
+struct Tile
+  side: u8
+
+impl Area for Tile
+  let area &self = self.side
+
+/// Every call says what this takes.
+let low x = u8.truncate_from x
+
+let lower x = low x
+
+/// Nothing calls this, so nothing has to say it.
+let unused x = u8.truncate_from x
+
+let main () =
+  if let Some x = None then print (u8.truncate_from x)
+  if let Some x = None then print (u64.from x)
+  if let Some x = None then print (u8.try_from x |> .is_ok)
+  if let Some x = None then print (char.try_from x |> .is_ok)
+  match Ok 1u8 with
+    | Ok n -> print n
+    | Err e -> print (u8.from e)
+  let empty = []
+  print (empty.map (fun x -> u8.truncate_from x) |> .len)
+  let ages = Map.new
+  for (_, age) in ages
+    print (u32.from age)
+  let nobody = fun x -> u8.truncate_from x
+  if let Some x = None then print (low x)
+  if let Some x = None then print (lower x)
+  print (low "text")
+  print (lower "text")
+  print (low 300u32)
+  print (low 300i64)
+  print (lower 300u32)

@@ -1,0 +1,12 @@
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[annotation-needed]: the type of the value here isn't known
+error[type-mismatch]: `u8.truncate_from` can't take a `String`
+error[type-mismatch]: `u8.truncate_from` can't take a `String`
