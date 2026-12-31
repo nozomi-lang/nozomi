@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod changes;
 pub mod closures;
 pub mod gen;
 pub mod layout;
@@ -79,8 +80,18 @@ pub fn run_catching<T: Send + 'static>(
     timeout: Duration,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<Result<T, (String, String)>, ()> {
+    run_catching_deep(8 << 20, name, timeout, f)
+}
+
+/// The same with a stack of this size.
+pub fn run_catching_deep<T: Send + 'static>(
+    stack: usize,
+    name: String,
+    timeout: Duration,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<Result<T, (String, String)>, ()> {
     let (done, wait) = mpsc::channel();
-    let thread = std::thread::Builder::new().name(name).stack_size(8 << 20);
+    let thread = std::thread::Builder::new().name(name).stack_size(stack);
     thread
         .spawn(move || {
             IS_CAUGHT.set(true);

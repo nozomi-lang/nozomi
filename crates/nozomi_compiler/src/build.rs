@@ -1045,7 +1045,7 @@ pub fn build_tests(path: &str, source: &str, work: &Path) -> Result<(PathBuf, Ve
 }
 
 /// The same as `build`, for a program that runs tests.
-pub(crate) fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, BuildError> {
+pub fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, BuildError> {
     let t = translate_tests(path, source)?;
     build_translated(t, work, &work.join("program"), None)
 }
