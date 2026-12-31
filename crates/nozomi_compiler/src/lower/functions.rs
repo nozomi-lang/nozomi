@@ -416,6 +416,12 @@ impl<'a> Lowerer<'a> {
         let last = first + def.params.len();
 
         let is_open = |i: usize| i >= first && matches!(ps.get(i), Some(p) if matches!(p.ty, check::Ty::Param(_)));
+        let promised = self.t.promised.get(&(def as *const _)).copied();
+        // The `&mut` that only the trait writes is put around the type later.
+        let is_mut_in_trait = |i: usize| {
+            let in_trait = promised.and_then(|v| v.params.get(i)).map(|p| &p.ty);
+            matches!(in_trait, Some(Type::Ref { mutable: true, .. })) && def.params[i].ty.is_none()
+        };
 
         let mut actual: Vec<Ty> = actual
             .iter()
@@ -424,7 +430,7 @@ impl<'a> Lowerer<'a> {
                 Ty::Ref(_) if i >= last => t,
                 Ty::Ref(of) if i >= first && can_hold(def, ps, i - first) && !self.is_copy(of) => t,
                 // `lent_type` leaves only one that the call hands over.
-                Ty::RefMut(_) if i >= first && keeps(def, ps, i - first, t) => t,
+                Ty::RefMut(_) if i >= first && keeps(def, ps, i - first, t) && !is_mut_in_trait(i - first) => t,
                 _ => borrow_there(t).filter(|_| is_open(i)).unwrap_or(t.strip()),
             })
             .cloned()
@@ -532,7 +538,6 @@ impl<'a> Lowerer<'a> {
         let key: Key = (def, actual.clone(), ret.clone(), own_type);
         let self_name = of.map(|of| of.name);
         // `-> &Vector<Entry>` and `-> &Entry?` lend a part of a parameter.
-        let promised = self.t.promised.get(&(def as *const _)).copied();
 
         let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| says_more(t))) {
             Some(written) => self.with_borrows(written, ret),

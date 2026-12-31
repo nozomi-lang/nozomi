@@ -1,0 +1,21 @@
+use Rust.engine.{Handler, handle_all}
+
+struct Log
+  lines: u32
+
+/// The trait says what each parameter is, also which one is a `&mut`.
+impl Handler for Log
+  let handle &mut self title words sizes at =
+    self.lines += 1
+    ["#{title} #{words:?} #{sizes:?} #{at.is_some}"]
+
+  let write &self out =
+    out.push_str "#{self.lines} lines"
+
+  let moved &self at = at
+
+  let parse &self text = Ok (try text.parse)
+
+let main () =
+  let mut log = Log { lines: 0 }
+  print "#{handle_all &mut log:?}"
