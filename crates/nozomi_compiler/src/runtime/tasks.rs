@@ -594,6 +594,7 @@ impl<E> Family<E> {
         poll_fn(|_| if self.left.get() == 0 { Poll::Ready(()) } else { Poll::Pending }).await
     }
 }
+impl<E> Show for Tasks<'_, E> { fn debug(&self, out: &mut String) { out.push_str("Tasks") } }
 impl<'a, E: 'a> Tasks<'a, E> {
     pub fn new() -> Self {
         let limits = Limits::inside(None);

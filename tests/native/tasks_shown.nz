@@ -1,0 +1,3 @@
+let async main () =
+  await Task.scope fun tasks ->
+    print "#{tasks:?}"
