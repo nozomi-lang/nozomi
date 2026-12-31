@@ -119,6 +119,7 @@ impl<'a> Checker<'a> {
             match d {
                 // What a derive gives is already reported.
                 Deferred::Member { recv, .. } if matches!(self.resolve(&recv), Ty::Error) => {}
+                Deferred::Member { name, span, .. } if self.is_behind_words(&name, &span) => {}
                 Deferred::Member { name, span, .. } => {
                     let e = self.error(
                         "annotation-needed",

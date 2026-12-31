@@ -1,0 +1,3 @@
+4: error[type-mismatch]: `try` comes first here, so `.or_none` gets no Result
+8: error[type-mismatch]: `try await` comes first here, so `.until` gets no Shift
+11: error[type-mismatch]: `await` comes first here, so `.until` gets no Shift

@@ -575,7 +575,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A method that a Rust trait gives one of Nozomi's types.
-    fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
+    pub(super) fn trait_member(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
         let mut found: Option<(usize, NodeId, Vec<FnParam>, Ty)> = None;
         let mut rival = None;
         let mut obligations = Vec::new();

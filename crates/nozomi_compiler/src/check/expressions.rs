@@ -1206,7 +1206,7 @@ impl<'a> Checker<'a> {
                     self.scopes.pop();
                     self.expr_types.insert(step, fn_ty(vec![lt], r.clone()));
 
-                    if self.try_before_step(errors, a, body, span) {
+                    if self.word_before_step(errors, a, body, span) {
                         return Ty::Error;
                     }
 
@@ -1570,35 +1570,38 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `try x |> .map_err f` is `(try x) |> .map_err f`. Says so if only the Result has
-    /// that method.
-    fn try_before_step(&mut self, errors: usize, value: &Expr, step: &Expr, span: &Span) -> bool {
-        let ExprKind::Try { expr, label: None } = &value.kind else { return false };
+    /// `try x |> .map_err f` is `(try x) |> .map_err f`, and the same goes for `await`. Says so if
+    /// only what is behind the word has that method.
+    fn word_before_step(&mut self, errors: usize, value: &Expr, step: &Expr, span: &Span) -> bool {
+        let Some(words) = self.words_before(value, span) else { return false };
         let mut head = step;
 
-        let name = loop {
+        let (name, at) = loop {
             match &head.kind {
                 ExprKind::Call(f, _) => head = f,
-                ExprKind::Field(of, name) if matches!(of.kind, ExprKind::Name(_)) => break name,
+                ExprKind::Field(of, name) if matches!(of.kind, ExprKind::Name(_)) => break (name, head.span.start),
                 ExprKind::Field(of, _) => head = of,
                 _ => return false,
             }
         };
 
-        let missing = format!("has no field or method `{name}`");
-        let from = self.expr_types.get(&(&raw const **expr)).map(|t| self.resolve(t));
-        let Some(Ty::Con(from, args)) = from else { return false };
         // `try text.parse` gives a number whose type isn't known yet.
         let adds_it = INTS.iter().chain(FLOATS).any(|t| self.has_method(t, name));
-        let is_number = |t: Ty| matches!(t, Ty::Var(v) if self.vars[v as usize].kind != Kind::Any && !adds_it);
-        let is_missing = args.first().is_some_and(|t| is_number(self.resolve(t)))
-            || self.errors[errors..].iter().any(|e| e.message.ends_with(&missing));
-        let gives = members::builtin_method(&from, name).and_then(|sig| sig.rsplit(" -> ").next());
+        let left = self.expr_types.get(&(&raw const *value)).map(|t| self.resolve(t));
+        let missing = format!("has no field or method `{name}`");
 
-        if !is_missing || !gives.is_some_and(|t| t.starts_with("Result") || t.ends_with('?')) {
-            return false;
+        if !self.errors[errors..].iter().any(|e| e.message.ends_with(&missing)) {
+            match left {
+                Some(Ty::Var(v)) if self.vars[v as usize].kind == Kind::Any => {
+                    self.words_first.insert(at, words);
+                    return false;
+                }
+                Some(Ty::Var(_)) if !adds_it => {}
+                _ => return false,
+            }
         }
 
+        let Some(meant) = self.behind_words(&words, name) else { return false };
         self.errors.truncate(errors);
         self.deferred.retain(|d| match d {
             Deferred::Convert { span, .. } => *span != value.span,
@@ -1606,17 +1609,62 @@ impl<'a> Checker<'a> {
             _ => true,
         });
         self.forget_types(span);
-        let e = self.error("type-mismatch", span, format!("`try` comes first here, so `.{name}` gets no {from}"));
-        e.help = Some(format!("put the parentheses around all of it: `try (… |> .{name} …)`"));
+        self.say_words_first(&words, meant, name);
+        true
+    }
+
+    /// What is behind each `try` and `await` that `value` starts with.
+    fn words_before(&self, value: &Expr, whole: &Span) -> Option<WordsBefore> {
+        let (mut inside, mut words, mut behind) = (value, Vec::new(), Vec::new());
+
+        while let ExprKind::Try { expr, label: None } | ExprKind::Await(expr) = &inside.kind {
+            words.push(if matches!(inside.kind, ExprKind::Await(_)) { "await" } else { "try" });
+            inside = expr;
+
+            if let Some(t) = self.expr_types.get(&(&raw const **expr)) {
+                behind.push((words.join(" "), t.clone(), expr.span.clone()));
+            }
+        }
+
+        (!behind.is_empty()).then(|| WordsBefore { behind, value: value.span.clone(), whole: whole.clone() })
+    }
+
+    /// Which of them has this method, and what it is called.
+    fn behind_words(&mut self, words: &WordsBefore, name: &str) -> Option<(usize, String)> {
+        words.behind.iter().enumerate().find_map(|(i, (word, t, span))| {
+            let t = self.resolve(t);
+            let Ty::Con(of, _) = &t else { return None };
+            let gives = members::builtin_method(of, name).and_then(|sig| sig.rsplit(" -> ").next());
+            let has_it = match gives {
+                Some(t) => word == "try" && (t.starts_with("Result") || t.ends_with('?')),
+                // Such as the `optional` that a trait of `rusqlite` gives a Result.
+                None => self.has_method(of, name) || self.trait_member(&t, name, span).is_some(),
+            };
+            has_it.then(|| (i, crate::link::short_name(of).to_string()))
+        })
+    }
+
+    pub(super) fn say_words_first(&mut self, words: &WordsBefore, (i, of): (usize, String), name: &str) {
+        let (word, _, inside) = &words.behind[i];
+        let message = format!("`{word}` comes first here, so `.{name}` gets no {of}");
+        let e = self.error("type-mismatch", &words.whole, message);
+        e.help = Some(format!("put the parentheses around all of it: `{word} (… |> .{name} …)`"));
 
         // `(try x) |> …` has its own.
-        if value.span.end == expr.span.end {
-            let mut fix = Fix::insert(Applies::Machine, expr.span.start, "(");
-            let close = Fix::insert(Applies::Machine, span.end, ")");
+        if words.value.end == inside.end {
+            let mut fix = Fix::insert(Applies::Machine, inside.start, "(");
+            let close = Fix::insert(Applies::Machine, words.whole.end, ")");
             fix.iter_mut().for_each(|f| f.edits.extend(close.iter().flat_map(|c| c.edits.clone())));
             e.fix = fix;
         }
+    }
 
+    /// The type of a value whose method isn't known is only behind the `try` in front of it.
+    pub(super) fn is_behind_words(&mut self, name: &str, at: &Span) -> bool {
+        let Some(words) = self.words_first.remove(&at.start) else { return false };
+        let Some(meant) = self.behind_words(&words, name) else { return false };
+        self.errors.retain(|e| e.code != "annotation-needed" || !words.value.contains(&e.span.start));
+        self.say_words_first(&words, meant, name);
         true
     }
 

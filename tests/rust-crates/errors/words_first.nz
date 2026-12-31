@@ -1,0 +1,14 @@
+use Rust.shapes.words_first.{OrNone, Rows, rows, shift}
+
+let first (rows: &Rows) : Result<u64?, String> =
+  let found = try rows.first (fun row -> row.get) |> .or_none
+  Ok found
+
+let async work () : Result<u32, String> =
+  Ok (try await shift 8 |> .until 5)
+
+let async both () : Result<u32, String> =
+  await shift 8 |> .until 5
+
+let async main () =
+  print "#{first &(rows 3):?} #{first &(rows 0):?} #{await work:?} #{await both:?}"

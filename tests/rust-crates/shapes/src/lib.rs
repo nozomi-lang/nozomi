@@ -92,6 +92,7 @@ pub mod usual;
 pub mod walks;
 pub mod widths;
 pub mod wires;
+pub mod words_first;
 pub mod worlds;
 pub mod wrapped_error;
 pub mod writers;

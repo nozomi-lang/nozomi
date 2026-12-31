@@ -560,6 +560,13 @@ pub struct Typed<'a> {
 /// `type Item = u32` in an `impl`, by the type's name and its own.
 pub type Items<'a> = HashMap<(String, String), (&'a ImplDef, &'a Type)>;
 
+/// `try await x |> .m`: with each word, the type that is behind it and where that is.
+struct WordsBefore {
+    behind: Vec<(String, Ty, Span)>,
+    value: Span,
+    whole: Span,
+}
+
 pub struct Checker<'a> {
     params: Vec<ParamInfo>,
     traits: HashMap<String, TraitInfo<'a>>,
@@ -732,6 +739,8 @@ pub struct Checker<'a> {
     range_args: HashSet<Span>,
     /// Each `text.contains` and the like.
     searches: HashSet<Span>,
+    /// The steps after a `try` or an `await` of something whose type isn't known yet.
+    words_first: HashMap<usize, WordsBefore>,
     /// The `x.name` that get arguments, in a program with Rust crates.
     called: HashSet<Span>,
     /// The `','` in `text.split ','`, by its `text.split`.
@@ -1013,6 +1022,7 @@ impl<'a> Checker<'a> {
             plain_args: HashSet::new(),
             range_args: HashSet::new(),
             searches: HashSet::new(),
+            words_first: HashMap::new(),
             called: HashSet::new(),
             written_chars: HashMap::new(),
             is_eval: false,
