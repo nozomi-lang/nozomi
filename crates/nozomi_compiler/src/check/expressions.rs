@@ -2309,7 +2309,8 @@ impl<'a> Checker<'a> {
 
         if let Some(m) = near {
             e.help = Some(format!("did you mean `{m}`?"));
-            e.fix = Fix::replace(Applies::Maybe, span.clone(), m);
+            e.fix = Fix::replace(Applies::Maybe, span.clone(), m.clone());
+            return self.as_if(Some(m), |c, near| c.name(near, span));
         } else if is_method_of_numbers(method) {
             e.help = Some(format!("it is a method of numbers, which has a dot before it: `.{method}`"));
             e.fix = Fix::replace(Applies::Maybe, span.clone(), format!(".{method}"));

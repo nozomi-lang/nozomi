@@ -390,6 +390,17 @@ impl<'a> Checker<'a> {
         };
     }
 
+    /// The type of the near name that the last error offers, for `errors_that_stay`. Everywhere else
+    /// it is only a guess, and a wrong one would bring errors of its own.
+    pub(super) fn as_if(&mut self, near: Option<String>, get: impl FnOnce(&mut Self, &str) -> Ty) -> Ty {
+        self.has_near_name |= near.is_some();
+        let Some(near) = near.filter(|_| self.takes_near_names) else { return Ty::Error };
+        self.takes_near_names = false;
+        let t = get(self, &near);
+        self.takes_near_names = true;
+        t
+    }
+
     pub(super) fn member_hint(&self, t: &Ty, name: &str) -> Option<Hint> {
         let words = |help: String| Some(Hint::words(help));
         let Ty::Con(tn, args) = t else { return None };

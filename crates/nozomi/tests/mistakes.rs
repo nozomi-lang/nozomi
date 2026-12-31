@@ -478,3 +478,20 @@ let main () =
     );
     assert_eq!(shown("price * f64.from n", "price * n"), program.replace("* f64.from n", "* (f64.from n)"));
 }
+
+/// Errors are only told together if each of them stays when the others are repaired.
+#[test]
+fn a_misspelt_name_is_one_error() {
+    let count = |line: &str| {
+        let text = format!("let twice (n: u8) = n * 2\n\nlet main () =\n  {line}\n");
+        let (errors, _) = errors_of(&text).unwrap_or_else(|| panic!("{line} is right"));
+        errors.into_iter().map(|e| e.message).collect::<Vec<_>>()
+    };
+    // The type of these numbers follows from what the right name gives.
+    assert_eq!(count("print (twice ([3, 1].smu))"), ["a `Vector<whole number>` has no field or method `smu`"]);
+    assert_eq!(count("print (twcie 3)"), ["`twcie` is not defined"]);
+    assert_eq!(count("print (Vector.filld 3 1u8).len"), ["`Vector.filld` isn't defined"]);
+    // Nothing gives these one, also with the right name.
+    let unknown = "the type of this number isn't known";
+    assert_eq!(count("print ([3, 1].lne)"), ["a `Vector<whole number>` has no field or method `lne`", unknown]);
+}

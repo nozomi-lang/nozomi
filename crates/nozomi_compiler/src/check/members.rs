@@ -362,10 +362,12 @@ impl<'a> Checker<'a> {
                 };
 
                 if name == "into" {
-                    self.intos.insert(span.clone(), rt);
+                    self.intos.insert(span.clone(), rt.clone());
                 }
 
+                let near = hint.as_ref().and_then(|h| h.name.clone());
                 self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).offer(name, hint);
+                return self.as_if(near, |c, near| c.member(&rt, near, span));
             }
         }
 
@@ -935,6 +937,7 @@ impl<'a> Checker<'a> {
                     self.function_hint(&tn, name)
                 };
 
+                let near = hint.as_ref().and_then(|h| h.name.clone());
                 let e = self.error("unknown-name", span, format!("`{tn}.{name}` isn't defined"));
                 e.offer(name, hint);
 
@@ -942,7 +945,7 @@ impl<'a> Checker<'a> {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), "Io.read_all.lines");
                 }
 
-                e
+                return self.as_if(near, |c, near| c.associated(&tn, near, base, span));
             }
         };
 

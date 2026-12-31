@@ -663,6 +663,10 @@ pub struct Checker<'a> {
     shared_names: Option<&'a HashSet<String>>,
     /// See `File::unknown_types`.
     unknown_types: Option<&'a HashMap<String, UnknownType>>,
+    /// An error offers a near name.
+    has_near_name: bool,
+    /// It reads that near name in the place of the misspelt one.
+    takes_near_names: bool,
     /// See `File::near_names`.
     near_names: Option<&'a HashMap<String, String>>,
     /// The trait `Rust.pots.Heat` of a `Heat.level x` that is looked at.
@@ -864,7 +868,7 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     }
 
     c.say_both_results(file);
-    let mut errors = c.errors;
+    let mut errors = errors_that_stay(file, c.errors, c.has_near_name);
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
 
@@ -879,6 +883,21 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
 
     errors.sort_by_key(|e| e.span.start);
     (errors, facts, typed, found)
+}
+
+/// Without each "the type isn't known" that is only there because of a misspelt name: the right one
+/// says the type.
+fn errors_that_stay(file: &File, mut errors: Vec<CheckError>, has_near_name: bool) -> Vec<CheckError> {
+    let is_open = |e: &CheckError| e.code == "annotation-needed";
+
+    if has_near_name && errors.iter().any(is_open) {
+        let mut repaired = Checker::new();
+        repaired.takes_near_names = true;
+        repaired.check(file);
+        errors.retain(|e| !is_open(e) || repaired.errors.iter().any(|other| is_open(other) && other.span == e.span));
+    }
+
+    errors
 }
 
 /// `$body` with `$t` as the Rust type of this name. A `usize` has 64 bits, also
@@ -950,6 +969,8 @@ impl<'a> Checker<'a> {
             shared_names: None,
             unknown_types: None,
             near_names: None,
+            has_near_name: false,
+            takes_near_names: false,
             meant_trait: None,
             sorted_map: None,
             starts_empty: HashSet::new(),
