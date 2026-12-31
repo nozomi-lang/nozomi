@@ -2407,6 +2407,18 @@ fn a_name_in_braces_gets_a_hash() {
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
 
+/// The same small program, as someone writes it who comes from there.
+#[test]
+fn fix_makes_a_program_of_another_language_run() {
+    for (name, text) in [("rust", include_str!("../../../tests/other-languages/shop.rs"))] {
+        let path = file(name, text);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{name}: {out}{err}");
+        let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert_eq!(out, "2 items cost 8\nmany (8), tea\n", "{name}: {err}");
+    }
+}
+
 #[test]
 fn fix_puts_what_is_printed_in_one_text() {
     let macros = "\
@@ -2460,6 +2472,32 @@ print fmt.Sprintf(\"many (%d)\", n)
         let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
         assert!(!is_good && err.contains(help), "{line}: {out}{err}");
     }
+}
+
+#[test]
+fn a_type_of_another_language_is_renamed_everywhere() {
+    let text = "\
+struct Item
+  name: string
+  tags: Vec<string>
+
+let total (xs: Vec<Vec<int>>) (string: string) : int =
+  let mut seen: HashMap<string, int> = HashMap.new
+  _ = seen.insert string.to_owned 2
+  let mut sum = seen.len |> i64.truncate_from
+  for x in xs
+    sum += x.sum
+  sum
+
+let main () =
+  let it = Item { name: \"a\".to_string(), tags: [] }
+  print \"#{total [[1], [2, 3]] it.name} #{it.tags.len}\"
+";
+    let path = file("types", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "7 0\n", "{err}");
 }
 
 /// Blocks, loops and results as Rust, C, Go and TypeScript write them.

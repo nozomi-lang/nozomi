@@ -467,6 +467,9 @@ impl<'a> Checker<'a> {
         }
 
         match as_here.as_str() {
+            "to_string" | "to_s" | "to_str" | "to_owned" if tn == "String" => {
+                return words(format!("{AS_TEXT}. A text in quotes is a `String` already"));
+            }
             "to_string" | "to_s" | "to_str" => return words(format!("{AS_TEXT}, which makes text of any value")),
             "iter" | "into_iter" | "iter_mut" | "collect" | "copied" | "cloned" | "as_str" | "to_owned" | "to_vec"
             | "to_vector" => {

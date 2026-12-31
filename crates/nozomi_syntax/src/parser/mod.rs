@@ -52,6 +52,17 @@ pub fn parse_part(source: &str, start: usize) -> (File, Vec<ParseError>) {
     (File { items, ..File::default() }, p.errors)
 }
 
+/// Where the types that `source` writes have their names.
+pub fn names_of_types(source: &str) -> Vec<Span> {
+    let mut errors = Vec::new();
+    let toks = layout(source, 0, &mut errors);
+    let mut p = Parser::new(source, toks, errors);
+    p.statements_until_end();
+    p.type_names.sort_by_key(|name| name.start);
+    p.type_names.dedup();
+    p.type_names
+}
+
 /// Parse the indented statements that `source` has from `start` on.
 pub fn parse_indented(source: &str, start: usize) -> (Option<Expr>, Vec<ParseError>) {
     let mut errors = Vec::new();
@@ -120,6 +131,8 @@ struct Parser<'s> {
     keeps_tokens: bool,
     /// How many parts of the program are around this one.
     depth: usize,
+    /// Where the names of the types read so far are.
+    type_names: Vec<Span>,
 }
 
 type PResult<T> = Result<T, ()>;
@@ -170,6 +183,7 @@ impl<'s> Parser<'s> {
             in_condition: false,
             keeps_tokens: false,
             depth: 0,
+            type_names: Vec::new(),
         }
     }
 

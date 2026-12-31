@@ -155,8 +155,12 @@ impl<'a> Checker<'a> {
             e.of_type = Some(name.to_string());
 
             if let Some(own) = own {
-                e.help = Some(format!("here it is `{own}`"));
-                e.fix = Fix::replace(Applies::Maybe, span.clone(), own);
+                e.help = Some(match name {
+                    "number" => "write `f64`, or `i64` for whole numbers".into(),
+                    _ => format!("here it is `{own}`"),
+                });
+                let applies = if has_one_meaning(name) { Applies::Machine } else { Applies::Maybe };
+                e.fix = Fix::replace(applies, span.clone(), own);
             } else if let Some(near) = near {
                 e.help = Some(format!("did you mean `{near}`?"));
                 e.fix = Fix::replace(Applies::Maybe, span.clone(), near);
@@ -1649,11 +1653,29 @@ fn builtin_arity(name: &str) -> usize {
     }
 }
 
+/// Does everyone who writes it mean the same type? A `float` has 64 bits in Python and 32 in C.
+fn has_one_meaning(name: &str) -> bool {
+    !matches!(
+        name.to_lowercase().as_str(),
+        "number" | "float" | "text" | "list" | "array" | "slice" | "hash" | "rune" | "void" | "unit"
+    )
+}
+
 /// What a type of another language is called here.
-fn elsewhere(name: &str) -> Option<&'static str> {
+pub(super) fn elsewhere(name: &str) -> Option<&'static str> {
     Some(match name.to_lowercase().as_str() {
-        "int" | "integer" | "long" => "i64",
-        "float" | "double" | "number" => "f64",
+        "int" | "integer" | "long" | "int64" => "i64",
+        "int8" => "i8",
+        "int16" => "i16",
+        "int32" => "i32",
+        "uint" | "uint64" => "u64",
+        "byte" | "uint8" => "u8",
+        "uint16" => "u16",
+        "uint32" => "u32",
+        "size_t" => "usize",
+        "float" | "double" | "number" | "float64" => "f64",
+        "float32" => "f32",
+        "rune" => "char",
         "string" | "text" => "String",
         "boolean" => "bool",
         "vec" | "list" | "array" | "slice" => "Vector",

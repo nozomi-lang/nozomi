@@ -110,6 +110,7 @@ impl Parser<'_> {
             }
             K::Ident => {
                 let at = self.peek().span.start;
+                self.type_names.push(self.peek().span.clone());
                 let mut segments = vec![self.bump_text()];
 
                 while self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident {

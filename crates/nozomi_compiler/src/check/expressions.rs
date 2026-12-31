@@ -2517,6 +2517,14 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         }
 
+        // `HashMap.new`
+        if let Some(own) = super::module::elsewhere(n).filter(|own| is_upper(own) && is_upper(n)) {
+            let e = self.error("unknown-name", span, message);
+            e.help = Some(format!("here it is `{own}`"));
+            e.fix = Fix::replace(Applies::Machine, span.clone(), own);
+            return Ty::Error;
+        }
+
         if let Some(own) = own_word(n) {
             let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
             e.help = Some(format!("it is called `{own}`"));
@@ -2669,6 +2677,10 @@ fn in_places(whole: &Span, own: &str, text: &Expr, values: &[&Expr]) -> Option<F
 
 fn can_be_negative(ty: &Ty) -> bool {
     !matches!(ty, Ty::Con(n, _) if INTS.contains(&n.as_str()) && n.starts_with('u'))
+}
+
+fn is_upper(name: &str) -> bool {
+    name.starts_with(char::is_uppercase)
 }
 
 fn is_text(e: &Expr) -> bool {

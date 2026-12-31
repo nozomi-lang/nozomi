@@ -9,7 +9,7 @@ pub use changeable::{Changed, GivenTo, Held};
 use crate::ast::Span;
 use crate::check::CheckError;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
-use nozomi_syntax::parser::own_line;
+use nozomi_syntax::parser::{names_of_types, own_line};
 use std::collections::{BTreeMap, HashSet};
 
 /// Who has to look at an edit before it is made.
@@ -74,6 +74,11 @@ fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
     if mark == AS_TEXT {
         let value = text[edit.span.clone()].strip_suffix(wrong)?.trim_end().strip_suffix('.')?;
         let value = if has_parentheses(value) { &value[1..value.len() - 1] } else { value };
+
+        if value.starts_with('"') && lex(value).tokens.len() == 1 {
+            return Some((edit.span.clone(), value.to_string()));
+        }
+
         let is_one = !value.is_empty() && !value.contains(['"', '\n']) && !text[edit.span.end..].starts_with('(');
         let is_in_text = text[..edit.span.start].ends_with("#{");
         let new = if is_in_text { value.to_string() } else { format!("\"#{{{value}}}\"") };
@@ -358,9 +363,31 @@ pub fn find_types(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) 
         for edit in error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(|e| e.span == whole) {
             edit.span = place.clone();
         }
+
+        if let Some(fix) = error.fix.as_mut().filter(|f| f.applies == Applies::Machine) {
+            rename_type(fix, &name, &place, sources);
+        }
     }
 
     errors.retain(|e| seen.insert((e.span.clone(), e.message.clone())));
+}
+
+/// `Vec`, which is at `place`, gets its right name wherever the file has it as a type.
+fn rename_type(fix: &mut Fix, name: &str, place: &Span, sources: &crate::link::Sources) {
+    let [Edit { new, .. }] = &fix.edits[..] else { return };
+    let new = new.clone();
+    let (_, file, at) = sources.locate(place);
+    let offset = place.start - at.start;
+    let names =
+        names_of_types(file).into_iter().filter(|other| &file[other.clone()] == name && other.start != at.start);
+    let edit = |other: Span| Edit {
+        span: offset + other.start..offset + other.end,
+        new: new.clone(),
+        from: None,
+        after: None,
+    };
+    fix.edits.extend(names.map(edit));
+    fix.edits.sort_by_key(|e| e.span.start);
 }
 
 /// The first `Fs.Error` in the text from here on. The name can be a longer one than the program
