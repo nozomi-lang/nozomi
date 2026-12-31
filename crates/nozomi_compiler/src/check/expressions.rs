@@ -2102,7 +2102,11 @@ impl<'a> Checker<'a> {
                 Some(of) => {
                     let of_enum = self.enums.get(of).filter(|e| e.variants.iter().any(|v| v.name == vname));
                     let Some(count) = of_enum.map(|e| e.params.len()) else {
-                        self.error("unknown-name", span, format!("`{of}` has no variant `{vname}`"));
+                        let near = self.near_variant(vname, &Ty::Con(of.to_string(), vec![]));
+                        let near = near.filter(|_| self.enums.contains_key(of));
+                        let e = self.error("unknown-name", span, format!("`{of}` has no variant `{vname}`"));
+                        e.fix = near.as_ref().and_then(|near| Fix::rename_first(span, vname, near));
+                        e.help = near.map(|near| format!("did you mean `{of}.{near}`?"));
                         return Ty::Error;
                     };
                     Ty::Con(of.to_string(), (0..count).map(|_| self.fresh(Kind::Any, span)).collect())

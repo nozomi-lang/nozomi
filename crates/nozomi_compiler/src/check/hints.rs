@@ -300,7 +300,7 @@ impl<'a> Checker<'a> {
         }
 
         let near = nearest(name, STD_TRAITS.iter().copied().chain(self.traits.keys().map(String::as_str)));
-        let near = near.map(|near| format!("did you mean `{near}`?"));
+        let near = near.map(String::from);
         let own = own_trait(name);
         let e = self.error("unknown-name", span, message);
 
@@ -312,7 +312,12 @@ impl<'a> Checker<'a> {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), own);
                 }
             }
-            None => e.help = near,
+            None => {
+                // One of another module may need its path.
+                let is_here = |near: &&String| !near.contains('.');
+                e.fix = near.as_ref().filter(is_here).and_then(|near| Fix::rename_first(span, name, near));
+                e.help = near.map(|near| format!("did you mean `{near}`?"));
+            }
         }
 
         false
@@ -565,7 +570,6 @@ impl<'a> Checker<'a> {
             ("Io", "write" | "write_all" | "write_str" | "print") => {
                 words("`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break")
             }
-            ("Io", _) => words("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one"),
             ("String", "from_utf8_lossy" | "from_utf8_unchecked") => {
                 words("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text")
             }
@@ -578,8 +582,17 @@ impl<'a> Checker<'a> {
                 let variants = self.enums.get(of).into_iter().flat_map(|e| e.variants.iter().map(|v| v.name.as_str()));
                 let known = builtin_members(of, true).map(|m| m.0).filter(|_| of != "Intrinsics");
                 let of_lanes = ["all", "load", "from"].into_iter().filter(|m| crate::lanes::function(of, m).is_some());
-                let near = nearest(name, functions.chain(variants).chain(known).chain(of_lanes))?;
-                Some(Hint { help: format!("did you mean `{of}.{near}`?"), name: Some(near.into()) })
+                // `texts.map String.trim`
+                let listed: Vec<&str> = built_in_methods(builtin_key(of)).collect();
+                let methods = builtin_members(of, false).map(|m| m.0).chain(listed);
+
+                match nearest(name, functions.chain(variants).chain(known).chain(of_lanes).chain(methods)) {
+                    Some(near) => Some(Hint { help: format!("did you mean `{of}.{near}`?"), name: Some(near.into()) }),
+                    None if of == "Io" => {
+                        words("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one")
+                    }
+                    None => None,
+                }
             }
         }
     }
@@ -629,6 +642,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What a type parameter with these bounds doesn't have.
+    pub(super) fn bounds_hint(&self, bounds: &[String], name: &str) -> Hint {
+        let vals = bounds.iter().filter_map(|b| self.traits.get(b)).flat_map(|t| &t.vals);
+        let near = nearest(name, vals.map(|v| v.name.as_str())).map(Hint::near);
+        near.unwrap_or_else(|| Hint::words(format!("its bounds ({}) don't have `{name}`", bounds.join(", "))))
+    }
+
     /// The variant that a misspelt one can be: one of `t`, if that is known to be an enum.
     pub(super) fn near_variant(&self, name: &str, t: &Ty) -> Option<String> {
         let own = match self.resolve(t) {
@@ -642,7 +662,10 @@ impl<'a> Checker<'a> {
             self.enums.iter().filter(|(of, e)| is_seen(of, e.at) && !self.unnamed.is_some_and(|u| u.contains(*of)));
         let all = all.map(|(_, e)| e).filter(|_| own.is_none());
         let variants = own.into_iter().chain(all).flat_map(|e| e.variants.iter().map(|v| v.name.as_str()));
-        nearest(name, variants).map(String::from)
+        // That of an atomic: `count.load .Relaxed`.
+        let is_order = matches!(self.resolve(t), Ty::Con(of, _) if of == "Ordering") || own.is_none();
+        let near = nearest(name, variants).or_else(|| nearest(name, super::ORDERINGS.into_iter().filter(|_| is_order)));
+        near.map(String::from)
     }
 }
 

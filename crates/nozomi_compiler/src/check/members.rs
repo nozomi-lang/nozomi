@@ -177,6 +177,7 @@ impl<'a> Checker<'a> {
             }
 
             let pn = self.params[*p as usize].name.clone();
+            let hint = self.bounds_hint(&self.with_supers(&bounds), name);
             let e = self.error("missing-impl", span, format!("`{pn}` has no method `{name}`"));
             e.help = Some(if bounds.is_empty() {
                 format!("`{pn}` has no bounds, so nothing is known about it: add one, as in `<{pn}: Shape>`")
@@ -186,7 +187,8 @@ impl<'a> Checker<'a> {
                     "the methods of Rust's `{short}` can't be called here: take the type itself, as in `text: &String`"
                 )
             } else {
-                format!("its bounds ({}) don't have `{name}`", bounds.join(", "))
+                e.offer(name, Some(hint));
+                return Ty::Error;
             });
             return Ty::Error;
         }
@@ -792,11 +794,13 @@ impl<'a> Checker<'a> {
                 return self.dropped_by_hand(span);
             }
 
+            let hint = self.bounds_hint(&bounds, name);
             let e = self.error("missing-impl", span, format!("`{pn}` has no function `{name}`"));
             e.help = Some(if bounds.is_empty() {
                 format!("`{pn}` has no bounds, so nothing is known about it: add one, as in `<{pn}: Default>`")
             } else {
-                format!("its bounds ({}) don't have `{name}`", bounds.join(", "))
+                e.offer(name, Some(hint));
+                return Ty::Error;
             });
             return Ty::Error;
         };

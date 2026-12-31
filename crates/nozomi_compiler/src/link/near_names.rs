@@ -14,9 +14,18 @@ impl Linker {
             return;
         }
 
-        let types = if names.len() == 1 { self.types_here() } else { vec![] };
-        let params = generics.iter().chain(&self.type_params).filter(|_| names.len() == 1).map(String::as_str);
-        let near = nearest(&name, params.chain(types.iter().map(String::as_str))).map(String::from);
+        let near = match names {
+            [first, rest @ ..] if !rest.is_empty() => {
+                let modules = self.modules_here();
+                let near = nearest(first, modules.iter().map(String::as_str));
+                near.map(|near| [&[near], rest].concat().join("."))
+            }
+            _ => {
+                let types = self.types_here();
+                let params = generics.iter().chain(&self.type_params).map(String::as_str);
+                nearest(&name, params.chain(types.iter().map(String::as_str))).map(String::from)
+            }
+        };
         self.unknown_types.insert(name, UnknownType { at: span.clone(), near });
     }
 
@@ -42,6 +51,38 @@ impl Linker {
         }
     }
 
+    /// The name at `i` of a `use` line has none of the names that can be there. The `help` is for one
+    /// that is near to none of them.
+    pub(super) fn misspelt_use(
+        &mut self,
+        (path, i): (&[String], usize),
+        known: Vec<String>,
+        message: String,
+        help: String,
+        span: &Span,
+    ) {
+        let Some(near) = nearest(&path[i], known.iter().map(String::as_str)) else {
+            return self.error("unknown-name", span, message, Some(help));
+        };
+
+        let right = [&path[..i], &[near.to_string()]].concat().join(".");
+        let written = path[..=i].join(".");
+        let at = self.sources.text(span).find(&written).map(|at| span.start + at);
+        let before = self.errors.len();
+        self.error("unknown-name", span, message, Some(format!("did you mean `{right}`?")));
+
+        if let (Some(e), Some(at)) = (self.errors.get_mut(before), at) {
+            e.fix = Fix::replace(Applies::Maybe, at..at + written.len(), right);
+        }
+    }
+
+    /// What a `use` line can take from a module.
+    pub(super) fn names_of(&self, m: usize) -> Vec<String> {
+        let module = &self.modules[m];
+        let declared = module.declared.keys().filter(|name| self.is_visible(m, name));
+        declared.chain(module.mods.keys()).cloned().collect()
+    }
+
     /// The functions and constants that need no path in this file.
     fn values_here(&self) -> Vec<String> {
         let is_value = |item: &Item| *item == Item::Value;
@@ -50,7 +91,8 @@ impl Linker {
         let of_library = library_names().map(|(name, _)| name).filter(|name| name.starts_with(char::is_lowercase));
         let of_library = of_library.chain(PRELUDE.iter().map(|f| f.0)).map(String::from);
         let from_stars = self.stars.iter().flat_map(|star| self.items_of(&star.from, is_value));
-        own.chain(used.map(|(name, _)| name)).cloned().chain(of_library).chain(from_stars).collect()
+        let cases = ["Some", "None", "Ok", "Err"].map(String::from);
+        own.chain(used.map(|(name, _)| name)).cloned().chain(of_library).chain(from_stars).chain(cases).collect()
     }
 
     fn modules_here(&self) -> Vec<String> {

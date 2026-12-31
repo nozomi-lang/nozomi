@@ -2649,11 +2649,11 @@ impl Linker {
             "Nozomi" => {
                 let Some(m) = self.std(&path[1]) else {
                     let known: Vec<&str> = STD.iter().map(|s| s.0).collect();
-                    return bad(
-                        self,
-                        format!("the standard library has no `{}` yet", path[1]),
-                        &format!("it has {}", known.join(", ")),
-                    );
+                    let message = format!("the standard library has no `{}` yet", path[1]);
+                    let help = format!("it has {}", known.join(", "));
+                    let known = known.into_iter().map(String::from).collect();
+                    self.misspelt_use((path, 1), known, message, help, span);
+                    return None;
                 };
 
                 match path.len() {
@@ -2664,11 +2664,10 @@ impl Linker {
                             t
                         }
                         _ => {
-                            return bad(
-                                self,
-                                format!("`Nozomi.{}` has no `{}`", path[1], path[2..].join(".")),
-                                "see its file in `std/`",
-                            );
+                            let message = format!("`Nozomi.{}` has no `{}`", path[1], path[2..].join("."));
+                            let known = if path.len() == 3 { self.names_of(m) } else { vec![] };
+                            self.misspelt_use((path, 2), known, message, "see its file in `std/`".into(), span);
+                            return None;
                         }
                     },
                 }
@@ -2709,7 +2708,12 @@ impl Linker {
                     "a package needs a line under `[dependencies]` in `package.toml`".to_string()
                 };
 
-                return bad(self, format!("`{first}` isn't a place `use` can start from"), &help);
+                // With two mistakes it is more likely a package, as in `Crafts`.
+                let is_like = |start: &&str| !is_std && crate::arguments::distance(first, start) == 1;
+                let known = ["Nozomi", "Crate", "Rust"].into_iter().filter(is_like).map(String::from).collect();
+                let message = format!("`{first}` isn't a place `use` can start from");
+                self.misspelt_use((path, 0), known, message, help, span);
+                return None;
             }
         })
     }
@@ -2743,7 +2747,7 @@ impl Linker {
                 (format!("the module `{}` has no `{name}`", path[1..i].join(".")), help)
             };
 
-            self.error("unknown-name", span, message, Some(help));
+            self.misspelt_use((path, i), self.names_of(m), message, help, span);
             return None;
         }
 

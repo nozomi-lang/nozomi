@@ -230,7 +230,12 @@ impl<'a> Checker<'a> {
 
             for tr in others.into_iter().filter(|_| !is_rust) {
                 let e = self.error("unsupported", span, format!("`{tr}` can't be derived"));
-                e.help = Some(format!("a type can derive {}", list(&DERIVABLE)));
+                let near = nearest(tr, DERIVABLE.into_iter());
+                e.fix = near.and_then(|near| Fix::rename_first(span, tr, near));
+                e.help = Some(match near {
+                    Some(near) => format!("did you mean `{near}`?"),
+                    None => format!("a type can derive {}", list(&DERIVABLE)),
+                });
             }
 
             if matches!(item, Stmt::Enum(_)) && deriving.iter().any(|tr| *tr == "Default") {

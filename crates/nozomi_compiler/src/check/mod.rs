@@ -1580,8 +1580,10 @@ pub fn changes_builtin(ty: &str, name: &str) -> bool {
 
 /// The memory orderings an atomic operation can name.
 pub fn is_ordering(name: &str) -> bool {
-    matches!(name, "Relaxed" | "Acquire" | "Release" | "AcqRel" | "SeqCst")
+    ORDERINGS.contains(&name)
 }
+
+const ORDERINGS: [&str; 5] = ["Relaxed", "Acquire", "Release", "AcqRel", "SeqCst"];
 
 /// Is every `from` also a `to`? `usize` has 64 bits, and a float rounds.
 fn always_fits(from: &str, to: &str) -> bool {

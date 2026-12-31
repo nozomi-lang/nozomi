@@ -550,3 +550,77 @@ let main () =
         ],
     );
 }
+
+#[test]
+fn a_misspelt_name_in_a_use_line() {
+    let program = "\
+use Nozomi.Heap
+use Nozomi.Json.Value
+
+let is_null (v: Value) = match v with | .Null -> true | _ -> false
+
+let main () =
+  let heap: Heap<u32> = Heap.new
+  print \"#{heap.len} #{is_null .Null}\"
+";
+    assert_taken_out(
+        program,
+        &[("Nozomi.Heap", "Nozomi.Haep"), ("Nozomi.Heap", "Noozmi.Heap"), ("Json.Value", "Json.Vlaue")],
+    );
+}
+
+#[test]
+fn a_misspelt_trait_or_case() {
+    let program = "\
+use Nozomi.Json
+
+trait HasArea
+  val area : &self -> f64
+
+enum Shape deriving Clone
+  | Square { side: f64 }
+  | Circle { radius: f64 }
+
+impl HasArea for Shape
+  let area &self = match self with
+    | Square { side } -> side * side
+    | Circle { radius } -> radius * radius
+
+impl Display for Shape
+  let fmt &self = \"a shape\"
+
+let shown<T: HasArea> (shape: &T) = shape.area
+
+let half (n: u32) : Result<u32, String> =
+  if n % 2 == 0 then Ok (n / 2) else Err \"odd\"
+
+let larger (n: u32) : u32? =
+  if n > 2 then Some n else None
+
+let is_null (v: Json.Value) = match v with | .Null -> true | _ -> false
+
+let main () =
+  let count = Atomic.new 1u32
+  let words = [\" a\"].map String.upper
+  print \"#{shown &(Shape.Square { side: 2.0 })} #{Shape.Circle { radius: 1.0 }}\"
+  print \"#{half 2:?} #{larger 3:?} #{words.len} #{is_null .Null} #{count.load .Relaxed}\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("deriving Clone", "deriving Clnoe"),
+            ("impl HasArea", "impl HasAera"),
+            ("impl Display", "impl Dispaly"),
+            ("<T: HasArea>", "<T: HasAera>"),
+            ("shape.area", "shape.arae"),
+            ("Ok (n", "Okk (n"),
+            ("Err ", "Er "),
+            ("Some n", "Sme n"),
+            ("else None", "else Nne"),
+            ("(v: Json.Value)", "(v: Jsno.Value)"),
+            (".Relaxed", ".Realxed"),
+            ("String.upper", "String.uppre"),
+            ("Shape.Square {", "Shape.Sqaure {"),
+        ],
+    );
+}
