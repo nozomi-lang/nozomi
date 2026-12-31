@@ -1,0 +1,108 @@
+//! Functions that lend what they have to another function, which changes it.
+
+use std::collections::HashMap;
+use std::future::Future;
+
+fn words() -> Vec<String> {
+    vec!["a".to_string(), "b".to_string()]
+}
+
+pub fn edit<T: Clone + Send>(mut x: T, change: impl FnOnce(&mut T)) -> T {
+    change(&mut x);
+    x
+}
+pub fn edit_text(change: Box<dyn Fn(&mut String) + Send>) -> String {
+    let mut text = "a".to_string();
+    change(&mut text);
+    change(&mut text);
+    text
+}
+pub fn edit_words(change: fn(&mut Vec<String>)) -> Vec<String> {
+    let mut words = words();
+    change(&mut words);
+    words
+}
+pub fn edit_some(mut change: impl FnMut(&mut [String]) -> usize) -> (Vec<String>, usize) {
+    let mut words = words();
+    let count = change(&mut words[1..]);
+    (words, count)
+}
+pub fn edit_numbers(change: impl Fn(&mut [u32; 3])) -> [u32; 3] {
+    let mut all = [1, 2, 3];
+    change(&mut all);
+    all
+}
+pub fn edit_option(change: impl Fn(&mut Option<u32>, &mut Option<String>)) -> (Option<u32>, Option<String>) {
+    let mut both = (Some(1), None);
+    change(&mut both.0, &mut both.1);
+    both
+}
+pub fn edit_pair(change: impl Fn(&mut (u32, String))) -> (u32, String) {
+    let mut pair = (1, "a".to_string());
+    change(&mut pair);
+    pair
+}
+/// A part of what it gives is lent.
+pub fn edit_each(change: impl Fn((usize, &mut String))) -> Vec<String> {
+    let mut words = words();
+    words.iter_mut().enumerate().for_each(change);
+    words
+}
+pub fn edit_maybe(change: impl Fn(Option<&mut String>) -> bool) -> (String, bool) {
+    let mut text = "a".to_string();
+    let was = change(Some(&mut text)) && !change(None);
+    (text, was)
+}
+pub fn edit_lists(change: impl Fn(&mut Vec<HashMap<String, Vec<u32>>>)) -> usize {
+    let mut all = vec![HashMap::from([("a".to_string(), vec![1])])];
+    change(&mut all);
+    all.iter().flat_map(HashMap::values).map(Vec::len).sum()
+}
+pub fn edit_result(change: impl Fn(&mut Result<u32, String>)) -> Result<u32, String> {
+    let mut found = Err("a".to_string());
+    change(&mut found);
+    found
+}
+/// It keeps the function.
+pub struct Editor(Box<dyn FnMut(&mut String) + Send>);
+impl Editor {
+    pub fn new(change: impl FnMut(&mut String) + Send + 'static) -> Editor {
+        Editor(Box::new(change))
+    }
+    pub fn edit(&mut self, text: &str) -> String {
+        let mut text = text.to_string();
+        (self.0)(&mut text);
+        text
+    }
+}
+pub async fn edit_later(change: impl AsyncFn(&mut String)) -> String {
+    let mut text = "a".to_string();
+    change(&mut text).await;
+    text
+}
+
+/// What it lends holds borrows.
+pub fn with_parts(change: impl Fn(&mut Vec<&str>) -> usize) -> (usize, usize) {
+    let mut parts = vec!["a", "b"];
+    let count = change(&mut parts);
+    (count, parts.len())
+}
+/// It could call that on another thread.
+pub async fn with_future<F, Fut>(change: F) -> usize
+where
+    F: Fn(&'static mut String) -> Fut + Send,
+    Fut: Future<Output = usize> + Send,
+{
+    change(Box::leak(Box::default())).await
+}
+
+/// It can't be copied.
+#[derive(Debug)]
+pub struct Peg {
+    pub number: u32,
+}
+pub fn with_pegs(change: impl Fn(&mut [Peg])) -> u32 {
+    let mut pegs = [Peg { number: 1 }];
+    change(&mut pegs);
+    pegs[0].number
+}

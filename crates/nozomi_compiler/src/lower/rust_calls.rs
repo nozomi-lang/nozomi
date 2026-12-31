@@ -9,8 +9,8 @@ use super::types::builtin_name;
 use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
-    has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Path, RustFn, Text, TextAs, INDEX, INDEX_MUT,
-    INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, TO_STRING,
+    has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Handed, Path, RustFn, Text, TextAs, INDEX,
+    INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -356,6 +356,10 @@ impl<'a> Lowerer<'a> {
             RustTy::Duration(n) => self.named(n, vec![]),
             RustTy::Range(t) | RustTy::AnyRange(t) => Ty::Range(bx(self.plain(t, span))),
             RustTy::Fn(ps, r, called) => {
+                if called.is_awaited && ps.iter().any(RustTy::leads_to_a_copy) {
+                    self.unsupported(span, "an `async` function that changes text or a list of Rust");
+                }
+
                 let ps = ps.iter().map(|p| self.handed(p, span)).collect();
                 let r = self.plain(r, span);
                 Ty::Fn(ps, bx(if called.gives_future() { Ty::Future(bx(r)) } else { r }))
@@ -396,6 +400,28 @@ impl<'a> Lowerer<'a> {
 
     /// What a function gets when Rust calls it. It has its own copy of a `HashMap`.
     fn handed(&mut self, t: &RustTy, span: &Span) -> Ty {
+        match t.handed() {
+            Handed::AsItIs => {}
+            Handed::Back(of) => {
+                let ty = self.plain(of, span);
+                let is_taken = matches!(of, RustTy::Text(_) | RustTy::Vec(_) | RustTy::Option(_));
+
+                if !is_taken && !self.cloneable(&ty, &mut HashSet::new()) {
+                    let copied = if let (RustTy::Slice(_), Ty::Vector(item)) = (of, &ty) { item } else { &ty };
+                    let message = format!("the function changes a copy of a `{copied}`, which can't be copied");
+                    self.error("missing-impl", span, message).help =
+                        Some("Rust lends it the value, and the type has no `Clone`".into());
+                }
+
+                return Ty::RefMut(bx(ty));
+            }
+            Handed::Parts(ts) => return Ty::Tuple(ts.iter().map(|t| self.handed(t, span)).collect()),
+            Handed::MaybeBack(of) => {
+                return option(self.handed(&RustTy::Ref(true, of.clone().boxed()), span));
+            }
+            Handed::OnlyRead => return self.taken(t, span).by_ref(),
+        }
+
         let (changes, table) = match t {
             RustTy::Ref(changes, table) if table.is_table() => (*changes, table),
             _ => return self.taken(t, span),

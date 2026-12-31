@@ -258,6 +258,27 @@ let main () =
 - If Rust can call it on another thread, what it has must be allowed there: an `Arc` and not
   an `Rc`.
 
+## Functions That Change What Rust Lends
+
+A function can change what Rust lends it with a `&mut`, also a part of it, such as the rows that
+`rayon` gives to all cores. It needs no `mut`:
+
+```fsharp
+use Rust.rayon.prelude.{IndexedParallelIterator, ParallelIterator, ParallelSliceMut}
+
+let main () =
+  let mut picture = Vector.filled 6 0u8
+
+  picture.par_chunks_mut 3 |> .enumerate |> .for_each fun (y, row) ->
+    row[0] = u8.truncate_from y + 7
+
+  print "#{picture:?}"
+```
+
+This prints `[7, 0, 0, 8, 0, 0]`. The function has a Vector or a String of its own, and it goes back
+to its place when the function ends. For a slice, as here, that copies the items twice. A list that
+holds borrows can only be read.
+
 ## Examples
 
 These programs run in the crate tests. The versions are the ones tried. [Rust Crates We

@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::{early_for_rust, lent_in_some};
-use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Path, RustFn, Text};
+use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -71,6 +71,16 @@ pub(crate) fn taken(t: &RustTy) -> Ty {
         RustTy::Tuple(ts) => Ty::Tuple(ts.iter().map(taken).collect()),
         RustTy::Box(t) | RustTy::Cow(t) | RustTy::Impl(t) => taken(t),
         t => owned(t),
+    }
+}
+/// The type of what a function of the program gets for it when Rust calls it.
+fn handed(t: &RustTy) -> Ty {
+    match t.handed() {
+        Handed::AsItIs => taken(t),
+        Handed::Back(t) => Ty::RefMut(Box::new(owned(t))),
+        Handed::MaybeBack(t) => Ty::Option(Box::new(Ty::RefMut(Box::new(owned(t))))),
+        Handed::Parts(ts) => Ty::Tuple(ts.iter().map(handed).collect()),
+        Handed::OnlyRead => taken(t).by_ref(),
     }
 }
 /// A borrow of a borrow as a single one.
@@ -545,6 +555,7 @@ impl Printer<'_> {
 
         if let RustTy::Fn(ps, ret, _) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
+            let (made, mut args) = self.all_handed(&names, ps);
             // Rust can call it often, and it keeps what it has for all of those calls.
             let owns = matches!(x.kind, Kind::Closure { moves: true, .. });
             let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
@@ -552,14 +563,12 @@ impl Printer<'_> {
             if owns {
                 put!(self, "{{ let mut f = ");
                 self.expr(x);
-                put!(self, "; move |{}| {{ let r = f", typed.join(", "));
+                put!(self, "; move |{}| {{ {made}let r = f", typed.join(", "));
             } else {
-                put!(self, "|{}| {{ let r = (", typed.join(", "));
+                put!(self, "|{}| {{ {made}let r = (", typed.join(", "));
                 self.expr(x);
                 put!(self, ")");
             }
-
-            let mut args: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.handed(n, t)).collect();
 
             if let Ty::Fn(own, _) = x.ty.strip() {
                 for (arg, t) in args.iter_mut().zip(own) {
@@ -665,9 +674,9 @@ impl Printer<'_> {
             _ => (ps.iter().map(|_| self.fresh("a")).collect(), false),
         };
         let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
-        let given: Vec<String> = names.iter().zip(ps).map(|(n, t)| self.handed(n, t)).collect();
+        let (made, given) = self.all_handed(&names, ps);
         let inline = self.inline.take();
-        put!(self, "async {}|{}| {{ ", if moves { "move " } else { "" }, typed.join(", "));
+        put!(self, "async {}|{}| {{ {made}", if moves { "move " } else { "" }, typed.join(", "));
 
         if let Kind::Closure { body, .. } = &x.kind {
             names.iter().zip(given).for_each(|(name, given)| put!(self, "let mut {name} = {given}; "));
@@ -692,11 +701,18 @@ impl Printer<'_> {
         self.expr(x);
         put!(self, "; move |{}| {{ ", typed.join(", "));
 
-        for (name, t) in names.iter().zip(ps) {
-            put!(self, "let {name} = {}; ", self.handed(name, t));
-        }
+        let (made, args) = self.all_handed(&names, ps);
 
-        put!(self, "let r = nz::started(async move {{ let mut f = f; let work = f({}); ", names.join(", "));
+        let mut given = made.clone();
+        names.iter().zip(args).for_each(|(name, arg)| given += &format!("let {name} = {arg}; "));
+        // What goes back to its place in Rust has to live as long as the future.
+        let (before, inside) = if made.is_empty() { (given, String::new()) } else { (String::new(), given) };
+
+        put!(
+            self,
+            "{before}let r = nz::started(async move {{ {inside}let mut f = f; let work = f({}); ",
+            names.join(", ")
+        );
         put!(self, "nz::later().await; work.await }}); {} }} }}", self.give("r", ret));
     }
 
@@ -723,11 +739,54 @@ impl Printer<'_> {
     }
 
     /// What a function gets when Rust calls it.
-    fn handed(&self, x: &str, t: &RustTy) -> String {
-        match t {
-            RustTy::Ref(false, of) if of.is_table() => self.copy_of_table(x, of),
-            t => self.take(x, t),
+    fn handed(&mut self, x: &str, t: &RustTy, made: &mut String) -> String {
+        match t.handed() {
+            Handed::AsItIs => match t {
+                RustTy::Ref(false, of) if of.is_table() => self.copy_of_table(x, of),
+                t => self.take(x, t),
+            },
+            Handed::Back(of) if self.is_same(of) => x.to_string(),
+            Handed::Back(of) => {
+                let own = self.fresh("own");
+                *made += &format!("let mut {own} = {}; ", self.put_back(x, of));
+                format!("{own}.value()")
+            }
+            Handed::Parts(ts) => {
+                let names: Vec<String> = ts.iter().map(|_| self.fresh("a")).collect();
+                *made += &format!("let ({},) = {x}; ", names.join(", "));
+                let parts: Vec<String> = names.iter().zip(ts).map(|(x, t)| self.handed(x, t, made)).collect();
+                self.tuple(&ts.iter().map(handed).collect::<Vec<_>>(), &parts)
+            }
+            Handed::MaybeBack(of) if self.is_same(of) => x.to_string(),
+            Handed::MaybeBack(of) => {
+                let own = self.fresh("own");
+                *made += &format!("let mut {own} = {x}.map(|x| {}); ", self.put_back("x", of));
+                format!("{own}.as_mut().map(|x| x.value())")
+            }
+            Handed::OnlyRead => format!("&{}", self.take(x, t)),
         }
+    }
+
+    /// Each value that Rust gives a function, and what has to be there before the call.
+    fn all_handed(&mut self, names: &[String], ps: &[RustTy]) -> (String, Vec<String>) {
+        let mut made = String::new();
+        let args = names.iter().zip(ps).map(|(x, t)| self.handed(x, t, &mut made)).collect();
+        (made, args)
+    }
+
+    /// Nozomi's own value of what `x` borrows. It goes back when it is dropped.
+    fn put_back(&self, x: &str, t: &RustTy) -> String {
+        let (guard, value, back) = match t {
+            RustTy::Slice(item) => {
+                let copy = self.take(&format!("{x}.iter().cloned()"), &RustTy::Iter(item.clone()));
+                ("SliceBack", copy, self.give("x", item))
+            }
+            RustTy::Text(_) | RustTy::Vec(_) | RustTy::Option(_) => {
+                ("PutBack", self.take(&format!("::std::mem::take({x})"), t), self.give("x", t))
+            }
+            _ => ("PutBack", self.take(&format!("(*{x}).clone()"), t), self.give("x", t)),
+        };
+        format!("{{ let own = {value}; nz::{guard}::new(own, {x}, |x| {back}) }}")
     }
     /// A Map or a Set with copies of what is in the Rust one that `x` borrows.
     pub(super) fn copy_of_table(&self, x: &str, t: &RustTy) -> String {

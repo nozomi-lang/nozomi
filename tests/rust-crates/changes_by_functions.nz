@@ -1,0 +1,116 @@
+use Rust.rayon.prelude.{
+  IndexedParallelIterator,
+  ParallelIterator,
+  ParallelSliceMut,
+}
+use Rust.shapes.edits.{
+  Editor,
+  edit,
+  edit_each,
+  edit_later,
+  edit_lists,
+  edit_maybe,
+  edit_numbers,
+  edit_option,
+  edit_pair,
+  edit_result,
+  edit_some,
+  edit_text,
+  edit_words,
+}
+
+struct Site deriving Clone, Debug, Rust.shapes.Part
+  hits: u32
+  tags: Vector<String>
+
+let grow (words: &mut Vector<String>) = words.push "grown"
+
+let shorten (words: &mut Vector<String>) =
+  if words.len > 1 then
+    _ = words.pop
+    return ()
+
+  words.push "never"
+
+let async make_longer (text: &mut String) =
+  _ = await Time.sleep (millis 1)
+  text.push 'l'
+
+/// What a function changes that Rust calls goes back to its place in Rust.
+let async main () =
+  print "#{edit ["x"] (fun words -> words.push "y"):?} #{edit "x" (fun text -> text.push 'y')}"
+  // A `mut` changes nothing here.
+  print "#{edit ["x"] (fun mut words -> words.push "y"):?}"
+
+  let site = edit (Site { hits: 1, tags: ["a"] }) fun site ->
+    site.hits += 1
+    site.tags.push "b"
+
+  print "#{site:?}"
+  print (edit_text (fun text -> text.push 'b'))
+  print "#{edit_words (fun words -> grow &mut words):?} #{edit_words (fun words -> shorten &mut words):?}"
+
+  let mut calls = 0u32
+  let some = edit_some fun words ->
+    calls += 1
+    words[0] = "z"
+    words.len
+
+  print "#{some:?} #{calls}"
+
+  let numbers = edit_numbers fun numbers ->
+    numbers[1] = 9
+
+  print "#{numbers:?}"
+
+  let options = edit_option fun number text ->
+    number = number.map (fun n -> n + 1)
+    text = Some "new"
+
+  print "#{options:?}"
+  print "#{edit_pair (fun pair -> pair.1.push 'z'):?}"
+
+  let each = edit_each fun (i, word) ->
+    if i == 0 then return ()
+    word.push '!'
+
+  print "#{each:?}"
+
+  let maybe = edit_maybe fun text ->
+    match move text with
+      | Some text ->
+        text.push '?'
+        true
+      | None -> false
+
+  print "#{maybe:?}"
+
+  let count = edit_lists fun all ->
+    let mut more = Map.new
+    more["b"] = [1, 2]
+    all.push more
+    if let Some list = all[0].get_mut "a" then list.push 5
+
+  print count
+
+  let result = edit_result fun found ->
+    found = Ok 4
+
+  print "#{result:?}"
+
+  let mark = "+"
+  let mut editor = Editor.new move fun text -> text.push_str mark
+
+  print "#{editor.edit "a"} #{editor.edit "b"}"
+
+  let mut rows: Vector<u32> = [3, 1, 2, 9, 8, 7]
+  rows.par_chunks_mut 3 |> .for_each .sort
+  print "#{rows:?}"
+
+  rows.par_chunks_mut 3 |> .enumerate |> .for_each fun (y, row) ->
+    for x in 0..row.len
+      row[x] = u32.truncate_from (y * 10 + x)
+
+  print "#{rows:?}"
+
+  print (await edit_later (fun text -> make_longer &mut text))

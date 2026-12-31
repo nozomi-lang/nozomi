@@ -598,6 +598,18 @@ pub enum RustTy {
     Kept(Ty),
 }
 
+/// How a function of the program has what Rust gives it.
+pub enum Handed<'a> {
+    AsItIs,
+    /// It changes a value of its own, which goes back to its place in Rust.
+    Back(&'a RustTy),
+    /// The same for an `Option<&mut T>`.
+    MaybeBack(&'a RustTy),
+    Parts(&'a [RustTy]),
+    /// A copy that can't go back, so nothing can change it.
+    OnlyRead,
+}
+
 /// What Rust does with a function that it gets.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Called {
@@ -1137,6 +1149,43 @@ impl RustTy {
     /// A `HashMap` or a `HashSet`, which are a Map and a Set of Nozomi's own.
     pub fn is_table(&self) -> bool {
         matches!(self, RustTy::Map(..) | RustTy::Set(..))
+    }
+    pub fn handed(&self) -> Handed<'_> {
+        match self {
+            t if !t.leads_to_a_copy() => Handed::AsItIs,
+            RustTy::Ref(true, t) if t.can_go_back() => Handed::Back(t),
+            RustTy::Tuple(ts) => Handed::Parts(ts),
+            RustTy::Option(t) => match &**t {
+                RustTy::Ref(true, t) if t.can_go_back() => Handed::MaybeBack(t),
+                _ => Handed::OnlyRead,
+            },
+            _ => Handed::OnlyRead,
+        }
+    }
+    /// Is there a `&mut` in it of something that Nozomi has in another form?
+    pub fn leads_to_a_copy(&self) -> bool {
+        use RustTy::*;
+
+        match self {
+            Named(..) | Core(_) | Fn(..) => false,
+            Ref(true, t) => match &**t {
+                Box(t) => !matches!(**t, Prim(_) | Named(..) | Core(_) | Fn(..)),
+                t => !matches!(t, Prim(_) | Named(..) | Core(_) | Fn(..) | Ref(..)) && !t.is_table(),
+            },
+            t => t.parts().into_iter().any(|t| t.leads_to_a_copy()),
+        }
+    }
+    fn can_go_back(&self) -> bool {
+        use RustTy::*;
+
+        match self {
+            Text(text) => matches!(text, self::Text::String | self::Text::PathBuf | self::Text::OsString),
+            Unit | Prim(_) | Named(..) | Core(_) | Twin(_) | Duration(_) => true,
+            Vec(_) | Slice(_) | Array(..) | Option(_) | Result(..) | Tuple(_) | Map(..) | Set(..) | SortedMap(..) => {
+                self.parts().into_iter().all(|t| t.can_go_back())
+            }
+            _ => false,
+        }
     }
     /// Is it a box with a trait's value in it: `Box<dyn Shape>`?
     pub fn is_object(&self) -> bool {

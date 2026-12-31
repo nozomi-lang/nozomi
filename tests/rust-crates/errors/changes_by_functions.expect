@@ -1,0 +1,3 @@
+8: error[not-mutable]: `parts` is a read-only borrow, so it can't be changed
+14: error[unsupported]: Nozomi can't compile an `async` function that changes text or a list of Rust yet
+18: error[missing-impl]: the function changes a copy of a `Rust.shapes.edits.Peg`, which can't be copied

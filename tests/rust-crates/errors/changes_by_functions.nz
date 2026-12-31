@@ -1,0 +1,21 @@
+use Rust.shapes.edits.{with_future, with_parts, with_pegs}
+
+let async size (n: usize) = n
+
+/// These get a copy that can't go back to its place in Rust.
+let async main () =
+  let counts = with_parts fun parts ->
+    parts.push "c"
+    parts.len
+
+  // Reading it is fine.
+  print "#{counts:?} #{with_parts .len:?}"
+
+  let size = await with_future fun text ->
+    text.push 'b'
+    size text.len
+
+  let number = with_pegs fun pegs ->
+    pegs[0].number = 5
+
+  print "#{size} #{number}"
