@@ -1,0 +1,12 @@
+// The steps of a list only read its items, also behind a `&mut`.
+let main () =
+  let mut xs: Vector<u8> = [1, 2]
+  for x in (&mut xs).iter
+    x += 1
+  for x in (&mut xs).lazy
+    x += 1
+  for x in (&mut xs).collect
+    x += 1
+  for mut x in xs
+    x += 1
+  print "#{xs:?}"

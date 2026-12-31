@@ -34,12 +34,20 @@ fn is_lazy(e: &Expr) -> bool {
 }
 
 impl<'a> Lowerer<'a> {
+    /// The steps of `(&mut xs).iter` only read the items.
+    fn only_read(&mut self, recv: Expr) -> Expr {
+        match recv.ty {
+            Ty::RefMut(_) => self.borrow(deref(recv)),
+            _ => recv,
+        }
+    }
+
     /// Where the steps of `recv.lazy` start.
     pub(super) fn lazy_start(&mut self, recv: Expr, span: &Span) -> Expr {
         let of = recv.ty.strip().clone();
 
         match of {
-            Ty::Vector(_) | Ty::Range(_) => recv,
+            Ty::Vector(_) | Ty::Range(_) => self.only_read(recv),
             _ if self.entries_of(&of).is_some() || self.is_set(&of) => self.entries(recv, span),
             _ => self.as_items(recv),
         }
@@ -564,7 +572,7 @@ impl<'a> Lowerer<'a> {
             "start" if range => return std("range.start", vec![recv], ty),
             "end" if range => return std("range.end", vec![recv], ty),
             "iter" | "collect" if range => return collect(self.items(recv, &t).0),
-            "iter" | "collect" => return recv,
+            "iter" | "collect" => return self.only_read(recv),
             "len" | "count" if Self::one_by_one(&recv).is_some() => {
                 return std("items.count", vec![Self::one_by_one(&recv).unwrap()], ty);
             }

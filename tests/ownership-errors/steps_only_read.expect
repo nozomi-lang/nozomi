@@ -1,0 +1,3 @@
+5: error[not-mutable]: `x` can't be changed
+7: error[not-mutable]: `x` can't be changed
+9: error[not-mutable]: `x` can't be changed
