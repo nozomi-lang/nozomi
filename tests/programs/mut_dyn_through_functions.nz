@@ -1,0 +1,49 @@
+// A value with a `&mut dyn` goes through functions.
+trait Log
+  val log : &mut self -> &String -> ()
+
+struct Keep
+  all: Vector<String>
+
+impl Log for Keep
+  let log &mut self word = self.all.push word.clone
+
+struct Job
+  log: &mut dyn Log
+  done: u32
+
+enum Way
+  | Quiet
+  | To (&mut dyn Log)
+
+let same x = x
+
+let next (mut job: Job) : Job =
+  job.log.log "next"
+  job.done += 1
+  job
+
+let longer (way: Way) (other: Way) : Way =
+  match way with
+    | .Quiet -> other
+    | .To _ -> way
+
+let queue (jobs: &mut Vector<Job>) (job: Job) = jobs.push job
+
+let main () =
+  let (mut a, mut b) = (Keep { all: [] }, Keep { all: [] })
+  let job = next (same (Job { log: dyn &mut a, done: 0 }))
+  job.log.log "main"
+  print job.done
+
+  let mut jobs = []
+  queue &mut jobs (Job { log: dyn &mut b, done: 5 })
+  queue &mut jobs (Job { log: dyn &mut a, done: 6 })
+  for mut job in jobs
+    job.log.log "#{job.done}"
+
+  match longer Way.Quiet (Way.To (dyn &mut a)) with
+    | .To log -> log.log "way"
+    | .Quiet -> print "quiet"
+
+  print "#{a.all:?} #{b.all:?}"

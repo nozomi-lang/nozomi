@@ -9,6 +9,7 @@
 
 use super::Printer;
 use crate::core::*;
+use crate::dyn_traits::is_dyn;
 use std::collections::BTreeSet;
 
 /// How long the borrows in a value last.
@@ -56,10 +57,7 @@ impl Printer<'_> {
     fn names(&self, f: &Function, i: usize) -> Names {
         // `sinks.push sink` and `sink.out = all`: what a `&mut` leads to lasts exactly as
         // long in the one as in the other.
-        let into = |inside| {
-            let mut kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, inside, false));
-            kept.find(|k| param_has_behind(self.program, &f.params[k.into].1)).map(|k| format!("'at{}", k.into))
-        };
+        let into = |inside| self.joined(f, i, inside).map(|into| format!("'at{into}"));
         let is_mut = matches!(f.params[i].1, Ty::RefMut(_));
         // The items of a chain with more steps have exactly the type of the first items.
         let is_given_on = matches!((&f.params[i].1, &f.ret), (Ty::Lazy(_), Ty::Lazy(_)));
@@ -70,6 +68,57 @@ impl Printer<'_> {
             lent: format!("'mu{i}"),
             behind: into(true).unwrap_or(format!("'at{i}")),
         }
+    }
+
+    /// Whose name for what a `&mut` leads to does this parameter have, if it goes into that one?
+    fn joined(&self, f: &Function, i: usize, inside: bool) -> Option<usize> {
+        let into = |i: usize, inside| {
+            let mut kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, inside, false));
+            kept.find(|k| param_has_behind(self.program, &f.params[k.into].1)).map(|k| k.into)
+        };
+        let mut all = vec![into(i, inside)?];
+
+        while let Some(next) = into(all[all.len() - 1], true) {
+            // Two lists that swap an item: one of the names is for all of them.
+            if let Some(start) = all.iter().position(|&i| i == next) {
+                return all[start..].iter().min().copied();
+            }
+
+            all.push(next);
+        }
+
+        all.last().copied()
+    }
+
+    /// Rust can't shorten a `&mut dyn Log` that is in another value. So what such a parameter goes
+    /// into may not last shorter: `'r: 'in0`.
+    fn not_shorter(&self, f: &Function) -> Vec<(String, String)> {
+        let is_mut_dyn = |t: &Ty| matches!(t, Ty::RefMut(of) if matches!(&**of, Ty::Named(n, _) if is_dyn(n)));
+        let mut all = Vec::new();
+
+        for (i, (_, t, ..)) in f.params.iter().enumerate() {
+            if !self.is_named(f, i, true) || !has_any_part(self.program, t.strip(), &is_mut_dyn, &mut Vec::new()) {
+                continue;
+            }
+
+            let own = |i: usize| {
+                let names = self.names(f, i);
+                if param_has_behind(self.program, &f.params[i].1) {
+                    names.lent
+                } else {
+                    names.here
+                }
+            };
+
+            if f.lending.returned.contains(&(i, true)) && !is_borrow(&f.ret) {
+                all.push((if self.gives_behind(f) { "'m" } else { "'r" }.to_string(), own(i)));
+            }
+
+            let kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, true, false));
+            all.extend(kept.map(|k| (own(k.into), own(i))));
+        }
+
+        all
     }
 
     /// The names that a function declares, and what lasts at least as long as what.
@@ -163,6 +212,13 @@ impl Printer<'_> {
 
         if gives_behind {
             all.push("'m".into());
+        }
+
+        for (name, bound) in self.not_shorter(f) {
+            for one in all.iter_mut().filter(|one| one.split(':').next() == Some(&name)) {
+                let before = one.split_once(": ").map_or("", |(_, bounds)| bounds);
+                *one = [format!("{name}: {bound}"), before.into()].join(if before.is_empty() { "" } else { " + " });
+            }
         }
 
         all

@@ -1,0 +1,18 @@
+// Two lists swap what they lend.
+struct Text
+  out: &mut Vector<&String>
+
+let swap (a: &mut Vector<Text>) (b: &mut Vector<Text>) =
+  let (x, y) = (a.pop.unwrap, b.pop.unwrap)
+  a.push y
+  b.push x
+
+let main () =
+  let words = ["x"]
+  let mut a = []
+  let mut b = []
+  let mut left = [Text { out: &mut a }]
+  let mut right = [Text { out: &mut b }]
+  swap &mut left &mut right
+  left[0].out.push words[0]
+  print "#{a:?} #{b:?}"
