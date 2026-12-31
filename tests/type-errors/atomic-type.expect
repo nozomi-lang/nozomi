@@ -1,2 +1,2 @@
 error[atomic-type]: an `Atomic` can't hold a `String`
-error[atomic-type]: an `Atomic` can't hold a `{float}`
+error[atomic-type]: an `Atomic` can't hold a number with a point

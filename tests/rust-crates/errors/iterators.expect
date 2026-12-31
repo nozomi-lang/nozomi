@@ -1,5 +1,5 @@
 28: error[type-mismatch]: Rust takes items of type `String` here, and these are of type `u32`
 29: error[type-mismatch]: expected `Vector<u32>`, found `Team`
-30: error[type-mismatch]: expected `Vector<u32>`, found `{integer}`
+30: error[type-mismatch]: expected `Vector<u32>`, found a whole number
 31: error[type-mismatch]: expected `Vector<u32>`, found `String`
 32: error[type-mismatch]: expected `Vector<u32>`, found `Countdown`

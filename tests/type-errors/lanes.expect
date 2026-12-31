@@ -1,4 +1,4 @@
-error[type-mismatch]: `*` needs two `f32x8`, found one `{float}`
+error[type-mismatch]: `*` needs two `f32x8`, found one a number with a point
 error[type-mismatch]: `==` gives one answer, but a `i32x4` needs one for each lane
 error[type-mismatch]: a `i32x4` has no `/`
 error[type-mismatch]: expected `f32x8`, found `f32x4`

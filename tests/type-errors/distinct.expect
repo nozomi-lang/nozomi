@@ -1,8 +1,8 @@
 error[duplicate-name]: `Name` is declared twice in this file
 error[type-mismatch]: expected `UserId`, found `OrderId`
-error[type-mismatch]: expected `UserId`, found `{integer}`
+error[type-mismatch]: expected `UserId`, found a whole number
 error[type-mismatch]: `+` needs a number, found `OrderId`
-error[type-mismatch]: expected `OrderId`, found `{integer}`
+error[type-mismatch]: expected `OrderId`, found a whole number
 error[type-mismatch]: expected `u64`, found `OrderId`
 error[type-mismatch]: `u64.from` can't take a `OrderId`
 error[type-mismatch]: expected `u64`, found `String`

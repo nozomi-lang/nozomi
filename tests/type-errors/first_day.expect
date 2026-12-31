@@ -6,7 +6,7 @@ error[unknown-name]: `True` is not defined
 error[unknown-name]: there is no `new` before a type here
 error[type-mismatch]: `Dog` is a type, not a value
 error[unknown-name]: `input` is not defined
-error[type-mismatch]: expected `i32`, found `{float}`
+error[type-mismatch]: expected `i32`, found a number with a point
 error[type-mismatch]: `print` takes one value
 error[type-mismatch]: this goes on with what `print` gives, and that is nothing
 error[type-mismatch]: `print` takes one value

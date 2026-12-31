@@ -72,8 +72,9 @@ fn a_program_that_the_interpreter_cant_run_is_built() {
 #[test]
 fn mistakes_point_at_the_expression() {
     fails("1 +", "error[syntax]: expected an expression, found the end of the line\n --> <eval>:1:4");
-    fails("1 + \"a\"", "error[type-mismatch]: expected `{integer}`, found `String`\n --> <eval>:1:5");
-    let message = fails("4.0 * 2", "error[type-mismatch]: expected `{float}`, found `{integer}`\n --> <eval>:1:7");
+    fails("1 + \"a\"", "error[type-mismatch]: expected a whole number, found `String`\n --> <eval>:1:5");
+    let message =
+        fails("4.0 * 2", "error[type-mismatch]: expected a number with a point, found a whole number\n --> <eval>:1:7");
     assert!(message.contains("1 + 4.0 * 2.0\n"), "{message}");
     fails("let x = 2\ny", "error[unknown-name]: `y` is not defined\n --> <eval>:2:1");
     fails("[1][3]", "error: index 3 is out of bounds for length 1\n --> <eval>:1:5");

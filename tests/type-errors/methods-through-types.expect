@@ -1,8 +1,8 @@
 error[type-mismatch]: expected `f32`, found `f64`
 error[type-mismatch]: expected `f32`, found `u32`
 error[type-mismatch]: expected `i8`, found `u8`
-error[type-mismatch]: expected `Vector<{number}>`, found `Vector<String>`
+error[type-mismatch]: expected `Vector<number>`, found `Vector<String>`
 error[type-mismatch]: `sum` needs a number, found `String`
-error[type-mismatch]: expected `Vector<String> -> _`, found `Vector<{number}> -> {number}`
+error[type-mismatch]: expected `Vector<String> -> _`, found `Vector<number> -> number`
 error[missing-impl]: floats have no `==`
 error[unknown-name]: `u8.nothing` isn't defined

@@ -3,7 +3,7 @@
 14: error[type-mismatch]: `step` takes `&self` here
 15: error[type-mismatch]: `name` isn't the method that `System` asks for
 16: error[type-mismatch]: `finish` isn't the method that `System` asks for
-17: error[type-mismatch]: expected `bool`, found `{integer}`
+17: error[type-mismatch]: expected `bool`, found a whole number
 18: error[unknown-name]: `start` isn't a method of `System`
 18: error[annotation-needed]: the type of this number isn't known
 23: error[type-mismatch]: `handle` isn't the method that `Handler` asks for

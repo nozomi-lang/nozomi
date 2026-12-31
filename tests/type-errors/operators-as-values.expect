@@ -1,7 +1,7 @@
 error[missing-impl]: floats have no `==`
 error[missing-impl]: floats have no `==`
-error[type-mismatch]: `+%` needs an integer, found `{float}`
-error[type-mismatch]: `+%` needs an integer, found `{float}`
-error[type-mismatch]: `<<` needs an integer, found `{float}`
-error[type-mismatch]: `<<` needs an integer, found `{float}`
-error[type-mismatch]: expected `bool -> bool -> bool`, found `{number} -> {number} -> {number}`
+error[type-mismatch]: `+%` needs an integer, found a number with a point
+error[type-mismatch]: `+%` needs an integer, found a number with a point
+error[type-mismatch]: `<<` needs an integer, found a number with a point
+error[type-mismatch]: `<<` needs an integer, found a number with a point
+error[type-mismatch]: expected `bool -> bool -> bool`, found `number -> number -> number`

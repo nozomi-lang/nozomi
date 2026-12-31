@@ -1,4 +1,4 @@
 error[type-mismatch]: expected `u32`, found `u64`
-error[type-mismatch]: `<<%` needs an integer, found `{float}`
+error[type-mismatch]: `<<%` needs an integer, found a number with a point
 error[type-mismatch]: `<<%` needs an integer, found `bool`
 error[type-mismatch]: expected `u8`, found `u32`

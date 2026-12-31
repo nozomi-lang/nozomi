@@ -1,5 +1,5 @@
 error[type-mismatch]: `-` needs a number, found `Time.Instant`
-error[type-mismatch]: expected `Time.Instant`, found `{integer}`
+error[type-mismatch]: expected `Time.Instant`, found a whole number
 error[missing-impl]: `Time.Instant` has no `Display`, so `#{…}` can't show it
 error[type-mismatch]: expected `Time.Instant`, found `Duration`
 error[type-mismatch]: expected `Duration`, found `Time.Instant`

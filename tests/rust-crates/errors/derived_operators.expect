@@ -1,6 +1,6 @@
 20: error[unsupported]: only Rust can use the `Mul` that a derive gives `Order`
 21: error[type-mismatch]: `-` needs a number, found `Order`
-22: error[type-mismatch]: Rust has no `+` for a `Order` and a `{float}`
+22: error[type-mismatch]: Rust has no `+` for a `Order` and a number with a point
 24: error[type-mismatch]: `+` needs a number, found `Plain`
 28: error[unsupported]: an operator never moves or allocates, so `Point` needs `Copy` for it
 29: error[unsupported]: an operator never moves or allocates, so `Point` needs `Copy` for it

@@ -1,6 +1,6 @@
 error[await-outside-async]: this function can't `await`
 error[unused-future]: nothing awaits this, so it never runs
-error[type-mismatch]: there is nothing to await: this is a `{integer}`
+error[type-mismatch]: there is nothing to await: this is a whole number
 error[annotation-needed]: the type of this number isn't known
 error[type-mismatch]: there is nothing to await: this is a `usize`
 error[await-outside-async]: a `fun` can't `await`

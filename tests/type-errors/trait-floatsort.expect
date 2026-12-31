@@ -1,1 +1,1 @@
-error[missing-impl]: `{float}` has no total order
+error[missing-impl]: a number with a point has no total order

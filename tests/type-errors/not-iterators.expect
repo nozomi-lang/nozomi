@@ -1,4 +1,4 @@
-error[type-mismatch]: expected `Vector<_>`, found `{integer}`
+error[type-mismatch]: expected `Vector<_>`, found a whole number
 error[type-mismatch]: expected `Vector<_>`, found `String`
 error[type-mismatch]: expected `u32`, found `String`
 error[type-mismatch]: expected `Vector<u32>`, found `Vector<String>`

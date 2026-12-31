@@ -1,4 +1,4 @@
-error[type-mismatch]: expected `Result<f64, String>`, found `Result<{integer}, String>`
+error[type-mismatch]: expected `Result<f64, String>`, found `Result<whole number, String>`
 error[annotation-needed]: the type of this number isn't known
 error[type-mismatch]: expected `usize`, found `String`
 error[annotation-needed]: the type of this number isn't known

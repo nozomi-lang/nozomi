@@ -235,7 +235,32 @@ impl CheckError {
             let plain = crate::link::shared_names::without_traits(text);
             *text = crate::rust_crates::with_dyn_first(&plain.replace(crate::link::OWN, ""));
         }
+
+        let notes = self.notes.iter_mut().map(|n| &mut n.1);
+
+        for text in [&mut self.message].into_iter().chain(&mut self.label).chain(&mut self.help).chain(notes) {
+            *text = with_kinds_of_numbers(text);
+        }
     }
+}
+
+/// A number whose type isn't known is `{integer}` in the checker, and "a whole number" for who
+/// reads it: `Vector<{integer}>` is a `Vector<whole number>`.
+fn with_kinds_of_numbers(text: &str) -> String {
+    let kinds = [("{integer}", "whole number"), ("{float}", "number with a point"), ("{number}", "number")];
+    let mut text = text.to_string();
+
+    for (kind, words) in kinds {
+        for alone in [format!("a `{kind}`"), format!("`{kind}`")] {
+            text = text.replace(&alone, &format!("a {words}"));
+        }
+
+        // `#{float}` is the variable `float` in a text.
+        let hole = format!("#{kind}");
+        text = text.split(&hole).map(|part| part.replace(kind, words)).collect::<Vec<_>>().join(&hole);
+    }
+
+    text
 }
 
 // ------------------------------------------------------------- type definitions

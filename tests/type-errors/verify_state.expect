@@ -1,5 +1,5 @@
 error[missing-impl]: `NoHash` doesn't implement `Hash`, which this call needs (`S: Hash`)
 error[missing-impl]: `NoEq` doesn't implement `Eq`, which this call needs (`S: Eq`)
 error[missing-impl]: `NoEq` doesn't implement `Hash`, which this call needs (`S: Hash`)
-error[missing-impl]: `{float}` doesn't implement `Eq`, which this call needs (`S: Eq`)
-error[missing-impl]: `{float}` doesn't implement `Hash`, which this call needs (`S: Hash`)
+error[missing-impl]: a number with a point doesn't implement `Eq`, which this call needs (`S: Eq`)
+error[missing-impl]: a number with a point doesn't implement `Hash`, which this call needs (`S: Hash`)

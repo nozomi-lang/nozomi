@@ -1,2 +1,2 @@
-3: error[type-mismatch]: a range needs an integer, found `{float}`
-5: error[type-mismatch]: a range needs an integer, found `{float}`
+3: error[type-mismatch]: a range needs an integer, found a number with a point
+5: error[type-mismatch]: a range needs an integer, found a number with a point
