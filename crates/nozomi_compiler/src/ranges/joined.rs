@@ -97,6 +97,7 @@ impl Joiner {
         let kind = match is_only_steps(&f.body).then(|| with_arguments(&f, xs)).flatten() {
             Some(steps) => steps.kind,
             None if f.params.iter().any(|p| is_function(&p.1)) => return None,
+            None if xs.iter().any(|x| borrows_new(&mut x.clone())) => return None,
             None => {
                 let given = f.params.iter().zip(xs).map(|((name, ty), x)| Stmt::Let {
                     pat: Pat::Bind(name.clone(), ty.clone(), false),
@@ -149,6 +150,22 @@ impl Joiner {
         f.closures.kept = f.closures.kept.iter().map(changed).collect();
         f.closures.returned = f.closures.returned.iter().map(|(name, is)| (changed(name), *is)).collect();
         f.functions = f.functions.drain().map(|(name, value)| (changed(&name), value)).collect();
+    }
+}
+
+/// Is there a borrow of a value in it that has no name, as in `counts &(words 2)`? That value
+/// would end with the `let` for the argument.
+fn borrows_new(e: &mut Expr) -> bool {
+    match &mut e.kind {
+        Kind::Ref(of) | Kind::RefMut(of) if !is_place(of) => true,
+        // What is made in these also ends in them.
+        Kind::Closure { .. } => false,
+        Kind::Block(_, last) => last.as_mut().is_some_and(|last| borrows_new(last)),
+        _ => {
+            let mut found = false;
+            e.parts(&mut |x| found = found || borrows_new(x));
+            found
+        }
     }
 }
 

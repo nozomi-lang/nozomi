@@ -1,0 +1,9 @@
+// The list that a chain goes through needs no name if the chain is used at once.
+let above (counts: Lazy<usize>) (least: &Vector<u32>) : Lazy<usize> = counts.filter move fun c -> c > least.len
+let counts (words: &Vector<String>) : Lazy<usize> = words.lazy.map .len
+let words (n: usize) = ["a", "bcd"].map fun x -> x.repeat n
+
+let main () =
+  let numbers = [1u32, 2]
+  print (above (counts (words 2)) numbers).count
+  print "#{(above (counts (["a", "bcde"].map .upper)) numbers).collect:?}"
