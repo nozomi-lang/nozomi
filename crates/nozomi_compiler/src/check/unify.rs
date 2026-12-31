@@ -75,7 +75,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What is open in a type that meets an error stays unknown.
-    fn give_up(&mut self, t: &Ty) {
+    pub(super) fn give_up(&mut self, t: &Ty) {
         match self.resolve(t) {
             Ty::Var(x) => self.vars[x as usize].link = Some(Ty::Error),
             Ty::Con(_, items) | Ty::Tuple(items) => items.iter().for_each(|t| self.give_up(t)),
@@ -250,6 +250,12 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
             let as_error = self.as_error(&e, &f);
+            let held = match &f {
+                Ty::Con(n, args) if (n == "Option" || n == "Result") && self.could_be(&args[0], &e) => {
+                    self.taken_out(&f).map(|(help, can_try)| (help, can_try, args[0].clone()))
+                }
+                _ => None,
+            };
             let is_behind = self
                 .rust_target(&f, span)
                 .is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(&e, &t));
@@ -267,6 +273,7 @@ impl<'a> Checker<'a> {
             // own.
             match &e {
                 Ty::Con(_, args) if wrapper.is_some() => drop(self.unify(&args[0], &f, span)),
+                _ if held.is_some() => drop(held.as_ref().map(|h| self.unify(&e, &h.2, span))),
                 _ if fs == "{integer}" => self.give_up(&f),
                 _ => {}
             }
@@ -304,6 +311,9 @@ impl<'a> Checker<'a> {
                 err.fix = Fix::inside(span, wrapper);
             } else if as_error.is_some() {
                 err.help = as_error;
+            } else if let Some((help, can_try, _)) = held {
+                err.help = Some(help);
+                err.fix = Fix::inside(span, "try").filter(|_| can_try);
             } else if let Some((help, fix)) = as_number {
                 (err.help, err.fix) = (Some(help), fix);
             } else if wants_text {
@@ -524,7 +534,10 @@ impl<'a> Checker<'a> {
 
         if !fits {
             let s = self.show(t);
-            let help = self.uncalled(t);
+            let help = self.uncalled(t).or_else(|| match self.resolve(t) {
+                Ty::Con(_, args) => self.taken_out(t).filter(|_| self.is_number(&args[0])).map(|held| held.0),
+                _ => None,
+            });
             self.error("type-mismatch", span, format!("{what} needs {}, found `{s}`", kind_name(kind))).help = help;
         }
 

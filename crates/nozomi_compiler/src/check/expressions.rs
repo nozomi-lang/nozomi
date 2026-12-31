@@ -1315,8 +1315,20 @@ impl<'a> Checker<'a> {
                     return con("String");
                 }
 
+                // What it holds or gives is what the other side belongs to.
+                let holds = match self.resolve(&lt) {
+                    Ty::Con(of, _) => of == "Option" || of == "Result",
+                    other => matches!(other, Ty::Fn(..)),
+                };
+
+                if holds && !self.require_kind(&lt, Kind::Num, &a.span, &format!("`{}`", op.text())) {
+                    self.give_up(&rt);
+                    return Ty::Error;
+                }
+
                 let errors = self.errors.len();
                 self.expect(&lt, &rt, &b.span);
+
                 if self.errors.len() > errors {
                     let (l, r) = (self.resolve(&lt), self.resolve(&rt));
 

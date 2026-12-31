@@ -207,7 +207,8 @@ impl<'a> Checker<'a> {
             }
 
             let s = self.show(&rt);
-            self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
+            let help = self.uncalled(&rt);
+            self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).help = help;
             return Ty::Error;
         };
 
@@ -1203,8 +1204,10 @@ impl<'a> Checker<'a> {
                 let s = self.show(other);
                 let is_own =
                     matches!(other, Ty::Con(n, _) if self.structs.contains_key(n) || self.enums.contains_key(n));
+                let own = is_own.then(|| format!("give `{s}` a method `iter &self` that returns an `Iterator`"));
+                let help = self.uncalled(other).or_else(|| self.taken_out(other).map(|held| held.0));
                 let e = self.error("type-mismatch", span, format!("a `{s}` can't be looped over"));
-                e.help = is_own.then(|| format!("give `{s}` a method `iter &self` that returns an `Iterator`"));
+                e.help = help.or(own);
                 Ty::Error
             }
         }

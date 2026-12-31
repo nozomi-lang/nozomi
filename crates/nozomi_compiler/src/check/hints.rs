@@ -438,10 +438,14 @@ impl<'a> Checker<'a> {
             return words(hint);
         }
 
-        let held = args.first().filter(|_| tn == "Option").map(|a| self.resolve(a));
+        let held = args.first().filter(|_| tn == "Option" || tn == "Result").map(|a| self.resolve(a));
 
         if let Some(Ty::Con(of, _)) = held {
             if has_in(&of, &as_here) || self.structs.get(&of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name)) {
+                if tn == "Result" {
+                    return self.taken_out(t).map(|(help, _)| Hint::words(help));
+                }
+
                 return words(format!(
                     "it may be `None`: `x.map .{as_here}`, or take the value out with `if let Some v = x then …`"
                 ));
@@ -484,6 +488,28 @@ impl<'a> Checker<'a> {
             .any(|m| m == module)
             .then(|| format!("`nozomi guide {module}` shows what it has"))
             .and_then(words)
+    }
+
+    /// How to get what an Option or a Result holds, and whether `try` does it here.
+    pub(super) fn taken_out(&self, t: &Ty) -> Option<(String, bool)> {
+        let Ty::Con(of, _) = self.resolve(t) else { return None };
+        let (may_be, back, other) = match of.as_str() {
+            "Option" => ("`None`", "`None`", "`if let Some v = x then …`"),
+            "Result" => ("an `Err`", "the `Err`", "`match x with …`"),
+            _ => return None,
+        };
+        let is_closure = self.ret.last().is_some_and(|r| matches!(r.awaits, super::Awaits::Closure));
+        let gives_it = self.ret.last().is_some_and(|r| match self.resolve(&r.ret) {
+            Ty::Con(ret, _) => ret == of,
+            Ty::Var(_) => of == "Result",
+            _ => false,
+        });
+        let can_try = gives_it && !is_closure;
+        let help = match can_try {
+            true => format!("it may be {may_be}: `try` takes the value out, or returns {back}"),
+            false => format!("it may be {may_be}: take the value out with {other} or `x.unwrap_or other`"),
+        };
+        Some((help, can_try))
     }
 
     /// Where a crate's value only leads to `target`, its copy is one step further away.

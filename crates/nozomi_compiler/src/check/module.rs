@@ -1015,7 +1015,8 @@ impl<'a> Checker<'a> {
         }
 
         if lanes::fits("", tr).is_some() {
-            self.error("type-mismatch", span, format!("this needs lanes with {tr}, found `{t}`"));
+            let help = self.uncalled(ty);
+            self.error("type-mismatch", span, format!("this needs lanes with {tr}, found `{t}`")).help = help;
             return;
         }
 
@@ -1088,6 +1089,10 @@ impl<'a> Checker<'a> {
                     Some((_, n)) if n == "Option" => "it may be `None`: take the value out with `if let Some v = x then …` \
                                                       or `x.unwrap_or other`, or ask for debug output: `#{…:?}`"
                         .to_string(),
+                    Some((_, n)) if n == "Result" => match self.taken_out(&rt) {
+                        Some((help, _)) => format!("{help}. Or ask for debug output: `#{{…:?}}`"),
+                        None => "ask for debug output: `#{…:?}`".to_string(),
+                    },
                     _ => "ask for debug output: `#{…:?}`".to_string(),
                 }),
             ),

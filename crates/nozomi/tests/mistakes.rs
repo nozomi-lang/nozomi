@@ -624,3 +624,47 @@ let main () =
         ],
     );
 }
+
+#[test]
+fn a_missing_try() {
+    let program = "\
+let count (text: &String) : Result<u32, String> =
+  if text.is_empty then Err \"empty\" else Ok 3
+
+let list () : Result<Vector<u32>, String> = Ok [1, 2]
+
+let twice (n: u32) = n * 2
+
+let main () : Result<(), String> =
+  let first: u32 = try count \"a\"
+  let sum = first + (try count \"b\")
+  print (twice (try count \"c\"))
+  print sum
+  Ok ()
+";
+    assert_taken_out(
+        program,
+        &[("= try count", "= count"), ("(try count \"b\")", "count \"b\""), ("(try count \"c\")", "(count \"c\")")],
+    );
+    let of = "let list () : Result<Vector<u32>, String> = Ok [1]\nlet some () : u32? = Some 1\n";
+    let help = |line: &str| first_help(of, line).0.unwrap();
+    let by_try = "it may be an `Err`: `try` takes the value out, or returns the `Err`";
+    assert_eq!(help("print list.len"), by_try);
+    assert_eq!(help("\n  for x in list\n    print x"), by_try);
+    // It has no Option to give back.
+    let by_hand = "it may be `None`: take the value out with `if let Some v = x then …` or `x.unwrap_or other`";
+    assert_eq!(help("print (some + 1)"), by_hand);
+    // The function that `try` would leave is the `fun`.
+    let of_fun = "it may be an `Err`: take the value out with `match x with …` or `x.unwrap_or other`";
+    assert_eq!(help("print ([1u8].map (fun _ -> list.len)).len"), of_fun);
+}
+
+#[test]
+fn what_stands_for_a_call_is_said_once() {
+    let count = |line: &str| {
+        let text = format!("let half (x: f64) = x / 2.0\nlet some () : u32? = Some 1\nlet main () = print ({line})\n");
+        errors_of(&text).unwrap_or_else(|| panic!("{line} is right")).0.len()
+    };
+    assert_eq!(count("half + 1.0"), 1);
+    assert_eq!(count("some + 1"), 1);
+}

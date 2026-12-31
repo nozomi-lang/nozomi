@@ -72,7 +72,9 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
 }
 
 fn inside(word: &str, value: &str, is_argument_itself: bool) -> String {
-    let is_one = is_argument(value) || lex(value).tokens.len() == 1;
+    // `try` goes before a whole call.
+    let is_call = word == "try" && !value.contains("|>");
+    let is_one = is_call || is_argument(value) || lex(value).tokens.len() == 1;
     let written = if is_one { format!("{word} {value}") } else { format!("{word} ({value})") };
     if is_argument_itself {
         format!("({written})")
