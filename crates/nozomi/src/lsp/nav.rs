@@ -14,11 +14,13 @@ use nozomi_compiler::link::{
 };
 use nozomi_compiler::program::same_file;
 use nozomi_compiler::rust_crates::{is_foreign, trait_method, ASKED};
-use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
+use nozomi_syntax::lexer::{lex, Keyword, Lexed, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, New};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 
 /// What symbol or AST entity sits under a cursor position.
 pub enum Resolved<'a> {
@@ -147,9 +149,16 @@ pub struct SymbolIndex<'a> {
     pub impls: HashMap<String, Vec<String>>,
     /// What `Deref` of a Rust type leads to, as it is written: from `Rc<T>` to `&T`.
     derefs: HashMap<String, Vec<(&'a Type, &'a Type)>>,
+    /// The words of each file that was looked at, by where the file starts.
+    words: RefCell<HashMap<usize, Rc<Lexed>>>,
 }
 
 impl<'a> SymbolIndex<'a> {
+    /// The words of the file `text`, which starts at `start` in the program.
+    fn words_of(&self, start: usize, text: &str) -> Rc<Lexed> {
+        self.words.borrow_mut().entry(start).or_insert_with(|| Rc::new(lex(text))).clone()
+    }
+
     pub fn build(file: &'a File) -> Self {
         let mut idx = SymbolIndex {
             free_fns: HashMap::new(),
@@ -161,6 +170,7 @@ impl<'a> SymbolIndex<'a> {
             methods: HashMap::new(),
             impls: HashMap::new(),
             derefs: HashMap::new(),
+            words: RefCell::new(HashMap::new()),
         };
 
         for item in &file.items {
@@ -1837,7 +1847,9 @@ fn resolve_word_in_scope<'a>(
     // A word in a comment or in the text of a string is not a name in the
     // program, however it is spelled: `// print` and `"print"` hover as
     // nothing. In a `#{…}` hole it is code again.
-    if !is_code_word(file_text, &word_span) {
+    let words = idx.words_of(file_range.start, file_text);
+
+    if !is_code_word(&words, file_text, &word_span) {
         return None;
     }
 
@@ -1907,20 +1919,22 @@ fn resolve_word_in_scope<'a>(
         .filter(is_seen)
         .or_else(|| resolve_module_name(analysis, scope, word, gspan.clone()))
         // Nothing of the program has this name, so it may be the language's.
-        .or_else(|| language_name(file_text, &word_span, word, gspan))
+        .or_else(|| language_name(&words, &word_span, word, gspan))
 }
 
 /// Is the word at `span` written as code: an identifier token of its own, or
 /// inside the `#{…}` hole of a text? Not in a comment, not in the text of a
 /// string, and not part of a larger token such as a lifetime.
-fn is_code_word(text: &str, span: &Span) -> bool {
-    let lexed = lex(text);
+fn is_code_word(words: &Lexed, text: &str, span: &Span) -> bool {
+    let around = words.trivia.partition_point(|t| t.range.end <= span.start);
 
-    if lexed.trivia.iter().any(|t| t.kind.is_comment() && t.range.start < span.end && span.start < t.range.end) {
+    if words.trivia.get(around).is_some_and(|t| t.kind.is_comment() && t.range.start < span.end) {
         return false;
     }
 
-    lexed.tokens.iter().any(|t| match t.kind {
+    let around = words.tokens.partition_point(|t| t.range.end <= span.start);
+
+    words.tokens.get(around).is_some_and(|t| match t.kind {
         TokenKind::Ident => t.range == *span,
         TokenKind::Literal => {
             t.range.start < span.start && span.end < t.range.end && is_in_hole(&text[t.range.start..span.start])
@@ -1932,13 +1946,12 @@ fn is_code_word(text: &str, span: &Span) -> bool {
 /// A name that the language itself gives, with one short sentence about it:
 /// the functions that need no module, the variants of `Option` and `Result`,
 /// and the types that are written the same in every program.
-fn language_name<'a>(file_text: &str, word_span: &Span, word: &str, at_span: Span) -> Option<Resolved<'a>> {
+fn language_name<'a>(words: &Lexed, word_span: &Span, word: &str, at_span: Span) -> Option<Resolved<'a>> {
     // A name being declared is the program's, not the language's, even when
     // the declaration is too broken for the tree to hold it: `struct print`,
     // `val Ok`, `type usize`. (`let Ok value = …` is a pattern, not a
     // declaration of `Ok`, so `let` is not in this list.)
-    let lexed = lex(file_text);
-    let before = lexed.tokens.iter().rev().find(|t| t.range.end <= word_span.start);
+    let before = words.tokens[..words.tokens.partition_point(|t| t.range.end <= word_span.start)].last();
 
     if let Some(before) = before {
         if matches!(
@@ -2322,6 +2335,16 @@ pub fn word_at(text: &str, offset: usize) -> Option<(&str, Span)> {
 /// The first line of a declaration, after its attributes: `struct Args deriving Parser`.
 pub fn head_line(sources: &Sources, item_span: &Span) -> Span {
     let text = sources.text(item_span);
+    let line_from = |start: usize| {
+        let line = sources.whole()[start..item_span.end].lines().next().unwrap_or("");
+        start..start + line.len()
+    };
+
+    // Most have no attribute, and the code of a long function has many words.
+    if text.starts_with(char::is_alphabetic) {
+        return line_from(item_span.start);
+    }
+
     let tokens = lex(text).tokens;
     let mut words = tokens.iter().map(|t| &text[t.range.clone()]).enumerate().peekable();
 
@@ -2337,9 +2360,7 @@ pub fn head_line(sources: &Sources, item_span: &Span) -> Span {
         }
     }
 
-    let start = item_span.start + words.peek().map_or(0, |(i, _)| tokens[*i].range.start);
-    let line = sources.whole()[start..item_span.end].lines().next().unwrap_or("");
-    start..start + line.len()
+    line_from(item_span.start + words.peek().map_or(0, |(i, _)| tokens[*i].range.start))
 }
 
 /// The `level` of `Heat.level kettle`, `kettle |> Heat.level` and `kettles.map Heat.level`. They are
