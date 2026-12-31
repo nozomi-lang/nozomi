@@ -133,7 +133,7 @@ impl<'a> Checker<'a> {
                 self.member(&bt, name, span)
             }
             ExprKind::Call(f, args) => {
-                if let Some(asked) = self.asks_for_null(e) {
+                if let Some(asked) = self.asks_for_null(e).or_else(|| self.word_not(e)) {
                     return asked;
                 }
 
@@ -226,7 +226,7 @@ impl<'a> Checker<'a> {
 
                 t
             }
-            ExprKind::Binary(op, a, b) => match self.asks_for_null(e) {
+            ExprKind::Binary(op, a, b) => match self.asks_for_null(e).or_else(|| self.word_not(e)) {
                 Some(asked) => asked,
                 None => self.binary(*op, a, b, span),
             },
@@ -1868,7 +1868,7 @@ impl<'a> Checker<'a> {
 
     /// A call that is written differently here. Says so, and gives its type.
     fn call_of_others(&mut self, name: &str, f: &'a Expr, args: &'a [Arg]) -> Option<Ty> {
-        if !matches!(name, "new" | "raise" | "throw" | "console.log" | "print" | "eprint")
+        if !matches!(name, "new" | "raise" | "throw" | "console.log" | "print" | "eprint" | "str")
             || self.lookup(name).is_some()
         {
             return None;
@@ -1876,6 +1876,7 @@ impl<'a> Checker<'a> {
 
         match name {
             "print" | "eprint" => self.prints_several(f, args).then(unit),
+            "str" => self.text_of_value(f, args),
             "new" => {
                 let made = args.first().map(|a| match &a.value.kind {
                     ExprKind::Call(of, _) => &of.kind,
@@ -1978,9 +1979,13 @@ impl<'a> Checker<'a> {
             e.fix = as_text(&whole, &parts, " ");
 
             // `print("a", b)`: in the languages that write it, this puts spaces between them.
-            if let Some(fix) = e.fix.as_mut().filter(|_| touches) {
+            // A text can't be a function that takes the others.
+            if let Some(fix) = e.fix.as_mut().filter(|_| touches || is_text(parts[0])) {
                 fix.applies = Applies::Machine;
-                fix.edits[0].new.insert(0, ' ');
+
+                if touches {
+                    fix.edits[0].new.insert(0, ' ');
+                }
             }
         }
 
@@ -2056,7 +2061,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Is there a `self` here with this field?
-    fn is_own_field(&self, name: &str) -> bool {
+    pub(super) fn is_own_field(&self, name: &str) -> bool {
         let Some(Ty::Con(of, _)) = self.self_ty.last() else { return false };
         self.lookup("self").is_some() && self.structs.get(of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name))
     }
@@ -2631,7 +2636,7 @@ fn first_of_steps(value: &Expr) -> &Expr {
 }
 
 /// One text with these parts in it, `sep` apart, in the place of `whole`.
-fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
+pub(super) fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
     let mut edits = Vec::new();
     let (mut at, mut before) = (whole.start, String::from("\""));
 

@@ -2638,6 +2638,93 @@ let main () =
     assert_eq!(printed_after_fix("python-choice", program), "4\n1\nseven minus zero\n");
 }
 
+/// Python has no word for a new name, and functions where we have methods.
+#[test]
+fn a_program_of_python_becomes_ours() {
+    let program = "\
+def total(prices):
+    result = 0i64
+    for p in prices:
+        result += p
+    return result
+
+def nothing():
+    pass
+
+prices = [3i64, 4, 5]
+names = []
+names.append(\"Ana\")
+name = \"Ben\"
+best = max(prices) if len(prices) > 0 else 0
+prices.append(6)
+nothing()
+print(\"total\", total(prices), best)
+print(len(prices), sum(prices), min(prices), len(sorted(prices)), str(best))
+for i, p in enumerate(names):
+    print(i, p)
+done = False
+count = 0i64
+while not done:
+    count += 1
+    done = not count < 3
+if not name == \"Ana\" and not (count == 2):
+    print(\"three\")
+empty = \"\"
+if not empty: print(\"empty\")
+for i in range(2): print(i)
+for i in range(len(names), 3): print(i)
+for i in range(0, 10, 4): print(i)
+";
+    let printed = "total 18 5\n4 18 3 4 5\n0 Ana\nthree\nempty\n0\n1\n1\n2\n0\n4\n8\n";
+    assert_eq!(printed_after_fix("python-names", program), printed);
+}
+
+/// A new name is one error, at its first place. A name that is nearly one of ours stays a mistake.
+#[test]
+fn a_name_without_let_is_one_error() {
+    let path = file("new-names", "count = 0u32\ncount += 1\nfor i in 0..count\n  print i\nprint count\ncuont = 5\n");
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert_eq!(err.matches("error[").count(), 2, "{err}");
+    assert!(err.contains("`count` is new here, so it needs a `let`"), "{err}");
+    assert!(err.contains("+ let mut count = 0u32"), "{err}");
+    assert!(err.contains("did you mean `count`?"), "{err}");
+}
+
+/// Names of Python that a program has itself stay what they are.
+#[test]
+fn functions_of_their_own_with_names_of_python_stay() {
+    let program = "\
+let len (xs: &Vector<i64>) : i64 = xs.sum
+let max (x: i64) = x + 100
+let str x = x * 2
+let not (x: bool) = x
+let enumerate (n: i64) = [n, n + 1]
+let sorted (x: i64) = x
+
+let apply (range: i64 -> Vector<i64>) =
+  for i in range 2
+    print i
+
+let main () =
+  let prices = [3i64, 4]
+  let min = fun x -> x - 1i64
+  let best = if len prices > 0 then max 5 else 0
+  print best
+  print (min 7)
+  print (str best)
+  for x in enumerate 8
+    print x
+  if not true then print (sorted 9)
+  apply fun n -> [n, n]
+";
+    let path = file("own-names", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
+    let (_, out, _) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "105\n6\n210\n8\n9\n9\n2\n2\n");
+}
+
 /// Of two sides, either can be the wrong one. Beside a `None` it is sure.
 #[test]
 fn a_side_gets_its_some_only_beside_a_none() {

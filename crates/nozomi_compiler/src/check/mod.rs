@@ -17,6 +17,7 @@ mod deferred;
 mod destructors;
 mod exhaustive;
 mod expressions;
+mod habits;
 mod hints;
 mod lanes;
 mod lazy;
@@ -655,6 +656,8 @@ pub struct Checker<'a> {
     dropped_closures: HashSet<Span>,
     /// Each `x == None`, with its `x` and the method that asks the same.
     none_compared: HashMap<Span, (Span, &'static str)>,
+    /// The names that came without a `let`, and where.
+    first_values: HashMap<String, Span>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -1094,6 +1097,7 @@ impl<'a> Checker<'a> {
             pending_closures: HashMap::new(),
             dropped_closures: HashSet::new(),
             none_compared: HashMap::new(),
+            first_values: HashMap::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),

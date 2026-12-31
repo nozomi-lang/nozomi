@@ -187,6 +187,7 @@ fn is_the_same(name: &str) -> bool {
             | "has_prefix"
             | "has_suffix"
             | "push_back"
+            | "append"
     )
 }
 
@@ -235,7 +236,7 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
         "str" => ("write `\"#{x}\"`, which makes text of any value", None),
         "enumerate" => ("it is a method: `for (i, x) in xs.enumerate`", None),
         "throw" | "raise" => ("`fail \"why\"` returns an error, from a function that gives a `Result`", None),
-        "pass" => ("`()` does nothing, and `...` stands for code that isn't written yet", None),
+        "pass" => ("`()` does nothing, and `...` stands for code that isn't written yet", Some("()")),
         "not" => ("write `!` before the value, as in `!ready` or `!(a && b)`", None),
         "typeof" | "type" => ("`nozomi types file.nz` shows the type of every name", None),
         "math" => ("numbers have methods for it, such as `2.0.sqrt` and `x.sin`", None),
@@ -385,13 +386,17 @@ impl<'a> Checker<'a> {
             Ty::Con(tn, _) => &[builtin_key(tn)],
             Ty::Var(v) if self.vars[*v as usize].kind == Kind::Float => &["float"],
             Ty::Var(v) if self.vars[*v as usize].kind != Kind::Any => &["int"],
-            Ty::Var(_) | Ty::Error => &["float", "int"],
+            Ty::Var(_) | Ty::Error => &["float", "int", "Vector"],
             _ => return,
         };
 
         let own = [name].into_iter().chain(known_as(name).iter().copied());
         let found = own.flat_map(|own| keys.iter().map(move |key| (own, *key)));
-        let found = found.filter_map(|(own, key)| Some((own, builtin_method(key, own)?))).next();
+        let mut found = found.filter_map(|(own, key)| {
+            let of_core = (key, own) == ("Vector", "sorted");
+            Some((own, builtin_method(key, own).or(of_core.then_some("Vector<T> -> Vector<T>"))?))
+        });
+        let found = found.next();
         // `log x` of an unknown `x` may write a line.
         let is_number = of_math.is_some() || keys.len() == 1;
         let hint = (found.is_none() && is_number).then(|| instead(keys[0], name)).flatten();
@@ -421,7 +426,9 @@ impl<'a> Checker<'a> {
             _ if is_step => Fix::replace(Applies::Machine, f.span.clone(), format!(".{own}")),
             [first, ..] => {
                 let call = f.span.start..args[args.len() - 1].value.span.end;
-                let mut fix = Fix::replace(Applies::Machine, call, format!("{BEFORE_NAME}{own}"));
+                // `max xs` has to have a value there too.
+                let value = if keys == ["Vector"] && matches!(own, "max" | "min") { ".unwrap" } else { "" };
+                let mut fix = Fix::replace(Applies::Machine, call, format!("{BEFORE_NAME}{own}{value}"));
                 fix.iter_mut().flat_map(|f| &mut f.edits).for_each(|e| e.from = Some(first.value.span.clone()));
                 fix
             }

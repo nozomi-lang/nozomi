@@ -19,6 +19,9 @@ const WITHOUT_QUOTES: &str = "(1)";
 const ASKS: &str = "(?)";
 /// Before the name of an Option that has a value in the block at `from`.
 const IF_THERE: &str = "(?=)";
+/// For the word `not` and what follows it up to the value. A `(` there stays.
+const NOT: &str = "(!)";
+const NOT_ALL: &str = "(!()";
 
 impl Fix {
     /// `x.is_none` for all of `x === null`.
@@ -50,6 +53,13 @@ impl Fix {
 }
 
 pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) {
+    for edit in errors.iter_mut().filter_map(|e| e.fix.as_mut()).flat_map(|f| &mut f.edits) {
+        if edit.new == NOT || edit.new == NOT_ALL {
+            let kept = text[edit.span.clone()].trim_start_matches("not").trim();
+            edit.new = if edit.new == NOT { format!("!{kept}") } else { format!("!({kept}") };
+        }
+    }
+
     for error in errors {
         let Some([edit]) = error.fix.as_mut().map(|f| &mut f.edits[..]) else { continue };
 

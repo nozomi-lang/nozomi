@@ -119,18 +119,21 @@ impl<'a> Checker<'a> {
             | Stmt::Use { .. }
             | Stmt::Val(_) => {}
             Stmt::Assign { target, op, value, span } => {
-                // The value has the error, and not its place.
-                self.takes_chain(target);
-                let errors = self.errors.len();
-                self.assign(target, *op, value, span);
-                self.change_in_closure(errors, target, value);
+                if !self.first_value(target, *op, value) {
+                    // The value has the error, and not its place.
+                    self.takes_chain(target);
+                    let errors = self.errors.len();
+                    self.assign(target, *op, value, span);
+                    self.change_in_closure(errors, target, value);
+                }
             }
             Stmt::For { par, pat, iter, body, .. } => {
                 if !*par {
                     self.takes_chain(iter);
                 }
 
-                let ct = self.infer(iter);
+                let items = if *par { None } else { self.items_of_python(iter) };
+                let ct = items.unwrap_or_else(|| self.infer(iter));
                 let elem = self.fresh(Kind::Any, &iter.span);
                 self.deferred.push(Deferred::Iter { coll: ct, elem: elem.clone(), span: iter.span.clone() });
                 self.solve(false);
@@ -304,6 +307,8 @@ impl<'a> Checker<'a> {
 
             e = base;
         }
+
+        self.changes_first_value(e);
     }
 
     /// Is there a method with this name that changes its value?

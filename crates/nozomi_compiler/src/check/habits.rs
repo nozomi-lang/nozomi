@@ -1,0 +1,181 @@
+//! What Python has a word for, and what needs one here: `not x`, `range(10)`, and `total = 0` for
+//! a new name.
+
+use super::hints::{nearest, own_word, word_of_others};
+use super::{con, Checker, Ty};
+use crate::arguments::distance;
+use crate::ast::{Arg, BinOp, Expr, ExprKind, Span};
+use crate::fix::{Applies, Edit, Fix};
+
+fn edits(all: Vec<(Span, &str)>) -> Option<Fix> {
+    let edit = |(span, new): (Span, &str)| Edit { span, new: new.into(), from: None, after: None };
+    Some(Fix { applies: Applies::Machine, edits: all.into_iter().map(edit).collect() })
+}
+
+/// `cuont` for `count`, but not `names` beside a `name`, or `x2` beside an `x1`.
+fn is_typo(name: &str, near: &str) -> bool {
+    let is_plural = name.strip_suffix('s') == Some(near) || near.strip_suffix('s') == Some(name);
+    let has_number = name.ends_with(|c: char| c.is_ascii_digit());
+    name.len() > 3 && !is_plural && !has_number && distance(name, near) == 1
+}
+
+impl<'a> Checker<'a> {
+    fn is_call_of(&self, f: &Expr, word: &str) -> bool {
+        matches!(&f.kind, ExprKind::Name(name) if name == word) && self.lookup(word).is_none()
+    }
+
+    /// `total = 0` where nothing has that name yet. The name is there from now on, so that the
+    /// missing `let` is one error.
+    #[inline(never)]
+    pub(super) fn first_value(&mut self, target: &Expr, op: Option<BinOp>, value: &'a Expr) -> bool {
+        let ExprKind::Name(name) = &target.kind else { return false };
+
+        if op.is_some() || name == "_" || !self.is_new_name(name) {
+            return false;
+        }
+
+        let e = self.error("unknown-name", &target.span, format!("`{name}` is new here, so it needs a `let`"));
+        e.help = Some(format!("write `let {name} = …`"));
+        e.fix = Fix::insert(Applies::Machine, target.span.start, "let ");
+        let t = self.infer(value);
+        self.bind(name, t);
+        self.first_values.insert(name.clone(), target.span.clone());
+        true
+    }
+
+    /// A name that gets another value later needs a `let mut`.
+    pub(super) fn changes_first_value(&mut self, changed: &Expr) {
+        let ExprKind::Name(name) = &changed.kind else { return };
+        let Some(at) = self.first_values.remove(name) else { return };
+
+        if let Some(e) = self.errors.iter_mut().find(|e| e.span == at && e.code == "unknown-name") {
+            e.help = Some(format!("write `let mut {name} = …`: it changes later"));
+            e.fix = Fix::insert(Applies::Machine, at.start, "let mut ");
+        }
+    }
+
+    fn is_new_name(&self, name: &str) -> bool {
+        let variables = self.scopes.iter().flat_map(|s| s.keys().map(String::as_str));
+
+        self.lookup(name).is_none()
+            && !self.is_own_field(name)
+            && !super::null::WORDS.contains(&name)
+            && word_of_others(name).is_none()
+            && own_word(name).is_none()
+            && !nearest(name, variables).is_some_and(|near| is_typo(name, near))
+    }
+
+    /// `not x`, and `not x == y`, which asks about all of it.
+    #[inline(never)]
+    pub(super) fn word_not(&mut self, e: &'a Expr) -> Option<Ty> {
+        let (call, is_compared) = match &e.kind {
+            ExprKind::Binary(op, a, _) if op.is_comparison() => (&**a, true),
+            _ => (e, false),
+        };
+        let ExprKind::Call(word, args) = &call.kind else { return None };
+
+        if !self.is_call_of(word, "not") {
+            return None;
+        }
+
+        let value = &args.first()?.value;
+        let is_one = args.len() == 1 && !is_compared;
+        let mut fix = if is_one {
+            edits(vec![(word.span.start..value.span.start, "(!)")])
+        } else {
+            edits(vec![(word.span.start..value.span.start, "(!()"), (e.span.end..e.span.end, ")")])
+        };
+        let mut help = "write `!` before the value, as in `!ready` or `!(a && b)`";
+
+        if is_one {
+            let t = self.infer(value);
+
+            match self.resolve(&t) {
+                Ty::Con(name, _) if name == "Option" => {
+                    help = super::null::IS_THERE;
+                    fix = Fix::asks(&e.span, &value.span, "is_none");
+                }
+                Ty::Con(name, _) if matches!(name.as_str(), "String" | "Vector" | "Map" | "Set") => {
+                    help = "`.is_empty` says that nothing is in it";
+                    fix = Fix::asks(&e.span, &value.span, "is_empty");
+                }
+                _ => {}
+            }
+        }
+
+        let e = self.error("unknown-name", &word.span, "`not` is not defined");
+        (e.help, e.fix) = (Some(help.into()), fix);
+        Some(con("bool"))
+    }
+
+    /// `str(x)`
+    pub(super) fn text_of_value(&mut self, f: &Expr, args: &'a [Arg]) -> Option<Ty> {
+        let [Arg { value, label: None }] = args else { return None };
+        self.infer(value);
+        let e = self.error("unknown-name", &f.span, "`str` is not defined");
+        e.help = Some("write `\"#{x}\"`, which makes text of any value".into());
+        e.fix = super::expressions::as_text(&(f.span.start..value.span.end), &[value], "");
+        e.fix.iter_mut().for_each(|fix| fix.applies = Applies::Machine);
+        Some(con("String"))
+    }
+
+    /// What a `for` goes over in Python: `range(10)` and `enumerate(xs)`.
+    #[inline(never)]
+    pub(super) fn items_of_python(&mut self, iter: &'a Expr) -> Option<Ty> {
+        let ExprKind::Call(f, args) = &iter.kind else { return None };
+
+        if self.is_call_of(f, "enumerate") {
+            let [Arg { value, .. }] = &args[..] else { return None };
+            let t = self.infer(value);
+            let e = self.error("unknown-name", &f.span, "`enumerate` is not defined");
+            e.help = Some("write `for (i, x) in xs.enumerate`".into());
+            e.fix = Fix::asks(&iter.span, &value.span, "enumerate");
+            return Some(self.member(&t, "enumerate", &iter.span));
+        }
+
+        if !self.is_call_of(f, "range") {
+            return None;
+        }
+
+        let values: Vec<&Expr> = match &args[..] {
+            [Arg { value: Expr { kind: ExprKind::Tuple(items), .. }, .. }] => items.iter().collect(),
+            _ => args.iter().map(|a| &a.value).collect(),
+        };
+        let (from, to) = (f.span.start, iter.span.end);
+
+        let (help, fix) = match values[..] {
+            [end] => ("write `0..n`", vec![(from..end.span.start, "0.."), (end.span.end..to, "")]),
+            [start, end] => (
+                "write `a..b`",
+                vec![(from..start.span.start, ""), (start.span.end..end.span.start, ".."), (end.span.end..to, "")],
+            ),
+            [start, end, ref step] if matches!(step.kind, ExprKind::Int(n, _) if !n.is_negative()) => (
+                "write `(a..b).step_by n`",
+                vec![
+                    (from..start.span.start, "("),
+                    (start.span.end..end.span.start, ".."),
+                    (end.span.end..step.span.start, ").step_by "),
+                    (step.span.end..to, ""),
+                ],
+            ),
+            [_, _, _] => ("`(1..=10).rev` goes from 10 down to 1", vec![]),
+            _ => return None,
+        };
+
+        if fix.is_empty() {
+            self.error("unknown-name", &f.span, "`range` is not defined").help = Some(help.into());
+            return Some(Ty::Error);
+        }
+
+        let types: Vec<Ty> = values.iter().take(2).map(|value| self.infer(value)).collect();
+
+        if let [a, b] = &types[..] {
+            self.expect(a, b, &values[1].span);
+        }
+
+        let e = self.error("unknown-name", &f.span, "`range` is not defined");
+        e.help = Some(help.into());
+        e.fix = edits(fix);
+        Some(Ty::Con("Range".into(), vec![types[0].clone()]))
+    }
+}

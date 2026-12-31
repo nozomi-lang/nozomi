@@ -1629,6 +1629,7 @@ value is marked with `!`, which isn't part of its name.
 | `panic!("why")`, `todo!()`, `exit(1)` | `x.expect "why"` or `fail "why"`, `...`, `Process.exit 1` |
 | `load(x).await?` | `try await load x` |
 | `for i in range(10):`, `enumerate(xs)` | `for i in 0u32..10`, `xs.enumerate` |
+| `len(xs)`, `max(xs)`, `sorted(xs)`, `str(x)` | `xs.len`, `xs.max` (an Option), `xs.sorted`, `"#{x}"` |
 | `for (i = 0; i < n; i++)`, `for i, x := range xs` | `for i in 0..n`, `for (i, x) in xs.enumerate` |
 | `n, err := parse x`, `n, ok := ages[name]` | `let n = try parse x`, `if let Some n = ages.get name then` |
 | `let x, y = point`, `return a, b` | `let (x, y) = point`, `return (a, b)` |
@@ -1638,6 +1639,7 @@ value is marked with `!`, which isn't part of its name.
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
 | `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |
+| `total = 0` for a new name | `let total = 0`, or `let mut total = 0` if it changes later |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
 | `const best = cheapest(items);` in a function | `let best = cheapest items`: a `const` is known before the program runs |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |

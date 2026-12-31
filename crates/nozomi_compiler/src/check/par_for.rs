@@ -110,6 +110,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn bind(&mut self, name: &str, t: Ty) {
+        self.first_values.remove(name);
         self.scopes
             .last_mut()
             .unwrap()
