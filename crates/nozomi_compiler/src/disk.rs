@@ -325,7 +325,7 @@ pub fn run_within(command: &mut Command, limit: Duration) -> io::Result<Output> 
 
 /// A process that another thread starts at that time has the file open for a moment too, and Linux
 /// doesn't run a file that somebody can still write.
-fn start_new(command: &mut Command) -> io::Result<Child> {
+pub fn start_new(command: &mut Command) -> io::Result<Child> {
     for _ in 0..500 {
         match command.spawn() {
             Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => std::thread::sleep(Duration::from_millis(10)),

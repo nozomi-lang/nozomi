@@ -21,7 +21,7 @@ use common::gen::shrink_source;
 use common::programs::format_build_error;
 use common::{install_panic_hook, run_catching, run_catching_deep, setting, Rng};
 use nozomi_compiler::build::{build, build_changes_in, build_tests_in, check, check_to_run, to_rust, BuildError};
-use nozomi_compiler::disk::for_test;
+use nozomi_compiler::disk::{for_test, start_new};
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::must_build::{must_build, uses_tasks};
 use std::collections::{BTreeMap, BTreeSet};
@@ -333,8 +333,8 @@ fn read(from: impl Read + Send + 'static) -> JoinHandle<String> {
 
 /// Runs it, unless it takes too long or too much memory.
 fn ended(mut command: Command) -> Option<Ended> {
-    let mut child =
-        command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("cannot start it");
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = start_new(&mut command).expect("cannot start it");
     let (out, err) = (read(child.stdout.take().unwrap()), read(child.stderr.take().unwrap()));
     let (started, mut looked) = (Instant::now(), Instant::now());
 
