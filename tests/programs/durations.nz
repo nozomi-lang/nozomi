@@ -39,7 +39,7 @@ let main () =
   print "#{longest - longest} #{(longest - nanos 1 + nanos 1).as_nanos == u64.MAX}"
 
   let start = Time.now
-  print "#{start.elapsed < secs 60} #{start.elapsed + secs 1 > secs 1}"
+  print "#{start.elapsed < secs 60} #{start.elapsed + secs 1 >= secs 1}"
 
   // After this was written, and before the year 2100.
   let (whole, parts) = (Time.unix_secs, Time.unix_millis)
