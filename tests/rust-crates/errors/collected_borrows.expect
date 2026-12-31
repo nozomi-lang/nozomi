@@ -1,0 +1,3 @@
+10: error[missing-impl]: a `Vector<Town>` owns its items, and these are borrowed
+11: error[missing-impl]: a `Vector<i32>` owns its items, and these are borrowed
+12: error[missing-impl]: a `Set<i32>` owns its items, and these are borrowed

@@ -29,6 +29,24 @@ impl<'a> Lowerer<'a> {
                     let (t, item) = (self.shown(t, span), self.shown(&item, span));
                     format!("a `{t}` can't be extended with a `{item}`, which this Rust function does")
                 }
+                Ask::Collect(item) => {
+                    let item = self.crates.settled(&item.with(types));
+
+                    if matches!(item, RustTy::Assoc(..)) {
+                        continue;
+                    }
+
+                    if !self.may_extend(t, &item, span) {
+                        format!("a `{}` can't be collected from a `{}`", self.shown(t, span), self.shown(&item, span))
+                    } else if owns_what_is_lent(t, &item) {
+                        let message = format!("a `{}` owns its items, and these are borrowed", self.shown(t, span));
+                        let help = "write `.cloned` before it, which copies each item";
+                        self.error("missing-impl", span, message).help = Some(help.into());
+                        continue;
+                    } else {
+                        continue;
+                    }
+                }
                 Ask::OfText(tr, has) => {
                     let Some(i) = kind_of_text(t).filter(|i| !has[*i]) else { continue };
                     let kinds = ["str", "&str", "String"];
@@ -132,6 +150,22 @@ impl<'a> Lowerer<'a> {
             _ => return true,
         };
         takes == item
+    }
+}
+
+/// Does this list or map own what the items only lend it?
+fn owns_what_is_lent(t: &RustTy, item: &RustTy) -> bool {
+    let is_lent = |t: &RustTy| matches!(t, RustTy::Ref(..));
+
+    match (t, item) {
+        (RustTy::Vec(of) | RustTy::Set(_, of), item) => is_lent(item) && !is_lent(of),
+        (RustTy::Map(k, v) | RustTy::SortedMap(_, k, v), RustTy::Tuple(ts)) => {
+            [k, v].iter().zip(ts).any(|(of, item)| is_lent(item) && !is_lent(of))
+        }
+        (RustTy::Option(t), RustTy::Option(item)) | (RustTy::Result(t, _), RustTy::Result(item, _)) => {
+            owns_what_is_lent(t, item)
+        }
+        _ => false,
     }
 }
 

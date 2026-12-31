@@ -1,0 +1,19 @@
+use Rust.rayon.prelude.*
+
+struct Town deriving Clone
+  size: i32
+
+let main () =
+  let towns = [Town { size: 1 }, Town { size: 5 }]
+  let numbers = [1i32, 2, 3]
+
+  let small: Vector<Town> = towns.par_iter.filter (fun t -> t.size < 3) |> .collect
+  let few: Vector<i32> = numbers.par_iter.filter (fun n -> *n < 3) |> .collect
+  let all: Set<i32> = numbers.par_iter.collect
+  print "#{small:?} #{few:?} #{all.len}"
+
+  // These are fine.
+  let lent: Vector<&Town> = towns.par_iter.filter (fun t -> t.size < 3) |> .collect
+  let copied: Vector<i32> = numbers.par_iter.filter (fun n -> *n < 3) |> .cloned |> .collect
+  let sizes: Vector<i32> = towns.par_iter.map .size |> .collect
+  print "#{lent:?} #{copied:?} #{sizes:?}"

@@ -420,6 +420,8 @@ impl Ask {
     }
 }
 
+    /// `FromIterator` with this type in its brackets, or the one of `rayon`.
+    Collect(RustTy),
 /// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.
 #[derive(Debug, Clone, Copy)]
 pub struct Walk {

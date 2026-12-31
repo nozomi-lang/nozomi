@@ -3187,7 +3187,9 @@ impl Importer {
                 _ if is_std && ASKED_AS_GIVEN.contains(&short) => {
                     ASKED_AS_GIVEN.iter().find(|tr| **tr == short).map(|tr| Ask::Std(tr))
                 }
-                ("Extend", _) if is_std => only_type_arg(b.args).and_then(|t| self.ty(t, scope).ok()).map(Ask::Extend),
+                ("Extend", _) if is_std => item(self).map(Ask::Extend),
+                ("FromIterator", _) if is_std => item(self).map(Ask::Collect),
+                ("FromParallelIterator", _) if path[0] == "rayon" => item(self).map(Ask::Collect),
                 ("DeserializeOwned", _) if path[0].starts_with("serde") => Some(Ask::Owned),
                 (_, Some(id)) if !is_std && !has_type_args(&b, "") => {
                     self.texts_with(&scope.docs, id).map(|texts| Ask::OfText(short.to_string(), texts))
@@ -3198,6 +3200,8 @@ impl Importer {
         }
 
         out
+            let item = |s: &mut Self| only_type_arg(b.args).and_then(|t| s.ty(t, scope).ok());
+
     }
 
     /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
