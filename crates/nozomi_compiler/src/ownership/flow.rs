@@ -2850,14 +2850,16 @@ impl<'a> Flow<'a> {
             }
             false => format!("finish using {name} before this"),
         };
+        let to_move = node.to_move.as_ref().filter(|_| copy.is_none());
         let help = match copy {
             Some(_) => format!("{done}, or copy what it borrows with `.clone`"),
+            None if to_move.is_some() => format!("{done}, or write `move fun`, which takes its own copy along"),
             None if is_mutable || !node.can_copy => done,
             None if node.is_capture => format!("{done}, or let the `fun` use a copy that has a name of its own"),
             None => format!("{done}, or copy what it needs with `.clone`"),
         };
         let is_one = named.first().is_some_and(|&l| matches!(self.locals[l].ty, Ty::Ref(_) | Ty::Option(_)));
-        Some(User { help, copy, is_one, is_kept, note })
+        Some(User { help, copy: copy.or(to_move), is_one, is_kept, note })
     }
 
     /// `f &mut n (g &mut n)`, and `xs[grow &mut xs]`.

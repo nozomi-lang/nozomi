@@ -191,6 +191,22 @@ fn a_borrow_that_is_in_the_way_becomes_a_small_copy() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// A copy of a number or of a `&` costs nothing. A list would be moved.
+#[test]
+fn a_fun_takes_a_number_or_a_borrow_along() {
+    let programs = [
+        "let main () =\n  let mut n = 1u32\n  let add = fun x -> x + n => let add = move fun x -> x + n\n  n = 2\n  print (add n)",
+        "let main () =\n  let names = [\"a\", \"b\"]\n  let mut name = &names[0]\n  \
+         let first = fun () -> name => let first = move fun () -> name\n  name = &names[1]\n  print \"#{first ()} #{name}\"",
+    ];
+    assert_followed(&programs);
+
+    let program =
+        "let main () =\n  let mut names = [\"a\"]\n  let len = fun () -> names.len\n  names.clear\n  print (len ())\n";
+    let (errors, _) = errors_of(PATH, program);
+    assert!(errors[0].fix.is_none(), "{:?}", errors[0].fix);
+}
+
 /// `others.first` lends one item, and a copy of the list would cost much more.
 #[test]
 fn one_item_is_copied_and_not_the_whole_list() {

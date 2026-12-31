@@ -281,6 +281,8 @@ pub struct Node {
     pub part: Option<TextPart>,
     /// What copies the items that `ages.keys` lends.
     pub copy: Option<Fix>,
+    /// What makes the closure that borrows this have it itself.
+    pub to_move: Option<Fix>,
     /// Can what is moved or borrowed here be copied with `.clone`?
     pub can_copy: bool,
     /// What gets all that is moved here.
@@ -775,6 +777,7 @@ impl Builder<'_> {
             lent: None,
             part: None,
             copy: None,
+            to_move: None,
             can_copy: true,
             moved_to: None,
             act,
@@ -2374,10 +2377,21 @@ impl Builder<'_> {
             captures.iter().for_each(|c| self.kept_by_rust(c, moves));
         }
 
+        // It can have parentheses: `(.split_once "=")`.
+        let is_short = body.span.start <= span.start + 1;
+        // To take a number or a borrow along costs nothing.
+        let is_free = |c: &Capture| {
+            let is_direct = !c.place.path.iter().any(|s| matches!(s, Step::Deref(_)));
+            c.how == How::Look && is_direct && self.type_of(&c.place).is_some_and(|t| !self.is_moved(&t))
+        };
+        let to_move = Fix::insert(Applies::Maybe, span.start, "move ");
+        let to_move = to_move.filter(|_| !moves && !is_short && captures.iter().all(is_free));
+
         for c in captures.iter().filter(|c| !c.is_own) {
             let (place, mutable, carries) = (c.place.clone(), c.how == How::Change, self.locals[c.place.local].holds);
             self.then(Act::Borrow { to, place, mutable, carries }, &c.span);
             self.nodes[self.at].is_capture = true;
+            self.nodes[self.at].to_move = to_move.clone();
         }
 
         let gives = !once && self.holds(&body.ty);
@@ -2448,8 +2462,6 @@ impl Builder<'_> {
             }
         }
 
-        // It can have parentheses: `(.split_once "=")`.
-        let is_short = body.span.start <= span.start + 1;
         self.bodies.push(Body { nodes: inner, locals, captures, is_closure: true, is_short });
         to
     }
@@ -2575,6 +2587,7 @@ impl Builder<'_> {
             let (is_for_later, part, copy) = (node.is_for_later, node.part.clone(), node.copy.clone());
             self.nodes.push(Node {
                 can_copy: true,
+                to_move: None,
                 moved_to: None,
                 clone_until: None,
                 is_inside: true,
