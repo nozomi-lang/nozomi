@@ -489,9 +489,13 @@ impl Parser<'_> {
                     return stmt;
                 }
 
+                if let Some(stmt) = self.several_names(start) {
+                    return stmt;
+                }
+
                 let target = self.expr()?;
 
-                if self.at_p(Punct::Colon) && self.peek_at(1).kind == K::P(Punct::Assign) && self.peek_at(1).touches {
+                if self.is_short_let(0) {
                     let op = self.bump().span.start..self.bump().span.end;
                     let mut edits = vec![(op.clone(), "=".into())];
                     if let ExprKind::Name(name) = target.kind {
@@ -832,7 +836,7 @@ impl Parser<'_> {
     }
 
     /// Skips a foreign declaration or block (either `{ ... }` or indented) so it doesn't cascade.
-    fn skip_foreign_block(&mut self) {
+    pub(super) fn skip_foreign_block(&mut self) {
         let mut braces = 0usize;
         let mut had_brace = false;
 
@@ -920,7 +924,8 @@ impl Parser<'_> {
             } else if p.at_jump_end() {
                 None
             } else {
-                Some(p.expr()?)
+                let value = p.expr()?;
+                Some(p.several_values(value))
             };
             let guard = if p.eat_kw(Keyword::If) { Some(p.node(NodeKind::Guard, |p| p.expr())?) } else { None };
             Ok((word, value, guard))
@@ -996,16 +1001,8 @@ impl Parser<'_> {
         let par = self.eat_kw(Keyword::Par);
         self.expect_kw(Keyword::For)?;
 
-        if self.at_p(Punct::LParen) && self.parens_have_semicolon() {
-            let span = self.peek().span.clone();
-            self.mistake(
-                span,
-                "Nozomi has no C-style `for (…; …; …)` loop",
-                "write `for i in 0i32..10` (or `while i < 10`)",
-                Vec::new(),
-            );
-            self.skip_foreign_block();
-            return Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
+        if let Some(result) = self.foreign_for(start) {
+            return result;
         }
 
         if let Some(result) = self.for_as_while(start) {
@@ -1066,29 +1063,6 @@ impl Parser<'_> {
         Some(parts.map(|(cond, body)| Stmt::While { cond, body, span: self.span_from(start) }))
     }
 
-    fn parens_have_semicolon(&self) -> bool {
-        let mut depth = 0usize;
-        let mut i = 0;
-
-        while let Some(t) = self.toks.get(self.pos + i) {
-            match t.kind {
-                K::P(Punct::LParen) => depth += 1,
-                K::P(Punct::RParen) => {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        return false;
-                    }
-                }
-                K::P(Punct::Semicolon) if depth == 1 => return true,
-                K::Eof => return false,
-                _ => {}
-            }
-            i += 1;
-        }
-
-        false
-    }
-
     /// Does a block start `n` tokens from here, or a `:` before one?
     pub(super) fn at_block_after(&self, n: usize) -> bool {
         let has_colon = self.peek_at(n).kind == K::P(Punct::Colon);
@@ -1097,7 +1071,7 @@ impl Parser<'_> {
 
     /// The block of the loop that starts at `start`. Ruby and OCaml have a
     /// `do` before it, and Python a `:`.
-    fn loop_body(&mut self, start: usize) -> PResult<Expr> {
+    pub(super) fn loop_body(&mut self, start: usize) -> PResult<Expr> {
         if self.at_ident_text("do") || self.at_p(Punct::Colon) || self.at_kw(Keyword::Then) {
             self.leave_out_before_block(self.span_from(start).end, "a loop");
         }

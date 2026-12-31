@@ -1623,6 +1623,9 @@ value is marked with `!`, which isn't part of its name.
 | `panic!("why")`, `todo!()`, `exit(1)` | `x.expect "why"` or `fail "why"`, `...`, `Process.exit 1` |
 | `load(x).await?` | `try await load x` |
 | `for i in range(10):`, `enumerate(xs)` | `for i in 0u32..10`, `xs.enumerate` |
+| `for (i = 0; i < n; i++)`, `for i, x := range xs` | `for i in 0..n`, `for (i, x) in xs.enumerate` |
+| `n, err := parse x`, `n, ok := ages[name]` | `let n = try parse x`, `if let Some n = ages.get name then` |
+| `let x, y = point`, `return a, b` | `let (x, y) = point`, `return (a, b)` |
 | `null`, `x is None` | `None`, `x.is_none` |
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
 | `x: int = 5` | `let x: i64 = 5` |

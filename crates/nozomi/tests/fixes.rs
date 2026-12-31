@@ -2407,7 +2407,7 @@ fn a_name_in_braces_gets_a_hash() {
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
 
-/// Blocks as Rust, C, Go and TypeScript write them.
+/// Blocks, loops and results as Rust, C, Go and TypeScript write them.
 #[test]
 fn fix_takes_blocks_out_of_their_braces() {
     let loops = "\
@@ -2489,9 +2489,57 @@ let main () =
   let _ = Color.Red
 ";
 
-    for (text, expected) in
-        [(loops, "zero\ntwo\n3\nzero\ntwo\n3\nzero\ntwo\n3\nsmall\n9\n"), (parts, "Ana\nthree\nno\n2.0\n")]
-    {
+    let headers = "\
+let split (n: i64) : (i64, i64) = (n / 10, n % 10)
+
+let both (n: i64) : (i64, i64) =
+  return n, n + 1
+
+let half (n: i64) : Result<i64, String> =
+  if n % 2 == 1 then fail \"odd\"
+  return n / 2, nil
+
+let main () =
+  let xs = [\"a\", \"b\"]
+  for i := 0; i < 2; i++ {
+    print i
+  }
+  for (let i = 0; i <= 2; ++i) print i
+  for (int j = 1; j < xs.len; j += 1) {
+    print xs[j]
+  }
+  for i, x := range xs {
+    print \"#{i} #{x}\"
+  }
+  for _, x := range xs {
+    print x
+  }
+  for i := range xs {
+    print i
+  }
+  for (const x of xs) {
+    print x
+  }
+  for (auto x : xs) {
+    print x
+  }
+  let mut sum = 0
+  for (int i = 0; i < 3; i++) sum += i;
+  for (const x of xs) print x;
+  print sum
+  a, b := split 42
+  let c, d = both 1
+  let e = 1, 2
+  if x := half 4; x.is_ok {
+    print \"#{a} #{b} #{c} #{d} #{e.1}\"
+  }
+";
+
+    for (text, expected) in [
+        (loops, "zero\ntwo\n3\nzero\ntwo\n3\nzero\ntwo\n3\nsmall\n9\n"),
+        (parts, "Ana\nthree\nno\n2.0\n"),
+        (headers, "0\n1\n0\n1\n2\nb\n0 a\n1 b\na\nb\n0\n1\na\nb\na\nb\na\nb\n3\n4 2 1 2 2\n"),
+    ] {
         let path = file("braces", text);
         let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
         assert!(is_good, "{out}{err}");

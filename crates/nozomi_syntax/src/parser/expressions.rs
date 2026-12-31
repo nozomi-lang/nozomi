@@ -319,7 +319,7 @@ impl Parser<'_> {
     }
 
     /// The code at `span` as an argument of a call.
-    fn as_argument(&self, span: &Span) -> String {
+    pub(super) fn as_argument(&self, span: &Span) -> String {
         let code = &self.src[span.clone()];
         let from = self.toks.partition_point(|t| t.span.start < span.start);
         // The end of the code in a string is a token too, right after its last one.
@@ -1712,6 +1712,7 @@ impl Parser<'_> {
             });
         }
 
+        self.let_before_condition(start);
         let cond = self.condition()?;
         let then = self.then_body(start)?;
         let else_ = self.else_branch()?;

@@ -723,7 +723,7 @@ impl Parser<'_> {
             let from = self.peek().span.start;
             let mutable = self.eat_kw(Keyword::Mut);
             let errors = self.errors.len();
-            let mut pat = self.node(NodeKind::Pattern, |p| p.pattern())?;
+            let mut pat = self.node(NodeKind::Pattern, |p| p.pattern_without_commas())?;
             self.types_behind(&pat, errors);
 
             if mutable {
@@ -747,6 +747,7 @@ impl Parser<'_> {
             // claims the `else`.
             let taken = self.else_taken || can_fail(&pat);
             let value = self.with_else_taken(taken, |p| p.expr_or_block())?;
+            let value = self.several_values(value);
 
             let else_ = if !self.else_taken && self.eat_kw(Keyword::Else) {
                 Some(keep_next(self.expr_or_block()?))
@@ -808,7 +809,7 @@ impl Parser<'_> {
         }
 
         let next = self.peek_at(n + 1);
-        !matches!(next.kind, K::P(Punct::Assign) | K::P(Punct::Colon))
+        !matches!(next.kind, K::P(Punct::Assign | Punct::Colon | Punct::Comma))
             && !(next.kind == K::P(Punct::Lt) && !next.touches)
     }
 

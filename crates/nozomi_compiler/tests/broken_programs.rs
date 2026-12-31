@@ -212,3 +212,26 @@ fn a_semicolon_on_each_line_is_one_mistake() {
     assert_eq!(found.iter().filter(|e| e.contains("`;`")).count(), 1, "{found:?}");
     assert_eq!(found.len(), 3, "{found:?}");
 }
+
+/// Two names for one result, as in Go.
+#[test]
+fn a_second_name_for_an_error_is_one_mistake() {
+    let of = |name: &str| format!("syntax: there is one result, so `{name}` has nothing to hold");
+
+    for (line, column, name) in [
+        ("n, err := read 1", 3, "err"),
+        ("let n, ok = read 1", 7, "ok"),
+        ("if n, ok := read 1; ok then print 1", 6, "ok"),
+    ] {
+        let source = format!("let read (n: u32) : u32 = n\n\nlet main () =\n  {line}\n  print 1\n");
+        assert_eq!(errors(&source), [format!("4:{column} {}", of(name))], "{source}");
+    }
+}
+
+/// The lines in braces are read twice.
+#[test]
+fn a_wrong_token_in_braces_is_found_once() {
+    let source = "let main () {\n  while true {\n    print 0x\n  }\n}\n";
+    let found = errors(source);
+    assert_eq!(found.iter().filter(|e| e.starts_with("3:")).count(), 1, "{found:?}");
+}

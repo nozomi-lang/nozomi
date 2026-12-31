@@ -10,6 +10,7 @@
 
 mod braces;
 mod expressions;
+mod foreign;
 mod items;
 mod literals;
 mod patterns;

@@ -156,7 +156,8 @@ impl Parser<'_> {
             return None;
         }
 
-        let mut inner = layout(&self.src[start.end..end.start], start.end, &mut self.errors);
+        let mut found = Vec::new();
+        let mut inner = layout(&self.src[start.end..end.start], start.end, &mut found);
         inner.pop(); // the end of the file
 
         // They keep their places in the file.
@@ -167,6 +168,9 @@ impl Parser<'_> {
             }
         }
 
+        // What was wrong with a token was found with the whole file already.
+        found.retain(|new| !self.errors.iter().any(|old| old.range == new.range && old.message == new.message));
+        self.errors.extend(found);
         let next = &self.toks[close + 1];
         // The `else` of `} else {` goes where the `}` was.
         let last = if next.kind == K::Kw(Keyword::Else) && !next.first_on_line {
@@ -233,7 +237,7 @@ impl Parser<'_> {
     }
 
     /// How far the line that `at` is in is indented.
-    fn indent_at(&self, at: usize) -> usize {
+    pub(super) fn indent_at(&self, at: usize) -> usize {
         let line = &self.src[self.line_start(at)..];
         line.len() - line.trim_start_matches([' ', '\t']).len()
     }

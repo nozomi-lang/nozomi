@@ -225,8 +225,12 @@ impl Parser<'_> {
             return Ok(pat);
         }
 
-        let edits = vec![(start..start, "(".to_string()), (range.end..range.end, ")".to_string())];
-        self.mistake(range.clone(), "a tuple needs parentheses", "write `(a, b)`", edits);
+        if !self.is_result_of_go(&range) {
+            let edits = vec![(start..start, "(".to_string()), (range.end..range.end, ")".to_string())];
+            let help = format!("write `({})`", &self.src[range.clone()]);
+            self.mistake(range.clone(), "a tuple needs parentheses", &help, edits);
+        }
+
         items.insert(0, pat);
         Ok(Pat { kind: PatKind::Tuple(items), span: range })
     }
