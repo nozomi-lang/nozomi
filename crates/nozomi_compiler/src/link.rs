@@ -3564,6 +3564,11 @@ impl Linker {
             self.members.insert("from_str".into());
         }
 
+        // The help for a `.collect` where a list of a crate is wanted names it.
+        if member == "collect" {
+            self.members.insert("from_iter".into());
+        }
+
         if let Some(names) = self.dotted(e) {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
 

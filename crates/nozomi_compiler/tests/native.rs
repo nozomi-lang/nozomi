@@ -1132,6 +1132,7 @@ fn a_value_of_a_crate_says_how_it_becomes_another_one() {
             "write `i64.from x`",
             "`u8.try_from x` gives a Result, as not every `u32` fits",
             "`T.from x` makes a `T` of `x`",
+            "make one with `VecDeque.from_iter`",
         ]
     );
 }

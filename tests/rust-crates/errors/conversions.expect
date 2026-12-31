@@ -1,8 +1,9 @@
-4: error[type-mismatch]: a `Vector<String>` has no field or method `to_vec`
-5: error[type-mismatch]: expected `Vector<String>`, found `Rust.shapes.Names`
-7: error[type-mismatch]: a `String` has no field or method `into`
-8: error[type-mismatch]: expected `Rust.desk.Paper`, found `String`
-11: error[type-mismatch]: a `String` has no field or method `into`
-12: error[type-mismatch]: a `u32` has no field or method `into`
+5: error[type-mismatch]: a `Vector<String>` has no field or method `to_vec`
+6: error[type-mismatch]: expected `Vector<String>`, found `Rust.shapes.Names`
+8: error[type-mismatch]: a `String` has no field or method `into`
+9: error[type-mismatch]: expected `Rust.desk.Paper`, found `String`
+12: error[type-mismatch]: a `String` has no field or method `into`
 13: error[type-mismatch]: a `u32` has no field or method `into`
-14: error[type-mismatch]: a `String` has no field or method `into`
+14: error[type-mismatch]: a `u32` has no field or method `into`
+15: error[type-mismatch]: a `String` has no field or method `into`
+17: error[type-mismatch]: expected `Rust.std.collections.VecDeque<String>`, found `Vector<String>`

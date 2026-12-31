@@ -447,11 +447,18 @@ impl Checker<'_> {
         let (expected, found) = (self.resolve(expected), self.resolve(found));
         let Ty::Con(tn, _) = &expected else { return None };
 
+        let short = tn.rsplit('.').next()?;
+
+        // A `from` can want a list with a length that is known.
+        if matches!(&found, Ty::Con(n, _) if n == "Vector") && !self.versions_here(tn, "from_iter", span).is_empty() {
+            return Some(format!("make one with `{short}.from_iter`"));
+        }
+
         if matches!(found, Ty::Var(_) | Ty::Error) || !self.is_made_from(tn, &expected, &found, span) {
             return None;
         }
 
-        Some(format!("make one with `{}.from`", tn.rsplit('.').next()?))
+        Some(format!("make one with `{short}.from`"))
     }
 
     /// What to write instead of an `.into` where this type is expected.

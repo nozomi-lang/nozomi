@@ -1,5 +1,6 @@
 use Rust.desk.Paper
 use Rust.shapes.Names
+use Rust.std.collections.VecDeque
 
 let copied (names: Names) : Vector<String> = names.to_vec
 let given (names: Names) : Vector<String> = names
@@ -12,3 +13,5 @@ let main () =
   let large: i64 = 3u32.into
   let small: u8 = 3u32.into
   let open = "tea".into
+
+let first (names: Vector<String>) : VecDeque<String> = names.map .clone |> .collect
