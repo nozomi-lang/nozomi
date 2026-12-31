@@ -7,7 +7,7 @@ use crate::constants::{LENT, VALUE};
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
-use crate::rust_crates::{Called, Path, RustFn, RustTy};
+use crate::rust_crates::{has_unnamed, Called, Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::Range;
 
@@ -1346,6 +1346,8 @@ impl Builder<'_> {
                     match copies.get(&i) {
                         Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
                         _ if inside && has_inside[i] => Some(From::Inside(v)),
+                        // An `L::Service` can only have what the `L` of a `&Builder<L>` has.
+                        _ if inside && !has_unnamed(xs[i].ty.strip()) => None,
                         _ => Some(From::Same(v)),
                     }
                 };

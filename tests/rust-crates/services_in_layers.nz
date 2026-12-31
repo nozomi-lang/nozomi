@@ -10,3 +10,7 @@ let async main () =
   print "#{await one.oneshot 4u32:?}"
   let other = builder.service_fn double
   print "#{await other.oneshot 5u32:?}"
+
+  // What a service has comes from the builder, and not from the borrow of it.
+  let last = ServiceBuilder.new |> .layer (NameLayer.new "last") |> .service (service_fn double)
+  print last.name
