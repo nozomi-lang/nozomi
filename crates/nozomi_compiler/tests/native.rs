@@ -1255,6 +1255,7 @@ fn a_moved_project_finds_its_crates() {
 fn rust_derive_attributes() {
     let dir = "target/derive-attributes";
     copy_folder(&root().join("tests/rust-crates/attributes"), &root().join(dir));
+    copy_folder(&root().join("tests/rust-crates/desk"), &root().join("target/desk"));
     each_program(dir, prints_what_it_should);
     each_program(dir, prints_the_same_in_pieces);
     each_program("target/derive-attributes/errors", fails_as_it_should);

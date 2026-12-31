@@ -1,0 +1,4 @@
+6: error[missing-impl]: `Page` can't derive `Rust.serde.Serialize`, which `Rust.desk.Last<u32>` lacks
+9: error[missing-impl]: `Book` can't derive `Rust.serde.Deserialize`, which `Rust.desk.Last<u32>` lacks
+24: error[missing-impl]: `Rust.desk.Last<u32>` doesn't implement `Serialize`, which this Rust function needs
+25: error[missing-impl]: `Vector<Rust.desk.Last<u32>>` doesn't implement `Serialize`, which this Rust function needs

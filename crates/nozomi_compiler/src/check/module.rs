@@ -293,7 +293,8 @@ impl<'a> Checker<'a> {
                 "String" | "bool" | "char" => true,
                 // The runtime's Error already implements Rust's Display and Error.
                 "Error" if tr == "Rust.thiserror.Error" => true,
-                n if INTS.contains(&n) || FLOATS.contains(&n) || n.starts_with("Rust.") => true,
+                n if INTS.contains(&n) || FLOATS.contains(&n) => true,
+                n if n.starts_with("Rust.") => has_attribute || !is_serde(tr) || self.may_have(ty, tr, &mut Vec::new()),
                 n => {
                     let of_crate = |tr: &str| tr.starts_with("Rust.").then(|| tr.split('.').nth(1).map(String::from));
                     // `Args` needs another derive of `clap` for what is in it.
@@ -315,8 +316,10 @@ impl<'a> Checker<'a> {
         let part = self.show(ty);
 
         if !is_known {
+            let feature = self.feature_for_serde(ty);
             let e = self.error("missing-impl", span, format!("`{name}` can't derive `{tr}`, which `{part}` lacks"));
-            e.help = Some(match reads_text(tr) {
+            e.help = feature.or_else(|| {
+                Some(match reads_text(tr) {
                 true => format!(
                     "it is read from a text: give `{part}` a `Clone` and an `impl {FROM_STR}`, or an enum the \
                      derive `Rust.clap.ValueEnum`"
@@ -325,6 +328,7 @@ impl<'a> Checker<'a> {
                     "Rust knows numbers, text, Vector, Map, SortedMap, Set and Option, and types with the same derive"
                         .into()
                 }
+            })
             });
             e.of_type = of_type;
         } else if let Some(wrong) = of_type.as_ref().filter(|_| reads_text(tr)).and_then(|n| self.error_not_for_rust(n))

@@ -1,0 +1,16 @@
+/// Types of other crates in a struct for `serde`, where that is fine.
+use Rust.desk.Last
+use Rust.serde_json
+
+struct Note deriving Rust.serde.Serialize
+  text: String
+  #[serde(skip)]
+  last: Last<u32>
+  more: Map<String, serde_json.Value>
+
+let main () : Result<(), Error> =
+  let more: Map<String, serde_json.Value> = try serde_json.from_str "{\"a\":[1,null]}"
+  let note = Note { text: "tea", last: Last 1, more }
+  print (try serde_json.to_string &note)
+  print note.last.0
+  Ok ()

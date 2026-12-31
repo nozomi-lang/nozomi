@@ -590,6 +590,11 @@ impl Importer {
 
             match (of_trait, of) {
                 (Some((docs, id)), Some(of)) => {
+                    // `check_rust_part` asks which types of other crates have it.
+                    if let Some(asked) = (krate == "serde").then(|| self.name_trait(&rust, &docs, id)).flatten() {
+                        self.answered(asked, |s| s.impls_of(&docs, id));
+                    }
+
                     self.derived.push((of.to_string(), Pending { name: rust.clone(), docs, id, span: span.clone() }));
                 }
                 (None, Some(of)) if !is_known => {
@@ -3078,11 +3083,6 @@ impl Importer {
             traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &g.name, &b, true)));
             traits.extend(self.asked_of_others(&g.name, data, &scope.docs));
 
-            let items = self.related(&g.name, &asked, data, &scope);
-
-            if !traits.is_empty() || !items.is_empty() {
-                bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items });
-            }
             // `fn tuple_combinations<T: HasCombination<Self>>(self) -> TupleCombinations<Self, T>`
             if ret.mentions(&g.name) && !params.iter().any(|(_, t)| t.mentions(&g.name)) {
                 let is_of_crate = |b: &Bounded| {
@@ -3093,6 +3093,11 @@ impl Importer {
                 traits.extend(said.map(|b| format!("{SAID}{}", b.trait_)));
             }
 
+            let items = self.related(&g.name, &asked, data, &scope);
+
+            if !traits.is_empty() || !items.is_empty() {
+                bounds.push(Bound { param: g.name.clone(), traits, places: vec![], items });
+            }
         }
 
         let written = params[receiver.is_some() as usize..]
@@ -3193,6 +3198,8 @@ impl Importer {
             let is_std = STD.contains(&path[0].as_str());
             let short = path[path.len() - 1].as_str();
 
+            let item = |s: &mut Self| only_type_arg(b.args).and_then(|t| s.ty(t, scope).ok());
+
             let ask = match (short, b.id) {
                 _ if is_std && ASKED_AS_GIVEN.contains(&short) => {
                     ASKED_AS_GIVEN.iter().find(|tr| **tr == short).map(|tr| Ask::Std(tr))
@@ -3210,8 +3217,6 @@ impl Importer {
         }
 
         out
-            let item = |s: &mut Self| only_type_arg(b.args).and_then(|t| s.ty(t, scope).ok());
-
     }
 
     /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
@@ -3273,6 +3278,11 @@ impl Importer {
 
         let (home, id) = self.origin(docs, id).ok()?;
         let name = asked_name(&self.trait_path(&home, id)?);
+
+        if home.declared(id)?.path.last().is_none_or(|own| *own != crate::link::short_name(&name)) {
+            self.asked.insert(renamed(&name), vec![]);
+        }
+
         Some(self.answered(name, |s| s.impls_of(&home, id)))
     }
 
@@ -4533,6 +4543,7 @@ impl Importer {
         let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
         ty.lacks = [ASKED_AS_GIVEN, &["Eq"]].concat();
         ty.waits = Some(false);
+        let mut all = Vec::new();
 
         for id in ids(data.get("impls")) {
             let Some(imp) = p.docs.item(id).map(|i| inner(i).1) else { continue };
@@ -4547,6 +4558,8 @@ impl Importer {
             let declared = tr.get("id").and_then(super::docs::id).and_then(|id| p.docs.declared(id));
             let named = declared.and_then(|d| d.path.last());
             let key = named.map(|n| answer(n));
+            let as_written = || tr.get("path").and_then(Json::str)?.rsplit("::").next().map(String::from);
+            all.extend(named.cloned().or_else(as_written));
             let ty = self.crates.types.get_mut(&p.name).expect("defined types are listed");
             ty.lacks.retain(|tr| named.is_none_or(|n| n != tr));
 
@@ -4633,6 +4646,10 @@ impl Importer {
                     .push(Having::Type(p.name.clone(), needs));
             }
         }
+
+        let named = p.docs.declared(p.id).and_then(|d| d.path.last()).map_or("", |n| n.as_str());
+        let of = Having::Type(name_here(named).into(), vec![]);
+        self.asked.insert(traits_of(&p.name), vec![of, Having::With(all)]);
 
         out
     }
@@ -5913,6 +5930,11 @@ fn asked_name(path: &str) -> String {
     format!("{ASKED}Rust.{}", path.replace("::", "."))
 }
 
+/// What Nozomi calls a type of Rust with this name.
+fn name_here(name: &str) -> &str {
+    OWN_TYPES.iter().find(|t| t.0 == name).map_or(name, |t| t.1)
+}
+
 /// What the `impl` of a trait is for. A borrow has what the value has. `params` are
 /// the traits that the type parameters of the impl need.
 fn having(t: &Json, params: &HashMap<String, Vec<String>>, docs: &Docs) -> Having {
@@ -5950,7 +5972,7 @@ fn having(t: &Json, params: &HashMap<String, Vec<String>>, docs: &Docs) -> Havin
                 return any;
             }
 
-            let own = OWN_TYPES.iter().find(|t| t.0 == name).map_or(name, |t| t.1);
+            let own = name_here(name);
             let args = about.has("args").and_then(|a| a.get("angle_bracketed")?.get("args"));
             let args = args.map(|a| a.items()).unwrap_or_default().iter().filter_map(|a| a.get("type"));
             Having::Type(own.into(), args.map(|t| one(Some(t))).collect())

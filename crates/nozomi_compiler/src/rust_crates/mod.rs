@@ -43,8 +43,21 @@ pub const TO_STRING: &str = "::std::string::ToString";
 /// Before the name of a trait that a function of a crate asks for. A program that asks
 /// for one itself writes only the name.
 pub const ASKED: &str = "asked ";
+/// The key of `File::rust_traits` for a type of a crate: its name there, and all traits it has.
+/// Beside its crate, only the crate of a trait can write an `impl` of one.
+pub fn traits_of(name: &str) -> String {
+    format!("traits of {name}")
+}
+/// The key for a trait whose crate has another name for it.
+pub fn renamed(asked: &str) -> String {
+    format!("renamed {asked}")
+}
+
 /// `Output = T` of a type parameter: a pair of types that are the same.
 pub const SAME: &str = "asked same";
+/// Before the name of a trait of a type that a function only gives, where the program has to say
+/// which type that is.
+pub const SAID: &str = "asked by name ";
 
 /// The crates a program uses, and what the backend needs to call them.
 #[derive(Debug, Clone, Default)]
@@ -55,9 +68,6 @@ pub struct Crates {
     /// Structs and enums, by `Rust.regex.Regex`.
     pub types: HashMap<String, RustType>,
     /// The types of the program with a Rust derive.
-/// Before the name of a trait of a type that a function only gives, where the program has to say
-/// which type that is.
-pub const SAID: &str = "asked by name ";
     pub derives: HashMap<String, Derives>,
     /// The library Set may be called Nozomi.Set if the program has a Set too.
     pub set: Option<String>,
@@ -410,6 +420,8 @@ pub enum Ask {
     Std(&'static str),
     /// `Extend` with this type in its brackets.
     Extend(RustTy),
+    /// `FromIterator` with this type in its brackets, or the one of `rayon`.
+    Collect(RustTy),
     /// A trait of a crate. Do a `str`, a `&str` and a `String` have it?
     OfText(String, [bool; 3]),
     /// `DeserializeOwned`: a value that borrows nothing from what it is read from.
@@ -423,8 +435,6 @@ impl Ask {
     }
 }
 
-    /// `FromIterator` with this type in its brackets, or the one of `rayon`.
-    Collect(RustTy),
 /// An argument that can be any iterator: `numbers: impl Iterator<Item = u32>`.
 #[derive(Debug, Clone, Copy)]
 pub struct Walk {

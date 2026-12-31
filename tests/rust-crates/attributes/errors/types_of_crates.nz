@@ -1,0 +1,27 @@
+use Rust.desk.Last
+use Rust.serde_json
+
+struct Page deriving Rust.serde.Serialize
+  title: String
+  last: Last<u32>
+
+struct Book deriving Rust.serde.Deserialize
+  pages: Vector<(u32, Last<u32>?)>
+
+// `serde` never looks at these.
+struct Note deriving Rust.serde.Serialize
+  text: String
+  #[serde(skip)]
+  last: Last<u32>
+
+// The crate of this one gives it both.
+struct Any deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  value: serde_json.Value
+
+let main () =
+  let note = Note { text: "a", last: Last 1 }
+  print "#{serde_json.to_string &note:?}"
+  print "#{serde_json.to_string &note.last:?}"
+  print "#{serde_json.to_string &[note.last]:?}"
+  let any = Any { value: serde_json.Value.Null }
+  print "#{serde_json.to_string &any:?} #{serde_json.to_string &any.value:?}"

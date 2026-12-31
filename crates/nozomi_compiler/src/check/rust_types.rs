@@ -4,7 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
-use crate::rust_crates::trait_of_dyn;
+use crate::rust_crates::{renamed, trait_of_dyn, traits_of};
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -70,9 +70,18 @@ impl<'a> Checker<'a> {
             return false;
         }
 
+        let short = crate::link::short_name(tr);
+        let is_plain = !is_of_std(tr) && !tr.contains(['<', ':']) && !self.has_rust_traits(&renamed(tr));
+        let impls = self.impls_of_crate_type(&question.0).filter(|_| is_plain);
+
+        if impls.is_some_and(|(_, all)| all.iter().any(|own| own == short)) {
+            return true;
+        }
+
         asked.push(question.clone());
         // Its other types with bytes are Rust's to know.
-        let is_known = self.is_our_own(&question.0) || self.is_of_rust(&question.0) && !tr.contains("AsRef<");
+        let is_known =
+            impls.is_some() || self.is_our_own(&question.0) || self.is_of_rust(&question.0) && !tr.contains("AsRef<");
         let has = !is_known || all.iter().any(|of| self.may_be(&question.0, of, asked));
         asked.pop();
         // `rustdoc` can hide the impls for longer tuples.
@@ -142,7 +151,7 @@ impl<'a> Checker<'a> {
         };
 
         if !self.is_our_own(&t) && !self.is_of_rust(&t) {
-            return true;
+            return self.impls_of_crate_type(&t).is_none_or(|(own, _)| own == name);
         }
 
         let (is_it, parts) = match &t {
@@ -167,6 +176,19 @@ impl<'a> Checker<'a> {
             Ty::Con(n, _) => is_scalar(n) || RUST_HAS.contains(&n.as_str()),
             _ => false,
         }
+    }
+
+    /// The name that a type of a crate has there, and its traits: see `traits_of`.
+    fn impls_of_crate_type(&self, t: &Ty) -> Option<(&'a String, &'a Vec<String>)> {
+        let Ty::Con(n, _) = t else { return None };
+
+        match self.rust_traits?.get(&traits_of(n)).filter(|_| !n.starts_with("Rust.std."))?.as_slice() {
+            [Having::Type(name, _), Having::With(all)] => Some((name, all)),
+            _ => None,
+        }
+    }
+    fn has_rust_traits(&self, key: &str) -> bool {
+        self.rust_traits.is_some_and(|all| all.contains_key(key))
     }
 
     /// Is it a type of Rust's library? Only the crate of a trait can give it to those. The
@@ -445,6 +467,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The crate of the first type in this one that comes from a crate can have `serde` as a feature.
+    pub(super) fn feature_for_serde(&self, t: &Ty) -> Option<String> {
+        let t = self.resolve(t);
+
+        match &t {
+            Ty::Con(n, _) if self.impls_of_crate_type(&t).is_some() => {
+                let krate = n.split('.').nth(1)?;
+                Some(format!("`{krate}` may have a feature for it, in `package.toml`: `features = [\"serde\"]`"))
+            }
+            Ty::Con(_, parts) | Ty::Tuple(parts) => parts.iter().find_map(|t| self.feature_for_serde(t)),
+            _ => None,
+        }
+    }
+
     pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
         let lacks = self.first_without_derive(t, short);
@@ -467,8 +503,8 @@ impl<'a> Checker<'a> {
             None => format!("`{shown}` doesn't implement `{short}`"),
         };
         let is_enum = lacks.as_ref().is_some_and(|name| self.enums.contains_key(name));
-        let e = self.error("missing-impl", span, format!("{lacking}, which this Rust function needs"));
-        e.help = match lacks {
+        let is_for_serde = matches!(short, "Serialize" | "Deserialize" | "DeserializeOwned");
+        let help = match lacks {
             Some(name) if here == "Default" && is_enum => {
                 Some(format!("write an `impl Default for {name}`, with a `default` that says which one"))
             }
@@ -477,12 +513,14 @@ impl<'a> Checker<'a> {
             )),
             Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
             None if !takes.is_empty() => Some(format!("it takes {}", few(&takes))),
+            None if is_for_serde => self.feature_for_serde(t),
             None if is_for_text(tr) => Some("this writes text: it can write into a `String`".into()),
             None if is_of_std(tr) && short == "Write" => {
                 Some("this writes bytes: it can write into a `Vector<u8>`".into())
             }
             None => None,
         };
+        self.error("missing-impl", span, format!("{lacking}, which this Rust function needs")).help = help;
     }
 
     /// A type of the program in this one that has no Rust derive. `tr` is what this one lacks.
