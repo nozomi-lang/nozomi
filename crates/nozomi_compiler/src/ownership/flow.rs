@@ -2,7 +2,7 @@
 
 use super::graph::{
     short_capture, Act, Body, Capture, From, Given, Graph, How, LentTo, Local, Node, Origin, PartKind, Place, Step,
-    TextPart, To, Uses,
+    TextPart, To, ToMove, Uses,
 };
 use crate::ast::Span;
 use crate::check::CheckError;
@@ -1977,7 +1977,7 @@ impl<'a> Flow<'a> {
                     Some(part) => self.part_returned(part, &self.nodes[i].span, place),
                     None => CheckError {
                         notes: self.note(b, i, "it is borrowed here"),
-                        ..self.too_short(b, place, &self.nodes[i].span)
+                        ..self.too_short(b, place, &self.nodes[i].span, state)
                     },
                 };
                 let e = if e.help.is_none() { self.given_back(e, place) } else { e };
@@ -1995,7 +1995,7 @@ impl<'a> Flow<'a> {
             if short_capture(place, self.captures).is_some() && self.reported.insert((b, place.local)) {
                 let help =
                     "a borrow of what a `fun` changes or owns lasts for one call: store a copy made with `.clone`";
-                let e = self.too_short(b, place, &self.nodes[b].span);
+                let e = self.too_short(b, place, &self.nodes[b].span, state);
                 self.errors.push(CheckError { help: Some(help.into()), ..e });
             }
         }
@@ -2343,7 +2343,7 @@ impl<'a> Flow<'a> {
         let mut e = match self.text_part(borrow, place) {
             Some(part) if self.is_result(i) => self.part_returned(part, &part.span, place),
             Some(part) => self.part_too_long(part, i, place),
-            None => self.too_short(borrow, place, &self.nodes[borrow].span),
+            None => self.too_short(borrow, place, &self.nodes[borrow].span, state),
         };
 
         if self.is_closure && self.is_result(i) && e.help.is_none() {
@@ -2353,9 +2353,6 @@ impl<'a> Flow<'a> {
                 true => format!("give {name} itself, without the `&`"),
                 false => format!("give a copy, made with `.clone`, or let the `fun` borrow {name} from outside"),
             });
-        } else if self.nodes[borrow].is_capture && self.is_lent_by_fun(place, state) {
-            // With `move` it would lend what it owns, which it can't either.
-            e.help = Some("a `fun` can't lend this after it is gone: give a copy, made with `.clone`".into());
         } else if e.help.is_none() && self.is_kept_by_fun(borrow, state) {
             e.help = Some(KEPT_BY_FUN.into());
         }
@@ -2476,7 +2473,7 @@ impl<'a> Flow<'a> {
              use a new name for the other borrow"
         ))
     }
-    fn too_short(&self, borrow: usize, place: &Place, span: &Span) -> CheckError {
+    fn too_short(&self, borrow: usize, place: &Place, span: &Span, state: &State) -> CheckError {
         let message = format!("{} doesn't live long enough for this borrow", self.name(place));
         let mut e = CheckError::new("borrow-outlives-value", span, message);
         let local = &self.locals[place.local];
@@ -2521,9 +2518,32 @@ impl<'a> Flow<'a> {
                         .into(),
                 );
             }
-        } else if self.nodes[borrow].is_capture && place.path.is_empty() {
-            let help = format!("write `move fun`: then the `fun` takes {} along", self.name(place));
-            e.help = Some(help);
+        } else if self.nodes[borrow].is_capture && self.is_lent_by_fun(place, state) {
+            // With `move` it would lend what it owns, which it can't either.
+            e.help = Some("a `fun` can't lend this after it is gone: give a copy, made with `.clone`".into());
+        } else if self.nodes[borrow].is_capture {
+            let name = self.name(place);
+            let to_move = self.nodes[borrow].to_move.as_ref();
+            let is_later = |l: &usize| self.is_used_after(borrow, *l);
+            // Another `fun` can have a borrow of it.
+            let is_shared = |m: &&ToMove| {
+                let is_other = |b: &usize| {
+                    let is_same = self.nodes[*b].span == self.nodes[borrow].span;
+                    !is_same && m.gone.contains(&self.borrowed(*b).0.local)
+                };
+                state.holds.values().flat_map(|held| held.iter()).any(is_other)
+            };
+            e.fix = to_move.filter(|m| !m.gone.iter().any(is_later) && !is_shared(m)).map(|m| m.fix.clone());
+
+            let is_gone = to_move.is_some_and(|m| m.gone.contains(&place.local));
+
+            if is_gone && is_later(&place.local) {
+                e.help = Some(format!(
+                    "write `move fun`, and as {name} is used later, let the `fun` use a copy of it that has a name of its own"
+                ));
+            } else if place.path.is_empty() || e.fix.is_some() {
+                e.help = Some(format!("write `move fun`: then the `fun` takes {name} along"));
+            }
         }
 
         e
@@ -2850,7 +2870,7 @@ impl<'a> Flow<'a> {
             }
             false => format!("finish using {name} before this"),
         };
-        let to_move = node.to_move.as_ref().filter(|_| copy.is_none());
+        let to_move = node.to_move.as_ref().filter(|m| m.gone.is_empty() && copy.is_none()).map(|m| &m.fix);
         let help = match copy {
             Some(_) => format!("{done}, or copy what it borrows with `.clone`"),
             None if to_move.is_some() => format!("{done}, or write `move fun`, which takes its own copy along"),

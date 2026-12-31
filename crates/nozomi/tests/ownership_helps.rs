@@ -195,6 +195,10 @@ fn a_borrow_that_is_in_the_way_becomes_a_small_copy() {
 #[test]
 fn a_fun_takes_a_number_or_a_borrow_along() {
     let programs = [
+        "let add (n: u32) : ((u32) -> u32) = fun x -> x + n => let add (n: u32) : ((u32) -> u32) = move fun x -> x + n\n\n\
+         let main () =\n  let one = add 1\n  print (one 2)",
+        "let main () =\n  let mut all: Vector<() -> usize> = []\n  for i in 0usize..2\n    let name = \"#{i}\"\n    \
+         all.push fun () -> name.len => all.push move fun () -> name.len\n  for f in all\n    print (f ())",
         "let main () =\n  let mut n = 1u32\n  let add = fun x -> x + n => let add = move fun x -> x + n\n  n = 2\n  print (add n)",
         "let main () =\n  let names = [\"a\", \"b\"]\n  let mut name = &names[0]\n  \
          let first = fun () -> name => let first = move fun () -> name\n  name = &names[1]\n  print \"#{first ()} #{name}\"",
@@ -295,6 +299,14 @@ fn a_help_in_words_says_what_works_here() {
         (
             "let first (names: &Vector<String>) : &String =\n  let copy = names.clone\n  &copy[0]\n\nlet main () = print (first [\"a\"])\n",
             "the function gives back a borrow of it: give a copy, made with `.clone`, or take `copy` as a `&` parameter",
+        ),
+        (
+            "let find (name: String) : (() -> &String) = fun () -> &name\n\nlet main () =\n  let name = find \"a\"\n  print (name ())\n",
+            "a `fun` can't lend this after it is gone: give a copy, made with `.clone`",
+        ),
+        (
+            "let fill (all: &mut Vector<() -> usize>) =\n  let name = \"a\"\n  all.push fun () -> name.len\n  print name\n\nlet main () = fill &mut []\n",
+            "write `move fun`, and as `name` is used later, let the `fun` use a copy of it that has a name of its own",
         ),
     ] {
         let (errors, _) = errors_of(PATH, program);

@@ -282,7 +282,7 @@ pub struct Node {
     /// What copies the items that `ages.keys` lends.
     pub copy: Option<Fix>,
     /// What makes the closure that borrows this have it itself.
-    pub to_move: Option<Fix>,
+    pub to_move: Option<ToMove>,
     /// Can what is moved or borrowed here be copied with `.clone`?
     pub can_copy: bool,
     /// What gets all that is moved here.
@@ -290,6 +290,14 @@ pub struct Node {
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
+}
+
+/// A `move` before a closure that has none.
+#[derive(Clone)]
+pub struct ToMove {
+    pub fix: Fix,
+    /// The variables that are gone then. It gets a copy of the others: a number, or a borrow.
+    pub gone: Vec<usize>,
 }
 
 pub enum To {
@@ -2379,13 +2387,7 @@ impl Builder<'_> {
 
         // It can have parentheses: `(.split_once "=")`.
         let is_short = body.span.start <= span.start + 1;
-        // To take a number or a borrow along costs nothing.
-        let is_free = |c: &Capture| {
-            let is_direct = !c.place.path.iter().any(|s| matches!(s, Step::Deref(_)));
-            c.how == How::Look && is_direct && self.type_of(&c.place).is_some_and(|t| !self.is_moved(&t))
-        };
-        let to_move = Fix::insert(Applies::Maybe, span.start, "move ");
-        let to_move = to_move.filter(|_| !moves && !is_short && captures.iter().all(is_free));
+        let to_move = Some(&captures).filter(|_| !moves && !is_short).and_then(|c| self.to_move(c, span));
 
         for c in captures.iter().filter(|c| !c.is_own) {
             let (place, mutable, carries) = (c.place.clone(), c.how == How::Change, self.locals[c.place.local].holds);
@@ -2464,6 +2466,25 @@ impl Builder<'_> {
 
         self.bodies.push(Body { nodes: inner, locals, captures, is_closure: true, is_short });
         to
+    }
+
+    /// How can a closure that only reads these take them along?
+    fn to_move(&self, captures: &[Capture], span: &Span) -> Option<ToMove> {
+        let mut gone = Vec::new();
+
+        for Capture { how, place, .. } in captures {
+            let local = place.local;
+            let is_moved = self.locals[local].moves && place.path.is_empty() || self.is_moved(&self.type_of(place)?);
+            let is_behind = place.path.iter().any(|s| matches!(s, Step::Deref(_)));
+
+            if *how == How::Change || is_behind || is_moved && !place.path.is_empty() || self.lasting.contains(&local) {
+                return None;
+            }
+
+            gone.extend(Some(local).filter(|_| is_moved));
+        }
+
+        Some(ToMove { fix: Fix::insert(Applies::Maybe, span.start, "move ")?, gone })
     }
 
     /// Is it a parameter with a function that changes something? What that gives is only
