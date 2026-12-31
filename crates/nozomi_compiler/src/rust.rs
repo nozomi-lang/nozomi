@@ -2711,10 +2711,23 @@ impl{args} Default for {name}{args} {{
                 } else {
                     ", _>"
                 };
+                // The type of a future that is kept says that the items have borrows.
+                let items = match &e.ty {
+                    Ty::Future(t) if *name == "join_all" => match &**t {
+                        Ty::Vector(t) => self.lasting_items(t),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+
+                if let Some(items) = &items {
+                    put!(self, "nz::lasting::<_, {items}>(");
+                }
+
                 let home = if self.is_sent { "sent::" } else { "" };
                 put!(self, "nz::{home}{}{rust}{end}(", name.replace('.', "_"));
                 self.futures(xs, is_awaited);
-                put!(self, ")");
+                put!(self, "){}", if items.is_some() { ")" } else { "" });
             }
             Kind::Keeping(values, x) => {
                 put!(self, "{{ ");

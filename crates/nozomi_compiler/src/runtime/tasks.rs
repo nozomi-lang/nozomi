@@ -801,3 +801,5 @@ pub async fn join_all<'a, T: 'a>(all: impl Into<Vector<Fut<'a, T>>>) -> Vector<T
     tasks.end(Some(())).await;
     results.iter().map(|r| r.take().expect("it is done")).collect()
 }
+/// The same items, as the type that a Vector of borrows has.
+pub async fn lasting<T, E>(items: impl Future<Output = Vector<T>>) -> Borrows<T, E> { borrows(items.await) }
