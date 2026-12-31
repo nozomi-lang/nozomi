@@ -1,0 +1,24 @@
+use Rust.std.sync.Mutex
+
+// Rust has its own form of a type with a Rust derive, so a part of it is a copy here.
+
+struct Site deriving Clone, Debug, Rust.shapes.Part
+  hits: u32
+
+impl Site
+  let hit &mut self =
+    self.hits += 1
+
+struct State deriving Rust.shapes.Part
+  one: Site
+  best: Site?
+  pair: (u32, Site)
+  sites: Vector<Site>
+
+let hit_one (site: &mut Site) = site.hit
+
+let main () =
+  let site = Site { hits: 0 }
+  let all = Mutex.new (State { one: site.clone, best: Some site.clone, pair: (1, site.clone), sites: [site] })
+  let mut state = all.lock.unwrap
+  state.one.hit

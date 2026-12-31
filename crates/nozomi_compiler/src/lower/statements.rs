@@ -156,8 +156,9 @@ impl<'a> Lowerer<'a> {
                 self.note_made(pat, &value);
                 self.from_text = self.whole_of(&value);
                 self.from = if simple { None } else { self.lent_by(&value, "`let`") };
+                self.sees_lent = has_lent_copy(&value, matches!(pat.kind, PatKind::Slice { .. }));
                 let pat = self.pat(pat, &value.ty.clone());
-                (self.from, self.from_text) = (None, None);
+                (self.from, self.from_text, self.sees_lent) = (None, None, false);
                 self.same_start(&pat, &value);
                 out.push(Stmt::Let { pat, value, else_ });
             }
@@ -328,7 +329,13 @@ impl<'a> Lowerer<'a> {
         }
 
         let before = self.errors.len();
+
+        // Another value for the name itself.
+        let is_name = |n: &&String| op.is_none() && self.cx.lent_copies.contains(*n);
+        let name = if let Kind::Local(n) = &place.kind { Some(n).filter(is_name).cloned() } else { None };
+        self.cx.lent_copies.retain(|n| Some(n) != name.as_ref());
         self.need_mut(&place);
+        self.cx.lent_copies.extend(name);
 
         let is_refused = self.errors.len() > before;
 
@@ -847,13 +854,19 @@ impl<'a> Lowerer<'a> {
 
         let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
 
+        let sees_lent = match &iter {
+            Iter::Items(x) => has_lent_copy(x, true),
+            Iter::Rust(_, item) => is_lent_copy(item, true),
+            _ => false,
+        };
+
         let chain_of = self.chain_of.take();
         let stmt = self.scoped(|l| {
             let is_part = !matches!(pat.kind, PatKind::Bind { .. });
             let is_borrowed_copy = matches!(&iter, Iter::Items(x) if matches!(x.ty, Ty::Ref(_)) && l.is_copy(elem));
-            (l.from, l.from_text, l.chain_of) = (over, whole, chain_of);
+            (l.from, l.from_text, l.chain_of, l.sees_lent) = (over, whole, chain_of, sees_lent);
             let pat = l.arm_pat(pat, elem, (is_part && matches!(elem, Ty::Ref(_))) || is_borrowed_copy);
-            (l.from, l.from_text, l.chain_of) = (None, None, None);
+            (l.from, l.from_text, l.chain_of, l.sees_lent) = (None, None, None, false);
 
             Stmt::For { par, pat, iter, body: l.tail(body, &Ty::Unit) }
         });

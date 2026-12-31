@@ -1,0 +1,54 @@
+use Rust.std.cell.RefCell
+use Rust.std.sync.{Mutex, RwLock}
+
+// Changes of a part of a list that a guard gives.
+
+struct Site deriving Clone, Debug
+  name: String
+  hits: u32
+
+impl Site
+  let hit &mut self =
+    self.hits += 1
+
+/// Rust has its own form of this one.
+struct Page deriving Clone, Debug, Rust.shapes.Part
+  name: String
+  hits: u32
+
+let hit_one (site: &mut Site) = site.hit
+
+let hit_all (pages: &mut Vector<Page>) =
+  for mut page in pages
+    page.hits += 1
+
+let main () =
+  let site = Site { name: "a", hits: 0 }
+  let sites = RwLock.new [site.clone, site]
+  let mut guard = sites.write.unwrap
+  hit_one &mut guard[0]
+  let first = &mut guard[0]
+  first.hit
+  guard[1].hits += 5
+  guard[1].name.push '!'
+  let change = fun (site: &mut Site) -> site.hit
+  change &mut guard[1]
+  print "#{*guard:?}"
+
+  let page = Page { name: "b", hits: 0 }
+  let pages = Mutex.new [page.clone, page.clone]
+  let mut guard = pages.lock.unwrap
+  guard[0].hits += 1
+  guard[1].name.push '!'
+  hit_all &mut *guard
+  for mut page in *guard
+    page.hits += 10
+  guard.push page
+  print "#{*guard:?}"
+
+  let cell = RefCell.new [guard[0].clone]
+  let mut kept = cell.borrow_mut
+  let Some mut own = kept.first.clone else return ()
+  own.hits = 99
+  kept.push own
+  print "#{*kept:?}"

@@ -67,7 +67,7 @@ use nozomi_syntax::table::{HashMap, HashSet, New};
 use parts::is_part_of_vector;
 use patterns::{alternatives, is_looked_at, names_a_rest};
 pub(crate) use rust_calls::is_rust;
-use rust_calls::{has_brackets, is_from_copy, lent_items, list_in_rust, starts_in_rust};
+use rust_calls::{has_brackets, has_lent_copy, is_from_copy, is_lent_copy, lent_items, list_in_rust, starts_in_rust};
 use std::rc::Rc;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 use text_parts::{sides_of, Whole};
@@ -165,6 +165,8 @@ struct Ctx<'a> {
     behind_mut: HashSet<String>,
     /// The names in a pattern for a `&mut` to a Rust value, which have a copy of their part.
     copies_of_rust: HashSet<String>,
+    /// The names for what a Rust value lends, where Nozomi has a copy of it.
+    lent_copies: HashSet<String>,
     /// The types of the lazy chains that are arguments.
     chains: HashMap<*const ast::Expr, Ty>,
     /// The names for places inside Rust values, and what is there.
@@ -270,6 +272,8 @@ struct Lowerer<'a> {
     /// Names for a `&` that another value holds, by place.
     stored_borrows: HashSet<usize>,
     sees_copies: bool,
+    /// The pattern is for something with copies of what a Rust value lends.
+    sees_lent: bool,
     /// The variable that the chain of a loop starts with, and whether it is a `for mut`.
     chain_of: Option<(Items, bool)>,
     /// What each name of a pattern is borrowed from, by the place of the name, and the same for
@@ -430,6 +434,7 @@ fn lower_from<'a>(
         new_there: HashMap::new(),
         from: None,
         sees_copies: false,
+        sees_lent: false,
         chain_of: None,
         borrows: HashMap::new(),
         typed_borrows: HashSet::new(),

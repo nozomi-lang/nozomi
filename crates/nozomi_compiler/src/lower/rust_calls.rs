@@ -255,7 +255,48 @@ pub(super) fn is_from_copy(e: &Expr) -> bool {
     match &e.kind {
         Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => is_from_copy(b),
         Kind::Std("vector.remove" | "vector.cut" | "vector.cut_from", xs) => is_from_copy(&xs[0]),
-        Kind::FromRust(RustTy::Ref(..), x) => matches!(x.kind, Kind::Ref(_)),
+        Kind::FromRust(RustTy::Ref(..), _) => true,
+        Kind::Rust(f, _) => matches!(&f.ret, RustTy::Ref(_, t) if !t.is_same()),
+        _ => false,
+    }
+}
+/// Does Rust lend something of this type that Nozomi can only have a copy of? A list belongs to
+/// Nozomi even if its items are such copies, so that counts only `in_lists`. So does a `&str` or a
+/// `&[T]`: nothing in Rust could change that either, so nobody waits for the change.
+pub(super) fn is_lent_copy(t: &RustTy, in_lists: bool) -> bool {
+    match t {
+        RustTy::Ref(false, there) if matches!(**there, RustTy::Text(Text::Str | Text::Path | Text::OsStr)) => false,
+        RustTy::Ref(false, there) if matches!(**there, RustTy::Slice(_)) && !in_lists => false,
+        RustTy::Ref(_, there) => !there.is_same(),
+        RustTy::Option(_) | RustTy::Result(..) | RustTy::Tuple(_) | RustTy::Box(_) => {
+            t.parts().into_iter().any(|t| is_lent_copy(t, in_lists))
+        }
+        RustTy::Vec(_) | RustTy::Slice(_) | RustTy::Array(..) | RustTy::Iter(_) | RustTy::Map(..) => {
+            in_lists && t.parts().into_iter().any(|t| is_lent_copy(t, true))
+        }
+        _ => false,
+    }
+}
+/// Is there such a copy in this value? One is in the `sites.first` of a list in a `Mutex`.
+pub(super) fn has_lent_copy(e: &Expr, in_lists: bool) -> bool {
+    match &e.kind {
+        Kind::FromRust(t, _) => is_lent_copy(t, in_lists),
+        Kind::Rust(f, _) => is_lent_copy(&f.ret, in_lists),
+        Kind::Each(t, _) => in_lists && is_lent_copy(t, true),
+        Kind::Field(x, ..) | Kind::Index(x, _) => has_lent_copy(x, true),
+        Kind::Deref(x) | Kind::Ref(x) | Kind::RefMut(x) | Kind::Copy(x) => has_lent_copy(x, in_lists),
+        Kind::Std(name, xs) => match name.split_once('.') {
+            Some(("option" | "result", "unwrap" | "expect" | "unwrap_or" | "unwrap_or_else" | "lent")) => {
+                has_lent_copy(&xs[0], in_lists)
+            }
+            // What these give is new.
+            Some((_, "map" | "flat_map" | "filter_map" | "scan" | "fold" | "partition" | "unzip")) => false,
+            Some(("items" | "steps", _)) => {
+                let is_list = matches!(e.ty.strip(), Ty::Vector(_) | Ty::Map(..) | Ty::Lazy(_));
+                (in_lists || !is_list) && xs.first().is_some_and(|x| has_lent_copy(x, true))
+            }
+            _ => false,
+        },
         _ => false,
     }
 }

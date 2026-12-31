@@ -363,8 +363,9 @@ impl<'a> Lowerer<'a> {
                     arms.push(self.scoped(|l| {
                         l.from = l.lent_by(&subject, "`if let`");
                         l.from_text = l.whole_of(&subject);
+                        l.sees_lent = has_lent_copy(&subject, matches!(p.kind, PatKind::Slice { .. }));
                         let pat = l.arm_pat(&p, &sty, is_copy);
-                        (l.from, l.from_text) = (None, None);
+                        (l.from, l.from_text, l.sees_lent) = (None, None, false);
                         crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
                     }));
                 }

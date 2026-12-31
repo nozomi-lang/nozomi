@@ -135,7 +135,7 @@ impl<'a> Name<'a> {
         name.at = if name.word(first) == "let" || name.word(first) == "async" || name.word(first) == "unsafe" {
             (first..name.tokens.len()).find(|&i| name.word(i) == "self")?
         } else {
-            first
+            first + usize::from(name.word(first) == "mut")
         };
         Some(name)
     }
@@ -241,6 +241,7 @@ impl<'a> Name<'a> {
 
         if self.word(start) == "for" && last == end {
             return Some(match self.at - start {
+                _ if self.word(self.at - 1) == "mut" => return None,
                 1 => {
                     let help = format!("write `for mut {name}`, which changes the items in their places");
                     (help, Some(insert(self.starts(self.at), "mut ")))

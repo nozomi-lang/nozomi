@@ -851,6 +851,9 @@ Most errors of crates have no `Clone`. Such a value can be a part of yours, as i
 `| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
 Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.
 
+What Rust lends of a type with a derive is a copy too, so it can only be read. In a `Mutex` with
+a Vector, change an item in its place: `sites[0].hits += 1`, or `for mut site in *sites`.
+
 With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is
 called `EnumString`:
 

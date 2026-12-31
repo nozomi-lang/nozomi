@@ -1,0 +1,72 @@
+use Rust.std.cell.RefCell
+use Rust.std.sync.{Mutex, RwLock}
+
+// Rust has its own form of a type with a Rust derive, so what it lends is a copy here. A change of
+// that copy would be lost.
+
+struct Site deriving Clone, Debug, Rust.shapes.Part
+  name: String
+  hits: u32
+
+impl Site
+  let hit &mut self =
+    self.hits += 1
+
+let hit_one (site: &mut Site) = site.hit
+
+let in_let (all: &RwLock<Vector<Site>>) =
+  let mut sites = all.write.unwrap
+  let Some mut site = sites.first else return ()
+  site.hit
+
+let in_if (all: &Mutex<Vector<Site>>) =
+  let mut sites = all.lock.unwrap
+  if let Some mut site = sites.get 0 then site.hits += 1
+
+let in_match (all: &RefCell<Vector<Site>>) =
+  let mut sites = all.borrow_mut
+  match sites.find (fun site -> site.hits == 0) with
+    | Some mut site -> site.name.push '!'
+    | None -> ()
+
+let in_unwrap (all: &RwLock<Vector<Site>>) =
+  let mut sites = all.write.unwrap
+  let mut site = sites.last.unwrap
+  site.hit
+
+let in_for (all: &RwLock<Vector<Site>>) =
+  let mut sites = all.write.unwrap
+  for (_, mut site) in sites.enumerate
+    site.hits = 3
+  for mut site in sites.filter (fun site -> site.hits > 1)
+    hit_one &mut site
+
+let in_list (all: &RwLock<Vector<Site>>) =
+  let mut sites = all.write.unwrap
+  let [mut site] = &*sites else return ()
+  site.hit
+
+let without_mut (all: &RwLock<Vector<Site>>) =
+  let mut sites = all.write.unwrap
+  let Some site = sites.first else return ()
+  site.hit
+
+let in_map (all: &Mutex<Map<String, Site>>) =
+  let mut sites = all.lock.unwrap
+  if let Some mut site = sites.get "a" then site.hit
+  for mut site in sites.values
+    site.hit
+
+// Another value for the name, a copy of its own and a list of its own can change.
+let other (all: &RwLock<Vector<Site>>) =
+  let sites = all.read.unwrap
+  let Some mut site = sites.first else return ()
+  site = Site { name: "other", hits: 1 }
+  print site.name
+  let mut own = sites.first.unwrap.clone
+  own.hit
+  let mut busy = sites.filter (fun site -> site.hits > 1) |> .collect
+  busy.push own
+  print busy.len
+
+let main () = ()

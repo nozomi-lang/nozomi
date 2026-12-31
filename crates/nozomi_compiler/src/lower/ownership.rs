@@ -4,6 +4,7 @@ use super::borrows::without_borrows;
 use super::*;
 use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
+const A_PART_OF_RUST: &str = "a change of this part of a Rust value";
 const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a Rust value";
 
 /// The texts of a `Texts` are one long text.
@@ -328,6 +329,11 @@ impl<'a> Lowerer<'a> {
 
         if root(place).is_some_and(|n| self.cx.copies_of_rust.contains(n)) {
             return self.unsupported(&place.span, A_NAME_IN_RUST);
+        }
+
+        if let Some(name) = root(place).filter(|n| self.cx.lent_copies.contains(*n)) {
+            let copy = self.local(name, &place.span);
+            return self.read_only(&copy);
         }
 
         if let Some(n) = root(place).filter(|n| self.cx.copied.contains(*n)) {
@@ -900,6 +906,8 @@ impl<'a> Lowerer<'a> {
         }
     }
     fn borrow_place_mut(&mut self, e: Expr) -> Expr {
+        let before = self.errors.len();
+
         if matches!(e.kind, Kind::FromRust(..)) {
             self.unsupported(&e.span, A_NAME_IN_RUST);
         } else if self.crates.is_used() && is_from_copy(&e) {
@@ -908,10 +916,16 @@ impl<'a> Lowerer<'a> {
                 return Expr { ty: Ty::RefMut(bx(e.ty)), ..there };
             }
 
-            self.unsupported(&e.span, "a change of this part of a Rust value");
+            // Or that value only lets others read it, which has an error by now.
+            if !self.errors.iter().any(|x| e.span.contains(&x.span.start)) {
+                self.unsupported(&e.span, A_PART_OF_RUST);
+            }
         }
 
-        self.need_mut(&e);
+        if self.errors.len() == before {
+            self.need_mut(&e);
+        }
+
         let (ty, span) = (Ty::RefMut(bx(e.ty.clone())), e.span.clone());
         ex(Kind::RefMut(bx(e)), ty, &span)
     }

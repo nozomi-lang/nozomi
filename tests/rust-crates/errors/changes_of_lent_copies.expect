@@ -1,0 +1,10 @@
+20: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+24: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+29: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+35: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+40: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+42: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+47: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+52: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+56: error[not-mutable]: `site` is a read-only borrow, so it can't be changed
+58: error[not-mutable]: `site` is a read-only borrow, so it can't be changed

@@ -1172,6 +1172,31 @@ fn a_value_of_a_crate_says_how_it_becomes_another_one() {
     );
 }
 
+/// A program shows "can't compile this yet" only once, so each way has its own here.
+#[test]
+fn no_change_inside_a_lent_copy_is_lost() {
+    let path = root().join("tests/rust-crates/errors/changes_inside_lent_copies.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let written = "  state.one.hit\n";
+    assert!(source.ends_with(written));
+
+    for way in [
+        "hit_one &mut state.one",
+        "state.pair.1.hit",
+        "state.sites[0].hit",
+        "let one = &mut state.one\n  one.hit",
+        "let [first] = &mut state.sites else return ()\n  first.hit",
+        "if let Some best = &mut state.best then best.hit",
+        "match &mut state.best with\n    | Some best -> best.hit\n    | None -> ()",
+    ] {
+        let source = source.replace(written, &format!("  {way}\n"));
+        let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else {
+            panic!("this change would be lost: {way}")
+        };
+        assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["unsupported"], "{way}: {errors:?}");
+    }
+}
+
 /// Text that Rust lends is copied if what it is from changes, so keeping a borrow of it in a list
 /// needs a `String` then.
 #[test]
