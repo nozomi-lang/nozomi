@@ -3668,7 +3668,7 @@ impl{args} Default for {name}{args} {{
                 put!(self, ")");
             }
             // What the `iter` of a SortedMap or a Set gives.
-            "steps.entries" if matches!(xs[0].kind, Kind::Std(..)) => self.expr(&xs[0]),
+            "steps.entries" if !matches!(xs[0].ty.strip(), Ty::Map(..)) => self.expr(&xs[0]),
             "steps.entries" => {
                 self.method(&xs[0], if matches!(xs[0].ty, Ty::Ref(_)) { ".iter()" } else { ".into_iter()" });
 

@@ -1,0 +1,29 @@
+// The entries of a Map that has no name.
+use Nozomi.SortedMap
+
+let ages () =
+  let mut all = Map.new
+  _ = all.insert "Ana" 30u32
+  _ = all.insert "Ben" 25
+  all
+
+let main () =
+  let kept = ages
+  let mut pairs = kept.clone.to_vector
+  pairs.sort
+  print "#{pairs:?} #{kept.clone.top 1:?}"
+
+  let mut names = kept.clone.keys
+  names.sort
+  print "#{names:?} #{kept.values.sum}"
+
+  let mut maps = [ages, ages]
+  print maps.pop.unwrap.values.max.unwrap
+  let first = Some ages
+  for (name, age) in first.unwrap.to_vector.sorted
+    print "#{name} #{age}"
+
+  let mut sorted = SortedMap.new
+  _ = sorted.insert 2u8 1u8
+  _ = sorted.insert 1 2
+  print "#{sorted.clone.keys:?} #{(Some sorted).unwrap.to_vector:?}"
