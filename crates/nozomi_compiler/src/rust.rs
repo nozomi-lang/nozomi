@@ -3421,9 +3421,13 @@ impl{args} nz::Show for {name}{args} {{
                     let s = parse_spec(spec).expect("checked while lowering");
                     let numeric = matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_));
                     let align = s.align.unwrap_or(if numeric { '>' } else { '<' });
+                    // The crate knows best how wide its text is, and may have a precision.
+                    let is_shown_by_rust = matches!(x.ty.strip(), Ty::Named(n, _)
+                        if self.crates.types.get(n).is_some_and(|t| t.display));
 
                     let body = match (s.kind, s.precision) {
                         (Some('?'), _) => show("out", true),
+                        (None, _) if is_shown_by_rust => format!("out.push_str(&format!(\"{{:{spec}}}\", v))"),
                         (Some(kind), _) => format!("out.push_str(&format!(\"{{:{kind}}}\", *v))"),
                         (None, Some(p)) => format!("out.push_str(&format!(\"{{:.{p}}}\", *v))"),
                         _ => show("out", false),

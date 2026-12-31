@@ -39,7 +39,10 @@ impl<'a> Checker<'a> {
                     if let StrPart::Hole { expr, spec } = p {
                         let t = self.infer(expr);
 
-                        if spec.as_deref().is_some_and(|s| s.contains('.')) {
+                        // For a type of a crate, it is up to its `Display`.
+                        let is_of_crate = matches!(self.resolve(&t), Ty::Con(n, _) if n.starts_with("Rust."));
+
+                        if spec.as_deref().is_some_and(|s| s.contains('.')) && !is_of_crate {
                             self.require_kind(&t, Kind::Float, &expr.span, "a precision in a format spec");
                         }
 

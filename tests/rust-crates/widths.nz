@@ -1,0 +1,11 @@
+use Rust.shapes.widths.{Label, Weight, paint}
+
+let shown (weight: &Weight) = "#{weight:.1}"
+
+/// A type of a crate gets the width and the precision, as in Rust.
+let main () =
+  let weight = Weight 3.14159
+  print "<#{weight:.2}> <#{weight:9}> <#{weight:<9.3}> <#{weight:^9.1}> <#{weight:07.2}>"
+  print (shown &weight)
+  print "<#{paint "tea":5}> <#{paint "tea":>5}>"
+  print "<#{Label 7:8}> <#{Label 7:>8}>"

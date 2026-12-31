@@ -456,6 +456,9 @@ let main () =
     print n
 ```
 
+In a text, the width and the precision are up to the crate, as in Rust: `#{price:>9.2}` works for a
+`BigDecimal`, and `#{"tea".blue:9}` of `colored` doesn't count its color as part of the text.
+
 ## Types That Lead to Another
 
 A guard of a lock, an `Arc`, a `Box` or a `State` of `axum` has another value in it. As in Rust,
