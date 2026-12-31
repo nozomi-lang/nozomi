@@ -39,7 +39,7 @@ let async asks_and_sleeps (listener: &Net.TcpListener) (is_over: &Atomic<bool>) 
 
 let async time_of (is_over: &Atomic<bool>) : Duration =
   let start = Time.now
-  await busy 20_000 is_over
+  await busy 2_000 is_over
   start.elapsed
 
 /// Waits for a visitor that never comes.
@@ -47,15 +47,16 @@ let async nobody (listener: &Net.TcpListener) : Duration =
   _ = await listener.accept
   secs 60
 
-/// The best of each, in turns, as the computer has other things to do too.
+/// The best of many short rounds, in turns, as the computer has other things to do too. Beside the
+/// socket it takes a third longer, and with a wait in each look for events three times as long.
 let async costs_little (listener: &Net.TcpListener) (is_over: &Atomic<bool>) : bool =
   let (mut alone, mut beside) = (secs 60, secs 60)
 
-  for _ in 0..20
+  for n in 0u32..2000
     let (one, other) = (await time_of is_over, await race (time_of is_over) (nobody listener))
     if one < alone then alone = one
     if other < beside then beside = other
-    return true if beside < alone * 3
+    return true if n > 20 && beside < alone * 2
 
   false
 
