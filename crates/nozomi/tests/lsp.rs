@@ -1312,6 +1312,15 @@ let main () =
   let _guard = Rc.new (Guard { name: \"a\" })
   print \"#{step 1 ~by} #{step 2 ~by:3} #{unsafe (LibC.abs 4)}\"
 ";
+    let marked = labels.replace("~by:3", "~b‸y:3");
+    let expected = labels.replace("(by:", "(more:").replace("n + by", "n + more");
+    let expected = expected.replace("~by:3", "~more:3").replace("~by}", "~more:by}");
+    assert_eq!(one(&marked, "more").unwrap(), expected);
+
+    let marked = labels.replace("let by", "let b‸y");
+    let expected = labels.replace("let by", "let more").replace("~by}", "~by:more}");
+    assert_eq!(one(&marked, "more").unwrap(), expected);
+
     for (from, to, new, why) in [
         ("Rc.new", "R‸c.new", "Shared", "`Rc` belongs to a Rust crate"),
         ("Rc.new", "Rc.ne‸w", "of", "`new` belongs to a Rust crate"),
@@ -1491,6 +1500,56 @@ fn references_go_through_pointers_and_locks() {
     check_references("references-shared", SHARED, &["Order", "total", "twice", "near", "far", "open"]);
 }
 
+#[test]
+fn references_are_found_in_the_arms_of_a_select() {
+    let source = "\
+struct Job
+  size: u32
+
+let async work (jobs: &Channel<Job>) (stop: &Channel<()>) =
+  let mut done = 0
+  while true
+    select
+      | Ok big <- jobs.recv when big.size > 3 ->
+        done += big.size
+      | Ok job <- jobs.recv ->
+        let twice = job.size * 2
+        done += twice
+      | Err _ <- jobs.recv -> return
+      | _ <- stop.recv -> return if done > 3
+
+let main () = ()
+";
+    check_references("references-select", source, &["Job", "size", "jobs", "stop", "done", "big", "job", "twice"]);
+}
+
+#[test]
+fn references_know_labels_and_self_and_c() {
+    let source = "\
+extern \"c\" as LibC
+  struct tm
+  val abs : i32 -> i32
+  val gmtime : *const i64 -> *const tm
+  val mktime : *mut tm -> i64
+
+struct Range
+  size: u32
+
+impl Range
+  let checked (from: u32) : Result<Self, String> = Ok Self { size: from }
+
+  let open (from: u32) : Result<Self, String> = Self.checked (from + 1)
+
+let step (range: &Range) ~(by: u32 = 1) ~(other: Range) : u32 = range.size + by + other.size
+
+let main () : Result<(), String> =
+  let first = try Range.open 1
+  print \"#{step first ~by:3 ~other:(try Range.checked 2)} #{unsafe (LibC.abs 4)}\"
+  Ok ()
+";
+    check_references("references-forms", source, &["tm", "abs", "Range", "checked", "size", "by", "other", "step"]);
+}
+
 /// The code that hover shows for a word, at the first place of `line` in the program.
 fn hovered(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> String {
     let at = source.find(line).unwrap() + line.find(word).unwrap();
@@ -1568,6 +1627,34 @@ fn completes_behind_pointers_and_locks() {
         assert!(has("total") && has("twice"), "{to}: {found:?}");
     }
 
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn completes_in_an_impl_and_a_select() {
+    let dir = workspace("completion-places");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let source = "\
+struct Job
+  size: u32
+
+impl Job
+  let new (size: u32) = Self { size }
+
+  let small () = Self.‸
+
+let async work (jobs: &Channel<Job>) =
+  select
+    | Ok job <- jobs.recv -> print job.‸
+    | Err _ <- jobs.recv -> ()
+
+let main () = ()
+";
+    let in_impl = completions(&mut c, &dir, &source.replacen("job.‸", "job.size", 1));
+    assert!(in_impl.iter().any(|f| f.0 == "new"), "{in_impl:?}");
+    let in_arm = completions(&mut c, &dir, &source.replacen("Self.‸", "Self.new 1", 1));
+    assert_eq!(in_arm[0].0, "size", "{in_arm:?}");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

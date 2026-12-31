@@ -414,6 +414,17 @@ pub fn resolve_at<'a>(
                 {
                     return Some(Resolved::InterfaceJump { target_span: impl_span.clone(), at_span: gword });
                 }
+
+                if let Some((label, _)) = label_at(file_text, offset) {
+                    let methods = idx.methods.values().flatten().map(|m| m.0);
+                    let def = idx.free_fns.values().copied().chain(methods).find(|f| f.span == *impl_span)?;
+                    return param_of(
+                        analysis,
+                        &Resolved::Fn { def, owner: None, at_span: gword.clone() },
+                        label,
+                        gword,
+                    );
+                }
             }
         }
     }
@@ -429,10 +440,11 @@ pub fn resolve_at<'a>(
         }
     }
 
-    let scope = analysis
-        .module_scopes
-        .iter()
-        .find(|s| s.range.contains(&global) || s.interface_range.as_ref().is_some_and(|r| r.contains(&global)));
+    // An `extern` block is a module in the one of its file.
+    let scopes = analysis.module_scopes.iter();
+    let scope = scopes
+        .filter(|s| s.range.contains(&global) || s.interface_range.as_ref().is_some_and(|r| r.contains(&global)))
+        .min_by_key(|s| s.range.len());
 
     // 4. Walk AST items inside this file.
     match walk_items(analysis, idx, scope, &file_range, file_text, offset) {
@@ -838,8 +850,8 @@ fn walk_fn<'a>(
         _ => analysis.self_types.get(&f.span).cloned().or_else(|| owner.map(|o| Ty::Con(o.to_string(), vec![]))),
     };
 
-    // Header area before body
-    if global < f.body.span.start {
+    // Header area before body. A function of C is only a header.
+    if f.is_c || global < f.body.span.start {
         let name_span = find_name_span(&analysis.sources, &f.span, &f.name);
 
         if contains(&name_span, global) {
@@ -1165,6 +1177,8 @@ fn walk_expr<'a>(
             if is_cursor(member) {
                 return match (&base.kind, expr_type(analysis, base)) {
                     (ExprKind::Name(tn), _) if !is_made_up(tn) && lookup_local(locals, tn).is_none() => {
+                        let of_impl = if tn == "Self" { self_type(analysis, e.span.start) } else { None };
+                        let tn = of_impl.as_ref().unwrap_or(tn);
                         let of_const = idx.consts.get(tn.as_str()).and_then(|c| expr_type(analysis, c.2));
                         let place = of_const.map_or(Place::ItemOf(tn.clone()), |t| Place::MemberOf(t.clone()));
                         cursor(place, locals)
@@ -1187,6 +1201,9 @@ fn walk_expr<'a>(
             // Static/associated access: `Type.member` (e.g. `Vector.new`, `Vector.push`, `Set.new`, `Status.Pending`)
             if let ExprKind::Name(tn) = &base.kind {
                 if lookup_local(locals, tn).is_none() {
+                    let of_impl = if tn == "Self" { self_type(analysis, e.span.start) } else { None };
+                    let tn = of_impl.as_ref().unwrap_or(tn);
+
                     if let Some(res) = resolve_member_on_type(idx, tn, member, true, member_span.clone(), None) {
                         return Some(res);
                     }
@@ -1218,8 +1235,27 @@ fn walk_expr<'a>(
             Some(Resolved::Variant { enum_def, variant, at_span: e.span.clone() })
         }
         ExprKind::Call(f, args) => {
+            let label = |name: &str, at: Span| {
+                let last = f.span.end - 1;
+                let offset = last - file_range.start;
+                let callee =
+                    walk_expr(analysis, idx, scope, file_range, file_text, offset, last, f, &mut locals.clone())?;
+                param_of(analysis, &callee, name, at)
+            };
+
             for (i, a) in args.iter().enumerate() {
                 if contains(&a.value.span, global) {
+                    // `~port` is short for `~port:port`.
+                    if let Some(name) = a.label.as_ref().filter(|l| analysis.sources.text(&a.value.span) == **l) {
+                        if analysis.sources.whole()[..a.value.span.start].ends_with('~') {
+                            let label = label(name, a.value.span.clone());
+                            let local = walk_expr(
+                                analysis, idx, scope, file_range, file_text, offset, global, &a.value, locals,
+                            );
+                            return both(label, local);
+                        }
+                    }
+
                     let expected = match expr_type(analysis, f) {
                         Some(Ty::Fn(ps, _)) => ps.get(i).map(|p| &p.ty),
                         _ => None,
@@ -1230,6 +1266,12 @@ fn walk_expr<'a>(
                     }
 
                     return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, &a.value, locals);
+                }
+            }
+
+            if let Some((word, at)) = label_at(file_text, offset) {
+                if args.iter().any(|a| a.label.as_deref() == Some(word)) {
+                    return label(word, file_range.start + at.start..file_range.start + at.end);
                 }
             }
 
@@ -1440,6 +1482,27 @@ fn walk_expr<'a>(
             walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arms, locals)
         }
         ExprKind::Block(stmts) => {
+            if let Some((events, arms)) = select_of(e, stmts) {
+                if let Some(event) = events.into_iter().find(|event| contains(&event.span, global)) {
+                    return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, event, locals);
+                }
+
+                let is_here = |arm: &&Arm| {
+                    let guard = arm.guard.as_ref().map(|g| &g.span);
+                    [Some(&arm.pat.span), guard, Some(&arm.body.span)]
+                        .into_iter()
+                        .flatten()
+                        .any(|s| contains(s, global))
+                };
+                return match arms.into_iter().find(is_here) {
+                    Some(arm) => {
+                        let arm = std::slice::from_ref(arm);
+                        walk_arms(analysis, idx, scope, file_range, file_text, offset, global, arm, locals)
+                    }
+                    None => cursor(Place::LostLine, locals),
+                };
+            }
+
             walk_stmts(analysis, idx, scope, file_range, file_text, offset, global, stmts, locals)
         }
         ExprKind::Try { expr, label } => {
@@ -1466,6 +1529,37 @@ fn walk_expr<'a>(
         }
         _ => None,
     }
+}
+
+/// The events and the arms of a `select`, which the parser has made this block of. What it made up
+/// has the place of all of it.
+fn select_of<'a>(block: &'a Expr, stmts: &'a [Stmt]) -> Option<(Vec<&'a Expr>, Vec<&'a Arm>)> {
+    let [Stmt::Let { value, span, .. }, Stmt::Expr(rest)] = stmts else { return None };
+    let ExprKind::Await(wait) = &value.kind else { return None };
+
+    if *span != block.span {
+        return None;
+    }
+
+    let events = match &wait.kind {
+        ExprKind::Call(_, args) if wait.span == block.span => args.iter().map(|a| &a.value).collect(),
+        _ => vec![&**wait],
+    };
+
+    let mut arms = Vec::new();
+    let mut results = vec![rest];
+
+    while let Some(result) = results.pop() {
+        match &result.kind {
+            ExprKind::Match { arms: made_up, .. } if result.span == block.span => {
+                results.extend(made_up.iter().map(|arm| &arm.body));
+            }
+            ExprKind::Match { arms: written, .. } => arms.extend(written),
+            _ => {}
+        }
+    }
+
+    Some((events, arms))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1514,6 +1608,30 @@ fn walk_arms<'a>(
     }
 
     None
+}
+
+/// What `Self` is at a place in an `impl`.
+fn self_type(analysis: &Analysis, at: usize) -> Option<String> {
+    analysis.file.items.iter().find_map(|item| match item {
+        Stmt::Impl(imp) if contains(&imp.span, at) && !is_from_crate(item) => {
+            nozomi_compiler::eval::type_last_name(&imp.ty)
+        }
+        _ => None,
+    })
+}
+
+/// The label at a place: the `port` of `~port:80`.
+fn label_at(text: &str, offset: usize) -> Option<(&str, Span)> {
+    word_at(text, offset).filter(|(_, at)| text[..at.start].ends_with('~'))
+}
+
+/// The parameter with a label, of the function that is called.
+fn param_of<'a>(analysis: &Analysis, callee: &Resolved<'a>, label: &str, at_span: Span) -> Option<Resolved<'a>> {
+    let Resolved::Fn { def, .. } = callee else { return None };
+    let param = def.params.iter().find(|p| p.label.as_deref() == Some(label))?;
+    let mut found = Vec::new();
+    bind_pat(analysis, &param.pat, param.ty.as_ref().map(Cow::Borrowed), &mut found);
+    found.first().map(|p| p.resolved(at_span))
 }
 
 fn resolve_member_on_ty<'a>(
@@ -1717,10 +1835,18 @@ fn resolve_word_in_scope<'a>(
         }
     }
 
-    // Check `Main.<word>` or bare `<word>` (including `Vector`, `String`, `Map`).
+    // Check `Main.<word>` or bare `<word>` (including `Vector`, `String`, `Map`). Other files
+    // don't see what the first one has.
+    let first = analysis.module_scopes.iter().find(|s| s.name.is_empty()).filter(|s| !s.range.contains(&gspan.start));
+    let is_seen = |r: &Resolved| {
+        let place = r.definition(analysis);
+        !first.zip(place).is_some_and(|(first, place)| first.range.contains(&place.start))
+    };
+
     let main_name = format!("Main.{word}");
     idx.resolve_item(&main_name, gspan.clone())
         .or_else(|| idx.resolve_item(word, gspan.clone()))
+        .filter(is_seen)
         .or_else(|| resolve_module_name(analysis, scope, word, gspan))
 }
 

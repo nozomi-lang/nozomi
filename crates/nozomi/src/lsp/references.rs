@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 struct Use {
     span: Span,
     /// In `Order { total }`, the name is a field and a variable: `true` if the
-    /// field is what was looked for.
+    /// field is what was looked for. In `~total` it is a label and a variable.
     short: Option<bool>,
 }
 
@@ -54,6 +54,7 @@ fn find(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -
             let is_it = |r: &Resolved| self::home(analysis, &idx, r).as_ref() == Some(&home);
 
             let short = match &at {
+                Resolved::Both { field: Some(field), local } if is_it(field) && is_it(local) => None,
                 Resolved::Both { field: Some(field), .. } if is_it(field) => Some(true),
                 Resolved::Both { local, .. } if is_it(local) => Some(false),
                 other if is_it(other) => None,
@@ -283,10 +284,11 @@ pub fn rename(
         for u in uses {
             let span = u.span.start - range.start..u.span.end - range.start;
 
-            // `{ total }` becomes `{ total: sum }`, or `{ sum: total }`.
+            // `{ total }` becomes `{ total: sum }`, or `{ sum: total }`, and `~total` becomes `~total:sum`.
+            let space = if text[..span.start].ends_with('~') { "" } else { " " };
             let (before, after) = match u.short {
-                Some(true) => (String::new(), format!(": {}", found.name)),
-                Some(false) => (format!("{}: ", found.name), String::new()),
+                Some(true) => (String::new(), format!(":{space}{}", found.name)),
+                Some(false) => (format!("{}:{space}", found.name), String::new()),
                 None => (String::new(), String::new()),
             };
 
