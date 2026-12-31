@@ -1177,8 +1177,10 @@ impl<'a> Checker<'a> {
             _ => None,
         });
         let help = self.uncalled(&rt).or(help);
+        let asks = self.asks_for_none(span).filter(|_| tr == "Eq");
         let e = self.error("missing-impl", span, message);
-        e.help = help;
+        e.help = if asks.is_some() { Some(super::null::IS_THERE.into()) } else { help };
+        e.fix = asks;
     }
 
     /// An `f64?`, a tuple with an `f32` or a list of them, but no type of the program.

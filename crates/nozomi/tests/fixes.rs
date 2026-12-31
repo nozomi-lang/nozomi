@@ -2501,6 +2501,77 @@ fn a_call_in_a_text_becomes_one_of_ours() {
     assert!(text.ends_with("  print \"#{twice 4} or #{twice 1}\"\n"), "{text}");
 }
 
+/// `T | null` and what goes with it: the type, a missing value, a name without a value, the
+/// question, and the block in which the value is there.
+#[test]
+fn what_can_be_missing_becomes_an_option() {
+    let text = include_str!("../../../tests/other-languages/cheapest.ts");
+    let path = file("cheapest", text);
+    let (_, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let text = std::fs::read_to_string(&path).unwrap();
+
+    for line in [
+        "  note: String?",
+        "  owner: String?",
+        "let cheapest (items: Vector<Item>) : Item? =",
+        "  let mut best: Item? = None",
+        "let find (items: Vector<Item>) (name: String) : Item? =",
+        "  None",
+        "  if let Some best = best then",
+        "    print best.name",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}\n{text}{out}{err}");
+    }
+}
+
+#[test]
+fn a_question_for_null_becomes_is_none() {
+    let program = "\
+struct Item
+  name: String
+
+let find (xs: Vector<Item>) (name: String) : Item? = null
+
+let f (x: Item?) =
+  if x == None then print \"a\"
+  if None != x then print \"b\"
+  if x === undefined then print \"c\"
+  if (x !== null) then print x.name
+  if x is None then print \"d\"
+  if x is not None then print \"e\"
+  if (find [] \"a\") == nil then print \"f\"
+
+let main () = f None
+";
+    let path = file("null", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let lines: Vec<&str> = text.lines().skip(3).collect();
+    let expected = [
+        "let find (xs: Vector<Item>) (name: String) : Item? = None",
+        "",
+        "let f (x: Item?) =",
+        "  if x.is_none then print \"a\"",
+        "  if x.is_some then print \"b\"",
+        "  if x.is_none then print \"c\"",
+        "  if let Some x = x then print x.name",
+        "  if x.is_none then print \"d\"",
+        "  if x.is_some then print \"e\"",
+        "  if (find [] \"a\").is_none then print \"f\"",
+    ];
+    assert_eq!(&lines[..expected.len()], expected, "{text}");
+}
+
+/// Where it is always there, the type has to change, and nobody knows whether it should.
+#[test]
+fn a_question_for_null_needs_an_option() {
+    let path = file("never-null", "let main () =\n  let name = \"Ada\"\n  if name == null then print name\n");
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    let help = "a `String` is always there: where it can be missing, its type is `String?`";
+    assert!(!is_good && err.contains(help) && err.ends_with("1 error\n"), "{err}");
+}
+
 /// A statement on the line of its `if` or its loop.
 #[test]
 fn a_statement_beside_its_condition_gets_its_word() {

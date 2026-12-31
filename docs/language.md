@@ -1631,7 +1631,9 @@ value is marked with `!`, which isn't part of its name.
 | `for (i = 0; i < n; i++)`, `for i, x := range xs` | `for i in 0..n`, `for (i, x) in xs.enumerate` |
 | `n, err := parse x`, `n, ok := ages[name]` | `let n = try parse x`, `if let Some n = ages.get name then` |
 | `let x, y = point`, `return a, b` | `let (x, y) = point`, `return (a, b)` |
-| `null`, `x is None` | `None`, `x.is_none` |
+| `null`, `x is None`, `x === undefined` | `None`, `x.is_none` |
+| `String \| null`, `name?: string` | `String?`, `name: String?` |
+| `if (x !== null) { … }` | `if let Some x = x then`, and in the block `x` is what is in it |
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
 | `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |

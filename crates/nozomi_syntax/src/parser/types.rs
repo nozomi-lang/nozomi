@@ -35,6 +35,11 @@ impl Parser<'_> {
             return Ok(Type::Path { segments: vec![ASYNC.into()], args: vec![self.nested(|p| p.ty_atom())?] });
         }
 
+        if self.starts_with_nothing() {
+            return self.type_after_nothing();
+        }
+
+        let start = self.peek().span.start;
         let mut t = self.ty_whole()?;
 
         while self.at_p(Punct::Question) && self.peek().touches {
@@ -42,7 +47,7 @@ impl Parser<'_> {
             t = Type::Option(Box::new(t));
         }
 
-        Ok(t)
+        Ok(if self.ends_with_nothing() { self.type_before_nothing(start, t) } else { t })
     }
 
     fn ty_whole(&mut self) -> PResult<Type> {

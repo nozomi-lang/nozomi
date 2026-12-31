@@ -340,6 +340,9 @@ impl Parser<'_> {
             return Some(read);
         }
 
+        // `name?: string`
+        let mark = self.peek().span.clone();
+        let is_optional = self.peek_at(1).kind == K::P(Punct::Colon) && self.eat_p(Punct::Question);
         let has_colon = self.at_p(Punct::Colon);
 
         if has_colon != (style == Style::Colon) {
@@ -352,8 +355,16 @@ impl Parser<'_> {
             read.edits.push((name.span.end..self.peek().span.start, ": ".to_string()));
         }
 
-        let ty = self.ty().ok()?;
+        let mut ty = self.ty().ok()?;
         read.span = self.span_from(start);
+
+        if is_optional && !matches!(ty, Type::Option(_)) {
+            read.edits.extend([(mark, String::new()), (read.span.end..read.span.end, "?".to_string())]);
+            ty = Type::Option(Box::new(ty));
+        } else if is_optional {
+            read.edits.push((mark, String::new()));
+        }
+
         read.edits.insert(0, (start..start, "(".to_string()));
         read.edits.push((read.span.end..read.span.end, ")".to_string()));
         read.param = Some(self.typed(&name.span, mutable, Some(ty)));

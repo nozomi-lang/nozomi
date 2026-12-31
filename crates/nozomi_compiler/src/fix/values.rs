@@ -1,7 +1,7 @@
 //! What makes the value that was wanted of the one that is there. The checker knows the types, and
 //! only the text says how it is written.
 
-use super::{has_parentheses, is_argument, Applies, Fix, Places};
+use super::{has_parentheses, is_argument, Applies, Edit, Fix, Places};
 use crate::check::{CheckError, FLOATS, INTS};
 use nozomi_syntax::ast::Span;
 use nozomi_syntax::lexer::lex;
@@ -15,7 +15,24 @@ const WITH_POINT: &str = "(.0)";
 /// `5` for `"5"`
 const WITHOUT_QUOTES: &str = "(1)";
 
+/// Before the method that asks for the value at `from`.
+const ASKS: &str = "(?)";
+/// Before the name of an Option that has a value in the block at `from`.
+const IF_THERE: &str = "(?=)";
+
 impl Fix {
+    /// `x.is_none` for all of `x === null`.
+    pub fn asks(question: &Span, of: &Span, method: &str) -> Option<Fix> {
+        let mut fix = Fix::replace(Applies::Machine, question.clone(), format!("{ASKS}{method}"))?;
+        fix.edits[0].from = Some(of.clone());
+        Some(fix)
+    }
+    /// `let Some x = x` for all of `x !== null`.
+    pub fn if_there(question: &Span, name: &str, block: &Span) -> Option<Fix> {
+        let mut fix = Fix::replace(Applies::Machine, question.clone(), format!("{IF_THERE}{name}"))?;
+        fix.edits[0].from = Some(block.clone());
+        Some(fix)
+    }
     pub fn inside(value: &Span, word: &str) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), format!("{INSIDE}{word}"))
     }
@@ -35,6 +52,11 @@ impl Fix {
 pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) {
     for error in errors {
         let Some([edit]) = error.fix.as_mut().map(|f| &mut f.edits[..]) else { continue };
+
+        if let Some(new) = question(edit, text) {
+            (edit.new, edit.from) = (new, None);
+            continue;
+        }
 
         if ![INSIDE, AS_TEXT, WITH_POINT, WITHOUT_QUOTES].iter().any(|mark| edit.new.starts_with(mark)) {
             continue;
@@ -71,6 +93,22 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
             None => error.fix = None,
         }
     }
+}
+
+fn question(edit: &Edit, text: &str) -> Option<String> {
+    let of = &text[edit.from.clone()?];
+
+    if let Some(name) = edit.new.strip_prefix(IF_THERE) {
+        let tokens = lex(of).tokens;
+        let mut pairs = tokens.iter().zip(tokens.iter().skip(1));
+        // One that gets another value in there stays the Option.
+        let is_changed =
+            pairs.any(|(a, b)| a.text(of) == name && matches!(b.text(of), "=" | "+=" | "-=" | "*=" | "/="));
+        return Some(if is_changed { format!("{name}.is_some") } else { format!("let Some {name} = {name}") });
+    }
+
+    let method = edit.new.strip_prefix(ASKS)?;
+    Some(if is_argument(of) { format!("{of}.{method}") } else { format!("({of}).{method}") })
 }
 
 fn inside(word: &str, value: &str, is_argument_itself: bool) -> String {

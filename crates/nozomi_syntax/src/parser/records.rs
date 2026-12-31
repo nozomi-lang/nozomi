@@ -13,6 +13,8 @@ const A_LIST: &str = "a list is a `Vector`";
 pub(super) struct Nameless {
     brace: Span,
     fields: Vec<String>,
+    /// Where the last field ends.
+    end: usize,
 }
 
 impl Parser<'_> {
@@ -185,26 +187,36 @@ impl Parser<'_> {
         self.mistake(brace.clone(), NAMELESS, help, Vec::new());
         let fields = self.struct_fields()?;
         let names = fields.iter().map(|(name, _)| name.clone()).collect();
-        self.nameless.push(Nameless { brace, fields: names });
+        let end = fields.last().map_or(brace.end, |(_, value)| value.span.end);
+        self.nameless.push(Nameless { brace, fields: names, end });
         Ok(ExprKind::Struct { name: vec!["_".into()], fields })
     }
 
     /// Gives each struct without a name the one that has the same fields, if there is only one.
+    /// Those that it leaves out are `None`, where that is one of their values.
     pub(super) fn name_structs(&mut self, items: &[Stmt]) {
-        for Nameless { brace, fields } in std::mem::take(&mut self.nameless) {
+        for Nameless { brace, fields, end } in std::mem::take(&mut self.nameless) {
             let mut same = items.iter().filter_map(|item| match item {
                 Stmt::Struct(s) => {
                     let has = |name: &String| s.fields.iter().any(|(field, _)| field == name);
-                    (s.fields.len() == fields.len() && fields.iter().all(has)).then_some(&s.name)
+                    let is_left_out = |(name, _): &&(String, Type)| !fields.contains(name);
+                    let left_out: Vec<_> = s.fields.iter().filter(is_left_out).collect();
+                    let is_same = fields.iter().all(has) && left_out.iter().all(|(_, t)| matches!(t, Type::Option(_)));
+                    is_same.then_some((&s.name, left_out))
                 }
                 _ => None,
             });
 
-            let (Some(name), None) = (same.next(), same.next()) else { continue };
+            let (Some((name, left_out)), None) = (same.next(), same.next()) else { continue };
             let error = self.errors.iter_mut().find(|e| e.range == brace && e.message == NAMELESS);
             let Some(error) = error else { continue };
             error.help = Some(format!("write `{name} {{ {}: … }}`", fields.join(": …, ")));
             error.edits = vec![(brace.start..brace.start, format!("{name} "))];
+
+            if !left_out.is_empty() {
+                let none: String = left_out.iter().map(|(field, _)| format!(", {field}: None")).collect();
+                error.edits.push((end..end, none));
+            }
         }
     }
 

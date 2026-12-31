@@ -23,6 +23,7 @@ mod lazy;
 mod members;
 mod module;
 mod names;
+mod null;
 pub mod open_types;
 mod par_for;
 mod patterns;
@@ -652,6 +653,8 @@ pub struct Checker<'a> {
     pending_closures: HashMap<u32, (Ty, Span, Span)>,
     /// Written `fun`s whose result is dropped where `... -> ()` is wanted.
     dropped_closures: HashSet<Span>,
+    /// Each `x == None`, with its `x` and the method that asks the same.
+    none_compared: HashMap<Span, (Span, &'static str)>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -1090,6 +1093,7 @@ impl<'a> Checker<'a> {
             droppable: HashMap::new(),
             pending_closures: HashMap::new(),
             dropped_closures: HashSet::new(),
+            none_compared: HashMap::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),

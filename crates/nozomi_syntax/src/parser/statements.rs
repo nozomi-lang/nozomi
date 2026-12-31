@@ -666,8 +666,13 @@ impl Parser<'_> {
         self.mistake(word.clone(), msg, help, vec![(word, replacement.into())]);
         let name_start = self.peek().span.start;
         let name = self.ident()?;
-        let pat = Pat { kind: PatKind::Bind { name, mutable }, span: name_start..self.peek().span.start };
+        let mut pat = Pat { kind: PatKind::Bind { name, mutable }, span: name_start..self.peek().span.start };
         let ty = self.annotation()?;
+
+        if let Some(value) = self.value_that_comes_later(&mut pat, &ty) {
+            return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
+        }
+
         self.expect_p(Punct::Assign)?;
         let value = self.expr_or_block()?;
         Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) })

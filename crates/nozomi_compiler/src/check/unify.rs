@@ -313,6 +313,11 @@ impl<'a> Checker<'a> {
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
                 err.fix = Fix::inside(span, wrapper);
+
+                // Nothing else makes an Option of it.
+                if let Some(fix) = err.fix.as_mut().filter(|_| wrapper == "Some") {
+                    fix.applies = Applies::Machine;
+                }
             } else if as_error.is_some() {
                 err.help = as_error;
             } else if es == fs {

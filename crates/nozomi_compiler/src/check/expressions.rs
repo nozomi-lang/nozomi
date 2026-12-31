@@ -133,6 +133,10 @@ impl<'a> Checker<'a> {
                 self.member(&bt, name, span)
             }
             ExprKind::Call(f, args) => {
+                if let Some(asked) = self.asks_for_null(e) {
+                    return asked;
+                }
+
                 if let Some(first) = args.first() {
                     if first.label.is_none()
                         && matches!(&first.value.kind, ExprKind::Name(n) if n == "is")
@@ -222,7 +226,10 @@ impl<'a> Checker<'a> {
 
                 t
             }
-            ExprKind::Binary(op, a, b) => self.binary(*op, a, b, span),
+            ExprKind::Binary(op, a, b) => match self.asks_for_null(e) {
+                Some(asked) => asked,
+                None => self.binary(*op, a, b, span),
+            },
             ExprKind::Unary(op, a) => {
                 let t = self.infer(a);
 
@@ -448,13 +455,17 @@ impl<'a> Checker<'a> {
                 fn_ty(vec![p], r)
             }
             ExprKind::If { cond, then, else_ } => {
-                self.condition(cond);
+                let inside = self.has_value_inside(cond, then);
+
+                if inside.is_none() {
+                    self.condition(cond);
+                }
 
                 if else_.is_none() {
                     self.note_unused(then);
                 }
 
-                let tt = self.infer(then);
+                let tt = self.with_value(inside, |c| c.infer(then));
 
                 match else_ {
                     Some(el) => {

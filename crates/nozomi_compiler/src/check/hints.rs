@@ -223,8 +223,8 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
     let said = match name {
         "True" => ("it is called `true`", Some("true")),
         "False" => ("it is called `false`", Some("false")),
-        "null" | "nil" | "undefined" | "NULL" | "nullptr" => {
-            ("what may be missing is an Option, such as an `i32?`: `None`, or `Some x`", None)
+        _ if super::null::WORDS.contains(&name) => {
+            ("what may be missing is an Option, such as an `i32?`: `None`, or `Some x`", Some("None"))
         }
         "this" => ("it is called `self`", None),
         "or" => ("write `||`", None),

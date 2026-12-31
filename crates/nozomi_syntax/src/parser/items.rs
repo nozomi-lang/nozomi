@@ -737,6 +737,10 @@ impl Parser<'_> {
 
             let ty = self.annotation()?;
 
+            if let Some(value) = self.value_that_comes_later(&mut pat, &ty) {
+                return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });
+            }
+
             if self.at_line_end() {
                 let value = self.missing("expected `=`")?;
                 return Ok(Stmt::Let { pat, ty, value, else_: None, span: self.span_from(start) });

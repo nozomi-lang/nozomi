@@ -208,7 +208,11 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         } else if let Some(from) = edit.from.take() {
             edit.new = text[argument(&from)].to_string();
             edit.span = argument(&edit.span);
-        } else if !edit.new.is_empty() && !has_parentheses(&edit.new) && has_parentheses(&text[edit.span.clone()]) {
+        } else if !edit.new.is_empty()
+            && !edit.new.starts_with("let ")
+            && !has_parentheses(&edit.new)
+            && has_parentheses(&text[edit.span.clone()])
+        {
             // `text.split(' ')` stays a call with parentheses.
             edit.span = edit.span.start + 1..edit.span.end - 1;
         }
