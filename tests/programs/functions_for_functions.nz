@@ -90,6 +90,11 @@ let given_inside (first: &String) (second: &String) : &String =
   print (both fun word -> word.len)
   first
 
+let async take_each (xs: &mut Vector<u32>) f =
+  while true
+    let Some x = xs.pop else break
+    f x
+
 let async main () =
   let tree = Tree { value: 1, children: [leaf 2, Tree { value: 3, children: [leaf 4] }] }
   print (sum_below tree 1 (fun n -> n * 10))
@@ -105,6 +110,11 @@ let async main () =
 
   await each_later [6, 7] (fun x -> seen.push x)
   print "#{seen:?}"
+
+  let mut rest = [1, 2, 3]
+  await take_each &mut rest fun x ->
+    seen.push x
+  print "#{rest:?} #{seen:?}"
 
   let offset: u32 = 7
   print "#{table 3 2 (fun x y -> x * 10 + y + offset):?} #{table 2 2 (+):?}"

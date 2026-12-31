@@ -2399,6 +2399,11 @@ impl{args} Default for {name}{args} {{
     /// A call's arguments. When the first one is borrowed mutably, the
     /// others are worked out before it: `xs.push xs.len`.
     fn call(&mut self, f: &str, xs: &[Expr], at: Option<&Span>) {
+        let end = self.open_call(f, xs, at);
+        put!(self, "{end}");
+    }
+    /// The same, but gives the end of the block that the names for its arguments are in.
+    fn open_call(&mut self, f: &str, xs: &[Expr], at: Option<&Span>) -> &'static str {
         let early = is_early(xs);
         let next = self.next_call.take();
         let note = |w: &mut Self| w.calls.extend(next.map(|(span, name)| (w.out.len(), Some(span), name)));
@@ -2420,7 +2425,12 @@ impl{args} Default for {name}{args} {{
             put!(self, "{at}");
         }
 
-        put!(self, "){}", if early { " }" } else { "" });
+        put!(self, ")");
+        if early {
+            " }"
+        } else {
+            ""
+        }
     }
 
     /// Opens a block with a name for each argument, and gives the names.
@@ -2754,6 +2764,10 @@ impl{args} Default for {name}{args} {{
             put!(self, ", ");
         }
     }
+    /// Does this `async` function give its future without a box? One that holds itself needs one.
+    fn is_plain_future(&self, f: &str) -> bool {
+        self.async_calls.contains_key(f) && !self.leads_to(f, self.current)
+    }
     /// Can a call of the `async` function `from` await one of `to`?
     fn leads_to(&self, from: &str, to: &str) -> bool {
         let (mut left, mut seen) = (vec![from], HashSet::new());
@@ -2858,17 +2872,27 @@ impl{args} Default for {name}{args} {{
             Kind::Await(x) => {
                 let has_futures =
                     matches!(&x.kind, Kind::Std(_, xs) if xs.iter().any(|x| matches!(x.ty, Ty::Future(_))));
-                // They are gone at the end of the block, and so are their borrows.
                 put!(self, "{}", if has_futures { "({ " } else { "(" });
-                self.future(x, true);
-                put!(self, "{}", if has_futures { "." } else { ")." });
+                // They are gone at the end of the block, and so are their borrows.
+                let end = match &x.kind {
+                    Kind::Call(f, xs) if self.is_plain_future(f) => self.open_call(f, xs, None),
+                    _ => {
+                        self.future(x, true);
+                        if has_futures {
+                            " }"
+                        } else {
+                            ""
+                        }
+                    }
+                };
+                put!(self, "{}", if end.is_empty() { ")." } else { "." });
 
                 if let Kind::Call(f, _) = &x.kind {
                     let call = self.called(f, &x.span);
                     self.calls.extend(call.map(|(span, name)| (self.out.len(), Some(span), name)));
                 }
 
-                put!(self, "await{}", if has_futures { " })" } else { "" });
+                put!(self, "await{end}{}", if end.is_empty() { "" } else { ")" });
             }
             Kind::Scope(..) | Kind::Keeping(..) => unreachable!("a future"),
             Kind::Unit => put!(self, "()"),
