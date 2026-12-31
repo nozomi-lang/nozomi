@@ -1,0 +1,11 @@
+// What someone writes who knows Python, where `not` is the way to say no.
+let main () =
+  let ready = true
+  let a = true
+  let b = false
+
+  if not ready then
+    print "wait"
+
+  if not (a && b) then
+    print "go"

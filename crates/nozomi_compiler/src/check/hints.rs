@@ -214,6 +214,7 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
         "enumerate" => ("it is a method: `for (i, x) in xs.enumerate`", None),
         "throw" | "raise" => ("`fail \"why\"` returns an error, from a function that gives a `Result`", None),
         "pass" => ("`()` does nothing, and `...` stands for code that isn't written yet", None),
+        "not" => ("write `!` before the value, as in `!ready` or `!(a && b)`", None),
         "typeof" | "type" => ("`nozomi types file.nz` shows the type of every name", None),
         "math" => ("numbers have methods for it, such as `2.0.sqrt` and `x.sin`", None),
         "os" | "sys" => ("`Fs` is for files, `Env` for the environment, and `Process` for other programs", None),

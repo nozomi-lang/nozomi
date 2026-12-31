@@ -381,6 +381,12 @@ fn a_whole_path_needs_a_use() {
 }
 
 #[test]
+fn not_of_python_gives_a_hint() {
+    let hint = "write `!` before the value, as in `!ready` or `!(a && b)`";
+    assert_eq!(hints_for("type-errors/not_of_python.nz"), [hint, hint]);
+}
+
+#[test]
 fn nothing_is_derived_for_a_type_of_the_library() {
     assert!(hints_for("type-errors/library-order.nz").is_empty());
 }
