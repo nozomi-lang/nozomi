@@ -128,9 +128,19 @@ fn blocks_go_round() {
 }
 
 /// A thread that frees each block before it asks for the next one needs nobody else, so it
-/// never waits for the lock of what all threads share.
+/// never waits for the lock of what all threads share. That is also so if it took a full list
+/// from there for its first block.
 #[test]
 fn a_thread_keeps_a_short_list() {
+    // A list is full after 256.
+    const ROUNDS: usize = if cfg!(miri) { 600 } else { 2000 };
+    // The other tests may share some of this size at any time. Here there always are some.
+    let shares = || {
+        keep_blocks();
+        drop((0..600).map(|_| Marked::new(216, 1)).collect::<Vec<_>>())
+    };
+    std::thread::spawn(shares).join().unwrap();
+
     let (ask, asked) = sync_channel::<()>(0);
     let (give, given) = sync_channel::<Marked>(0);
     let seen = std::thread::scope(|scope| {
@@ -141,7 +151,7 @@ fn a_thread_keeps_a_short_list() {
             let mut taken = Vec::new();
             let mut seen = std::collections::HashSet::new();
 
-            for i in 0..2000 {
+            for i in 0..ROUNDS {
                 let block = Marked::new(216, i as u8);
                 seen.insert(block.start.addr());
                 drop(block);

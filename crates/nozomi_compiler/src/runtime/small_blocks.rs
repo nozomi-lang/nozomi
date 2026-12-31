@@ -168,29 +168,28 @@ impl Blocks {
         }
 
         // `room` doesn't know what was taken again. A thread that frees each block before it asks
-        // for the next one has a short list, and keeps it.
+        // for the next one has a short list, and keeps it. A longer one goes to the others, but
+        // for the newest blocks: with none left, this thread would soon take a list back.
         let few = self.most / 8;
-        let length = unsafe { self.length(size, few + 1) };
-        if length <= few {
-            self.sizes[size].room = self.most - length;
-            return;
-        }
-
-        let list = std::mem::replace(&mut self.sizes[size].list, null_mut());
+        let (last, length) = unsafe { self.last_of(size, few) };
+        let others = unsafe { std::mem::replace(&mut (*last).next, null_mut()) };
         self.sizes[size].room = self.most;
-        SHARED.with(|shared| unsafe { shared.add_list(size, list) });
+        if others.is_null() { return self.sizes[size].room -= length }
+        SHARED.with(|shared| unsafe { shared.add_list(size, others) });
     }
 
-    /// How many blocks a list has. It counts up to `most`.
-    unsafe fn length(&self, size: usize, most: u32) -> u32 {
-        let (mut block, mut length) = (self.sizes[size].list, 0);
+    /// The last one of the first `most` blocks of a list, and how many it has until there.
+    /// SAFETY: the list has a block.
+    unsafe fn last_of(&self, size: usize, most: u32) -> (*mut Free, u32) {
+        let (mut last, mut length) = (self.sizes[size].list, 1);
 
-        while !block.is_null() && length < most {
-            block = unsafe { (*block).next };
-            length += 1;
+        while length < most {
+            let next = unsafe { (*last).next };
+            if next.is_null() { break }
+            (last, length) = (next, length + 1);
         }
 
-        length
+        (last, length)
     }
 
     fn on_shelf<T>(&mut self, f: impl FnOnce(&mut Blocks) -> T) -> T {
