@@ -1,0 +1,1 @@
+10: error[move-out-of-borrow]: this value is borrowed here, so it can't be moved

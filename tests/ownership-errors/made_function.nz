@@ -1,0 +1,12 @@
+// A function that takes a value can't get a borrow, also if a call makes it.
+let is (key: String) = move fun (name, _) -> name == key
+
+let above (least: u32) = move fun x -> x > least
+
+let is_borrowed (key: String) : &(String, usize) -> bool = move fun (name, _) -> *name == key
+
+let main () =
+  let entries: Vector<(String, usize)> = [("a", 1), ("b", 2)]
+  print "#{entries.position (is "b"):?}"
+  print "#{entries.position (is_borrowed "b"):?}"
+  print "#{[1u32, 2, 3].position (above 1):?}"

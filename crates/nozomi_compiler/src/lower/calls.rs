@@ -109,6 +109,17 @@ impl<'a> Lowerer<'a> {
 
         match want {
             Some(w @ Ty::Fn(ps, ret)) if matches!(x.ty, Ty::Stored(_)) => self.made_fn(x, w, ps, ret),
+            Some(w) => self.fitted(x, w),
+            _ => x,
+        }
+    }
+
+    /// The function that a call gives can take something else than `want`: a value and not a
+    /// borrow of it.
+    fn fitted(&mut self, x: Expr, want: &Ty) -> Expr {
+        match (&x.ty, want) {
+            (Ty::Stored(of), Ty::Fn(ps, ret)) if **of != *want => self.made_fn(x, want, ps, ret),
+            (Ty::Fn(..), Ty::Fn(ps, ret)) if x.ty != *want && !is_place(&x) => self.made_fn(x, want, ps, ret),
             _ => x,
         }
     }
@@ -872,7 +883,9 @@ impl<'a> Lowerer<'a> {
                 Some(a) => match &t {
                     Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => self.callback(a, of, p.ty.as_ref(), span),
                     Ty::Ref(inner) => {
-                        let x = self.arg_to_lend(a, Some(chosen[i].as_ref().unwrap_or(inner)));
+                        let want = chosen[i].as_ref().unwrap_or(inner);
+                        let x = self.arg_to_lend(a, Some(want));
+                        let x = self.fitted(x, want);
 
                         // The key of a `Map<&mut String, u32>` stays a `&mut`.
                         if matches!(**inner, Ty::RefMut(_)) && matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) {

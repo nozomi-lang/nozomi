@@ -1,0 +1,12 @@
+// A call can make the function that a method gets.
+let above (least: u32) = move fun x -> x > least
+
+let is_named (name: String) : &(String, u32) -> bool = move fun (n, _) -> *n == name
+
+let main () =
+  let sizes = [3u32, 9, 27]
+  print "#{sizes.position (above 5):?} #{sizes.any (above 30)}"
+  print "#{sizes.filter (above 5) |> .collect:?}"
+
+  let ages = [("ann", 40u32), ("bo", 7)]
+  print "#{ages.position (is_named "bo"):?}"
