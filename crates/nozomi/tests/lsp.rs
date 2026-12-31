@@ -1277,6 +1277,16 @@ let main () =
     let expected = source.replace("Order", "Sale");
     assert_eq!(one(&marked, "Sale").unwrap(), expected);
 
+    // A variable that changes: from where it starts, and from a use.
+    let expected = source
+        .replace("let mut total", "let mut sum_of")
+        .replace("    total += o", "    sum_of += o")
+        .replace("\n  total\n", "\n  sum_of\n");
+
+    for (from, to) in [("let mut total", "let mut to‸tal"), ("    total += o", "    tot‸al += o")] {
+        assert_eq!(one(&source.replace(from, to), "sum_of").unwrap(), expected);
+    }
+
     // It would mean something else then.
     let marked = source.replace("#{t} ", "#{‸t} ");
     let e = one(&marked, "name").unwrap_err();

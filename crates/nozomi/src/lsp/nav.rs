@@ -1665,7 +1665,7 @@ fn as_borrow(written: Option<Cow<'_, Type>>) -> Option<Cow<'static, Type>> {
     Some(Cow::Owned(ty))
 }
 
-/// The variable of `[first, ..rest]` or `… as name`.
+/// The variable of `mut name`, `[first, ..rest]` or `… as name`.
 fn last_word(sources: &Sources, span: &Span, name: &str) -> Span {
     let text = sources.text(span);
     let is_it = |t: &&nozomi_syntax::lexer::Token| t.kind == TokenKind::Ident && &text[t.range.clone()] == name;
@@ -1688,7 +1688,7 @@ fn bind_pat<'a>(
             scope.push(LocalEntry {
                 name: name.as_str(),
                 mutable: *mutable,
-                span: p.span.clone(),
+                span: last_word(sources, &p.span, name),
                 ty,
                 written_ty: written,
                 fn_def: None,
@@ -1792,7 +1792,7 @@ fn resolve_pat_at<'a>(
         PatKind::Bind { name, mutable } => Some(Resolved::Local {
             name: name.clone(),
             mutable: *mutable,
-            def_span: p.span.clone(),
+            def_span: last_word(&analysis.sources, &p.span, name),
             ty,
             borrow: written,
             at_span: p.span.clone(),
