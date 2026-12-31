@@ -178,6 +178,19 @@ fn its_cargo_uses_its_rustc() {
     assert!(place.find(Needs::Rustc, None).0.unwrap().own.is_none());
 }
 
+/// Each question takes as long as the start of a program.
+#[test]
+#[cfg(unix)]
+fn a_rust_is_asked_once_for_its_system() {
+    let place = Place::new("asked");
+    let count = place.root.join("count");
+    let about = "echo 'rustc 1.100.1 (a)'; echo 'host: x86_64-unknown-linux-gnu'; echo 'LLVM version: 23.1.5'";
+    place.program("rustc", &format!("echo \"$*\" >> '{}'\n{about}", count.display()));
+    let rust = place.find(Needs::Rustc, None).0.unwrap();
+    assert_eq!((&*rust.version, &*rust.host().unwrap()), ("rustc 1.100.1 (a)", "x86_64-unknown-linux-gnu"));
+    assert_eq!(fs::read_to_string(count).unwrap(), "-vV\n");
+}
+
 #[test]
 #[cfg(unix)]
 fn an_old_rust_gets_the_same_offer() {

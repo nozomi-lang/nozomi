@@ -261,8 +261,8 @@ fn run_keeps_what_it_built() {
     use std::os::unix::fs::PermissionsExt;
     let folder = for_test("kept");
     // A `rustc` that knows its version and can't compile.
-    let version = Command::new("rustc").arg("-V").output().unwrap().stdout;
-    let script = format!("#!/bin/sh\n[ \"$1\" = -V ] && echo '{}'\n", String::from_utf8_lossy(&version).trim());
+    let version = Command::new("rustc").arg("-vV").output().unwrap().stdout;
+    let script = format!("#!/bin/sh\n[ \"$1\" = -vV ] && echo '{}'\n", String::from_utf8_lossy(&version).trim());
     std::fs::write(folder.join("rustc"), script + "exit 0\n").unwrap();
     std::fs::set_permissions(folder.join("rustc"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let program = folder.join("loud.nz");

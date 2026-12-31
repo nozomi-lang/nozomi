@@ -11,7 +11,7 @@ use install::{Release, VERSION};
 use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
@@ -45,6 +45,8 @@ impl Needs {
 pub struct Rust {
     /// What `rustc -V` says.
     pub version: String,
+    /// All that `rustc -vV` says: that, its system and its LLVM.
+    about: String,
     /// Its folder, if it is Nozomi's own.
     own: Option<PathBuf>,
     /// The folder that `rustc` says, once somebody asked for it.
@@ -52,6 +54,14 @@ pub struct Rust {
 }
 
 impl Rust {
+    /// `asked` is its `rustc -vV`, which takes as long as `-V` and answers more.
+    fn new(asked: std::io::Result<Output>, own: Option<PathBuf>) -> Option<Rust> {
+        let out = asked.ok().filter(|out| out.status.success())?;
+        let about = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let version = about.lines().next().unwrap_or_default().to_string();
+        Some(Rust { version, about, own, sysroot: Arc::default() })
+    }
+
     pub fn rustc(&self) -> Command {
         self.command("rustc")
     }
@@ -107,7 +117,10 @@ impl Rust {
 
     /// The system that it makes programs for: `x86_64-unknown-linux-gnu`.
     pub fn host(&self) -> Result<String, String> {
-        self.says(&["--print", "host-tuple"])
+        match self.about.lines().find_map(|line| line.strip_prefix("host: ")) {
+            Some(host) => Ok(host.to_string()),
+            None => self.says(&["--print", "host-tuple"]),
+        }
     }
 
     /// `rustc` itself takes a wrong name, and then makes a slow program.
@@ -132,7 +145,7 @@ impl Rust {
             return Ok(own);
         }
 
-        let wanted = llvm_number(&self.says(&["-vV"])?);
+        let wanted = llvm_number(&self.about);
         let fits = |path: &PathBuf| {
             let out = Command::new(path).arg("--version").output();
             wanted.is_some() && out.is_ok_and(|o| llvm_number(&String::from_utf8_lossy(&o.stdout)) == wanted)
@@ -267,14 +280,8 @@ impl System {
             return OnPath::Missing;
         }
 
-        match self.command("rustc").arg("-V").output() {
-            // The one of `rustup` is there without a Rust too.
-            Ok(out) if out.status.success() => {
-                let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
-                OnPath::Works(Rust { version, own: None, sysroot: Arc::default() })
-            }
-            _ => OnPath::Broken,
-        }
+        // The one of `rustup` is there without a Rust too.
+        Rust::new(self.command("rustc").arg("-vV").output(), None).map_or(OnPath::Broken, OnPath::Works)
     }
 
     fn own_folder(&self) -> Option<PathBuf> {
@@ -285,9 +292,7 @@ impl System {
     /// Nozomi's own is new enough for everything.
     fn own(&self) -> Option<Rust> {
         let folder = self.own_folder()?;
-        let out = Command::new(folder.join("bin/rustc")).arg("-V").output().ok()?;
-        let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        Some(Rust { version, own: Some(folder), sysroot: Arc::default() })
+        Rust::new(Command::new(folder.join("bin/rustc")).arg("-vV").output(), Some(folder))
     }
 
     /// Why the Rust on `PATH` can't be used for this.
