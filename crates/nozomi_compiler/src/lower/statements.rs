@@ -396,8 +396,15 @@ impl<'a> Lowerer<'a> {
         }
 
         self.assigned = if let Kind::Local(name) = &place.kind { Some(name.clone()) } else { None };
+        let errors = self.errors.len();
         let mut x = self.tail(value, &by);
         self.assigned = None;
+
+        // `p = &other` may mean the name, and not the value that it has a `&mut` of.
+        if is_borrow && matches!(place.kind, Kind::Local(_)) {
+            let fixes = self.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut());
+            fixes.for_each(|fix| fix.applies = Applies::Maybe);
+        }
 
         if is_refused && op.is_none() && matches!(place.kind, Kind::Local(_)) {
             let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of));

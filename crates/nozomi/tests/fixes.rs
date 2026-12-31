@@ -3862,3 +3862,49 @@ fn a_module_in_braces_is_a_file_of_its_own() {
     assert!(!is_good && err.contains("a module is a file of its own"), "{err}");
     assert!(err.contains("into the file `shapes.nz`") && err.contains("1 error"), "{err}");
 }
+
+/// These would be accepted then, and do something else.
+#[test]
+fn what_may_be_another_mistake_has_no_edit() {
+    let swapped = "\
+let add (all: &mut Vector<i64>) (more: &Vector<i64>) = all.extend more.iter
+
+let main () =
+  let numbers = [1i64]
+  let mut all = [2i64]
+  add numbers &mut all
+  print all.len
+";
+    let other_name = "\
+struct Person
+  name: String
+
+let main () =
+  let zed = Person { name: \"Zed\" }
+  let mut all = [Person { name: \"Ada\" }]
+  for mut p in all
+    p = &zed
+    print p.name
+";
+
+    // A copy would get the item, and nobody has that.
+    let kept_in_a_copy = "\
+let keep<T> (x: T) (all: &mut Vector<T>) = all.push x
+
+let main () =
+  let word = \"abc\"
+  let all: Vector<&String> = []
+  keep &word &mut all
+  print \"#{all:?}\"
+";
+    let path = file("kept-in-a-copy", kept_in_a_copy);
+    nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains(".map .clone"));
+
+    for text in [swapped, other_name] {
+        let path = file("another-mistake", text);
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("missing-mut-borrow"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}

@@ -884,6 +884,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let (name, params, ret) = self.instance(def, of, local, actual, hint.as_ref());
+        let are_lent: Vec<bool> = params.iter().map(|t| matches!(t, Ty::Ref(_))).collect();
         let mut tys = params.into_iter();
         let mut out = Vec::new();
 
@@ -943,8 +944,20 @@ impl<'a> Lowerer<'a> {
                     };
                     let is_beside = can_hold(i) || p.ty.is_none() && given.iter().enumerate().any(has_same);
 
-                    if let (Some(e), true, None) = (missing, is_beside, def.receiver) {
-                        e.message = format!("another argument of `{}` is a `&mut`, and this one isn't", def.name);
+                    // `add numbers &mut all` for `add &mut all numbers`
+                    let is_only_read =
+                        |(j, a): (usize, &Option<Arg>)| are_lent[first + j] && a.as_ref().is_some_and(writes_mut);
+                    let is_swapped = def.receiver.is_none() && given.iter().enumerate().any(is_only_read);
+
+                    match missing {
+                        Some(e) if is_swapped => {
+                            e.help = Some("the `&mut` of this call is before an argument that is only read".into());
+                            e.fix = None;
+                        }
+                        Some(e) if is_beside && def.receiver.is_none() => {
+                            e.message = format!("another argument of `{}` is a `&mut`, and this one isn't", def.name);
+                        }
+                        _ => {}
                     }
 
                     self.same_borrows(x, &t)

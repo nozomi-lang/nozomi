@@ -977,9 +977,15 @@ impl<'a> Lowerer<'a> {
             let (copy, fix) = self.copy_borrowed(&e);
             // Copies don't help where borrows are needed.
             let is_plain = without_borrows(needed) == *needed;
-            let fix = fix.filter(|_| is_plain);
-            let copy = if is_plain { &copy } else { "take the borrows of all items, as in `.map (fun x -> x)`" };
-            let help = format!("a `&` inside a type counts too: {copy}, or write the same type in both places");
+            // A change of the copy would be lost.
+            let is_changed = matches!(want, Ty::RefMut(_));
+            let fix = fix.filter(|_| is_plain && !is_changed);
+            let way = match (is_changed, is_plain) {
+                (true, _) => String::new(),
+                (_, true) => format!("{copy}, or "),
+                (_, false) => "take the borrows of all items, as in `.map (fun x -> x)`, or ".into(),
+            };
+            let help = format!("a `&` inside a type counts too: {way}write the same type in both places");
             let err = self.error("type-mismatch", &e.span, message);
             (err.help, err.fix) = (Some(help), fix);
         }
