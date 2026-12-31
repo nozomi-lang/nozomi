@@ -254,7 +254,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     w.out.push('\n');
-    w.has_parts = has_parts(p.fns.len());
+    w.has_parts = has_parts(p);
     // Code of a crate can print and copy what it gets.
     w.asked = Some(asked::Asked::new(p, p.crates.is_used()));
     let has_lanes = w.code();

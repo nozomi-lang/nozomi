@@ -9,12 +9,17 @@
 use super::apart::named;
 use super::{crash, Output, Printer, CRASH_CRATE};
 use crate::ast::Span;
+use crate::core::Program;
 use nozomi_syntax::table::{HashSet, New};
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A program with so many functions is one module, because that builds fast enough.
 const FEW_FUNCTIONS: usize = 250;
+/// But not if it has more than this without those of the library. `rustc` would wait for that one
+/// module at the end, and a release build would take a sixth to two fifths longer. A program with
+/// fewer spends its time in the library, and some are 10% slower in modules.
+const FEW_OWN_FUNCTIONS: usize = 45;
 /// `rustc` makes 16 units of the modules. With more modules than that, the units take
 /// about as long as each other.
 const MOST_PARTS: usize = 64;
@@ -24,10 +29,11 @@ pub(super) const LEAST_PART: usize = 32_000;
 const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
 /// It then optimizes the function again in each of them.
-const SMALL: usize = 250;
-/// The same for a function of the library. Without the ones of a Map, a loop that counts words is
-/// 10% slower, and one that counts numbers 30%.
-const SMALL_IN_LIBRARY: usize = 1_500;
+const SMALL: usize = 1_500;
+/// The same for a function of a big program itself, which has too many of them. In a smaller one
+/// this limit would make a parser of Markdown 5% slower. For the library it always would: without
+/// the functions of a Map, a loop that counts words is 10% slower, and one that counts numbers 30%.
+const SMALL_IN_BIG: usize = 250;
 
 /// Line 5 of the first part is this and 5 in the table of calls. See `runtime/crash.rs`.
 const LINES_OF_FILE: usize = 1 << 22;
@@ -42,9 +48,13 @@ pub(super) fn number_of(name: &str) -> u64 {
     hasher.finish()
 }
 
-/// Are the functions of a program in modules, if there are so many?
-pub fn has_parts(functions: usize) -> bool {
-    functions > FEW_FUNCTIONS
+/// Are the functions of this program in modules?
+pub fn has_parts(p: &Program) -> bool {
+    is_big(p) || p.fns.iter().filter(|f| f.written.is_some()).count() > FEW_OWN_FUNCTIONS
+}
+
+fn is_big(p: &Program) -> bool {
+    p.fns.len() > FEW_FUNCTIONS
 }
 
 impl Printer<'_> {
@@ -58,6 +68,7 @@ impl Printer<'_> {
         let text = self.out.split_off(first.start);
         let mut now_at = vec![0; functions.len()];
 
+        let is_big = is_big(self.program);
         let numbers = self.numbers_of_functions();
         let texts = functions.iter().map(|f| &text[f.start - first.start..f.end - first.start]);
         let calls: Vec<Vec<usize>> = texts.map(|text| named(&numbers, text).collect()).collect();
@@ -82,7 +93,7 @@ impl Printer<'_> {
                 let function = &text[functions[i].start - first.start..functions[i].end - first.start];
 
                 let is_own = self.program.fns[i].written.is_some();
-                let small = if is_own { SMALL } else { SMALL_IN_LIBRARY };
+                let small = if is_own && is_big { SMALL_IN_BIG } else { SMALL };
 
                 if function.len() < small && !function.starts_with("#[inline") {
                     self.out.push_str("#[inline]\n");

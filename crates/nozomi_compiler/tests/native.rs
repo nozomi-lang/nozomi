@@ -711,31 +711,35 @@ fn only_a_big_program_is_divided_into_modules() {
         let rust = nozomi_compiler::build::to_rust("big.nz", &source).map_err(show).unwrap().source;
         rust.matches("\nmod part_").count()
     };
-    assert_eq!(modules(100), 0);
+    assert_eq!(modules(40), 0);
+    assert!((1..5).contains(&modules(60)), "{}", modules(60));
     assert!((1..10).contains(&modules(300)), "{}", modules(300));
     assert!((16..=100).contains(&modules(5000)), "{}", modules(5000));
 }
 
 /// Each module gets a copy of a function that `rustc` can put into its callers, and optimizes it
-/// again. A loop is fast through that if it uses the library, so more of its functions can.
+/// again. A loop is fast through that if it uses the library, so more of its functions can, and
+/// more of all if the program isn't so big.
 #[test]
-fn a_long_function_of_the_program_is_only_in_one_module() {
-    let small: String = (0..300).map(|n| format!("let f{n} (x: u32) : u32 = x + {n}\n\n")).collect();
-    let all: String = (0..300).map(|n| format!("  total += f{n} x\n")).collect();
-    let long = "  total = total * 3 + x\n".repeat(8);
-    let source = format!(
-        "{small}let long (x: u32) : u32 =\n  let mut total = 0\n{long}  total\n\n\
-         let main () =\n  let x = 1\n  let mut total = long x\n{all}  let mut counts: Map<String, u32> = Map.new\n  \
-         for word in \"a b a\".words\n    counts[word] += total\n  print \"#{{counts:?}}\"\n"
-    );
-    let rust = nozomi_compiler::build::to_rust("big.nz", &source).map_err(show).unwrap().source;
-    let is_inline = |name: &str| {
-        let at = rust.find(&format!("fn {name}")).unwrap_or_else(|| panic!("there is no {name}"));
-        rust[..at].ends_with("#[inline]\npub(crate) ")
-    };
-    assert!(is_inline("f7_"));
-    assert!(!is_inline("long_"));
-    assert!(is_inline("entry_0"));
+fn a_long_function_of_a_big_program_is_only_in_one_module() {
+    for (functions, is_big) in [(60, false), (300, true)] {
+        let small: String = (0..functions).map(|n| format!("let f{n} (x: u32) : u32 = x + {n}\n\n")).collect();
+        let all: String = (0..functions).map(|n| format!("  total += f{n} x\n")).collect();
+        let long = "  total = total * 3 + x\n".repeat(8);
+        let source = format!(
+            "{small}let long (x: u32) : u32 =\n  let mut total = 0\n{long}  total\n\n\
+             let main () =\n  let x = 1\n  let mut total = long x\n{all}  let mut counts: Map<String, u32> = Map.new\n  \
+             for word in \"a b a\".words\n    counts[word] += total\n  print \"#{{counts:?}}\"\n"
+        );
+        let rust = nozomi_compiler::build::to_rust("big.nz", &source).map_err(show).unwrap().source;
+        let is_inline = |name: &str| {
+            let at = rust.find(&format!("fn {name}")).unwrap_or_else(|| panic!("there is no {name}"));
+            rust[..at].ends_with("#[inline]\npub(crate) ")
+        };
+        assert!(is_inline("f7_"));
+        assert_eq!(is_inline("long_"), !is_big, "{functions}");
+        assert!(is_inline("entry_0"));
+    }
 }
 
 #[test]
