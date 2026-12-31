@@ -21,7 +21,7 @@ let async take (jobs: &Channel<u32>) : String = match await jobs.recv with
   | Err _ -> "closed"
 
 let async main () =
-  print "#{await (join_all [work 300, work 1]):?}"
+  print "#{await (join_all [work 1500, work 1]):?}"
 
   let (first, place, rest) = await (select_all [work 5000, work 1, work 6000])
   print "#{first}, #{place}, #{rest.len} left"
@@ -48,7 +48,7 @@ let async main () =
   print (await take jobs)
 
   let mut all = FuturesOrdered.new
-  all.push_back (work 300)
+  all.push_back (work 1500)
   all.push_back (work 1)
   print "#{await all.next:?} #{await all.next:?} #{await all.next:?}"
 

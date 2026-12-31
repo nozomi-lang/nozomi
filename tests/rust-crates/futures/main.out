@@ -1,6 +1,6 @@
   work of 1 is gone
-  work of 300 is gone
-["work of 300 is done", "work of 1 is done"]
+  work of 1500 is gone
+["work of 1500 is done", "work of 1 is done"]
   work of 1 is gone
 work of 1 is done, 1, 2 left
   work of 5000 is gone
@@ -15,8 +15,8 @@ true
 Some "job 1"
 job 2
   work of 1 is gone
-  work of 300 is gone
-Some "work of 300 is done" Some "work of 1 is done" None
+  work of 1500 is gone
+Some "work of 1500 is done" Some "work of 1 is done" None
   work of 1 is gone
 Some "work of 1 is done"
   work of 5000 is gone
