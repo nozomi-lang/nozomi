@@ -1396,7 +1396,7 @@ impl<'a> Checker<'a> {
         if let Some(t) = ty {
             let at = self.conv_type(t, &HashMap::new(), span);
             let errors = self.errors.len();
-            self.expect(&at, &vt, &value.span);
+            self.give(&at, &vt, &value.span);
 
             if self.errors.len() > errors {
                 vt = at;
@@ -1438,7 +1438,7 @@ impl<'a> Checker<'a> {
         for (n, (p, fp)) in def.params.iter().zip(params[i..].iter()).enumerate() {
             if let Some(d) = &p.default {
                 let dt = self.infer(d);
-                self.expect(&fp.ty, &dt, &d.span);
+                self.give(&fp.ty, &dt, &d.span);
             }
 
             let place = if p.label.is_some() { Place::Label } else { Place::Parameter };
@@ -1511,7 +1511,7 @@ impl<'a> Checker<'a> {
             let span = last_expr_span(&def.body);
             let lacks_ok = self.wrapper(ret, &body) == Some("Ok");
             let known = self.errors.len();
-            self.expect(ret, &body, &span);
+            self.give(ret, &body, &span);
 
             if let Some(e) = self.errors.get_mut(known) {
                 if lacks_ok {

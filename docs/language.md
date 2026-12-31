@@ -1636,6 +1636,7 @@ value is marked with `!`, which isn't part of its name.
 | `null`, `x is None`, `x === undefined` | `None`, `x.is_none` |
 | `String \| null`, `name?: string` | `String?`, `name: String?` |
 | `if (x !== null) { … }` | `if let Some x = x then`, and in the block `x` is what is in it |
+| `low === null \|\| x < low` | `low.is_none \|\| x < low.unwrap`: a question doesn't change what `low` is |
 | `print("a", b)`, `print x + 1` | `print "a #{b}"`, `print (x + 1)` |
 | `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |

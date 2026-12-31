@@ -2746,6 +2746,116 @@ let main () =
     assert_eq!(printed_after_fix("side-of-none", program), "true\n");
 }
 
+/// `low === null || item < low`: only the value that `low` gets needs a `Some`, and never what the
+/// loop goes over.
+#[test]
+fn the_smallest_one_of_javascript_starts_as_none() {
+    let program = "\
+function cheapest(items) {
+  let low = null;
+  for (const item of items) {
+    if (low === null || item < low) low = item;
+  }
+  return low;
+}
+
+function latest(items) {
+  let last = null;
+  let count = 0i64;
+  for (const item of items) {
+    if (last !== null && last > item) count += 1;
+    last = item;
+  }
+  console.log(count);
+  return last;
+}
+
+function last_place(items, wanted) {
+  let found = null;
+  for (let i = 0; i < 3; i++) {
+    if (items[i] === wanted) found = i;
+  }
+  return found;
+}
+
+const items = [4i64, 2, 8];
+const c = cheapest(items);
+console.log(c.unwrap);
+console.log(latest(items).unwrap);
+console.log(last_place(items, 2).unwrap);
+";
+    assert_eq!(printed_after_fix("smallest", program), "2\n1\n8\n1\n");
+
+    // An Option has no text of its own, so what to print stays a question.
+    let path = file("smallest-shown", &program.replace("c.unwrap", "c"));
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("`i64?` has no `Display`"), "{err}");
+    assert!(err.contains("1 error\n"), "{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    let expected = "\
+let cheapest items =
+  let mut low = None
+  for item in items
+    if (low.is_none || item < low.unwrap) then low = Some item
+  low
+";
+    assert!(fixed.starts_with(expected), "{fixed}");
+}
+
+/// The value may be a struct, which a comparison must not take out.
+#[test]
+fn a_struct_that_was_asked_for_stays_a_question() {
+    let program = "\
+struct Item
+  name: String
+  price: i64
+
+let cheapest (items: Vector<Item>) : Item? =
+  let mut best : Item? = None
+  for item in items
+    if best === null || item.price < best.price then best = Some item.clone
+  best
+
+let main () = print (cheapest []).is_none
+";
+    let path = file("best-struct", program);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("a `Item?` has no field or method `price`"), "{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("    if best.is_none || item.price < best.price then best = Some item.clone\n"), "{fixed}");
+}
+
+/// Written here, with an Option that is compared or assigned.
+#[test]
+fn an_item_that_becomes_an_option_gets_its_some_there() {
+    let program = "\
+let last_of items =
+  let mut last = None
+  for item in items
+    last = item
+  last
+
+let main () = print (last_of [3i64, 4]).unwrap
+";
+    assert_eq!(printed_after_fix("item-becomes", program), "4\n");
+
+    let program = "\
+let count items =
+  let mut n = 0i64
+  for item in items
+    match item with
+      | Some _ -> n += 1
+      | None -> ()
+  n
+
+let main () = print (count [3i64, 4])
+";
+    let path = file("item-matched", program);
+    let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(err.contains("each item of this is a `i64`"), "{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
+}
+
 /// In a function of JavaScript a `const` holds any value.
 #[test]
 fn a_const_of_javascript_becomes_a_let() {

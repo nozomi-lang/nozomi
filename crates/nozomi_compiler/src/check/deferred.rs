@@ -846,7 +846,7 @@ impl<'a> Checker<'a> {
                 Ty::Var(_) => Some(Deferred::Iter { coll, elem, span }),
                 c => {
                     let t = self.elem_type(&c, &span);
-                    self.expect(&elem, &t, &span);
+                    self.item_is(&elem, &t, &span);
                     None
                 }
             },

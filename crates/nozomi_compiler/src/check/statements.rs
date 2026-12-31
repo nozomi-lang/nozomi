@@ -31,7 +31,7 @@ impl<'a> Checker<'a> {
                 if let Some(t) = ty {
                     let at = self.whole_type(t, &HashMap::new(), &pat.span);
                     let errors = self.errors.len();
-                    self.expect(&at, &vt, &value.span);
+                    self.give(&at, &vt, &value.span);
 
                     // What comes after it was written for the type that it says.
                     if self.errors.len() > errors {
@@ -191,7 +191,7 @@ impl<'a> Checker<'a> {
 
                 let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
                 let at = value.as_ref().map(|v| v.span.clone()).unwrap_or(span.clone());
-                self.expect(&r, &vt, &at);
+                self.give(&r, &vt, &at);
             }
             Stmt::Continue { guard, span, is_old } => {
                 if *is_old {
@@ -370,7 +370,7 @@ impl<'a> Checker<'a> {
             self.int_ops.push((span.clone(), tt.clone()));
         }
 
-        self.expect(&tt, &vt, &value.span);
+        self.give(&tt, &vt, &value.span);
     }
 
     fn is_place(mut e: &Expr) -> bool {

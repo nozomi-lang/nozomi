@@ -379,7 +379,7 @@ impl<'a> Checker<'a> {
                     }
 
                     let ft = self.field_type(&bt, f, &fe.span);
-                    self.expect(&ft, &vt, &fe.span);
+                    self.give(&ft, &vt, &fe.span);
                     self.misspelt_both(f, fe);
                 }
 
@@ -1316,7 +1316,7 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let rt = self.infer(b);
+        let rt = if matches!(op, And | Or) { self.after_question(op, a, b) } else { self.infer(b) };
 
         if matches!(self.resolve(&lt), Ty::Var(..)) {
             self.solve(false);
@@ -2250,7 +2250,7 @@ impl<'a> Checker<'a> {
                     let kind = if let Ty::Var(v) = &was { Some(self.vars[*v as usize].kind) } else { None };
                     let before = self.errors.len();
                     let at = self.led_to(&pt, at, aspan);
-                    self.expect(&pt, &at, aspan);
+                    self.give(&pt, &at, aspan);
 
                     if self.errors.len() > before && swapped.is_none() {
                         // The number itself is unknown once it was refused.
@@ -2273,7 +2273,7 @@ impl<'a> Checker<'a> {
                         Some(p) => {
                             let pt = p.ty.clone();
                             let at = self.led_to(&pt, at, aspan);
-                            self.expect(&pt, &at, aspan);
+                            self.give(&pt, &at, aspan);
                         }
                         None => {
                             self.error("type-mismatch", aspan, format!("there is no parameter `~{l}`"));
@@ -2424,7 +2424,7 @@ impl<'a> Checker<'a> {
         for (f, fe) in fields {
             let ft = self.field_type(&st, f, &fe.span);
             let vt = self.field_value(f, fe);
-            self.expect(&ft, &vt, &fe.span);
+            self.give(&ft, &vt, &fe.span);
             self.misspelt_both(f, fe);
         }
 
@@ -2449,7 +2449,7 @@ impl<'a> Checker<'a> {
 
         for (field, ty, place) in given {
             match names.iter().position(|n| n == field) {
-                Some(i) => self.expect(&payload[i], ty, place),
+                Some(i) => self.give(&payload[i], ty, place),
                 None => self.no_field(&format!(".{variant}"), field, &names, place),
             }
         }

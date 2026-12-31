@@ -231,7 +231,9 @@ impl Parser<'_> {
             self.no_exit_code();
         }
 
-        self.let_for_const(start, consts.unwrap_or_default());
+        if let Some(consts) = consts {
+            self.lets_of_javascript(start, consts, head_end);
+        }
 
         let mut def = self.empty_function(self.src[name.span].to_string(), bounds, body);
         def.is_async = is_async;
@@ -243,12 +245,31 @@ impl Parser<'_> {
 
     /// JavaScript has a `const` for each name that gets no other value. Here only what is known
     /// before the program runs is one, so those of the function that starts at `start` become a
-    /// `let` together with it.
-    fn let_for_const(&mut self, start: usize, consts: Vec<Span>) {
+    /// `let` together with it. A `let` whose name gets another value becomes a `let mut`.
+    fn lets_of_javascript(&mut self, start: usize, consts: Vec<Span>, head_end: usize) {
+        let end = self.toks[self.pos - 1].span.end;
+        let body = self.toks.iter().filter(|t| head_end <= t.span.start && t.span.end <= end);
+        let names: Vec<_> = body.filter(|t| t.kind == K::Ident).map(|t| t.span.clone()).collect();
+        let before = |at: &Span| self.src[..at.start].trim_end();
+        // The one of `for (let i = 0; …)` belongs to the loop.
+        let is_let = |at: &Span| {
+            let word = before(at).strip_suffix("let").filter(|_| before(at).len() < at.start);
+            word.is_some_and(|line| !line.trim_end().ends_with('('))
+        };
+        let is_changed = |of: &Span| {
+            names.iter().any(|at| {
+                self.src[at.clone()] == self.src[of.clone()]
+                    && !is_let(at)
+                    && !before(at).ends_with('.')
+                    && gets_value(self.src[at.end..].trim_start())
+            })
+        };
+        let mutable: Vec<_> = names.iter().filter(|at| is_let(at) && is_changed(at)).map(|at| at.start).collect();
         let is_head = |e: &&mut crate::tree::ParseError| e.edits.first().is_some_and(|(at, _)| at.start == start);
 
         if let Some(head) = self.errors.iter_mut().rev().find(is_head) {
             head.edits.extend(consts.into_iter().map(|word| (word, "let".to_string())));
+            head.edits.extend(mutable.into_iter().map(|at| (at..at, "mut ".to_string())));
             head.edits.sort_by_key(|(at, _)| at.start);
             head.edits.dedup();
         }
@@ -493,4 +514,10 @@ fn with_edits(text: &str, start: usize, edits: &[(Span, String)]) -> String {
     }
 
     out + &text[at - start..]
+}
+
+/// Does this follow a name that gets another value, as ` = 1`, ` += 1` or `++`?
+fn gets_value(rest: &str) -> bool {
+    let is_plain = rest.starts_with('=') && !rest.starts_with("==") && !rest.starts_with("=>");
+    is_plain || ["+=", "-=", "*=", "/=", "%=", "++", "--"].iter().any(|op| rest.starts_with(op))
 }

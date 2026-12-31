@@ -658,6 +658,10 @@ pub struct Checker<'a> {
     none_compared: HashMap<Span, (Span, &'static str)>,
     /// The names that came without a `let`, and where.
     first_values: HashMap<String, Span>,
+    /// Values that nothing was known of before an Option was needed there.
+    became_options: HashSet<Span>,
+    /// `low === null || item < low`: the last `low`s, and what is in it.
+    known_there: Vec<(String, Vec<Span>, Ty)>,
     /// The items of `for _ in 0..10`.
     never_seen: Vec<Ty>,
     /// What the call around the next closure passes it.
@@ -1098,6 +1102,8 @@ impl<'a> Checker<'a> {
             dropped_closures: HashSet::new(),
             none_compared: HashMap::new(),
             first_values: HashMap::new(),
+            became_options: HashSet::new(),
+            known_there: Vec::new(),
             never_seen: Vec::new(),
             closure_params: Vec::new(),
             conversions: Vec::new(),
@@ -1396,6 +1402,7 @@ impl<'a> Checker<'a> {
         }
 
         self.check_chains();
+        self.take_known_out();
 
         // Literals that don't fit their type.
         for (span, t, calls) in std::mem::take(&mut self.ignored) {

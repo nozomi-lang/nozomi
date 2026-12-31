@@ -200,13 +200,54 @@ impl<'a> Checker<'a> {
     pub(super) fn expect_beside(&mut self, one: &Ty, other: &Ty, span: &Span) {
         let is_open = |t: &Ty| matches!(self.resolve(t), Ty::Var(v) if self.vars[v as usize].kind == Kind::Any);
         let is_none = matches!(self.resolve(one), Ty::Con(name, args) if name == "Option" && is_open(&args[0]));
+
+        if is_none {
+            self.give(one, other, span);
+        } else {
+            self.expect(one, other, span);
+        }
+    }
+
+    /// The same as `expect` for a value that is assigned, returned or given to something that is
+    /// known already. Only there nothing else than a `Some` makes an Option of it.
+    pub(super) fn give(&mut self, wanted: &Ty, given: &Ty, span: &Span) {
+        let is_open = matches!(self.resolve(given), Ty::Var(v) if self.vars[v as usize].kind == Kind::Any);
+
+        if is_open && matches!(self.resolve(wanted), Ty::Con(name, _) if name == "Option") {
+            self.became_options.insert(span.clone());
+        }
+
         let errors = self.errors.len();
-        self.expect(one, other, span);
+        self.expect(wanted, given, span);
 
-        let fixes = self.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut());
+        for fix in self.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut()) {
+            if fix.edits.iter().any(|e| e.new.ends_with("Some")) {
+                fix.applies = Applies::Machine;
+            }
+        }
+    }
 
-        for fix in fixes.filter(|fix| !is_none && fix.edits.iter().any(|e| e.new.ends_with("Some"))) {
-            fix.applies = Applies::Maybe;
+    /// Each item of what a loop goes over is a `found`. Where the loop gives one to an Option, that
+    /// place needs the `Some`, and not what the loop goes over.
+    pub(super) fn item_is(&mut self, item: &Ty, found: &Ty, span: &Span) {
+        let origin = if let Ty::Var(v) = item { self.var_origin(*v) } else { None };
+
+        if let (Some(at), Some("Some")) = (&origin, self.wrapper(item, found)) {
+            if self.became_options.contains(at) {
+                return self.give(item, found, at);
+            }
+        }
+
+        let errors = self.errors.len();
+        self.expect(item, found, span);
+        let shown = self.show(found);
+
+        for e in &mut self.errors[errors..] {
+            if e.fix.as_ref().is_some_and(|fix| fix.edits.iter().any(|e| e.new.ends_with("Some"))) {
+                e.label = Some(format!("each item of this is a `{shown}`"));
+                e.help = Some("the loop uses the item as an Option: `Some item` makes one of it there".into());
+                e.fix = None;
+            }
         }
     }
 
@@ -329,11 +370,6 @@ impl<'a> Checker<'a> {
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
                 err.fix = Fix::inside(span, wrapper);
-
-                // Nothing else makes an Option of it.
-                if let Some(fix) = err.fix.as_mut().filter(|_| wrapper == "Some") {
-                    fix.applies = Applies::Machine;
-                }
             } else if as_error.is_some() {
                 err.help = as_error;
             } else if es == fs {
