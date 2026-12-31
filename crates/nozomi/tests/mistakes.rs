@@ -495,3 +495,49 @@ fn a_misspelt_name_is_one_error() {
     let unknown = "the type of this number isn't known";
     assert_eq!(count("print ([3, 1].lne)"), ["a `Vector<whole number>` has no field or method `lne`", unknown]);
 }
+
+#[test]
+fn a_missing_argument_is_named() {
+    let known = "\
+let price (name: String) (count: u32) (each: f64) = \"#{name} #{count} #{each}\"
+
+let area (w: f64) (h: f64) = w * h
+";
+    let help = |line: &str| first_help(known, line).0.unwrap();
+    assert_eq!(help("print (price \"a\" 2.0)"), "the second argument is missing, a `u32`");
+    assert_eq!(help("print (price 3 2.0)"), "the first argument is missing, a `String`");
+    assert_eq!(help("print (\"a\" |> price 2.0)"), "the second argument is missing, a `u32`");
+    assert_eq!(help("print ([1u8].fold (fun a b -> a + b))"), "the first argument is missing");
+    // It looks like a function that waits for the rest.
+    let rest = "a `u32` and a `f64` are missing, and there is no currying";
+    assert_eq!(help("print (price \"a\")"), rest);
+    // Either of them can be the one.
+    assert_eq!(help("print (area 2.0)"), "a `f64` is missing, and there is no currying");
+    assert_eq!(help("print (price true 2.0)"), "it takes a `String`, a `u32` and a `f64`");
+    assert_eq!(help("print (area 1.0 2.0 3.0)"), "it takes only a `f64` and a `f64`");
+}
+
+#[test]
+fn an_argument_too_many_is_taken_out() {
+    let program = "\
+let price (name: String) (count: u32) (each: f64) = \"#{name} #{count} #{each}\"
+
+let half (x: f64) = x / 2.0
+
+let main () =
+  let xs = [1u32, 2]
+  print (price \"a\" 3 (half 4.0))
+  print (price \"b\" (xs.len |> u32.truncate_from) 2.0)
+  print (xs.map (fun x -> x + 1)).len
+";
+    assert_taken_out(
+        program,
+        &[
+            ("(half 4.0)", "half 4.0"),
+            ("price \"b\"", "price true \"b\""),
+            ("price \"b\"", "price \"b\" true"),
+            ("2.0)\n  print (xs", "2.0 'c')\n  print (xs"),
+            ("x + 1)", "x + 1) 3"),
+        ],
+    );
+}

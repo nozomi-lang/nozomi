@@ -9,6 +9,7 @@
 //!
 //! Ownership isn't checked here: `rustc` does that for `nozomi build`.
 
+mod counted;
 mod declarations;
 mod deferred;
 mod destructors;

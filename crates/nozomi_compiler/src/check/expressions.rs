@@ -1946,6 +1946,9 @@ impl<'a> Checker<'a> {
                         _ => None,
                     };
                     let is_one_tuple = matches!(positional[..], [p] if matches!(self.resolve(&p.ty), Ty::Tuple(all) if all.len() == given.len()));
+                    let takes: Vec<Ty> = positional.iter().map(|p| p.ty.clone()).collect();
+                    let have: Vec<(Ty, Span)> = given.iter().map(|g| (g.1.clone(), g.2.clone())).collect();
+                    let (help, fix) = self.miscounted(&takes, &have, span);
                     let e = self.error(
                         "type-mismatch",
                         span,
@@ -1964,7 +1967,7 @@ impl<'a> Checker<'a> {
                         e.help =
                             Some("its parameter is one tuple: write `let f a b` and not `let f (a, b)` for two".into());
                     } else {
-                        e.help = Some("there is no currying: a call passes every argument that has no default".into());
+                        (e.help, e.fix) = (help, fix);
                     }
 
                     for (_, at, aspan) in &args {
