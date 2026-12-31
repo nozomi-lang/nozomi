@@ -2657,32 +2657,14 @@ fn first_of_steps(value: &Expr) -> &Expr {
 
 /// One text with these parts in it, `sep` apart, in the place of `whole`.
 pub(super) fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
-    let mut edits = Vec::new();
-    let (mut at, mut before) = (whole.start, String::from("\""));
-
-    for part in parts {
+    let parts = parts.iter().map(|part| match &part.kind {
         // `str x` is only `x` in a text.
-        let part = match &part.kind {
-            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Name(n) if n == "str") && args.len() == 1 => {
-                &args[0].value
-            }
-            _ => part,
-        };
-        let Span { start, end } = part.span;
-        let is_written = matches!(part.kind, ExprKind::Str(_));
-        // Without the quotes of a text.
-        let is_in_brackets = matches!(&part.kind, ExprKind::Name(n) if end - start == n.len() + 2);
-        let (from, to) = if is_written || is_in_brackets { (start + 1, end - 1) } else { (start, end) };
-        before.push_str(if is_written { "" } else { "#{" });
-        edits.push(Edit { span: at..from, new: before, from: None, after: None });
-        before = format!("{}{sep}", if is_written { "" } else { "}" });
-        at = to;
-    }
-
-    before.truncate(before.len() - sep.len());
-    before.push('"');
-    edits.push(Edit { span: at..whole.end, new: before, from: None, after: None });
-    Some(Fix { applies: Applies::Maybe, edits })
+        ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Name(n) if n == "str") && args.len() == 1 => {
+            args[0].value.span.clone()
+        }
+        _ => part.span.clone(),
+    });
+    Some(Fix::joined(whole, parts, sep))
 }
 
 /// `print "#{a} is #{b}"` for `printf("%s is %d\n", a, b)`, if nobody has to decide anything.

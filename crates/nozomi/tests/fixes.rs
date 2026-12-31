@@ -3687,3 +3687,27 @@ let main () =
         assert_eq!(out, expected, "{err}");
     }
 }
+
+#[test]
+fn texts_in_brackets_become_one_text() {
+    for (line, expected) in [
+        ("print ((\"a\") + \"b\")", "print \"ab\""),
+        ("print (((\"a\" + \"b\")))", "print \"ab\""),
+        ("print((\"a\" + (name)))", "print \"a#{name}\""),
+        ("print (\"a\".upper + ((name).lower))", "print \"#{\"a\".upper}#{name.lower}\""),
+        ("print (name + \"!\").len", "print \"#{name}!\".len"),
+    ] {
+        let path = file("texts-in-brackets", &format!("let main () =\n  let name = \"b\"\n  {line}\n  print name\n"));
+        nozomi(&["fix", path.to_str().unwrap()]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().nth(2).unwrap().trim(), expected);
+        let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(is_good, "{text}{err}");
+    }
+
+    // Nothing takes a comment away unasked.
+    let line = "  print (\"a\" /* why */ + \"b\")";
+    let path = file("texts-with-a-comment", &format!("let main () =\n{line}\n"));
+    nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(std::fs::read_to_string(&path).unwrap().contains(line));
+}

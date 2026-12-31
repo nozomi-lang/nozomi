@@ -15,6 +15,9 @@ const WITH_POINT: &str = "(.0)";
 /// `5` for `"5"`
 const WITHOUT_QUOTES: &str = "(1)";
 
+/// Where a text starts that holds what stands between the edits.
+const JOINED: &str = "(\"+)";
+
 /// Before the method that asks for the value at `from`.
 const ASKS: &str = "(?)";
 /// Before the name of an Option that has a value in the block at `from`.
@@ -42,6 +45,19 @@ impl Fix {
     pub fn as_text(value: &Span) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), AS_TEXT)
     }
+    /// One text with the values at `parts` in it, `sep` apart, for all of `whole`.
+    pub fn joined(whole: &Span, parts: impl Iterator<Item = Span>, sep: &str) -> Fix {
+        let edit = |span, new: &str| Edit { span, new: new.into(), from: None, after: None };
+        let (mut edits, mut at, mut before) = (Vec::new(), whole.start, JOINED);
+
+        for part in parts {
+            edits.push(edit(at..part.start, before));
+            (at, before) = (part.end, sep);
+        }
+
+        edits.push(edit(at..whole.end, ""));
+        Fix { applies: Applies::Maybe, edits }
+    }
     /// Only if it is a number as it is written.
     pub fn with_point(value: &Span) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), WITH_POINT)
@@ -57,6 +73,12 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
         if edit.new == NOT || edit.new == NOT_ALL {
             let kept = text[edit.span.clone()].trim_start_matches("not").trim();
             edit.new = if edit.new == NOT { format!("!{kept}") } else { format!("!({kept}") };
+        }
+    }
+
+    for fix in errors.iter_mut().map(|e| &mut e.fix) {
+        if fix.as_ref().is_some_and(|f| f.edits.first().is_some_and(|e| e.new.ends_with(JOINED))) {
+            *fix = fix.take().and_then(|fix| one_text(fix, text));
         }
     }
 
@@ -102,6 +124,71 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
             Some(new) => edit.new = new,
             None => error.fix = None,
         }
+    }
+}
+
+/// `"#{a} is b"` for what stands between the edits.
+fn one_text(mut fix: Fix, text: &str) -> Option<Fix> {
+    let edits = &mut fix.edits;
+    let before = edits[0].new.strip_suffix(JOINED)?.to_string();
+    // `print("a" + "b")` keeps its parentheses, so that nothing after them goes into the text.
+    let touches = before.is_empty()
+        && text[..edits[0].span.start].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | ')' | ']'));
+    let (open, close) = if touches { ("(\"", "\")") } else { ("\"", "\"") };
+    edits[0].new = before + open;
+
+    let mut written = Vec::new();
+
+    for i in 1..edits.len() {
+        let (part, is_written) = part_of_text(text, edits[i - 1].span.end..edits[i].span.start)?;
+        (edits[i - 1].span.end, edits[i].span.start) = (part.start, part.end);
+        written.push(is_written);
+    }
+
+    if edits.iter().any(|edit| lex(&text[edit.span.clone()]).trivia.iter().any(|t| t.kind.is_comment())) {
+        fix.applies = Applies::Maybe;
+    }
+
+    for (i, is_written) in written.into_iter().enumerate() {
+        if is_written {
+            // Without its quotes.
+            edits[i].span.end += 1;
+            edits[i + 1].span.start -= 1;
+        } else {
+            edits[i].new.push_str("#{");
+            edits[i + 1].new.insert(0, '}');
+        }
+    }
+
+    edits.last_mut()?.new.push_str(close);
+    Some(fix)
+}
+
+/// The value at `part` without what stands around it, and whether it is what a text holds. For
+/// `("a")` that is the `a`.
+fn part_of_text(text: &str, part: Span) -> Option<(Span, bool)> {
+    let tokens_of = |part: &Span| {
+        let lexed = lex(&text[part.clone()]);
+        let (first, last) = (lexed.tokens.first()?.range.start, lexed.tokens.last()?.range.end);
+        Some((part.start + first..part.start + last, lexed.tokens.len()))
+    };
+    let (part, _) = tokens_of(&part)?;
+    let mut inside = part.clone();
+
+    while has_parentheses(&text[inside.clone()]) {
+        let Some((next, _)) = tokens_of(&(inside.start + 1..inside.end - 1)) else { break };
+        inside = next;
+    }
+
+    if tokens_of(&inside)?.1 != 1 {
+        return Some((part, false));
+    }
+
+    let word = &text[inside.clone()];
+
+    match word.starts_with('"') {
+        true if word.starts_with("\"\"\"") => None,
+        is_written => Some((inside, is_written)),
     }
 }
 
