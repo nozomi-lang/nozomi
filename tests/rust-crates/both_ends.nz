@@ -1,0 +1,22 @@
+use Rust.shapes.both_ends.{Steps, numbers, placed}
+
+let main () =
+  let mut steps = Steps.new 0 20 3
+  print "#{steps.next:?} #{steps.next_back:?} #{steps.nth_back 1:?}"
+  let last: u32? = steps.next_back
+  print "#{last:?} #{steps.next:?} #{steps.next_back:?} #{steps.next:?}"
+
+  let mut names = placed ["ann", "bob", "cid", "dan"]
+  if let Some (i, name) = names.next then print "#{i} #{name}"
+
+  while true
+    match names.next_back with
+      | Some (i, name) -> print "#{i} #{name}"
+      | None -> break
+
+  let list = [1u32, 2, 3]
+  let mut all = numbers &list
+  if let Some n = all.next_back then print "#{n + 1}"
+
+  for n in move all
+    print "#{n}"

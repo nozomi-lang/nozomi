@@ -1416,9 +1416,10 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   between a text and a function that gives text.
 - A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`.
 - [Some things in the functions that an async crate calls](#handlers).
-- Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
-  if all that a function wants of `J` is that a `for` can go over it. A Map needs
-  `.to_vector` first.
+- Some associated types of Rust's own traits, such as the `Target` of the pointer in a
+  `SubImage` of `image`, or the `Owned` in `into_owned` of `winnow`. `J::Item` and
+  `J::IntoIter` work if all that a function wants of `J` is that a `for` can go over it.
+  A Map needs `.to_vector` first.
 - A type with another default than the usual one that isn't a type of a crate, a number or a text,
   as in `Table<K, V, Box<Quick>>`.
 - Functions that may take a task to another thread, as `spawn` of `tokio` does. For your own

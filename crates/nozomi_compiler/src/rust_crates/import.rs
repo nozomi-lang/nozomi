@@ -5053,10 +5053,13 @@ impl Importer {
                 }
             }
 
-            if short == "DerefMut" {
-                let target = self.deref_target(p, &of, &scope);
-                scope.associated.extend(target.map(|t| ("Target".to_string(), t)));
-            }
+            // What the type says itself is in the impl of the trait before this one.
+            let before = match short {
+                "DerefMut" => self.deref_target(p, &of, &scope).map(|t| ("Target", t)),
+                "DoubleEndedIterator" => self.items_of(&of).map(|t| ("Item", t)),
+                _ => None,
+            };
+            scope.associated.extend(before.map(|(name, t)| (name.to_string(), t)));
 
             from_trait = Some((rust_path(&public), args));
         }
