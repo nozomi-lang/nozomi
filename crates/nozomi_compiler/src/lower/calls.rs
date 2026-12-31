@@ -909,7 +909,7 @@ impl<'a> Lowerer<'a> {
 
             out.push(match g {
                 Some(a) if matches!(t, Ty::RefMut(_)) => {
-                    let x = self.arg(a, None);
+                    let x = self.arg(a, borrow_there(&t).map(|_| &t));
 
                     if matches!(x.ty, Ty::Ref(_)) && self.t.led.contains_key(&x.span) {
                         self.needs_mut(&x.span, &def.name, Fix::insert(Applies::Maybe, x.span.start, "&mut "));
@@ -920,7 +920,16 @@ impl<'a> Lowerer<'a> {
                     // An `(x: T)` takes a `&mut` that is there already.
                     let is_given = can_hold(i) && matches!(x.ty, Ty::RefMut(_));
                     let errors = self.errors.len();
-                    let x = if is_given || self.said_mut(&x, &def.name) { self.own_as(x, &t) } else { x };
+                    // The borrow that a `&mut &String` needs is there, and only the `&mut` isn't.
+                    let has_borrow = borrow_there(&t).is_some_and(|lent| x.ty == *lent || x.ty == t);
+                    let lacks_mut = !is_given && has_borrow && is_place(&x);
+
+                    if lacks_mut {
+                        self.needs_mut(&x.span, &def.name, Fix::insert(Applies::Machine, x.span.start, "&mut "));
+                    }
+
+                    let is_said = is_given || !lacks_mut && self.said_mut(&x, &def.name);
+                    let x = if is_said { self.own_as(x, &t) } else { x };
 
                     let missing = self.errors[errors..].iter_mut().find(|e| e.code == "missing-mut-borrow");
 

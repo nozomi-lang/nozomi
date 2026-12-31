@@ -881,7 +881,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn same_borrows(&mut self, e: Expr, want: &Ty) -> Expr {
         let (is, needed) = (e.ty.strip(), want.strip());
 
-        if is != needed && has_brackets(is) && has_brackets(needed) {
+        if matches!((borrow_there(want), &e.ty), (Some(_), Ty::RefMut(of)) if **of == *needed) {
+            let message = format!("expected a `&mut` of a `&{needed}`, found one of the `{needed}` itself");
+            let help = "give the borrow a name that can change, as in `let mut rest = &text`, and write `&mut rest`";
+            self.error("type-mismatch", &e.span, message).help = Some(help.into());
+        } else if is != needed && has_brackets(is) && has_brackets(needed) {
             self.other_brackets(&e, needed);
         } else if is != needed && without_borrows(is) == without_borrows(needed) {
             if self.is_settled(&e, needed) {
@@ -948,7 +952,9 @@ impl<'a> Lowerer<'a> {
     }
     /// The one of these two that gives a `&mut` to a `to`.
     pub(super) fn borrow_mut_to(&mut self, e: Expr, to: &Ty) -> Expr {
-        if matches!(to, Ty::Ref(_)) {
+        if matches!((to, &e.ty), (Ty::Ref(_), Ty::Ref(_))) && is_place(&e) && !is_from_copy(&e) {
+            self.borrow_place_mut(e)
+        } else if matches!(to, Ty::Ref(_)) {
             self.borrow_mut_of_place(e)
         } else {
             self.borrow_mut(e)

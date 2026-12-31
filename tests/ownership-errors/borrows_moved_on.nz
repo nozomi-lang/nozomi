@@ -1,0 +1,20 @@
+/// A function gets the `&mut` of a borrow, and moves that on in a text.
+let cut (input: &mut &String) =
+  input = input.trim_start
+
+let cut_twice (input: &mut &String) =
+  cut input
+  cut &mut input
+
+let main () =
+  let mut text = " some text".clone
+  cut &mut text
+
+  let fixed = &text
+  cut &mut fixed
+
+  let mut rest = &text
+  cut rest
+  cut &mut rest
+  cut_twice &mut rest
+  print rest

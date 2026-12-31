@@ -1,0 +1,4 @@
+6: error[missing-mut-borrow]: `cut` changes this argument
+11: error[type-mismatch]: expected a `&mut` of a `&String`, found one of the `String` itself
+14: error[not-mutable]: `fixed` can't be changed
+17: error[missing-mut-borrow]: `cut` changes this argument

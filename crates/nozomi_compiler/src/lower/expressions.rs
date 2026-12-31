@@ -109,10 +109,10 @@ impl<'a> Lowerer<'a> {
 
                 self.and_signs.insert(x.span.start, span.start..x.span.start);
 
-                if *mutable {
-                    self.borrow_mut_of_place(x)
-                } else {
-                    self.borrow(x)
+                match want {
+                    Some(Ty::RefMut(to)) if *mutable => self.borrow_mut_to(x, to),
+                    _ if *mutable => self.borrow_mut_of_place(x),
+                    _ => self.borrow(x),
                 }
             }
             ExprKind::Dyn(x) => {
