@@ -10,6 +10,7 @@ use crate::core::{Closures, Kept, Lending, Ty};
 use crate::fix::{Applies, Fix, GivenTo};
 use crate::lower::no_borrow_to_return;
 use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
 
@@ -20,6 +21,7 @@ const GIVES_LONGER: &str = "this `fun` is called with borrows that end early, so
 
 /// Borrows, by the step that makes them.
 type Borrows = BTreeSet<usize>;
+const NONE: &Borrows = &Borrows::new();
 /// The borrows of each variable. There is a state for every step, and most steps change
 /// nothing, so the states share them.
 type Held = BTreeMap<usize, Rc<Borrows>>;
@@ -871,7 +873,7 @@ impl<'a> Flow<'a> {
                 add(&mut state.holds, *to, held);
             }
             Act::Load { to, place } => {
-                let held = self.borrows_in(state, place, 0);
+                let held = self.borrows_in(state, place.local, &place.path, 0).into_owned();
                 self.record_sources(state, *to, &held);
                 self.give(&mut state.holds, *to, &held);
 
@@ -1069,8 +1071,8 @@ impl<'a> Flow<'a> {
         match place.path.iter().rposition(|s| matches!(s, Step::Deref(_))) {
             None => self.dropped(state, place.local),
             Some(last) => {
-                let reference = Place { local: place.local, path: place.path[..last].to_vec() };
-                self.dropped_behind(state, &self.borrows_in(state, &reference, depth), depth)
+                let held = self.borrows_in(state, place.local, &place.path[..last], depth);
+                self.dropped_behind(state, &held, depth)
             }
         }
     }
@@ -1125,7 +1127,7 @@ impl<'a> Flow<'a> {
                 state.held(*value).clone()
             }
             From::Argument { .. } => Borrows::new(),
-            From::Inside(l) => &self.inside(state, state.held(*l), 0) | &self.to_lending(state, *l),
+            From::Inside(l) => &*self.inside(state, state.held(*l), 0) | &self.to_lending(state, *l),
             From::Result(l) => &self.results(state, *l) | &self.to_lending(state, *l),
         });
         each.collect()
@@ -1363,18 +1365,30 @@ impl<'a> Flow<'a> {
         of.copied().collect()
     }
     /// The borrows in what these borrows are of.
-    fn inside(&self, state: &State, borrows: &Borrows, depth: usize) -> Borrows {
-        let of = |&b: &usize| match &self.nodes[b].act {
-            Act::Borrow { place, carries: true, .. } if depth < 8 => self.borrows_in(state, place, depth + 1),
-            _ => Borrows::new(),
-        };
-        borrows.iter().flat_map(of).collect()
+    fn inside<'s>(&self, state: &'s State, borrows: &Borrows, depth: usize) -> Cow<'s, Borrows> {
+        let mut all = Cow::Borrowed(NONE);
+
+        for &b in borrows {
+            let Act::Borrow { place, carries: true, .. } = &self.nodes[b].act else { continue };
+
+            if depth < 8 {
+                let more = self.borrows_in(state, place.local, &place.path, depth + 1);
+
+                if all.is_empty() {
+                    all = more;
+                } else if !more.is_subset(&all) {
+                    all.to_mut().extend(more.iter());
+                }
+            }
+        }
+
+        all
     }
     /// The borrows that the value in a place holds.
-    fn borrows_in(&self, state: &State, place: &Place, depth: usize) -> Borrows {
-        let mut held = state.held(place.local).clone();
+    fn borrows_in<'s>(&self, state: &'s State, local: usize, path: &[Step], depth: usize) -> Cow<'s, Borrows> {
+        let mut held = Cow::Borrowed(state.held(local));
 
-        for step in &place.path {
+        for step in path {
             if let Step::Deref(_) = step {
                 held = self.inside(state, &held, depth);
             }
@@ -1389,8 +1403,7 @@ impl<'a> Flow<'a> {
 
         for (i, step) in place.path.iter().enumerate().rev() {
             if let Step::Deref(mutable) = step {
-                let reference = Place { local: place.local, path: place.path[..i].to_vec() };
-                kept.extend(self.borrows_in(state, &reference, 0));
+                kept.extend(self.borrows_in(state, place.local, &place.path[..i], 0).iter());
 
                 if !mutable {
                     break;
@@ -1622,8 +1635,8 @@ impl<'a> Flow<'a> {
             None if !place.path.is_empty() && matches!(self.locals[place.local].ty, Ty::Tuple(_)) => BTreeSet::new(),
             None => BTreeSet::from([place.local]),
             Some(last) => {
-                let reference = Place { local: place.local, path: place.path[..last].to_vec() };
-                self.givers_behind(state, &self.borrows_in(state, &reference, depth), depth)
+                let held = self.borrows_in(state, place.local, &place.path[..last], depth);
+                self.givers_behind(state, &held, depth)
             }
         }
     }
@@ -3042,8 +3055,7 @@ fn add(all: &mut Held, local: usize, more: impl IntoIterator<Item = usize>) -> b
 
 impl State {
     fn held(&self, local: usize) -> &Borrows {
-        static NONE: Borrows = Borrows::new();
-        self.holds.get(&local).map_or(&NONE, |held| held)
+        self.holds.get(&local).map_or(NONE, |held| held)
     }
     fn has_borrow_of(&mut self, source: usize, holder: usize) {
         let holders = self.by_source.entry(source).or_default();
