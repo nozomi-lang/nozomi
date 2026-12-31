@@ -28,6 +28,20 @@ const UNUSED: usize = 200;
 
 thread_local! {
     static ALL: RefCell<Option<All>> = const { RefCell::new(None) };
+    static SHOWN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A check reads only the methods that the program calls. The editor asks what else these types of
+/// crates have.
+pub fn with_all_methods_of<T>(types: Vec<String>, check: impl FnOnce() -> T) -> T {
+    SHOWN.set(types);
+    let checked = check();
+    SHOWN.take();
+    checked
+}
+
+pub(super) fn has_all_methods(name: &str) -> bool {
+    SHOWN.with_borrow(|types| types.iter().any(|t| t == name))
 }
 
 /// From now on this thread keeps what it reads about crates.

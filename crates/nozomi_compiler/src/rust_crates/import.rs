@@ -6,7 +6,8 @@
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::ends::{FIXES_BORROWS, USES_BORROWS};
-use super::same_docs::{docs_of, next_check, std_docs_of};
+use super::rustdoc::is_hidden;
+use super::same_docs::{docs_of, has_all_methods, next_check, std_docs_of};
 use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
@@ -20,6 +21,10 @@ mod implement;
 mod walks;
 
 pub use implement::Implemented;
+
+/// The traits whose methods the editor offers for a type, also if the program doesn't name them.
+const SHOWN_TRAITS: [&str; 8] =
+    ["Default", "DoubleEndedIterator", "Extend", "From", "FromIterator", "FromStr", "Iterator", "TryFrom"];
 
 /// Why something can't be used, for the message of an error.
 type Refused = String;
@@ -4607,7 +4612,9 @@ impl Importer {
     }
 
     fn methods(&mut self, p: &Pending, data: &Json, scope: &Scope, members: &HashSet<String>) {
-        let wanted = |n: &str| members.contains(n) || matches!(n, "next" | "deref" | "deref_mut");
+        let is_shown = has_all_methods(&p.name);
+        let is_called = |n: &str| members.contains(n) || matches!(n, "next" | "deref" | "deref_mut");
+        let wanted = |n: &str, is_own: bool| is_called(n) || is_shown && is_own;
         // The methods of the type itself come before those of traits.
         let mut taken = Taken::new();
         let here = ids(data.get("impls"));
@@ -4615,7 +4622,7 @@ impl Importer {
         let elsewhere = self.impls_elsewhere(p);
         let all = [(p, &here)].into_iter().chain(elsewhere.iter().map(|(p, impls)| (p, impls)));
 
-        if wanted("from") && self.takes_one_list(all, scope) {
+        if wanted("from", true) && self.takes_one_list(all, scope) {
             self.from_lists.insert(p.name.clone());
         }
 
@@ -4707,7 +4714,7 @@ impl Importer {
         p: &Pending,
         impls: &[Id],
         scope: &Scope,
-        wanted: &impl Fn(&str) -> bool,
+        wanted: &impl Fn(&str, bool) -> bool,
         taken: &mut Taken,
     ) {
         // The first `from` says for all what they return, and any value fits this one.
@@ -4728,8 +4735,18 @@ impl Importer {
                 let own: Vec<&Json> = own.iter().filter_map(|id| p.docs.item(*id)).collect();
                 let provided = imp.get("provided_trait_methods").map(|m| m.items()).unwrap_or_default();
                 let mut names = own.iter().map(|i| name(i)).chain(provided.iter().filter_map(Json::str));
+                let trait_id = tr.and_then(|t| t.get("id")).and_then(super::docs::id);
 
-                if !names.any(|n| wanted(n)) {
+                // What everybody would look for: a `Read` for one kind of `VecDeque` needs a `use`.
+                let is_own = trait_id.is_none_or(|id| {
+                    p.docs.declared(id).is_some_and(|d| {
+                        let short = d.path.last().map_or("", |s| s.as_str());
+                        SHOWN_TRAITS.contains(&short) || self.used_trait(&d.path).is_some()
+                    })
+                });
+                let wanted = |n: &str| wanted(n, is_own);
+
+                if !names.any(wanted) {
                     continue;
                 }
 
@@ -4739,8 +4756,7 @@ impl Importer {
                     continue;
                 }
 
-                let trait_id = tr.and_then(|t| t.get("id")).and_then(super::docs::id);
-                let _ = self.impl_methods(p, imp, trait_id, blanket, &own, scope, wanted, taken);
+                let _ = self.impl_methods(p, imp, trait_id, blanket, &own, scope, &wanted, taken);
             }
         }
     }
@@ -4868,7 +4884,10 @@ impl Importer {
             }
         }
 
-        let mut found: Vec<(&Json, Scope)> = own.iter().map(|i| (*i, scope.clone())).collect();
+        // Nobody should be offered what the crate doesn't show.
+        let is_offered = |item: &Json| !has_all_methods(&p.name) || !is_hidden(item);
+        let own_items = own.iter().filter(|i| is_offered(i));
+        let mut found: Vec<(&Json, Scope)> = own_items.map(|i| (*i, scope.clone())).collect();
         // `cmp` gives a number, as for every type of Nozomi.
         found.retain(|(item, _)| !is_order || name(item) != "cmp");
 

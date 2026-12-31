@@ -100,7 +100,7 @@ fn complete(json: &mut Json, asked: &Asked) {
 }
 
 /// Does the crate say with `#[doc(hidden)]` that this isn't for everybody?
-fn is_hidden(item: &Json) -> bool {
+pub(super) fn is_hidden(item: &Json) -> bool {
     let attributes = item.get("attrs").map(|a| a.items()).unwrap_or_default();
     attributes.iter().any(|a| a.get("other").and_then(Json::str) == Some("#[doc(hidden)]"))
 }

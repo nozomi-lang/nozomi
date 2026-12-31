@@ -145,6 +145,8 @@ pub struct SymbolIndex<'a> {
     pub traits: HashMap<&'a str, &'a TraitDef>,
     pub types: HashMap<&'a str, &'a TypeItem>,
     pub methods: HashMap<String, Vec<(&'a FnDef, Option<String>)>>,
+    /// The type after `impl` or `for`, for each of the `methods`.
+    kinds: HashMap<String, Vec<&'a Type>>,
     /// The traits that a type implements.
     pub impls: HashMap<String, Vec<String>>,
     /// What `Deref` of a Rust type leads to, as it is written: from `Rc<T>` to `&T`.
@@ -168,6 +170,7 @@ impl<'a> SymbolIndex<'a> {
             traits: HashMap::new(),
             types: HashMap::new(),
             methods: HashMap::new(),
+            kinds: HashMap::new(),
             impls: HashMap::new(),
             derefs: HashMap::new(),
             words: RefCell::new(HashMap::new()),
@@ -204,6 +207,7 @@ impl<'a> SymbolIndex<'a> {
                         if let Stmt::Fns { fns, .. } = member {
                             for f in fns {
                                 idx.methods.entry(of.clone()).or_default().push((f, tr.clone()));
+                                idx.kinds.entry(of.clone()).or_default().push(&imp.ty);
 
                                 if let ("deref", Some(to), true) = (f.name.as_str(), &f.ret, is_foreign(f)) {
                                     idx.derefs.entry(of.clone()).or_default().push((&imp.ty, to));
@@ -222,6 +226,29 @@ impl<'a> SymbolIndex<'a> {
     fn is_type(&self, name: &str) -> bool {
         let is_known = self.structs.contains_key(name) || self.enums.contains_key(name);
         is_known || name.contains('.') || name.starts_with(char::is_lowercase) || core_type_for(name).is_some()
+    }
+
+    /// The methods of the type `of` that are also for this kind of it: `read` is for a
+    /// `VecDeque<u8>`, and not for other ones.
+    pub fn methods_for(&self, of: &str, args: &[Ty]) -> Vec<&(&'a FnDef, Option<String>)> {
+        let (Some(methods), Some(kinds)) = (self.methods.get(of), self.kinds.get(of)) else { return Vec::new() };
+
+        let fits = |kind: &Type| match kind {
+            Type::Path { args: written, .. } => written.iter().zip(args).all(|(w, t)| self.fits(w, t)),
+            _ => true,
+        };
+        methods.iter().zip(kinds).filter(|(_, kind)| fits(kind)).map(|(m, _)| m).collect()
+    }
+
+    fn fits(&self, written: &Type, t: &Ty) -> bool {
+        match (written, t) {
+            (Type::Path { segments, args }, _) if args.is_empty() && !self.is_type(&segments.join(".")) => true,
+            (Type::Path { segments, args }, Ty::Con(name, of)) => {
+                segments.join(".") == *name && args.iter().zip(of).all(|(w, t)| self.fits(w, t))
+            }
+            (Type::Path { .. }, Ty::Tuple(_) | Ty::Fn(..) | Ty::Param(_)) => false,
+            _ => true,
+        }
     }
 
     /// The type that the declaration of a Rust type writes, with what its parameters stand for.

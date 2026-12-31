@@ -1974,6 +1974,30 @@ fn completes_words_of_the_language_where_a_new_name_can_be() {
 }
 
 #[test]
+fn completes_methods_of_rust_that_the_program_does_not_call_yet() {
+    let dir = workspace("completion-uncalled");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uses = "use Rust.std.sync.{Arc, RwLock}\nuse Rust.std.collections.VecDeque\n\nlet main () =\n";
+    let mut at = |lines: &str| completions(&mut c, &dir, &format!("{uses}{lines}"));
+
+    // An `Arc` of a file has a `read` too, which isn't for this one.
+    let of_lock = at("  let names = Arc.new (RwLock.new \"\")\n  names.‸\n");
+    let read = of_lock.iter().find(|i| i.0 == "read").unwrap();
+    assert!(read.1.contains("RwLockReadGuard"), "{read:?}");
+
+    let of_queue = at("  let mut names: VecDeque<String> = VecDeque.new\n  names.‸\n");
+    let has = |name: &str| of_queue.iter().any(|i| i.0 == name);
+    assert!(has("push_back") && has("rotate_left") && has("extend"), "{of_queue:?}");
+    // For a loop, and for a `VecDeque<u8>`.
+    assert!(!has("(item)") && !has("write_all"), "{of_queue:?}");
+
+    let made = at("  let mut names: VecDeque<String> = VecDeque.‸\n");
+    assert!(made.iter().any(|i| i.0 == "with_capacity"), "{made:?}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");
     let mut c = Client::start(&dir.join("std-cache"));
@@ -3431,6 +3455,13 @@ fn completion_leaves_out_what_a_rust_crate_hides() {
 pub fn price() -> Price { Price { net: 5, __raw: 1 } }
 #[derive(Clone, Copy)]
 pub enum Size { Small, Large, #[doc(hidden)] __Huge }
+/// With a tax.
+impl Price {
+    pub fn of(net: u32) -> Price { Price { net, __raw: 1 } }
+    /// What to pay.
+    pub fn gross(&self) -> u32 { self.net * 5 / 4 }
+    #[doc(hidden)] pub fn raw(&self) -> u32 { self.__raw }
+}
 ";
     std::fs::write(krate.join("src/lib.rs"), library).unwrap();
     std::fs::write(dir.join("package.toml"), "[rust]\nprices = { path = \"prices\" }\n").unwrap();
@@ -3440,6 +3471,11 @@ pub enum Size { Small, Large, #[doc(hidden)] __Huge }
     let mut at = |line: &str| completions(&mut c, &dir, &format!("{uses}{line}"));
     let fields = format!("{:?}", at("  print tea.‸\n"));
     assert!(fields.contains("net") && !fields.contains("__raw"), "{fields}");
+
+    // The program calls none of them yet.
+    assert!(fields.contains("val gross : &self -> u32") && !fields.contains("raw"), "{fields}");
+    let made = format!("{:?}", at("  let other = Rust.prices.Price.‸\n"));
+    assert!(made.contains("of") && !made.contains("gross"), "{made}");
     let variants = format!("{:?}", at("  let size = Size.‸\n"));
     assert!(variants.contains("Large") && !variants.contains("__Huge"), "{variants}");
     assert_eq!(c.shutdown_and_exit(), 0);

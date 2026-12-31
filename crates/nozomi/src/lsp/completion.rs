@@ -18,7 +18,7 @@ use nozomi_compiler::check::{builtin_members, Ty, DERIVABLE};
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::shared_names::{is_of_trait, without_traits};
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
-use nozomi_compiler::rust_crates::is_by_use;
+use nozomi_compiler::rust_crates::{is_by_use, with_all_methods_of};
 use nozomi_syntax::lexer::{lex, Keyword, Lexed, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -236,17 +236,20 @@ fn at_cursor(
 
     let mut items = Vec::new();
 
-    for source in tries {
+    let look = |source: &str, types: Vec<String>, items: &mut Vec<Item>| -> Option<Vec<String>> {
         let mut files = open.clone();
-        files.insert(path.to_path_buf(), source.clone());
-        let analysis = build::analyze(&path.to_string_lossy(), &source, &files);
+        files.insert(path.to_path_buf(), source.to_string());
+        let check = || build::analyze(&path.to_string_lossy(), source, &files);
+        let analysis = with_all_methods_of(types, check);
         let idx = SymbolIndex::build(&analysis.file);
-        let Some((file, checked)) = find_source_file(&analysis, path, std_cache) else { continue };
-        let Some(at) = checked.to_ascii_lowercase().find(CURSOR) else { continue };
+        let (file, checked) = find_source_file(&analysis, path, std_cache)?;
+        let at = checked.to_ascii_lowercase().find(CURSOR)?;
         let finder = Finder::new(&analysis, &idx, file.start + at);
+        let mut of_crates = Vec::new();
 
         match resolve_at(&analysis, &idx, path, at, std_cache) {
             Some(Resolved::Cursor { place, locals }) => {
+                of_crates = finder.crate_types(&place);
                 let is_pattern = before.trim_end().ends_with('|');
                 items.extend(finder.fitting(place, &locals, is_pattern));
             }
@@ -264,6 +267,16 @@ fn at_cursor(
                 }
             }
             _ => {}
+        }
+
+        Some(of_crates)
+    };
+
+    for source in tries {
+        let of_crates = look(&source, Vec::new(), &mut items).unwrap_or_default();
+
+        if !of_crates.is_empty() {
+            look(&source, of_crates, &mut items);
         }
 
         if !items.is_empty() && (has_base || !is_member) {
@@ -327,6 +340,22 @@ impl<'a> Finder<'a> {
             },
             Place::Pattern(_) | Place::LostLine => Vec::new(),
         }
+    }
+
+    /// The types of crates whose methods can be here.
+    fn crate_types(&self, place: &Place) -> Vec<String> {
+        let types = match place {
+            Place::MemberOf(t) => std::iter::successors(Some(t.clone()), |t| behind(self.idx, t)).take(8),
+            Place::ItemOf(name) => return self.meant_by(name).into_iter().filter(|n| self.is_of_crate(n)).collect(),
+            _ => return Vec::new(),
+        };
+
+        let names = types.into_iter().filter_map(|t| if let Ty::Con(name, _) = t { Some(name) } else { None });
+        names.filter(|n| self.is_of_crate(n)).collect()
+    }
+
+    fn is_of_crate(&self, name: &str) -> bool {
+        name.starts_with("Rust.") && (self.idx.structs.contains_key(name) || self.idx.enums.contains_key(name))
     }
 
     fn simple(&self, label: &str, kind: i64, rank: u8) -> Item {
@@ -432,8 +461,8 @@ impl<'a> Finder<'a> {
         Some(Item { detail, doc: doc_comment(self.analysis, &span), ..self.simple(name, kind, 2) })
     }
 
-    /// What comes after `Json.`, `Status.` or `Vector.`.
-    fn of_item(&self, name: &str) -> Vec<Item> {
+    /// The full names that this one can have here, the likeliest first.
+    fn meant_by(&self, name: &str) -> Vec<String> {
         let own = self.scope.map_or("", |s| s.name.as_str());
         let module_at = |span: &Span| self.analysis.module_scopes.iter().find(|m| m.range.start == span.start);
 
@@ -448,9 +477,14 @@ impl<'a> Finder<'a> {
         candidates
             .extend(self.analysis.module_scopes.iter().map(|m| &m.name).filter(|m| short_name(m) == name).cloned());
         candidates.splice(0..0, target);
+        candidates
+    }
+
+    /// What comes after `Json.`, `Status.` or `Vector.`.
+    fn of_item(&self, name: &str) -> Vec<Item> {
         let mut items = Vec::new();
 
-        for full in candidates {
+        for full in self.meant_by(name) {
             items.extend(self.variants_of(&full, ""));
             items.extend(self.functions_of(&full));
 
@@ -496,6 +530,12 @@ impl<'a> Finder<'a> {
         }
 
         let name = f.name.split('#').next().unwrap_or(&f.name);
+
+        // What a loop over a value of a crate takes is called `(item)`.
+        if name.starts_with('(') {
+            return None;
+        }
+
         let detail = Some(format_fn_val(self.analysis, f, None));
         Some(Item { detail, doc: doc_comment(self.analysis, &f.span), ..self.simple(name, kind, 1) })
     }
@@ -505,6 +545,12 @@ impl<'a> Finder<'a> {
     fn is_offered(&self, of: &str, f: &FnDef) -> bool {
         let tr = self.analysis.file.trait_methods.get(&format!("{of}.{}", f.name));
         let is_named = tr.is_some_and(|tr| tr.files.iter().any(|file| file.contains(&self.at)));
+
+        // The `read` of an `Arc` is there for files, and hides the one of a lock in it.
+        if tr.is_some_and(|tr| tr.name.starts_with("Rust.std.io.") && !is_named) {
+            return false;
+        }
+
         !f.name.contains('#') || is_of_trait(&f.name) || is_by_use(&f.name) && is_named
     }
 
@@ -517,7 +563,7 @@ impl<'a> Finder<'a> {
         };
 
         let mut items = self.fields(of, Some(args));
-        let methods = self.idx.methods.get(of).into_iter().flatten();
+        let methods = self.idx.methods_for(of, args).into_iter();
         // The one that a `for` or the end of a scope calls.
         let methods = methods.filter(|(f, from)| f.receiver.is_some() && (f.name != "drop" || from.is_none()));
         items.extend(methods.filter_map(|(f, _)| self.method(of, f, METHOD)));
