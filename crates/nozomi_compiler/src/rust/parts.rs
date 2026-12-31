@@ -23,7 +23,11 @@ pub(super) const LEAST_PART: usize = 32_000;
 /// In a debug build there are more: see `rust/apart.rs`. A `u32` has room for the lines of 1023.
 const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
-const SMALL: usize = 1_500;
+/// It then optimizes the function again in each of them.
+const SMALL: usize = 250;
+/// The same for a function of the library. Without the ones of a Map, a loop that counts words is
+/// 10% slower, and one that counts numbers 30%.
+const SMALL_IN_LIBRARY: usize = 1_500;
 
 /// Line 5 of the first part is this and 5 in the table of calls. See `runtime/crash.rs`.
 const LINES_OF_FILE: usize = 1 << 22;
@@ -77,7 +81,10 @@ impl Printer<'_> {
             for i in part {
                 let function = &text[functions[i].start - first.start..functions[i].end - first.start];
 
-                if function.len() < SMALL && !function.starts_with("#[inline") {
+                let is_own = self.program.fns[i].written.is_some();
+                let small = if is_own { SMALL } else { SMALL_IN_LIBRARY };
+
+                if function.len() < small && !function.starts_with("#[inline") {
                     self.out.push_str("#[inline]\n");
                 }
 

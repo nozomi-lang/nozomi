@@ -716,6 +716,28 @@ fn only_a_big_program_is_divided_into_modules() {
     assert!((16..=100).contains(&modules(5000)), "{}", modules(5000));
 }
 
+/// Each module gets a copy of a function that `rustc` can put into its callers, and optimizes it
+/// again. A loop is fast through that if it uses the library, so more of its functions can.
+#[test]
+fn a_long_function_of_the_program_is_only_in_one_module() {
+    let small: String = (0..300).map(|n| format!("let f{n} (x: u32) : u32 = x + {n}\n\n")).collect();
+    let all: String = (0..300).map(|n| format!("  total += f{n} x\n")).collect();
+    let long = "  total = total * 3 + x\n".repeat(8);
+    let source = format!(
+        "{small}let long (x: u32) : u32 =\n  let mut total = 0\n{long}  total\n\n\
+         let main () =\n  let x = 1\n  let mut total = long x\n{all}  let mut counts: Map<String, u32> = Map.new\n  \
+         for word in \"a b a\".words\n    counts[word] += total\n  print \"#{{counts:?}}\"\n"
+    );
+    let rust = nozomi_compiler::build::to_rust("big.nz", &source).map_err(show).unwrap().source;
+    let is_inline = |name: &str| {
+        let at = rust.find(&format!("fn {name}")).unwrap_or_else(|| panic!("there is no {name}"));
+        rust[..at].ends_with("#[inline]\npub(crate) ")
+    };
+    assert!(is_inline("f7_"));
+    assert!(!is_inline("long_"));
+    assert!(is_inline("entry_0"));
+}
+
 #[test]
 fn a_divided_program_prints_the_same() {
     for name in ["borrows_in_structs", "get_mut", "library"] {
