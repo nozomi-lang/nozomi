@@ -1249,7 +1249,9 @@ impl Printer<'_> {
         self.named_in_attributes(t, derives);
         put!(self, "    #[derive({})]\n", paths.join(", "));
         attributes(self, "");
-        put!(self, "    pub ");
+        // No more open than the other types: an impl for this one can name them, as `FromStr` does
+        // with its error.
+        put!(self, "    {}", if open.is_empty() { "pub(crate) " } else { open });
         // The parts of a value, their names in Rust, and what is in them. In
         // Rust, each field that needs a box has its own: `Option<Box<Node>>`.
         let given = |s: &Self, f: &Field, x: &str| match s.crates.in_field(&f.ty) {

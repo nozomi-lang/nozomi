@@ -1,0 +1,35 @@
+use Rust.std.str.FromStr
+
+// Rust has its own form of a type with a Rust derive, and an impl for it names types of the program.
+
+struct Money deriving Debug, Rust.shapes.Part
+  cents: u32
+
+enum Wrong deriving Debug
+  | Empty
+  | NoNumber String
+
+struct Unit deriving Debug, Rust.shapes.Part
+  name: String
+
+impl FromStr for Money
+  type Err = Wrong
+
+  let from_str (text: &String) : Result<Money, Wrong> =
+    fail .Empty if text.is_empty
+    let cents = try (text.parse |> .map_err (fun _ -> Wrong.NoNumber text.clone))
+    Ok (Money { cents })
+
+/// The error is a type with a derive too.
+impl FromStr for Unit
+  type Err = Money
+
+  let from_str (text: &String) : Result<Unit, Money> =
+    fail Money { cents: 0 } if text.is_empty
+    Ok (Unit { name: text.clone })
+
+let main () =
+  for text in ["12", "", "x"]
+    print "#{Money.from_str text:?}"
+
+  print "#{Unit.from_str "kg":?} #{Unit.from_str "":?}"

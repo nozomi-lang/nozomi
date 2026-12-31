@@ -1,0 +1,4 @@
+Ok Money { cents: 12 }
+Err Empty
+Err (NoNumber "x")
+Ok Unit { name: "kg" } Err Money { cents: 0 }
