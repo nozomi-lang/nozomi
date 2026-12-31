@@ -66,6 +66,28 @@ gives the keys themselves. `these.union those` is a `Set<&String>`. Write
 Where a borrow is enough, `&names[0]` copies nothing. To take the items instead of
 copying them, loop with `for name in move names`.
 
+A `match` borrows its value as well. If several parts of it are needed, take the whole value with
+one `move`, and no part needs a copy:
+
+```nozomi
+struct Task
+  name: String
+  tags: Vector<String>
+
+enum Command
+  | Add { name: String, tags: Vector<String> }
+  | Clear
+
+let task_of (command: Command) : Task? =
+  match move command with
+    | .Add { name, tags } -> Some (Task { name, tags })
+    | .Clear -> None
+
+let main () =
+  let task = task_of .Add { name: "sew", tags: ["home"] }
+  if let Some task = task then print "#{task.name} #{task.tags:?}"
+```
+
 The `..rest` of a list pattern is a borrowed part too, so `match move xs` can't name it. Leave
 out the `move`, or cut the Vector in two:
 

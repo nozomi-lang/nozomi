@@ -282,6 +282,37 @@ impl<'a> Lowerer<'a> {
             return;
         };
         err.help = Some(format!("{help}{or_way_out}"));
+
+        if let Some(from @ Lent { way: Some(Way::Move { .. }), .. }) = lent_from {
+            self.parts_taken.insert(place.span.clone(), from);
+        }
+    }
+
+    /// Where a pattern borrows a value and several of its parts are taken, one `move` before the
+    /// value does it for all of them. Trying it says if the value is needed later.
+    pub(super) fn offer_the_whole(&mut self) {
+        let mut taken = HashMap::<usize, usize>::new();
+        let from = |parts: &HashMap<Span, Lent>, e: &CheckError| {
+            parts.get(&e.span).filter(|_| e.code == "move-out-of-borrow").cloned()
+        };
+
+        for from in self.errors.iter().filter_map(|e| from(&self.parts_taken, e)) {
+            *taken.entry(from.span.start).or_default() += 1;
+        }
+
+        for e in &mut self.errors {
+            let Some(Lent { span, by, way: Some(Way::Move { sign, .. }), .. }) = from(&self.parts_taken, e) else {
+                continue;
+            };
+
+            if taken[&span.start] > 1 {
+                let help = format!(
+                    "take the whole value with `move` in the {by}, so that no part needs a copy, or copy this one \
+                     with `.clone`"
+                );
+                e.better = Fix::replace(Applies::Machine, sign, "move ").map(|fix| (help, fix));
+            }
+        }
     }
 
     /// An Option that can't be moved lends what is in it.

@@ -39,12 +39,31 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
     // Most helps are right, and then it is enough to try all of them once.
     let together = first.len() > 1 && all_edits(&first, found).is_some_and(|edits| solves(&first, &edits));
     let is_right = |i: usize, fix: &Fix| together || solves(&[i], &fix.edits);
+    let mut taken: Vec<(Vec<Edit>, bool)> = Vec::new();
+    // A `move` is wrong if the value is needed later. Only the last step sees that, and it only
+    // comes once all the other errors are solved.
+    let mut is_taken = |fix: &Fix| {
+        if let Some((_, known)) = taken.iter().find(|(edits, _)| is_same_edit(edits, &fix.edits)) {
+            return *known;
+        }
+
+        let is_right = with_the_others(fix, found).is_some_and(|(of, edits)| {
+            let after = check(edited(&edits, sources));
+            let is_last = after.errors.is_empty() || after.step == Step::Ownership;
+            is_last && is_better(found, &of, &edits, &after, sources)
+        });
+        taken.push((fix.edits.clone(), is_right));
+        is_right
+    };
 
     let kept: Vec<(usize, bool, bool)> = first
         .iter()
         .map(|&i| {
             let error = &found.errors[i];
-            let is_better_right = error.better.as_ref().is_some_and(|(_, fix)| is_right(i, fix));
+            let is_better_right = error.better.as_ref().is_some_and(|(_, fix)| match takes(fix) {
+                true => is_taken(fix),
+                false => is_right(i, fix),
+            });
             (i, is_better_right, is_better_right || error.fix.as_ref().is_some_and(|fix| is_right(i, fix)))
         })
         .collect();
@@ -58,6 +77,26 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
             error.fix = None;
         }
     }
+}
+
+fn takes(fix: &Fix) -> bool {
+    fix.edits.iter().any(|e| e.new == "move ")
+}
+fn is_same_edit(a: &[Edit], b: &[Edit]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.span == b.span && a.new == b.new)
+}
+/// This better edit with the usual ones of all errors that it isn't for, if each has one. And the
+/// errors that it is for.
+fn with_the_others<'f>(fix: &Fix, found: &'f Found) -> Option<(Vec<&'f CheckError>, Vec<Edit>)> {
+    let is_for = |e: &&CheckError| e.better.as_ref().is_some_and(|(_, better)| is_same_edit(&better.edits, &fix.edits));
+    let (of, others): (Vec<_>, Vec<_>) = found.errors.iter().partition(is_for);
+    let mut edits = fix.edits.clone();
+
+    for other in others {
+        edits.extend(other.fix.as_ref()?.edits.iter().cloned());
+    }
+
+    Some((of, edits))
 }
 
 fn best(error: &CheckError) -> Option<&Fix> {

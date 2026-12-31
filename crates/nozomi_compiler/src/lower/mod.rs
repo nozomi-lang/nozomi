@@ -279,6 +279,8 @@ struct Lowerer<'a> {
     /// What each name of a pattern is borrowed from, by the place of the name, and the same for
     /// the pattern being read.
     lent_from: HashMap<usize, Lent>,
+    /// The errors about a part that a pattern borrows, whose value could be taken whole.
+    parts_taken: HashMap<Span, Lent>,
     from: Option<Lent>,
     /// Where the `&` before each borrowed value is, by the place of the value.
     and_signs: HashMap<usize, Span>,
@@ -428,6 +430,7 @@ fn lower_from<'a>(
         copied_parts: HashSet::new(),
         stored_borrows: HashSet::new(),
         lent_from: HashMap::new(),
+        parts_taken: HashMap::new(),
         and_signs: HashMap::new(),
         rust_ranges: HashSet::new(),
         piped: HashMap::new(),
@@ -552,6 +555,8 @@ fn lower_from<'a>(
 
     l.errors.sort_by_key(|e| e.span.start);
     l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
+    l.offer_the_whole();
+
     if l.errors.is_empty() {
         Ok(program)
     } else {

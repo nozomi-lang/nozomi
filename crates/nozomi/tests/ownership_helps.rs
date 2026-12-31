@@ -454,6 +454,33 @@ fn a_fun_gives_a_borrow_where_that_is_enough() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// Several parts of a value need one `move`, unless the value is needed later.
+#[test]
+fn a_value_is_taken_whole_for_several_parts() {
+    let program = |lines: &str| {
+        format!(
+            "struct Task\n  name: String\n  note: String\n\nenum Command\n  | Add {{ name: String, note: String }}\n  \
+             | Remove {{ name: String }}\n\nstruct Args\n  file: String\n  command: Command\n\n\
+             let make (args: Args) =\n  {lines}\n\nlet main () =\n  \
+             print (make Args {{ file: \"tasks\", command: .Remove {{ name: \"sew\" }} }}).name\n"
+        )
+    };
+    let programs = [
+        "match args.command with => match move args.command with\n    \
+         | .Add { name, note } -> Task { name, note }\n    \
+         | .Remove { name } -> Task { name, note: args.file }",
+        // One part is all that is copied.
+        "match args.command with\n    | .Add { name, .. } -> Task { name, note: \"\" } => \
+         | .Add { name, .. } -> Task { name: name.clone, note: \"\" }\n    | _ -> Task { name: \"\", note: \"\" }",
+        "let task = match args.command with\n    \
+         | .Add { name, note } -> Task { name, note } => | .Add { name, note } -> Task { name: name.clone, note: note.clone }\n    \
+         | .Remove { name } -> Task { name, note: args.file.clone } => | .Remove { name } -> Task { name: name.clone, note: args.file.clone }\n  \
+         if let .Add { note, .. } = &args.command then print note\n  task",
+    ]
+    .map(program);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
 /// The editor tries no edit while someone writes, and has the same ones once they are asked for.
 #[test]
 fn the_editor_offers_the_edits_of_check() {
