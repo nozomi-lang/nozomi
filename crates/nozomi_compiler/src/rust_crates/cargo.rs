@@ -1231,7 +1231,8 @@ impl How {
         // Cargo reads the flags of only one place, and the user may have some there.
         match flags.filter(|flags| !flags.trim().is_empty()) {
             Some(flags) => self.flags = Some(format!("{flags} {flag}")),
-            None => self.args.extend(["--config".into(), format!("build.rustflags = ['{flag}']")]),
+            // Before `build`: after it, Cargo would forget all that we say before it, such as our folders.
+            None => _ = self.args.splice(0..0, ["--config".into(), format!("build.rustflags = ['{flag}']")]),
         }
     }
 
@@ -2049,7 +2050,7 @@ mod tests {
             (how.args.join(" "), how.flags)
         };
         let target = "build --target x86_64-unknown-linux-gnu";
-        let added = format!("{target} --config build.rustflags = ['-Ctarget-cpu=x86-64-v3']");
+        let added = format!("--config build.rustflags = ['-Ctarget-cpu=x86-64-v3'] {target}");
         assert_eq!(how(None), (added.clone(), None));
         assert_eq!(how(Some(" ")), (added, None));
         let both = "--cfg tokio_unstable -Ctarget-cpu=x86-64-v3".to_string();

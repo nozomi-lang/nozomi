@@ -249,11 +249,19 @@ fn another_rust_is_another_crate() {
     the_other_one_changes_nothing("rust", project, Some(&format!("rustc {other} ")));
 }
 
-/// The second project builds nothing and reads nothing.
+/// The second project builds nothing and reads nothing, for any processor.
 #[test]
 fn a_second_project_finds_the_crate_and_its_docs() {
-    let computer = Computer::new("second");
-    let first = computer.printed("first", PLAIN);
+    finds_the_crate_and_its_docs(Computer::new("second"), PLAIN, 1);
+}
+#[test]
+fn a_second_project_finds_the_crate_for_its_processor() {
+    let project = Project { build: &["build", "--target-cpu=native"], ..PLAIN };
+    // `run` has another one.
+    finds_the_crate_and_its_docs(Computer::new("second-cpu"), project, 2);
+}
+fn finds_the_crate_and_its_docs(computer: Computer, project: Project, builds: usize) {
+    let first = computer.printed("first", project);
     let times = |folder: &str| -> BTreeMap<PathBuf, _> {
         let mut all = files(&computer.shared().join(folder));
         all.retain(|file| file.extension().is_some_and(|end| end == "docs" || end == "rlib"));
@@ -262,18 +270,18 @@ fn a_second_project_finds_the_crate_and_its_docs() {
     // Cargo writes the one of the project itself, which has nothing in it, for each.
     let tea = || times("build").into_iter().filter(|(file, _)| file.to_string_lossy().contains("tea"));
     let (crates, docs) = (tea().collect::<Vec<_>>(), times("docs"));
-    assert!(!crates.is_empty() && docs.len() == 1, "{crates:?} {docs:?}");
-    assert_eq!(computer.printed("second", PLAIN), first);
+    assert_eq!((crates.len(), docs.len()), (builds, 1), "{crates:?} {docs:?}");
+    assert_eq!(computer.printed("second", project), first);
     assert_eq!((tea().collect::<Vec<_>>(), times("docs")), (crates, docs));
 
     // Broken docs are read again, and missing ones too.
     let docs = files(&computer.shared().join("docs")).remove(0);
     let whole = fs::read(&docs).unwrap();
     fs::write(&docs, &whole[..whole.len() / 2]).unwrap();
-    assert_eq!(computer.printed("third", PLAIN), first);
+    assert_eq!(computer.printed("third", project), first);
     assert_eq!(fs::read(&docs).unwrap(), whole);
     fs::remove_file(&docs).unwrap();
-    assert_eq!(computer.printed("fourth", PLAIN), first);
+    assert_eq!(computer.printed("fourth", project), first);
     assert_eq!(fs::read(&docs).unwrap(), whole);
 }
 

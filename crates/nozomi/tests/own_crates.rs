@@ -155,6 +155,8 @@ fn a_tool_uses_the_crates_of_a_workspace() {
     assert_eq!(nozomi(&std::env::temp_dir(), &["run", tool.join("src/main.nz").to_str().unwrap()]), ok(PRINTED));
     assert_eq!(printed(&tool), PRINTED);
     assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    let (is_built, said) = nozomi(&tool, &["build", "--target-cpu=native"]);
+    assert!(is_built, "{said}");
     assert_eq!(theirs(&team), before);
 }
 
