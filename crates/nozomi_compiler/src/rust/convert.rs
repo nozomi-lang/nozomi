@@ -497,6 +497,24 @@ impl Printer<'_> {
             }
         }
 
+        if let (Kind::Range(a, b, is_through), RustTy::AnyRange(t)) = (&x.kind, t) {
+            if *a.ty.strip() == Ty::Str {
+                let dots = if *is_through { "..=" } else { ".." };
+                // Rust's own ranges can't have the `str` of a `T: ?Sized`.
+                let lent = RustTy::Ref(false, t.clone());
+                let (open, between, close, t) = match **t == RustTy::Text(Text::Str) {
+                    true => ("nz::rust_text_range(", ", ", format!(", {is_through})"), &lent),
+                    false => ("(", dots, ")".to_string(), &**t),
+                };
+
+                put!(self, "{open}");
+                self.argument(a, t);
+                put!(self, "{between}");
+                self.argument(b, t);
+                return put!(self, "{close}");
+            }
+        }
+
         // `0..=255` has no end that fits a `u8`, so it stays as it is, and so do floats.
         let range = match (&x.kind, t) {
             (Kind::Range(a, b, true), RustTy::AnyRange(_)) => Some((a, b, "..=")),

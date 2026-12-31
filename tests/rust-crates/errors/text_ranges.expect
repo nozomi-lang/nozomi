@@ -1,0 +1,4 @@
+7: error[type-mismatch]: expected `Range<f64>`, found `Range<String>`
+8: error[type-mismatch]: expected `String`, found a whole number
+9: error[type-mismatch]: a range needs an integer, found `String`
+11: error[type-mismatch]: a range needs an integer, found `String`

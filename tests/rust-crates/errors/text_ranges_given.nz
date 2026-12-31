@@ -1,0 +1,8 @@
+use Rust.shapes.text_ranges.Names
+
+let first (r: Range<String>) = r.start.len
+
+let main () =
+  let names = Names.new ["ann", "bo"]
+  print (names.owned ("a".."b"))
+  print (first ("a".."b"))

@@ -530,10 +530,18 @@ impl<'a> Checker<'a> {
                 let b = self.infer(end);
                 self.expect(&a, &b, &end.span);
 
-                // A Rust function can take one of floats, and only lowering knows which are
-                // from Rust.
-                if !self.range_args.contains(span) || !self.is_float(&a) {
+                // A Rust function can take one of floats or texts, and only lowering knows which
+                // are from Rust.
+                let is_for_rust = self.is_float(&a) || self.resolve(&a) == con("String");
+
+                if !self.range_args.contains(span) || !is_for_rust {
+                    let before = self.errors.len();
                     self.require_kind(&a, Kind::Int, span, "a range");
+
+                    if let Some(e) = self.errors.get_mut(before).filter(|_| is_for_rust && self.uses_crates) {
+                        e.help = Some("a Rust function can take this one, if it is written out in the call".into());
+                    }
+
                     // Where the range ends depends on its type.
                     self.int_ops.push((span.clone(), a.clone()));
                 }

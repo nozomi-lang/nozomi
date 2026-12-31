@@ -490,7 +490,7 @@ pub enum TextAs {
     Borrowed,
     /// `String`
     Owned,
-    /// `str`, for a parameter that Rust itself takes as `&T`.
+    /// `str`, for a parameter that Rust itself takes as `&T`, or as an `impl RangeBounds<T>`.
     Unsized,
 }
 

@@ -1367,6 +1367,10 @@ pub fn duration_from<T: Length>(time: std::time::Duration) -> T {
     T::of(nanos.unwrap_or_else(|_| trap(&format!("{} seconds from Rust are too long: a Duration can't be longer than 584 years", time.as_secs()), "")))
 }
 pub fn rust_range<T>(r: Range<T>) -> std::ops::Range<T> { r.start..r.end }
+pub fn rust_text_range<'a>(from: &'a str, to: &'a str, is_through: bool) -> impl std::ops::RangeBounds<str> + 'a {
+    use std::ops::Bound::{Excluded, Included};
+    (Included(from), if is_through { Included(to) } else { Excluded(to) })
+}
 pub fn range_from<T>(r: std::ops::Range<T>) -> Range<T> { Range { start: r.start, end: r.end } }
 pub fn rust_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> where T::Err: std::fmt::Display {
     rust_parsed(s.0.parse())

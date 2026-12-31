@@ -407,6 +407,8 @@ let main () =
   print (part < 1.0)
 ```
 
+The same goes for a range of texts, such as the keys of a database: `items.range ("a"..="c")`.
+
 A list that is written out can be an array, such as Rust's `[i32; 4]`. So
 `SmallVec.from [1i32, 2, 3, 4]` works, and `SmallVec.from &numbers` copies from a list of any
 length. In a tuple it can be one too: `SocketAddr.from ([127u8, 0, 0, 1], 80u16)`.

@@ -604,6 +604,15 @@ impl<'a> Lowerer<'a> {
 
         match t {
             RustTy::Ref(_, f) | RustTy::Box(f) if matches!(**f, RustTy::Fn(..)) => self.given(a, f, span),
+            RustTy::AnyRange(of) if matches!(self.plain(of, span), Ty::Str) => match a {
+                Arg::Ast(ast::Expr { kind: ExprKind::Range { start, end, inclusive }, span }) => {
+                    let lent = RustTy::Ref(false, RustTy::Text(Text::Str).boxed());
+                    let of = if **of == RustTy::Text(Text::Str) { &lent } else { of };
+                    let [start, end] = [start, end].map(|e| self.given(&Arg::Ast(e), of, span));
+                    ex(Kind::Range(bx(start), bx(end), *inclusive), Ty::Range(bx(Ty::Str)), span)
+                }
+                a => self.arg(a, None),
+            },
             t if t.lends_copies() && t.copies_to_lend().is_none() => {
                 self.unsupported(span, "a Rust function that takes borrows of texts or lists in a list");
                 unit(span)

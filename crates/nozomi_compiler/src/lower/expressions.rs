@@ -400,8 +400,8 @@ impl<'a> Lowerer<'a> {
                 let (a, b) = (self.scalar(start), self.scalar(end));
                 let t = a.ty.clone();
 
-                if matches!(t, Ty::Float(_)) && !self.rust_ranges.contains(&span.start) {
-                    self.error("type-mismatch", span, format!("a range needs an integer, found `{t}`"));
+                if matches!(t.strip(), Ty::Float(_) | Ty::Str) && !self.rust_ranges.contains(&span.start) {
+                    self.error("type-mismatch", span, format!("a range needs an integer, found `{}`", t.strip()));
                     return unit(span);
                 }
 

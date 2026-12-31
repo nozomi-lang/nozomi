@@ -1,0 +1,20 @@
+use Rust.shapes.text_ranges.Names
+use Rust.std.collections.BTreeMap
+
+/// The keys of a database are often texts, and Rust has ranges of them.
+let main () =
+  let names = Names.new ["ann", "bo", "cy", "ä"]
+  print "#{names.range ("ann".."cy"):?} #{names.range ("b"..="cy"):?}"
+
+  let from = "b"
+  let to = "#{from}z"
+  print "#{names.range (from..to):?} #{names.owned (from.clone..="ä")} #{from} #{to}"
+  print "#{names.lent (from..to)} #{names.lent ("a"..="ann")}"
+  print "#{names.owned ("ann".."bo")}"
+
+  let mut ages: BTreeMap<String, u32> = BTreeMap.new
+  _ = ages.insert "ann" 36
+  _ = ages.insert "cy" 7
+  for (name, age) in ages.range ("b".."d")
+    print "#{name} #{age}"
+  print "#{(ages.range (from..=to)).len} #{from}"

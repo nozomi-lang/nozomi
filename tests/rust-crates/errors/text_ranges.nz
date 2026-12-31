@@ -1,0 +1,12 @@
+use Rust.shapes.center
+use Rust.shapes.text_ranges.Names
+
+/// Only Rust takes a range of texts.
+let main () =
+  let names = Names.new ["ann", "bo"]
+  print (center ("a".."b"))
+  print (names.range ("a"..2)).len
+  let range = "a".."b"
+  print (names.range range).len
+  for x in "a".."b"
+    print x

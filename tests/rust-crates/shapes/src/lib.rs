@@ -85,6 +85,7 @@ pub mod styles;
 pub mod sums;
 pub mod texts;
 pub mod titles;
+pub mod text_ranges;
 pub mod trays;
 pub mod usual;
 pub mod walks;

@@ -637,6 +637,26 @@ impl<T, U: Raw<T>> Made<T> for U { fn made(of: T) -> Self { U::raw(of) } }
     assert!(!worked && error.contains(help), "{error}");
 }
 
+/// Nozomi's own ranges are of integers.
+#[test]
+fn a_range_for_rust_is_written_in_the_call() {
+    let team = team("ranges");
+    let tool = team.join("tool");
+    let with_keys =
+        "pub fn keys(range: impl std::ops::RangeBounds<String>) -> bool { range.contains(&\"b\".into()) }\n";
+    write(&team, "crates/numbers/src/lib.rs", with_keys);
+    let said = |body: &str| {
+        write(&tool, "src/main.nz", &format!("use Rust.numbers.keys\n\nlet main () =\n{body}"));
+        nozomi(&tool, &["run"])
+    };
+
+    assert_eq!(said("  print (keys (\"a\"..=\"b\"))\n"), ok("true\n"));
+
+    let (worked, error) = said("  let range = \"a\"..=\"b\"\n  print (keys range)\n");
+    let help = "= help: a Rust function can take this one, if it is written out in the call";
+    assert!(!worked && error.contains(help), "{error}");
+}
+
 /// Rust has two traits with this name.
 #[test]
 fn a_missing_write_says_what_is_written() {

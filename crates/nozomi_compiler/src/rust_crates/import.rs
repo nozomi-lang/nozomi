@@ -5494,7 +5494,8 @@ fn text_as<'t>(own: &str, bounds: &[&Json], params: impl IntoIterator<Item = &'t
         |b: &&Json| b.get("trait_bound").and_then(|b| b.get("modifier")).and_then(Json::str) == Some("maybe");
     let params: Vec<&RustTy> = params.into_iter().filter(|t| t.mentions(own)).collect();
     // The `T: ?Sized` that `Itertools` is for has items, and those have a size.
-    let is_behind = |t: &&RustTy| matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Param(_)));
+    let is_behind =
+        |t: &&RustTy| matches!(t, RustTy::Ref(_, t) | RustTy::AnyRange(t) if matches!(**t, RustTy::Param(_)));
     // What Rust changes is put back.
     let is_changed = |t: &&RustTy| matches!(t, RustTy::Ref(true, _));
 
