@@ -228,3 +228,25 @@ fn a_test_cannot_end_the_program() {
         assert!(!out.status.success() && said.starts_with(&expected), "{said}");
     }
 }
+
+/// A constant that only the program can work out, and that stops, fails each test: also where
+/// the test has to be built, as with a `drop`.
+#[test]
+fn constants_that_stop_fail_each_test() {
+    let constants = "const WIDTH = 3\nconst SIZES = \"ab-\".repeat WIDTH |> .split \"-\" |> .map .len |> .collect\n\
+                     const LAST = SIZES[WIDTH + 1]\n\n";
+    let tests = "#[test]\nlet one () = assert WIDTH == 3\n\n#[test]\nlet two () = assert WIDTH > 1\n";
+    let built = "struct Loud\n  n: u8\n\nimpl Drop for Loud\n  let drop &mut self = print self.n\n\n\
+                 #[test]\nlet three () =\n  let loud = Loud { n: 1 }\n  assert loud.n == 1\n";
+    let folder = for_test("constants-that-stop");
+
+    for (name, text, failed) in
+        [("interpreted.nz", format!("{constants}{tests}"), 2), ("built.nz", format!("{constants}{tests}{built}"), 3)]
+    {
+        let path = folder.join(name);
+        std::fs::write(&path, text).unwrap();
+        let (ended_well, text) = test(&[path.to_str().unwrap()]);
+        assert!(!ended_well && text.ends_with(&format!("{failed} tests failed, 0 passed\n")), "{text}");
+        assert_eq!(text.matches("index 4 is out of bounds for length 4").count(), failed, "{text}");
+    }
+}

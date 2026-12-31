@@ -68,6 +68,8 @@ impl<'a> Lowerer<'a> {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
 
+        self.starts = main.iter().chain(tests).map(|def| *def as *const _).collect();
+
         if let Some(main) = main {
             (p.main, p.args) = self.main(main);
             let check::Ty::Fn(_, ret) = &self.t.fns[&(main as *const _)] else { unreachable!() };
@@ -831,7 +833,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        if self.t.free_fns.get("main").is_some_and(|main| std::ptr::eq(*main, def)) {
+        if self.starts.contains(&(def as *const _)) {
             stmts.extend(self.late_constants());
         }
 

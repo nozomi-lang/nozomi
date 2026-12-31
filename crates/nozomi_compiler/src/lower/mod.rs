@@ -310,6 +310,8 @@ struct Lowerer<'a> {
     same_names: Vec<(usize, usize)>,
     guards: guards::Guards<'a>,
     warnings: Vec<CheckError>,
+    /// `main`, or each test: where the program can start.
+    starts: Vec<*const FnDef>,
     /// The calls that a function returns the result of.
     last_steps: HashSet<Span>,
     /// The value of the last `let [a, b] = …`, and the pattern.
@@ -448,6 +450,7 @@ fn lower_from<'a>(
         borrows_of_params: HashSet::new(),
         value_params: HashSet::new(),
         warnings: Vec::new(),
+        starts: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,
         annotated: None,
