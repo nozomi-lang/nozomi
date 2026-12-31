@@ -10,6 +10,8 @@
 </p>
 
 <p align="center">
+  <a href="https://nozomi-lang.org">Website</a> ·
+  <a href="https://nozomi-lang.org/play/">Playground</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/tour.md">Tour</a> ·
   <a href="docs/language.md">Language</a> ·
@@ -84,6 +86,11 @@ says `&mut self`, and Rust looks no further. Nozomi knows which fields `note` to
 You can write this in Rust too: loop over an index, split the struct, or make `note` a free
 function that takes only the `log`. Nozomi does the last one for you, in the Rust that it writes.
 
+For public modules and libraries, a `.nzi` interface file pins the contract explicitly: a listed
+method borrows all of `self` unless you name the fields it touches
+(`val note : &mut self { log } -> String -> ()`), so changing a body doesn't silently break
+callers.
+
 ## A script and a native program
 
 The parameters of `main` are the arguments of the command, so this is a whole command-line
@@ -114,6 +121,8 @@ On an M4 Max, the first of these takes 14 ms, with all the checks. A script that
 
 The interpreter is made to start fast, not to compute fast: build a program that has a lot to
 do. Programs with Rust crates, `async` or `par for` are always compiled, also by `nozomi run`.
+Full and incremental native builds compile through `rustc` (about Rust speed, with Cargo
+caching crate dependencies), so the interpreter is what keeps everyday iteration fast.
 
 ## What you don't write
 
@@ -154,7 +163,10 @@ every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 
 
 `nozomi bench` runs 75 races against plain Rust, C++, Go and Python, each with only what
 it comes with. Nozomi wins 51 of them and loses 11, with no clear difference in 13. Its
-overflow checks stay on. [All results](benches/RESULTS.md) and
+overflow checks stay on. Against tuned Rust with crates such as `hashbrown`, Nozomi is
+neck-and-neck with Rust (since `nozomi build` compiles through `rustc`); the wins over plain
+`std` Rust mostly come from stdlib defaults such as a faster non-SipHash `Map`, compact `Texts`
+and `Pool`, and range analysis. [All results](benches/RESULTS.md) and
 [how we measure](benches/METHOD.md) are in the repository.
 
 ## Errors that show the way out
@@ -272,11 +284,11 @@ There are extensions for VS Code and Zed, and a tree-sitter grammar for Neovim a
 Helix. Nothing is published yet: [`editors`](editors) says how to install each from
 a checkout.
 
-The language server shows errors while you type, the types that the code leaves out, an outline
-of the file, and help for the call that you are writing. It completes names, goes to
-definitions, finds uses, formats, and offers fixes. A rename is checked before it happens: if
-the new name would break the program, or mean something else somewhere, it says so and changes
-nothing.
+The language server shows errors while you type, inlay hints for omitted parameter and return
+types, an outline of the file, and help for the call that you are writing. It completes names,
+goes to definitions, finds uses, formats, and offers fixes. A rename is checked before it
+happens: if the new name would break the program, or mean something else somewhere, it says so
+and changes nothing.
 
 Any other editor that can start a language server needs three things: the command
 `nozomi lsp`, which talks over stdin and stdout, and the endings `.nz` and `.nzi`.
