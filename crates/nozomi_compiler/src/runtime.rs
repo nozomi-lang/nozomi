@@ -1738,7 +1738,8 @@ pub fn items_product<T: Num>(it: impl Iterator<Item = T>, at: &str) -> T { it.fo
 ///
 /// It adds a block of items without checks, which a processor does many at a time, and looks at
 /// how large they are. When there was no room for that many of this size, a sum on the way may have
-/// been too large, so it adds the same ones again with checks.
+/// been too large, so it adds the same ones again with checks. If `most` says enough, it looks only
+/// once for many blocks, since a look at each takes some 5% of the time.
 #[inline(always)]
 pub fn add_all<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: impl Fn(B::Item) -> T, most: T, at: &str) -> T {
     if items.has_block() { (sum, items) = add_blocks(sum, items, &item, most, at) }
@@ -1752,6 +1753,12 @@ pub fn add_all<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: impl Fn(
 #[inline(never)]
 fn add_blocks<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: &impl Fn(B::Item) -> T, most: T, at: &str) -> (T, B) {
     let is_known = most <= T::SMALL;
+
+    // A debug build adds all of them both ways, below.
+    while is_known && !cfg!(debug_assertions) && sum.has_room_for_many(most) {
+        let Some(many) = items.many() else { break };
+        for x in many { sum = sum.wrap_add(item(x), at) }
+    }
 
     while let Some(block) = items.block() {
         let (mut whole, mut size) = (sum, if is_known { most } else { T::zero() });
@@ -1775,6 +1782,7 @@ fn add_blocks<T: Addable, B: InBlocks>(mut sum: T, mut items: B, item: &impl Fn(
     (sum, items)
 }
 const BLOCK: usize = 256;
+const MANY: usize = BLOCK * BLOCK;
 /// `x = checked(x)` for each of the items. `quick` does the same without checks, for an item and
 /// `others` whose size is at most `most`, see `ranges/changes.rs`. Neither does anything else.
 ///
@@ -1833,12 +1841,16 @@ pub trait Addable: HasSize {
     /// A sum with room for a block of numbers of this size has room for each sum on the way.
     const SMALL: Self;
     fn has_room(self, size: Self) -> bool;
+    /// The same for `MANY` numbers that are at most this far from 0. Here a negative one isn't one less.
+    fn has_room_for_many(self, most: Self) -> bool;
 }
 pub trait InBlocks {
     type Item;
     fn has_block(&self) -> bool;
     /// The next `BLOCK` ones, if there are so many.
     fn block(&mut self) -> Option<impl Iterator<Item = Self::Item> + Clone>;
+    /// The next `MANY` ones at most, if there is at least a block of them.
+    fn many(&mut self) -> Option<impl Iterator<Item = Self::Item>>;
     /// The others, and one that comes after them.
     fn rest(self) -> impl Iterator<Item = Self::Item>;
     fn last(&self) -> Option<Self::Item>;
@@ -1852,6 +1864,13 @@ impl<'a, T> InBlocks for &'a [T] {
         let (block, rest) = self.split_at_checked(BLOCK)?;
         *self = rest;
         Some(block.iter())
+    }
+    #[inline(always)]
+    fn many(&mut self) -> Option<impl Iterator<Item = &'a T>> {
+        if self.len() < BLOCK { return None }
+        let (many, rest) = self.split_at(self.len().min(MANY));
+        *self = rest;
+        Some(many.iter())
     }
     #[inline(always)]
     fn rest(self) -> impl Iterator<Item = &'a T> { self.iter() }
@@ -1876,6 +1895,11 @@ macro_rules! in_blocks { ($($t:ident)*) => { $(
             let room = (size + 1) * BLOCK as $t;
             self <= $t::MAX - room && ($t::MIN == 0 || self >= $t::MIN + room)
         }
+        #[inline(always)]
+        fn has_room_for_many(self, most: $t) -> bool {
+            let Some(room) = most.checked_mul(MANY as $t) else { return false };
+            self <= $t::MAX - room && ($t::MIN == 0 || self >= $t::MIN + room)
+        }
     }
 )* } }
 in_blocks! { i32 i64 isize u32 u64 usize }
@@ -1891,6 +1915,9 @@ macro_rules! numbers_in_blocks { ($($t:ident)*) => { $(
             self.next = end;
             Some(block)
         }
+        /// A number of a range can be as large as its type, so nobody knows that many have room.
+        #[inline(always)]
+        fn many(&mut self) -> Option<impl Iterator<Item = $t>> { None::<std::iter::Empty<$t>> }
         #[inline(always)]
         fn rest(self) -> impl Iterator<Item = $t> { self.next..self.end }
         #[inline(always)]

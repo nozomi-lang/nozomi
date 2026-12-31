@@ -45,6 +45,51 @@ const OVERFLOW: &str = "integer overflow in `+`";
 /// compiler doesn't know. Ones from 0 up always have room, so that sum would need no blocks.
 const SUMS: &[(&str, &str, &str)] = &[
     (
+        "small items, more than are added at once",
+        "let xs = small 140_000
+let mut sum: i64 = 5
+for x in xs
+  sum += i64.from x
+print sum",
+        "140005",
+    ),
+    (
+        "many small items that just fit",
+        "let xs = small 140_000
+let mut sum: i64 = i64.MAX - 140_000 * i64.truncate_from one
+for x in xs
+  sum += i64.from x
+print (sum == i64.MAX)",
+        "true",
+    ),
+    (
+        "many small items, and one too many",
+        "let xs = small 140_000
+let mut sum: i64 = i64.MAX - 139_999 * i64.truncate_from one
+for x in xs
+  sum += i64.from x
+print sum",
+        OVERFLOW,
+    ),
+    (
+        "many small items below zero, and one too many",
+        "let xs = Vector.filled 140_000 (0i32 - i32.truncate_from one)
+let mut sum: i64 = i64.MIN + 139_999 * i64.truncate_from one
+for x in xs
+  sum += i64.from x
+print sum",
+        OVERFLOW,
+    ),
+    (
+        "many of the smallest numbers, and one too many",
+        "let xs = Vector.filled 65_536 (i32.MIN + i32.truncate_from one - 1)
+let mut sum: i64 = i64.MIN + 65_536 * 2_147_483_648 - i64.truncate_from one
+for x in xs
+  sum += i64.from x
+print sum",
+        OVERFLOW,
+    ),
+    (
         "a Vector",
         "let xs = ones 700
 let mut sum: i64 = 5
