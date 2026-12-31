@@ -92,21 +92,27 @@ pub fn dashed(name: &str) -> String {
     format!("--{}", name.replace('_', "-"))
 }
 
-/// How many letters to change, add or remove to make `a` out of `b`.
+/// How many letters to change, add, remove or swap with the next one to make `a` out of `b`.
 pub fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut before: Vec<usize> = (0..=b.len()).collect();
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut rows: Vec<Vec<usize>> = vec![(0..=b.len()).collect()];
 
-    for (i, x) in a.chars().enumerate() {
+    for i in 0..a.len() {
         let mut row = vec![i + 1];
 
-        for (j, y) in b.iter().enumerate() {
-            let changed = before[j] + usize::from(x != *y);
-            row.push(changed.min(before[j + 1] + 1).min(row[j] + 1));
+        for j in 0..b.len() {
+            let changed = rows[i][j] + usize::from(a[i] != b[j]);
+            let mut least = changed.min(rows[i][j + 1] + 1).min(row[j] + 1);
+
+            if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
+                least = least.min(rows[i - 1][j - 1] + 1);
+            }
+
+            row.push(least);
         }
 
-        before = row;
+        rows.push(row);
     }
 
-    before[b.len()]
+    rows[a.len()][b.len()]
 }

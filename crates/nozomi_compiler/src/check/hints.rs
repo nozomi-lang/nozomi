@@ -533,6 +533,13 @@ impl Checker<'_> {
     }
 }
 
+/// The letters of a name, in the order of the alphabet.
+fn sorted(text: &str) -> Vec<char> {
+    let mut letters: Vec<char> = text.chars().collect();
+    letters.sort();
+    letters
+}
+
 /// The name closest to `name`, if one is a typo away.
 pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&'n str> {
     // Most names have too many letters that the other one doesn't have. This sees it at once, and
@@ -544,17 +551,30 @@ pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&
         (own & !other).count_ones().max((other & !own).count_ones()) > 2
     };
 
+    let own = sorted(name);
+
     names
         .filter(|other| !is_far(other))
-        .map(|other| (distance(name, other), other))
-        .filter(|(distance, _)| *distance <= 2 && distance * 2 <= name.len())
+        // `i46` is `i64` with two letters swapped, before it is an `i16`.
+        .map(|other| (distance(name, other), sorted(other) != own, other))
+        .filter(|(distance, ..)| *distance <= 2 && distance * 2 <= name.len())
         .min()
-        .map(|(_, other)| other)
+        .map(|(.., other)| other)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{distance, nearest};
+    use super::{distance, nearest, sorted};
+
+    /// Someone who types fast swaps letters: that is one mistake, and not two.
+    #[test]
+    fn swapped_letters_are_one_mistake() {
+        assert_eq!(distance("fodl", "fold"), 1);
+        assert_eq!(distance("pirnt", "pritn"), 2);
+        assert_eq!(nearest("fodl", ["fill", "fold"].into_iter()), Some("fold"));
+        assert_eq!(nearest("u23", ["u8", "u32"].into_iter()), Some("u32"));
+        assert_eq!(nearest("i46", ["i16", "i64"].into_iter()), Some("i64"));
+    }
 
     /// The names that are left out before their distance is known are far away.
     #[test]
@@ -565,8 +585,10 @@ mod tests {
 
         for name in &names {
             let others = || names.iter().filter(|n| *n != name).map(String::as_str);
-            let near = others().map(|n| (distance(name, n), n)).filter(|(far, _)| *far <= 2 && far * 2 <= name.len());
-            assert_eq!(nearest(name, others()), near.min().map(|(_, n)| n), "{name}");
+            let has_others = |n: &str| sorted(n) != sorted(name);
+            let near = others().map(|n| (distance(name, n), has_others(n), n));
+            let near = near.filter(|(far, ..)| *far <= 2 && far * 2 <= name.len());
+            assert_eq!(nearest(name, others()), near.min().map(|(.., n)| n), "{name}");
         }
     }
 }
