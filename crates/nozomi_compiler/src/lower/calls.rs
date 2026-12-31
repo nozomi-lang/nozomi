@@ -206,6 +206,18 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The list in the guard of a lock for `&mut guard`, if Rust has another one there.
+    fn led_in_rust(&mut self, e: E<'a>, steps: usize) -> Option<Expr> {
+        let ExprKind::Ref { mutable: true, expr } = &e.kind else { return None };
+        let mut place = self.changing(expr);
+
+        for _ in 0..steps {
+            place = self.rust_target(&place, true, &e.span)?;
+        }
+
+        starts_in_rust(&mut place).then_some(place)
+    }
+
     /// What `Deref` leads to from an argument, as if it had a `&*` before it.
     fn led_to(&mut self, e: E<'a>, steps: usize) -> Expr {
         let mut x = self.expr(e, None);
@@ -400,13 +412,20 @@ impl<'a> Lowerer<'a> {
     ) -> Expr {
         let span = &site.span;
 
-        for (_, a) in &mut args {
+        let mut lent = None;
+
+        for (i, (_, a)) in args.iter_mut().enumerate() {
             let Arg::Ast(e) = a else { continue };
             let Some(steps) = self.t.led.get(&e.span).copied() else { continue };
-            *a = Arg::Core(self.led_to(e, steps));
+            let place = if lent.is_none() { self.led_in_rust(e, steps) } else { None };
+
+            match place {
+                Some(place) => lent = Some((i, place)),
+                None => *a = Arg::Core(self.led_to(e, steps)),
+            }
         }
 
-        if let Some((i, place)) = self.lent_from_rust(f, &args) {
+        if let Some((i, place)) = lent.or_else(|| self.lent_from_rust(f, &args)) {
             let mut args = args;
 
             if is_part_of_vector(&place) {

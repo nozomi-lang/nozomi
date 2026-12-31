@@ -5,6 +5,6 @@ Some Site { hits: 11, tags: ["best"] } [34, 0] {"a": Site { hits: 51, tags: [] }
 Some Site { hits: 11, tags: ["best"] } None
 9
 101 2 all!
-[Site { hits: 2, tags: ["only"] }, Site { hits: 4, tags: [] }]
+[Site { hits: 3, tags: ["only"] }, Site { hits: 5, tags: [] }]
 8
 Plain { count: 2, all: [Count { n: 11 }, Count { n: 4 }] }

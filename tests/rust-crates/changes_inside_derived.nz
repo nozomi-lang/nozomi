@@ -109,6 +109,8 @@ let main () =
   let mut there = sites.write.unwrap
   there[there.len - 1].hit
   hit_one &mut there[0]
+  // The guard stands for the list in it.
+  hit_all &mut there
   print "#{*there:?}"
 
   let cell = RefCell.new (site 7)
