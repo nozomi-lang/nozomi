@@ -341,6 +341,10 @@ From about 130,000 lines, a single program could need more than 1 GB. It keeps n
 A piece is used again only if its code, all that it uses, the version of `rustc`, its options
 and the Rust crates are the same. If a file is damaged or gone, it is made again.
 
+On a Mac, the first start of a new program takes about a quarter of a second longer than the next
+ones, also for a program that Cargo built. So after a change, `run` and `test` take that much longer
+than `build --debug`.
+
 You can always delete this folder too. On a Mac, the line numbers of the program are in there.
 
 ## Learning From a Run
