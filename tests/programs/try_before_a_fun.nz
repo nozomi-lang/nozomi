@@ -1,0 +1,20 @@
+// A `try` or a `return` in what a `fun` gets leaves the function around it, and not the `fun`.
+let half (n: u32) : Result<u32, String> = if n % 2 == 0 then Ok (n / 2) else Err "odd"
+
+let quarter (n: u32) : Result<String, String> =
+  let text = n |> try half |> (fun it -> "half #{it}")
+  Ok text
+
+let early (n: u32) : String =
+  let text = (fun x -> "#{x + 1}") (if n > 3 then return "big" else n)
+  text
+
+let inner (n: u32) : u32 =
+  let x = (fun (y: u32) ->
+    if y > 2 then return 0
+    y) n
+  x + 1
+
+let main () =
+  print "#{quarter 4:?} #{quarter 3:?}"
+  print "#{early 1} #{early 9} #{inner 1} #{inner 5}"

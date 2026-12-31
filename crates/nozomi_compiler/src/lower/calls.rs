@@ -576,9 +576,9 @@ impl<'a> Lowerer<'a> {
                 }
 
                 // `x |> .m a` means `x.m a` (no closure): a `try` in `a` is
-                // the function's.
+                // the function's, as is one in the arguments of a closure.
                 let is_closure = !is_method_step(params);
-                self.called_at_once(&t, is_closure, span, |l| {
+                self.scoped(|l| {
                     let mut stmts = Vec::new();
 
                     for (p, (_, a)) in params.iter().zip(&args) {
@@ -593,8 +593,10 @@ impl<'a> Lowerer<'a> {
                         stmts.push(Stmt::Let { pat, value, else_: None });
                     }
 
-                    let b = l.expr(body, Some(&t));
-                    let b = l.take(b);
+                    let b = l.called_at_once(&t, is_closure, span, |l| {
+                        let b = l.expr(body, Some(&t));
+                        l.take(b)
+                    });
                     let t = b.ty.clone();
                     ex(Kind::Block(stmts, Some(bx(b))), t, span)
                 })
