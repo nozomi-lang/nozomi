@@ -181,6 +181,8 @@ pub struct CheckError {
     /// The name of the type that is wrong. It stands somewhere behind the start of `span`,
     /// and the text says where.
     pub of_type: Option<String>,
+    /// The name that this changes. Only the text says what is written where it gets its value.
+    pub changes: Option<crate::fix::Changed>,
 }
 
 impl CheckError {
@@ -196,6 +198,7 @@ impl CheckError {
             fix: None,
             wraps: None,
             of_type: None,
+            changes: None,
         }
     }
 

@@ -624,9 +624,11 @@ impl<'a> Lowerer<'a> {
                 let x = self.arg(a, None);
 
                 if !matches!(x.kind, Kind::RefMut(_)) && !matches!(x.ty, Ty::RefMut(_)) {
+                    let sign = self.written_and(&x);
                     let e = self.error("missing-mut-borrow", &x.span, "this Rust function changes this argument");
-                    e.help = Some("say so at the call: write `&mut` before it".into());
-                    e.fix = Fix::insert(Applies::Machine, x.span.start, "&mut ");
+                    let place = if sign.is_some() { "instead of `&`" } else { "before it" };
+                    e.help = Some(format!("say so at the call: write `&mut` {place}"));
+                    e.fix = Fix::replace(Applies::Machine, sign.unwrap_or(x.span.start..x.span.start), "&mut ");
                 }
 
                 // `link sink text` for a `sink: &mut Sink` changes what `sink` leads to.

@@ -1,0 +1,270 @@
+//! What to write where a name gets its value, so that the program can change it.
+
+use super::{Applies, Edit, Fix};
+use crate::ast::Span;
+use crate::check::CheckError;
+use nozomi_syntax::lexer::{lex, Token, TokenKind};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A name that the program changes, and can't.
+#[derive(Debug, Clone)]
+pub struct Changed {
+    /// From where it gets its value to where the function ends.
+    pub of: Span,
+    pub held: Held,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Held {
+    /// It has the value itself, so that a `mut` is enough.
+    Itself,
+    /// The same for a parameter without a type, which the calls can give a `&mut` too.
+    Inferred,
+    /// The pattern or the `let` only borrows the value.
+    Borrow,
+    /// The value was a `&` already, before it got this name.
+    StoredBorrow,
+}
+
+pub fn write(errors: &mut [CheckError], text: &str) {
+    let mut names: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+
+    for (i, error) in errors.iter().enumerate() {
+        if let Some(changed) = &error.changes {
+            names.entry(changed.of.start).or_default().push(i);
+        }
+    }
+
+    for changes in names.into_values() {
+        let Some(name) = errors[changes[0]].changes.take() else { continue };
+        let changed = changes.iter().map(|&i| errors[i].span.start).collect();
+        let Some((help, fix)) = Name::find(text, name).and_then(|n| n.way(&changed)) else { continue };
+
+        for i in changes {
+            errors[i].help = Some(help.clone());
+            errors[i].fix = fix.clone();
+        }
+    }
+}
+
+struct Name<'a> {
+    text: &'a str,
+    start: usize,
+    tokens: Vec<Token>,
+    /// The token of the name itself.
+    at: usize,
+    held: Held,
+}
+
+impl<'a> Name<'a> {
+    fn find(text: &'a str, Changed { of, held }: Changed) -> Option<Name<'a>> {
+        let start = super::declaration_before(text.get(..of.start)?);
+        let tokens = lex(text.get(start..of.end)?).tokens;
+        let first = tokens.iter().position(|t| start + t.range.start >= of.start)?;
+        let mut name = Name { text, start, tokens, at: first, held };
+        // A method has its `self` somewhere behind its start.
+        name.at = if name.word(first) == "let" || name.word(first) == "async" || name.word(first) == "unsafe" {
+            (first..name.tokens.len()).find(|&i| name.word(i) == "self")?
+        } else {
+            first
+        };
+        Some(name)
+    }
+
+    fn word(&self, i: usize) -> &'a str {
+        self.tokens.get(i).map_or("", |t| &self.text[self.start + t.range.start..self.start + t.range.end])
+    }
+
+    fn starts(&self, i: usize) -> usize {
+        self.start + self.tokens[i].range.start
+    }
+
+    fn way(&self, changed: &BTreeSet<usize>) -> Option<(String, Option<Fix>)> {
+        let name = self.word(self.at);
+        let before = self.at.checked_sub(1).map_or("", |i| self.word(i));
+        let is_lost = self.is_lost(changed);
+
+        if name == "self" {
+            let help = "write `&mut self`, so that the method can change it".to_string();
+
+            return match before {
+                "&" => Some((help, Some(insert(self.starts(self.at), "mut ")))),
+                _ if is_lost => Some((help, Some(insert(self.starts(self.at), "&mut ")))),
+                _ => Some(("give it a name that can change, as in `let mut changed = self`".into(), None)),
+            };
+        }
+
+        if self.word(self.at + 1) != ":" || matches!(before, "let" | "mut" | "~") {
+            return match self.held {
+                Held::Itself | Held::Inferred => self.untyped(is_lost),
+                Held::Borrow | Held::StoredBorrow => self.at_the_value(),
+            };
+        }
+
+        let ty = self.at + 2;
+
+        if self.word(ty) == "&" && self.word(ty + 1) != "mut" {
+            let help = format!("write `&mut` in the type of `{name}` to change what the caller has");
+            return Some((help, Some(insert(self.starts(ty + 1), "mut "))));
+        }
+
+        if matches!(self.word(ty), "&" | "") {
+            return None;
+        }
+
+        if !is_lost {
+            let fix = Fix::insert(Applies::Machine, self.starts(self.at), "mut ");
+            return Some((format!("write `mut {name}`"), fix));
+        }
+
+        let help = format!(
+            "nothing uses `{name}` after this. Write `&mut` before its type to change what the caller has, \
+             or `mut {name}` to change only a copy"
+        );
+        Some((help, Some(self.lent(ty))))
+    }
+
+    /// `let grow x =`, where only the calls or a trait say what `x` is.
+    fn untyped(&self, is_lost: bool) -> Option<(String, Option<Fix>)> {
+        let name = self.word(self.at);
+        let start = (0..self.at).rev().find(|&i| matches!(self.word(i), "let" | "for" | "fun" | "|" | "="))?;
+        let is_name = |i: usize| matches!(self.tokens[i].kind, TokenKind::Ident);
+        let is_param = self.word(start) == "let" && is_name(start + 1) && start + 1 < self.at;
+        let help = match self.held {
+            Held::Inferred => "write `&mut` before the argument in the call to change what is there".to_string(),
+            _ => format!(
+                "nothing uses `{name}` after this: write its type, with a `&mut`, to change what the caller has"
+            ),
+        };
+        (is_param && is_lost).then_some((help, None))
+    }
+
+    /// `let first = &all[0]`, `for page in &pages` and `if let Some n = ages.get "ann"`.
+    fn at_the_value(&self) -> Option<(String, Option<Fix>)> {
+        let name = self.word(self.at);
+        let is_start = |&i: &usize| matches!(self.word(i), "let" | "for" | "fun" | "|");
+        let start = (0..self.at).rev().find(is_start)?;
+        let (from, to) = match self.word(start) {
+            "let" => ((self.at..self.tokens.len()).find(|&i| self.word(i) == "=")? + 1, "then"),
+            "for" => ((self.at..self.tokens.len()).find(|&i| self.word(i) == "in")? + 1, ""),
+            "|" => {
+                let is_around = |&i: &usize| self.word(i) == "match" && self.width(i) <= self.width(start);
+                ((0..start).rev().find(is_around)? + 1, "with")
+            }
+            _ => return None,
+        };
+        let is_inside = |&i: &usize| self.tokens[i].line == self.tokens[from].line && self.word(i) != to;
+        let end = (from..self.tokens.len()).take_while(is_inside).last()? + 1;
+
+        if self.word(from) == "&" && self.held == Held::Borrow {
+            let sign = self.starts(from)..self.starts(from + 1);
+            let help = format!("write `&mut` where `{name}` gets its borrow");
+            let is_place = self.word(from + 1) != "mut" && self.path(from + 1, end) == end;
+            return is_place.then(|| (help, Fix::replace(Applies::Maybe, sign, "&mut ")));
+        }
+
+        let last = self.path(from, end);
+
+        if self.word(start) == "for" && self.held == Held::StoredBorrow {
+            return None;
+        }
+
+        if self.word(start) == "for" && last == end {
+            return Some(match self.at - start {
+                1 => {
+                    let help = format!("write `for mut {name}`, which changes the items in their places");
+                    (help, Some(insert(self.starts(self.at), "mut ")))
+                }
+                _ => ("write `&mut` before what the loop goes over".into(), Some(insert(self.starts(from), "&mut "))),
+            });
+        }
+
+        let mutable = |i: usize| self.start + self.tokens[i].range.end;
+
+        match self.word(last - 1) {
+            "get" if self.word(last).starts_with('"') => Some((
+                "write `.get_mut` to change the value in its place".into(),
+                Some(insert(mutable(last - 1), "_mut")),
+            )),
+            "last" => Some((
+                "write `.last_mut` to change the item in its place".into(),
+                Some(insert(mutable(last - 1), "_mut")),
+            )),
+            "get" | "first" => Some((
+                format!("`{name}` can only be read. A Map has `.get_mut`, and an item of a Vector is `&mut xs[i]`"),
+                None,
+            )),
+            _ => None,
+        }
+    }
+
+    /// Where a path such as `book.pages[i].lines` ends.
+    fn path(&self, from: usize, end: usize) -> usize {
+        let mut depth = 0;
+        let goes_on = |i: &usize| {
+            let word = self.word(*i);
+            let touches = *i == from || self.tokens[*i].range.start == self.tokens[*i - 1].range.end;
+            depth += (word == "[") as i32;
+            let is_in = depth > 0;
+            depth -= (word == "]") as i32;
+            is_in || touches && (word == "." || matches!(self.tokens[*i].kind, TokenKind::Ident))
+        };
+        (from..end).take_while(goes_on).last().map_or(from, |i| i + 1)
+    }
+
+    /// How far to the right the line of this token starts.
+    fn width(&self, i: usize) -> usize {
+        let line = self.text[..self.starts(i)].rfind('\n').map_or(0, |at| at + 1);
+        self.text[line..].len() - self.text[line..].trim_start_matches(' ').len()
+    }
+
+    /// `&mut u32`, and `&mut (u32?)`
+    fn lent(&self, ty: usize) -> Fix {
+        let mut depth = 0;
+        let ends = |i: &usize| {
+            depth += matches!(self.word(*i), "(" | "[" | "{" | "<") as i32;
+            depth -= matches!(self.word(*i), ")" | "]" | "}" | ">") as i32;
+            depth < 0 || depth == 0 && self.word(*i) == "="
+        };
+        let end = (ty..self.tokens.len()).find(ends).unwrap_or(self.tokens.len());
+        let mut fix = insert(self.starts(ty), "&mut ");
+
+        if (ty..end).any(|i| matches!(self.word(i), "?" | "->")) {
+            let last = self.start + self.tokens[end - 1].range.end;
+            fix.edits[0].new.push('(');
+            fix.edits.push(Edit { span: last..last, new: ")".into(), from: None, after: None });
+        }
+
+        fix
+    }
+
+    /// Is the new value gone, since nothing looks at the name after it is changed? In a loop, what
+    /// is before the change comes after it too.
+    fn is_lost(&self, changed: &BTreeSet<usize>) -> bool {
+        let name = self.word(self.at);
+        let is_name = |i: &usize| self.word(*i) == name && !matches!(self.word(i.wrapping_sub(1)), ".");
+        let names: Vec<usize> = (self.at + 1..self.tokens.len()).filter(is_name).collect();
+        let Some(first) = names.iter().copied().find(|&i| changed.contains(&self.starts(i))) else { return false };
+        let is_again = (self.at..first).any(|i| matches!(self.word(i), "for" | "while" | "fun"));
+
+        // `n = n + 1` looks at `n` before it changes it.
+        let is_own = |i: usize| {
+            let of = names.iter().filter(|&&n| n < i && self.tokens[n].line == self.tokens[i].line);
+            of.copied().any(|n| changed.contains(&self.starts(n)) && self.word(n + 1).ends_with('='))
+        };
+        let is_read = |&&i: &&usize| !changed.contains(&self.starts(i)) && !is_own(i) && (is_again || i > first);
+
+        // `"#{n}"` is one token.
+        let is_in_text = |t: &Token| {
+            let words = self.text[self.start + t.range.start..self.start + t.range.end]
+                .split(|c: char| !c.is_alphanumeric() && c != '_');
+            matches!(t.kind, TokenKind::Literal) && words.into_iter().any(|w| w == name)
+        };
+
+        !names.iter().any(|i| is_read(&i)) && !self.tokens[self.at..].iter().any(is_in_text)
+    }
+}
+
+fn insert(at: usize, new: &str) -> Fix {
+    Fix { applies: Applies::Maybe, edits: vec![Edit { span: at..at, new: new.into(), from: None, after: None }] }
+}

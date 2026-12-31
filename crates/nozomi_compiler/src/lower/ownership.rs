@@ -295,7 +295,7 @@ impl<'a> Lowerer<'a> {
             let e = self.error(
                 "changed-copy",
                 &place.span,
-                format!("{name} is a copy of an item, so {items} wouldn't change"),
+                format!("{name} is a copy of an item, so {} wouldn't change", items.name),
             );
             e.help = Some(by_place(&items) + ". To change the copy, give it a name with `let mut`");
             return;
@@ -328,6 +328,8 @@ impl<'a> Lowerer<'a> {
                 let mut without_mut: Vec<usize> = bound.iter().flat_map(|at| self.in_alternatives(*at)).collect();
                 without_mut.retain(|at| !self.mutable.contains_key(at));
                 without_mut.sort();
+                let is_inferred = matches!(v.param, Some((_, false)));
+                let changed = self.changed(n, if is_inferred { Held::Inferred } else { Held::Itself });
                 let e = self.error("not-mutable", &place.span, format!("{} can't be changed", shown(n)));
 
                 if is_copied_part {
@@ -343,14 +345,16 @@ impl<'a> Lowerer<'a> {
                     return;
                 };
 
-                if matches!(v.param, Some((_, false))) {
+                if is_inferred {
                     e.help = Some(format!(
                         "write `&mut` before the argument in the call to change what is there, or `mut {name}` here to change only a copy"
                     ));
                     e.fix = bound.and_then(|at| Fix::insert(Applies::Maybe, at, "mut "));
+                    e.changes = changed;
                     return;
                 }
 
+                e.changes = changed;
                 e.help = Some(format!("bind it with `let mut {name}`"));
                 e.fix = Fix::insert_at(Applies::Machine, without_mut, "mut ");
             }
@@ -381,8 +385,29 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn changed(&self, name: &str, held: Held) -> Option<Changed> {
+        let is_self = source_name(name) == Some("self");
+        let start = if is_self { Some(self.cx.start) } else { self.bound.get(name).copied() };
+        let end = self.cx.body?.span.end;
+        start.filter(|&at| at < end).map(|at| Changed { of: at..end, held })
+    }
+
+    /// The `&` that is written for this borrow, if a `&mut` could be there.
+    pub(super) fn written_and(&self, borrow: &Expr) -> Option<Span> {
+        let Kind::Ref(place) = &borrow.kind else { return None };
+        let sign = self.and_signs.get(&place.span.start).filter(|s| !s.is_empty())?;
+        (is_place(place) && !is_part(place) && behind_shared(place).is_none()).then(|| sign.clone())
+    }
+
     /// `borrow` is a `&`, and something changes the value behind it.
     fn read_only(&mut self, borrow: &Expr) {
+        if let Some(sign) = self.written_and(borrow) {
+            let e = self.error("missing-mut-borrow", &borrow.span, "this is changed, and a `&` can only be read");
+            e.help = Some("write `&mut` instead of `&`".into());
+            e.fix = Fix::replace(Applies::Machine, sign, "&mut ");
+            return;
+        }
+
         if matches!(&borrow.kind, Kind::Ref(p) if p.ty == Ty::Str && is_part(p)) {
             self.error("not-mutable", &borrow.span, "an indexed text can only be read");
             return;
@@ -423,6 +448,10 @@ impl<'a> Lowerer<'a> {
         let binding = root(borrow).filter(|_| !is_stored);
         let way = binding.and_then(|n| self.lent_from.get(self.bound.get(n)?)?.way.clone());
         let is_mut_name = binding.is_some_and(|n| self.cx.vars[n].mutable);
+        let is_entry =
+            root(borrow).and_then(|n| self.lent_from.get(self.bound.get(n)?)).is_some_and(|from| from.is_map);
+        let held = if is_stored && !is_entry { Held::StoredBorrow } else { Held::Borrow };
+        let changed = root(borrow).filter(|_| !is_part).and_then(|n| self.changed(n, held));
         let e = self.error("not-mutable", &borrow.span, message);
 
         if let (Some((span, fix)), Some(n)) = (made, name) {
@@ -445,6 +474,10 @@ impl<'a> Lowerer<'a> {
             e.help = Some(format!("the pattern only borrows what is in the value: {help}"));
             e.fix = Fix::replace(Applies::Maybe, sign, word);
             return;
+        }
+
+        if items.is_none() && !is_behind_mut {
+            e.changes = changed;
         }
 
         e.help = Some(if let Some(items) = items {
@@ -486,7 +519,7 @@ impl<'a> Lowerer<'a> {
             }
         };
 
-        Some(Lent { span: value.span.clone(), by, way })
+        Some(Lent { span: value.span.clone(), by, way, is_map: false })
     }
 
     /// An error if a `&` leads to `e`, unless that is a parameter whose `&` is
@@ -873,9 +906,13 @@ const BY_BORROW: &str =
     "write `&mut` or `move` before the value that the pattern is for, as in `match &mut pair` or `match move pair`";
 
 /// How to change the items that a chain only gives.
-fn by_place(items: &str) -> String {
+fn by_place(Items { name: items, is_map }: &Items) -> String {
     let name = items.trim_matches('`');
-    format!("to change {items}, go over its places, as in `for i in 0..{name}.len` with `{name}[i]`")
+
+    match is_map {
+        true => format!("to change the values of {items}, write `for (_, value) in &mut {name}`"),
+        false => format!("to change {items}, go over its places, as in `for i in 0..{name}.len` with `{name}[i]`"),
+    }
 }
 
 fn each_part(e: &mut Expr, see: &mut dyn FnMut(&Expr)) {

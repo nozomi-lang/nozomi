@@ -53,7 +53,7 @@ use crate::ast::{
 use crate::check::{self, CheckError, Typed};
 use crate::core::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
-use crate::fix::{Applies, Fix};
+use crate::fix::{Applies, Changed, Fix, Held};
 use crate::lanes::lanes;
 use crate::rust::is_duration;
 use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, FROM, NEG, NOT};
@@ -129,6 +129,13 @@ struct LocalFn<'a> {
     fns: Vec<(String, &'a FnDef)>,
 }
 
+/// The variable whose items a chain gives.
+#[derive(Clone)]
+struct Items {
+    name: String,
+    is_map: bool,
+}
+
 /// The function being lowered.
 #[derive(Default)]
 struct Ctx<'a> {
@@ -149,7 +156,7 @@ struct Ctx<'a> {
     /// The variables a `move fun` around this has a copy of.
     copied: HashSet<String>,
     /// The names of a loop for the items of a chain, and the variable that has them.
-    lost: HashMap<String, String>,
+    lost: HashMap<String, Items>,
     /// The names in the pattern of a parameter without a type, and which one that is.
     parts: HashMap<String, usize>,
     /// The names in a pattern for what a `&mut` leads to, where the value that has the
@@ -160,6 +167,8 @@ struct Ctx<'a> {
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
     body: Option<E<'a>>,
+    /// Where the function starts, with `self` as its first parameter.
+    start: usize,
 }
 
 #[derive(Default, Clone)]
@@ -196,6 +205,8 @@ struct Lent {
     by: &'static str,
     /// How to have the value itself in the pattern, if one word does it.
     way: Option<Way>,
+    /// Does a loop go over a Map?
+    is_map: bool,
 }
 
 #[derive(Clone)]
@@ -257,7 +268,7 @@ struct Lowerer<'a> {
     stored_borrows: HashSet<usize>,
     sees_copies: bool,
     /// The variable that the chain of a loop starts with, and whether it is a `for mut`.
-    chain_of: Option<(String, bool)>,
+    chain_of: Option<(Items, bool)>,
     /// What each name of a pattern is borrowed from, by the place of the name, and the same for
     /// the pattern being read.
     lent_from: HashMap<usize, Lent>,

@@ -719,7 +719,11 @@ impl<'a> Lowerer<'a> {
         };
 
         if let Iter::Items(x @ Expr { kind: Kind::Std(..), .. }) = &iter {
-            self.chain_of = copied_from(x).map(|name| (shown(name), in_place));
+            let from = copied_from(x).map(|name| {
+                let is_map = self.cx.vars.get(name).is_some_and(|v| matches!(v.ty.strip(), Ty::Map(..)));
+                (Items { name: shown(name), is_map }, in_place)
+            });
+            self.chain_of = from;
         }
 
         let mut stmt = self.for_body(par, pat, &elem, iter, body);
@@ -822,7 +826,8 @@ impl<'a> Lowerer<'a> {
             Iter::Items(x) | Iter::Rust(x, _) | Iter::User(x, _) => Some(x.span.clone()),
             _ => None,
         };
-        let over = over.map(|span| Lent { span, by: "`match` or `for`", way: None });
+        let is_map = matches!(&iter, Iter::Items(x) if matches!(x.ty.strip(), Ty::Map(..)));
+        let over = over.map(|span| Lent { span, by: "`match` or `for`", way: None, is_map });
 
         let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
 

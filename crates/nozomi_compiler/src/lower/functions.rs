@@ -721,6 +721,7 @@ impl<'a> Lowerer<'a> {
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
             self_name: job.self_name,
             body: Some(&def.body),
+            start: def.span.start,
             ..Ctx::default()
         };
         let promised = self.t.promised.get(&(def as *const _)).copied();

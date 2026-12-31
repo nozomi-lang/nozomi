@@ -1297,6 +1297,13 @@ impl<'a> Lowerer<'a> {
 
         let is_value = self.value_of.is_some_and(|f| f.span == x.span);
 
+        if let Some(sign) = self.written_and(borrow) {
+            let e = self.error("missing-mut-borrow", &x.span, format!("`{function}` changes this argument"));
+            e.help = Some("say so at the call: write `&mut` instead of `&`".into());
+            e.fix = Fix::replace(Applies::Machine, sign, "&mut ");
+            return false;
+        }
+
         // A `&mut` wouldn't help here.
         if !is_value && self.refuse_shared(x) {
             return false;

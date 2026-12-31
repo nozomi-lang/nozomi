@@ -1,5 +1,9 @@
 //! Edits that solve an error.
 
+mod changeable;
+
+pub use changeable::{Changed, Held};
+
 use crate::ast::Span;
 use crate::check::CheckError;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
@@ -315,6 +319,7 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
 /// The last step for the fixes of errors about ownership, which has the text of the program.
 pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     let text = sources.whole();
+    changeable::write(errors, text);
     let mut places = Places::new(text);
 
     for error in errors.iter_mut() {
