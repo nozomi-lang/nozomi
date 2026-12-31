@@ -299,6 +299,7 @@ fn a_mistake_gets_the_help_that_fits() {
     for (source, message, help, edits) in [
         ("let f a b = if a < 0 and b then 1 else 2\n", "`and` is `&&` here", "write `&&`", 1),
         ("let f x = g (x..)\n", "this range has no end", "`1..xs.len`", 0),
+        ("let f xs = xs[..].len\n", "this range has no start and no end", "leave out the brackets", 1),
         ("let xs = [P { x: 1 }, { x: 2 }]\n", "a struct needs its name before the `{`", "`Point { x: 1 }`", 0),
         ("let f a b = a.cmp **b\n", "Nozomi has no `**`", "write `a.cmp (*(*b))` for a call", 0),
         ("let f a b = a ** b\n", "Nozomi has no `**`: write `x.pow n`", "write `a.pow b`", 1),

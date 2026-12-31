@@ -67,7 +67,7 @@ impl Parser<'_> {
 
     /// What stands between the brackets: also `2..` and `..2`.
     fn index(&mut self) -> PResult<Expr> {
-        let start = self.peek().span.start;
+        let (bracket, start) = (self.toks[self.pos - 1].span.start, self.peek().span.start);
 
         if self.at_two_dots() {
             let dots = self.bump().span.start..self.bump().span.end;
@@ -75,6 +75,14 @@ impl Parser<'_> {
 
             if inclusive {
                 self.bump();
+            }
+
+            // `xs[..]`
+            if self.at_p(Punct::RBracket) {
+                let brackets = (bracket..self.peek().span.end, String::new());
+                let help = "for all of it leave out the brackets";
+                self.mistake(dots.clone(), "this range has no start and no end", help, vec![brackets]);
+                return Ok(Expr { kind: ExprKind::Int(0.into(), None), span: dots });
             }
 
             let end = Box::new(self.binary(0)?);
