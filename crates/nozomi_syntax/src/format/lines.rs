@@ -20,7 +20,11 @@ pub(super) fn indentation(source: &str) -> String {
     let mut boundary = true;
     let mut last_line = None;
     // How far the logical line moved to the right, and its first token.
-    let mut shift = 0;
+    let mut shift = 0i64;
+    // The column of the line with each open bracket that has its items below it, and how far these
+    // move. They are two spaces deeper, as a block is.
+    let mut brackets: Vec<Option<(i64, Option<i64>)>> = Vec::new();
+    let mut is_after_pipe = false;
     let mut head: Option<u32> = None;
     let mut last_token = None;
     // How far the lines inside a text move, which is as far as the line it
@@ -68,7 +72,7 @@ pub(super) fn indentation(source: &str) -> String {
                 let end = lexed.last_line(token) as usize - 1;
 
                 if last_line != Some(line) && line < columns.len() {
-                    let old = lexed.line_indent(token);
+                    let old = lexed.line_indent(token) as i64;
                     // `.sum` and `)` go on with the line that opened the
                     // block above them.
                     let next = lexed.tokens.get(event.token as usize + 1);
@@ -84,14 +88,21 @@ pub(super) fn indentation(source: &str) -> String {
                     if boundary && !goes_on {
                         head = Some(event.token);
                         let new = *blocks.last().unwrap();
-                        shift = new.saturating_sub(old);
+                        shift = new as i64 - old;
                         columns[line] = Some(new);
+                    } else if let Some(Some((outer, moved))) = brackets.last_mut() {
+                        let is_end =
+                            matches!(token.kind, TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace));
+                        let moved = *moved.get_or_insert(*outer + 2 - old);
+                        let new = if is_end { *outer } else { (old + moved).max(*outer + 2) };
+                        columns[line] = Some(new as u32);
                     } else {
                         // `.sum` in the column of the block would belong to the last line in it.
                         let limit = closed.filter(|_| boundary && token.kind == TokenKind::Punct(Punct::Dot));
-                        columns[line] =
-                            Some(limit.map_or(old + shift, |c: u32| (old + shift).min(c.saturating_sub(2))));
+                        let new = (old + shift).max(0) as u32;
+                        columns[line] = Some(limit.map_or(new, |c: u32| new.min(c.saturating_sub(2))));
                     }
+                    is_after_pipe = token.kind == TokenKind::Punct(Punct::Pipe);
                 }
 
                 if end > line {
@@ -99,6 +110,17 @@ pub(super) fn indentation(source: &str) -> String {
                     let moved = in_text[line].unwrap_or(columns[line].map_or(0, |new| new as i64 - old));
                     let shared = shared_indent(token.text(source)) as i64;
                     in_text[line + 1..=end].fill(Some(moved.max(-shared)));
+                }
+
+                match token.kind {
+                    TokenKind::Punct(Punct::LParen | Punct::LBracket | Punct::LBrace) => {
+                        let is_last = lexed.tokens.get(event.token as usize + 1).is_some_and(|t| t.line > token.line);
+                        // The fields of `| Circle {` are deeper than the name.
+                        let column = columns[line].map(|c| c as i64 + if is_after_pipe { 2 } else { 0 });
+                        brackets.push(column.filter(|_| is_last).map(|column| (column, None)));
+                    }
+                    TokenKind::Punct(Punct::RParen | Punct::RBracket | Punct::RBrace) => drop(brackets.pop()),
+                    _ => {}
                 }
 
                 boundary = false;

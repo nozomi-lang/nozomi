@@ -681,6 +681,57 @@ while a &&
     assert_eq!(format(source), source);
 }
 
+/// What is in a bracket at the end of a line is two spaces deeper than the line, and the closing
+/// one is below its start. Items that are further right than the first stay so.
+#[test]
+fn the_lines_in_a_bracket_are_two_spaces_deeper() {
+    let bad = "\
+let main () =
+    let all = [
+     Item { name: \"tea\" },
+     // the second
+     Item {
+          name: \"cup\",
+            price: 2,
+         },
+       ]
+    show (
+1,
+  2,
+)
+    let more = f [
+      1,
+        2,
+      3
+        ]
+";
+    let canonical = "\
+let main () =
+  let all = [
+    Item { name: \"tea\" },
+    // the second
+    Item {
+      name: \"cup\",
+        price: 2,
+    },
+  ]
+  show (
+    1,
+      2,
+  )
+  let more = f [
+    1,
+      2,
+    3
+  ]
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+
+    let source = "enum Shape\n  | Circle {\n      size: i64,\n    }\n  | Dot\n";
+    assert_eq!(format(source), source);
+}
+
 /// The block after `then` is two spaces deeper than the line with its `if`, and arms than
 /// the one with their `match`.
 #[test]

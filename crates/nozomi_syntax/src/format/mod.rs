@@ -39,7 +39,8 @@ pub use wrapping::wrapping_operator;
 
 /// Format `source` canonically.
 ///
-/// Owns indentation (two spaces per block level), the spacing
+/// Owns indentation (two spaces per block level, and in a bracket at the end
+/// of a line), the spacing
 /// around operators (one space on both sides), the canonical call
 /// spellings, match-arm head and or-pattern `|` spacing, comma
 /// spacing (no space before, one space after), brackets that touch what
