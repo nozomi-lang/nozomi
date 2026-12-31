@@ -1,0 +1,58 @@
+struct Counter deriving Debug
+  name: String
+  hits: Atomic<u32>
+
+impl Counter
+  let hit &self = self.hits.fetch_add 1 .Relaxed
+
+const COUNT = Atomic.new 0u32
+const HITS = Counter { name: "a", hits: Atomic.new 3u32 }
+const PAIR = (Atomic.new 1u32, 5i64)
+const MANY = [Atomic.new 1u32, Atomic.new 2u32]
+const MAYBE = Some (Atomic.new 1u32)
+
+let raise (n: &Atomic<u32>) = n.fetch_add 1 .Relaxed
+
+let by_method () =
+  _ = COUNT.fetch_add 1 .Relaxed
+  _ = COUNT.load .Relaxed
+  _ = HITS.hit
+  _ = HITS.hits.fetch_add 1 .Relaxed
+  _ = PAIR.0.load .Relaxed
+  _ = MANY[0].load .Relaxed
+
+let by_borrow () =
+  _ = raise COUNT
+  _ = raise COUNT
+  let kept = &HITS.hits
+  _ = raise kept
+  print "#{HITS:?}"
+  let more = fun () -> COUNT.fetch_add 1 .Relaxed
+  _ = more ()
+
+let by_parts () =
+  for n in MANY
+    _ = raise n
+
+  match MAYBE with
+    | Some n -> _ = raise n
+    | None -> ()
+
+let inside () =
+  const OWN = Atomic.new 0u32
+  let add (n: u32) = OWN.fetch_add n .Relaxed
+  _ = add 1
+  _ = OWN.fetch_add 1 .Relaxed
+
+let main () =
+  by_method
+  by_borrow
+  by_parts
+  inside
+
+  let count = COUNT
+  _ = count.fetch_add 1 .Relaxed
+  let hits = { HITS with name: "b" }
+  let more = Counter { name: "c", hits: COUNT }
+  _ = more.hit
+  print "#{hits:?} #{more:?} #{count.load .Relaxed} #{HITS.name} #{PAIR.1}"

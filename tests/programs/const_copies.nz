@@ -154,8 +154,8 @@ let inside_others () =
 let counters () =
   let count = COUNT
   _ = count.fetch_add 5 .Relaxed
-  _ = COUNT.fetch_add 5 .Relaxed
-  print "#{count.load .Relaxed} #{COUNT.load .Relaxed}"
+  let other = COUNT
+  print "#{count.load .Relaxed} #{other.load .Relaxed}"
 
 // The names of a function are its own, also those of its constants.
 let fixed () : i64 =

@@ -166,7 +166,8 @@ Size { width: 10, height: 6 } 2 colors: red, green
 A constant is there for ever, and so are its parts: a borrow of one can be kept in a struct or
 returned, also by a function that borrows nothing. With `&String` in the written type, what
 `find`, `get` or `first` give is a borrow too, not a copy. To change a copy of it, give that a
-name first, as in `let mut names = NAMES`.
+name first, as in `let mut names = NAMES`. A constant with an `Atomic` needs `let count = COUNT`
+also to be read.
 
 ```fsharp
 const SIGNS: [&String; 3] = ["==", "+", "-"]

@@ -1,0 +1,15 @@
+17: error[not-mutable]: each use of the constant `COUNT` has an `Atomic` of its own
+18: error[not-mutable]: each use of the constant `COUNT` has an `Atomic` of its own
+19: error[not-mutable]: each use of the constant `HITS` has an `Atomic` of its own
+20: error[not-mutable]: each use of the constant `HITS` has an `Atomic` of its own
+21: error[not-mutable]: each use of the constant `PAIR` has an `Atomic` of its own
+22: error[not-mutable]: each use of the constant `MANY` has an `Atomic` of its own
+25: error[not-mutable]: each use of the constant `COUNT` has an `Atomic` of its own
+26: error[not-mutable]: each use of the constant `COUNT` has an `Atomic` of its own
+27: error[not-mutable]: each use of the constant `HITS` has an `Atomic` of its own
+29: error[not-mutable]: each use of the constant `HITS` has an `Atomic` of its own
+30: error[not-mutable]: each use of the constant `COUNT` has an `Atomic` of its own
+34: error[not-mutable]: each use of the constant `MANY` has an `Atomic` of its own
+37: error[not-mutable]: each use of the constant `MAYBE` has an `Atomic` of its own
+43: error[not-mutable]: each use of the constant `OWN` has an `Atomic` of its own
+45: error[not-mutable]: each use of the constant `OWN` has an `Atomic` of its own

@@ -1,4 +1,4 @@
-//! A constant that a program changes gets a changeable value of its own.
+//! A constant that a program changes gets a value with a name.
 
 use super::{Applies, Fix};
 use crate::ast::{ExprKind, FnDef, Span, Stmt};
@@ -10,9 +10,9 @@ use nozomi_syntax::parser::parse_file;
 const NAMED: &str = "(let)";
 
 impl Fix {
-    /// `let mut names = NAMES` on the line before, and `names` for this `NAMES`.
-    pub fn name_constant(used: &Span, name: &str) -> Option<Fix> {
-        Fix::replace(Applies::Machine, used.clone(), format!("{NAMED}{name}"))
+    /// The `let mut names` of `new` on the line before, and `names` for this `NAMES`.
+    pub fn name_constant(used: &Span, new: &str) -> Option<Fix> {
+        Fix::replace(Applies::Machine, used.clone(), format!("{NAMED}{new}"))
     }
 }
 
@@ -21,14 +21,15 @@ pub fn write(errors: &mut [CheckError], sources: &Sources) {
 
     for error in errors {
         let new = error.fix.as_ref().and_then(|f| f.edits[0].new.strip_prefix(NAMED));
-        let Some(name) = new.map(String::from) else { continue };
+        let Some(new) = new.map(String::from) else { continue };
+        let name = words(&new).last().unwrap_or_default();
         let used = error.span.clone();
         let (_, file, at) = sources.locate(&used);
         let offset = used.start - at.start;
 
-        error.fix = only_place(file, at, &name).and_then(|line| {
+        error.fix = only_place(file, at, name).and_then(|line| {
             let indent = &file[line.clone()];
-            let first = format!("let mut {name} = {}\n{indent}", &text[used.clone()]);
+            let first = format!("{new} = {}\n{indent}", &text[used.clone()]);
             let mut fix = Fix::insert(Applies::Machine, offset + line.end, first)?;
             fix.edits.extend(Fix::replace(Applies::Machine, used, name)?.edits);
             Some(fix)

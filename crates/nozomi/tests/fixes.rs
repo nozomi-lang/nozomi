@@ -3416,6 +3416,19 @@ let main () =
 
     let text = "const SIZES = [2, 1]\n\nfor mut size in SIZES\n  size += 1\n  print \"#{size}\"\n";
     assert_eq!(printed_after_fix("changed-constant", text), "3\n2\n");
+
+    let text = "\
+const COUNT = Atomic.new 2u32
+
+let main () =
+  let old = COUNT.fetch_add 1 .Relaxed
+  print \"#{old}\"
+";
+    let path = file("constant-with-an-atomic", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(is_good, "{out}{err}{fixed}");
+    assert!(fixed.contains("  let count = COUNT\n  let old = count.fetch_add 1 .Relaxed\n"), "{fixed}");
 }
 
 /// More than one use, a loop, a part that may not run, and a name that is there already.

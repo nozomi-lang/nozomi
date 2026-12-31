@@ -819,6 +819,8 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Some(l) = &job.local {
+            self.local_constants.extend(l.constants.clone());
+
             for (source, core) in &l.captures {
                 let ty = tys.next().unwrap();
                 self.cx.vars.insert(core.clone(), Var { ty: ty.clone(), mutable: false, param: Some((i, true)) });
@@ -872,6 +874,7 @@ impl<'a> Lowerer<'a> {
         };
 
         self.settle_futures(&mut body, false);
+        self.refuse_borrowed_constants(&body);
         Function {
             name: job.name,
             written,

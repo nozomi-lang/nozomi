@@ -401,7 +401,7 @@ impl<'a> Lowerer<'a> {
         }
 
         match &place.kind {
-            Kind::Local(n) if self.local_constants.contains(n) => drop(self.refuse_constant(place)),
+            Kind::Local(n) if self.local_constants.contains_key(n) => drop(self.refuse_constant(place)),
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
 
@@ -481,6 +481,17 @@ impl<'a> Lowerer<'a> {
 
     /// Is this a constant or a part of one? What changes would be a copy that nothing reads.
     pub(super) fn refuse_constant(&mut self, place: &Expr) -> bool {
+        let Some(UsedConstant { name, at, .. }) = self.constant_at(place) else { return false };
+        let new = format!("let mut {}", name.to_lowercase());
+
+        let e = self.error("not-mutable", &at, format!("`{name}` is a constant, so it can't be changed"));
+        e.help = Some(format!("make a changeable value of it first: `{new} = {name}`"));
+        e.fix = Fix::name_constant(&at, &new);
+        true
+    }
+
+    /// The constant that this is a part of, and where the program uses it.
+    fn constant_at(&self, place: &Expr) -> Option<UsedConstant> {
         let mut whole = place;
 
         loop {
@@ -495,19 +506,52 @@ impl<'a> Lowerer<'a> {
             };
         }
 
-        let used = match &whole.kind {
-            Kind::Local(n) if self.local_constants.contains(n) => {
-                source_name(n).map(|n| (n.to_string(), whole.span.clone()))
+        match &whole.kind {
+            Kind::Local(n) => {
+                let has_atomic = *self.local_constants.get(n)?;
+                Some(UsedConstant { name: source_name(n)?.into(), at: whole.span.clone(), has_atomic })
             }
             _ => self.constants.get(&whole.span).cloned(),
-        };
-        let Some((name, at)) = used else { return false };
+        }
+    }
 
-        let e = self.error("not-mutable", &at, format!("`{name}` is a constant, so it can't be changed"));
-        let small = name.to_lowercase();
-        e.help = Some(format!("make a changeable value of it first: `let mut {small} = {name}`"));
-        e.fix = Fix::name_constant(&at, &small);
-        true
+    /// Even a `&` can change an `Atomic`, and each use of a constant with one has its own. So
+    /// `COUNT.fetch_add 1 .Relaxed` would add to one that nothing reads.
+    pub(super) fn refuse_borrowed_constants(&mut self, body: &Expr) {
+        if self.atomics == 0 {
+            return;
+        }
+
+        let mut read = Vec::new();
+        in_place(body, &mut read);
+
+        for place in read {
+            let Some(UsedConstant { name, at, has_atomic: true }) = self.constant_at(place) else { continue };
+
+            if !self.has_atomic(&place.ty, &mut HashSet::new()) {
+                continue;
+            }
+
+            let new = format!("let {}", name.to_lowercase());
+            let e =
+                self.error("not-mutable", &at, format!("each use of the constant `{name}` has an `Atomic` of its own"));
+            e.help = Some(format!("make one value of it first: `{new} = {name}`"));
+            e.fix = Fix::name_constant(&at, &new);
+        }
+    }
+
+    fn has_atomic(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::Atomic(_) => true,
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => self.has_atomic(t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.has_atomic(a, seen) || self.has_atomic(b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.has_atomic(t, seen)),
+            Ty::Named(n, _) if !is_rust(t) && !is_dyn(n) && seen.insert(t.clone()) => {
+                let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
+                fields.iter().any(|f| self.has_atomic(&f.ty, seen))
+            }
+            _ => false,
+        }
     }
 
     fn changed(&self, name: &str, held: Held) -> Option<Changed> {
@@ -1040,6 +1084,27 @@ impl<'a> Lowerer<'a> {
             self.borrow(e)
         }
     }
+}
+
+/// What is read where it is: by a borrow, a `for` or a `match`.
+fn in_place<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
+    match &e.kind {
+        Kind::Std("clone", xs) => return xs.iter().for_each(|x| x.parts_ref(&mut |x| in_place(x, out))),
+        // What a function inside this one uses of it. The error is at its use there.
+        Kind::Call(_, xs) => return xs.iter().filter(|x| x.span != e.span).for_each(|x| in_place(x, out)),
+        Kind::Local(_) if matches!(e.ty, Ty::Ref(_)) => out.push(e),
+        Kind::Ref(x) | Kind::Match(x, _) => out.push(x),
+        Kind::Block(stmts, _) => {
+            for stmt in stmts {
+                if let Stmt::For { iter: Iter::Items(items), .. } = stmt {
+                    out.push(items);
+                }
+            }
+        }
+        _ => {}
+    }
+
+    e.parts_ref(&mut |x| in_place(x, out));
 }
 
 /// The nearest place under `e` that a `&` leads to.

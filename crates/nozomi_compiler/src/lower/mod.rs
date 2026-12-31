@@ -129,8 +129,19 @@ struct LocalFn<'a> {
     def: &'a FnDef,
     /// Captured variables, by their name in the core.
     captures: Vec<(String, String)>,
+    /// Those of them that are constants, as in `local_constants`.
+    constants: HashMap<String, bool>,
     /// The local functions its body can call.
     fns: Vec<(String, &'a FnDef)>,
+}
+
+/// A constant, where the program uses it.
+#[derive(Clone)]
+struct UsedConstant {
+    name: String,
+    at: Span,
+    /// Is there an `Atomic` in its value, which even a `&` can change?
+    has_atomic: bool,
 }
 
 /// The variable whose items a chain gives.
@@ -238,10 +249,12 @@ struct Lowerer<'a> {
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
-    /// The values of constants that are used, by their places, with the names and their places.
-    constants: HashMap<Span, (String, Span)>,
-    /// The names of the constants inside this function.
-    local_constants: HashSet<String>,
+    /// The constants that are used, by the places of their values.
+    constants: HashMap<Span, UsedConstant>,
+    /// The names of the constants inside this function. Has the value an `Atomic` in it?
+    local_constants: HashMap<String, bool>,
+    /// How many times an `Atomic` is made.
+    atomics: usize,
     rust_constants: Vec<(String, Expr)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
@@ -423,7 +436,8 @@ fn lower_from<'a>(
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
-        local_constants: HashSet::new(),
+        local_constants: HashMap::new(),
+        atomics: 0,
         rust_constants: Vec::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),

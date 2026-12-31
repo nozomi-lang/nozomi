@@ -196,10 +196,11 @@ impl<'a> Lowerer<'a> {
             }
             ast::Stmt::Fns { fns, .. } => self.local_fns(fns),
             ast::Stmt::Const { name, ty, value, .. } => {
+                let before = self.atomics;
                 let value = self.constant_value(ty.as_ref(), value);
                 let ty = value.ty.clone();
                 let core = self.declare(name, ty.clone(), false, None);
-                self.local_constants.insert(core.clone());
+                self.local_constants.insert(core.clone(), self.atomics > before);
                 out.push(Stmt::Let { pat: Pat::Bind(core, ty, false), value, else_: None });
             }
             ast::Stmt::Struct(_) | ast::Stmt::Enum(_) | ast::Stmt::Impl(_) | ast::Stmt::Trait(_) => {
@@ -983,13 +984,18 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        let is_captured = |name: &str| captures.iter().any(|c| c.1 == name);
+        let constants = self.local_constants.iter().filter(|c| is_captured(c.0));
+        let constants: HashMap<String, bool> = constants.map(|(name, has)| (name.clone(), *has)).collect();
+
         for f in fns {
             siblings.retain(|s| s.0 != f.name);
             siblings.push((f.name.clone(), f));
         }
 
         for f in fns {
-            let entry = Entry::Fn(LocalFn { def: f, captures: captures.clone(), fns: siblings.clone() });
+            let (captures, constants) = (captures.clone(), constants.clone());
+            let entry = Entry::Fn(LocalFn { def: f, captures, constants, fns: siblings.clone() });
             self.cx.scopes.last_mut().unwrap().insert(f.name.clone(), entry);
         }
     }

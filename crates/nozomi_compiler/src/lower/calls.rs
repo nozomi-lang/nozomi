@@ -501,6 +501,7 @@ impl<'a> Lowerer<'a> {
 
                 if let Some((ty, value)) = self.consts.get(n).copied() {
                     let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
+                    let before = self.atomics;
                     let mut x = self.global_constant(n, ty, value);
                     self.cx.scopes = scopes;
 
@@ -509,7 +510,9 @@ impl<'a> Lowerer<'a> {
                         x.span = f.span.clone();
                     }
 
-                    self.constants.insert(x.span.clone(), (crate::link::written_name(n).to_string(), f.span.clone()));
+                    let name = crate::link::written_name(n).to_string();
+                    let used = UsedConstant { name, at: f.span.clone(), has_atomic: self.atomics > before };
+                    self.constants.insert(x.span.clone(), used);
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
 
@@ -1319,6 +1322,7 @@ impl<'a> Lowerer<'a> {
                     self.unsupported(span, "an `Atomic` of anything but an integer or a `bool`");
                 }
 
+                self.atomics += 1;
                 let x = self.arg_as(&args[0].1, t);
                 std(Kind::Std("atomic.new", vec![x]))
             }
