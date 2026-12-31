@@ -224,6 +224,10 @@ impl Docs {
     pub fn public(&self, id: Id) -> Option<&str> {
         self.public.get(&id).map(|p| p.as_str())
     }
+    /// Has it nothing that a program can use?
+    pub fn is_empty(&self) -> bool {
+        self.public.is_empty() && self.whole.is_empty()
+    }
     /// The items called `path`, as in `regex::Regex`.
     pub fn at(&self, path: &str) -> &[Id] {
         self.at.get(path).or_else(|| self.hidden_at.get(path)).map(|v| v.as_slice()).unwrap_or_default()

@@ -511,6 +511,10 @@ impl Importer {
             (format!("`rustdoc` can't read the crate `{krate}`:\n{e}"), None)
         })?;
 
+        if let Some(cfg) = self.package.as_ref().filter(|_| docs.is_empty()).and_then(|p| p.only_for(krate)) {
+            return Err((format!("the Rust crate `{krate}` {}", only_for(&cfg)), None));
+        }
+
         for (path, whole) in &docs.whole {
             let of = whole.split("::").next().unwrap_or_default();
 
@@ -5432,6 +5436,16 @@ fn hidden_in(t: &RustTy) -> Option<String> {
         RustTy::Assoc(..) => None,
         t => t.parts().into_iter().find_map(hidden_in),
     }
+}
+/// Why there is nothing in a crate that starts with `#![cfg(windows)]`.
+fn only_for(cfg: &str) -> String {
+    let system = match cfg {
+        "windows" | "target_os = \"windows\"" => "Windows",
+        "target_os = \"linux\"" => "Linux",
+        "target_os = \"macos\"" => "macOS",
+        _ => return format!("has nothing for this computer: it is only for `{cfg}`"),
+    };
+    format!("is only for {system}")
 }
 /// Why `Rust.hyper.util.service.(ServiceFn)` can't be there.
 fn is_private(name: &str) -> String {

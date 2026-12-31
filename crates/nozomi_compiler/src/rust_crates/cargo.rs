@@ -258,7 +258,7 @@ impl Package {
 
     fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
         let rust = rust()?;
-        let version = &rust.version;
+        let (version, host) = (&rust.version, rust.host()?);
         let dir = root.join("target/nozomi");
         let local = crates.iter().any(|c| c.folder.is_some());
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
@@ -283,7 +283,7 @@ impl Package {
             let cargo = cargo(locked);
             // Another version of Nozomi can have made it otherwise.
             let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
-            format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
+            format!("{version}\n{host}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
         let mut how = match crates_for {
             CratesFor::Elsewhere => How::plain(),
@@ -294,7 +294,7 @@ impl Package {
                 how.on(&rust, release::cpu(&release::arch(&rust)?, cpu.as_deref()))?
             }
         };
-        package.host = has_target(&package.dir).then(|| rust.host()).transpose()?;
+        package.host = has_target(&package.dir).then(|| host.clone());
 
         if !how.args.iter().any(|arg| arg == "--target") {
             how.args.extend(package.for_host());
@@ -334,7 +334,8 @@ impl Package {
                 write("Cargo.lock", &locked)?;
             }
 
-            let about = How::new(&["metadata", "--format-version", "1"]);
+            // Cargo downloads what it lists. The lock file has the crates for all systems.
+            let about = How::new(&["metadata", "--format-version", "1", "--filter-platform", &host]);
             let mut said = package.cargo(&about, &line)?;
             let lock_now = || std::fs::read_to_string(package.dir.join("Cargo.lock")).unwrap_or_default();
 
@@ -646,6 +647,13 @@ impl Package {
     pub fn macros_of(&self, name: &str) -> Vec<String> {
         let id = self.ids.iter().find(|(n, _)| n == name).map(|(_, id)| id);
         id.and_then(|id| self.macros.get(id)).cloned().unwrap_or_default()
+    }
+
+    /// The `windows` of `#![cfg(windows)]`, which leaves nothing of a crate on another system.
+    pub fn only_for(&self, name: &str) -> Option<String> {
+        let source = std::fs::read_to_string(self.sources.get(self.id(name)?)?).ok()?;
+        let mut asked = source.lines().filter_map(|line| line.trim().strip_prefix("#![cfg(")?.strip_suffix(")]"));
+        asked.next().map(String::from)
     }
 
     /// Is this one of the crates, or one that those use?
@@ -1122,6 +1130,7 @@ pub fn new_lock(
         return Err(problem);
     }
 
+    let host = rust().and_then(|rust| rust.host()).map_err(failed)?;
     let line = Line::new("looking for the versions of the Rust crates");
     let run = |args: &[&str]| output(output_of(cargo_in(folder)?.args(args), &line));
     let work = || {
@@ -1141,7 +1150,7 @@ pub fn new_lock(
             }
         }
 
-        run(&["fetch"])?;
+        run(&["fetch", "--target", &host])?;
         let read = || std::fs::read_to_string(&lock).map_err(|e| format!("cannot read `{}`: {e}", lock.display()));
         let now = read()?;
 
@@ -1150,7 +1159,7 @@ pub fn new_lock(
         }
 
         write_package(folder, &with_tokio(&crates, &now))?;
-        run(&["fetch"])?;
+        run(&["fetch", "--target", &host])?;
         read()
     };
     work().map_err(failed)

@@ -178,6 +178,67 @@ fn a_target_of_the_team_is_not_for_the_program() {
     }
 }
 
+/// What a crate uses only on another system isn't downloaded for this one, but everybody has the same
+/// `package.lock`.
+#[test]
+fn crates_for_other_systems_are_only_in_the_lock_file() {
+    let team = team("systems");
+    let (here, there) = if cfg!(target_os = "macos") { ("macos", "linux") } else { ("linux", "macos") };
+    let needs = [(here, "tea"), (there, "steam"), ("windows", "coal")].map(|(system, name)| {
+        format!("\n[target.'cfg(target_os = \"{system}\")'.dependencies]\n{name} = {{ path = \"../{name}\" }}\n")
+    });
+    let numbers = "[package]\nname = \"numbers\"\nversion.workspace = true\nedition.workspace = true\n";
+    write(&team, "crates/numbers/Cargo.toml", &(numbers.to_string() + &needs.concat()));
+
+    for name in ["tea", "steam", "coal"] {
+        write(&team, &format!("crates/{name}/Cargo.toml"), &numbers.replace("numbers", name));
+        write(&team, &format!("crates/{name}/src/lib.rs"), "pub fn cups() -> u32 { 2 }\n");
+    }
+
+    let cargo = "echo \"$*\" >> \"$TEAM/asked\"\nexec \"$REAL\" \"$@\"";
+    let locked = |args: &[&str]| {
+        let out = with_tools(&team, &[("cargo", cargo)]).args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        fs::read_to_string(team.join("tool/package.lock")).unwrap()
+    };
+    let lock = locked(&["check"]);
+    assert!(["tea", "steam", "coal"].iter().all(|name| lock.contains(&format!("name = \"{name}\""))), "{lock}");
+    let known = fs::read_to_string(team.join("tool/target/nozomi/metadata.json")).unwrap();
+    let is_known = |name: &str| known.contains(&format!("/{name}/src/lib.rs"));
+    assert_eq!(["numbers", "tea", "steam", "coal"].map(is_known), [true, true, false, false]);
+
+    fs::remove_file(team.join("tool/package.lock")).unwrap();
+    assert_eq!(locked(&["update"]), lock);
+    let asked = fs::read_to_string(team.join("asked")).unwrap();
+    let fetched: Vec<&str> = asked.lines().filter(|line| line.contains("fetch")).collect();
+    assert!(!fetched.is_empty() && fetched.iter().all(|line| line.contains("fetch --target ")), "{asked}");
+}
+
+/// Of a crate for another system, nothing is left here.
+#[test]
+fn a_crate_for_another_system_says_so() {
+    let team = team("other-system");
+    let system = if cfg!(target_os = "macos") { "linux" } else { "macos" };
+    let checks = [
+        ("windows".to_string(), "is only for Windows"),
+        (
+            format!("target_os = \"{system}\""),
+            if system == "macos" { "is only for macOS" } else { "is only for Linux" },
+        ),
+        ("target_arch = \"wasm32\"".into(), "has nothing for this computer: it is only for `target_arch = \"wasm32\"`"),
+    ];
+
+    for (cfg, says) in checks {
+        write(
+            &team,
+            "crates/numbers/src/lib.rs",
+            &format!("//! Numbers.\n#![cfg({cfg})]\n\npub fn next() -> u32 {{ 1 }}\n"),
+        );
+        let (is_right, said) = nozomi(&team.join("tool"), &["check"]);
+        assert!(!is_right && said.contains(&format!("the Rust crate `numbers` {says}")), "{cfg}: {said}");
+    }
+}
+
 /// The team has a crate of others with a change of its own.
 #[test]
 fn a_patch_of_the_team_counts() {
