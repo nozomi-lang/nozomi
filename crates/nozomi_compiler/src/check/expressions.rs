@@ -1935,10 +1935,30 @@ impl<'a> Checker<'a> {
                     return *ret;
                 }
 
-                for (p, (_, at, aspan)) in positional.iter().zip(given.iter()) {
+                let mut swapped = None;
+
+                for (i, (p, (_, at, aspan))) in positional.iter().zip(given.iter()).enumerate() {
+                    if swapped == Some(i) {
+                        continue;
+                    }
+
                     let pt = p.ty.clone();
+                    // What a number can be is lost once it was refused.
+                    let was = if let Ty::Var(_) = at { self.resolve(at) } else { at.clone() };
+                    let before = self.errors.len();
                     let at = self.led_to(&pt, at, aspan);
                     self.expect(&pt, &at, aspan);
+
+                    if self.errors.len() > before && swapped.is_none() {
+                        swapped = self.swapped_with(i, &was, &positional, &given);
+
+                        if let Some(other) = swapped {
+                            self.swap_arguments(aspan, &given[other].2, span);
+                            // The rest of the program needs their types.
+                            let _ = self.unify(&p.ty, &given[other].1, &given[other].2);
+                            let _ = self.unify(&positional[other].ty, &was, aspan);
+                        }
+                    }
                 }
 
                 for (label, at, aspan) in args.iter().filter(|a| a.0.is_some()) {
@@ -1998,6 +2018,34 @@ impl<'a> Checker<'a> {
                 Ty::Error
             }
         }
+    }
+
+    /// The argument after this one that would be right in its place, if this one is right in the
+    /// place of that. If there are two, nobody knows.
+    fn swapped_with(
+        &self,
+        i: usize,
+        was: &Ty,
+        params: &[&FnParam],
+        given: &[&(Option<String>, Ty, Span)],
+    ) -> Option<usize> {
+        let fits = |j: &usize| self.could_be(&params[i].ty, &given[*j].1) && self.could_be(&params[*j].ty, was);
+        let mut all = (i + 1..params.len()).filter(fits);
+        all.next().filter(|_| all.next().is_none())
+    }
+
+    /// The last error is about the argument `one`, which is in the place of the `other`.
+    fn swap_arguments(&mut self, one: &Span, other: &Span, call: &Span) {
+        let Some(e) = self.errors.last_mut() else { return };
+        let is_in_call = call.start <= one.start && one.end <= other.start && other.end <= call.end;
+        let edit = |to: &Span, from: &Span| Edit {
+            span: to.clone(),
+            new: String::new(),
+            from: Some(from.clone()),
+            after: None,
+        };
+        e.help = Some("this argument and a later one are the other way round".into());
+        e.fix = is_in_call.then(|| Fix { applies: Applies::Maybe, edits: vec![edit(one, other), edit(other, one)] });
     }
 
     pub(super) fn struct_lit(&mut self, name: &'a [String], fields: &'a [(String, Expr)], span: &Span) -> Ty {

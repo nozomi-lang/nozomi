@@ -32,7 +32,8 @@ fn repaired(text: &str) -> String {
 
 /// Each mistake is what the program has, and what someone wrote there the first time.
 fn assert_taken_out(program: &str, mistakes: &[(&str, &str)]) {
-    assert!(errors_of(program).is_none(), "it isn't right:\n{program}");
+    let messages = errors_of(program).map(|(errors, _)| errors.into_iter().map(|e| e.message).collect::<Vec<_>>());
+    assert_eq!(messages, None, "it isn't right:\n{program}");
 
     for (right, wrong) in mistakes {
         let with_mistake = program.replacen(right, wrong, 1);
@@ -264,4 +265,48 @@ fn a_field_with_another_name() {
         ("`Order` has no field `title`", Some("its fields are `id` and `name`")),
     ];
     assert_eq!(helps, expected);
+}
+
+#[test]
+fn two_arguments_the_other_way_round() {
+    let program = "\
+struct Order
+  id: u32
+
+impl Order
+  let move_by &mut self (n: u32) (why: &String) =
+    self.id += n + (u32.truncate_from why.len)
+
+enum Event
+  | Sent u32 String
+  | Lost
+
+let add (all: &mut Vector<u32>) (n: u32) = all.push n
+
+let label (name: &String) (n: i64) (is_new: bool) = \"#{name} #{n} #{is_new}\"
+
+let main () =
+  let mut all = [1]
+  add &mut all (1 + 1)
+  let mut order = Order { id: 1 }
+  order.move_by 2 \"because of it\"
+  print (label \"a\" (-3) true)
+  let sums = all.iter.scan 0 (fun sum n -> (sum + n, sum))
+  let event = Event.Sent 3 \"x\"
+  print \"#{all:?} #{order.id} #{sums.len}\"
+  match event with
+    | .Sent n name -> print \"#{n} #{name}\"
+    | .Lost -> print \"lost\"
+";
+    assert_taken_out(
+        program,
+        &[
+            ("add &mut all (1 + 1)", "add (1 + 1) &mut all"),
+            ("2 \"because of it\"", "\"because of it\" 2"),
+            ("\"a\" (-3) true", "(-3) \"a\" true"),
+            ("\"a\" (-3) true", "true (-3) \"a\""),
+            ("\"a\" (-3) true", "\"a\" true (-3)"),
+            ("Sent 3 \"x\"", "Sent \"x\" 3"),
+        ],
+    );
 }
