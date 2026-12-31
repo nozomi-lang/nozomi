@@ -4,37 +4,15 @@
 mod common;
 
 use common::gen::shrink_source;
-use common::layout::{changed, meaning, needless_space, wider};
+use common::layout::{changed, meaning, names, needless_space, programs, renamed, wider, OTHER_WORDS};
 use common::{setting, Rng};
 use nozomi_syntax::format::format;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Duration;
 
-fn programs() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let (mut out, mut folders) =
-        (Vec::new(), ["std", "tests", "examples", "benches", "packages"].map(|f| root.join(f)).to_vec());
-
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-
-            if path.is_dir() && !path.ends_with("target") {
-                folders.push(path);
-            } else if path.extension().is_some_and(|e| e == "nz" || e == "nzi") {
-                out.push(path);
-            }
-        }
-    }
-
-    // It is about a `()` that does nothing, which `fmt` leaves out.
-    out.retain(|path| !path.ends_with("already_called.nz"));
-    out.sort();
-    out
-}
+const FOLDERS: &[&str] = &["std", "tests", "examples", "benches", "packages"];
 
 /// What is wrong with the formatted text, and more about it.
 fn problem(source: &str, comments: &[String]) -> Option<(&'static str, String)> {
@@ -65,7 +43,7 @@ fn programs_with_another_layout_are_formatted_right() {
     let seeds = setting("NOZOMI_FUZZ_SEED").map_or(vec![1, 4], |seed| vec![seed]);
     let rounds = setting("NOZOMI_FUZZ_BATCHES").unwrap_or(1);
     let tries = setting("NOZOMI_FUZZ_CHANGES").unwrap_or(60) as usize;
-    let files = programs();
+    let files = programs(FOLDERS);
     let (next, wrong) = (AtomicUsize::new(0), Mutex::new(BTreeMap::<String, String>::new()));
     let kept = AtomicUsize::new(0);
 
@@ -111,13 +89,43 @@ fn programs_with_another_layout_are_formatted_right() {
     assert!(all.is_empty(), "{} wrong:\n{}", all.len(), all.join("\n"));
 }
 
+/// What starts a line or a type in another language can be a name here.
+#[test]
+fn words_of_other_languages_are_names() {
+    let mut rng = Rng(setting("NOZOMI_FUZZ_SEED").unwrap_or(1));
+    let (mut wrong, mut tried) = (Vec::new(), 0);
+
+    for file in programs(FOLDERS) {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let names = names(&source);
+
+        for _ in 0..3.min(names.len()) {
+            let (name, word) = (*rng.pick(&names), *rng.pick(OTHER_WORDS));
+            let plain = meaning(&renamed(&source, name, "zzq"));
+
+            if source.contains(word) || plain.is_none() {
+                continue;
+            }
+
+            tried += 1;
+
+            if meaning(&renamed(&source, name, word)).map(|m| renamed(&m, word, "zzq")) != plain {
+                wrong.push(format!("{}: `{name}` as `{word}`", file.display()));
+            }
+        }
+    }
+
+    println!("{tried} names");
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// However many spaces are between two words, there is one way to write the line.
 #[test]
 fn more_space_changes_nothing() {
     let mut rng = Rng(setting("NOZOMI_FUZZ_SEED").unwrap_or(1));
     let mut wrong = Vec::new();
 
-    for file in programs() {
+    for file in programs(FOLDERS) {
         let source = std::fs::read_to_string(&file).unwrap();
         let text = wider(&mut rng, &source);
         let (before, after) = (format(&source), format(&text));

@@ -3,6 +3,64 @@
 
 use super::Rng;
 use nozomi_syntax::lexer::{lex, Lexed, Punct, TokenKind};
+use std::path::{Path, PathBuf};
+
+/// What starts a line or a type in another language.
+pub const OTHER_WORDS: &[&str] = &[
+    "append",
+    "auto",
+    "char",
+    "def",
+    "define",
+    "double",
+    "elif",
+    "elsif",
+    "export",
+    "float",
+    "fn",
+    "func",
+    "import",
+    "include",
+    "int",
+    "interface",
+    "long",
+    "loop",
+    "make",
+    "map",
+    "print",
+    "pub",
+    "short",
+    "static",
+    "string",
+    "switch",
+    "typedef",
+    "unsigned",
+    "var",
+    "void",
+];
+
+/// The programs in these folders of the repository.
+pub fn programs(folders: &[&str]) -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (mut out, mut folders) = (Vec::new(), folders.iter().map(|f| root.join(f)).collect::<Vec<_>>());
+
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+
+            if path.is_dir() && !path.ends_with("target") {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "nz" || e == "nzi") {
+                out.push(path);
+            }
+        }
+    }
+
+    // It is about a `()` that does nothing, which `fmt` leaves out.
+    out.retain(|path| !path.ends_with("already_called.nz"));
+    out.sort();
+    out
+}
 
 /// What the compiler reads, or nothing if it can't.
 pub fn meaning(source: &str) -> Option<String> {
@@ -11,7 +69,7 @@ pub fn meaning(source: &str) -> Option<String> {
 }
 
 /// `Name { name: "x", span: 12..13 }` without the `12..13`, and without the comments above `main`.
-fn without_places(tree: &str) -> String {
+pub fn without_places(tree: &str) -> String {
     let main = tree.split_once("docs: [\"").map(|(before, after)| (before, after.split_once("\"]")));
     let shorter = main.and_then(|(before, after)| Some(format!("{before}docs: []{}", after?.1)));
     let tree = shorter.as_deref().unwrap_or(tree);
@@ -128,7 +186,7 @@ fn holds_comma(lexed: &Lexed, open: usize) -> bool {
 }
 
 /// One change, which can be wrong.
-fn change(rng: &mut Rng, text: &str, comment: &str) -> Option<String> {
+pub fn change(rng: &mut Rng, text: &str, comment: &str) -> Option<String> {
     let lexed = lex(text);
     let tokens = &lexed.tokens;
     let i = rng.below(tokens.len().checked_sub(2)?);
@@ -222,4 +280,34 @@ fn matching(lexed: &Lexed, open: usize) -> Option<usize> {
     }
 
     None
+}
+
+/// The names that a `let` or a `fun` gives, and those with a type.
+pub fn names(source: &str) -> Vec<&str> {
+    let lexed = lex(source);
+    let words: Vec<&str> = lexed.tokens.iter().map(|t| t.text(source)).collect();
+    let is_name = |word: &str| word.len() > 1 && word.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    let is_new = |w: &&[&str]| matches!(w[0], "let" | "fun") && w[1] != "rec" && w[1] != "mut" || w[2] == ":";
+    let mut names: Vec<&str> = words.windows(3).filter(is_new).map(|w| w[1]).filter(|word| is_name(word)).collect();
+    names.retain(|name| !matches!(*name, "self" | "main" | "async" | "true" | "false"));
+    names.sort();
+    names.dedup();
+    names
+}
+
+pub fn renamed(source: &str, name: &str, new: &str) -> String {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut out, mut at) = (String::new(), 0);
+
+    for (start, _) in source.match_indices(name) {
+        let end = start + name.len();
+
+        if start >= at && !source[..start].ends_with(is_word) && !source[end..].starts_with(is_word) {
+            out += &source[at..start];
+            out += new;
+            at = end;
+        }
+    }
+
+    out + &source[at..]
 }

@@ -1054,11 +1054,18 @@ impl Parser<'_> {
             return false;
         }
         let mut i = 1;
+        let mut depth = 0;
         loop {
             match self.peek_at(i).kind {
+                // `(.Hr | .Si, x)`, a part of a pattern
+                K::P(Punct::Pipe) if depth > 0 => return false,
                 K::P(Punct::Pipe) => return !self.at_arm_after(i),
+                K::P(p @ (Punct::LParen | Punct::RParen)) => {
+                    depth += if p == Punct::LParen { 1 } else { -1 };
+                    i += 1;
+                }
                 K::Ident | K::Kw(Keyword::Mut) => i += 1,
-                K::P(Punct::Comma | Punct::Colon | Punct::Amp | Punct::LParen | Punct::RParen) => i += 1,
+                K::P(Punct::Comma | Punct::Colon | Punct::Amp) => i += 1,
                 K::P(Punct::Lt | Punct::Gt | Punct::Dot) => i += 1,
                 _ => return false,
             }
@@ -1068,13 +1075,14 @@ impl Parser<'_> {
     /// Is what follows the `|` that is `n` tokens from here the rest of `A _ | B -> …`, the next arm
     /// on a line? The body of a closure has no `->` behind a pattern.
     fn at_arm_after(&self, n: usize) -> bool {
+        let goes_on = |t: &Tok| matches!(t.kind, K::P(Punct::Pipe | Punct::Dot));
         let mut depth = 0;
 
         for n in n + 1.. {
             let t = self.peek_at(n);
 
             match t.kind {
-                _ if t.first_on_line => return false,
+                _ if t.first_on_line && depth == 0 && !goes_on(self.peek_at(n - 1)) => return false,
                 // `|x| -> u32 { … }`
                 K::P(Punct::Arrow) => return depth == 0 && !matches!(self.peek_at(n - 1).kind, K::P(Punct::Pipe)),
                 K::Kw(Keyword::When) => return depth == 0,
@@ -1768,15 +1776,33 @@ impl Parser<'_> {
     fn at_elif(&self) -> bool {
         let rest = &self.toks[self.pos..];
         let Some(at) = rest.iter().position(|t| t.kind != K::Newline) else { return false };
+        let mut line =
+            rest[at + 1..].iter().take_while(|t| !matches!(t.kind, K::Newline | K::Dedent | K::Eof)).peekable();
 
-        if rest[at].kind != K::Ident || !ELIF.contains(&self.text_of(&rest[at])) {
+        // `if ready then elif else 0` has a variable with this name.
+        if rest[at].kind != K::Ident
+            || !ELIF.contains(&self.text_of(&rest[at]))
+            || line.peek().is_none_or(|t| matches!(t.kind, K::Kw(Keyword::Else | Keyword::Then)))
+        {
             return false;
         }
 
-        let line = rest[at + 1..].iter().take_while(|t| !matches!(t.kind, K::Newline | K::Dedent | K::Eof));
-        let mut pairs = line.clone().zip(line.skip(1));
-        let is_colon = |a: &Tok, b: &Tok| a.kind == K::P(Punct::Colon) && !b.touches;
-        pairs.any(|(a, b)| matches!(b.kind, K::Kw(Keyword::Then) | K::Indent) || is_colon(a, b))
+        let mut depth = 0;
+
+        while let Some(t) = line.next() {
+            match t.kind {
+                K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
+                K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
+                K::P(Punct::Colon) if depth == 0 && line.peek().is_some_and(|next| !next.touches) => return true,
+                _ => {}
+            }
+
+            if matches!(line.peek().map(|t| t.kind), Some(K::Kw(Keyword::Then) | K::Indent)) {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// `| pat [when guard] -> body`, inline or one per line in a block.

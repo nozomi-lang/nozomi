@@ -176,7 +176,9 @@ that for longer. `random_programs.rs` makes small typed programs and checks that
 `run` and `build` agree, `random_pages.rs` changes values of a Rust crate and compares
 them with the same ones of Nozomi, `fuzz_library.rs` checks the standard library against
 Rust's (and `Json` against `serde_json`), and `crates/nozomi/tests/fuzz_tools.rs`
-runs the same generator against `fmt`, `fix`, `lsp` and `types`. To run any of
+runs the same generator against `fmt`, `fix`, `lsp` and `types`. `older_parser.rs`
+compares the parser with an older one on every program, so that no right line is taken for one of
+another language: run it after a change to what is said about other languages. To run any of
 them for longer locally:
 
 ```sh
