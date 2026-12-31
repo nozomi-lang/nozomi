@@ -1351,6 +1351,35 @@ let main () =
     let e = one(&marked, "name").unwrap_err();
     assert!(e.starts_with("`t` can't be called `name`: "), "{e}");
 
+    // In a pattern, a `mut` is the variable's, and `x: (x)` has two names already.
+    let parts = "\
+struct Point
+  x: u32
+  y: u32
+
+let main () =
+  let Point { x: (x), y } = Point { x: 1, y: 2 }
+  match Point { x, y } with
+    | Point { mut x, y } ->
+      x += y
+      print x
+";
+    let marked = parts.replacen("  x: u32", "  ‸x: u32", 1);
+    let expected = parts
+        .replacen("  x: u32", "  left: u32", 1)
+        .replace("{ x: ", "{ left: ")
+        .replace("{ x, y }", "{ left: x, y }")
+        .replace("{ mut x, y }", "{ left: mut x, y }");
+    assert_eq!(one(&marked, "left").unwrap(), expected);
+
+    let marked = parts.replace("mut x", "mut ‸x");
+    let expected = parts.replace("{ mut x, y }", "{ x: mut left, y }").replace("x += y", "left += y");
+    assert_eq!(one(&marked, "left").unwrap(), expected.replace("print x", "print left"));
+
+    let marked = parts.replace("(x)", "(‸x)");
+    let expected = parts.replace("(x)", "(left)").replace("Point { x, y }", "Point { x: left, y }");
+    assert_eq!(one(&marked, "left").unwrap(), expected);
+
     // A label, and a variable that is passed with it.
     let labels = "\
 use Rust.std.rc.Rc

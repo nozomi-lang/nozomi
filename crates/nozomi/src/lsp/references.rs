@@ -291,11 +291,16 @@ pub fn rename(
         for u in uses {
             let span = u.span.start - range.start..u.span.end - range.start;
 
+            // `{ mut total }` becomes `{ total: mut sum }`: the `mut` is the variable's.
+            let start = if u.short.is_some() { start_with_mut(text, span.start) } else { span.start };
+            let its_mut = &text[start..span.start];
+            let span = start..span.end;
+
             // `{ total }` becomes `{ total: sum }`, or `{ sum: total }`, and `~total` becomes `~total:sum`.
             let space = if text[..span.start].ends_with('~') { "" } else { " " };
             let (before, after) = match u.short {
-                Some(true) => (String::new(), format!(":{space}{}", found.name)),
-                Some(false) => (format!("{}:{space}", found.name), String::new()),
+                Some(true) => (String::new(), format!(":{space}{its_mut}{}", found.name)),
+                Some(false) => (format!("{}:{space}{its_mut}", found.name), String::new()),
                 None => (String::new(), String::new()),
             };
 
@@ -325,6 +330,13 @@ pub fn rename(
     }
 
     Ok(Json::Object(vec![("changes".into(), Json::Object(changes))]))
+}
+
+/// Where the `mut` before this name starts, or the name itself.
+fn start_with_mut(text: &str, name: usize) -> usize {
+    let before = text[..name].trim_end();
+    let start = before.strip_suffix("mut").filter(|rest| rest.ends_with(['{', ',', ' ', '\n']) && before.len() < name);
+    start.map_or(name, str::len)
 }
 
 /// Check the renamed program: it has no new errors, and the new name means the

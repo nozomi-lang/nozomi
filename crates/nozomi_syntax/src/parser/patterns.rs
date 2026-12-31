@@ -336,14 +336,14 @@ impl Parser<'_> {
                 self.expect_p(Punct::Dot)?;
                 rest = true;
             } else {
-                let s = self.peek().span.clone();
+                let start = self.peek().span.start;
                 let mutable = self.eat_kw(Keyword::Mut);
                 let name = self.ident()?;
 
                 let pat = if self.eat_p(Punct::Colon) {
                     self.pattern()?
                 } else {
-                    Pat { kind: PatKind::Bind { name: name.clone(), mutable }, span: s }
+                    Pat { kind: PatKind::Bind { name: name.clone(), mutable }, span: self.span_from(start) }
                 };
 
                 fields.push((name, pat));

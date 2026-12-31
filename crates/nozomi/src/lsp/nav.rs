@@ -681,9 +681,16 @@ impl Resolved<'_> {
     }
 }
 
-/// `{ total }`: is this value or pattern also the name of a field?
+/// `{ total }` or `{ mut total }`: is this value or pattern also the name of a field?
 fn is_shorthand(sources: &Sources, field: &str, span: &Span) -> bool {
-    sources.text(span) == field && !sources.whole()[..span.start].trim_end().ends_with(':')
+    let written = sources.text(span);
+    let is_it = written == field || written.strip_prefix("mut ").is_some_and(|name| name.trim() == field);
+    is_it && !before_value(sources, span).ends_with(':')
+}
+
+/// The text before the value of a field, without the brackets of `total: (total)`.
+fn before_value<'a>(sources: &'a Sources, span: &Span) -> &'a str {
+    sources.whole()[..span.start].trim_end_matches(|c: char| c.is_whitespace() || c == '(' || c == '&')
 }
 
 fn cursor<'a>(place: Place, locals: &[Vec<LocalEntry<'a>>]) -> Option<Resolved<'a>> {
@@ -2284,7 +2291,7 @@ fn resolve_in_fields<'a>(
         }
 
         // `total: t`: the name before the colon.
-        let before = analysis.sources.whole()[..sub.span.start].trim_end();
+        let before = before_value(&analysis.sources, &sub.span);
 
         if let Some(before) = before.strip_suffix(':').map(str::trim_end) {
             let name_span = before.len().saturating_sub(name.len())..before.len();
