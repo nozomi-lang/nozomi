@@ -1,0 +1,5 @@
+9: error[borrow-outlives-value]: Rust lends `a` only as long as the `fun` runs, so it can't give this back
+13: error[borrow-outlives-value]: Rust lends `a` only as long as the `fun` runs, so it can't give this back
+17: error[borrow-outlives-value]: Rust lends `a` only as long as the `fun` runs, so it can't give this back
+21: error[borrow-outlives-value]: Rust lends `a` only as long as the `fun` runs, so it can't give this back
+25: error[borrow-outlives-value]: Rust lends `p` only as long as the `fun` runs, so it can't give this back

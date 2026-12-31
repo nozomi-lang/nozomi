@@ -1989,7 +1989,11 @@ impl<'a> Flow<'a> {
                 let e = match self.text_part(b, place) {
                     Some(part) => self.part_returned(part, &self.nodes[i].span, place),
                     None => CheckError {
-                        notes: self.note(b, i, "it is borrowed here"),
+                        notes: if self.locals[place.local].is_lent_briefly {
+                            vec![]
+                        } else {
+                            self.note(b, i, "it is borrowed here")
+                        },
                         ..self.too_short(b, place, &self.nodes[i].span, state)
                     },
                 };
@@ -2504,6 +2508,10 @@ impl<'a> Flow<'a> {
             let help = "leave out the `move` if the value lasts long enough outside, or write an `async` function \
                         that takes the value and awaits this in it";
             e.help = Some(help.into());
+        } else if local.is_lent_briefly {
+            e.message =
+                format!("Rust lends {} only as long as the `fun` runs, so it can't give this back", self.name(place));
+            e.help = Some("give a copy, made with `.clone`".into());
         } else if local.is_part && local.ty == Ty::Str {
             e.help = Some("keep the list and index it where the text is used, or make a copy with `.clone`".into());
         } else if local.is_part {

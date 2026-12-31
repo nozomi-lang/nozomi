@@ -642,6 +642,9 @@ pub struct Called {
     /// The `I` of an `impl Fn(I)` is a borrow, so it can be called only with that one, and not with
     /// every borrow as an `impl Fn(&str)`.
     pub is_for_one: bool,
+    /// What the `&`s of an `impl Fn(&T) -> R` lead to can be gone after the call, and an `R` can't
+    /// have a borrow of it.
+    pub is_brief: bool,
 }
 
 impl Called {

@@ -1,0 +1,27 @@
+use Rust.shapes.briefly.with_numbers
+use Rust.shapes.briefly.with_page
+use Rust.shapes.briefly.with_text
+use Rust.shapes.briefly.with_titles
+
+let main () =
+  let first =
+    with_titles fun a ->
+      &a[0]
+
+  let last =
+    with_titles fun a ->
+      a.last
+
+  let all =
+    with_numbers fun a ->
+      &*a
+
+  let text =
+    with_text fun a ->
+      a.trim
+
+  let page =
+    with_page fun p ->
+      p
+
+  print "#{first:?} #{last:?} #{all:?} #{text:?} #{page:?}"

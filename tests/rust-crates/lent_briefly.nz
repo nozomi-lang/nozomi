@@ -1,0 +1,46 @@
+use Rust.shapes.briefly.of_pages
+use Rust.shapes.briefly.pages
+use Rust.shapes.briefly.with_numbers
+use Rust.shapes.briefly.with_page
+use Rust.shapes.briefly.with_text
+use Rust.shapes.briefly.with_titles
+
+/// A crate lends these only while the `fun` runs, so what leads to them has to
+/// be copied. A number is copied without a word.
+let main () =
+  let first =
+    with_titles fun a ->
+      a[0].clone
+
+  let count =
+    with_titles fun a ->
+      a.push "new"
+      a.len
+
+  let second =
+    with_numbers fun a ->
+      a[1]
+
+  let lent =
+    with_numbers fun a ->
+      &a[0]
+
+  let text =
+    with_text fun a ->
+      a.trim.clone
+
+  let title =
+    with_page fun p ->
+      p.title.clone
+
+  let number =
+    with_page fun p ->
+      p.number
+
+  let all = pages
+
+  let titles =
+    of_pages &all fun p ->
+      &p.title
+
+  print "#{first} #{count} #{second} #{lent} #{text} #{title} #{number} #{titles:?}"

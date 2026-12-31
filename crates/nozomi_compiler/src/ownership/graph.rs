@@ -30,6 +30,8 @@ pub struct Local {
     pub is_for_dyn: bool,
     /// Rust lent this text from something longer, and Nozomi copied it.
     pub is_rust_lent: bool,
+    /// What Rust lends to a function only as long as that runs.
+    pub is_lent_briefly: bool,
     /// It is out of its place in a Rust value while that changes.
     pub is_out_of_rust: bool,
     /// Does it have a `drop` that can still use what it holds?
@@ -139,6 +141,7 @@ impl Local {
             is_rust_copy: false,
             is_for_dyn: false,
             is_rust_lent: false,
+            is_lent_briefly: false,
             is_out_of_rust: false,
             has_drop: false,
             drop_uses: Uses::Part,
@@ -474,6 +477,8 @@ struct Builder<'a> {
     is_kept_by_rust: bool,
     /// The next closure is an argument of a Rust function.
     is_for_rust: bool,
+    /// What the borrows that the next closure gets lead to is gone when it ends.
+    is_lent_briefly: bool,
     /// Indices that were worked out before the place they are in.
     made: HashSet<*const Expr>,
     /// Does it matter where borrows come from that the caller has?
@@ -551,6 +556,7 @@ fn build_as<'a>(
         is_for_one_call: false,
         is_kept_by_rust: false,
         is_for_rust: false,
+        is_lent_briefly: false,
         made: HashSet::new(),
         is_open,
         origins: Vec::new(),
@@ -1140,6 +1146,7 @@ impl Builder<'_> {
         self.at = self.add(Act::Nothing, &body.span);
         self.scopes.push(Scope { locals: Vec::new(), is_statement: false, is_std: false });
         let is_open = std::mem::take(&mut self.is_open);
+        let is_lent_briefly = std::mem::take(&mut self.is_lent_briefly);
         let before = self.origins.len();
 
         for (i, (name, ty)) in params.iter().enumerate() {
@@ -1154,6 +1161,16 @@ impl Builder<'_> {
 
             if is_kept || self.spawns(ty) {
                 self.lasting.push(local);
+            }
+
+            if let (true, false, Ty::Ref(of) | Ty::RefMut(of)) = (is_lent_briefly, is_kept, ty) {
+                let there = self.local(self.function_param(name, body), of);
+                self.locals[there].is_lent_briefly = true;
+                self.scopes.last_mut().unwrap().locals.push(there);
+                let mutable = matches!(ty, Ty::RefMut(_));
+                let place = Place::of(there);
+                self.then(Act::Start(there), &body.span);
+                self.then(Act::Borrow { to: local, place, mutable, carries: false }, &body.span);
             }
 
             // A copy of a shared borrow leads to the same value.
@@ -1171,6 +1188,23 @@ impl Builder<'_> {
         self.then(Act::Nothing, &body.span);
         self.scopes.pop();
         origins
+    }
+    /// The name that the source has for a parameter: `fun a -> …` can start with `let a = arg_1_`.
+    fn function_param(&self, name: &str, body: &Expr) -> Option<String> {
+        fn is_it(x: &Expr, name: &str) -> bool {
+            match &x.kind {
+                Kind::Local(n) => n == name,
+                Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) | Kind::RefMut(x) | Kind::Deref(x) => is_it(x, name),
+                _ => false,
+            }
+        }
+
+        let first = if let Kind::Block(stmts, _) = &body.kind { stmts.first() } else { None };
+        let given = match first {
+            Some(Stmt::Let { pat: Pat::Bind(given, ..), value, .. }) if is_it(value, name) => given,
+            _ => name,
+        };
+        source_name(given).map(String::from)
     }
     /// Lets a parameter start with a borrow of something outside.
     fn origin(&mut self, i: usize, param: usize, ty: &Ty, span: &Span) {
@@ -3053,13 +3087,14 @@ impl Builder<'_> {
         let errors = self.errors.len();
         self.is_kept_by_rust = f.params[i].is_kept_function();
         self.is_for_rust = is_closure(x);
+        self.is_lent_briefly = is_closure(x) && f.params[i].called().is_some_and(|c| c.is_brief);
 
         if self.is_kept_by_rust && !is_closure(x) {
             self.kept_unseen(x);
         }
 
         let value = self.value(lent_in_some(x, &f.params[i]).unwrap_or(x));
-        (self.is_kept_by_rust, self.is_for_rust) = (false, false);
+        (self.is_kept_by_rust, self.is_for_rust, self.is_lent_briefly) = (false, false, false);
 
         if self.errors.len() > errors {
             return value;

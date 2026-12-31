@@ -279,6 +279,9 @@ This prints `[7, 0, 0, 8, 0, 0]`. The function has a Vector or a String of its o
 to its place when the function ends. For a slice, as here, that copies the items twice. A list that
 holds borrows can only be read.
 
+Rust lends it only as long as the function runs. So a function that gives a part of it back, such as
+`&a[0]`, has to give a copy: `a[0].clone`.
+
 Text, lists and types with a derive have another form in Rust. A list of those goes back when the
 statement ends, so use `names.par_iter_mut` in the statement that makes it: `nozomi check` refuses
 a name for it.
