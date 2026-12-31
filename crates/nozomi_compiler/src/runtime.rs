@@ -488,6 +488,17 @@ pub fn order<T: PartialOrd>(a: T, b: T, at: &str) -> Ordering {
     }
 }
 
+/// `a < b` and the like for floats. Both are looked at first: with a third way out of the comparison
+/// itself, `rustc` can't use its answer without a jump.
+macro_rules! in_order { ($($name:ident $op:tt),*) => { $(
+    #[inline(always)]
+    pub fn $name<T: Float + PartialOrd>(a: T, b: T, at: &str) -> bool {
+        if a.f64().is_nan() | b.f64().is_nan() { trap("a NaN can't be ordered: use `total_cmp`", at) }
+        a $op b
+    }
+)* } }
+in_order! { is_lt <, is_le <=, is_gt >, is_ge >= }
+
 pub fn cmp<T: PartialOrd + ?Sized>(a: &T, b: &T) -> i32 { a.partial_cmp(b).map_or(0, |o| o as i32) }
 
 #[derive(Clone, Copy)]

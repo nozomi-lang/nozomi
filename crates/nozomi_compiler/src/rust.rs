@@ -3344,7 +3344,7 @@ impl{args} Default for {name}{args} {{
         };
 
         let at = self.at(span);
-        ("(nz::order(*".into(), ", *".into(), format!(", {at}).{test}())"))
+        (format!("(nz::{test}(*"), ", *".into(), format!(", {at}))"))
     }
 
     /// Are `a` and `b` the same? They are borrows, and one of them has borrows in it where the

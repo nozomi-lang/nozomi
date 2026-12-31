@@ -107,6 +107,32 @@ let main (n: u64) =
     assert!(!all.is_empty() && !all.iter().any(uses_memory), "{}", all.join("\n"));
 }
 
+/// Which way a comparison goes can be a surprise each time. So a number that only counts how often
+/// it is true is made from its answer, without a jump, though a NaN ends the program and a number
+/// that gets too large does too.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn counting_what_is_in_order_has_no_jumps() {
+    let test = "if x <= 0.7 then n += 1";
+    let source = format!(
+        "let main (rounds: u64) =
+  let (mut n, mut x) = (0u64, 0.5)
+  for _ in 0..rounds
+    x = x * 3.9 * (1.0 - x)
+    {test}
+  print n
+"
+    );
+    let made = assembly("counts.nz", &source, &for_test("asm-counts")).map_err(show).unwrap();
+    let at = source.find(test).unwrap();
+    let is_test = |i: &Instruction| i.from.iter().any(|from| (at..at + test.len()).contains(&from.start));
+    let all = made.code.iter().flat_map(|c| &c.instructions).filter(|i| is_test(i));
+    let all: Vec<&str> = all.map(|i| i.text.as_str()).collect();
+    let jumps = all.iter().filter(|text| text.starts_with("b.") && !text.starts_with("b.vs")).count();
+    let chooses = all.iter().any(|text| text.starts_with("cs") || text.starts_with("cinc"));
+    assert!(jumps == 0 && chooses, "{}", all.join("\n"));
+}
+
 /// Does an instruction such as `eor.16b` leave no part of a register alone?
 fn is_whole(name: &str) -> bool {
     let (does, on) = name.split_once('.').unwrap_or((name, ""));

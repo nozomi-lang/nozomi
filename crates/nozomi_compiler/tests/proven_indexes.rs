@@ -1493,3 +1493,21 @@ fn a_counter_below_the_number_of_rounds_has_no_check() {
         assert_eq!(of_case.matches("nz::Num::add").count(), 1, "{}:\n{of_case}", case.0);
     }
 }
+
+/// Neither side of a comparison may be NaN.
+const NOT_IN_ORDER: &[(&str, &str)] = &[
+    ("the first of <", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (none < 1.0)"),
+    ("the second of <", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (1.0 < none)"),
+    ("the first of <=", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (none <= 1.0)"),
+    ("the second of <=", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (1.0 <= none)"),
+    ("the first of >", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (none > 1.0)"),
+    ("the second of >", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (1.0 > none)"),
+    ("the first of >=", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (none >= 1.0)"),
+    ("the second of >=", "let none = (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (1.0 >= none)"),
+    ("both", "let none = f32.from (0.5 - f64.from (u32.truncate_from one)).sqrt\nprint (none >= none)"),
+];
+
+#[test]
+fn a_nan_is_in_no_order() {
+    stops(NOT_IN_ORDER, "test-order", "a NaN can't be ordered");
+}
