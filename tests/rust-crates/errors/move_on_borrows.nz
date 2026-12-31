@@ -1,0 +1,63 @@
+use Rust.shapes.cursors.{go_on_in, skip_spaces, take}
+
+/// The part before the first space, which `input` then starts after.
+let part (input: &mut &String) : &String =
+  let end = (input.find " ").unwrap_or input.len
+  let found = (input.get (0..end)).unwrap
+  input = (input.get (end..input.len)).unwrap
+  found
+
+let text_changes () =
+  let mut text = "one two".clone
+  let mut rest = &text
+  skip_spaces &mut rest
+  text.push '!'
+  print rest
+
+let text_changes_under_a_part () =
+  let mut text = "one two".clone
+  let mut rest = &text
+  let first = part &mut rest
+  text.push '!'
+  print first
+
+let list_changes_under_a_part () =
+  let mut sizes = [1i64, 2, 3]
+  let mut rest = &sizes
+  let first = take &mut rest 2
+  sizes.push 4
+  print first.len
+
+let part_stays () =
+  let mut kept = &"none"
+
+  if kept.len > 2 then
+    let text = "one two".clone
+    let mut rest = &text
+    skip_spaces &mut rest
+    kept = part &mut rest
+
+  print kept
+
+let other_text_goes () =
+  let text = "one two".clone
+  let mut rest = &text
+
+  if text.len > 2 then
+    let other = "other".clone
+    go_on_in &mut rest &other
+
+  print rest
+
+let goes_away () : &String =
+  let text = "one two".clone
+  let mut rest = &text
+  skip_spaces &mut rest
+  rest
+
+let main () =
+  text_changes
+  text_changes_under_a_part
+  list_changes_under_a_part
+  part_stays
+  other_text_goes

@@ -767,7 +767,9 @@ impl<'a> Lowerer<'a> {
                 self.unsupported(span, "a Rust function that takes an `Option` with a `&mut` of text or a list");
                 unit(span)
             }
-            RustTy::Ref(true, t) => {
+            RustTy::Ref(true, inside) => {
+                let (t, is_moved_on) = (inside, t.moved_on().is_some());
+
                 if let RustTy::Set(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a Set");
                 }
@@ -784,7 +786,8 @@ impl<'a> Lowerer<'a> {
                     return part;
                 }
 
-                let x = self.arg(a, None);
+                let moved_on = is_moved_on.then(|| Ty::RefMut(bx(self.plain(t, span).by_ref())));
+                let x = self.arg(a, moved_on.as_ref());
 
                 // The letters of a constant stay, and a changed copy of them would be lost.
                 if **t == RustTy::Text(Text::Str) {
@@ -802,6 +805,10 @@ impl<'a> Lowerer<'a> {
                     let place = if sign.is_some() { "instead of `&`" } else { "before it" };
                     e.help = Some(format!("say so at the call: write `&mut` {place}"));
                     e.fix = Fix::replace(Applies::Machine, sign.unwrap_or(x.span.start..x.span.start), "&mut ");
+                }
+
+                if let Some(moved_on) = moved_on {
+                    return self.own_as(x, &moved_on);
                 }
 
                 // `link sink text` for a `sink: &mut Sink` changes what `sink` leads to.
@@ -1139,12 +1146,15 @@ impl<'a> Lowerer<'a> {
                 // The `I: Input` of `nom` can be a `&str`, and no `String`.
                 let is_changed = |t: &RustTy| matches!(t, RustTy::Ref(true, t) if t.mentions(name));
                 let is_lent = f.asks.iter().any(|(of, ask)| of == name && ask.is_for_lent_text());
-                let is_lent = is_lent && !f.params.iter().any(is_changed);
+                let is_changed = f.params.iter().any(is_changed);
+                let is_lent = is_lent && !is_changed;
 
                 let t = match (text, self.crates.inside(t)) {
                     (Some(TextAs::Owned), RustTy::Text(_)) if is_lent => {
                         RustTy::Ref(false, RustTy::Text(Text::Str).boxed())
                     }
+                    // A `&mut dyn Write` writes into Nozomi's own String.
+                    (Some(TextAs::Borrowed), RustTy::Text(_)) if is_changed => RustTy::Core(Ty::Str),
                     (Some(TextAs::Borrowed), RustTy::Text(_)) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
                     (Some(TextAs::Unsized), RustTy::Text(_)) => RustTy::Text(Text::Str),
                     (Some(TextAs::Unsized), RustTy::Vec(t)) => RustTy::Slice(t),

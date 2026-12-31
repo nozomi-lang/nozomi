@@ -1,0 +1,12 @@
+use Rust.shapes.cursors.skip_spaces
+
+let main () =
+  let mut text = " some text".clone
+  skip_spaces &mut text
+
+  let fixed = &text
+  skip_spaces &mut fixed
+
+  let mut rest = &text
+  skip_spaces rest
+  print rest

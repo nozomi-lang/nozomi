@@ -1,0 +1,75 @@
+/// Rust moves a borrow on in a text or a list, as parsers do with a `&mut &str`.
+use Rust.shapes.cursors.{Lines, byte, go_on_in, number, skip_spaces, take, word}
+
+struct Reader
+  rest: &String
+  words: usize
+
+let spaced_number (input: &mut &String) : Result<u32, String> =
+  skip_spaces input
+  number input
+
+let sum (input: &mut &String) : Result<u32, String> =
+  let mut total = try spaced_number &mut input
+
+  while input.starts_with ","
+    input = (input.strip_prefix ",").unwrap
+    total += try spaced_number &mut input
+
+  Ok total
+
+let both (page: &String) : (String, String) =
+  let mut rest = page
+  let first = word &mut rest
+  skip_spaces &mut rest
+  let second = word &mut rest
+  (first, second)
+
+let main () =
+  let text = "hello big world".clone
+  let mut rest = &text
+  let first = word &mut rest
+  print "#{first}, then `#{rest}`"
+
+  skip_spaces &mut rest
+  print "`#{rest}` of `#{text}`"
+  print "#{both text:?}"
+
+  let numbers = "1, 22,  300 and more"
+  let mut left = &numbers
+  print "#{sum &mut left:?}, then `#{left}`"
+  print "#{sum &mut left:?}"
+
+  let bytes = [7u8, 8, 9]
+  let mut unread = &bytes
+  print "#{byte &mut unread:?} #{byte &mut unread:?} #{unread:?}"
+
+  let sizes = [1i64, 2, 3, 4, 5]
+  let mut unused = &sizes
+  let some = take &mut unused 2
+  print "#{some:?} #{unused:?}"
+
+  let names = ["Ana", "Bo", "Cy"]
+  let mut later = &names
+  print "#{take &mut later 2:?} #{later:?}"
+
+  let mut lines = Lines.new
+  let open = "one\ntwo"
+  let mut page = &open
+
+  while true
+    let Some line = lines.next &mut page else break
+    print "#{lines.seen}: #{line}"
+
+  let mut reader = Reader { rest: &text, words: 0 }
+
+  while !reader.rest.is_empty
+    _ = word &mut reader.rest
+    skip_spaces &mut reader.rest
+    reader.words += 1
+
+  print reader.words
+
+  let other = "elsewhere".clone
+  go_on_in &mut rest &other
+  print rest

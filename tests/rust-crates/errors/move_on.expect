@@ -1,0 +1,3 @@
+5: error[type-mismatch]: expected a `&mut` of a `&String`, found one of the `String` itself
+8: error[not-mutable]: `fixed` can't be changed
+11: error[missing-mut-borrow]: this Rust function changes this argument

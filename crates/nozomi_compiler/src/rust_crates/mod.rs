@@ -1256,6 +1256,18 @@ impl RustTy {
             _ => false,
         }
     }
+    /// The `&str` of a `&mut &str`, which Rust moves on in a text, or the `&[u8]` of a `&mut &[u8]`.
+    pub fn moved_on(&self) -> Option<&RustTy> {
+        let RustTy::Ref(true, lent) = self else { return None };
+        let RustTy::Ref(false, of) = &**lent else { return None };
+
+        let is_there = match &**of {
+            RustTy::Text(text) => *text == Text::Str,
+            RustTy::Slice(item) => item.is_same() && !item.holds_borrow(),
+            _ => false,
+        };
+        is_there.then_some(&**lent)
+    }
     /// Is it a type of the program? A list of those that Rust lends is a `&Vector` as it is.
     pub fn is_own(&self) -> bool {
         matches!(self, RustTy::Core(t) if !matches!(t, Ty::Fn(..) | Ty::Future(_) | Ty::Ref(_) | Ty::RefMut(_)))

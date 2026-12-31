@@ -1603,7 +1603,8 @@ impl Builder<'_> {
                 }
 
                 // The `&str`s of a `&[&str]` can be those of the Vector itself.
-                let has_inside: Vec<bool> = xs.iter().map(|x| self.holds(x.ty.strip())).collect();
+                let is_moved_on = |x: &Expr| matches!(&x.ty, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
+                let has_inside: Vec<bool> = xs.iter().map(|x| is_moved_on(x) || self.holds(x.ty.strip())).collect();
                 let lent = |i: usize, inside: bool| {
                     let v = (*values.get(i)?)?;
                     let inside = inside || gives_items_inside(&f.params[i], &xs[i].ty) && has_inside[i];

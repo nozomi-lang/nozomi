@@ -611,6 +611,13 @@ impl Printer<'_> {
             }
         }
 
+        // Nozomi's own borrow of a text or a list has Rust's inside.
+        if t.moved_on().is_some() {
+            put!(self, "&mut (*");
+            self.expr(x);
+            return put!(self, ").0");
+        }
+
         // A literal needs no String around it.
         if let (Kind::Ref(s), RustTy::Ref(false, t)) = (&x.kind, t) {
             if let (Kind::Str(s), RustTy::Text(Text::Str)) = (&s.kind, &**t) {

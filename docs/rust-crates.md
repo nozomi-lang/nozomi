@@ -627,6 +627,21 @@ This prints 3. Without the `&mut`, the list would belong to `w`. As in Rust, a v
 does something at its end, such as a `BufWriter`, keeps the borrow until then: `drop w`
 ends it earlier.
 
+A function with a `&mut &str` or a `&mut &[u8]`, as parsers have, moves that borrow on. Give the
+borrow a name of its own. With a `fn word<'a>(input: &mut &'a str) -> &'a str` of your crate `cuts`:
+
+```fsharp
+use Rust.cuts.word
+
+let main () =
+  let text = "hello big world"
+  let mut rest = &text
+  let first = word &mut rest
+  print "#{first}, then `#{rest}`"
+```
+
+This prints ``hello, then ` big world` ``. A function of yours can take such a `&mut &String` too.
+
 Some Rust values keep a borrow that they get through a `&`, such as the `Sender` of a channel.
 What they borrow has to stay as it is while they are used, too.
 
@@ -1368,7 +1383,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `Index` and `Deref` of `derive_more`.
 - A type of yours that a derive adds something to that only its macro knows, such as the
   `Source` of a `logos` token.
-- A function that moves a `&mut &str` on in a text, as the parsers of `winnow` do.
+- The parsers of `winnow`, which take many types of input.
 - A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - [Some things in the functions that an async crate calls](#handlers).
