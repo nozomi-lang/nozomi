@@ -3,15 +3,31 @@
 // Any thread can say that one of these can go on.
 
 struct Call {
+    is_woken: AtomicBool,
+    /// The task that waits. There is none until the first try has ended without a result.
+    sleeper: std::sync::OnceLock<Sleeper>,
+}
+struct Sleeper {
     /// The one of the thread that waits.
     bell: Arc<Bell>,
     place: usize,
     way: Way,
-    is_woken: AtomicBool,
 }
 impl std::task::Wake for Call {
-    fn wake(self: Arc<Call>) {
-        if !self.is_woken.swap(true, Order::AcqRel) { self.bell.wake(self.place, &self.way) }
+    fn wake(self: Arc<Call>) { self.wake_by_ref() }
+    fn wake_by_ref(self: &Arc<Call>) {
+        if self.is_woken.swap(true, Order::AcqRel) { return }
+        if let Some(to) = self.sleeper.get() { to.bell.wake(to.place, &to.way) }
+    }
+}
+impl Call {
+    /// `waits` has the places where the task can be found from now on.
+    fn can_wake(&self, waits: &Waits) {
+        let sleeper = Sleeper { bell: Bell::here(), place: waits.place, way: waits.task.outside.way() };
+        _ = self.sleeper.set(sleeper);
+        // Who woke it before that found nobody. One of the two always sees the other, because both
+        // write to `is_woken`: a `load` here could miss a `swap` that has missed the sleeper.
+        if self.is_woken.fetch_or(false, Order::AcqRel) { wake(&waits.task) }
     }
 }
 
@@ -25,12 +41,13 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
         return cut().await;
     }
 
-    let waits = Waits::new(limits);
-    let call = Arc::new(Call { bell: Bell::here(), place: waits.place, way: waits.task.outside.way(), is_woken: AtomicBool::new(true) });
+    let call = Arc::new(Call { is_woken: AtomicBool::new(true), sleeper: std::sync::OnceLock::new() });
     let waker = Waker::from(call.clone());
+    // Many have their result at once, and never wait.
+    let mut waits = None;
     let result = poll_fn(|_| {
         // Nobody would get what it gives now, such as a message of a channel.
-        if waits.limits.stopped_by(None).is_some() {
+        if limits.stopped_by(None).is_some() {
             return Poll::Ready(None);
         }
 
@@ -41,7 +58,15 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
             }
         }
 
-        if waits.limits.stopped().is_some() { Poll::Ready(None) } else { Poll::Pending }
+        if limits.stopped().is_some() {
+            return Poll::Ready(None);
+        }
+
+        if waits.is_none() {
+            call.can_wake(waits.insert(Waits::new(limits.clone())));
+        }
+
+        Poll::Pending
     })
     .await;
     drop(waits);

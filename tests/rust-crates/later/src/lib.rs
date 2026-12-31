@@ -3,6 +3,7 @@
 pub mod held;
 pub mod plain;
 pub mod pots;
+pub mod wakes;
 
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;

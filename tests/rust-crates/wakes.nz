@@ -1,0 +1,73 @@
+// No wake may be lost, or the task that waits for it never goes on: then `watch` ends the program.
+// The first argument gives other random times, and the second one more of them.
+
+use Rust.desk.{ComingExt, FlowExt, each}
+use Rust.later.wakes.{answer, watch}
+
+/// More steps than there is time for.
+const ENDLESS: u64 = 1 << 40
+
+let async one_by_one (seed: u64) : u64 =
+  let mut sum = 0
+  for n in 0..8u64
+    sum += await (answer (seed + n) (n % 4) n)
+  sum
+
+let async endless (seed: u64) : Result<u64, Time.Stopped> = Ok (await (answer seed ENDLESS 0u64))
+
+let async short (seed: u64) : Result<u64, Time.Stopped> = Ok (await (answer seed 3 1u64))
+
+/// The other one is dropped while it waits, or while somebody wakes it.
+let async first (seed: u64) : u64 = await race (one_by_one seed) (answer (seed + 100) ENDLESS 0u64)
+
+let async in_time (seed: u64) : u64 =
+  let stopped = await within (micros (seed % 200)) (endless seed)
+  if stopped.is_ok then print "it has no end"
+  // This one may be done or not.
+  match await within (micros (seed % 90)) (short seed) with
+    | Ok n -> n
+    | Err _ -> 1
+
+let async fails (seed: u64) : Result<(), String> =
+  await (answer seed 2 ())
+  fail "enough"
+
+let async goes_on (seed: u64) : Result<(), String> =
+  await (answer seed ENDLESS ())
+  Ok ()
+
+/// The first error stops the others.
+let async in_scope (seed: u64) : Result<(), String> =
+  await Task.scope fun tasks ->
+    for n in 0..4u64
+      tasks.spawn (goes_on (seed + n))
+    tasks.spawn (fails (seed + 9))
+    Ok ()
+
+/// The crate polls these tasks itself, and only those that were woken.
+let async by_a_crate (seed: u64) : u64 =
+  let mut all = each [0u64, 1, 2, 3, 4, 5] |> .changed (fun n -> one_by_one (seed + n)) |> .at_once
+  let mut sum = 0
+  while true
+    let Some n = await all.next else break
+    sum += n
+  sum
+
+let async all_ways (seed: u64) : u64 =
+  let (a, b) = await join (one_by_one seed) (first (seed + 1))
+  let stopped = await in_scope (seed + 2)
+  if stopped.is_ok then print "nobody has failed"
+  let many = await join_all ((0..6u64).map (fun n -> one_by_one (seed + 10 * n)))
+  a + b + many.sum + (await in_time (seed + 3)) + (await by_a_crate (seed + 4))
+
+let async main ~(seed: u64 = 1) ~(rounds: u64 = 40) =
+  watch 10
+  let sum: Atomic<u64> = Atomic.new 0
+
+  // Each thread has its own tasks, and the helpers wake all of them.
+  par for thread in 0..4u64
+    for n in 0..rounds
+      let start = seed * 1_000_003 + thread * 7919 + n * 104_729
+      _ = sum.fetch_add (await all_ways start) .Relaxed
+
+  print (sum.load .Relaxed == 4 * rounds * (28 * 14 + 1))
