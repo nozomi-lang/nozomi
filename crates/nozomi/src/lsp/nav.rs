@@ -1161,6 +1161,11 @@ fn walk_expr<'a>(
                     {
                         return Some(res);
                     }
+
+                    // The parts of `Rust.ratatui.restore` before its last name are no code.
+                    if name.starts_with("Rust.") {
+                        return None;
+                    }
                 }
             }
 
@@ -1324,6 +1329,13 @@ fn walk_expr<'a>(
                 Some(Ty::Con(of, _)) if name.last().is_some_and(|n| n == "Self") => of.clone(),
                 _ => name.join("."),
             };
+
+            // `.‸ { from, to }`
+            if name.last().is_some_and(|last| is_cursor(last.trim_start_matches('.')))
+                && global < fields.first()?.1.span.start
+            {
+                return cursor(Place::Variant(None), locals);
+            }
 
             for (fname, val) in fields {
                 if contains(&val.span, global) {

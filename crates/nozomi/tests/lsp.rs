@@ -1101,7 +1101,7 @@ fn completes_what_fits_at_the_cursor() {
     c.initialize(false, false);
     let mut at = |line: &str| completions(&mut c, &dir, &format!("{TRAINS}{line}"));
     let names = |items: Vec<(String, String)>| items.into_iter().map(|i| i.0).collect::<Vec<_>>();
-    let train = ["status", "to", "name"];
+    let train = ["status", "to", "clone", "name"];
 
     // After a value: its fields and methods, also when the line isn't finished.
     for line in ["  first.‸\n", "  if first.t‸\n", "  print \"#{first.‸}\"\n", "  let n = trains[0].‸\n"] {
@@ -1125,6 +1125,14 @@ fn completes_what_fits_at_the_cursor() {
     }
 
     assert_eq!(names(at("  match first.status with\n    | ‸\n")), [".Left", ".Waiting"]);
+    let of_all = names(at("  let s: Status = .‸ { to: 1 }\n"));
+    assert!(of_all.iter().any(|n| n == "Left"), "{of_all:?}");
+
+    // The parts of a tuple have members too.
+    let of_text = names(at("  let pair = (\"a\", first)\n  let n = pair.0.‸\n"));
+    assert!(of_text.contains(&"upper".into()), "{of_text:?}");
+    assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.1.‸\n")), train);
+    assert!(names(at("  let e: Io.‸\n")).contains(&"Error".into()));
     assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["None", "Some"]);
 
     // The fields that a struct still needs come first.
@@ -1589,6 +1597,7 @@ let main () =
     if let Some word = text then print \"#{i} #{n} #{word} #{near} #{far} #{shared.y}\"
 
   describe (&(.Dot (Point { x: 1, y: 2.0 }))) ~name:\"dot\"
+  print (Rust.std.process.id > 0)
 ";
     c.did_open(&uri, 1, source);
 
@@ -1602,6 +1611,8 @@ let main () =
         ("if let Some word", "word", "let word: String"),
         ("shared.y", "y", "y: f64"),
         ("~(name: String)", "String", "struct String deriving Eq, Ord"),
+        ("Rust.std.process.id", "std", ""),
+        ("Rust.std.process.id", "id", "val id : () -> u32"),
         ("use Rust.std.rc.Rc", "Rc", "struct Rust.std.rc.Rc<T>"),
         ("Rc.new", "Rc", "struct Rust.std.rc.Rc<T>"),
     ] {

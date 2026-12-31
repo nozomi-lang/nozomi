@@ -113,11 +113,12 @@ fn is_quiet(text: &str, start: usize) -> bool {
         return start == before.range.end;
     }
 
-    // `1.` is the beginning of a number, but a text has methods.
+    // `1.` is the beginning of a number, but a text has methods, and so has the `pair.1` of a tuple.
     if &text[before.range.clone()] == "." && next >= 2 {
         let base = &tokens[next - 2];
-        return base.range.end == before.range.start
-            && text[base.range.clone()].starts_with(|c: char| c.is_ascii_digit());
+        let is_number = text[base.range.clone()].starts_with(|c: char| c.is_ascii_digit());
+        let is_part = text[..base.range.start].ends_with('.') && !text[..base.range.start].ends_with("..");
+        return base.range.end == before.range.start && is_number && !is_part;
     }
 
     // `&mut …`, and `*mut …` in a type.
@@ -424,6 +425,12 @@ impl<'a> Finder<'a> {
             detail: Some(format!("val {n} : {sig}")),
             ..self.simple(n, if n.starts_with(char::is_uppercase) { CONSTANT } else { FUNCTION }, 1)
         }));
+
+        // The only type of a module that is in the compiler.
+        if name == "Io" {
+            items.push(self.simple("Error", STRUCT, 2));
+        }
+
         items
     }
 
@@ -475,6 +482,12 @@ impl<'a> Finder<'a> {
         }
 
         items.extend(self.library_methods(of));
+        // Every value of the program can be copied.
+        if !["Rust.", "dyn ", "Atomic"].iter().any(|other| of.starts_with(other)) {
+            let detail = Some(format!("val clone : &self -> {}", self.show(t, None)));
+            items.push(Item { detail, ..self.simple("clone", METHOD, 1) });
+        }
+
         // The first one with a name counts.
         items.extend(behind(self.idx, t).into_iter().flat_map(|t| self.members(&t)));
         items
