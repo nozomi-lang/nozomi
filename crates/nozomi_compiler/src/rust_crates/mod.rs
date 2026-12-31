@@ -22,6 +22,7 @@ mod same_docs;
 
 pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, rust, version_in, CratesFor, Newer, Package,
+    StdDocs,
 };
 pub use events::Event;
 pub use import::AlreadyRead;

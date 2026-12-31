@@ -36,8 +36,8 @@ use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
     has_own_type, is_number, text_name, written_type, AlreadyRead, Crates, CratesFor, Derives, Found, Implemented,
-    Importer, Own, Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, FROM, INDEX, INDEX_MUT, NEG,
-    NOT, RUST_DURATION,
+    Importer, Own, Package, Problem, RustFamily, RustModule, RustTrait, RustTy, StdDocs, COW, EQ, FROM, INDEX,
+    INDEX_MUT, NEG, NOT, RUST_DURATION,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -410,8 +410,10 @@ pub struct Linked {
     pub only_built: Vec<Span>,
     /// To link it again with an edit.
     pub read: AlreadyRead,
-    /// The program uses crates, which weren't looked at.
+    /// The program uses crates or Rust's library, which weren't looked at.
     left_out_crates: bool,
+    /// It uses crates.
+    uses_crates: bool,
 }
 
 /// The type `nozomi build` uses for `Map`. `nozomi run` has its own.
@@ -582,7 +584,7 @@ fn link_with(
                 return linked;
             }
 
-            read = Some(AlreadyRead::default());
+            read = Some(AlreadyRead::nothing(linked.uses_crates));
             continue;
         }
 
@@ -805,6 +807,7 @@ fn link_once(
         only_built,
         read: imported.read,
         left_out_crates: l.left_out_crates,
+        uses_crates: l.uses_crates,
     }
 }
 
@@ -1151,8 +1154,9 @@ struct Linker {
     read: AlreadyRead,
     /// Only what needs no crate is looked at.
     without_crates: bool,
-    /// And something would have needed one.
+    /// And something would have needed one, or Rust's library.
     left_out_crates: bool,
+    uses_crates: bool,
     /// What a module uses of them, or `*`.
     left_out: HashSet<(usize, String)>,
     /// Those of `package.toml`, once something may need them.
@@ -2597,8 +2601,10 @@ impl Linker {
 
     /// What reads this Rust crate, unless they can't be built.
     fn importer(&mut self, of: &str) -> Option<&mut Importer> {
-        if self.without_crates && of != "std" {
+        // To read Rust's library for the first time takes long too.
+        if self.without_crates && (of != "std" || !StdDocs::are_kept()) {
             self.left_out_crates = true;
+            self.uses_crates |= of != "std";
             return None;
         }
 

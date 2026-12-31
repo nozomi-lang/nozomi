@@ -5,6 +5,7 @@ use super::aliases::add_aliases;
 use super::directly::Built;
 use super::docs::Docs;
 use super::ends::add_ends;
+use super::import::STD;
 use super::private_types::add_private_types;
 use super::rustdoc::Rustdoc;
 use super::{Libraries, Problem, TOKIO};
@@ -14,11 +15,14 @@ use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::io::{IsTerminal, Read};
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::UNIX_EPOCH;
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
@@ -77,8 +81,8 @@ pub struct Package {
     made: HashMap<String, Result<String, String>>,
     /// The crates that `rustdoc` read before anything asked for them.
     guessed: HashSet<String>,
-    /// Started before anything asked for it.
-    core: RefCell<Option<StdDocs>>,
+    /// Started before anything asks for it.
+    std: StdDocs,
 }
 
 /// Only one program at a time works in this folder.
@@ -176,7 +180,7 @@ impl Package {
             wanted: RefCell::default(),
             made: HashMap::new(),
             guessed: HashSet::new(),
-            core: RefCell::default(),
+            std: StdDocs::default(),
         }
     }
 
@@ -225,6 +229,8 @@ impl Package {
 
         if !fresh {
             say("building the Rust crates");
+            // Almost every crate needs it, and Cargo has parts where it uses only one processor.
+            package.std.start(&rust);
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
@@ -254,8 +260,6 @@ impl Package {
             }
 
             write("metadata.json", &said)?;
-            // Almost every crate needs it, and Cargo has parts where it uses only one processor.
-            package.core = RefCell::new(StdDocs::start_if_missing(&rust, "core"));
             write(files[1], &package.cargo(&how)?)?;
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
@@ -526,7 +530,7 @@ impl Package {
 
     /// What is in `core`, `alloc` or `std`.
     pub fn std_docs(&self, name: &str) -> Result<String, String> {
-        std_docs(name, if name == "core" { self.core.take() } else { None })
+        self.std.read(name)
     }
 
     /// Others can work in its folder now.
@@ -972,30 +976,63 @@ impl How {
     }
 }
 
-/// What is in `core`, `alloc` or `std`, as JSON. The toolchain has their source,
-/// and reading it takes `rustdoc` a few seconds, so all programs share the
-/// answer. `started` may be at work on it already.
-pub fn std_docs(name: &str, started: Option<StdDocs>) -> Result<String, String> {
-    let rust = rust()?;
-    let kept = kept_std_docs(&rust, name);
+/// What is in `core`, `alloc` and `std`. The toolchain has their source, and reading it takes
+/// `rustdoc` a few seconds, so all programs share the answer. The first one waits, and Cargo can
+/// build its crates at the same time.
+#[derive(Default)]
+pub struct StdDocs(Mutex<HashMap<&'static str, Reading>>);
 
-    if let Some(text) = super::kept::read(&kept, &rust.version) {
-        crate::disk::use_now(kept.parent().unwrap());
-        return Ok(text);
+impl StdDocs {
+    /// Do all programs have the answer already? Without Rust there is nothing to wait for.
+    pub fn are_kept() -> bool {
+        rust().map_or(true, |rust| STD.iter().all(|name| kept_std_docs(&rust, name).exists()))
     }
 
-    // Serialize in-process builds so parallel callers don't run `rustdoc` on
-    // the same library at once.
-    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _guard = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-
-    if let Some(text) = super::kept::read(&kept, &rust.version) {
-        return Ok(text);
+    /// Reads those that no program has yet, side by side.
+    fn start(&self, rust: &Rust) {
+        for name in STD.iter().copied().filter(|name| !kept_std_docs(rust, name).exists()) {
+            _ = self.start_one(rust, name);
+        }
     }
 
-    match started {
-        Some(docs) => docs.read(),
-        None => StdDocs::start(&rust, name)?.read(),
+    fn start_one(&self, rust: &Rust, name: &'static str) -> Result<(), String> {
+        if let Entry::Vacant(free) = self.0.lock().unwrap().entry(name) {
+            free.insert(Reading::start(rust, name)?);
+        }
+
+        Ok(())
+    }
+
+    /// What is in one of them, as JSON.
+    pub fn read(&self, name: &str) -> Result<String, String> {
+        let rust = rust()?;
+        let name = STD.iter().copied().find(|std| *std == name).ok_or("that isn't a part of Rust's library")?;
+        let kept = kept_std_docs(&rust, name);
+        let read = || super::kept::read(&kept, &rust.version);
+
+        if let Some(text) = read() {
+            crate::disk::use_now(kept.parent().unwrap());
+            return Ok(text);
+        }
+
+        // Serialize in-process builds so parallel callers don't run `rustdoc` on
+        // the same library at once.
+        static BUILDING: Mutex<()> = Mutex::new(());
+        let is_started = self.0.lock().unwrap().contains_key(name);
+        let _guard = (!is_started).then(|| BUILDING.lock().unwrap_or_else(|e| e.into_inner()));
+
+        if !is_started {
+            if let Some(text) = read() {
+                return Ok(text);
+            }
+
+            // The file may be there, and damaged.
+            self.start_one(&rust, name)?;
+            self.start(&rust);
+        }
+
+        let reading = self.0.lock().unwrap().remove(name);
+        reading.ok_or("nothing reads it")?.wait()
     }
 }
 
@@ -1004,24 +1041,15 @@ fn kept_std_docs(rust: &Rust, name: &str) -> PathBuf {
     cache().join(version).join(format!("{name}-{}.docs", super::kept::VERSION))
 }
 
-/// A `rustdoc` at work on `core`, `alloc` or `std`. Without anyone who reads it, it stops.
-pub struct StdDocs {
-    name: String,
-    rustdoc: Child,
-    work: PathBuf,
+/// A `rustdoc` at work on `core`, `alloc` or `std`, and a thread that reads what it says. Without
+/// anyone who waits for it, it stops.
+struct Reading {
+    rustdoc: Arc<Mutex<Child>>,
+    thread: Option<JoinHandle<Result<String, String>>>,
 }
 
-impl StdDocs {
-    /// Starts it, unless its docs are there.
-    fn start_if_missing(rust: &Rust, name: &str) -> Option<StdDocs> {
-        if kept_std_docs(rust, name).exists() {
-            return None;
-        }
-
-        StdDocs::start(rust, name).ok()
-    }
-
-    fn start(rust: &Rust, name: &str) -> Result<StdDocs, String> {
+impl Reading {
+    fn start(rust: &Rust, name: &'static str) -> Result<Reading, String> {
         let sysroot = PathBuf::from(rust.sysroot()?);
         let source = sysroot.join("lib/rustlib/src/rust/library").join(name).join("src/lib.rs");
 
@@ -1029,10 +1057,10 @@ impl StdDocs {
             return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
         }
 
-        let host = output(rust.rustc().args(["--print", "host-tuple"]).output())?;
-        let libraries = sysroot.join("lib/rustlib").join(host.trim()).join("lib");
+        let host = rust.host()?;
+        let libraries = sysroot.join("lib/rustlib").join(&host).join("lib");
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let number = NEXT.fetch_add(1, Relaxed);
         let kept = kept_std_docs(rust, name);
         let folder = kept.parent().unwrap();
         std::fs::create_dir_all(folder).map_err(|e| format!("cannot make `{}`: {e}", folder.display()))?;
@@ -1064,40 +1092,72 @@ impl StdDocs {
 
         rustdoc.arg(&source).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
 
-        let rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
-        Ok(StdDocs { name: name.to_string(), rustdoc, work })
+        let mut rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
+        let says = rustdoc.stderr.take();
+        let rustdoc = Arc::new(Mutex::new(rustdoc));
+        let (rust, child) = (rust.clone(), rustdoc.clone());
+        let work = Work(work);
+        let read = move || Reading::finish(&rust, name, &child, says, &work.0);
+        // The types there are deep.
+        let thread = std::thread::Builder::new().stack_size(STACK).spawn(read);
+        let mut reading = Reading { rustdoc, thread: None };
+        reading.thread = Some(thread.map_err(|e| format!("cannot start a thread: {e}"))?);
+        Ok(reading)
     }
 
-    /// Waits for it, and keeps what it says for the next program.
-    fn read(mut self) -> Result<String, String> {
+    /// Waits for `rustdoc`, and keeps what it says for the next program.
+    fn finish(
+        rust: &Rust,
+        name: &str,
+        rustdoc: &Mutex<Child>,
+        says: Option<ChildStderr>,
+        work: &Path,
+    ) -> Result<String, String> {
         let mut stderr = Vec::new();
         // It ends when `rustdoc` does.
-        let _ = self.rustdoc.stderr.take().map(|mut e| e.read_to_end(&mut stderr));
-        output(self.rustdoc.wait().map(|status| Output { status, stdout: vec![], stderr }))?;
+        _ = says.map(|mut e| e.read_to_end(&mut stderr));
+        let status = rustdoc.lock().unwrap().wait();
+        output(status.map(|status| Output { status, stdout: vec![], stderr }))?;
 
-        let rust = rust()?;
-        let kept = kept_std_docs(&rust, &self.name);
-        let file = self.work.join(format!("{}.json", self.name));
+        let kept = kept_std_docs(rust, name);
+        let file = work.join(format!("{name}.json"));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let mut docs = Rustdoc::read(&self.name, &text).ok_or_else(super::docs::unknown_format)?;
-        add_ends(&mut docs, &|| rust.rustc(), &self.work);
+        let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
+        add_ends(&mut docs, &|| rust.rustc(), work);
         let text = docs.write();
         // Another program may be doing the same: the last one wins.
         let done = super::kept::write(&kept, &text, &rust.version);
         done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
-        remove_older(kept.parent().unwrap(), &self.name);
+        remove_older(kept.parent().unwrap(), name);
         crate::disk::Store::shared().tidy();
         Ok(text)
     }
-}
 
-impl Drop for StdDocs {
-    fn drop(&mut self) {
-        let _ = self.rustdoc.kill();
-        let _ = self.rustdoc.wait();
-        let _ = std::fs::remove_dir_all(&self.work);
+    fn wait(mut self) -> Result<String, String> {
+        let thread = self.thread.take().ok_or("nothing reads it")?;
+        thread.join().unwrap_or_else(|why| resume_unwind(why))
     }
 }
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let Some(thread) = self.thread.take() else { return };
+        _ = self.rustdoc.lock().unwrap().kill();
+        _ = thread.join();
+    }
+}
+
+/// A folder that goes away with this.
+struct Work(PathBuf);
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// For a thread that reads what `rustdoc` says, with types in types in types.
+const STACK: usize = 1 << 28;
 
 /// Removes what older versions of Nozomi kept: `core-7.json`.
 fn remove_older(dir: &Path, name: &str) {

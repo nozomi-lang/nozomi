@@ -299,9 +299,10 @@ fn a_mistake_in_a_crate_stops_reading_rusts_library() {
     let team = team("stops");
     write(&team, "crates/numbers/src/lib.rs", "pub fn next() -> u32 { missing }\n");
     let rustdoc = "while [ \"$1\" != -o ]; do shift; done\nmkdir \"$2\"\necho half > \"$2/core.json\"\n\
-                   echo $$ > \"$TEAM/started\"\nexec sleep 100";
-    // It builds the crates when the other has started, or after ten seconds.
-    let cargo = "case \"$*\" in *' build '*)\n  i=0\n  while [ $i -lt 100 ] && ! [ -s \"$TEAM/started\" ]; \
+                   echo $$ >> \"$TEAM/started\"\nexec sleep 100";
+    // It builds the crates when the others have started, or after ten seconds.
+    let cargo = "case \"$*\" in *' build '*)\n  i=0\n  \
+                 while [ $i -lt 100 ] && [ $(cat \"$TEAM/started\" | wc -l) -lt 3 ]; \
                  do sleep 0.1; i=$((i+1)); done;;\nesac\nexec \"$REAL\" \"$@\"";
     let began = std::time::Instant::now();
     let (built, said) = build_with(&team, &[("rustdoc", rustdoc), ("cargo", cargo)]);
@@ -309,10 +310,42 @@ fn a_mistake_in_a_crate_stops_reading_rusts_library() {
     assert!(began.elapsed().as_secs() < 90, "it waited for `rustdoc`");
 
     let started = fs::read_to_string(team.join("started")).expect("`rustdoc` starts before the crates are built");
-    let is_there = Command::new("kill").args(["-0", started.trim()]).output().unwrap();
-    assert!(!is_there.status.success(), "`rustdoc` still runs");
+    assert_eq!(started.lines().count(), 3, "`core`, `alloc` and `std` are read side by side");
+
+    for id in started.lines() {
+        let is_there = Command::new("kill").args(["-0", id]).output().unwrap();
+        assert!(!is_there.status.success(), "`rustdoc` still runs");
+    }
+
     let left = files(&team.join("cache"));
     assert!(!left.keys().any(|file| file.ends_with("core.json")), "{left:?}");
+}
+
+/// Also if the program names something of that library before it names a crate.
+#[test]
+fn rusts_library_is_read_while_cargo_builds() {
+    let team = team("library-beside");
+    // Each waits until Cargo builds, or ten seconds.
+    let rustdoc = "case \"$*\" in *'--crate-name core '*|*'--crate-name alloc '*|*'--crate-name std '*)\n  \
+                   echo one >> \"$TEAM/started\"\n  i=0\n  \
+                   while [ $i -lt 100 ] && ! [ -e \"$TEAM/builds\" ]; do sleep 0.1; i=$((i+1)); done\n  \
+                   [ $i -lt 100 ] || echo one >> \"$TEAM/alone\";;\nesac\nexec \"$REAL\" \"$@\"";
+    let cargo = "case \"$*\" in *' build '*) touch \"$TEAM/builds\";; esac\nexec \"$REAL\" \"$@\"";
+    let tools = [("rustdoc", rustdoc), ("cargo", cargo)];
+    let main = fs::read_to_string(team.join("tool/src/main.nz")).unwrap();
+    let main = format!("use Rust.std.collections.BinaryHeap\n\nlet size (h: BinaryHeap<u32>) = h.len\n\n{main}");
+
+    // A mistake that needs neither comes before all that.
+    write(&team, "tool/src/main.nz", &main.replace("store.total", "stoer.total"));
+    let (built, said) = build_with(&team, &tools);
+    assert!(!built && said.contains("did you mean `store`?"), "{said}");
+    assert!(!team.join("started").exists() && !team.join("builds").exists());
+
+    write(&team, "tool/src/main.nz", &main);
+    let (built, said) = build_with(&team, &tools);
+    assert!(built, "{said}");
+    assert_eq!(fs::read_to_string(team.join("started")).unwrap().lines().count(), 3);
+    assert!(!team.join("alone").exists(), "Cargo waited for `rustdoc`");
 }
 
 /// `rustdoc` uses one processor for a crate.
@@ -320,7 +353,8 @@ fn a_mistake_in_a_crate_stops_reading_rusts_library() {
 fn several_crates_are_read_at_the_same_time() {
     let team = team("beside");
     // Each waits for another one, or ten seconds.
-    let rustdoc = "case \"$*\" in *'--crate-name core '*) exec \"$REAL\" \"$@\";; esac\n\
+    let rustdoc = "case \"$*\" in *'--crate-name core '*|*'--crate-name alloc '*|*'--crate-name std '*) \
+                   exec \"$REAL\" \"$@\";; esac\n\
                    echo one >> \"$TEAM/started\"\ni=0\n\
                    while [ $i -lt 100 ] && [ $(wc -l < \"$TEAM/started\") -lt 2 ]; do sleep 0.1; i=$((i+1)); done\n\
                    [ $i -lt 100 ] || echo one >> \"$TEAM/alone\"\nexec \"$REAL\" \"$@\"";

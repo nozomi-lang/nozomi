@@ -3,7 +3,7 @@
 //! Only what a program can reach is read: the items it names, the types in
 //! their signatures, and the methods whose names appear in the program.
 
-use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
+use super::cargo::{find_manifest, rust, CratesFor, Package, StdDocs};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::ends::{FIXES_BORROWS, USES_BORROWS};
 use super::rustdoc::is_hidden;
@@ -76,12 +76,20 @@ pub enum Found {
 pub struct AlreadyRead {
     pub package: Option<Package>,
     docs: HashMap<String, Rc<Docs>>,
+    /// Are the crates built before anything of Rust's library is asked for?
+    crates_first: bool,
 }
 
 impl AlreadyRead {
+    /// For the first time. While Cargo builds the crates of a program that uses some, Rust's library
+    /// can be read.
+    pub fn nothing(uses_crates: bool) -> AlreadyRead {
+        AlreadyRead { crates_first: uses_crates, ..AlreadyRead::default() }
+    }
+
     /// Once more of its crates are known, what the docs say has to be read again.
     pub fn of(package: Option<Package>) -> AlreadyRead {
-        AlreadyRead { package, docs: HashMap::new() }
+        AlreadyRead { package, ..AlreadyRead::default() }
     }
 }
 
@@ -94,6 +102,10 @@ pub struct Importer {
     /// Nozomi's own type for the `Duration` of Rust.
     duration: String,
     package: Option<Package>,
+    /// Why the crates can't be built, if nothing said it yet.
+    not_built: Option<Problem>,
+    /// For a program without a package.
+    std: StdDocs,
     /// From when the program was linked before.
     read: AlreadyRead,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
@@ -381,6 +393,8 @@ impl Importer {
             others,
             crates_for,
             package: None,
+            not_built: None,
+            std: StdDocs::default(),
             read,
             failed: false,
             docs: HashMap::new(),
@@ -459,8 +473,15 @@ impl Importer {
             return Err((problem, None));
         }
 
-        if krate != "std" && self.package.is_none() {
-            self.build().inspect_err(|_| self.failed = true)?;
+        if self.package.is_none() && (krate != "std" || std::mem::take(&mut self.read.crates_first)) {
+            self.not_built = self.not_built.take().or_else(|| self.build().err());
+        }
+
+        if krate != "std" {
+            if let Some(problem) = self.not_built.take() {
+                self.failed = true;
+                return Err(problem);
+            }
         }
 
         if krate != "std" && !self.lists(krate) {
@@ -900,7 +921,7 @@ impl Importer {
     fn docs_in_file(&self, name: &str) -> Result<Rc<Docs>, String> {
         let text = match &self.package {
             Some(package) if STD.contains(&name) => package.std_docs(name)?,
-            None if STD.contains(&name) => std_docs(name, None)?,
+            None if STD.contains(&name) => self.std.read(name)?,
             Some(package) => package.docs(name)?,
             None => return Err(format!("there is no crate `{name}`")),
         };
@@ -994,6 +1015,7 @@ impl Importer {
             read: AlreadyRead {
                 package: self.package.or(self.read.package),
                 docs: self.docs.into_iter().filter_map(|(name, docs)| Some((name, docs.ok()?))).collect(),
+                crates_first: false,
             },
         }
     }
