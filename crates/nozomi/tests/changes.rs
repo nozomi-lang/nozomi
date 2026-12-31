@@ -545,6 +545,42 @@ fn a_change_leaves_the_generic_code_of_a_crate_as_it_is() {
     assert_eq!(names(&project.machine_code()), names(&before));
 }
 
+/// Only the runtime can have what prints a type of Rust. A `Shelf<Item>` has a type of the program
+/// in it, which must not be there too: `rustc` needs longer for the runtime than for the program.
+#[test]
+fn a_type_in_one_of_a_crate_changes_without_the_runtime() {
+    let project = with_a_crate("type-in-type");
+    let program = |field: &str, printed: &str| {
+        format!(
+            "use Rust.shelf.Shelf\n\nstruct Item deriving Eq, Ord\n  {field}: u64\n\nstruct Room\n  \
+             shelf: Shelf<Item>\n\nenum Place\n  | Inside Shelf<Item>\n  | Outside\n\n\
+             let main () =\n  let mut room = Room {{ shelf: Shelf.new }}\n  room.shelf.put 1 Item {{ {field}: 5 }}\n  \
+             print \"#{{room:?}} #{{room.shelf.sorted:?}}\"\n  let place = Place.Inside Shelf.new\n  \
+             print \"#{{place:?}} #{{Place.Outside:?}}\"\n{printed}"
+        )
+    };
+    let runtime = |project: &Project| {
+        let names = project.machine_code().into_keys().filter(|name| name.starts_with("nozomi_core-"));
+        names.collect::<HashSet<_>>()
+    };
+    let shown = |field: &str| format!("Room {{ shelf: Shelf }} [Item {{ {field}: 5 }}]\nInside Shelf Outside\n");
+
+    project.write(&program("size", ""));
+    assert_eq!(project.build_and_run().0, shown("size"));
+    let before = runtime(&project);
+    assert_eq!(before.len(), 1);
+
+    project.write(&program("weight", ""));
+    assert_eq!(project.build_and_run().0, shown("weight"));
+    assert_eq!(runtime(&project), before);
+
+    // Inside another type only an `impl` can print it.
+    let printed = "  let mut all: Vector<Option<Shelf<Item>>> = []\n  all.push None\n  all.push (Some Shelf.new)\n  \
+                   print \"#{all:?}\"\n";
+    project.write(&program("weight", printed));
+    assert_eq!(project.build_and_run().0, shown("weight") + "[None, Some Shelf]\n");
+}
+
 /// `rustc` may stop with a mistake of its own when it reads what it kept.
 #[test]
 #[cfg(unix)]

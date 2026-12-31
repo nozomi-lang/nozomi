@@ -216,10 +216,7 @@ impl Printer<'_> {
             return;
         }
 
-        let short = crate::link::short_name(n).split(" + ").next().unwrap_or_default();
-        let body = |how: &str| {
-            format!("use nz::{{RustDisplay, RustDebug, RustName}}; (&nz::Rusty(self)).{how}(\"{short}\", out)")
-        };
+        let body = |how: &str| show_as(n, "self", how);
         put!(self, "impl nz::Show for {name} {{\n    fn debug(&self, out: &mut String) {{ {} }}\n", body("debugged"));
 
         if info.display {
@@ -1503,4 +1500,17 @@ fn without_borrow(attribute: &str) -> Option<String> {
     };
     let parts: Vec<&str> = inside.split(',').filter(|part| part.trim() != "borrow").collect();
     (!parts.is_empty()).then(|| format!("#[serde({})]", parts.join(",")))
+}
+
+/// Prints a value of this type of Rust.
+fn show_as(name: &str, value: &str, how: &str) -> String {
+    let short = crate::link::short_name(name).split(" + ").next().unwrap_or_default();
+    format!("use nz::{{RustDisplay, RustDebug, RustName}}; (&nz::Rusty({value})).{how}(\"{short}\", out)")
+}
+
+/// What prints a field in the `nz::Show` of its type, if its own type is one of Rust. That doesn't
+/// need an `impl`, so it can be in another crate than the runtime.
+pub(super) fn show_directly(t: &Ty, place: &str) -> Option<String> {
+    let Ty::Named(n, _) = t else { return None };
+    is_rust(t).then(|| format!("{{ {} }}", show_as(n, &format!("&{place}"), "debugged")))
 }

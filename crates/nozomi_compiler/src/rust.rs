@@ -9,7 +9,7 @@ use crate::ast::{BinOp, Span};
 use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::link::Collection;
-use crate::lower::{parse_spec, source_name};
+use crate::lower::{is_rust, parse_spec, source_name};
 use crate::ranges::is_simple;
 use crate::rust_crates::{rust_word, RustTy};
 use crate::usage;
@@ -42,6 +42,7 @@ mod threads;
 use crate::ownership::graph::{indexed, is_early, is_late};
 pub use apart::print_apart;
 pub use beside::{Division, Shared};
+use convert::show_directly;
 pub(crate) use convert::taken;
 use early::Early;
 pub use for_c::{print_for_c, ForC, Hidden};
@@ -195,8 +196,9 @@ struct Printer<'a> {
     /// have the first one, see `has_here`.
     with_behind: HashMap<Ty, bool>,
     reversed: order::Reversed,
-    /// Which types are printed and copied, if nothing outside of the program can do that. A build in
-    /// pieces has the code for all: else the first `print` of a type would compile all types again.
+    /// Which types are printed and copied. If something outside of the program can do that, it is
+    /// all of its own. A build in pieces has the code for all too: else the first `print` of a type
+    /// would compile all types again.
     asked: Option<asked::Asked<'a>>,
     /// What is known about the parameters that are functions.
     functions: threads::Functions,
@@ -253,7 +255,7 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push('\n');
     w.has_parts = has_parts(p.fns.len());
     // Code of a crate can print and copy what it gets.
-    w.asked = (!p.crates.is_used()).then(|| asked::Asked::new(p));
+    w.asked = Some(asked::Asked::new(p, p.crates.is_used()));
     let has_lanes = w.code();
 
     if p.main.is_empty() {
@@ -489,7 +491,10 @@ impl<'a> Printer<'a> {
             self.item(|w| w.dyn_type(d));
         }
 
-        for t in &p.rust_types {
+        let is_shown = |t: &&Ty| self.asked.as_ref().is_none_or(|asked| asked.is_rust_shown(t));
+        let shown: Vec<&Ty> = p.rust_types.iter().filter(is_shown).collect();
+
+        for t in shown {
             self.show_rust(t);
         }
 
@@ -1323,8 +1328,11 @@ impl<'a> Printer<'a> {
                         });
                         put!(self, "        out.push_str(\" }}\");\n");
                     } else {
-                        for n in parts {
-                            put!(self, "        nz::payload({n}, out);\n");
+                        for (n, f) in parts.iter().zip(&v.fields) {
+                            match show_directly(&f.ty, n) {
+                                Some(shown) => put!(self, "        out.push(' ');\n        {shown};\n"),
+                                None => put!(self, "        nz::payload({n}, out);\n"),
+                            }
                         }
                     }
 
@@ -1450,7 +1458,12 @@ impl{args} Default for {name}{args} {{
         for (i, f) in fields.iter().enumerate() {
             let sep = if i == 0 { "" } else { ", " };
             let p = place(f);
-            put!(self, "        out.push_str(\"{sep}{}: \");\n        {p}.debug(out);\n", f.name);
+            put!(self, "        out.push_str(\"{sep}{}: \");\n", f.name);
+
+            match show_directly(&f.ty, &p) {
+                Some(shown) => put!(self, "        {shown};\n"),
+                None => put!(self, "        {p}.debug(out);\n"),
+            }
         }
     }
 

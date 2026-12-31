@@ -7,6 +7,7 @@
 
 use crate::core::*;
 use crate::link::{CORE_MAP, CORE_STRING};
+use crate::lower::is_rust;
 use nozomi_syntax::table::{HashSet, New};
 
 /// The functions of the runtime that print what they get.
@@ -18,11 +19,19 @@ pub(super) struct Asked<'a> {
     program: &'a Program,
     printed: HashSet<&'a Ty>,
     copied: HashSet<&'a Ty>,
+    has_all: bool,
 }
 
 impl<'a> Asked<'a> {
-    pub fn new(program: &'a Program) -> Asked<'a> {
-        let mut asked = Asked { program, printed: HashSet::new(), copied: HashSet::new() };
+    /// `has_all`: each type of the program itself is printed and copied. Then this only says which
+    /// ones of Rust are printed.
+    pub fn new(program: &'a Program, has_all: bool) -> Asked<'a> {
+        let mut asked = Asked { program, printed: HashSet::new(), copied: HashSet::new(), has_all };
+
+        if has_all {
+            program.types.iter().for_each(|t| asked.print(&t.ty));
+            program.dyns.iter().flat_map(|d| &d.impls).for_each(|(of, _)| asked.print(of));
+        }
 
         for f in program.fns.iter() {
             if f.name == program.main || program.tests.contains(&f.name) {
@@ -40,7 +49,15 @@ impl<'a> Asked<'a> {
     }
 
     pub fn is_copied(&self, t: &Ty) -> bool {
-        self.copied.contains(t)
+        self.has_all || self.copied.contains(t)
+    }
+
+    /// Does this type of Rust need an `impl nz::Show`? In a build in pieces only the runtime can have
+    /// it. So the types that it names are there too, and `rustc` compiles all of that again after a
+    /// change in one of them. If it names none of the program, it always has one: it stays the same,
+    /// and the first `print` of it doesn't change the runtime.
+    pub fn is_rust_shown(&self, t: &Ty) -> bool {
+        self.printed.contains(t) || self.has_all && !names_own(t)
     }
 
     fn print(&mut self, t: &'a Ty) {
@@ -85,6 +102,11 @@ fn add<'a>(program: &'a Program, t: &'a Ty, all: &mut HashSet<&'a Ty>) {
         return;
     }
 
+    // Rust prints what is in a type of its own.
+    if is_rust(t) {
+        return;
+    }
+
     t.inside().for_each(|t| add(program, t, all));
 
     // The library has the struct behind it.
@@ -96,12 +118,20 @@ fn add<'a>(program: &'a Program, t: &'a Ty, all: &mut HashSet<&'a Ty>) {
     let Some(def) = itself else { return };
     all.insert(&def.ty);
 
+    // A field with a type of Rust is printed without an `impl`: see `show_directly`.
+    let is_asked = |f: &&Field| !is_rust(&f.ty);
+
     match &def.kind {
-        TypeKind::Struct(fields) => fields.iter().for_each(|f| add(program, &f.ty, all)),
+        TypeKind::Struct(fields) => fields.iter().filter(is_asked).for_each(|f| add(program, &f.ty, all)),
         TypeKind::Enum(variants) => {
-            variants.iter().flat_map(|v| &v.fields).for_each(|f| add(program, &f.ty, all));
+            variants.iter().flat_map(|v| &v.fields).filter(is_asked).for_each(|f| add(program, &f.ty, all));
         }
     }
+}
+
+/// Does a type of Rust have one of the program in it, as `Json<Page>` has?
+fn names_own(t: &Ty) -> bool {
+    t.inside().any(|t| matches!(t, Ty::Named(..)) && !is_rust(t) || names_own(t))
 }
 
 #[cfg(test)]

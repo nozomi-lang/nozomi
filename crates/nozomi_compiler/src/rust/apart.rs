@@ -8,6 +8,7 @@
 //! `async` function gives a type without a name, so it can't be declared either: it is in one
 //! piece with the functions that call it.
 
+use super::asked::Asked;
 use super::beside::{crates_of, shared_crates, Division, FIRST_NUMBER, TYPES};
 use super::needs::{names, words, Items, HEAD};
 use super::parts::{file_name, number_of, LEAST_PART};
@@ -43,6 +44,7 @@ pub fn print_apart<'a>(
 ) -> Output {
     let mut w = Printer::new(p, sources, copied);
     (w.has_parts, w.is_apart, w.open, w.root) = (true, true, "pub ", TYPES);
+    w.asked = Some(Asked::new(p, true));
     let (functions, has_lanes) = w.types_and_functions();
     let place = w.pieces(&functions, division);
     let start_of_main = w.files.last().map_or(0, |f| f.1);
