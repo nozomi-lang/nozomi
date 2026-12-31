@@ -1,12 +1,12 @@
 # Rust Crates We Tried
 
-We took 170 popular Rust crates and wrote programs with them in Nozomi, many of them after an
-example in the documentation of the crate. This page says how that went: 159 work, 8 work if you
+We took 210 popular Rust crates and wrote programs with them in Nozomi, many of them after an
+example in the documentation of the crate. This page says how that went: 189 work, 18 work if you
 write something in another way, and 3 don't work.
 
-This was tried on 29 December 2026, on macOS 27.2 with an Apple processor and Rust 1.100.1. Each
-program was checked, run with `nozomi run` and built with `nozomi build`, and both printed the
-same.
+This was tried on 29 and 31 December 2026, on macOS 27.2 with an Apple processor and Rust
+1.100.1. Each program was checked, run with `nozomi run` and built with `nozomi build`, and both
+printed the same.
 
 It is one example for each crate. Another part of a crate that works can still be
 missing something, and a new version can change things. [What Is
@@ -27,32 +27,44 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | arrayvec 0.7.9 | Fill a fixed-capacity list on the stack |
 | axum 0.8.9 | Answer requests with a path, a query and JSON |
 | base64 0.23.1 | Turn a text into Base64 and back |
+| bcrypt 0.19.3 | Hash a password and verify it |
+| bigdecimal 0.4.11 | Work out the square root of 2 to 100 digits |
 | bincode 2.0.1 | Turn a struct into bytes and back |
 | blake3 1.8.9 | Hash bytes with BLAKE3 |
+| brotli 9.1.6 | Compress the standard input and read it back |
+| bstr 1.14.0 | Find lines of bytes that have a word |
 | bumpalo 3.20.4 | Put values and texts into an arena |
 | bytes 1.12.2 | Cut a block of bytes without a copy, and fill a buffer |
 | bytesize 1.3.3 | Print and read sizes like `1.5 MB` |
+| bzip2 0.6.1 | Compress a text and read it back |
 | calamine 0.30.1 | Read the cells of an Excel file |
 | camino 1.2.6 | Take apart paths that are always UTF-8 |
+| chacha20poly1305 0.11.0 | Encrypt bytes and decrypt them |
 | chrono 0.4.46 | Get the time now, and make and format a date |
+| chrono-humanize 0.2.3 | Say `in a month` for a date |
 | chrono-tz 0.10.4 | Show a time in the time zones of several cities |
 | ciborium 0.2.2 | Turn a struct into CBOR and back |
 | clap 4.6.10 | Read the command line into a struct |
 | codespan-reporting 0.12.0 | Show errors with the lines of a source text |
+| colored 3.1.1 | Print in color and in styles, with a width too |
 | comfy-table 7.2.2 | Format a text table with borders |
+| comrak 1.5.0 | Render Markdown to HTML |
 | config 0.15.27 | Read settings from a text and the environment into a struct |
 | console 0.16.8 | Measure styled text without its escape codes |
+| convert_case 0.12.0 | Change a name into snake, kebab and title case |
 | cookie 0.18.4 | Read and write cookies |
 | crc32fast 1.5.6 | Compute a checksum at once and in parts |
 | cron 0.15.0 | List the next times of a schedule |
 | crossbeam-channel 0.5.17 | Send a message across an unbounded channel |
 | crossterm 0.29.0 | Print in color |
 | csv 1.4.0 | Read records from the standard input |
+| ctrlc 3.5.4 | Do something when Ctrl-C is pressed |
 | dashmap 6.2.1 | Insert and read entries in a concurrent map |
 | data-encoding 2.12.0 | Turn bytes into Base64 and hex text |
 | derive_builder 0.20.2 | Make a struct in steps |
 | derive_more 2.1.1 | Derive `Display`, `+` and `*` for a struct |
 | dialoguer 0.12.1 | Ask for a text, a choice and a yes or no |
+| directories 6.0.0 | Look up where a program keeps its settings |
 | dirs 6.0.0 | Look up the user's home folder |
 | dotenvy 0.15.7 | Read `KEY=value` lines |
 | ed25519-dalek 3.0.0 | Sign a message, and verify it with the public key |
@@ -62,15 +74,20 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | eyre 0.6.14 | Say more about an error, and go through its causes |
 | fancy-regex 0.16.2 | Find a word that is there twice in a row |
 | fastrand 2.5.0 | Pick a random number in a range |
+| filetime 0.2.30 | Read when a file was changed |
 | fixedbitset 0.5.9 | Mark numbers in a set of bits, and count a range of them |
 | flate2 1.2.0 | Compress bytes with zlib and read them back |
 | flume 0.11.1 | Send jobs to threads, and wait for answers for some time |
 | fs_extra 1.3.0 | Measure the size of a folder |
+| fs4 1.1.1 | Lock a file, and see how much space is left |
 | futures 0.3.34 | Collect streams, stop at the first error, and send through a channel |
 | geo 0.31.0 | Measure an area and a distance |
+| gif 0.14.2 | Read the frames of an animation |
 | glam 0.29.3 | Move and turn vectors with matrices and quaternions |
 | glob 0.3.4 | Find files with `**/*.txt` |
 | globset 0.4.22 | Match paths against a glob pattern |
+| goblin 0.10.7 | See what kind of program a file is |
+| half 2.7.1 | Calculate with 16-bit floats |
 | handlebars 6.4.4 | Fill a page template from a struct |
 | heck 0.5.0 | Change a text between snake_case and UpperCamelCase |
 | hecs 0.10.5 | Store entities with components, and query them |
@@ -87,13 +104,16 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | itertools 0.16.0 | Mix the items of two lists |
 | itoa 1.0.19 | Format an integer into a stack buffer |
 | jiff 0.2.46 | Plan dates across time zones |
+| json5 1.3.9 | Read settings with comments into a struct |
 | jsonwebtoken 12.0.0 | Make a token, and read it with the right and a wrong key |
 | lettre 0.11.27 | Write an email with an attachment |
+| lexopt 0.3.2 | Read the command line one argument at a time |
 | log 0.4.35 | Write messages of several levels |
 | lru 0.16.4 | Keep recent items in an LRU cache |
 | mailparse 0.16.1 | Read an email and its parts |
 | md-5 0.11.0 | Compute an MD5 digest |
 | memchr 2.8.4 | Find a byte, from either end |
+| memmap2 0.9.12 | Look at a file as bytes in memory |
 | mime_guess 2.0.5 | Guess a MIME type from a file name |
 | moka 0.12.16 | Keep values in a cache for a while |
 | nalgebra 0.35.0 | Turn something around an axis |
@@ -105,9 +125,11 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | once_cell 1.21.4 | Initialize a cell once and read it |
 | ordered-float 5.5.1 | Sort numbers, with a NaN between them |
 | owo-colors 4.4.2 | Color a text with ANSI codes |
+| palette 0.7.7 | Turn and darken a color |
 | parking_lot 0.12.5 | Share and update a value behind a `Mutex` |
 | percent-encoding 2.3.2 | Percent-encode a text and decode it back |
 | petgraph 0.8.3 | Find the smallest tree that joins all places |
+| plist 1.11.1 | Read a property list into a struct |
 | plotters 0.3.7 | Draw a chart as an SVG file |
 | png 0.18.1 | Write a small picture and read it back |
 | postcard 1.2.0 | Encode a struct into compact bytes and decode it |
@@ -118,6 +140,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | qrcode 0.14.1 | Print a QR code in the terminal |
 | quick-xml 0.39.4 | Read events from an XML document |
 | rand 0.10.5 | Get random numbers of several kinds, and one in a range |
+| rand_chacha 0.10.1 | Get the same random numbers from the same seed |
 | rand_distr 0.5.1 | Get random numbers of a normal distribution |
 | ratatui 0.30.2 | Draw a paragraph and a gauge |
 | rayon 1.12.0 | Square numbers and add them up on all cores |
@@ -128,6 +151,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | rmp-serde 1.3.1 | Turn a struct into MessagePack and back |
 | roaring 0.10.12 | Join and cut large sets of numbers |
 | ron 0.12.3 | Read a struct from RON text |
+| ropey 1.6.1 | Change lines in a long text |
 | roxmltree 0.21.3 | Parse an XML tree and inspect its root |
 | rust_decimal 1.43.0 | Add decimal numbers without binary rounding |
 | rust-ini 0.21.3 | Read and write an INI file |
@@ -145,6 +169,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | sled 0.34.7 | Store notes in a database, and scan them by a prefix |
 | slotmap 1.1.1 | Store values in a generational arena and look them up |
 | slug 0.1.6 | Turn a title into a part of an address |
+| sqlparser 0.64.0 | Parse a query |
 | sqlx 0.9.1 | Read rows into a struct, with a transaction |
 | statrs 0.18.0 | Compute the mean of a list of numbers |
 | strsim 0.11.1 | Measure edit distance and similarity between two texts |
@@ -155,6 +180,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | tar 0.4.47 | Write a tar archive in memory and count its entries |
 | tempfile 3.27.0 | Write a file for a short time and read it |
 | tera 1.20.1 | Fill a page template with a loop |
+| terminal_size 0.4.4 | Ask how wide the terminal is |
 | textwrap 0.16.4 | Wrap a line of text to a given width |
 | thiserror 2.0.27 | Give each error of an enum its text |
 | time 0.3.55 | Get the time now, and make a date |
@@ -174,6 +200,10 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | uuid 1.30.0 | Make a random id and read one |
 | walkdir 3.1.1 | Go through a folder |
 | which 8.0.7 | Find a program on `PATH` |
+| x25519-dalek 3.0.0 | Agree on a key from two sides |
+| xxhash-rust 0.8.21 | Hash bytes with XXH3 |
+| yaml-rust2 0.13.2 | Read YAML and write it |
+| yansi 1.0.1 | Print in color and in styles |
 | zip 9.10.1 | Write a ZIP file and read it |
 | zstd 0.14.6 | Compress and decompress bytes |
 
@@ -188,16 +218,29 @@ A few things are written differently for all crates:
 
 ## These Work in Another Way
 
+Often it is only an `.into`, which Nozomi doesn't have: name the type that you want, as in
+`SockAddr.from address`.
+
 | Crate | What doesn't work | What to do |
 | --- | --- | --- |
+| compact_str 0.10.0 | `"sf".into`, and `is_ascii` | `CompactString.from "sf"` |
+| fjall 3.1.13 | `String.from_utf8_lossy` | `String.from_utf8`, which gives an Option |
 | hyper 1.13.1 | `service_fn`, whose result has no public name | [Give the connection a `Router`](#hyper) |
 | image 0.25.10 | Writing a picture through `Cursor.new &mut out` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
+| ipnet 2.12.3 | A `const` with `Ipv4Net.new_assert` | A function in place of the `const` |
+| lopdf 0.48.0 | `48.into` in a list | `Object.from 48i64` |
 | minijinja 3.1.0 | The macro `context!` | [Use a Map](#minijinja) |
 | ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
+| pathdiff 0.2.3 | Comparing with `"../"`: a path is a text here | Compare with `".."` |
+| resvg 0.51.0 | `font: &font_resolver`, for a trait | `font: dyn &font_resolver` |
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
+| socket2 0.6.7 | `address.into` and `socket.into` | `SockAddr.from address` and `TcpListener.from socket` |
+| tantivy 0.27.0 | `TEXT \| STORED`: the type of `STORED` is private | `TEXT.set_stored` |
+| termcolor 1.4.1 | The macro `writeln!` | `stdout.write_all "green text!\n".bytes` |
 | tokio 1.55.1 | `tokio.spawn` with a function of yours | [Use `Task.scope`](#tokio) |
 | tracing 0.1.45 | The macros `info!`, `warn!` and the others | [Put them into a crate of your own](#tracing) |
+| tungstenite 0.30.0 | `Message.Text "hi".into` | `Message.Text (Utf8Bytes.from "hi")` |
 
 ### hyper
 
