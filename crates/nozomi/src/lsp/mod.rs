@@ -110,16 +110,21 @@ impl Inbox {
         self.ready.notify_one();
     }
 
-    fn pop_blocking(&self) -> Incoming {
+    /// The next message, or `None` if there is none until then.
+    fn pop(&self, until: Option<Instant>) -> Option<Incoming> {
         let mut s = self.state.lock().unwrap();
 
-        loop {
-            if let Some(item) = s.queue.pop_front() {
-                return item;
-            }
-
-            s = self.ready.wait(s).unwrap();
+        while s.queue.is_empty() {
+            s = match until {
+                Some(until) => {
+                    let left = until.checked_duration_since(Instant::now())?;
+                    self.ready.wait_timeout(s, left).unwrap().0
+                }
+                None => self.ready.wait(s).unwrap(),
+            };
         }
+
+        s.queue.pop_front()
     }
 
     /// The next message, if it goes before a check: one more edit, or a completion, which
@@ -170,6 +175,9 @@ const COMPLETION: &str = "textDocument/completion";
 /// An editor asks for a completion this soon after a letter.
 const COMPLETION_COMES: Duration = Duration::from_millis(30);
 
+/// How long nobody types before the errors in other lines are shown.
+const PAUSE: Duration = Duration::from_secs(1);
+
 /// The editor tells about changes in files that it was asked to watch.
 const FILES_CHANGED: &str = "workspace/didChangeWatchedFiles";
 /// What a Rust crate in a folder of the user is made of, and what lists it.
@@ -178,6 +186,20 @@ const WATCHED: [&str; 3] = ["**/*.rs", "**/Cargo.toml", "**/package.toml"];
 /// Builds write into a `target`, also those of the server itself.
 fn is_built(path: &Path) -> bool {
     path.components().any(|part| part.as_os_str() == "target")
+}
+
+/// The line that somebody types in, if that is the difference between these texts. With Enter it
+/// is the new line.
+fn typed_line(before: &str, after: &str) -> Option<i64> {
+    let same = |a: (char, char)| (a.0 == a.1).then_some(a.0.len_utf8());
+    let start: usize = before.chars().zip(after.chars()).map_while(same).sum();
+    let (old, new) = (&before[start..], &after[start..]);
+    let end: usize = old.chars().rev().zip(new.chars().rev()).map_while(same).sum();
+    let (old, new) = (&old[..old.len() - end], &new[..new.len() - end]);
+
+    let is_enter = new.matches('\n').count() == 1 && new.trim_start().is_empty();
+    let is_typed = !old.contains('\n') && (is_enter || !new.contains('\n')) && old != new;
+    is_typed.then(|| after[..start + new.len()].matches('\n').count() as i64)
 }
 
 struct OpenDoc {
@@ -216,8 +238,19 @@ struct Server<W: Write> {
     file_to_program: HashMap<PathBuf, PathBuf>,
     /// Files that changed again while their program was checked. The change is in the inbox.
     unchecked: Vec<PathBuf>,
-    /// URIs that currently have non-empty diagnostics published on the client.
-    published_non_empty: HashSet<String>,
+    /// What the client shows for each URI that has something.
+    published: HashMap<String, Vec<Json>>,
+    /// The file and the line that something is typed in, if that is all that has changed.
+    typed_in: Option<(String, i64)>,
+    /// What to show after the pause.
+    held_back: Option<HeldBack>,
+}
+
+/// While a line is half-written, other lines can have errors only because of it.
+struct HeldBack {
+    until: Instant,
+    /// All that there is to show for these URIs.
+    files: Vec<(String, Vec<Json>)>,
 }
 
 /// Run the LSP server on stdin/stdout.
@@ -269,7 +302,9 @@ pub fn command(_args: &[String]) -> ExitCode {
         programs: HashMap::new(),
         file_to_program: HashMap::new(),
         unchecked: Vec::new(),
-        published_non_empty: HashSet::new(),
+        published: HashMap::new(),
+        typed_in: None,
+        held_back: None,
     };
     server.run()
 }
@@ -283,7 +318,15 @@ impl<W: Write> Server<W> {
 
     fn run(&mut self) -> ExitCode {
         loop {
-            match self.inbox.pop_blocking() {
+            let until = self.held_back.as_ref().map(|held| held.until);
+
+            let Some(message) = self.inbox.pop(until) else {
+                let files = self.held_back.take().map(|held| held.files).unwrap_or_default();
+                files.into_iter().for_each(|(uri, diags)| self.publish_diagnostics(uri, diags));
+                continue;
+            };
+
+            match message {
                 Incoming::Eof => {
                     return if self.shutting_down { ExitCode::SUCCESS } else { ExitCode::FAILURE };
                 }
@@ -369,6 +412,7 @@ impl<W: Write> Server<W> {
 
         if is_doc_sync_method(&method) {
             let mut dirty = std::mem::take(&mut self.unchecked);
+            self.held_back = None;
             self.apply_doc_sync(&method, &params, &mut dirty);
             let is_typing = method == "textDocument/didChange";
             let until = Instant::now() + if is_typing { COMPLETION_COMES } else { Duration::ZERO };
@@ -522,6 +566,8 @@ impl<W: Write> Server<W> {
     }
 
     fn apply_doc_sync(&mut self, method: &str, params: &Json, dirty: &mut Vec<PathBuf>) {
+        self.typed_in = None;
+
         match method {
             FILES_CHANGED => {
                 let changes = params.get("changes").map(Json::items).unwrap_or_default();
@@ -547,6 +593,7 @@ impl<W: Write> Server<W> {
                 let version = td.get("version").and_then(Json::i64);
                 let changes = params.get("contentChanges").map(Json::items).unwrap_or_default();
                 let Some(doc) = self.open_docs.get_mut(&path) else { return };
+                let before = doc.text.clone();
 
                 for change in changes {
                     let Some(new_text) = change.get("text").and_then(Json::str) else { continue };
@@ -565,6 +612,7 @@ impl<W: Write> Server<W> {
                 }
 
                 doc.version = version;
+                self.typed_in = typed_line(&before, &doc.text).map(|line| (uri.to_string(), line));
                 push_unique(dirty, path);
             }
             "textDocument/didSave" => {
@@ -684,20 +732,24 @@ impl<W: Write> Server<W> {
         // Publish diagnostics for every file in the program (empty list clears old ones).
         let mut to_publish: Vec<(String, Vec<Json>)> = diags_by_uri.into_iter().collect();
         to_publish.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut held = Vec::new();
 
         for (uri, diags) in to_publish {
-            let had_non_empty = self.published_non_empty.contains(&uri);
-            let is_non_empty = !diags.is_empty();
+            let now = self.without_new_in_other_lines(&uri, &diags);
 
-            if is_non_empty || had_non_empty || self.is_open_uri(&uri) {
-                self.publish_diagnostics(&uri, diags);
-
-                if is_non_empty {
-                    self.published_non_empty.insert(uri);
-                } else {
-                    self.published_non_empty.remove(&uri);
-                }
+            if now.len() < diags.len() {
+                held.push((uri.clone(), diags));
             }
+
+            if !now.is_empty() || self.published.contains_key(&uri) || self.is_open_uri(&uri) {
+                self.publish_diagnostics(uri, now);
+            }
+        }
+
+        if !held.is_empty() {
+            let mut files = self.held_back.take().map(|held| held.files).unwrap_or_default();
+            files.append(&mut held);
+            self.held_back = Some(HeldBack { until: Instant::now() + PAUSE, files });
         }
 
         for (src_path, _, _) in analysis.sources.files() {
@@ -716,16 +768,35 @@ impl<W: Write> Server<W> {
         self.open_docs.values().any(|d| d.uri == uri)
     }
 
-    fn publish_diagnostics(&mut self, uri: &str, diags: Vec<Json>) {
-        let params =
-            Json::Object(vec![("uri".into(), Json::Str(uri.to_string())), ("diagnostics".into(), Json::Array(diags))]);
-        self.send(&notification("textDocument/publishDiagnostics", params));
+    fn publish_diagnostics(&mut self, uri: String, diags: Vec<Json>) {
+        let params = vec![("uri".into(), Json::Str(uri.clone())), ("diagnostics".into(), Json::Array(diags.clone()))];
+        self.send(&notification("textDocument/publishDiagnostics", Json::Object(params)));
+
+        match diags.is_empty() {
+            true => self.published.remove(&uri),
+            false => self.published.insert(uri, diags),
+        };
     }
 
     fn clear_diagnostics(&mut self, uri: &str) {
-        if self.published_non_empty.remove(uri) {
-            self.publish_diagnostics(uri, Vec::new());
+        if self.published.contains_key(uri) {
+            self.publish_diagnostics(uri.to_string(), Vec::new());
         }
+    }
+
+    /// While a line is typed: its own problems, and those of other lines that are shown already.
+    fn without_new_in_other_lines(&self, uri: &str, diags: &[Json]) -> Vec<Json> {
+        let Some((typed_uri, typed_line)) = &self.typed_in else { return diags.to_vec() };
+        let line = |d: &Json| d.get("range")?.get("start")?.get("line")?.i64();
+        // Its line can have moved.
+        let what = |d: &Json| (d.get("code").cloned(), d.get("message").cloned());
+        let mut shown: Vec<_> = self.published.get(uri).into_iter().flatten().map(what).collect();
+
+        let stays = |d: &&Json| {
+            let known = shown.iter().position(|s| *s == what(d)).map(|at| shown.swap_remove(at));
+            known.is_some() || uri == typed_uri && line(d) == Some(*typed_line)
+        };
+        diags.iter().filter(stays).cloned().collect()
     }
 
     fn find_program_key(&self, path: &Path) -> Option<PathBuf> {

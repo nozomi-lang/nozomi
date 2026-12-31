@@ -1883,6 +1883,46 @@ fn names_are_known_in_a_line_that_is_not_finished() {
 }
 
 #[test]
+fn errors_in_other_lines_wait_until_nobody_types() {
+    let dir = workspace("errors-wait");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let program =
+        |value: &str| format!("let main () =\n  let total: u32 = {value}\n  let next: u32 = total\n  print next\n");
+    let lines = |diags: Vec<Json>| {
+        let line = |d: &Json| d.get("range").unwrap().get("start").unwrap().get("line").and_then(Json::i64).unwrap();
+        diags.iter().map(line).collect::<Vec<_>>()
+    };
+
+    c.did_open(&uri, 1, &program("3"));
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
+
+    // The type is gone, and the line below is only wrong because of that.
+    let half = program("3").replace("total: u32", "total: S");
+    c.did_change_full(&uri, 2, &half.replace("= 3", "= \"\""));
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), [1]);
+    let half = program("3").replace("total: u32", "total: String").replace("= 3", "= \"\"");
+    c.did_change_full(&uri, 3, &half);
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), [2], "after a pause");
+
+    // It is shown by now, so it stays there.
+    c.did_change_full(&uri, 4, &half.replace("\"\"", "\"a\""));
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), [2]);
+    c.did_change_full(&uri, 5, &program("3"));
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
+
+    // Nothing waits when the file is saved, or when more than a line changes.
+    c.did_change_full(&uri, 6, &half);
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
+    let document = Json::Object(vec![("uri".into(), Json::Str(uri.clone()))]);
+    c.notify("textDocument/didSave", Json::Object(vec![("textDocument".into(), document)]));
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), [2]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");
     let mut c = Client::start(&dir.join("std-cache"));
