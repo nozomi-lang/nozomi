@@ -386,7 +386,7 @@ a function:
 ```fsharp
 use Rust.reqwest.Client
 
-let client () : Result<Client, Error> = Ok (try Client.builder |> .timeout (secs 5) |> .build)
+let client () : Result<Client, Error> = Ok (try (Client.builder |> .timeout (secs 5) |> .build))
 ```
 
 - Rust's own functions are there by its name: `Rust.std.time.Duration.from_secs_f64 2.5`. So
