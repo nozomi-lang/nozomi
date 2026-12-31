@@ -1,0 +1,12 @@
+use Rust.shapes.kept_lists.encode
+
+let made (n: u32) : String = "tea #{n}"
+
+/// What `encode` gives borrows from its text, which is made here and gone after the call.
+let main () =
+  let (bytes, is_changed) = encode (made 1)
+  print "#{bytes:?} #{is_changed}"
+  let n = 2u32
+  let found = encode "#{n} é"
+  print "#{found.0:?} #{found.1}"
+  print (encode (made 3)).0.len

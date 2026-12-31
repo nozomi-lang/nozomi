@@ -360,7 +360,7 @@ impl Printer<'_> {
 
         let (before, after) = match taken.split_once(hole) {
             Some((before, after)) => (format!("({before}"), format!("{after})")),
-            None if swapped.is_empty() => (format!("{{ let {result} = "), format!("; {taken} }}")),
+            None if swapped.is_empty() => ("match ".to_string(), format!(" {{ {result} => {taken} }}")),
             None => (format!("let {result} = "), "; ".to_string()),
         };
 
@@ -1074,7 +1074,7 @@ impl Printer<'_> {
                     let parts: Vec<String> =
                         ts.iter().enumerate().map(|(i, t)| self.take(&format!("({by}x.{i})"), t)).collect();
                     let own: Vec<Ty> = ts.iter().map(taken).collect();
-                    format!("{{ let x = {x}; {} }}", self.tuple(&own, &parts))
+                    format!("match {x} {{ x => {} }}", self.tuple(&own, &parts))
                 }
                 (RustTy::Unit, _) => "()".into(),
                 (inside, _) => self.take(&format!("(*{x})"), &inside),
@@ -1121,7 +1121,8 @@ impl Printer<'_> {
                     return x.to_string();
                 }
 
-                format!("{{ let ({},) = {x}; {} }}", names.join(", "), self.tuple(&own, &all))
+                // In a `match`, what the parts borrow from is there until they are taken.
+                format!("match {x} {{ ({},) => {} }}", names.join(", "), self.tuple(&own, &all))
             }
             RustTy::Box(t) if matches!(**t, RustTy::Fn(..)) => self.take(x, t),
             RustTy::Box(t) if matches!(**t, RustTy::Text(Text::Str)) => {
