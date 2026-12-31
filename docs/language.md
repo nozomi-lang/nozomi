@@ -1608,6 +1608,7 @@ value is marked with `!`, which isn't part of its name.
 | `next` to skip a round | `continue` |
 | a variable called `then`, `with`, `type` or `continue` | another name: these are words of the language |
 | `if x > 3 { … }`, `match x { … }` | `if x > 3 then`, `match x with`, and a block |
+| `switch (x) { case 1: case 2: … default: … }` | `match x with`, and arms such as `\| 1 \| 2 -> …` and `\| _ -> …` |
 | `while let Some x = f` | `while true`, and `let Some x = f else break` in it |
 | `total = 0 if late` | `if late then total = 0` |
 | `\| Some n if n > 9 -> …` | `\| Some n when n > 9 -> …` |

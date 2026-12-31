@@ -403,6 +403,10 @@ impl Parser<'_> {
 
     /// Blocks can be in blocks many times, so what holds one needs little of the stack here.
     fn statement_inner(&mut self, start: usize) -> PResult<Stmt> {
+        if let Some(stmt) = self.statement_of_others(start) {
+            return stmt;
+        }
+
         let read: Option<(NodeKind, fn(&mut Self, usize) -> PResult<Stmt>)> = match self.kind() {
             K::Kw(Keyword::Type) => Some((NodeKind::TypeAlias, Self::type_item)),
             K::Kw(Keyword::Struct) => Some((NodeKind::StructItem, Self::struct_item)),
@@ -431,6 +435,15 @@ impl Parser<'_> {
 
         let target = self.expr()?;
         self.starts_with(target, start)
+    }
+
+    /// What other languages start with a word that says at once what it is.
+    #[inline(never)]
+    fn statement_of_others(&mut self, start: usize) -> Option<PResult<Stmt>> {
+        match self.kind() {
+            K::Ident if self.at_switch() => Some(self.switch(start)),
+            _ => None,
+        }
     }
 
     /// Any other statement that isn't an expression, or a change of one.
@@ -770,6 +783,7 @@ impl Parser<'_> {
         }
 
         self.pos = at;
+
         let tok0 = &self.toks[before];
         let (Some(next), Some(after)) = (self.toks.get(before + 1), self.toks.get(before + 2)) else {
             return false;
@@ -832,9 +846,6 @@ impl Parser<'_> {
                 self.skip_line();
                 out.push(Stmt::Decl { kind: "foreign", span: self.span_from(start) });
                 return true;
-            }
-            K::Ident if t0 == "switch" && same_line && self.line_has_brace_from(before) => {
-                Some(("Nozomi has `match`, not `switch`".into(), "write `match x with` and indented `| 1 -> ...` arms"))
             }
             K::Ident if matches!(t0, "import" | "from") && same_line => {
                 Some((format!("imports use `use`, not `{t0}`"), IMPORT_HELP))

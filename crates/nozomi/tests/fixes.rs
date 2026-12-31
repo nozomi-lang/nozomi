@@ -2462,6 +2462,100 @@ fn fix_makes_a_program_of_another_language_run() {
     }
 }
 
+/// Fixes `text`, and gives what it prints then.
+fn printed_after_fix(name: &str, text: &str) -> String {
+    let path = file(name, text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(err, "");
+    out
+}
+
+#[test]
+fn a_switch_becomes_a_match() {
+    let text = "\
+function size(n: i64): string {
+  switch (n) {
+    case 0:
+      return \"none\";
+    case 1:
+    case 2:
+      return \"few\"; // or less
+    default:
+      return \"many\";
+  }
+}
+func grade(n int) {
+\tswitch n / 10 {
+\tcase 10, 9:
+\t\tfmt.Println(\"a\")
+\tcase 8: fmt.Println(\"b\")
+\tdefault:
+\t\tif n > 5 {
+\t\t\tfmt.Println(\"c\")
+\t\t}
+\t}
+}
+function kind(s: string) {
+  let mut k = 0;
+  switch (s) {
+    case \"a\": k = 1; break;
+    case \"b\": {
+      k = 2;
+      break;
+    }
+    case \"c\":
+      break;
+    case \"d\":
+      for (const x of [1, 2, 3]) {
+        if (x == 3) { break; }
+        k += x;
+      }
+      break;
+  }
+  console.log(k);
+}
+func rest(n int) {
+\tswitch n {
+\tcase 1:
+\t\tfmt.Println(\"one\")
+\t}
+}
+rest(1);
+rest(2);
+console.log(size(1), size(2), size(3));
+grade(95);
+grade(83);
+grade(7);
+kind(\"a\");
+kind(\"b\");
+kind(\"c\");
+kind(\"d\");
+kind(\"e\");
+";
+    assert_eq!(printed_after_fix("switch", text), "one\nfew few many\na\nb\nc\n1\n2\n0\n3\n0\n");
+}
+
+/// What a `switch` does and a `match` can't is somebody's decision.
+#[test]
+fn a_switch_that_is_no_match_stays() {
+    for (cases, help) in [
+        ("(n) {\n  case 1:\n    print 1\n  case 2:\n    print 2\n}", "never goes on into the next"),
+        ("{\n  case n > 1:\n    print 1\n}", "`else if … then`"),
+        ("n {\n  case MOST:\n    print 1\n}", "indented `| 1 -> ...` arms"),
+        ("n {\n  case 1:\n    print 1\n    fallthrough\n  case 2:\n    print 2\n}", "arms"),
+        ("(n) {\n  case 1:\n    if (n > 0) { break; }\n    print 1\n    break;\n}", "arms"),
+        ("(n) {\n  default:\n    print 1\n    break;\n  case 2:\n    print 2\n}", "arms"),
+    ] {
+        let text = format!("let n = 1i64\nswitch {cases}\n");
+        let path = file("no-match", &text);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("not `switch`") && err.contains(help), "{text}{out}{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    }
+}
+
 #[test]
 fn fix_puts_what_is_printed_in_one_text() {
     let macros = "\

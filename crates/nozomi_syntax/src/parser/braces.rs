@@ -67,6 +67,7 @@ impl Parser<'_> {
             if kind == K::Eof {
                 return None;
             }
+
             let is_first = depth == 1 && matches!(last, K::Indent | K::Dedent | K::Newline);
 
             if has_bars && is_first && matches!(kind, K::Ident | K::Lit | K::P(Punct::LParen | Punct::Dot)) {
@@ -108,7 +109,7 @@ impl Parser<'_> {
     }
 
     /// `{ name: String, age: u32 }` or `{ f x; g x }`, as lines.
-    fn lay_out_line(&mut self, word: &str, between: Punct) -> Option<Vec<(Span, String)>> {
+    pub(super) fn lay_out_line(&mut self, word: &str, between: Punct) -> Option<Vec<(Span, String)>> {
         let (open, close) = (self.pos, self.brace_to_lay_out()?);
         let mut inner = self.toks[open + 1..close].to_vec();
         inner.pop_if(|last| last.kind == K::P(between));
@@ -163,21 +164,7 @@ impl Parser<'_> {
             return None;
         }
 
-        let mut found = Vec::new();
-        let mut inner = layout(&self.src[start.end..end.start], start.end, &mut found);
-        inner.pop(); // the end of the file
-
-        // They keep their places in the file.
-        for t in &mut inner {
-            if t.token.is_some() {
-                let at = lines.binary_search_by_key(&t.span.start, |old| old.span.start).ok()?;
-                t.token = lines[at].token;
-            }
-        }
-
-        // What was wrong with a token was found with the whole file already.
-        found.retain(|new| !self.errors.iter().any(|old| old.range == new.range && old.message == new.message));
-        self.errors.extend(found);
+        let inner = self.laid_out(start.end..end.start);
         let next = &self.toks[close + 1];
         // The `else` of `} else {` goes where the `}` was.
         let last = if next.kind == K::Kw(Keyword::Else) && !next.first_on_line {
@@ -188,6 +175,25 @@ impl Parser<'_> {
         let first = self.text_end_before(start.start)..start.end;
         self.toks.splice(open + 1..close, inner);
         Some(vec![(first, word_before(word)), (last, String::new())])
+    }
+
+    /// The tokens of a part of the file that stood in brackets, with its lines and blocks.
+    pub(super) fn laid_out(&mut self, place: Span) -> Vec<Tok> {
+        let mut found = Vec::new();
+        let mut toks = layout(&self.src[place.clone()], place.start, &mut found);
+        toks.pop(); // the end of the file
+
+        // They keep their places in the file.
+        for t in toks.iter_mut().filter(|t| t.token.is_some()) {
+            let at = self.toks.partition_point(|old| old.span.start < t.span.start);
+            let old = self.toks[at..].iter().take_while(|old| old.span.start == t.span.start);
+            t.token = old.filter_map(|old| old.token).next();
+        }
+
+        // What was wrong with a token was found with the whole file already.
+        found.retain(|new| !self.errors.iter().any(|old| old.range == new.range && old.message == new.message));
+        self.errors.extend(found);
+        toks
     }
 
     /// `if a { b } else { c }`
@@ -249,7 +255,13 @@ impl Parser<'_> {
         line.len() - line.trim_start_matches([' ', '\t']).len()
     }
 
-    fn text_end_before(&self, at: usize) -> usize {
+    /// A line break, and the start of a line as far in as the one that `at` is in.
+    pub(super) fn line_like(&self, at: usize) -> String {
+        let line = self.line_start(at);
+        format!("\n{}", &self.src[line..line + self.indent_at(at)])
+    }
+
+    pub(super) fn text_end_before(&self, at: usize) -> usize {
         self.src[..at].trim_end().len()
     }
 }

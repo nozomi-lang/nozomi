@@ -18,6 +18,7 @@ mod patterns;
 mod printing;
 mod select;
 mod statements;
+mod switch;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -283,7 +284,8 @@ impl<'s> Parser<'s> {
         self.errors.push(ParseError::new(span, msg));
     }
     /// A mistake that the parser understands, so it can go on after it.
-    fn mistake(&mut self, range: Span, message: &str, help: &str, edits: Vec<(Span, String)>) {
+    fn mistake(&mut self, range: Span, message: &str, help: &str, mut edits: Vec<(Span, String)>) {
+        edits.sort_by_key(|(at, _)| (at.start, at.end));
         self.errors.push(ParseError { help: Some(help.into()), edits, ..ParseError::new(range, message) });
     }
     /// Is this a word of the language that stands where only a name makes sense?
