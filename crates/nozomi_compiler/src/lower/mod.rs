@@ -279,6 +279,8 @@ struct Lowerer<'a> {
     /// What each name of a pattern is borrowed from, by the place of the name, and the same for
     /// the pattern being read.
     lent_from: HashMap<usize, Lent>,
+    /// How to change what a name got from `sites.find`.
+    found_in: HashMap<usize, String>,
     /// The errors about a part that a pattern borrows, whose value could be taken whole.
     parts_taken: HashMap<Span, Lent>,
     from: Option<Lent>,
@@ -430,6 +432,7 @@ fn lower_from<'a>(
         copied_parts: HashSet::new(),
         stored_borrows: HashSet::new(),
         lent_from: HashMap::new(),
+        found_in: HashMap::new(),
         parts_taken: HashMap::new(),
         and_signs: HashMap::new(),
         rust_ranges: HashSet::new(),

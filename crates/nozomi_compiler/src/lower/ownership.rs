@@ -544,6 +544,7 @@ impl<'a> Lowerer<'a> {
             root(borrow).and_then(|n| self.lent_from.get(self.bound.get(n)?)).is_some_and(|from| from.is_map);
         let held = if is_stored && !is_entry { Held::StoredBorrow } else { Held::Borrow };
         let changed = root(borrow).filter(|_| !is_part).and_then(|n| self.changed(n, held));
+        let found = root(borrow).filter(|_| !is_part).and_then(|n| self.found_in.get(self.bound.get(n)?)).cloned();
         let e = self.error("not-mutable", &borrow.span, message);
 
         if let (Some((span, fix)), Some(n)) = (made, name) {
@@ -572,7 +573,9 @@ impl<'a> Lowerer<'a> {
             e.changes = changed;
         }
 
-        e.help = Some(if let Some(items) = items {
+        e.help = Some(if let Some(found) = found {
+            found
+        } else if let Some(items) = items {
             by_place(&items)
         } else if is_behind_mut {
             BY_BORROW.into()

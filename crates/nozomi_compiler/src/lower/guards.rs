@@ -67,6 +67,12 @@ impl<'a> Lowerer<'a> {
 
     /// The names in this pattern are for parts of `value`.
     pub(super) fn names_from(&mut self, pat: &APat, value: E<'a>) {
+        if let Some(help) = self.changes_found(value) {
+            let mut names = Vec::new();
+            binds(pat, &mut names);
+            self.found_in.extend(names.iter().map(|n| (n.0, help.clone())));
+        }
+
         if self.guards.all.is_empty() {
             return;
         }
@@ -80,6 +86,34 @@ impl<'a> Lowerer<'a> {
         }
 
         self.guards.from.extend(names.iter().map(|n| (n.0, value)));
+    }
+
+    /// How to change the item that `sites.find` or `sites.first` lends.
+    fn changes_found(&mut self, value: E<'a>) -> Option<String> {
+        let mut value = value;
+
+        while let ExprKind::Field(of, name) = &value.kind {
+            if name != "unwrap" {
+                break;
+            }
+
+            value = of;
+        }
+
+        let called = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
+        let ExprKind::Field(list, name) = &called.kind else { return None };
+        let of = self.type_of(list).strip().clone();
+        let of = if is_rust(&of) { self.rust_target(&ex(Kind::Todo, of, &(0..0)), false, &(0..0))?.ty } else { of };
+        let list = path_of(list);
+
+        let how = match (of.strip(), name.as_str()) {
+            (Ty::Vector(_), "find") => format!("take its place with `position`, and change `{}[at]`", list?),
+            (Ty::Vector(_), "first") => format!("change `{}[0]`", list?),
+            (Ty::Vector(_), "last") => "`last_mut` lends it to change it".into(),
+            (Ty::Map(..), "get") => "`get_mut` lends it to change it".into(),
+            _ => return None,
+        };
+        Some(format!("`{name}` lends the item only to read it: {how}"))
     }
 
     /// Something without a written type keeps `e`, so it has to be a `&mut` if it is a
@@ -114,6 +148,15 @@ impl<'a> Lowerer<'a> {
             Kind::Std(_, xs) if is_part(place) => self.changes_guard(&xs[0]),
             _ => false,
         }
+    }
+}
+
+/// `state.sites`, if it is no more than names.
+fn path_of(e: &ast::Expr) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(name) => Some(name.clone()),
+        ExprKind::Field(of, name) => Some(format!("{}.{name}", path_of(of)?)),
+        _ => None,
     }
 }
 

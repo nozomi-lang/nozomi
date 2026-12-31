@@ -261,10 +261,6 @@ impl<'a> Name<'a> {
                 "write `.last_mut` to change the item in its place".into(),
                 Some(insert(mutable(last - 1), "_mut")),
             )),
-            "get" | "first" => Some((
-                format!("`{name}` can only be read. A Map has `.get_mut`, and an item of a Vector is `&mut xs[i]`"),
-                None,
-            )),
             _ => None,
         }
     }

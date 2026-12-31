@@ -314,6 +314,18 @@ fn a_help_in_words_says_what_works_here() {
             "let fill (all: &mut Vector<() -> usize>) =\n  let name = \"a\"\n  all.push fun () -> name.len\n  print name\n\nlet main () = fill &mut []\n",
             "write `move fun`, and as `name` is used later, let the `fun` use a copy of it that has a name of its own",
         ),
+        (
+            "let main () =\n  let mut names = [\"a\"]\n  let Some name = names.find (fun name -> name.len == 1) else return ()\n  name.push 'x'\n",
+            "`find` lends the item only to read it: take its place with `position`, and change `names[at]`",
+        ),
+        (
+            "let main () =\n  let mut names = [\"a\"]\n  if let Some name = names.first then name.push 'x'\n",
+            "`first` lends the item only to read it: change `names[0]`",
+        ),
+        (
+            "let main () =\n  let mut names = [\"a\"]\n  let last = names.last.unwrap\n  last.push 'x'\n",
+            "`last` lends the item only to read it: `last_mut` lends it to change it",
+        ),
     ] {
         let (errors, _) = errors_of(PATH, program);
         let first = errors.first().unwrap_or_else(|| panic!("no error in\n{program}"));
