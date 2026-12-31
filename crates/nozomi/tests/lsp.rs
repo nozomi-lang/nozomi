@@ -1563,6 +1563,49 @@ let main () =
 }
 
 #[test]
+fn renames_a_function_of_a_trait_that_a_type_parameter_has() {
+    let dir = workspace("rename-type-functions");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let main = dir.join("main.nz");
+    let source = "\
+trait Animal
+  val ‸name : () -> String
+  default val twice : () -> String
+  let twice () = \"#{Self.name} #{Self.name}\"
+
+trait Pet: Animal
+  val owner : &self -> String
+
+struct Cat
+
+impl Animal for Cat
+  let name () = \"cat\"
+
+struct Bag<T>
+  items: Vector<T>
+
+impl<T: Animal> Animal for Bag<T>
+  let name () = \"bag of #{T.name}\"
+
+let kind<T: Animal> (_: &T) = T.name
+let pet<T: Pet> (it: &T) = \"#{T.name} of #{it.owner}\"
+let both<T: Animal> (_: &T) = T.twice
+
+let main () = print \"#{Cat.name} #{kind &(Bag { items: [Cat {}] })} #{both &(Cat {})}\"
+";
+    let plain = source.replace('‸', "");
+    std::fs::write(&main, &plain).unwrap();
+    let after = rename(&mut c, &[(&main, source)], "title").unwrap();
+    assert_eq!(after[0], plain.replace("name", "title"));
+
+    let source = plain.replace("T.twice", "T.‸twice");
+    let after = rename(&mut c, &[(&main, &source)], "doubled").unwrap();
+    assert_eq!(after[0], plain.replace("twice", "doubled"));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn refuses_to_rename_what_another_package_uses() {
     let dir = workspace("rename-packages");
     let write = |file: &str, text: &str| {

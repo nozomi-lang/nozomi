@@ -1288,6 +1288,13 @@ fn walk_expr<'a>(
                     if let Some(res) = resolve_member_on_type(idx, tn, member, true, member_span.clone(), None) {
                         return Some(res);
                     }
+
+                    // `T.default`
+                    let of_traits = idx.trait_methods(traits_of(analysis, tn, e.span.start));
+
+                    if let Some(val) = of_traits.into_iter().find(|v| v.name == *member) {
+                        return Some(Resolved::TraitVal { val, at_span: member_span });
+                    }
                 }
             }
 
@@ -1707,6 +1714,30 @@ fn self_type(analysis: &Analysis, at: usize) -> Option<String> {
         }
         _ => None,
     })
+}
+
+/// The traits of a type parameter at a place, or of the `Self` in a trait.
+fn traits_of(analysis: &Analysis, param: &str, at: usize) -> Vec<String> {
+    let mut found = Vec::new();
+
+    for item in &analysis.file.items {
+        let (bounds, items) = match item {
+            Stmt::Fns { .. } => (&[][..], std::slice::from_ref(item)),
+            Stmt::Impl(imp) if contains(&imp.span, at) => (&imp.bounds[..], &imp.items[..]),
+            Stmt::Trait(t) => (&[][..], &t.items[..]),
+            _ => continue,
+        };
+        let fns = items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
+        let Some(f) = fns.flatten().find(|f| contains(&f.span, at)) else { continue };
+        let bounds = bounds.iter().chain(&f.bounds).filter(|b| b.param == param);
+        found.extend(bounds.flat_map(|b| b.traits.clone()));
+
+        if let (Stmt::Trait(t), "Self") = (item, param) {
+            found.push(t.name.clone());
+        }
+    }
+
+    found
 }
 
 /// The label at a place: the `port` of `~port:80`.
