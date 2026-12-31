@@ -6,10 +6,10 @@ mod values;
 
 pub use changeable::{Changed, GivenTo, Held};
 
-use crate::ast::Span;
+use crate::ast::{Span, Stmt};
 use crate::check::CheckError;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
-use nozomi_syntax::parser::{names_of_types, own_line};
+use nozomi_syntax::parser::{names_of_types, own_line, parse_file};
 use std::collections::{BTreeMap, HashSet};
 
 /// Who has to look at an edit before it is made.
@@ -176,6 +176,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     }
 
     values::write(errors, text, &mut places);
+    errors.iter_mut().filter(|e| e.code == "const-call").for_each(|e| let_for_const(e, sources));
 
     for error in errors.iter_mut() {
         let is_name =
@@ -364,7 +365,7 @@ pub fn find_types(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) 
             edit.span = place.clone();
         }
 
-        if let Some(fix) = error.fix.as_mut().filter(|f| f.applies == Applies::Machine) {
+        if let Some(fix) = &mut error.fix {
             rename_type(fix, &name, &place, sources);
         }
     }
@@ -388,6 +389,36 @@ fn rename_type(fix: &mut Fix, name: &str, place: &Span, sources: &crate::link::S
     };
     fix.edits.extend(names.map(edit));
     fix.edits.sort_by_key(|e| e.span.start);
+}
+
+/// `const sum = total xs` is a `let` in a file that runs from top to bottom, if nothing but its
+/// lines needs the value.
+fn let_for_const(error: &mut CheckError, sources: &crate::link::Sources) {
+    let (_, file, at) = sources.locate(&error.span);
+    let items = parse_file(file).0.items;
+    let mut consts = items.iter().filter_map(|item| match item {
+        Stmt::Const { name, span, .. } if span.start <= at.start && at.end <= span.end => Some((name, span)),
+        _ => None,
+    });
+    let Some((name, span)) = consts.next() else { return };
+    let is_part = |item: &&Stmt| matches!(item, Stmt::Const { .. }) || crate::eval::is_item(item);
+    let names = |item: &Stmt| {
+        let text = &file[crate::link::stmt_span(item)];
+        let tokens = lex(text).tokens;
+        let words: Vec<&str> = tokens.iter().map(|t| t.text(text)).collect();
+        // `let mut sum = 0`, `(sum: i64)` and `for sum in` are others with the same name.
+        let is_own =
+            |two: &[&str]| two == ["let", name] || two == ["mut", name] || two == ["for", name] || two == [name, ":"];
+        words.contains(&name.as_str()) && !words.windows(2).any(is_own)
+    };
+    let is_script = items.iter().any(|item| !is_part(&item));
+    let is_needed = items.iter().filter(is_part).any(|item| crate::link::stmt_span(item) != *span && names(item));
+
+    if is_script && !is_needed && file[span.start..].starts_with("const") {
+        let start = error.span.start - at.start + span.start;
+        error.help = Some(format!("write `let {name} = …`: the lines of this file run from top to bottom"));
+        error.fix = Fix::replace(Applies::Machine, start..start + "const".len(), "let");
+    }
 }
 
 /// The first `Fs.Error` in the text from here on. The name can be a longer one than the program

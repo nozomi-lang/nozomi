@@ -2450,15 +2450,34 @@ fn a_name_in_braces_gets_a_hash() {
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
 
-/// The same small program, as someone writes it who comes from there.
+/// The same small program, as someone writes it who comes from there. It runs after `nozomi fix`,
+/// or after the one thing that somebody has to decide.
 #[test]
 fn fix_makes_a_program_of_another_language_run() {
-    for (name, text) in [("rust", include_str!("../../../tests/other-languages/shop.rs"))] {
+    let rust = include_str!("../../../tests/other-languages/shop.rs");
+    let typescript = include_str!("../../../tests/other-languages/shop.ts");
+    let go = include_str!("../../../tests/other-languages/shop.go");
+
+    for (name, text, error, (old, new)) in [
+        ("rust", rust, "", ("", "")),
+        ("typescript", typescript, "there is no type `number`", ("number", "i64")),
+        ("go", go, "`items` was moved", ("(items: Vector", "(items: &Vector")),
+    ] {
         let path = file(name, text);
         let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
-        assert!(is_good, "{name}: {out}{err}");
+        assert_eq!(is_good, error.is_empty(), "{name}: {out}{err}");
+
+        if !is_good {
+            assert!(err.contains(error) && err.ends_with("1 error\n"), "{name}: {out}{err}");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, text.replace(old, new)).unwrap();
+            let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+            assert!(is_good, "{name}: {out}{err}");
+        }
+
         let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
-        assert_eq!(out, "2 items cost 8\nmany (8), tea\n", "{name}: {err}");
+        let comma = if name == "rust" { "," } else { "" };
+        assert_eq!(out, format!("2 items cost 8\nmany (8){comma} tea\n"), "{name}: {err}");
     }
 }
 
@@ -2618,6 +2637,30 @@ fn a_struct_without_its_name_needs_the_only_one() {
         let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
         assert!(!is_good && err.contains("a struct needs its name"), "{structs}{out}{err}");
     }
+}
+
+/// The `const` of TypeScript holds what its line gives.
+#[test]
+fn a_const_in_a_script_is_a_let() {
+    let text = "\
+let twice (n: i64) : i64 =
+  let sum = n
+  sum * 2
+
+const sum = twice 2
+const xs: Vector<i64> = [1, sum]
+print \"#{sum} #{xs.length}\"
+";
+    let path = file("const", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good, "{out}{err}");
+    let text = text.replace("const xs", "let xs");
+    assert_eq!(printed_after_fix("const", &text), "4 2\n");
+
+    let text = "let twice (n: i64) : i64 = n * 2\n\nconst most = twice 2\n\nlet show () = print most\n\nshow\n";
+    let path = file("const", text);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("`let most () = …`"), "{out}{err}");
 }
 
 #[test]

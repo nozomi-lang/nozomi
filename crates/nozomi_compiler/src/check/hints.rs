@@ -170,6 +170,26 @@ fn instead(kind: &str, name: &str) -> Option<String> {
     Some(text.into())
 }
 
+/// Is a method with this name of another language the one that is here, whatever it is given?
+fn is_the_same(name: &str) -> bool {
+    matches!(
+        name,
+        "length"
+            | "size"
+            | "to_upper"
+            | "to_uppercase"
+            | "to_upper_case"
+            | "upcase"
+            | "to_lower"
+            | "to_lowercase"
+            | "to_lower_case"
+            | "downcase"
+            | "has_prefix"
+            | "has_suffix"
+            | "push_back"
+    )
+}
+
 /// `get_u32` and `read_u16_le` of Rust crates. They are for a `&[u8]` that gets shorter by it.
 fn number_of_bytes(name: &str) -> Option<String> {
     let number = name.strip_prefix("get_").or_else(|| name.strip_prefix("read_"))?;
@@ -254,6 +274,11 @@ impl super::CheckError {
             None if hint.help.starts_with(AS_TEXT) => Fix::text_of(&self.span, wrong),
             None => None,
         };
+
+        if let Some(fix) = self.fix.as_mut().filter(|_| hint.is_sure) {
+            fix.applies = Applies::Machine;
+        }
+
         self.help = Some(hint.help);
     }
 }
@@ -279,15 +304,17 @@ fn functions(items: &[Stmt]) -> Vec<Span> {
 pub(super) struct Hint {
     pub help: String,
     pub name: Option<String>,
+    /// Does the other name mean exactly the same?
+    pub is_sure: bool,
 }
 
 impl Hint {
     pub(super) fn near(name: &str) -> Hint {
-        Hint { help: format!("did you mean `{name}`?"), name: Some(name.into()) }
+        Hint { help: format!("did you mean `{name}`?"), name: Some(name.into()), is_sure: false }
     }
 
     pub(super) fn words(help: String) -> Hint {
-        Hint { help, name: None }
+        Hint { help, name: None, is_sure: false }
     }
 }
 
@@ -459,11 +486,13 @@ impl<'a> Checker<'a> {
         }
 
         if as_here != name && has(&as_here) {
-            return Some(Hint { help: format!("it is called `{as_here}`"), name: Some(as_here) });
+            return Some(Hint { help: format!("it is called `{as_here}`"), name: Some(as_here), is_sure: false });
         }
 
         if let Some(m) = known_as(&as_here).iter().find(|m| has(m)) {
-            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.to_string()) });
+            // A text is as long as its characters elsewhere, and as its bytes here.
+            let is_sure = is_the_same(&as_here) && (tn != "String" || *m != "len");
+            return Some(Hint { help: format!("it is called `{m}`"), name: Some(m.to_string()), is_sure });
         }
 
         match as_here.as_str() {
@@ -622,7 +651,7 @@ impl<'a> Checker<'a> {
                 let methods = builtin_members(of, false).map(|m| m.0).chain(listed);
 
                 match nearest(name, functions.chain(variants).chain(known).chain(of_lanes).chain(methods)) {
-                    Some(near) => Some(Hint { help: format!("did you mean `{of}.{near}`?"), name: Some(near.into()) }),
+                    Some(near) => Some(Hint { help: format!("did you mean `{of}.{near}`?"), ..Hint::near(near) }),
                     None if of == "Io" => {
                         words("`Io.read_all.lines` has every line, and `Io.read_line` reads the next one")
                     }
