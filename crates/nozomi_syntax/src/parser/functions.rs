@@ -96,7 +96,7 @@ impl Parser<'_> {
     }
 
     /// How many tokens from here the parentheses close that start after `n`, or after `<…>` there.
-    fn closing_paren(&self, n: usize) -> Option<usize> {
+    pub(super) fn closing_paren(&self, n: usize) -> Option<usize> {
         let mut depth = 0;
 
         (n..self.toks.len() - self.pos).find(|&n| {

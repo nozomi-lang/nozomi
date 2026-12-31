@@ -17,6 +17,7 @@ mod literals;
 mod one_line;
 mod optional;
 mod patterns;
+mod postfix;
 mod printing;
 mod records;
 mod select;

@@ -149,7 +149,7 @@ impl Parser<'_> {
                 out.push(stmt);
 
                 if had_tail_error {
-                    if !self.type_after_value(out.last()) {
+                    if !self.type_after_value(out.last()) && !self.print_of_several(out.last()) {
                         let _ = self.error_here("expected the end of the line");
                     }
 
@@ -250,10 +250,18 @@ impl Parser<'_> {
         let range = self.span_from(start);
         let line = self.src[..start].rfind('\n').map_or(0, |at| at + 1);
         let indent = self.src[line..].len() - self.src[line..].trim_start_matches(' ').len();
-        let edits = vec![
-            (start..bound, format!("while true\n{:indent$}  ", "")),
-            (range.end..range.end, " else break".to_string()),
-        ];
+        let braces = self.braces_of_loop();
+        let first = braces.as_ref().map_or(format!("{:indent$}  ", ""), |braces| braces.2.clone());
+        let mut edits = vec![(start..bound, format!("while true\n{first}"))];
+
+        match braces {
+            Some((open, close, _)) => {
+                edits.push((range.end..open, " else break".to_string()));
+                edits.push((close, String::new()));
+            }
+            None => edits.push((range.end..range.end, " else break".to_string())),
+        }
+
         let help = "loop with `while true`, and leave it with `let … else break`";
         self.mistake(range, "there is no `while let`", help, edits);
         Ok(value)

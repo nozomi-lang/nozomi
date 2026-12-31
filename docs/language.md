@@ -1648,7 +1648,7 @@ value is marked with `!`, which isn't part of its name.
 | `x: int = 5` | `let x: i64 = 5` |
 | `total = 0` for a new name | `let total = 0`, or `let mut total = 0` if it changes later |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
-| `xs = append(xs, x)` | `xs.push x` |
+| `xs = append(xs, x)`, `xs[1:3]` | `xs.push x`, `xs[1..3]` |
 | `const best = cheapest(items);` in a function | `let best = cheapest items`: a `const` is known before the program runs |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
 | `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |

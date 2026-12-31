@@ -85,6 +85,12 @@ impl Parser<'_> {
     fn index(&mut self) -> PResult<Expr> {
         let (bracket, start) = (self.toks[self.pos - 1].span.start, self.peek().span.start);
 
+        // `xs[:3]`
+        if self.at_p(Punct::Colon) {
+            self.slice_of_python(None);
+            return Ok(Expr { kind: ExprKind::Int(0.into(), None), span: self.span_from(start) });
+        }
+
         if self.at_two_dots() {
             let dots = self.bump().span.start..self.bump().span.end;
             let inclusive = self.at_p(Punct::Assign) && self.peek().touches;
@@ -765,7 +771,16 @@ impl Parser<'_> {
         let help = format!("write the type of what this gives where it goes, as in `let {example} = …`");
 
         let message = format!("`{types}` says nothing here: a call takes no types");
-        self.mistake(span, &message, &help, vec![]);
+        // `.collect` gives a Vector anyway.
+        let is_vector = types.starts_with("<Vec<") && matches!(&of.kind, ExprKind::Field(_, name) if name == "collect");
+        let mut edits = if is_vector { vec![(of.span.end..span.end, String::new())] } else { Vec::new() };
+
+        if let Some(name) = self.name_for_type(of).filter(|_| !is_vector) {
+            edits =
+                vec![(name..name, format!(": {}", &types[1..types.len() - 1])), (of.span.end..span.end, String::new())];
+        }
+
+        self.mistake(span, &message, &help, edits);
         Ok(())
     }
 
@@ -980,14 +995,7 @@ impl Parser<'_> {
                 if self.peek_at(2).kind == K::P(Punct::Question) && self.peek_at(2).touches {
                     break;
                 }
-                let span = self.bump().span.start..self.bump().span.end;
-                self.mistake(
-                    span,
-                    "Nozomi has no `??`: write `x.unwrap_or default`",
-                    "write `x.unwrap_or default`",
-                    Vec::new(),
-                );
-                let _ = self.expr();
+                self.or_else_of_others(&(start..e.span.end));
                 return Ok(e);
             }
 
@@ -1024,7 +1032,9 @@ impl Parser<'_> {
             self.bump();
             let label = self.try_label()?;
             let write = if label.is_some() { "`try … else …`" } else { "`try` in front of it" };
-            self.error(span, format!("Nozomi has no `?` after a call: write {write}"));
+            let edits = if label.is_none() { self.try_of_rust(start, &span) } else { Vec::new() };
+            let message = format!("Nozomi has no `?` after a call: write {write}");
+            self.mistake(span, &message, "`try` gives the value, or returns the error", edits);
             e = Expr { kind: ExprKind::Try { expr: Box::new(e), label }, span: self.span_from(start) };
         }
 
@@ -1171,11 +1181,7 @@ impl Parser<'_> {
                         p.bump();
                         let idx = p.index()?;
                         if p.at_p(Punct::Colon) {
-                            let colon = p.bump().span;
-                            p.mistake(colon, "slices use `..`, not `:`", "write `&xs[1..3]`", Vec::new());
-                            if !p.at_p(Punct::RBracket) {
-                                let _ = p.expr();
-                            }
+                            p.slice_of_python(Some(&idx));
                         }
                         p.expect_p(Punct::RBracket)?;
                         Ok(idx)
@@ -1318,31 +1324,7 @@ impl Parser<'_> {
                         }
 
                         if p.at_kw(Keyword::For) && items.len() == 1 {
-                            let span = p.bump().span;
-                            p.mistake(
-                                span,
-                                "Nozomi has no list comprehensions",
-                                "write `xs.map (fun x -> ...)` or build a `Vector.new` in a `for` loop",
-                                Vec::new(),
-                            );
-                            let mut depth = 1usize;
-                            while depth > 0 && p.kind() != K::Eof {
-                                match p.peek().kind {
-                                    K::P(Punct::LBracket) => {
-                                        depth += 1;
-                                        p.bump();
-                                    }
-                                    K::P(Punct::RBracket) => {
-                                        depth -= 1;
-                                        if depth > 0 {
-                                            p.bump();
-                                        }
-                                    }
-                                    _ => {
-                                        p.bump();
-                                    }
-                                }
-                            }
+                            p.comprehension(start, &items[0]);
                             break;
                         }
 

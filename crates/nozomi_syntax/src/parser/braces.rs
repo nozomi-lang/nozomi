@@ -42,7 +42,7 @@ impl Parser<'_> {
             return Err(());
         }
 
-        let close = self.closing_brace().map(|close| self.toks[close].span.start);
+        let close = self.matching_brace().map(|close| self.toks[close].span.start);
         self.bump();
         let body = self.body();
 
@@ -200,7 +200,9 @@ impl Parser<'_> {
     fn one_line_in_braces(&self, word: &str) -> Option<Vec<(Span, String)>> {
         let last = self.toks[..self.pos].last().map(|t| t.kind);
         let is_after_word = matches!(last, Some(K::Kw(Keyword::Else) | K::P(Punct::Arrow | Punct::Assign | Punct::Gt)));
-        let close = self.closing_brace()?;
+        // `f(func(n int) int { return n }, 4)`
+        let is_before_comma = |close: &usize| word == "->" && self.toks[close + 1].kind == K::P(Punct::Comma);
+        let close = self.closing_brace().or_else(|| self.matching_brace().filter(is_before_comma))?;
         let inner = &self.toks[self.pos + 1..close];
         let semicolons = inner.iter().rev().take_while(|t| t.kind == K::P(Punct::Semicolon)).count();
         let (body, _) = inner.split_at(inner.len() - semicolons);
@@ -226,11 +228,31 @@ impl Parser<'_> {
         }
     }
 
+    /// What is left out of `while … { … }` up to its first line, its end, and how that line starts.
+    pub(super) fn braces_of_loop(&self) -> Option<(usize, Span, String)> {
+        if !self.at_p(Punct::LBrace) || self.keeps_tokens {
+            return None;
+        }
+
+        let close = self.closing_brace().filter(|&close| self.toks[close].first_on_line)?;
+        let first = self.toks[self.pos + 1..close].iter().find(|t| t.first_on_line)?.span.start;
+        let end = self.toks[close].span.clone();
+        let line = self.src[self.line_start(first)..first].to_string();
+        Some((self.peek().span.end, self.text_end_before(end.start)..end.end, line))
+    }
+
     /// Where the `{` here is closed, if nothing else comes after it on its line than an `else`.
     pub(super) fn closing_brace(&self) -> Option<usize> {
+        let close = self.matching_brace()?;
+        let next = self.toks.get(close + 1)?;
+        let is_over = is_end(next.kind) || next.first_on_line || next.kind == K::Kw(Keyword::Else);
+        is_over.then_some(close)
+    }
+
+    fn matching_brace(&self) -> Option<usize> {
         let mut depth = 0;
 
-        let close = (self.pos..self.toks.len()).find(|&i| {
+        (self.pos..self.toks.len()).find(|&i| {
             match self.toks[i].kind {
                 K::P(Punct::LBrace) => depth += 1,
                 K::P(Punct::RBrace) => depth -= 1,
@@ -238,11 +260,7 @@ impl Parser<'_> {
             }
 
             depth == 0
-        })?;
-
-        let next = self.toks.get(close + 1)?;
-        let is_over = is_end(next.kind) || next.first_on_line || next.kind == K::Kw(Keyword::Else);
-        is_over.then_some(close)
+        })
     }
 
     fn line_start(&self, at: usize) -> usize {

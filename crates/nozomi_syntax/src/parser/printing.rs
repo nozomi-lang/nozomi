@@ -183,6 +183,42 @@ impl Parser<'_> {
         })
     }
 
+    /// `print a, b`, whose first value was read and whose `,` is next.
+    #[inline(never)]
+    pub(super) fn print_of_several(&mut self, before: Option<&Stmt>) -> bool {
+        let Some(Stmt::Expr(Expr { kind: ExprKind::Call(f, args), span })) = before else { return false };
+        let ([Arg { value, label: None }], ExprKind::Name(name)) = (&args[..], &f.kind) else { return false };
+
+        if name != "print" || !self.at_p(Punct::Comma) {
+            return false;
+        }
+
+        let (start, errors) = (span.start, self.errors.len());
+        let mut values = vec![value.span.clone()];
+
+        while self.eat_p(Punct::Comma) {
+            match self.expr() {
+                Ok(value) => values.push(value.span),
+                Err(()) => return false,
+            }
+        }
+
+        let mut values: Vec<&str> = values.iter().map(|v| &self.src[v.clone()]).collect();
+        // The words of a plain text stand in the new text themselves.
+        let words = |value: &str| {
+            let words = value.strip_prefix('"')?.strip_suffix('"')?;
+            (!words.contains(['"', '\\', '{', '}'])).then(|| words.to_string())
+        };
+        let places: Vec<_> = values.iter().map(|v| words(v).unwrap_or_else(|| "{}".to_string())).collect();
+        values.retain(|v| words(v).is_none());
+        let places = with_braces(&places.join(" "));
+        let new = places.and_then(|places| in_text(&places, &values)).filter(|_| self.errors.len() == errors);
+        let all = self.span_from(start);
+        let edits: Vec<_> = new.into_iter().map(|new| (all.clone(), format!("print \"{new}\""))).collect();
+        self.mistake(all, "`print` takes one value", "write them in one text: `print \"#{a} #{b}\"`", edits);
+        true
+    }
+
     /// `f"{name} is {age}"`, whose text is at `quoted`.
     #[inline(never)]
     pub(super) fn text_of_python(&mut self, f: Span, quoted: Span) -> ExprKind {

@@ -2924,10 +2924,58 @@ let main () =
     assert_eq!(printed_after_fix("names-of-others", program), "3 true\nhi rex\n");
 }
 
+/// What stands behind a value in Rust and TypeScript.
+#[test]
+fn marks_behind_a_value_become_ours() {
+    let program = "\
+let read (text: &str) : Result<i64, Error> =
+  let n = text.parse::<i64>()?
+  Ok (n + 3)
+
+let name (x: String?) = x ?? \"nobody\"
+
+let main () =
+  let xs: Vector<i64> = [1, 2, 3]
+  let mut doubled = xs.iter().map(|x| x * 2).collect::<Vec<i64>>()
+  while let Some(x) = doubled.pop() {
+    print x
+  }
+  let sum = xs.iter().sum::<i64>()
+  print sum, (read \"4\").unwrap()
+  print (name None)
+";
+    assert_eq!(printed_after_fix("behind-a-value", program), "6\n4\n2\n6 7\nnobody\n");
+}
+
+/// A whole program as someone writes it who comes from Python.
+#[test]
+fn a_whole_program_of_python_becomes_ours() {
+    let program = "\
+import math
+
+def evens(n: i64):
+    return [x * x for x in range(n) if x % 2 == 0]
+
+def main():
+    xs = [3i64, 1, 2]
+    more = [x + 1 for x in xs]
+    big = [x for x in xs if x > 1]
+    print(len(more), len(big), len(evens(5)))
+    print(max(xs[1:]), max(xs[:2]))
+    print more[0], \"and\", big[1]
+";
+    assert_eq!(printed_after_fix("whole-python", program), "3 2 3\n2 3\n4 and 2\n");
+}
+
 /// Where someone has to decide, there are only words.
 #[test]
 fn what_needs_a_decision_has_no_edit() {
-    for (name, line, message) in [("deferred", "defer print 1", "`defer` is not defined")] {
+    for (name, line, message) in [
+        ("negative", "print xs[-2:]", "slices use `..`, not `:`"),
+        ("two-loops", "let all = [x for y in xs for x in y]", "Nozomi has no list comprehensions"),
+        ("chained", "print x?.name", "Nozomi has no `?.`"),
+        ("deferred", "defer print 1", "`defer` is not defined"),
+    ] {
         let path = file(name, &format!("let main () =\n  {line}\n"));
         let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
         assert!(!is_good && err.contains(message), "{line}: {err}");
