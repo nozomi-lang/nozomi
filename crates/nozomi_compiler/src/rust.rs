@@ -4375,6 +4375,7 @@ fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
 /// `nz::Borrows`? Steps are only an iterator, and a part is a place.
 fn makes_vector(e: &Expr) -> bool {
     match &e.kind {
+        _ if e.is_own_iterator() => false,
         Kind::Std(n, _) if n.starts_with("steps.") || n.starts_with("string.each_") => false,
         Kind::Std("items.owned" | "items.copied" | "items.borrowed" | "items.range", _) => false,
         Kind::Std(..) => !is_part(e),

@@ -1,0 +1,2 @@
+6: error[borrow-conflict]: `shelf` is still borrowed, so it can't be changed or moved here
+13: error[borrow-conflict]: `shelf` is still borrowed, so it can't be changed or moved here

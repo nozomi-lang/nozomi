@@ -974,6 +974,13 @@ impl Expr {
             _ => None,
         }
     }
+
+    /// `(shelf.after "plum").unwrap`, if the iterator in the `Option` is still as Rust gives it.
+    pub fn is_own_iterator(&self) -> bool {
+        let Kind::Std(_, xs) = &self.kind else { return false };
+        let Some(Kind::Rust(f, _)) = xs.first().map(|x| &x.kind) else { return false };
+        matches!(&f.ret, RustTy::Option(t) | RustTy::Result(t, _) if **t == RustTy::Core(Ty::Unit))
+    }
 }
 
 #[derive(Debug, Clone)]

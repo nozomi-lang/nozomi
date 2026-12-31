@@ -141,6 +141,32 @@ fn first_without_twin(t: &RustTy, crates: &Crates) -> Option<RustTy> {
 fn raw(f: &RustFn) -> RustFn {
     RustFn { ret: RustTy::Core(Ty::Unit), generics: vec![], ..f.clone() }
 }
+/// The `Option<impl Iterator>` of a crate, for a step that takes the iterator out of it. That stays
+/// as Rust gives it, and `opened` says what it is.
+pub(super) fn with_own_iterator(mut x: Expr) -> (Expr, Option<(RustTy, Ty)>) {
+    let Kind::Rust(f, _) = &mut x.kind else { return (x, None) };
+    let (RustTy::Option(inside) | RustTy::Result(inside, _)) = &mut f.ret else { return (x, None) };
+    let (Ty::Option(ty) | Ty::Result(ty, _)) = &mut x.ty else { return (x, None) };
+
+    if !matches!(**inside, RustTy::Iter(_)) || f.is_async {
+        return (x, None);
+    }
+
+    let own = (std::mem::replace(&mut **inside, RustTy::Core(Ty::Unit)), (**ty).clone());
+    f.generics.clear();
+
+    // It can go through a list, also if its items are only numbers.
+    if !own.0.holds_borrow() {
+        **ty = vector(Ty::Unit.by_ref());
+    }
+
+    (x, Some(own))
+}
+pub(super) fn opened(x: Expr, own: Option<(RustTy, Ty)>) -> Expr {
+    let Some((t, ty)) = own else { return x };
+    let span = x.span.clone();
+    ex(Kind::FromRust(t, bx(x)), ty, &span)
+}
 /// The items that Rust lends or makes one at a time, and what to loop over.
 pub(super) fn lent_items(e: &Expr) -> Option<(Expr, RustTy)> {
     let item = match e.from_rust()? {

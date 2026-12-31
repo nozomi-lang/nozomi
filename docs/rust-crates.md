@@ -239,6 +239,9 @@ let main () =
     print n
 ```
 
+In an `Option` or a `Result`, take it out first, as in `(try numbers_after text).lazy`. With an
+`if let`, it has a name and is a Vector.
+
 What can't be implemented yet: a trait with lifetimes in its brackets, or with types that have
 no usual one there, as `T` has in `ApplicationHandler<T = ()>`; an `unsafe trait`; one that
 needs a constant; and one with a method that is generic, or takes or returns a function or an

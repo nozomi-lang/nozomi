@@ -1,0 +1,14 @@
+use Rust.shapes.counted.{Shelf, made}
+
+let of_try () =
+  let mut shelf = Shelf.new ["plum", "fig", "pear", "quince"]
+  let grams = (try shelf.grams_after "plum").lazy
+  shelf.add "nut"
+  grams.first
+
+let main () =
+  let mut shelf = Shelf.new ["plum", "fig", "pear", "quince"]
+  let grams = (shelf.grams_after "plum").unwrap.lazy
+  let jars = (shelf.after "plum").unwrap.lazy
+  shelf.add "nut"
+  print "#{jars.count} #{grams.first:?} #{of_try:?}"

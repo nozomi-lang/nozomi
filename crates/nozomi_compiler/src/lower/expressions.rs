@@ -1,5 +1,6 @@
 //! Expressions, operators and closures.
 
+use super::rust_calls::{opened, with_own_iterator};
 use super::*;
 use crate::rust_crates::{has_unnamed, is_error_trait};
 use nozomi_syntax::parser::{as_operator, spec_help};
@@ -699,6 +700,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn try_(&mut self, x: Expr, label: Option<&'a TryLabel>, span: &Span) -> Expr {
         let x = if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) { deref_all(x) } else { x };
         let x = self.take(x);
+        let (x, iterator) = with_own_iterator(x);
         let ret = self.cx.ret.last().cloned().unwrap_or(Ty::Unit);
 
         let (good, bad, ok, failure) = match &x.ty {
@@ -771,7 +773,7 @@ impl<'a> Lowerer<'a> {
             guard: None,
             body: ex(Kind::Return(bx(returned)), ok.clone(), span),
         };
-        ex(Kind::Match(bx(x), vec![good_arm, bad_arm]), ok, span)
+        opened(ex(Kind::Match(bx(x), vec![good_arm, bad_arm]), ok, span), iterator)
     }
 
     /// The error of a `fail`, or of a call after `try … else`. A text becomes an `Error`.

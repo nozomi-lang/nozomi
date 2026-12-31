@@ -1,0 +1,40 @@
+use Rust.shapes.counted.{Shelf, made, numbers_after}
+
+let first_after text =
+  let numbers = (try numbers_after text).lazy
+  Ok (numbers.find (fun n -> n % 7 == 0)).unwrap
+
+let second_label (shelf: &Shelf) (label: &String) =
+  let jars = (try shelf.after label).lazy
+  let label = (try (jars.skip 1).first).label
+  Some "#{label}"
+
+let second_gram (shelf: &Shelf) (label: &String) =
+  let grams = (try shelf.grams_after label).lazy
+  (grams.skip 1).first
+
+let main () =
+  let shelf = Shelf.new ["plum", "fig", "pear", "quince"]
+
+  // These have no end.
+  for n in (numbers_after "5").unwrap
+    if n > 7 then break
+    print n
+  print "made #{made}"
+  let some = (numbers_after "40").unwrap.lazy
+  print "#{some.take 2 |> .collect:?}, made #{made}"
+  let grams = (shelf.grams_after "pear").expect "a pear" |> .lazy
+  print "#{grams.take 3 |> .collect:?}, made #{made}"
+  print "#{second_gram shelf "fig":?}, made #{made}"
+  match first_after "15" with
+    | Ok n -> print "#{n}, made #{made}"
+    | Err e -> print "#{e}"
+  print "#{(first_after "x").is_err}, made #{made}"
+
+  // A name for them is a Vector of all.
+  let jars = (shelf.after "plum").unwrap
+  print "#{jars.len} #{jars[0].label}, made #{made}"
+  let jars = (shelf.after "plum").unwrap.lazy
+  print "#{(jars.map .label).first:?}, made #{made}"
+  print "#{second_label shelf "plum":?}, made #{made}"
+  print "#{second_label shelf "pear":?}, made #{made}"

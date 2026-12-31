@@ -1,7 +1,7 @@
 //! Methods of the built-in types.
 
 use super::calls::{is_method_step, written_fn};
-use super::rust_calls::lists_gone_through;
+use super::rust_calls::{lists_gone_through, opened, with_own_iterator};
 use super::statements::{is_changed_in, owners};
 use super::*;
 
@@ -402,10 +402,11 @@ impl<'a> Lowerer<'a> {
                 std(n, xs, ty)
             }
             Ty::Option(_) | Ty::Result(..) => {
-                let (t, is_option) = match &base {
-                    Ty::Option(t) | Ty::Result(t, _) => ((**t).clone(), matches!(base, Ty::Option(_))),
+                let inside = |of: &Ty| match of {
+                    Ty::Option(t) | Ty::Result(t, _) => (**t).clone(),
                     _ => unreachable!(),
                 };
+                let (t, is_option) = (inside(&base), matches!(base, Ty::Option(_)));
 
                 // They show the error when they stop the program.
                 if let (Ty::Result(_, e), "unwrap" | "expect") = (&base, name) {
@@ -426,13 +427,15 @@ impl<'a> Lowerer<'a> {
                         std(n, vec![r], Ty::Bool)
                     }
                     "unwrap" => {
-                        let r = self.own_as(recv, &base);
-                        std(if is_option { "option.unwrap" } else { "result.unwrap" }, vec![r], t)
+                        let (r, iterator) = with_own_iterator(self.own_as(recv, &base));
+                        let t = inside(&r.ty);
+                        opened(std(if is_option { "option.unwrap" } else { "result.unwrap" }, vec![r], t), iterator)
                     }
                     "expect" => {
-                        let r = self.own_as(recv, &base);
+                        let (r, iterator) = with_own_iterator(self.own_as(recv, &base));
                         let m = self.lent_arg(&a(0), &Ty::Str.by_ref());
-                        std(if is_option { "option.expect" } else { "result.expect" }, vec![r, m], t)
+                        let t = inside(&r.ty);
+                        opened(std(if is_option { "option.expect" } else { "result.expect" }, vec![r, m], t), iterator)
                     }
                     "unwrap_or" => {
                         let r = self.own_as(recv, &base);
