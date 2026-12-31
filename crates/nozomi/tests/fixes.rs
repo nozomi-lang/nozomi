@@ -975,7 +975,7 @@ let main () =
     let mut fixed = text.to_string();
 
     for (old, new) in [
-        ("top_by 2 .hours", "top_by 2 .hours |> .map .clone"),
+        ("tasks: &Vector<Task>) = tasks.top_by", "tasks: &Vector<Task>) : Vector<&Task> = tasks.top_by"),
         ("t.hours > 1), grid", "t.hours > 1) |> .map .clone, grid"),
         ("cells.windows 2", "cells.windows 2 |> .map .clone"),
         ("max_by .hours", "max_by .hours |> .map .clone"),
@@ -997,7 +997,42 @@ let main () =
     assert_eq!(out, "2 2 1 3\ntrue 2 1 2 [\"a\", \"b\"] [[1, 5], [3, 4]] [\"a\", \"b\"]\n");
 }
 
-/// The same for a Map, a SortedMap and a Set. Two Sets that nothing uses later give their
+/// The type makes no copies. They stay the edit if the program would be wrong without them.
+#[test]
+fn a_function_that_can_lend_gets_the_type_for_it() {
+    let program = |header: &str, main: &str| {
+        format!("struct Task deriving Debug\n  hours: u32\n\n{header}\n\nlet main () =\n{main}")
+    };
+    let long = "let long (all: &Vector<Task>) = all.filter fun t -> t.hours > 1";
+    let copied = "let long (all: &Vector<Task>) = all.filter (fun t -> t.hours > 1) |> .map .clone";
+    let lent = "let long (all: &Vector<Task>) : Vector<&Task> = all.filter fun t -> t.hours > 1";
+    let tasks = "  let mut tasks = [Task { hours: 1 }, Task { hours: 2 }]\n";
+    let generic =
+        ["let two<T> (all: &Vector<T>) = all.take 2", "let two<T> (all: &Vector<T>) = all.take 2 |> .map .clone"];
+    let names = "let long (all: &Vector<String>)";
+
+    for (old, new, main) in [
+        (long, lent, format!("{tasks}  print (long tasks).len\n  tasks.clear\n")),
+        // Here, the list changes while a part of it is still used, and there, a list needs its own.
+        (long, copied, format!("{tasks}  let some = long tasks\n  tasks.clear\n  print some.len\n")),
+        (long, copied, format!("{tasks}  tasks = long tasks\n  print tasks.len\n")),
+        (generic[0], generic[1], format!("{tasks}  tasks.clear\n  print (two tasks).len\n")),
+        (
+            &format!("{names} = all.filter fun n -> n.len > 1"),
+            &format!("{names} : Vector<&String> = all.filter fun n -> n.len > 1"),
+            "  print \"#{long [\"a\", \"bb\"]:?}\"\n".to_string(),
+        ),
+    ] {
+        let path = file("lending_result", &program(old, &main));
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), program(new, &main));
+        let (is_good, _, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert!(is_good, "{err}");
+    }
+}
+
+/// As with other lists, for a Map, a SortedMap and a Set. Two Sets that nothing uses later give their
 /// items away.
 #[test]
 fn lent_entries_that_are_kept_are_copied() {

@@ -240,11 +240,11 @@ impl CheckError {
     /// With the names of types as the program writes them.
     pub fn with_written_names(&mut self) {
         let notes = self.notes.iter_mut().map(|n| &mut n.1);
-        let edits = self.fix.iter_mut().flat_map(|f| &mut f.edits).map(|e| &mut e.new);
+        let (better, its_fix) = self.better.as_mut().map(|(help, fix)| (help, fix)).unzip();
+        let edits = self.fix.iter_mut().chain(its_fix).flat_map(|f| &mut f.edits).map(|e| &mut e.new);
+        let helps = self.help.iter_mut().chain(better);
 
-        for text in
-            [&mut self.message].into_iter().chain(&mut self.label).chain(&mut self.help).chain(notes).chain(edits)
-        {
+        for text in [&mut self.message].into_iter().chain(&mut self.label).chain(helps).chain(notes).chain(edits) {
             let plain = crate::link::shared_names::without_traits(text);
             *text = crate::rust_crates::with_dyn_first(&plain.replace(crate::link::OWN, ""));
         }

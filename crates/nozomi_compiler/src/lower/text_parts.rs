@@ -118,15 +118,23 @@ impl<'a> Lowerer<'a> {
         };
 
         let (copy, fix) = self.copy_borrowed(e);
+        let better = self.is_result(&e.span).then(|| self.lending_result(ty, &copy)).flatten();
         let help = if self.is_result(&e.span) {
             format!("{copy}, or write that the function gives a `{ty}`")
         } else {
             format!("{copy}, or write `{ty}` where this goes")
         };
         let err = self.error(code, &e.span, message);
-        (err.help, err.fix) = (Some(help), fix);
+        (err.help, err.fix, err.better) = (Some(help), fix, better);
         err.label = Some(format!("this is a `{ty}`"));
         true
+    }
+
+    /// The type of the result that this function needs to give borrows. It copies nothing, but who
+    /// calls the function can need values of its own.
+    pub(super) fn lending_result(&self, ty: &Ty, copy: &str) -> Option<(String, Fix)> {
+        let fix = Fix::result_type(self.def?, &ty.to_string())?;
+        Some((format!("write that the function gives a `{ty}`, or {copy}"), fix))
     }
 
     /// How to copy what a value borrows.

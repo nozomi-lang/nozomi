@@ -49,7 +49,8 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
 
         let is_right = with_the_others(fix, found).is_some_and(|(of, edits)| {
             let after = check(edited(&edits, sources));
-            let is_last = after.errors.is_empty() || after.step == Step::Ownership;
+            // Who gets a borrow in place of a copy can be anywhere, so nothing may be wrong then.
+            let is_last = after.errors.is_empty() || after.step == Step::Ownership && !fix.writes_result();
             is_last && is_better(found, &of, &edits, &after, sources)
         });
         taken.push((fix.edits.clone(), is_right));
@@ -60,7 +61,7 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
         .iter()
         .map(|&i| {
             let error = &found.errors[i];
-            let is_better_right = error.better.as_ref().is_some_and(|(_, fix)| match takes(fix) {
+            let is_better_right = error.better.as_ref().is_some_and(|(_, fix)| match needs_last_step(fix) {
                 true => is_taken(fix),
                 false => is_right(i, fix),
             });
@@ -79,8 +80,9 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
     }
 }
 
-fn takes(fix: &Fix) -> bool {
-    fix.edits.iter().any(|e| e.new == "move ")
+/// Is it wrong if something is needed elsewhere, which only the last step sees?
+fn needs_last_step(fix: &Fix) -> bool {
+    fix.edits.iter().any(|e| e.new == "move ") || fix.writes_result()
 }
 fn is_same_edit(a: &[Edit], b: &[Edit]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.span == b.span && a.new == b.new)

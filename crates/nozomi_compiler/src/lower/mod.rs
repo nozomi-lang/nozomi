@@ -389,7 +389,7 @@ struct Lowerer<'a> {
     named_values: HashMap<usize, usize>,
     /// What the functions give back.
     results: Vec<Span>,
-    /// The function that is lowered now.
+    /// The function that is lowered now, if it has no types of its own.
     def: Option<&'a FnDef>,
     /// What a `fun` gives back that can lend, unless its type says otherwise.
     fun_results: Vec<Span>,

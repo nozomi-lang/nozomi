@@ -13,7 +13,7 @@ pub use changeable::{Changed, GivenTo, Held};
 
 use crate::ast::{Span, Stmt};
 use crate::check::CheckError;
-use crate::link::Sources;
+use crate::link::{Names, Sources};
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::{names_of_types, own_line, parse_file};
 use std::collections::{BTreeMap, HashSet};
@@ -458,12 +458,12 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
 }
 
 /// The last step for the fixes of errors about ownership, which has the text of the program.
-pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
+pub fn write_copies(errors: &mut [CheckError], sources: &Sources, names: &Names) {
     let text = sources.whole();
     changeable::write(errors, text);
     changeable::write_readers(errors, sources);
     constants::write(errors, sources);
-    results::write(errors, text);
+    results::write(errors, text, names);
     let mut places = Places::new(text);
 
     for error in errors.iter_mut() {

@@ -1110,7 +1110,7 @@ pub fn shown(n: u32) -> impl std::fmt::Display { format!(\"<{n}>\") }
     };
 
     let text = fixed("let trees_of (wood: &Wood) = wood.trees");
-    assert!(text.contains("let trees_of (wood: &Wood) : Vector<&Rust.numbers.Tree> = wood.trees\n"), "{text}");
+    assert!(text.contains("let trees_of (wood: &Wood) : Vector<&Tree> = wood.trees\n"), "{text}");
 
     // A type that is there stays, and the trees of a wood that is gone need copies.
     let text = fixed("let trees_of (wood: &Wood) : Vector<Tree> = wood.trees");

@@ -227,7 +227,7 @@ fn lacks_core(errors: &[CheckError]) -> bool {
 }
 
 fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) -> Result<ToRun, BuildError> {
-    let crate::link::Linked { mut file, sources, mut errors, crates, only_built, read, .. } =
+    let crate::link::Linked { mut file, sources, mut errors, names, crates, only_built, read, .. } =
         step("link", || link_with_core(path, source, with_examples, None, CratesFor::Run, core));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
@@ -248,7 +248,7 @@ fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) 
         (errors, facts, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
-            match lowered(&file, typed, &crates, &sources, &crate::lower::lower_to_check) {
+            match lowered(&file, typed, &crates, (&sources, &names), &crate::lower::lower_to_check) {
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
@@ -392,7 +392,7 @@ fn translate_program(
         return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
 
-    let mut program = match lowered(&file, typed, &crates, &sources, lower) {
+    let mut program = match lowered(&file, typed, &crates, (&sources, &names), lower) {
         Ok(program) => program,
         Err(found) if lacks_core(&found.errors) => return Err(BuildError::Program(found.errors, sources)),
         Err(found) => return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources)),
@@ -472,7 +472,8 @@ impl Again<'_> {
                     return None;
                 }
 
-                let done = lowered(&linked.file, typed, &linked.crates, &linked.sources, self.lower);
+                let texts = (&linked.sources, &linked.names);
+                let done = lowered(&linked.file, typed, &linked.crates, texts, self.lower);
                 found = done.err().unwrap_or(found);
             }
         }
@@ -488,7 +489,7 @@ fn lowered<'a>(
     file: &'a File,
     typed: Typed<'a>,
     crates: &'a Crates,
-    sources: &Sources,
+    (sources, names): (&Sources, &Names),
     lower: &Lower,
 ) -> Result<Program, tried::Found> {
     let mut program = step("lower", || lower(file, typed, crates)).map_err(|mut errors| {
@@ -496,7 +497,7 @@ fn lowered<'a>(
             e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
         }
 
-        crate::fix::write_copies(&mut errors, sources);
+        crate::fix::write_copies(&mut errors, sources, names);
         tried::Found { errors, step: Step::Lowering }
     })?;
 
@@ -520,7 +521,7 @@ fn lowered<'a>(
         e.fix = e.fix.take().filter(|f| f.fits(text));
     }
 
-    crate::fix::write_copies(&mut errors, sources);
+    crate::fix::write_copies(&mut errors, sources, names);
 
     if !errors.is_empty() {
         return Err(tried::Found { errors, step: Step::Ownership });
@@ -778,7 +779,7 @@ pub fn analyze_while(
                         e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
                     }
 
-                    crate::fix::write_copies(&mut lower_errors, &sources);
+                    crate::fix::write_copies(&mut lower_errors, &sources, &names);
                     errors = lower_errors;
                     untried = Some(Step::Lowering);
                 }
@@ -799,7 +800,7 @@ pub fn analyze_while(
                             e.fix = e.fix.take().filter(|f| f.fits(text));
                         }
 
-                        crate::fix::write_copies(&mut own_errors, &sources);
+                        crate::fix::write_copies(&mut own_errors, &sources, &names);
                         errors = own_errors;
                         untried = Some(Step::Ownership);
                     } else {
