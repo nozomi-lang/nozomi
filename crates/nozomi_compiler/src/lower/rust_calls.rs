@@ -10,7 +10,7 @@ use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, Ask, Called, Event, Generic, Handed, Path, RustFn, Text, TextAs, INDEX,
-    INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, TO_STRING,
+    INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, SAID, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -886,7 +886,7 @@ impl<'a> Lowerer<'a> {
         let (end, taken) = statements::call_inside(e);
         let mut steps = Vec::new();
 
-        if is_rust(&self.type_of(end)) || !self.steps_in_rust(end, &mut steps) || steps.len() < 2 {
+        if is_rust(&self.type_of(end)) || !self.steps_in_rust(end, &mut steps) {
             return;
         }
 
@@ -923,16 +923,19 @@ impl<'a> Lowerer<'a> {
             };
             let is_it = matches!(&from.kind, ExprKind::Name(n) if is_made_up(n));
             let from = if is_it { piped.pop().unwrap_or(from) } else { from };
+            let is_of_trait = self.t.trait_calls.contains_key(&f.span);
+
+            // A method of a value says itself what it gives.
+            if !is_of_trait && !is_rust(&self.type_of(from)) {
+                return !out.is_empty();
+            }
+
             out.push(step.span.clone());
 
             for arg in args {
                 if is_rust(&self.type_of(&arg.value)) && !self.steps_in_rust(&arg.value, out) {
                     return false;
                 }
-            }
-
-            if !is_rust(&self.type_of(from)) {
-                return true;
             }
 
             step = from.on_its_own_line();
@@ -1139,6 +1142,7 @@ impl<'a> Lowerer<'a> {
                 (name.clone(), t)
             })
             .collect();
+        let has_lent_items = self.learn_items(f, &actual, &mut types) || learn_tuples(def, f, &mut types);
         let known = types.len();
 
         for name in lent {
@@ -1185,10 +1189,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let needed = lends.flatten();
+        let (lends, needed) = (lends.is_some(), lends.flatten());
 
         // Rust can't find these by itself.
-        let brackets = if types.len() > known { f.brackets.clone() } else { vec![] };
+        let brackets = if types.len() > known || has_lent_items { f.brackets.clone() } else { vec![] };
         let brackets = brackets.iter().map(|t| t.with(&types)).collect();
 
         let skipped = f.params.len() - args.len();
@@ -1333,7 +1337,7 @@ impl<'a> Lowerer<'a> {
 
         let params: Vec<RustTy> = f.params.iter().map(|t| filled(self, t)).collect();
         let ret = filled(self, &f.ret);
-        let ret = needed.map_or(ret.clone(), |needed| with_texts_kept(&ret, &needed));
+        let ret = if lends { with_texts_kept(&ret, needed.as_ref().unwrap_or(&ret)) } else { ret };
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
 
         // Rust's `Cursor<&mut Vec<u8>>` writes through a trait that is private, and
@@ -1453,6 +1457,29 @@ impl<'a> Lowerer<'a> {
         let keeps_thread = keeps_thread && matches!((&path, &f.params[..]), (Path::Free(_), [RustTy::Param(_)]));
         let call = RustFn { path, params, ret, brackets, keeps_thread, ..f.clone() };
         ex(Kind::Rust(bx(call), xs), ty, span)
+    }
+
+    /// `tuple_windows` makes a `T: TupleCollect<Item = Self::Item>`: with items that are borrowed
+    /// texts, so are those of the `T`. Is there one?
+    fn learn_items(&self, f: &RustFn, actual: &[Ty], types: &mut HashMap<String, RustTy>) -> bool {
+        for (t, is) in f.params.iter().zip(actual) {
+            let (RustTy::Iter(item), Ty::Vector(is)) = (t, is) else { continue };
+            let RustTy::Assoc(family, of) = &**item else { continue };
+            let [RustTy::Param(name)] = &of[..] else { continue };
+            let Some(made) = types.get(name).filter(|_| !self.is_copy(is.strip())) else { continue };
+
+            for family in self.crates.families.get(family).into_iter().flatten() {
+                let RustTy::Param(part) = &family.is else { continue };
+
+                if family.args[0].filled_as(made).is_some() {
+                    let known = [(part.clone(), self.crates.inside(is))].into_iter().collect();
+                    types.insert(name.clone(), family.args[0].with(&known));
+                    return matches!(**is, Ty::Ref(_));
+                }
+            }
+        }
+
+        false
     }
 
     /// The type parameters for which a function among the arguments gives something with a borrow
@@ -1703,7 +1730,7 @@ impl<'a> Lowerer<'a> {
             self.learn(&ps[0].ty, x.ty.strip(), &mut subst);
             let types = subst.params.iter();
             let types = types.map(|(id, t)| (self.t.params[*id as usize].0.clone(), self.crates.inside(t))).collect();
-            let of = self.settled_type(&first.with(&types));
+            let of = self.settled_type(&with_given_items(&first, x.ty.strip(), self.crates).with(&types));
             // A Vector is a `[u8]`, and no `[u8; N]`.
             let known = !of.any(&|t| matches!(t, RustTy::Param(_))) && self.unknown_number(&of).is_none();
             // `impl<T> Trait for T` comes after one for exactly this type.
@@ -2905,6 +2932,40 @@ fn lent_text() -> RustTy {
 fn is_lent_text(t: &RustTy) -> bool {
     *t == lent_text()
 }
+/// `tuple_combinations` makes a `T: HasCombination<Self>`: from the items `&str`, that is a
+/// `(&str, &str)`. Is there one?
+fn learn_tuples(def: &FnDef, f: &RustFn, types: &mut HashMap<String, RustTy>) -> bool {
+    let item_of = |t: &RustTy| match t {
+        RustTy::Iter(item) => match &**item {
+            RustTy::Param(name) => types.get(name).cloned(),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(item @ RustTy::Ref(false, of)) = &f.params.iter().find_map(item_of) else { return false };
+    let is_it = |t: &RustTy| *t == **of || is_lent_text(item) && matches!(t, RustTy::Text(_));
+
+    for bound in def.bounds.iter().filter(|b| b.traits.iter().any(|tr| tr.starts_with(SAID))) {
+        match types.get_mut(&bound.param) {
+            Some(RustTy::Tuple(parts)) if parts.iter().all(is_it) => {
+                parts.fill(item.clone());
+                return true;
+            }
+            _ => {}
+        }
+    }
+
+    false
+}
+/// The `I: Iterator<Item = T::Item>` of `tuple_windows` takes any items: its result says what `T` is.
+fn with_given_items(t: &RustTy, given: &Ty, crates: &Crates) -> RustTy {
+    match (t, given) {
+        (RustTy::Iter(item), Ty::Vector(is)) if matches!(**item, RustTy::Assoc(..)) => {
+            RustTy::Iter(crates.inside(is).boxed())
+        }
+        _ => t.clone(),
+    }
+}
 /// A `[&str]` for a `[String]`.
 fn with_items_lent(t: &RustTy) -> RustTy {
     match t {
@@ -2925,7 +2986,7 @@ fn end_of(e: E) -> E {
 }
 fn has_text_inside(t: &Ty) -> bool {
     match t {
-        Ty::Named(_, ts) => ts.iter().any(|t| *t == Ty::Str || has_text_inside(t)),
+        Ty::Named(_, ts) if is_rust(t) => ts.iter().any(|t| *t == Ty::Str || has_text_inside(t)),
         _ => false,
     }
 }

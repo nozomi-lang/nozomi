@@ -301,7 +301,7 @@ a whole program with six crates, see [examples/purse](../examples/purse).
 | ureq 3.6 | [Send a GET and read the body](../tests/rust-crates/http/main.nz) over HTTP on the same machine, with default features off |
 | blake3 1.8 | [Hash bytes and get the hex text](../tests/rust-crates/digest/main.nz) as a String |
 | rayon 1.12 | [Change, choose and collect items on all cores](../tests/rust-crates/parallel_map.nz) |
-| itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz) |
+| itertools 0.14 | [Interleave two Vectors](../tests/rust-crates/interleave/main.nz), [take items in pairs](../tests/rust-crates/tuples/main.nz) |
 | serde 1, serde_json 1 | [Turn a struct into JSON and back](../tests/rust-crates/attributes/main.nz) |
 | clap 4 | [Read the command line](../tests/rust-crates/attributes/cli.nz) into a struct |
 | rusqlite 0.37 | [Keep notes in an SQLite database](../tests/rust-crates/database/main.nz), with the `bundled` feature |

@@ -1,0 +1,33 @@
+// `itertools` makes tuples of the items: as many as the pattern or the type has.
+use Rust.itertools.Itertools
+
+struct Town
+  name: String
+  size: u32
+
+let main () =
+  let heights = [3u32, 5, 4, 8]
+  for (a, b) in heights.clone.tuple_windows
+    print "#{a} #{b}"
+  let grows: Vector<bool> = heights.clone.tuple_windows |> .map (fun (a, b) -> a < b) |> .collect
+  let pairs: Vector<(u32, u32)> = heights.clone.tuples.collect_vec
+  print "#{grows:?} #{pairs:?}"
+  let points = [(1i32, 2i32), (3, 5)]
+  for ((x, y), (to_x, to_y)) in points.iter.tuple_windows
+    print "#{to_x - x} #{to_y - y}"
+
+  // Texts of their own, and borrowed ones.
+  let Some (name, size, kind) = "Bern;134;AG".split ";" |> .collect_tuple else return
+  print "#{name} #{size} #{kind}"
+  let two: (String, String)? = "a=b=c".split "=" |> .collect_tuple
+  let names = ["b", "a", "c"]
+  let lent: (&String, &String)? = names.iter.take 2 |> .collect_tuple
+  let chosen: Vector<(&String, &String)> = names.iter.take 3 |> .tuple_combinations |> .collect_vec
+  let copied: Vector<(String, String)> = names.clone.tuple_combinations.collect_vec
+  print "#{two:?} #{lent:?} #{chosen:?} #{copied.len}"
+
+  let towns = [Town { name: "Thun", size: 44 }, Town { name: "Bern", size: 134 }, Town { name: "Basel", size: 177 }]
+  for (a, b) in towns.iter.filter (fun t -> t.size > 50) |> .tuple_windows
+    print "#{a.name} #{b.name} #{b.size - a.size}"
+  let all: Vector<(&Town, &Town)> = towns.iter.take 3 |> .tuple_combinations |> .collect_vec
+  print all.len

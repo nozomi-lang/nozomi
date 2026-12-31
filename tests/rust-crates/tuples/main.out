@@ -1,0 +1,9 @@
+3 5
+5 4
+4 8
+[true, false, true] [(3, 5), (4, 8)]
+2 3
+Bern 134 AG
+None Some ("b", "a") [("b", "a"), ("b", "c"), ("a", "c")] 3
+Bern Basel 43
+3

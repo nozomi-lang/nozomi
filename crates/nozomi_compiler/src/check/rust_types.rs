@@ -1138,7 +1138,10 @@ impl<'a> Checker<'a> {
             // It follows from the others.
             (Ty::Con(n, _), _) if is_family(n) => Fits::Yes,
             (Ty::Param(p), _) => match known.get(p) {
-                Some(k) if self.show(k) == self.show(&t) => Fits::Yes,
+                // Two that aren't known yet are shown alike.
+                Some(k) if self.show(k) == self.show(&t) && (!self.has_open(&t) || self.zonk(k) == self.zonk(&t)) => {
+                    Fits::Yes
+                }
                 Some(k) if self.could_be(k, &t) => Fits::Maybe,
                 Some(_) => Fits::No,
                 None => {

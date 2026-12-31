@@ -1,0 +1,4 @@
+[package]
+name = "tuples"
+[rust]
+itertools = "0.14"

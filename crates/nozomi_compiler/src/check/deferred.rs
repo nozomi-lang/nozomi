@@ -281,7 +281,7 @@ impl<'a> Checker<'a> {
                 Some(_) => self.only_family(&name, &args).map(|takes| (takes, HashMap::new())),
             };
             let Some((takes, known)) = only else { continue };
-            let before: Vec<String> = args.iter().map(|t| self.show(t)).collect();
+            let before = self.known_in(&args);
             let mut params = Vec::new();
             takes.iter().for_each(|t| self.free_params(t, &mut params));
             let mut fresh: HashMap<u32, Ty> = params.into_iter().map(|p| (p, self.fresh(Kind::Any, &span))).collect();
@@ -292,10 +292,16 @@ impl<'a> Checker<'a> {
                 let _ = self.unify(&takes, given, &span);
             }
 
-            is_new |= args.iter().map(|t| self.show(t)).ne(before);
+            is_new |= self.known_in(&args) != before;
         }
 
         is_new
+    }
+    /// What is known of these types, and how many others are still open in them.
+    fn known_in(&self, types: &[Ty]) -> (Vec<String>, usize) {
+        let mut open = Vec::new();
+        types.iter().for_each(|t| self.free_vars(t, &mut open));
+        (types.iter().map(|t| self.show(t)).collect(), open.len())
     }
 
     /// Rust has no `MadeFrom<Metres<f64>>` for a `Feet<f32>`, but one for a `Feet<f64>`.

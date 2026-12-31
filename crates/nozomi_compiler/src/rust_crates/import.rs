@@ -1486,6 +1486,7 @@ impl Importer {
 
             if all.is_empty() {
                 all.extend(family_of_functions(&docs, about, name));
+                all.extend(families_of_same_parts(&declared.path));
             }
 
             // `impl<T> Shape for T` and `for &T` come after those for one type.
@@ -1569,14 +1570,20 @@ impl Importer {
                     asked: vec![],
                 };
                 let of = imp.get("for").map(|t| self.type_for(t, &mut scope, None));
+
+                // In `impl<T, U: Made<T>> Again<T> for U`, a `T` of the type itself is another one.
+                if imp.has("blanket_impl").is_some() {
+                    let own = bounds_of(imp).into_iter().map(|b| b.0);
+                    scope.types.extend(own.map(|own| (own.clone(), RustTy::Param(format!("{own}_")))));
+                }
+
                 // Here, `impl<T> From<T> for T` is one for `Feet<T>`, but its `T` is all of that.
                 let is_same = imp.has("blanket_impl") == Some(given);
                 let given = of.clone().filter(|_| is_same).unwrap_or_else(|| self.ty(given, &scope));
                 let (params, args) = match (of, given) {
                     (Some(Ok(of)), Ok(given)) => {
-                        let both = [of.names(), given.names()].concat();
-                        let own = bounds_of(imp).into_iter().map(|b| b.0).filter(|p| !both.contains(p));
-                        (own.chain(both.iter().cloned()).collect(), vec![of, given])
+                        let args = vec![of, given];
+                        (RustTy::Tuple(args.clone()).names(), args)
                     }
                     // It could be for anything: then nothing follows from the others.
                     _ => {
@@ -5457,6 +5464,22 @@ fn family_of_functions(docs: &Docs, tr: &Json, wanted: &str) -> Option<RustFamil
     let mut args = vec![RustTy::Fn(takes.clone(), made.clone().boxed(), Called::default())];
     args.extend(takes);
     Some(RustFamily { params: [params, vec![MADE.into()]].concat(), args, is: made })
+}
+
+/// The `T::Item` of a tuple such as `(T, T)`, which `tuple_windows` and `collect_tuple` of
+/// `itertools` make. The trait is in a private module, so `rustdoc` hides its impls.
+fn families_of_same_parts(of: &[String]) -> Vec<RustFamily> {
+    const ITEM: &str = "Item";
+
+    if of != ["itertools", "tuple_impl", "TupleCollect"] {
+        return vec![];
+    }
+
+    let of_size = |size| {
+        let args = vec![RustTy::Tuple(vec![RustTy::Param(ITEM.into()); size])];
+        RustFamily { params: vec![ITEM.into()], args, is: RustTy::Param(ITEM.into()) }
+    };
+    (2..=12).map(of_size).collect()
 }
 
 /// Is this `<own as Trait>::Name`?
