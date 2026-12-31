@@ -147,9 +147,19 @@ impl<'a> Checker<'a> {
 
         if !known && !self.errors.iter().any(|e| e.message == message) {
             let own = elsewhere(name);
+            let written = self.unknown_types.and_then(|types| types.get(name));
+            let span = written.map_or(span, |w| &w.at);
+            let near = written.and_then(|w| w.near.as_ref());
             let e = self.error("unknown-type", span, message);
-            e.help = own.map(|t| format!("here it is `{t}`"));
-            e.fix = own.and_then(|t| Fix::replace(Applies::Maybe, span.clone(), t));
+            e.of_type = Some(name.to_string());
+
+            if let Some(own) = own {
+                e.help = Some(format!("here it is `{own}`"));
+                e.fix = Fix::replace(Applies::Maybe, span.clone(), own);
+            } else if let Some(near) = near {
+                e.help = Some(format!("did you mean `{near}`?"));
+                e.fix = Fix::replace(Applies::Maybe, span.clone(), near);
+            }
         }
 
         known
@@ -355,6 +365,7 @@ impl<'a> Checker<'a> {
         self.interfaces = &file.interfaces;
         self.library = &file.library;
         self.shared_names = Some(&file.shared_names).filter(|names| !names.is_empty());
+        self.unknown_types = Some(&file.unknown_types);
         self.is_eval = file.is_eval;
         let library_type = |name: &str| {
             file.items.iter().find_map(|item| match item {

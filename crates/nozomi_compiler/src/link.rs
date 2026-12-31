@@ -21,6 +21,7 @@
 
 mod each_expr;
 mod examples;
+mod near_names;
 pub mod shared_names;
 mod type_names;
 
@@ -753,6 +754,7 @@ fn link_once(
         tests,
         is_eval: shown.is_some(),
         shared_names,
+        unknown_types: l.unknown_types,
     };
     Linked {
         file,
@@ -888,6 +890,8 @@ struct Module {
     use_lines: Vec<(Vec<UsedName>, Span)>,
     /// What it declares, by short name.
     declared: HashMap<String, Item>,
+    /// Which of those are traits.
+    traits: HashSet<String>,
     mods: HashMap<String, usize>,
     /// Its `.nz` file, in the joined text.
     range: Span,
@@ -944,6 +948,10 @@ impl Module {
             format!("{}.{name}", self.name)
         }
     }
+}
+
+fn traits(items: &[Stmt]) -> HashSet<String> {
+    items.iter().filter_map(|item| if let Stmt::Trait(t) = item { Some(t.name.clone()) } else { None }).collect()
 }
 
 /// What these items are called, and what they are.
@@ -1049,6 +1057,8 @@ struct Linker {
     locals: Vec<HashSet<String>>,
     /// The type whose name is being looked up, for the errors about it.
     in_type: Option<String>,
+    /// See `File`.
+    unknown_types: HashMap<String, UnknownType>,
 }
 
 impl Linker {
@@ -1098,6 +1108,7 @@ impl Linker {
             package,
             dir,
             declared: declared(&items),
+            traits: traits(&items),
             items,
             mods: HashMap::new(),
             range,
@@ -1167,6 +1178,7 @@ impl Linker {
             package,
             dir: PathBuf::new(),
             declared: declared(&functions),
+            traits: HashSet::new(),
             items: functions,
             use_lines: Vec::new(),
             mods: HashMap::new(),
@@ -3289,7 +3301,8 @@ impl Linker {
             Some((Target::RustModule(_), _)) => {
                 self.error("type-mismatch", span, format!("`{}` is a module, not a type", names.join(".")), None);
             }
-            Some((Target::Item(_, Item::Value), _)) | None => {}
+            Some((Target::Item(_, Item::Value), _)) => {}
+            None => self.note_unknown_type(&names, generics, span),
         }
     }
 

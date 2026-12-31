@@ -34,6 +34,15 @@ pub struct Aliased {
     pub open: Option<(Vec<String>, Type)>,
 }
 
+/// A name such as `Strng`, which is no type.
+#[derive(Clone, Debug)]
+pub struct UnknownType {
+    /// Where it is written first: another name for a type can be used far away from there.
+    pub at: Span,
+    /// `String`, if the file has such a type.
+    pub near: Option<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct File {
     pub items: Vec<Stmt>,
@@ -77,6 +86,8 @@ pub struct File {
     /// The methods with a name of their own, since another trait has one of the same name:
     /// `level#Heat`.
     pub shared_names: HashSet<String>,
+    /// The names in the places of types that no type has.
+    pub unknown_types: HashMap<String, UnknownType>,
 }
 
 /// A method that a type has from a Rust trait.

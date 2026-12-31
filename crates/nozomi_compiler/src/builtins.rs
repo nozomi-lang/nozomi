@@ -88,38 +88,15 @@ pub fn is_prelude_fn(n: &str) -> bool {
     PRELUDE.iter().any(|p| p.0 == n)
 }
 
+/// Those that a program can name, without the lanes.
+#[rustfmt::skip]
+pub const BUILT_IN_TYPES: [&str; 24] = [
+    "Vector", "Map", "String", "Atomic", "Ptr", "Task", "Option", "Result", "bool", "char", "f32", "f64",
+    "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize",
+];
+
 pub fn is_builtin_type(n: &str) -> bool {
-    lanes(n).is_some()
-        || matches!(
-            n,
-            "Vector"
-                | "Map"
-                | "String"
-                | "Atomic"
-                | "Ptr"
-                | "Intrinsics"
-                | SELECT
-                | "Task"
-                | "Io"
-                | "Option"
-                | "Result"
-                | "i8"
-                | "i16"
-                | "i32"
-                | "i64"
-                | "i128"
-                | "u8"
-                | "u16"
-                | "u32"
-                | "u64"
-                | "u128"
-                | "usize"
-                | "isize"
-                | "f32"
-                | "f64"
-                | "char"
-                | "bool"
-        )
+    lanes(n).is_some() || BUILT_IN_TYPES.contains(&n) || matches!(n, "Io" | "Intrinsics" | SELECT)
 }
 
 /// `a op b` on numbers of this type, unless it overflows.

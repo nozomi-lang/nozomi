@@ -1,0 +1,117 @@
+//! One mistake put into a program that is right: the edit that the first error shows takes it out
+//! again.
+
+use nozomi_compiler::build::{check, BuildError};
+use nozomi_compiler::check::CheckError;
+use nozomi_compiler::link::Sources;
+
+const PATH: &str = "main.nz";
+
+fn errors_of(text: &str) -> Option<(Vec<CheckError>, Sources)> {
+    match check(PATH, text) {
+        Ok(_) => None,
+        Err(BuildError::Program(errors, sources)) => Some((errors, sources)),
+        Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => panic!("{e}"),
+    }
+}
+
+/// The program with what the first error shows.
+fn repaired(text: &str) -> String {
+    let (errors, sources) = errors_of(text).unwrap_or_else(|| panic!("it has no error:\n{text}"));
+    let first = &errors[0];
+    let Some(fix) = &first.fix else { panic!("no edit for `{}`, but {:?}:\n{text}", first.message, first.help) };
+    let mut text = text.to_string();
+
+    for edit in fix.edits.iter().rev() {
+        let (_, _, at) = sources.locate(&edit.span);
+        text.replace_range(at, &edit.new);
+    }
+
+    text
+}
+
+/// Each mistake is what the program has, and what someone wrote there the first time.
+fn assert_taken_out(program: &str, mistakes: &[(&str, &str)]) {
+    assert!(errors_of(program).is_none(), "it isn't right:\n{program}");
+
+    for (right, wrong) in mistakes {
+        let with_mistake = program.replacen(right, wrong, 1);
+        assert_ne!(with_mistake, program, "it has no `{right}`");
+        assert_eq!(repaired(&with_mistake), program, "{right} => {wrong}");
+    }
+}
+
+#[test]
+fn a_misspelt_type() {
+    let program = "\
+use Nozomi.SortedMap
+
+struct Order
+  id: u32
+
+enum Status
+  | Open
+  | Closed
+
+type Price = u32
+
+trait Shown
+  val shown : &self -> String
+
+let first<Item> (items: &[Item]) : &Item? = items.first
+
+let priced (order: &Order) : Result<Price, String> = Ok (order.id * 2)
+
+let main () =
+  let orders: Vector<Order> = [Order { id: 1 }]
+  let seen: SortedMap<String, bool> = SortedMap.new
+  let words: Set<char> = Set.new
+  let status: Status = .Open
+  let pause: Duration = secs 1
+  print \"#{first &orders |> .is_some} #{priced &orders[0]:?} #{seen.len} #{words.len} #{pause:?}\"
+  print (match status with | .Open -> 1u8 | .Closed -> 2)
+";
+    assert_taken_out(
+        program,
+        &[
+            ("id: u32", "id: u23"),
+            ("= u32", "= u3"),
+            ("&[Item]", "&[Itme]"),
+            (": &Item?", ": &Iten?"),
+            ("(order: &Order)", "(order: &Ordr)"),
+            ("Result<Price", "Reslt<Price"),
+            ("<Price", "<Prise"),
+            ("Vector<Order>", "Vecotr<Order>"),
+            ("Vector<Order>", "Vector<Oder>"),
+            (": SortedMap<", ": SortdMap<"),
+            ("bool>", "bol>"),
+            ("Set<char>", "Sett<char>"),
+            ("Set<char>", "Set<chr>"),
+            (": Status", ": Statsu"),
+            (": Duration", ": Duratoin"),
+        ],
+    );
+}
+
+/// The error is where the type is written, and not where its other name is used.
+#[test]
+fn an_unknown_type_behind_another_name() {
+    let program = "\
+type Price = i64
+
+let twice (price: Price) = price * 2
+
+let main () = print \"#{twice 4}\"
+";
+    assert_taken_out(program, &[("= i64", "= int"), ("= i64", "= i46")]);
+}
+
+/// A trait is no type, and neither is a module that has none of its own name.
+#[test]
+fn a_type_is_only_near_to_a_type() {
+    let program =
+        "trait Shown\n  val shown : &self -> String\n\nlet f (x: Shwn) (y: Jsn) = 1u8\n\nlet main () = print 1u8\n";
+    let (errors, _) = errors_of(program).unwrap();
+    let shown: Vec<_> = errors.iter().map(|e| (e.message.as_str(), &e.help)).collect();
+    assert_eq!(shown, [("there is no type `Shwn`", &None), ("there is no type `Jsn`", &None)]);
+}

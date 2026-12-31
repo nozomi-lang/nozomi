@@ -285,7 +285,11 @@ pub fn find_types(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) 
 
     for error in errors.iter_mut() {
         let Some(name) = error.of_type.take() else { continue };
-        let Some(place) = place_of_type(text, &name, error.span.start) else { continue };
+        let Some(place) = place_of_type(text, &name, error.span.start) else {
+            // What an edit would replace isn't the type then.
+            error.fix = None;
+            continue;
+        };
         let whole = std::mem::replace(&mut error.span, place.clone());
 
         for edit in error.fix.iter_mut().flat_map(|f| &mut f.edits).filter(|e| e.span == whole) {
