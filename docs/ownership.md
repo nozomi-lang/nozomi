@@ -78,8 +78,14 @@ error[borrow-conflict]: `stops` is still borrowed, so it can't be changed or mov
   |                -------- it is borrowed here
 4 |   stops.push "Kyoto"
   |   ^^^^^
+5 |   print first
+  |         ----- `first` is still used here
   |
-  = help: finish using the borrow first, or copy what you need with `.clone`
+  = help: finish using `first` before this, or copy what it borrows with `.clone`
+  |
+3 -   let first = &stops[0]
+3 +   let first = stops[0].clone
+  |
 ```
 
 A borrow ends at its last use, not at the end of the block. Without the last line, the
@@ -150,7 +156,10 @@ error[borrow-outlives-value]: `osaka` doesn't live long enough for this borrow
   |
 8 |     best = longer tokyo osaka
   |                         ^^^^^
+9 |   print best
+  |         ---- `best` is still used here
   |
+  = help: `best` lasts longer than `osaka`: make `osaka` before `best`, or let `best` have a value of its own instead of a borrow
 ```
 
 Here is the same `main` with a function of the same type. This one always returns `a`,
@@ -205,7 +214,10 @@ error[borrow-outlives-value]: `osaka` doesn't live long enough for this borrow
    |
 12 |     longest.offer osaka
    |                   ^^^^^
+13 |   print longest.name
+   |         ------------ `longest` is still used here
    |
+   = help: `longest` lasts longer than `osaka`: make `osaka` before `longest`, or let `longest` have values of its own instead of borrows
 ```
 
 Borrows can go into structs and enums, and still nobody names a lifetime.

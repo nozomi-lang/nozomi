@@ -218,6 +218,7 @@ impl<'a> Lowerer<'a> {
         p.twins = std::mem::take(&mut self.twins);
         p.borrows = std::mem::take(&mut self.borrows);
         p.typed_borrows = std::mem::take(&mut self.typed_borrows);
+        p.named_values = std::mem::take(&mut self.named_values);
         p.own_names = std::mem::take(&mut self.own_names);
         p.lent_types = self.crates.lent_types();
         p.types_using_borrows = self.crates.types_using_borrows();

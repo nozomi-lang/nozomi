@@ -3,7 +3,9 @@
 
 use nozomi_compiler::build::{check, BuildError};
 use nozomi_compiler::check::CheckError;
+use nozomi_compiler::disk::side_by_side;
 use nozomi_compiler::link::Sources;
+use std::path::{Path, PathBuf};
 
 const PATH: &str = "main.nz";
 
@@ -163,4 +165,141 @@ fn an_edit_is_only_shown_where_it_fits() {
         let said = said.unwrap_or_else(|| panic!("nothing says `{help}` in\n{program}"));
         assert!(said.fix.is_none(), "{:?}", said.fix);
     }
+}
+
+/// A copy of all that is borrowed, or of too much, would do too, so the smallest one is offered.
+#[test]
+fn a_borrow_that_is_in_the_way_becomes_a_small_copy() {
+    let names = |lines: &str| {
+        format!(
+            "let main () =\n  let mut names = [\"ann\", \"bob\"]\n  let mut ages: Map<String, u32> = Map.new\n  \
+             _ = ages.insert \"ann\" 3\n  {lines}\n  print \"#{{names:?}} #{{ages.len}}\""
+        )
+    };
+    let programs = [
+        "let first = &names[0] => let first = names[0].clone\n  names.push \"cy\"\n  print first",
+        "let first = names.first |> .unwrap => let first = names.first |> .unwrap |> .clone\n  names.push \"cy\"\n  print first",
+        "let long = names.filter fun n -> n.len > 2 => let long = names.filter (fun n -> n.len > 2) |> .map .clone\n  names.push \"cy\"\n  print long.len",
+        "let long: Vector<&String> = names.skip 1 => let long: Vector<String> = names.skip 1 |> .map .clone\n  names.push \"cy\"\n  print long.len",
+        "let one = names.get 0 => let one = names.get 0 |> .map .clone\n  names.clear\n  print \"#{one:?}\"",
+        "for name in names => for name in &names.clone\n    names.push name.clone",
+        "for (name, age) in ages => for (name, age) in &ages.clone\n    ages[\"#{name}2\"] = *age",
+        "let all = names => let all = &names\n  print all.len",
+        "let mut all = names => let mut all = names.clone\n  all.push \"cy\"",
+    ]
+    .map(names);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// The first error of each program, whose help has no edit.
+#[test]
+fn a_help_in_words_says_what_works_here() {
+    let file = "struct File\n  n: u32\n\nimpl Drop for File\n  let drop &mut self = print self.n\n\n";
+
+    for (program, help) in [
+        (
+            "let main () =\n  let mut names = [\"a\"]\n  let last = names.last_mut |> .unwrap\n  names.push \"b\"\n  last.push 'x'\n",
+            "finish using `last` before this",
+        ),
+        (
+            "let main () =\n  let mut names = [\"a\"]\n  for mut name in names\n    names.push \"b\"\n    name.push 'x'\n",
+            "do this after the loop",
+        ),
+        (
+            "let main () =\n  let names = [\"a\"]\n  let show = move fun () -> print names.len\n  show ()\n  print names.len\n",
+            "leave out the `move` if a borrow is enough for the `fun`, or let it use a copy of `names` that has a name of its own",
+        ),
+        (
+            &format!("{file}let main () =\n  let a = File {{ n: 1 }}\n  drop a\n  print a.n\n"),
+            "it can't be copied: borrow it with `&` where it is moved",
+        ),
+        (
+            "let main () =\n  let mut all = []\n  if true then\n    let name = \"a\"\n    all.push &name\n  print all.len\n",
+            "`all` lasts longer than `name`: make `name` before `all`, or let `all` have values of its own instead of borrows",
+        ),
+        (
+            "let main () =\n  let mut all = []\n  for i in 0u32..2\n    let name = \"#{i}\"\n    all.push &name\n  print all.len\n",
+            "`all` lasts longer than `name`: let `all` have values of its own instead of borrows",
+        ),
+        (
+            "let first (names: &Vector<String>) : &String =\n  let copy = names.clone\n  &copy[0]\n\nlet main () = print (first [\"a\"])\n",
+            "the function gives back a borrow of it: give a copy, made with `.clone`, or take `copy` as a `&` parameter",
+        ),
+    ] {
+        let (errors, _) = errors_of(PATH, program);
+        let first = errors.first().unwrap_or_else(|| panic!("no error in\n{program}"));
+        assert_eq!(first.help.as_deref(), Some(help), "{}\n{program}", first.message);
+        assert!(first.fix.is_none(), "{:?}", first.fix);
+    }
+}
+
+/// The last step of these is written in words. The calls give away a new value without a name, or call
+/// the function by another name.
+const IN_WORDS: [(&str, &str); 3] = [
+    ("get_mut_places.nz", "`from_shared` changes this argument"),
+    ("mutex_without_mut.nz", "`change_through_a_borrow` changes this argument"),
+    ("value-without-a-type.nz", "this function gets a copy, so what is there wouldn't change"),
+];
+
+/// Each edit that a help shows for a program in `tests/ownership-errors` solves its error. If that
+/// brings another one, as `&mut` in a function does for its calls, the help of that one solves it.
+#[test]
+fn the_helps_of_all_ownership_errors_lead_to_a_right_program() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/ownership-errors");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).collect();
+    files.retain(|f| f.extension().is_some_and(|e| e == "nz"));
+    files.sort();
+
+    let results = side_by_side(&files, |file| try_helps(file.to_str().unwrap()));
+    let tried: usize = results.iter().map(|(count, _)| count).sum();
+    let wrong: Vec<String> = results.into_iter().flat_map(|(_, wrong)| wrong).collect();
+    assert!(tried > 150, "only {tried} edits were tried");
+    assert!(wrong.is_empty(), "{} of {tried} edits are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// How many edits the errors of a program show, and what is wrong with them.
+fn try_helps(path: &str) -> (usize, Vec<String>) {
+    let text = std::fs::read_to_string(path).unwrap();
+    let (errors, sources) = errors_of(path, &text);
+    let Some(sources) = sources else { return (0, Vec::new()) };
+    let known: Vec<String> = errors.iter().map(|e| e.message.clone()).collect();
+    let mut tried = 0;
+    let mut wrong = Vec::new();
+
+    for error in &errors {
+        assert!(error.help.is_some(), "{path}: no help for `{}`", error.message);
+        let Some(mut text) = with_help(path, &text, error, &sources) else { continue };
+        tried += 1;
+
+        for step in 0.. {
+            let (left, sources) = errors_of(path, &text);
+
+            if left.len() < known.len() {
+                break;
+            }
+
+            let count = |all: &mut dyn Iterator<Item = &String>, of: &String| all.filter(|m| *m == of).count();
+            let is_new = |e: &&CheckError| {
+                count(&mut left.iter().map(|e| &e.message), &e.message) > count(&mut known.iter(), &e.message)
+            };
+            let new = left.iter().find(is_new);
+
+            if new.is_some_and(|e| IN_WORDS.iter().any(|(file, m)| path.ends_with(file) && *m == e.message)) {
+                break;
+            }
+
+            let next = new.and_then(|e| with_help(path, &text, e, sources.as_ref().unwrap()));
+
+            match next.filter(|_| step < 4) {
+                Some(next) => text = next,
+                None => {
+                    let new = new.map_or("the same errors are left", |e| &e.message);
+                    wrong.push(format!("{path}: {}\n    {:?}\n    => {new}", error.message, error.help));
+                    break;
+                }
+            }
+        }
+    }
+
+    (tried, wrong)
 }

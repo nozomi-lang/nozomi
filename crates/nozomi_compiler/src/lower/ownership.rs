@@ -6,6 +6,9 @@ use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
 const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a Rust value";
 
+/// The texts of a `Texts` are one long text.
+pub(super) const READ_TEXTS: &str = "its texts are kept in one piece: use a `Vector<String>` to change them one by one";
+
 impl<'a> Lowerer<'a> {
     pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
         let Some(i) = self.param_of(var) else { return false };
@@ -151,7 +154,7 @@ impl<'a> Lowerer<'a> {
         let steps = self.t.led.get(&place.span).copied();
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         // A borrow is enough for a name, and what is beside one can be one too.
-        let is_named_only = self.named_values.contains(&place.span);
+        let is_named_only = self.named_values.get(&place.span.end) == Some(&place.span.start);
         let beside = self.beside_borrows.get(&place.span.start).filter(|_| !self.is_result(&place.span)).cloned();
         let err = self.error(
             "move-out-of-borrow",
@@ -424,7 +427,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if matches!(&borrow.kind, Kind::Ref(p) if p.ty == Ty::Str && is_part(p)) {
-            self.error("not-mutable", &borrow.span, "an indexed text can only be read");
+            self.error("not-mutable", &borrow.span, "an indexed text can only be read").help = Some(READ_TEXTS.into());
             return;
         }
 

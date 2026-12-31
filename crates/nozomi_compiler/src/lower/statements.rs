@@ -1,5 +1,6 @@
 //! Statements, loops and local functions.
 
+use super::ownership::READ_TEXTS;
 use super::*;
 use crate::rust::is_checkable;
 
@@ -75,7 +76,7 @@ impl<'a> Lowerer<'a> {
                 self.name_fun(pat, value, ty.is_some());
 
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { mutable: false, .. }) {
-                    self.named_values.insert(value.span.clone());
+                    self.named_values.insert(value.span.end, value.span.start);
                 }
 
                 let x = match ty {
@@ -223,7 +224,8 @@ impl<'a> Lowerer<'a> {
             let of = self.type_of(base).strip().clone();
 
             if matches!(&of, Ty::Named(n, _) if self.indexes_text(n)) {
-                self.error("not-mutable", &target.span, "an indexed text can only be read");
+                self.error("not-mutable", &target.span, "an indexed text can only be read").help =
+                    Some(READ_TEXTS.into());
                 return;
             }
 
@@ -549,6 +551,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        self.named_values.insert(iter.span.end, iter.span.start);
         let x = self.expr(iter, None);
         let x = self.used_lazy(x);
         self.names_from(pat, iter);

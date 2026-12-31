@@ -324,6 +324,7 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
 
     for error in errors.iter_mut() {
         let Some(mut fix) = error.fix.take().map(|f| f.name_fields(text)) else { continue };
+        let in_type = without_borrows(text, &fix);
 
         if let [edit] = &mut fix.edits[..] {
             let end = edit.span.end;
@@ -363,10 +364,30 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
             }
         }
 
+        fix.edits.splice(..0, in_type);
         error.fix = Some(fix);
     }
 
     leave_out_broken(errors, sources);
+}
+
+/// A copy in `let words: Vector<&String> = text.words` needs a type without the `&`.
+fn without_borrows(text: &str, fix: &Fix) -> Vec<Edit> {
+    let ([edit], Applies::Maybe) = (&fix.edits[..], &fix.applies) else { return Vec::new() };
+    let line = text[..edit.span.start].rfind('\n').map_or(0, |i| i + 1);
+    let before = &text[line..edit.span.end];
+    let is_copy = edit.new.ends_with(".clone") || edit.new.starts_with(" |>");
+    let Some((left, value)) = before.split_once(" = ").filter(|_| is_copy) else { return Vec::new() };
+    let Some((name, ty)) = left.split_once(": ") else { return Vec::new() };
+    let start = line + left.len() + " = ".len();
+    let is_whole = edit.after.map_or(!value.contains(' '), |at| at == start);
+
+    if !name.trim_start().starts_with("let ") || !is_whole || ty.contains("&mut") {
+        return Vec::new();
+    }
+
+    let places = ty.match_indices('&').map(|(i, _)| line + name.len() + ": ".len() + i);
+    places.map(|at| Edit { span: at..at + 1, new: String::new(), from: None, after: None }).collect()
 }
 
 /// Where the `fun`, `if` or `match` starts that takes all that is written after `text`.

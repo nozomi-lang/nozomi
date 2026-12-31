@@ -1756,7 +1756,7 @@ impl<'a> Flow<'a> {
                     self.outlives(i, b, &place, user, state)
                 }
                 _ if how != Use::Look && self.part_in_use(i, b, &place, state) => {}
-                _ => self.conflict(i, b, &place, how, here.contains(&b)),
+                _ => self.conflict(i, b, &place, how, here.contains(&b), state),
             }
         }
     }
@@ -1844,16 +1844,51 @@ impl<'a> Flow<'a> {
                 } else {
                     format!("{} was moved, so it can't be used here", self.name(place))
                 };
+                let (help, fix) = self.keep(m, place);
                 let e = CheckError {
                     notes,
-                    help: Some("copy it with `.clone` where it is moved, or borrow it instead".into()),
-                    fix: self.copied(m),
+                    help: Some(help),
+                    fix,
                     ..CheckError::new("use-after-move", &self.nodes[i].span, message)
                 };
                 self.errors.push(e);
                 return;
             }
         }
+    }
+
+    /// How to still have a value after this step, which moves it.
+    fn keep(&self, step: usize, place: &Place) -> (String, Option<Fix>) {
+        let (node, name) = (&self.nodes[step], self.name(place));
+
+        if !node.can_copy {
+            return ("it can't be copied: borrow it with `&` where it is moved".into(), None);
+        }
+
+        if node.is_capture {
+            let help = format!(
+                "leave out the `move` if a borrow is enough for the `fun`, or let it use a copy of {name} that \
+                 has a name of its own"
+            );
+            return (help, None);
+        }
+
+        if node.named.is_some_and(|name| self.is_only_read(name, step) && self.is_only_read(place.local, step)) {
+            let fix = Fix::insert(Applies::Maybe, node.span.start, "&");
+            return ("borrow it with `&` where it is moved, or copy it there with `.clone`".into(), fix);
+        }
+
+        ("copy it with `.clone` where it is moved, or borrow it instead".into(), self.copied(step))
+    }
+    /// Is a borrow of this variable enough for all but one step?
+    fn is_only_read(&self, local: usize, but: usize) -> bool {
+        let needs_more = |act: &Act| match act {
+            Act::Move(p) | Act::Write(p) | Act::Change(p) | Act::Borrow { place: p, mutable: true, .. } => {
+                p.local == local
+            }
+            _ => false,
+        };
+        !self.nodes.iter().enumerate().any(|(i, n)| i != but && needs_more(&n.act))
     }
 
     /// The steps of a lazy chain go on from item to item, so nothing is left after them.
@@ -2326,7 +2361,96 @@ impl<'a> Flow<'a> {
             (e.help, e.fix) = (Some(help), None);
         }
 
+        if e.help.is_none() {
+            if let Some((help, note)) = self.lasting_longer(i, borrow, place, state) {
+                e.help = Some(help);
+                e.notes.extend(note);
+            }
+        }
+
         self.errors.push(e);
+    }
+    /// What still has this borrow when the variable is gone, and what can be done about that.
+    fn lasting_longer(
+        &self,
+        end: usize,
+        borrow: usize,
+        place: &Place,
+        state: &State,
+    ) -> Option<(String, Option<(Span, String)>)> {
+        let name = self.name(&Place { local: place.local, path: vec![] });
+
+        if self.is_result(end) {
+            let help = match self.graph.gives_future {
+                true => "the function gives back work that still needs {name}: `await` it here, in an `async` function",
+                false => {
+                    "the function gives back a borrow of it: give a copy, made with `.clone`, or take {name} as a \
+                          `&` parameter"
+                }
+            };
+            return Some((help.replace("{name}", &name), None));
+        }
+
+        let is_later = |l: &usize| self.used_after[end].contains(*l) || self.dropped_after[end].contains(*l);
+        let is_other = |l: &usize| *l != place.local && self.locals[*l].name.is_some();
+        let named: BTreeSet<usize> = self
+            .holders_of(borrow, state)
+            .filter(|l| is_other(l) && (is_later(l) || self.outside.contains(l)))
+            .collect();
+        let next = self.next_use(end, &named);
+        let has_tasks = |l: usize| matches!(self.locals[l].ty.strip(), Ty::Tasks(_));
+        let tasks = self.holders_of(borrow, state).find(|&l| is_other(&l) && has_tasks(l));
+        let Some(holder) = tasks.or(next.map(|n| n.0)).or(named.first().copied()) else {
+            let help =
+                format!("this is used after {name} is gone: give a copy, made with `.clone`, or make {name} earlier");
+            return Some((help, None));
+        };
+        let of = &self.locals[holder];
+        let user = self.name(&Place { local: holder, path: vec![] });
+        let note = next.map(|(_, step)| (self.nodes[step].span.clone(), format!("{user} is still used here")));
+        let note = note.filter(|n| n.0 != self.nodes[borrow].span && !of.is_param);
+
+        if has_tasks(holder) {
+            let help = "a task can go on after this: make {name} before the `Task.scope`, or give the task a value \
+                        of its own";
+            return Some((help.replace("{name}", &name), None));
+        }
+
+        let own = match of.ty {
+            Ty::Ref(_) | Ty::RefMut(_) if !of.is_param => {
+                format!("let {user} have a value of its own instead of a borrow")
+            }
+            _ => format!("let {user} have values of its own instead of borrows"),
+        };
+        let local = &self.locals[place.local];
+        let is_function = matches!(local.ty.strip(), Ty::Fn(..));
+        let is_kept_apart = of.is_param || local.is_param || self.is_in_loop_without(end, place.local, holder);
+        let help = match () {
+            _ if is_function => {
+                format!("{user} lasts longer than {name}, and still needs it: make {name} before {user}")
+            }
+            _ if is_kept_apart => format!("{user} lasts longer than {name}: {own}"),
+            _ => format!("{user} lasts longer than {name}: make {name} before {user}, or {own}"),
+        };
+        Some((help, note))
+    }
+    /// Is this variable made anew in each round, and the other one not?
+    fn is_in_loop_without(&self, end: usize, local: usize, other: usize) -> bool {
+        let mut seen = HashSet::new();
+        let mut work = vec![end];
+        let mut is_again = false;
+
+        while let Some(step) = work.pop() {
+            for &next in self.nodes[step].next.iter().filter(|&&n| seen.insert(n)) {
+                match self.nodes[next].act {
+                    Act::Start(l) if l == other => return false,
+                    Act::Start(l) if l == local => is_again = true,
+                    _ => work.push(next),
+                }
+            }
+        }
+
+        is_again
     }
     fn given_back_later(&self, borrow: usize) -> Option<String> {
         let name = self.name(&Place { local: *self.had_by.get(&borrow)?, path: vec![] });
@@ -2556,7 +2680,7 @@ impl<'a> Flow<'a> {
         let mut later = self.used_after[i].iter().chain(self.dropped_after[i].iter());
         later.find(|l| takers.contains(l)).map(|local| self.name(&Place { local, path: vec![] }))
     }
-    fn conflict(&mut self, i: usize, borrow: usize, place: &Place, how: Use, is_here: bool) {
+    fn conflict(&mut self, i: usize, borrow: usize, place: &Place, how: Use, is_here: bool, state: &State) {
         let name = self.name(place);
         let function = &self.locals[place.local].function;
 
@@ -2594,7 +2718,7 @@ impl<'a> Flow<'a> {
         if let Some(lent) = self.nodes[borrow].lent.filter(|l| how != Use::Look && i <= l.until) {
             self.clashing.insert(i);
 
-            if !self.nodes[i].is_capture {
+            if !self.nodes[i].is_capture || matches!(self.nodes[i].act, Act::Move(_)) {
                 return self.changed_while_lent(i, borrow, lent.to);
             }
         }
@@ -2604,12 +2728,17 @@ impl<'a> Flow<'a> {
             _ => format!("{name} is still borrowed, so it can't be changed or moved here"),
         };
 
+        let user = self.user(i, borrow, how, state).filter(|_| is_here && borrow != i);
         let copy = self.nodes[borrow].copy.as_ref().filter(|_| is_here && borrow != i);
+        // To copy one item is less than to copy the list that it is in.
+        let is_one = user.as_ref().is_some_and(|u| u.copy.is_some() && u.is_one);
 
-        if let Some(fix) = copy {
+        if let Some(fix) = copy.filter(|_| !is_one) {
             let written = fix.edits[0].new.trim_start_matches(" |> ");
+            let mut notes = self.note(borrow, i, "its items are lent here");
+            notes.extend(user.and_then(|u| u.note));
             self.errors.push(CheckError {
-                notes: self.note(borrow, i, "its items are lent here"),
+                notes,
                 help: Some(format!("finish using the items first, or copy them with `{written}`")),
                 fix: Some(fix.clone()),
                 ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
@@ -2617,14 +2746,25 @@ impl<'a> Flow<'a> {
             return;
         }
 
+        let mut notes = self.note(borrow, i, "it is borrowed here");
+
+        if let Some(user) = user.filter(|_| self.given_back_later(borrow).is_none()) {
+            notes.extend(user.note);
+            let e = CheckError::new("borrow-conflict", &self.nodes[i].span, message);
+            self.errors.push(CheckError { notes, help: Some(user.help), fix: user.copy.cloned(), ..e });
+            return;
+        }
+
         let e = CheckError {
-            notes: self.note(borrow, i, "it is borrowed here"),
+            notes,
             help: Some(if let Some(help) = self.given_back_later(borrow) {
                 help
             } else if borrow == i {
                 "the last round of the loop still has it, so only one round can use it".into()
             } else if is_here {
-                "finish using the borrow first, or copy what you need with `.clone`".into()
+                "both are needed at once: work out one of them first, in a `let` of its own, or copy what you need with \
+                 `.clone`"
+                    .into()
             } else if let Some(user) = self.taker(borrow, i) {
                 format!("{user} got its borrow from where this one is, so to Rust this one lasts as long: make {user} a copy with `.clone`")
             } else {
@@ -2633,6 +2773,64 @@ impl<'a> Flow<'a> {
             ..CheckError::new("borrow-conflict", &self.nodes[i].span, message)
         };
         self.errors.push(e);
+    }
+
+    /// What still has a borrow after a step, and what can be done about that.
+    fn user(&self, i: usize, borrow: usize, how: Use, state: &State) -> Option<User<'a>> {
+        let is_used = |l: &usize| self.used_after[i].contains(*l);
+        let is_dropped = |l: &usize| self.dropped_after[i].contains(*l) && !self.is_gone(*l, state);
+        let holders: BTreeSet<usize> = self.holders_of(borrow, state).filter(|l| is_used(l) || is_dropped(l)).collect();
+        let named: BTreeSet<usize> = holders.iter().copied().filter(|&l| self.locals[l].name.is_some()).collect();
+        let (node, is_mutable) = (&self.nodes[borrow], self.borrowed(borrow).1);
+        let is_lent = |l: usize| node.can_copy && !is_mutable && self.locals[l].copy.is_some();
+
+        let has_tasks = |l: usize| matches!(self.locals[l].ty.strip(), Ty::Tasks(_));
+
+        if self.holders_of(borrow, state).any(has_tasks) {
+            let help = match is_mutable || !node.can_copy {
+                true => "a task can still use it: do this after the `Task.scope`",
+                false => "a task can still use it: do this after the `Task.scope`, or give the task a copy",
+            };
+            return Some(User { help: help.into(), copy: None, is_one: false, note: None });
+        }
+
+        if let Some(&all) = holders.iter().find(|&&l| self.locals[l].is_loop) {
+            let copy = self.locals[all].copy.as_ref().filter(|_| is_lent(all));
+            let help = match copy {
+                Some(_) => "do this after the loop, or go through a copy, made with `.clone`",
+                None if how == Use::Look => "do this before the loop, or after it",
+                None => "do this after the loop",
+            };
+            return Some(User { help: help.into(), copy, is_one: false, note: None });
+        }
+
+        let (local, note) = match self.next_use(i, &named) {
+            Some((local, step)) => {
+                let is_known = [i, borrow].iter().any(|&at| self.nodes[at].span == self.nodes[step].span);
+                let name = self.name(&Place { local, path: vec![] });
+                let note = (self.nodes[step].span.clone(), format!("{name} is still used here"));
+                (local, Some(note).filter(|_| !is_known))
+            }
+            None => (*named.first()?, None),
+        };
+        let name = self.name(&Place { local, path: vec![] });
+        let first = named.first().copied().filter(|&l| is_lent(l));
+        let copy = first.and_then(|l| self.locals[l].copy.as_ref());
+
+        let done = match note.is_none() && !is_used(&local) {
+            true => {
+                format!("{name} still uses it in its `drop`: do this before {name} is made, or `drop` {name} first")
+            }
+            false => format!("finish using {name} before this"),
+        };
+        let help = match copy {
+            Some(_) => format!("{done}, or copy what it borrows with `.clone`"),
+            None if is_mutable || !node.can_copy => done,
+            None if node.is_capture => format!("{done}, or let the `fun` use a copy that has a name of its own"),
+            None => format!("{done}, or copy what it needs with `.clone`"),
+        };
+        let is_one = first.is_some_and(|l| matches!(self.locals[l].ty, Ty::Ref(_) | Ty::Option(_)));
+        Some(User { help, copy, is_one, note })
     }
 
     /// `f &mut n (g &mut n)`, and `xs[grow &mut xs]`.
@@ -2697,6 +2895,16 @@ impl<'a> Flow<'a> {
 
         format!("`{name}`")
     }
+}
+
+/// See `Flow::user`.
+struct User<'a> {
+    help: String,
+    /// What gives it a copy instead.
+    copy: Option<&'a Fix>,
+    /// Has it no more than one of the items?
+    is_one: bool,
+    note: Option<(Span, String)>,
 }
 
 /// See `Flow::is_plain`: a step of an expression without a `drop`, that has nothing to do with a

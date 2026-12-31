@@ -52,6 +52,12 @@ pub struct Local {
     /// It stands for what a closure owns, or changes if the borrow of it is a `&mut`. That
     /// borrow has to end before the closure is gone, or is called again.
     pub is_env: bool,
+    /// It stands for what a `for` goes through.
+    pub is_loop: bool,
+    /// Is it a parameter of the function, or of a closure in it?
+    pub is_param: bool,
+    /// What gives it a copy instead of the borrow that it has.
+    pub copy: Option<Fix>,
 }
 
 pub struct Closure {
@@ -138,6 +144,9 @@ impl Local {
             is_brief: false,
             closure: None,
             is_env: false,
+            is_loop: false,
+            is_param: false,
+            copy: None,
         }
     }
 }
@@ -269,6 +278,10 @@ pub struct Node {
     pub part: Option<TextPart>,
     /// What copies the items that `ages.keys` lends.
     pub copy: Option<Fix>,
+    /// Can what is moved or borrowed here be copied with `.clone`?
+    pub can_copy: bool,
+    /// The name that a `let` gives to all that is moved here.
+    pub named: Option<usize>,
     pub act: Act,
     pub span: Span,
     pub next: Vec<usize>,
@@ -353,6 +366,8 @@ pub struct Graph {
     /// The name of a function that returns a borrow and gets none, and where it is. It can only
     /// give what is there for ever, such as a text of a constant.
     pub gets_no_borrow: Option<(String, Span)>,
+    /// Does it give a future that nothing in it awaits?
+    pub gives_future: bool,
 }
 
 /// A `return` that leaves the function.
@@ -392,6 +407,8 @@ struct Builder<'a> {
     function: &'a Function,
     /// What is known of `uses`.
     uses: HashMap<Ty, Uses>,
+    /// What is known of `can_copy`.
+    copies: HashMap<Ty, bool>,
     /// The types of values that a function of the program can change. Its type has
     /// one lifetime for all that is in them.
     changed: HashSet<Ty>,
@@ -487,6 +504,7 @@ fn build_as<'a>(
         program: p,
         function: f,
         uses: HashMap::new(),
+        copies: HashMap::new(),
         changed: HashSet::new(),
         lent_types: &p.lent_types,
         rust_fields: HashMap::new(),
@@ -544,6 +562,7 @@ fn build_as<'a>(
         errors: b.errors,
         returned: b.returned.unwrap_or_default(),
         gets_no_borrow: gets_no_borrow(p, f),
+        gives_future: !f.is_async && matches!(f.ret, Ty::Future(_)),
     };
     (graph, gives_outside)
 }
@@ -643,6 +662,44 @@ fn is_mut_borrow(ty: &Ty) -> bool {
     matches!(ty, Ty::RefMut(t) if !matches!(**t, Ty::Fn(..)))
 }
 
+/// Is it a call, or a part of what one gives?
+fn is_called(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Field(of, ..) | Kind::Index(of, _) | Kind::Deref(of) | Kind::Ref(of) => is_called(of),
+        Kind::Copy(of) | Kind::Move(of) => is_called(of) || is_variable(of),
+        kind => matches!(kind, Kind::Call(..) | Kind::CallValue(..) | Kind::Std(..)),
+    }
+}
+
+/// See `Builder::can_copy`.
+fn copies(p: &Program, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
+    match ty {
+        Ty::RefMut(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) | Ty::Atomic(_) => {
+            false
+        }
+        Ty::Vector(t) | Ty::Option(t) => copies(p, t, seen),
+        Ty::Map(a, b) | Ty::Result(a, b) => copies(p, a, seen) && copies(p, b, seen),
+        Ty::Tuple(ts) => ts.iter().all(|t| copies(p, t, seen)),
+        Ty::Named(..) if !seen.contains(ty) => {
+            seen.push(ty.clone());
+            let Some(def) = p.types.get(ty) else { return is_rust(ty) && crate_copies(p, ty) };
+
+            def.clone.is_some()
+                || def.cloneable && def.drop.is_none() && {
+                    let fields: Vec<&Field> = match &def.kind {
+                        TypeKind::Struct(fields) => fields.iter().collect(),
+                        TypeKind::Enum(variants) => variants.iter().flat_map(|v| &v.fields).collect(),
+                    };
+                    fields.iter().all(|f| copies(p, &f.ty, seen))
+                }
+        }
+        _ => true,
+    }
+}
+fn crate_copies(p: &Program, ty: &Ty) -> bool {
+    matches!(ty, Ty::Named(n, _) if p.crates.types.get(n).is_none_or(|t| t.clone))
+}
+
 fn is_variable(x: &Expr) -> bool {
     match &x.kind {
         Kind::Field(of, ..) | Kind::Index(of, _) | Kind::Deref(of) => is_variable(of),
@@ -673,6 +730,8 @@ impl Builder<'_> {
             lent: None,
             part: None,
             copy: None,
+            can_copy: true,
+            named: None,
             act,
             span,
             next,
@@ -819,6 +878,70 @@ impl Builder<'_> {
         self.uses.insert(ty.clone(), uses);
         uses
     }
+    /// Has a value of this type a `.clone` that gives another one like it?
+    fn can_copy(&mut self, ty: &Ty) -> bool {
+        if !matches!(ty, Ty::Named(..) | Ty::Vector(_) | Ty::Option(_) | Ty::Map(..) | Ty::Result(..) | Ty::Tuple(_)) {
+            return copies(self.program, ty, &mut Vec::new());
+        }
+
+        if let Some(known) = self.copies.get(ty) {
+            return *known;
+        }
+
+        let can_copy = copies(self.program, ty, &mut Vec::new());
+        self.copies.insert(ty.clone(), can_copy);
+        can_copy
+    }
+    /// Does it still borrow something after a copy of what it lends?
+    fn still_lends(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Ref(t) => self.holds(t),
+            Ty::Vector(t) | Ty::Option(t) => self.still_lends(t),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.still_lends(t)),
+            t => self.holds(t),
+        }
+    }
+    /// `for name in &names.clone` has the same items as `for name in names`.
+    fn lend_copy_of(&mut self, p: &Expr, start: usize) -> Option<Fix> {
+        let (at, is_written) = (p.span.start, start + 1 == p.span.start);
+
+        if !is_variable(p) || !(is_written || start == at) || !self.can_copy(&p.ty) {
+            return None;
+        }
+
+        let copy = Fix::insert(Applies::Maybe, p.span.end, ".clone");
+        let mut fix = if is_written { None } else { Fix::insert(Applies::Maybe, at, "&") }.or(copy.clone())?;
+        fix.edits.extend(copy.filter(|_| !is_written).into_iter().flat_map(|f| f.edits));
+        Some(fix)
+    }
+    /// How to give a name a copy of this value that lends something. It is written from `start` on.
+    fn copy_of(&mut self, value: &Expr, start: usize) -> Option<Fix> {
+        if self.still_lends(&value.ty) {
+            return None;
+        }
+
+        if let Kind::Ref(p) = &value.kind {
+            let is_written = start + 1 == p.span.start && value.span.end == p.span.end;
+
+            if is_written && self.can_copy(&p.ty) && is_variable(p) {
+                let mut fix = Fix::replace(Applies::Maybe, start..p.span.start, "")?;
+                let is_number = matches!(p.ty, Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_));
+                let copy = Fix::insert(Applies::Maybe, p.span.end, ".clone").filter(|_| !is_number);
+                fix.edits.extend(copy.into_iter().flat_map(|f| f.edits));
+                return Some(fix);
+            }
+
+            return None;
+        }
+
+        let copy = match &value.ty {
+            Ty::Ref(t) if self.can_copy(t) => if has_no_arguments(value) { ".clone" } else { " |> .clone" }.into(),
+            Ty::Vector(_) | Ty::Option(_) if self.can_copy(&value.ty) => copier(&value.ty)?,
+            _ => return None,
+        };
+        let is_one = is_variable(value) || is_called(value);
+        Fix::after(&(start..value.span.end), &copy).filter(|_| is_one).map(|fix| Fix { applies: Applies::Maybe, ..fix })
+    }
     fn has_end(&self, ty: &Ty, seen: &mut Vec<Ty>) -> bool {
         match ty {
             Ty::Stored(_) | Ty::Str | Ty::Vector(_) | Ty::Map(..) | Ty::Error | Ty::Lazy(_) => true,
@@ -962,6 +1085,7 @@ impl Builder<'_> {
 
         for (i, (name, ty)) in params.iter().enumerate() {
             let local = self.declare(name, ty, &body.span);
+            self.locals[local].is_param = true;
 
             if self.holds(ty) {
                 self.then(Act::Hold { to: local, from: vec![] }, &body.span);
@@ -1089,6 +1213,7 @@ impl Builder<'_> {
                 let place = self.place(p);
                 let value = self.holds(&p.ty).then(|| self.load(place.clone(), span));
                 self.then(Act::Move(place), span);
+                self.nodes[self.at].can_copy = self.can_copy(&p.ty);
                 value
             }
             Kind::Ref(p) if is_always_there(p) => Some(self.held(vec![], span)),
@@ -1511,6 +1636,7 @@ impl Builder<'_> {
         let carries = self.holds(&p.ty) || is_part(p);
         self.then(Act::Borrow { to, place, mutable, carries }, span);
         self.nodes[self.at].is_lending = self.program.lending_stored.contains(p.ty.strip());
+        self.nodes[self.at].can_copy = self.can_copy(p.ty.strip());
         to
     }
 
@@ -1950,6 +2076,12 @@ impl Builder<'_> {
                 b.mark_items(first, xs, e);
             }
 
+            // Nothing can be written before this step of `pairs.unzip`.
+            if name == "items.unzip" {
+                let is_inside = |f: &Fix| f.edits[0].span.end == e.span.end;
+                b.nodes[first..].iter_mut().for_each(|n| n.copy = n.copy.take().filter(|f| !is_inside(f)));
+            }
+
             // What a `fun` gives that is written here is new, and `lent` has what it holds.
             let is_new = matches!(name, "steps.map" | "steps.filter_map" | "steps.flat_map" | "option.map")
                 && xs.iter().any(is_closure);
@@ -2017,7 +2149,8 @@ impl Builder<'_> {
     fn mark_items(&mut self, first: usize, xs: &[Expr], e: &Expr) {
         let of = &xs[0].span;
         let is_step = e.span.start == of.start && e.span.end > of.end || e.span == *of;
-        let copy = copier(&e.ty).and_then(|copy| self.copy_after(e, &copy)).filter(|_| is_step);
+        let is_enough = is_step && !self.still_lends(&e.ty);
+        let copy = copier(&e.ty).and_then(|copy| self.copy_after(e, &copy)).filter(|_| is_enough);
 
         for node in &mut self.nodes[first..] {
             if matches!(node.act, Act::Borrow { .. }) && of.start <= node.span.start && node.span.end <= of.end {
@@ -2253,6 +2386,7 @@ impl Builder<'_> {
                 self.then(Act::StoreAt { into: place, from }, &c.span);
             } else {
                 self.then(Act::Move(place), &c.span);
+                self.nodes[self.at].is_capture = true;
             }
         }
 
@@ -2382,6 +2516,8 @@ impl Builder<'_> {
             let (span, is_call, is_lending) = (node.span.clone(), node.is_call, node.is_lending);
             let (is_for_later, part, copy) = (node.is_for_later, node.part.clone(), node.copy.clone());
             self.nodes.push(Node {
+                can_copy: true,
+                named: None,
                 clone_until: None,
                 is_inside: true,
                 is_call,
@@ -2596,6 +2732,7 @@ impl Builder<'_> {
         match s {
             Stmt::Let { pat, value, else_ } => {
                 self.keeps_mut_borrow |= is_mut_borrow(&value.ty);
+                let first = self.nodes.len();
                 let on = self.subject(value);
 
                 if let Some(e) = else_ {
@@ -2607,6 +2744,15 @@ impl Builder<'_> {
                 }
 
                 self.bind(pat, on.clone(), &value.ty, &value.span);
+
+                if let Pat::Bind(name, ..) = pat {
+                    if let Some(&start) = self.program.named_values.get(&value.span.end) {
+                        let local = self.names[name];
+                        self.locals[local].copy = self.copy_of(value, start);
+                        let is_it = |n: &&mut Node| matches!(n.act, Act::Move(_)) && n.span == value.span;
+                        self.nodes[first..].iter_mut().filter(is_it).for_each(|n| n.named = Some(local));
+                    }
+                }
 
                 if self.locals[on.local].name.is_none() && self.has_lock(&value.ty, &mut Vec::new()) {
                     // The names of the pattern have it now.
@@ -2710,6 +2856,17 @@ impl Builder<'_> {
             }
             Iter::Rust(x, item) => (self.value(x), crate::rust::taken(item)),
         };
+
+        if let (Some(items), Iter::Items(x) | Iter::User(x, _) | Iter::Rust(x, _)) = (items, iter) {
+            self.locals[items].is_loop = true;
+
+            if let Some(&start) = self.program.named_values.get(&x.span.end) {
+                self.locals[items].copy = match &x.kind {
+                    Kind::Ref(p) => self.lend_copy_of(p, start),
+                    _ => self.copy_of(x, start),
+                };
+            }
+        }
 
         let span = &body.span;
         self.then(Act::Nothing, span);

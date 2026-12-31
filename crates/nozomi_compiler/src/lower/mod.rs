@@ -336,8 +336,8 @@ struct Lowerer<'a> {
     /// The places in a list, or on the sides of an `if`, where another one has a `&`: what
     /// writes a `&` before the others.
     beside_borrows: HashMap<usize, Vec<usize>>,
-    /// The values that a `let` without a type and without a `mut` only gives a name.
-    named_values: HashSet<Span>,
+    /// See `Program::named_values`.
+    named_values: HashMap<usize, usize>,
     /// What the functions give back.
     results: Vec<Span>,
 }
@@ -453,7 +453,7 @@ fn lower_from<'a>(
         assigned: None,
         reasons: Vec::new(),
         beside_borrows: HashMap::new(),
-        named_values: HashSet::new(),
+        named_values: HashMap::new(),
         results: Vec::new(),
     };
     let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());
@@ -670,6 +670,7 @@ impl<'a> Lowerer<'a> {
             self.generic_names.clear();
             self.borrows.clear();
             self.typed_borrows.clear();
+            self.named_values.clear();
             self.borrows_of_params.clear();
             self.value_params.clear();
             self.warnings.clear();

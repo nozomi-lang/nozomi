@@ -49,7 +49,7 @@ fn json_has_a_line_for_each_error() {
         r#""line":4,"column":12,"end_line":4,"end_column":13,"#,
         r#""notes":[{"message":"it was moved here","#,
         r#""fix":{"applies":"maybe","edits":[{"#,
-        r#""new":"a.clone"}]}}"#,
+        r#""new":"&"}]}}"#,
     ] {
         assert!(lines[0].contains(part), "no {part}:\n{out}");
     }
@@ -1757,7 +1757,7 @@ let main () =
 ";
     let (_, _, err) = nozomi(&["check", file("library_hint", text).to_str().unwrap()]);
     assert!(err.contains("`counts` is still borrowed"), "{err}");
-    assert!(err.contains("= help: finish using the borrow first"), "{err}");
+    assert!(err.contains("= help: do this before the loop, or after it"), "{err}");
     assert!(!err.contains("val"), "{err}");
 }
 
