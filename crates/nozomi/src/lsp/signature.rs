@@ -447,6 +447,28 @@ pub fn help(
     Some(to_json(signature, active, with_offsets))
 }
 
+/// The `~name`s that the call around the cursor doesn't have yet, each with its type.
+pub fn labels_left(
+    analysis: &Analysis,
+    doc_path: &Path,
+    text: &str,
+    cursor: usize,
+    std_cache: &StdCache,
+) -> Vec<(String, String)> {
+    let Some(finder) = Finder::new(analysis, doc_path, std_cache) else { return Vec::new() };
+
+    let labels = calls_at(text, cursor).into_iter().find_map(|call| {
+        let signature = finder.signature(&call)?;
+        let is_given = |label: &String| call.before.iter().chain(&call.after).flatten().any(|given| given == label);
+        let left = signature.params.into_iter().filter_map(|p| {
+            let label = p.label.filter(|l| !is_given(l))?;
+            Some((label, signature.line[p.at].to_string()))
+        });
+        Some(left.collect::<Vec<_>>()).filter(|left| !left.is_empty())
+    });
+    labels.unwrap_or_default()
+}
+
 struct Finder<'a> {
     analysis: &'a Analysis,
     idx: SymbolIndex<'a>,

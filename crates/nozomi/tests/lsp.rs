@@ -2024,6 +2024,7 @@ fn completes_variants_and_types_in_unfinished_lines() {
         ("struct Train\n\nimpl Train\n  let make () : Result<S‸", "Self"),
         ("trait Named\n  val same : &self -> ‸\n", "Self"),
         ("struct Train\n\nlet of (trains: Map<String, ‸", "Train"),
+        ("struct Train\n\nlet of (id: u32) : (‸", "Train"),
     ] {
         let found = at(source);
         assert!(found.iter().any(|n| n == name), "{source}: {found:?}");
@@ -2031,6 +2032,17 @@ fn completes_variants_and_types_in_unfinished_lines() {
     }
 
     assert!(!at("let main () =\n  ‸").contains(&"Self".to_string()));
+
+    // The names of a call's arguments.
+    let ship = "let ship (id: u32) ~(to: String) ~(late = false) = print \"#{id} #{to} #{late}\"\n\n";
+    assert_eq!(at(&format!("{ship}let main () =\n  ship 1 ~‸\n")), ["late", "to"]);
+    assert_eq!(at(&format!("{ship}let main () =\n  ship 1 ~to:\"Zadar\" ~l‸\n")), ["late"]);
+
+    // Other files, and modules of the library.
+    std::fs::write(dir.join("night_train.nz"), "let speed = 80\n").unwrap();
+    assert_eq!(at("mod ‸\n"), ["NightTrain"]);
+    let used = at("use ‸\n");
+    assert!(["Crate", "Json", "Nozomi", "Rust"].iter().all(|n| used.iter().any(|u| u == n)), "{used:?}");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

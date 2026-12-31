@@ -10,6 +10,7 @@ use crate::lsp::nav::{
 };
 use crate::lsp::position::{LineIndex, PositionEncoding};
 use crate::lsp::references::is_in_hole;
+use crate::lsp::signature::labels_left;
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
@@ -89,6 +90,8 @@ pub fn complete(
 
     if let Some(path_before) = text[line..start].trim_start().strip_prefix("use ") {
         items.extend(after_use(path_before.trim()));
+    } else if words == ["mod"] {
+        items.extend(files_beside(path));
     }
 
     if items.is_empty() && !is_all || words.first().is_some_and(|w| *w == "val") {
@@ -167,7 +170,7 @@ fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
         ["let", name, "&"] | ["let", "async", name, "&"] if is_name(name) => (words(&["mut", "self"]), true),
         ["let", name, "&", "mut"] | ["let", "async", name, "&", "mut"] if is_name(name) => (words(&["self"]), true),
         // The parameters of a function.
-        ["let", head @ ..] if is_name(head[0]) && !before.contains(&"=") => {
+        ["let", head @ ..] if is_name(head[0]) && !before.contains(&"=") && !is_in_type(before) => {
             let is_open = head.ends_with(&["("]) || head.ends_with(&[")"]) || head.ends_with(&["~"]);
             (Vec::new(), is_open || head.iter().all(|w| is_name(w)))
         }
@@ -187,6 +190,21 @@ fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
         }
         _ => (Vec::new(), false),
     }
+}
+
+/// What `mod` can name: `Order` for the file `order.nz` in this folder.
+fn files_beside(path: &Path) -> Vec<Item> {
+    let own = path.file_stem().unwrap_or_default().to_string_lossy();
+    let folder = path.parent().and_then(|folder| std::fs::read_dir(folder).ok());
+
+    let modules = folder.into_iter().flatten().flatten().filter_map(|entry| {
+        let file = entry.file_name().into_string().ok()?;
+        let name = file.strip_suffix(".nz").filter(|name| *name != own && *name != "main")?;
+        let is_name = name.starts_with(|c: char| c.is_ascii_lowercase()) && !name.contains(['.', '-']);
+        let parts = name.split('_').map(|part| part[..1.min(part.len())].to_uppercase() + part.get(1..).unwrap_or(""));
+        is_name.then(|| Item { label: parts.collect(), kind: MODULE, detail: None, doc: None, rank: 0 })
+    });
+    modules.collect()
 }
 
 /// Do the words of a line end within the type of a parameter, or in what a function returns?
@@ -252,7 +270,7 @@ fn after_use(before: &str) -> Vec<Item> {
     let module = |name: &str| Item { label: name.into(), kind: MODULE, detail: None, doc: None, rank: 1 };
 
     match before {
-        "" => vec![module("Nozomi"), module("Rust")],
+        "" => ["Crate", "Nozomi", "Rust"].into_iter().chain(link::library_modules()).map(module).collect(),
         "Nozomi." => link::library_modules().map(module).collect(),
         _ => Vec::new(),
     }
@@ -323,6 +341,14 @@ fn at_cursor(
         let at = checked.to_ascii_lowercase().find(CURSOR)?;
         let finder = Finder::new(&analysis, &idx, file.start + at);
         let mut of_crates = Vec::new();
+
+        if before.ends_with('~') {
+            let labels = labels_left(&analysis, path, checked, at + CURSOR.len(), std_cache);
+            let named =
+                |(name, about): (String, String)| Item { detail: Some(about), ..finder.simple(&name, VARIABLE, 0) };
+            items.extend(labels.into_iter().map(named));
+            return None;
+        }
 
         match resolve_at(&analysis, &idx, path, at, std_cache) {
             Some(Resolved::Cursor { place, locals }) => {
