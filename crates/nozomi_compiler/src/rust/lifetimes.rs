@@ -348,7 +348,10 @@ impl Printer<'_> {
         let is_copied = !self.is_apart && is_free && self.functions.copied.contains(&param);
         // Only one thread can have a function that changes something.
         let is_shared = self.functions.shared.contains(&param) && !matches!(t, Ty::RefMut(_));
+        // It goes along with the future of its function.
+        let is_sent = self.program.sent.contains(&f.name) && matches!(t, Ty::RefMut(_));
         let how = match (is_copied, is_shared) {
+            _ if is_sent => "dyn Send +",
             (true, true) => "impl ?Sized + Sync +",
             (true, false) => "impl ?Sized +",
             (false, true) => "dyn Sync +",

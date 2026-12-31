@@ -79,7 +79,7 @@ pub(super) fn functions(p: &Program) -> Functions {
             continue;
         }
 
-        if fixed.contains(&f.name) {
+        if fixed.contains(&f.name) || p.sent.contains(&f.name) {
             walk.shared.extend(walk.params.values().cloned());
         } else {
             walk.current = f.name.clone();

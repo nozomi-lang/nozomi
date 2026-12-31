@@ -16,6 +16,17 @@ let async first (sum: &Atomic<u32>) (line: &mut Line) =
 let async one (sum: Arc<Atomic<u32>>) (mut line: Line) =
   await first (*sum) &mut line
 
+let async each (line: &mut Line) tell =
+  while true
+    let Some n = await line.next else break
+    tell n
+
+let async in_one (sum: Arc<Atomic<u32>>) (mut line: Line) =
+  let mut all = 0u32
+  await each &mut line fun n ->
+    all += n
+  _ = sum.fetch_add all .Relaxed
+
 let async tea (name: Last<String>) : String = "a cup of #{name.0}"
 
 let async in_english (path: String) : String =
@@ -31,6 +42,11 @@ let async main () =
 
   let own = sum.clone
   let work = on_line [5, 4] move fun line -> one own line
+  _ = work.join
+  print (sum.load .Relaxed)
+
+  let own = sum.clone
+  let work = on_line [6, 7] move fun line -> in_one own line
   _ = work.join
   print (sum.load .Relaxed)
 
