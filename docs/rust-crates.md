@@ -858,8 +858,21 @@ Most errors of crates have no `Clone`. Such a value can be a part of yours, as i
 `| Database Rust.rusqlite.Error from`, and a text shows it without a copy. For any other call,
 Rust gets a copy of what you lend it with a derive, so there a value without `Clone` is an error.
 
-What Rust lends of a type with a derive is a copy too, so it can only be read. In a `Mutex` with
-a Vector, change an item in its place: `sites[0].hits += 1`, or `for mut site in *sites`.
+What Rust lends of a type with a derive is a copy too, so it can only be read. A change of a part
+behind a lock takes that part out and gives it back when it is done:
+
+```fsharp
+let mut state = all.lock.unwrap
+state.sites[0].hits += 1
+state.best.count_a_hit
+
+if let Some site = state.sites.last_mut then site.count_a_hit
+
+for mut site in state.sites
+  site.count_a_hit
+```
+
+A `let` can't keep a borrow of such a part. Use `if let` or `match`, as above.
 
 With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is
 called `EnumString`:

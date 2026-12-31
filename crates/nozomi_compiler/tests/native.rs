@@ -1177,23 +1177,23 @@ fn a_value_of_a_crate_says_how_it_becomes_another_one() {
 fn no_change_inside_a_lent_copy_is_lost() {
     let path = root().join("tests/rust-crates/errors/changes_inside_lent_copies.nz");
     let source = std::fs::read_to_string(&path).unwrap();
-    let written = "  state.one.hit\n";
+    let written = "  let [first] = &mut state.sites else return ()\n  first.hit\n";
     assert!(source.ends_with(written));
 
-    for way in [
-        "hit_one &mut state.one",
-        "state.pair.1.hit",
-        "state.sites[0].hit",
-        "let one = &mut state.one\n  one.hit",
-        "let [first] = &mut state.sites else return ()\n  first.hit",
-        "if let Some best = &mut state.best then best.hit",
-        "match &mut state.best with\n    | Some best -> best.hit\n    | None -> ()",
+    // `changes_inside_derived.nz` has the ways that work.
+    for (way, code) in [
+        ("let Some best = &mut state.best else return ()\n  best.hit", "unsupported"),
+        ("let (_, one) = &mut state.pair\n  one.hit", "unsupported"),
+        ("let Some last = state.sites.last_mut else return ()\n  last.hit", "borrow-outlives-value"),
+        ("let last = state.sites.last_mut.unwrap\n  last.hit", "borrow-outlives-value"),
+        ("let Some mut first = state.sites.first else return ()\n  first.hit", "not-mutable"),
+        ("let mut one = &state.one\n  one.hit", "not-mutable"),
     ] {
         let source = source.replace(written, &format!("  {way}\n"));
         let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else {
             panic!("this change would be lost: {way}")
         };
-        assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["unsupported"], "{way}: {errors:?}");
+        assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), [code], "{way}: {errors:?}");
     }
 }
 

@@ -4,7 +4,7 @@ use super::borrows::without_borrows;
 use super::*;
 use crate::rust_crates::{has_unnamed, has_unwritable, Path};
 
-const A_PART_OF_RUST: &str = "a change of this part of a Rust value";
+pub(super) const A_PART_OF_RUST: &str = "a change of this part of a Rust value";
 const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a Rust value";
 
 /// The texts of a `Texts` are one long text.

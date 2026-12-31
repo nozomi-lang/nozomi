@@ -189,6 +189,10 @@ fn has_default(t: &RustTy) -> bool {
         _ => false,
     }
 }
+/// Does this have a type with a Rust derive in it?
+fn has_twin(t: &RustTy) -> bool {
+    t.any(&|t| matches!(t, RustTy::Twin(_)))
+}
 /// Slice methods that keep its length, so a change to the copy can be written
 /// back into the slice.
 fn keeps_length(name: &str) -> bool {
@@ -302,14 +306,21 @@ pub(super) fn has_lent_copy(e: &Expr, in_lists: bool) -> bool {
 }
 /// What a place like `x.name[2]` starts at.
 fn start(e: &mut Expr) -> &mut Expr {
-    if !matches!(e.kind, Kind::Field(..) | Kind::Index(..) | Kind::Deref(_) | Kind::Ref(_) | Kind::RefMut(_)) {
+    up(e, usize::MAX)
+}
+/// What is `steps` before the end of such a place: `x.name` is one before that of `x.name[2]`.
+fn up(e: &mut Expr, steps: usize) -> &mut Expr {
+    if steps == 0 || !has_place_before(e) {
         return e;
     }
 
     match &mut e.kind {
-        Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => start(b),
+        Kind::Field(b, ..) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => up(b, steps - 1),
         _ => unreachable!(),
     }
+}
+fn has_place_before(e: &Expr) -> bool {
+    matches!(e.kind, Kind::Field(..) | Kind::Index(..) | Kind::Deref(_) | Kind::Ref(_) | Kind::RefMut(_))
 }
 
 impl<'a> Lowerer<'a> {
@@ -1627,7 +1638,10 @@ impl<'a> Lowerer<'a> {
                 let mut list = self.changing(base);
                 let Ty::Vector(t) = list.ty.strip().clone() else { return self.expr(e, None) };
 
-                if !starts_in_rust(&mut list) {
+                // Rust can have the list as it is here, behind the guard of a lock.
+                let is_behind = matches!(start(&mut list.clone()).kind, Kind::Rust(..));
+
+                if !is_behind && !starts_in_rust(&mut list) {
                     return self.expr(e, None);
                 }
 
@@ -1759,6 +1773,20 @@ impl<'a> Lowerer<'a> {
         let ms = self.t.methods.get(n).filter(|_| is_rust(t.strip()));
         ms.is_some_and(|ms| ms.iter().any(|(d, _)| d.name == name && matches!(d.receiver, Some(Receiver::RefMut))))
     }
+    /// The same for a type of the program.
+    fn own_method_changes(&self, t: &Ty, name: &str) -> bool {
+        let Ty::Named(n, _) = t.strip() else { return false };
+        !is_rust(t.strip()) && self.method_of(n, name).is_some_and(|d| d.receiver == Some(Receiver::RefMut))
+    }
+    /// Does this method change a value that can be another one in Rust?
+    pub(super) fn changes_outside(&self, t: &Ty, name: &str) -> bool {
+        match t.strip() {
+            Ty::Named(n, _) => self.crates.derives.contains_key(n) && self.own_method_changes(t, name),
+            // `state.best.take`
+            Ty::Option(_) => self.added_method_changes(t, name),
+            t => self.method_changes(t, name),
+        }
+    }
 
     /// `x.name` where `name` belongs to a type that `Deref` leads to.
     pub(super) fn rust_deref(&mut self, x: &Expr, name: &str, span: &Span) -> Option<Expr> {
@@ -1806,7 +1834,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if self.has_own(t, name) {
-            return self.rust_method_changes(t, name);
+            return self.rust_method_changes(t, name) || self.own_method_changes(t, name);
         }
 
         let x = ex(Kind::Todo, t.clone(), &(0..0));
@@ -2038,10 +2066,14 @@ impl<'a> Lowerer<'a> {
                 Some((ex(Kind::RefMut(bx(item)), Ty::RefMut(bx(e.ty.clone())), &e.span), t))
             }
             Kind::Field(of, name) => {
-                let ty = of.ty.strip().clone();
+                let mut ty = of.ty.strip().clone();
                 let (there, outer) = self.rust_place(of)?;
                 let t = match outer {
                     RustTy::Tuple(ts) => ts.get(name.parse::<usize>().ok()?)?.clone(),
+                    RustTy::Twin(own) => {
+                        ty = Ty::hidden();
+                        self.twin_field_type(&own, name)?
+                    }
                     _ => self.rust_field_type(&ty, name)?,
                 };
                 let of = ex(Kind::Deref(bx(there)), ty, &of.span);
@@ -2051,6 +2083,17 @@ impl<'a> Lowerer<'a> {
             Kind::Deref(x) => self.rust_place(x),
             _ => None,
         }
+    }
+
+    /// The type that this field has in Rust, unless there is a box around it.
+    fn twin_field_type(&mut self, of: &Ty, name: &str) -> Option<RustTy> {
+        if self.crates.is_hidden(of) {
+            return None;
+        }
+
+        let fields = self.variants(of).into_iter().next()?.fields;
+        let field = fields.into_iter().find(|f| f.name == name && !f.has_box_in_rust())?;
+        Some(self.crates.in_field(&field.ty))
     }
 
     fn is_of_crate(&self, f: &ast::Expr) -> bool {
@@ -2125,6 +2168,7 @@ impl<'a> Lowerer<'a> {
         let (mut place, t) = self.rust_place(place)?;
         let mut x = self.given(&Arg::Ast(value), &t, span);
         self.indices_first(&mut place, &mut x, out);
+        self.indices_in_call(&mut place, out);
         let params = vec![RustTy::Ref(true, t.clone().boxed()), t];
         Some(made(Path::Set, params, vec![place, x], RustTy::Unit, Ty::Unit, span))
     }
@@ -2140,14 +2184,23 @@ impl<'a> Lowerer<'a> {
         // A method on an item of a slice, as in `names[0].push_str`, changes
         // the item, not the length of the slice.
         let on_slice = matches!(place.kind, Kind::Rust(..) | Kind::FromRust(..));
-        let copy = start(&mut place);
-        let Some((mut there, t)) = self.rust_place(copy) else { return Err(place) };
+        let Some((mut there, t)) = self.rust_place(start(&mut place)) else { return Err(place) };
+        let mut t = t;
+        let mut steps = usize::MAX;
+
+        // Of a type with a derive, Rust gives a copy, so that is only made of the part that changes.
+        if has_twin(&t) {
+            if let Some(found) = self.changed_part(&mut place) {
+                (steps, there, t) = found;
+            }
+        }
+
         let span = place.span.clone();
         let ty = self.plain(&t, &span);
         let is_slice = matches!(t, RustTy::Slice(_));
         let keeps = |name| keeps_length(name) || self.trait_changes(name, |t| matches!(t, RustTy::Slice(_)));
         let keeps = !on_slice || method.is_none_or(keeps);
-        let fits = if is_slice { self.cloneable(&ty, &mut HashSet::new()) && keeps } else { has_default(&t) };
+        let fits = if is_slice { self.cloneable(&ty, &mut HashSet::new()) && keeps } else { self.can_leave(&t) };
 
         if t.holds_borrow() || !fits {
             self.unsupported(&span, "a change of this part of a Rust value");
@@ -2156,10 +2209,15 @@ impl<'a> Lowerer<'a> {
 
         let name = self.fresh("inside");
         self.cx.vars.insert(name.clone(), Var { ty, mutable: true, param: None });
-        *start(&mut place) = self.local(&name, &span);
+        *up(&mut place, steps) = self.local(&name, &span);
         own_parts(&mut place);
         let mut body = body(self, place);
         let mut stmts = self.read_first(&mut there, &mut body, &name);
+
+        if !self.holds(&body.ty) {
+            self.indices_in_call(&mut there, &mut stmts);
+        }
+
         let ty = body.ty.clone();
         let changed = ex(Kind::InRust { name, ty: t, place: bx(there), body: bx(body) }, ty.clone(), &span);
 
@@ -2174,6 +2232,61 @@ impl<'a> Lowerer<'a> {
         let result = self.take(result);
         stmts.push(Stmt::Let { pat: Pat::Bind(name, ty.clone(), false), value: changed, else_: None });
         Ok(ex(Kind::Block(stmts, Some(bx(result))), ty, &span))
+    }
+
+    /// `&mut state.best` that is looked at: what a type with a derive has there is a copy, which
+    /// goes back to Rust when `while_in_rust` is done.
+    pub(super) fn changed_in_rust(&mut self, e: E<'a>) -> Option<Expr> {
+        let ExprKind::Ref { mutable: true, expr } = &e.kind else { return None };
+
+        if !self.is_in_rust(expr) {
+            return None;
+        }
+
+        let place = self.changing(expr);
+        self.in_rust(place, None, |l, there| l.borrow_mut(there)).ok()
+    }
+    /// Does all of this while a value of Rust is out of its place, if `subject` is a borrow of it.
+    pub(super) fn while_in_rust(&mut self, subject: Expr, rest: impl FnOnce(&mut Self, Expr) -> Expr) -> Expr {
+        if !matches!(subject.kind, Kind::InRust { .. }) || !self.holds(&subject.ty) {
+            return rest(self, subject);
+        }
+
+        let Kind::InRust { name, ty, place, body } = subject.kind else { unreachable!("just seen") };
+        let body = self.while_in_rust(*body, rest);
+        let of = body.ty.clone();
+        ex(Kind::InRust { name, ty, place, body: bx(body) }, of, &subject.span)
+    }
+    /// The indices of a place in the guard of a lock are worked out before the guard changes.
+    fn indices_in_call(&mut self, place: &mut Expr, out: &mut Vec<Stmt>) {
+        if matches!(start(&mut place.clone()).kind, Kind::Rust(..)) {
+            self.name_indices(place, out);
+        }
+    }
+    /// The smallest part of a place in Rust that Nozomi can take out to change it, and how many
+    /// steps before the end it is.
+    fn changed_part(&mut self, place: &mut Expr) -> Option<(usize, Expr, RustTy)> {
+        for steps in 0.. {
+            let part = up(place, steps);
+            let is_part = matches!(part.kind, Kind::Field(..) | Kind::Index(..)) && !is_changed_part(part);
+
+            if let Some((there, t)) = self.rust_place(part).filter(|(_, t)| is_part && self.can_leave(t)) {
+                return Some((steps, there, t));
+            }
+
+            if !has_place_before(part) {
+                break;
+            }
+        }
+
+        None
+    }
+    /// Can this value change outside of Rust? Rust has an empty one then, or a copy of it.
+    fn can_leave(&mut self, t: &RustTy) -> bool {
+        match t {
+            RustTy::Twin(own) => !self.crates.is_hidden(own) && self.cloneable(own, &mut HashSet::new()),
+            t => has_default(t),
+        }
     }
 
     /// The first `&mut` of text or a list inside a Rust value, and which
@@ -2199,7 +2312,9 @@ impl<'a> Lowerer<'a> {
                 return None;
             }
 
-            let can_be = is_map || matches!(self.type_of(expr).strip(), Ty::Str | Ty::Vector(_));
+            let of = self.type_of(expr);
+            let can_be =
+                is_map || matches!(of.strip(), Ty::Str | Ty::Vector(_)) || has_twin(&self.crates.inside(of.strip()));
             let is_there = can_be && self.is_in_rust(expr);
             is_there.then(|| (i, self.changing(expr)))
         })

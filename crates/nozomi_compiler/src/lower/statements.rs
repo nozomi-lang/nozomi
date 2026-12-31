@@ -1,6 +1,6 @@
 //! Statements, loops and local functions.
 
-use super::ownership::READ_TEXTS;
+use super::ownership::{A_PART_OF_RUST, READ_TEXTS};
 use super::*;
 use crate::rust::is_checkable;
 
@@ -69,6 +69,11 @@ impl<'a> Lowerer<'a> {
 
                         if let Some(named) = self.name_in_rust(pat, &place, value) {
                             return out.push(named);
+                        }
+
+                        if !matches!(pat.kind, PatKind::Bind { .. }) {
+                            let help = "look at it with `if let` or `match`: the change goes back to Rust after those";
+                            self.unsupported_so(&place.span, A_PART_OF_RUST, help);
                         }
                     }
                 }
@@ -547,6 +552,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let of = self.type_of(iter).strip().clone();
+        let mut changed = None;
 
         if in_place && !par && self.crates.is_used() && (is_rust(&of) || matches!(of, Ty::Vector(_))) {
             let mut place = self.changing(iter);
@@ -565,10 +571,13 @@ impl<'a> Lowerer<'a> {
                 let (Ok(x) | Err(x)) = done;
                 return out.push(Stmt::Expr(x));
             }
+
+            // `state.sites` of a lock's guard has to be the one that can change.
+            changed = Some(place).filter(|place| matches!(place.kind, Kind::Field(..)));
         }
 
         self.named_values.insert(iter.span.end, iter.span.start);
-        let x = self.expr(iter, None);
+        let x = changed.unwrap_or_else(|| self.expr(iter, None));
         let x = self.used_lazy(x);
         self.names_from(pat, iter);
 

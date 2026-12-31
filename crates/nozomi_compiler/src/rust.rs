@@ -2557,6 +2557,25 @@ impl{args} Default for {name}{args} {{
             return self.indexed_place(e);
         }
 
+        // In a block, the guard of `all.write.unwrap[0]` would end too early.
+        if starts_with_a_call(e) && indices.iter().all(|(item, i)| is_as_before(i, item)) {
+            for (_, index) in &indices {
+                let (start, parts) = (self.out.len(), self.map.len());
+                self.expr(index);
+                let text = self.out.split_off(start);
+                self.map.truncate(parts);
+                self.made.insert(*index, text);
+            }
+
+            self.indexed_place(e);
+
+            for (_, index) in indices {
+                self.made.remove(&std::ptr::from_ref(index));
+            }
+
+            return;
+        }
+
         put!(self, "(*{{ ");
         self.early_indices(e, true);
         put!(self, "&mut ");
@@ -3301,7 +3320,11 @@ impl{args} Default for {name}{args} {{
                         ("SliceBack", copy, self.give("x", item))
                     }
                     _ => {
-                        let copy = self.take(&format!("::std::mem::take({name}_at)"), ty);
+                        let value = match ty {
+                            RustTy::Twin(_) => format!("(*{name}_at).clone()"),
+                            _ => format!("::std::mem::take({name}_at)"),
+                        };
+                        let copy = self.take(&value, ty);
                         ("PutBack", copy, self.give("x", ty))
                     }
                 };
@@ -4347,6 +4370,34 @@ fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
     }
 }
 /// How Rust names a field of this type, which isn't a tuple.
+/// Is this place in what a function of Rust gives, as the guard of a lock?
+fn starts_with_a_call(place: &Expr) -> bool {
+    match &place.kind {
+        Kind::Field(b, _) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => {
+            starts_with_a_call(b)
+        }
+        kind => matches!(kind, Kind::Rust(..)),
+    }
+}
+/// Is the index of this item the same after its list is worked out?
+fn is_as_before(index: &Expr, item: &Expr) -> bool {
+    fn is_in(name: &str, e: &Expr) -> bool {
+        let mut found = matches!(&e.kind, Kind::Local(n) if n == name);
+        e.parts_ref(&mut |x| found |= is_in(name, x));
+        found
+    }
+
+    let Kind::Index(list, _) = &item.kind else { return false };
+
+    match &index.kind {
+        Kind::Int(_) => true,
+        Kind::Local(name) => !is_in(name, list),
+        Kind::Copy(x) | Kind::Field(x, _) => is_as_before(x, item),
+        Kind::Arith(_, a, b, _) => is_as_before(a, item) && is_as_before(b, item),
+        Kind::Std("index.inside", xs) => is_as_before(&xs[0], item),
+        _ => false,
+    }
+}
 fn field_name(of: &Ty, name: &str) -> String {
     match of.strip() {
         Ty::Named(n, _) if n.starts_with("Rust.") => rust_word(name),

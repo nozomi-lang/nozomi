@@ -30,6 +30,8 @@ pub struct Local {
     pub is_for_dyn: bool,
     /// Rust lent this text from something longer, and Nozomi copied it.
     pub is_rust_lent: bool,
+    /// It is out of its place in a Rust value while that changes.
+    pub is_out_of_rust: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,
     /// What those use of the borrows that it holds.
@@ -137,6 +139,7 @@ impl Local {
             is_rust_copy: false,
             is_for_dyn: false,
             is_rust_lent: false,
+            is_out_of_rust: false,
             has_drop: false,
             drop_uses: Uses::Part,
             has_end: false,
@@ -1581,7 +1584,8 @@ impl Builder<'_> {
             }
             Kind::InRust { name, place, body, .. } => self.scope(false, |b| {
                 let there = b.value(place);
-                b.declare(name, &Ty::Unit, span);
+                let local = b.declare(name, &Ty::Unit, span);
+                b.locals[local].is_out_of_rust = true;
                 let value = b.value(body);
                 b.use_all(&[there], span);
                 value

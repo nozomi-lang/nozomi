@@ -2516,6 +2516,12 @@ impl<'a> Flow<'a> {
             e.message =
                 format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);
             e.help = Some("use the result in the same statement, and keep only a `.clone` of what is in it".into());
+        } else if local.is_out_of_rust {
+            e.message = "this borrow of a part of a Rust value ends here, when the change goes back to Rust".into();
+            e.help = Some(
+                "change the part where it is, as in `state.sites[0].hits += 1`, or look at it with `if let` or `match`"
+                    .into(),
+            );
         } else if local.is_rust_lent {
             let (ty, what) = (local.ty.strip(), if local.ty == Ty::Str { "text" } else { "list" });
             e.help = Some(format!(

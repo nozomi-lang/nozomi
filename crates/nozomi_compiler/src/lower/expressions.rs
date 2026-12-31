@@ -354,36 +354,40 @@ impl<'a> Lowerer<'a> {
             ExprKind::IfLet { pat, value, then, else_ } => {
                 let ty = self.branch_type(e, want);
                 let subject = self.subject(value, names_a_rest(pat));
-                let is_copy = is_looked_at(value, &subject);
-                self.names_from(pat, value);
-                let mut arms = Vec::new();
+                self.while_in_rust(subject, |l, subject| {
+                    let is_copy = is_looked_at(value, &subject);
+                    l.names_from(pat, value);
+                    let mut arms = Vec::new();
 
-                for p in alternatives(pat) {
-                    let sty = subject.ty.clone();
-                    arms.push(self.scoped(|l| {
-                        l.from = l.lent_by(&subject, "`if let`");
-                        l.from_text = l.whole_of(&subject);
-                        l.sees_lent = has_lent_copy(&subject, matches!(p.kind, PatKind::Slice { .. }));
-                        let pat = l.arm_pat(&p, &sty, is_copy);
-                        (l.from, l.from_text, l.sees_lent) = (None, None, false);
-                        crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
-                    }));
-                }
+                    for p in alternatives(pat) {
+                        let sty = subject.ty.clone();
+                        arms.push(l.scoped(|l| {
+                            l.from = l.lent_by(&subject, "`if let`");
+                            l.from_text = l.whole_of(&subject);
+                            l.sees_lent = has_lent_copy(&subject, matches!(p.kind, PatKind::Slice { .. }));
+                            let pat = l.arm_pat(&p, &sty, is_copy);
+                            (l.from, l.from_text, l.sees_lent) = (None, None, false);
+                            crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
+                        }));
+                    }
 
-                let body = match else_ {
-                    Some(x) => self.tail(x, &ty),
-                    None => unit(span),
-                };
+                    let body = match else_ {
+                        Some(x) => l.tail(x, &ty),
+                        None => unit(span),
+                    };
 
-                arms.push(crate::core::Arm { pat: Pat::Wild, guard: None, body });
-                ex(Kind::Match(bx(subject), arms), ty, span)
+                    arms.push(crate::core::Arm { pat: Pat::Wild, guard: None, body });
+                    ex(Kind::Match(bx(subject), arms), ty, span)
+                })
             }
             ExprKind::Match { scrutinee, arms } => {
                 let ty = self.branch_type(e, want);
                 let subject = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat)));
-                let is_copy = is_looked_at(scrutinee, &subject);
-                arms.iter().for_each(|arm| self.names_from(&arm.pat, scrutinee));
-                self.arms(subject, is_copy, arms, &ty, span)
+                self.while_in_rust(subject, |l, subject| {
+                    let is_copy = is_looked_at(scrutinee, &subject);
+                    arms.iter().for_each(|arm| l.names_from(&arm.pat, scrutinee));
+                    l.arms(subject, is_copy, arms, &ty, span)
+                })
             }
             ExprKind::Block(stmts) => {
                 let ty = self.branch_type(e, want);
@@ -443,7 +447,7 @@ impl<'a> Lowerer<'a> {
             return ex(Kind::Tuple(xs), ty, &e.span);
         }
 
-        let x = self.expr(e, None);
+        let x = self.changed_in_rust(e).unwrap_or_else(|| self.expr(e, None));
         let x = self.borrow_place(x);
         if has_rest {
             self.lent_whole(x, e)

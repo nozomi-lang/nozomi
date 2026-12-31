@@ -1,6 +1,7 @@
 use Rust.std.sync.Mutex
 
-// Rust has its own form of a type with a Rust derive, so a part of it is a copy here.
+// Rust has its own form of a type with a Rust derive, so a part of it is a copy here. It goes back
+// to Rust after a change, but not from a `let` for its parts.
 
 struct Site deriving Clone, Debug, Rust.shapes.Part
   hits: u32
@@ -21,4 +22,5 @@ let main () =
   let site = Site { hits: 0 }
   let all = Mutex.new (State { one: site.clone, best: Some site.clone, pair: (1, site.clone), sites: [site] })
   let mut state = all.lock.unwrap
-  state.one.hit
+  let [first] = &mut state.sites else return ()
+  first.hit

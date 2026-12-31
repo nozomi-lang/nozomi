@@ -1,0 +1,10 @@
+7 Site { hits: 7, tags: ["first"] }
+(2, Site { hits: 21, tags: [] })
+[Site { hits: 33, tags: [] }, Site { hits: 43, tags: ["last"] }]
+Some Site { hits: 11, tags: ["best"] } [34, 0] {"a": Site { hits: 51, tags: [] }}
+Some Site { hits: 11, tags: ["best"] } None
+9
+101 2 all!
+[Site { hits: 2, tags: ["only"] }, Site { hits: 4, tags: [] }]
+8
+Plain { count: 2, all: [Count { n: 11 }, Count { n: 4 }] }

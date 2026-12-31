@@ -35,6 +35,9 @@ let main () =
   book.first.rows[1].twice
   book.first.counts.twice
   print "#{book.first.rows[1]:?} #{book.first.counts:?}"
+  book.first.note.twice
+  if let Some note = &mut book.first.note then note.twice
+  print "#{book.first.note:?}"
 
   book.page.lines[2..].turn
   book.some_lines[..2].turn

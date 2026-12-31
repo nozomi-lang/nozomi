@@ -11,7 +11,5 @@ let main () =
   book.first.lines[1..][1].twice
   book.first.lines[1..].twice
   book.first.votes.twice
-  book.first.note.twice
-  if let Some note = &mut book.first.note then note.twice
   for mut n in book.first.counts[1..]
     n.twice

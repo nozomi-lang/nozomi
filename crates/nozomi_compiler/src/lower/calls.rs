@@ -1607,7 +1607,7 @@ impl<'a> Lowerer<'a> {
         let is_rust_iterator = matches!(recv.from_rust(), Some(RustTy::Iter(_)));
         let mut recv = if is_rust_iterator { self.as_items(recv) } else { recv };
 
-        if self.crates.is_used() && self.method_changes(&base, name) {
+        if self.crates.is_used() && self.changes_outside(&base, name) {
             let (args, hint) = (args.clone(), hint.clone());
 
             match self.in_rust(recv, Some(name), |l, there| l.member(there, name, f, args, hint, site, want)) {

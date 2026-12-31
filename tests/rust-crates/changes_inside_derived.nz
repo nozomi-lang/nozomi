@@ -1,0 +1,130 @@
+use Rust.std.cell.RefCell
+use Rust.std.sync.{Mutex, RwLock}
+
+// Rust has its own form of a type with a Rust derive. A change of a part of it changes that one.
+
+struct Site deriving Clone, Debug, Rust.shapes.Part
+  hits: u32
+  tags: Vector<String>
+
+impl Site
+  let hit &mut self =
+    self.hits += 1
+
+  let hit_by &mut self (n: u32) : u32 =
+    self.hits += n
+    self.hits
+
+struct State deriving Rust.shapes.Part
+  name: String
+  one: Site
+  best: Site?
+  pair: (u32, Site)
+  sites: Vector<Site>
+  by_name: Map<String, Site>
+
+let site (hits: u32) = Site { hits, tags: [] }
+
+let state () =
+  State {
+    name: "all",
+    one: site 0,
+    best: Some (site 10),
+    pair: (1, site 20),
+    sites: [site 30, site 40],
+    by_name: Map.new.inserted "a" (site 50),
+  }
+
+let hit_one (site: &mut Site) = site.hit
+
+let hit_all (sites: &mut Vector<Site>) =
+  for mut site in sites
+    site.hit
+
+struct Count deriving Debug
+  n: u32
+
+impl Count
+  let up &mut self =
+    self.n += 1
+
+struct Plain deriving Debug
+  count: usize
+  all: Vector<Count>
+
+impl Plain
+  let up &mut self =
+    self.count += self.all.len
+
+let main () =
+  let all = Mutex.new state
+  let mut state = all.lock.unwrap
+  state.one.hit
+  state.one.hits += 1
+  state.one.tags.push "first"
+  print "#{state.one.hit_by 5} #{state.one:?}"
+
+  state.pair.1.hit
+  state.pair.0 += 1
+  print "#{state.pair:?}"
+
+  state.sites[0].hit
+  state.sites[1].hits += 2
+  let at = state.sites.len - 1
+  state.sites[at].tags.push "last"
+  hit_all &mut state.sites
+  hit_one &mut state.sites[0]
+  print "#{state.sites:?}"
+
+  if let Some best = &mut state.best then best.hit
+
+  match &mut state.best with
+    | Some best -> best.tags.push "best"
+    | None -> ()
+
+  if let Some last = state.sites.last_mut then last.hits = 0
+  if let Some a = state.by_name.get_mut "a" then a.hit
+  if let [first, _] = &mut state.sites then first.hit
+  print "#{state.best:?} #{state.sites.map .hits:?} #{state.by_name:?}"
+
+  let best = state.best.take
+  print "#{best:?} #{state.best:?}"
+  state.best = best
+
+  let one = &mut state.one
+  one.hit
+  hit_one one
+  print one.hits
+
+  hit_one &mut state.one
+  state.one = site 100
+  state.one.hit
+  state.by_name["b"] = site 60
+  state.name.push_str "!"
+  print "#{state.one.hits} #{state.by_name.len} #{state.name}"
+
+  let sites = RwLock.new [site 1, site 2]
+  sites.write.unwrap[1].hit
+  sites.write.unwrap[0].tags.push "only"
+  let mut there = sites.write.unwrap
+  there[there.len - 1].hit
+  hit_one &mut there[0]
+  print "#{*there:?}"
+
+  let cell = RefCell.new (site 7)
+  cell.borrow_mut.hit
+  print cell.borrow.hits
+
+  // The same for one without a derive.
+  let plain = RwLock.new (Plain { count: 0, all: [Count { n: 1 }, Count { n: 2 }] })
+  plain.write.unwrap.all[0].up
+  let mut there = plain.write.unwrap
+  let at = there.all.len
+  there.all[at - 1].up
+  there.all[0] = Count { n: 10 }
+
+  for mut count in there.all
+    count.up
+
+  there.up
+  print "#{*there:?}"
