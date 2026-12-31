@@ -14,13 +14,12 @@ use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_commen
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
-use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::io::{IsTerminal, Read};
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::UNIX_EPOCH;
@@ -76,7 +75,7 @@ pub struct Package {
     /// The `lib.rs` of each package that `cargo doc` can read.
     sources: HashMap<String, PathBuf>,
     /// The crates that `docs` didn't know.
-    wanted: RefCell<Vec<String>>,
+    wanted: Mutex<Vec<String>>,
     /// What `read_wanted` found out about each crate.
     made: HashMap<String, Result<String, String>>,
     /// The crates that `rustdoc` read before anything asked for them.
@@ -177,7 +176,7 @@ impl Package {
             files: HashMap::new(),
             macros: HashMap::new(),
             sources: HashMap::new(),
-            wanted: RefCell::default(),
+            wanted: Mutex::default(),
             made: HashMap::new(),
             guessed: HashSet::new(),
             std: StdDocs::default(),
@@ -524,7 +523,7 @@ impl Package {
             return self.read_docs(name, &self.dir.join("target/doc"));
         }
 
-        self.wanted.borrow_mut().push(name.to_string());
+        self.wanted.lock().unwrap().push(name.to_string());
         Err(format!("`{name}` isn't read yet"))
     }
 
@@ -540,13 +539,13 @@ impl Package {
 
     /// Was `docs` asked for a crate that it didn't know?
     pub fn wants(&self) -> bool {
-        !self.wanted.borrow().is_empty()
+        !self.wanted.lock().unwrap().is_empty()
     }
 
     /// Reads the crates that `docs` was asked for and didn't know, many with one Cargo. Were
     /// there any? Then what asked has to ask again, and may want to know more.
     pub fn read_wanted(mut self) -> Option<Package> {
-        let mut left = std::mem::take(self.wanted.get_mut());
+        let mut left = std::mem::take(self.wanted.get_mut().unwrap());
 
         if left.is_empty() {
             return None;
@@ -581,10 +580,8 @@ impl Package {
 
             match folder {
                 Ok(folder) => {
-                    for name in together {
-                        let text = self.read_docs(&name, &folder);
-                        self.made.insert(name, text);
-                    }
+                    let texts = side_by_side(&together, |name| self.read_docs(name, &folder));
+                    self.made.extend(together.into_iter().zip(texts));
 
                     let mut before = std::mem::take(&mut self.guessed);
                     before.retain(|name| !own_names.contains(self.own_name(name)));
@@ -667,19 +664,9 @@ impl Package {
             rustdoc.args(AS_JSON).args(flags);
             Some(rustdoc)
         };
-        let (left, jobs) = (Mutex::new(vec![]), Mutex::new(names.iter().map(|n| (n, command(n))).collect::<Vec<_>>()));
-        // Not in the loop itself, which would hold the lock while it works.
-        let next = || jobs.lock().unwrap().pop();
-        let work = || {
-            while let Some((name, rustdoc)) = next() {
-                if rustdoc.and_then(|mut rustdoc| output(rustdoc.output()).ok()).is_none() {
-                    left.lock().unwrap().push(name.clone());
-                }
-            }
-        };
-        let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(names.len());
-        std::thread::scope(|threads| (0..workers).for_each(|_| _ = threads.spawn(work)));
-        left.into_inner().unwrap()
+        let is_done = |name: &String| command(name).is_some_and(|mut rustdoc| output(rustdoc.output()).is_ok());
+        let done = side_by_side(names, is_done);
+        names.iter().zip(done).filter(|(_, is_done)| !is_done).map(|(name, _)| name.clone()).collect()
     }
 
     /// A `rustdoc` that may use unstable options, which JSON needs. As a variable for all of
@@ -719,13 +706,17 @@ impl Package {
     /// The same with everything that is private. That is much, and we need little of it once.
     fn private_docs(&self, name: &str) -> Option<Docs> {
         let flags = ["--document-private-items"];
-        let folder = self.dir.join("target/private/doc");
+        // Another crate may be read at the same time.
+        let target = format!("target/private/{name}");
+        let folder = self.dir.join(&target).join("doc");
         let folder = match &self.document_directly(&[name.to_string()], &folder, &flags)[..] {
             [] => Ok(folder),
-            _ => self.document_into("target/private", name, &flags),
+            _ => self.document_into(&target, name, &flags),
         };
         let text = std::fs::read_to_string(folder.ok()?.join(format!("{}.json", self.own_name(name))));
-        let _ = std::fs::remove_dir_all(self.dir.join("target/private"));
+        let _ = std::fs::remove_dir_all(self.dir.join(target));
+        // The last one takes this too.
+        let _ = std::fs::remove_dir(self.dir.join("target/private"));
         Docs::read(name, Rustdoc::read(name, &text.ok()?)?.write(), &|_| None)
     }
 
@@ -742,8 +733,10 @@ impl Package {
 
         if let Some(file) = self.files.get(id) {
             let rustc = || self.rustc_with(name, file);
-            add_aliases(&mut docs, &rustc, &folder);
-            add_ends(&mut docs, &rustc, &folder);
+            let work = Work(folder.join(format!("ask-{name}")));
+            let _ = std::fs::create_dir_all(&work.0);
+            add_aliases(&mut docs, &rustc, &work.0);
+            add_ends(&mut docs, &rustc, &work.0);
         }
 
         let text = docs.write();
@@ -786,6 +779,29 @@ impl Package {
         let time = file.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         Some(format!("\n{} {}", file.display(), time.as_nanos()))
     }
+}
+
+/// The same for each of these, some at the same time, and the results in the same order.
+pub(super) fn side_by_side<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut done = Vec::new();
+
+        while let Some((number, one)) = Some(next.fetch_add(1, Relaxed)).and_then(|n| Some((n, all.get(n)?))) {
+            done.push((number, work(one)));
+        }
+
+        done
+    };
+    let count = std::thread::available_parallelism().map_or(4, |n| n.get()).min(all.len());
+    let mut done: Vec<_> = std::thread::scope(|threads| {
+        let start = || std::thread::Builder::new().stack_size(STACK).spawn_scoped(threads, some);
+        let started: Vec<_> = (1..count).filter_map(|_| start().ok()).collect();
+        let own = some();
+        own.into_iter().chain(started.into_iter().flat_map(|t| t.join().unwrap_or_else(|e| resume_unwind(e)))).collect()
+    });
+    done.sort_by_key(|(number, _)| *number);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Cargo for one of our folders. It has the settings in a `.cargo` above that.
@@ -1059,7 +1075,7 @@ impl Reading {
 
         let host = rust.host()?;
         let libraries = sysroot.join("lib/rustlib").join(&host).join("lib");
-        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Relaxed);
         let kept = kept_std_docs(rust, name);
         let folder = kept.parent().unwrap();

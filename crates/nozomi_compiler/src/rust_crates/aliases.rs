@@ -64,7 +64,7 @@ fn written_trait(imp: &Json) -> Option<&str> {
 }
 
 /// Adds what `rustc` finds, which knows where the crate is.
-pub fn add_aliases(docs: &mut Rustdoc, rustc: &dyn Fn() -> Command, work: &Path) {
+pub fn add_aliases(docs: &mut Rustdoc, rustc: &(dyn Fn() -> Command + Sync), work: &Path) {
     let mut open = questions(docs);
     let lines: Vec<String> = open.iter().map(Question::line).collect();
     // The type doesn't have the trait.

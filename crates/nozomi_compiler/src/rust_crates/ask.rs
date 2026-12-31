@@ -1,5 +1,6 @@
 //! Asks `rustc` about a crate what `rustdoc` leaves out. Each question is a line of Rust.
 
+use super::cargo::side_by_side;
 use crate::json::{parse, Json};
 use std::path::Path;
 use std::process::Command;
@@ -13,8 +14,23 @@ pub enum Answer {
     Unknown,
 }
 
+/// Each `rustc` gets so many lines. For fewer, its start would take longest.
+const FEW: usize = 100;
+
 /// One answer for each line, where `code` is the mistake. `rustc` knows where the crate is.
-pub fn ask(lines: &[String], code: &str, name: &str, rustc: &dyn Fn() -> Command, work: &Path) -> Option<Vec<Answer>> {
+pub fn ask(
+    lines: &[String],
+    code: &str,
+    name: &str,
+    rustc: &(dyn Fn() -> Command + Sync),
+    work: &Path,
+) -> Option<Vec<Answer>> {
+    let parts: Vec<_> = lines.chunks(FEW).enumerate().collect();
+    let answers = side_by_side(&parts, |(n, lines)| ask_one(lines, code, &format!("{name}{n}"), rustc, work));
+    Some(answers.into_iter().collect::<Option<Vec<_>>>()?.concat())
+}
+
+fn ask_one(lines: &[String], code: &str, name: &str, rustc: &dyn Fn() -> Command, work: &Path) -> Option<Vec<Answer>> {
     let mut all = vec![Answer::Fine; lines.len()];
 
     // A name that `rustc` can't find hides the other mistakes.

@@ -89,7 +89,7 @@ fn shorter(ty: &str) -> String {
 }
 
 /// Marks those that `rustc` finds, which knows where the crate is.
-pub fn add_ends(docs: &mut Rustdoc, rustc: &dyn Fn() -> Command, work: &Path) {
+pub fn add_ends(docs: &mut Rustdoc, rustc: &(dyn Fn() -> Command + Sync), work: &Path) {
     let open = questions(docs);
     let lines: Vec<String> = open.iter().flat_map(|(_, ty)| [line(ty), shorter(ty)]).collect();
     let answers = ask(&lines, "E0597", "ends", rustc, work).unwrap_or_default();
