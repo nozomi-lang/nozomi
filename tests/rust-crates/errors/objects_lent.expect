@@ -1,0 +1,2 @@
+9: error[type-mismatch]: expected a borrowed `dyn Rust.shapes.Animal`, found the value itself
+10: error[type-mismatch]: expected a borrowed `dyn Rust.shapes.Animal`, found the value itself

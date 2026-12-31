@@ -1,0 +1,15 @@
+use Rust.shapes.{Animal, dog}
+use Rust.shapes.collectors.Collector
+
+struct Kennel
+  animal: Animal
+
+let legs (a: &Animal) = a.legs
+let feed (a: &mut Animal) = a.eat "bone"
+// A `dyn` of this one can't be written.
+let collect (c: &mut Collector) = 1
+
+let main () =
+  let mut rex = dog
+  print (legs (dyn &rex))
+  print (feed (dyn &mut rex))

@@ -99,6 +99,10 @@ impl Importer {
         self.object_of(&public, (docs, id), vec![], vec![], &[], Held::Behind).map_err(|why| refused(&why))
     }
 
+    pub fn has_trait(&self, full: &str) -> bool {
+        self.trait_named(full).is_some()
+    }
+
     fn trait_named(&self, full: &str) -> Option<(Rc<Docs>, Id)> {
         let name = full.strip_prefix("Rust.")?.replace('.', "::");
         self.traits.iter().find(|t| t.name == name).map(|t| (t.docs.clone(), t.id))

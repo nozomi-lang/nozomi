@@ -158,7 +158,7 @@ impl Linker {
         own.map(|(name, _)| name.clone()).collect()
     }
 
-    fn is_trait(&self, full: &str) -> bool {
+    pub(super) fn is_trait(&self, full: &str) -> bool {
         let is_in = |m: &Module| m.traits.iter().any(|name| m.full(name) == full);
         STD_TRAITS.contains(&full) || self.modules.iter().any(is_in)
     }

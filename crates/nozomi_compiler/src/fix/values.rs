@@ -109,7 +109,8 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
         let new = if let Some(word) = edit.new.strip_prefix(INSIDE) {
             // Someone who writes `Some x` means that, and not what is in it.
             let is_made_here = word == "try" && ["Some ", "Ok ", "Err "].iter().any(|case| value.starts_with(case));
-            (!is_made_here).then(|| inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
+            let is_lent = word != "dyn" || value.starts_with('&');
+            (is_lent && !is_made_here).then(|| inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
         } else if edit.new == AS_TEXT {
             // The sides of an `if` can be a number and a text.
             (!value.starts_with("if ")).then(|| as_text(value))
@@ -217,8 +218,8 @@ fn question(edit: &Edit, text: &str) -> Option<String> {
 }
 
 fn inside(word: &str, value: &str, is_argument_itself: bool) -> String {
-    // `try` goes before a whole call.
-    let is_call = word == "try" && !value.contains("|>");
+    // `try` goes before a whole call, and `dyn` before `&mut x`.
+    let is_call = matches!(word, "try" | "dyn") && !value.contains("|>");
     let is_one = is_call || is_argument(value) || lex(value).tokens.len() == 1;
     let written = if is_one { format!("{word} {value}") } else { format!("{word} ({value})") };
     if is_argument_itself {

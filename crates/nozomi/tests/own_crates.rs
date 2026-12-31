@@ -1123,6 +1123,30 @@ pub fn shown(n: u32) -> impl std::fmt::Display { format!(\"<{n}>\") }
     assert!(!worked && error.contains("+   let text: String = \"#{shown 3}\"\n"), "{error}");
 }
 
+/// What a crate gives as an `impl Count` has only a `&mut dyn Count` as its type.
+#[test]
+fn a_trait_in_the_place_of_a_type_gets_its_dyn() {
+    let team = team("trait-as-type");
+    let tool = team.join("tool");
+    let counter = "\
+pub trait Count { fn next_one(&mut self) -> u32; }
+struct Up(u32);
+impl Count for Up { fn next_one(&mut self) -> u32 { self.0 += 1; self.0 } }
+pub fn counter() -> impl Count { Up(0) }
+";
+    write(&team, "crates/numbers/src/lib.rs", counter);
+    let program = |ty: &str, given: &str| {
+        format!(
+            "use Rust.numbers.{{Count, counter}}\n\nlet twice (c: {ty}) = c.next_one + c.next_one\n\n\
+             let main () =\n  let mut c = counter\n  print (twice {given})\n"
+        )
+    };
+    write(&tool, "src/main.nz", &program("&mut Count", "&mut c"));
+    nozomi(&tool, &["fix"]);
+    assert_eq!(fs::read_to_string(tool.join("src/main.nz")).unwrap(), program("&mut dyn Count", "(dyn &mut c)"));
+    assert_eq!(nozomi(&tool, &["run"]), ok("3\n"));
+}
+
 /// Without `package.toml`, Cargo couldn't say anything about the crates.
 #[test]
 fn a_program_is_linked_again_without_cargo() {

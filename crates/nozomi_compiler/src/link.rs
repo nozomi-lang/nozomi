@@ -3626,11 +3626,9 @@ impl Linker {
 
     fn names_in(&mut self, t: &mut Type, generics: &[String], span: &Span) {
         match t {
-            Type::Path { segments, args } => {
-                args.iter_mut().for_each(|a| self.names_in(a, generics, span));
-                self.in_type = Some(segments.join("."));
-                self.named_type(t, generics, span);
-                self.in_type = None;
+            Type::Path { .. } => self.path_type(t, None, generics, span),
+            Type::Ref { mutable, inner } if matches!(**inner, Type::Path { .. }) => {
+                self.path_type(inner, Some(*mutable), generics, span)
             }
             Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
                 self.names_in(inner, generics, span)
@@ -3667,6 +3665,49 @@ impl Linker {
                 self.names_in(ret, generics, span);
             }
             Type::Infer => {}
+        }
+    }
+
+    /// The type `Map<String, u32>`, or a `&Map<String, u32>` that `is_mut` or not.
+    fn path_type(&mut self, t: &mut Type, is_mut: Option<bool>, generics: &[String], span: &Span) {
+        let Type::Path { segments, args } = t else { return };
+        args.iter_mut().for_each(|a| self.names_in(a, generics, span));
+        let written = segments.join(".");
+        self.in_type = Some(written.clone());
+        self.named_type(t, generics, span);
+
+        let full = if let Type::Path { segments, .. } = t { segments[0].clone() } else { String::new() };
+
+        if !self.is_impl && self.names_trait(&full) {
+            self.trait_as_type(&full, &written, is_mut, span);
+            *t = Type::Infer;
+        }
+
+        self.in_type = None;
+    }
+
+    fn names_trait(&self, full: &str) -> bool {
+        match full.starts_with("Rust.") {
+            true => self.rust.as_ref().is_some_and(|rust| rust.has_trait(full)),
+            false => self.is_trait(full),
+        }
+    }
+
+    /// `c: &mut Count`, where `Count` is a trait.
+    fn trait_as_type(&mut self, full: &str, name: &str, is_mut: Option<bool>, span: &Span) {
+        let rust = self.rust.as_mut().filter(|_| full.starts_with("Rust."));
+        let refused = rust.and_then(|rust| rust.dyn_named(full).err());
+        let can_fix = refused.is_none() && is_mut.is_some();
+        let help = refused.map(|(why, _)| why).unwrap_or_else(|| match is_mut {
+            Some(true) => format!("write `&mut dyn {name}`"),
+            Some(false) => format!("write `&dyn {name}`"),
+            None => format!("borrow it, as in `&dyn {name}`"),
+        });
+        let before = self.errors.len();
+        self.error("type-mismatch", span, format!("`{name}` is a trait, not a type"), Some(help));
+
+        if let Some(e) = self.errors.get_mut(before).filter(|_| can_fix) {
+            e.fix = Fix::replace(Applies::Machine, span.clone(), format!("dyn {name}"));
         }
     }
 

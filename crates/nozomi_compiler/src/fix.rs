@@ -378,7 +378,8 @@ pub fn find_types(errors: &mut Vec<CheckError>, sources: &crate::link::Sources) 
             edit.span = place.clone();
         }
 
-        if let Some(fix) = &mut error.fix {
+        // Another place of a trait can be one of its own, as in `<C: Count>`.
+        if let Some(fix) = error.fix.as_mut().filter(|f| !f.edits[0].new.starts_with("dyn ")) {
             rename_type(fix, &name, &place, sources);
         }
     }

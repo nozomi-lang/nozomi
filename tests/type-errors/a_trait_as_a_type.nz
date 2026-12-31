@@ -1,0 +1,20 @@
+trait Count
+  val next_one : &mut self -> u32
+
+struct Up
+  at: u32
+
+impl Count for Up
+  let next_one &mut self =
+    self.at += 1
+    self.at
+
+struct Meter
+  source: Count
+
+let twice (c: &mut Count) = c.next_one + c.next_one
+let many<C: Count> (all: &Vector<&Count>) (c: &C) = all.len
+
+let main () =
+  let mut c = Up { at: 0 }
+  print (twice (dyn &mut c))

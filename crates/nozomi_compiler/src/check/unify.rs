@@ -342,8 +342,15 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
 
-            let err = self.error("type-mismatch", span, format!("expected `{es}`, found `{fs}`"));
-            err.label = Some(format!("this is a `{fs}`"));
+            // Both are a `dyn Count`, but what a crate gives is the value itself.
+            let of_dyn = |t: &Ty| if let Ty::Con(n, _) = t { trait_of_object(n) } else { None };
+            let is_owned_dyn = needs_dyn.0 && of_dyn(&e).is_some() && of_dyn(&e) == of_dyn(&f);
+            let message = match is_owned_dyn {
+                true => format!("expected a borrowed `{es}`, found the value itself"),
+                false => format!("expected `{es}`, found `{fs}`"),
+            };
+            let err = self.error("type-mismatch", span, message);
+            err.label = Some(format!("this is a `{fs}`")).filter(|_| !is_owned_dyn);
 
             if has_labels(&e) && !has_labels(&f) {
                 err.help = Some("a function value has no labels: call it without `~`".into());
@@ -351,6 +358,10 @@ impl<'a> Checker<'a> {
                 err.help = Some("only a call by its name has labels: pass a closure that calls it".into());
             } else if needs_dyn.0 {
                 err.help = Some("make one with `dyn &…`".into());
+                err.fix = Fix::inside(span, "dyn").map(|fix| match is_owned_dyn {
+                    true => Fix { applies: Applies::Machine, ..fix },
+                    false => fix,
+                });
             } else if needs_dyn.1 && fs.starts_with("Vector<") {
                 err.help = Some("make each item one with `dyn &…`, as in `[dyn &a, dyn &b]`".into());
             } else if inside_e.is_some_and(|t| t == f || fs.starts_with('{')) {

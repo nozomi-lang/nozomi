@@ -1,0 +1,3 @@
+error[type-mismatch]: `Count` is a trait, not a type
+error[type-mismatch]: `Count` is a trait, not a type
+error[type-mismatch]: `Count` is a trait, not a type

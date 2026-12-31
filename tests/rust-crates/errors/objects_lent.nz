@@ -1,0 +1,10 @@
+use Rust.shapes.{Animal, dog}
+
+let feed (a: &mut dyn Animal) = a.eat "bone"
+let legs (a: &dyn Animal) = a.legs
+
+let main () =
+  let mut rex = dog
+  // A `dyn` leads to both.
+  print (feed &mut rex)
+  print (legs rex)
