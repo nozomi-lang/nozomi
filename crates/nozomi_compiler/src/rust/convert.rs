@@ -73,6 +73,10 @@ pub(crate) fn taken(t: &RustTy) -> Ty {
         t => owned(t),
     }
 }
+/// Is it a part of a list for Rust to change: `&mut xs[1..]`?
+fn is_lent_part(x: &Expr) -> bool {
+    matches!(&x.kind, Kind::RefMut(place) if is_changed_part(place))
+}
 /// The type of what a function of the program gets for it when Rust calls it.
 fn handed(t: &RustTy) -> Ty {
     match t.handed() {
@@ -323,7 +327,7 @@ impl Printer<'_> {
             put!(self, "{}let {v}_at = ", if names.is_empty() { "{ " } else { "" });
             self.expr(&xs[*i]);
 
-            let is_part = matches!(&xs[*i].kind, Kind::RefMut(place) if is_changed_part(place));
+            let is_part = is_lent_part(&xs[*i]);
 
             let given = match &**inside {
                 RustTy::Slice(item) if is_part => {
@@ -331,6 +335,16 @@ impl Printer<'_> {
                     format!("{v}_at.iter_mut().map(|x| {item}).{RUST_LIST}")
                 }
                 _ => self.give(&self.taken_out(&format!("{v}_at"), inside), inside),
+            };
+
+            // A future can be stopped at any time, and then this gives back what it has so far.
+            let given = match &**inside {
+                _ if !f.is_async => given,
+                RustTy::Slice(item) if is_part => {
+                    let back = self.take("x", item);
+                    format!("nz::SliceBack::new(nz::vector_from({given}), {v}_at, |x| {back})")
+                }
+                _ => format!("nz::PutBack::new({given}, {v}_at, |x| {})", self.take("x", inside)),
             };
             put!(self, "; let mut {v} = {given}; ");
             names.insert(*i, v);
@@ -389,7 +403,15 @@ impl Printer<'_> {
             }
 
             match names.get(&i) {
-                Some(v) if t.is_swapped() => put!(self, "&mut {v}"),
+                Some(v) if t.is_swapped() => put!(
+                    self,
+                    "{}",
+                    match f.is_async {
+                        true if is_lent_part(x) => format!("&mut {v}.value()[..]"),
+                        true => format!("{v}.value()"),
+                        false => format!("&mut {v}"),
+                    }
+                ),
                 Some(v) => put!(self, "{v}"),
                 None => self.argument(x, t),
             }
@@ -415,7 +437,9 @@ impl Printer<'_> {
             let v = &names[i];
             let back = self.take(v, inside);
 
-            if matches!(&xs[*i].kind, Kind::RefMut(place) if is_changed_part(place)) {
+            if f.is_async {
+                put!(self, "drop({v}); ");
+            } else if is_lent_part(&xs[*i]) {
                 put!(self, "nz::part_back({v}_at, {back}); ");
             } else {
                 put!(self, "*{v}_at = {back}; ");

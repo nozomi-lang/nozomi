@@ -106,3 +106,42 @@ pub fn with_pegs(change: impl Fn(&mut [Peg])) -> u32 {
     change(&mut pegs);
     pegs[0].number
 }
+
+/// Never done: only somebody who stops it goes on.
+pub async fn edit_forever(words: &mut Vec<String>) {
+    words.push("begun".to_string());
+    std::future::pending::<()>().await;
+    words.clear();
+}
+pub async fn edit_part_forever<T: Edited>(all: &mut [T]) {
+    all.iter_mut().for_each(T::edit);
+    std::future::pending::<()>().await;
+}
+pub async fn edit_one_forever<T: Edited>(x: &mut T) {
+    x.edit();
+    std::future::pending::<()>().await;
+}
+
+pub trait Edited {
+    fn edit(&mut self);
+}
+impl Edited for String {
+    fn edit(&mut self) {
+        self.push('!');
+    }
+}
+impl<T: Clone> Edited for Vec<T> {
+    fn edit(&mut self) {
+        self.push(self[0].clone());
+    }
+}
+impl<T: Edited> Edited for Option<T> {
+    fn edit(&mut self) {
+        self.iter_mut().for_each(T::edit);
+    }
+}
+impl<A, B: Edited> Edited for (A, B) {
+    fn edit(&mut self) {
+        self.1.edit();
+    }
+}

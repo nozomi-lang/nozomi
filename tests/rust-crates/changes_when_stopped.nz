@@ -1,0 +1,25 @@
+use Rust.shapes.edits.{edit_forever, edit_one_forever, edit_part_forever}
+
+let async all (words: &mut Vector<String>) : Result<(), Stopped> =
+  await edit_forever words
+  Ok ()
+
+let async part (words: &mut Vector<String>) : Result<(), Stopped> =
+  await edit_part_forever &mut words[1..]
+  Ok ()
+
+let async one (word: &mut (String?)) : Result<(), Stopped> =
+  await edit_one_forever &mut word
+  Ok ()
+
+/// Rust has the values while its function waits. When nobody waits any longer, they come back.
+let async main () =
+  let mut words = ["a", "b"]
+  _ = await within (millis 20) (all &mut words)
+  print "#{words:?}"
+  _ = await within (millis 20) (part &mut words)
+  print "#{words:?}"
+
+  let mut word = Some "c"
+  _ = await within (millis 20) (one &mut word)
+  print "#{word:?}"
