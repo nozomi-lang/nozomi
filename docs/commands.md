@@ -119,6 +119,8 @@ target-cpu = "x86-64"
 
 On ARM, programs run on every 64-bit processor, and on a Mac on every one since the M1.
 `nozomi run`, `nozomi test` and `nozomi build --debug` ignore this: they are quick to build.
+Only Rust crates are the same for `check`, `run`, `test` and `build` if your computer has AVX2, so
+they are built once.
 
 ## Which Checks Stay
 

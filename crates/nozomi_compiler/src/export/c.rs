@@ -45,7 +45,7 @@ pub fn to_c(path: &str, name: &str, source: &str, work: &Path) -> Result<MadeFor
         found.replace((functions, structs));
         Ok(program)
     };
-    let t = with_c_libraries(translate_with(path, source, lower, false, None, CratesFor::Run)?)?;
+    let t = with_c_libraries(translate_with(path, source, lower, false, None, CratesFor::Elsewhere)?)?;
     let (functions, structs) = found.take();
 
     if functions.is_empty() {

@@ -29,9 +29,11 @@ use std::time::UNIX_EPOCH;
 /// What a program needs its crates for, which decides how Cargo compiles them.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum CratesFor {
-    /// To check it, or to run it soon.
+    /// To check it, or to run it here.
     #[default]
     Run,
+    /// A build that isn't for speed: a debug build, or a library for C. It may go to another computer.
+    Elsewhere,
     /// A release build, for this processor. `joined`: `rustc` optimizes them together with
     /// the program.
     Release { cpu: Option<String>, joined: bool },
@@ -41,7 +43,7 @@ impl CratesFor {
     /// They take turns in one folder, so each has its own files: what was built, and what Cargo said.
     fn files(&self) -> [&'static str; 2] {
         match self {
-            CratesFor::Run => ["built.txt", "build.json"],
+            CratesFor::Run | CratesFor::Elsewhere => ["built.txt", "build.json"],
             CratesFor::Release { joined: false, .. } => ["release.txt", "release.json"],
             CratesFor::Release { joined: true, .. } => ["joined.txt", "joined.json"],
         }
@@ -283,9 +285,13 @@ impl Package {
             format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
         let mut how = match crates_for {
-            CratesFor::Run => How::plain(),
-            CratesFor::Release { cpu, joined: false } => How::for_release("release", &rust, cpu.as_deref())?,
-            CratesFor::Release { cpu, joined: true } => How::for_release(JOINED, &rust, cpu.as_deref())?,
+            CratesFor::Elsewhere => How::plain(),
+            // As for a release build if it can, so that both have the same crates.
+            CratesFor::Run => How::plain().on(&rust, release::cpu_here(&release::arch(&rust)?))?,
+            CratesFor::Release { cpu, joined } => {
+                let how = if *joined { How::with_profile(JOINED) } else { How::plain() };
+                how.on(&rust, release::cpu(&release::arch(&rust)?, cpu.as_deref()))?
+            }
         };
         package.host = has_target(&package.dir).then(|| rust.host()).transpose()?;
 
@@ -1211,15 +1217,12 @@ impl How {
         How::with_profile("release")
     }
 
-    /// For a release build of the program.
-    fn for_release(profile: &str, rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
-        let mut how = How::with_profile(profile);
-
-        if let Some(cpu) = release::cpu(&release::arch(rust)?, cpu) {
-            how.for_cpu(&rust.host()?, cpu, std::env::var("RUSTFLAGS").ok());
+    fn on(mut self, rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
+        if let Some(cpu) = cpu {
+            self.for_cpu(&rust.host()?, cpu, std::env::var("RUSTFLAGS").ok());
         }
 
-        Ok(how)
+        Ok(self)
     }
 
     /// With a target, Cargo gives the flags to the crates only. Build scripts and

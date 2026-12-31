@@ -127,6 +127,34 @@ pub fn cpu<'a>(arch: &str, asked: Option<&'a str>) -> Option<&'a str> {
     asked.or((arch == "x86_64").then_some(NEWER_X86))
 }
 
+/// The same for the Rust crates of a program that runs only here. A release build has crates for
+/// this processor too, if nobody asked for another one, so they are built once for both.
+pub fn cpu_here(arch: &str) -> Option<&'static str> {
+    cpu(arch, None).filter(|_| is_newer_x86())
+}
+
+/// Has this computer all of `x86-64-v3`? The list is the one of `newer_cpu.rs`. Rust can't ask for
+/// LAHF, which every processor with AVX2 has.
+fn is_newer_x86() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    return is_x86_feature_detected!("sse3")
+        && is_x86_feature_detected!("ssse3")
+        && is_x86_feature_detected!("fma")
+        && is_x86_feature_detected!("cmpxchg16b")
+        && is_x86_feature_detected!("sse4.1")
+        && is_x86_feature_detected!("sse4.2")
+        && is_x86_feature_detected!("movbe")
+        && is_x86_feature_detected!("popcnt")
+        && is_x86_feature_detected!("avx")
+        && is_x86_feature_detected!("f16c")
+        && is_x86_feature_detected!("bmi1")
+        && is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("bmi2")
+        && is_x86_feature_detected!("lzcnt");
+    #[cfg(not(target_arch = "x86_64"))]
+    false
+}
+
 /// There is no `-Ccodegen-units=1` here: on an M4, it made 11 of the 46 programs in
 /// `benches` slower, up to 1.25 times, and 4 faster, up to 1.08 times.
 ///
@@ -237,6 +265,14 @@ mod tests {
         assert_eq!(cpu(X86, None), Some("x86-64-v3"));
         assert_eq!(cpu(X86, Some("x86-64")), Some("x86-64"));
         assert_eq!(cpu(X86, Some("native")), Some("native"));
+    }
+
+    /// `check` and `run` take the crates of a release build, or the ones for every processor.
+    #[test]
+    fn crates_that_run_here_are_for_this_computer() {
+        assert_eq!(cpu_here(ARM), None);
+        assert_eq!(cpu_here(X86), if is_newer_x86() { cpu(X86, None) } else { None });
+        assert!(!is_newer_x86() || std::env::consts::ARCH == X86);
     }
 
     /// A Raspberry Pi 4 has none of what came after the first 64-bit ARM.

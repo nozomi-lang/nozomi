@@ -1117,18 +1117,26 @@ pub fn build(path: &str, source: &str, work: &Path, out: &Path, optimize: bool) 
         return build_release(path, source, work, out, &Release::default());
     }
 
-    build_translated(translate(path, source, CratesFor::Run)?, work, out, None)
+    build_translated(translate(path, source, CratesFor::Elsewhere)?, work, out, None)
 }
 
 /// The same as `build`, but `rustc` compiles only what changed since the last time.
 pub fn build_changes(path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
     toolchain::look_ahead();
-    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::Of(Path::new(path)), true)
+    build_with(translate(path, source, CratesFor::Elsewhere)?, None, work, out, None, Last::Of(Path::new(path)), true)
 }
 
 /// The same for a program of any size, for tests. What it keeps goes into the folder `kept`.
 pub fn build_changes_in(kept: &Path, path: &str, source: &str, work: &Path, out: &Path) -> Result<Built, BuildError> {
-    build_with(translate(path, source, CratesFor::Run)?, None, work, out, None, Last::In(kept, Path::new(path)), false)
+    build_with(
+        translate(path, source, CratesFor::Elsewhere)?,
+        None,
+        work,
+        out,
+        None,
+        Last::In(kept, Path::new(path)),
+        false,
+    )
 }
 
 /// The same, for a program that has to be fast.
