@@ -1,0 +1,16 @@
+use Rust.tokio.time.sleep
+use Rust.tokio_util.sync.CancellationToken
+
+let async wait (token: CancellationToken) : u32 =
+  select
+    | _ <- token.cancelled -> 5
+    | _ <- sleep (secs 9999) -> 99
+
+let async stop (token: CancellationToken) =
+  _ = await Time.sleep (millis 10)
+  token.cancel
+
+let async main () =
+  let token = CancellationToken.new
+  let (seen, _) = await join (wait token.clone) (stop token)
+  print seen

@@ -1,0 +1,11 @@
+struct Person deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  name: String
+  age: u8
+  phones: Vector<String>
+
+let typed_example () : Result<(), Rust.serde_json.Error> =
+  let data = "{ \"name\": \"John Doe\", \"age\": 43, \"phones\": [\"+44 1234567\", \"+44 2345678\"] }"
+  let p: Person = try Rust.serde_json.from_str data
+  print "Please call #{p.name} at the number #{p.phones[0]}"
+
+let main () = typed_example.unwrap

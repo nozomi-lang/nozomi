@@ -1,0 +1,16 @@
+use Rust.clap.Parser
+
+/// Simple program to greet a person
+#[command(version, about, long_about = None)]
+struct Args deriving Rust.clap.Parser, Debug
+  /// Name of the person to greet
+  #[arg(short, long, default_value = "Ada")]
+  name: String
+  /// Number of times to greet
+  #[arg(short, long, default_value_t = 1)]
+  count: u8
+
+let main () =
+  let args = Args.parse
+  for _ in 0..args.count
+    print "Hello #{args.name}!"

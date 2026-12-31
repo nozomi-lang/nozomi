@@ -1,0 +1,10 @@
+struct Point deriving Rust.serde.Serialize, Rust.serde.Deserialize, Debug
+  x: i32
+  y: i32
+
+let main () =
+  let point = Point { x: 1, y: 2 }
+  let serialized = (Rust.serde_json.to_string &point).unwrap
+  print "serialized = #{serialized}"
+  let deserialized: Point = (Rust.serde_json.from_str &serialized).unwrap
+  print "deserialized = #{deserialized:?}"

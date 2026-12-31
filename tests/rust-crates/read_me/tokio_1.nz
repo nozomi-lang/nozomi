@@ -1,0 +1,31 @@
+use Rust.tokio.io.{AsyncReadExt, AsyncWriteExt}
+use Rust.tokio.net.{TcpListener, TcpStream}
+
+let async echo (mut socket: TcpStream) =
+  let mut buf: Vector<u8> = Vector.filled 1024 0
+  while true
+    let n =
+      match await socket.read &mut buf with
+        | Ok 0 -> return ()
+        | Ok n -> n
+        | Err e ->
+          eprint "failed to read from socket; err = #{e:?}"
+          return ()
+    if let Err e = await socket.write_all &buf[0..n] then
+      eprint "failed to write to socket; err = #{e:?}"
+      return ()
+
+let async ask () : Result<(), Error> =
+  let mut client = try await TcpStream.connect "127.0.0.1:18080"
+  try await client.write_all "tea".bytes
+  let mut buf: Vector<u8> = Vector.filled 3 0
+  _ = try await client.read_exact &mut buf
+  print "#{buf:?}"
+
+let async main () : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:18080"
+  await Task.scope fun tasks ->
+    tasks.spawn ask
+    let (socket, _) = try await listener.accept
+    tasks.spawn (echo socket)
+    Ok ()

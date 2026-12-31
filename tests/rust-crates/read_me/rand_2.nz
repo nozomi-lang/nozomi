@@ -1,0 +1,5 @@
+use Rust.rand.random_range
+
+let main () =
+  let angle: f32 = random_range (-f32.PI..f32.PI)
+  print (angle.abs <= f32.PI)

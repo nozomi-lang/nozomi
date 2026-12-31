@@ -1,0 +1,23 @@
+use Rust.smallvec.SmallVec
+
+struct Graph
+  edges: Vector<SmallVec<usize, 4>>
+
+impl Graph
+  let new (nodes: usize) : Graph = Graph { edges: Vector.filled nodes SmallVec.new }
+
+  let add_edge &mut self from to = self.edges[from].push to
+
+  let neighbors &self node : &[usize] = &*self.edges[node]
+
+  let print_all &self =
+    for (node, neighbors) in self.edges.enumerate
+      print "#{node} -> #{neighbors:?}"
+
+let main () =
+  let mut graph = Graph.new 3
+  graph.add_edge 0 1
+  graph.add_edge 0 2
+  graph.add_edge 1 2
+  graph.print_all
+  print (graph.neighbors 0).len

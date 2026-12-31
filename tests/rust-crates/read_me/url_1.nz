@@ -1,0 +1,3 @@
+use Rust.url.{ParseError, Url}
+
+let main () = print (Url.parse "http://[:::1]" == Err ParseError.InvalidIpv6Address)

@@ -1,0 +1,12 @@
+use Rust.indexmap.IndexMap
+
+let main () =
+  let mut map = IndexMap.new
+  _ = map.insert "b" 20u32
+  _ = map.insert "a" 10
+  _ = map.insert "c" 30
+  let keys: Vector<String> = map.keys.map .clone |> .collect
+  print (keys == ["b", "a", "c"])
+  print "#{map.get_index_of "a":?}"
+  print "#{map.get_index 1:?}"
+  print map[1]

@@ -1,0 +1,19 @@
+enum DataStoreError deriving Rust.thiserror.Error, Debug
+  #[error("data store disconnected")]
+  | Disconnect Rust.std.io.Error from
+  #[error("the data for key `{0}` is not available")]
+  | Redaction String
+  #[error("invalid header (expected {expected:?}, found {found:?})")]
+  | InvalidHeader { expected: String, found: String }
+  #[error("unknown data store error")]
+  | Unknown
+
+let open () : Result<String, DataStoreError> =
+  let text = try Rust.std.fs.read_to_string "no-such-file"
+  Ok text
+
+let main () =
+  print (DataStoreError.Redaction "tea")
+  print (DataStoreError.InvalidHeader { expected: "a", found: "b" })
+  print DataStoreError.Unknown
+  if let Err e = open then print e

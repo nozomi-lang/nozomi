@@ -1009,6 +1009,19 @@ fn in_a_copy(path: &Path) -> PathBuf {
     copy.join(path.strip_prefix(package).unwrap())
 }
 
+/// The first examples in the documentation of well-known crates, with only the crates that other
+/// tests have too.
+#[test]
+fn first_examples_of_crates_have_no_errors() {
+    let folder = "target/read-me";
+    copy_folder(&root().join("tests/rust-crates/read_me"), &root().join(folder));
+
+    each_program(folder, |path, _| {
+        let source = std::fs::read_to_string(path).unwrap();
+        check(&path.to_string_lossy(), &source).map(drop).map_err(show)
+    });
+}
+
 /// A package's crates are built in its own `target/`, so this works on a copy
 /// in ours.
 #[test]

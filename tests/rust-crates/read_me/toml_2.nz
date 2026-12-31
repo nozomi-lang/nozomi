@@ -1,0 +1,16 @@
+struct Config deriving Rust.serde.Serialize
+  ip: String
+  port: u16?
+  keys: Keys
+
+struct Keys deriving Rust.serde.Serialize
+  github: String
+  travis: String?
+
+let main () =
+  let config = Config {
+    ip: "127.0.0.1",
+    port: None,
+    keys: Keys { github: "xxxxxxxxxxxxxxxxx", travis: Some "yyyyyyyyyyyyyyyyy" },
+  }
+  print (Rust.toml.to_string &config).unwrap

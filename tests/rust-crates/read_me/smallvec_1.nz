@@ -1,0 +1,8 @@
+use Rust.smallvec.SmallVec
+
+let main () =
+  let mut v: SmallVec<i32, 4> = SmallVec.from [1i32, 2, 3, 4]
+  v.push 5
+  v[0] = v[1] + v[2]
+  v.sort
+  print "#{v:?}"

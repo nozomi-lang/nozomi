@@ -1,0 +1,19 @@
+use Rust.clap.{Arg, ArgAction, Command}
+
+let main () =
+  let matches =
+    Command.new "myapp"
+      .arg (Arg.new "name")
+      .arg (Arg.new "config" |> .short 'c' |> .long "config" |> .value_name "FILE" |> .required false)
+      .arg (Arg.new "debug" |> .short 'd' |> .long "debug" |> .action ArgAction.Count)
+      .subcommand (Command.new "test" |> .about "does testing things" |> .arg (Arg.new "list" |> .short 'l' |> .action ArgAction.SetTrue))
+      .get_matches
+  let name: String? = matches.get_one "name"
+  if let Some name = name then print "Value for name: #{name}"
+  let debug: &u8? = matches.get_one "debug"
+  match debug.expect "Counts are defaulted" with
+    | 0 -> print "Debug mode is off"
+    | 1 -> print "Debug mode is kind of on"
+    | _ -> print "Debug mode is on"
+  if let Some matches = matches.subcommand_matches "test" then
+    print (matches.get_flag "list")

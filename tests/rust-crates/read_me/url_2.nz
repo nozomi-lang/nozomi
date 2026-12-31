@@ -1,0 +1,18 @@
+use Rust.url.{Host, Url}
+
+let run () : Result<(), Rust.url.ParseError> =
+  let issues = try Url.parse "https://github.com/rust-lang/rust/issues?labels=E-easy&state=open"
+  assert issues.scheme == "https"
+  assert issues.username == ""
+  assert issues.password == None
+  assert issues.host_str == Some "github.com"
+  assert issues.host == Some (Host.Domain "github.com")
+  assert issues.port == None
+  assert issues.path == "/rust-lang/rust/issues"
+  assert (issues.path_segments.map (fun c -> c.collect)) == Some ["rust-lang", "rust", "issues"]
+  assert issues.query == Some "labels=E-easy&state=open"
+  assert issues.fragment == None
+  assert !issues.cannot_be_a_base
+  print "good"
+
+let main () = run.unwrap

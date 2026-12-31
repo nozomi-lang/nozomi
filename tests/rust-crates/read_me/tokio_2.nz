@@ -1,0 +1,5 @@
+use Rust.tokio.task.spawn_blocking
+
+let async main () =
+  let blocking_task = spawn_blocking fun () -> 5u32
+  print (await blocking_task).unwrap

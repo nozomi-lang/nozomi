@@ -1,0 +1,5 @@
+use Rust.itertools.Itertools
+
+let main () =
+  let it = (1..3).interleave [-1i32, -2]
+  Rust.itertools.assert_equal it [1i32, -1, 2, -2]

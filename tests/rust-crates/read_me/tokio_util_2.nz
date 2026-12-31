@@ -1,0 +1,11 @@
+use Rust.futures.sink.SinkExt
+use Rust.tokio_util.codec.{FramedWrite, LinesCodec}
+
+let async main () =
+  let buffer: Vector<u8> = []
+  let encoder = LinesCodec.new
+  let mut writer = FramedWrite.new buffer encoder
+  (await writer.send "Hello").unwrap
+  (await writer.send "World").unwrap
+  let buffer = writer.get_ref
+  print (*buffer == "Hello\nWorld\n".bytes)

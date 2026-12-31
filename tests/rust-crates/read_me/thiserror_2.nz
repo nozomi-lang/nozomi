@@ -1,0 +1,5 @@
+enum Error deriving Rust.thiserror.Error, Debug
+  #[error("invalid rdo_lookahead_frames {0} (expected < {max})", max = i32::MAX)]
+  | InvalidLookahead u32
+
+let main () = print (Error.InvalidLookahead 4_000_000_000)

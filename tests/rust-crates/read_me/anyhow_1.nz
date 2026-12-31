@@ -1,0 +1,12 @@
+struct ClusterMap deriving Rust.serde.Deserialize
+  name: String
+
+let get_cluster_info () : Result<ClusterMap, Error> =
+  let config = try Rust.std.fs.read_to_string "cluster.json"
+  let map: ClusterMap = try Rust.serde_json.from_str &config
+  Ok map
+
+let main () =
+  match get_cluster_info with
+    | Ok map -> print map.name
+    | Err e -> print e

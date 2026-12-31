@@ -1,0 +1,7 @@
+use Rust.anyhow.Context
+
+let load (path: &String) : Result<Vector<u8>, Rust.anyhow.Error> =
+  (Rust.std.fs.read path).with_context fun () -> "Failed to read instrs from #{path}"
+
+let main () =
+  if let Err e = load "no-such-file" then print "#{e:?}"

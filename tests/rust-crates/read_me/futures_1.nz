@@ -1,0 +1,14 @@
+use Rust.futures.StreamExt
+use Rust.futures.channel.mpsc.{UnboundedSender, unbounded}
+use Rust.futures.executor.block_on
+
+let async send_all (tx: UnboundedSender<i32>) =
+  for v in 0..100
+    tx.unbounded_send v |> .expect "Failed to send"
+
+let async values () : Vector<i32> =
+  let (tx, rx) = unbounded
+  await send_all tx
+  await (rx.map (fun v -> v * 2) |> .collect)
+
+let main () = print (block_on values).len

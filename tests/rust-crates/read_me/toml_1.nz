@@ -1,0 +1,5 @@
+use Rust.toml.Table
+
+let main () =
+  let value: Table = "foo = 'bar'".parse.unwrap
+  print "#{value["foo"].as_str:?}"

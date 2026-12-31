@@ -1,0 +1,6 @@
+use Rust.indexmap.IndexSet
+
+let main () =
+  let all: IndexSet<i32> = IndexSet.from_iter (0..100)
+  let again: IndexSet<i32> = IndexSet.from_iter (0..100)
+  print (all == again)

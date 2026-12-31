@@ -1,0 +1,5 @@
+use Rust.itertools.interleave
+
+let main () =
+  for elt in interleave [1i32, 2, 3] [2, 3, 4]
+    print elt

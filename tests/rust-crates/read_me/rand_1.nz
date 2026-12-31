@@ -1,0 +1,7 @@
+let main () =
+  let kind =
+    match Rust.rand.random with
+      | 0i8 -> "zero"
+      | i when i > 0 -> "positive"
+      | _ -> "negative"
+  print (kind.len > 0)
