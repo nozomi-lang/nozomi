@@ -94,6 +94,63 @@ let main () =
     );
 }
 
+/// The first error of `main`, whose only line is `line`, and what the program is after its edit.
+fn first_help(before: &str, line: &str) -> (Option<String>, Option<String>) {
+    let program = |line: &str| format!("{before}\nlet main () = {line}\n");
+    let (errors, _) = errors_of(&program(line)).unwrap_or_else(|| panic!("{line} is right"));
+    let fixed = errors[0].fix.as_ref().map(|_| repaired(&program(line)));
+    let line = fixed.map(|text| text.lines().last().unwrap().trim_start_matches("let main () = ").to_string());
+    (errors[0].help.clone(), line)
+}
+
+/// Each of the two has to fit in the place of the other one.
+#[test]
+fn a_swap_that_changes_nothing_is_not_offered() {
+    let before = "\
+struct Room
+  width: f64
+
+impl Room
+  let area &self (h: f64) (n: f64) = self.width * h * n
+  let named &self (h: f64) (name: String) = \"#{name} #{self.width * h}\"
+
+let area (w: f64) (h: f64) = w * h
+let named (w: f64) (name: String) = \"#{name} #{w}\"
+let joined (a: String) (b: String) = \"#{a}#{b}\"
+let sum (a: u8) (b: u8) = a + b
+let three (a: String) (b: bool) (c: f64) = \"#{a}#{b}#{c}\"
+let same<T> (a: T) (b: T) (c: u8) = c
+";
+
+    for (wrong, right) in [
+        // Two of one type: it is the value that is wrong.
+        ("print (area 3 4.0)", Some("print (area 3.0 4.0)")),
+        ("print (area 4.0 3)", Some("print (area 4.0 3.0)")),
+        ("print (area \"3\" 4.0)", Some("print (area 3 4.0)")),
+        ("print (area 3u8 4.0)", Some("print (area (f64.from 3u8) 4.0)")),
+        ("print (joined 1 \"a\")", Some("print (joined \"1\" \"a\")")),
+        ("print (joined \"a\" true)", Some("print (joined \"a\" \"true\")")),
+        ("print (sum 1.5 2)", None),
+        ("print (sum true 2)", None),
+        ("print (named 3 \"a\")", Some("print (named 3.0 \"a\")")),
+        ("print (same 1u8 2u8 \"a\")", None),
+        ("print ((Room { width: 1.0 }).area 3 4.0)", Some("print ((Room { width: 1.0 }).area 3.0 4.0)")),
+        ("print ((Room { width: 1.0 }).named 3 \"a\")", Some("print ((Room { width: 1.0 }).named 3.0 \"a\")")),
+        // These fit the other way round.
+        ("print (named \"a\" 3.0)", Some("print (named 3.0 \"a\")")),
+        ("print (three true \"a\" 1.0)", Some("print (three \"a\" true 1.0)")),
+        ("print (three 1.0 true \"a\")", Some("print (three \"a\" true 1.0)")),
+        ("print (three \"a\" 1.0 true)", Some("print (three \"a\" true 1.0)")),
+        ("print ((Room { width: 1.0 }).named \"a\" 3.0)", Some("print ((Room { width: 1.0 }).named 3.0 \"a\")")),
+    ] {
+        let (help, edit) = first_help(before, wrong);
+        assert_eq!(edit.as_deref(), right, "{wrong}: {help:?}");
+        let says_swap = help.is_some_and(|h| h.contains("the other way round"));
+        let is_swap = right.is_some_and(|right| right.len() == wrong.len());
+        assert_eq!(says_swap, is_swap, "{wrong}");
+    }
+}
+
 /// The error is where the type is written, and not where its other name is used.
 #[test]
 fn an_unknown_type_behind_another_name() {

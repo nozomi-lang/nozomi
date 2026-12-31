@@ -1974,13 +1974,15 @@ impl<'a> Checker<'a> {
                     }
 
                     let pt = p.ty.clone();
-                    // What a number can be is lost once it was refused.
-                    let was = if let Ty::Var(_) = at { self.resolve(at) } else { at.clone() };
+                    let was = self.resolve(at);
+                    let kind = if let Ty::Var(v) = &was { Some(self.vars[*v as usize].kind) } else { None };
                     let before = self.errors.len();
                     let at = self.led_to(&pt, at, aspan);
                     self.expect(&pt, &at, aspan);
 
                     if self.errors.len() > before && swapped.is_none() {
+                        // The number itself is unknown once it was refused.
+                        let was = kind.map_or(was, |kind| self.fresh(kind, aspan));
                         swapped = self.swapped_with(i, &was, &positional, &given);
 
                         if let Some(other) = swapped {
