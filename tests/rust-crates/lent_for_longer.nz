@@ -1,0 +1,22 @@
+use Rust.rayon.prelude.{IntoParallelRefIterator, ParallelIterator}
+
+struct Town deriving Debug
+  name: String
+  size: u32
+  river: River
+
+struct River deriving Debug
+  name: String
+
+/// What `rayon` gives a function here is lent as long as the list itself.
+let main () =
+  let towns = [
+    Town { name: "Bern", size: 134, river: River { name: "Aare" } },
+    Town { name: "Basel", size: 177, river: River { name: "Rhine" } },
+  ]
+  let small = Town { name: "Ulm", size: 1, river: River { name: "Danube" } }
+
+  let all: Vector<&Town> = towns.par_iter.map (fun t -> t) |> .collect
+  let large: Vector<&Town> = towns.par_iter.map (fun t -> if t.size > 150 then t else &small) |> .collect
+  let rivers: Vector<&River> = towns.par_iter.map (fun t -> &t.river) |> .collect
+  print "#{all.len} #{large[0].name} #{large[1].name} #{rivers:?}"

@@ -5512,12 +5512,15 @@ fn borrows(t: &Json, of_self: &[String]) -> Vec<(Option<String>, bool)> {
 }
 
 /// Can what a function gives have no borrow of what it gets, as in `Fn(&T) -> R`? With a lifetime
-/// that has a name it could.
+/// that has a name it could, and so could an `R` of a `Fn(T) -> R`, whose `T` can be a borrow.
 fn is_brief(inputs: &[Json], gives: Option<&Json>) -> bool {
     let is_lifetime = |n: &Option<String>| n.as_ref().is_none_or(|n| n.starts_with('\''));
     let has_lifetime = |t: &Json| borrows(t, &[]).iter().any(|(n, _)| is_lifetime(n));
-    let mut lent = inputs.iter().filter_map(|t| t.get("borrowed_ref"));
-    lent.all(|b| b.has("lifetime").is_none()) && !gives.is_some_and(has_lifetime)
+    let is_lent = |t: &Json| match t.get("borrowed_ref") {
+        Some(b) => b.has("lifetime").is_none(),
+        None => !t.any(&|t| t.get("generic").is_some()),
+    };
+    inputs.iter().all(is_lent) && !gives.is_some_and(has_lifetime)
 }
 
 /// The arguments that a result borrows from, as the signature says it. A
