@@ -115,9 +115,9 @@ nozomi build examples/wordcount.nz -o wordcount
 ./wordcount LICENSE --top 10
 ```
 
-On an M4 Max, the first of these takes 14 ms, with all the checks. A script that only prints
-`hello` takes 8 ms, and Python 3.15 needs 14 ms for that. The build takes 0.6 seconds, and
-`wordcount` is a file of 630 KB.
+On an M4 Max, the first of these takes 15 ms, with all the checks. A script that only prints
+`hello` takes 9 ms, and Python 3.15 needs 15 ms for that. The build takes 0.6 seconds, and
+`wordcount` is a file of 570 KB.
 
 The interpreter is made to start fast, not to compute fast: build a program that has a lot to
 do. Programs with Rust crates, `async` or `par for` are always compiled, also by `nozomi run`.
@@ -152,13 +152,13 @@ own people would write it:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/speed-dark.svg">
-    <img src="assets/speed.svg" width="640" alt="Nozomi 113 ms, Rust 139 ms, Go 223 ms, Python 503 ms">
+    <img src="assets/speed.svg" width="640" alt="Nozomi 69 ms, Rust 119 ms, Go 196 ms, Python 454 ms">
   </picture>
 </p>
 
 Nozomi wins here because its `Map` has a faster hash than the standard one of Rust. With the
-crate `hashbrown`, Rust is about level: 110 ms, next to 118 ms for Nozomi. Counting primes on
-every core, Nozomi is the slowest of three: 307 ms, next to 292 ms for Rust and 259 ms for Go.
+crate `hashbrown`, Rust comes closer: 87 ms, next to 69 ms for Nozomi. Counting primes on
+every core, Nozomi is the slowest of three: 306 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
 `nozomi bench` runs 75 races against plain Rust, C++, Go and Python, each with only what

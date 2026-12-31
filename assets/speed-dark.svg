@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="108" viewBox="0 0 760 108" role="img">
-  <title>Median time. Nozomi 113 ms, Rust 139 ms, Go 223 ms, Python 503 ms.</title>
+  <title>Median time. Nozomi 69 ms, Rust 119 ms, Go 196 ms, Python 454 ms.</title>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">
     <text x="0" y="16" fill="#F8FAFC" font-weight="600">Nozomi</text>
-    <rect x="76" y="0" width="127" height="22" rx="3" fill="#649FE3"/>
-    <text x="211" y="16" fill="#F8FAFC" font-weight="600">113 ms</text>
+    <rect x="76" y="0" width="86" height="22" rx="3" fill="#649FE3"/>
+    <text x="170" y="16" fill="#F8FAFC" font-weight="600">69 ms</text>
     <text x="0" y="44" fill="#9FB0C6">Rust</text>
-    <rect x="76" y="28" width="156" height="22" rx="3" fill="#33435E"/>
-    <text x="240" y="44" fill="#9FB0C6">139 ms</text>
+    <rect x="76" y="28" width="148" height="22" rx="3" fill="#33435E"/>
+    <text x="232" y="44" fill="#9FB0C6">119 ms</text>
     <text x="0" y="72" fill="#9FB0C6">Go</text>
-    <rect x="76" y="56" width="250" height="22" rx="3" fill="#33435E"/>
-    <text x="334" y="72" fill="#9FB0C6">223 ms</text>
+    <rect x="76" y="56" width="243" height="22" rx="3" fill="#33435E"/>
+    <text x="327" y="72" fill="#9FB0C6">196 ms</text>
     <text x="0" y="100" fill="#9FB0C6">Python</text>
     <rect x="76" y="84" width="563" height="22" rx="3" fill="#33435E"/>
-    <text x="647" y="100" fill="#9FB0C6">503 ms</text>
+    <text x="647" y="100" fill="#9FB0C6">454 ms</text>
   </g>
 </svg>
