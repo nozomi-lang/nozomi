@@ -22,6 +22,14 @@ impl Checker<'_> {
         (Some(help.unwrap_or_else(usual)), None)
     }
 
+    /// The help for a function where its result was meant.
+    pub(super) fn uncalled(&self, t: &Ty) -> Option<String> {
+        let Ty::Fn(params, _) = self.resolve(t) else { return None };
+        let takes: Vec<Ty> = params.into_iter().filter(|p| !p.optional).map(|p| p.ty).collect();
+        let types = self.listed(&takes).unwrap_or_else(|| "its arguments".into());
+        Some(format!("nothing calls this function: it needs {types}"))
+    }
+
     fn missing_ones(&self, takes: &[Ty], given: &[Ty]) -> Option<String> {
         let ways = self.left_out(takes, given);
         let of = |way: &Vec<usize>| way.iter().map(|i| takes[*i].clone()).collect::<Vec<_>>();

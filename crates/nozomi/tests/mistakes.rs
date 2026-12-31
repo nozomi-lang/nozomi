@@ -518,6 +518,15 @@ let area (w: f64) (h: f64) = w * h
 }
 
 #[test]
+fn a_function_that_nothing_calls_is_named() {
+    let help = |line: &str| first_help("let half (x: f64) = x / 2.0\n", line).0.unwrap();
+    let uncalled = "nothing calls this function: it needs a `f64`";
+    assert_eq!(help("print half"), uncalled);
+    assert_eq!(help("print (half + 1.0)"), uncalled);
+    assert_eq!(help("print (half == half)"), uncalled);
+}
+
+#[test]
 fn an_argument_too_many_is_taken_out() {
     let program = "\
 let price (name: String) (count: u32) (each: f64) = \"#{name} #{count} #{each}\"

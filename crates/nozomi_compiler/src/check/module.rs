@@ -1098,6 +1098,7 @@ impl<'a> Checker<'a> {
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
             _ => None,
         });
+        let help = self.uncalled(&rt).or(help);
         let e = self.error("missing-impl", span, message);
         e.help = help;
     }

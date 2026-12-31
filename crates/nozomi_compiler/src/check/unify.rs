@@ -524,7 +524,8 @@ impl<'a> Checker<'a> {
 
         if !fits {
             let s = self.show(t);
-            self.error("type-mismatch", span, format!("{what} needs {}, found `{s}`", kind_name(kind)));
+            let help = self.uncalled(t);
+            self.error("type-mismatch", span, format!("{what} needs {}, found `{s}`", kind_name(kind))).help = help;
         }
 
         fits
