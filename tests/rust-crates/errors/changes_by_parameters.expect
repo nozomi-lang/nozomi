@@ -1,0 +1,2 @@
+6: error[unsupported]: Nozomi can't compile a Rust function that changes this kind of text yet
+7: error[unsupported]: Nozomi can't compile a Rust function that takes an `Option` with a `&mut` of text or a list yet

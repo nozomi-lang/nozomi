@@ -9,4 +9,5 @@ Site { hits: 2, tags: ["b"] } Plain { hits: 2, tags: ["b"] }
 Site { hits: 0, tags: [] } Plain { hits: 0, tags: [] }
 [Site { hits: 0, tags: [] }, Site { hits: 1, tags: ["a", "a"] }]
 [Site { hits: 1, tags: ["a", "b!", "a"] }]
+[3, 2, 1] 8
 ["b!", "a"]

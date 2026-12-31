@@ -169,3 +169,15 @@ pub fn double_first<T: Clone>(all: &mut Vec<T>) {
 pub fn add_to<E: Extend<String>>(all: &mut E) {
     all.extend(["added".to_string()]);
 }
+pub fn turn_array(all: &mut [u32; 3]) {
+    all.reverse();
+}
+pub fn go_into(path: &mut std::path::PathBuf) {
+    path.push("inside");
+}
+pub fn shout(text: &mut str) {
+    text.make_ascii_uppercase();
+}
+pub fn edit_if_there(text: Option<&mut String>) {
+    text.into_iter().for_each(|text| text.push('!'));
+}

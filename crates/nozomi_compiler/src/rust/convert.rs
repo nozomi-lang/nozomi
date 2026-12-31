@@ -830,7 +830,9 @@ impl Printer<'_> {
                 let parts: Vec<String> = ts.iter().enumerate().map(part).collect();
                 self.tuple(&own, &parts)
             }
-            RustTy::Text(_) | RustTy::Vec(_) | RustTy::Slice(_) | RustTy::Option(_) => format!("::std::mem::take({x})"),
+            RustTy::Text(_) | RustTy::Vec(_) | RustTy::Slice(_) | RustTy::Array(..) | RustTy::Option(_) => {
+                format!("::std::mem::take({x})")
+            }
             _ => format!("(*{x}).clone()"),
         }
     }

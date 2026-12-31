@@ -1198,7 +1198,8 @@ impl RustTy {
         let RustTy::Ref(true, t) = self else { return false };
 
         match &**t {
-            Text(self::Text::String) | Vec(_) | Twin(_) | Duration(_) => true,
+            Text(self::Text::String | self::Text::PathBuf | self::Text::OsString) => true,
+            Vec(_) | Array(..) | Twin(_) | Duration(_) => true,
             Slice(item) => !item.is_same(),
             Option(_) | Result(..) | Tuple(_) => !t.is_same(),
             _ => false,

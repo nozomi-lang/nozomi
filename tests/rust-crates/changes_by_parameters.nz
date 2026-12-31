@@ -3,10 +3,12 @@ use Rust.shapes.edits.{
   double_first,
   edit_impl,
   edit_one,
+  go_into,
   put_copy,
   reset,
   swap_copies,
   turn,
+  turn_array,
 }
 use Rust.std.cell.RefCell
 use Rust.std.sync.Mutex
@@ -77,6 +79,12 @@ let main () =
   edit_one &mut there[0].tags[1]
   turn &mut there[0].tags
   print "#{*there:?}"
+
+  let mut numbers = [1, 2, 3]
+  turn_array &mut numbers
+  let mut path = "a"
+  go_into &mut path
+  print "#{numbers:?} #{path.len}"
 
   let cell = RefCell.new ["a", "b"]
   edit_one &mut cell.borrow_mut[1]

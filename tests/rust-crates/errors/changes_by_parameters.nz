@@ -1,0 +1,8 @@
+use Rust.shapes.edits.{edit_if_there, shout}
+
+/// A change that can't come back is an error, and never lost.
+let main () =
+  let mut text = "a"
+  shout &mut text
+  edit_if_there (Some &mut text)
+  print text

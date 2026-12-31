@@ -695,6 +695,14 @@ impl<'a> Lowerer<'a> {
                 self.unsupported(span, "a Rust function that takes borrows of texts or lists in a list");
                 unit(span)
             }
+            RustTy::Ref(true, of) if matches!(**of, RustTy::Text(_)) && !t.is_swapped() => {
+                self.unsupported(span, "a Rust function that changes this kind of text");
+                unit(span)
+            }
+            RustTy::Option(of) if of.leads_to_a_copy() => {
+                self.unsupported(span, "a Rust function that takes an `Option` with a `&mut` of text or a list");
+                unit(span)
+            }
             RustTy::Ref(true, t) => {
                 if let RustTy::Set(..) = &**t {
                     self.unsupported(span, "a Rust function that changes a Set");

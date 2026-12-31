@@ -1239,6 +1239,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - A type of yours that a derive adds something to that only its macro knows, such as the
   `Source` of a `logos` token.
 - A function that moves a `&mut &str` on in a text, as the parsers of `winnow` do.
+- A function that takes a `&mut str`, or an `Option` with a `&mut String` or a `&mut Vec`.
 - Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
