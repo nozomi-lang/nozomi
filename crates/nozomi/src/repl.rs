@@ -86,7 +86,7 @@ fn try_line(kept: &[String], shown: &str, text: &str) -> Option<Done> {
 
     let linked = link(EVAL, &source);
     let (spec, took_i64) = if linked.errors.is_empty() {
-        match printed_as(&linked.file) {
+        match printed_as(&linked.file, &linked.sources) {
             Ok(found) => found,
             Err(errors) => {
                 let _ = build_failed(BuildError::Program(errors, linked.sources));

@@ -31,7 +31,7 @@ use crate::ast::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
 use crate::fix::{Applies, Fix};
 use crate::lanes::lanes;
-use crate::link::{written_name, STOPPED};
+use crate::link::{written_name, Sources, STOPPED};
 use crate::lint::Found;
 use crate::rust_crates::{
     is_behind_own, is_by_use, is_family, is_foreign, is_version_of, operator_key, operator_trait, refused_key,
@@ -744,13 +744,14 @@ pub fn check_file_facts(file: &File) -> (Vec<CheckError>, Facts) {
 
 /// What comes after `link::EVAL` to print the value of this expression, once it has no error, and
 /// whether a whole number is an `i64` because nothing says its type.
-pub fn printed_as(file: &File) -> Result<(&'static str, bool), Vec<CheckError>> {
+pub fn printed_as(file: &File, sources: &Sources) -> Result<(&'static str, bool), Vec<CheckError>> {
     let mut c = Checker::new();
     c.check(file);
 
     if !c.errors.is_empty() {
-        c.errors.sort_by_key(|e| e.span.start);
-        return Err(c.errors);
+        let mut errors = check_file(file);
+        crate::fix::write_fixes(&mut errors, sources);
+        return Err(errors);
     }
 
     let main = c.free_fns.iter().find(|f| f.name == "main").copied();

@@ -933,7 +933,7 @@ fn eval_command(args: &[String]) -> ExitCode {
     let linked = link(EVAL, &source);
 
     let checked = match linked.errors.is_empty() {
-        true => nozomi_compiler::check::printed_as(&linked.file),
+        true => nozomi_compiler::check::printed_as(&linked.file, &linked.sources),
         false => Err(linked.errors),
     };
 
