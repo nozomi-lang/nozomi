@@ -1,0 +1,5 @@
+// `Task` and `Ptr` only have functions, so there is nothing to copy.
+let main () =
+  let copy = Task.clone
+  let other = Ptr.clone
+  print "never"

@@ -501,7 +501,11 @@ impl<'a> Checker<'a> {
 
     /// `String.trim`, `i8.abs`: a method as a function.
     fn method_of_type(&mut self, tn: &str, name: &str, span: &Span) -> Option<Ty> {
-        if tn.starts_with("Rust.") {
+        // No value has the type `Task` or `Ptr`, unless it is one of the program.
+        let is_only_name =
+            matches!(tn, "Task" | "Ptr") && !self.structs.contains_key(tn) && !self.enums.contains_key(tn);
+
+        if tn.starts_with("Rust.") || is_only_name {
             return None;
         }
 

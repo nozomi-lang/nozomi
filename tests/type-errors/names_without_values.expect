@@ -1,0 +1,2 @@
+error[unknown-name]: `Task.clone` isn't defined
+error[unknown-name]: `Ptr.clone` isn't defined
