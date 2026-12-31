@@ -17,6 +17,8 @@ let by_sign (sign: i32) : *const i32 -> *const i32 -> i32 =
   // SAFETY: C gives the places of two numbers.
   move fun a b -> sign * unsafe (a.read - b.read)
 
+let at_end_of (n: u32) : (() -> ())? = if n > 0 then Some (fun () -> print "the end") else None
+
 let main () =
   let sign = -1
   let at_end = Some (fun () -> print "the end")
@@ -27,3 +29,4 @@ let main () =
     LibC.qsort (C.start_mut &mut numbers) 2 4 (fun a b -> sign * (a.read - b.read))
     print (LibC.atexit at_end)
     LibC.qsort (C.start_mut &mut numbers) 2 4 (by_sign 1)
+    print (LibC.atexit (at_end_of 1))

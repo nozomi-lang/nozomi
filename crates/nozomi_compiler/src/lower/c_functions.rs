@@ -52,12 +52,9 @@ impl<'a> Lowerer<'a> {
                 ExprKind::Call(some, given) if matches!(&some.kind, ExprKind::Name(n) if n == "Some") => {
                     Arg::Ast(&given[0].value)
                 }
-                _ => {
-                    let e = self.error("c-library", &e.span, "C has to know here which function it calls");
-                    e.help = Some("write `Some` with the function, or `None`".into());
-                    return ex(Kind::Std("c.callback", vec![]), as_c, span);
-                }
+                _ => return self.no_callback(&e.span, as_c, span),
             },
+            Arg::Core(x) if matches!(x.ty, Ty::Option(_)) => return self.no_callback(&x.span, as_c, span),
             a => a.clone(),
         };
 
@@ -86,6 +83,12 @@ impl<'a> Lowerer<'a> {
         }
 
         ex(Kind::Std("c.callback", vec![closure]), as_c, span)
+    }
+
+    fn no_callback(&mut self, given: &Span, as_c: Ty, span: &Span) -> Expr {
+        let e = self.error("c-library", given, "C has to know here which function it calls");
+        e.help = Some("write `Some` with the function, or `None`".into());
+        ex(Kind::Std("c.callback", vec![]), as_c, span)
     }
 
     /// Is it the same in C and here?
