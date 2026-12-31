@@ -1,0 +1,43 @@
+// The `drop` of a value needs all of it, so nothing can be moved out.
+struct Job
+  name: String
+  size: u32
+
+enum Step
+  | Wait String
+  | Go { from: String, far: u32 }
+
+impl Drop for Job
+  let drop &mut self = print "drop #{self.name}"
+
+impl Drop for Step
+  let drop &mut self = print "drop"
+
+let make (name: String) = Job { name, size: 1 }
+
+let name_of (job: Job) = job.name
+
+let from_pattern ({ name, .. }: Job) = name
+
+let size_of ({ size, .. }: Job) = size
+
+let updated (job: Job) = { job with name: job.name }
+
+let main () =
+  let a = make "a"
+  let kept = Some a.name
+  let (b, c) = (make "b", make "c")
+  let chosen = if a.size == 1 then b.name else (make "d").name
+  let Job { name, .. } = c
+
+  // These only read.
+  let step = Step.Go { from: "here", far: 2 }
+  match step with
+    | .Wait text -> print text
+    | .Go { from, far } -> print "#{from} #{far}"
+  if (make "x").name == "x" then print a.name.len
+
+  match move step with
+    | .Wait text -> print text
+    | .Go { far, .. } -> print far
+  print "#{kept:?} #{chosen} #{name} #{name_of (make "e")} #{from_pattern (make "f")} #{size_of (make "g")}"

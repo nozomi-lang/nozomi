@@ -95,3 +95,21 @@ let main () =
   let all = take_all &mut q
   print "#{first:?} #{all:?} #{q.waiting.len}"
 ```
+
+A value whose type has an `impl Drop` is needed whole when it ends, so none of its fields
+can be moved out, not even by a pattern. Copy the field, borrow it, or leave something else
+in its place:
+
+```nozomi
+struct Job
+  name: String
+
+impl Drop for Job
+  let drop &mut self = print "the end of #{self.name}"
+
+let main () =
+  let mut job = Job { name: "sew" }
+  let copy = job.name.clone
+  let name = replace &mut job.name "nothing"
+  print "#{copy} #{name}"
+```

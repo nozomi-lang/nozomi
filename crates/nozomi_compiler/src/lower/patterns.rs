@@ -73,19 +73,19 @@ impl<'a> Lowerer<'a> {
                 let parts = items.iter().zip(ts.clone()).map(|(i, t)| self.part(i, t, through)).collect();
                 Pat::Tuple(ts, parts)
             }
-            PatKind::Struct { fields, .. } => self.struct_pat(fields, base, through),
+            PatKind::Struct { fields, .. } => self.struct_pat(fields, base, through, &p.span),
             PatKind::Variant { name, args, record, .. } => {
                 let vs = self.variants(base);
                 let is_struct = matches!(base, Ty::Named(n, _) if self.structs.contains_key(n));
 
                 if let (true, Some((fields, _))) = (is_struct, record) {
-                    return self.struct_pat(fields, base, through);
+                    return self.struct_pat(fields, base, through, &p.span);
                 }
 
                 // `Reverse x`, a struct of a crate.
                 if is_struct {
                     let numbered = args.iter().enumerate().map(|(i, p)| (i.to_string(), p.clone()));
-                    return self.struct_pat(&numbered.collect::<Vec<_>>(), base, through);
+                    return self.struct_pat(&numbered.collect::<Vec<_>>(), base, through, &p.span);
                 }
 
                 let Some(v) = vs.into_iter().find(|v| &v.name == name) else { return Pat::Wild };
@@ -106,7 +106,7 @@ impl<'a> Lowerer<'a> {
                     return Pat::Variant(base.clone(), v, subs);
                 }
 
-                let subs = match record {
+                let subs: Vec<Pat> = match record {
                     Some((fields, _)) => v
                         .fields
                         .iter()
@@ -118,6 +118,7 @@ impl<'a> Lowerer<'a> {
                     None => args.iter().zip(&v.fields).map(|(a, f)| self.part(a, f.ty.clone(), through)).collect(),
                 };
 
+                self.need_no_taken(base, &subs, &p.span);
                 Pat::Variant(base.clone(), v, subs)
             }
             PatKind::Slice { before, rest, after } => {
@@ -258,7 +259,13 @@ impl<'a> Lowerer<'a> {
             _ => self.pat(p, &through(field)),
         }
     }
-    pub(super) fn struct_pat(&mut self, fields: &[(String, APat)], base: &Ty, through: fn(Ty) -> Ty) -> Pat {
+    pub(super) fn struct_pat(
+        &mut self,
+        fields: &[(String, APat)],
+        base: &Ty,
+        through: fn(Ty) -> Ty,
+        span: &Span,
+    ) -> Pat {
         let Some(def) = self.variants(base).into_iter().next() else { return Pat::Wild };
         let mut out = Vec::new();
 
@@ -275,7 +282,20 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        for (_, sub) in &out {
+            self.need_no_taken(base, std::slice::from_ref(sub), span);
+        }
+
         Pat::Struct(base.clone(), out)
+    }
+    /// The names in the pattern of an owned value own its parts, which a `drop` needs.
+    fn need_no_taken(&mut self, of: &Ty, parts: &[Pat], span: &Span) {
+        let names: Vec<Ty> = parts.iter().flat_map(Pat::names).map(|(_, ty)| ty.clone()).collect();
+        let is_taken = |ty: &&Ty| !matches!(ty, Ty::Ref(_) | Ty::RefMut(_)) && !self.is_copy(ty);
+
+        if let Some(ty) = names.iter().find(is_taken).filter(|_| self.has_drop(of)) {
+            self.taken_from_drop(of, ty, span);
+        }
     }
     pub(super) fn bind(&mut self, name: &str, mutable: bool, ty: &Ty) -> Pat {
         // A `Copy` value seen through a shared borrow is copied.

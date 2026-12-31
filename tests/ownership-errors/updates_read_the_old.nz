@@ -26,7 +26,7 @@ let twice (order: Order) : Order = { order with a: order.a, b: order.a }
 
 let inner (shop: Shop) : Shop = { shop with open: { shop.open with a: shop.open.b } }
 
-let guarded (guard: Guard) : Guard = { guard with name: guard.name }
+let guarded (guard: Guard) : Guard = { guard with name: guard.name.clone }
 
 let consumed (order: Order) : u32 = order.count
 

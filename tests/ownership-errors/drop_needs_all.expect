@@ -1,0 +1,7 @@
+18: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+20: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+24: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+28: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+30: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+30: error[move-out-of-borrow]: this would move a part out of `Job`, whose `drop` needs all of it
+41: error[move-out-of-borrow]: this would move a part out of `Step`, whose `drop` needs all of it

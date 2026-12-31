@@ -86,6 +86,29 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The `drop` of a value needs all of it, so none of its fields can be moved out.
+    fn need_no_drop(&mut self, place: &Expr) {
+        let mut e = place;
+
+        while let Kind::Field(of, _) = &e.kind {
+            if self.has_drop(&of.ty) {
+                return self.taken_from_drop(&of.ty, &place.ty, &place.span);
+            }
+
+            e = of;
+        }
+    }
+    pub(super) fn has_drop(&mut self, ty: &Ty) -> bool {
+        matches!(ty, Ty::Named(..)) && self.trait_fn(ty, "Drop").is_some()
+    }
+    pub(super) fn taken_from_drop(&mut self, of: &Ty, part: &Ty, span: &Span) {
+        let message = format!("this would move a part out of `{of}`, whose `drop` needs all of it");
+        let has_clone = self.can_copy(part);
+        let e = self.error("move-out-of-borrow", span, message);
+        e.label = Some("an owned value is needed here".into());
+        e.help = Some(if has_clone { "copy it with `.clone`, or borrow it" } else { "borrow it" }.into());
+    }
+
     /// Check that a place can be moved out of.
     pub(super) fn need_own(&mut self, place: &Expr) {
         if let Some(n) = root(place).filter(|n| self.cx.shared.contains(*n)) {
@@ -100,12 +123,12 @@ impl<'a> Lowerer<'a> {
 
         loop {
             match &e.kind {
-                Kind::Local(_) => return,
+                Kind::Local(_) => return self.need_no_drop(place),
                 Kind::Field(b, ..) => e = b,
                 Kind::Deref(b) => {
                     if let Kind::Local(n) = &b.kind {
                         if self.upgrade_borrowed(n, Mode::Own) {
-                            return;
+                            return self.need_no_drop(place);
                         }
                     }
 
@@ -577,6 +600,10 @@ impl<'a> Lowerer<'a> {
     /// reference stays a reference.
     pub(super) fn take(&mut self, e: Expr) -> Expr {
         if !is_place(&e) {
+            if !self.is_copy(&e.ty) {
+                self.need_no_drop(&e);
+            }
+
             return e;
         }
 
