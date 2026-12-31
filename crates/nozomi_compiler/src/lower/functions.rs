@@ -906,6 +906,11 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn declare(&mut self, name: &str, ty: Ty, mutable: bool, param: Option<(usize, bool)>) -> String {
         let core = if is_made_up(name) { self.fresh(&name.replace(' ', "made_")) } else { self.fresh_for(name) };
+
+        if let Some(there) = self.cx.in_place.clone().filter(|_| ty == Ty::hidden().by_ref()) {
+            self.cx.in_rust.insert(core.clone(), there);
+        }
+
         self.cx.vars.insert(core.clone(), Var { ty, mutable, param });
         self.cx.scopes.last_mut().unwrap().insert(name.to_string(), Entry::Var(core.clone()));
         core

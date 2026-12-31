@@ -1,0 +1,136 @@
+use Rust.shapes.reads.{Counted, copies}
+use Rust.std.sync.{Mutex, RwLock}
+
+enum Kind deriving Clone, Eq, Debug, Rust.shapes.Part
+  | Shop
+  | Blog String
+  | Other { size: u32 }
+
+struct Site deriving Clone, Rust.shapes.Part
+  name: String
+  hits: u32
+  kind: Kind
+  tags: Vector<String>
+  note: String?
+  seen: Counted
+
+struct Board deriving Rust.shapes.Part
+  title: String
+  sites: Vector<Site>
+
+impl Site
+  let shout &self = self.name.upper
+
+  let is_big &self = self.hits > 2
+
+let site (name: &String) (hits: u32) (kind: Kind) =
+  Site { name: name.clone, hits, kind, tags: ["t#{hits}", name.clone], note: if hits > 2 then Some name.clone else None, seen: Counted.new hits }
+
+let four () = [site "a" 1 .Shop, site "b" 2 (.Blog "x"), site "c" 3 (.Other { size: 9 }), site "d" 4 .Shop]
+
+let check (n: u32) : Result<u32, String> = if n > 3 then Err "big #{n}" else Ok n
+
+let tried (sites: &RwLock<Vector<Site>>) : Result<u32, String> =
+  let mut sum = 0u32
+
+  for s in sites.read.unwrap
+    sum += try check s.hits
+
+  Ok sum
+
+let early (sites: &RwLock<Vector<Site>>) : String? =
+  for s in sites.read.unwrap
+    if s.hits == 2 then return Some s.name.clone
+
+  None
+
+// Items behind a lock are read where they are: the number after each line is how many were copied.
+
+let main () =
+  let sites = RwLock.new four
+  let board = Mutex.new (Board { title: "all", sites: four })
+  _ = copies
+
+  print "names: #{sites.read.unwrap.map (fun s -> s.name.clone):?} #{copies}"
+  print "names moved: #{sites.read.unwrap.map (fun s -> s.name):?} #{copies}"
+  print "own method: #{sites.read.unwrap.map (fun s -> s.shout):?} #{copies}"
+  print "own test: #{sites.read.unwrap.any (fun s -> s.is_big)} #{copies}"
+  print "both: #{sites.read.unwrap.any (fun s -> s.is_big && s.name == "c")} #{copies}"
+  print "twice: #{sites.read.unwrap.any (fun s -> s.is_big && s.shout == "C")} #{copies}"
+  print "kind: #{sites.read.unwrap.filter (fun s -> s.kind == .Shop) |> .len} #{copies}"
+
+  let sizes = sites.read.unwrap.map fun s ->
+    match s.kind with
+      | .Shop -> 0u32
+      | .Blog name -> u32.truncate_from name.len
+      | .Other { size } -> size
+
+  print "sizes: #{sizes:?} #{copies}"
+  print "tags: #{sites.read.unwrap.filter (fun s -> s.tags.contains "t3") |> .len} #{copies}"
+  print "tags any: #{sites.read.unwrap.any (fun s -> s.tags.any (fun t -> t == "d"))} #{copies}"
+  print "tag: #{sites.read.unwrap.map (fun s -> s.tags[1].clone):?} #{copies}"
+  print "notes: #{sites.read.unwrap.filter_map (fun s -> s.note):?} #{copies}"
+  print "note is: #{sites.read.unwrap.filter (fun s -> s.note.is_some) |> .map (fun s -> s.name):?} #{copies}"
+  print "seen: #{sites.read.unwrap.map (fun s -> s.seen.number):?} #{copies}"
+  print "whole: #{sites.read.unwrap.map (fun s -> s) |> .len} #{copies}"
+  print "pair: #{sites.read.unwrap.map (fun s -> (s.name, s.hits)):?} #{copies}"
+  print "chain: #{sites.read.unwrap.filter (fun s -> s.hits > 1) |> .filter (fun s -> s.hits < 4) |> .map (fun s -> s.hits) |> .sum} #{copies}"
+  print "kept items: #{sites.read.unwrap.filter (fun s -> s.hits > 1) |> .len} #{copies}"
+  print "while: #{sites.read.unwrap.take_while (fun s -> s.hits < 3) |> .map (fun s -> s.hits):?} #{copies}"
+  print "skip: #{sites.read.unwrap.skip_while (fun s -> s.hits < 3) |> .map (fun s -> s.hits):?} #{copies}"
+  print "all: #{sites.read.unwrap.all (fun s -> s.hits > 0)} #{copies}"
+  print "two: #{sites.read.unwrap.any (fun s -> board.lock.unwrap.sites.any (fun o -> o.hits == s.hits && s.name == o.name))} #{copies}"
+  print "tried: #{tried sites:?} #{copies}"
+  print "early: #{early sites:?} #{copies}"
+
+  let mut longest = String.new
+
+  for s in sites.read.unwrap
+    let name = &s.name
+    if name.len >= longest.len then longest = name.clone
+
+  print "longest: #{longest} #{copies}"
+
+  let mut names = []
+
+  for s in board.lock.unwrap.sites
+    names.push s.name
+
+    for t in s.tags
+      if t.len > 1 then names.push t
+
+  print "names: #{names:?} #{copies}"
+
+  let mut seen = 0
+
+  for s in board.lock.unwrap.sites
+    match s.note with
+      | Some n -> seen += n.len
+      | None -> seen += 10
+
+    if let Some n = s.note then seen += n.len
+
+  print "seen: #{seen} #{copies}"
+
+  let limit = 2u32
+  let late = sites.read.unwrap.lazy.filter (fun s -> s.hits > limit) |> .map (fun s -> s.name)
+  print "late: #{late.collect:?} #{copies}"
+
+  let mut count = 0u32
+  let looked = sites.read.unwrap.inspect fun s ->
+    count += s.hits
+
+  print looked.len
+  print "count: #{count} #{copies}"
+
+  let mut held = board.lock.unwrap
+  let hits = held.sites.filter (fun s -> s.hits > 1) |> .map fun s ->
+    held.title.push '.'
+    s.hits
+
+  print "held: #{held.title} #{hits:?} #{copies}"
+
+  for s in held.sites
+    held.title.push_str "#{s.hits}"
+
+  print "held: #{held.title} #{copies}"

@@ -1,0 +1,32 @@
+names: ["a", "b", "c", "d"] 0
+names moved: ["a", "b", "c", "d"] 0
+own method: ["A", "B", "C", "D"] 4
+own test: true 3
+both: true 3
+twice: true 3
+kind: 2 2
+sizes: [0, 1, 9, 0] 0
+tags: 1 1
+tags any: true 0
+tag: ["a", "b", "c", "d"] 0
+notes: ["c", "d"] 0
+note is: ["c", "d"] 0
+seen: [1, 2, 3, 4] 0
+whole: 4 4
+pair: [("a", 1), ("b", 2), ("c", 3), ("d", 4)] 0
+chain: 5 0
+kept items: 3 3
+while: [1, 2] 0
+skip: [3, 4] 0
+all: true 0
+two: true 0
+tried: Err "big 4" 0
+early: Some "b" 0
+longest: d 0
+names: ["a", "t1", "b", "t2", "c", "t3", "d", "t4"] 0
+seen: 24 4
+late: ["c", "d"] 4
+4
+count: 10 4
+held: all... [2, 3, 4] 4
+held: all...1234 4

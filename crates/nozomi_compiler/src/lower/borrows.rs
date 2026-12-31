@@ -573,6 +573,18 @@ impl<'a> Lowerer<'a> {
         found
     }
 
+    /// Lowers something in a way that isn't always possible. `None` leaves everything as it was.
+    pub(super) fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let before = self.so_far();
+        let found = f(self).filter(|_| self.errors.len() == before.0);
+
+        if found.is_none() {
+            self.forget(before);
+        }
+
+        found
+    }
+
     /// How many errors, warnings and jobs there are.
     fn so_far(&self) -> (usize, usize, usize) {
         (self.errors.len(), self.warnings.len(), self.jobs.len())

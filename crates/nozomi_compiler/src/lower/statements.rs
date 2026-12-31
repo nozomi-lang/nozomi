@@ -881,6 +881,10 @@ impl<'a> Lowerer<'a> {
     /// A loop over the items that Rust lends. With `for s in held.sites`, all that the lock `held`
     /// leads to is borrowed, so if the body changes a part of that, the loop goes over a copy.
     fn for_in_rust(&mut self, x: Expr, (items, item): (Expr, RustTy), pat: &'a APat, body: E<'a>) -> Stmt {
+        if let Some(stmt) = self.loop_in_place(&x, &items, pat, body) {
+            return stmt;
+        }
+
         let elem = self.taken(&item, &x.span);
         let mut stmt = self.for_body(false, pat, &elem, Iter::Rust(items, item), body);
         let Stmt::For { iter, body, .. } = &mut stmt else { return stmt };
@@ -1107,7 +1111,7 @@ pub(super) fn call_inside(value: &ast::Expr) -> (&ast::Expr, usize) {
 
 /// Does this come from a call such as the `Deref` of a lock, or is it a part of a type with a Rust
 /// derive? Only in a value of a crate itself, each field is borrowed alone.
-fn is_behind(list: &Expr) -> bool {
+pub(super) fn is_behind(list: &Expr) -> bool {
     match &list.kind {
         Kind::Rust(..) => true,
         Kind::Field(of, _) => of.ty == Ty::hidden() || is_behind(of),

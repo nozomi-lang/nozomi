@@ -31,6 +31,7 @@ use funs::is_mut_name;
 mod generic;
 mod guards;
 mod implement;
+mod in_place;
 mod library;
 mod lints;
 mod listed;
@@ -173,6 +174,10 @@ struct Ctx<'a> {
     chains: HashMap<*const ast::Expr, Ty>,
     /// The names for places inside Rust values, and what is there.
     in_rust: HashMap<String, RustTy>,
+    /// What the next name with the type `Ty::hidden().by_ref()` is in Rust.
+    in_place: Option<RustTy>,
+    /// The steps that read items in Rust where they are, by the names for those.
+    written: HashMap<String, in_place::Written<'a>>,
     body: Option<E<'a>>,
     /// Where the function starts, with `self` as its first parameter.
     start: usize,

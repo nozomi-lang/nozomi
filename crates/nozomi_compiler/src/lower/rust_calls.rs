@@ -205,7 +205,7 @@ fn is_ready_function(e: &Expr) -> bool {
     }
 }
 /// Does this have a type with a Rust derive in it?
-fn has_twin(t: &RustTy) -> bool {
+pub(super) fn has_twin(t: &RustTy) -> bool {
     t.any(&|t| matches!(t, RustTy::Twin(_)))
 }
 /// Slice methods that keep its length, so a change to the copy can be written
@@ -274,10 +274,10 @@ pub(super) fn items_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
 }
 /// The list in Rust that `items_in_rust` made these items of.
 fn list_of_items(x: &Expr) -> Option<(&Expr, &RustTy)> {
-    let Kind::Each(RustTy::Ref(false, item), items) = &x.kind else { return None };
+    let Kind::Each(item, items) = &x.kind else { return None };
     let Kind::Rust(f, xs) = &items.kind else { return None };
     let is_list = matches!(&f.path, Path::Method(RustTy::Slice(_), None, name) if name == "iter");
-    is_list.then(|| (&xs[0], &**item))
+    is_list.then(|| (&xs[0], item))
 }
 /// The lists in Rust that the chains in `x` go through where they are.
 pub(super) fn lists_gone_through(x: &Expr) -> Vec<&Expr> {
@@ -293,7 +293,7 @@ pub(super) fn lists_gone_through(x: &Expr) -> Vec<&Expr> {
 }
 /// Makes them go through copies of those lists.
 pub(super) fn copy_lists(x: &mut Expr) {
-    if let Some((list, item)) = list_of_items(x) {
+    if let Some((list, RustTy::Ref(false, item))) = list_of_items(x) {
         let t = RustTy::Ref(false, RustTy::Slice(item.clone().boxed()).boxed());
         let copy = ex(Kind::FromRust(t, bx(list.clone())), x.ty.clone(), &x.span);
         x.kind = Kind::Std("items.owned", vec![copy]);

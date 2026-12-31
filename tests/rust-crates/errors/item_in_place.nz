@@ -1,0 +1,31 @@
+use Rust.std.sync.Mutex
+
+struct Site deriving Clone, Rust.shapes.Part
+  name: String
+  hits: u32
+
+let main () =
+  let sites = Mutex.new [Site { name: "a", hits: 1 }]
+  let mut names: Vector<&String> = []
+
+  for s in sites.lock.unwrap
+    names.push &s.name
+
+  let held = sites.lock.unwrap
+  let mut longest = &"none"
+
+  for s in *held
+    longest = &s.name
+
+  drop held
+  print "#{names:?} #{longest}"
+
+  let open = sites.lock.unwrap
+  let mut last = &"none"
+
+  _ = open.any fun s ->
+    last = &s.name
+    s.hits > 1
+
+  drop open
+  print last

@@ -978,8 +978,10 @@ for mut site in state.sites
 A `let` can't keep a borrow of such a part. Use `if let` or `match`, as above.
 
 To read copies no more than it needs. `state.sites.len` and `state.sites[2].hits` copy nothing else,
-whatever the length of the list. `find`, a loop and a chain such as `state.sites.filter` copy each
-item when they get to it, and stop when they have what they want. The whole list is copied by:
+whatever the length of the list. A loop, `any`, `map` and `filter` read the fields of an item where it
+is: `state.sites.any fun s -> s.hits > 9` copies nothing, and `filter` and `find` copy only the items
+that they give. An item is copied when the loop or the `fun` gets to it if that uses the whole item, as
+in `show s`, or takes the same field twice. The whole list is copied by:
 
 - `let sites = state.sites`, and a call of your own function with it.
 - A chain that a name keeps, as in `let late = state.sites.lazy.map .hits`.

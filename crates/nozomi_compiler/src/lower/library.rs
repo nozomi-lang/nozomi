@@ -1,7 +1,7 @@
 //! Methods of the built-in types.
 
 use super::calls::{is_method_step, written_fn};
-use super::rust_calls::{copy_lists, lists_gone_through};
+use super::rust_calls::lists_gone_through;
 use super::statements::{is_changed_in, owners};
 use super::*;
 
@@ -58,7 +58,7 @@ impl<'a> Lowerer<'a> {
     /// A lazy chain that a name keeps: its steps, and not the Vector they would make.
     pub(super) fn kept_lazy(&mut self, mut chain: Expr) -> Expr {
         // Nothing keeps the lock that such a list is behind.
-        copy_lists(&mut chain);
+        self.copy_items(&mut chain);
         let span = chain.span.clone();
         let (Ty::Vector(t) | Ty::Range(t)) = chain.ty.strip().clone() else { return self.take(chain) };
         let (items, item) = self.items(chain, &t);
@@ -566,17 +566,21 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn vector_method(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
+        if let Some(x) = self.step_in_place(&recv, &t, name, &args, &ty, span) {
+            return x;
+        }
+
         let mut x = self.vector_step(recv, t, name, args, ty, span);
 
         // `held.sites.map fun s -> …` can change something else in what `held` leads to.
         if self.crates.is_used() && lists_gone_through(&x).into_iter().any(|list| is_changed_in(&x, &owners(list))) {
-            copy_lists(&mut x);
+            self.copy_items(&mut x);
         }
 
         x
     }
 
-    fn vector_step(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
+    pub(super) fn vector_step(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let a = |i: usize| args[i].1.clone();
         let usize_ = Ty::Int("usize");
         let std = |n: &'static str, xs: Vec<Expr>, ty: Ty| ex(Kind::Std(n, xs), ty, span);
