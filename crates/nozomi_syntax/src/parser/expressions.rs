@@ -1252,6 +1252,7 @@ impl Parser<'_> {
                 let s = self.jump()?;
                 ExprKind::Block(vec![s])
             }
+            K::Ident if self.at_made_in_go() => self.made_in_go()?,
             K::Ident | K::Kw(Keyword::Function) if self.at_nameless_function() => return self.nameless_function(),
             K::Ident => {
                 let name = self.bump_text();

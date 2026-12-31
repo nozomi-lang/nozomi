@@ -1654,6 +1654,7 @@ value is marked with `!`, which isn't part of its name.
 | `int *p = &x;` | `let p = &x` lends it, `let p = &mut x` lends it to change: only `unsafe` code has pointers |
 | `total = 0` for a new name | `let total = 0`, or `let mut total = 0` if it changes later |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
+| `make([]int, 0)`, `make(map[string]int)` | `let xs: Vector<i64> = []`, `let ages: Map<String, i64> = Map.new` |
 | `xs = append(xs, x)`, `xs[1:3]` | `xs.push x`, `xs[1..3]` |
 | `func(int) int`, `impl Fn(i64) -> i64`, `(x: number) => string` as a type | `i64 -> i64`, `f64 -> String` |
 | `typedef int id;`, `typedef struct { … } point;` | `type id = i64`, `struct point` |

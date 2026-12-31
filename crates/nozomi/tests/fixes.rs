@@ -3041,6 +3041,90 @@ export function main() {
     assert_eq!(printed_after_fix("whole-ts", program), "hi ana!\n3\n7\nb\nnone\n2\n");
 }
 
+/// A whole program as someone writes it who comes from Rust.
+#[test]
+fn a_whole_program_of_rust_becomes_ours() {
+    let program = "\
+pub trait Named {
+    fn name(&self) -> String;
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dog {
+    pub age: u32,
+    pub(crate) old: bool,
+}
+
+impl Named for Dog {
+    fn name(&self) -> String {
+        \"rex\".to_string()
+    }
+}
+
+pub const LIMIT: i64 = 3;
+static NAME: &str = \"x\";
+
+fn apply(f: impl Fn(i64) -> i64, x: i64) -> i64 {
+    f(x)
+}
+
+fn read(text: &str) -> Result<i64, Error> {
+    let n = text.parse::<i64>()?;
+    Ok(n + LIMIT)
+}
+
+fn main() {
+    let xs: Vec<i64> = vec![1, 2, 3];
+    let mut doubled = xs.iter().map(|x| x * 2).collect::<Vec<i64>>();
+    while let Some(x) = doubled.pop() {
+        println!(\"{}\", x);
+    }
+    let sum = xs.iter().sum::<i64>();
+    println!(\"{} {}\", sum, apply(|x| x + 1, 4));
+    let dog = Dog { age: 3, old: false };
+    println!(\"{} {}\", dog.name(), dog == dog.clone());
+    println!(\"{} {}\", read(\"4\").unwrap(), NAME);
+}
+";
+    assert_eq!(printed_after_fix("whole-rust", program), "6\n4\n2\n6 5\nrex true\n7 x\n");
+}
+
+/// A whole program as someone writes it who comes from Go.
+#[test]
+fn a_whole_program_of_go_becomes_ours() {
+    let program = "\
+package main
+
+import \"fmt\"
+
+type Item struct {
+	Name string
+	Tags []string
+}
+
+func apply(f func(int) int, x int) int {
+	return f(x)
+}
+
+func main() {
+	var names []string
+	names = append(names, \"ana\")
+	var item Item = Item{Name: \"tea\", Tags: []string{\"hot\"}}
+	item.Tags = append(item.Tags, \"green\", \"good\")
+	squares := make([]int, 0)
+	zeros := make([]int, 3)
+	ages := make(map[string]int)
+	ages[\"ana\"] = 31
+	for i := 0; i < 3; i++ {
+		squares = append(squares, i*i+zeros[0])
+	}
+	fmt.Println(len(names), len(squares), len(item.Tags), len(ages))
+	fmt.Println(apply(func(n int) int { return n + 1 }, 4))
+}
+";
+    assert_eq!(printed_after_fix("whole-go", program), "1 3 3 1\n5\n");
+}
+
 /// `int`, `make` and the like can be names of a program.
 #[test]
 fn own_functions_with_words_of_other_languages_stay() {
@@ -3048,6 +3132,7 @@ fn own_functions_with_words_of_other_languages_stay() {
 let int (x: i64) = x
 let double (x: i64) = x * 2
 let append (xs: Vector<i64>) (x: i64) = xs.len + usize.truncate_from x
+let make (xs: &Vector<i64>) = xs.len
 let func (x: i64) = x
 let var (x: i64) (y: i64) = x + y
 
@@ -3064,8 +3149,10 @@ let main () =
   let (long, n) = two
   long n
   let i = 3i64
+  let map = [[1i64, 2], [3, 4]]
   let pair = Pair { static: true, int: 4 }
   _ = var i i
+  print (make map[0])
   print (int i + func i + last i)
   if pair.static then print pair.int
 ";
@@ -3080,6 +3167,7 @@ let main () =
 fn what_needs_a_decision_has_no_edit() {
     for (name, line, message) in [
         ("pointer", "int *p = &total", "only `unsafe` code has pointers"),
+        ("table", "let ages = map[string]int{\"ana\": 3}", "a new table is a `Map.new`"),
         ("negative", "print xs[-2:]", "slices use `..`, not `:`"),
         ("two-loops", "let all = [x for y in xs for x in y]", "Nozomi has no list comprehensions"),
         ("chained", "print x?.name", "Nozomi has no `?.`"),

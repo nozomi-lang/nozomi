@@ -279,6 +279,113 @@ impl Parser<'_> {
         self.toks.drain(pos..brace);
     }
 
+    /// `make([]int, 0)`, `make(map[string]int)` and `map[string]int{ … }`
+    pub(super) fn at_made_in_go(&self) -> bool {
+        let is = |n: usize, p: Punct| self.peek_at(n).kind == K::P(p) && self.peek_at(n).touches;
+        let is_map = |n: usize| self.text_of(self.peek_at(n)) == "map" && is(n + 1, Punct::LBracket);
+
+        let is_type = |n: usize| {
+            self.peek_at(n).touches && matches!(self.peek_at(n).kind, K::Ident | K::P(Punct::LBracket | Punct::Star))
+        };
+
+        match self.text() {
+            "make" if is(1, Punct::LParen) => {
+                let close = (2..8).find(|&n| is(n, Punct::RBracket));
+                (is_map(2) || is(2, Punct::LBracket) && is(3, Punct::RBracket)) && close.is_some_and(|n| is_type(n + 1))
+            }
+            // `map[key]` may be a table that has this name.
+            "map" if is_map(0) => {
+                let close = (2..6).find(|&n| is(n, Punct::RBracket));
+                close.is_some_and(|n| self.peek_at(n + 1).kind == K::Ident && is(n + 2, Punct::LBrace))
+            }
+            _ => false,
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn made_in_go(&mut self) -> PResult<ExprKind> {
+        let start = self.peek().span.start;
+        let is_make = self.bump_text() == "make";
+        let is_map = !is_make || self.text_of(self.peek_at(1)) == "map";
+
+        let mut nothing = None;
+        let from = if is_make { self.peek_at(1).span.start } else { start };
+
+        if is_make {
+            self.bump();
+            let errors = self.errors.len();
+            let is_type = self.ty().is_ok();
+            self.errors.truncate(errors);
+            let item = self.src[from..self.span_from(from).end].trim_start_matches("[]");
+            nothing = if item == "int" { Some("0i64") } else { super::of_c::nothing_of(item) };
+
+            if !is_type {
+                return Err(());
+            }
+        } else {
+            while !self.at_p(Punct::LBrace) {
+                self.bump();
+            }
+        }
+
+        let ty = own_type(&self.src[from..self.span_from(from).end]);
+
+        // `make([]int, 0)` has nothing in it, and `make([]int, 3)` has three zeros.
+        let is_empty = if !is_make {
+            self.peek_at(1).kind == K::P(Punct::RBrace)
+        } else {
+            is_map || self.at_p(Punct::Comma) && self.text_of(self.peek_at(1)) == "0"
+        };
+        let (open, close) = if is_make { (Punct::LParen, Punct::RParen) } else { (Punct::LBrace, Punct::RBrace) };
+        let mut depth = usize::from(is_make);
+        let count = self.pos + 1;
+
+        loop {
+            match self.kind() {
+                K::P(p) if p == open => depth += 1,
+                K::P(p) if p == close => depth -= 1,
+                kind if super::is_end(kind) && kind != K::Newline => return Err(()),
+                _ => {}
+            }
+
+            self.bump();
+
+            if depth == 0 {
+                break;
+            }
+        }
+
+        // `make([]int, n)`, and nothing after the `n`
+        let count = (is_make && !is_map && self.pos == count + 2).then(|| self.text_of(&self.toks[count]));
+
+        let new = match (is_empty, count, nothing) {
+            (true, ..) => Some(if is_map { "Map.new" } else { "[]" }.to_string()),
+            (false, Some(count), Some(nothing)) => Some(format!("Vector.filled {count} {nothing}")),
+            _ => None,
+        };
+        let mut edits: Vec<_> = new.map(|new| (self.span_from(start), new)).into_iter().collect();
+
+        if let (true, false, Some(ty), Some(name)) = (is_empty, edits.is_empty(), ty, self.new_name_of(start)) {
+            edits.insert(0, (name..name, format!(": {ty}")));
+        }
+
+        let help = match (is_map, is_empty) {
+            (true, true) => "write `Map.new`: what goes in says its types",
+            (true, false) => "start with `Map.new`, and put each in with `ages.insert \"ana\" 31`",
+            (false, true) => "write `[]`: what goes in says its type",
+            (false, false) => "write `Vector.filled 3 0`, or start with `[]` and `push` each",
+        };
+        let message = if is_map { "a new table is a `Map.new`" } else { "a new list is written `[]`" };
+        self.mistake(self.span_from(start), message, help, edits);
+
+        Ok(if is_map {
+            let map = Expr { kind: ExprKind::Name("Map".into()), span: self.span_from(start) };
+            ExprKind::Field(Box::new(map), "new".into())
+        } else {
+            ExprKind::Array(Vec::new())
+        })
+    }
+
     /// The `[]Item` of Go, whose `[` is at `start`. What follows the `]` is next.
     #[inline(never)]
     pub(super) fn type_of_go_list(&mut self, start: usize) -> PResult<Type> {
@@ -308,4 +415,19 @@ impl Parser<'_> {
         self.errors[at..].rotate_right(1);
         Ok(Type::Path { segments: vec!["Map".into()], args: vec![key, value] })
     }
+}
+
+/// `Vector<i64>` for the `[]int` of Go, and `Map<String, i64>` for its `map[string]int`.
+fn own_type(ty: &str) -> Option<String> {
+    let own = |name: &str| {
+        let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.is_empty();
+        is_name.then(|| super::of_c::type_of_c(&[name]).unwrap_or(name).to_string())
+    };
+
+    if let Some(item) = ty.strip_prefix("[]") {
+        return Some(format!("Vector<{}>", own(item)?));
+    }
+
+    let (key, value) = ty.strip_prefix("map[")?.split_once(']')?;
+    Some(format!("Map<{}, {}>", own(key)?, own(value)?))
 }
