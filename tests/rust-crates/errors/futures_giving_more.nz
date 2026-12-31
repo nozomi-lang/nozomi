@@ -1,0 +1,15 @@
+// Rust says what these futures have to give.
+
+use Rust.later.both
+
+let async work (n: u32) : Result<String, String> = Ok "#{n}"
+
+let async count () : u32 = 1
+
+let async text () : String? = Some "a"
+
+let async main () =
+  print (await both (work 1) (work 2))
+  print (await both count count)
+  let last = text
+  print (await (last |> both text))

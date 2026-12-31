@@ -1,0 +1,3 @@
+12: error[type-mismatch]: this needs a future that gives `String`, and gets one that gives `Result<String, String>`
+13: error[type-mismatch]: this needs a future that gives `String`, and gets one that gives `u32`
+15: error[type-mismatch]: this needs a future that gives `String`, and gets one that gives `String?`

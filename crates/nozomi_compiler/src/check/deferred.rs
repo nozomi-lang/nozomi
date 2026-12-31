@@ -607,6 +607,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A future that a function gets gives another type than the function asks for.
+    fn gives_another(&mut self, needed: &Ty, found: &Ty, span: &Span) {
+        let [needed, found] = [needed, found].map(|t| self.show(t));
+        let message = format!("this needs a future that gives `{needed}`, and gets one that gives `{found}`");
+        let e = self.error("type-mismatch", span, message);
+        e.help = Some(format!("give it an `async` function that awaits yours and then gives `{needed}`"));
+    }
+
     /// Try to settle one deferred constraint; give it back if its type is
     /// still unknown.
     pub(super) fn try_deferred(&mut self, d: Deferred) -> Option<Deferred> {
@@ -785,8 +793,10 @@ impl<'a> Checker<'a> {
                 // A value without the trait has no such type either.
                 if self.errors.iter().any(|e| e.span == span) {
                     let _ = self.unify(&found, &is, &span);
-                } else {
+                } else if !self.is_future(&args[0]) {
                     self.expect(&found, &is, &span);
+                } else if let Err((needed, found)) = self.unify(&is, &found, &span) {
+                    self.gives_another(&needed, &found, &span);
                 }
 
                 None
@@ -826,9 +836,14 @@ impl<'a> Checker<'a> {
                     let t = self.item_of(&of, &name, &span);
 
                     if let Err((needed, found)) = self.unify(&result, &t, &span) {
-                        let [needed, found, of] = [&needed, &found, &of].map(|t| self.show(t));
-                        let message = format!("the `{name}` of `{of}` is `{found}`, but it must be `{needed}` here");
-                        self.error("type-mismatch", &span, message);
+                        if self.is_future(&of) {
+                            self.gives_another(&needed, &found, &span);
+                        } else {
+                            let [needed, found, of] = [&needed, &found, &of].map(|t| self.show(t));
+                            let message =
+                                format!("the `{name}` of `{of}` is `{found}`, but it must be `{needed}` here");
+                            self.error("type-mismatch", &span, message);
+                        }
                     }
 
                     None
