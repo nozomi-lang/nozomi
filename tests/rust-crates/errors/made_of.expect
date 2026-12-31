@@ -1,0 +1,2 @@
+3: error[missing-impl]: `T` has no method `as_ref`
+7: error[annotation-needed]: the type of this number isn't known

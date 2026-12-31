@@ -1,0 +1,8 @@
+use Rust.shapes.made_of.wide
+
+let first<T: Rust.std.convert.AsRef<str>> (text: T) = text.as_ref.len
+
+/// A size is made of a `u16` or a `u32`.
+let main () =
+  print (wide 7)
+  print (first "abc")

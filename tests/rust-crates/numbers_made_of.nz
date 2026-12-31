@@ -1,0 +1,9 @@
+use Rust.shapes.made_of.{bright, wide}
+
+/// `shapes` makes a color of a `(u8, u8, u8)` or a text, so the numbers are `u8`.
+let main () =
+  print (bright (0, 255, 136))
+  print (bright "tea")
+  let color = (1, 2, 3)
+  print (bright color)
+  print (wide 7u16)

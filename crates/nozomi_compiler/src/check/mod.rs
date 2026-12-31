@@ -667,6 +667,8 @@ pub struct Checker<'a> {
     shapes: Option<&'a HashMap<String, Type>>,
     /// See `File::rust_traits`.
     rust_traits: Option<&'a HashMap<String, Vec<Having>>>,
+    /// The types that an open number can have where a crate makes something of it.
+    could_become: HashMap<u32, Vec<String>>,
     /// See `File::trait_methods`.
     trait_uses: Option<&'a HashMap<String, TraitMethod>>,
     /// See `File::rust_signatures`.
@@ -927,6 +929,7 @@ impl<'a> Checker<'a> {
             twice: Vec::new(),
             shapes: None,
             rust_traits: None,
+            could_become: HashMap::new(),
             trait_uses: None,
             rust_signatures: None,
             trait_methods: HashMap::new(),
@@ -1431,8 +1434,16 @@ impl<'a> Checker<'a> {
                 let bound = self.untyped.iter().filter(|(_, t)| self.resolve(t) == Ty::Var(v as u32));
                 let span = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned().unwrap_or(span);
                 let literal = literals.iter().find(|(_, _, t)| self.resolve(t) == Ty::Var(v as u32));
+                // Only some types are right for an `impl Into<Size>`.
+                let taken = self.could_become.get(&(v as u32)).map(Vec::as_slice).unwrap_or_default();
+                let fits =
+                    |t: &&String, n| INTS.contains(&t.as_str()) && (int_range(t).0..=int_range(t).1).contains(&n);
                 // A smaller type could overflow, and `nozomi fix` writes this one.
-                let usual = |n: Whole| if i64::try_from(n).is_ok() { "i64" } else { type_for(n) };
+                let usual = |n: Whole| match taken.iter().filter(|t| fits(t, n)).max_by_key(|t| int_range(t).1) {
+                    Some(taken) => taken.clone(),
+                    None if i64::try_from(n).is_ok() => "i64".into(),
+                    None => type_for(n).into(),
+                };
                 let help = match literal {
                     Some((_, n, _)) => format!("write its type after the digits, as in `{n}{}`", usual(*n)),
                     None => "write the type of a name or parameter that it flows into, as in `let n: u32 = …`".into(),

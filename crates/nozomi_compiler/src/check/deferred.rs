@@ -28,6 +28,7 @@ impl<'a> Checker<'a> {
 
         self.settle_logic();
         self.settle_keys();
+        self.settle_made_of();
 
         if self.is_eval {
             self.numbers_are_i64();
@@ -281,6 +282,49 @@ impl<'a> Checker<'a> {
                 self.expect(&con("u8"), &items[0], &span);
             }
         }
+    }
+
+    /// If a crate makes its `Color` only of a `(u8, u8, u8)`, the numbers in
+    /// `text.color (0, 255, 136)` are of that type.
+    fn settle_made_of(&mut self) {
+        let given = self.deferred.iter().filter_map(|d| match d {
+            Deferred::Impl { ty, tr, span, .. } if tr.contains(".Into<") && self.has_open(ty) => {
+                let all = self.rust_traits?.get(tr)?;
+                Some((all.iter().filter_map(|of| self.numbers_for(ty, of)).collect::<Vec<_>>(), span.clone()))
+            }
+            _ => None,
+        });
+
+        for (fits, span) in given.collect::<Vec<_>>() {
+            let is_only = fits.iter().all(|other| *other == fits[0]);
+
+            for (number, name) in fits.into_iter().flatten() {
+                match is_only {
+                    true => self.expect(&con(&name), &Ty::Var(number), &span),
+                    false => self.could_become.entry(number).or_default().push(name),
+                }
+            }
+        }
+    }
+
+    /// The types of the open numbers in `t`, if it is one of these. `None` if it can't be one.
+    fn numbers_for(&self, t: &Ty, of: &Having) -> Option<Vec<(u32, String)>> {
+        let Having::Type(name, needs) = of else { return Some(Vec::new()) };
+
+        let parts = match self.resolve(t) {
+            // The items of `[]` can be anything.
+            Ty::Var(v) if self.vars[v as usize].kind == Kind::Any => return Some(Vec::new()),
+            Ty::Var(v) => {
+                let is_it = needs.is_empty() && self.kind_accepts(self.vars[v as usize].kind, &con(name));
+                return is_it.then(|| vec![(v, name.clone())]);
+            }
+            Ty::Tuple(parts) if *name == format!("({})", parts.len()) => parts,
+            Ty::Con(n, parts) if n == *name && parts.len() == needs.len() => parts,
+            _ => return None,
+        };
+
+        let numbers = parts.iter().zip(needs).map(|(t, of)| self.numbers_for(t, of));
+        Some(numbers.collect::<Option<Vec<_>>>()?.concat())
     }
 
     /// Nothing says whether these are of a `&T` or of a `&mut T`.
