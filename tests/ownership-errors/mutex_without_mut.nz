@@ -3,17 +3,27 @@ struct Shop
   names: Vector<String>
   size: u32
 
-let change_without_mut () =
+let change_a_number () =
   let m = Mutex.new Shop { names: ["a"], size: 1 }
   let held = m.lock
   held.value.size += 1
+
+let change_a_list () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let held = m.lock
   held.value.names.push "x"
+
+let change_with_a_name () =
+  let m = Mutex.new Shop { names: ["a"], size: 1 }
+  let held = m.lock
   let shop = held.value
   shop.names.push "y"
 
 let change_through_a_borrow (held: &Mutex.Guard<Shop>) = held.value.names.push "x"
 
 let main () =
-  change_without_mut
+  change_a_number
+  change_a_list
+  change_with_a_name
   let m = Mutex.new Shop { names: ["a"], size: 1 }
   change_through_a_borrow m.lock

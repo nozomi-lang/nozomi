@@ -246,6 +246,7 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
 
     if !errors.is_empty() {
         errors.iter_mut().for_each(CheckError::with_written_names);
+        crate::fix::one_error_for_each_edit(&mut errors);
         return Err(BuildError::Program(errors, sources));
     }
 
@@ -306,7 +307,10 @@ pub(crate) fn translate_with(
 
     match &mut done {
         Ok(t) => t.warnings.iter_mut().for_each(CheckError::with_written_names),
-        Err(BuildError::Program(errors, _)) => errors.iter_mut().for_each(CheckError::with_written_names),
+        Err(BuildError::Program(errors, _)) => {
+            errors.iter_mut().for_each(CheckError::with_written_names);
+            crate::fix::one_error_for_each_edit(errors);
+        }
         Err(_) => {}
     }
 
@@ -479,8 +483,8 @@ pub struct Analysis {
     pub errors: Vec<CheckError>,
     /// All `errors` are about ownership then.
     pub are_types_right: bool,
-    /// The step that found the errors, whose edits weren't tried yet.
-    untried: Option<(Again<'static>, Step)>,
+    /// All errors of the step that found them, if their edits weren't tried yet.
+    untried: Option<(Again<'static>, tried::Found)>,
     pub warnings: Vec<CheckError>,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
     /// See `Typed::pats`.
@@ -509,9 +513,9 @@ impl Analysis {
     /// Leaves the edits that `nozomi check` shows for the errors. That takes as long as a check, so
     /// it is only for someone who asks for them.
     pub fn try_edits(&mut self) {
-        if let Some((again, step)) = self.untried.take() {
-            let errors = std::mem::take(&mut self.errors);
-            self.errors = again.with_tried_helps(tried::Found { errors, step }, &self.sources);
+        if let Some((again, found)) = self.untried.take() {
+            self.errors = again.with_tried_helps(found, &self.sources);
+            crate::fix::one_error_for_each_edit(&mut self.errors);
         }
     }
 
@@ -729,9 +733,11 @@ pub fn analyze_while(
         crates_for: CratesFor::Run,
         read: read.into(),
     };
+    let untried = untried.map(|step| (again, tried::Found { errors: errors.clone(), step }));
+    crate::fix::one_error_for_each_edit(&mut errors);
 
     Analysis {
-        untried: untried.map(|step| (again, step)),
+        untried,
         main_path,
         file,
         sources,

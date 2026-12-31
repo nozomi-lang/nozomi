@@ -13,7 +13,8 @@ let main () =
   let way: Move = .Turn { }
   let kept = Card.default
   kept.lines.push "x"
-  kept.title = "x"
+  let other = Card.default
+  other.title = "x"
   let secret = Secret { shown: 3 }
   print "#{way:?}"
   let numbers: Vector<i32> = [2, 1]

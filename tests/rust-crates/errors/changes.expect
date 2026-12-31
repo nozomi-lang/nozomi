@@ -2,7 +2,7 @@
 12: error[unsupported]: Nozomi can't compile a call that returns a borrow of text or a list inside a Rust value yet
 13: error[type-mismatch]: the field `degrees` is missing
 15: error[not-mutable]: `kept` can't be changed
-16: error[not-mutable]: `kept` can't be changed
-17: error[private]: a `Rust.shapes.Secret` can't be made from its fields: this program can't use all of them
-21: error[not-mutable]: `lists` holds a read-only borrow here, so the value behind it can't be changed
-23: error[not-mutable]: `cards` holds a read-only borrow here, so the value behind it can't be changed
+17: error[not-mutable]: `other` can't be changed
+18: error[private]: a `Rust.shapes.Secret` can't be made from its fields: this program can't use all of them
+22: error[not-mutable]: `lists` holds a read-only borrow here, so the value behind it can't be changed
+24: error[not-mutable]: `cards` holds a read-only borrow here, so the value behind it can't be changed

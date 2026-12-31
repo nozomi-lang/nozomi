@@ -3992,3 +3992,23 @@ let main () =
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     }
 }
+
+/// It is changed three times, but that is one mistake.
+#[test]
+fn a_name_without_its_mut_is_one_error() {
+    let text = "\
+let main () =
+  let count = 0i64
+  let names = [\"b\", \"a\"]
+  count += 1
+  names.sort
+  count += 2
+  count *= 2
+  print \"#{count} #{names:?}\"
+";
+    let path = file("one-mut", text);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert_eq!(err.matches("`count` can't be changed").count(), 1, "{err}");
+    assert!(err.contains("`names` can't be changed") && err.contains("2 errors"), "{err}");
+    assert_eq!(printed_after_fix("one-mut", text), "6 [\"a\", \"b\"]\n");
+}

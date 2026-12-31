@@ -679,6 +679,18 @@ pub struct Fix {
     pub edits: Vec<Edit>,
 }
 
+/// A name that lacks its `mut` is one mistake, however often it is changed: of the errors that
+/// say the same and that one edit solves, only the first stays.
+pub(crate) fn one_error_for_each_edit(errors: &mut Vec<CheckError>) {
+    let mut known = std::collections::HashSet::new();
+
+    errors.retain(|e| {
+        let Some(fix) = e.fix.as_ref().filter(|fix| fix.applies == Applies::Machine) else { return true };
+        let edits: Vec<(Span, String)> = fix.edits.iter().map(|e| (e.span.clone(), e.new.clone())).collect();
+        known.insert((e.code, e.message.clone(), edits))
+    });
+}
+
 impl Fix {
     pub fn replace(applies: Applies, span: Span, new: impl Into<String>) -> Option<Fix> {
         Some(Fix { applies, edits: vec![Edit { span, new: new.into(), from: None, after: None }] })
