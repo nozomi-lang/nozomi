@@ -290,6 +290,9 @@ struct Lowerer<'a> {
     and_signs: HashMap<usize, Span>,
     /// Where the ranges are that Rust gets, which can have floats.
     rust_ranges: HashSet<usize>,
+    /// The steps in Rust whose end gives borrowed texts, as in `names.par_iter.collect` for a
+    /// `Vector<&String>`. The last one has the type that is needed.
+    lent_texts: HashMap<Span, Option<RustTy>>,
     /// What `x` is in `x |> .name`, by the name that it gets.
     piped: HashMap<String, Span>,
     /// The new values at the start of steps such as `.a.b`, in place of the names of these.
@@ -440,6 +443,7 @@ fn lower_from<'a>(
         parts_taken: HashMap::new(),
         and_signs: HashMap::new(),
         rust_ranges: HashSet::new(),
+        lent_texts: HashMap::new(),
         piped: HashMap::new(),
         new_there: HashMap::new(),
         from: None,

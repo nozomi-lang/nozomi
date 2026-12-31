@@ -1280,6 +1280,11 @@ impl RustTy {
             _ => false,
         }
     }
+    /// A `&[&str]`, whose texts stay those of the Vector it is made of.
+    pub fn is_list_of_lent_texts(&self) -> bool {
+        let is_text = |t: &RustTy| matches!(t, RustTy::Ref(false, t) if matches!(**t, RustTy::Text(Text::Str)));
+        matches!(self, RustTy::Ref(false, t) if matches!(&**t, RustTy::Slice(t) if is_text(t)))
+    }
     /// Is it a borrow that Nozomi can have as it is, without a copy?
     pub fn is_lent_as_it_is(&self) -> bool {
         let RustTy::Ref(false, t) = self else { return false };

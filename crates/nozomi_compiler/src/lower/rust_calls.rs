@@ -4,7 +4,7 @@
 //! borrowed String for a `&str`, a Vector for a `Vec<T>`. `rust/convert.rs`
 //! prints the conversions.
 
-use super::calls::{is_made_here, written_fn};
+use super::calls::{is_made_here, is_method_step, written_fn};
 use super::types::builtin_name;
 use super::*;
 use crate::ownership::stopping::name_of;
@@ -880,6 +880,65 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// `names.par_iter.collect` for a `Vector<&String>`: these steps get the texts as `&str`,
+    /// which stay with `names`, and no list of `String`s, which would be gone after them.
+    pub(super) fn lend_texts(&mut self, e: E<'a>, want: &Ty) {
+        let (end, taken) = statements::call_inside(e);
+        let mut steps = Vec::new();
+
+        if is_rust(&self.type_of(end)) || !self.steps_in_rust(end, &mut steps) || steps.len() < 2 {
+            return;
+        }
+
+        let needed = (0..taken).fold(self.crates.inside(want), |t, _| RustTy::Option(t.boxed()));
+        self.lent_texts.extend(steps.into_iter().map(|span| (span, None)));
+        self.lent_texts.insert(end_of(end).span.clone(), Some(needed));
+    }
+
+    /// Where the steps of this chain are, and those of other ones that they get. `false` if a value
+    /// in between has `String`s in it already.
+    fn steps_in_rust(&mut self, e: E<'a>, out: &mut Vec<Span>) -> bool {
+        let mut step = e.on_its_own_line();
+        let mut piped = Vec::new();
+
+        loop {
+            if let ExprKind::Binary(BinOp::Pipe, from, f) = &step.kind {
+                let ExprKind::Closure { params, body, .. } = &f.kind else { return false };
+
+                if !is_method_step(params) {
+                    return false;
+                }
+
+                piped.push(&**from);
+                step = body;
+                continue;
+            }
+
+            let (f, args): (E<'a>, &[ast::Arg]) = match &step.kind {
+                ExprKind::Call(f, args) => (f, args),
+                _ => (step, &[]),
+            };
+            let ExprKind::Field(from, _) = &f.kind else {
+                return !has_text_inside(&self.type_of(step));
+            };
+            let is_it = matches!(&from.kind, ExprKind::Name(n) if is_made_up(n));
+            let from = if is_it { piped.pop().unwrap_or(from) } else { from };
+            out.push(step.span.clone());
+
+            for arg in args {
+                if is_rust(&self.type_of(&arg.value)) && !self.steps_in_rust(&arg.value, out) {
+                    return false;
+                }
+            }
+
+            if !is_rust(&self.type_of(from)) {
+                return true;
+            }
+
+            step = from.on_its_own_line();
+        }
+    }
+
     /// `hint` is the type that the checker found, and `want` one that is needed here.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn call_rust(
@@ -1113,6 +1172,21 @@ impl<'a> Lowerer<'a> {
             self.crates.learn_sources(&f.ret, &self.crates.inside(h), &mut types);
         }
 
+        let lends = self.lent_texts.get(span).cloned();
+
+        if lends.is_some() {
+            for (name, t) in &mut types {
+                match (t, lent_by_fun.get(name)) {
+                    // A crate that only passes it on doesn't look into it.
+                    (RustTy::Core(_), Some(_)) => {}
+                    (t, Some(lent)) => *t = self.crates.in_field(lent),
+                    (t, None) => *t = with_items_lent(t),
+                }
+            }
+        }
+
+        let needed = lends.flatten();
+
         // Rust can't find these by itself.
         let brackets = if types.len() > known { f.brackets.clone() } else { vec![] };
         let brackets = brackets.iter().map(|t| t.with(&types)).collect();
@@ -1233,6 +1307,15 @@ impl<'a> Lowerer<'a> {
 
         self.check_asks(&f.asks, &types, span);
 
+        for (name, ask) in f.asks.iter().filter(|_| needed.is_some()) {
+            let Ask::Collect(item) = ask else { continue };
+            let item = self.crates.settled(&item.with(&types));
+
+            if let Some(RustTy::Vec(of)) = types.get_mut(name).filter(|t| t.any(&is_lent_text)) {
+                **of = with_texts_kept(&item, of);
+            }
+        }
+
         let filled = |s: &mut Self, t: &RustTy| s.settled_type(&t.with(&types));
 
         let path = match &f.path {
@@ -1250,6 +1333,7 @@ impl<'a> Lowerer<'a> {
 
         let params: Vec<RustTy> = f.params.iter().map(|t| filled(self, t)).collect();
         let ret = filled(self, &f.ret);
+        let ret = needed.map_or(ret.clone(), |needed| with_texts_kept(&ret, &needed));
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
 
         // Rust's `Cursor<&mut Vec<u8>>` writes through a trait that is private, and
@@ -2804,6 +2888,60 @@ fn has_dyn(t: &RustTy) -> bool {
     matches!(&**item, RustTy::Ref(false, t) if t.is_unboxed())
 }
 
+/// Are there borrowed texts in this list, tuple or `Option`?
+pub(super) fn has_lent_text(t: &Ty) -> bool {
+    let is_or_has = |t: &Ty| matches!(t, Ty::Ref(t) if **t == Ty::Str) || has_lent_text(t);
+
+    match t {
+        Ty::Vector(t) | Ty::Option(t) => is_or_has(t),
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().any(is_or_has),
+        Ty::Map(a, b) | Ty::Result(a, b) => is_or_has(a) || is_or_has(b),
+        _ => false,
+    }
+}
+fn lent_text() -> RustTy {
+    RustTy::Ref(false, RustTy::Text(Text::Str).boxed())
+}
+fn is_lent_text(t: &RustTy) -> bool {
+    *t == lent_text()
+}
+/// A `[&str]` for a `[String]`.
+fn with_items_lent(t: &RustTy) -> RustTy {
+    match t {
+        RustTy::Slice(item) if matches!(**item, RustTy::Text(_)) => RustTy::Slice(lent_text().boxed()),
+        RustTy::Ref(false, t) => RustTy::Ref(false, with_items_lent(t).boxed()),
+        t => t.clone(),
+    }
+}
+/// The step in `x |> .step`, or the call itself.
+fn end_of(e: E) -> E {
+    match &e.kind {
+        ExprKind::Binary(BinOp::Pipe, _, f) => match &f.kind {
+            ExprKind::Closure { body, .. } => body,
+            _ => e,
+        },
+        _ => e,
+    }
+}
+fn has_text_inside(t: &Ty) -> bool {
+    match t {
+        Ty::Named(_, ts) => ts.iter().any(|t| *t == Ty::Str || has_text_inside(t)),
+        _ => false,
+    }
+}
+/// This type, where a `&str` stays a borrow for each `&String` that is needed at its place.
+fn with_texts_kept(t: &RustTy, needed: &RustTy) -> RustTy {
+    match t {
+        t if is_lent_text(t) && is_lent_text(needed) => RustTy::Kept(Ty::Str.by_ref()),
+        RustTy::Ref(false, inside) if is_lent_text(needed) => {
+            RustTy::Ref(false, with_texts_kept(inside, needed).boxed())
+        }
+        t => {
+            let mut needed = needed.parts().into_iter();
+            t.map(&mut |t| needed.next().map_or(t.clone(), |needed| with_texts_kept(t, needed)))
+        }
+    }
+}
 /// An item of a list that Rust only borrows, as a borrow too and not a copy: `&i64`. In a tuple
 /// each field is one: `(&str, &i64)`.
 fn lent_item(t: &RustTy) -> RustTy {

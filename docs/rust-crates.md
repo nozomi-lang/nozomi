@@ -115,6 +115,10 @@ let main () =
   print total
 ```
 
+`names.par_iter.filter (fun n -> n.len > 4) |> .collect` can give a `Vector<&String>`, if its type is
+written: these are the texts of `names`, not copies. For a `Vector<String>`, `.cloned` goes before
+`collect`.
+
 `filter_map`, `flat_map`, `for_each`, `reduce` and others work too. A callback that can run on
 several threads can't change a captured variable or share an `Rc` or `Cell`.
 

@@ -1,0 +1,41 @@
+// Lists of borrowed texts, found on all cores.
+use Rust.rayon.prelude.*
+
+struct Town
+  name: String
+  size: u32
+
+struct Region
+  towns: Vector<Town>
+  rivers: Vector<String>
+
+impl Region
+  let long_rivers &self : Vector<&String> = self.rivers.par_iter.filter (fun r -> r.len > 4) |> .collect
+
+  let names &self (least: u32) : Vector<&String> =
+    self.towns.par_iter.filter (fun t -> t.size >= least) |> .map (fun t -> &t.name) |> .collect
+
+let long (names: &Vector<String>) : Vector<&String> = names.par_iter.filter (fun n -> n.len > 4) |> .collect
+
+let main () =
+  let towns = [Town { name: "Bern", size: 134 }, Town { name: "Thun", size: 44 }, Town { name: "Basel", size: 177 }]
+  let region = Region { towns, rivers: ["Aare", "Reuss", "Limmat"] }
+  print "#{region.long_rivers:?} #{(region.names 100):?}"
+
+  let names = ["Oslo", "Bergen", "Tromsø"]
+  let all: Vector<&String> = names.par_iter.collect
+  print "#{all:?} #{(long &names):?}"
+
+  let numbered: Vector<(usize, &String)> = names.par_iter.enumerate.filter (fun (i, _) -> i != 1) |> .collect
+  let sizes: Vector<(&String, u32)> = region.towns.par_iter.map (fun t -> (&t.name, t.size)) |> .collect
+  print "#{numbered:?} #{sizes:?}"
+
+  let more = ["Voss"]
+  let both: Vector<&String> = names.par_iter.chain &more |> .collect
+  let twice: Vector<&String> = more.par_iter.chain more.par_iter |> .collect
+  let pairs: Vector<(&String, &String)> = names.par_iter.zip region.rivers.par_iter |> .collect
+  print "#{both:?} #{twice:?} #{pairs:?}"
+
+  let (short, other): (Vector<&String>, Vector<&String>) = names.par_iter.partition (fun n -> n.len < 5)
+  let last: &String? = names.par_iter.max
+  print "#{short:?} #{other:?} #{last:?}"

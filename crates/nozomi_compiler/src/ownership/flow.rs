@@ -1041,7 +1041,7 @@ impl<'a> Flow<'a> {
         }
 
         let each = from.iter().flat_map(|f| match f {
-            From::Same(l) => self.dropped(state, *l),
+            From::Same(l) | From::Original(l) => self.dropped(state, *l),
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 self.dropped(state, *value)
             }
@@ -1123,6 +1123,7 @@ impl<'a> Flow<'a> {
     fn all_from(&self, state: &State, from: &[From]) -> Borrows {
         let each = from.iter().flat_map(|f| match f {
             From::Same(l) => state.held(*l).clone(),
+            From::Original(l) => self.originals(state, state.held(*l), 0),
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 state.held(*value).clone()
             }
@@ -1131,6 +1132,18 @@ impl<'a> Flow<'a> {
             From::Result(l) => &self.results(state, *l) | &self.to_lending(state, *l),
         });
         each.collect()
+    }
+    /// These borrows, and for one of a copy that Rust got, those that the copy is made of.
+    fn originals(&self, state: &State, borrows: &Borrows, depth: usize) -> Borrows {
+        let of = |&b: &usize| {
+            let local = self.borrowed(b).0.local;
+
+            match self.locals[local].is_rust_copy && depth < 8 {
+                true => self.originals(state, state.held(local), depth + 1),
+                false => Borrows::from([b]),
+            }
+        };
+        borrows.iter().flat_map(of).collect()
     }
     /// The borrows that lead to a stored function, if its futures need those.
     fn to_lending(&self, state: &State, function: usize) -> Borrows {
@@ -1666,7 +1679,7 @@ impl<'a> Flow<'a> {
     }
     fn givers_of(&self, state: &State, from: &[From]) -> BTreeSet<usize> {
         let each = from.iter().flat_map(|f| match f {
-            From::Same(l) => BTreeSet::from([*l]),
+            From::Same(l) | From::Original(l) => BTreeSet::from([*l]),
             From::Argument { function, param, value } if self.gives_back(state, *function, *param) => {
                 BTreeSet::from([*value])
             }
@@ -3169,7 +3182,7 @@ fn starts_over(act: &Act) -> Option<usize> {
 
 fn uses(act: &Act) -> Vec<usize> {
     let of = |f: &From| match f {
-        From::Same(l) | From::Inside(l) | From::Result(l) | From::Argument { value: l, .. } => *l,
+        From::Same(l) | From::Original(l) | From::Inside(l) | From::Result(l) | From::Argument { value: l, .. } => *l,
     };
 
     match act {

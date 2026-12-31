@@ -182,6 +182,9 @@ impl Place {
 pub enum From {
     /// The same borrows: a copy, or a part of it.
     Same(usize),
+    /// The same without the copies that Rust got: `names` itself for a `&String` out of the
+    /// `Vec<&str>` that was made of it.
+    Original(usize),
     /// The borrows inside what it points to: `pop` of a `&mut Vector<&T>`.
     Inside(usize),
     /// The borrows that this function gives when it is called.
@@ -1581,7 +1584,8 @@ impl Builder<'_> {
                 for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
                     // What Rust changes goes back into the list at the end of the statement.
                     let goes_back = values[i].filter(|_| matches!(f.params[i], RustTy::Ref(true, _)));
-                    let local = self.temporary(goes_back, x.ty.strip(), &x.span, None);
+                    let lent_texts = values[i].filter(|_| f.params[i].is_list_of_lent_texts());
+                    let local = self.temporary(goes_back.or(lent_texts), x.ty.strip(), &x.span, None);
                     self.locals[local].is_rust_copy = true;
 
                     if goes_back.is_some() {
@@ -1615,7 +1619,13 @@ impl Builder<'_> {
                     }
                 }
 
-                let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside)).collect();
+                let keeps_texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
+                let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside));
+                let from = from.map(|from| match from {
+                    From::Same(v) if keeps_texts => From::Original(v),
+                    from => from,
+                });
+                let from = from.collect();
                 is_held.then(|| self.held(from, span))
             }
             Kind::FromRust(_, x) => {

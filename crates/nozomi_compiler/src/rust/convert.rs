@@ -1117,6 +1117,7 @@ impl Printer<'_> {
                     self.take(&inside, &RustTy::Ref(m, t.clone()))
                 }
                 (RustTy::Ref(..), RustTy::Error) => error_from(x),
+                (RustTy::Ref(..), RustTy::Kept(_)) => self.take(&format!("(*{x})"), t),
                 (RustTy::Ref(..), t @ RustTy::Twin(_)) => self.take(&format!("(*{x}).clone()"), t),
                 (RustTy::Ref(..), RustTy::Range(_)) => format!("nz::range_from({x}.clone())"),
                 (RustTy::Ref(..), RustTy::Duration(_)) => self.take(&format!("(*{x})"), t),

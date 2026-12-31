@@ -843,6 +843,7 @@ impl<'a> Lowerer<'a> {
             && self.type_of(&def.body) == Ty::Unit;
         let is_method_of_dyn = self.cx.self_name.as_deref().is_some_and(is_dyn);
         last_steps(&def.body, &mut self.last_steps);
+        self.lent_texts.clear();
         last_values(&def.body, &mut self.results);
 
         let mut body = if def.is_c {

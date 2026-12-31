@@ -1,0 +1,5 @@
+["Reuss", "Limmat"] ["Bern", "Basel"]
+["Oslo", "Bergen", "Tromsø"] ["Bergen", "Tromsø"]
+[(0, "Oslo"), (2, "Tromsø")] [("Bern", 134), ("Thun", 44), ("Basel", 177)]
+["Oslo", "Bergen", "Tromsø", "Voss"] ["Voss", "Voss"] [("Oslo", "Aare"), ("Bergen", "Reuss"), ("Tromsø", "Limmat")]
+["Oslo"] ["Bergen", "Tromsø"] Some "Tromsø"

@@ -7,6 +7,10 @@ use crate::rust::is_checkable;
 impl<'a> Lowerer<'a> {
     /// An expression whose value is a branch's or a body's result.
     pub(super) fn tail(&mut self, e: E<'a>, want: &Ty) -> Expr {
+        if self.crates.is_used() && rust_calls::has_lent_text(want) {
+            self.lend_texts(e, want);
+        }
+
         let x = match &e.kind {
             ExprKind::Block(stmts) => return self.block(stmts, want, &e.span),
             _ => self.expr(e, Some(want)),
@@ -1063,7 +1067,7 @@ fn borrowed_name(e: &Expr) -> Option<&str> {
 }
 
 /// The call that a value comes from, and how many Options and Results are taken off what it gives.
-fn call_inside(value: &ast::Expr) -> (&ast::Expr, usize) {
+pub(super) fn call_inside(value: &ast::Expr) -> (&ast::Expr, usize) {
     match &value.on_its_own_line().kind {
         ExprKind::Try { expr, .. } => {
             let (call, taken) = call_inside(expr);
