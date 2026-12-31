@@ -263,7 +263,7 @@ impl Parser<'_> {
         })
     }
 
-    fn line_start(&self, at: usize) -> usize {
+    pub(super) fn line_start(&self, at: usize) -> usize {
         self.src[..at].rfind('\n').map_or(0, |at| at + 1)
     }
 

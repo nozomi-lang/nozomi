@@ -5,7 +5,6 @@ use super::{is_end, is_layout, PResult, Parser};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 
-const C_LOOP: &str = "Nozomi has no C-style `for (…; …; …)` loop";
 const ONE_RESULT: &str = "a function gives one value, and not an error beside it";
 const ITEMS: &str = "a loop over items is a `for … in …`";
 
@@ -254,71 +253,6 @@ impl Parser<'_> {
         self.counting_for(start).or_else(|| self.for_range(start)).or_else(|| self.for_of(start))
     }
 
-    /// `for (int i = 0; i < n; i++)`, with the parentheses or without
-    fn counting_for(&mut self, start: usize) -> Option<PResult<Stmt>> {
-        let has_parens = self.at_p(Punct::LParen);
-        let from = self.pos + usize::from(has_parens);
-        let (mut depth, mut parts) = (0, vec![from]);
-
-        let end = (from..self.toks.len()).find(|&i| {
-            match self.toks[i].kind {
-                K::P(Punct::LParen | Punct::LBracket) => depth += 1,
-                K::P(Punct::RParen | Punct::RBracket) => depth -= 1,
-                K::P(Punct::Semicolon) if depth == 0 => parts.push(i + 1),
-                K::P(Punct::LBrace) if depth == 0 => return true,
-                kind => return is_layout(kind) || kind == K::Eof,
-            }
-
-            depth < 0
-        })?;
-
-        let [first, second, third] = parts[..] else { return None };
-        let range = self.peek().span.start..self.toks[end - 1].span.end;
-        let range = if has_parens { range.start..self.toks[end].span.end } else { range };
-        let header = self.range_of_c(first, second, third, end);
-
-        let Some(header) = header else {
-            let help = "write `for i in 0i32..10` (or `while i < 10`)";
-            self.mistake(self.peek().span.clone(), C_LOOP, help, Vec::new());
-            self.skip_foreign_block();
-            return Some(Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) }));
-        };
-
-        while self.pos < end + usize::from(has_parens) {
-            self.bump();
-        }
-
-        Some(self.for_with(start, range, C_LOOP, &header))
-    }
-
-    /// `i in 0..n` for the three parts between the `;`.
-    fn range_of_c(&self, first: usize, second: usize, third: usize, end: usize) -> Option<String> {
-        let text = |from: usize, to: usize| &self.src[self.toks[from].span.start..self.toks[to - 1].span.end];
-        let equals = (first..second - 1).find(|&i| self.toks[i].kind == K::P(Punct::Assign))?;
-        let is_short = equals > first && self.toks[equals - 1].kind == K::P(Punct::Colon);
-        let before = equals.checked_sub(1 + usize::from(is_short)).filter(|&i| i >= first)?;
-        let name = self.text_of(&self.toks[before]);
-        let dots = match self.toks[second + 1].kind {
-            K::P(Punct::Lt) => "..",
-            K::P(Punct::LtEq) => "..=",
-            _ => return None,
-        };
-        let step: String = text(third, end.max(third + 1)).split_whitespace().collect();
-        let steps = [format!("{name}++"), format!("++{name}"), format!("{name}+=1"), format!("{name}={name}+1")];
-
-        if before - first > 1
-            || self.toks[before].kind != K::Ident
-            || self.text_of(&self.toks[second]) != name
-            || equals + 1 >= second - 1
-            || second + 2 >= third - 1
-            || !steps.contains(&step)
-        {
-            return None;
-        }
-
-        Some(format!("{name} in {}{dots}{}", text(equals + 1, second - 1), text(second + 2, third - 1)))
-    }
-
     /// `for i, x := range xs` of Go
     fn for_range(&mut self, start: usize) -> Option<PResult<Stmt>> {
         let last = if self.peek_at(1).kind == K::P(Punct::Comma) { 2 } else { 0 };
@@ -390,7 +324,7 @@ impl Parser<'_> {
     }
 
     /// The loop that starts at `start`, with `header` instead of what is in `range`.
-    fn for_with(&mut self, start: usize, range: Span, message: &str, header: &str) -> PResult<Stmt> {
+    pub(super) fn for_with(&mut self, start: usize, range: Span, message: &str, header: &str) -> PResult<Stmt> {
         let mut edits = vec![(range.clone(), header.to_string())];
         let has_block = self.at_p(Punct::LBrace) || self.kind() == K::Indent || self.at_line_end();
 
@@ -401,6 +335,12 @@ impl Parser<'_> {
         }
 
         self.mistake(range, message, &format!("write `for {header}`"), edits);
+        self.repeated(start)
+    }
+
+    /// What a loop of another language does again and again.
+    pub(super) fn repeated(&mut self, start: usize) -> PResult<Stmt> {
+        let has_block = self.at_p(Punct::LBrace) || self.kind() == K::Indent || self.at_line_end();
         let body = Box::new(if has_block { self.loop_body(start)? } else { self.body()? });
         let pat = Pat { kind: PatKind::Wild, span: start..start };
         let iter = Expr { kind: ExprKind::Todo, span: start..start };

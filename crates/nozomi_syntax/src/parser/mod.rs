@@ -9,6 +9,7 @@
 //! `Err`, and the statement around it skips to the end of its line.
 
 mod braces;
+mod counting;
 mod expressions;
 mod foreign;
 mod function_types;

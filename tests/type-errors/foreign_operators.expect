@@ -19,3 +19,4 @@ error[syntax]: equality is `==`, not `===`
 error[syntax]: Nozomi has no `**`: write `x.pow n`
 error[syntax]: Nozomi has no `++`: write `x += 1`
 error[syntax]: Nozomi has no C-style `for (…; …; …)` loop
+error[syntax]: a loop has no `{ … }` around its lines

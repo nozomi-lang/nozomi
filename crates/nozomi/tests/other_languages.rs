@@ -152,3 +152,67 @@ let main () =
     let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert_eq!(out, "a!\n2\n", "{err}");
 }
+
+/// What a program prints once it is repaired. The loops are those of C, Go and TypeScript.
+fn printed_after_fix(name: &str, body: &str) -> String {
+    let path = file(name, &format!("let main () =\n{body}"));
+    let (_, _, left) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert!(!out.is_empty(), "{}\n{left}{err}", std::fs::read_to_string(&path).unwrap());
+    out.replace('\n', " ")
+}
+
+#[test]
+fn a_loop_with_another_condition_is_a_while() {
+    let loops = [
+        ("for (int d = 2; d * d <= 30; d++) {\n    print(d);\n  }", "2 3 4 5 "),
+        ("for d := 2; d*d <= 30; d++ {\n    print(d)\n  }", "2 3 4 5 "),
+        ("for (let d = 1; d < 50; d *= 3) {\n    // each one\n    print(d); // here\n  }", "1 3 9 27 "),
+        ("for (int d = 1; d != 4; ++d) { print(d); }", "1 2 3 "),
+        ("for (int d = 1; d != 4; ++d) print(d);", "1 2 3 "),
+        ("for (int d = 1; d * d < 10; ++d)\n    print(d)\n  print 0i64", "1 2 3 0 "),
+        ("for (int d = 3; d > 0; d--) {\n    print(d);\n  }", "3 2 1 "),
+        ("for (int d = 1; d * d < 10; d++) {\n    if (d == 2) break;\n    print(d);\n  }", "1 "),
+        ("for (let c = 0; c <= 10; c += 5) {\n    print(c);\n  }", "0 5 10 "),
+        ("for (let c = 0; c < 10; c += 5) {\n    print(c);\n  }", "0 5 "),
+        ("for (double x = 0; x < 1.5; x += 0.5) {\n    print(x);\n  }", "0.0 0.5 1.0 "),
+        (
+            "for (int a = 1; a * a < 5; a++) {\n    for (int b = a; b * b < 10; b += a) {\n      print(a * 10 + b);\n    }\n  }",
+            "11 12 13 22 ",
+        ),
+        // The same name in the next loop is a new one.
+        ("for (int d = 1; d * d < 5; d++) print(d);\n  for (int d = 7; d < 9; d++) print(d);", "1 2 7 8 "),
+        // A range would count to what `n` was at first, or lose the `i`.
+        ("let mut n = 5i64\n  for (int i = 0; i < n; i++) {\n    n -= 1;\n    print(i);\n  }", "0 1 2 "),
+        ("let mut i = 0i64\n  for (i = 0; i < 5; i++) {\n    if (i == 3) break;\n  }\n  print(i);", "3 "),
+        ("for (int i = 0; i < 6; i++) {\n    print(i);\n    i++;\n  }", "0 2 4 "),
+        ("let mut xs = [1i64]\n  for (int i = 0; i < xs.len; i++) {\n    if (xs.len < 4) xs.push(7);\n    print(xs[i]);\n  }", "1 7 7 7 "),
+    ];
+
+    std::thread::scope(|all| {
+        for (i, (body, printed)) in loops.iter().enumerate() {
+            all.spawn(move || {
+                assert_eq!(printed_after_fix(&format!("loop-{i}"), &format!("  {body}\n")), *printed, "{body}")
+            });
+        }
+    });
+}
+
+/// These need someone who knows what is meant, so there are only words.
+#[test]
+fn a_loop_that_may_mean_something_else_is_only_told() {
+    let loops = [
+        ("for (int d = 1; d * d < 9; d++) {\n    if (d == 2) continue;\n    print(d);\n  }", "before each `continue`"),
+        ("let d = 9i64\n  for (int d = 1; d * d < 9; d++) {\n    print 1\n  }\n  print d", "`while d * d < 9`"),
+        ("for (int d = 9; d >= 0; d--) {\n    print(d);\n  }", "`for d in (0..=9).rev`"),
+        ("for (int d = 9; d > 0; d -= 2) {\n    print(d);\n  }", "`while d > 0`"),
+        ("for (int d = 1; d * d < 9; d++) {\n    int d = 5;\n    print(d);\n  }", "`while d * d < 9`"),
+    ];
+
+    for (i, (body, help)) in loops.iter().enumerate() {
+        let path = file(&format!("told-{i}"), &format!("let main () =\n  {body}\n"));
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!is_good && err.contains(help) && text.contains("for (int"), "{body}: {err}\n{text}");
+    }
+}
