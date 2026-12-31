@@ -124,7 +124,12 @@ impl Parser<'_> {
                             }
                             _ => {
                                 let help = "put it on a line of its own, below the `=` or `->`";
-                                self.mistake(op, "a change can't be the value of something", help, vec![]);
+                                let body = match &stmt {
+                                    Stmt::Fns { fns, .. } => fns.last().map(|f| &f.body),
+                                    _ => None,
+                                };
+                                let edits = body.map_or(vec![], |body| self.on_own_line(body, end));
+                                self.mistake(op, "a change can't be the value of something", help, edits);
                             }
                         }
                     }
@@ -162,9 +167,18 @@ impl Parser<'_> {
     /// `fun x -> sum += x`, up to `end`
     pub(super) fn change_as_value(&mut self, op: Span, closure: &Expr, end: usize) {
         let ExprKind::Closure { body, .. } = &closure.kind else { return };
-        let is_one_line = !self.src[body.span.start..end].trim_end().contains('\n');
-        let edits = if is_one_line { vec![own_line(self.src, body.span.start)] } else { vec![] };
+        let edits = self.on_own_line(body, end);
         self.mistake(op, "a change can't be the value of something", CHANGE_IN_CLOSURE, edits);
+    }
+
+    /// The edit for a `body` that goes on up to `end`, if that is all on one line.
+    fn on_own_line(&self, body: &Expr, end: usize) -> Vec<(Span, String)> {
+        let is_one_line = !self.src[body.span.start..end].trim_end().contains('\n');
+        if is_one_line {
+            vec![own_line(self.src, body.span.start)]
+        } else {
+            vec![]
+        }
     }
 
     /// `x = 5 if late`

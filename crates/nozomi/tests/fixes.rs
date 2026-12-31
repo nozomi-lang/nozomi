@@ -2203,6 +2203,16 @@ fn a_power_becomes_a_method() {
     }
 }
 
+/// `let hit &mut self = self.hits += 1` on one line.
+#[test]
+fn a_change_that_is_a_whole_body_gets_its_own_line() {
+    let program = |hit: &str, main: &str| {
+        format!("struct Hits\n  hits: u32\n\nimpl Hits\n  let hit &mut self ={hit}\n\nlet add (n: &mut u32) ={main}\n")
+    };
+
+    assert_eq!(fixed("bodies", &program(" self.hits += 1", " n *= 2")), program("\n    self.hits += 1", "\n  n *= 2"));
+}
+
 /// As with the crate `bytes`, where the list itself gets shorter.
 #[test]
 fn a_number_is_made_of_bytes() {
