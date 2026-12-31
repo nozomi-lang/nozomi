@@ -241,24 +241,72 @@ fn own_parts(e: &mut Expr) {
         _ => {}
     }
 }
-/// A list that Rust lends, as it is there, and the type of its items.
-pub(super) fn list_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
-    let RustTy::Ref(false, mut of) = list.from_rust()?.clone() else { return None };
+/// What Rust lends here, as it is there, and its type.
+fn there_in_rust(x: &Expr) -> Option<(Expr, RustTy)> {
+    let RustTy::Ref(false, mut of) = x.from_rust()?.clone() else { return None };
 
     while let RustTy::Ref(_, behind) = *of {
         of = behind;
     }
 
-    let (RustTy::Vec(item) | RustTy::Slice(item) | RustTy::Array(item, _)) = *of else { return None };
-
-    let there = match &list.kind {
+    let there = match &x.kind {
         Kind::Rust(f, xs) => Kind::Rust(bx(raw(f)), xs.clone()),
         Kind::FromRust(_, x) => x.kind.clone(),
         _ => return None,
     };
-    let there = ex(there, Ty::Ref(bx(Ty::hidden())), &list.span);
+    let there = ex(there, Ty::Ref(bx(Ty::hidden())), &x.span);
 
-    Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &list.span), *item))
+    Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &x.span), *of))
+}
+/// A list that Rust lends, as it is there, and the type of its items.
+pub(super) fn list_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
+    match there_in_rust(list)? {
+        (there, RustTy::Vec(item) | RustTy::Slice(item) | RustTy::Array(item, _)) => Some((there, *item)),
+        _ => None,
+    }
+}
+/// The items of a list that Rust lends, one by one, and what each of them is for Nozomi.
+pub(super) fn items_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
+    let (there, item) = list_in_rust(list).filter(|(_, item)| !item.is_same())?;
+    let items = of_slice(there, &item, "iter", RustTy::Core(Ty::Unit), list.ty.clone());
+    Some((items, RustTy::Ref(false, item.boxed())))
+}
+/// The list in Rust that `items_in_rust` made these items of.
+fn list_of_items(x: &Expr) -> Option<(&Expr, &RustTy)> {
+    let Kind::Each(RustTy::Ref(false, item), items) = &x.kind else { return None };
+    let Kind::Rust(f, xs) = &items.kind else { return None };
+    let is_list = matches!(&f.path, Path::Method(RustTy::Slice(_), None, name) if name == "iter");
+    is_list.then(|| (&xs[0], &**item))
+}
+/// The lists in Rust that the chains in `x` go through where they are.
+pub(super) fn lists_gone_through(x: &Expr) -> Vec<&Expr> {
+    let mut lists = Vec::new();
+    let mut left = vec![x];
+
+    while let Some(x) = left.pop() {
+        lists.extend(list_of_items(x).map(|(list, _)| list));
+        x.parts_ref(&mut |part| left.push(part));
+    }
+
+    lists
+}
+/// Makes them go through copies of those lists.
+pub(super) fn copy_lists(x: &mut Expr) {
+    if let Some((list, item)) = list_of_items(x) {
+        let t = RustTy::Ref(false, RustTy::Slice(item.clone().boxed()).boxed());
+        let copy = ex(Kind::FromRust(t, bx(list.clone())), x.ty.clone(), &x.span);
+        x.kind = Kind::Std("items.owned", vec![copy]);
+        return;
+    }
+
+    x.parts(&mut |part| copy_lists(part));
+}
+/// A method of Rust's own slices.
+fn of_slice(list: Expr, item: &RustTy, name: &str, ret: RustTy, ty: Ty) -> Expr {
+    let span = list.span.clone();
+    let there = ex(Kind::Ref(bx(list)), Ty::hidden().by_ref(), &span);
+    let path = Path::Method(RustTy::Slice(item.clone().boxed()), None, name.into());
+    made(path, vec![RustTy::Core(Ty::hidden().by_ref())], vec![there], ret, ty, &span)
 }
 /// Is this a part of a Rust value that Nozomi has a copy of?
 pub(super) fn starts_in_rust(e: &mut Expr) -> bool {
@@ -1725,7 +1773,11 @@ impl<'a> Lowerer<'a> {
         let t = if is_part { RustTy::Slice(item.clone().boxed()) } else { item.clone() };
         let ty = self.plain(&t, span);
         let place = ex(Kind::Index(bx(list), bx(i)), ty, span);
+        self.lent_part(place, t, span)
+    }
 
+    /// A place inside a value that Rust lends.
+    fn lent_part(&mut self, place: Expr, t: RustTy, span: &Span) -> Expr {
         if t.is_same() && !t.holds_borrow() {
             return place;
         }
@@ -2043,6 +2095,32 @@ impl<'a> Lowerer<'a> {
             }
             _ => place,
         }
+    }
+
+    /// A field of a type with a Rust derive that Rust lends: only that field is copied.
+    pub(super) fn twin_field(&mut self, recv: &Expr, name: &str, span: &Span) -> Option<Expr> {
+        let (there, of) = there_in_rust(recv)?;
+
+        let t = match &of {
+            RustTy::Twin(own) => self.twin_field_type(own, name)?,
+            RustTy::Tuple(ts) if has_twin(&of) => ts.get(name.parse::<usize>().ok()?)?.clone(),
+            _ => return None,
+        };
+
+        let ty = self.plain(&t, span);
+        let place = ex(Kind::Field(bx(there), name.to_string()), ty, span);
+        Some(self.lent_part(place, t, span))
+    }
+
+    /// How many items a list has that Rust lends, without a copy of it.
+    pub(super) fn count_in_rust(&mut self, list: &Expr, name: &str, ty: &Ty, span: &Span) -> Option<Expr> {
+        let (there, item) = list_in_rust(list).filter(|(_, item)| !item.is_same())?;
+        let (name, ret) = match name {
+            "len" | "count" => ("len", "usize"),
+            "is_empty" => ("is_empty", "bool"),
+            _ => return None,
+        };
+        Some(Expr { span: span.clone(), ..of_slice(there, &item, name, RustTy::Prim(ret.into()), ty.clone()) })
     }
 
     pub(super) fn rust_variant(&mut self, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {

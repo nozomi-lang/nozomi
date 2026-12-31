@@ -1,6 +1,8 @@
 //! Methods of the built-in types.
 
 use super::calls::{is_method_step, written_fn};
+use super::rust_calls::{copy_lists, lists_gone_through};
+use super::statements::{is_changed_in, owners};
 use super::*;
 
 /// The items of a step such as `.map f`, one by one: it does nothing until
@@ -54,7 +56,9 @@ impl<'a> Lowerer<'a> {
     }
 
     /// A lazy chain that a name keeps: its steps, and not the Vector they would make.
-    pub(super) fn kept_lazy(&mut self, chain: Expr) -> Expr {
+    pub(super) fn kept_lazy(&mut self, mut chain: Expr) -> Expr {
+        // Nothing keeps the lock that such a list is behind.
+        copy_lists(&mut chain);
         let span = chain.span.clone();
         let (Ty::Vector(t) | Ty::Range(t)) = chain.ty.strip().clone() else { return self.take(chain) };
         let (items, item) = self.items(chain, &t);
@@ -562,6 +566,17 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn vector_method(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
+        let mut x = self.vector_step(recv, t, name, args, ty, span);
+
+        // `held.sites.map fun s -> …` can change something else in what `held` leads to.
+        if self.crates.is_used() && lists_gone_through(&x).into_iter().any(|list| is_changed_in(&x, &owners(list))) {
+            copy_lists(&mut x);
+        }
+
+        x
+    }
+
+    fn vector_step(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let a = |i: usize| args[i].1.clone();
         let usize_ = Ty::Int("usize");
         let std = |n: &'static str, xs: Vec<Expr>, ty: Ty| ex(Kind::Std(n, xs), ty, span);
@@ -581,6 +596,10 @@ impl<'a> Lowerer<'a> {
             }
             "is_empty" if range || is_chain(&recv) => return std("items.is_empty", vec![self.items(recv, &t).0], ty),
             "len" | "count" | "is_empty" if !range => {
+                if let Some(count) = self.count_in_rust(&recv, name, &ty, span) {
+                    return count;
+                }
+
                 let r = self.borrow(recv);
                 return self.core_vector(if name == "is_empty" { name } else { "len" }, vec![r], ty, span);
             }
@@ -1179,6 +1198,11 @@ impl<'a> Lowerer<'a> {
             let ty = recv.ty.strip().clone();
             let r = self.own_as(recv, &ty);
             return (ex(Kind::Std("items.range", vec![r]), vector(t.clone()), &span), t.clone());
+        }
+
+        if let Some((items, item)) = items_in_rust(&recv) {
+            let ty = recv.ty.strip().clone();
+            return (ex(Kind::Each(item, bx(items)), ty, &span), t.clone());
         }
 
         let recv = lazy(recv);

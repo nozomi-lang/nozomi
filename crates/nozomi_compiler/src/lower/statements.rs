@@ -620,9 +620,8 @@ impl<'a> Lowerer<'a> {
         }
 
         if !par && !in_place {
-            if let Some((x, item)) = lent_items(&x) {
-                let elem = self.taken(&item, &iter.span);
-                let stmt = self.for_body(par, pat, &elem, Iter::Rust(x, item), body);
+            if let Some(items) = lent_items(&x) {
+                let stmt = self.for_in_rust(x, items, pat, body);
                 return out.push(stmt);
             }
         }
@@ -712,6 +711,11 @@ impl<'a> Lowerer<'a> {
             // What a `Deref` leads to: the list of a guard.
             let Some(target) = self.rust_target(&x, false, &iter.span) else { break };
             x = target;
+        }
+
+        if let Some(items) = items_in_rust(&x).filter(|_| !par && !in_place) {
+            let stmt = self.for_in_rust(x, items, pat, body);
+            return out.push(with_kept(kept, stmt, &iter.span));
         }
 
         let wrap: fn(Ty) -> Ty = match &x.ty {
@@ -845,6 +849,23 @@ impl<'a> Lowerer<'a> {
                 out.push(Stmt::Let { pat: Pat::Bind(name, value.ty.clone(), false), value, else_: None });
             }
         }
+    }
+
+    /// A loop over the items that Rust lends. With `for s in held.sites`, all that the lock `held`
+    /// leads to is borrowed, so if the body changes a part of that, the loop goes over a copy.
+    fn for_in_rust(&mut self, x: Expr, (items, item): (Expr, RustTy), pat: &'a APat, body: E<'a>) -> Stmt {
+        let elem = self.taken(&item, &x.span);
+        let mut stmt = self.for_body(false, pat, &elem, Iter::Rust(items, item), body);
+        let Stmt::For { iter, body, .. } = &mut stmt else { return stmt };
+
+        if let Some((_, item)) = list_in_rust(&x).filter(|_| is_behind(&x) && is_changed_in(body, &owners(&x))) {
+            // Numbers in a list of Rust are lent, and anything else is a copy by now.
+            let list = x.ty.strip().clone();
+            let copy = if item.is_same() { ex(Kind::Std("clone", vec![self.borrow(x)]), list, &body.span) } else { x };
+            *iter = Iter::Items(copy);
+        }
+
+        stmt
     }
 
     pub(super) fn for_body(&mut self, par: bool, pat: &'a APat, elem: &Ty, iter: Iter, body: E<'a>) -> Stmt {
@@ -1055,4 +1076,60 @@ fn call_inside(value: &ast::Expr) -> (&ast::Expr, usize) {
         ExprKind::Await(of) => call_inside(of),
         _ => (value.on_its_own_line(), 0),
     }
+}
+
+/// Does this come from a call such as the `Deref` of a lock, or is it a part of a type with a Rust
+/// derive? Only in a value of a crate itself, each field is borrowed alone.
+fn is_behind(list: &Expr) -> bool {
+    match &list.kind {
+        Kind::Rust(..) => true,
+        Kind::Field(of, _) => of.ty == Ty::hidden() || is_behind(of),
+        Kind::FromRust(_, x) | Kind::Ref(x) | Kind::Deref(x) | Kind::Index(x, _) => is_behind(x),
+        _ => false,
+    }
+}
+
+/// The variables that a list of Rust is reached through, and not the ones that are only copied,
+/// such as the `i` of `held.rows[i]`.
+pub(super) fn owners(list: &Expr) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    let mut left = vec![list];
+
+    while let Some(x) = left.pop() {
+        match &x.kind {
+            Kind::Local(name) => {
+                names.insert(name.as_str());
+            }
+            Kind::Copy(_) => {}
+            _ => x.parts_ref(&mut |part| left.push(part)),
+        }
+    }
+
+    names
+}
+
+/// Does something in `body` change one of these variables, or move it?
+pub(super) fn is_changed_in(body: &Expr, names: &HashSet<&str>) -> bool {
+    let is_one = |place: &Expr| root(place).is_some_and(|name| names.contains(name));
+    let mut left = vec![body];
+
+    while let Some(x) = left.pop() {
+        let is_changed = match &x.kind {
+            Kind::Ref(place) | Kind::Copy(place) if is_one(place) => continue,
+            Kind::RefMut(place) | Kind::Move(place) => is_one(place),
+            Kind::Local(_) => is_one(x) && matches!(x.ty, Ty::RefMut(_)),
+            Kind::Block(stmts, _) => {
+                stmts.iter().any(|s| matches!(s, Stmt::Assign(place, _) | Stmt::Update(place, ..) if is_one(place)))
+            }
+            _ => false,
+        };
+
+        if is_changed {
+            return true;
+        }
+
+        x.parts_ref(&mut |part| left.push(part));
+    }
+
+    false
 }

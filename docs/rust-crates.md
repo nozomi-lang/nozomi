@@ -901,6 +901,14 @@ for mut site in state.sites
 
 A `let` can't keep a borrow of such a part. Use `if let` or `match`, as above.
 
+To read copies no more than it needs. `state.sites.len` and `state.sites[2].hits` copy nothing else,
+whatever the length of the list. `find`, a loop and a chain such as `state.sites.filter` copy each
+item when they get to it, and stop when they have what they want. The whole list is copied by:
+
+- `let sites = state.sites`, and a call of your own function with it.
+- A chain that a name keeps, as in `let late = state.sites.lazy.map .hits`.
+- A loop, or a function in a chain, that changes something behind the same lock.
+
 With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is
 called `EnumString`:
 

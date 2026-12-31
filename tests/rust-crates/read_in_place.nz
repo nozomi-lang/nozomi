@@ -1,0 +1,101 @@
+use Rust.shapes.reads.{Counted, copies}
+use Rust.std.cell.RefCell
+use Rust.std.sync.{Arc, Mutex, RwLock}
+
+// To read a part of a list or of a type with a Rust derive behind a lock copies at most that part.
+
+struct Site deriving Clone, Rust.shapes.Part
+  name: String
+  hits: u32
+  seen: Counted
+
+struct Board deriving Rust.shapes.Part
+  title: String
+  sites: Vector<Site>
+  pair: (u32, Site)
+  names: Vector<String>
+
+let site (name: &String) (hits: u32) = Site { name: name.clone, hits, seen: Counted.new hits }
+
+let four () = [site "a" 1, site "b" 2, site "c" 3, site "d" 4]
+
+let main () =
+  let sites = RwLock.new four
+  let board = Mutex.new (Board { title: "all", sites: four, pair: (7, site "p" 5), names: ["x", "y"] })
+  let shared = Arc.new (Mutex.new four)
+  let cell = RefCell.new four
+  _ = copies
+
+  print "how many: #{sites.read.unwrap.len} #{sites.read.unwrap.is_empty} #{sites.read.unwrap.count}, copies: #{copies}"
+  print "shared: #{shared.lock.unwrap.len} #{cell.borrow.len}, copies: #{copies}"
+  print "a number: #{sites.read.unwrap[2].hits}, copies: #{copies}"
+  print "a text: #{sites.read.unwrap[2].name}, copies: #{copies}"
+  print "a value of Rust: #{sites.read.unwrap[2].seen.number}, copies: #{copies}"
+
+  let found = sites.read.unwrap.find (fun s -> s.hits > 1) |> .map (fun s -> s.hits)
+  print "find: #{found:?}, copies: #{copies}"
+  print "first: #{sites.read.unwrap.first.map (fun s -> s.hits):?}, copies: #{copies}"
+  print "any: #{sites.read.unwrap.any (fun s -> s.hits > 1)}, copies: #{copies}"
+  print "position: #{sites.read.unwrap.position (fun s -> s.hits == 2):?}, copies: #{copies}"
+  print "iter: #{sites.read.unwrap.iter.map (fun s -> s.hits) |> .sum}, copies: #{copies}"
+  print "take: #{sites.read.unwrap.take 2 |> .map (fun s -> s.name):?}, copies: #{copies}"
+
+  let mut sum = 0u32
+
+  for s in sites.read.unwrap
+    if s.hits == 3 then break
+    sum += s.hits
+
+  print "for: #{sum}, copies: #{copies}"
+
+  print "a field: #{board.lock.unwrap.title} #{board.lock.unwrap.title.len}, copies: #{copies}"
+  print "a list in it: #{board.lock.unwrap.sites.len} #{board.lock.unwrap.names.len}, copies: #{copies}"
+  print "an item in it: #{board.lock.unwrap.sites[1].hits} #{board.lock.unwrap.names[1]}, copies: #{copies}"
+  print "a pair in it: #{board.lock.unwrap.pair.0} #{board.lock.unwrap.pair.1.name}, copies: #{copies}"
+
+  for s in board.lock.unwrap.sites
+    if s.hits == 3 then break
+    sum += s.hits
+
+  print "for in it: #{sum}, copies: #{copies}"
+
+  let held = board.lock.unwrap
+  print "with a name: #{held.sites.len} #{held.sites[0].name} #{held.title}, copies: #{copies}"
+
+  changes_in_loops
+  kept_chains
+
+/// A loop that changes something else behind the same lock goes over a copy of the list.
+let changes_in_loops () =
+  let board = Mutex.new (Board { title: "all", sites: four, pair: (7, site "p" 5), names: ["x", "y"] })
+  let mut held = board.lock.unwrap
+  _ = copies
+
+  for s in held.sites
+    held.title.push_str s.name
+    if s.hits == 2 then break
+
+  for name in held.names
+    held.title.push_str name
+
+  let hits = held.sites.map fun s ->
+    held.title.push '.'
+    s.hits
+
+  print "changes: #{held.title} #{hits:?}, copies: #{copies}"
+
+  let numbers = RwLock.new [1u32, 5]
+  let mut open = numbers.write.unwrap
+
+  for n in *open
+    if n > 3 then open.push 1
+
+  print "numbers: #{open.len}"
+
+/// A chain with a name outlives the lock, so it has its own list.
+let kept_chains () =
+  let sites = RwLock.new four
+  _ = copies
+  let late = sites.read.unwrap.lazy.filter (fun s -> s.hits > 1) |> .map (fun s -> s.hits)
+  sites.write.unwrap.push (site "e" 5)
+  print "kept: #{late.collect:?}, copies: #{copies}"

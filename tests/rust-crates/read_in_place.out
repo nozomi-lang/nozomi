@@ -1,0 +1,21 @@
+how many: 4 false 4, copies: 0
+shared: 4 4, copies: 0
+a number: 3, copies: 0
+a text: c, copies: 0
+a value of Rust: 3, copies: 0
+find: Some 2, copies: 2
+first: Some 1, copies: 1
+any: true, copies: 2
+position: Some 1, copies: 2
+iter: 10, copies: 4
+take: ["a", "b"], copies: 2
+for: 3, copies: 3
+a field: all 3, copies: 0
+a list in it: 4 2, copies: 0
+an item in it: 2 y, copies: 0
+a pair in it: 7 p, copies: 0
+for in it: 6, copies: 3
+with a name: 4 a all, copies: 0
+changes: allabxy.... [1, 2, 3, 4], copies: 8
+numbers: 3
+kept: [2, 3, 4], copies: 4

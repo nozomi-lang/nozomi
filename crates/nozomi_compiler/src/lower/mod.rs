@@ -67,7 +67,9 @@ use nozomi_syntax::table::{HashMap, HashSet, New};
 use parts::is_part_of_vector;
 use patterns::{alternatives, is_looked_at, names_a_rest};
 pub(crate) use rust_calls::is_rust;
-use rust_calls::{has_brackets, has_lent_copy, is_from_copy, is_lent_copy, lent_items, list_in_rust, starts_in_rust};
+use rust_calls::{
+    has_brackets, has_lent_copy, is_from_copy, is_lent_copy, items_in_rust, lent_items, list_in_rust, starts_in_rust,
+};
 use std::rc::Rc;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
 use text_parts::{sides_of, Whole};

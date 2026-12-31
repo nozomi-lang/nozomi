@@ -1599,6 +1599,12 @@ impl<'a> Lowerer<'a> {
         self.call_value(made, args, span)
     }
 
+    /// A field of a type of the program, or a part of a tuple.
+    fn field_of(&mut self, recv: Expr, name: &str, ty: Ty, span: &Span) -> Expr {
+        self.twin_field(&recv, name, span)
+            .unwrap_or_else(|| ex(Kind::Field(bx(deref_all(recv)), name.to_string()), ty, span))
+    }
+
     /// `recv.name args`
     #[allow(clippy::too_many_arguments)]
     pub(super) fn member(
@@ -1662,7 +1668,7 @@ impl<'a> Lowerer<'a> {
 
         if let Ty::Tuple(ts) = &base {
             if let Some(t) = name.parse::<usize>().ok().and_then(|i| ts.get(i)) {
-                let x = ex(Kind::Field(bx(deref_all(recv)), name.to_string()), t.clone(), &f.span);
+                let x = self.field_of(recv, name, t.clone(), &f.span);
                 return if args.is_empty() { x } else { self.call_value(x, args, span) };
             }
         }
@@ -1684,7 +1690,7 @@ impl<'a> Lowerer<'a> {
                     let x = if is_rust(&base) {
                         self.rust_field(recv, name, fd.ty, &f.span)
                     } else {
-                        ex(Kind::Field(bx(deref_all(recv)), name.to_string()), fd.ty, &f.span)
+                        self.field_of(recv, name, fd.ty, &f.span)
                     };
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
@@ -1796,7 +1802,7 @@ impl<'a> Lowerer<'a> {
         let builtin = builtin_name(&base);
 
         // A step before it makes its items one by one, so the library's own loop is no help.
-        let is_end = is_chain(&recv) && takes_steps(name);
+        let is_end = takes_steps(name) && (is_chain(&recv) || items_in_rust(&recv).is_some());
 
         if let Some(def) = builtin.filter(|_| !is_end).and_then(|n| self.method_of(n, name)) {
             if args.is_empty() && def.params.iter().any(|p| p.default.is_none()) {

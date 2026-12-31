@@ -77,6 +77,7 @@ pub mod search {
     }
 }
 pub mod read_me;
+pub mod reads;
 pub mod rules;
 pub mod same_names;
 pub mod services;
