@@ -2211,6 +2211,11 @@ impl Linker {
                                 "a `.nz` file needs no `package` declaration".into(),
                                 Some("each file is its own module; remove this line".into()),
                             );
+
+                            if let Some(e) = self.errors.last_mut() {
+                                e.fix = Fix::replace(Applies::Machine, stmt_span(stmt), "");
+                            }
+
                             reported_foreign = true;
                             continue;
                         }

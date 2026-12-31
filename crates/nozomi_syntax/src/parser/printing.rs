@@ -19,6 +19,7 @@ struct Given {
 
 impl Parser<'_> {
     /// A macro whose name starts at `start`, from its `!` on.
+    #[inline(never)]
     pub(super) fn macro_of_rust(&mut self, name: &Expr, start: usize) -> PResult<Expr> {
         let bang = self.bump().span;
         let name = if let ExprKind::Name(n) = &name.kind { n.as_str() } else { "" };
@@ -69,60 +70,20 @@ impl Parser<'_> {
     /// `vec![1, 2]`: the list behind it is one already.
     fn vec_of_rust(&mut self, word: Span) -> PResult<Expr> {
         let message = "Nozomi has no `vec![...]`: write `[1, 2, 3]`";
-        let mut depth = 0;
-
-        let repeats = self.toks[self.pos..]
-            .iter()
-            .take_while(|t| {
-                match t.kind {
-                    K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => depth += 1,
-                    K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => depth -= 1,
-                    _ => {}
-                }
-
-                depth > 0
-            })
-            .any(|t| t.kind == K::P(Punct::Semicolon));
-
-        if repeats {
-            return Ok(self.repeated(word, message));
-        }
-
         let help = "list literals are already `Vector`s: `[1, 2, 3]`";
         self.mistake(word.clone(), message, help, vec![(word, String::new())]);
+
+        // They would stand before the list otherwise.
+        if !self.keeps_tokens {
+            self.toks.drain(self.pos - 2..self.pos);
+            self.pos -= 2;
+        }
+
         self.atom()
     }
 
-    /// `vec![0; n]`
-    fn repeated(&mut self, word: Span, message: &str) -> Expr {
-        self.bump();
-        let item = self.toks[self.pos].clone();
-        let is_literal = item.kind == K::Lit && self.peek_at(1).kind == K::P(Punct::Semicolon);
-        let mut times = None;
-
-        while !matches!(self.kind(), K::Eof | K::P(Punct::RBracket)) {
-            if self.eat_p(Punct::Semicolon) {
-                times = self.expr().ok().map(|n| n.span);
-                break;
-            }
-
-            self.bump();
-        }
-
-        let (is_read, is_closed) = (times.is_some(), self.eat_p(Punct::RBracket));
-        let span = self.span_from(word.start);
-        let (item, n) = (self.text_of(&item), times.map_or("n", |n| &self.src[n]));
-        // An integer has no type of its own.
-        let ty = if n.bytes().all(|b| b.is_ascii_digit()) { "u32" } else { "" };
-        let new = format!("(0{ty}..{n}).map (fun _ -> {item}) |> .collect");
-        let is_known = is_literal && is_closed && is_read;
-        let help = "write `(0..n).map (fun _ -> 0) |> .collect` for `n` times the same";
-        let edits = if is_known { vec![(span.clone(), new)] } else { Vec::new() };
-        self.mistake(word, message, help, edits);
-        Expr { kind: ExprKind::Unit, span }
-    }
-
     /// Reads the brackets of a macro.
+    #[inline(never)]
     fn given_to_macro(&mut self, name: &str) -> Given {
         let mut given = Given { text: None, values: Vec::new(), is_read: false };
         let starts_with_text = !matches!(name, "" | "assert" | "assert_eq" | "assert_ne");
@@ -223,6 +184,7 @@ impl Parser<'_> {
     }
 
     /// `f"{name} is {age}"`, whose text is at `quoted`.
+    #[inline(never)]
     pub(super) fn text_of_python(&mut self, f: Span, quoted: Span) -> ExprKind {
         let text = &self.src[quoted.start + 1..quoted.end - 1];
         let new =

@@ -1236,7 +1236,9 @@ impl Parser<'_> {
             K::Ident => {
                 let name = self.bump_text();
 
-                if is_upper(&name)
+                if self.at_touching_fields(&name) {
+                    self.touching_fields(name)?
+                } else if is_upper(&name)
                     && self.at_p(Punct::LBrace)
                     && !self.peek().touches
                     && (!self.in_condition || self.at_fields())
@@ -1294,6 +1296,7 @@ impl Parser<'_> {
                 return self.node(kind, |p| p.group(false));
             }
             K::P(Punct::LBracket) => {
+                self.list_of_go();
                 let items = self.node(NodeKind::Array, |p| {
                     p.bump();
                     let mut items = Vec::new();
@@ -1432,10 +1435,7 @@ impl Parser<'_> {
         }
 
         if self.peek_at(1).kind == K::Ident && self.peek_at(2).kind == K::P(Punct::Colon) {
-            let help = "each struct has its name in front, as in `Point { x: 1 }`";
-            self.mistake(start, "a struct needs its name before the `{`", help, Vec::new());
-            self.skip_braces();
-            return Ok(ExprKind::Unit);
+            return self.nameless_struct();
         }
 
         if !self.brace_has_with(0) {
@@ -1543,6 +1543,22 @@ impl Parser<'_> {
     }
 
     /// Is this `{ name: value }`, and not the change of a record, `{ order with … }`?
+    /// `Item{name: "tea"}`
+    fn at_touching_fields(&self, name: &str) -> bool {
+        let brace = self.peek();
+        let is_field = self.peek_at(1).kind == K::Ident && self.peek_at(2).kind == K::P(Punct::Colon);
+        is_upper(name) && brace.kind == K::P(Punct::LBrace) && brace.touches && is_field
+    }
+
+    #[inline(never)]
+    fn touching_fields(&mut self, name: String) -> PResult<ExprKind> {
+        let brace = self.peek().span.clone();
+        let edits = vec![(brace.start..brace.start, " ".to_string())];
+        let help = format!("write `{name} {{ … }}`");
+        self.mistake(brace, "a struct has a space before its `{`", &help, edits);
+        Ok(ExprKind::Struct { name: vec![name], fields: self.struct_fields()? })
+    }
+
     pub(super) fn at_fields(&self) -> bool {
         self.at_p(Punct::LBrace)
             && !self.peek().touches

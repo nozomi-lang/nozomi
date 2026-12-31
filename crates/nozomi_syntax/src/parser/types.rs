@@ -1,7 +1,7 @@
 //! Types: `&T`, `[T]`, `Vector<T>`, `A -> B`, `T?`.
 
 use super::tokens::K;
-use super::{PResult, Parser};
+use super::{is_end, PResult, Parser};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
@@ -77,7 +77,12 @@ impl Parser<'_> {
                 Ok(if items.len() == 1 { items.pop().unwrap() } else { Type::Tuple(items) })
             })?,
             K::P(Punct::LBracket) => self.node(NodeKind::TypeArray, |p| {
-                p.bump();
+                let start = p.bump().span.start;
+
+                if p.at_p(Punct::RBracket) {
+                    return p.type_of_go_list(start);
+                }
+
                 let elem = Box::new(p.ty()?);
                 let len = if p.eat_p(Punct::Semicolon) { Some(Box::new(p.expr()?)) } else { None };
                 p.expect_p(Punct::RBracket)?;
@@ -164,6 +169,12 @@ impl Parser<'_> {
 
         let close = self.expect_p(Punct::RBracket)?.span;
         let Type::Path { segments, .. } = name else { unreachable!() };
+
+        // `map[string]int`
+        if segments == ["map"] && args.len() == 1 && self.peek().touches && !is_end(self.kind()) {
+            return self.type_of_go_map(start, args.remove(0), close);
+        }
+
         let help = format!("write `{}<{}>`", &self.src[start..open.start], &self.src[open.end..close.start]);
         let edits = vec![(open.clone(), "<".into()), (close.clone(), ">".into())];
         self.mistake(open.start..close.end, "what a type is made of stands between `<` and `>`", &help, edits);

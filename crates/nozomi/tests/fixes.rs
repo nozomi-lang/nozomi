@@ -2557,6 +2557,70 @@ fn a_switch_that_is_no_match_stays() {
 }
 
 #[test]
+fn types_with_fields_of_other_languages_are_structs() {
+    let text = "\
+package main
+
+import (
+\t\"fmt\"
+\t\"strings\"
+)
+
+interface User { name: string; age?: int; readonly tags: string[] }
+type Pair = {
+  left: int,
+  right: string,
+};
+type Point struct {
+\tX, Y float64
+\tNames map[string][]int
+}
+
+let main () =
+  let u = { name: \"a\", age: Some 3, tags: [] }
+  let p = Pair{right: \"x\", left: 1}
+  let mut q = Point{X: 1.0, Y: 2.5, Names: Map.new}
+  q.Names.insert \"b\" [1, 2]
+  let ws = []string{\"a\", \"b\"}
+  let ps = []Pair{{left: 2, right: \"y\"}, p}
+  let zs = vec![0u8; 5]
+  print \"#{u.name} #{u.age:?} #{u.tags.len} #{q.Y} #{q.Names.len} #{ws:?} #{ps[0].left} #{ps[1].right} #{zs.len}\"
+";
+    assert_eq!(printed_after_fix("fields", text), "a Some 3 0 2.5 1 [\"a\", \"b\"] 2 x 5\n");
+}
+
+/// These words are no words of Nozomi, so a program can have them as names.
+#[test]
+fn words_of_other_languages_can_be_functions() {
+    let text = "\
+struct Point
+  x: i64
+
+let interface (p: Point) = print p.x
+let import (name: &String) = print name
+let switch (p: Point) : i64 = p.x + 1
+
+interface Point { x: 5 }
+import \"abc\"
+print (switch Point { x: 5 })
+";
+    let path = file("words", text);
+    let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(out, "5\nabc\n6\n");
+}
+
+/// Two structs have these fields, or none.
+#[test]
+fn a_struct_without_its_name_needs_the_only_one() {
+    for structs in ["struct A\n  x: i64\n\nstruct B\n  x: i64\n", "struct A\n  y: i64\n"] {
+        let path = file("nameless", &format!("{structs}\nlet main () =\n  let p = {{ x: 1 }}\n  print p.x\n"));
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("a struct needs its name"), "{structs}{out}{err}");
+    }
+}
+
+#[test]
 fn fix_puts_what_is_printed_in_one_text() {
     let macros = "\
 let main () =

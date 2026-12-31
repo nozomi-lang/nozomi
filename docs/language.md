@@ -1638,6 +1638,7 @@ value is marked with `!`, which isn't part of its name.
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
 | `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |
+| `interface Dog { name: string; }`, `type Dog struct { … }` | `struct Dog`, and a line `name: String` below it |
 | `new Dog("Rex")` | `Dog { name: "Rex" }` |
 | `raise ValueError("why")`, `throw` | `fail "why"` in a function that gives a `Result` |
 | `with open(path) as file` | `try Fs.read path` |

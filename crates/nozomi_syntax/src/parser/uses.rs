@@ -33,6 +33,9 @@ const OWN: &[(&str, &str, bool)] = &[
     ("process", "Process", false),
 ];
 
+/// Packages of Go for what the language or its library does here, without a `use`.
+const STANDARD_OF_GO: &[&str] = &["errors", "fmt", "math", "math/rand", "os", "sort", "strconv", "strings", "time"];
+
 impl<'s> Parser<'s> {
     /// `use std::fs;` and `use serde::{Serialize, Deserialize};`
     pub(super) fn use_of_rust(&mut self, start: usize) -> Option<PResult<Stmt>> {
@@ -64,6 +67,40 @@ impl<'s> Parser<'s> {
         }
 
         Some(Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) }))
+    }
+
+    /// `import "fmt"` and `import (` with a name on each line
+    pub(super) fn at_import_of_go(&self) -> bool {
+        let next = self.peek_at(1);
+        let after = if next.kind == K::P(Punct::LParen) { self.peek_at(2) } else { next };
+        let is_text = after.kind == K::Lit && self.text_of(after).starts_with('"');
+        self.at_ident_text("import") && !next.first_on_line && is_text && self.is_no_name()
+    }
+
+    #[inline(never)]
+    pub(super) fn import_of_go(&mut self, start: usize) -> PResult<Stmt> {
+        self.bump(); // import
+        let mut names = Vec::new();
+
+        while !is_layout(self.kind()) && self.kind() != K::Eof {
+            let t = self.bump();
+            names.extend((t.kind == K::Lit).then(|| self.text_of(&t).trim_matches('"')));
+        }
+
+        let range = self.span_from(start);
+        let has_own = |name: &&str| STANDARD_OF_GO.contains(name);
+        let edits = if names.iter().all(has_own) { self.without_line(&range) } else { Vec::new() };
+        self.mistake(range.clone(), "imports use `use`, not `import`", IMPORT_HELP, edits);
+        Ok(Stmt::Decl { kind: "foreign", span: range })
+    }
+
+    /// The edit that leaves out the lines in `range`, and an empty one below them.
+    pub(super) fn without_line(&self, range: &Span) -> Vec<(Span, String)> {
+        let rest = &self.src[range.end..];
+        let breaks = rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
+        // What comes next keeps how far it is in.
+        let end = rest[..breaks].rfind('\n').map_or(range.end, |at| range.end + at + 1);
+        vec![(range.start..end, String::new())]
     }
 
     /// Each name that `a::{b, c::d}` ends with, with its whole path.

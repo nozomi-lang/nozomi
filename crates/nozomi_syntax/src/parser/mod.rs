@@ -16,6 +16,7 @@ mod items;
 mod literals;
 mod patterns;
 mod printing;
+mod records;
 mod select;
 mod statements;
 mod switch;
@@ -49,6 +50,7 @@ pub fn parse_part(source: &str, start: usize) -> (File, Vec<ParseError>) {
     let toks = layout(&source[start..], start, &mut errors);
     let mut p = Parser::new(source, toks, errors);
     let items = p.statements_until_end();
+    p.name_structs(&items);
     join_habits(&mut p.errors);
     (File { items, ..File::default() }, p.errors)
 }
@@ -134,6 +136,8 @@ struct Parser<'s> {
     depth: usize,
     /// Where the names of the types read so far are.
     type_names: Vec<Span>,
+    /// The structs that were written without their names.
+    nameless: Vec<records::Nameless>,
 }
 
 type PResult<T> = Result<T, ()>;
@@ -185,6 +189,7 @@ impl<'s> Parser<'s> {
             keeps_tokens: false,
             depth: 0,
             type_names: Vec::new(),
+            nameless: Vec::new(),
         }
     }
 

@@ -441,6 +441,8 @@ impl Parser<'_> {
     #[inline(never)]
     fn statement_of_others(&mut self, start: usize) -> Option<PResult<Stmt>> {
         match self.kind() {
+            K::Kw(Keyword::Type) | K::Ident if self.at_foreign_struct() => Some(self.foreign_struct(start)),
+            K::Ident if self.at_import_of_go() => Some(self.import_of_go(start)),
             K::Ident if self.at_switch() => Some(self.switch(start)),
             _ => None,
         }
@@ -782,7 +784,12 @@ impl Parser<'_> {
             self.steps.extend(found.1);
         }
 
+        let is_told = self.at_foreign_struct() || self.at_import_of_go();
         self.pos = at;
+
+        if is_told {
+            return false;
+        }
 
         let tok0 = &self.toks[before];
         let (Some(next), Some(after)) = (self.toks.get(before + 1), self.toks.get(before + 2)) else {
@@ -849,6 +856,11 @@ impl Parser<'_> {
             }
             K::Ident if matches!(t0, "import" | "from") && same_line => {
                 Some((format!("imports use `use`, not `{t0}`"), IMPORT_HELP))
+            }
+            K::Kw(Keyword::Type)
+                if same_line_after && next.kind == K::Ident && self.src[after.span.clone()] == *"interface" =>
+            {
+                Some(("Nozomi has `trait`, not `interface`".into(), "write `trait Name` with indented `val` methods"))
             }
             K::Ident if t0 == "do" && same_line && next.kind == K::P(Punct::LBrace) => Some((
                 "Nozomi has no `do { ... } while` loop".into(),
