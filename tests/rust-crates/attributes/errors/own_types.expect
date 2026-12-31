@@ -1,0 +1,3 @@
+26: error[missing-impl]: `Args` can't derive `Rust.clap.Parser`, which `Plain` lacks
+27: error[missing-impl]: `Args` can't derive `Rust.clap.Parser`, which `NoCopy` lacks
+28: error[missing-impl]: `Args` can't derive `Rust.clap.Parser`: `Wrong`, the error of `Quiet`, isn't one of Rust

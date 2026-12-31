@@ -1,5 +1,5 @@
-7: error[missing-impl]: `Bad` can't derive `Rust.shapes.Part`, which `Plain` lacks
-7: error[missing-impl]: `Bad` can't derive `Rust.shapes.Part`, which `Set<u32>` lacks
+8: error[missing-impl]: `Bad` can't derive `Rust.shapes.Part`, which `Plain` lacks
+9: error[missing-impl]: `Bad` can't derive `Rust.shapes.Part`, which `Set<u32>` lacks
 7: error[missing-impl]: `Bad` can't derive `Rust.shapes.Part`: it holds a borrow
 13: error[unsupported]: `Loud` can't derive `Rust.shapes.Part`: it has a `drop`, and Rust would take it apart
 19: error[unsupported]: `Part` can't be derived

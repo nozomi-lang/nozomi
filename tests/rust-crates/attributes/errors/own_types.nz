@@ -1,0 +1,31 @@
+use Rust.std.str.FromStr
+
+struct Plain deriving Clone, Debug
+  cents: i64
+
+struct NoCopy deriving Debug
+  cents: i64
+
+impl FromStr for NoCopy
+  type Err = String
+
+  let from_str (_: &String) : Result<NoCopy, String> = Ok (NoCopy { cents: 0 })
+
+struct Quiet deriving Clone, Debug
+  cents: i64
+
+enum Wrong deriving Debug
+  | Empty
+
+impl FromStr for Quiet
+  type Err = Wrong
+
+  let from_str (_: &String) : Result<Quiet, Wrong> = Err .Empty
+
+struct Args deriving Debug, Rust.clap.Parser
+  first: Plain
+  second: NoCopy
+  third: Quiet
+  fourth: u32
+
+let main () = print Args.parse.fourth

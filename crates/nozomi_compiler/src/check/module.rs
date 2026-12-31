@@ -293,27 +293,59 @@ impl<'a> Checker<'a> {
                 "String" | "bool" | "char" => true,
                 // The runtime's Error already implements Rust's Display and Error.
                 "Error" if tr == "Rust.thiserror.Error" => true,
+                n if INTS.contains(&n) || FLOATS.contains(&n) || n.starts_with("Rust.") => true,
                 n => {
-                    INTS.contains(&n)
-                        || FLOATS.contains(&n)
-                        || n.starts_with("Rust.")
-                        || self
-                            .impls
-                            .get(n)
-                            .is_some_and(|all| all.iter().any(|d| d == tr || has_attribute && d.starts_with("Rust.")))
+                    let of_crate = |tr: &str| tr.starts_with("Rust.").then(|| tr.split('.').nth(1).map(String::from));
+                    // `Args` needs another derive of `clap` for what is in it.
+                    let is_of_same = |d: &str| !is_serde(tr) && of_crate(d) == of_crate(tr);
+                    let all = self.impls.get(n);
+                    let has = |tr: &str| all.is_some_and(|all| all.iter().any(|d| d == tr));
+                    let is_enough = |d: &str| d == tr || is_of_same(d) || has_attribute && d.starts_with("Rust.");
+                    let is_read = reads_text(tr) && has(FROM_STR) && has("Clone");
+                    is_read || all.is_some_and(|all| all.iter().any(|d| d != FROM_STR && is_enough(d)))
                 }
             },
             _ => false,
         };
 
+        let of_type = match self.resolve(ty) {
+            Ty::Con(n, _) => Some(n),
+            _ => None,
+        };
+        let part = self.show(ty);
+
         if !is_known {
-            let part = self.show(ty);
             let e = self.error("missing-impl", span, format!("`{name}` can't derive `{tr}`, which `{part}` lacks"));
-            e.help = Some(
-                "Rust knows numbers, text, Vector, Map, SortedMap, Set and Option, and types with the same derive"
-                    .into(),
-            );
+            e.help = Some(match reads_text(tr) {
+                true => format!(
+                    "it is read from a text: give `{part}` a `Clone` and an `impl {FROM_STR}`, or an enum the \
+                     derive `Rust.clap.ValueEnum`"
+                ),
+                false => {
+                    "Rust knows numbers, text, Vector, Map, SortedMap, Set and Option, and types with the same derive"
+                        .into()
+                }
+            });
+            e.of_type = of_type;
+        } else if let Some(wrong) = of_type.as_ref().filter(|_| reads_text(tr)).and_then(|n| self.error_not_for_rust(n))
+        {
+            let message = format!("`{name}` can't derive `{tr}`: `{wrong}`, the error of `{part}`, isn't one of Rust");
+            let e = self.error("missing-impl", span, message);
+            e.help = Some(format!("add `impl Rust.std.error.Error for {wrong}`, which needs a `Display`"));
+            e.of_type = of_type;
         }
+    }
+
+    /// The type of what goes wrong in `impl FromStr`, if Rust can't show it.
+    fn error_not_for_rust(&self, of: &str) -> Option<String> {
+        let is_it = |(n, _, tr): &&(String, &FnDef, Option<String>)| n == of && tr.as_deref() == Some(FROM_STR);
+        let (_, def, _) = self.method_defs.iter().find(is_it)?;
+        let Some(Type::Path { args, .. }) = &def.ret else { return None };
+        let Some(Type::Path { segments, .. }) = args.get(1) else { return None };
+        let name = segments.join(".");
+        let all = self.impls.get(&name)?;
+        let is_error = |tr: &String| tr.starts_with("Rust.") && tr.ends_with(".Error");
+        (!all.iter().any(is_error)).then(|| crate::link::short_name(&name).to_string())
     }
 
     /// A type can derive a trait only when each of its parts has it.
@@ -1668,6 +1700,14 @@ fn as_copied(t: &Type, ty: &Ty) -> Ty {
 }
 
 /// Those derives also know a borrowed text.
+pub(crate) const FROM_STR: &str = "Rust.std.str.FromStr";
+
+/// Is it a derive of a crate that reads what is in the type from a text? As `Rust.clap.Parser`, or
+/// `::clap::Parser`.
+pub(crate) fn reads_text(tr: &str) -> bool {
+    let krate = tr.trim_start_matches("Rust.").trim_start_matches("::");
+    krate.starts_with("clap.") || krate.starts_with("clap::")
+}
 fn is_serde(tr: &str) -> bool {
     matches!(tr, "Rust.serde.Serialize" | "Rust.serde.Deserialize")
 }

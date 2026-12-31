@@ -1,0 +1,62 @@
+// What the command line holds can be a type of the program: one with `FromStr`, or an enum.
+
+use Rust.clap.Parser
+use Rust.std.str.FromStr
+
+enum Currency deriving Clone, Debug, Eq
+  | Euro
+  | Dollar
+
+struct Money deriving Clone, Debug
+  cents: i64
+  currency: Currency
+
+enum Wrong deriving Debug
+  | Empty
+  | NoNumber String
+
+impl Display for Wrong
+  let fmt &self =
+    match self with
+      | .Empty -> "it is empty"
+      | .NoNumber text -> "`#{text}` is no number"
+
+impl Rust.std.error.Error for Wrong
+
+impl FromStr for Money
+  type Err = Wrong
+
+  let from_str (text: &String) : Result<Money, Wrong> =
+    fail .Empty if text.is_empty
+    let cents = try (text.parse |> .map_err fun _ -> Wrong.NoNumber text.clone)
+    Ok (Money { cents, currency: .Euro })
+
+enum Category deriving Clone, Debug, Rust.clap.ValueEnum
+  | Food
+  | Rent
+
+struct Args deriving Debug, Rust.clap.Parser
+  #[arg(short, long)]
+  most: Money?
+  #[command(subcommand)]
+  command: Command
+
+enum Command deriving Debug, Rust.clap.Subcommand
+  | Add { category: Category, amount: Money, others: Vector<Money> }
+  | Clear
+
+let main () =
+  let lines = [
+    ["purse", "add", "food", "12", "4"],
+    ["purse", "add", "rent", "a"],
+    ["purse", "add", "tea", "1"],
+    ["purse", "--most", "3", "clear"],
+  ]
+  for line in move lines
+    match Args.try_parse_from line with
+      | Ok args ->
+        match move args.command with
+          | .Add { category, amount, others } ->
+            print "#{category:?} #{amount:?} #{others.len} #{amount.currency == .Euro}"
+          | .Clear -> print "clear #{args.most:?}"
+      | Err e -> print "#{e}"

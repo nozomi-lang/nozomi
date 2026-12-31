@@ -1,0 +1,11 @@
+Food Money { cents: 12, currency: Euro } 1 true
+error: invalid value 'a' for '<AMOUNT>': `a` is no number
+
+For more information, try '--help'.
+
+error: invalid value 'tea' for '<CATEGORY>'
+  [possible values: food, rent]
+
+For more information, try '--help'.
+
+clear Some Money { cents: 3, currency: Euro }

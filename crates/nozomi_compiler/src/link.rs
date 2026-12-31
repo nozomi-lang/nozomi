@@ -27,7 +27,7 @@ pub(crate) mod type_names;
 
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
-use crate::check::{refs_stmt, CheckError, DERIVABLE};
+use crate::check::{reads_text, refs_stmt, CheckError, DERIVABLE, FROM_STR};
 use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
@@ -661,6 +661,7 @@ fn link_once(
 
     items.append(&mut l.modules[main].items);
     sort_constants(&mut items);
+    read_from_text(&items, &mut l.derives);
     let is_std = |span: &Span| l.modules.iter().any(|m| m.std() && m.range.contains(&span.start));
     let own = Own {
         methods: own_methods(&items),
@@ -885,6 +886,69 @@ fn own_methods(items: &[Stmt]) -> HashSet<String> {
     }
 
     own
+}
+
+/// Rust gets a form of its own of a type with `FromStr` that is in one with a derive which reads
+/// such types from a text, as `amount: Money` for `clap`. What is in it needs one then too.
+fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
+    let last = crate::eval::type_last_name;
+    let mut types = HashMap::new();
+    let mut parsed = HashSet::new();
+
+    for item in items {
+        let mut parts = Vec::new();
+
+        match item {
+            Stmt::Struct(d) if d.generics.is_empty() => {
+                d.fields.iter().for_each(|f| names_in_type(&f.1, &mut parts));
+                types.insert(d.name.clone(), (parts, d.span.clone()));
+            }
+            Stmt::Enum(d) if d.generics.is_empty() => {
+                for v in &d.variants {
+                    match &v.payload {
+                        VariantPayload::None => {}
+                        VariantPayload::Tuple(ts) => ts.iter().for_each(|t| names_in_type(t, &mut parts)),
+                        VariantPayload::Record(fs) => fs.iter().for_each(|f| names_in_type(&f.1, &mut parts)),
+                    }
+                }
+
+                types.insert(d.name.clone(), (parts, d.span.clone()));
+            }
+            Stmt::Impl(d) if d.trait_name.as_ref().and_then(last).is_some_and(|tr| tr == FROM_STR) => {
+                parsed.extend(last(&d.ty));
+            }
+            _ => {}
+        }
+    }
+
+    let reads = |of: &&String| derives.get(*of).is_some_and(|d| d.paths.iter().any(|p| reads_text(p)));
+    let found = types.keys().filter(reads).flat_map(|of| &types[of].0).filter(|part| parsed.contains(*part));
+    let mut left: Vec<String> = found.cloned().collect();
+
+    while let Some(name) = left.pop() {
+        let Some((parts, span)) = types.get(&name).filter(|_| !derives.contains_key(&name)) else { continue };
+        let none = Derives {
+            paths: Vec::new(),
+            attributes: HashMap::new(),
+            for_text: (Vec::new(), HashSet::new()),
+            span: span.clone(),
+            is_hidden: false,
+        };
+        derives.insert(name, none);
+        left.extend(parts.iter().cloned());
+    }
+}
+/// The types that this one names.
+fn names_in_type(t: &Type, names: &mut Vec<String>) {
+    match t {
+        Type::Path { segments, args } => {
+            names.push(segments.join("."));
+            args.iter().for_each(|t| names_in_type(t, names));
+        }
+        Type::Tuple(ts) => ts.iter().for_each(|t| names_in_type(t, names)),
+        Type::Option(t) => names_in_type(t, names),
+        _ => {}
+    }
 }
 
 /// The `Copy` structs, and which number all fields of one are, if they are the same.

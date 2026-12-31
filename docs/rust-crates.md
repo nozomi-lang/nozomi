@@ -839,6 +839,10 @@ let main () =
   print "#{args.jobs} #{args.files:?}"
 ```
 
+A field can have a type of yours too, as `amount: Money`. It needs a `Clone` and an
+`impl Rust.std.str.FromStr`, whose error is a `String` or has an `impl Rust.std.error.Error`. An enum
+can derive `Rust.clap.ValueEnum` instead: [both in one program](../tests/rust-crates/attributes/own_types.nz).
+
 A derive can also write the text of a value. With `thiserror = "2"`, `print` and `#{…}` show
 what the attribute says:
 
