@@ -2975,7 +2975,7 @@ fn with_items_lent(t: &RustTy) -> RustTy {
     }
 }
 /// The step in `x |> .step`, or the call itself.
-fn end_of(e: E) -> E {
+pub(super) fn end_of(e: E) -> E {
     match &e.kind {
         ExprKind::Binary(BinOp::Pipe, _, f) => match &f.kind {
             ExprKind::Closure { body, .. } => body,

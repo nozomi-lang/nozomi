@@ -1,0 +1,18 @@
+// A written `Vector<&u32>` says what the last step of a pipe gives too.
+use Rust.rayon.prelude.*
+
+struct Point
+  x: i32
+  y: i32
+
+let main () =
+  let sizes = [30u32, 10, 20]
+  let all: Vector<&u32> = sizes.par_iter |> .collect
+  let big: Vector<&u32> = sizes.par_iter.filter (fun n -> *n > &15) |> .collect
+  let back: Vector<&u32> = sizes.par_iter.skip 1 |> .rev |> .collect
+  let numbered: Vector<(usize, &u32)> = sizes.par_iter.enumerate.filter (fun (i, _) -> i > 0) |> .collect
+  print "#{all:?} #{big:?} #{back:?} #{numbered:?} #{sizes:?}"
+
+  let points = [Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]
+  let right: Vector<&Point> = points.par_iter.filter (fun p -> p.x > 2) |> .collect
+  print "#{right[0].y} #{points.len}"

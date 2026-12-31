@@ -98,6 +98,7 @@ impl<'a> Lowerer<'a> {
                         let want =
                             self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
                         let (call, taken) = call_inside(value);
+                        let call = rust_calls::end_of(call);
                         // Here a `&u32` isn't a `u32`.
                         let exact = self.in_brackets("Rust.", |l| l.with_borrows(ty, want.clone()));
                         self.annotated = Some((call.span.clone(), taken, exact));
