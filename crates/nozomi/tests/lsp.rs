@@ -1922,6 +1922,57 @@ fn errors_in_other_lines_wait_until_nobody_types() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// `mut` can come after `let`, and so can a new name. Only what fits the letters so far is offered.
+#[test]
+fn completes_words_of_the_language_where_a_new_name_can_be() {
+    let dir = workspace("completion-language");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let mut at = |source: &str| {
+        let found = completions(&mut c, &dir, source);
+        found.into_iter().map(|i| i.0).collect::<Vec<_>>()
+    };
+
+    for (line, expected) in [
+        ("  let m‸\n", vec!["mut"]),
+        ("  let S‸\n", vec!["Some"]),
+        ("  let my‸\n", vec![]),
+        ("  if let ‸\n", vec!["Err", "Ok", "Some"]),
+        ("  for m‸\n", vec!["mut"]),
+        ("  for i‸\n", vec![]),
+        ("  match trains.pop with\n    | Some t w‸\n", vec!["when"]),
+        ("  match trains.pop with\n    | Some t‸\n", vec![]),
+    ] {
+        assert_eq!(at(&format!("{TRAINS}{line}")), expected, "{line}");
+    }
+
+    for (source, expected) in [
+        ("let as‸", vec!["async"]),
+        ("struct Train de‸\n  to: String\n", vec!["deriving"]),
+        ("enum Status d‸\n  | Left\n", vec!["deriving"]),
+        ("struct Train‸\n  to: String\n", vec![]),
+        ("struct Train deriving D‸\n  to: String\n", vec!["Debug", "Default"]),
+        ("struct Train deriving Debug, D‸\n  to: String\n", vec!["Default"]),
+        ("impl Train\n  let show &‸", vec!["mut", "self"]),
+        ("impl Train\n  let show &mut s‸", vec!["self"]),
+        ("impl Train\n  let show se‸", vec!["self"]),
+        ("let show se‸", vec![]),
+        ("let show (se‸", vec![]),
+        ("let show (a: u32) se‸", vec![]),
+    ] {
+        assert_eq!(at(source), expected, "{source}");
+    }
+
+    let has = |found: Vec<String>, name: &str| found.iter().any(|n| n == name);
+    assert!(has(at("trait Named\n  v‸\n"), "val"));
+    assert!(has(at("trait Named\n  val name : &s‸\n"), "self"));
+    let types = at(&TRAINS.replace("Named for Train", "Named for ‸"));
+    assert!(has(types.clone(), "Train") && !has(types, "print"));
+    let in_guard = format!("{TRAINS}  match trains.pop with\n    | Some t when t.‸\n");
+    assert_eq!(at(&in_guard), ["status", "to", "clone", "name"]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_leaves_words_that_are_not_names_alone() {
     let dir = workspace("hover-not-names");

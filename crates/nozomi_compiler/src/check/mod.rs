@@ -165,7 +165,7 @@ struct TraitInfo<'a> {
 }
 
 /// The traits that the compiler can write for a type.
-pub(crate) const DERIVABLE: [&str; 7] = ["Eq", "Ord", "Hash", "Copy", "Clone", "Debug", "Default"];
+pub const DERIVABLE: [&str; 7] = ["Eq", "Ord", "Hash", "Copy", "Clone", "Debug", "Default"];
 
 /// The place of a line that isn't in the program.
 const NOWHERE: Span = 0..0;

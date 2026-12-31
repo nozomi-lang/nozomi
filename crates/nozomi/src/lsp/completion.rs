@@ -14,12 +14,12 @@ use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::builtins::PRELUDE;
-use nozomi_compiler::check::{builtin_members, Ty};
+use nozomi_compiler::check::{builtin_members, Ty, DERIVABLE};
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::shared_names::{is_of_trait, without_traits};
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
 use nozomi_compiler::rust_crates::is_by_use;
-use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
+use nozomi_syntax::lexer::{lex, Keyword, Lexed, TokenKind};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::path::{Path, PathBuf};
@@ -45,12 +45,13 @@ const BUILT_IN_TYPES: &[&str] = &[
 const KEYWORDS: &[&str] = &[
     "let", "rec", "mut", "and", "use", "mod", "struct", "enum", "trait", "impl", "const", "type", "match", "with",
     "when", "if", "then", "else", "for", "while", "in", "par", "fun", "function", "return", "continue", "break",
-    "fail", "move", "unsafe", "async", "await", "try", "true", "false", "derive",
+    "fail", "move", "unsafe", "async", "await", "try", "true", "false", "val", "select",
 ];
 
 /// Methods that need not be written: a loop takes the values themselves.
 const NEEDLESS: &[&str] = &["iter", "collect", "count"];
 
+#[derive(Clone)]
 struct Item {
     label: String,
     kind: i64,
@@ -73,28 +74,39 @@ pub fn complete(
     let start = text[..offset].trim_end_matches(is_part).len();
     let end = offset + text[offset..].len() - text[offset..].trim_start_matches(is_part).len();
 
-    if text[start..].starts_with(|c: char| c.is_ascii_digit()) || is_quiet(text, start) {
+    let lexed = lex(text);
+
+    if text[start..].starts_with(|c: char| c.is_ascii_digit()) || is_quiet(text, &lexed, start) {
         return Vec::new();
     }
 
     let line = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let tokens = &lexed.tokens[..lexed.tokens.partition_point(|t| t.range.start < start)];
+    let words: Vec<&str> = tokens.iter().filter(|t| t.range.start >= line).map(|t| &text[t.range.clone()]).collect();
 
-    let items = match text[line..start].trim_start().strip_prefix("use ") {
-        Some(path_before) => after_use(path_before.trim()),
-        None => Vec::new(),
-    };
+    let (mut items, is_all) = of_language(&words, text[line..].starts_with(' '));
+    items.retain(|i| i.label.starts_with(&text[start..offset]));
 
-    let items = if items.is_empty() { at_cursor(path, text, line, start..end, open, std_cache) } else { items };
+    if let Some(path_before) = text[line..start].trim_start().strip_prefix("use ") {
+        items.extend(after_use(path_before.trim()));
+    }
+
+    if items.is_empty() && !is_all || words.first().is_some_and(|w| *w == "val") {
+        items.extend(at_cursor(path, text, line, start..end, open, std_cache));
+    }
+
+    if words.first() == Some(&"impl") && words.last() == Some(&"for") {
+        items.retain(|i| [STRUCT, ENUM, MODULE].contains(&i.kind));
+    }
+
     let lines = LineIndex::new(text);
     let range = lines.span_to_range(&(start..offset), encoding).to_json();
     let mut seen = HashSet::new();
     items.into_iter().filter(|i| seen.insert(i.label.clone())).map(|i| to_json(i, &range)).collect()
 }
 
-/// Is this in a comment or a text, or where a new name is made up?
-fn is_quiet(text: &str, start: usize) -> bool {
-    let lexed = lex(text);
-
+/// Is this in a comment, a text or a number?
+fn is_quiet(text: &str, lexed: &Lexed, start: usize) -> bool {
     if lexed.trivia.iter().any(|t| t.kind.is_comment() && t.range.start < start && start <= t.range.end) {
         return true;
     }
@@ -121,18 +133,56 @@ fn is_quiet(text: &str, start: usize) -> bool {
         return base.range.end == before.range.start && is_number && !is_part;
     }
 
-    // `&mut …`, and `*mut …` in a type.
-    let is_borrow = next >= 2 && matches!(&text[tokens[next - 2].range.clone()], "&" | "*");
+    false
+}
 
-    if before.kind == TokenKind::Keyword(Keyword::Mut) && is_borrow {
-        return false;
+/// What the language itself has after these words of a line, such as `mut` or `Some` after `let`.
+/// Is that all that fits there, because the program has only a new name to add?
+fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
+    let some = |labels: &[&str], kind: i64| {
+        let items = labels.iter().map(|l| Item { label: l.to_string(), kind, detail: None, doc: None, rank: 0 });
+        items.collect::<Vec<_>>()
+    };
+    let words = |labels: &[&str]| some(labels, KEYWORD);
+    let variants = || some(&["Some", "Ok", "Err"], VARIANT);
+
+    let is_name = |w: &str| w.starts_with(|c: char| c.is_alphabetic() || c == '_') && Keyword::of(w).is_none();
+    let is_whole = |w: &str| is_name(w) || w.starts_with(|c| ")]}>\"0123456789".contains(c));
+
+    match before {
+        ["struct" | "enum", _, .., last] if before.contains(&"deriving") => {
+            let is_new = |tr: &&str| !before.contains(tr);
+            let traits: Vec<&str> = DERIVABLE.into_iter().filter(is_new).collect();
+            (some(&traits, TRAIT), ["deriving", ","].contains(last))
+        }
+        ["struct" | "enum", .., last] if is_whole(last) => (words(&["deriving"]), true),
+
+        ["let"] => ([words(&["mut", "async", "rec"]), variants()].concat(), true),
+        [.., "let"] => (variants(), true),
+        ["let", name] | ["let", "async", name] if is_indented && is_name(name) => (words(&["self"]), true),
+        ["let", name, "&"] | ["let", "async", name, "&"] if is_name(name) => (words(&["mut", "self"]), true),
+        ["let", name, "&", "mut"] | ["let", "async", name, "&", "mut"] if is_name(name) => (words(&["self"]), true),
+        // The parameters of a function.
+        ["let", head @ ..] if is_name(head[0]) && !before.contains(&"=") => {
+            let is_open = head.ends_with(&["("]) || head.ends_with(&[")"]) || head.ends_with(&["~"]);
+            (Vec::new(), is_open || head.iter().all(|w| is_name(w)))
+        }
+        ["val", .., "&"] => (words(&["mut", "self"]), false),
+        ["val", .., "&", "mut"] => (words(&["self"]), false),
+
+        ["impl", .., "for"] => (Vec::new(), false),
+        [.., "for"] => (words(&["mut"]), true),
+        ["|", .., last] if !before.contains(&"->") && !before.contains(&"when") && is_whole(last) => {
+            (words(&["when", "as"]), false)
+        }
+
+        // `&mut …`, and `*mut …` in a type.
+        [.., "&" | "*", "mut"] => (Vec::new(), false),
+        [.., "rec" | "mut" | "struct" | "enum" | "trait" | "const" | "type" | "val" | "fun" | "and"] => {
+            (Vec::new(), true)
+        }
+        _ => (Vec::new(), false),
     }
-
-    use Keyword::*;
-    matches!(
-        before.kind,
-        TokenKind::Keyword(Let | Rec | Mut | Struct | Enum | Trait | Const | Type | Val | Fun | For | And)
-    )
 }
 
 /// `use Nozomi.…`
@@ -180,7 +230,7 @@ fn at_cursor(
     let rest_of_line = rest.lines().next().unwrap_or("");
 
     if text[line..].trim_start().starts_with('|') && !rest_of_line.contains("->") {
-        let word = if is_member { &variant } else { CURSOR };
+        let word = if is_member && !has_base { &variant } else { CURSOR };
         tries.insert(0, format!("{before}{word}{rest_of_line} -> ...{}", &rest[rest_of_line.len()..]));
     }
 
