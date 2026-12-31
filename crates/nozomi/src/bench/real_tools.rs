@@ -133,7 +133,7 @@ fn races() -> Vec<Race> {
         ("sort_numbers", "Sort two million numbers", "--numeric numbers.txt", "-n numbers.txt"),
     ] {
         let nozomi = format!("sort_lines {args}");
-        add(name, what, "", as_it_is, &format!("{nozomi} --threads 1"), &[&format!("sort --parallel=1 {sort}")]);
+        add(name, what, "", as_it_is, &format!("{nozomi} --one-core"), &[&format!("sort --parallel=1 {sort}")]);
         add(&threads(name), what, "", as_it_is, &nozomi, &[&format!("sort {sort}")]);
     }
 

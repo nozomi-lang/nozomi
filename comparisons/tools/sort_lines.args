@@ -3,6 +3,6 @@ comparisons/tools/files/text.txt --reverse --unique
 comparisons/tools/files/numbers.txt --numeric
 comparisons/tools/files/numbers.txt --numeric --unique --reverse
 comparisons/tools/files/empty.txt
-comparisons/tools/files/text.txt --threads 2
-comparisons/tools/files/numbers.txt --numeric --threads 1
-comparisons/tools/files/numbers.txt --numeric --unique --threads 3
+comparisons/tools/files/text.txt --one-core
+comparisons/tools/files/numbers.txt --numeric --one-core
+comparisons/tools/files/numbers.txt --numeric --unique --one-core

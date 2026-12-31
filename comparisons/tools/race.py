@@ -29,7 +29,7 @@ BUILD = {
 }
 TOOLS = ["count", "sort_lines", "sum", "pick", "columns"]
 # These use every core, unless they are told not to. The others have only one thread.
-ONE_THREAD = {"sort_lines": ["--threads", "1"], "columns": ["--threads", "1"]}
+ONE_THREAD = {"sort_lines": ["--one-core"], "columns": ["--threads", "1"]}
 # Python is far behind. Two runs show that, and one is enough where it takes seconds.
 SELDOM, ONCE = {"Python": 2}, {"Python": 0}
 

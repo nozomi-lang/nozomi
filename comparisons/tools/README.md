@@ -7,21 +7,22 @@ In Nozomi, the options are the parameters of `main`.
 | Lines | Nozomi | Rust | C++ | Go | Python | |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | `count` | [17](count.nz) | [32](count.rs) | [37](count.cpp) | [42](count.go) | [17](count.py) | `count --words notes.txt` |
-| `sort_lines` | [89](sort_lines.nz) | [75](sort_lines.rs) | [91](sort_lines.cpp) | [95](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
+| `sort_lines` | [58](sort_lines.nz) | [75](sort_lines.rs) | [91](sort_lines.cpp) | [95](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
 | `sum` | [61](sum.nz) | [64](sum.rs) | [76](sum.cpp) | [74](sum.go) | [41](sum.py) | `sum notes.txt` |
 | `pick` | [65](pick.nz) | | | [110](pick.go) | [37](pick.py) | `pick --raw ".items[].name" orders.json` |
 | `columns` | [65](columns.nz) | [65](columns.rs) | [80](columns.cpp) | [82](columns.go) | [40](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
 
 Lines are counted without empty ones and comments.
 
-- **`sort_lines` and `columns --total` use every core in Nozomi**, and have more lines for it. The
-  others have one thread. In the race below, `--threads 1` keeps them on one too. The output is
-  the same with any number of threads: `columns` adds up pieces of 2 MB, one after another.
+- **`sort_lines` and `columns --total` use every core in Nozomi**. For `sort_lines` that is the
+  method `par_sort` of a Vector, and `columns` has more lines for it. The others have one thread.
+  In the race below, `--one-core` and `--threads 1` keep these two on one as well. The output is
+  the same on any number of cores: `columns` adds up pieces of 2 MB, one after another.
 
 - **`pick` races Go and Python only**, because Rust and C++ come without JSON.
 - **`sum` is SHA-256 written by hand in every language**, because Rust and C++ come without it.
   Go and Python have a finished one that is many times faster: it uses instructions that the
-  processor has for this, or C.
+  processor has for this, or C. So do the `sha256sum` of macOS and of GNU.
 
 ## The Race
 
@@ -39,34 +40,34 @@ with signs and decimals. Then the programs take turns, with one thread, and writ
 
 |  | Nozomi | Rust | C++ | Go | Python | against the fastest other |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `count`: lines, words and bytes of a text | 15.1 ms | 56.7 ms | 23.6 ms | 60.0 ms | 183.1 ms | C++: 1.57x faster |
-| `count`: lines of a log | 7.0 ms | 11.0 ms | 15.8 ms | 7.3 ms | 36.4 ms | Go: no clear difference |
-| `sort_lines`: sort a text | 94.0 ms | 100.1 ms | 135.3 ms | 137.2 ms | 261.7 ms | Rust: 1.06x faster |
-| `sort_lines`: sort a log that is in order | 24.2 ms | 26.1 ms | 28.4 ms | 31.0 ms | 80.2 ms | Rust: 1.08x faster |
-| `sort_lines`: sort numbers | 273.6 ms | 260.4 ms | 316.1 ms | 647.6 ms | 1517.5 ms | Rust: 1.05x slower |
-| `sum`: SHA-256, written by hand | 15.4 ms | 14.6 ms | 14.2 ms | 19.6 ms | 5796.3 ms | C++: 1.08x slower |
-| `pick`: all names in JSON | 90.0 ms |  |  | 385.1 ms | 364.2 ms | Python: 4.05x faster |
-| `pick`: all objects under a name | 112.5 ms |  |  | 497.8 ms | 637.9 ms | Go: 4.43x faster |
-| `columns`: two columns | 49.3 ms | 97.9 ms | 75.4 ms | 107.4 ms | 419.1 ms | C++: 1.53x faster |
-| `columns`: a total for each name | 62.0 ms | 103.2 ms | 89.3 ms | 118.1 ms | 336.9 ms | C++: 1.44x faster |
+| `count`: lines, words and bytes of a text | 16.4 ms | 58.3 ms | 24.9 ms | 62.8 ms | 192.2 ms | C++: 1.52x faster |
+| `count`: lines of a log | 8.5 ms | 12.3 ms | 17.1 ms | 8.6 ms | 38.7 ms | Go: no clear difference |
+| `sort_lines`: sort a text | 98.4 ms | 106.2 ms | 142.5 ms | 147.2 ms | 280.8 ms | Rust: 1.08x faster |
+| `sort_lines`: sort a log that is in order | 26.6 ms | 29.0 ms | 31.7 ms | 33.8 ms | 92.7 ms | Rust: 1.09x faster |
+| `sort_lines`: sort numbers | 277.7 ms | 264.9 ms | 323.0 ms | 663.9 ms | 1583.7 ms | Rust: 1.05x slower |
+| `sum`: SHA-256, written by hand | 14.7 ms | 14.6 ms | 14.2 ms | 19.8 ms | 5777.9 ms | C++: no clear difference |
+| `pick`: all names in JSON | 89.4 ms |  |  | 388.7 ms | 371.0 ms | Python: 4.15x faster |
+| `pick`: all objects under a name | 113.4 ms |  |  | 501.8 ms | 644.6 ms | Go: 4.42x faster |
+| `columns`: two columns | 49.0 ms | 98.7 ms | 76.5 ms | 108.6 ms | 431.7 ms | C++: 1.56x faster |
+| `columns`: a total for each name | 60.0 ms | 104.6 ms | 89.0 ms | 118.1 ms | 337.9 ms | C++: 1.48x faster |
 
 | The most memory | Nozomi | Rust | C++ | Go | Python |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `count`: lines, words and bytes of a text | 41 MB | 41 MB | 41 MB | 44 MB | 395 MB |
 | `count`: lines of a log | 42 MB | 42 MB | 41 MB | 45 MB | 56 MB |
-| `sort_lines`: sort a text | 103 MB | 98 MB | 106 MB | 161 MB | 227 MB |
-| `sort_lines`: sort a log that is in order | 99 MB | 90 MB | 96 MB | 125 MB | 201 MB |
-| `sort_lines`: sort numbers | 275 MB | 191 MB | 205 MB | 234 MB | 422 MB |
+| `sort_lines`: sort a text | 92 MB | 98 MB | 106 MB | 122 MB | 227 MB |
+| `sort_lines`: sort a log that is in order | 93 MB | 90 MB | 96 MB | 125 MB | 201 MB |
+| `sort_lines`: sort numbers | 258 MB | 191 MB | 209 MB | 234 MB | 421 MB |
 | `sum`: SHA-256, written by hand | 7 MB | 7 MB | 7 MB | 10 MB | 24 MB |
 | `pick`: all names in JSON | 220 MB |  |  | 288 MB | 275 MB |
 | `pick`: all objects under a name | 220 MB |  |  | 306 MB | 275 MB |
-| `columns`: two columns | 2 MB | 40 MB | 78 MB | 81 MB | 303 MB |
+| `columns`: two columns | 3 MB | 40 MB | 78 MB | 81 MB | 303 MB |
 | `columns`: a total for each name | 3 MB | 40 MB | 40 MB | 81 MB | 303 MB |
 
 Medians of 6 to 30 runs in turns, two of Python, and one of Python for `sum`, with the files
 already in memory: an Apple M4 Max with 14 cores, macOS 27.2.1, rustc 1.100.1, Apple clang
-21.0.0, Go 1.27.5 and Python 3.15.3. The computer had no other work. The last column compares
-Nozomi with the fastest of the others.
+21.0.0, Go 1.27.5 and Python 3.15.3, on 2026-12-31. The computer had no other work. The last
+column compares Nozomi with the fastest of the others.
 [results.json](results.json) has every single run.
 
 The group "Tools" of [the official results](../../benches/RESULTS.md) has the times of the real
@@ -74,9 +75,8 @@ tools themselves. `nozomi bench tool_sort_text` runs one of these races.
 
 ## Why Nozomi Is Slower Where It Is
 
-- **`sort_lines`** is only slower with numbers, by 5%, and it needs more memory for them. For
-  text it's the fastest.
-- **`sum`**: the loop that takes most of the time has no checks left in it.
+Only `sort_lines` is, with numbers: by 5%, and it needs more memory for them. For text it's the
+fastest.
 
 `columns` reads the file in parts with `Fs.open`, and the others read all of it at once. So it needs
 only 2 or 3 MB.
