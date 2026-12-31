@@ -1,0 +1,55 @@
+use Rust.desk.chain
+
+// The `from` of a variant is also what `thiserror` calls the source, so a crate sees what an error
+// comes from.
+
+enum Bad deriving Rust.thiserror.Error
+  #[error("bad: {0}")]
+  | Text String
+
+enum LoadError deriving Rust.thiserror.Error
+  #[error("can't read the teas")]
+  | Json Rust.serde_json.Error from
+  #[error("no address")]
+  | Address Rust.std.net.AddrParseError from
+  #[error("no file")]
+  | File Rust.std.io.Error from
+  #[error("not good")]
+  | Bad Bad from
+  #[error("ours")]
+  | Ours Error from
+  #[error("plain")]
+  | Plain String from
+  #[error("no config")]
+  | Named {
+      #[source]
+      why: Rust.serde_json.Error,
+    }
+  #[error("both")]
+  | Both { source: Rust.serde_json.Error }
+
+enum Outer deriving Rust.thiserror.Error
+  #[error(transparent)]
+  | Same LoadError from
+
+let json (text: &String) : Result<u32, LoadError> = Ok (try Rust.serde_json.from_str text)
+let bad () : Result<u32, Bad> = Err (.Text "tea")
+let bads () : Result<u32, LoadError> = Ok (try bad)
+let our () : Result<u32, Error> = fail "ours"
+let ours () : Result<u32, LoadError> = Ok (try our)
+let plain () : Result<u32, String> = Err "x"
+let plains () : Result<u32, LoadError> = Ok (try plain)
+let address () : Result<Rust.std.net.Ipv4Addr, LoadError> = Ok (try Rust.std.net.Ipv4Addr.from_str "x")
+let outer () : Result<u32, Outer> = Ok (try json "many")
+
+let main () =
+  if let Err error = json "many" then print (chain error)
+  if let Err error = bads then print (chain error)
+  if let Err error = ours then print (chain error)
+  if let Err error = plains then print (chain error)
+  if let Err error = address then print (chain error)
+  if let Err error = outer then print (chain error)
+  let broken: Result<u32, Rust.serde_json.Error> = Rust.serde_json.from_str "?"
+  if let Err why = move broken then print (chain (LoadError.Named { why }))
+  let broken: Result<u32, Rust.serde_json.Error> = Rust.serde_json.from_str "?"
+  if let Err source = move broken then print (chain (LoadError.Both { source }))

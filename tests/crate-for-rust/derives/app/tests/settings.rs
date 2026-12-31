@@ -17,4 +17,6 @@ fn json() {
 fn an_error_that_cannot_be_copied() {
     let error = settings::load("{").unwrap_err();
     assert_eq!(error.to_string(), "these aren't settings");
+    let cause = std::error::Error::source(&error).unwrap();
+    assert_eq!(cause.to_string(), "EOF while parsing an object at line 1 column 1");
 }

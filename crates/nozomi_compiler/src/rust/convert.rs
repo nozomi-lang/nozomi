@@ -1771,7 +1771,9 @@ impl Printer<'_> {
 
                         put!(self, "}}, ");
                     } else {
-                        let types: Vec<String> = types.into_iter().map(|(word, ty)| word.to_string() + &ty).collect();
+                        let cause = self.cause(derives, v);
+                        let types = types.into_iter().map(|(word, ty)| format!("{cause}{word}{ty}"));
+                        let types: Vec<String> = types.collect();
                         put!(self, "{}, ", made("", &types));
                     }
                 }
@@ -1782,6 +1784,14 @@ impl Printer<'_> {
 
         put!(self, "}}\n}}\n");
         (there, back)
+    }
+    /// What goes before the type of the part that this variant comes `from`. Rust can't keep a
+    /// borrow as the source of an error.
+    pub(super) fn cause(&self, derives: &Derives, v: &Variant) -> &'static str {
+        match v.fields.first() {
+            Some(f) if derives.causes.contains(&v.name) && !self.program.holds(&f.ty) => "#[source] ",
+            _ => "",
+        }
     }
     /// Does a Rust derive write its text, while a part of it has no `Clone`? Then there is one
     /// more type for that text, which borrows those parts.

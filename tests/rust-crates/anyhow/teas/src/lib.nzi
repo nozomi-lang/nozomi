@@ -5,9 +5,9 @@ enum Error
 
 impl Display for Error
 
-#[error("can't read the teas")]
-struct FileError deriving Rust.thiserror.Error
-  source: Rust.serde_json.Error
+enum FileError deriving Rust.thiserror.Error
+  #[error("can't read the teas")]
+  | Unreadable Rust.serde_json.Error from
 
 val find : &String -> Result<u32, Error>
 val count : &String -> Result<u32, FileError>

@@ -49,5 +49,5 @@ let async main () =
     match tea name with
       | Ok n -> print n
       | Err error -> print "err #{error}"
-  if let Err error = count "many" then print "err #{error}: #{error.root_cause}"
+  if let Err error = count "many" then print "err #{error:?}"
   if let Err error = await page "no address" then print "err #{error}"

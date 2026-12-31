@@ -644,3 +644,15 @@ pub fn seen<T: std::fmt::Debug>(x: &T) -> String {
 pub fn seen_error<E: std::error::Error>(e: E) -> String {
     format!("{e:?}: {e}")
 }
+/// What an error says, and what each error it comes from says, as a crate reports them.
+pub fn chain<E: std::error::Error + Send + Sync + 'static>(error: E) -> String {
+    let mut text = error.to_string();
+    let mut next = error.source();
+
+    while let Some(error) = next {
+        text += &format!(" <- {error}");
+        next = error.source();
+    }
+
+    text
+}

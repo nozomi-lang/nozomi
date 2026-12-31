@@ -336,7 +336,7 @@ impl Printer<'_> {
                         put!(self, "    }}");
                     } else if !v.fields.is_empty() {
                         let types: Vec<String> = v.fields.iter().map(|f| self.shown_field(f)).collect();
-                        put!(self, "({})", types.join(", "));
+                        put!(self, "({}{})", self.cause(derives, v), types.join(", "));
                     }
 
                     put!(self, ",\n");

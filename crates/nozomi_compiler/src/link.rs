@@ -700,6 +700,7 @@ fn link_once(
             imported.crates.std_errors.insert(full, rust_name.into());
         }
     }
+    note_causes(&items, &imported.asked, &mut l.derives);
     imported.crates.derives = std::mem::take(&mut l.derives);
     items.splice(..0, imported.items);
     l.warnings.append(&mut imported.warnings);
@@ -892,6 +893,38 @@ fn own_methods(items: &[Stmt]) -> HashSet<String> {
     own
 }
 
+/// `| Json Rust.serde_json.Error from` says what the error comes from, which a crate can ask for.
+fn note_causes(items: &[Stmt], traits: &HashMap<String, Vec<Having>>, derives: &mut HashMap<String, Derives>) {
+    const DERIVE: &str = "::thiserror::Error";
+    let has_derive = |d: &Derives| d.paths.iter().any(|p| p == DERIVE);
+    let ours: HashSet<String> = derives.iter().filter(|(_, d)| has_derive(d)).map(|d| d.0.clone()).collect();
+    let is_error = |name: &str| {
+        let is_of_crate = || match traits.get(&crate::rust_crates::traits_of(name)).map(Vec::as_slice) {
+            Some([Having::Type(..), Having::With(all)]) => all.iter().any(|tr| tr == "Error"),
+            _ => false,
+        };
+        name == "Error" || ours.contains(name) || is_of_crate()
+    };
+
+    for item in items {
+        let Stmt::Enum(e) = item else { continue };
+        let Some(derives) = derives.get_mut(&e.name).filter(|d| has_derive(d)) else { continue };
+        // Such an error passes on what the other one comes from.
+        let is_transparent = |member: &str| {
+            let mut all = derives.attributes.get(member).into_iter().flatten();
+            all.any(|(text, _)| text.contains("(transparent)"))
+        };
+        let has_cause = |v: &&VariantDef| match &v.payload {
+            VariantPayload::Tuple(types) if v.from && !is_transparent("") && !is_transparent(&v.name) => {
+                matches!(&types[..], [Type::Path { segments, args }] if args.is_empty() && is_error(&segments.join(".")))
+            }
+            _ => false,
+        };
+        let causes = e.variants.iter().filter(has_cause).map(|v| v.name.clone()).collect();
+        derives.causes = causes;
+    }
+}
+
 /// Rust gets a form of its own of a type with `FromStr` that is in one with a derive which reads
 /// such types from a text, as `amount: Money` for `clap`. What is in it needs one then too.
 fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
@@ -935,6 +968,7 @@ fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
             paths: Vec::new(),
             attributes: HashMap::new(),
             for_text: (Vec::new(), HashSet::new()),
+            causes: HashSet::new(),
             span: span.clone(),
             is_hidden: false,
         };
@@ -2589,7 +2623,7 @@ impl Linker {
         if !paths.is_empty() {
             self.derives.insert(
                 name.to_string(),
-                Derives { paths, attributes, for_text, span: span.clone(), is_hidden: false },
+                Derives { paths, attributes, for_text, causes: HashSet::new(), span: span.clone(), is_hidden: false },
             );
         }
     }

@@ -140,6 +140,8 @@ pub struct Derives {
     pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
     /// Those that write a text, as `::thiserror::Error` does, and what their attributes start with.
     pub for_text: (Vec<String>, HashSet<String>),
+    /// The variants whose `from` is an error for Rust. `thiserror` calls that the source.
+    pub causes: HashSet<String>,
     /// The type that has them.
     pub span: crate::ast::Span,
     /// A crate for Rust shows it without its fields.

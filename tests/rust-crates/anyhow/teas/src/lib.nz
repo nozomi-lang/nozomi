@@ -10,4 +10,4 @@ let find name =
     | "mint" -> Ok 3
     | _ -> Err (.Missing name.clone)
 
-let count text = Rust.serde_json.from_str text |> .map_err (fun source -> FileError { source })
+let count text = Ok (try Rust.serde_json.from_str text)
