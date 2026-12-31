@@ -1639,6 +1639,7 @@ value is marked with `!`, which isn't part of its name.
 | `console.log(a, b)`, `printf("%d\n", n)` | `print "#{a} #{b}"`, `print "#{n}"` |
 | `x: int = 5` | `let x: i64 = 5` |
 | `list[int]`, `number[]`, `-> int:` | `Vector<i64>`, `Vector<f64>`, `: i64 =` |
+| `const best = cheapest(items);` in a function | `let best = cheapest items`: a `const` is known before the program runs |
 | `xs.map(x => x * 2)`, `[x * 2 for x in xs]` | `xs.map fun x -> x * 2` |
 | `if x = 5`, `a and b`, `a or b`, `x in xs` | `if x == 5 then`, `a && b`, `a \|\| b`, `xs.contains x` |
 | `interface Dog { name: string; }`, `type Dog struct { … }` | `struct Dog`, and a line `name: String` below it |

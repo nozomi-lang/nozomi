@@ -141,6 +141,8 @@ struct Parser<'s> {
     type_names: Vec<Span>,
     /// The structs that were written without their names.
     nameless: Vec<records::Nameless>,
+    /// In a `function` of JavaScript: each `const` in it that holds more than a literal.
+    consts: Option<Vec<Span>>,
 }
 
 type PResult<T> = Result<T, ()>;
@@ -193,6 +195,7 @@ impl<'s> Parser<'s> {
             depth: 0,
             type_names: Vec::new(),
             nameless: Vec::new(),
+            consts: None,
         }
     }
 

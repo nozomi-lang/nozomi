@@ -672,11 +672,21 @@ impl Parser<'_> {
     }
 
     pub(super) fn const_item(&mut self, start: usize) -> PResult<Stmt> {
-        self.bump(); // const
+        let word = self.bump().span;
         let name = self.ident()?;
         let ty = if self.eat_p(Punct::Colon) { Some(self.node(NodeKind::Type, |p| p.ty())?) } else { None };
         self.expect_p(Punct::Assign)?;
         let value = self.expr_or_block()?;
+        let is_literal = match value.kind {
+            ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Bool(_) => true,
+            ExprKind::Str(_) => !self.src[value.span.clone()].contains('{'),
+            _ => false,
+        };
+
+        if let Some(consts) = self.consts.as_mut().filter(|_| !is_literal) {
+            consts.push(word);
+        }
+
         Ok(Stmt::Const { name, ty, value, span: self.span_from(start) })
     }
 

@@ -208,19 +208,30 @@ impl Parser<'_> {
             "write `let name (a: i32) = ...` (blocks use indentation, not `{ ... }`)".to_string()
         };
 
+        let is_outer = self.src[word.clone()] == *"function" && self.consts.is_none();
+
+        if is_outer {
+            self.consts = Some(Vec::new());
+        }
+
         let body = if self.at_line_end() {
             // The types in the head may have edits of their own.
             let is_plain = can_edit && self.errors.len() == errors;
             let val = val_line(self.text_of(&name), &reads, &result, self.src);
             let edits = if is_plain { vec![(start..head_end, val.clone())] } else { Vec::new() };
             self.mistake(word, "a function without a body is a `val`", &format!("write `{val}`"), edits);
-            Expr { kind: ExprKind::Todo, span: head_end..head_end }
+            Ok(Expr { kind: ExprKind::Todo, span: head_end..head_end })
         } else {
-            self.foreign_body(word, &message, &help, edits, head_end)?
+            self.foreign_body(word, &message, &help, edits, head_end)
         };
+        let consts = if is_outer { self.consts.take() } else { None };
+        let body = body?;
+
         if is_main && style == Style::Before {
             self.no_exit_code();
         }
+
+        self.let_for_const(start, consts.unwrap_or_default());
 
         let mut def = self.empty_function(self.src[name.span].to_string(), bounds, body);
         def.is_async = is_async;
@@ -228,6 +239,19 @@ impl Parser<'_> {
         def.params = reads.into_iter().filter_map(|r| r.param).collect();
         def.span = self.span_from(start);
         Ok(Stmt::Fns { rec: false, fns: vec![def] })
+    }
+
+    /// JavaScript has a `const` for each name that gets no other value. Here only what is known
+    /// before the program runs is one, so those of the function that starts at `start` become a
+    /// `let` together with it.
+    fn let_for_const(&mut self, start: usize, consts: Vec<Span>) {
+        let is_head = |e: &&mut crate::tree::ParseError| e.edits.first().is_some_and(|(at, _)| at.start == start);
+
+        if let Some(head) = self.errors.iter_mut().rev().find(is_head) {
+            head.edits.extend(consts.into_iter().map(|word| (word, "let".to_string())));
+            head.edits.sort_by_key(|(at, _)| at.start);
+            head.edits.dedup();
+        }
     }
 
     /// The `return 0;` at the end of the `main` of C, which was just read.

@@ -2638,6 +2638,34 @@ let main () =
     assert_eq!(printed_after_fix("python-choice", program), "4\n1\nseven minus zero\n");
 }
 
+/// In a function of JavaScript a `const` holds any value.
+#[test]
+fn a_const_of_javascript_becomes_a_let() {
+    let program = "\
+function last(sizes: i64[]): i64 {
+  const all = sizes.length;
+  const size = sizes[all - 1];
+  return size;
+}
+function main() {
+  const limit = 3i64;
+  const sizes = [5i64, 8];
+  if (limit > 2) {
+    const size = last(sizes);
+    console.log(size, limit);
+  }
+}
+";
+    let path = file("const-of-js", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(fixed.matches("const ").count(), 1, "{fixed}");
+    assert!(fixed.contains("  const limit = 3i64\n"), "{fixed}");
+    let (_, out, _) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "8 3\n");
+}
+
 /// Fixes `text`, and gives what it prints then.
 fn printed_after_fix(name: &str, text: &str) -> String {
     let path = file(name, text);
