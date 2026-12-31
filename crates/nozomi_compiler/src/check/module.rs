@@ -366,6 +366,7 @@ impl<'a> Checker<'a> {
         self.library = &file.library;
         self.shared_names = Some(&file.shared_names).filter(|names| !names.is_empty());
         self.unknown_types = Some(&file.unknown_types);
+        self.near_names = Some(&file.near_names);
         self.is_eval = file.is_eval;
         let library_type = |name: &str| {
             file.items.iter().find_map(|item| match item {

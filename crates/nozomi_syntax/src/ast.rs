@@ -88,6 +88,9 @@ pub struct File {
     pub shared_names: HashSet<String>,
     /// The names in the places of types that no type has.
     pub unknown_types: HashMap<String, UnknownType>,
+    /// For a name in the code that nothing outside its function has, the nearest one that
+    /// something has: `print` for `pirnt`.
+    pub near_names: HashMap<String, String>,
 }
 
 /// A method that a type has from a Rust trait.

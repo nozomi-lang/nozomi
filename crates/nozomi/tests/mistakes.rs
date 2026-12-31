@@ -115,3 +115,43 @@ fn a_type_is_only_near_to_a_type() {
     let shown: Vec<_> = errors.iter().map(|e| (e.message.as_str(), &e.help)).collect();
     assert_eq!(shown, [("there is no type `Shwn`", &None), ("there is no type `Jsn`", &None)]);
 }
+
+#[test]
+fn a_misspelt_name_that_needs_no_path() {
+    let program = "\
+struct Order
+  id: u32
+
+impl Order
+  let make id = Self { id }
+
+const LIMIT: u32 = 3
+
+let doubled (n: u32) = n * 2
+
+let main () =
+  let order = Order.make LIMIT
+  let price = 3u32
+  let other = Order { id: doubled price }
+  assert price == LIMIT
+  print \"#{order.id} #{Json.parse \"1\" |> .is_ok}\"
+  print (u32.from 1u8 + other.id)
+  print (secs 2)
+";
+    assert_taken_out(
+        program,
+        &[
+            ("print \"", "pirnt \""),
+            ("print \"", "pritn \""),
+            ("assert", "asert"),
+            ("secs", "sces"),
+            ("make LIMIT", "make LIMTI"),
+            ("doubled price", "doubeld price"),
+            ("doubled price", "doubled pirce"),
+            ("Order.make", "Ordr.make"),
+            ("Order { id: d", "Ordre { id: d"),
+            ("Json", "Jsno"),
+            ("u32.from", "u23.from"),
+        ],
+    );
+}

@@ -755,6 +755,7 @@ fn link_once(
         is_eval: shown.is_some(),
         shared_names,
         unknown_types: l.unknown_types,
+        near_names: l.near_names,
     };
     Linked {
         file,
@@ -1059,6 +1060,7 @@ struct Linker {
     in_type: Option<String>,
     /// See `File`.
     unknown_types: HashMap<String, UnknownType>,
+    near_names: HashMap<String, String>,
 }
 
 impl Linker {
@@ -2282,6 +2284,7 @@ impl Linker {
 
             if !is_own || is_from_module {
                 self.suggest(names, span);
+                self.note_unknown_name(names);
             }
 
             return None;
@@ -3507,6 +3510,7 @@ impl Linker {
     }
     fn struct_name(&mut self, name: &mut String, span: &Span) {
         let target = match self.global(name, span) {
+            None => return self.note_unknown_type(&[name], &[], span),
             Some(Target::Module(m)) => self.main_type(m),
             other => other,
         };
@@ -3703,8 +3707,10 @@ impl Linker {
                     let names: Vec<String> = name.clone();
                     let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
 
-                    if let Some((Target::Item(full, _), used)) = self.path(&names, &e.span) {
-                        name.splice(..used, [self.item_meaning(full)]);
+                    match self.path(&names, &e.span) {
+                        Some((Target::Item(full, _), used)) => drop(name.splice(..used, [self.item_meaning(full)])),
+                        None if names.len() == 1 => self.note_unknown_type(&names, &[], &e.span),
+                        _ => {}
                     }
                 }
 

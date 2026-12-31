@@ -2,7 +2,7 @@
 //! file can write there. Only the linker knows which these are.
 
 use super::*;
-use crate::builtins::BUILT_IN_TYPES;
+use crate::builtins::{BUILT_IN_TYPES, PRELUDE};
 use crate::check::{nearest, STD_TRAITS};
 
 impl Linker {
@@ -20,6 +20,45 @@ impl Linker {
         self.unknown_types.insert(name, UnknownType { at: span.clone(), near });
     }
 
+    /// Notes what a name in the code can stand for, if nothing outside the function has it. The
+    /// checker knows the names inside.
+    pub(super) fn note_unknown_name(&mut self, names: &[&str]) {
+        let name = names[0];
+
+        if self.is_local(name) || self.near_names.contains_key(name) {
+            return;
+        }
+
+        let mut all = self.values_here();
+
+        // `Ordr.new` or `Jsn.parse`
+        if names.len() > 1 {
+            all.extend(self.types_here());
+            all.extend(self.modules_here());
+        }
+
+        if let Some(near) = nearest(name, all.iter().map(String::as_str)).map(String::from) {
+            self.near_names.insert(name.to_string(), near);
+        }
+    }
+
+    /// The functions and constants that need no path in this file.
+    fn values_here(&self) -> Vec<String> {
+        let is_value = |item: &Item| *item == Item::Value;
+        let own = self.modules[self.at].declared.iter().filter(|(_, item)| is_value(item)).map(|(name, _)| name);
+        let used = self.uses.iter().filter(|(_, target)| matches!(target, Target::Item(_, item) if is_value(item)));
+        let of_library = library_names().map(|(name, _)| name).filter(|name| name.starts_with(char::is_lowercase));
+        let of_library = of_library.chain(PRELUDE.iter().map(|f| f.0)).map(String::from);
+        let from_stars = self.stars.iter().flat_map(|star| self.items_of(&star.from, is_value));
+        own.chain(used.map(|(name, _)| name)).cloned().chain(of_library).chain(from_stars).collect()
+    }
+
+    fn modules_here(&self) -> Vec<String> {
+        let used = self.uses.iter().filter(|(_, target)| !matches!(target, Target::Item(..)));
+        let of_library = STD.iter().filter(|s| s.1).map(|s| s.0.to_string());
+        used.map(|(name, _)| name.clone()).chain(of_library).collect()
+    }
+
     /// The types that need no path in this file.
     fn types_here(&self) -> Vec<String> {
         let module = &self.modules[self.at];
@@ -35,7 +74,7 @@ impl Linker {
             let is_there = STD.iter().any(|s| s.0 == module && s.1) || self.uses.contains_key(module);
             is_there && library_types(module).is_some_and(is_in)
         });
-        let from_stars = self.stars.iter().flat_map(|star| self.types_of(&star.from));
+        let from_stars = self.stars.iter().flat_map(|star| self.items_of(&star.from, is_type));
 
         own.map(|(name, _)| name.clone())
             .chain(used.map(|(name, _)| name.clone()))
@@ -44,14 +83,14 @@ impl Linker {
             .collect()
     }
 
-    /// The types that a `use Crate.Order.*` brings.
-    fn types_of(&self, from: &Place) -> Vec<String> {
+    /// Those that a `use Crate.Order.*` brings, without the traits.
+    fn items_of(&self, from: &Place, is_wanted: impl Fn(&Item) -> bool) -> Vec<String> {
         let Place::Module(m) = from else { return vec![] };
         let module = &self.modules[*m];
         let own = module
             .declared
             .iter()
-            .filter(|(name, item)| is_type(item) && self.is_visible(*m, name) && !self.is_trait(&module.full(name)));
+            .filter(|(name, item)| is_wanted(item) && self.is_visible(*m, name) && !self.is_trait(&module.full(name)));
         own.map(|(name, _)| name.clone()).collect()
     }
 

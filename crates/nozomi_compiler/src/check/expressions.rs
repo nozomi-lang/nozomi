@@ -2035,7 +2035,15 @@ impl<'a> Checker<'a> {
         } else if self.structs.contains_key(tname) {
             self.struct_type(tname, span)
         } else {
-            self.error("unknown-name", span, format!("no struct named `{tname}`"));
+            let near = self.unknown_types.and_then(|types| types.get(tname)).and_then(|t| t.near.as_ref());
+            let e = self.error("unknown-name", span, format!("no struct named `{tname}`"));
+            e.of_type = Some(tname.clone());
+
+            if let Some(near) = near {
+                e.help = Some(format!("did you mean `{near}`?"));
+                e.fix = Fix::replace(Applies::Maybe, span.clone(), near);
+            }
+
             return Ty::Error;
         };
 
@@ -2227,7 +2235,8 @@ impl<'a> Checker<'a> {
     /// The name in scope closest to `n`, if one is a typo away.
     pub(super) fn nearest_name(&self, n: &str) -> Option<String> {
         let names = self.scopes.iter().flat_map(|s| s.keys().map(String::as_str));
-        nearest(n, names.filter(|name| !is_made_up(name))).map(String::from)
+        let outside = self.near_names.and_then(|names| names.get(n)).map(String::as_str);
+        nearest(n, names.filter(|name| !is_made_up(name)).chain(outside)).map(String::from)
     }
 
     pub(super) fn lookup_is_global(&self, n: &str) -> bool {

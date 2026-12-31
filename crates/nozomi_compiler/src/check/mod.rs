@@ -638,6 +638,8 @@ pub struct Checker<'a> {
     shared_names: Option<&'a HashSet<String>>,
     /// See `File::unknown_types`.
     unknown_types: Option<&'a HashMap<String, UnknownType>>,
+    /// See `File::near_names`.
+    near_names: Option<&'a HashMap<String, String>>,
     /// The trait `Rust.pots.Heat` of a `Heat.level x` that is looked at.
     meant_trait: Option<String>,
     /// See `Typed::sorted_map`.
@@ -921,6 +923,7 @@ impl<'a> Checker<'a> {
             library: &[],
             shared_names: None,
             unknown_types: None,
+            near_names: None,
             meant_trait: None,
             sorted_map: None,
             starts_empty: HashSet::new(),
