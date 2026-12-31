@@ -619,20 +619,32 @@ impl<T> Raw<Metres<T>> for Feet<T> { fn raw(of: Metres<T>) -> Self { Feet(of.0) 
 
 pub trait Made<T> { fn made(of: T) -> Self; }
 impl<T, U: Raw<T>> Made<T> for U { fn made(of: T) -> Self { U::raw(of) } }
+
+pub trait Again<T> { fn again(of: T) -> Self; }
+impl<T, U: Made<T>> Again<T> for U { fn again(of: T) -> Self { U::made(of) } }
 ";
     write(&team, "crates/numbers/src/lib.rs", lengths);
-    let said = |binding: &str| {
+    let with = |command: &str, function: &str, binding: &str| {
         let main = format!(
-            "use Rust.numbers.{{Feet, Made, Metres}}\n\n\
-             let main () =\n  let {binding} = Feet.made (Metres 2.5f64)\n  print feet.0\n"
+            "use Rust.numbers.{{Again, Feet, Made, Metres}}\n\n\
+             let main () =\n  let {binding} = Feet.{function} (Metres 2.5f64)\n  print feet.0\n"
         );
         write(&tool, "src/main.nz", &main);
-        nozomi(&tool, &["run"])
+        nozomi(&tool, &[command])
     };
 
-    assert_eq!(said("feet: Feet<f64>"), ok("2.5\n"));
+    // The only impl of `Raw` for a `Feet` says which one it is.
+    assert_eq!(with("run", "made", "feet: Feet<f64>"), ok("2.5\n"));
+    assert_eq!(with("run", "made", "feet"), ok("2.5\n"));
 
-    let (worked, error) = said("feet");
+    let (worked, error) = with("check", "made", "feet: Feet<f32>");
+    assert!(!worked && error.contains("--> src/main.nz:4:25"), "{error}");
+    assert!(error.contains("= help: it is there for `Rust.numbers.Feet<f64>`"), "{error}");
+
+    // One trait further, only Rust knows it.
+    assert_eq!(with("run", "again", "feet: Feet<f64>"), ok("2.5\n"));
+
+    let (worked, error) = with("run", "again", "feet");
     let help = "= help: `Feet` alone is the type with its default: for another one, write `let x: Feet<…> = …`";
     assert!(!worked && error.contains(help), "{error}");
 }

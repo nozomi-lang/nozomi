@@ -810,6 +810,10 @@ pub const OUTPUT: &str = "Rust.<std.future.Future>.Output";
 /// in `Duration.from_secs 5`.
 pub const RUST_DURATION: &str = "Rust.std.time.Duration";
 
+/// What starts the name of a family with the impls of one trait: a type, and what is in the
+/// brackets of the trait. All of them give `()`.
+pub const IMPLS: &str = "Rust.<impls ";
+
 /// Is this the name of an associated type: `Rust.<shapes.Shape>.Side`?
 pub fn is_family(name: &str) -> bool {
     name.starts_with("Rust.<")

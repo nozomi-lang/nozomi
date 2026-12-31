@@ -6,6 +6,10 @@ let main () =
   let feet: Feet<f64> = Feet.made_from far
   print "#{feet:?}"
 
+  // Only a `Feet<f64>` can be made from it.
+  let same = Feet.made_from Metres { long: 2.5f64 }
+  print (same.long + 1.0f64)
+
   let back: Metres<f64> = feet.made_into
   print "#{back:?}"
 

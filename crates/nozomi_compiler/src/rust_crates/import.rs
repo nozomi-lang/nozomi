@@ -114,6 +114,8 @@ pub struct Importer {
     /// The traits with an associated type that the program needs, by where they were
     /// declared, and the names of those types.
     family_traits: HashMap<Vec<String>, Vec<(Rc<Docs>, Id, String)>>,
+    /// The families of `IMPLS`, each with its trait and a type.
+    impls_asked: Vec<(String, Rc<Docs>, Id, Id)>,
     /// The impls that were already read for them: the crate, the impl and the name.
     read_impls: HashSet<(String, Id, String)>,
     /// What the brackets of an `impl Trait<Name = u32>` say, for the family of each name.
@@ -386,6 +388,7 @@ impl Importer {
             from_lists: HashSet::new(),
             homes: HashMap::new(),
             family_traits: HashMap::new(),
+            impls_asked: Vec::new(),
             read_impls: HashSet::new(),
             families_of_nameless: Vec::new(),
             queue: Vec::new(),
@@ -964,6 +967,7 @@ impl Importer {
             // What an operator returns may be one more type.
             self.operators(members);
             self.families_of_types();
+            self.families_of_impls();
         }
 
         self.crates.versions = self.package.as_ref().map(|p| p.versions()).unwrap_or_default();
@@ -1525,6 +1529,58 @@ impl Importer {
                 }
             }
         }
+    }
+
+    /// The impls of a trait for one type. One with a type that the program doesn't have can't be
+    /// meant, and reading it would bring that type in.
+    fn families_of_impls(&mut self) {
+        for (family, docs, tr, of) in self.impls_asked.clone() {
+            for id in ids(docs.item(of).and_then(|i| inner(i).1.get("impls"))) {
+                let Some(imp) = docs.item(id).map(|i| inner(i).1).filter(|imp| is_for_the_type(imp, of)) else {
+                    continue;
+                };
+                let asked = imp.has("trait").filter(|t| t.get("id").and_then(super::docs::id) == Some(tr));
+                let Some(given) = asked.and_then(|t| only_type_arg(t.has("args"))) else { continue };
+                let key = (docs.name.clone(), id, family.clone());
+
+                if self.read_impls.contains(&key) || !self.has_all_types(given, &docs) {
+                    continue;
+                }
+
+                self.read_impls.insert(key);
+
+                let mut scope = Scope {
+                    docs: docs.clone(),
+                    self_ty: None,
+                    types: HashMap::new(),
+                    associated: HashMap::new(),
+                    is_result: false,
+                    lifetimes: vec![],
+                    asked: vec![],
+                };
+                let of = imp.get("for").map(|t| self.type_for(t, &mut scope, None));
+                let (params, args) = match (of, self.ty(given, &scope)) {
+                    (Some(Ok(of)), Ok(given)) => (bounds_of(imp).into_iter().map(|b| b.0).collect(), vec![of, given]),
+                    // It could be for anything: then nothing follows from the others.
+                    _ => {
+                        let any = ["A", "B"].map(String::from);
+                        (any.to_vec(), any.map(RustTy::Param).to_vec())
+                    }
+                };
+                let one = RustFamily { params, args, is: RustTy::Unit };
+                self.crates.families.entry(family.clone()).or_default().push(one);
+            }
+        }
+    }
+
+    /// Are all types of crates in this one there already?
+    fn has_all_types(&self, t: &Json, docs: &Docs) -> bool {
+        !t.any(&|t| {
+            let of = t.get("resolved_path").and_then(|p| p.get("id")).and_then(id).and_then(|id| docs.declared(id));
+            of.is_some_and(|d| {
+                d.kind != "type_alias" && !STD.contains(&d.path[0].as_str()) && !self.names.contains_key(&d.path)
+            })
+        })
     }
 
     /// In `impl<A, S: Data<Elem = A>> ArrayBase<S>`, `A` is the `Elem` of `S`. For
@@ -4816,7 +4872,7 @@ impl Importer {
         if let Some((docs, id)) = &trait_docs {
             let Some(item) = docs.item(*id) else { return Ok(()) };
             let (_, about) = inner(item);
-            let mut scope = Scope { docs: docs.clone(), types: HashMap::new(), ..scope };
+            let mut scope = Scope { docs: docs.clone(), types: HashMap::new(), ..scope.clone() };
 
             if let Some((_, args)) = &from_trait {
                 scope.types = type_params(about).into_iter().map(|p| p.0).zip(args.iter().cloned()).collect();
@@ -4830,6 +4886,20 @@ impl Importer {
                 }
             }
         }
+
+        // Rust allows no other one beside `impl<T, U: Raw<T>> MadeFrom<T> for U`, and what is `Raw`
+        // for this type can say what is in its brackets.
+        let only = from_trait.as_ref().filter(|_| blanket).and_then(|(_, args)| match &args[..] {
+            [RustTy::Param(p)] => Some(p.clone()),
+            _ => None,
+        });
+        let asked = only.as_ref().and_then(|p| self.impls_for(imp, p, &about_trait.name, &scope));
+        let of_impls = asked.map(|family| {
+            self.impls_asked.push((family.0.clone(), p.docs.clone(), family.1, p.id));
+            self.crates.families.entry(family.0.clone()).or_default();
+            let args = vec![of.clone(), RustTy::Param(only.clone().unwrap_or_default())];
+            (SAME.to_string(), written_type(&RustTy::Tuple(vec![RustTy::Assoc(family.0, args), RustTy::Unit])))
+        });
 
         // `impl<K: Ord, V> BTreeMap<K, V>`: a call of its methods asks this of the `K`.
         let asked_of_all = if blanket { vec![] } else { bounds_of(imp) };
@@ -4919,6 +4989,11 @@ impl Importer {
             add_generics(&mut def, &mut f, &of, &by_call);
             f.asks.extend(self.asks(&asked_of_all, &scope));
 
+            if let Some((param, item)) = only.as_ref().zip(of_impls.clone()).filter(|(p, _)| def.generics.contains(p)) {
+                let items = vec![item];
+                def.bounds.push(Bound { param: param.clone(), traits: vec![], places: vec![], items });
+            }
+
             // `impl<S: Send + Sync> Router<S>`
             if let Some(inputs) = data.get("sig").and_then(|sig| sig.get("inputs")) {
                 f.to_threads.extend(to_threads(inputs.items(), &asked_of_all, &p.docs));
@@ -4935,10 +5010,7 @@ impl Importer {
                 continue;
             }
 
-            // Rust allows no other one beside `impl<T, U: …> MadeFrom<T> for U`.
-            let is_only =
-                blanket && from_trait.as_ref().is_some_and(|(_, args)| matches!(args[..], [RustTy::Param(_)]));
-            let is_clear = is_only || is_from_any(imp) || self.from_lists.contains(&p.name);
+            let is_clear = only.is_some() || is_from_any(imp) || self.from_lists.contains(&p.name);
 
             if one_of_many && !is_clear && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
@@ -5000,6 +5072,28 @@ impl Importer {
     }
 
     /// Where the program can name an item of a crate.
+    /// The trait that `impl<T, U: Raw<T>> MadeFrom<T> for U` asks of its `U` with this `T`, and the
+    /// name of the family with its impls.
+    fn impls_for(&self, imp: &Json, param: &str, of: &str, scope: &Scope) -> Option<(String, Id)> {
+        let own = imp.has("blanket_impl")?.get("generic")?.str()?;
+        let is_it = |t: &Json| {
+            let name = t.get("generic").and_then(Json::str);
+            name.is_some_and(|n| matches!(scope.types.get(n), Some(RustTy::Param(p)) if p == param) || n == param)
+        };
+
+        for b in bounds_of(imp).iter().filter(|b| b.0 == own).flat_map(|b| &b.1).filter_map(|b| bound(b)) {
+            let Some(tr) = b.id.filter(|_| only_type_arg(b.args).is_some_and(is_it)) else { continue };
+
+            // Another crate can have more impls.
+            if let Some(d) = scope.docs.declared(tr).filter(|d| d.own) {
+                let short = crate::link::short_name(of).rsplit("::").next().unwrap_or(of);
+                return Some((format!("{IMPLS}{}>.{short}", d.path.join(".")), tr));
+            }
+        }
+
+        None
+    }
+
     fn public_path(&mut self, docs: &Docs, id: Id, declared: &[String]) -> Option<String> {
         self.known_path(docs, id, declared).or_else(|| self.public_unlisted(declared))
     }

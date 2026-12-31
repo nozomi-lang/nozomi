@@ -2,7 +2,7 @@
 
 use super::rust_types::{is_for_text, is_of_std};
 use super::*;
-use crate::rust_crates::trait_of_dyn;
+use crate::rust_crates::{trait_of_dyn, IMPLS};
 
 impl<'a> Checker<'a> {
     pub(super) fn solve(&mut self, final_pass: bool) {
@@ -161,6 +161,9 @@ impl<'a> Checker<'a> {
                 }
                 Deferred::Spawn { child, span, .. } => self.expect(&unit(), &child, &span),
                 // Still unknown: another error already covers the type.
+                Deferred::Family { name, args, span, .. } if name.starts_with(IMPLS) => {
+                    self.no_such_impl(&name, &args, &span);
+                }
                 Deferred::Family { name, args, is, span } => {
                     // One for all types that this value leaves open.
                     let is_told = self.errors.iter().any(|e| e.span.start == span.start);
@@ -266,6 +269,33 @@ impl<'a> Checker<'a> {
         }
 
         is_new
+    }
+
+    /// Rust has no `MadeFrom<Metres<f64>>` for a `Feet<f32>`, but one for a `Feet<f64>`.
+    fn no_such_impl(&mut self, name: &str, args: &[Ty], span: &Span) {
+        let [of, given] = args else { return };
+        let is_told = self.errors.iter().any(|e| e.span.start == span.start);
+
+        if is_told || self.has_open(of) || self.has_open(given) || args.iter().any(|t| self.holds_error(t)) {
+            return;
+        }
+
+        let Ty::Con(head, parts) = self.resolve(of) else { return };
+        let open = Ty::Con(head, parts.iter().map(|_| self.fresh(Kind::Any, span)).collect());
+        let Some(takes) = self.only_family(name, &[open, given.clone()]) else { return };
+        let mut params = Vec::new();
+        takes.iter().for_each(|t| self.free_params(t, &mut params));
+        let known = params.into_iter().map(|p| (p, self.fresh(Kind::Any, span))).collect();
+        let [is, takes] = [&takes[0], &takes[1]].map(|t| self.subst_params(t, &known));
+
+        if self.unify(&takes, given, span).is_err() {
+            return;
+        }
+
+        let short = name.rsplit('.').next().unwrap_or_default();
+        let [of, given, is] = [of, given, &is].map(|t| self.show(t));
+        let message = format!("`{of}` doesn't implement `{short}<{given}>`, which this Rust function needs");
+        self.error("missing-impl", span, message).help = Some(format!("it is there for `{is}`"));
     }
 
     /// Of all lists, Rust writes only to one of bytes: the `Vector.new` in
@@ -435,6 +465,8 @@ impl<'a> Checker<'a> {
     /// Nothing says what the `S` of a `Router<S = ()>` is, and Rust asks something of it.
     fn settle_defaults(&mut self) {
         let asked = self.deferred.iter().filter_map(|d| match d {
+            // The impls can still say it.
+            Deferred::Family { name, .. } if name.starts_with(IMPLS) => None,
             Deferred::Family { args, span, .. } => Some((args.clone(), span.clone())),
             _ => None,
         });
