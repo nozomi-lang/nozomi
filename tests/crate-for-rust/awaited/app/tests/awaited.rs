@@ -90,6 +90,19 @@ async fn a_panic_is_one_of_the_task() {
     assert!(said.starts_with("integer overflow in `-`"), "{said}");
 }
 
+/// The time that the failed one had doesn't count for what runs on its thread after it.
+#[tokio::test]
+async fn a_panic_leaves_no_deadline() {
+    let short = Duration::from_millis(50);
+    let failed = tokio::spawn(teas::spill(2, short)).await.unwrap_err();
+    assert!(failed.is_panic());
+    tokio::time::sleep(short).await;
+    assert_eq!(teas::price("mint").await.unwrap(), 400);
+    assert_eq!(teas::in_time(Duration::from_millis(5), Duration::from_secs(60)).await, "done");
+    let longest = tokio::time::timeout(Duration::from_secs(20), async { teas::longest(&texts(&["mint"])).await });
+    assert_eq!(longest.await.unwrap().as_deref(), Some("mint"));
+}
+
 /// Without a Tokio that runs, nothing would wake it.
 #[test]
 fn it_says_that_it_needs_tokio() {

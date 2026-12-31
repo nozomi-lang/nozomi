@@ -19,6 +19,8 @@ val both : &String -> &String -> async Result<u64, Error>
 /// The price, or an error after a minute.
 val first : &String -> async Result<u64, Error>
 val in_time : Duration -> Duration -> async String
+/// Stops for more than one cup.
+val spill : u32 -> Duration -> async u32
 val greet : () -> async String
 /// Goes on with the next cup after each `done`.
 val tidy : &mut Vector<Cup> -> &Notify -> async ()

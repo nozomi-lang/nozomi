@@ -34,6 +34,14 @@ let async in_time wait most =
     | Ok () -> "done"
     | Err _ -> "too late"
 
+let async spill cups most =
+  let left = await within most (spilled cups)
+  left.unwrap_or 0
+
+let async spilled cups : Result<u32, Error> =
+  _ = await Time.sleep (millis 1)
+  Ok (1 - cups)
+
 let async greet () = "hello"
 
 let async tidy cups done =

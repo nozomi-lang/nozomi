@@ -46,10 +46,15 @@ impl Limits {
 }
 
 fn poll_under<T>(limits: Option<Arc<Limits>>, work: Pin<&mut impl Future<Output = T>>, context: &mut Context) -> Poll<T> {
-    let outside = LIMITS.replace(limits);
-    let result = work.poll(context);
-    LIMITS.set(outside);
-    result
+    let _outside = Outside(LIMITS.replace(limits));
+    work.poll(context)
+}
+
+/// Puts them back, also after a panic: the thread goes on with other tasks.
+struct Outside(Option<Arc<Limits>>);
+
+impl Drop for Outside {
+    fn drop(&mut self) { LIMITS.set(self.0.take()) }
 }
 
 async fn under<T>(limits: Arc<Limits>, work: impl Future<Output = T>) -> T {
