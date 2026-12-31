@@ -99,7 +99,8 @@ let parts () =
   if let .Words words = &mut kind then words.push "z"
   if let .Words words = KIND then print "#{words:?}"
 
-  for mut name in NAMES
+  let mut own_names = NAMES
+  for mut name in own_names
     name.push '!'
     print name
 
@@ -117,11 +118,13 @@ let calls () =
   picked.push 5
   print "#{given:?} #{picked:?} #{XS:?}"
   print "#{label ~names:NAMES} #{store TEAM} #{NAMES:?} #{TEAM.names:?}"
-  print "#{TEAM.add} #{TEAM.take:?} #{TEAM.count TEAM.names} #{TEAM.names:?}"
-  print "#{add &mut XS} #{XS.pop:?} #{XS:?}"
-  XS.sort
-  XS.push 6
-  NAMES[0].push '!'
+  let mut team = TEAM
+  print "#{team.add} #{TEAM.take:?} #{TEAM.count TEAM.names} #{TEAM.names:?}"
+  let (mut more, mut less, mut sorted, mut louder) = (XS, XS, XS, NAMES)
+  print "#{add &mut more} #{less.pop:?} #{XS:?}"
+  sorted.sort
+  sorted.push 6
+  louder[0].push '!'
   print "#{XS:?} #{NAMES:?}"
 
 let inside_others () =
@@ -154,9 +157,20 @@ let counters () =
   _ = COUNT.fetch_add 5 .Relaxed
   print "#{count.load .Relaxed} #{COUNT.load .Relaxed}"
 
+// The names of a function are its own, also those of its constants.
+let fixed () : i64 =
+  const size = 3i64
+  size
+
+let grown () : i64 =
+  let mut size = 1i64
+  size += 1
+  size
+
 let main () =
   variables
   parts
   calls
   inside_others
   counters
+  print "#{fixed} #{grown}"

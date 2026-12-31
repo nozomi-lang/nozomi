@@ -1,0 +1,70 @@
+struct Shop
+  size: i64
+  items: Vector<i64>
+
+impl Shop
+  let grow &mut self =
+    self.size += 1
+
+const NAMES = ["b", "a"]
+const SIZE = 3i64
+const WIDTH = SIZE * 2
+const TITLE = "abc"
+const SHOP = Shop { size: 1, items: [3, 1] }
+const PAIR = (1i64, [2i64, 1])
+
+let grow (x: &mut i64) =
+  x += 1
+
+let by_method () =
+  NAMES.sort
+  NAMES.push "c"
+  _ = NAMES.pop
+  TITLE.push 'c'
+  SHOP.grow
+  SHOP.items.push 4
+  PAIR.1.reverse
+
+let by_place () =
+  NAMES[0] = "x"
+  SHOP.size = 3
+  SHOP.items[0] += 4
+  PAIR.0 += 1
+
+let by_borrow () =
+  grow &mut SIZE
+  grow &mut WIDTH
+  grow &mut SHOP.size
+  grow &mut SHOP.items[0]
+  let names = &mut NAMES
+  names.push "c"
+
+let by_loop () =
+  for mut name in NAMES
+    name = "a"
+
+  for mut name in NAMES
+    name = "a"
+
+let by_match () =
+  match &mut SHOP with
+    | Shop { size, .. } ->
+      size = 3
+
+let inside () =
+  const SIZES = [2i64, 1]
+  SIZES.sort
+  let mut sizes = SIZES
+  sizes.sort
+
+let main () =
+  by_method
+  by_place
+  by_borrow
+  by_loop
+  by_match
+  inside
+
+  let mut names = NAMES
+  names.sort
+  print "#{names:?} #{NAMES:?}"

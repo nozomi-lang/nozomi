@@ -97,7 +97,7 @@ const GETS: &[&str] = &[
     // What changes a constant list, or keeps it, needs one of its own.
     "\n  let mut mine = LETTERS\n  mine.push 'U'\n  mine.len",
     "\n  let mut row = ROWS[n % 2]\n  row.push n\n  row.len",
-    "\n  let mut sum = 0\n  for mut row in ROWS\n    row.push n\n    sum += row.len\n  sum",
+    "\n  let mut sum = 0\n  let mut rows = ROWS\n  for mut row in rows\n    row.push n\n    sum += row.len\n  sum",
     "[n, n + 1].len",
     "\"#{n} items\".len",
     "text.upper.len",

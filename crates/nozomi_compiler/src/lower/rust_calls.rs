@@ -795,7 +795,7 @@ impl<'a> Lowerer<'a> {
                     let of = if let Kind::RefMut(of) | Kind::Ref(of) = &x.kind { of } else { &x };
 
                     if let Kind::Str(_) = of.kind {
-                        self.not_a_place(&of.span);
+                        self.not_a_place(of);
                         return x;
                     }
                 }

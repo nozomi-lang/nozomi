@@ -3398,6 +3398,45 @@ fn a_const_in_capitals_has_no_edit() {
     assert!(!err.contains("nozomi fix"), "{err}");
 }
 
+/// What changes a constant changes a copy with a name, if that has only one possible place.
+#[test]
+fn a_changed_constant_gets_a_changeable_value() {
+    let text = "\
+const NAMES = [\"b\", \"a\"]
+
+let last () =
+  if true then print \"last\"
+  print \"#{NAMES.pop:?}\"
+
+let main () =
+  last
+  print \"#{NAMES:?}\"
+";
+    assert_eq!(printed_after_fix("changed-constant", text), "last\nSome \"a\"\n[\"b\", \"a\"]\n");
+
+    let text = "const SIZES = [2, 1]\n\nfor mut size in SIZES\n  size += 1\n  print \"#{size}\"\n";
+    assert_eq!(printed_after_fix("changed-constant", text), "3\n2\n");
+}
+
+/// More than one use, a loop, a part that may not run, and a name that is there already.
+#[test]
+fn a_changed_constant_without_one_place_keeps_its_help() {
+    for (name, body) in [
+        ("uses", "  NAMES.sort\n  print \"#{NAMES:?}\"\n"),
+        ("while", "  while true\n    NAMES.sort\n"),
+        ("for", "  for _ in 0..3\n    NAMES.sort\n"),
+        ("then", "  if true then NAMES.sort\n"),
+        ("fun", "  print \"#{Some 1i64 |> .map fun _ -> NAMES.pop:?}\"\n"),
+        ("name", "  let names = 1i64\n  NAMES.sort\n  print \"#{names}\"\n"),
+    ] {
+        let text = format!("const NAMES = [\"b\", \"a\"]\n\nlet main () =\n{body}");
+        let path = file(&format!("changed-constant-{name}"), &text);
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("`let mut names = NAMES`"), "{name}: {err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "{name}");
+    }
+}
+
 /// The `const` of TypeScript holds what its line gives.
 #[test]
 fn a_const_in_a_script_is_a_let() {

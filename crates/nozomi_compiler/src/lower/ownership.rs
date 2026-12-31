@@ -401,6 +401,7 @@ impl<'a> Lowerer<'a> {
         }
 
         match &place.kind {
+            Kind::Local(n) if self.local_constants.contains(n) => drop(self.refuse_constant(place)),
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
 
@@ -455,6 +456,7 @@ impl<'a> Lowerer<'a> {
                 e.help = Some(PART_HELP.into());
             }
             Kind::Field(b, ..) | Kind::Index(b, _) => self.need_mut(b),
+            _ if self.refuse_constant(place) => {}
             Kind::Deref(b) => {
                 if matches!(b.ty, Ty::RefMut(_)) {
                     // A `&mut` that is itself behind a `&` can't change anything.
@@ -475,6 +477,37 @@ impl<'a> Lowerer<'a> {
             }
             _ => {}
         }
+    }
+
+    /// Is this a constant or a part of one? What changes would be a copy that nothing reads.
+    pub(super) fn refuse_constant(&mut self, place: &Expr) -> bool {
+        let mut whole = place;
+
+        loop {
+            whole = match &whole.kind {
+                Kind::Field(b, ..) | Kind::Index(b, _) => b,
+                // An item of what isn't a place, as in `NAMES[0]`.
+                Kind::Std("vector.remove", xs) => match &xs[0].kind {
+                    Kind::RefMut(list) => list,
+                    _ => break,
+                },
+                _ => break,
+            };
+        }
+
+        let used = match &whole.kind {
+            Kind::Local(n) if self.local_constants.contains(n) => {
+                source_name(n).map(|n| (n.to_string(), whole.span.clone()))
+            }
+            _ => self.constants.get(&whole.span).cloned(),
+        };
+        let Some((name, at)) = used else { return false };
+
+        let e = self.error("not-mutable", &at, format!("`{name}` is a constant, so it can't be changed"));
+        let small = name.to_lowercase();
+        e.help = Some(format!("make a changeable value of it first: `let mut {small} = {name}`"));
+        e.fix = Fix::name_constant(&at, &small);
+        true
     }
 
     fn changed(&self, name: &str, held: Held) -> Option<Changed> {

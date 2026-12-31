@@ -509,6 +509,7 @@ impl<'a> Lowerer<'a> {
                         x.span = f.span.clone();
                     }
 
+                    self.constants.insert(x.span.clone(), (crate::link::written_name(n).to_string(), f.span.clone()));
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
 
@@ -1390,7 +1391,7 @@ impl<'a> Lowerer<'a> {
 
         if !is_place(of) {
             if !matches!(of.kind, Kind::Unit) {
-                self.not_a_place(&of.span);
+                self.not_a_place(of);
             }
 
             return unit(span);

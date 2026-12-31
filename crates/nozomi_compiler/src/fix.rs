@@ -1,6 +1,7 @@
 //! Edits that solve an error.
 
 mod changeable;
+mod constants;
 pub(crate) mod tried;
 mod values;
 
@@ -453,6 +454,7 @@ pub fn write_copies(errors: &mut [CheckError], sources: &crate::link::Sources) {
     let text = sources.whole();
     changeable::write(errors, text);
     changeable::write_readers(errors, sources);
+    constants::write(errors, sources);
     let mut places = Places::new(text);
 
     for error in errors.iter_mut() {

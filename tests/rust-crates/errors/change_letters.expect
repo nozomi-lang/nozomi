@@ -1,6 +1,6 @@
 5: error[missing-mut-borrow]: this Rust function changes this argument
 7: error[not-mutable]: `text` is a read-only borrow, so it can't be changed
-10: error[not-mutable]: this is a value, so it can't be changed
+10: error[not-mutable]: `NAME` is a constant, so it can't be changed
 11: error[not-mutable]: this is a value, so it can't be changed
 12: error[not-mutable]: this is a value, so it can't be changed
 14: error[not-mutable]: `name` can't be changed

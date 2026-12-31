@@ -199,6 +199,7 @@ impl<'a> Lowerer<'a> {
                 let value = self.constant_value(ty.as_ref(), value);
                 let ty = value.ty.clone();
                 let core = self.declare(name, ty.clone(), false, None);
+                self.local_constants.insert(core.clone());
                 out.push(Stmt::Let { pat: Pat::Bind(core, ty, false), value, else_: None });
             }
             ast::Stmt::Struct(_) | ast::Stmt::Enum(_) | ast::Stmt::Impl(_) | ast::Stmt::Trait(_) => {
@@ -357,7 +358,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if !is_place(&place) && !matches!(place.kind, Kind::Unit) {
-            return self.not_a_place(&place.span);
+            return self.not_a_place(&place);
         }
 
         let before = self.errors.len();
@@ -510,8 +511,12 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    pub(super) fn not_a_place(&mut self, span: &Span) {
-        let e = self.error("not-mutable", span, "this is a value, so it can't be changed");
+    pub(super) fn not_a_place(&mut self, value: &Expr) {
+        if self.refuse_constant(value) {
+            return;
+        }
+
+        let e = self.error("not-mutable", &value.span, "this is a value, so it can't be changed");
         e.help = Some("a variable, a field, an item or what a `&mut` borrows can be".into());
     }
 
@@ -661,6 +666,10 @@ impl<'a> Lowerer<'a> {
                 self.only_lines_with(&mut stmt);
                 return out.push(stmt);
             }
+        }
+
+        if in_place {
+            self.refuse_constant(&x);
         }
 
         let mut x = match &iter.kind {

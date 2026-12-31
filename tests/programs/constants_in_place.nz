@@ -65,7 +65,8 @@ let rows () =
     let size = row.len
     if size > 1 then print "#{row[0]} #{row[size - 1]} #{row:?}"
 
-  for mut row in ROWS
+  let mut rows = ROWS
+  for mut row in rows
     row.push 7
     print "#{row:?}"
 

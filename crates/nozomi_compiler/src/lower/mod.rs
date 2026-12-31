@@ -238,6 +238,10 @@ struct Lowerer<'a> {
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
+    /// The values of constants that are used, by their places, with the names and their places.
+    constants: HashMap<Span, (String, Span)>,
+    /// The names of the constants inside this function.
+    local_constants: HashSet<String>,
     rust_constants: Vec<(String, Expr)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
@@ -418,6 +422,8 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         enums: HashMap::new(),
         consts: HashMap::new(),
+        constants: HashMap::new(),
+        local_constants: HashSet::new(),
         rust_constants: Vec::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),
@@ -811,6 +817,7 @@ impl<'a> Lowerer<'a> {
     fn start_names(&mut self) {
         self.counter = 0;
         self.bound.clear();
+        self.local_constants.clear();
     }
     /// A name for what the source calls `name`.
     fn fresh_for(&mut self, name: &str) -> String {
