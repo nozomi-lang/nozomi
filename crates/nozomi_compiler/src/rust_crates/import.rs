@@ -6,7 +6,7 @@
 use super::cargo::{find_manifest, rust, std_docs, CratesFor, Package};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::ends::{FIXES_BORROWS, USES_BORROWS};
-use super::same_docs::{docs_of, next_check};
+use super::same_docs::{docs_of, next_check, std_docs_of};
 use super::*;
 use crate::ast::*;
 use crate::check::CheckError;
@@ -849,6 +849,21 @@ impl Importer {
     }
 
     fn read_docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
+        let docs = match std_docs_of(name) {
+            Some(docs) => docs,
+            None => self.docs_in_file(name)?,
+        };
+
+        if let Some(format) = docs.newer_format {
+            let known = "Nozomi doesn't know this version of `rustdoc` yet";
+            self.newer_docs =
+                Some(format!("{known} (its JSON has format {format}), which may be why: try an older Rust"));
+        }
+
+        Ok(docs)
+    }
+
+    fn docs_in_file(&self, name: &str) -> Result<Rc<Docs>, String> {
         let text = match &self.package {
             Some(package) if STD.contains(&name) => package.std_docs(name)?,
             None if STD.contains(&name) => std_docs(name, None)?,
@@ -860,15 +875,7 @@ impl Importer {
             let package = self.package.as_ref().filter(|_| !STD.contains(&name))?;
             package.seen_from(name, krate).map(String::from)
         };
-        let docs = docs_of(name, text, &called).ok_or_else(super::docs::unknown_format)?;
-
-        if let Some(format) = docs.newer_format {
-            let known = "Nozomi doesn't know this version of `rustdoc` yet";
-            self.newer_docs =
-                Some(format!("{known} (its JSON has format {format}), which may be why: try an older Rust"));
-        }
-
-        Ok(docs)
+        docs_of(name, text, &called).ok_or_else(super::docs::unknown_format)
     }
 
     /// Without these, only the methods that need such a crate would be missing.

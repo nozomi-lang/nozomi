@@ -2,6 +2,7 @@
 //! read it again takes longer than all the rest of a check.
 
 use super::docs::Docs;
+use super::import::STD;
 use nozomi_syntax::table::{HashMap, New, Quick};
 use std::cell::RefCell;
 use std::hash::Hasher;
@@ -42,6 +43,16 @@ pub(super) fn next_check() {
         let checks = all.checks;
         all.docs.retain(|_, same| same.used + UNUSED > checks);
     });
+}
+
+/// What was read about `core`, `alloc` or `std`. It stays the same: a server finds Rust once.
+pub(super) fn std_docs_of(name: &str) -> Option<Rc<Docs>> {
+    ALL.with_borrow_mut(|all| {
+        let All { docs, checks } = all.as_mut().filter(|_| STD.contains(&name))?;
+        let (_, same) = docs.iter_mut().find(|(key, _)| key.0 == name)?;
+        same.used = *checks;
+        Some(same.docs.clone())
+    })
 }
 
 /// `Docs::read`, or what it gave for the same text before.
@@ -101,4 +112,9 @@ fn a_text_is_read_again_when_it_or_the_program_changed() {
     assert!(!Rc::ptr_eq(&first, &docs(&two, "b")));
     assert!(Rc::ptr_eq(&first, &docs(&one, "b")));
     assert!(!Rc::ptr_eq(&first, &docs(&one, "c")));
+
+    // The files of Rust's library are large, and don't change.
+    assert!(std_docs_of("a").is_none() && std_docs_of("core").is_none());
+    let core = docs_of("core", one, &|_| None).unwrap();
+    assert!(Rc::ptr_eq(&core, &std_docs_of("core").unwrap()));
 }
