@@ -831,6 +831,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if self.t.free_fns.get("main").is_some_and(|main| std::ptr::eq(*main, def)) {
+            stmts.extend(self.late_constants());
+        }
+
         let ret = job.ret;
         let implicit_ok = matches!(&ret, Ty::Result(ok, _) if **ok == Ty::Unit)
             && crate::eval::fn_is_fallible(def)

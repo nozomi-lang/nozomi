@@ -110,7 +110,10 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn bind(&mut self, name: &str, t: Ty) {
-        self.scopes.last_mut().unwrap().insert(name.to_string(), Binding { scheme: Scheme::mono(t), auto_call: false });
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert(name.to_string(), Binding { scheme: Scheme::mono(t), auto_call: false, constant: None });
     }
 
     pub(super) fn lookup(&self, name: &str) -> Option<Binding> {

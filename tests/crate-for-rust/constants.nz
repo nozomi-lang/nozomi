@@ -19,6 +19,6 @@ const KIND = Kind.Other { size: START, most: Some 4 }
 const TEAM = Team { names: ["ada"], size: 1 }
 const AGES: Map<String, u32> = Map.new
 const LONG_NAME = "#{SHOP} #{LIMIT}"
-const TOO_MUCH: u8 = 200 + 100
+const TOO_MUCH: usize = 100 - ("ab".repeat 100).len
 
 let is_too_many count = count > LIMIT

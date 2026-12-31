@@ -19,6 +19,7 @@ const PAGES: &[(&str, &str)] = &[
     ("c-library", include_str!("../explain/c-library.md")),
     ("changed-copy", include_str!("../explain/changed-copy.md")),
     ("const-call", include_str!("../explain/const-call.md")),
+    ("const-stops", include_str!("../explain/const-stops.md")),
     ("data-race", include_str!("../explain/data-race.md")),
     ("drop-by-hand", include_str!("../explain/drop-by-hand.md")),
     ("duplicate-name", include_str!("../explain/duplicate-name.md")),

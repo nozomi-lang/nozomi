@@ -84,7 +84,11 @@ impl<'a> Checker<'a> {
                     let t = self.def_mono_type(f, HashMap::new());
                     self.scopes.last_mut().unwrap().insert(
                         f.name.clone(),
-                        Binding { scheme: Scheme::mono(t.clone()), auto_call: f.unit_param && f.params.is_empty() },
+                        Binding {
+                            scheme: Scheme::mono(t.clone()),
+                            auto_call: f.unit_param && f.params.is_empty(),
+                            constant: None,
+                        },
                     );
                     self.local_fns.push((f, t.clone()));
                     types.push(t);
@@ -100,7 +104,9 @@ impl<'a> Checker<'a> {
             }
             Stmt::Const { name, ty, value, span } => {
                 let vt = self.constant(ty.as_ref(), value, span);
-                self.bind(name, vt);
+                let constant = self.note_constant(name, value, span, true);
+                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
+                self.scopes.last_mut().unwrap().insert(name.clone(), binding);
             }
             Stmt::Struct(_)
             | Stmt::Enum(_)

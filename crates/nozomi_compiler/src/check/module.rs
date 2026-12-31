@@ -510,7 +510,9 @@ impl<'a> Checker<'a> {
             if let Stmt::Const { name, ty, value, span } = item {
                 self.in_constant = Some(name);
                 let vt = self.constant(ty.as_ref(), value, span);
-                self.scopes[0].insert(name.clone(), Binding { scheme: Scheme::mono(vt), auto_call: false });
+                let constant = self.note_constant(name, value, span, false);
+                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
+                self.scopes[0].insert(name.clone(), binding);
             }
         }
 
@@ -523,7 +525,11 @@ impl<'a> Checker<'a> {
             let def = self.free_fns[n];
             self.scopes[0].insert(
                 def.name.clone(),
-                Binding { scheme: Scheme::mono(Ty::Error), auto_call: def.unit_param && def.params.is_empty() },
+                Binding {
+                    scheme: Scheme::mono(Ty::Error),
+                    auto_call: def.unit_param && def.params.is_empty(),
+                    constant: None,
+                },
             );
         }
 

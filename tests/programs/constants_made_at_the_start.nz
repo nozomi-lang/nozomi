@@ -1,0 +1,9 @@
+/// What only the program itself can work out is made when it starts, also if nothing uses it.
+const WIDTH = 3
+const LINE = "ab-".repeat WIDTH
+const SIZES = LINE.split "-" |> .map .len |> .collect
+const LAST = SIZES[WIDTH + 1]
+
+let main () =
+  print "never printed"
+  print "#{SIZES.len} #{LAST}"

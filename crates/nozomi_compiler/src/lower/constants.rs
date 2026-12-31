@@ -41,6 +41,21 @@ impl<'a> Lowerer<'a> {
         (listed, Some(f))
     }
 
+    /// The constants that nothing could work out before, for the start of `main`: if one stops, it
+    /// does so there, whether the program uses it or not.
+    pub(super) fn late_constants(&mut self) -> Vec<Stmt> {
+        let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
+        let mut all = Vec::new();
+
+        for name in self.t.late_constants.clone() {
+            let (ty, value) = self.consts[&name];
+            all.push(Stmt::Expr(self.constant_value(ty, value)));
+        }
+
+        self.cx.scopes = scopes;
+        all
+    }
+
     /// What a use of a constant is. If its type has a `&`, as in `[&String; 3]`, it holds borrows.
     pub(super) fn constant_value(&mut self, ty: Option<&Type>, value: E<'a>) -> Expr {
         let Some(ty) = ty.filter(|ty| borrows::has_borrow(ty)) else {

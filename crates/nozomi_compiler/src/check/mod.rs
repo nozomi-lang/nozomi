@@ -9,6 +9,8 @@
 //!
 //! Ownership isn't checked here: `rustc` does that for `nozomi build`.
 
+mod constants;
+pub use constants::Constant;
 mod counted;
 mod declarations;
 mod deferred;
@@ -180,6 +182,9 @@ struct Binding {
     scheme: Scheme,
     /// A function defined with `()`: naming it calls it.
     auto_call: bool,
+    /// The place in `Checker::constants` of a `const` in a function that needs none of its
+    /// variables.
+    constant: Option<usize>,
 }
 
 // ------------------------------------------------------------- errors
@@ -500,6 +505,31 @@ pub struct Facts {
     pub copied_windows: HashSet<Span>,
 }
 
+impl Facts {
+    /// What the interpreter needs for these parts of the program.
+    fn within(&self, parts: &[Span]) -> Facts {
+        let is_in = |at: &Span| parts.iter().any(|part| part.start <= at.start && at.end <= part.end);
+        let set = |all: &HashSet<Span>| all.iter().filter(|at| is_in(at)).cloned().collect();
+        let map = |all: &HashMap<Span, String>| {
+            all.iter().filter(|(at, _)| is_in(at)).map(|(at, name)| (at.clone(), name.clone())).collect()
+        };
+
+        Facts {
+            int_ops: self.int_ops.iter().filter(|(at, _)| is_in(at)).map(|(at, t)| (at.clone(), *t)).collect(),
+            singles: set(&self.singles),
+            doubles: set(&self.doubles),
+            durations: set(&self.durations),
+            variants: map(&self.variants),
+            map_entries: map(&self.map_entries),
+            map_targets: set(&self.map_targets),
+            value_params: set(&self.value_params),
+            dropped_results: set(&self.dropped_results),
+            dropped_closures: set(&self.dropped_closures),
+            ..Facts::default()
+        }
+    }
+}
+
 /// Every type the checker found, for the backends (`lower/`). Nodes are
 /// keyed by address, so the `File` must not move while this is used.
 #[derive(Default)]
@@ -511,6 +541,8 @@ pub struct Typed<'a> {
     /// The type of each function, method and local function; a receiver is
     /// the first parameter.
     pub fns: HashMap<*const FnDef, Ty>,
+    /// The constants that only the program itself can work out, at its start.
+    pub late_constants: Vec<String>,
     pub free_fns: HashMap<String, &'a FnDef>,
     /// The name of the library's `SortedMap`, whose entries are places.
     /// The program may have a type of its own with that name.
@@ -652,6 +684,7 @@ pub struct Checker<'a> {
     checked: HashSet<NodeId>,
     /// The constant that is being checked.
     in_constant: Option<&'a str>,
+    constants: Vec<Constant<'a>>,
     deferred: Vec<Deferred>,
     /// The types that a function without written ones leaves to each of its calls.
     left_to_calls: HashSet<u32>,
@@ -818,7 +851,7 @@ pub fn printed_as(file: &File, sources: &Sources) -> Result<(&'static str, bool)
 pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
     let mut c = Checker::new();
     c.check(file);
-    let typed = c.typed();
+    let mut typed = c.typed();
     let main = file.items.iter().rev().find_map(|item| match item {
         Stmt::Fns { fns, .. } => fns.iter().find(|f| f.name == "main"),
         _ => None,
@@ -884,6 +917,10 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
 
     for test in &file.tests {
         c.check_test(&test.name, &typed);
+    }
+
+    if c.errors.is_empty() {
+        typed.late_constants = c.check_constants(file, &typed, &facts);
     }
 
     c.say_both_results(file);
@@ -1071,6 +1108,7 @@ impl<'a> Checker<'a> {
             node_ty: HashMap::new(),
             checked: HashSet::new(),
             in_constant: None,
+            constants: Vec::new(),
             deferred: Vec::new(),
             left_to_calls: HashSet::new(),
             shifts: HashMap::new(),

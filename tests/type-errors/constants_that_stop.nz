@@ -1,0 +1,42 @@
+/// A constant that would stop the program is an error, whether something uses it or not.
+enum Color deriving Debug
+  | Red
+  | Mix { a: u8, b: u8 }
+
+const SEATS: u32 = 5
+const FREE = SEATS - 6
+// It needs `FREE`, which has the error.
+const MORE = FREE + 1
+const LIST = [1u8, 2, 3]
+const LAST = LIST[3]
+const PART = LIST[1..5]
+const NONE = 7u32 / (SEATS - 5)
+const LARGE: u8 = LIST.map (fun x -> x * 100) |> .sum
+const SUM = (1u32..=5).sum - 16
+const BELOW =
+  let less = SEATS - 1
+  less - 5
+const BOTH = Color.Mix { a: 1, b: LIST[9] }
+
+// These are fine.
+const HALF = 1.0 / 0.0
+const TEXT = "#{LIST.len} #{SEATS:>4}"
+const LEFT = if SEATS > 9 then SEATS - 9 else 0
+const LINE = "-".repeat 5
+
+let first (n: u8) =
+  const N = 3u8
+  const M = N - 4
+  // Not known before `first` runs.
+  const K = n - 4
+  print "#{M} #{K}"
+
+let second () =
+  const N = 9u8
+  const M = N - 4
+  print M
+
+let main () =
+  print "#{MORE} #{LAST} #{PART:?} #{HALF} #{NONE} #{TEXT} #{LARGE} #{SUM} #{BELOW} #{LEFT} #{LINE} #{BOTH:?}"
+  first 3
+  second

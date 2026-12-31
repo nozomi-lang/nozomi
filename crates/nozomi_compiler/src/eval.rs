@@ -8,7 +8,7 @@ use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::*;
 use crate::builtins;
 use crate::builtins::steps::{takes_steps, Steps};
-use crate::check::{by_int_type, Ty, INTS};
+use crate::check::{by_int_type, Constant, Ty, INTS};
 use crate::usage::{self, Parameter};
 use crate::value::*;
 use crate::Whole;
@@ -232,23 +232,8 @@ pub fn run_test(file: &File, test: &str, facts: crate::check::Facts) -> (Result<
 
 /// Run the function `start`, which is `main` or a test.
 pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts) -> (Result<i32, RtError>, Output) {
-    let mut it = Interp::new(world);
-    it.int_ops = facts.int_ops.into_iter().map(|(span, name)| (span, IntType::new(name))).collect();
-    it.singles = facts.singles;
-    it.doubles = facts.doubles;
-    it.durations = facts.durations;
-    it.main_types = facts.main;
-    it.gives_code = facts.gives_code && start == "main";
-    it.variant_enums = facts.variants;
-    it.wrapped_errors = facts.wrapped_errors;
-    it.map_entries = facts.map_entries;
-    it.map_targets = facts.map_targets;
-    it.value_params = facts.value_params.into();
-    it.dropped_results = facts.dropped_results;
-    it.dropped_closures = facts.dropped_closures;
-    it.last_calls = facts.last_calls;
-    it.own_names = facts.own_names;
-    it.copied_windows = facts.copied_windows;
+    let mut it = Interp::with_facts(world, facts);
+    it.gives_code &= start == "main";
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         // The rest of a test has to run.
@@ -263,7 +248,64 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     (result, it.world.out)
 }
 
+/// Works out these constants, which need nothing of the program but each other, and gives why one
+/// stops.
+pub fn work_out<'a>(file: &'a File, all: &[Constant<'a>], facts: crate::check::Facts) -> Vec<Option<RtError>> {
+    let world = World { has_system: false, ..World::new(vec![], Output::Capture(String::new())) };
+    let mut it = Interp::with_facts(world, facts);
+    HAS_STOPPED.set(false);
+    let globals = it.globals.clone();
+    it.library = file.library.clone();
+    it.register_items(&file.items, &globals);
+    let mut values: Vec<Option<Value>> = Vec::new();
+    let mut errors = Vec::new();
+
+    for c in all {
+        let env = Scope::new(Some(globals.clone()));
+        let is_known = c.is_plain
+            && c.uses.iter().all(|n| match &values[*n] {
+                Some(v) => {
+                    env.define(all[*n].name, Slot::constant(v.clone()));
+                    true
+                }
+                None => false,
+            });
+        let done = if is_known { it.eval(c.value, &env).map(Some) } else { Ok(None) };
+        let (value, error) = match done {
+            Ok(value) => (value, None),
+            Err(Ctrl::Err(e)) => (None, Some(e)),
+            Err(_) => (None, None),
+        };
+        values.push(value);
+        errors.push(error);
+    }
+
+    HAS_STOPPED.set(false);
+    errors
+}
+
 impl<'a> Interp<'a> {
+    fn with_facts(world: World, facts: crate::check::Facts) -> Self {
+        let mut it = Interp::new(world);
+        it.int_ops = facts.int_ops.into_iter().map(|(span, name)| (span, IntType::new(name))).collect();
+        it.singles = facts.singles;
+        it.doubles = facts.doubles;
+        it.durations = facts.durations;
+        it.main_types = facts.main;
+        it.gives_code = facts.gives_code;
+        it.variant_enums = facts.variants;
+        it.wrapped_errors = facts.wrapped_errors;
+        it.map_entries = facts.map_entries;
+        it.map_targets = facts.map_targets;
+        it.value_params = facts.value_params.into();
+        it.dropped_results = facts.dropped_results;
+        it.dropped_closures = facts.dropped_closures;
+        it.last_calls = facts.last_calls;
+        it.own_names = facts.own_names;
+        it.copied_windows = facts.copied_windows;
+        it
+    }
+
     pub fn new(world: World) -> Self {
         Interp {
             types: HashMap::new(),
