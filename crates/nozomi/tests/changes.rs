@@ -746,8 +746,9 @@ fn random_edits_with_a_crate(Series { seed, edits }: &Series) {
         let how = if is_loud { "loud" } else { "calm" };
         let expected = format!("{}\n{} 0.{version}.0 {how} <{}>\n", size + 10 * fields, 1 + at, 4 + tag);
         assert_eq!(run(&project.0.join("target/debug/big")).0, expected, "seed {seed}, edit {edit}: {}", what[kind]);
-        // It was really built in pieces.
-        assert!(!project.machine_code().is_empty());
+        // It was really built in pieces. `rustc` can stop at a broken file of its own, and then the
+        // program is built without them.
+        assert!(what[kind] == "a broken file" || !project.machine_code().is_empty());
     }
 }
 
