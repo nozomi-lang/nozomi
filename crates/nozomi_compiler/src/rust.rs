@@ -129,9 +129,9 @@ pub struct Output {
 }
 
 /// Does this part of the runtime give something that was there before, such as the future in an
-/// Option?
-fn gives_kept(std: &str) -> bool {
-    std == "replace" || ["option.", "result.", "items.", "ptr."].iter().any(|of| std.starts_with(of))
+/// Option or a Vector?
+pub(crate) fn gives_kept(std: &str) -> bool {
+    std == "replace" || ["option.", "result.", "items.", "vector.", "ptr."].iter().any(|of| std.starts_with(of))
 }
 
 static NO_CLOSURES: Closures = Closures { kept: BTreeSet::new(), returned: BTreeMap::new(), lending: Vec::new() };

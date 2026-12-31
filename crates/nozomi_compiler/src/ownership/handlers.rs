@@ -309,6 +309,7 @@ impl Look<'_> {
             }
             Kind::Std("time.sleep", _) if self.p.crates.has_tokio() => None,
             Kind::Std("within_or" | "within_time", _) => Some(shown("within")),
+            Kind::Std(name, _) if crate::rust::gives_kept(name) => Some(A_VALUE.into()),
             Kind::Std(name, _) => Some(shown(name)),
             Kind::Scope(..) => Some("`Task.scope`".into()),
             _ => Some(A_VALUE.into()),

@@ -9,6 +9,8 @@ let async longest (names: &Vector<String>) : &String =
   _ = await Time.sleep (millis 1)
   (names.max_by fun name -> name.len).unwrap
 
+let async say (text: &String) = print text
+
 let async main () =
   let mut sum: u32 = 1
   sum = await race (add &mut sum 2) (add &mut 100 50)
@@ -27,3 +29,8 @@ let async main () =
 
   if await race (add &mut sum 1) (add &mut 1 1) > 5 then sum = 0
   print "#{sum}"
+
+  // One that was there before, and is taken out of a Vector.
+  print (await [add &mut sum 1, add &mut 1 1][0])
+  await Task.scope fun tasks ->
+    tasks.spawn [say "first", say "second"][1]

@@ -9,3 +9,4 @@
 78: error[data-race]: this can't be given to an `async` function here: a `Rust.std.rc.Rc<String>` stays on the thread that made it
 86: error[data-race]: this can't wait for another one here: a `Rust.std.rc.Rc<String>` stays on the thread that made it
 93: error[wait-in-handler]: `Task.scope` can't be awaited in a function that a Rust crate runs
+99: error[wait-in-handler]: a future that is kept in a value can't be awaited in a function that a Rust crate runs
