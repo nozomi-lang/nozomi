@@ -874,6 +874,13 @@ impl<'a> Lowerer<'a> {
         // A closure that isn't stored can give a borrow the checker has no type for:
         // `let find = fun name -> people.get name` gives a `&Person?`.
         let is_stored = matches!(want_stored, Some(Ty::Stored(_)));
+
+        if let ExprKind::Closure { body, .. } = &e.kind {
+            if !is_stored {
+                super::last_values(body, &mut self.fun_results);
+            }
+        }
+
         let is_exact = is_stored || self.gives_this.is_some_and(|f| std::ptr::eq(f, e));
         let ret = if is_exact || self.holds(&ret) { ret } else { bx(self.own_result(e, &ps, &ret)) };
         let want = Ty::Fn(ps.clone(), ret.clone());

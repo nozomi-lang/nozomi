@@ -425,3 +425,30 @@ let main () =
     let (errors, _) = errors_of(PATH, &text);
     assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["use-after-move"]);
 }
+/// Whether the result of a `fun` can be a borrow depends on what is done with it.
+#[test]
+fn a_fun_gives_a_borrow_where_that_is_enough() {
+    let pages = |lines: &str| {
+        format!(
+            "struct Page\n  title: String\n  n: u32\n\nstruct Shown\n  by: (&Page) -> String\n\n\
+             let keep (titles: Vector<String>) = titles\n\nlet main () =\n  \
+             let pages = [Page {{ title: \"a\", n: 1 }}]\n  {lines}"
+        )
+    };
+    let programs = [
+        "let titles = pages.map fun p -> p.title => let titles = pages.map fun p -> &p.title\n  print titles.len",
+        "let of = fun (p: &Page) -> p.title => let of = fun (p: &Page) -> &p.title\n  print (of &pages[0])",
+        "let all = pages.map fun p -> (p.title, p.n) => let all = pages.map fun p -> (&p.title, p.n)\n  print all.len",
+        "let all = pages.filter_map fun p -> if p.n > 0 then Some p.title else None => \
+         let all = pages.filter_map fun p -> if p.n > 0 then Some &p.title else None\n  print all.len",
+        "let all = (0..1).map fun i -> pages[i].title => let all = (0..1).map fun i -> &pages[i].title\n  print all.count",
+        // Here it has to be a text of its own.
+        "let all: Vector<String> = pages.map fun p -> p.title => \
+         let all: Vector<String> = pages.map fun p -> p.title.clone\n  print all.len",
+        "let titles = pages.map fun p -> p.title => let titles = pages.map fun p -> p.title.clone\n  print (keep titles).len",
+        "let shown = Shown { by: fun p -> p.title } => let shown = Shown { by: fun p -> p.title.clone }\n  \
+         print ((shown.by) &pages[0])",
+    ]
+    .map(pages);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}

@@ -340,6 +340,8 @@ struct Lowerer<'a> {
     named_values: HashMap<usize, usize>,
     /// What the functions give back.
     results: Vec<Span>,
+    /// What a `fun` gives back that can lend, unless its type says otherwise.
+    fun_results: Vec<Span>,
 }
 
 /// Lower a checked file. The checker must have found no errors.
@@ -455,6 +457,7 @@ fn lower_from<'a>(
         beside_borrows: HashMap::new(),
         named_values: HashMap::new(),
         results: Vec::new(),
+        fun_results: Vec::new(),
     };
     let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());
     l.lending = methods.filter(|f| borrows::gives_mut(f)).map(|f| f.name.clone()).collect();

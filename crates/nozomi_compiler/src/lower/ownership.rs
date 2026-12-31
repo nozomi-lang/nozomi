@@ -156,6 +156,7 @@ impl<'a> Lowerer<'a> {
         // A borrow is enough for a name, and what is beside one can be one too.
         let is_named_only = self.named_values.get(&place.span.end) == Some(&place.span.start);
         let beside = self.beside_borrows.get(&place.span.start).filter(|_| !self.is_result(&place.span)).cloned();
+        let is_given_back = self.fun_results.iter().any(|r| r.start <= place.span.start && place.span.end <= r.end);
         let err = self.error(
             "move-out-of-borrow",
             &place.span,
@@ -174,6 +175,7 @@ impl<'a> Lowerer<'a> {
             err.notes.push((from.span.clone(), format!("{name} is borrowed from here")));
         }
 
+        let needs_own = needed_by.is_some();
         err.notes.extend(needed_by);
 
         if is_dyn_value {
@@ -220,6 +222,10 @@ impl<'a> Lowerer<'a> {
         // A part is only copied to be kept, so the copy is what was meant.
         let applies = if is_part(place) || place.ty == Ty::Str { Applies::Machine } else { Applies::Maybe };
         err.fix = Fix::insert(applies, place.span.end, ".clone").filter(|_| can_follow);
+        // For the result of a `fun`, only trying it says if a borrow is enough.
+        let can_lend = can_follow && !is_section && !needs_own && is_given_back && lent_from.is_none();
+        let lent = Fix::insert(applies, place.span.start, "&").filter(|_| can_lend);
+        err.better = lent.map(|fix| (format!("borrow it with `&`, or copy it with `.clone`{or_way_out}"), fix));
 
         if let (Some(fix), Some(sign)) = (&mut err.fix, and_sign) {
             let without = Fix::replace(applies, sign, "").map(|f| f.edits);
