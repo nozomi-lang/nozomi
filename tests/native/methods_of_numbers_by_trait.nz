@@ -1,0 +1,19 @@
+/// Two traits can give a number a method of the same name too.
+trait Size
+  val len : &self -> u32
+
+trait Other
+  val len : &self -> u32
+
+impl Size for u32
+  let len &self = *self + 1
+
+impl Other for u32
+  let len &self = 5
+
+let size<T: Size> (x: &T) : u32 = x.len
+
+let main () =
+  let x = 3u32
+  print "#{Size.len x} #{Other.len x} #{size x} #{Size.len 8u32}"
+  print ([1u32, 2].map Size.len |> .sum)

@@ -1,0 +1,25 @@
+// `Iterator` and `Display` have a `next` and a `fmt` too.
+struct Count
+  n: u32
+
+trait Steps
+  val next : &mut self -> String
+  val fmt : &self -> u32
+
+impl Iterator for Count
+  type Item = u32
+  let next &mut self =
+    self.n += 1
+    if self.n > 3 then None else Some self.n
+
+impl Display for Count
+  let fmt &self = "count #{self.n}"
+
+impl Steps for Count
+  let next &mut self = "step"
+  let fmt &self = 5
+
+let main () =
+  let mut c = Count { n: 0 }
+  print c.next
+  print c.fmt

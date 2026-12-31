@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::core::{RustImpl, RustMethod};
+use crate::link::shared_names::without_traits;
 use crate::rust_crates::ITERATOR;
 
 impl<'a> Lowerer<'a> {
@@ -52,7 +53,8 @@ impl<'a> Lowerer<'a> {
         }
 
         let made = methods.into_iter().filter_map(|def| {
-            let f = about.fns.get(&def.name)?;
+            let name = without_traits(&def.name);
+            let f = about.fns.get(&name)?;
             let filled = |t: &RustTy| self.crates.settled(&t.with(&known));
             let (params, gives): (Vec<_>, _) = (f.params.iter().map(filled).collect(), filled(&f.ret));
             let given = params.iter().map(|t| self.given_by_rust(t, &def.span)).collect();
@@ -63,8 +65,8 @@ impl<'a> Lowerer<'a> {
 
             if ret != want {
                 let (is, needed) = if self.holds(&ret) { ("borrow", "value") } else { ("value", "borrow") };
-                let message = format!("`{}` returns a {is}, and Rust wants a {needed}", def.name);
-                let help = format!("in Rust the method is `{}`", about.shown[&def.name][0]);
+                let message = format!("`{name}` returns a {is}, and Rust wants a {needed}");
+                let help = format!("in Rust the method is `{}`", about.shown[&name][0]);
                 self.error("move-out-of-borrow", &def.span, message).help = Some(help);
             } else if is_from_copy || !gives.can_be_lent() || self.is_copied(&gives, &def.span) {
                 let why = match () {
@@ -76,9 +78,9 @@ impl<'a> Lowerer<'a> {
             }
 
             let lends = f.lends.iter().map(|l| l.0).collect();
-            let error = about.errors.get(&def.name).cloned();
+            let error = about.errors.get(&name).cloned();
             Some(RustMethod {
-                name: def.name.clone(),
+                name,
                 has_self: def.receiver.is_some(),
                 core,
                 params,

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::builtins::steps::takes_steps;
+use crate::link::shared_names::methods_of_built_in;
 
 /// What a program may use of `Intrinsics`. The rest is for the library's own
 /// files: `lock_take` and others trust the numbers they are given.
@@ -125,6 +126,25 @@ impl<'a> Checker<'a> {
                 }
             }
             _ => {}
+        }
+
+        let Some(name) = self.meant_method(&rt, name, span) else { return Ty::Error };
+        let name = &*name;
+
+        if let Some(plain) = self.method_of_dyn(&rt, name) {
+            self.versions.insert(span.clone(), plain.into());
+            return self.member(&rt, plain, span);
+        }
+
+        if let Some((plain, tr)) = self.method_of_crate(&rt, name) {
+            let before = self.meant_trait.replace(tr.into());
+            let found = self.member(&rt, plain, span);
+            self.meant_trait = before;
+            return found;
+        }
+
+        if self.lacks_trait(&rt, name, span) {
+            return Ty::Error;
         }
 
         if let Ty::Param(p) = &rt {
@@ -543,7 +563,9 @@ impl<'a> Checker<'a> {
         let mut obligations = Vec::new();
 
         for id in self.trait_methods.get(name).cloned().unwrap_or_default() {
-            if !self.is_there_for(id, t, span) {
+            let about = self.trait_uses.and_then(|all| all.get(&self.node_def(id).name));
+
+            if !self.is_there_for(id, t, span) || !self.is_of_meant_trait(about) {
                 continue;
             }
 
@@ -573,7 +595,7 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(rival) = rival {
-            let (message, help) = rust_types::which_trait(name, rival, span);
+            let (message, help) = rust_types::which_trait(name, rival, true, span);
             self.error("type-mismatch", span, message).help = help;
             return Some(Ty::Error);
         }
@@ -584,6 +606,126 @@ impl<'a> Checker<'a> {
         self.trait_calls.insert(span.clone(), self.node_def(id).name.clone());
         let rest = params[1..].to_vec();
         Some(if rest.is_empty() { ret } else { Ty::Fn(rest, ret.into()) })
+    }
+
+    /// `level` for the `level#Rust.pots.Heat` of a `dyn Heat`, whose methods have no other name.
+    fn method_of_dyn<'n>(&self, t: &Ty, name: &'n str) -> Option<&'n str> {
+        let (plain, tr) = name.split_once('#')?;
+        let Ty::Con(of, _) = t else { return None };
+        let of = crate::rust_crates::trait_of_object(of)?;
+        self.with_supers(&[of]).iter().any(|has| has == tr).then_some(plain)
+    }
+
+    /// `level` and `Rust.pots.Heat` for `level#Rust.pots.Heat`, if a crate gives the type this method.
+    fn method_of_crate<'n>(&self, t: &Ty, name: &'n str) -> Option<(&'n str, &'n str)> {
+        let named = name.split_once('#').filter(|(_, tr)| tr.starts_with("Rust."))?;
+
+        let is_of_program = match t {
+            Ty::Param(_) => true,
+            Ty::Con(tn, _) => self.has_method(tn, name),
+            _ => false,
+        };
+
+        (!is_of_program).then_some(named)
+    }
+
+    /// Has the type no trait `Heat`, in a `Heat.level x`? Then this says so.
+    fn lacks_trait(&mut self, t: &Ty, name: &str, span: &Span) -> bool {
+        let Some((_, tr)) = name.split_once('#').filter(|(_, tr)| self.traits.contains_key(*tr)) else { return false };
+        let lacks_it = self.implements(t, tr) == Some(false);
+
+        if lacks_it {
+            self.impl_error(t, tr, span, None);
+        }
+
+        lacks_it
+    }
+
+    /// `t.name` for a trait of the library, also if the program has one with a `name` too.
+    fn library_member(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {
+        let shared = self.shared_names.take();
+        let found = self.member(t, name, span);
+        self.shared_names = shared;
+        found
+    }
+
+    /// The name of the method that a `t.name` means, if one of a trait has a name of its own.
+    /// A method of the type itself comes before those of traits.
+    fn meant_method(&mut self, t: &Ty, name: &str, span: &Span) -> Option<String> {
+        let usual = Some(name.to_string());
+        let Some(shared) = self.shared_names else { return usual };
+
+        if !shared.iter().any(|own| is_version_of(own, name)) {
+            return usual;
+        }
+
+        let mut found: Vec<(String, String)> = Vec::new();
+        let traits = match t {
+            Ty::Param(p) => self.with_supers(&self.params[*p as usize].bounds),
+            Ty::Con(tn, _) if !tn.starts_with("Rust.") => {
+                let has_field = self.structs.get(tn).is_some_and(|s| s.fields.iter().any(|(f, _)| f == name));
+
+                if has_field || methods_of_built_in(tn).any(|m| m == name) {
+                    return usual;
+                }
+
+                for (method, id) in self.methods.get(tn).into_iter().flatten() {
+                    let NodeId::Method(i) = id else { continue };
+
+                    match &self.method_defs[*i].2 {
+                        None if method == name => return usual,
+                        Some(tr) if is_version_of(method, name) => found.push((tr.clone(), method.clone())),
+                        _ => {}
+                    }
+                }
+
+                self.impls.get(tn).cloned().unwrap_or_default()
+            }
+            _ => return usual,
+        };
+
+        for tr in traits {
+            let vals = self.traits.get(&tr).into_iter().flat_map(|t| &t.vals);
+            found.extend(vals.filter(|v| is_version_of(&v.name, name)).map(|v| (tr.clone(), v.name.clone())));
+        }
+
+        found.sort();
+        found.dedup();
+        let has_self = found.iter().all(|(tr, m)| self.trait_val(tr, m).is_none_or(|v| v.receiver.is_some()));
+
+        match found.as_slice() {
+            [] => usual,
+            [(_, own)] => {
+                if own != name {
+                    self.versions.insert(span.clone(), own.clone());
+                }
+
+                Some(own.clone())
+            }
+            [(a, _), (b, _), ..] => {
+                // A trait of the library has no `Iterator.next x`.
+                let of_library = [a, b].into_iter().find(|tr| !shared.contains(&format!("{name}#{tr}")));
+                let [a, b] = [a, b].map(|tr| crate::link::short_name(tr));
+                let message = format!("two traits have a `{name}` for this: `{a}` and `{b}`");
+                let help = match of_library {
+                    _ if !has_self => {
+                        format!("a function with a bound can call one of them: `let new<T: {a}> () : T = T.{name}`")
+                    }
+                    Some(std) => {
+                        let own = if a == std { b } else { a };
+                        let other = match std.as_str() {
+                            "Display" => "`\"#{x}\"`".to_string(),
+                            "Eq" => "`x == y`".to_string(),
+                            _ => format!("a function with `<T: {std}>`"),
+                        };
+                        format!("`{own}.{name} x` calls the one of `{own}`, and {other} calls the one of `{std}`")
+                    }
+                    None => format!("say which one: `{a}.{name} x` or `{b}.{name} x`"),
+                };
+                self.error("type-mismatch", span, message).help = Some(help);
+                None
+            }
+        }
     }
 
     /// The traits of two methods, if they aren't the same.
@@ -626,6 +768,8 @@ impl<'a> Checker<'a> {
     /// `T.name`: a function without `self` of a trait that `T` has.
     pub(super) fn of_param(&mut self, t: &Ty, name: &str, base: &Span, span: &Span) -> Ty {
         let Ty::Param(p) = t else { return Ty::Error };
+        let Some(name) = self.meant_method(t, name, span) else { return Ty::Error };
+        let name = &*name;
         let info = &self.params[*p as usize];
         let (pn, bounds) = (info.name.clone(), self.with_supers(&info.bounds));
         let Some(v) = bounds.iter().find_map(|b| self.trait_val(b, name)) else {
@@ -659,6 +803,9 @@ impl<'a> Checker<'a> {
         } else {
             tn.to_string()
         };
+
+        let Some(name) = self.meant_method(&con(&tn), name, span) else { return Ty::Error };
+        let name = &*name;
 
         if tn == "String" && SEARCHES.contains(&name) {
             self.searches.insert(span.clone());
@@ -975,7 +1122,7 @@ impl<'a> Checker<'a> {
         let mut seen = vec![c.clone()];
 
         loop {
-            let items = self.member(seen.last().unwrap(), "iter", span);
+            let items = self.library_member(seen.last().unwrap(), "iter", span);
             let items = self.resolve(&items);
 
             match &items {
@@ -1012,10 +1159,10 @@ impl<'a> Checker<'a> {
                 if !self.has_method(n, "next") && (self.has_method(n, ITEM) || self.has_method(n, LENT_ITEM)) =>
             {
                 let key = if self.has_method(n, ITEM) { ITEM } else { LENT_ITEM };
-                self.member(c, key, span)
+                self.library_member(c, key, span)
             }
             Ty::Con(n, _) if self.has_method(n, "next") => {
-                let nt = self.member(c, "next", span);
+                let nt = self.library_member(c, "next", span);
                 let item = self.fresh(Kind::Any, span);
                 self.expect(&Ty::Con("Option".into(), vec![item.clone()]), &nt, span);
                 item

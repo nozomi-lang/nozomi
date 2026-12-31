@@ -6,6 +6,7 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
 use nozomi_compiler::check::open_types::{borrows_of_closure, type_of_fun};
 use nozomi_compiler::check::{builtin_signature, Ty};
+use nozomi_compiler::link::shared_names::without_traits;
 use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
 };
@@ -276,6 +277,10 @@ impl<'a> SymbolIndex<'a> {
     /// that these build on.
     pub fn bound_methods(&self, analysis: &Analysis, param: u32) -> Vec<&'a ValDef> {
         self.trait_methods(analysis.params.get(param as usize).map(|p| p.1.clone()).unwrap_or_default())
+    }
+
+    pub fn vals_of(&self, tr: &str) -> Vec<&'a ValDef> {
+        self.trait_methods(vec![tr.to_string()])
     }
 
     /// What a type has from the traits that it implements.
@@ -1170,7 +1175,11 @@ fn walk_expr<'a>(
             // In the shorthand `.field`, the base stands where the field does: treat as member!
             let is_shorthand =
                 matches!(&base.kind, ExprKind::Name(n) if is_made_up(n)) && analysis.sources.text(&base.span) == member;
-            if !is_shorthand && global < base.span.end && contains(&base.span, global) {
+            let by_trait = member_by_trait(&analysis.sources, e, base, member);
+            // `kettles.map Heat.level` has no kettle to look at.
+            let is_fun = by_trait.is_some() && base.span == e.span;
+
+            if !is_shorthand && !is_fun && global < base.span.end && contains(&base.span, global) {
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, base, locals);
             }
 
@@ -1188,9 +1197,16 @@ fn walk_expr<'a>(
                 };
             }
 
+            // On the `Heat` of `Heat.level kettle`.
+            if by_trait.as_ref().is_some_and(|span| global < span.start) {
+                return resolve_word_in_scope(analysis, idx, scope, file_range, file_text, offset);
+            }
+
             let member = analysis.versions.get(&e.span).unwrap_or(member);
             let member_span = if is_shorthand {
                 e.span.clone()
+            } else if let Some(span) = by_trait {
+                span
             } else {
                 let tail = base.span.end.min(e.span.end)..e.span.end;
                 let s = analysis.sources.text(&tail);
@@ -2143,10 +2159,36 @@ pub fn head_line(sources: &Sources, item_span: &Span) -> Span {
     start..start + line.len()
 }
 
+/// The `level` of `Heat.level kettle`, `kettle |> Heat.level` and `kettles.map Heat.level`. They are
+/// a `kettle.level#Heat` in the tree, where the `Heat` isn't a part of its own.
+fn member_by_trait(sources: &Sources, e: &Expr, base: &Expr, member: &str) -> Option<Span> {
+    let (name, _) = member.split_once('#').filter(|(_, tr)| tr.starts_with(char::is_uppercase))?;
+    let is_fun = matches!(&base.kind, ExprKind::Name(n) if is_made_up(n));
+
+    let around = match is_fun {
+        true => vec![e.span.clone()],
+        false => vec![e.span.start..base.span.start, base.span.end..e.span.end],
+    };
+
+    around.into_iter().filter(|part| part.start < part.end).find_map(|part| {
+        let text = sources.text(&part);
+
+        // It comes after a dot and the name of the trait.
+        let is_trait = |t: &Span| {
+            let after = text[t.end..].strip_prefix('.');
+            text[t.clone()].starts_with(char::is_uppercase) && after.is_some_and(|after| after.starts_with(name))
+        };
+        let of = lex(text).tokens.into_iter().map(|t| t.range).find(is_trait)?;
+        let start = part.start + of.end + 1;
+        Some(start..start + name.len())
+    })
+}
+
 /// Narrow a declaration's full span (`let foo ... = ...` or `struct Foo ...`)
 /// to its identifier token span.
 pub fn find_name_span(sources: &Sources, item_span: &Span, full_name: &str) -> Span {
-    let want = short_name(full_name);
+    let name = without_traits(full_name);
+    let want = short_name(&name);
     let head = head_line(sources, item_span);
     let head_text = sources.text(&head);
 

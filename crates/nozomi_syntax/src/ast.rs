@@ -74,6 +74,9 @@ pub struct File {
     /// An expression from the command line, where a whole number is an `i64` if nothing
     /// says otherwise.
     pub is_eval: bool,
+    /// The methods with a name of their own, since another trait has one of the same name:
+    /// `level#Heat`.
+    pub shared_names: HashSet<String>,
 }
 
 /// A method that a type has from a Rust trait.

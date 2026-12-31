@@ -774,7 +774,7 @@ impl<'a> Lowerer<'a> {
     /// A name for a function, or for a method or a generic one `of` some types. With the `0`, no
     /// variable has the same: `total_01`.
     fn function_name(&mut self, name: &str, of: &str) -> String {
-        self.functions.add(&format!("{}_0", name.replace('.', "_")), of)
+        self.functions.add(&format!("{}_0", name.replace(['.', '#'], "_")), of)
     }
 }
 

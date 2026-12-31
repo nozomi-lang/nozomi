@@ -863,7 +863,12 @@ pub fn with_dyn_first(text: &str) -> String {
 /// `Rust.shapes.Shape` for the type behind a `&dyn Shape`, whatever else is in its name:
 /// `Rust.shapes.dyn Shape + Send + ?Sized`.
 pub fn trait_of_dyn(name: &str) -> Option<String> {
-    let (home, rest) = name.strip_suffix(UNBOXED)?.split_once(OBJECT)?;
+    trait_of_object(name.strip_suffix(UNBOXED)?)
+}
+
+/// The same for one in a box too.
+pub fn trait_of_object(name: &str) -> Option<String> {
+    let (home, rest) = name.split_once(OBJECT)?;
     let short = rest.split(" + ").next()?;
     Some(format!("{home}.{short}"))
 }

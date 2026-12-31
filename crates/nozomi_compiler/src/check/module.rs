@@ -340,6 +340,7 @@ impl<'a> Checker<'a> {
     pub(super) fn check(&mut self, file: &'a File) {
         self.interfaces = &file.interfaces;
         self.library = &file.library;
+        self.shared_names = Some(&file.shared_names).filter(|names| !names.is_empty());
         self.is_eval = file.is_eval;
         let library_type = |name: &str| {
             file.items.iter().find_map(|item| match item {

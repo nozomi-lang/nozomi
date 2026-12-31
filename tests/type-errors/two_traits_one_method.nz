@@ -1,0 +1,35 @@
+// Nothing says which of the two traits is meant.
+struct Kettle
+  heat: u32
+
+trait Heat
+  val level : &self -> u32
+  val make : u32 -> Self
+
+trait Water
+  val level : &self -> u32
+  val make : u32 -> Self
+
+impl Heat for Kettle
+  let level &self = self.heat
+  let make heat = Kettle { heat }
+
+impl Water for Kettle
+  let level &self = 2
+  let make _ = Kettle { heat: 0 }
+
+struct Pan
+  heat: u32
+
+impl Pan
+  let level &self = self.heat
+
+let of_both<T: Heat + Water> (x: &T) : u32 = x.level
+
+let main () =
+  let made = Kettle.make 5
+  let kettle = Kettle { heat: 5 }
+  print kettle.level
+  print ([kettle].map .level |> .sum)
+  print (of_both kettle)
+  print (Heat.level &Pan { heat: 3 })

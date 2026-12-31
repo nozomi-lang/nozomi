@@ -1,0 +1,5 @@
+error[type-mismatch]: two traits have a `level` for this: `Heat` and `Water`
+error[type-mismatch]: two traits have a `make` for this: `Heat` and `Water`
+error[type-mismatch]: two traits have a `level` for this: `Heat` and `Water`
+error[type-mismatch]: two traits have a `level` for this: `Heat` and `Water`
+error[missing-impl]: `Pan` doesn't implement `Heat`

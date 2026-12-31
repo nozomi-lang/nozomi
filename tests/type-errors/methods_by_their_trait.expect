@@ -1,0 +1,3 @@
+error[missing-mut-borrow]: `fill` changes this argument
+error[unknown-name]: the trait `Heat` has no `colour`
+error[unknown-name]: nothing says for which type this `Heat.make` is

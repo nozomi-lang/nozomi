@@ -1,0 +1,20 @@
+// `Heat.level kettle` is a call of the method that the trait `Heat` gives the kettle.
+struct Kettle
+  heat: u32
+
+trait Heat
+  val level : &self -> u32
+  val fill : &mut self -> u32 -> ()
+  val make : u32 -> Self
+
+impl Heat for Kettle
+  let level &self = self.heat
+  let fill &mut self by =
+    self.heat += by
+  let make heat = Kettle { heat }
+
+let main () =
+  let mut kettle = Kettle.make 5
+  Heat.fill kettle 5
+  print (Heat.colour &kettle)
+  print (Heat.make 5).heat

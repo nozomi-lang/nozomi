@@ -1,0 +1,76 @@
+/// Two traits give one type a method of the same name.
+struct Kettle
+  name: String
+  heat: u32
+  water: u32
+
+struct Pot
+  water: u32
+
+trait Heat
+  val level : &self -> u32
+  val add : &mut self -> u32 -> ()
+  default val is_hot : &self -> bool
+  let is_hot &self = self.level > 50
+
+trait Water
+  val level : &self -> u32
+  val add : &mut self -> u32 -> ()
+  default val is_empty : &self -> bool
+  let is_empty &self = self.level == 0
+
+/// Its own `level` isn't the one of `Water`.
+trait Report: Water
+  val report : &self -> String
+
+impl Heat for Kettle
+  let level &self = self.heat
+  let add &mut self by =
+    self.heat += by
+
+impl Water for Kettle
+  let level &self = self.water
+  let add &mut self by =
+    self.water += by
+
+impl Report for Kettle
+  let report &self = "#{self.name}: #{Heat.level self} and #{Water.level self}"
+
+/// A method of the type itself comes first.
+impl Pot
+  let level &self : String = "own"
+
+impl Water for Pot
+  let level &self = self.water
+  let add &mut self by =
+    self.water += by
+
+let heat<T: Heat> (x: &T) : u32 = x.level
+let water<T: Water> (x: &T) : u32 = x.level
+let both<T: Heat + Water> (x: &T) : (u32, u32) = (Heat.level x, Water.level x)
+let reported<T: Report> (x: &T) : (String, u32) = (x.report, x.level)
+let fill<T: Water> (x: &mut T) = x.add 5
+
+let of_heat (x: &dyn Heat) : u32 = x.level
+let of_water (x: &dyn Water) : u32 = x.level
+
+let main () =
+  let mut kettle = Kettle { name: "k", heat: 90, water: 2 }
+  print "#{Heat.level &kettle} #{Water.level &kettle}"
+  print "#{heat kettle} #{water kettle} #{both kettle:?}"
+  print "#{of_heat (dyn &kettle)} #{of_water (dyn &kettle)}"
+  print "#{kettle.is_hot} #{kettle.is_empty}"
+  print "#{reported kettle:?}"
+
+  Heat.add &mut kettle 5
+  Water.add &mut kettle 1
+  fill &mut kettle
+  print "#{kettle.heat} #{kettle.water}"
+
+  let mut pot = Pot { water: 7 }
+  Water.add &mut pot 1
+  print "#{pot.level} #{Water.level &pot} #{water pot}"
+
+  let kettles = [kettle, Kettle { name: "l", heat: 1, water: 0 }]
+  print "#{kettles.map Heat.level:?} #{kettles.map (fun k -> Water.level k):?}"
+  print (kettles.map Heat.level |> .sum)

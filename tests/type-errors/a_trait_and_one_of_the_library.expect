@@ -1,0 +1,2 @@
+error[type-mismatch]: two traits have a `next` for this: `Iterator` and `Steps`
+error[type-mismatch]: two traits have a `fmt` for this: `Display` and `Steps`

@@ -3024,6 +3024,72 @@ pub enum Size { Small, Large, #[doc(hidden)] __Huge }
 }
 
 #[test]
+fn methods_of_two_traits_keep_their_name_in_the_editor() {
+    let dir = workspace("lsp-two-traits");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let path = dir.join("main.nz");
+    let main = "\
+struct Kettle
+  heat: u32
+
+trait Heat
+  /// How hot it is.
+  val level : &self -> u32
+
+trait Water
+  val level : &self -> String
+
+impl Heat for Kettle
+  let level &self = self.heat
+
+impl Water for Kettle
+  let level &self = \"full\"
+
+let hot<T: Heat> (x: &T) = x.level
+
+let main () =
+  let kettle = Kettle { heat: 90 }
+  print (Heat.level kettle)
+  print (Water.level kettle)
+  print (kettle |> Heat.level)
+  print ([kettle].map Heat.level)
+";
+    std::fs::write(&path, main).unwrap();
+    let uri = path_to_uri(&path);
+    c.did_open(&uri, 1, main);
+
+    let mut hover = |line: i64, column: i64| {
+        let text = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line, column)));
+        assert!(!text.contains("level#"), "{text}");
+        text
+    };
+
+    // `level` in each line, and then the `Heat` before it.
+    for (line, column, shown) in [
+        (16, 31, "val level : &self -> u32"),
+        (20, 14, "val level : &self -> u32"),
+        (21, 15, "-> String"),
+        (22, 24, "val level : &self -> u32"),
+        (23, 28, "val level : &self -> u32"),
+        (20, 10, "trait Heat"),
+        (20, 21, "kettle: Kettle"),
+    ] {
+        let text = hover(line, column);
+        assert!(text.contains(shown), "{line}:{column} {text}");
+    }
+
+    // Only the method of `Heat` gets another name.
+    let changed = |text: &str| {
+        let text = text.replacen("val level", "val warmth", 1).replacen("let level", "let warmth", 1);
+        text.replace("x.level", "x.warmth").replace("Heat.level", "Heat.warmth")
+    };
+    let at = main.replacen("(Heat.level kettle)", "(Heat.le‸vel kettle)", 1);
+    assert_eq!(rename(&mut c, &[(path.as_path(), at.as_str())], "warmth").unwrap(), [changed(main)]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn hover_shows_the_method_of_the_trait_that_the_file_names() {
     let dir = for_test("lsp-same-names");
     let krate = dir.join("cups");

@@ -16,6 +16,7 @@ use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::{builtin_members, Ty};
 use nozomi_compiler::json::Json;
+use nozomi_compiler::link::shared_names::{is_of_trait, without_traits};
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
 use nozomi_compiler::rust_crates::is_by_use;
 use nozomi_syntax::lexer::{lex, Keyword, TokenKind};
@@ -402,6 +403,13 @@ impl<'a> Finder<'a> {
             items.extend(self.variants_of(&full, ""));
             items.extend(self.functions_of(&full));
 
+            // `Heat.level kettle`
+            if self.idx.traits.contains_key(full.as_str()) {
+                let mut vals = self.idx.vals_of(&full);
+                vals.retain(|v| v.receiver.is_some());
+                items.extend(self.of_traits(vals));
+            }
+
             if self.analysis.module_scopes.iter().any(|m| m.name == full) {
                 items.extend(self.items_in(&full, None));
             }
@@ -440,7 +448,7 @@ impl<'a> Finder<'a> {
     fn is_offered(&self, of: &str, f: &FnDef) -> bool {
         let tr = self.analysis.file.trait_methods.get(&format!("{of}.{}", f.name));
         let is_named = tr.is_some_and(|tr| tr.files.iter().any(|file| file.contains(&self.at)));
-        !f.name.contains('#') || is_by_use(&f.name) && is_named
+        !f.name.contains('#') || is_of_trait(&f.name) || is_by_use(&f.name) && is_named
     }
 
     /// What comes after a value and a dot.
@@ -512,7 +520,7 @@ impl<'a> Finder<'a> {
         let items = vals.into_iter().map(|v| Item {
             detail: Some(sources.text(&v.span).trim().to_string()),
             doc: doc_above(sources, &v.span),
-            ..self.simple(&v.name, METHOD, 1)
+            ..self.simple(&without_traits(&v.name), METHOD, 1)
         });
         items.collect()
     }

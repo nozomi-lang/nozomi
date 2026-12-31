@@ -1,0 +1,65 @@
+use Rust.engine.{Named, System}
+use Rust.shapes.same_names.{Heat, Kettle, Water}
+
+/// A type can have a method of the same name from a trait of a crate and from one of its own, and
+/// `Named.title pan` says which one is meant.
+trait Titled
+  val title : &self -> String
+  val name : &self -> u32
+
+struct Pan
+  text: String
+  steps: u32
+
+impl Named for Pan
+  let title &self = "of the crate"
+
+impl System for Pan
+  let step &mut self _ =
+    self.steps += 1
+
+  let name &self = &self.text
+
+  let finish self = self.text
+
+impl Titled for Pan
+  let title &self = "its own"
+  let name &self = self.steps
+
+/// Both traits are of a crate.
+struct Pot
+  heat: u32
+
+impl Heat for Pot
+  let level &self = self.heat
+  let rest &self = "cold"
+  let best () = 1
+
+impl Water for Pot
+  let level &self = "empty"
+  let rest &self = 0
+  let best () = 2
+
+let of_crate<T: Named> (x: &T) : String = x.title
+
+let of_own<T: Titled> (x: &T) : String = x.title
+
+let of_both<T: Named + Titled> (x: &T) : String = "#{Named.title x} #{Titled.title x}"
+
+let of_dyn (x: &dyn Named) : String = "#{x.title} #{Named.title x}"
+
+let main () =
+  let mut pan = Pan { text: "pan", steps: 0 }
+  System.step &mut pan 0.5
+  print "#{Named.title pan}, #{Titled.title pan}, #{System.name pan}, #{Titled.name pan}"
+  print "#{of_crate &pan}, #{of_own &pan}, #{of_both &pan}"
+  print (of_dyn (dyn &pan))
+
+  let pot = Pot { heat: 7 }
+  print "#{Heat.level pot} #{Water.level pot} #{Heat.rest pot} #{Water.rest pot}"
+
+  // Types of the crate, and of the language.
+  let kettle = Kettle 1
+  print "#{Heat.level kettle} #{Water.level &kettle} #{kettle |> Water.rest}"
+  print "#{Heat.level 7u32} #{Water.level 7u32}"
+  print ([Kettle 1, Kettle 2].map Heat.level |> .sum)

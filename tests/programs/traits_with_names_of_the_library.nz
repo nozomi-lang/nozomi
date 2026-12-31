@@ -1,0 +1,67 @@
+/// A trait can have methods with the names of those that the language or its library has.
+struct Count
+  n: u32
+
+trait Steps
+  val next : &mut self -> String
+  val fmt : &self -> u32
+  val cmp : &self -> &Self -> u32
+
+impl Iterator for Count
+  type Item = u32
+  let next &mut self =
+    self.n += 1
+    if self.n > 3 then None else Some self.n
+
+impl Display for Count
+  let fmt &self = "count #{self.n}"
+
+impl Eq for Count
+  let eq &self other = self.n == other.n
+
+impl Ord for Count
+  let cmp &self other = self.n.cmp other.n
+
+impl Steps for Count
+  let next &mut self = "step"
+  let fmt &self = 5
+  let cmp &self _ = 6
+
+let steps<T: Steps> (x: &mut T) : String = x.next
+
+trait Size
+  val len : &self -> u32
+  val first : &self -> u32
+
+trait Other
+  val len : &self -> u32
+
+impl Size for Vector<u32>
+  let len &self = 77
+  let first &self = 78
+
+impl Size for String
+  let len &self = 9
+  let first &self = 0
+
+impl Other for Vector<u32>
+  let len &self = 79
+
+let size<T: Size> (x: &T) : u32 = x.len
+
+let main () =
+  let mut c = Count { n: 0 }
+  print (Steps.next &mut c)
+  print (steps &mut c)
+  print c
+  print (Steps.fmt c)
+  print (Steps.cmp c c)
+  print (c < Count { n: 5 })
+  for mut i in c
+    print i
+  let xs: Vector<u32> = [1, 2]
+  print (Size.len xs)
+  print (Other.len xs)
+  print (size xs)
+  print (Size.len "abc")
+  print "#{xs.len} #{"abc".len} #{xs.first:?}"

@@ -213,7 +213,8 @@ impl CheckError {
         for text in
             [&mut self.message].into_iter().chain(&mut self.label).chain(&mut self.help).chain(notes).chain(edits)
         {
-            *text = crate::rust_crates::with_dyn_first(&text.replace(crate::link::OWN, ""));
+            let plain = crate::link::shared_names::without_traits(text);
+            *text = crate::rust_crates::with_dyn_first(&plain.replace(crate::link::OWN, ""));
         }
     }
 }
@@ -611,6 +612,10 @@ pub struct Checker<'a> {
     interfaces: &'a [Interface],
     /// The standard library's part of the text.
     library: &'a [Span],
+    /// See `File::shared_names`.
+    shared_names: Option<&'a HashSet<String>>,
+    /// The trait `Rust.pots.Heat` of a `Heat.level x` that is looked at.
+    meant_trait: Option<String>,
     /// See `Typed::sorted_map`.
     sorted_map: Option<String>,
     set: Option<String>,
@@ -888,6 +893,8 @@ impl<'a> Checker<'a> {
             trusted: false,
             interfaces: &[],
             library: &[],
+            shared_names: None,
+            meant_trait: None,
             sorted_map: None,
             starts_empty: HashSet::new(),
             set: None,

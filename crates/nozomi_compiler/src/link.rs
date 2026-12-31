@@ -19,7 +19,9 @@
 //! All the files' text is joined too: a `Span` is a range in the whole, and
 //! `Sources::locate` turns it back into a file and a place in it.
 
+mod each_expr;
 mod examples;
+pub mod shared_names;
 mod type_names;
 
 use crate::ast::*;
@@ -552,11 +554,15 @@ fn link_with(
     // The first time, nothing is known about the crates. Each round finds out more, and the
     // last one knows all that it asks for.
     loop {
-        let (linked, used) = link_once(path, source, core, with_examples, edited, &crates_for, package.take());
+        let (mut linked, used) = link_once(path, source, core, with_examples, edited, &crates_for, package.take());
 
         package = used.and_then(Package::read_wanted);
 
         if package.is_none() {
+            if linked.errors.is_empty() && !linked.file.shared_names.is_empty() {
+                shared_names::choose(&mut linked.file);
+            }
+
             return linked;
         }
     }
@@ -656,8 +662,7 @@ fn link_once(
         Err(errors) => l.errors.extend(errors),
     }
 
-    crate::fix::find_types(&mut l.errors, &l.sources);
-    l.errors.sort_by_key(|e| e.span.start);
+    let is_std = |span: &Span| l.modules.iter().any(|m| m.std() && m.range.contains(&span.start));
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
     let file_of = |at: &usize| l.modules.iter().flat_map(Module::ranges).find(|file| file.contains(at));
@@ -669,6 +674,9 @@ fn link_once(
         (name.clone(), TraitMethod { name: shown, files, ..about.clone() })
     });
     let trait_methods = trait_methods.collect();
+    let shared_names = shared_names::separate(&mut items, |span| !is_std(span), &trait_methods, &mut l.errors);
+    crate::fix::find_types(&mut l.errors, &l.sources);
+    l.errors.sort_by_key(|e| e.span.start);
     let signatures = |(tr, about): (&String, &RustTrait)| {
         let shown = |(name, text): (&String, &[String; 2])| (format!("{tr}.{name}"), text.clone());
         about.shown.iter().map(shown).collect::<Vec<_>>()
@@ -724,6 +732,7 @@ fn link_once(
         families,
         tests,
         is_eval: shown.is_some(),
+        shared_names,
     };
     let linked = Linked {
         file,

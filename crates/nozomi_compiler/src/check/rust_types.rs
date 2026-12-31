@@ -784,7 +784,13 @@ impl<'a> Checker<'a> {
     pub(super) fn versions_here(&self, tn: &str, name: &str, span: &Span) -> Vec<NodeId> {
         let all = self.methods.get(tn).into_iter().flatten().filter(|(m, _)| is_version_of(m, name));
         let is_here = |id: &NodeId| self.trait_with(tn, *id).is_some_and(|tr| is_named_here(tr, span));
+        let all = all.filter(|(_, id)| self.is_of_meant_trait(self.trait_with(tn, *id)));
         all.filter(|(m, id)| !is_by_use(m) || is_here(id)).map(|m| m.1).collect()
+    }
+
+    /// In a `Heat.level x`, only those of `Heat` count.
+    pub(super) fn is_of_meant_trait(&self, tr: Option<&TraitMethod>) -> bool {
+        self.meant_trait.is_none() || tr.map(|tr| &tr.name) == self.meant_trait.as_ref()
     }
 
     /// A trait that this file names, and whose method of this name can't be used yet.
@@ -823,7 +829,8 @@ impl<'a> Checker<'a> {
             Some((*a, other.0))
         });
 
-        Some(which_trait(name, rivals?, span))
+        let has_self = fits.iter().all(|f| self.node_def(f.0).receiver.is_some());
+        Some(which_trait(name, rivals?, has_self, span))
     }
 
     /// Does this type of a crate have a `from` that takes the other one?
@@ -861,7 +868,7 @@ impl<'a> Checker<'a> {
         let found = self.rust_version(name, of, tn, span)?;
         let version = &self.node_def(found.0).name;
 
-        if version != name {
+        if version != name || self.meant_trait.is_some() {
             self.versions.insert(span.clone(), version.clone());
         }
 
@@ -1129,15 +1136,23 @@ pub(super) fn is_named_here(tr: &TraitMethod, span: &Span) -> bool {
 }
 
 /// The error for a method that two traits have, and how to say which one is meant.
-pub(super) fn which_trait(name: &str, (a, b): (&TraitMethod, &TraitMethod), span: &Span) -> (String, Option<String>) {
+pub(super) fn which_trait(
+    name: &str,
+    (a, b): (&TraitMethod, &TraitMethod),
+    has_self: bool,
+    span: &Span,
+) -> (String, Option<String>) {
     let [a_here, b_here] = [a, b].map(|tr| is_named_here(tr, span));
     let (a, b) = ((&a.name).min(&b.name), (&a.name).max(&b.name));
 
-    let help = if a_here || b_here {
-        "leave only one of them in the `use` lines of this file. A function in another file can call the other"
-            .to_string()
-    } else {
-        format!("add `use {a}` or `use {b}` to this file, for the one you mean")
+    let help = match (a_here, b_here) {
+        (true, true) if has_self => {
+            let [a, b] = [a, b].map(|tr| crate::link::short_name(tr));
+            format!("say which one: `{a}.{name} x` or `{b}.{name} x`")
+        }
+        (false, false) => format!("add `use {a}` or `use {b}` to this file, for the one you mean"),
+        _ => "leave only one of them in the `use` lines of this file. A function in another file can call the other"
+            .to_string(),
     };
 
     (format!("two traits have a `{name}` for this value: `{a}` and `{b}`"), Some(help))

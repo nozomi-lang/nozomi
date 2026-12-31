@@ -1027,7 +1027,7 @@ impl<'a> Printer<'a> {
         let params: String =
             m.params.iter().enumerate().skip(1).map(|(i, t)| format!(", p{i}: {}", self.param_type(f, i, t))).collect();
         let ret = self.returned(f);
-        format!("fn m_{}{}(&{itself}{is_mut}self{params}) -> {ret}{bounds}", m.name, angled(&names))
+        format!("fn {}{}(&{itself}{is_mut}self{params}) -> {ret}{bounds}", dyn_method(&m.name), angled(&names))
     }
 
     fn type_def(&mut self, t: &TypeDef) {
@@ -3252,7 +3252,9 @@ impl{args} nz::Show for {name}{args} {{
                 }
             },
             Kind::C(name) => self.c_call(name),
-            Kind::Dispatch(name, params) => put!(self, "{}.m_{name}({})", params[0], params[1..].join(", ")),
+            Kind::Dispatch(name, params) => {
+                put!(self, "{}.{}({})", params[0], dyn_method(name), params[1..].join(", "))
+            }
             Kind::Todo => {
                 let at = self.at(&e.span);
                 put!(self, "nz::trap(\"this isn't written yet\", {at})");
@@ -4468,6 +4470,11 @@ impl Output {
 /// The Rust trait for `dyn Shapes.Shape`.
 fn rust_name(ty: &str) -> String {
     format!("Dyn_{}", ty.trim_start_matches("dyn ").replace('.', "_"))
+}
+
+/// A method of that trait. `level#Heat` is the `level` of one of two traits.
+fn dyn_method(name: &str) -> String {
+    format!("m_{}", name.replace(['.', '#'], "_"))
 }
 
 /// Call a function that a program starts in, and say so if it fails.

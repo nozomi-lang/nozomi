@@ -6,6 +6,8 @@ use super::library::{collect, is_chain, step};
 use super::types::builtin_name;
 use super::*;
 use crate::builtins::steps::takes_steps;
+use crate::link::shared_names::without_traits;
+use crate::rust_crates::is_version_of;
 
 /// The `.name args` of `x |> .name args`, which the parser writes as a
 /// function.
@@ -1684,7 +1686,7 @@ impl<'a> Lowerer<'a> {
         let t = hint.unwrap_or_else(|| self.type_of(site));
 
         if let Some(chosen) = trait_call {
-            if let Some(def) = self.trait_impl(name, &chosen, &recv, span) {
+            if let Some(def) = self.trait_impl(&without_traits(name), &chosen, &recv, span) {
                 let recv = match &self.crates.fns[&def.name][0].params[0] {
                     RustTy::Ref(true, t) if matches!(**t, RustTy::Slice(_)) && is_part_of_vector(&recv) => {
                         self.borrow_part_mut(recv)
@@ -1795,7 +1797,20 @@ impl<'a> Lowerer<'a> {
         let own = self.t.methods.get(tn).and_then(|ms| ms.iter().find(is_called)).map(|m| m.0);
         let traits = self.t.impls.get(tn).into_iter().flatten();
         let mut defaults = traits.filter_map(|tr| self.t.defaults.get(tr)).flatten();
-        own.or_else(|| defaults.find(|d| d.name == name).copied())
+        own.or_else(|| defaults.find(|d| d.name == name).copied()).or_else(|| self.method_of_crate(tn, name))
+    }
+
+    /// The `level#Rust.pots.Heat` of a crate's type, which has a name of the crate.
+    fn method_of_crate(&self, tn: &str, name: &str) -> Option<&'a FnDef> {
+        let (_, tr) = name.split_once('#').filter(|(_, tr)| tr.starts_with("Rust.") && tn.starts_with("Rust."))?;
+        let plain = without_traits(name);
+
+        let is_it = |def: &&'a FnDef| {
+            let about = self.crates.trait_methods.get(&format!("{tn}.{}", def.name));
+            let is_of_trait = about.is_some_and(|about| about.name.replace("::", ".") == tr["Rust.".len()..]);
+            is_of_trait && is_version_of(&def.name, &plain)
+        };
+        self.t.methods.get(tn)?.iter().map(|m| m.0).find(is_it)
     }
 }
 
