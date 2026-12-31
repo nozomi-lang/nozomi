@@ -53,12 +53,20 @@ fn graphs<'a>(p: &'a Program, library: &'a [Span]) -> impl Iterator<Item = graph
 
 /// Does the program keep a `&mut` in a variable or a list, pass a `&mut &T`, or take what
 /// `get_mut` gives out of its Option? Or does a closure stay with a borrow whose name gets another
-/// one? The interpreter would look at the name.
+/// one? The interpreter would look at the name. And it gives a changed parameter back when its
+/// function ends, which is too early for a `fun` or a lazy chain that still changes it.
 pub fn keeps_mut_borrow(p: &Program, library: &[Span]) -> bool {
     let is_twice = |t: &Ty| matches!(t, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
     p.fns.iter().any(|f| f.params.iter().any(|(_, t)| is_twice(t)))
         || graphs(p, library).any(|g| g.keeps_mut_borrow || stores_mut_in_name(&g) || flow::replaces_captured(&g))
+        || p.fns.iter().any(|f| is_own(f, library) && gives_change(f))
         || takes_entry_out(p, library)
+}
+
+/// Does it give a `fun` that has the `&mut` of a parameter?
+fn gives_change(f: &Function) -> bool {
+    let is_mut = |i: usize| matches!(f.params[i].1, Ty::RefMut(_));
+    matches!(f.ret, Ty::Stored(_)) && f.lending.returned.iter().any(|r| is_mut(r.0))
 }
 
 fn stores_mut_in_name(g: &graph::Graph) -> bool {

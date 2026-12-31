@@ -1,0 +1,13 @@
+/// A function that gives a `fun` which changes a variable of the caller.
+
+let counter (seen: &mut u32) = move fun (x: u32) ->
+  seen += x
+  x
+
+let main () =
+  let mut n = 0u32
+  let mut step = counter &mut n
+  print (step 3)
+  print (step 4)
+  drop step
+  print n
