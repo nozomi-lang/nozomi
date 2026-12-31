@@ -22,7 +22,7 @@ impl<'a> Checker<'a> {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
                 self.takes_chain(value);
-                let vt = self.infer(value);
+                let mut vt = self.infer(value);
 
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { .. }) {
                     self.untyped.push((pat.span.clone(), vt.clone()));
@@ -30,7 +30,13 @@ impl<'a> Checker<'a> {
 
                 if let Some(t) = ty {
                     let at = self.whole_type(t, &HashMap::new(), &pat.span);
+                    let errors = self.errors.len();
                     self.expect(&at, &vt, &value.span);
+
+                    // What comes after it was written for the type that it says.
+                    if self.errors.len() > errors {
+                        vt = at;
+                    }
                 }
 
                 // The `let _ = …` of `nozomi eval` has no pattern span, and is a value to print.

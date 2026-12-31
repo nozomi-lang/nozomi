@@ -4,7 +4,6 @@ error[type-mismatch]: this takes 2 arguments, but 3 were given
 error[unused-result]: this gives a `u32` that nothing uses
 error[type-mismatch]: expected `u32`, found `Vector<String>`
 error[type-mismatch]: reading `m[k]` isn't allowed
-error[missing-impl]: `Vector<String>` has no `Display`, so `#{…}` can't show it
 error[type-mismatch]: `take` takes no arguments, and gives a `u32?`
 error[type-mismatch]: expected `Vector<String>`, found `usize -> Vector<String>`
 error[type-mismatch]: expected `u32?`, found `Vector<String>`

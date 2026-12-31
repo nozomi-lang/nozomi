@@ -660,6 +660,17 @@ let main () : Result<(), String> =
 }
 
 #[test]
+fn a_name_has_the_type_that_is_written() {
+    let program = |line: &str| format!("let some () : u32? = Some 1\n\nlet main () =\n  {line}\n  print (n + 1)\n");
+    let count = |line: &str| errors_of(&program(line)).map_or(0, |(errors, _)| errors.len());
+    assert_eq!(count("let n: u32 = some.unwrap_or 2"), 0);
+    assert_eq!(count("let n: u32 = some"), 1);
+    assert_eq!(count("let n: u32 = \"1\""), 1);
+    let constant = "const N: u32 = \"1\"\n\nlet main () = print (N + 1)\n";
+    assert_eq!(errors_of(constant).map_or(0, |(errors, _)| errors.len()), 1);
+}
+
+#[test]
 fn what_stands_for_a_call_is_said_once() {
     let count = |line: &str| {
         let text = format!("let half (x: f64) = x / 2.0\nlet some () : u32? = Some 1\nlet main () = print ({line})\n");

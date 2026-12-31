@@ -1307,11 +1307,16 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn constant(&mut self, ty: Option<&Type>, value: &'a Expr, span: &Span) -> Ty {
-        let vt = self.infer(value);
+        let mut vt = self.infer(value);
 
         if let Some(t) = ty {
             let at = self.conv_type(t, &HashMap::new(), span);
+            let errors = self.errors.len();
             self.expect(&at, &vt, &value.span);
+
+            if self.errors.len() > errors {
+                vt = at;
+            }
         }
 
         self.note_open(Place::Constant(value.span.start), span, &vt);
