@@ -2,6 +2,8 @@
 //! in a Cargo workspace with a Nozomi tool next to it.
 
 use nozomi_compiler::disk::{for_test, kept_for_test};
+use nozomi_compiler::link::{link_edited, link_for_build};
+use nozomi_compiler::rust_crates::{AlreadyRead, CratesFor};
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -601,6 +603,28 @@ fn a_literal_beside_a_rust_value_gets_its_type_after_the_digits() {
 
     let (worked, text) = said("let x = 4096\n  print (n == x)");
     assert!(!worked && text.contains(help), "{text}");
+}
+
+/// Without `package.toml`, Cargo couldn't say anything about the crates.
+#[test]
+fn a_program_is_linked_again_without_cargo() {
+    let team = team("read-once");
+    let path = team.join("tool/src/main.nz");
+    let (path, text) = (path.to_str().unwrap(), std::fs::read_to_string(&path).unwrap());
+    let first = link_for_build(path, &text, false, None, CratesFor::Run);
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    std::fs::remove_file(team.join("tool/package.toml")).unwrap();
+
+    // It needs less of the crates now, and more.
+    let text = text
+        .replace("store.total.euro", "Money { cents: 100 }.euro")
+        .replace("store.add", "_ = store.total\n  store.add");
+    let again = |read| link_edited(path, &text, false, &[], CratesFor::Run, read);
+    let second = again(first.read);
+    assert!(second.errors.is_empty(), "{:?}", second.errors);
+    let third = again(second.read);
+    assert!(third.errors.is_empty(), "{:?}", third.errors);
+    assert!(!again(AlreadyRead::default()).errors.is_empty());
 }
 
 /// A crate with a server and its clients, and a tool that uses it.

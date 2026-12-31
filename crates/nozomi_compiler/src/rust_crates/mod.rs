@@ -24,6 +24,7 @@ pub use cargo::{
     cache, dependencies, find_manifest, line_for, name_in, new_lock, version_in, CratesFor, Newer, Package,
 };
 pub use events::Event;
+pub use import::AlreadyRead;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
 pub use same_docs::keep_docs;
 

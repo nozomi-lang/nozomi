@@ -39,7 +39,7 @@ const JOINED: &str = "joined";
 pub struct Package {
     /// Held while this is in use, so programs of one package can be built at
     /// the same time.
-    _lock: std::fs::File,
+    lock: Option<std::fs::File>,
     /// `target/nozomi`, next to `package.toml`.
     dir: PathBuf,
     pub libraries: Libraries,
@@ -68,6 +68,13 @@ pub struct Package {
     guessed: HashSet<String>,
     /// Started before anything asked for it.
     core: RefCell<Option<StdDocs>>,
+}
+
+/// Only one program at a time works in this folder.
+fn locked(folder: &Path) -> std::io::Result<std::fs::File> {
+    let file = std::fs::File::create(folder.join("lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 /// What a manifest has in its `[package]`.
@@ -134,9 +141,9 @@ impl Package {
     }
 
     /// Before anything is known of its crates.
-    fn new(_lock: std::fs::File, dir: PathBuf, about: Vec<(String, String)>) -> Package {
+    fn new(lock: std::fs::File, dir: PathBuf, about: Vec<(String, String)>) -> Package {
         Package {
-            _lock,
+            lock: Some(lock),
             dir,
             libraries: Libraries { package: about, ..Libraries::default() },
             built: PathBuf::new(),
@@ -161,9 +168,8 @@ impl Package {
         let dir = root.join("target/nozomi");
         let local = crates.iter().any(|c| c.folder.is_some());
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make `{}`: {e}", dir.display()))?;
-        let held = std::fs::File::create(dir.join("lock")).and_then(|f| f.lock().map(|_| f));
-        let _lock = held.map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
-        let mut package = Package::new(_lock, dir, about(text));
+        let lock = locked(&dir).map_err(|e| format!("cannot lock `{}`: {e}", dir.display()))?;
+        let mut package = Package::new(lock, dir, about(text));
         // Cargo's lock file is kept as `package.lock`, next to `package.toml`.
         let lock = root.join("package.lock");
         let cargo = |locked: &str| {
@@ -509,6 +515,16 @@ impl Package {
         std_docs(name, if name == "core" { self.core.take() } else { None })
     }
 
+    /// Others can work in its folder now.
+    pub fn unlock(&mut self) {
+        self.lock = None;
+    }
+
+    /// Was `docs` asked for a crate that it didn't know?
+    pub fn wants(&self) -> bool {
+        !self.wanted.borrow().is_empty()
+    }
+
     /// Reads the crates that `docs` was asked for and didn't know, many with one Cargo. Were
     /// there any? Then what asked has to ask again, and may want to know more.
     pub fn read_wanted(mut self) -> Option<Package> {
@@ -516,6 +532,10 @@ impl Package {
 
         if left.is_empty() {
             return None;
+        }
+
+        if self.lock.is_none() {
+            self.lock = locked(&self.dir).ok();
         }
 
         while !left.is_empty() {

@@ -65,6 +65,21 @@ pub enum Found {
     Module,
 }
 
+/// What Cargo and `rustdoc` said about the crates of a program. An edit in the program changes
+/// nothing about it.
+#[derive(Default)]
+pub struct AlreadyRead {
+    pub package: Option<Package>,
+    docs: HashMap<String, Rc<Docs>>,
+}
+
+impl AlreadyRead {
+    /// Once more of its crates are known, what the docs say has to be read again.
+    pub fn of(package: Option<Package>) -> AlreadyRead {
+        AlreadyRead { package, docs: HashMap::new() }
+    }
+}
+
 pub struct Importer {
     /// The file the program starts at.
     program: String,
@@ -74,8 +89,8 @@ pub struct Importer {
     /// Nozomi's own type for the `Duration` of Rust.
     duration: String,
     package: Option<Package>,
-    /// The same one, from when the program was linked before.
-    built: Option<Package>,
+    /// From when the program was linked before.
+    read: AlreadyRead,
     /// There is no Rust, or Cargo couldn't build the crates, and an error says so.
     pub failed: bool,
     /// What `rustdoc` says about each crate, or why there is nothing.
@@ -163,7 +178,7 @@ pub struct Imported {
     pub warnings: Vec<CheckError>,
     pub crates: Crates,
     pub problems: Vec<(Span, Problem)>,
-    pub package: Option<Package>,
+    pub read: AlreadyRead,
 }
 
 /// What the program has itself.
@@ -344,7 +359,7 @@ impl Importer {
         program: &str,
         others: Vec<(PathBuf, String)>,
         crates_for: CratesFor,
-        built: Option<Package>,
+        read: AlreadyRead,
         duration: String,
     ) -> Importer {
         next_check();
@@ -354,7 +369,7 @@ impl Importer {
             others,
             crates_for,
             package: None,
-            built,
+            read,
             failed: false,
             docs: HashMap::new(),
             unread: Vec::new(),
@@ -397,7 +412,7 @@ impl Importer {
 
     /// Build the crates of the package that the program is in.
     fn build(&mut self) -> Result<(), Problem> {
-        if let Some(package) = self.built.take() {
+        if let Some(package) = self.read.package.take() {
             self.crates.libraries = package.libraries.clone();
             self.package = Some(package);
             return Ok(());
@@ -849,7 +864,7 @@ impl Importer {
     }
 
     fn read_docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
-        let docs = match std_docs_of(name) {
+        let docs = match self.read.docs.get(name).cloned().or_else(|| std_docs_of(name)) {
             Some(docs) => docs,
             None => self.docs_in_file(name)?,
         };
@@ -956,7 +971,10 @@ impl Importer {
             asked: self.asked,
             crates: self.crates,
             problems: self.problems,
-            package: self.package,
+            read: AlreadyRead {
+                package: self.package.or(self.read.package),
+                docs: self.docs.into_iter().filter_map(|(name, docs)| Some((name, docs.ok()?))).collect(),
+            },
         }
     }
 

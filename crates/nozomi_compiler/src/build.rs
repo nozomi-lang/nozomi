@@ -12,10 +12,11 @@ use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release};
 use crate::rust::{print, print_apart, translate_error, Division};
-use crate::rust_crates::{Crates, CratesFor, Libraries};
+use crate::rust_crates::{AlreadyRead, Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 /// The name of the generated crate.
@@ -206,7 +207,7 @@ pub struct ToRun {
 /// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
 /// `nozomi run` refuses what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
-    let crate::link::Linked { mut file, sources, mut errors, crates, only_built, .. } =
+    let crate::link::Linked { mut file, sources, mut errors, crates, only_built, read, .. } =
         step("link", || link_for_build(path, source, with_examples, None, CratesFor::Run));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
@@ -226,7 +227,8 @@ pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToR
                 Err(found) => {
                     let lower = &crate::lower::lower_all;
                     let crates_for = CratesFor::Run;
-                    let again = Again { path, source, lower, with_examples, edited: None, crates_for };
+                    let again =
+                        Again { path, source, lower, with_examples, edited: None, crates_for, read: read.into() };
                     errors = again.with_tried_helps(found, &sources);
                 }
             }
@@ -312,7 +314,7 @@ fn translate_program(
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
-    let crate::link::Linked { file, sources, errors, names, crates, warnings, .. } =
+    let crate::link::Linked { file, sources, errors, names, crates, warnings, read, .. } =
         step("link", || link_for_build(path, source, with_examples, edited, crates_for.clone()));
     if !errors.is_empty() {
         return Err(BuildError::Program(errors, sources));
@@ -328,7 +330,7 @@ fn translate_program(
     let mut program = match lowered(&file, typed, &crates, &sources, lower) {
         Ok(program) => program,
         Err(found) => {
-            let again = Again { path, source, lower, with_examples, edited, crates_for };
+            let again = Again { path, source, lower, with_examples, edited, crates_for, read: read.into() };
             return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources));
         }
     };
@@ -354,6 +356,8 @@ struct Again<'a> {
     with_examples: bool,
     edited: Option<(&'a str, &'a str)>,
     crates_for: CratesFor,
+    /// About its crates. Each check takes it, and leaves it for the next.
+    read: RefCell<AlreadyRead>,
 }
 
 impl Again<'_> {
@@ -373,7 +377,9 @@ impl Again<'_> {
             }
         }
 
-        let linked = link_edited(self.path, &source, self.with_examples, &edited, self.crates_for.clone());
+        let (crates_for, read) = (self.crates_for.clone(), self.read.take());
+        let linked = link_edited(self.path, &source, self.with_examples, &edited, crates_for, read);
+        self.read.replace(linked.read);
         let mut found = tried::Found { errors: linked.errors, step: Step::Types };
 
         if found.errors.is_empty() {

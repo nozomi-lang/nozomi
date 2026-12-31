@@ -34,9 +34,9 @@ pub use examples::has_examples;
 use crate::packages::{self, Packages};
 use crate::program::same_file;
 use crate::rust_crates::{
-    has_own_type, is_number, text_name, written_type, Crates, CratesFor, Derives, Found, Implemented, Importer, Own,
-    Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, FROM, INDEX, INDEX_MUT, NEG, NOT,
-    RUST_DURATION,
+    has_own_type, is_number, text_name, written_type, AlreadyRead, Crates, CratesFor, Derives, Found, Implemented,
+    Importer, Own, Package, Problem, RustFamily, RustModule, RustTrait, RustTy, COW, EQ, FROM, INDEX, INDEX_MUT, NEG,
+    NOT, RUST_DURATION,
 };
 use crate::steps::step;
 use nozomi_syntax::lexer::{lex, TokenKind};
@@ -407,6 +407,8 @@ pub struct Linked {
     /// The parts of the library that only a built program needs: the interpreter has its
     /// own Vector, Map and String.
     pub only_built: Vec<Span>,
+    /// To link it again with an edit.
+    pub read: AlreadyRead,
 }
 
 /// The type `nozomi build` uses for `Map`. `nozomi run` has its own.
@@ -514,11 +516,11 @@ pub(crate) fn last_value(main: &FnDef) -> Option<&Expr> {
 
 /// Read a program that starts at the file `path`.
 pub fn link(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], false, &[], CratesFor::Run)
+    link_with(path, source, &[], false, &[], CratesFor::Run, AlreadyRead::default())
 }
 /// The same, and the examples of its docs are tests.
 pub fn link_tests(path: &str, source: &str) -> Linked {
-    link_with(path, source, &[], true, &[], CratesFor::Run)
+    link_with(path, source, &[], true, &[], CratesFor::Run, AlreadyRead::default())
 }
 /// With the parts of the library that only a built program needs.
 /// `edited` is the path and text of a module that isn't as the disk has it, or `NOT_THERE`.
@@ -530,18 +532,19 @@ pub fn link_for_build(
     crates_for: CratesFor,
 ) -> Linked {
     let edited: Vec<(String, String)> = edited.into_iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
-    link_with(path, source, CORE, with_examples, &edited, crates_for)
+    link_with(path, source, CORE, with_examples, &edited, crates_for, AlreadyRead::default())
 }
 
-/// The same with several edited files.
+/// The same for a program that was linked before, with edits: `read` is from then.
 pub fn link_edited(
     path: &str,
     source: &str,
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: CratesFor,
+    read: AlreadyRead,
 ) -> Linked {
-    link_with(path, source, CORE, with_examples, edited, crates_for)
+    link_with(path, source, CORE, with_examples, edited, crates_for, read)
 }
 
 /// The text of an edited file that counts as if it didn't exist.
@@ -550,7 +553,7 @@ pub const NOT_THERE: &str = "\0";
 /// Like `link_for_build`, reading any number of unsaved `.nz` and `.nzi` files
 /// from memory (`open`) instead of disk.
 pub fn link_with_open(path: &str, source: &str, open: &[(String, String)]) -> Linked {
-    link_with(path, source, CORE, false, open, CratesFor::Run)
+    link_with(path, source, CORE, false, open, CratesFor::Run, AlreadyRead::default())
 }
 fn link_with(
     path: &str,
@@ -559,23 +562,24 @@ fn link_with(
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: CratesFor,
+    mut read: AlreadyRead,
 ) -> Linked {
-    let mut package = None;
-
     // The first time, nothing is known about the crates. Each round finds out more, and the
     // last one knows all that it asks for.
     loop {
-        let (mut linked, used) = link_once(path, source, core, with_examples, edited, &crates_for, package.take());
+        let mut linked = link_once(path, source, core, with_examples, edited, &crates_for, read);
 
-        package = used.and_then(Package::read_wanted);
-
-        if package.is_none() {
+        if !linked.read.package.as_ref().is_some_and(Package::wants) {
             if linked.errors.is_empty() && !linked.file.shared_names.is_empty() {
                 shared_names::choose(&mut linked.file);
             }
 
+            linked.read.package.iter_mut().for_each(Package::unlock);
             return linked;
         }
+
+        let package = linked.read.package.and_then(Package::read_wanted);
+        read = AlreadyRead::of(package);
     }
 }
 fn link_once(
@@ -585,10 +589,10 @@ fn link_once(
     with_examples: bool,
     edited: &[(String, String)],
     crates_for: &CratesFor,
-    package: Option<Package>,
-) -> (Linked, Option<Package>) {
+    read: AlreadyRead,
+) -> Linked {
     let (edited, crates_for) = (edited.to_vec(), crates_for.clone());
-    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, package, ..Linker::default() };
+    let mut l = Linker { program: path.to_string(), with_examples, edited, crates_for, read, ..Linker::default() };
     let dir = Path::new(path).parent().unwrap_or(Path::new("")).to_path_buf();
     // What the rest of a library's own package sees of it, or a crate for Rust shows.
     let interface = l.interface(Path::new(path), &(0..0));
@@ -636,6 +640,11 @@ fn link_once(
 
     for (span, problem) in std::mem::take(&mut imported.problems) {
         l.rust_error(&span, problem);
+    }
+
+    // Nothing asked for the crates.
+    if imported.read.package.is_none() {
+        imported.read = std::mem::take(&mut l.read);
     }
 
     imported.crates.libraries.c = std::mem::take(&mut l.c_libraries);
@@ -745,7 +754,7 @@ fn link_once(
         is_eval: shown.is_some(),
         shared_names,
     };
-    let linked = Linked {
+    Linked {
         file,
         sources: l.sources,
         errors: l.errors,
@@ -757,8 +766,8 @@ fn link_once(
         use_targets: l.use_targets,
         module_scopes: l.module_scopes,
         only_built,
-    };
-    (linked, imported.package)
+        read: imported.read,
+    }
 }
 
 /// Puts each constant after those that it uses. They can be in any file.
@@ -1019,8 +1028,8 @@ struct Linker {
     program: String,
     with_examples: bool,
     rust: Option<Importer>,
-    /// Its crates, from the round before.
-    package: Option<Package>,
+    /// About its crates, from the round before.
+    read: AlreadyRead,
     /// Those of `package.toml`, once something may need them.
     packages: Option<Packages>,
     has_package_error: bool,
@@ -2435,8 +2444,8 @@ impl Linker {
             let others = self.packages(&(0..0)).others();
             // A crate can give a `Duration` to a program that names none.
             let duration = self.duration();
-            let (crates_for, built) = (self.crates_for.clone(), self.package.take());
-            self.rust = Some(Importer::new(&self.program, others, crates_for, built, duration));
+            let (crates_for, read) = (self.crates_for.clone(), std::mem::take(&mut self.read));
+            self.rust = Some(Importer::new(&self.program, others, crates_for, read, duration));
         }
 
         let rust = self.rust.as_mut()?;
