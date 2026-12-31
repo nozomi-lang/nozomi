@@ -102,6 +102,8 @@ pub struct Package {
     dir: PathBuf,
     /// Some of its crates are in folders.
     local: bool,
+    /// This computer, if Cargo's settings ask for another target.
+    host: Option<String>,
     /// Only known once Cargo or the docs of others are needed.
     place: OnceLock<Place>,
     pub libraries: Libraries,
@@ -231,6 +233,7 @@ impl Package {
             lock: Some(lock),
             dir,
             local: false,
+            host: None,
             place: OnceLock::new(),
             libraries: Libraries { package: about, ..Libraries::default() },
             built: PathBuf::new(),
@@ -278,11 +281,17 @@ impl Package {
             let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
             format!("{version}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
-        let how = match crates_for {
+        let mut how = match crates_for {
             CratesFor::Run => How::plain(),
             CratesFor::Release { cpu, joined: false } => How::for_release("release", &rust, cpu.as_deref())?,
             CratesFor::Release { cpu, joined: true } => How::for_release(JOINED, &rust, cpu.as_deref())?,
         };
+        package.host = has_target(&package.dir).then(|| rust.host()).transpose()?;
+
+        if !how.args.iter().any(|arg| arg == "--target") {
+            how.args.extend(package.for_host());
+        }
+
         let files = crates_for.files();
         let built = package.dir.join(files[1]);
         let metadata = package.dir.join("metadata.json");
@@ -766,6 +775,16 @@ impl Package {
         self.document_with_cargo(&left)
     }
 
+    /// A `[build] target` of a team or of the user is for their own programs. Only `--target` counts
+    /// more, whether that is one or a list.
+    fn for_host(&self) -> Vec<String> {
+        self.host.iter().flat_map(|host| ["--target".into(), host.clone()]).collect()
+    }
+    /// Where `cargo doc` writes with this folder.
+    fn doc_folder(&self, target: &str) -> PathBuf {
+        self.dir.join(target).join(self.host.as_deref().unwrap_or_default()).join("doc")
+    }
+
     fn document_with_cargo(&self, names: &[String]) -> Result<PathBuf, String> {
         let folder = self.dir.join("target/doc");
 
@@ -781,13 +800,22 @@ impl Package {
             Some(flags) => cargo.env("RUSTDOCFLAGS", format!("{flags} {}", AS_JSON.join(" "))),
             None => cargo.arg("--config").arg(format!("build.rustdocflags = {AS_JSON:?}")),
         };
-        cargo.args(["doc", "--release", "--quiet", "--no-deps", "--lib"]);
+        cargo.args(["doc", "--release", "--quiet", "--no-deps", "--lib"]).args(self.for_host());
 
         for id in names.iter().filter_map(|name| self.id(name)) {
             cargo.args(["-p", id]);
         }
 
         output(cargo.env("RUSTDOC", self.rustdoc()?).output())?;
+        let made = self.doc_folder("target");
+
+        // Beside those that were made without Cargo.
+        if made != folder {
+            let _ = std::fs::create_dir_all(&folder);
+            let files = names.iter().map(|name| format!("{}.json", self.own_name(name)));
+            files.for_each(|file| _ = std::fs::rename(made.join(&file), folder.join(&file)));
+        }
+
         // Flags for one `target` in the user's settings count more than ours.
         let is_there = names.iter().all(|name| folder.join(format!("{}.json", self.own_name(name))).exists());
         is_there.then_some(folder).ok_or_else(|| "there is no JSON".to_string())
@@ -837,13 +865,15 @@ impl Package {
     fn document_into(&self, target: &str, name: &str, flags: &[&str]) -> Result<PathBuf, String> {
         let out = self
             .cargo_into(target)?
-            .args(["rustdoc", "--quiet", "--lib", "-p", self.id(name).unwrap_or(name), "--"])
+            .args(["rustdoc", "--quiet", "--lib", "-p", self.id(name).unwrap_or(name)])
+            .args(self.for_host())
+            .arg("--")
             .args(AS_JSON)
             .args(flags)
             .env("RUSTC_BOOTSTRAP", "1")
             .output();
         output(out)?;
-        Ok(self.dir.join(target).join("doc"))
+        Ok(self.doc_folder(target))
     }
 
     /// The same with everything that is private. That is much, and we need little of it once.
@@ -988,12 +1018,38 @@ fn has_settings(folder: &Path) -> bool {
         return true;
     }
 
-    let home = cargo_home();
+    settings(folder).any(|text| ["rustdocflags", "env", "include"].iter().any(|word| text.contains(word)))
+}
+
+/// Do they ask Cargo to build for another computer?
+fn has_target(folder: &Path) -> bool {
+    let in_text = |text: String| {
+        let mut table = String::new();
+        text.lines().map(|line| without_comment(line).trim()).any(|line| {
+            let Some((key, value)) = line.split_once('=') else {
+                if let Some(header) = line.strip_prefix('[') {
+                    table = header.trim_end_matches(']').trim().to_string();
+                }
+
+                return false;
+            };
+
+            match (table.as_str(), key.trim()) {
+                ("build", "target") | ("", "build.target" | "include") => true,
+                ("", "build") => value.contains("target"),
+                _ => false,
+            }
+        })
+    };
+    std::env::var_os("CARGO_BUILD_TARGET").is_some_and(|target| !target.is_empty()) || settings(folder).any(in_text)
+}
+
+/// All settings that Cargo reads in this folder: of the folders above it, and of the user.
+fn settings(folder: &Path) -> impl Iterator<Item = String> {
     let folder = std::path::absolute(folder).unwrap_or(folder.to_path_buf());
-    let folders = folder.ancestors().map(|f| f.join(".cargo")).chain(home);
-    let files = folders.flat_map(|f| [f.join("config.toml"), f.join("config")]);
-    let mut texts = files.filter_map(|file| std::fs::read_to_string(file).ok());
-    texts.any(|text| ["rustdocflags", "env", "include"].iter().any(|word| text.contains(word)))
+    let folders: Vec<PathBuf> = folder.ancestors().map(|f| f.join(".cargo")).chain(cargo_home()).collect();
+    let files = folders.into_iter().flat_map(|f| [f.join("config.toml"), f.join("config")]);
+    files.filter_map(|file| std::fs::read_to_string(file).ok())
 }
 
 /// For `rustdoc`. A public type that a crate says nothing about is still used: `state::Prepare`.
@@ -1691,6 +1747,17 @@ mod tests {
         std::fs::create_dir_all(folder.join(".cargo")).unwrap();
         std::fs::write(folder.join(".cargo/config.toml"), "build.rustdocflags = ['--cfg=docs']\n").unwrap();
         assert!(has_settings(&folder.join("tool/target/nozomi")));
+
+        for (text, has) in [
+            ("[build]\n# target = \"a\"\ntarget-dir = \"b\"\n[target.x86_64-apple-darwin]\nlinker = \"c\"\n", false),
+            ("[env]\ntarget = \"a\"\n", false),
+            ("[build] # for all\njobs = 2\ntarget = [\n  \"a\",\n]\n", true),
+            ("build.target = \"a\"\n", true),
+            ("build = { target = \"a\" }\n", true),
+        ] {
+            std::fs::write(folder.join(".cargo/config.toml"), text).unwrap();
+            assert_eq!(has_target(&folder.join("tool/target/nozomi")), has, "{text}");
+        }
     }
 
     /// Cargo says of each crate when it is finished, and that is another order each time. If ours

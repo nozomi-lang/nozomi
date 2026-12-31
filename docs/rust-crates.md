@@ -1385,7 +1385,6 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `Source` of a `logos` token.
 - The parsers of `winnow`, which take many types of input.
 - A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`.
-- Your own crates under a `.cargo/config.toml` that sets `[build] target`.
 - [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits. `J::Item` and `J::IntoIter` work
   if all that a function wants of `J` is that a `for` can go over it. A Map needs

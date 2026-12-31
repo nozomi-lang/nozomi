@@ -158,6 +158,24 @@ fn a_tool_uses_the_crates_of_a_workspace() {
     assert_eq!(theirs(&team), before);
 }
 
+/// A team that builds for other computers has that in its `.cargo`. A Nozomi program is for this one.
+#[test]
+fn a_target_of_the_team_is_not_for_the_program() {
+    for (name, target) in
+        [("one", "\"wasm32-unknown-unknown\""), ("two", "[\"wasm32-wasip1\", \"x86_64-pc-windows-gnu\"]")]
+    {
+        let team = team(&format!("target-{name}"));
+        write(&team, ".cargo/config.toml", &format!("[build]\ntarget = {target}\n"));
+        let tool = team.join("tool");
+        assert_eq!(printed(&tool), PRINTED, "{name}");
+        // A crate with another type is read again.
+        let numbers =
+            "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn next() -> String { \"many\".into() }\n";
+        write(&team, "crates/numbers/src/lib.rs", numbers);
+        assert_eq!(printed(&tool), PRINTED.replace("42", "many"), "{name}");
+    }
+}
+
 #[test]
 fn crates_that_did_not_change_are_kept() {
     let team = team("change");
