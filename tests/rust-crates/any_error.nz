@@ -1,0 +1,44 @@
+use Rust.shapes.any_error.{put, AnyError}
+
+// `try` turns any error into one that takes any, such as the `Error` of `anyhow`.
+
+enum TeaError
+  | Missing { name: String }
+
+impl Display for TeaError
+  let fmt &self =
+    match self with
+      | .Missing { name } -> "no tea called #{name}"
+
+impl Rust.std.error.Error for TeaError
+
+let ours (n: u32) : Result<u32, Error> = if n < 20 then Ok n else fail "ours: #{n}"
+
+let tea (n: u32) : Result<u32, TeaError> = if n < 30 then Ok n else Err (.Missing { name: "mint" })
+
+let all (n: u32) : Result<u32, AnyError> =
+  let a = try tea n
+  let b = try ours n
+  Ok (a + b + try put n)
+
+let again (n: u32) : Result<u32, AnyError> = Ok (try all n)
+
+let read (path: &String) : Result<String, AnyError> = Ok (try Fs.read path)
+
+let async later (n: u32) : Result<u32, AnyError> = Ok (try put n)
+
+let message (n: u32) : Result<u32, Error> = Ok (try all n)
+
+let show (r: Result<u32, AnyError>) =
+  match r with
+    | Ok n -> print n
+    | Err e -> print "#{e}"
+
+let async main () : Result<(), AnyError> =
+  for n in [1, 10, 20, 30]
+    show (again n)
+
+  if let Err e = read "no/such/file" then print "#{e}"
+  show (await later 12)
+  if let Err e = message 13 then print "#{e}"
+  print (try put 2)

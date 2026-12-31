@@ -1,0 +1,6 @@
+use Rust.shapes.any_error.{stay, AnyError}
+
+let here () : Result<u32, AnyError> = Ok (try stay 1)
+
+let main () =
+  if let Err e = here then print "#{e}"

@@ -797,6 +797,9 @@ impl<'a> Lowerer<'a> {
             return ex(Kind::Variant(variant, vec![e]), target.clone(), span);
         }
 
+        // Rust gets the text of an error of the library.
+        let e = if self.is_of_library(&e.ty) { self.convert_error(e, &Ty::Error, span) } else { e };
+
         if let Some(def) = self.rust_impl(FROM, &[&e], Some(target), span) {
             return self.call_rust(def, None, None, vec![(None, Arg::Core(e))], None, None, span);
         }
@@ -804,6 +807,12 @@ impl<'a> Lowerer<'a> {
         self.unsupported(span, "this error conversion");
         e
     }
+    fn is_of_library(&self, t: &Ty) -> bool {
+        let Ty::Named(n, _) = t else { return false };
+        let at = self.enums.get(n).map(|e| e.span.start).or_else(|| self.structs.get(n).map(|s| s.span.start));
+        at.is_some_and(|at| self.library.iter().any(|part| part.contains(&at)))
+    }
+
     /// The variant with `from` that an error of this type becomes.
     pub(super) fn variant_from(&mut self, error: &Ty, target: &Ty) -> Option<String> {
         let Ty::Named(n, _) = target else { return None };

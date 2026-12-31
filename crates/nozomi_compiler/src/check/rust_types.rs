@@ -593,18 +593,87 @@ impl<'a> Checker<'a> {
         out
     }
 
+    /// Does this type have an `impl<E: Error> From<E>`, as the `Error` of `anyhow` does?
+    pub(super) fn takes_any_error(&self, t: &Ty) -> bool {
+        let Ty::Con(name, _) = self.resolve(t) else { return false };
+        let named = |t: &Option<Type>| match t {
+            Some(Type::Path { segments, .. }) => Some(segments.join(".")),
+            _ => None,
+        };
+
+        self.operators.get(FROM).into_iter().flatten().any(|id| {
+            let def = self.node_def(*id);
+            let from = def.params.first().and_then(|p| named(&p.ty));
+            named(&def.ret).is_some_and(|ret| ret == name) && from.is_some_and(|from| def.generics.contains(&from))
+        })
+    }
+
+    /// Would Rust take this type of ours as an error? The library's have only their text there.
+    fn is_error_for_rust(&self, t: &Ty) -> bool {
+        let Ty::Con(name, _) = self.resolve(t) else { return false };
+        let is_library = self.is_declared_in(&name, self.library) && self.implements(t, "Display") == Some(true);
+        let has_it = |tr: &String| tr.starts_with("Rust.") && matches!(crate::link::short_name(tr), "Error" | "Snafu");
+
+        matches!(name.as_str(), "Error" | "Io.Error")
+            || is_library
+            || self.impls.get(&name).is_some_and(|all| all.iter().any(has_it))
+    }
+    fn is_declared_in(&self, name: &str, parts: &[Span]) -> bool {
+        let at = self.enums.get(name).map(|e| e.at).or_else(|| self.structs.get(name).map(|s| s.at));
+        at.is_some_and(|at| parts.iter().any(|part| part.contains(&at)))
+    }
+
+    /// Why `try` can't turn this error into one that takes any.
+    pub(super) fn help_for_any_error(&self, from: &Ty, to: &Ty, is_written: bool) -> String {
+        let (shown, wanted) = (self.show(from), self.show(to));
+        let is_own = |n: &str| {
+            (self.enums.contains_key(n) || self.structs.contains_key(n))
+                && !self.is_declared_in(n, self.library)
+                && !self.is_declared_in(n, self.other_packages)
+        };
+
+        if !is_written && (self.is_rust(from) || self.is_error_for_rust(from)) {
+            return format!("only a function whose result is written does that, as in `: Result<…, {wanted}>`");
+        }
+
+        match self.resolve(from) {
+            Ty::Con(n, _) if !self.is_rust(from) && is_own(&n) => format!(
+                "a `{shown}` is no error for Rust: add `impl Rust.std.error.Error for {shown}`, which needs a `Display`"
+            ),
+            _ => format!("a `{shown}` is no error for Rust: make one with `.map_err`"),
+        }
+    }
+
     /// Does a crate have an `impl From` that makes this error of another one? `try` uses it.
-    pub(super) fn makes_error(&mut self, from: &Ty, to: &Ty, span: &Span) -> bool {
-        if !self.is_rust(from) || !self.is_rust(to) {
+    pub(super) fn makes_error(&mut self, from: &Ty, to: &Ty, is_written: bool, span: &Span) -> bool {
+        let takes_any = self.is_rust(to) && self.takes_any_error(to);
+
+        if !self.is_rust(to) || takes_any && !is_written {
+            return false;
+        }
+
+        if !self.is_rust(from) {
+            let is_made = takes_any && self.is_error_for_rust(from);
+
+            if is_made {
+                self.made_errors.insert(span.clone(), self.resolve(to));
+            }
+
+            return is_made;
+        }
+
+        let has_error = |(_, all): (_, &Vec<String>)| all.iter().any(|tr| tr == "Error");
+
+        if takes_any && !self.impls_of_crate_type(&self.resolve(from)).is_none_or(has_error) {
             return false;
         }
 
         let mut fits = self.rust_impls(FROM, std::slice::from_ref(from), Some(to), span);
 
         let Some(Operator { takes, ret, waits }) = fits.pop().filter(|_| fits.is_empty()) else { return false };
-        self.deferred.extend(waits);
         self.expect(&takes[0], from, span);
         self.expect(&ret, to, span);
+        self.deferred.extend(waits);
         self.made_errors.insert(span.clone(), self.resolve(to));
         true
     }

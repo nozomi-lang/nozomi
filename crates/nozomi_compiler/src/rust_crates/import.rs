@@ -4160,7 +4160,7 @@ impl Importer {
                 }
 
                 let wanted = match right {
-                    // An `impl<E: Error> From<E>` is for any error, and not for these two.
+                    Some(right) if key == FROM && is_from_any_error(&docs, imp, right) => known(left),
                     Some(right) if key == FROM => {
                         let is_for_all = bounds_of(imp).iter().all(|(_, bounds)| bounds.is_empty());
                         is_for_all && known(left) && right.has("resolved_path").is_some() && known(right)
@@ -4195,11 +4195,15 @@ impl Importer {
             lifetimes: vec![],
             asked: vec![],
         };
-        let bounds = bounds_of(imp);
+        let mut bounds = bounds_of(imp);
 
         for (p, _) in &bounds {
             scope.types.insert(p.clone(), RustTy::Param(p.clone()));
         }
+
+        let from = imp.get("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
+        let from = from.and_then(|a| a.items().first()?.get("type"));
+        let takes_any = key == FROM && from.is_some_and(|from| is_from_any_error(docs, imp, from));
 
         for (p, bounds) in &bounds {
             if let Some(t) = self.from_bounds(bounds, &scope)? {
@@ -4248,7 +4252,13 @@ impl Importer {
             _ => "ops",
         };
         let path = Path::Method(left.clone(), Some((format!("::std::{module}::{of}"), args)), name(item).into());
-        let (mut def, mut f) = self.signature(item, &full, path, &scope)?;
+        // What it asks of any error is asked at each call.
+        let item = if takes_any { with_generics_of(item, imp) } else { Cow::Borrowed(*item) };
+        let (mut def, mut f) = self.signature(&item, &full, path, &scope)?;
+
+        if takes_any {
+            bounds.clear();
+        }
 
         if bounds.iter().any(|(p, _)| f.ret.mentions(p) && !f.params.iter().any(|t| t.mentions(p))) {
             return Err("nothing says what its result is".into());
@@ -5057,9 +5067,10 @@ impl Importer {
             let path = Path::Method(of.clone(), from_trait.clone(), n.clone());
 
             let made = match data.get("type").filter(|_| kind == "assoc_const") {
-                Some(t) => self.ty(t, &scope).map(|t| self.value(&key, path, t)).map(|(def, f)| {
-                    (FnDef { is_const: true, ..def }, f)
-                }),
+                Some(t) => self
+                    .ty(t, &scope)
+                    .map(|t| self.value(&key, path, t))
+                    .map(|(def, f)| (FnDef { is_const: true, ..def }, f)),
                 None => self.signature(item, &key, path, &scope),
             };
 
@@ -5267,6 +5278,29 @@ fn is_any_type(t: &Json) -> bool {
         Some(t) => is_any_type(t),
         None => t.has("generic").is_some(),
     }
+}
+
+/// Is it `impl<E: Error> From<E>`, where `from` is that `E`?
+fn is_from_any_error(docs: &Docs, imp: &Json, from: &Json) -> bool {
+    let Some(from) = from.get("generic").and_then(Json::str) else { return false };
+    // `anyhow` calls that trait `StdError`.
+    let is_error = |b: Bounded| {
+        let declared = b.id.and_then(|id| docs.declared(id));
+        declared.is_some_and(|d| d.path == ["core", "error", "Error"])
+    };
+    let asks = |bounds: &[&Json]| bounds.iter().filter_map(|b| bound(b)).any(is_error);
+    bounds_of(imp).iter().any(|(param, bounds)| param == from && asks(bounds))
+}
+/// This function as if the parameters of its `impl` were its own.
+fn with_generics_of<'j>(item: &'j Json, imp: &Json) -> Cow<'j, Json> {
+    let mut item = item.clone();
+    let own = item.at_mut(&["inner", "function", "generics"]);
+
+    if let Some((own, all)) = own.zip(imp.get("generics")) {
+        *own = all.clone();
+    }
+
+    Cow::Owned(item)
 }
 
 /// The name of a private type in this one, which only its crate can write.

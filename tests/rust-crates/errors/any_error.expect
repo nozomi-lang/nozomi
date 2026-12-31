@@ -1,0 +1,3 @@
+11: error[type-mismatch]: `try` can't turn a `Plain` error into `Rust.shapes.any_error.AnyError`
+14: error[type-mismatch]: `try` can't turn a `String` error into `Rust.shapes.any_error.AnyError`
+17: error[type-mismatch]: `try` can't turn a `Rust.shapes.any_error.NoError` error into `Rust.shapes.any_error.AnyError`

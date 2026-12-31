@@ -145,7 +145,7 @@ impl<'a> Checker<'a> {
                     self.is_parallel = true;
                     (self.par_depth, self.jumps) = (self.scopes.len(), Jumps::InPar);
                     // Each thread runs the tasks of its items.
-                    self.ret.push(RetCtx { ret: Ty::Error, awaits: Awaits::Yes });
+                    self.ret.push(RetCtx { ret: Ty::Error, is_written: false, awaits: Awaits::Yes });
                 } else {
                     self.jumps = self.jumps.in_loop();
                 }

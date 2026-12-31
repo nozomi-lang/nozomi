@@ -422,7 +422,8 @@ impl<'a> Checker<'a> {
 
                 self.bind_all(binds, span);
                 let r = self.fresh(Kind::Any, &body.span);
-                self.ret.push(RetCtx { ret: r.clone(), awaits: if is_scope { Awaits::Yes } else { Awaits::Closure } });
+                let awaits = if is_scope { Awaits::Yes } else { Awaits::Closure };
+                self.ret.push(RetCtx { ret: r.clone(), is_written: false, awaits });
                 let jumps = std::mem::replace(&mut self.jumps, Jumps::OutsideLoops);
                 let bt = self.infer(body);
                 self.no_last_return(body);
@@ -1064,7 +1065,8 @@ impl<'a> Checker<'a> {
                         format!("`try` on a Result needs the function to return a Result, but it returns `{s}`"),
                     );
                 } else {
-                    self.deferred.push(Deferred::Convert { from: err, to: fe, span: span.clone() });
+                    let is_written = self.ret.last().is_some_and(|r| r.is_written);
+                    self.deferred.push(Deferred::Convert { from: err, to: fe, is_written, span: span.clone() });
                 }
             }
             (Some(TryLabel::Context(c)), _) => {

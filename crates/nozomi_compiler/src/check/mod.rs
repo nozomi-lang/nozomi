@@ -368,6 +368,8 @@ enum Deferred {
     Convert {
         from: Ty,
         to: Ty,
+        /// Does the function say itself what its result is?
+        is_written: bool,
         span: Span,
     },
     /// `within d f`, which gives the `result` of `f`. The error of a Rust crate has no place for
@@ -450,6 +452,7 @@ impl Jumps {
 
 struct RetCtx {
     ret: Ty,
+    is_written: bool,
     /// Can it `await`?
     awaits: Awaits,
 }

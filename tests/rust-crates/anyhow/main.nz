@@ -4,6 +4,21 @@ let first (words: &Vector<String>) : Result<String> =
   let word = try words.first.context "no words"
   Ok word
 
+// `try` makes an `anyhow.Error` of any error.
+struct TooMuch
+  by: u32
+
+impl Display for TooMuch
+  let fmt &self = "too much by #{self.by}"
+
+impl Rust.std.error.Error for TooMuch
+
+let small (n: u32) = if n < 5 then Ok n else Err (TooMuch { by: n - 4 })
+
+let ours (n: u32) : Result<u32> = Ok (try small n)
+
+let read (path: &String) : Result<String> = Ok (try Fs.read path)
+
 let main () =
   print (try first ["tea"])
   let none: Vector<String> = []
@@ -16,3 +31,8 @@ let main () =
   match missing.context "missing" with
     | Ok n -> print n
     | Err error -> print "err #{error}"
+  for n in [4, 5]
+    match ours n with
+      | Ok n -> print n
+      | Err error -> print "err #{error}"
+  if let Err error = read "no/such/file" then print "err #{error}"

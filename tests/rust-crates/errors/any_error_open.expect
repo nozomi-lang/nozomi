@@ -1,0 +1,1 @@
+5: error[type-mismatch]: `try` can't turn a `Rust.shapes.any_error.Full` error into `Rust.shapes.any_error.AnyError`

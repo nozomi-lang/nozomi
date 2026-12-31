@@ -1,0 +1,8 @@
+use Rust.shapes.any_error.{put, AnyError}
+
+let open (n: u32) =
+  if n == 1 then fail (AnyError.msg "one")
+  Ok (try put n)
+
+let main () =
+  if let Err e = open 1 then print "#{e}"

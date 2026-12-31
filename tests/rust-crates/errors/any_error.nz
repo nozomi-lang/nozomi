@@ -1,0 +1,19 @@
+use Rust.shapes.any_error.{count, put, stay, AnyError}
+
+enum Plain
+  | Bad
+
+impl Display for Plain
+  let fmt &self = "plain"
+
+let plain () : Result<u32, Plain> = Err .Bad
+
+let own () : Result<u32, AnyError> = Ok (try plain)
+
+let text (word: &String) : Result<u32, AnyError> =
+  let n: u32 = try word.parse
+  Ok n
+
+let no_error () : Result<u32, AnyError> = Ok (try count 1)
+
+let main () = print "never"

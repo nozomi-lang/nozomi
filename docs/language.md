@@ -867,8 +867,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
   call only runs if there is an error. An operator or a `|>` can't follow it directly: write
   `(try x else wrong line) + 1`, or `try x else (wrong line |> with_name)`.
 - `try` also makes the error that the function returns out of another one, if an enum of yours
-  has a variant for it, `| Io IoError from`, or if a crate has an `impl From`
-  [for the two](rust-crates.md#from-one-error-to-another). Nothing else does.
+  has a variant for it, `| Io IoError from`, or if a crate has
+  [an `impl From` for it](rust-crates.md#from-one-error-to-another). Nothing else does.
 - `fail error` returns `Err error`. A text is enough for an `Error`: `fail "no words"`.
 - A function with a `try` or a `fail` that gives a `Result<(), E>` ends with `Ok ()` by itself.
   `nozomi fmt` takes a written one away after a loop or an assignment. After a call it stays,

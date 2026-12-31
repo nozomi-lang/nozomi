@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
         let mut rest = Vec::new();
 
         for d in pending {
-            if let Deferred::Convert { from, to, span } = &d {
+            if let Deferred::Convert { from, to, span, .. } = &d {
                 if [from, to].iter().any(|t| matches!(self.resolve(t), Ty::Var(_))) {
                     let (f, t, s) = (from.clone(), to.clone(), span.clone());
                     self.expect(&t, &f, &s);
@@ -157,7 +157,7 @@ impl<'a> Checker<'a> {
                         "the type of this value isn't known here, so it can't be looped over",
                     );
                 }
-                Deferred::Convert { from, to, span } => {
+                Deferred::Convert { from, to, span, .. } => {
                     let (f, t) = (self.show(&from), self.show(&to));
                     self.error("type-mismatch", &span, format!("`try` can't turn a `{f}` error into `{t}`"));
                 }
@@ -927,11 +927,11 @@ impl<'a> Checker<'a> {
                     None
                 }
             },
-            Deferred::Convert { from, to, span } => {
+            Deferred::Convert { from, to, is_written, span } => {
                 let (f, t) = (self.resolve(&from), self.resolve(&to));
 
                 if matches!(t, Ty::Var(_)) || matches!(f, Ty::Var(_)) {
-                    return Some(Deferred::Convert { from, to, span });
+                    return Some(Deferred::Convert { from, to, is_written, span });
                 }
 
                 if self.unify(&t, &f, &span).is_ok() || matches!(&t, Ty::Con(n, _) if n == "Error") {
@@ -960,7 +960,7 @@ impl<'a> Checker<'a> {
                     }
                 }
 
-                if self.makes_error(&f, &t, &span) {
+                if self.makes_error(&f, &t, is_written, &span) {
                     return None;
                 }
 
@@ -973,8 +973,11 @@ impl<'a> Checker<'a> {
                 };
                 let is_of_crate = self.is_rust(&t);
                 let (fs, ts) = (self.show(&f), self.show(&t));
+                let help = self.takes_any_error(&t).then(|| self.help_for_any_error(&f, &t, is_written));
                 let e = self.error("type-mismatch", &span, format!("`try` can't turn a `{fs}` error into `{ts}`"));
-                e.help = Some(if is_of_crate {
+                e.help = Some(if let Some(help) = help {
+                    help
+                } else if is_of_crate {
                     "`try` uses the `impl From` that a crate has for two of its errors, and there is none for these. \
                      Make the error with `.map_err`, or return a `Result<…, Error>`, which takes any error"
                         .into()

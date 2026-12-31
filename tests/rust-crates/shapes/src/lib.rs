@@ -10,6 +10,7 @@ use std::str::FromStr;
 
 pub use shapes_base::*;
 
+pub mod any_error;
 pub mod asks;
 pub mod behind;
 pub mod bells;

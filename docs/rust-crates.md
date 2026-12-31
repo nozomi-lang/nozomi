@@ -1119,10 +1119,22 @@ let read (text: &String) : Result<Rust.serde_json.Value, Rust.tera.Error> =
   Ok value
 ```
 
-Only `try` does this, and your editor shows it there: `try into Rust.tera.Error`. The `impl` has
-to be for these two errors. One for any error, as `anyhow` has it, doesn't count, and neither
-does one with conditions or one for a text. There, write what makes the error:
+Only `try` does this, and your editor shows it there: `try into Rust.tera.Error`. An `impl` with
+conditions doesn't count, and neither does one for a text. There, write what makes the error:
 `try (read text).map_err Rust.tera.Error.json`.
+
+The `Error` of `anyhow` takes any error. `try` makes one if the function's result is written:
+
+```fsharp
+let load (path: &String) : Result<Rust.serde_json.Value, Rust.anyhow.Error> =
+  let text = try Fs.read path
+  let value = try Rust.serde_json.from_str text
+  Ok value
+```
+
+It takes what Rust takes as an error. An error of yours needs a derive for that, such as
+`Rust.thiserror.Error`, or an `impl Rust.std.error.Error for TooLong` next to its `Display`. The
+errors of Nozomi's library go over as their text. A `String` is no error.
 
 ## Calling Nozomi From Rust
 
