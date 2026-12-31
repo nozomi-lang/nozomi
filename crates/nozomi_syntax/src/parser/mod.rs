@@ -26,6 +26,7 @@ mod tests;
 mod tokens;
 mod types;
 mod uses;
+mod values;
 
 use crate::ast::*;
 use crate::lexer::{Keyword, Lexed, Punct};

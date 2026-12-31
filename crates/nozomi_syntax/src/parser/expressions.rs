@@ -1000,17 +1000,7 @@ impl Parser<'_> {
             }
 
             if !self.peek().touches && self.line_has_colon() {
-                let span = self.bump().span;
-                self.mistake(
-                    span,
-                    "Nozomi has no `? :` ternary operator",
-                    "write `if condition then a else b`",
-                    Vec::new(),
-                );
-                let _ = self.expr();
-                if self.eat_p(Punct::Colon) {
-                    let _ = self.expr();
-                }
+                self.ternary();
                 return Ok(e);
             }
 
@@ -1063,7 +1053,9 @@ impl Parser<'_> {
         loop {
             match self.peek_at(i).kind {
                 K::P(Punct::Pipe) => return true,
-                K::Ident | K::P(Punct::Comma | Punct::Colon) => i += 1,
+                K::Ident | K::Kw(Keyword::Mut) => i += 1,
+                K::P(Punct::Comma | Punct::Colon | Punct::Amp | Punct::LParen | Punct::RParen) => i += 1,
+                K::P(Punct::Lt | Punct::Gt | Punct::Dot) => i += 1,
                 _ => return false,
             }
         }
@@ -1190,37 +1182,8 @@ impl Parser<'_> {
                     ExprKind::Tagged { tag, parts }
                 }
             }
-            K::Ident if self.text() == "lambda" && self.at_python_lambda() => {
-                let span = self.bump().span;
-                self.mistake(
-                    span,
-                    "anonymous functions are written `fun x -> ...`, not `lambda x: ...`",
-                    "write `fun x -> x + 1`",
-                    Vec::new(),
-                );
-                while !matches!(self.kind(), K::P(Punct::Colon) | K::Newline | K::Dedent | K::Eof) {
-                    self.bump();
-                }
-                if self.eat_p(Punct::Colon) {
-                    let _ = self.expr();
-                }
-                ExprKind::Unit
-            }
-            K::P(Punct::Pipe) if self.at_rust_closure() => {
-                let span = self.bump().span;
-                self.mistake(
-                    span,
-                    "closures are written `fun x -> ...`, not `|x| ...`",
-                    "write `fun x -> x + 1`",
-                    Vec::new(),
-                );
-                while !matches!(self.kind(), K::P(Punct::Pipe) | K::Newline | K::Dedent | K::Eof) {
-                    self.bump();
-                }
-                self.eat_p(Punct::Pipe);
-                let _ = self.expr();
-                ExprKind::Unit
-            }
+            K::Ident if self.text() == "lambda" && self.at_python_lambda() => self.python_lambda(),
+            K::P(Punct::Pipe) if self.at_rust_closure() => self.rust_closure(),
             K::Ident if matches!(self.text(), "return" | "break" | "fail") => {
                 let s = self.jump()?;
                 ExprKind::Block(vec![s])
@@ -2006,8 +1969,8 @@ impl Parser<'_> {
         let new = format!("fun {names} ->");
         let mut edits = vec![(params.span.start..arrow.end, new.clone())];
 
-        // `xs.map(` needs a space.
-        if !self.src[..start].ends_with([' ', '(', '\n', '[']) {
+        // `xs.map(` needs a space, but not where the chain goes on.
+        if !self.src[..start].ends_with([' ', '(', '\n', '[']) && !self.goes_on_after_parens(start) {
             edits.insert(0, (start..start, " ".into()));
         }
 
@@ -2017,6 +1980,26 @@ impl Parser<'_> {
         self.expr()?;
         self.close(start, Punct::RParen)?;
         Ok(Expr { kind: ExprKind::Unit, span: self.span_from(start) })
+    }
+
+    /// Is there a `.join` after the parentheses that start at `open`?
+    fn goes_on_after_parens(&self, open: usize) -> bool {
+        let first = self.toks[..self.pos].iter().rposition(|t| t.span.start == open).unwrap_or(self.pos);
+        let mut depth = 0;
+
+        for i in first..self.toks.len() {
+            match self.toks[i].kind {
+                K::P(Punct::LParen) => depth += 1,
+                K::P(Punct::RParen) => depth -= 1,
+                _ => {}
+            }
+
+            if depth == 0 {
+                return self.toks.get(i + 1).is_some_and(|t| t.kind == K::P(Punct::Dot) && !t.first_on_line);
+            }
+        }
+
+        false
     }
 
     /// What the `(` here opens, for the tree.

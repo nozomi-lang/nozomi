@@ -2531,6 +2531,22 @@ let main () =
     assert_eq!(printed_after_fix("one-line", program), "1\ntwo\nfour\n5\n1\n2\n0\n1\n7\n8\nthree\n2\n");
 }
 
+/// A closure and a choice between two values.
+#[test]
+fn closures_and_choices_of_others_become_ours() {
+    let program = "\
+let main () =
+  let xs = vec![1, 2, 3];
+  let s: i64 = xs.iter().fold(0, |a, b| a + 2 * b);
+  let f = |x: i64| x + 1;
+  let g = lambda x, y: x - 2 * y
+  let size = f(s) > 20 ? \"big\" : f(s) > 10 ? \"middle\" : \"small\";
+  println!(\"{} {}\", size, g(9, 1));
+  println!(\"{}\", xs.map((x) => x + 1).filter(x => x > 2).map(|x| x.to_string()).join(\", \"));
+";
+    assert_eq!(printed_after_fix("closures", program), "middle 7\n3, 4\n");
+}
+
 /// Fixes `text`, and gives what it prints then.
 fn printed_after_fix(name: &str, text: &str) -> String {
     let path = file(name, text);
