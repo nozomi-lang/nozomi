@@ -74,6 +74,10 @@ impl<'a> Lowerer<'a> {
 
                 self.name_fun(pat, value, ty.is_some());
 
+                if ty.is_none() && matches!(pat.kind, PatKind::Bind { mutable: false, .. }) {
+                    self.named_values.insert(value.span.clone());
+                }
+
                 let x = match ty {
                     Some(ty) => {
                         if borrows::has_borrow(ty) {

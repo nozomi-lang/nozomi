@@ -116,3 +116,51 @@ fn a_loop_over_values_goes_over_the_map_to_change_them() {
     let help = errors[0].help.as_deref().unwrap();
     assert_eq!(help, "to change the values of `ages`, write `for (_, value) in &mut ages`");
 }
+
+/// Copying a page for a name that only looks at it would cost a copy for nothing.
+#[test]
+fn a_borrow_comes_before_a_copy() {
+    let pages = |lines: &str| {
+        format!(
+            "struct Page\n  title: String\n\nlet main () =\n  let pages = [Page {{ title: \"a\" }}]\n  \
+             let (ann, bob) = (Page {{ title: \"b\" }}, Page {{ title: \"c\" }})\n  {lines}\n  \
+             print \"#{{pages.len}} #{{ann.title}} #{{bob.title}}\""
+        )
+    };
+    let programs = [
+        "let page = pages[0] => let page = &pages[0]\n  print page.title",
+        "let two = [ann, &bob] => let two = [&ann, &bob]\n  print two.len",
+        "let one = if pages.is_empty then ann else &bob => let one = if pages.is_empty then &ann else &bob\n  print one.title",
+    ]
+    .map(pages);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// The edit once cut the text apart, or put `.clone` after what has no place of its own.
+#[test]
+fn an_edit_is_only_shown_where_it_fits() {
+    assert_followed(&[
+        "let size (text: String) : usize = text.len\n\nlet main () =\n  let text = \"hello world\"\n  print \"#{text.get (0..6) |> .unwrap} #{size (text.get (8..11) |> .unwrap)}\" => print \"#{text.get (0..6) |> .unwrap} #{size (text.get (8..11) |> .unwrap |> .clone)}\"",
+        "struct Page\n  title: String\n\nlet main () =\n  let pages = [Page { title: \"b\" }]\n  print (pages |> .max_by .title |> .unwrap |> .title) => print (pages |> .max_by (fun x -> &x.title) |> .unwrap |> .title)",
+    ]);
+
+    for (program, help) in [
+        (
+            "struct File\n  n: u32\n\nimpl Drop for File\n  let drop &mut self = print self.n\n\nlet main () =\n  let files = [File { n: 1 }]\n  let file: File = files[0]\n  print file.n\n",
+            "it can't be copied: borrow it with `&`",
+        ),
+        (
+            "struct Page\n  title: String\n\nimpl Page\n  let name self = self.title\n\nlet main () =\n  let pages = [Page { title: \"b\" }]\n  print (pages |> .max_by Page.name |> .unwrap |> .title)\n",
+            "this function takes the item itself, so each one would be copied: let it take a `&`",
+        ),
+        (
+            "let main () =\n  let names = [\"a\"]\n  let full = fun (p: String) -> names.get 0\n  print \"#{names.map full:?}\"\n",
+            "copy it in a `fun` that calls this, as in `fun x -> f x |> .map .clone`",
+        ),
+    ] {
+        let (errors, _) = errors_of(PATH, program);
+        let said = errors.iter().find(|e| e.help.as_deref() == Some(help));
+        let said = said.unwrap_or_else(|| panic!("nothing says `{help}` in\n{program}"));
+        assert!(said.fix.is_none(), "{:?}", said.fix);
+    }
+}

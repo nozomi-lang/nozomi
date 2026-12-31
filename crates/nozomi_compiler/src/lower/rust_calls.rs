@@ -2361,6 +2361,10 @@ impl<'a> Lowerer<'a> {
             _ => true,
         }
     }
+    /// Is `.clone` a good answer for a value of this type?
+    pub(super) fn can_copy(&mut self, t: &Ty) -> bool {
+        !matches!(t, Ty::Atomic(_)) && self.cloneable(t, &mut HashSet::new()) && !self.is_single(t, &mut HashSet::new())
+    }
     /// Has it, or something in it, an `impl Drop` and no `impl Clone`?
     pub(super) fn is_single(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         match t {

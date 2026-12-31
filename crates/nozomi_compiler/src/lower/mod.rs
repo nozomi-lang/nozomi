@@ -68,8 +68,8 @@ use patterns::{alternatives, is_looked_at, names_a_rest};
 pub(crate) use rust_calls::is_rust;
 use rust_calls::{has_brackets, is_from_copy, lent_items, list_in_rust, starts_in_rust};
 use std::rc::Rc;
-use text_parts::Whole;
 pub(crate) use text_parts::{copier, gives_parts, has_no_arguments, has_text_borrow};
+use text_parts::{sides_of, Whole};
 pub(crate) use walks::{asked_iterator, is_steps};
 
 type E<'a> = &'a ast::Expr;
@@ -333,6 +333,11 @@ struct Lowerer<'a> {
     assigned: Option<String>,
     /// Why values are needed at a place: where that shows, and what to say there.
     reasons: Vec<(Span, (Span, String))>,
+    /// The places in a list, or on the sides of an `if`, where another one has a `&`: what
+    /// writes a `&` before the others.
+    beside_borrows: HashMap<usize, Vec<usize>>,
+    /// The values that a `let` without a type and without a `mut` only gives a name.
+    named_values: HashSet<Span>,
     /// What the functions give back.
     results: Vec<Span>,
 }
@@ -447,6 +452,8 @@ fn lower_from<'a>(
         made: HashMap::new(),
         assigned: None,
         reasons: Vec::new(),
+        beside_borrows: HashMap::new(),
+        named_values: HashSet::new(),
         results: Vec::new(),
     };
     let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());

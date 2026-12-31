@@ -465,7 +465,18 @@ impl<'a> Lowerer<'a> {
 
         // Only a key that is compared often would be copied as often.
         for e in self.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
-            let is_section = matches!(a, Arg::Ast(written) if written.span == e.span);
+            let whole = match a {
+                Arg::Ast(written) if written.span == e.span => Some(&written.kind),
+                _ => None,
+            };
+            let is_section = matches!(whole, Some(ExprKind::Closure { .. }));
+
+            if whole.is_some() && !is_section {
+                let help = "this function takes the item itself, so each one would be copied: let it take a `&`";
+                (e.help, e.fix) = (Some(help.into()), None);
+                continue;
+            }
+
             let (open, close) = if is_section { ("(fun x -> &x", ")") } else { ("&", "") };
             let mut fix = Fix::insert(Applies::Machine, e.span.start, open);
             let end = Fix::insert(Applies::Machine, e.span.end, close).filter(|_| is_section);

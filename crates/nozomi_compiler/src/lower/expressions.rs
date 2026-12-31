@@ -247,6 +247,7 @@ impl<'a> Lowerer<'a> {
                     },
                 };
 
+                self.note_borrows_beside(&items.iter().collect::<Vec<_>>());
                 let xs = items.iter().map(|i| self.put(i, &elem, Inside::List)).collect();
                 ex(Kind::Vector(xs), vector(elem), span)
             }
@@ -415,6 +416,8 @@ impl<'a> Lowerer<'a> {
             Some(t) => t.clone(),
             None => {
                 let ty = self.held_type(e);
+                let sides = sides_of(e);
+                self.note_borrows_beside(&sides);
 
                 if ty == Ty::Str {
                     self.sides(e);

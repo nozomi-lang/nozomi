@@ -139,7 +139,7 @@ impl<'a> Lowerer<'a> {
         let mut lent = Vec::new();
         lent_types(&e.ty, &mut lent);
 
-        if !lent.iter().all(|t| self.cloneable(t, &mut HashSet::new())) {
+        if !lent.iter().all(|t| self.can_copy(t)) {
             let help =
                 "these values can't be copied: keep the borrows, or give the values away, as `(move xs).take 2` does";
             return (help.into(), None);
@@ -151,6 +151,14 @@ impl<'a> Lowerer<'a> {
 
         if let Some(fix) = self.copy_in_fun(e) {
             return ("copy each one in the `fun`, with `.clone`".into(), Some(fix));
+        }
+
+        // `names.map find`: nothing can be written after a call that isn't there.
+        let is_called_by_name = matches!(&e.kind, Kind::CallValue(f, _) if f.span == e.span);
+
+        if is_called_by_name || self.value_of.is_some_and(|f| f.span == e.span) {
+            let copy = copier(&e.ty).unwrap_or(" |> .clone".into());
+            return (format!("copy it in a `fun` that calls this, as in `fun x -> f x{copy}`"), None);
         }
 
         if let Some(copy) = copier(&e.ty) {
@@ -167,7 +175,9 @@ impl<'a> Lowerer<'a> {
         // Nothing after `group_by` can copy the items, so it gets copies.
         match lent_items(e) {
             Some((list, copy)) => {
-                let fix = Fix::after(&list.span, &copy).filter(|_| is_all_written(list));
+                // In `pairs.unzip`, the list is only a part of what has a place of its own.
+                let is_apart = list.span.end < e.span.end;
+                let fix = Fix::after(&list.span, &copy).filter(|_| is_apart && is_all_written(list));
                 (format!("copy the items before this step, with `{}`", copy.trim_start_matches(" |> ")), fix)
             }
             None => ("copy them first, as in `.map .clone`".into(), None),
@@ -259,15 +269,24 @@ impl<'a> Lowerer<'a> {
         around.map(|(_, why)| why.clone())
     }
 
+    /// `if is_first then ann else &bob`: only a `&` before both is without a copy.
+    pub(super) fn note_borrows_beside(&mut self, sides: &[E<'a>]) {
+        let is_plain = |e: &E| matches!(e.kind, ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..));
+        let borrows = sides.iter().filter_map(|e| match &e.kind {
+            ExprKind::Ref { mutable: false, expr } => Some(expr.span.start),
+            _ => None,
+        });
+        let borrows: Vec<usize> = borrows.collect();
+        let plain: Vec<usize> = sides.iter().filter(|e| is_plain(e)).map(|e| e.span.start).collect();
+
+        if !plain.is_empty() && !borrows.is_empty() && borrows.len() + plain.len() == sides.len() {
+            borrows.iter().chain(&plain).for_each(|&at| drop(self.beside_borrows.insert(at, plain.clone())));
+        }
+    }
+
     /// If one side of an `if` gives a text of its own, the other one has to do that too.
     pub(super) fn sides(&mut self, e: E<'a>) {
-        let sides: Vec<E<'a>> = match &e.kind {
-            ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
-                vec![then, other]
-            }
-            ExprKind::Match { arms, .. } => arms.iter().map(|a| &a.body).collect(),
-            _ => return,
-        };
+        let sides = sides_of(e);
         let is_own = |e: &&E<'a>| matches!(&e.kind, ExprKind::Str(parts) if parts.len() > 1);
         let Some(own) = sides.iter().find(is_own).or(sides.last().filter(|_| sides.len() == 2)) else { return };
         let why = (own.span.clone(), "this is a text of its own, so the other side must be one too".to_string());
@@ -275,6 +294,17 @@ impl<'a> Lowerer<'a> {
         for side in sides.iter().filter(|s| s.span != own.span) {
             self.reasons.push((side.span.clone(), why.clone()));
         }
+    }
+}
+
+/// The values that an `if` or a `match` can give.
+pub(super) fn sides_of(e: E) -> Vec<E> {
+    match &e.kind {
+        ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
+            vec![then, other]
+        }
+        ExprKind::Match { arms, .. } => arms.iter().map(|a| &a.body).collect(),
+        _ => vec![],
     }
 }
 

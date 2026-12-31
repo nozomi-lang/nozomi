@@ -141,7 +141,7 @@ impl<'a> Lowerer<'a> {
         let name = root(place).map_or("this value".into(), shown);
         let is_dyn_value = matches!(&place.ty, Ty::Named(n, _) if is_dyn(n));
         // Neither an `Atomic` nor a `&mut` has a `.clone` of its own value.
-        let has_clone = !matches!(place.ty, Ty::Atomic(_)) && self.cloneable(&place.ty, &mut HashSet::new());
+        let has_clone = self.can_copy(&place.ty);
         let way_out = self.can_change(place).then_some(match place.ty {
             Ty::Option(_) => "take it out with `.take`, which leaves `None`",
             _ => "take it out with `replace`, which leaves another value there",
@@ -150,6 +150,9 @@ impl<'a> Lowerer<'a> {
         let needed_by = self.reason(&place.span);
         let steps = self.t.led.get(&place.span).copied();
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
+        // A borrow is enough for a name, and what is beside one can be one too.
+        let is_named_only = self.named_values.contains(&place.span);
+        let beside = self.beside_borrows.get(&place.span.start).filter(|_| !self.is_result(&place.span)).cloned();
         let err = self.error(
             "move-out-of-borrow",
             &place.span,
@@ -193,6 +196,18 @@ impl<'a> Lowerer<'a> {
         if let Some(steps) = steps {
             let place = format!("{}x{}", "(*".repeat(steps), ")".repeat(steps));
             err.help = Some(format!("a call only borrows what is behind this: write `{place}.clone` for a copy"));
+            return;
+        }
+
+        if let Some(plain) = beside {
+            err.help = Some("write `&` before each of them, or copy this with `.clone`".into());
+            err.fix = Fix::insert_at(Applies::Maybe, plain, "&");
+            return;
+        }
+
+        if is_named_only && !matches!(lent_from, Some(Lent { way: Some(_), .. })) {
+            err.help = Some(format!("borrow it with `&`, or copy it with `.clone`{or_way_out}"));
+            err.fix = Fix::insert(Applies::Maybe, place.span.start, "&");
             return;
         }
 

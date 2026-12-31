@@ -455,14 +455,30 @@ impl<'a> Places<'a> {
         let of = self.of.start;
         let count = self.tokens.partition_point(|t| of + t.range.end <= place);
 
-        // Inside a token, such as a text, only what is before it counts.
-        if self.tokens.get(count).is_some_and(|t| of + t.range.start < place) {
-            self.read(of..place);
+        // Inside a text, only what is before it in the same `#{…}` counts.
+        if let Some(text) = self.tokens.get(count).filter(|t| of + t.range.start < place) {
+            let text = of + text.range.start;
+            self.read(self.hole_before(text, place).unwrap_or(of)..place);
         }
 
+        let of = self.of.start;
         let count = self.tokens.partition_point(|t| of + t.range.end <= place);
         let last = self.tokens[..count].last()?;
         Some((of + last.range.start..of + last.range.end, self.open[count - 1]))
+    }
+
+    /// Where the `#{` ends that this place in a text is in.
+    fn hole_before(&self, text: usize, place: usize) -> Option<usize> {
+        let holes = self.text[text..place].rmatch_indices("#{").map(|(i, sign)| text + i + sign.len());
+        let is_open = |start: &usize| {
+            let inside = &self.text[*start..place];
+            let depths = lex(inside).tokens.into_iter().scan(0, |depth, t| {
+                *depth += (t.text(inside) == "{") as i32 - (t.text(inside) == "}") as i32;
+                Some(*depth)
+            });
+            depths.min().is_none_or(|d| d >= 0)
+        };
+        holes.into_iter().find(is_open)
     }
 
     fn read(&mut self, of: Span) {
@@ -667,10 +683,13 @@ let last = both [[1], [2]] |> .len
         // Everywhere in a line and in a token, but never in a comment.
         let tokens = lex(text).tokens;
         let places: Vec<usize> = tokens.iter().flat_map(|t| t.range.start..=t.range.end).collect();
+        // What is in a text has only that before it.
+        let hole = text.find("#{").unwrap() + 2..=text.find("} (").unwrap();
 
         for &place in places.iter().chain(places.iter().rev()) {
             let mut new = Places::new(text);
-            new.read(declaration_before(&text[..place])..place);
+            let start = if hole.contains(&place) { *hole.start() } else { declaration_before(&text[..place]) };
+            new.read(start..place);
             let last = new.tokens.last().map(|t| new.of.start + t.range.start..new.of.start + t.range.end);
             let expected = last.map(|last| (last, *new.open.last().unwrap()));
             assert_eq!(kept.before(place), expected, "at {place}: {:?}", &text[..place]);
