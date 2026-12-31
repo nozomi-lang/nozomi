@@ -28,6 +28,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 // Standard JSON-RPC / LSP error codes.
 const ERR_PARSE_ERROR: i64 = -32700;
@@ -121,23 +122,28 @@ impl Inbox {
         }
     }
 
-    /// Pop the next message if it is also a document sync notification (to
-    /// coalesce bursts of edits before running the compiler).
-    fn pop_next_doc_sync(&self) -> Option<Json> {
+    /// The next message, if it goes before a check: one more edit, or a completion, which
+    /// doesn't need the check. Waits for one until then.
+    fn pop_before_check(&self, until: Instant) -> Option<Json> {
         let mut s = self.state.lock().unwrap();
-        let is_sync = matches!(
-            s.queue.front(),
-            Some(Incoming::Message(m))
-                if m.get("id").is_none() && m.get("method").and_then(Json::str).is_some_and(is_doc_sync_method)
-        );
 
-        if is_sync {
-            if let Some(Incoming::Message(m)) = s.queue.pop_front() {
-                return Some(m);
-            }
+        while s.queue.is_empty() {
+            let left = until.checked_duration_since(Instant::now())?;
+            s = self.ready.wait_timeout(s, left).unwrap().0;
         }
 
-        None
+        let goes_before = |m: &Json| {
+            let method = m.get("method").and_then(Json::str).unwrap_or("");
+            is_doc_sync_method(method) && m.get("id").is_none() || method == COMPLETION
+        };
+
+        match s.queue.pop_front()? {
+            Incoming::Message(m) if goes_before(&m) => Some(m),
+            other => {
+                s.queue.push_front(other);
+                None
+            }
+        }
     }
 
     fn generation(&self) -> u64 {
@@ -159,6 +165,10 @@ fn is_doc_sync_method(method: &str) -> bool {
             | FILES_CHANGED
     )
 }
+
+const COMPLETION: &str = "textDocument/completion";
+/// An editor asks for a completion this soon after a letter.
+const COMPLETION_COMES: Duration = Duration::from_millis(30);
 
 /// The editor tells about changes in files that it was asked to watch.
 const FILES_CHANGED: &str = "workspace/didChangeWatchedFiles";
@@ -357,9 +367,15 @@ impl<W: Write> Server<W> {
         if is_doc_sync_method(&method) {
             let mut dirty = std::mem::take(&mut self.unchecked);
             self.apply_doc_sync(&method, &params, &mut dirty);
+            let is_typing = method == "textDocument/didChange";
+            let until = Instant::now() + if is_typing { COMPLETION_COMES } else { Duration::ZERO };
 
-            while let Some(next_msg) = self.inbox.pop_next_doc_sync() {
-                if let Some(next_method) = next_msg.get("method").and_then(Json::str).map(String::from) {
+            while let Some(next_msg) = self.inbox.pop_before_check(until) {
+                let next_method = next_msg.get("method").and_then(Json::str).unwrap_or("").to_string();
+
+                if next_method == COMPLETION {
+                    self.handle_message(next_msg);
+                } else {
                     let next_params = next_msg.get("params").cloned().unwrap_or(Json::Null);
                     self.apply_doc_sync(&next_method, &next_params, &mut dirty);
                 }
@@ -394,7 +410,7 @@ impl<W: Write> Server<W> {
             "textDocument/documentHighlight" => self.on_highlight(params),
             "textDocument/prepareRename" => self.on_prepare_rename(params),
             "textDocument/rename" => self.on_rename(params),
-            "textDocument/completion" => self.on_completion(params),
+            COMPLETION => self.on_completion(params),
             "textDocument/inlayHint" => self.on_inlay_hint(params),
             "textDocument/documentSymbol" => self.on_document_symbol(params),
             "textDocument/foldingRange" => self.on_folding_range(params),
@@ -618,7 +634,9 @@ impl<W: Write> Server<W> {
 
             let gen_before = self.inbox.generation();
             let path_str = path.to_string_lossy().into_owned();
-            let result = catch_unwind(AssertUnwindSafe(|| build::analyze(&path_str, &source, &open_map)));
+            let is_newest = || self.inbox.generation() == gen_before;
+            let check = || build::analyze_while(&path_str, &source, &open_map, is_newest);
+            let result = catch_unwind(AssertUnwindSafe(check));
 
             // If a newer document edit arrived while checking, discard stale results. That one can
             // be of another program, so these files are checked again then too.

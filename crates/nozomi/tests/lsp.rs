@@ -981,6 +981,28 @@ fn coalesces_burst_of_changes_without_publishing_stale_diagnostics() {
 }
 
 #[test]
+fn a_completion_comes_before_the_check_of_the_letter() {
+    let dir = workspace("before-check");
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let text = "let main () =\n  let name = \"Lea\"\n  print name\n";
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    c.did_open(&uri, 1, text);
+    assert!(c.next_diagnostics_for(&uri).is_empty());
+
+    c.did_change_range(&uri, 2, 2, 12, 2, 12, ".");
+    let completed = c.call("textDocument/completion", td_pos(&uri, 2, 13));
+    let labels: Vec<&str> =
+        completed.get("result").unwrap().items().iter().filter_map(|i| i.get("label")?.str()).collect();
+    assert!(labels.contains(&"trim"), "{labels:?}");
+    assert!(c.pending_diags.is_empty(), "the letter was checked first");
+
+    // It is checked after that, also without a next message.
+    assert_eq!(c.next_diagnostics_for(&uri).len(), 1);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn a_script_with_a_line_for_the_system() {
     let dir = workspace("script");
     let mut c = Client::start(&dir.join("std-cache"));
