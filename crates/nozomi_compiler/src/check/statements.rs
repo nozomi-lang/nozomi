@@ -19,6 +19,45 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Notes a `place += value` if someone could tell whether the indices of the place come first.
+    fn note_order(&mut self, place: &Expr, value: &Expr) {
+        let (mut at, mut indices) = (place, Vec::new());
+
+        while let ExprKind::Index(base, _) | ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } = &at.kind {
+            if let ExprKind::Index(_, index) = &at.kind {
+                indices.push(&**index);
+            }
+
+            at = base;
+        }
+
+        let is_written = self.is_plain(value) && !matches!(value.kind, ExprKind::Name(_));
+
+        if indices.is_empty() || indices.len() == 1 && is_written {
+            return;
+        }
+
+        let is_nested = indices.len() > 1;
+        let indices: Option<Vec<bool>> = indices.into_iter().map(|index| self.only_stops(index)).collect();
+        let is_ordered = match (indices, self.only_stops(value)) {
+            (Some(indices), Some(value)) => indices.contains(&true) && (value || is_nested),
+            _ => true,
+        };
+
+        if is_ordered {
+            self.ordered_updates.insert(place.span.clone());
+        }
+    }
+
+    /// Can this stop the program? `None` if it could do more than that.
+    fn only_stops(&mut self, e: &Expr) -> Option<bool> {
+        match &e.kind {
+            ExprKind::Binary(_, a, b) => self.only_stops(a).and(self.only_stops(b)).and(Some(true)),
+            ExprKind::Unary(_, a) => self.only_stops(a).and(Some(true)),
+            _ => (self.is_plain(e) || self.is_plain_place(e)).then_some(false),
+        }
+    }
+
     pub(super) fn stmt(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
@@ -134,6 +173,10 @@ impl<'a> Checker<'a> {
                     let errors = self.errors.len();
                     self.assign(target, *op, value, span);
                     self.change_in_closure(errors, target, value);
+
+                    if op.is_some() {
+                        self.note_order(target, value);
+                    }
                 }
             }
             Stmt::For { par, pat, iter, body, .. } => {

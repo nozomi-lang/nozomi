@@ -493,9 +493,9 @@ let main () =
 that adds something, such as `insert`, `extend` or `push_front`, for what the map holds, and
 `days[city][kind] += 1` makes the map in between. `pop`, `remove` and `clear` need a key that
 is there. `map[key] = x` puts something in. The key is worked out before `x`, and so is the
-index in `xs[i] = x`. Reading is `map.get key`, which gives an Option. To change what is there,
-write `if let Some p = map.get_mut key then p.score += 1`: it adds no key, and nothing
-else can use the map until the last use of `p`.
+index in `xs[i] = x`, also with `+=` and the like. Reading is `map.get key`, which gives an
+Option. To change what is there, write `if let Some p = map.get_mut key then p.score += 1`: it
+adds no key, and nothing else can use the map until the last use of `p`.
 
 What a borrow holds can't be given away: `pairs.map fun p -> p.1.clone`, and
 `self.names.first.unwrap.clone`. An Option behind a borrow lends what is in it to `map`, as

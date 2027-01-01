@@ -680,7 +680,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A name or a literal: it does the same wherever it stands in its call.
-    fn is_plain(&self, e: &Expr) -> bool {
+    pub(super) fn is_plain(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Name(n) => self.lookup(n).is_some_and(|b| !b.auto_call),
             ExprKind::Unit | ExprKind::Bool(_) | ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Char(_) => true,

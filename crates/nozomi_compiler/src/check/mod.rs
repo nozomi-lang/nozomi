@@ -538,6 +538,8 @@ pub struct Facts {
     pub map_entries: HashMap<Span, String>,
     /// The `m[k]` of each `m[k] = x`, where `m` is a Map or a SortedMap.
     pub map_targets: HashSet<Span>,
+    /// The place of each `place += value` where someone could tell that its indices come first.
+    pub ordered_updates: HashSet<Span>,
     /// The parameters without a type that the method's trait takes as a value.
     pub value_params: HashSet<Span>,
     /// Bodies that can end with `ages.insert name 1` and still give nothing.
@@ -573,6 +575,7 @@ impl Facts {
             variants: map(&self.variants),
             map_entries: map(&self.map_entries),
             map_targets: set(&self.map_targets),
+            ordered_updates: set(&self.ordered_updates),
             value_params: set(&self.value_params),
             dropped_results: set(&self.dropped_results),
             dropped_closures: set(&self.dropped_closures),
@@ -877,6 +880,7 @@ pub struct Checker<'a> {
     /// `m[k].push x`: the type an entry starts as.
     map_entries: Vec<(Span, Ty)>,
     map_targets: HashSet<Span>,
+    ordered_updates: HashSet<Span>,
     /// Each `m[k]` that something changes, with the method that does if it's the whole of it.
     changed_entries: HashMap<Span, Option<String>>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
@@ -1021,6 +1025,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     facts.is_async = c.is_async;
 
     facts.map_targets = std::mem::take(&mut c.map_targets);
+    facts.ordered_updates = std::mem::take(&mut c.ordered_updates);
     facts.value_params = std::mem::take(&mut c.value_params);
     facts.dropped_results = std::mem::take(&mut c.dropped_results);
 
@@ -1191,6 +1196,7 @@ impl<'a> Checker<'a> {
             generics: Vec::new(),
             map_entries: Vec::new(),
             map_targets: HashSet::new(),
+            ordered_updates: HashSet::new(),
             changed_entries: HashMap::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),

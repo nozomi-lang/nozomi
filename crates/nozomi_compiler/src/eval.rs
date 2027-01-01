@@ -182,6 +182,7 @@ pub struct Interp<'a> {
     wrapped_errors: HashMap<Span, (String, String)>,
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
+    ordered_updates: HashSet<Span>,
     value_params: Rc<HashSet<Span>>,
     dropped_results: HashSet<Span>,
     last_calls: HashSet<Span>,
@@ -353,6 +354,7 @@ impl<'a> Interp<'a> {
         it.wrapped_errors = facts.wrapped_errors;
         it.map_entries = facts.map_entries;
         it.map_targets = facts.map_targets;
+        it.ordered_updates = facts.ordered_updates;
         it.value_params = facts.value_params.into();
         it.dropped_results = facts.dropped_results;
         it.dropped_closures = facts.dropped_closures;
@@ -386,6 +388,7 @@ impl<'a> Interp<'a> {
             wrapped_errors: HashMap::new(),
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
+            ordered_updates: HashSet::new(),
             value_params: Rc::default(),
             dropped_results: HashSet::new(),
             last_calls: HashSet::new(),
@@ -773,8 +776,8 @@ impl<'a> Interp<'a> {
             Stmt::Type(_) | Stmt::Decl { .. } | Stmt::Mod { .. } | Stmt::Use { .. } => Ok(()),
             Stmt::Val(_) | Stmt::Extern(_) => Ok(()),
             Stmt::Assign { target, op, value, span } => {
-                if op.is_none() && has_index(target) {
-                    return self.assign_in_order(target, value, env, span);
+                if has_index(target) && (op.is_none() || self.ordered_updates.contains(&target.span)) {
+                    return self.assign_in_order(target, *op, value, env, span);
                 }
 
                 let rhs = self.eval(value, env)?.copied();
@@ -1068,27 +1071,48 @@ impl<'a> Interp<'a> {
 
     /// `place = value`, where the place has an index. As in a built program, its indices come
     /// first, then the value, and only then the place. A Map comes before its key.
-    fn assign_in_order(&mut self, target: &'a Expr, value: &'a Expr, env: &Env<'a>, span: &Span) -> R<'a, ()> {
+    fn assign_in_order(
+        &mut self,
+        target: &'a Expr,
+        op: Option<BinOp>,
+        value: &'a Expr,
+        env: &Env<'a>,
+        span: &Span,
+    ) -> R<'a, ()> {
         let (base, idx) = match &target.kind {
             ExprKind::Index(base, idx) => (base, Some(idx)),
             ExprKind::Field(base, _) => (base, None),
-            ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => return self.assign_in_order(expr, value, env, span),
+            ExprKind::Ref { expr, .. } | ExprKind::Unsafe(expr) => {
+                return self.assign_in_order(expr, op, value, env, span)
+            }
             _ => unreachable!("it has an index"),
         };
 
         // Nobody can tell when a variable is read, so that needs no look at its type.
-        let is_map = !is_variable(base, env) && self.map_targets.contains(&target.span);
+        if let (Some(idx), Some(at)) = (idx, variable(base, env)) {
+            let index = self.eval(idx, env)?.deep_clone();
+            let new = self.eval(value, env)?.copied();
+            return self.assign(target, op, new, Some((at.get(), index)), env, span);
+        }
+
+        let is_map = self.map_targets.contains(&target.span);
 
         if let Some(idx) = idx.filter(|_| is_map || !has_index(base)) {
-            let mut keys = Vec::new();
-            self.keys_before(base, env, &mut keys)?;
+            let (mut keys, mut path) = (Vec::new(), Path::default());
+            let is_entry = self.is_entry(base);
             // An entry of another Map is only made once the value is there.
-            let map = if is_map && keys.is_empty() { Some(self.eval(base, env)?) } else { None };
+            let map = if is_map && !is_entry && op.is_none() { Some(self.eval(base, env)?) } else { None };
+
+            if map.is_none() {
+                self.keys_before(base, env, &mut keys, &mut path.indices)?;
+            }
+
             // The value may change the variable that the index came from.
             let index = self.eval(idx, env)?.deep_clone();
             let new = self.eval(value, env)?.copied();
-            let of = map.map_or_else(|| self.holder(base, env, &mut keys.into_iter()), Ok)?;
-            return self.assign(target, None, new, Some((of, index)), env, span);
+            let mut known = Known { keys: keys.into_iter(), path };
+            let of = map.map_or_else(|| self.holder(base, env, &mut known), Ok)?;
+            return self.assign(target, op, new, Some((of, index)), env, span);
         }
 
         let mut path = Path::default();
@@ -1096,7 +1120,7 @@ impl<'a> Interp<'a> {
         let new = self.eval(value, env)?.copied();
         let (of, _) = self.follow(base, env, &mut path)?;
         let index = path.indices.pop().unwrap_or(Value::Unit);
-        self.assign(target, None, new, Some((of, index)), env, span)
+        self.assign(target, op, new, Some((of, index)), env, span)
     }
 
     /// The indices that `follow` passes on its way to a place, from left to right.
@@ -1179,7 +1203,7 @@ impl<'a> Interp<'a> {
             ExprKind::Index(base, idx) => {
                 let (b, i) = match found {
                     Some(found) => found,
-                    None => (self.holder(base, env, &mut Vec::new().into_iter())?, self.eval(idx, env)?),
+                    None => (self.holder(base, env, &mut Known::default())?, self.eval(idx, env)?),
                 };
 
                 match &b {
@@ -2495,7 +2519,7 @@ impl<'a> Interp<'a> {
         wants_steps: bool,
     ) -> R<'a, (Value<'a>, Option<Slot<'a>>, Option<Slot<'a>>)> {
         let (b, at) = if crate::check::adds(name) {
-            self.entry(base, env, &mut Vec::new().into_iter())?
+            self.entry(base, env, &mut Known::default())?
         } else if crate::check::changes_part(name) && matches!(base.kind, ExprKind::Index(..)) {
             self.locate_part(base, env)?
         } else {
@@ -2614,38 +2638,46 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// The keys of the entries in `e`, from left to right, as `holder` takes them.
-    fn keys_before(&mut self, e: &'a Expr, env: &Env<'a>, keys: &mut Vec<Value<'a>>) -> R<'a, ()> {
-        if let (ExprKind::Index(base, idx), true) = (&e.kind, self.map_entries.contains_key(&e.span)) {
-            self.keys_before(base, env, keys)?;
-            keys.push(self.eval(idx, env)?.deep_clone());
-        }
-
-        Ok(())
+    /// Is this an `m[k]` that is made if `k` is new?
+    fn is_entry(&self, e: &Expr) -> bool {
+        matches!(e.kind, ExprKind::Index(..)) && self.map_entries.contains_key(&e.span)
     }
 
-    /// What `e` in `e[k] = x` is: an empty Map if it is an `m[j]` and `j` is new. `keys` has the
+    /// The keys of the entries in `e`, from left to right, as `holder` takes them.
+    fn keys_before(
+        &mut self,
+        e: &'a Expr,
+        env: &Env<'a>,
+        keys: &mut Vec<Value<'a>>,
+        indices: &mut Vec<Value<'a>>,
+    ) -> R<'a, ()> {
+        if let (ExprKind::Index(base, idx), true) = (&e.kind, self.is_entry(e)) {
+            self.keys_before(base, env, keys, indices)?;
+            keys.push(self.eval(idx, env)?.deep_clone());
+            return Ok(());
+        }
+
+        self.indices(e, env, indices)
+    }
+
+    /// What `e` in `e[k] = x` is: an empty Map if it is an `m[j]` and `j` is new. `known` has the
     /// keys in it if they are known already.
-    fn holder(&mut self, e: &'a Expr, env: &Env<'a>, keys: &mut IntoIter<Value<'a>>) -> R<'a, Value<'a>> {
-        match self.map_entries.contains_key(&e.span) {
-            true => Ok(self.entry(e, env, keys)?.0),
-            false => self.eval(e, env),
+    fn holder(&mut self, e: &'a Expr, env: &Env<'a>, known: &mut Known<'a>) -> R<'a, Value<'a>> {
+        match self.is_entry(e) {
+            true => Ok(self.entry(e, env, known)?.0),
+            false if known.path.indices.is_empty() => self.eval(e, env),
+            false => Ok(self.follow(e, env, &mut known.path)?.0),
         }
     }
 
     /// The receiver of a method that changes it: `m[k].push x` adds an empty
     /// Vector when `k` is new.
-    fn entry(
-        &mut self,
-        e: &'a Expr,
-        env: &Env<'a>,
-        keys: &mut IntoIter<Value<'a>>,
-    ) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
+    fn entry(&mut self, e: &'a Expr, env: &Env<'a>, known: &mut Known<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         let (ExprKind::Index(base, idx), Some(ty)) = (&e.kind, self.map_entries.get(&e.span).cloned()) else {
             return self.locate(e, env);
         };
-        let b = self.holder(base, env, keys)?;
-        let i = keys.next().map_or_else(|| self.eval(idx, env), Ok)?;
+        let b = self.holder(base, env, known)?;
+        let i = known.keys.next().map_or_else(|| self.eval(idx, env), Ok)?;
 
         if matches!(b, Value::Struct(_)) {
             if let Some(v) = self.sorted_get(&b, &i, &e.span)? {
@@ -3565,14 +3597,15 @@ fn bound<'a>(v: &Value<'a>, place: Option<(Container<'a>, usize)>, mutable: bool
 }
 
 /// The name of a function calls it, so that isn't one.
-fn is_variable<'a>(e: &Expr, env: &Env<'a>) -> bool {
-    matches!(&e.kind, ExprKind::Name(n) if env.lookup(n).is_some_and(|at| !matches!(at.get(), Value::Func(_))))
+fn variable<'a>(e: &Expr, env: &Env<'a>) -> Option<Slot<'a>> {
+    let ExprKind::Name(n) = &e.kind else { return None };
+    env.lookup(n).filter(|at| !matches!(at.get(), Value::Func(_)))
 }
 
 /// What a variable or a field of one has now. This calls nothing.
 fn read_place<'a>(e: &Expr, env: &Env<'a>) -> Option<Value<'a>> {
     match &e.kind {
-        ExprKind::Name(n) if is_variable(e, env) => Some(env.lookup(n)?.get()),
+        ExprKind::Name(_) => Some(variable(e, env)?.get()),
         ExprKind::Field(base, name) => Some(field_of(&read_place(base, env)?, name)?.get()),
         _ => None,
     }
@@ -3740,6 +3773,13 @@ struct Path<'a> {
     passed: usize,
     /// Going there again would call something a second time.
     has_call: bool,
+}
+
+/// What is worked out already of `m[i][j]`: the keys, and the indices on the way to `m`.
+#[derive(Default)]
+struct Known<'a> {
+    keys: IntoIter<Value<'a>>,
+    path: Path<'a>,
 }
 
 fn is_mut_ref(e: &Expr) -> bool {

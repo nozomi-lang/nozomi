@@ -1,0 +1,89 @@
+// In `place += value`, too, the indices of the place come first, then the value, and only then
+// the place. Each of them runs once.
+use Nozomi.SortedMap
+
+struct Row
+  cells: Vector<u32>
+  ages: Map<u32, u32>
+  maps: Map<u32, Map<u32, u32>>
+
+let say (n: u32) : u32 =
+  print "say #{n}"
+  n
+
+let at (n: usize) : usize =
+  print "at #{n}"
+  n
+
+let text (name: &String) : String =
+  print name
+  name.clone
+
+let grow (n: &mut u32) : u32 =
+  n += 10
+  1
+
+let step (i: &mut usize) : u32 =
+  i += 1
+  8
+
+let renew (rows: &mut Vector<Row>) : u32 =
+  rows.insert 0 (Row { cells: [100, 200], ages: Map.new, maps: Map.new })
+  5
+
+let first (rows: &mut Vector<Row>) : &mut Row =
+  print "first"
+  &mut rows[0]
+
+let main () =
+  let mut i: usize = 0
+  let mut xs: Vector<u32> = [1, 2, 3]
+  xs[at 1] += say 2
+  xs[at 2] *= say 3
+  xs[i] += step &mut i
+  xs[i] -= 1
+  xs[xs.len - 1] += xs[0]
+  print "#{xs:?} #{i}"
+
+  let mut pairs: Vector<(u32, String)> = [(1, "a"), (2, "b")]
+  pairs[at 1].0 += say 4
+  print "#{pairs:?}"
+
+  let mut table: Vector<Vector<u32>> = [[1, 2], [3, 4]]
+  table[at 1][at 0] += say 7
+  table[i][i - 1] += step &mut i
+  print "#{table:?} #{i}"
+
+  let mut n: u32 = 1
+  let mut ages: Map<u32, u32> = Map.new
+  ages[say 3] += say 4
+  ages[say 3] += say 5
+  ages[n] += grow &mut n
+  print "#{ages.get 3:?} #{ages.get 1:?} #{ages.len} #{n}"
+
+  let mut names: Map<String, u32> = Map.new
+  let ann = "ann"
+  names[ann] += say 1
+  names[text "ann"] += say 2
+  names[ann] += u32.truncate_from names.len
+  print "#{names:?}"
+
+  let mut nested: Map<u32, Map<u32, u32>> = Map.new
+  nested[say 1][say 2] += say 3
+  nested[n][0] += grow &mut n
+  print "#{nested.get 1:?} #{nested.get 11:?} #{n}"
+
+  let mut sorted: SortedMap<u32, u32> = SortedMap.new
+  sorted[say 5] += say 6
+  sorted[n] += grow &mut n
+  print "#{sorted.to_vector:?}"
+
+  let mut rows = [Row { cells: [1, 2], ages: Map.new, maps: Map.new }]
+  rows[at 0].cells[at 1] += say 4
+  rows[at 0].ages[say 1] += say 4
+  rows[at 0].maps[say 1][say 2] = say 5
+  rows[at 0].maps[say 1][say 2] += say 6
+  (first &mut rows).cells[at 0] += say 1
+  rows[0].cells[0] += renew &mut rows
+  for row in &rows
+    print "#{row.cells:?} #{row.ages:?} #{row.maps:?}"

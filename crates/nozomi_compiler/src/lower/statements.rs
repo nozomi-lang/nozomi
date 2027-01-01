@@ -327,11 +327,7 @@ impl<'a> Lowerer<'a> {
 
             // The value first: it may use what is about to change.
             let mut x = self.tail(value, &by);
-
-            if op.is_none() {
-                self.indices_first(&mut place, &mut x, out);
-            }
-
+            self.indices_first(&mut place, &mut x, out);
             let name = self.fresh("new");
             self.cx.vars.insert(name.clone(), Var { ty: x.ty.clone(), mutable: false, param: None });
             let new = self.local(&name, span);
@@ -385,7 +381,8 @@ impl<'a> Lowerer<'a> {
             |op: &BinOp| self.has_rust_operator(&changes, &place.ty) || self.has_rust_operator(op.text(), &place.ty);
 
         if let Some(op) = op.filter(has_operator) {
-            let x = self.expr(value, None);
+            let mut x = self.expr(value, None);
+            self.indices_first(&mut place, &mut x, out);
             let there = self.borrow_mut(place.clone());
 
             if self.has_operator(&changes, &[&there, &x], span) {
@@ -415,9 +412,7 @@ impl<'a> Lowerer<'a> {
             changed.for_each(|c| c.gets_borrow = x.ty == place.ty && !is_new);
         }
 
-        if op.is_none() {
-            self.indices_first(&mut place, &mut x, out);
-        }
+        self.indices_first(&mut place, &mut x, out);
 
         out.push(match op {
             Some(op) => Stmt::Update(place, op, x, span.clone(), false),
@@ -433,14 +428,19 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// In `place = value`, the indices of the place come before the value. An assignment runs
-    /// its value first, so they get names before it, if anyone could tell.
+    /// In `place = value` and `place += value`, the indices of the place come before the value. An
+    /// assignment runs its value first, so they get names before it, if anyone could tell.
     pub(super) fn indices_first(&mut self, place: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
         let mut all = Vec::new();
         indices_of(place, &mut all);
         let is_nested = all.len() > 1;
         let mut indices = Seen::default();
         all.into_iter().for_each(|i| indices.add(seen_when_run(i)));
+
+        if !is_nested && self.is_known(value) {
+            return;
+        }
+
         let value = seen_when_run(value);
 
         if value.acts || indices.acts || indices.stops && (value.stops || is_nested) {
@@ -488,17 +488,52 @@ impl<'a> Lowerer<'a> {
     }
 
     /// In `m[j][k] = value`, the keys and the value come before the entry of `j`: it isn't made if
-    /// the value stops, and the value can still read `m`.
-    fn keys_first(&mut self, m: &mut Expr, count: usize, key: &mut Expr, value: &mut Expr, out: &mut Vec<Stmt>) {
+    /// the value stops, and the value can still read `m`. `m[k] += value` runs its value first, so
+    /// only the keys get names then.
+    fn keys_first(
+        &mut self,
+        m: &mut Expr,
+        count: usize,
+        key: &mut Expr,
+        value: &mut Expr,
+        is_update: bool,
+        out: &mut Vec<Stmt>,
+    ) {
         let mut keys = Vec::new();
+        let mut seen = Seen::default();
+        let mut indices = Vec::new();
+        indices_of(innermost(m, count), &mut indices);
+        let is_one = indices.is_empty() && count == 0;
+        indices.into_iter().for_each(|i| seen.add(seen_when_run(i)));
         keys_of_entries(m, count, &mut keys);
 
-        if keys.is_empty() || seen_when_run(key).is_nothing() && seen_when_run(value).is_nothing() {
+        if is_update {
+            if is_one && self.is_known(value) {
+                return;
+            }
+
+            keys.iter_mut().for_each(|k| seen.add(seen_when_run(k)));
+            seen.add(seen_when_run(key));
+            let value = seen_when_run(value);
+
+            if !(value.acts || seen.acts || seen.stops && value.stops) {
+                return;
+            }
+        } else if keys.is_empty() || seen_when_run(key).is_nothing() && seen_when_run(value).is_nothing() {
             return;
         }
 
-        for x in keys.into_iter().chain([key, value]) {
-            let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of));
+        self.name_indices(innermost(m, count), out);
+        let mut keys = Vec::new();
+        keys_of_entries(m, count, &mut keys);
+
+        for x in keys.into_iter().chain([key]).chain(Some(value).filter(|_| !is_update)) {
+            if matches!(&x.kind, Kind::Ref(of) if self.is_known(of)) {
+                continue;
+            }
+
+            // A copy, so that the value can change the variable it is from.
+            let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of) || self.is_copy(&of.ty));
             let x = match &mut x.kind {
                 Kind::Ref(of) if is_new => of,
                 _ => x,
@@ -508,8 +543,14 @@ impl<'a> Lowerer<'a> {
             let named = self.local(&name, &span);
             let named = if is_new { named } else { self.take(named) };
             let value = std::mem::replace(x, named);
+            let value = if is_new && is_place(&value) { self.take(value) } else { value };
             out.push(Stmt::Let { pat: Pat::Bind(name, ty, false), value, else_: None });
         }
+    }
+
+    /// Is this the same whenever it is worked out?
+    fn is_known(&self, e: &Expr) -> bool {
+        matches!(e.kind, Kind::Str(_) | Kind::Float(_) | Kind::Bool(_) | Kind::Char(_)) || self.is_fixed(e)
     }
 
     /// Is this index a number that nothing can change?
@@ -551,18 +592,20 @@ impl<'a> Lowerer<'a> {
         let by = self.wanted_by(op, value, &v);
         let mut x = self.tail(value, &by);
         let mut key = self.expr(key, None);
+        let count = self.entries_in(base);
 
         match op {
             // `m[k] += v`: the owned key is only made when it's new.
             Some(op) => {
-                let (m, key) = (self.borrow_mut(m), self.borrow(key));
+                let mut key = self.borrow(key);
+                self.keys_first(&mut m, count, &mut key, &mut x, true, out);
+                let m = self.borrow_mut(m);
                 let entry = self.map_entry(m, key, &v, span);
                 out.push(Stmt::Update(entry, op, x, span.clone(), false));
             }
             None => {
                 key = self.own_as(key, &k);
-                let count = self.entries_in(base);
-                self.keys_first(&mut m, count, &mut key, &mut x, out);
+                self.keys_first(&mut m, count, &mut key, &mut x, false, out);
                 let m = self.borrow_mut(m);
                 out.push(Stmt::Expr(self.map_method("insert", vec![m, key, x], option(v), span)));
             }
@@ -1080,6 +1123,7 @@ pub(super) fn seen_when_run(e: &mut Expr) -> Seen {
         | Kind::Not(_)
         | Kind::Tuple(_) => Seen::default(),
         Kind::Vector(_) | Kind::Struct(_) | Kind::Variant(..) => Seen::default(),
+        Kind::Std("int.from" | "int.truncate_from" | "int.min" | "int.max", _) => Seen::default(),
         _ => Seen { acts: true, stops: true },
     };
 
@@ -1106,6 +1150,19 @@ fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
             all.push(start_of(i));
         }
         _ => {}
+    }
+}
+
+/// The `m` in `m[i][j]`, which has `count` keys.
+fn innermost(m: &mut Expr, count: usize) -> &mut Expr {
+    if count == 0 || !matches!(m.kind, Kind::Deref(_) | Kind::RefMut(_) | Kind::Call(..)) {
+        return m;
+    }
+
+    match &mut m.kind {
+        Kind::Deref(m) | Kind::RefMut(m) => innermost(m, count),
+        Kind::Call(_, args) => innermost(&mut args[0], count - 1),
+        _ => unreachable!("just seen"),
     }
 }
 
