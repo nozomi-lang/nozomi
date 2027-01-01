@@ -406,6 +406,17 @@ fn a_whole_path_needs_a_use() {
     assert_eq!(hints_for("type-errors/whole_paths.nz"), expected);
 }
 
+/// The line goes to the top once, also if the file says the type in several places.
+#[test]
+fn a_type_that_needs_a_use_gets_it_once() {
+    let program = "let all (names: &SortedMap<String, u32>) : SortedMap<String, u32> = names.clone\n\n\
+                   let main () = print (all SortedMap.new).len\n";
+    let path = file("needs_a_use.nz", program);
+    let (_, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let fixed = format!("use Nozomi.SortedMap\n\n{program}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed, "{out}{err}");
+}
+
 #[test]
 fn a_float_inside_another_value_has_no_equality_either() {
     let help = "floats have none, so nothing that holds one has it: take the numbers out, and use `.ieee_eq` or \
