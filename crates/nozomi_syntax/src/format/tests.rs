@@ -1984,6 +1984,8 @@ fn derive_attributes_become_deriving() {
         ("/// A.\n#[derive(Copy, Eq)]\nstruct A<T>\n  x: T\n", "/// A.\nstruct A<T> deriving Copy, Eq\n  x: T\n"),
         ("#[derive(Copy)]\n#[derive(Eq,)]\nenum A\n  | B\n", "enum A deriving Copy, Eq\n  | B\n"),
         ("#[repr(C)]\nstruct A\n  x: i32\n", "#[repr(C)]\nstruct A\n  x: i32\n"),
+        // That's no list for `deriving`.
+        ("#[derive((Eq))]\nstruct A\n  x: i32\n", "#[derive((Eq))]\nstruct A\n  x: i32\n"),
     ]);
 }
 

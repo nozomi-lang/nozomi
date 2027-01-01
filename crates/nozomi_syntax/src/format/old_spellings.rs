@@ -142,6 +142,11 @@ pub(super) fn deriving_spelling(source: &str) -> String {
             continue;
         }
 
+        // No list after `deriving` has parentheses in it.
+        if names.contains(&"(") {
+            continue;
+        }
+
         if edits.iter().any(|e| e.0 > end && Some(e.0) == header_end(&view, item)) {
             continue;
         }
