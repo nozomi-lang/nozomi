@@ -1599,6 +1599,10 @@ impl<'a> Interp<'a> {
 
                 let r = match self.apply_step(&callee, argv, at) {
                     Err(Ctrl::Again(next)) => return next.with(receiver, places),
+                    // An error marks the whole call, as in a built program.
+                    Err(Ctrl::Err(why)) if why.span == f.span => {
+                        return Err(Ctrl::Err(RtError { span: e.span.clone(), ..why }));
+                    }
                     r => r?,
                 };
 

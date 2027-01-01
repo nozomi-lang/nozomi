@@ -558,6 +558,8 @@ let main (which: u32) =
     | 12 -> print m[0][(none |> .expect \"no place\")]
     | 13 -> print lanes[rows.len + 3]
     | 14 -> print lanes[(none |> .unwrap_or 4)]
+    | 15 -> print ((9u32.pow 99) / 2)
+    | 16 -> print ((4u8.clamp 3 1) + 1)
     | _ -> m[at 0].swap (at 0) (at 1)
   print \"#{m:?} #{rows.len}\"
 ";
@@ -573,7 +575,7 @@ let main (which: u32) =
     assert_eq!(run(nozomi, &["build", "rows.nz", "-o", "rows"]), "");
     let built = folder.join("rows");
 
-    for which in 0..16 {
+    for which in 0..18 {
         let which = which.to_string();
         let expected = run(nozomi, &["run", "rows.nz", &which]);
         assert_eq!(run(built.to_str().unwrap(), &[&which]), expected, "case {which}");
