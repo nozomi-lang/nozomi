@@ -1,0 +1,16 @@
+use Rust.desk.{ComingExt, FlowExt, each}
+
+let async first (names: &Vector<String>) : String = names[0].clone
+
+/// The futures in there come from a function that uses the names, in an
+/// `fn at_once(self) -> AtOnce<Self::Item>` of an `impl<W: Flow> FlowExt for W`.
+let async main () =
+  let mut names = ["ada"]
+  let mut all = each [1u64] |> .changed (fun _ -> first names) |> .at_once
+  names.push "bob"
+  print "#{await all.next:?}"
+
+  let mut all = each [1u64] |> .changed (fun _ -> first names) |> .at_once
+  print "#{await all.next:?}"
+  drop all
+  names.push "eve"

@@ -5085,6 +5085,7 @@ impl Importer {
             }
 
             self.follow_blanket(imp, of, &self_ty, &mut scope);
+            scope.lifetimes = vec![OF_SELF.into()];
             params = match &self_ty {
                 RustTy::Named(_, args) => {
                     args.iter().filter_map(|a| if let RustTy::Param(p) = a { Some(p.clone()) } else { None }).collect()

@@ -1,0 +1,1 @@
+10: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
