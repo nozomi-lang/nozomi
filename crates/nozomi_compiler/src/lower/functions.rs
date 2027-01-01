@@ -527,6 +527,15 @@ impl<'a> Lowerer<'a> {
 
         let through = self.only_known_borrows(def, ps, r, &mut actual, &subst);
 
+        // Each type behind a `dyn` has one method for all calls, and it is lent its functions.
+        if matches!(actual.first().map(Ty::strip), Some(Ty::Named(n, _)) if is_dyn(n)) {
+            for a in &mut actual {
+                if let Ty::Stored(function) = a {
+                    *a = (**function).clone();
+                }
+            }
+        }
+
         // `(key: &T -> K)`: the function is lent its arguments.
         for (p, a) in def.params.iter().zip(actual.iter_mut().skip(first)) {
             if let (Some(Type::Fn { params, .. }), Ty::Fn(ps, _)) = (&p.ty, a) {

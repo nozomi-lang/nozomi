@@ -1,0 +1,33 @@
+/// A method behind a `dyn` borrows its functions, also one that comes out of an `if` or an Option.
+trait Shape
+  val each : &self -> (u32 -> u32) -> u32
+  val both : &self -> (u32 -> u32) -> (u32 -> u32) -> u32
+
+struct Square
+  side: u32
+
+struct Line
+  from: u32
+  to: u32
+
+impl Shape for Square
+  let each &self f = f self.side
+  let both &self f g = f (g self.side)
+
+impl Shape for Line
+  let each &self f = f self.from + f self.to
+  let both &self f g = f (g self.from) + g (f self.to)
+
+let times (k: u32) : u32 -> u32 = move fun x -> x * k
+
+let show (s: &dyn Shape) (k: u32) =
+  let kept = Some (fun x -> x + k)
+  print (s.each (if k > 2 then times 10 else fun x -> x + k))
+  print (s.each (if let Some f = move kept then f else fun x -> x * k))
+  print (s.both (match k with | 2 -> times 3 | _ -> (fun x -> x)) (fun x -> x + 1))
+  print (s.each (times k))
+
+let main () =
+  let (square, line) = (Square { side: 5 }, Line { from: 1, to: 4 })
+  show (dyn &square) 2
+  show (dyn &line) 3
