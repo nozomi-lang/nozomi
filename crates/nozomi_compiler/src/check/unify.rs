@@ -316,14 +316,24 @@ impl<'a> Checker<'a> {
                     self.taken_out(&f).map(|(help, can_try)| (help, can_try, args[0].clone()))
                 }
                 // `Some &headers`, where the headers can be an `Err`.
-                Ty::Con(n, args) if n == "Option" => match self.resolve(&args[0]) {
-                    Ty::Con(of, held) if of == "Result" => {
-                        let value = Ty::Con(n.clone(), vec![held[0].clone()]);
-                        let help = "what is in it may be an `Err`: take the value out of that first, with `try`";
-                        self.could_be(&value, &e).then(|| (help.into(), false, value))
-                    }
-                    _ => None,
-                },
+                Ty::Con(n, args) if n == "Option" || n == "Result" => {
+                    let (value, help) = match self.resolve(&args[0]) {
+                        Ty::Con(of, held) if of == "Result" => {
+                            let help = "what is in it may be an `Err`: take the value out of that first, with `try`";
+                            (Some(held[0].clone()), help.to_string())
+                        }
+                        // `Some Duration.from_secs`
+                        Ty::Fn(params, ret) if params.len() == 1 => {
+                            let help = format!("what is in it needs an argument, a `{}`", self.show(&params[0].ty));
+                            (Some(*ret), help)
+                        }
+                        _ => (None, String::new()),
+                    };
+                    let whole = value.map(|value| {
+                        Ty::Con(n.clone(), [value].into_iter().chain(args[1..].iter().cloned()).collect())
+                    });
+                    whole.filter(|whole| self.could_be(whole, &e)).map(|whole| (help, false, whole))
+                }
                 _ => None,
             };
             let is_behind = self.leads_to(&f, &e, span);
@@ -374,6 +384,8 @@ impl<'a> Checker<'a> {
                 err.help = Some("a function value has no labels: call it without `~`".into());
             } else if has_labels(&f) && !has_labels(&e) {
                 err.help = Some("only a call by its name has labels: pass a closure that calls it".into());
+            } else if let [argument] = missing.as_slice() {
+                err.help = Some(format!("it needs an argument, a `{argument}`"));
             } else if needs_dyn.0 {
                 err.help = Some("make one with `dyn &…`".into());
                 err.fix = Fix::inside(span, "dyn").map(|fix| match is_owned_dyn {
@@ -397,8 +409,6 @@ impl<'a> Checker<'a> {
                 err.help = Some("`.collect` makes a Vector of its items".into());
             } else if is_awaited_late {
                 err.help = Some("`await` it first".into());
-            } else if let [argument] = missing.as_slice() {
-                err.help = Some(format!("it needs an argument, a `{argument}`"));
             } else if let Some(params) = needs_fun {
                 err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
             } else if let Some(wrapper) = wrapper {

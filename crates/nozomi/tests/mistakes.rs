@@ -523,8 +523,15 @@ let area (w: f64) (h: f64) = w * h
 #[test]
 fn a_result_inside_an_option_is_named() {
     let known = "let longest (name: String?) : usize = name.map .len |> .unwrap_or 0\n\n";
-    let (help, _) = first_help(known, "print (longest (Some (Fs.read \"a\")))");
-    assert_eq!(help.unwrap(), "what is in it may be an `Err`: take the value out of that first, with `try`");
+    let help = |line: &str| first_help(known, line).0.unwrap();
+    let first = "what is in it may be an `Err`: take the value out of that first, with `try`";
+    assert_eq!(help("print (longest (Some (Fs.read \"a\")))"), first);
+    let of_result =
+        "\n  let read (name: String) : Result<String, String> = Ok (Fs.read name)\n  print (read \"a\").is_ok";
+    assert_eq!(help(of_result), first);
+    // A function that nothing calls can be in it too.
+    let waits = "what is in it needs an argument, a `usize`";
+    assert_eq!(help("print (longest (Some (\"a\".repeat)))"), waits);
 }
 
 #[test]
