@@ -1,0 +1,32 @@
+//! A `fun` can give a text that a crate only lends, and the function gives it on without a copy.
+
+use Rust.shapes.labels.Label
+
+let first_text (label: &Label) : &String? = label.first |> .and_then (fun part -> part.as_str)
+
+let by_name (label: &Label) : &String? = label.first |> .and_then .as_str
+
+let text_in (label: &Label?) : &String? = label.and_then (fun label -> label.as_str)
+
+let deep_text (label: &Label) : &String? =
+  label.first |> .and_then fun part ->
+    if let Some inner = part.first then inner.as_str else part.as_str
+
+let sure_text (label: &Label) : &String? = label.first |> .map (fun part -> part.name)
+
+let short_name (label: &Label) : &String? = label.first |> .map .name
+
+let all_texts (label: &Label) : Vector<&String> =
+  let Some parts = label.parts else return []
+  parts.map (fun part -> part.name)
+
+let main () =
+  let flat = Label.of [Label.new "tea", Label.of []]
+  let deep = Label.of [Label.of [Label.new "cup"]]
+
+  for label in [&flat, &deep]
+    print "#{first_text label:?} #{by_name label:?} #{text_in label.first:?} #{deep_text label:?}"
+    print "#{sure_text label:?} #{short_name label:?} #{all_texts label:?}"
+
+  let kept: &String? = flat.first |> .and_then (fun part -> part.as_str)
+  print "#{kept:?}"

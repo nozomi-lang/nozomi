@@ -1031,6 +1031,10 @@ impl<'a> Lowerer<'a> {
         let (end, taken) = statements::call_inside(e);
         let mut steps = Vec::new();
 
+        if let Some((body, gives)) = self.fun_that_gives(end, want).filter(|_| taken == 0) {
+            return self.lend_results(body, &gives);
+        }
+
         if is_rust(&self.type_of(end)) || !self.steps_in_rust(end, &mut steps) {
             return;
         }
@@ -1038,6 +1042,37 @@ impl<'a> Lowerer<'a> {
         let needed = (0..taken).fold(self.crates.inside(want), |t, _| RustTy::Option(t.boxed()));
         self.lent_texts.extend(steps.into_iter().map(|span| (span, None)));
         self.lent_texts.insert(end_of(end).span.clone(), Some(needed));
+    }
+
+    /// The body of the `fun` whose result a step gives on, as in `item.and_then (fun n -> n.as_str)`,
+    /// and the type that is needed from it.
+    fn fun_that_gives(&mut self, step: E<'a>, want: &Ty) -> Option<(E<'a>, Ty)> {
+        let ExprKind::Call(f, args) = &end_of(step).kind else { return None };
+        let (ExprKind::Field(_, name), [arg]) = (&f.kind, args.as_slice()) else { return None };
+        let ExprKind::Closure { body, .. } = &arg.value.kind else { return None };
+
+        match (name.as_str(), want) {
+            ("and_then", Ty::Option(_) | Ty::Result(..)) => Some((body, want.clone())),
+            ("map", Ty::Option(one) | Ty::Result(one, _) | Ty::Vector(one)) => Some((body, (**one).clone())),
+            _ => None,
+        }
+    }
+
+    /// The same for each value that `e` can end with.
+    fn lend_results(&mut self, e: E<'a>, want: &Ty) {
+        match &e.kind {
+            ExprKind::Block(stmts) => {
+                if let Some(ast::Stmt::Expr(last)) = stmts.last() {
+                    self.lend_results(last, want);
+                }
+            }
+            ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. } => {
+                self.lend_results(then, want);
+                self.lend_results(other, want);
+            }
+            ExprKind::Match { arms, .. } => arms.iter().for_each(|arm| self.lend_results(&arm.body, want)),
+            _ => self.lend_texts(e, want),
+        }
     }
 
     /// Where the steps of this chain are, and those of other ones that they get. `false` if a value

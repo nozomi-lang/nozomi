@@ -122,7 +122,10 @@ fn fix_file(path: &str, is_main: bool) -> std::io::Result<usize> {
     let formatted = nozomi_syntax::format::format(&fixed);
     let result = check(path, &formatted);
     let is_broken = matches!(&result, Err(e) if errors(e).iter().any(|e| e.code == "syntax"));
-    let text = if is_broken { &fixed } else { &formatted };
+    // `text.split()` of Python would be the function `text.split` without its `()`.
+    let is_unit = |e: &CheckError| e.fix.is_none() && fixed.get(e.span.clone()) == Some("()");
+    let hides_error = || matches!(check(path, &fixed), Err(e) if errors(&e).iter().any(is_unit));
+    let text = if is_broken || (formatted != fixed && hides_error()) { &fixed } else { &formatted };
 
     if *text != source {
         std::fs::write(path, text)?;
