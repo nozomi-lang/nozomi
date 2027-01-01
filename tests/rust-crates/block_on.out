@@ -5,9 +5,9 @@ in time
 timed out
 from a thread: 5
   work of 1 is gone
-  work of 400 is gone
-  work of 5000 is gone
-work of 1 is done, work of 400 is done
+  work of 2 is gone
+  work of 3 is gone
+work of 1 is done, work of 2 is done
 over a socket
   work of 3 is gone
 work of 3 is done

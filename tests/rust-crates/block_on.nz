@@ -28,17 +28,30 @@ let async give (jobs: &Channel<u32>) =
 
 let async nap (time: u64) : Result<(), Time.Stopped> = await Time.sleep (millis time)
 
-let async limited (time: u64) : String =
-  match await within (millis 400) (nap time) with
+let async limited (time: u64) (limit: Duration) : String =
+  match await within limit (nap time) with
     | Ok _ -> "in time"
     | Err why -> "#{why}"
 
 /// Another thread of the crate wakes it.
 let async from_outside () : String = "from a thread: #{await (from_a_thread 5)}"
 
+/// The one of 1 ends first, then the one of 2, which waits for the first. The third one never does.
+let async in_turn (number: u64) (first_is_done: &Channel<u32>) : String =
+  let loud = Loud { name: "work of #{number}" }
+
+  match number with
+    | 1 -> _ = await Time.sleep (millis 1)
+    | 2 -> _ = await first_is_done.recv
+    | _ -> _ = await Time.sleep (secs 1000)
+
+  "#{loud.name} is done"
+
 let async many () : String =
-  let mut all = each [5000u64, 400, 1] |> .changed (fun time -> work time) |> .at_once
+  let first_is_done = Channel.new 1
+  let mut all = each [3u64, 2, 1] |> .changed (fun number -> in_turn number first_is_done) |> .at_once
   let first = await all.next |> .unwrap_or "none"
+  _ = await first_is_done.send 1
   let second = await all.next |> .unwrap_or "none"
   "#{first}, #{second}"
 
@@ -61,8 +74,8 @@ let async say (socket: Net.TcpStream) : Result<(), Net.Error> =
 let main () =
   print (wait_for (work 1))
   print (wait_for in_scope)
-  print (wait_for (limited 1))
-  print (wait_for (limited 5000))
+  print (wait_for (limited 1 (secs 1000)))
+  print (wait_for (limited 1000000 (millis 20)))
   print (wait_for from_outside)
   print (wait_for many)
   print (wait_for over_net)
