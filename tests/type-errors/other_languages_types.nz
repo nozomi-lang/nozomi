@@ -25,7 +25,8 @@ let main () =
   if first == '*' then print "star"
   if '*' == first then print "star"
   if first >= 'a' && first < 'z' then print "small"
-  if text.bytes.contains 'a' then print "a"
+  let small = 'a'
+  if text.bytes.contains small then print "a"
   match first with
     | 'x' -> print "x"
     | _ -> ()

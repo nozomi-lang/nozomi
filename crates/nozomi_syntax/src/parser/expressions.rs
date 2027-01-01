@@ -1360,6 +1360,15 @@ impl Parser<'_> {
                     ExprKind::Tagged { tag, parts }
                 }
             }
+            K::Ident
+                if self.text() == "b" && self.peek_at(1).touches && self.text_of(self.peek_at(1)).starts_with('\'') =>
+            {
+                let b = self.bump().span;
+                let t = self.bump();
+                let help = format!("write `{}`, which is a byte where a `u8` is wanted", self.text_of(&t));
+                self.mistake(b.clone(), "a byte has no `b` before it", &help, vec![(b, String::new())]);
+                self.literal(t)?
+            }
             K::Ident if self.text() == "lambda" && self.at_python_lambda() => self.python_lambda(),
             K::P(Punct::Pipe) if self.text() == "||" && !self.peek().first_on_line => self.rust_closure(),
             K::P(Punct::Pipe) if self.at_rust_closure() => self.rust_closure(),

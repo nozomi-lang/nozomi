@@ -42,6 +42,7 @@ mod unify;
 mod unused_types;
 mod waiting;
 mod within;
+mod written_bytes;
 
 use crate::ast::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
@@ -908,6 +909,10 @@ pub struct Checker<'a> {
     called: HashSet<Span>,
     /// The `','` in `text.split ','`, by its `text.split`.
     written_chars: HashMap<Span, (Span, char)>,
+    /// The written characters that are a `u8`.
+    wanted_bytes: HashSet<Span>,
+    /// What gives a written character that is a `char` so far, by the place of that.
+    written_chars_of: HashMap<Span, Vec<&'a Expr>>,
     is_eval: bool,
     /// Is a whole number an `i64` only because nothing says its type?
     took_i64: bool,
@@ -1221,6 +1226,8 @@ impl<'a> Checker<'a> {
             words_first: HashMap::new(),
             called: HashSet::new(),
             written_chars: HashMap::new(),
+            wanted_bytes: HashSet::new(),
+            written_chars_of: HashMap::new(),
             is_eval: false,
             took_i64: false,
             is_parallel: false,

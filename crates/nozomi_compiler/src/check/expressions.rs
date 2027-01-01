@@ -18,6 +18,7 @@ impl<'a> Checker<'a> {
         let errors = self.errors.len();
         let t = self.infer_kind(e);
         self.note_chain(e, &t);
+        self.note_char(e, &t);
         self.expr_types.insert(e, t.clone());
 
         if self.errors.len() > errors {
@@ -44,7 +45,7 @@ impl<'a> Checker<'a> {
                 self.int_ops.push((span.clone(), t.clone()));
                 t
             }
-            ExprKind::Char(_) => con("char"),
+            ExprKind::Char(c) => self.written_char(*c, span),
             ExprKind::Str(parts) => {
                 for p in parts {
                     if let StrPart::Hole { expr, spec } = p {
@@ -193,6 +194,7 @@ impl<'a> Checker<'a> {
                 let is_select =
                     matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT));
                 self.gives_chains(f, &ft, None, args);
+                self.wants_items(&f.span, args);
                 let mut argv = self.arguments(&ft, None, args);
 
                 if is_select {
@@ -372,12 +374,22 @@ impl<'a> Checker<'a> {
             ExprKind::Tuple(items) => Ty::Tuple(items.iter().map(|i| self.infer(i)).collect()),
             ExprKind::Array(items) => {
                 let elem = self.fresh(Kind::Any, span);
+                let mut first = Vec::new();
 
                 for i in items {
+                    self.wants(i, &elem);
                     let t = self.infer(i);
+
+                    if self.waits_as_char(i, &t, &elem) {
+                        first.push(last_expr_span(i));
+                        continue;
+                    }
+
+                    self.chars_before(&mut first, &t, &elem);
                     self.expect_beside(&elem, &t, &i.span);
                 }
 
+                self.chars_before(&mut first, &con("char"), &elem);
                 Ty::Con("Vector".into(), vec![elem])
             }
             ExprKind::Struct { name, fields } => self.struct_lit(name, fields, span),
@@ -494,6 +506,7 @@ impl<'a> Checker<'a> {
 
                 match else_ {
                     Some(el) => {
+                        self.wants(el, &tt);
                         let et = self.infer(el);
                         self.sides((then, tt), (el, et))
                     }
@@ -521,6 +534,7 @@ impl<'a> Checker<'a> {
 
                 match else_ {
                     Some(el) => {
+                        self.wants(el, &tt);
                         let et = self.infer(el);
                         self.sides((then, tt), (el, et))
                     }
@@ -628,6 +642,19 @@ impl<'a> Checker<'a> {
         let is_closure = |a: &Arg| matches!(a.value.kind, ExprKind::Closure { .. });
         let ranges = args.iter().filter(|a| matches!(a.value.kind, ExprKind::Range { .. }));
         self.range_args.extend(ranges.map(|a| a.value.span.clone()));
+
+        if let Ty::Fn(params, _) = self.resolve(f) {
+            let mut places = params.iter().filter(|p| p.label.is_none()).skip(usize::from(piped.is_some()));
+
+            for a in args {
+                let p = if a.label.is_none() { places.next() } else { params.iter().find(|p| p.label == a.label) };
+
+                if let Some(p) = p {
+                    self.wants(&a.value, &p.ty);
+                }
+            }
+        }
+
         let mut types: Vec<Option<Ty>> = args.iter().map(|a| (!is_closure(a)).then(|| self.infer(&a.value))).collect();
 
         if args.iter().any(is_closure) {
@@ -760,6 +787,7 @@ impl<'a> Checker<'a> {
         let mut rec = Vec::new();
         let mut ignorable = Vec::new();
         let mut given = Vec::new();
+        let mut first = Vec::new();
 
         for arm in arms {
             self.scopes.push(HashMap::new());
@@ -772,10 +800,18 @@ impl<'a> Checker<'a> {
                 self.expect(&con("bool"), &gt, &g.span);
             }
 
+            self.wants(&arm.body, &r);
             let bt = self.infer(&arm.body);
+
+            if !self.waits_as_char(&arm.body, &bt, &r) {
+                self.chars_before(&mut first, &bt, &r);
+            }
 
             if self.is_ignorable(&arm.body) {
                 ignorable.push((&arm.body, bt));
+            } else if self.waits_as_char(&arm.body, &bt, &r) {
+                first.push(last_expr_span(&arm.body));
+                given.push((&arm.body, bt));
             } else if self.lacks_wrapper(&r, &bt) {
                 for (body, was) in std::mem::take(&mut given) {
                     self.expect_beside(&bt, &was, &last_expr_span(body));
@@ -790,6 +826,8 @@ impl<'a> Checker<'a> {
             self.scopes.pop();
             rec.push((&arm.pat, arm.guard.is_some()));
         }
+
+        self.chars_before(&mut first, &con("char"), &r);
 
         for (body, t) in ignorable {
             if self.resolve(&r) == unit() {
@@ -847,6 +885,10 @@ impl<'a> Checker<'a> {
                 self.ignore(side, t.clone());
                 return unit();
             }
+        }
+
+        if self.becomes_byte(&else_.1, &then.1, &last_expr_span(then.0)) {
+            return else_.1;
         }
 
         if self.lacks_wrapper(&then.1, &else_.1) {
@@ -1423,6 +1465,11 @@ impl<'a> Checker<'a> {
             }
         }
 
+        // A character alone has an error of its own beside a comparison.
+        if !matches!(b.kind, ExprKind::Char(_)) {
+            self.wants(b, &lt);
+        }
+
         let rt = if matches!(op, And | Or) { self.after_question(op, a, b) } else { self.infer(b) };
 
         if matches!(self.resolve(&lt), Ty::Var(..)) {
@@ -1432,6 +1479,11 @@ impl<'a> Checker<'a> {
         if op == Div && self.errors.len() > errors {
             self.divides_theirs(a, b, [&lt, &rt], errors);
         }
+
+        let lt = match op {
+            Add | Sub | Mul | Div | Rem if self.becomes_byte(&rt, &lt, &a.span) => rt.clone(),
+            _ => lt,
+        };
 
         let (lt, rt) = match self.point_beside(op, (a, &lt), (b, &rt)) {
             Some(float) => (float.clone(), float),
@@ -1689,26 +1741,6 @@ impl<'a> Checker<'a> {
         let e = self.error("type-mismatch", &both, format!("`{op}` needs parentheses here"));
         e.help = Some(format!("`{other}` is calculated before `{op}`, which gives the bits of two whole numbers"));
         e.fix = Fix::around(Applies::Maybe, both);
-        true
-    }
-
-    /// Is this a written character that is compared with a `u8`, as in `byte == '*'`? Then it
-    /// is a byte too.
-    pub(super) fn is_byte(&mut self, written: &'a Expr, other: &Ty) -> bool {
-        let ExprKind::Char(c) = written.kind else { return false };
-
-        if self.resolve(other) != con("u8") {
-            return false;
-        }
-
-        if !c.is_ascii() {
-            let message = format!("`{c:?}` takes {} bytes, so it can't be compared with a `u8`", c.len_utf8());
-            self.error("type-mismatch", &written.span, message).help =
-                Some("compare characters, which `text.chars` gives, or look for it with `text.find`".into());
-        }
-
-        self.expr_types.insert(written, con("u8"));
-        self.int_ops.push((written.span.clone(), con("u8")));
         true
     }
 
@@ -2646,6 +2678,7 @@ impl<'a> Checker<'a> {
             self.structs.get(&sn).map(|s| s.fields.iter().map(|f| f.0.clone()).collect()).unwrap_or_default();
         for (f, fe) in fields {
             let ft = self.field_type(&st, f, &fe.span);
+            self.wants(fe, &ft);
             let vt = self.field_value(f, fe);
             self.give(&ft, &vt, &fe.span);
             self.misspelt_both(f, fe);

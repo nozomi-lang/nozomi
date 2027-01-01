@@ -1,0 +1,12 @@
+error[type-mismatch]: `'é'` takes 2 bytes, so it can't be a `u8`
+error[type-mismatch]: `'é'` takes 2 bytes, so it can't be a `u8`
+error[type-mismatch]: expected `u8`, found `char`
+error[type-mismatch]: `'ü'` takes 2 bytes, so it can't be a `u8`
+error[type-mismatch]: expected `Vector<u8>`, found `Vector<char>`
+error[type-mismatch]: `'→'` takes 3 bytes, so it can't be a `u8`
+error[type-mismatch]: expected `u32`, found `char`
+error[type-mismatch]: expected `(u8, u8)`, found `(u8, String)`
+error[type-mismatch]: expected `char`, found `String`
+error[type-mismatch]: expected `char`, found a whole number
+error[type-mismatch]: `'ö'` takes 2 bytes, so it can't be a `u8`
+error[type-mismatch]: `+` needs a number, found `char`

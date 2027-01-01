@@ -148,8 +148,8 @@ HEY
 any value. Formats are as in Rust: `#{n:>5}`, `#{n:03}`, `#{n:x}`, `#{n:X}`,
 `#{price:.2}`. A `:` right after `~name` gives the label its value:
 `#{area ~side:n:>5}`.
-Raw text is `r"\d+"`. A byte can be compared with a written ASCII character, also in a
-pattern: `text.bytes[0] == '*'`.
+Raw text is `r"\d+"`. A written ASCII character is a byte where a `u8` is wanted, also in a
+pattern: `bytes.push '*'`, or `text.bytes[0] == '*'`. What is in a variable stays a `char`.
 
 Text can span lines. The indentation that its lines share isn't part of it, and
 neither are the line breaks next to the quotes.

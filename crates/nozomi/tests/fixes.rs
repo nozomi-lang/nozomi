@@ -2924,6 +2924,17 @@ fn a_name_in_braces_gets_a_hash() {
 }
 
 #[test]
+fn a_byte_of_rust_loses_its_b() {
+    let program = include_str!("../../../tests/other-languages/bytes_of_rust.nz");
+    let path = file("bytes_of_rust", program);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert_eq!(err.matches("a byte has no `b` before it").count(), 6, "{err}");
+    assert!(nozomi(&["fix", path.to_str().unwrap()]).0);
+    let printed = "[97, 39, 10] true true\n";
+    assert_eq!(nozomi(&["run", path.to_str().unwrap()]), (true, printed.into(), String::new()));
+}
+
+#[test]
 fn a_quote_inside_a_text_gets_its_backslash() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/other-languages");
 

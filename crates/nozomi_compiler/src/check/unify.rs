@@ -277,6 +277,10 @@ impl<'a> Checker<'a> {
             }
         }
 
+        if self.becomes_byte(expected, found, span) {
+            return;
+        }
+
         if let Err((e, f)) = self.unify(expected, found, span) {
             let (es, fs) = (self.show(&e), self.show(&f));
 

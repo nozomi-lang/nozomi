@@ -1627,10 +1627,11 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn constant(&mut self, ty: Option<&Type>, value: &'a Expr, span: &Span) -> Ty {
+        let written = ty.map(|t| self.conv_type(t, &HashMap::new(), span));
+        written.iter().for_each(|t| self.wants(value, t));
         let mut vt = self.infer(value);
 
-        if let Some(t) = ty {
-            let at = self.conv_type(t, &HashMap::new(), span);
+        if let Some(at) = written {
             let errors = self.errors.len();
             self.give(&at, &vt, &value.span);
 
@@ -1673,6 +1674,7 @@ impl<'a> Checker<'a> {
 
         for (n, (p, fp)) in def.params.iter().zip(params[i..].iter()).enumerate() {
             if let Some(d) = &p.default {
+                self.wants(d, &fp.ty);
                 let dt = self.infer(d);
                 self.give(&fp.ty, &dt, &d.span);
             }
@@ -1715,6 +1717,7 @@ impl<'a> Checker<'a> {
         }
 
         self.returns_chain(&def.body);
+        self.wants(&def.body, ret);
         let body = self.infer(&def.body);
         let mut calls = Vec::new();
         last_calls(&def.body, &mut calls);

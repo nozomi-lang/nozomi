@@ -1,0 +1,98 @@
+// A written ASCII character is a `u8` where one is wanted.
+struct Mark
+  sign: u8
+  times: usize
+
+enum Part
+  | Sign u8
+  | Word String
+  | Pair { left: u8, right: u8 }
+
+const STAR: u8 = '*'
+const ENDS: Vector<u8> = ['.', '!', '?']
+
+let repeat (byte: u8) ~(times: usize = 2) ~(after: u8 = '\n') : Vector<u8> =
+  let mut out = Vector.filled times byte
+  out.push after
+  out
+
+let closing (byte: u8) : u8? =
+  return None if byte == ' '
+  match byte with
+    | '(' -> Some ')'
+    | '[' -> Some ']'
+    | _ -> None
+
+let digit (n: u8) : u8 = if n < 10 then '0' + n else 'a' + n - 10
+
+let value (byte: u8) : Result<u8, String> =
+  fail "no digit" if byte < '0' || byte > '9'
+  Ok (byte - '0')
+
+let sign (is_less: bool) : u8 =
+  return '-' if is_less
+  if let Some _ = [1u8, 2].first.filter (_ == 2) then '2' else '+'
+
+let first_of<T> (a: T) (_: T) : T = a
+
+let show (part: &Part) =
+  match part with
+    | Sign '*' -> "a star"
+    | Sign b -> "sign #{b}"
+    | Word w -> w.clone
+    | Pair { left: '<', right } -> "from < to #{right}"
+    | Pair { left, right } -> "#{left} #{right}"
+
+let text (bytes: Vector<u8>) = String.from_utf8 bytes |> .unwrap
+
+let main () =
+  let mut out: Vector<u8> = []
+  out.push 'T'
+  out.insert 0 '>'
+  out.extend ['a', 'b', 10]
+  out[1] = 't'
+  out[2] += '\u{1}'
+  out.extend (repeat '-' ~times:3 ~after:'|')
+  out.extend (repeat '=')
+  print "#{text out:?}"
+
+  let mark = Mark { sign: '#', times: 2 }
+  let other = { mark.clone with sign: '%' }
+  print "#{mark.sign} #{other.sign} #{other.times} #{STAR} #{ENDS:?}"
+
+  let all: Vector<(u8, char)> = [('a', 'a'), ('b', 'b')]
+  let maybe: u8? = Some 'm'
+  let made: Result<u8, String> = Ok 'k'
+  print "#{all:?} #{maybe:?} #{made:?}"
+  print "#{maybe == Some 'm'} #{maybe.unwrap_or 'x'} #{closing '(':?} #{closing 'x':?}"
+
+  let mut counts: Map<u8, u8> = Map.new
+  counts['a'] = 'b'
+  counts.insert 'c' 'd'
+  print "#{counts.get 'a':?} #{counts.get 'c':?} #{counts.contains_key 'z'}"
+
+  print "#{digit 7} #{digit 11} #{value '8':?} #{sign true} #{sign false}"
+  for part in [.Sign '*', .Sign '+', .Word "word", .Pair { left: '<', right: '>' }, .Pair { left: 'a', right: 'b' }]
+    print (show part)
+
+  let bytes = "a,b".bytes
+  let swap = bytes.map (fun b -> if b == ',' then ';' else b)
+  let steps = bytes.map fun b ->
+    match b with
+      | ',' -> '.'
+      | 'a' -> 'A'
+      | b -> b
+  let first =
+    if bytes.is_empty then
+      let none = '?'
+      assert none != '!'
+      '<'
+    else
+      bytes[0]
+  let beside = ['<', first, '>']
+  print "#{text swap} #{text steps} #{text beside} #{bytes.contains ','} #{first_of bytes[0] 'z'}"
+
+  // Nothing wants a byte here.
+  let c = 'c'
+  let chars = ['x', c]
+  print "#{c} #{chars:?} #{first_of 'q' c} #{if c == 'c' then 'y' else 'n'}"

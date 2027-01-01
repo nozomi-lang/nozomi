@@ -7,9 +7,9 @@ let main () =
     | 'ß' -> print "never"
     | _ -> ()
   if byte == mark then print "a variable"
-  if "a".bytes.contains 'a' then print "no comparison"
+  if "a".bytes.contains mark then print "a variable"
   match byte with
     | 'a' -> print "once"
     | 97 -> print "twice"
     | _ -> ()
-  print (byte + '0')
+  print (byte + mark)

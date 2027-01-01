@@ -1,0 +1,24 @@
+// Only a written ASCII character can be a `u8`.
+struct Mark
+  sign: u8
+
+let letter (is_first: bool) : Vector<u8> = [if is_first then 'é' else 'e']
+
+let main () =
+  let c = 'x'
+  let mut out = letter true
+  out.push 'é'
+  out.push c
+  out.extend ['a', 'ü']
+  let chars = ['a', c]
+  out.extend chars
+  let mark = Mark { sign: '→' }
+  let n: u32 = 'a'
+  let pair: (u8, u8) = ('a', "b")
+  let y = match c with
+    | 'a' -> 'b'
+    | _ -> "x"
+  let z = ['a', 1]
+  let sum = out[0] + 'ö'
+  let other = c + 'a'
+  print "#{mark.sign} #{n} #{pair:?} #{y} #{z:?} #{sum} #{other}"

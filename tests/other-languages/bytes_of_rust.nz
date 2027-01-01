@@ -1,0 +1,5 @@
+let main () =
+  let mut out: Vector<u8> = [b'a', b'\'']
+  out.push b'\n'
+  let is_letter = out[0] >= b'a' && out[0] <= b'z'
+  print "#{out:?} #{is_letter} #{out[1] == b'\''}"

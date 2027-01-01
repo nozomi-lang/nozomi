@@ -96,14 +96,15 @@ impl<'a> Checker<'a> {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
                 self.takes_chain(value);
+                let written = ty.as_ref().map(|t| self.whole_type(t, &HashMap::new(), &pat.span));
+                written.iter().for_each(|t| self.wants(value, t));
                 let mut vt = self.infer(value);
 
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { .. }) {
                     self.untyped.push((pat.span.clone(), vt.clone()));
                 }
 
-                if let Some(t) = ty {
-                    let at = self.whole_type(t, &HashMap::new(), &pat.span);
+                if let Some(at) = written {
                     let errors = self.errors.len();
                     self.give(&at, &vt, &value.span);
                     self.needs_point(errors, value);
@@ -282,12 +283,14 @@ impl<'a> Checker<'a> {
                 self.not_in_constant("return", span);
                 self.guard(guard);
 
+                let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
+                value.iter().for_each(|v| self.wants(v, &r));
+
                 let vt = match value {
                     Some(v) => self.infer(v),
                     None => unit(),
                 };
 
-                let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
                 let at = value.as_ref().map(|v| v.span.clone()).unwrap_or(span.clone());
                 self.give(&r, &vt, &at);
             }
@@ -421,6 +424,7 @@ impl<'a> Checker<'a> {
         self.note_change(target, None);
         let tt = self.place(target);
         self.check_race(target, &target.span);
+        self.wants(value, &tt);
         let vt = self.infer(value);
         let tt = self.assigned(tt, op, &vt, span);
 
@@ -537,6 +541,7 @@ impl<'a> Checker<'a> {
                 if self.has_entries(&n) {
                     self.map_targets.insert(target.span.clone());
                     self.note_map_key(&n, &args[0], &idx.span);
+                    self.wants(idx, &args[0]);
                     let it = self.infer(idx);
                     self.expect(&args[0], &it, &idx.span);
                     return args[1].clone();
