@@ -1,0 +1,6 @@
+use Rust.shapes.feeds.WriteNumbers
+
+/// Rust says the order of the bytes in the brackets of this call.
+let main () =
+  let mut out: Vector<u8> = []
+  try out.write_two 258

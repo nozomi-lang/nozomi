@@ -2951,6 +2951,10 @@ impl Importer {
 
         let sig = data.get("sig").ok_or("its signature is unknown")?;
         let inputs = sig.get("inputs").map(|i| i.items()).unwrap_or_default();
+        if let Some(unsaid) = unsaid_type(data, sig) {
+            return Err(format!("nothing in a call says which type its `{unsaid}` is"));
+        }
+
         let mut scope = scope.clone();
         let mut generics = Vec::new();
         let all = data.get("generics");
@@ -6190,6 +6194,33 @@ fn is_only_carried(own: &str, open: &[(String, Vec<&Json>)], data: &Json, docs: 
     }) && predicates(data)
         .filter(|(t, _)| !is_own(t))
         .all(|(t, bounds)| !is_asked_in(t, own) && !bounds.iter().any(|b| is_asked_in(b, own)))
+}
+
+/// The `T` of `fn write_u16<T: ByteOrder>(&mut self, n: u16)`. Rust says it in the brackets of a
+/// call, which Nozomi doesn't have.
+fn unsaid_type<'j>(data: &'j Json, sig: &Json) -> Option<&'j str> {
+    fn has(t: &Json, own: &str) -> bool {
+        match t {
+            Json::Array(all) => all.iter().any(|t| has(t, own)),
+            Json::Object(fields) => {
+                fields.iter().any(|(key, t)| key == "generic" && t.str() == Some(own) || has(t, own))
+            }
+            _ => false,
+        }
+    }
+
+    let is_own = |t: &Json, own: &str| t.get("generic").and_then(Json::str) == Some(own);
+    let params = data.get("generics")?.get("params")?.items();
+    let is_said = |own: &str| {
+        has(sig, own)
+            || params.iter().any(|p| name(p) != own && has(p, own))
+            || predicates(data)
+                .any(|(t, bounds)| !is_own(t, own) && (has(t, own) || bounds.iter().any(|b| has(b, own))))
+    };
+    // One that is written as `impl Read` is an argument.
+    let is_written = |t: &Json| !t.get("is_synthetic").is_some_and(Json::is_true);
+    let types = params.iter().filter(|p| p.get("kind").and_then(|kind| kind.get("type")).is_some_and(is_written));
+    types.map(name).find(|own| !is_said(own))
 }
 
 /// Is the type parameter in there, and not only as what an `FnOnce(A) -> B` takes or gives?

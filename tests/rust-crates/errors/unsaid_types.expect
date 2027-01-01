@@ -1,0 +1,1 @@
+6: error[unsupported]: `Vector.write_two` can't be used yet: nothing in a call says which type its `T` is
