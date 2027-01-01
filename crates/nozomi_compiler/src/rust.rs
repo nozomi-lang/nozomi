@@ -896,7 +896,13 @@ impl<'a> Printer<'a> {
             }
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
+            Ty::Ref(of) if is_wide(t) && is_pinned(self.program, of) => {
+                wide(lifetimes.lent, of, &|t| self.ty_with(t, Lifetimes::all(lifetimes.behind)))
+            }
             Ty::Ref(of) if is_wide(t) => wide(here, &**of, &ty),
+            Ty::Ref(t) if is_pinned(self.program, t) => {
+                format!("{}{}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
+            }
             Ty::Ref(t) => format!("{}{}", borrow(here), ty(t)),
             Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(ps, r) = &**of else { unreachable!() };

@@ -1,0 +1,55 @@
+// What is in a `Channel<&String>` has to last exactly as long as Rust was told. A borrow of a
+// value with one can still be shorter, in every struct and enum.
+struct Job
+  names: Channel<&String>
+
+struct Held<T>
+  it: T
+
+enum Found<T>
+  | At T
+  | Nowhere
+
+let show (held: &Held<&Job>) = print held.it.names.len
+
+let lent_and_back (job: Job) : Job =
+  let held = Held { it: &job }
+  show held
+  job
+
+let twice (job: &Job) =
+  let held = Held { it: Held { it: job } }
+  print held.it.it.names.len
+
+let found (job: &Job) : Found<&Job> =
+  if job.names.is_empty then Found.Nowhere else Found.At job
+
+let put (all: &mut Vector<Job>) (job: Job) = all.push job
+
+let first (all: &Vector<Job>) : Held<&Job> = Held { it: &all[0] }
+
+let each (all: &Vector<Job>) : Vector<Held<&Job>> =
+  all.lazy.map (fun job -> Held { it: job }) |> .collect
+
+let names (job: Job) : Channel<&String> = job.names
+
+let longer (a: Job) (b: Job) : Job = if a.names.len > b.names.len then a else b
+
+let main () =
+  let name = "ada".upper
+  let job = Job { names: Channel.new 2 }
+  twice job
+  _ = job.names.try_send name
+  let job = longer (lent_and_back job) (Job { names: Channel.new 1 })
+
+  match found job with
+    | .At job -> print job.names.len
+    | .Nowhere -> print "nowhere"
+
+  let mut all = []
+  put &mut all job
+  show (first all)
+  print (each all).len
+
+  let Some job = all.pop else return
+  print "#{(names job).try_recv:?}"

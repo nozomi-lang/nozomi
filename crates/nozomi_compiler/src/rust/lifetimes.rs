@@ -120,6 +120,31 @@ impl Printer<'_> {
 
         all
     }
+    /// Rust can't shorten what is in a `Channel<&String>` either. Who gives one back, or puts it
+    /// into a list, says that both last exactly as long.
+    fn just_as_long(&self, f: &Function) -> Vec<(String, String)> {
+        let mut all = Vec::new();
+
+        for (i, (_, t, ..)) in f.params.iter().enumerate() {
+            if matches!(t, Ty::Ref(_)) || !is_pinned(self.program, t.strip()) || !self.is_named(f, i, true) {
+                continue;
+            }
+
+            let here = self.names(f, i).here;
+
+            if f.lending.returned.contains(&(i, true)) && is_pinned(self.program, &f.ret) {
+                all.push(("'r".into(), here.clone()));
+            }
+
+            let kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, true, false));
+            let gets_it =
+                |into: &Ty| matches!(into, Ty::RefMut(of) if has_part(self.program, of, t.strip(), &mut Vec::new()));
+            let kept = kept.filter(|k| k.into != i && gets_it(&f.params[k.into].1));
+            all.extend(kept.map(|k| (self.names(f, k.into).here, here.clone())));
+        }
+
+        all
+    }
 
     /// The names that a function declares, and what lasts at least as long as what.
     pub(super) fn lifetimes(&self, f: &Function) -> Vec<String> {
@@ -163,7 +188,9 @@ impl Printer<'_> {
                 if is_returned || inside && lending.returned.contains(&(i, false)) {
                     let is_lent = gives_behind && !inside && matches!(f.params[i].1, Ty::RefMut(_));
 
-                    if is_lent {
+                    let is_pinned = matches!(&f.params[i].1, Ty::Ref(of) if is_pinned(self.program, of));
+
+                    if is_lent || gives_behind && !inside && is_pinned {
                         here.insert("'m".into());
                     }
 
@@ -214,7 +241,7 @@ impl Printer<'_> {
             all.push("'m".into());
         }
 
-        for (name, bound) in self.not_shorter(f) {
+        for (name, bound) in [self.not_shorter(f), self.just_as_long(f)].concat() {
             for one in all.iter_mut().filter(|one| one.split(':').next() == Some(&name)) {
                 let before = one.split_once(": ").map_or("", |(_, bounds)| bounds);
                 *one = [format!("{name}: {bound}"), before.into()].join(if before.is_empty() { "" } else { " + " });
@@ -278,6 +305,7 @@ impl Printer<'_> {
         let behind = from.iter().find_map(|&i| match &f.params[i].1 {
             t if param_has_behind(self.program, t) => Some(self.names(f, i).behind),
             Ty::RefMut(_) => Some(self.names(f, i).here),
+            t if is_pinned(self.program, t.strip()) => Some(self.names(f, i).here),
             _ => None,
         });
         let behind = behind.unwrap_or("'r".into());

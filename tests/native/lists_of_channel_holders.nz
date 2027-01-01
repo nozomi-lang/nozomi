@@ -1,0 +1,36 @@
+struct Job
+  names: Channel<&String>
+
+struct Held<T>
+  it: T
+
+enum Found<T>
+  | At T
+  | Nowhere
+
+let show (held: &Held<&Vector<Job>>) = print held.it.len
+
+let first (all: &Vector<Job>) : Held<&Job> =
+  let held = Held { it: all }
+  show held
+  Held { it: &held.it[0] }
+
+let part (all: &Vector<Job>) : Found<&Vector<Job>> = if all.len > 1 then Found.At &all[1..] else .Nowhere
+
+let all_of (held: Held<&Vector<Job>>) : &Vector<Job> = held.it
+
+let back (all: Vector<Job>) : Vector<Job> =
+  let held = Held { it: &all }
+  show held
+  let at = part all
+  match at with
+    | .At some -> print some.len
+    | .Nowhere -> print "nowhere"
+  print (all_of held).len
+  all
+
+let main () =
+  let word = "word"
+  let all = back [Job { names: Channel.new 2 }, Job { names: Channel.new 1 }]
+  _ = all[0].names.try_send &word
+  print (first all).it.names.len

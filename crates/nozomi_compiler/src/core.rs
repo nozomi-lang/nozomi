@@ -457,6 +457,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
 
     match t {
         Ty::RefMut(t) => p.holds(t),
+        Ty::Ref(t) if is_pinned(p, t) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::Ptr(t, _) => has_behind_in(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_behind_in(p, a, seen) || has_behind_in(p, b, seen),
         Ty::Tuple(ts) => ts.iter().any(|t| has_behind_in(p, t, seen)),
@@ -473,10 +474,28 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
     }
 }
 
+/// Can a `&` of this change which borrows are in it, as the one of a `Channel<&String>`? Then
+/// Rust wants to know exactly how long those last.
+pub fn is_pinned(p: &Program, t: &Ty) -> bool {
+    fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::Ptr(t, true) => p.holds(t),
+            Ty::Vector(t) | Ty::Option(t) => within(p, t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
+            Ty::Named(..) if !p.kept_in(t).is_empty() => true,
+            Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| within(p, &f.ty, seen)),
+            _ => false,
+        }
+    }
+    p.holds(t) && within(p, t, &mut HashSet::new())
+}
+
 /// Is there a borrow in it that isn't such a `&mut`, or behind one?
 pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
         Ty::RefMut(t) => !p.holds(t),
+        Ty::Ref(t) if is_pinned(p, t) => false,
         Ty::Ref(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_here(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_here(p, a, seen) || has_here(p, b, seen),
