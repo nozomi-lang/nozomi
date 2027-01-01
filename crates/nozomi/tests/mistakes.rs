@@ -781,3 +781,17 @@ fn a_number_beside_floats_gets_its_point() {
     let (errors, _) = errors_of(&text("for i in 0..3\n    print (a * i)")).unwrap();
     assert!(errors.iter().all(|e| e.fix.as_ref().is_none_or(|f| f.edits.iter().all(|e| !e.new.contains('.')))));
 }
+
+/// `split` gives any number of parts, and a tuple has as many as are written.
+#[test]
+fn a_vector_is_no_tuple() {
+    let help = |line: &str| first_help("", &format!("\n  let line = \"a=1\"\n  {line}")).0.unwrap();
+    assert_eq!(
+        help("let (a, b) = line.split \"=\"\n  print \"#{a} #{b}\""),
+        "take it apart with `let [a, b] = … else …`. For a text, `split_once` gives a pair, as an Option"
+    );
+    assert_eq!(
+        help("let (a, b, c) = [1u8, 2, 3]\n  print \"#{a} #{b} #{c}\""),
+        "take it apart with `let [a, b, c] = … else …`"
+    );
+}

@@ -42,6 +42,22 @@ impl<'a> Checker<'a> {
 
                 self.not_empty(start, end, *inclusive, &p.span);
             }
+            PatKind::Tuple(items) if matches!(self.resolve(t), Ty::Con(n, _) if n == "Vector") => {
+                let Ty::Con(_, of) = self.resolve(t) else { return };
+                let shown = self.show(t);
+                let name = |p: &Pat| match &p.kind {
+                    PatKind::Bind { name, .. } => name.clone(),
+                    PatKind::Wild => "_".to_string(),
+                    _ => "…".to_string(),
+                };
+                let inside = items.iter().map(name).collect::<Vec<_>>().join(", ");
+                let message = format!("a `{shown}` can have any number of items, and a tuple has {}", items.len());
+                let is_pair = items.len() == 2 && self.show(&of[0]).trim_start_matches('&') == "String";
+                let or_once = if is_pair { ". For a text, `split_once` gives a pair, as an Option" } else { "" };
+                let e = self.error("type-mismatch", &p.span, message);
+                e.help = Some(format!("take it apart with `let [{inside}] = … else …`{or_once}"));
+                items.iter().for_each(|i| self.pat(i, &of[0], binds));
+            }
             PatKind::Tuple(items) => {
                 let ts: Vec<Ty> = items.iter().map(|i| self.fresh(Kind::Any, &i.span)).collect();
                 self.expect(t, &Ty::Tuple(ts.clone()), &p.span);
