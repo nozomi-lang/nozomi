@@ -187,13 +187,19 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
         let left = std::sync::atomic::AtomicUsize::new(threads);
         // One of them counts instead of this one, which gets that back from the last one.
         threads_start(threads - 1);
+        let ends = || if left.fetch_sub(1, Order::AcqRel) > 1 { thread_waits() };
         let job = || {
             WORKING.set(true);
             job();
-            if left.fetch_sub(1, Order::AcqRel) > 1 { thread_waits() }
+            ends()
         };
         let thread = || std::thread::Builder::new().stack_size(1 << 28);
-        return std::thread::scope(|all| (0..threads).for_each(|_| { let _ = thread().spawn_scoped(all, job); }));
+        return std::thread::scope(|all| {
+            let started = (0..threads).filter(|_| thread().spawn_scoped(all, job).is_ok()).count();
+            // If the system has no more threads, the others do the work.
+            (started..threads).for_each(|_| ends());
+            if started == 0 { no_threads() }
+        });
     }
 
     let others = threads - helps as usize;
@@ -219,7 +225,7 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
     if !helps && pool.threads == 0 {
         pool.job = None;
         drop(pool);
-        trap("the system has no more threads", "a `par for`")
+        no_threads()
     }
 
     drop(pool);
@@ -254,6 +260,7 @@ fn on_threads(threads: usize, helps: bool, job: &(dyn Fn() + Sync)) {
         pool.job = None;
     }
 }
+fn no_threads() -> ! { trap("the system has no more threads", "a `par for`") }
 fn work_for_ever() {
     keep_blocks();
     WORKING.set(true);

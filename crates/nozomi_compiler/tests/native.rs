@@ -378,11 +378,22 @@ let main () =
 
 /// A program as on a computer with this many cores: what it prints, and its error.
 fn with_cores(name: &str, source: &str, cores: usize) -> (String, String) {
-    let work = for_test(&format!("test-{cores}-cores-{name}"));
-    let source = to_rust(&format!("{name}.nz"), source).map_err(show).unwrap().source;
-    let asks = "std::thread::available_parallelism().map_or(1, |n| n.get())";
-    assert!(source.contains(asks));
-    std::fs::write(work.join("main.rs"), source.replace(asks, &cores.to_string())).unwrap();
+    with_changes(&format!("{cores}-cores-{name}"), source, &[(ASKS_FOR_CORES, &cores.to_string())])
+}
+
+const ASKS_FOR_CORES: &str = "std::thread::available_parallelism().map_or(1, |n| n.get())";
+
+/// The same for a program whose Rust has something else in these places.
+fn with_changes(name: &str, source: &str, changes: &[(&str, &str)]) -> (String, String) {
+    let work = for_test(&format!("test-{name}"));
+    let mut source = to_rust(&format!("{name}.nz"), source).map_err(show).unwrap().source;
+
+    for (from, to) in changes {
+        assert!(source.contains(from), "{from}");
+        source = source.replace(from, to);
+    }
+
+    std::fs::write(work.join("main.rs"), source).unwrap();
     let out = Command::new("rustc")
         .args(["--edition=2024", "-Awarnings", "-Copt-level=1", "main.rs", "-o", "program"])
         .current_dir(&work)
@@ -392,6 +403,58 @@ fn with_cores(name: &str, source: &str, cores: usize) -> (String, String) {
     let out = run_new(&mut Command::new(work.join("program"))).unwrap();
     let _ = std::fs::remove_dir_all(&work);
     (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// The inner loop can't have the threads of the outer one.
+const LOOPS: &str = "
+let async add (done: &Atomic<usize>) =
+  _ = await Time.sleep (millis 1)
+  _ = done.fetch_add 1 .Relaxed
+
+let main () =
+  let done: Atomic<usize> = Atomic.new 0
+
+  par for n in 0usize..2
+    if n == 0 then
+      par for _ in 0..50
+        await add done
+
+  print (done.load .Relaxed)
+";
+
+const WAITING_LOOPS: &str = "
+let async wait (never: &CoreChannel<u8>) =
+  _ = await never.recv
+
+let main () =
+  let never: CoreChannel<u8> = CoreChannel.new 1
+
+  par for n in 0usize..2
+    if n == 0 then
+      par for _ in 0..4
+        await wait never
+";
+
+/// The system may have no more threads. A stack of this size is too much for it as well.
+#[test]
+fn no_round_is_lost_without_threads() {
+    let run = |name: &str, source: &str, most: usize| {
+        let size = format!(
+            "stack_size({{
+                static STARTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                if STARTED.fetch_add(1, Order::Relaxed) < {most} {{ 1 << 28 }} else {{ 1 << 60 }}
+            }});"
+        );
+        let changes = [(ASKS_FOR_CORES, "4"), ("stack_size(1 << 28);", &size)];
+        with_changes(&format!("{most}-threads-{name}"), source, &changes)
+    };
+    let none = "error: the system has no more threads\n --> a `par for`\n";
+    assert_eq!(run("loops", LOOPS, 0), (String::new(), none.to_string()));
+    assert_eq!(run("loops", LOOPS, 1), ("50\n".to_string(), String::new()));
+    assert_eq!(run("loops", LOOPS, 4), ("50\n".to_string(), String::new()));
+    // Those that didn't start don't count as threads that could still send something.
+    let (_, error) = run("waiting", WAITING_LOOPS, 2);
+    assert!(error.starts_with("error: every thread waits for a `CoreChannel`"), "{error}");
 }
 
 #[test]
