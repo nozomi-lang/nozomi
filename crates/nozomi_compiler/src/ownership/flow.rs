@@ -1020,6 +1020,13 @@ impl<'a> Flow<'a> {
         }
 
         into.remove(&reference);
+
+        if !mutable {
+            let all = into.iter().flat_map(|&l| state.held(l)).map(|&b| self.borrowed(b).0.local);
+            let in_channels: Vec<usize> = all.filter(|&l| self.locals[l].is_in_channel).collect();
+            into.extend(in_channels);
+        }
+
         into.into_iter().for_each(|local| self.add_to(state, local, held, dropped));
     }
     fn add_to(&self, state: &mut State, local: usize, held: &Borrows, dropped: &Borrows) {

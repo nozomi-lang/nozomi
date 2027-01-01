@@ -67,7 +67,7 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         let can_keep = |t: &Ty| match t {
             Ty::RefMut(t) => p.holds(t),
             Ty::Ref(t) => p.holds(t) && leads_to_pointer(p, t, &mut HashSet::new()),
-            t => has_behind(p, t),
+            t => has_behind(p, t) || graph::has_channel(p, t),
         };
 
         if !returns && !f.params.iter().any(|(_, t)| can_keep(t) || calls_with_borrow(p, t) || gives_borrow(p, t)) {

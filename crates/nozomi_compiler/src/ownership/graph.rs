@@ -51,6 +51,8 @@ pub struct Local {
     /// For what holds the borrows that a closure's parameter gets: what those lead to in the
     /// closure.
     pub leads_to: Vec<(usize, Origin)>,
+    /// It is what the caller has in a `Channel<&String>` that this function takes over.
+    pub is_in_channel: bool,
     /// It holds what a function gives. The variables before this one are not that
     /// function's.
     pub result_of: Option<usize>,
@@ -157,6 +159,7 @@ impl Local {
             has_end: false,
             given: None,
             leads_to: Vec::new(),
+            is_in_channel: false,
             result_of: None,
             is_brief: false,
             closure: None,
@@ -617,6 +620,12 @@ fn build_as<'a>(
         span: f.span.clone(),
     };
     (graph, gives_outside)
+}
+
+/// Does a function take over a `Channel<&String>` with this parameter? The caller may still have
+/// the other end, so what goes in lasts as long as the borrows that are in there.
+pub(super) fn has_channel(p: &Program, param: &Ty) -> bool {
+    !matches!(param, Ty::Ref(_) | Ty::RefMut(_)) && is_pinned(p, param)
 }
 
 fn gets_no_borrow(p: &Program, f: &Function) -> Option<(String, Span)> {
@@ -1227,7 +1236,7 @@ impl Builder<'_> {
             }
 
             // A copy of a shared borrow leads to the same value.
-            if is_open && self.holds(ty) || is_kept {
+            if is_open && self.holds(ty) || is_kept || has_channel(self.program, ty) {
                 self.origin(i, local, ty, &body.span);
             }
         }
@@ -1261,7 +1270,9 @@ impl Builder<'_> {
     }
     /// Lets a parameter start with a borrow of something outside.
     fn origin(&mut self, i: usize, param: usize, ty: &Ty, span: &Span) {
-        let has_behind = !matches!(ty, Ty::Ref(_)) && param_has_behind(self.program, ty);
+        let leads_on = !matches!(ty, Ty::Ref(_)) && param_has_behind(self.program, ty);
+        let has_channel = !leads_on && has_channel(self.program, ty);
+        let has_behind = leads_on || has_channel;
         let mut outside = |origin| {
             let to = self.unnamed();
             self.origins.push((to, i, origin));
@@ -1270,6 +1281,12 @@ impl Builder<'_> {
         let (value, inside) = (outside(Origin::Value), outside(Origin::Inside));
         let behind = has_behind.then(|| outside(Origin::Behind));
         self.locals[inside].result_of = matches!(ty.strip(), Ty::Fn(..)).then_some(0);
+
+        if let Some(behind) = behind.filter(|_| has_channel) {
+            self.locals[behind].is_in_channel = true;
+            self.lasting.push(behind);
+        }
+
         let mut borrow = |to, of, mutable| {
             self.then(Act::Borrow { to, place: Place::of(of), mutable, carries: true }, span);
         };
@@ -1277,7 +1294,7 @@ impl Builder<'_> {
 
         if let Some(behind) = behind {
             borrow(behind, behind, false);
-            borrow(if let Ty::RefMut(_) = ty { value } else { param }, behind, true);
+            borrow(if let Ty::RefMut(_) = ty { value } else { param }, behind, leads_on);
         }
 
         match ty {
@@ -2224,7 +2241,8 @@ impl Builder<'_> {
             for k in f.iter().flat_map(|f| &f.lending.kept) {
                 if let (Some(into), Some(from)) = (values[k.into], lent(&(k.from, k.inside))) {
                     let is_borrowed = matches!(xs[k.into].ty, Ty::RefMut(_));
-                    let (mutable, behind) = (is_borrowed || k.behind, is_borrowed && k.behind);
+                    let has_channel = has_channel(b.program, &xs[k.into].ty);
+                    let (mutable, behind) = (is_borrowed || k.behind && !has_channel, is_borrowed && k.behind);
                     b.then(Act::Store { into, mutable, behind, from: vec![from] }, &e.span);
                 }
             }

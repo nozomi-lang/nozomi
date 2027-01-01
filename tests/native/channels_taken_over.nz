@@ -1,0 +1,24 @@
+/// A function that takes over a channel can put borrows in that last long enough.
+struct Job
+  words: Channel<&String>
+
+let fill (job: Job) (word: &String) =
+  let same = job
+  _ = same.words.try_send word
+  print same.words.len
+
+let more (job: Job) (word: &String) : Job =
+  _ = job.words.try_send word
+  job
+
+let bare (words: Channel<&String>) (word: &String) =
+  _ = words.try_send word
+  print words.len
+
+let main () =
+  let (a, b) = ("a".upper, "b".upper)
+  fill (Job { words: Channel.new 1 }) a
+  bare (Channel.new 1) a
+  let job = more (Job { words: Channel.new 2 }) a
+  _ = job.words.try_send &b
+  print "#{job.words.try_recv:?} #{job.words.try_recv:?}"

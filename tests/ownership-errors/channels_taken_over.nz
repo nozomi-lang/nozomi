@@ -1,0 +1,30 @@
+/// The caller may still have the other end of a channel that a function takes over, so what goes
+/// in has to last as long as the borrows in there.
+struct Job
+  words: Channel<&String>
+
+let fill (job: Job) (word: &String) =
+  _ = job.words.try_send word
+
+let more (job: Job) (word: &String) : Job =
+  _ = job.words.try_send word
+  job
+
+let second_name (job: Job) =
+  let word = "a".upper
+  let same = job
+  _ = same.words.try_send &word
+
+let in_a_function (job: Job) =
+  let word = "a".upper
+  fill job word
+
+let given_back (job: Job) =
+  let word = "a".upper
+  let same = more job word
+  print same.words.len
+
+let main () =
+  second_name (Job { words: Channel.new 1 })
+  in_a_function (Job { words: Channel.new 1 })
+  given_back (Job { words: Channel.new 1 })

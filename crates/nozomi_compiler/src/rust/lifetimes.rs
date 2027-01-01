@@ -169,7 +169,8 @@ impl Printer<'_> {
                     let into = self.names(f, k.into);
 
                     if k.behind {
-                        here.insert(into.behind);
+                        let has_behind = param_has_behind(self.program, &f.params[k.into].1);
+                        here.insert(if has_behind { into.behind } else { into.here });
                     } else {
                         here.insert(into.here);
 
