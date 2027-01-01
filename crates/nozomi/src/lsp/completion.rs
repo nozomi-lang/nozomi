@@ -653,7 +653,9 @@ impl<'a> Finder<'a> {
                 items.retain(|i| !others.contains(&i.label));
                 items
             }
-            Place::Variant(of) => self.variants(of.as_deref(), ""),
+            Place::Variant(Some(of)) => self.variants(Some(&of), ""),
+            // `trains.map .` has the fields of a train too, and they fit.
+            Place::Variant(None) => self.variants(None, "").into_iter().map(|i| Item { rank: 3, ..i }).collect(),
             Place::Pattern(Some(Ty::Con(of, _))) if is_pattern => {
                 let dot = if matches!(of.as_str(), "Option" | "Result") { "" } else { "." };
                 self.variants(Some(&of), dot)

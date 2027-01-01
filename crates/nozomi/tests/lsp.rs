@@ -1174,6 +1174,11 @@ fn completes_what_fits_at_the_cursor() {
 
     // The parts of a tuple have members too.
     let of_text = names(at("  let pair = (\"a\", first)\n  let n = pair.0.‸\n"));
+    // A function that is a field comes before one that is a variant.
+    for line in ["  let all = trains.map .‸\n", "  let all = trains.pop |> .map .‸\n"] {
+        assert_eq!(names(at(line)), ["status", "to", "clone", "name", "Left", "Waiting"], "{line}");
+    }
+
     assert!(of_text.contains(&"upper".into()), "{of_text:?}");
     assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.‸\n")), ["0", "1", "clone"]);
     let of_part = names(at("  let pair = (\"a\", (\"b\", first))\n  let n = pair.1.0.‸\n"));
