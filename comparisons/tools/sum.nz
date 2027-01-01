@@ -1,10 +1,12 @@
 /// Prints the SHA-256 of a file, as `sha256sum` does.
 let main path =
-  let bytes = try Fs.read_bytes path
-  let words = sha256 bytes
+  let mut file = try Fs.open path
+  let words = try sha256 &mut file
   print "#{words.map (fun word -> "#{word:08x}") |> .join ""}  #{path}"
 
 const BLOCK: usize = 64
+/// How much of the file it reads at a time, so that the file can be larger than the memory.
+const PART: usize = 1048576
 
 /// The first 32 bits after the point of the cube roots of the first 64 primes.
 const ROUNDS: Vector<u32> = [
@@ -18,14 +20,33 @@ const ROUNDS: Vector<u32> = [
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]
 
-let sha256 (bytes: &Vector<u8>) : Vector<u32> =
+let sha256 (file: &mut Fs.File) : Result<Vector<u32>, Io.Error> =
   // The same for the square roots of the first 8 primes.
   let mut state: Vector<u32> =
     [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
-  let whole = bytes.len / BLOCK * BLOCK
-  mix &mut state bytes[..whole]
-  mix &mut state (ending bytes[whole..] bytes.len)
-  state
+  let mut part = Vector.with_capacity PART
+  let mut left: Vector<u8> = []
+  let mut len = 0
+
+  // What is left of a part starts a block, and the next part fills it.
+  while true
+    let bytes = try file.read_bytes &mut part
+    break if bytes.is_empty
+    len += bytes.len
+    let missing = if left.is_empty then 0 else bytes.len.min (BLOCK - left.len)
+    left.extend bytes[..missing].clone
+
+    if left.len == BLOCK then
+      mix &mut state left
+      left.clear
+
+    let rest = &bytes[missing..]
+    let whole = rest.len / BLOCK * BLOCK
+    mix &mut state rest[..whole]
+    left.extend rest[whole..].clone
+
+  mix &mut state (ending left len)
+  Ok state
 
 /// What is left after the last whole block, a 1 bit, zeros, and the length in bits.
 let ending (left: &Vector<u8>) (len: usize) : Vector<u8> =

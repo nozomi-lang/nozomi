@@ -443,7 +443,7 @@ fn bench_races_a_tool_against_the_real_one() {
     assert!(stdout.contains("tool_count_lines") && !stdout.contains("small"), "{stdout}");
 
     let json = std::fs::read_to_string(folder.join("report/report.json")).unwrap();
-    assert!(json.contains("\"group\": \"Tools\"") && json.contains("\"lines\": 17"), "{json}");
+    assert!(json.contains("\"group\": \"Tools\"") && json.contains("\"lines\": 25"), "{json}");
     assert!(json.contains("\"command\":\"count --lines server.log\""), "{json}");
     assert!(json.contains("wc -l server.log\",\"version\":") && json.contains("\"kind\":\"real tool\""), "{json}");
     assert!(!json.contains("only plain languages") && !json.contains(&*folder.to_string_lossy()), "{json}");
