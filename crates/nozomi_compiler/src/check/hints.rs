@@ -515,8 +515,18 @@ impl<'a> Checker<'a> {
         let copies = (self.implements(t, "Clone") != Some(false)).then_some("clone");
         let near = nearest(name, fields.chain(methods).chain(known).chain(listed).chain(copies));
 
+        let item = args.first().filter(|_| tn == "Vector").map(|item| self.resolve(item));
+
+        if item.is_some_and(|item| self.has_member(&item, name)) {
+            return words(format!("its items have `{name}`, and not the list"));
+        }
+
         if let Some(near) = near {
             return Some(Hint::near(near));
+        }
+
+        if tn == "Result" {
+            return self.taken_out(t).map(|(help, _)| Hint::words(help));
         }
 
         let shown = self.show(t);

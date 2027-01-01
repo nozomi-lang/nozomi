@@ -793,7 +793,8 @@ impl<'a> Checker<'a> {
                     format!("a {} and a {}", shown(given, 0), shown(given, 1))
                 };
 
-                ("type-mismatch", format!("Rust has no `{op}` for {values}"), None)
+                let help = given.iter().find_map(|t| self.uncalled(t));
+                ("type-mismatch", format!("Rust has no `{op}` for {values}"), help)
             } else {
                 let i = given.iter().position(|t| self.is_open(t)).unwrap_or(0);
                 let mut types: Vec<String> = fits.iter().map(|f| shown(&f.takes, i)).collect();

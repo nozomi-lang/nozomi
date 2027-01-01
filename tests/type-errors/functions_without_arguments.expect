@@ -1,0 +1,5 @@
+error[type-mismatch]: `try` needs a Result or an Option, found `u32 -> Result<Note, Error>`
+error[type-mismatch]: there is nothing to await: this is a `u32 -> async Result<Note, Error>`
+error[type-mismatch]: `u64.from` can't take a `u32 -> u32`
+error[type-mismatch]: a `Vector<Note>` has no field or method `name`
+error[type-mismatch]: a `Result<Note, Error>` has no field or method `nothing`

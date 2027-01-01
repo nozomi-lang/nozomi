@@ -1,0 +1,17 @@
+struct Note
+  name: String
+
+let find (id: u32) : Result<Note, Error> = Ok (Note { name: "#{id}" })
+
+let async later (id: u32) : Result<Note, Error> = find id
+
+/// What gets a function in place of its result says which argument is missing.
+let async all () : Result<u32, Error> =
+  let note = try find
+  let other = try await later
+  let count = u64.from 3u32.max
+  let notes = [try find 1]
+  print "#{notes.name} #{find 2 |> .nothing}"
+  Ok 1
+
+let main () = ()

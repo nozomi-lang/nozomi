@@ -1410,7 +1410,7 @@ impl<'a> Checker<'a> {
             )),
             _ if self.wraps(t).is_some() => Some("what is in it is `.value`".into()),
             "String" => Some("`.parse` reads a number from text".into()),
-            _ => None,
+            _ => self.uncalled(t),
         };
 
         let e = self.error("type-mismatch", span, format!("`{to}.{name}` can't take a `{shown}`"));

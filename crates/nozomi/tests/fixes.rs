@@ -661,6 +661,18 @@ fn the_help_joins_characters() {
     }
 }
 
+/// Without its argument, a function isn't what `try` and `await` are for. Neither is too much.
+#[test]
+fn the_help_is_for_the_argument_that_is_missing() {
+    let path = format!("{}/../../tests/type-errors/functions_without_arguments.nz", env!("CARGO_MANIFEST_DIR"));
+    let (_, _, err) = nozomi(&["check", &path]);
+    let helps: Vec<&str> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+    let missing = "nothing calls this function: it needs a `u32`";
+    let held = "it may be an `Err`: `try` takes the value out, or returns the `Err`";
+    assert_eq!(helps, [missing, missing, missing, "its items have `name`, and not the list", held], "{err}");
+    assert!(!err.contains("\n11 - "), "{err}");
+}
+
 /// A program of more than one file tries its edits too: a borrow isn't enough here.
 #[test]
 fn an_edit_is_tried_in_a_module() {

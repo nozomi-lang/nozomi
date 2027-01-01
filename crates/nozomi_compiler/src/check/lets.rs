@@ -165,7 +165,7 @@ impl Checker<'_> {
         self.rust_target(t, span).is_some_and(|behind| self.show(&behind) == wanted)
     }
 
-    fn has_member(&self, t: &Ty, name: &str) -> bool {
+    pub(super) fn has_member(&self, t: &Ty, name: &str) -> bool {
         let Ty::Con(of, _) = t else { return false };
         let has_field = self.structs.get(of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name));
         has_field || self.has_method(of, name) || builtin_method(builtin_key(of), name).is_some()

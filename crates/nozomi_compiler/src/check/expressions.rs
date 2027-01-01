@@ -931,8 +931,15 @@ impl<'a> Checker<'a> {
                 args[0].clone()
             }
             found => {
+                let uncalled = self.uncalled(&found);
                 let found = self.show(&found);
                 let e = self.error("type-mismatch", span, format!("there is nothing to await: this is a `{found}`"));
+
+                if uncalled.is_some() {
+                    e.help = uncalled;
+                    return Ty::Error;
+                }
+
                 e.help = Some("leave out the `await`: only what an `async` function gives needs one".into());
                 // `write_fixes` finds the word: a bracket can stand before it, and a comment after it.
                 e.fix = Fix::replace(Applies::Machine, span.start..expr.span.start, "await");
@@ -1051,8 +1058,8 @@ impl<'a> Checker<'a> {
         }
 
         let Ty::Con(n, args) = rt.clone() else {
-            let s = self.show(&rt);
-            self.error("type-mismatch", span, format!("{TRY_NEEDS}, found `{s}`"));
+            let (s, help) = (self.show(&rt), self.uncalled(&rt));
+            self.error("type-mismatch", span, format!("{TRY_NEEDS}, found `{s}`")).help = help;
             return Ty::Error;
         };
 
@@ -1063,7 +1070,7 @@ impl<'a> Checker<'a> {
                 let s = self.show(&rt);
                 let item = args.first().filter(|_| n == "Vector").map(|t| self.resolve(t));
                 let help = match item {
-                    _ if n == ASYNC => Some("`await` it first: `try await …`"),
+                    _ if n == ASYNC || self.becomes_future(&rt) => Some("`await` it first: `try await …`"),
                     Some(Ty::Con(of, _)) if of == "Result" => {
                         Some("`.all_ok` gives all the values, or the first error")
                     }
