@@ -81,6 +81,21 @@ impl<'a> Lowerer<'a> {
                     let other = kinds.iter().zip(has).find(|(_, has)| **has).map_or("", |(kind, _)| kind);
                     format!("Rust gets this text as a `{}`, and only a `{other}` implements `{tr}`", kinds[i])
                 }
+                Ask::Value(tr, names) => {
+                    let RustTy::Ref(_, of) = t else { continue };
+                    let RustTy::Named(name, _) = &**of else { continue };
+
+                    if !names.contains(crate::link::short_name(name)) {
+                        continue;
+                    }
+
+                    let (lent, of) = (self.shown(t, span), self.shown(of, span));
+                    let lent = if lent == of { format!("&{of}") } else { lent };
+                    let message = format!("`{lent}` doesn't implement `{tr}`, which this Rust function needs");
+                    let help = format!("give it the `{of}` itself, or a `.clone` of it");
+                    self.error("missing-impl", span, message).help = Some(help);
+                    continue;
+                }
                 // `call_rust` knows if a list is lent.
                 Ask::Io(_) => continue,
                 Ask::Owned => {

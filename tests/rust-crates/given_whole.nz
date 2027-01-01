@@ -1,0 +1,12 @@
+use Rust.shapes.given_whole.{Address, Road, Trip, travel, visit}
+
+/// A borrow has a trait only where the crate says so.
+let main () =
+  let road = Road "Elm Road"
+  print (visit &road)
+  print (travel &road)
+  print (visit road)
+  let home = Address "Oak Lane 3"
+  print (visit "Main Square")
+  print (travel home)
+  print (travel (Trip "north"))

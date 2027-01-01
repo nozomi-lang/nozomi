@@ -56,6 +56,7 @@ pub mod filters;
 pub mod flags;
 pub mod forms;
 pub mod futures;
+pub mod given_whole;
 pub mod grids;
 mod hidden;
 pub mod heaps;

@@ -1,0 +1,9 @@
+use Rust.shapes.given_whole.{Address, Trip, travel, visit}
+
+/// Only the value itself has what these functions need.
+let main () =
+  let home = Address "Oak Lane 3"
+  let trip = Trip "north"
+  print (visit &home)
+  print (travel &home)
+  print (travel &trip)

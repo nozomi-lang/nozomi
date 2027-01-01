@@ -98,6 +98,8 @@ impl AlreadyRead {
 }
 
 pub struct Importer {
+    /// See `only_values`, by crate and trait.
+    only_values: HashMap<(String, Id), Option<Ask>>,
     /// The file the program starts at.
     program: String,
     /// The folders and the `package.toml` of the packages it uses.
@@ -401,6 +403,7 @@ impl Importer {
     ) -> Importer {
         next_check();
         Importer {
+            only_values: HashMap::new(),
             duration,
             program: program.into(),
             others,
@@ -3414,9 +3417,78 @@ impl Importer {
                 _ => None,
             };
             out.extend(ask.map(|ask| (own.clone(), ask)));
+            out.extend(self.only_values(&scope.docs, &b, own).map(|ask| (own.clone(), ask)));
         }
 
         out
+    }
+
+    /// The types of crates that have what `asked` says, while a borrow of one hasn't. An `impl`
+    /// for the value and one for its borrow are in the same crate.
+    fn only_values(&mut self, docs: &Rc<Docs>, asked: &Bounded, own: &str) -> Option<Ask> {
+        let is_std = STD.contains(&docs.declared(asked.id?)?.path[0].as_str());
+
+        let of = if is_std && asked.trait_ == "Into" {
+            let of = only_type_arg(asked.args)?;
+            of.get("resolved_path").filter(|p| !has_types(p.has("args")))?.get("id").and_then(id)?
+        } else if !is_std && !has_type_args(asked, own) {
+            asked.id?
+        } else {
+            return None;
+        };
+
+        let key = (docs.name.clone(), of);
+
+        if !self.only_values.contains_key(&key) {
+            let found = self.find_only_values(docs, of, asked, is_std);
+            self.only_values.insert(key.clone(), found);
+        }
+
+        self.only_values[&key].clone()
+    }
+
+    /// `of` is the trait, or the type that is made with an `Into`.
+    fn find_only_values(&mut self, docs: &Rc<Docs>, of: Id, asked: &Bounded, is_into: bool) -> Option<Ask> {
+        let (docs, of) = self.origin(docs, of).ok()?;
+        let mut names = HashSet::new();
+        let mut short = asked.trait_.clone();
+
+        let all: Box<dyn Iterator<Item = &Json>> = if is_into {
+            let is_it = move |t: &Json| t.get("resolved_path").and_then(|p| p.get("id")).and_then(id) == Some(of);
+
+            if STD.contains(&docs.name.as_str()) || inner(docs.item(of)?).0 == "type_alias" {
+                return None;
+            }
+
+            let name = docs.declared(of)?.path.last()?.clone();
+            short = format!("Into<{name}>");
+            names.insert(name);
+            Box::new(docs.conversions().filter(move |c| is_it(c.1)).map(|c| c.0))
+        } else {
+            let all = ids(inner(docs.item(of)?).1.get("implementations")).into_iter();
+            Box::new(all.filter_map(|imp| inner(docs.item(imp)?).1.get("for")))
+        };
+
+        let named = |t: &Json| {
+            let d = docs.declared(t.get("resolved_path").and_then(|p| p.get("id")).and_then(id)?)?;
+            (!STD.contains(&d.path[0].as_str())).then(|| d.path.last().cloned())?
+        };
+        let mut lent = HashSet::new();
+
+        for of in all {
+            match of.only()? {
+                // An `impl` for each `T` can be for any of them.
+                ("generic", _) => return None,
+                ("borrowed_ref", t) => match t.get("type")? {
+                    t if t.get("generic").is_some() => return None,
+                    t => lent.extend(named(t)),
+                },
+                _ => names.extend(named(of)),
+            }
+        }
+
+        names.retain(|n| !lent.contains(n));
+        (!names.is_empty()).then_some(Ask::Value(short, names))
     }
 
     /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
