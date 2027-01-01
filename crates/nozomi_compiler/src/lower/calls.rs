@@ -780,7 +780,7 @@ impl<'a> Lowerer<'a> {
 
     /// The errors about an argument say which parameter it is for.
     fn note_given(&mut self, before: usize, end: usize, function: &str, param: usize) {
-        if let [e] = &mut self.errors[before..] {
+        if let [e] = &mut self.notes.errors[before..] {
             if e.code == "move-out-of-borrow" && e.span.end == end && e.given_to.is_none() {
                 e.given_to = Some(GivenTo { function: function.into(), param, reads: None });
             }
@@ -924,7 +924,7 @@ impl<'a> Lowerer<'a> {
             out.push(match t {
                 Ty::RefMut(_) => self.borrow_mut(r),
                 t => {
-                    let errors = self.errors.len();
+                    let errors = self.notes.errors.len();
                     let end = r.span.end;
                     let x = self.own_as(r, &t);
                     self.note_given(errors, end, &name, 0);
@@ -935,7 +935,7 @@ impl<'a> Lowerer<'a> {
 
         for (i, (g, p)) in given.iter().zip(&def.params).enumerate() {
             let t = tys.next().unwrap();
-            let errors = self.errors.len();
+            let errors = self.notes.errors.len();
 
             if let (Some(a), false) = (g, can_hold(i)) {
                 if matches!(t, Ty::Ref(_)) || self.is_copy(&t) {
@@ -955,7 +955,7 @@ impl<'a> Lowerer<'a> {
 
                     // An `(x: T)` takes a `&mut` that is there already.
                     let is_given = can_hold(i) && matches!(x.ty, Ty::RefMut(_));
-                    let errors = self.errors.len();
+                    let errors = self.notes.errors.len();
                     // The borrow that a `&mut &String` needs is there, and only the `&mut` isn't.
                     let has_borrow = borrow_there(&t).is_some_and(|lent| x.ty == *lent || x.ty == t);
                     let is_value = self.value_of.is_some_and(|f| f.span == x.span);
@@ -968,7 +968,7 @@ impl<'a> Lowerer<'a> {
                     let is_said = is_given || !lacks_mut && self.said_mut(&x, &def.name);
                     let x = if is_said { self.own_as(x, &t) } else { x };
 
-                    let missing = self.errors[errors..].iter_mut().find(|e| e.code == "missing-mut-borrow");
+                    let missing = self.notes.errors[errors..].iter_mut().find(|e| e.code == "missing-mut-borrow");
 
                     let has_same = |(j, a): (usize, &Option<Arg>)| {
                         j != i && ps[first + j].ty == ps[first + i].ty && a.as_ref().is_some_and(writes_mut)

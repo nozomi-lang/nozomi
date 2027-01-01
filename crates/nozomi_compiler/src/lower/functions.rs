@@ -1,6 +1,6 @@
 //! The program: one copy of each function for each set of argument types.
 
-use super::borrows::{adds_borrows, borrow_count, borrows_in, only_borrows_differ, says_more, without_borrows};
+use super::borrows::{adds_borrows, borrows_in, only_borrows_differ, says_more, without_borrows};
 use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
@@ -58,13 +58,15 @@ fn takes_borrow(t: &check::Ty, known: &Subst) -> bool {
 }
 
 impl<'a> Lowerer<'a> {
+    /// The program, unless this round finds something new about its functions. With it, how many of
+    /// them `main` needs.
     pub(super) fn program(
         &mut self,
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
         [roots, generic]: &[Vec<Root<'a>>; 2],
         listed: Option<&Listed>,
-    ) -> (Program, usize) {
+    ) -> Option<(Program, usize)> {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
 
@@ -109,8 +111,9 @@ impl<'a> Lowerer<'a> {
 
         loop {
             while let Some(job) = self.jobs.pop() {
+                let others = std::mem::take(&mut self.notes);
                 let f = self.function(job);
-                fns.push(f);
+                fns.push((f, std::mem::replace(&mut self.notes, others)));
             }
 
             // After everything `main` needs.
@@ -151,7 +154,13 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if self.changed {
+            return None;
+        }
+
         let used = used.unwrap_or(fns.len());
+        let (fns, notes): (Vec<_>, Vec<_>) = fns.into_iter().unzip();
+        notes.into_iter().for_each(|notes| self.notes.add(notes));
         fns.into_iter().rev().for_each(|f| p.fns.push(f.name.clone(), f));
         let mut i = 0;
 
@@ -215,18 +224,18 @@ impl<'a> Lowerer<'a> {
             p.types.push(def.ty.clone(), def);
         }
 
-        p.index_places = std::mem::take(&mut self.index_places);
-        p.piped_indexes = std::mem::take(&mut self.piped_indexes);
-        p.filled_maps = std::mem::take(&mut self.filled);
-        p.twins = std::mem::take(&mut self.twins);
-        p.borrows = std::mem::take(&mut self.borrows);
-        p.typed_borrows = std::mem::take(&mut self.typed_borrows);
-        p.named_values = std::mem::take(&mut self.named_values);
-        p.own_names = std::mem::take(&mut self.own_names);
+        p.index_places = std::mem::take(&mut self.notes.index_places);
+        p.piped_indexes = std::mem::take(&mut self.notes.piped_indexes);
+        p.filled_maps = std::mem::take(&mut self.notes.filled);
+        p.twins = std::mem::take(&mut self.notes.twins);
+        p.borrows = self.notes.borrows();
+        p.typed_borrows = std::mem::take(&mut self.notes.typed_borrows);
+        p.named_values = std::mem::take(&mut self.notes.named_values);
+        p.own_names = std::mem::take(&mut self.notes.own_names);
         p.lent_types = self.crates.lent_types();
         p.types_using_borrows = self.crates.types_using_borrows();
         drop_unlent(&mut p);
-        (p, used)
+        Some((p, used))
     }
 
     fn main(&mut self, main: &'a FnDef) -> (String, Vec<MainArg>) {
@@ -625,8 +634,11 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         if let Some(name) = self.names.get(&key) {
+            self.notes.errors.extend(self.refused.get(&key).into_iter().flatten().cloned());
             return (name.clone(), params, given(ret));
         }
+
+        let errors = self.notes.errors.len();
 
         // Who calls an `unsafe` function vouches for what is behind a pointer, also for how long.
         let is_vouched = def.is_unsafe && params.iter().any(|t| matches!(t, Ty::Ptr(..)));
@@ -640,7 +652,7 @@ impl<'a> Lowerer<'a> {
             let is_there = |name: &str| is_own(name) || is_of_rust(name);
 
             match &ret {
-                Ty::RefMut(_) => self.errors.push(e),
+                Ty::RefMut(_) => self.notes.errors.push(e),
                 _ if gives_variable(&def.body, &is_there) => self.if_others.push(e),
                 _ => {}
             }
@@ -655,6 +667,10 @@ impl<'a> Lowerer<'a> {
             let more = if can_say { ", or write its type if all of it has a name" } else { "" };
             self.error("unsupported", &def.span, message).help =
                 Some(format!("use such a value in the function that makes it{more}"));
+        }
+
+        if self.notes.errors.len() > errors {
+            self.refused.insert(key.clone(), self.notes.errors[errors..].to_vec());
         }
 
         let generics = self.generics(&key.1, &key.2, &subst);
@@ -752,6 +768,7 @@ impl<'a> Lowerer<'a> {
             None => crate::link::short_name(&def.name).to_string(),
         });
         self.start_names();
+        self.notes.errors.extend(self.refused.get(&job.key).into_iter().flatten().cloned());
         self.cx = Ctx {
             key: Some(job.key),
             scopes: vec![HashMap::new()],
@@ -979,19 +996,11 @@ impl<'a> Lowerer<'a> {
     }
     /// `note_borrows`, where a `&mut` is only the type if every call gives one.
     fn note_param(&mut self, p: &ast::Param, ty: &Ty) {
-        let at = p.pat.span.start;
-
-        if p.ty.is_none() && !matches!(ty, Ty::RefMut(_)) && self.value_params.insert(at) {
-            let is_mut = |t: &Type| matches!(t, Type::Ref { mutable: true, .. });
-
-            if self.borrows.get(&at).is_some_and(is_mut) {
-                self.borrows.remove(&at);
-            }
+        if p.ty.is_none() && !matches!(ty, Ty::RefMut(_)) {
+            self.notes.value_params.insert(p.pat.span.start);
         }
 
-        if !matches!(ty, Ty::RefMut(_)) || !self.value_params.contains(&at) {
-            self.note_borrows(&p.pat, ty);
-        }
+        self.note_borrows(&p.pat, ty);
     }
 
     /// `let first (a, _) = a` takes its parameter, since it gives a part of it away.
@@ -1015,7 +1024,6 @@ impl<'a> Lowerer<'a> {
         let subst = &self.cx.subst;
         let chosen: Vec<Ty> = subst.vars.values().chain(subst.params.values()).cloned().collect();
         let is_borrowed = chosen.iter().any(|t| self.holds(t));
-        let at = pat.span.start;
 
         // A callback is passed by reference internally. Its signature still
         // says which of its arguments and results are borrows.
@@ -1026,24 +1034,7 @@ impl<'a> Lowerer<'a> {
             _ => ty,
         };
 
-        if is_borrowed {
-            if !self.borrows.contains_key(&at) {
-                self.borrows.insert(at, borrows_in(ty));
-                self.borrows_of_params.insert(at);
-            }
-        } else if self.borrows_of_params.remove(&at) {
-            // The first caller gave a borrow, and this one shows what is always borrowed.
-            self.borrows.insert(at, borrows_in(ty));
-        } else {
-            // A function is lowered once for the types it has alone, and those say nothing
-            // about the borrows that its callers give: `count text.words`.
-            let new = borrows_in(ty);
-            let known = self.borrows.entry(at).or_insert_with(|| new.clone());
-
-            if borrow_count(known) < borrow_count(&new) {
-                *known = new;
-            }
-        }
+        self.notes.borrows.push((pat.span.start, borrows_in(ty), is_borrowed));
     }
     pub(super) fn lookup(&self, name: &str) -> Option<Entry<'a>> {
         self.cx.scopes.iter().rev().find_map(|s| s.get(name)).cloned()

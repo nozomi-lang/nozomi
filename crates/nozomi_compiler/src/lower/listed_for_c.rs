@@ -12,7 +12,7 @@ impl<'a> Lowerer<'a> {
         }
 
         // What is wrong with a type is also wrong with each function that has it.
-        if !self.errors.is_empty() {
+        if !self.notes.errors.is_empty() {
             return Vec::new();
         }
 

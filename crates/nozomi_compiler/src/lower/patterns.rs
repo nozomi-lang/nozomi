@@ -29,7 +29,7 @@ impl<'a> Lowerer<'a> {
                 let bound = self.bind(name, *mutable, ty);
 
                 if *mutable && matches!(ty, Ty::Ref(_)) {
-                    self.own_names.insert(p.span.clone());
+                    self.notes.own_names.insert(p.span.clone());
                 }
 
                 if let Pat::Bind(core, ..) = &bound {
@@ -195,7 +195,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if let (Some(&at), Some(&same)) = (self.bound.get(name), self.bound.get(&other)) {
-                    self.same_names.push((at, same));
+                    self.notes.same_names.push((at, same));
                 }
 
                 self.cx.vars.get_mut(name).unwrap().mutable &= is_mutable;

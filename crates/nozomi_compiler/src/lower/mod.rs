@@ -37,6 +37,7 @@ mod lints;
 mod listed;
 mod listed_for_c;
 mod maps;
+mod notes;
 mod ownership;
 mod parts;
 mod patterns;
@@ -63,6 +64,7 @@ use borrows::Inside;
 use futures::number;
 pub(crate) use generic::trait_name;
 pub use listed::{Listed, ListedAs};
+use notes::{Notes, CANT_COMPILE};
 use nozomi_syntax::parser::{is_made_up, SELECT};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use parts::is_part_of_vector;
@@ -275,7 +277,10 @@ struct Lowerer<'a> {
     changed: bool,
     /// Does `main` need the function being lowered?
     is_used: bool,
-    errors: Vec<CheckError>,
+    /// What the function being lowered says. Between two functions, what is said there.
+    notes: Notes,
+    /// The functions that have an error in their types, for each one that calls them.
+    refused: HashMap<Key, Vec<CheckError>>,
     /// What the ownership check would say, for a program that doesn't get there.
     if_others: Vec<CheckError>,
     names: HashMap<Key, String>,
@@ -326,24 +331,7 @@ struct Lowerer<'a> {
     piped: HashMap<String, Span>,
     /// The new values at the start of steps such as `.a.b`, in place of the names of these.
     new_there: HashMap<String, Expr>,
-    /// See `Program::borrows`.
-    borrows: HashMap<usize, Type>,
-    /// See `Program::typed_borrows`.
-    typed_borrows: HashSet<Span>,
-    /// See `Program::own_names`.
-    own_names: HashSet<Span>,
-    /// The ones of `borrows` that come from a `T` that is a borrow itself.
-    borrows_of_params: HashSet<usize>,
-    /// The parameters without a type that get a value from some of the calls.
-    value_params: HashSet<usize>,
-    /// Where each `mut` is, with its pattern and name, and which of those
-    /// something changes.
-    mutable: HashMap<usize, (Span, String)>,
-    changed_names: HashSet<usize>,
-    /// Where a name of a pattern with alternatives is, and where another one of them has it.
-    same_names: Vec<(usize, usize)>,
     guards: guards::Guards<'a>,
-    warnings: Vec<CheckError>,
     /// `main`, or each test: where the program can start.
     starts: Vec<*const FnDef>,
     /// The calls that a function returns the result of.
@@ -363,14 +351,6 @@ struct Lowerer<'a> {
     gives_this: Option<E<'a>>,
     cx: Ctx<'a>,
     crates: &'a Crates,
-    /// Checked access to an item by key, supplied by the library.
-    index_places: HashMap<Ty, String>,
-    /// See `Program::piped_indexes`.
-    piped_indexes: HashMap<Span, Span>,
-    /// The Maps that a `HashMap` turns into, and the `insert` of each.
-    filled: HashMap<Ty, String>,
-    /// The types with a Rust derive that Rust sees values of.
-    twins: HashSet<Ty>,
     /// The types read now are in the brackets of a Rust one.
     is_exact: bool,
     empty: empty::Empty,
@@ -387,9 +367,7 @@ struct Lowerer<'a> {
     /// The places in a list, or on the sides of an `if`, where another one has a `&`: what
     /// writes a `&` before the others.
     beside_borrows: HashMap<usize, Vec<usize>>,
-    /// See `Program::named_values`.
-    named_values: HashMap<usize, usize>,
-    /// What the functions give back.
+    /// What the function gives back.
     results: Vec<Span>,
     /// The function that is lowered now, if it has no types of its own.
     def: Option<&'a FnDef>,
@@ -473,7 +451,8 @@ fn lower_from<'a>(
         funs: funs::Funs::default(),
         changed: false,
         is_used: true,
-        errors: Vec::new(),
+        notes: Notes::default(),
+        refused: HashMap::new(),
         if_others: Vec::new(),
         names: HashMap::new(),
         generic_names: HashMap::new(),
@@ -503,19 +482,10 @@ fn lower_from<'a>(
         sees_copies: false,
         sees_lent: false,
         chain_of: None,
-        borrows: HashMap::new(),
-        typed_borrows: HashSet::new(),
-        own_names: HashSet::new(),
-        borrows_of_params: HashSet::new(),
-        value_params: HashSet::new(),
-        warnings: Vec::new(),
         starts: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,
         annotated: HashMap::new(),
-        mutable: HashMap::new(),
-        changed_names: HashSet::new(),
-        same_names: Vec::new(),
         guards: guards::Guards::default(),
         asked_results: HashMap::new(),
         value_of: None,
@@ -523,10 +493,6 @@ fn lower_from<'a>(
         gives_this: None,
         cx: Ctx::default(),
         crates,
-        index_places: HashMap::new(),
-        piped_indexes: HashMap::new(),
-        filled: HashMap::new(),
-        twins: HashSet::new(),
         is_exact: false,
         empty: empty::Empty::default(),
         texts: HashMap::new(),
@@ -535,7 +501,6 @@ fn lower_from<'a>(
         assigned: None,
         reasons: Vec::new(),
         beside_borrows: HashMap::new(),
-        named_values: HashMap::new(),
         results: Vec::new(),
         def: None,
         fun_results: Vec::new(),
@@ -573,12 +538,12 @@ fn lower_from<'a>(
 
     if let Some(span) = top_level {
         l.unsupported(&span, "a statement outside a function");
-        return Err(l.errors);
+        return Err(l.notes.errors);
     }
 
     if main.is_none() && matches!(what, What::Main) {
         l.error("no-main", &(0..0), "there is no `main` to build");
-        return Err(l.errors);
+        return Err(l.notes.errors);
     }
 
     let roots = if let What::All { .. } = what { l.roots(file) } else { Default::default() };
@@ -627,19 +592,19 @@ fn lower_from<'a>(
         }
     }
 
-    if !l.errors.is_empty() {
-        crate::ownership::find_readers(&program, &mut l.errors);
-        l.errors.append(&mut l.if_others);
+    if !l.notes.errors.is_empty() {
+        crate::ownership::find_readers(&program, &mut l.notes.errors);
+        l.notes.errors.append(&mut l.if_others);
     }
 
-    l.errors.sort_by_key(|e| e.span.start);
-    l.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
+    l.notes.errors.sort_by_key(|e| e.span.start);
+    l.notes.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
     l.offer_the_whole();
 
-    if l.errors.is_empty() {
+    if l.notes.errors.is_empty() {
         Ok(program)
     } else {
-        Err(l.errors)
+        Err(l.notes.errors)
     }
 }
 
@@ -751,7 +716,7 @@ fn is_written(core: &str) -> bool {
 
 impl<'a> Lowerer<'a> {
     /// The program, once another round finds nothing new about its functions. Its errors are
-    /// in `self.errors`.
+    /// in `self.notes.errors`.
     fn lowered(
         &mut self,
         main: Option<&'a FnDef>,
@@ -762,34 +727,19 @@ impl<'a> Lowerer<'a> {
         loop {
             self.changed = false;
             self.is_used = true;
-            self.errors.clear();
-            self.reasons.clear();
-            self.results.clear();
+            self.notes = Notes::default();
             self.names.clear();
             self.generic_names.clear();
-            self.borrows.clear();
-            self.typed_borrows.clear();
-            self.named_values.clear();
-            self.borrows_of_params.clear();
-            self.value_params.clear();
-            self.warnings.clear();
-            self.mutable.clear();
-            self.changed_names.clear();
-            self.same_names.clear();
-            self.guards.start_round();
+            self.refused.clear();
             self.types.clear();
             self.known_types.clear();
             self.variants_cache.clear();
             self.holds_cache.clear();
-            self.counter = 0;
             self.functions = Names::default();
-            let (mut program, used) = self.program(main, tests, roots, listed);
+            self.start_names();
+            let Some((mut program, used)) = self.program(main, tests, roots, listed) else { continue };
 
-            if self.changed {
-                continue;
-            }
-
-            if self.errors.is_empty() {
+            if self.notes.errors.is_empty() {
                 self.find_changing(&mut program, used);
 
                 if self.changed {
@@ -820,17 +770,17 @@ impl<'a> Lowerer<'a> {
         }
 
         let main = main.filter(|def| !used.contains(&(*def as *const _)));
-        let errors = std::mem::take(&mut self.errors);
+        let errors = std::mem::take(&mut self.notes.errors);
         let unused = self.lowered(main, &[], &roots, None);
         // The program doesn't need these, so `build` doesn't have to know how to compile them.
-        self.errors.retain(|e| e.code != "unsupported");
-        self.errors.extend(errors);
+        self.notes.errors.retain(|e| e.code != "unsupported");
+        self.notes.errors.extend(errors);
         Some(unused)
     }
 
     fn error(&mut self, code: &'static str, span: &Span, message: impl Into<String>) -> &mut CheckError {
-        self.errors.push(CheckError::new(code, span, message));
-        self.errors.last_mut().unwrap()
+        self.notes.errors.push(CheckError::new(code, span, message));
+        self.notes.errors.last_mut().unwrap()
     }
     /// Something the program can have as long as `main` doesn't need it.
     fn unsupported(&mut self, span: &Span, what: &str) {
@@ -846,9 +796,9 @@ impl<'a> Lowerer<'a> {
         }
 
         let span = if span.is_empty() { &self.at.clone() } else { span };
-        let message = format!("Nozomi can't compile {what} yet");
+        let message = format!("{CANT_COMPILE}{what} yet");
 
-        if self.errors.iter().any(|e| e.message == message) {
+        if self.notes.errors.iter().any(|e| e.message == message) {
             return;
         }
 
@@ -859,11 +809,15 @@ impl<'a> Lowerer<'a> {
         format!("{}_", self.fresh_for(base))
     }
     /// The numbers of the names start again in each function, so that a change of one doesn't
-    /// change the Rust code of the others.
+    /// change the Rust code of the others. What was known by those names is gone.
     fn start_names(&mut self) {
         self.counter = 0;
         self.bound.clear();
         self.local_constants.clear();
+        self.piped.clear();
+        self.reasons.clear();
+        self.results.clear();
+        self.guards.start_function();
     }
     /// A name for what the source calls `name`.
     fn fresh_for(&mut self, name: &str) -> String {

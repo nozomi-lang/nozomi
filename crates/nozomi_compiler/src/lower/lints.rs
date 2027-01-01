@@ -7,7 +7,7 @@ use crate::fix::{Applies, Fix};
 impl<'a> Lowerer<'a> {
     /// `let mut name`, and whether anything changes it.
     pub(super) fn note_mutable(&mut self, p: &APat, name: &str) {
-        self.mutable.insert(p.span.start, (p.span.clone(), name.to_string()));
+        self.notes.mutable.insert(p.span.start, (p.span.clone(), name.to_string()));
     }
 
     /// Where the name that is bound here is in each alternative of its pattern.
@@ -15,7 +15,7 @@ impl<'a> Lowerer<'a> {
         let mut all = HashSet::from_iter([at]);
 
         // The alternatives inside of another one come before it.
-        for (name, other) in self.same_names.iter().rev() {
+        for (name, other) in self.notes.same_names.iter().rev() {
             if all.contains(name) {
                 all.insert(*other);
             }
@@ -25,13 +25,13 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn warnings(&mut self) -> Vec<CheckError> {
-        let mut all = std::mem::take(&mut self.warnings);
+        let mut all = std::mem::take(&mut self.notes.warnings);
 
-        for at in std::mem::take(&mut self.changed_names) {
-            self.changed_names.extend(self.in_alternatives(at));
+        for at in std::mem::take(&mut self.notes.changed_names) {
+            self.notes.changed_names.extend(self.in_alternatives(at));
         }
 
-        for (_, (span, name)) in self.mutable.drain().filter(|(at, _)| !self.changed_names.contains(at)) {
+        for (_, (span, name)) in self.notes.mutable.drain().filter(|(at, _)| !self.notes.changed_names.contains(at)) {
             let mut w = CheckError::new("unused-mut", &span, format!("`{name}` never changes"));
             w.help = Some("leave out the `mut`".into());
             w.fix = Fix::replace(Applies::Machine, span, name);
@@ -53,7 +53,7 @@ impl<'a> Lowerer<'a> {
         let mut w = CheckError::new("needless-clone", span, "this value is copied without `.clone` too");
         w.help = Some("leave out the `.clone`".into());
         w.fix = Fix::replace(Applies::Machine, value.span.end..span.end, "");
-        self.warnings.push(w);
+        self.notes.warnings.push(w);
     }
 
     /// `f &x`, where the function borrows `x` without the `&` too.
@@ -84,7 +84,7 @@ impl<'a> Lowerer<'a> {
         let mut w = CheckError::new("needless-borrow", &sign, "a call borrows this by itself");
         w.help = Some(format!("leave out the `{extra}`"));
         w.fix = Fix::replace(Applies::Machine, sign, "");
-        self.warnings.push(w);
+        self.notes.warnings.push(w);
     }
 
     /// `f &*x`, where `x` is a pointer of Rust that a call looks inside of.
@@ -107,6 +107,6 @@ impl<'a> Lowerer<'a> {
             fix.edits.extend(end.into_iter().flat_map(|end| end.edits));
         }
 
-        self.warnings.push(w);
+        self.notes.warnings.push(w);
     }
 }

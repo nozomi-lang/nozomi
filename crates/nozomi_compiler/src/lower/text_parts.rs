@@ -47,7 +47,7 @@ impl<'a> Lowerer<'a> {
         let mut results = Vec::new();
         last_values(body, &mut results);
 
-        for e in &mut self.errors[first_error..] {
+        for e in &mut self.notes.errors[first_error..] {
             let is_result = results.iter().any(|r| r.start <= e.span.start && r.end == e.span.end);
 
             if let (true, Some(help)) = (e.code == "move-out-of-borrow" && is_result, &mut e.help) {

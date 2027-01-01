@@ -109,13 +109,13 @@ impl<'a> Lowerer<'a> {
                 self.name_fun(pat, value, ty.is_some());
 
                 if ty.is_none() && matches!(pat.kind, PatKind::Bind { mutable: false, .. }) {
-                    self.named_values.insert(value.span.end, value.span.start);
+                    self.notes.named_values.insert(value.span.end, value.span.start);
                 }
 
                 let x = match ty {
                     Some(ty) => {
                         if borrows::has_borrow(ty) {
-                            self.typed_borrows.insert(value.span.clone());
+                            self.notes.typed_borrows.insert(value.span.clone());
                         }
 
                         let found = self.type_of(value);
@@ -302,7 +302,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if text_parts::has_borrow_in(&place.ty) {
-            self.typed_borrows.insert(value.span.clone());
+            self.notes.typed_borrows.insert(value.span.clone());
         }
 
         if op.is_some() {
@@ -362,7 +362,7 @@ impl<'a> Lowerer<'a> {
             return self.not_a_place(&place);
         }
 
-        let before = self.errors.len();
+        let before = self.notes.errors.len();
 
         // Another value for the name itself.
         let is_name = |n: &&String| op.is_none() && self.cx.lent_copies.contains(*n);
@@ -371,7 +371,7 @@ impl<'a> Lowerer<'a> {
         self.need_mut(&place);
         self.cx.lent_copies.extend(name);
 
-        let is_refused = self.errors.len() > before;
+        let is_refused = self.notes.errors.len() > before;
 
         if op.is_none() {
             self.fill_whole(&place, value);
@@ -396,19 +396,19 @@ impl<'a> Lowerer<'a> {
         }
 
         self.assigned = if let Kind::Local(name) = &place.kind { Some(name.clone()) } else { None };
-        let errors = self.errors.len();
+        let errors = self.notes.errors.len();
         let mut x = self.tail(value, &by);
         self.assigned = None;
 
         // `p = &other` may mean the name, and not the value that it has a `&mut` of.
         if is_borrow && matches!(place.kind, Kind::Local(_)) {
-            let fixes = self.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut());
+            let fixes = self.notes.errors[errors..].iter_mut().filter_map(|e| e.fix.as_mut());
             fixes.for_each(|fix| fix.applies = Applies::Maybe);
         }
 
         if is_refused && op.is_none() && matches!(place.kind, Kind::Local(_)) {
             let is_new = matches!(&x.kind, Kind::Ref(of) if !is_place(of));
-            let changed = self.errors[before].changes.iter_mut();
+            let changed = self.notes.errors[before].changes.iter_mut();
             changed.for_each(|c| c.gets_borrow = x.ty == place.ty && !is_new);
         }
 
@@ -616,7 +616,7 @@ impl<'a> Lowerer<'a> {
             changed = Some(place).filter(|place| matches!(place.kind, Kind::Field(..)));
         }
 
-        self.named_values.insert(iter.span.end, iter.span.start);
+        self.notes.named_values.insert(iter.span.end, iter.span.start);
         let x = changed.unwrap_or_else(|| self.expr(iter, None));
         let x = self.used_lazy(x);
         self.names_from(pat, iter);
@@ -737,12 +737,14 @@ impl<'a> Lowerer<'a> {
                 return self.unsupported(&iter.span, "this kind of loop over a Rust collection");
             }
 
-            let errors = self.errors.len();
+            let errors = self.notes.errors.len();
 
             if let Some((x, item)) = self.rust_loop(x.clone(), &t) {
                 let is_moved = matches!(iter.kind, ExprKind::Move(_));
 
-                if let Some(e) = self.errors.get_mut(errors).filter(|e| !is_moved && e.code == "move-out-of-borrow") {
+                if let Some(e) =
+                    self.notes.errors.get_mut(errors).filter(|e| !is_moved && e.code == "move-out-of-borrow")
+                {
                     e.help = Some("the loop uses it up: write `move` before it, as in `for x in move xs`".into());
                     e.fix = Fix::insert(Applies::Maybe, iter.span.start, "move ");
                 }
@@ -785,7 +787,7 @@ impl<'a> Lowerer<'a> {
 
                 // `for mut item in walk` goes on where the last loop stopped.
                 let x = if matches!(x.ty, Ty::RefMut(_)) {
-                    self.changed_names.insert(pat.span.start);
+                    self.notes.changed_names.insert(pat.span.start);
                     x
                 } else {
                     self.own_as(x, t)

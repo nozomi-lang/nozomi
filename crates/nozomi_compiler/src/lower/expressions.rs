@@ -159,7 +159,7 @@ impl<'a> Lowerer<'a> {
                 let i = self.scalar(idx);
 
                 if i.span.start != idx.span.start {
-                    self.piped_indexes.insert(i.span.clone(), idx.span.clone());
+                    self.notes.piped_indexes.insert(i.span.clone(), idx.span.clone());
                 }
 
                 if let Ty::Lanes(of, _) = b.ty {
@@ -177,7 +177,7 @@ impl<'a> Lowerer<'a> {
                     {
                         let actual = vec![b.ty.clone(), i.ty.clone()];
                         let (name, _, _) = self.instance(def, Some(n.clone().into()), None, actual, None);
-                        self.index_places.insert(b.ty.clone(), name);
+                        self.notes.index_places.insert(b.ty.clone(), name);
                         return ex(Kind::Index(bx(b), bx(i)), self.type_of(e), span);
                     }
                 }
@@ -927,7 +927,7 @@ impl<'a> Lowerer<'a> {
             return Expr { ty: want, ..unit(&e.span) };
         }
 
-        let errors = self.errors.len();
+        let errors = self.notes.errors.len();
         let before = number(&self.fresh("fun"));
         let names: Vec<(String, Ty)> = ps.into_iter().map(|t| (self.fresh("arg"), t)).collect();
         self.cx.ret.push((*ret).clone());

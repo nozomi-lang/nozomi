@@ -526,11 +526,11 @@ impl<'a> Lowerer<'a> {
         let Ty::Fn(_, key) = of else { return None };
         let key = self.held_result(a, &[item.clone()], &key);
         let key = if self.is_field_of(a, &item, &key) { key.by_ref() } else { key };
-        let before = self.errors.len();
+        let before = self.notes.errors.len();
         let f = self.arg(a, Some(&Ty::Fn(vec![item], bx(key))));
 
         // Only a key that is compared often would be copied as often.
-        for e in self.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
+        for e in self.notes.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
             let lent = "a key can be a borrow, so nothing is copied: `fun x -> &x.name`";
             let whole = "this function takes the item itself, so each one would be copied: let it take a `&`";
 

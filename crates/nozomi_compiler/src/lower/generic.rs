@@ -90,7 +90,7 @@ impl<'a> Lowerer<'a> {
         self.names.retain(|_, core| *core != f.core);
         self.check_listed(&f, shown, listed);
 
-        if !self.errors.is_empty() {
+        if !self.notes.errors.is_empty() {
             return f;
         }
 

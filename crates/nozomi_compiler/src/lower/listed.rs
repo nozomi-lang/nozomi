@@ -93,7 +93,7 @@ impl<'a> Lowerer<'a> {
         let (mut out, mut made) = (Vec::new(), Vec::new());
 
         // What is wrong with a type is also wrong with each function that has it.
-        if !self.errors.is_empty() {
+        if !self.notes.errors.is_empty() {
             return (out, made);
         }
 

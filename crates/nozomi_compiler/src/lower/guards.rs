@@ -10,7 +10,7 @@ pub(super) const GUARD: &str = "Mutex.Guard";
 
 #[derive(Default)]
 pub(super) struct Guards<'a> {
-    /// Each `held.value` of this round.
+    /// Each `held.value` of this function.
     all: HashSet<Span>,
     /// The ones that give a `&mut`. They stay in all rounds.
     changed: HashSet<Span>,
@@ -19,7 +19,7 @@ pub(super) struct Guards<'a> {
 }
 
 impl Guards<'_> {
-    pub(super) fn start_round(&mut self) {
+    pub(super) fn start_function(&mut self) {
         self.all.clear();
         self.from.clear();
     }

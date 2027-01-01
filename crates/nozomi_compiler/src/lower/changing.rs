@@ -744,7 +744,7 @@ impl Lowerer<'_> {
                 let is_in_rust = p.listed.iter().any(|f| f.span == giver.at);
                 let help = if is_in_rust { "leave out the `&mut` in the `.nzi`" } else { check::RACE_HELP };
                 e.help = Some(help.into());
-                self.errors.push(e);
+                self.notes.errors.push(e);
             }
         }
 

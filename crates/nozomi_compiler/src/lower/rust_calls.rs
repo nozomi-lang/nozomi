@@ -540,17 +540,17 @@ impl<'a> Lowerer<'a> {
     pub(super) fn need_twin(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
 
-        if !self.twins.insert(t.clone()) {
+        if !self.notes.twins.insert(t.clone()) {
             return;
         }
 
         if self.crates.is_hidden(t) {
-            if self.crates.lib_errors.contains_key(n) && !self.filled.contains_key(t) {
+            if self.crates.lib_errors.contains_key(n) && !self.notes.filled.contains_key(t) {
                 if let Some((def, _)) =
                     self.t.methods.get(n).into_iter().flatten().find(|(_, tr)| tr.as_deref() == Some("Display"))
                 {
                     let (core, ..) = self.root(Some(n.clone()), def);
-                    self.filled.insert(t.clone(), core);
+                    self.notes.filled.insert(t.clone(), core);
                 }
             }
             return;
@@ -589,11 +589,11 @@ impl<'a> Lowerer<'a> {
         let ty = self.named("Map", vec![k.clone(), v.clone()]);
         let of = Ty::Named(core.into(), vec![k.clone(), v.clone()]);
 
-        if !self.filled.contains_key(&of) && !self.lacks(core) {
+        if !self.notes.filled.contains_key(&of) && !self.lacks(core) {
             let def =
                 self.t.methods[core].iter().find(|(d, _)| d.name == "insert").expect("a method of the core Map").0;
             let (insert, ..) = self.instance(def, Some(core.into()), None, vec![of.clone(), k, v], None);
-            self.filled.insert(of, insert);
+            self.notes.filled.insert(of, insert);
         }
 
         ty
@@ -602,13 +602,13 @@ impl<'a> Lowerer<'a> {
     fn filled_sorted_map(&mut self, name: &str, k: Ty, v: Ty) -> Ty {
         let of = self.named(name, vec![k.clone(), v.clone()]);
 
-        if !self.filled.contains_key(&of) {
+        if !self.notes.filled.contains_key(&of) {
             let new_def = self.t.methods[name].iter().find(|(d, _)| d.name == "new").expect("a method of SortedMap").0;
             let (new, ..) = self.instance(new_def, Some(name.into()), None, vec![], Some(&of));
             let insert_def =
                 self.t.methods[name].iter().find(|(d, _)| d.name == "insert").expect("a method of SortedMap").0;
             let (insert, ..) = self.instance(insert_def, Some(name.into()), None, vec![of.clone(), k, v], None);
-            self.filled.insert(of.clone(), format!("{new} {insert}"));
+            self.notes.filled.insert(of.clone(), format!("{new} {insert}"));
         }
 
         of
@@ -1626,7 +1626,7 @@ impl<'a> Lowerer<'a> {
         }
 
         // The error for an own `impl` that needs a copy says it already.
-        let is_said = self.errors.last().is_some_and(|e| e.span == *span);
+        let is_said = self.notes.errors.last().is_some_and(|e| e.span == *span);
 
         if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)).filter(|_| !is_said) {
             let e = self.error("missing-impl", span, format!("Rust gets a copy of a `{t}`, which can't be copied"));

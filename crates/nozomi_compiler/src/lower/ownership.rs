@@ -178,7 +178,7 @@ impl<'a> Lowerer<'a> {
         let steps = self.t.led.get(&place.span).copied();
         let lent_from = root(place).and_then(|n| self.bound.get(n)).and_then(|at| self.lent_from.get(at)).cloned();
         // A borrow is enough for a name, and what is beside one can be one too.
-        let is_named_only = self.named_values.get(&place.span.end) == Some(&place.span.start);
+        let is_named_only = self.notes.named_values.get(&place.span.end) == Some(&place.span.start);
         let beside = self.beside_borrows.get(&place.span.start).filter(|_| !self.is_result(&place.span)).cloned();
         let is_given_back = self.fun_results.iter().any(|r| r.start <= place.span.start && place.span.end <= r.end);
         let err = self.error(
@@ -304,11 +304,11 @@ impl<'a> Lowerer<'a> {
             parts.get(&e.span).filter(|_| e.code == "move-out-of-borrow").cloned()
         };
 
-        for from in self.errors.iter().filter_map(|e| from(&self.parts_taken, e)) {
+        for from in self.notes.errors.iter().filter_map(|e| from(&self.parts_taken, e)) {
             *taken.entry(from.span.start).or_default() += 1;
         }
 
-        for e in &mut self.errors {
+        for e in &mut self.notes.errors {
             let Some(Lent { span, by, way: Some(Way::Move { sign, .. }), .. }) = from(&self.parts_taken, e) else {
                 continue;
             };
@@ -325,12 +325,12 @@ impl<'a> Lowerer<'a> {
 
     /// An Option that can't be moved lends what is in it.
     pub(super) fn owned_or_lent(&mut self, e: Expr, ty: Ty) -> (Expr, Ty) {
-        let errors = self.errors.len();
+        let errors = self.notes.errors.len();
         let owned = self.own_as(e.clone(), &ty);
 
         match &ty {
-            Ty::Option(t) if self.errors.len() > errors => {
-                self.errors.truncate(errors);
+            Ty::Option(t) if self.notes.errors.len() > errors => {
+                self.notes.errors.truncate(errors);
                 let lent = Ty::Option(bx((**t).clone().by_ref()));
                 (self.own_as(e, &lent), lent)
             }
@@ -414,7 +414,7 @@ impl<'a> Lowerer<'a> {
                 let v = self.cx.vars[n].clone();
 
                 if v.mutable {
-                    self.changed_names.extend(self.bound.get(n));
+                    self.notes.changed_names.extend(self.bound.get(n));
                     return;
                 }
 
@@ -427,7 +427,7 @@ impl<'a> Lowerer<'a> {
                 let bound = self.bound.get(n).copied();
                 let is_copied_part = bound.is_some_and(|at| self.copied_parts.contains(&at));
                 let mut without_mut: Vec<usize> = bound.iter().flat_map(|at| self.in_alternatives(*at)).collect();
-                without_mut.retain(|at| !self.mutable.contains_key(at));
+                without_mut.retain(|at| !self.notes.mutable.contains_key(at));
                 without_mut.sort();
                 let is_inferred = matches!(v.param, Some((_, false)));
                 let changed = self.changed(n, if is_inferred { Held::Inferred } else { Held::Itself });
@@ -1009,7 +1009,7 @@ impl<'a> Lowerer<'a> {
         let (is, needed) = (e.ty.strip(), want.strip());
 
         // The function that this value goes to, or comes from, has an error for it.
-        if has_unnamed(is) && has_unnamed(needed) && self.errors.iter().any(|e| e.code == "unsupported") {
+        if has_unnamed(is) && has_unnamed(needed) && self.notes.errors.iter().any(|e| e.code == "unsupported") {
             return;
         }
 
@@ -1082,7 +1082,7 @@ impl<'a> Lowerer<'a> {
         }
     }
     fn borrow_place_mut(&mut self, e: Expr) -> Expr {
-        let before = self.errors.len();
+        let before = self.notes.errors.len();
 
         if matches!(e.kind, Kind::FromRust(..)) {
             self.unsupported(&e.span, A_NAME_IN_RUST);
@@ -1093,12 +1093,12 @@ impl<'a> Lowerer<'a> {
             }
 
             // Or that value only lets others read it, which has an error by now.
-            if !self.errors.iter().any(|x| e.span.contains(&x.span.start)) {
+            if !self.notes.errors.iter().any(|x| e.span.contains(&x.span.start)) {
                 self.unsupported(&e.span, A_PART_OF_RUST);
             }
         }
 
-        if self.errors.len() == before {
+        if self.notes.errors.len() == before {
             self.need_mut(&e);
         }
 

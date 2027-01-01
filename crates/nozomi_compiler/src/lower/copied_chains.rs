@@ -125,7 +125,7 @@ impl Lowerer<'_> {
     }
 
     fn no_copy(&mut self, c: &Copied, (why, there): &(String, Span)) {
-        if self.errors.iter().any(|e| e.span == *c.at) {
+        if self.notes.errors.iter().any(|e| e.span == *c.at) {
             return;
         }
 

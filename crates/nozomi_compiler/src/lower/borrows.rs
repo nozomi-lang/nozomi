@@ -274,7 +274,7 @@ impl<'a> Lowerer<'a> {
     /// A part of a value of type `want`. A `&mut` has to be written there, as in a call.
     pub(super) fn put(&mut self, e: E<'a>, want: &Ty, at: Inside) -> Expr {
         if self.has_written(at, has_borrow) {
-            self.typed_borrows.insert(e.span.clone());
+            self.notes.typed_borrows.insert(e.span.clone());
         }
 
         let (Ty::RefMut(_), Some(part)) = (want, not_lent(e)) else { return self.tail(e, want) };
@@ -285,14 +285,14 @@ impl<'a> Lowerer<'a> {
             return self.tail(e, want);
         }
 
-        let errors = self.errors.len();
+        let errors = self.notes.errors.len();
         let is_whole = std::ptr::eq(part, e);
         let x = if is_whole { self.expr(e, None) } else { self.tail(e, want) };
 
         // A `T` takes a `&mut` that is there already, as `(x: T)` does.
         let is_there = matches!(x.ty, Ty::RefMut(_)) && !matches!(part.kind, ExprKind::Name(_));
 
-        if self.errors.len() > errors {
+        if self.notes.errors.len() > errors {
             return x;
         }
 
@@ -399,9 +399,9 @@ impl<'a> Lowerer<'a> {
 
         let mut disagree = false;
         let held = self.tried(|l| {
-            let errors = l.errors.len();
+            let errors = l.notes.errors.len();
             let held = l.held(e);
-            disagree = held.is_none() && l.errors.len() == errors;
+            disagree = held.is_none() && l.notes.errors.len() == errors;
             held
         });
 
@@ -568,7 +568,7 @@ impl<'a> Lowerer<'a> {
     /// Lowers something only to see its type.
     pub(super) fn tried(&mut self, f: impl FnOnce(&mut Self) -> Option<Ty>) -> Option<Ty> {
         let before = self.so_far();
-        let found = f(self).filter(|_| self.errors.len() == before.0);
+        let found = f(self).filter(|_| self.notes.errors.len() == before.0);
         self.forget(before);
         found
     }
@@ -576,7 +576,7 @@ impl<'a> Lowerer<'a> {
     /// Lowers something in a way that isn't always possible. `None` leaves everything as it was.
     pub(super) fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let before = self.so_far();
-        let found = f(self).filter(|_| self.errors.len() == before.0);
+        let found = f(self).filter(|_| self.notes.errors.len() == before.0);
 
         if found.is_none() {
             self.forget(before);
@@ -587,16 +587,16 @@ impl<'a> Lowerer<'a> {
 
     /// How many errors, warnings and jobs there are.
     fn so_far(&self) -> (usize, usize, usize) {
-        (self.errors.len(), self.warnings.len(), self.jobs.len())
+        (self.notes.errors.len(), self.notes.warnings.len(), self.jobs.len())
     }
 
     fn forget(&mut self, (errors, warnings, jobs): (usize, usize, usize)) {
-        self.errors.truncate(errors);
-        self.warnings.truncate(warnings);
+        self.notes.errors.truncate(errors);
+        self.notes.warnings.truncate(warnings);
 
         for job in self.jobs.split_off(jobs) {
             self.names.remove(&job.key);
-            self.filled.retain(|_, insert| *insert != job.name);
+            self.notes.filled.retain(|_, insert| *insert != job.name);
         }
     }
 

@@ -1,0 +1,97 @@
+//! What lowering finds beside the functions themselves. Each function has notes of its own, which
+//! don't depend on the functions before it. At the end of a round they become one.
+
+use super::borrows::borrow_count;
+use super::*;
+
+/// The start of an error that the program gets once, however often it needs what is missing.
+pub(super) const CANT_COMPILE: &str = "Nozomi can't compile ";
+
+#[derive(Default)]
+pub(super) struct Notes {
+    pub errors: Vec<CheckError>,
+    pub warnings: Vec<CheckError>,
+    /// See `borrows`: the place of a name, its type, and whether that comes from a `T` that is a
+    /// borrow itself.
+    pub borrows: Vec<(usize, Type, bool)>,
+    /// The parameters without a type that get a value from some of the calls.
+    pub value_params: HashSet<usize>,
+    /// See `Program::typed_borrows`.
+    pub typed_borrows: HashSet<Span>,
+    /// See `Program::named_values`.
+    pub named_values: HashMap<usize, usize>,
+    /// See `Program::own_names`.
+    pub own_names: HashSet<Span>,
+    /// See `Program::piped_indexes`.
+    pub piped_indexes: HashMap<Span, Span>,
+    /// Where each `mut` is, with its pattern and name, and which of those something changes.
+    pub mutable: HashMap<usize, (Span, String)>,
+    pub changed_names: HashSet<usize>,
+    /// Where a name of a pattern with alternatives is, and where another one of them has it.
+    pub same_names: Vec<(usize, usize)>,
+    /// Checked access to an item by key, supplied by the library.
+    pub index_places: HashMap<Ty, String>,
+    /// The Maps that a `HashMap` turns into, and the `insert` of each.
+    pub filled: HashMap<Ty, String>,
+    /// The types with a Rust derive that Rust sees values of.
+    pub twins: HashSet<Ty>,
+}
+
+impl Notes {
+    pub fn add(&mut self, more: Notes) {
+        for e in more.errors {
+            let is_known = |x: &CheckError| x.message == e.message;
+
+            if !e.message.starts_with(CANT_COMPILE) || !self.errors.iter().any(is_known) {
+                self.errors.push(e);
+            }
+        }
+
+        self.warnings.extend(more.warnings);
+        self.borrows.extend(more.borrows);
+        self.value_params.extend(more.value_params);
+        self.typed_borrows.extend(more.typed_borrows);
+        self.named_values.extend(more.named_values);
+        self.own_names.extend(more.own_names);
+        self.piped_indexes.extend(more.piped_indexes);
+        self.mutable.extend(more.mutable);
+        self.changed_names.extend(more.changed_names);
+        self.same_names.extend(more.same_names);
+        self.index_places.extend(more.index_places);
+        self.filled.extend(more.filled);
+        self.twins.extend(more.twins);
+    }
+
+    /// See `Program::borrows`.
+    pub fn borrows(&mut self) -> HashMap<usize, Type> {
+        let mut all = HashMap::new();
+        let mut of_params = HashSet::new();
+
+        for (at, new, is_of_param) in std::mem::take(&mut self.borrows) {
+            // A `&mut` is only the type if every call gives one.
+            if matches!(new, Type::Ref { mutable: true, .. }) && self.value_params.contains(&at) {
+                continue;
+            }
+
+            if is_of_param {
+                if !all.contains_key(&at) {
+                    all.insert(at, new);
+                    of_params.insert(at);
+                }
+            } else if of_params.remove(&at) {
+                // The first caller gave a borrow, and this one shows what is always borrowed.
+                all.insert(at, new);
+            } else {
+                // A function is lowered once for the types it has alone, and those say nothing
+                // about the borrows that its callers give: `count text.words`.
+                let known = all.entry(at).or_insert_with(|| new.clone());
+
+                if borrow_count(known) < borrow_count(&new) {
+                    *known = new;
+                }
+            }
+        }
+
+        all
+    }
+}
