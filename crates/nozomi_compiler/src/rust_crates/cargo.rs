@@ -1200,12 +1200,14 @@ pub fn new_lock(
 }
 
 /// The line for a crate, as in `regex = "1.12"`: `cargo add` knows the newest version that
-/// works with this Rust. `wanted` can say which: `regex@1.10`.
-pub fn line_for(folder: &Path, wanted: &str) -> Result<String, Problem> {
+/// works with this Rust. `wanted` can say which: `regex@1.10`. `features` are `derive,env`, or
+/// nothing.
+pub fn line_for(folder: &Path, wanted: &str, features: &str) -> Result<String, Problem> {
     let work = || {
         write_package(folder, "")?;
         let line = Line::new(&format!("looking for the Rust crate {wanted}"));
-        output(output_of(cargo_in(folder)?.args(["add", wanted]), &line))?;
+        let features = Some(["--features", features]).filter(|f| !f[1].is_empty());
+        output(output_of(cargo_in(folder)?.args(["add", wanted]).args(features.into_iter().flatten()), &line))?;
         let file = folder.join("Cargo.toml");
         let text = std::fs::read_to_string(&file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
         let line = text.lines().skip_while(|l| *l != "[dependencies]").nth(1);

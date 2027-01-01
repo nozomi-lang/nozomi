@@ -21,13 +21,14 @@ pub fn is_offline() -> bool {
 
 const ADD: &str = "\
 usage:
-nozomi add <crate>                      a Rust crate, such as `regex` or `regex@1.10`
+nozomi add <crate>                      a Rust crate, such as `regex` or `regex@1.10`:
+                                        --features <a,b> turns on parts of it
 nozomi add [name] --path <folder>       a package in a folder
 nozomi add [name] --git <address>       a package in a Git repository: --tag <tag>,
                                         --branch <branch> or --rev <commit> says which";
 
 pub fn add(args: &[String]) -> ExitCode {
-    let (mut name, mut path, mut git, mut wanted) = (None, None, None, None);
+    let (mut name, mut path, mut git, mut wanted, mut features) = (None, None, None, None, None);
     let mut it = args.iter().flat_map(|a| match a.split_once('=').filter(|_| a.starts_with("--")) {
         Some((flag, value)) => vec![flag, value],
         None => vec![a.as_str()],
@@ -38,6 +39,7 @@ pub fn add(args: &[String]) -> ExitCode {
             "--path" => &mut path,
             "--git" => &mut git,
             "--tag" | "--branch" | "--rev" => &mut wanted,
+            "--features" => &mut features,
             _ if arg.starts_with('-') => return usage(ADD),
             _ => &mut name,
         };
@@ -45,6 +47,7 @@ pub fn add(args: &[String]) -> ExitCode {
         if place.is_some() {
             return crate::refused(match arg {
                 "--path" | "--git" => "a package is in one place: add one after the other",
+                "--features" => "write all features in one: `--features derive,env`",
                 _ if arg.starts_with('-') => "a package can have only one of `--tag`, `--branch` and `--rev`",
                 _ => "`nozomi add` takes one name: add one after the other",
             });
@@ -52,7 +55,7 @@ pub fn add(args: &[String]) -> ExitCode {
 
         let value = if arg.starts_with('-') { it.next() } else { Some(arg) };
         let Some(value) = value.filter(|v| !v.is_empty()) else { return usage(ADD) };
-        *place = Some(if arg.starts_with('-') && arg != "--path" && arg != "--git" {
+        *place = Some(if matches!(arg, "--tag" | "--branch" | "--rev") {
             format!("{} {value}", &arg[2..])
         } else {
             value.to_string()
@@ -63,8 +66,12 @@ pub fn add(args: &[String]) -> ExitCode {
         return crate::refused("`--tag`, `--branch` and `--rev` are for a package with `--git`");
     }
 
+    if features.is_some() && (path.is_some() || git.is_some()) {
+        return crate::refused("`--features` is for a Rust crate");
+    }
+
     let (name, place) = match (&name, &path, &git) {
-        (Some(name), None, None) => (None, Place::Crate(name)),
+        (Some(name), None, None) => (None, Place::Crate(name, features.as_deref().unwrap_or(""))),
         (name, Some(path), None) => (name.as_deref(), Place::Folder(Path::new(path))),
         (name, None, Some(url)) => (name.as_deref(), Place::Git(url, wanted.as_deref().unwrap_or(""))),
         (_, Some(_), Some(_)) => return crate::refused("a package is in one place: `--path` or `--git`"),
@@ -72,7 +79,7 @@ pub fn add(args: &[String]) -> ExitCode {
     };
 
     let is_crate =
-        |names: &[&str]| matches!(place, Place::Crate(c) if names.contains(&c.split('@').next().unwrap_or(c)));
+        |names: &[&str]| matches!(place, Place::Crate(c, _) if names.contains(&c.split('@').next().unwrap_or(c)));
     let (has_own, is_for_web) = (is_crate(&["http"]), is_crate(OF_THE_WEB));
 
     change("add", |project| {

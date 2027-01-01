@@ -681,6 +681,20 @@ fn a_package_is_added_with_its_place() {
     assert_eq!(nozomi(&app, &["update", "plain"]), (false, folder.into()));
 }
 
+#[test]
+fn a_crate_is_added_with_its_features() {
+    let (here, app) = app("features");
+    let manifest = here.join("crates/greet-1.0.0/Cargo.toml");
+    let features = fs::read_to_string(&manifest).unwrap() + "\n[features]\nloud = []\nwarm = []\n";
+    fs::write(&manifest, features).unwrap();
+    let line = "greet = { version = \"1.0.0\", features = [\"loud\", \"warm\"] }";
+    let added = format!("added `{line}` to `[rust]` in `package.toml` (`package.lock`: 1 new)\n");
+    assert_eq!(nozomi(&app, &["add", "greet", "--features", "loud,warm"]), ok(&added));
+    assert!(both(&app)[0].as_ref().unwrap().ends_with(&format!("\n[rust]\n{line}\n")));
+    let said = nozomi(&app, &["add", "--path", "../words", "--features", "loud"]);
+    assert_eq!(said, (false, "error: `--features` is for a Rust crate\n".into()));
+}
+
 /// The Rust crate comes first, and a line says that Nozomi has one too.
 #[test]
 fn a_package_of_nozomi_is_named_beside_the_crate() {

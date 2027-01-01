@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 
 /// Where a new package is.
 pub enum Place<'a> {
-    /// `regex`, or `regex@1.10`.
-    Crate(&'a str),
+    /// `regex`, or `regex@1.10`, and its features: `derive,env`, or nothing.
+    Crate(&'a str, &'a str),
     /// A folder, as a path from here.
     Folder(&'a Path),
     /// An address, and `tag v1`, `branch main`, `rev 1f3a…` or nothing.
@@ -67,7 +67,7 @@ impl Project {
     pub fn add(&self, name: Option<&str>, place: Place) -> Result<(String, Table, Changes), Problem> {
         let mut lock = Lock::read(&self.lock);
         let (table, line) = match &place {
-            Place::Crate(wanted) => {
+            Place::Crate(wanted, features) => {
                 let name = wanted.split('@').next().unwrap_or(wanted);
                 let is_allowed = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
 
@@ -77,7 +77,7 @@ impl Project {
                 }
 
                 self.is_free(Table::Crates, name)?;
-                (Table::Crates, line_for(&self.folder.join("target/nozomi/packages"), wanted)?)
+                (Table::Crates, line_for(&self.folder.join("target/nozomi/packages"), wanted, features)?)
             }
             Place::Folder(folder) => {
                 let to =
