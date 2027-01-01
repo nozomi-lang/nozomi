@@ -6002,10 +6002,11 @@ fn keeps(
 
         let has: Vec<_> = borrows(t, of_self).into_iter().filter(|b| b.1).filter_map(|b| b.0).collect();
 
-        for (from, t) in args.iter().enumerate().filter(|(from, _)| *from != into) {
+        for (from, t) in args.iter().enumerate() {
             let kept =
                 given(t, of_self, generics).into_iter().filter(|b| b.0.as_ref().is_some_and(|n| has.contains(n)));
-            out.extend(kept.map(|b| (into, from, b.1)));
+            // A `&'a mut Sink<'a>` is lent to itself, for as long as it is there.
+            out.extend(kept.filter(|b| from != into || !b.1).map(|b| (into, from, b.1)));
         }
     }
 

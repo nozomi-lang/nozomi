@@ -1,0 +1,13 @@
+use Rust.shapes.lasting.Pile
+
+/// Here, the `Pile` is not this function's own, so it would have to last longer than the call.
+let twice (pile: &mut Pile) : usize = pile.double
+
+/// With `&'a mut self`, a `Pile<'a>` is lent for as long as it is there.
+let main () =
+  let text = "tea".upper
+  let mut pile = Pile.new &text
+  print pile.double
+  print pile.len
+  let mut other = Pile.new &text
+  print (twice &mut other)

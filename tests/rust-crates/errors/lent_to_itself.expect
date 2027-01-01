@@ -1,0 +1,2 @@
+4: error[borrow-outlives-value]: a value behind a `&mut` can't be lent to itself, as Rust wants it here
+11: error[borrow-conflict]: `pile` is still borrowed with `&mut`, so it can't be used here

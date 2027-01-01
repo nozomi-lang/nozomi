@@ -899,6 +899,9 @@ impl<'a> Flow<'a> {
                 let held = state.holds.get(local).cloned().unwrap_or_default();
                 self.set(&mut state.dropped, *local, held);
             }
+            Act::Store { into, from, .. } if is_lent_to_itself(*into, from) => {
+                self.lend_to_itself(state, *into);
+            }
             Act::Store { into, mutable, behind, from } => {
                 let (held, dropped) = (self.all_from(state, from), self.dropped_from(state, from));
                 self.add_behind(state, (*into, *mutable), 1 + usize::from(*behind), &held, &dropped);
@@ -972,6 +975,22 @@ impl<'a> Flow<'a> {
                 }
             }
         }
+    }
+    /// What these borrows are of keeps them itself, as a `Sink<'a>` does that Rust gets as
+    /// a `&'a mut Sink<'a>`.
+    fn lend_to_itself(&self, state: &mut State, value: usize) {
+        for b in state.held(value).clone() {
+            let local = self.borrowed(b).0.local;
+
+            if !self.is_of_param(local) {
+                state.has_borrow_of(local, local);
+                self.give(&mut state.holds, local, &Borrows::from([b]));
+            }
+        }
+    }
+    /// Does it stand for something that a parameter leads to?
+    fn is_of_param(&self, local: usize) -> bool {
+        self.graph.origins.iter().any(|o| o.0 == local)
     }
     /// Adds to what a reference leads to, through this many of them. The other part of
     /// `to` says whether it is a `&mut`.
@@ -1741,6 +1760,15 @@ impl<'a> Flow<'a> {
             Act::Return(value) => self.check_returned(i, *value, state),
             Act::Wait(locks) => self.check_locks(i, locks, state),
             Act::Leave(staying) => self.check_staying(i, staying, state),
+            Act::Store { into, from, .. } if is_lent_to_itself(*into, from) => {
+                if state.held(*into).iter().any(|&b| self.is_of_param(self.borrowed(b).0.local)) {
+                    let message = "a value behind a `&mut` can't be lent to itself, as Rust wants it here";
+                    self.errors.push(CheckError {
+                        help: Some("do this where the value itself is, or let the function take that".into()),
+                        ..CheckError::new("borrow-outlives-value", &self.nodes[i].span, message)
+                    });
+                }
+            }
             _ => {}
         }
 
@@ -1753,6 +1781,21 @@ impl<'a> Flow<'a> {
         let here = self.used_later(i, state);
         let mut borrows = here.clone();
         borrows.extend(there);
+
+        // What a `&'a mut Sink<'a>` was made of is lent to itself. So every use of it needs that borrow.
+        let is_use = match act {
+            Act::Write(p) => !p.path.is_empty(),
+            Act::End(local) => self.locals[*local].has_drop,
+            _ => true,
+        };
+
+        if is_use && !self.is_of_param(place.local) {
+            let is_own = |&&b: &&usize| {
+                let of = self.borrowed(b).0;
+                of.local == place.local && !has_reference(&of.path)
+            };
+            borrows.extend(state.held(place.local).iter().filter(is_own));
+        }
 
         for b in borrows {
             let (of, mutable) = self.borrowed(b);
@@ -3186,6 +3229,11 @@ fn starts_over(act: &Act) -> Option<usize> {
         Act::Write(place) if place.path.is_empty() => Some(place.local),
         _ => None,
     }
+}
+
+/// See `Flow::lend_to_itself`.
+fn is_lent_to_itself(into: usize, from: &[From]) -> bool {
+    matches!(from, [From::Same(value)] if *value == into)
 }
 
 fn uses(act: &Act) -> Vec<usize> {
