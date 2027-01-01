@@ -265,6 +265,13 @@ fn it_says_where_it_is_from_and_what_it_is() {
         assert!(text.lines().next().unwrap().contains("`nozomi build --crate ../../prices/src/a.nz`"), "{text}");
     }
 
+    for text in [&lib, &code] {
+        assert!(
+            text.contains("\n// What Nozomi adds here may be used, changed and passed on under any terms.\n"),
+            "{text}"
+        );
+    }
+
     let about = "version = \"1.2.3\"\nedition = \"2024\"\ndescription = \"What \\\"we\\\" ask\"\nlicense = \"MIT\"\n\
                  repository = \"https://example.com/prices\"\n";
     assert!(manifest.contains(about), "{manifest}");

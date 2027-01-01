@@ -1350,6 +1350,8 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 - **In CI**, add `--check` to the same command. It writes nothing, and fails when the crate is
   older than the `.nz`. A new version of Nozomi can write other files too, and `--check` says
   so if another one made the crate: make it again after an update.
+- **The crate is yours**, like a program that you build. It has parts of Nozomi's library and
+  runtime as source, and those may be used, changed and passed on under any terms.
 - **Its `Cargo.toml`** has the `version` of the `package.toml`, or `0.1.0` without one, and its
   `description`, `license` and `repository`, which `cargo publish` asks for. Crates under
   `[rust]` that the code uses are there too.

@@ -359,4 +359,6 @@ Code in Nozomi also comes from:
 ## Licence
 
 [Apache 2.0 with the LLVM exception](LICENSE). Programs you build with Nozomi
-are yours: you don't have to mention Nozomi or ship its licence with them.
+are yours: you don't have to mention Nozomi or ship its licence with them. The
+parts of Nozomi in a crate from `nozomi build --crate` may be used, changed and passed on
+under any terms.

@@ -1,4 +1,5 @@
 // Made by `nozomi build --crate ../../../lib/src/lib.nz`. Changes here are lost.
+// What Nozomi adds here may be used, changed and passed on under any terms.
 //! Checks Markdown files in a folder for broken local links and `#heading` anchors.
 
 #![cfg_attr(rustfmt, rustfmt::skip)]
