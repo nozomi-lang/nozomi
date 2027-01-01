@@ -1,0 +1,4 @@
+19: error[move-out-of-borrow]: `item` is borrowed here, so its value can't be moved
+21: error[move-out-of-borrow]: this would move an element out of `items`
+23: error[move-out-of-borrow]: this would move an element out of `items`
+32: error[use-after-move]: every item of this `par for` would move `shared`

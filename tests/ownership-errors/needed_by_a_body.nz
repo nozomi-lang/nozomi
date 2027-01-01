@@ -1,0 +1,33 @@
+struct Item deriving Debug, Clone
+  name: String
+
+let title item = item.name
+
+let show item =
+  let all: Vector<Item> = [item]
+  print all.len
+
+// It only gives it to `show`, which says more.
+let show_twice item =
+  show item.clone
+  show item
+
+let with_type (item: Item) = print item.name
+
+let titles (items: &Vector<Item>) =
+  for item in items
+    print (title item)
+
+let first (items: &Vector<Item>) = show_twice items[0]
+
+let last (items: &Vector<Item>) = with_type items[1]
+
+let main () =
+  let items = [Item { name: "a" }, Item { name: "b" }]
+  titles items
+  first items
+  last items
+  let shared = Item { name: "c" }
+  par for n in 0u32..2
+    show shared
+    print n

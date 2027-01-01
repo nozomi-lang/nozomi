@@ -1,0 +1,2 @@
+7: error[use-after-move]: `name` was moved, so it can't be used here
+10: error[use-after-move]: `other` was moved, so it can't be used here

@@ -1,0 +1,1 @@
+7: error[move-out-of-borrow]: `item` is borrowed here, so its value can't be moved

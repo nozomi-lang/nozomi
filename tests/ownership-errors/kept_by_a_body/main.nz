@@ -1,0 +1,10 @@
+mod Store
+
+let main () =
+  let mut kept = []
+  let name = "a"
+  Store.add &mut kept name
+  print name
+  let other = "b"
+  Store.add_twice &mut kept other
+  print other

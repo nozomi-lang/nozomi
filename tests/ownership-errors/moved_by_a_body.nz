@@ -1,0 +1,24 @@
+struct Item deriving Debug, Clone
+  name: String
+
+let add (kept: &mut Vector<Item>) item = kept.push item
+
+let add_twice (kept: &mut Vector<Item>) item =
+  add &mut *kept item.clone
+  add &mut *kept item
+
+let later item =
+  let first: Item = item
+  first.name
+
+let main () =
+  let mut kept = []
+  let a = Item { name: "a" }
+  add &mut kept a
+  print a.name
+  let b = Item { name: "b" }
+  add_twice &mut kept b
+  print b.name
+  let c = Item { name: "c" }
+  print (later c)
+  print c.name

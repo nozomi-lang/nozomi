@@ -805,9 +805,18 @@ impl<'a> Lowerer<'a> {
     /// The errors about an argument say which parameter it is for.
     fn note_given(&mut self, before: usize, end: usize, function: &str, param: usize) {
         if let [e] = &mut self.notes.errors[before..] {
-            if e.code == "move-out-of-borrow" && e.span.end == end && e.given_to.is_none() {
+            if matches!(e.code, "move-out-of-borrow" | "use-after-move") && e.span.end == end && e.given_to.is_none() {
                 e.given_to = Some(GivenTo { function: function.into(), param, reads: None });
             }
+        }
+    }
+
+    /// The same for an argument that the function changes.
+    fn note_changed(&mut self, before: usize, function: &str, param: usize) {
+        let lacks_mut = |e: &&mut CheckError| matches!(e.code, "missing-mut-borrow" | "not-mutable");
+
+        for e in self.notes.errors[before..].iter_mut().filter(lacks_mut).filter(|e| e.given_to.is_none()) {
+            e.given_to = Some(GivenTo { function: function.into(), param, reads: None });
         }
     }
 
@@ -939,16 +948,23 @@ impl<'a> Lowerer<'a> {
         }
 
         let (name, params, ret) = self.instance(def, of, local, actual, hint.as_ref());
+        let instance = self.notes.asked.last().expect("it was asked for").0.clone();
+        let around = self.giving.take();
         let are_lent: Vec<bool> = params.iter().map(|t| matches!(t, Ty::Ref(_))).collect();
         let mut tys = params.into_iter();
         let mut out = Vec::new();
 
         if let Some(r) = recv {
             let t = tys.next().unwrap();
+            let errors = self.notes.errors.len();
+            self.giving = Some(Giving { to: instance.clone(), param: 0, place: r.span.clone() });
             out.push(match t {
-                Ty::RefMut(_) => self.borrow_mut(r),
+                Ty::RefMut(_) => {
+                    let x = self.borrow_mut(r);
+                    self.note_changed(errors, &name, 0);
+                    x
+                }
                 t => {
-                    let errors = self.notes.errors.len();
                     let end = r.span.end;
                     let x = self.own_as(r, &t);
                     self.note_given(errors, end, &name, 0);
@@ -960,6 +976,13 @@ impl<'a> Lowerer<'a> {
         for (i, (g, p)) in given.iter().zip(&def.params).enumerate() {
             let t = tys.next().unwrap();
             let errors = self.notes.errors.len();
+            let place = g.as_ref().map(|a| match a {
+                Arg::Ast(ast::Expr { kind: ExprKind::Ref { expr, .. }, .. }) => expr.span.clone(),
+                Arg::Ast(e) => e.span.clone(),
+                Arg::Core(x) => x.span.clone(),
+            });
+            self.giving = place.map(|place| Giving { to: instance.clone(), param: first + i, place });
+            let is_changed = matches!(t, Ty::RefMut(_));
 
             if let (Some(a), false) = (g, can_hold(i)) {
                 if matches!(t, Ty::Ref(_)) || self.is_copy(&t) {
@@ -1063,6 +1086,10 @@ impl<'a> Lowerer<'a> {
                 }
             });
 
+            if is_changed {
+                self.note_changed(errors, &name, first + i);
+            }
+
             // Without a `&` that is written here, the value is right.
             let has_sign = |a: &Arg| matches!(a, Arg::Ast(e) if matches!(e.kind, ExprKind::Ref { .. }));
 
@@ -1071,6 +1098,8 @@ impl<'a> Lowerer<'a> {
                 self.note_given(errors, end, &name, first + i);
             }
         }
+
+        self.giving = around;
 
         for c in &captures {
             let x = self.local(c, span);

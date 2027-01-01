@@ -239,6 +239,7 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn add_notes(&mut self, p: &mut Program, all: Vec<Noted>) {
         all.into_iter().for_each(|(_, notes)| self.notes.add(notes));
+        p.needed = self.all_needed();
         p.index_places = std::mem::take(&mut self.notes.index_places);
         p.piped_indexes = std::mem::take(&mut self.notes.piped_indexes);
         p.filled_maps = std::mem::take(&mut self.notes.filled);
@@ -832,6 +833,7 @@ impl<'a> Lowerer<'a> {
         self.notes.errors.extend(self.refused.get(&job.key).into_iter().flatten().cloned());
         self.cx = Ctx {
             key: Some(job.key.clone()),
+            function: &def.name,
             scopes: vec![HashMap::new()],
             subst: job.subst.clone(),
             ret: vec![job.ret.clone()],

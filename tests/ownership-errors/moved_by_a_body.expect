@@ -1,0 +1,3 @@
+18: error[use-after-move]: `a.name` was moved, so it can't be used here
+21: error[use-after-move]: `b.name` was moved, so it can't be used here
+24: error[use-after-move]: `c.name` was moved, so it can't be used here

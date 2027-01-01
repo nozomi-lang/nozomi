@@ -1034,3 +1034,59 @@ fn a_name_for_nothing_leads_to_the_let() {
     assert_eq!(repaired(&main(&right.replace("sorted", "sort"))), main(right));
     assert!(errors_of(&main(right)).is_none());
 }
+
+/// The errors of a program, and for each one the lines that its notes lead to, with what they say.
+fn led_to(path: &str) -> Vec<(usize, Vec<String>)> {
+    let path = format!("{}/../../tests/{path}", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, sources)) = check(&path, &text) else { panic!("{path} has errors") };
+    let note = |(at, note): &(_, String)| {
+        let place = sources.place(at);
+        let place = place.rsplit(['/', '\\']).next().unwrap();
+        let line = place.rsplit_once(':').unwrap().0;
+        format!("{line}: {note}")
+    };
+    errors.iter().map(|e| (sources.position(e.span.start).0, e.notes.iter().map(note).collect())).collect()
+}
+
+/// Nobody has to write how a function takes what it gets, and so the error is at the caller.
+#[test]
+fn an_error_leads_to_the_body_that_causes_it() {
+    let led = led_to("ownership-errors/taken_by_a_body/main.nz");
+    let notes = ["main.nz:6: `item` is borrowed from here", "view.nz:5: `title` takes `item`, because of this"];
+    assert_eq!(led, [(7, notes.map(String::from).to_vec())]);
+
+    let kept: Vec<_> =
+        led_to("ownership-errors/kept_by_a_body/main.nz").into_iter().map(|e| e.1[1..].to_vec()).collect();
+    let add = "store.nz:2: `add` takes `item`, because of this";
+    assert_eq!(kept, [vec![add], vec!["store.nz:6: `add_twice` takes `item`, because of this", add]]);
+
+    let needed: Vec<_> = led_to("ownership-errors/needed_by_a_body.nz").into_iter().map(|e| e.1).collect();
+    let show = "needed_by_a_body.nz:7: `show` takes `item`, because of this";
+    assert_eq!(needed[0][1], "needed_by_a_body.nz:4: `title` takes `item`, because of this");
+    assert_eq!(needed[1], ["needed_by_a_body.nz:13: `show_twice` takes `item`, because of this", show]);
+    // Its type says that it takes a value.
+    assert_eq!(needed[2], [""; 0]);
+    assert_eq!(needed[3], [show]);
+}
+
+#[test]
+fn a_missing_mut_leads_to_the_change() {
+    let program = "\
+let empty names = names.clear
+
+let forget (names: &Vector<String>) = empty names
+
+let main () =
+  let mut all = [\"a\"]
+  empty all
+  forget &all
+";
+    let (errors, sources) = errors_of(program).unwrap();
+    let led =
+        errors.iter().map(|e| (e.code, e.notes.iter().map(|n| (sources.position(n.0.start).0, &n.1[..])).collect()));
+    let led: Vec<(_, Vec<_>)> = led.collect();
+    let empty = vec![(1, "`empty` changes `names`, because of this")];
+    let changed = [("not-mutable", empty.clone()), ("missing-mut-borrow", empty)];
+    assert_eq!(led, changed);
+}

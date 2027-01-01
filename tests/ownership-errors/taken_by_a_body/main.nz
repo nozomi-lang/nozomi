@@ -1,0 +1,7 @@
+mod View
+
+// The error is here, and the line that causes it is in `view.nz`.
+let main () =
+  let items = [View.Item { name: "a", price: 1.5 }]
+  for item in &items
+    print (View.title item)

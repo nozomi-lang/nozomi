@@ -190,9 +190,18 @@ pub fn check(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
     errors
 }
 
-/// Which values go to parameters that a borrow would be enough for?
+/// Which values go to parameters that a borrow would be enough for? For the others, the function
+/// says why.
 pub fn find_readers(p: &Program, errors: &mut [CheckError]) {
-    for given in errors.iter_mut().filter_map(|e| e.given_to.as_mut()) {
+    for e in errors {
+        let Some(given) = e.given_to.as_mut() else { continue };
+        let needed = p.needed.get(&(given.function.clone(), given.param));
+        e.notes.extend(needed.into_iter().flatten().cloned());
+
+        if matches!(e.code, "missing-mut-borrow" | "not-mutable") {
+            continue;
+        }
+
         let Some(f) = p.fns.get(&given.function) else { continue };
         given.reads = graph::only_reads(p, f, given.param).map(|name| (f.span.clone(), name));
     }

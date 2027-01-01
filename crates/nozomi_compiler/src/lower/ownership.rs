@@ -10,8 +10,11 @@ const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a R
 /// The texts of a `Texts` are one long text.
 pub(super) const READ_TEXTS: &str = "its texts are kept in one piece: use a `Vector<String>` to change them one by one";
 
+/// So many functions say why they need a value that one gives to the next.
+const MOST_NEEDED: usize = 3;
+
 impl<'a> Lowerer<'a> {
-    pub(super) fn upgrade(&mut self, var: &str, mode: Mode) -> bool {
+    pub(super) fn upgrade(&mut self, var: &str, mode: Mode, place: &Span) -> bool {
         let Some(i) = self.param_of(var) else { return false };
         let Some(key) = self.cx.key.clone() else { return false };
         let modes = self.modes.get_mut(&key).unwrap();
@@ -19,12 +22,43 @@ impl<'a> Lowerer<'a> {
         if modes[i] < mode {
             modes[i] = mode;
             self.changed = true;
+            let given = self.giving.as_ref().filter(|g| g.place.start == place.start && g.place.end >= place.end);
+            let to = given.filter(|g| mode == Mode::Mut || g.place == *place).map(|g| (g.to.key.clone(), g.param));
+            let name = source_name(var).unwrap_or_default().to_string();
+            let function = crate::link::short_name(self.cx.function).to_string();
+            self.needed.insert((key, i), Needed { mode, function, name, at: place.clone(), to });
         } else if self.cx.parts.contains_key(var) {
             return false;
         }
 
         true
     }
+    /// What each function does with the parameters that it changes or takes, and no type says so.
+    pub(super) fn all_needed(&self) -> HashMap<(String, usize), Vec<(Span, String)>> {
+        let named = self.needed.keys().filter_map(|of| Some((self.names.get(&of.0)?, of)));
+        named.map(|(name, of)| ((name.clone(), of.1), self.why_needed(of))).collect()
+    }
+
+    /// If a function only gives it to another one, that one says more.
+    fn why_needed<'n>(&'n self, mut of: &'n (Key, usize)) -> Vec<(Span, String)> {
+        let mut notes: Vec<(Span, String)> = Vec::new();
+
+        while let Some(Needed { mode, function, name, at, to }) = self.needed.get(of) {
+            let is_library = self.library.iter().any(|part| part.contains(&at.start));
+
+            if is_library || notes.len() == MOST_NEEDED || notes.iter().any(|n| n.0 == *at) {
+                break;
+            }
+
+            let does = if *mode == Mode::Own { "takes" } else { "changes" };
+            notes.push((at.clone(), format!("`{function}` {does} `{name}`, because of this")));
+            let Some(next) = to else { break };
+            of = next;
+        }
+
+        notes
+    }
+
     /// The parameter that this variable is, or is a part of.
     fn param_of(&self, var: &str) -> Option<usize> {
         let param = self.cx.vars.get(var).and_then(|v| v.param).map(|(i, _)| i);
@@ -32,8 +66,8 @@ impl<'a> Lowerer<'a> {
     }
 
     /// The same for the value that a parameter borrows.
-    fn upgrade_borrowed(&mut self, var: &str, mode: Mode) -> bool {
-        !self.keeps_borrow(var) && self.upgrade(var, mode)
+    fn upgrade_borrowed(&mut self, var: &str, mode: Mode, place: &Span) -> bool {
+        !self.keeps_borrow(var) && self.upgrade(var, mode, place)
     }
     /// Is this a captured variable that is itself a borrow? The function can
     /// give it another one, but it can't change what is borrowed.
@@ -80,7 +114,7 @@ impl<'a> Lowerer<'a> {
             };
 
             if is_taken {
-                self.upgrade_borrowed(&core, Mode::Own);
+                self.upgrade_borrowed(&core, Mode::Own, &closure.span);
             } else if var.mutable {
                 self.cx.copied.insert(core);
             }
@@ -147,7 +181,7 @@ impl<'a> Lowerer<'a> {
                 Kind::Field(b, ..) => e = b,
                 Kind::Deref(b) => {
                     if let Kind::Local(n) = &b.kind {
-                        if self.upgrade_borrowed(n, Mode::Own) {
+                        if self.upgrade_borrowed(n, Mode::Own, &place.span) {
                             return self.need_no_drop(place);
                         }
                     }
@@ -438,7 +472,7 @@ impl<'a> Lowerer<'a> {
                     return;
                 }
 
-                if matches!(v.param, Some((_, true))) && self.upgrade(n, Mode::Mut) {
+                if matches!(v.param, Some((_, true))) && self.upgrade(n, Mode::Mut, &place.span) {
                     return;
                 }
 
@@ -509,7 +543,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if let Kind::Local(n) = &b.kind {
-                    if self.upgrade_borrowed(n, Mode::Mut) {
+                    if self.upgrade_borrowed(n, Mode::Mut, &place.span) {
                         return;
                     }
                 }

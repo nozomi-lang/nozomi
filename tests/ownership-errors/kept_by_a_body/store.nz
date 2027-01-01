@@ -1,0 +1,6 @@
+let add (kept: &mut Vector<String>) item =
+  kept.push item
+
+let add_twice (kept: &mut Vector<String>) item =
+  add &mut *kept item.clone
+  add &mut *kept item

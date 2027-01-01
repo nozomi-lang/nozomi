@@ -126,6 +126,24 @@ struct Var {
     param: Option<(usize, bool)>,
 }
 
+struct Needed {
+    mode: Mode,
+    function: String,
+    /// What the function calls it.
+    name: String,
+    at: Span,
+    /// The function that only gets it from this one, and which parameter it is there.
+    to: Option<(Key, usize)>,
+}
+
+#[derive(Clone)]
+struct Giving {
+    to: Rc<Asked>,
+    param: usize,
+    /// The argument, without a `&mut` before it.
+    place: Span,
+}
+
 #[derive(Clone)]
 enum Entry<'a> {
     Var(String),
@@ -172,6 +190,8 @@ struct Items {
 #[derive(Default)]
 struct Ctx<'a> {
     key: Option<Key>,
+    /// What the program calls the function.
+    function: &'a str,
     scopes: Vec<HashMap<String, Entry<'a>>>,
     vars: HashMap<String, Var>,
     subst: Subst,
@@ -288,6 +308,10 @@ struct Lowerer<'a> {
     /// The names of methods that give a `&mut`.
     lending: HashSet<String>,
     modes: HashMap<Key, Vec<Mode>>,
+    /// Why a parameter without a type is changed or taken: what its function does with it first.
+    needed: HashMap<(Key, usize), Needed>,
+    /// The parameter that the argument being lowered is for.
+    giving: Option<Giving>,
     /// The functions that get a `&mut` for a parameter without a type.
     given_mut: HashSet<*const FnDef>,
     /// The functions that are only looked at because the program has them, with the types that the
@@ -495,6 +519,8 @@ fn lower_once<'a>(
         refusing: HashSet::new(),
         lending: HashSet::new(),
         modes: HashMap::new(),
+        needed: HashMap::new(),
+        giving: None,
         given_mut: HashSet::new(),
         guessed: HashSet::new(),
         funs: funs::Funs::default(),

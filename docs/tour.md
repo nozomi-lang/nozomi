@@ -143,6 +143,9 @@ When something is wrong, the compiler points at both ends of the problem. This i
 error[use-after-move]: `name` was moved, so it can't be used here
   --> errors.nz:20:26
    |
+10 |   let text = try setting name else .Missing name
+   |                                             ---- `port` takes `name`, because of this
+...
 19 |     match port name with
    |                ---- it was moved here
 20 |       | Ok n -> print "#{name} is #{n}"
