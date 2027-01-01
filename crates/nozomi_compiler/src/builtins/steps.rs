@@ -64,6 +64,11 @@ pub fn takes_steps(name: &str) -> bool {
     )
 }
 
+/// Does a lazy chain have the built-in method `name` of a Vector?
+pub fn is_of_chain(name: &str) -> bool {
+    takes_steps(name) && !matches!(name, "len" | "get" | "iter")
+}
+
 /// Does it give more steps, and no answer yet?
 pub fn gives_steps(name: &str) -> bool {
     matches!(

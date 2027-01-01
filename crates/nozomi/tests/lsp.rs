@@ -1199,6 +1199,15 @@ fn completes_what_fits_at_the_cursor() {
     assert!(names(at(deep)).contains(&"push".into()));
     assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.1.‸\n")), train);
 
+    // A chain has the methods that go through the items, and its steps give a chain again.
+    let of_chain = at("  let n = trains.lazy.‸\n");
+    let has = |label: &str, detail: &str| of_chain.contains(&(label.to_string(), detail.to_string()));
+    assert!(has("filter", "val filter : &self -> (Train -> bool) -> Lazy<Train>"), "{of_chain:?}");
+    assert!(has("count", "val count : &self -> usize"), "{of_chain:?}");
+    assert!(of_chain.iter().any(|i| i.0 == "sorted"), "{of_chain:?}");
+    assert!(!of_chain.iter().any(|i| ["len", "push", "clear"].contains(&i.0.as_str())), "{of_chain:?}");
+    assert!(of_vector.contains(&("lazy".into(), "val lazy : &self -> Lazy<Train>".into())), "{of_vector:?}");
+
     assert!(names(at("  let e: Io.‸\n")).contains(&"Error".into()));
     assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["None", "Some"]);
 
@@ -1225,6 +1234,17 @@ fn completes_what_fits_at_the_cursor() {
     for line in ["  // first.‸\n", "  print \"first.‸\"\n", "  let n: f64 = 1.‸\n", "  let fi‸\n"] {
         assert!(at(line).is_empty(), "{line}");
     }
+
+    // All that has an `iter` or a `next` has them too.
+    let of_type = "  let line = List.from [1u8]\n  let n = line.‸\n";
+    let of_type = completions(&mut c, &dir, &format!("use Nozomi.List\n\nlet main () =\n{of_type}"));
+    assert!(of_type.contains(&("map".into(), "val map : &self -> (T -> U) -> Vector<U>".into())), "{of_type:?}");
+    assert!(of_type.iter().any(|i| i.0 == "push_back"), "{of_type:?}");
+    let of_type =
+        completions(&mut c, &dir, "let all<I: Iterator> (of: I) =\n  let n = of.‸\n\nlet main () = print 1\n");
+    assert!(of_type.iter().any(|i| i.0 == "fold"), "{of_type:?}");
+    let of_type = completions(&mut c, &dir, "let all<I: Ord> (of: &I) =\n  let n = of.‸\n\nlet main () = print 1\n");
+    assert!(!of_type.iter().any(|i| i.0 == "fold"), "{of_type:?}");
 
     let of_any = names(completions(&mut c, &dir, "let main () =\n  let n = .‸\n"));
     assert_eq!(of_any, ["Err", "None", "Ok", "Some"]);

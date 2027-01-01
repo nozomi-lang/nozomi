@@ -2,7 +2,7 @@
 
 use super::hints::Hint;
 use super::*;
-use crate::builtins::steps::takes_steps;
+use crate::builtins::steps::is_of_chain;
 use crate::link::shared_names::methods_of_built_in;
 
 /// What a program may use of `Intrinsics`. The rest is for the library's own
@@ -560,7 +560,7 @@ impl<'a> Checker<'a> {
     pub(super) fn is_iterator_method(&self, name: &str) -> bool {
         match self.methods.get("Vector").and_then(|ms| ms.iter().find(|(m, _)| m == name)) {
             Some((_, id)) => self.node_def(*id).receiver != Some(Receiver::RefMut),
-            None => takes_steps(name) && !matches!(name, "len" | "get" | "iter"),
+            None => is_of_chain(name),
         }
     }
 

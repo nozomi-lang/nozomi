@@ -15,6 +15,7 @@ use crate::lsp::signature::labels_left;
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
+use nozomi_compiler::builtins::steps::{gives_steps, is_of_chain};
 use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::{builtin_members, changes_builtin, traits_by_hand, Ty, DERIVABLE, ORDERINGS, STD_TRAITS};
 use nozomi_compiler::eval::type_last_name;
@@ -893,10 +894,12 @@ impl<'a> Finder<'a> {
         let (cmp, clone) = self.of_all(t);
 
         let (of, args) = match t {
+            Ty::Con(of, args) if of == LAZY => return self.of_chain(t, args),
             Ty::Con(of, args) => (of, args),
             Ty::Param(p) => {
                 let methods = self.of_traits(self.idx.bound_methods(self.analysis, *p));
-                return methods.into_iter().chain(cmp).chain([clone]).collect();
+                let steps = if self.idx.is_iterator(self.analysis, *p) { self.of_items(None) } else { Vec::new() };
+                return methods.into_iter().chain(cmp).chain([clone]).chain(steps).collect();
             }
             Ty::Tuple(parts) => {
                 let part = |(i, t): (usize, &Ty)| Item {
@@ -923,6 +926,17 @@ impl<'a> Finder<'a> {
 
         items.extend(self.library_methods(of));
 
+        let item = match of.as_str() {
+            "Vector" | "Range" => args.first().cloned(),
+            "Map" => Some(Ty::Tuple(args.clone())),
+            _ => None,
+        };
+
+        if let Some(item) = item {
+            let detail = Some(format!("val lazy : &self -> Lazy<{}>", self.show(&item, None)));
+            items.push(Item { detail, ..self.simple("lazy", METHOD, 1) });
+        }
+
         // Every value of the program can be copied.
         if !["Rust.", "dyn ", "Atomic"].iter().any(|other| of.starts_with(other)) {
             items.push(clone);
@@ -932,6 +946,13 @@ impl<'a> Finder<'a> {
         if of == "Range" {
             let changes = |i: &Item| i.detail.as_ref().is_some_and(|line| line.contains("&mut self"));
             items.retain(|i| !changes(i) && !changes_builtin("Vector", &i.label));
+        }
+
+        let has = |name: &str| self.idx.find_method(of, name).is_some_and(|(f, _)| f.receiver.is_some());
+
+        // `cities.map f`, where `cities` is a `Set` or has a `next` of its own.
+        if !of.starts_with("Rust.") && (has("iter") || has("next")) && of != "Vector" {
+            items.extend(self.of_items(None));
         }
 
         // The first one with a name counts.
@@ -948,6 +969,38 @@ impl<'a> Finder<'a> {
             has_order.then(|| method("cmp", format!("val cmp : &self -> {shown} -> i32"))),
             method("clone", format!("val clone : &self -> {shown}")),
         )
+    }
+
+    /// What comes after `orders.lazy.`.
+    fn of_chain(&self, chain: &Ty, args: &[Ty]) -> Vec<Item> {
+        let clone = Item {
+            detail: Some(format!("val clone : &self -> {}", self.show(chain, None))),
+            ..self.simple("clone", METHOD, 1)
+        };
+        let steps = self.of_items(args.first()).into_iter().map(|item| {
+            let detail = item.detail.map(|d| match d.rsplit_once("-> Vector<") {
+                Some((before, rest)) if gives_steps(&item.label) => format!("{before}-> Lazy<{rest}"),
+                _ => d,
+            });
+            Item { detail, ..item }
+        });
+        steps.chain([clone]).collect()
+    }
+
+    /// The methods of a Vector that only go through its items, which all that has items has.
+    fn of_items(&self, item: Option<&Ty>) -> Vec<Item> {
+        let shown = item.map_or("T".into(), |t| self.show(t, None));
+        let lazy =
+            Item { detail: Some(format!("val lazy : &self -> Lazy<{shown}>")), ..self.simple("lazy", METHOD, 1) };
+
+        let built_in = builtin_members("Vector", false).filter(|m| is_of_chain(m.0)).map(|(name, sig)| {
+            let sig = item.map_or(sig.to_string(), |t| self.with_types(sig, t, std::slice::from_ref(t)));
+            self.built_in("Vector", name, &sig)
+        });
+
+        let library = self.library_methods("Vector").into_iter();
+        let library = library.filter(|m| m.detail.as_ref().is_some_and(|d| !d.contains("&mut self")));
+        [lazy].into_iter().chain(built_in).chain(library).collect()
     }
 
     /// A method of a built-in type, with the types that `sig` has here.

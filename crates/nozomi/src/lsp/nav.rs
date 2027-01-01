@@ -384,6 +384,13 @@ impl<'a> SymbolIndex<'a> {
         self.trait_methods(analysis.params.get(param as usize).map(|p| p.1.clone()).unwrap_or_default())
     }
 
+    /// Is it the `I` of `<I: Iterator>`, or has its trait `Iterator` above it?
+    pub fn is_iterator(&self, analysis: &Analysis, param: u32) -> bool {
+        let bounds = analysis.params.get(param as usize).map(|p| p.1.clone()).unwrap_or_default();
+        let is_one = |names: &[String]| names.iter().any(|name| name == "Iterator");
+        is_one(&bounds) || self.with_supers(bounds).iter().any(|def| is_one(&def.supers))
+    }
+
     /// Can two of these be compared, with `cmp` and `<`?
     pub fn has_order(&self, analysis: &Analysis, t: &Ty) -> bool {
         let is_ord = |all: &[String]| all.iter().any(|tr| tr == "Ord");
