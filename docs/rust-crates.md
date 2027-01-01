@@ -596,6 +596,9 @@ let parts (area: Rect) =
 The array can also be a field, `let [r, g, b, _] = pixel.0` with `image`, or a part of a tuple,
 `let (_, [key, value]) = found.extract` with `regex`.
 
+What Rust compares with an array can be compared with a list of any length, as in
+`hash == expected` with `sha2`. A longer or shorter list isn't equal.
+
 ## Constants
 
 A `const` can use the constants of a crate, and call what Rust marks as `const`:

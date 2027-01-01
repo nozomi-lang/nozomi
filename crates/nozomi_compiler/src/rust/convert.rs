@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::{early_for_rust, lent_function, lent_in_some};
-use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text};
+use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text, ANY_LENGTH};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -134,6 +134,18 @@ impl<T: std::error::Error> std::error::Error for Lent<T> {
 }
 
 "#;
+/// Is this the side of a comparison whose length Rust finds?
+fn has_any_length(t: &RustTy) -> bool {
+    matches!(t, RustTy::Ref(_, t) if matches!(&**t, RustTy::Array(_, len) if len == ANY_LENGTH))
+}
+/// What makes an array of a list.
+fn array_of(len: &str) -> &'static str {
+    if len == ANY_LENGTH {
+        "nz::rust_array_if"
+    } else {
+        "nz::rust_array"
+    }
+}
 
 impl Printer<'_> {
     pub(super) fn rust_ty(&self, t: &RustTy) -> String {
@@ -402,6 +414,20 @@ impl Printer<'_> {
         }
 
         let (open, names_of, close) = self.call_in_rust(f, xs.is_empty());
+
+        // Lists of two lengths aren't equal, and have no common type in Rust.
+        if let Some(list) = f.params.iter().position(has_any_length) {
+            put!(self, "match (");
+
+            for (x, t) in xs.iter().zip(&f.params) {
+                self.argument(x, t);
+                put!(self, ", ");
+            }
+
+            let [a, b] = if list == 0 { ["Some(a)", "b"] } else { ["a", "Some(b)"] };
+            put!(self, ") {{ ({a}, {b}) => {open}a, b{close}, _ => false }}");
+            return self.map.push((start..self.out.len(), span.clone()));
+        }
 
         // A `match` keeps what these borrow from until the call ends.
         let early = early_for_rust(f, xs);
@@ -1035,7 +1061,7 @@ impl Printer<'_> {
             RustTy::Vec(t) | RustTy::Slice(t) => format!("{x}.into_iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("{x}.into_iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => {
-                format!("nz::rust_array::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", each(t))
+                format!("{}::<_, {n}>({x}.into_iter().map(|x| {}).{RUST_LIST})", array_of(n), each(t))
             }
             RustTy::Set(_, item) => format!(
                 "{x}.{}.into_iter().map(|(x, ())| {}).collect::<::std::collections::HashSet<_>>()",
@@ -1141,7 +1167,7 @@ impl Printer<'_> {
             RustTy::Vec(t) => format!("nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST}", each(t)),
             RustTy::Iter(t) => format!("nz::lend({x}).0.iter().map(|x| {})", each(t)),
             RustTy::Array(t, n) => {
-                format!("nz::rust_array::<_, {n}>(nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST})", each(t))
+                format!("{}::<_, {n}>(nz::lend({x}).0.iter().map(|x| {}).{RUST_LIST})", array_of(n), each(t))
             }
             RustTy::Option(t) => match &**t {
                 RustTy::Ref(false, own) if t.is_lent_as_copy(None) => {

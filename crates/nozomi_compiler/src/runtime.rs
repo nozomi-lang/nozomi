@@ -1391,6 +1391,8 @@ pub fn rust_array<T, const N: usize>(items: Vec<T>) -> [T; N] {
     let count = items.len();
     items.try_into().unwrap_or_else(|_| trap(&format!("this Rust function takes {N} items, not {count}"), ""))
 }
+/// The same for a comparison: a list of another length isn't equal.
+pub fn rust_array_if<T, const N: usize>(items: Vec<T>) -> Option<[T; N]> { items.try_into().ok() }
 /// An item of a list inside a Rust value.
 pub fn rust_at_mut<'a, T>(v: &'a mut [T], i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
 pub fn rust_duration(time: impl Length) -> std::time::Duration { std::time::Duration::from_nanos(time.nanos()) }

@@ -10,7 +10,8 @@ use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, trait_of_object, Ask, Called, Event, Generic, Handed, Like, Path, RustFn, Text,
-    TextAs, ANY_FORM, FROM_PARAM, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, MOVED_ITEM, OUTPUT, SAID, TO_STRING,
+    TextAs, ANY_FORM, ANY_LENGTH, EQ, FROM_PARAM, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, MOVED_ITEM, OUTPUT,
+    SAID, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -111,6 +112,23 @@ fn learn_lengths(t: &RustTy, e: E, ret: &RustTy, types: &mut HashMap<String, Rus
         }
         _ => {}
     }
+}
+/// In `hash == [1, 2]`, the list says its length. That of a variable is only known when the program
+/// runs.
+fn learn_length_of_side(t: &RustTy, x: &Expr, def: &FnDef, types: &mut HashMap<String, RustTy>) {
+    let is_comparison = def.name.starts_with(&format!("Rust.{EQ}."));
+    let (RustTy::Ref(_, inside), true) = (t, is_comparison) else { return };
+    let RustTy::Array(_, len) = &**inside else { return };
+
+    if len.parse::<usize>().is_ok() || matches!(types.get(len), Some(RustTy::Number(_))) {
+        return;
+    }
+
+    let written = match &x.kind {
+        Kind::Vector(items) => items.len().to_string(),
+        _ => ANY_LENGTH.to_string(),
+    };
+    types.insert(len.clone(), RustTy::Number(written));
 }
 /// `let [a, b] = …` says how many a `[T; N]` has, also in a tuple.
 fn learn_items(ret: &RustTy, pat: &ast::Pat, types: &mut HashMap<String, RustTy>) {
@@ -1475,8 +1493,9 @@ impl<'a> Lowerer<'a> {
         let skipped = f.params.len() - args.len();
 
         for ((_, a), t) in args.iter().zip(&f.params[skipped..]) {
-            if let Arg::Ast(e) = a {
-                learn_lengths(t, e, &f.ret, &mut types);
+            match a {
+                Arg::Ast(e) => learn_lengths(t, e, &f.ret, &mut types),
+                Arg::Core(x) => learn_length_of_side(t, x, def, &mut types),
             }
         }
 
@@ -1915,7 +1934,7 @@ impl<'a> Lowerer<'a> {
     /// A number in this type that nothing says yet: the `N` of a `[T; N]`.
     fn unknown_number(&self, t: &RustTy) -> Option<String> {
         match t {
-            RustTy::Array(_, len) if len.parse::<usize>().is_err() => return Some(len.clone()),
+            RustTy::Array(_, len) if len.parse::<usize>().is_err() && len != ANY_LENGTH => return Some(len.clone()),
             RustTy::Named(n, args) => {
                 let numbers = &self.crates.types.get(n)?.numbers;
                 let unknown = args.iter().zip(numbers).find(|(t, is)| **is && !matches!(t, RustTy::Number(_)));

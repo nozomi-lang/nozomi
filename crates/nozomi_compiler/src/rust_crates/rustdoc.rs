@@ -555,9 +555,10 @@ impl Rustdoc {
                 return None;
             }
 
-            // `2.0 * vector`
-            let is_number = key != super::FROM && left.get("primitive").is_some();
-            let of = type_behind(left).or_else(|| type_behind(right.filter(|_| is_number)?))?;
+            // `2.0 * vector`, and `[1, 2] == hash`
+            let is_of_rust = |t: &Json| ["primitive", "array", "slice"].iter().any(|kind| t.get(kind).is_some());
+            let is_left = key != super::FROM && is_of_rust(left);
+            let of = type_behind(left).or_else(|| type_behind(right.filter(|_| is_left)?))?;
             let is_changing = left.get("borrowed_ref").and_then(|t| t.get("is_mutable")).is_some_and(Json::is_true);
             Some((is_changing, *id, key, of))
         };

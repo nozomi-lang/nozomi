@@ -1,0 +1,22 @@
+// A list of a crate whose length is a type: `==` with a list finds how long it has to be.
+use Rust.shapes.digests.{digest, words}
+
+let is_right (text: &String) (expected: &Vector<u8>) = digest text == *expected
+
+let main () =
+  let hash = digest "abcd"
+  let expected = [138u8, 196, 197]
+
+  print "#{hash == [138u8, 196, 197]} #{hash == [1u8, 2, 3]} #{hash != [138u8, 196, 197]}"
+  print "#{hash == expected} #{expected == hash} #{hash != expected}"
+  print "#{[138u8, 196, 197] == hash} #{digest "abc" == expected}"
+
+  // A list that is longer or shorter isn't equal.
+  let mut more = expected.clone
+  more.push 1
+  print "#{hash == more} #{more != hash}"
+  print "#{is_right "abcd" &expected} #{is_right "abc" &expected} #{is_right "abcd" &more}"
+
+  let all = words "one two three"
+  let others = ["one", "two", "four"]
+  print "#{all == ["one", "two", "three"]} #{all == others}"
