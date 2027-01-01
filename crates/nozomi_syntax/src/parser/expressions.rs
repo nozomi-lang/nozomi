@@ -983,11 +983,26 @@ impl Parser<'_> {
             && is_upper(self.text_of(self.peek_at(1)))
             && !self.peek().first_on_line
         {
+            let start = self.peek().span.start;
             let name = self.node(NodeKind::Variant, |p| {
                 p.bump();
                 p.ident()
             })?;
-            let payload = if self.starts_arg() { Some(Box::new(self.arg_atom()?)) } else { None };
+
+            if self.at_p(Punct::LBrace) && !self.peek().touches {
+                let kind = ExprKind::Struct { name: vec![format!(".{name}")], fields: self.struct_fields()? };
+                return Ok(Some(TryLabel::Error(Box::new(Expr { kind, span: self.span_from(start) }))));
+            }
+
+            let variant = Expr { kind: ExprKind::Variant(name.clone()), span: self.span_from(start) };
+            let mut values = self.args()?;
+
+            if values.len() > 1 || values.iter().any(|value| value.label.is_some()) {
+                let call = Expr { kind: ExprKind::Call(Box::new(variant), values), span: self.span_from(start) };
+                return Ok(Some(TryLabel::Error(Box::new(call))));
+            }
+
+            let payload = values.pop().map(|arg| Box::new(arg.value));
             return Ok(Some(TryLabel::Variant { name, payload }));
         }
 
