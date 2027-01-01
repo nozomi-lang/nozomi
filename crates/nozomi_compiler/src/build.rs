@@ -215,6 +215,8 @@ pub struct ToRun {
     pub uses_rust: bool,
     /// Would the interpreter change a copy where the program means to change the value itself?
     pub changes_copy: bool,
+    /// For the new engine, or what that is missing.
+    pub engine: Result<std::sync::Arc<crate::engine::Ready>, String>,
 }
 
 /// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
@@ -258,6 +260,7 @@ fn check_to_run_with(
         return Ok(None);
     }
 
+    let mut engine = Err("a crate".into());
     let again = Again {
         path: path.into(),
         source: source.into(),
@@ -279,6 +282,13 @@ fn check_to_run_with(
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
+
+                    if !uses_rust {
+                        engine = step("engine", || {
+                            crate::engine::Ready::new(&program, &sources, &file.library).map(Into::into)
+                        });
+                    }
+
                     facts.own_names = program.own_names;
                     facts.copied_windows = program.copied_windows;
                 }
@@ -300,7 +310,7 @@ fn check_to_run_with(
 
     let is_needed = |item: &Stmt| !only_built.iter().any(|part| part.contains(&crate::link::stmt_span(item).start));
     file.items.retain(is_needed);
-    Ok(Some(ToRun { file, sources, facts, uses_rust, changes_copy }))
+    Ok(Some(ToRun { file, sources, facts, uses_rust, changes_copy, engine }))
 }
 
 pub(crate) struct Translated {

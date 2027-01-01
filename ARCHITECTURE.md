@@ -18,7 +18,7 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
                                    ownership    moves and borrows
                                       │
                           ┌───────────┴──────────┐
-                        eval                   ranges, rust, rustc
+                    engine, or eval            ranges, rust, rustc
                       nozomi run                nozomi build
 ```
 
@@ -34,7 +34,8 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 | Ownership | `ownership/` | Finds uses after a move, and borrows that clash or last too long. `last_calls.rs` finds the calls that a function makes of itself as its last step and that can be a loop |
 | Ranges | `ranges.rs` | Finds the arithmetic that can't overflow, so that it needs no check |
 | Rust | `rust.rs`, `build.rs` | Prints the core as one Rust file, with `runtime.rs` in it, and gives it to `rustc`. A big program has its functions in modules, each a file (`rust/parts.rs`): `rustc` compiles modules at the same time, and some of its checks read a file again for every place that they look at |
-| Interpreter | `eval.rs`, `builtins.rs` | Runs the `ast` that `link` made, after all the checks |
+| Engine | `engine/` | Makes steps from the core, and runs them for `nozomi run`. What it doesn't know yet runs in the interpreter |
+| Interpreter | `eval.rs`, `builtins.rs` | Runs the `ast` that `link` made, after all the checks. The engine takes its place part by part |
 
 `build.rs` calls the steps in this order, in `translate_program`, and those that only a build
 needs in `translate_with`. `lint/` puts the
@@ -97,6 +98,29 @@ only when lowering comes to it (`check/waiting.rs`). If the guess was too small,
 says so, and the program is linked again with all of `std/core`. A function of it gets no
 body there (`needs_no_body`), since its types say what it lends, unless there is a borrow or
 a `fun` in what it is given. So write all types of a new one.
+
+**The engine runs the core.** Lowering has done the hard part by then: each generic function
+is there once for each type, and every copy, move and borrow is written out. So the engine has no
+types to look up and no names:
+
+- `engine/make.rs` turns each function that `main` needs into a tree of `Step`s (`steps.rs`). A
+  variable is a number: its place on one stack of values. What a step does is chosen here, as
+  "add two `u8`, and stop at an overflow". `make/library.rs` says which function of
+  `engine/library/` does what one of the library does. If a program has something that `make`
+  doesn't know, it gives back what that is, and the program runs as before. No program runs half in
+  one and half in the other.
+- `engine/run.rs` goes through the steps. A step can be asked for its value (`value`), or only for
+  a number (`int`), a test (`test`) or nothing (`run`): `a + 1 < b` never makes a `Value`.
+  A `break`, a `return` and an error are an `Out`, which goes up through Rust's `?`.
+- A `Value` (`value.rs`) has 16 bytes and doesn't know its type. Where the type matters, as in
+  `#{x:?}`, `==` and `clone`, the step has a `FormId`, which says how to read the value (`types.rs`).
+- A borrow is a place, not a pointer: a slot of the stack, and the way from there, as "field 2,
+  item 7" (`place.rs`). The check of the borrows has shown that the value stays there, so this
+  needs neither `unsafe` nor a count of who uses it. In a type that contains itself such a way could
+  get long, so each value of it is a `Node`, and a borrow starts at the nearest one.
+
+`NOZOMI_ENGINE=new` refuses what the engine doesn't know and says what that is, and
+`NOZOMI_ENGINE=old` uses only the interpreter. Both are for tests.
 
 **Nobody writes lifetimes.** Rust asks for them in signatures, because it checks each
 function alone. Nozomi has the whole program: `ownership/lending.rs` reads the body of
@@ -178,7 +202,7 @@ keep a future in a value at all, so they need no `unbound`.
 
 The folders in `tests/` hold Nozomi programs and what they must print or which errors
 they must give. `crates/nozomi_compiler/tests` runs them. `native.rs` builds what
-`programs.rs` interprets. Fuzzing is part of the tests: `random_edits.rs` and
+`programs.rs` runs, in both engines. Fuzzing is part of the tests: `random_edits.rs` and
 `crates/nozomi_syntax/tests/mutations.rs` break programs at random, and nothing may
 crash. `cargo run --release --example fuzz -- 1 10000` in `crates/nozomi_syntax` does
 that for longer. `random_programs.rs` makes small typed programs and checks that `check`,

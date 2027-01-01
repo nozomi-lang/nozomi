@@ -1,0 +1,7 @@
+/// A copy of the bytes of a text is a Vector, which can change.
+let main () =
+  let text = "žaba"
+  let mut bytes = text.bytes.clone
+  bytes.push 33
+  bytes[2] = 65
+  print "#{bytes:?} #{bytes.max:?} #{bytes == text.bytes} #{String.from_utf8 bytes:?} #{text}"

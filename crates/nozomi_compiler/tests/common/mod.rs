@@ -9,6 +9,7 @@ pub mod gen;
 pub mod layout;
 pub mod lent;
 pub mod pages;
+pub mod plain;
 pub mod programs;
 pub mod proofs;
 

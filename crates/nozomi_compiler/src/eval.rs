@@ -34,6 +34,65 @@ pub struct RtError {
     exit: Option<u8>,
 }
 
+impl RtError {
+    pub fn new(span: &Span, msg: impl Into<String>) -> RtError {
+        RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0, of_call: false, exit: None }
+    }
+    /// The program ends here with this code.
+    pub fn exit(span: &Span, code: u8) -> RtError {
+        RtError { exit: Some(code), ..RtError::new(span, "") }
+    }
+    pub fn exit_code(&self) -> Option<u8> {
+        self.exit
+    }
+    /// It is the fault of whoever called the library.
+    pub fn of_call(self) -> RtError {
+        RtError { of_call: true, ..self }
+    }
+
+    /// Nothing calls `main`.
+    pub fn leave_out_main(&mut self) {
+        match self.more_calls {
+            0 => _ = self.calls.pop(),
+            _ => self.more_calls -= 1,
+        }
+    }
+
+    /// It went through this call. Only calls of functions of the program, in the program, have a
+    /// name.
+    pub fn add_call(&mut self, name: Option<String>, span: &Span, is_in_library: bool) {
+        let Some(name) = name.filter(|_| !is_in_library) else {
+            if self.of_call && !is_in_library {
+                (self.span, self.of_call) = (span.clone(), false);
+            }
+
+            return;
+        };
+        let is_full = self.calls.len() == SHOWN_CALLS;
+
+        match self.calls.last_mut() {
+            Some((last, at, count)) if self.more_calls == 0 && *last == name && at == span => *count += 1,
+            _ if is_full => self.more_calls += 1,
+            _ => self.calls.push((name, span.clone(), 1)),
+        }
+    }
+}
+
+pub const PAST_ITS_TYPE: &str = "this range ends past the largest value of its type: only a `for` loop can go that far";
+
+pub fn too_deep(calls: usize) -> String {
+    let limit = match (calls / 1000, calls % 1000) {
+        (0, calls) => calls.to_string(),
+        (thousands, calls) => format!("{thousands},{calls:03}"),
+    };
+    format!("the call stack is too deep (more than {limit} nested calls)")
+}
+
+/// The same, if the calls took all of the stack before that.
+pub fn stack_is_full(calls: usize) -> String {
+    format!("the call stack is too deep ({calls} nested calls)")
+}
+
 pub enum Ctrl<'a> {
     Err(RtError),
     Return(Value<'a>),
@@ -69,8 +128,7 @@ pub fn has_stopped() -> bool {
 
 pub fn err<'a, T>(span: &Span, msg: impl Into<String>) -> R<'a, T> {
     HAS_STOPPED.set(true);
-    let (msg, span) = (msg.into(), span.clone());
-    Err(Ctrl::Err(RtError { msg, span, calls: Vec::new(), more_calls: 0, of_call: false, exit: None }))
+    Err(Ctrl::Err(RtError::new(span, msg)))
 }
 
 /// The checker only lets a `u8` through.
@@ -82,18 +140,14 @@ fn exit_code(v: &Value) -> u8 {
 }
 
 fn exit<'a, T>(span: &Span, code: u8) -> R<'a, T> {
-    err(span, "").map_err(|e| match e {
-        Ctrl::Err(e) => Ctrl::Err(RtError { exit: Some(code), ..e }),
-        e => e,
-    })
+    HAS_STOPPED.set(true);
+    Err(Ctrl::Err(RtError::exit(span, code)))
 }
 
 /// `Intrinsics.refuse`: a function of the library doesn't take what it got.
 pub fn refuse<'a, T>(span: &Span, msg: String) -> R<'a, T> {
-    err(span, msg).map_err(|e| match e {
-        Ctrl::Err(e) => Ctrl::Err(RtError { of_call: true, ..e }),
-        e => e,
-    })
+    HAS_STOPPED.set(true);
+    Err(Ctrl::Err(RtError::new(span, msg).of_call()))
 }
 
 pub enum Output {
@@ -264,7 +318,7 @@ const SHOWN_CALLS: usize = 8;
 
 /// An address in the part of the stack that is in use now.
 #[inline(always)]
-fn stack_place() -> usize {
+pub fn stack_place() -> usize {
     let here = 0_u8;
     std::ptr::from_ref(&here).addr()
 }
@@ -512,12 +566,7 @@ impl<'a> Interp<'a> {
                 _ => Ok(0),
             },
             Err(Ctrl::Err(mut e)) => {
-                // Nothing calls `main`.
-                match e.more_calls {
-                    0 => _ = e.calls.pop(),
-                    _ => e.more_calls -= 1,
-                }
-
+                e.leave_out_main();
                 Err(e)
             }
             Err(_) => Ok(0),
@@ -1556,7 +1605,7 @@ impl<'a> Interp<'a> {
 
     #[cold]
     fn too_deep(&self, span: &Span) -> R<'a, ()> {
-        err(span, format!("the call stack is too deep ({} nested calls)", self.calls))
+        err(span, stack_is_full(self.calls))
     }
 
     fn eval_inside(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, Value<'a>> {
@@ -1798,10 +1847,7 @@ impl<'a> Interp<'a> {
 
                 // As in a built program, a range holds the first number past its end.
                 if *inclusive && Some(b) == largest {
-                    return err(
-                        &e.span,
-                        "this range ends past the largest value of its type: only a `for` loop can go that far",
-                    );
+                    return err(&e.span, PAST_ITS_TYPE);
                 }
 
                 if *inclusive {
@@ -3121,11 +3167,7 @@ impl<'a> Interp<'a> {
         }
 
         if self.calls == self.world.max_calls {
-            let limit = match (self.calls / 1000, self.calls % 1000) {
-                (0, calls) => calls.to_string(),
-                (thousands, calls) => format!("{thousands},{calls:03}"),
-            };
-            return err(span, format!("the call stack is too deep (more than {limit} nested calls)"));
+            return err(span, too_deep(self.calls));
         }
 
         if self.stack_start.abs_diff(stack_place()) > self.world.max_stack {
@@ -3186,26 +3228,12 @@ impl<'a> Interp<'a> {
         let Func::User { def, self_ty, .. } = user else { return };
         let is_library = |at: &Span| self.library.iter().any(|part| part.contains(&at.start));
 
-        if is_library(&def.span) || is_library(span) {
-            if e.of_call && !is_library(span) {
-                (e.span, e.of_call) = (span.clone(), false);
-            }
-
-            return;
-        }
-
         let name = match self_ty {
-            Some(of) => format!("{}.{}", crate::link::short_name(&of.name), def.name),
-            None => crate::link::short_name(&def.name).to_string(),
+            _ if is_library(&def.span) => None,
+            Some(of) => Some(format!("{}.{}", crate::link::short_name(&of.name), def.name)),
+            None => Some(crate::link::short_name(&def.name).to_string()),
         };
-
-        let is_full = e.calls.len() == SHOWN_CALLS;
-
-        match e.calls.last_mut() {
-            Some((last, at, count)) if e.more_calls == 0 && *last == name && at == span => *count += 1,
-            _ if is_full => e.more_calls += 1,
-            _ => e.calls.push((name, span.clone(), 1)),
-        }
+        e.add_call(name, span, is_library(span));
     }
 
     fn apply_inner(

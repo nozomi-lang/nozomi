@@ -1,0 +1,293 @@
+//! Comparing and cloning, also where a type has its own `impl Eq`, `impl Ord` or `impl Clone`.
+
+use super::run::{Machine, Out};
+use super::steps::At;
+use super::types::{Form, FormId, Named, Own, BYTE};
+use super::value::{another_type, Value};
+use std::cmp::Ordering;
+
+impl Machine<'_> {
+    /// Are these two the same? They are borrows, and one side can have borrows in it where the
+    /// other one has values.
+    pub fn same(&mut self, a: &Value, b: &Value, [of, with]: [FormId; 2], at: At) -> Result<bool, Out> {
+        if !self.code.has_own[of as usize] {
+            return Ok(self.order_of(a, b, [of, with]) == Some(Ordering::Equal));
+        }
+
+        match &self.code.forms[of as usize] {
+            Form::Struct(named) => match named.own {
+                Own { eq: Some(eq), .. } => Ok(self.call_own(eq, a, b, at)?.bool()),
+                Own { cmp: Some(cmp), .. } => Ok(self.call_own(cmp, a, b, at)?.int() == 0),
+                _ => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
+            },
+            Form::Enum(_, Own { eq: Some(eq), .. }) => Ok(self.call_own(*eq, a, b, at)?.bool()),
+            Form::Enum(_, Own { cmp: Some(cmp), .. }) => Ok(self.call_own(*cmp, a, b, at)?.int() == 0),
+            _ => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
+        }
+    }
+
+    /// Which one comes first? `None` if there is a NaN in them.
+    pub fn order(&mut self, a: &Value, b: &Value, [of, with]: [FormId; 2], at: At) -> Result<Option<Ordering>, Out> {
+        if !self.code.has_own[of as usize] {
+            return Ok(self.order_of(a, b, [of, with]));
+        }
+
+        match &self.code.forms[of as usize] {
+            Form::Struct(Named { own: Own { cmp: Some(cmp), .. }, .. }) | Form::Enum(_, Own { cmp: Some(cmp), .. }) => {
+                Ok(Some(self.call_own(*cmp, a, b, at)?.int().cmp(&0)))
+            }
+            _ => self.parts_in_order(a, b, of, at, false),
+        }
+    }
+
+    fn call_own(&mut self, function: u32, a: &Value, b: &Value, at: At) -> Result<Value, Out> {
+        self.stack.push(a.copy());
+        self.stack.push(b.copy());
+        self.call(function, at)
+    }
+
+    /// Part by part, where one of them has its own function for it.
+    fn parts_in_order(
+        &mut self,
+        a: &Value,
+        b: &Value,
+        of: FormId,
+        at: At,
+        only_same: bool,
+    ) -> Result<Option<Ordering>, Out> {
+        let code = self.code;
+        let tag_of = |m: &Self, v: &Value| m.behind(v, |v| if let Value::Empty = v { 0 } else { v.tag() });
+
+        let forms: Vec<FormId> = match &code.forms[of as usize] {
+            Form::Lent(of) => {
+                let [a, b] = [a, b].map(|v| self.without_outer(v));
+
+                if only_same {
+                    return Ok(self.same(&a, &b, [*of, *of], at)?.then_some(Ordering::Equal));
+                }
+
+                return self.order(&a, &b, [*of, *of], at);
+            }
+            Form::List(of) => {
+                let lengths = [a, b].map(|v| self.length(v));
+
+                if only_same && lengths[0] != lengths[1] {
+                    return Ok(None);
+                }
+
+                for i in 0..lengths[0].min(lengths[1]) {
+                    let order = self.part_in_order(a, b, i as u32, *of, at, only_same)?;
+
+                    if order != Some(Ordering::Equal) {
+                        return Ok(order);
+                    }
+                }
+
+                return Ok(Some(lengths[0].cmp(&lengths[1])));
+            }
+            Form::Bare(of) => {
+                let has = [a, b].map(|v| self.behind(v, |v| !matches!(v, Value::Empty)));
+
+                return match has {
+                    [true, true] if only_same => Ok(self.same(a, b, [*of, *of], at)?.then_some(Ordering::Equal)),
+                    [true, true] => self.order(a, b, [*of, *of], at),
+                    [a, b] => Ok(Some(a.cmp(&b))),
+                };
+            }
+            Form::Enum(cases, _) => {
+                let tags = [a, b].map(|v| tag_of(self, v));
+
+                if tags[0] != tags[1] {
+                    return Ok(Some(tags[0].cmp(&tags[1])));
+                }
+
+                cases[tags[0] as usize].fields.iter().map(|f| f.1).collect()
+            }
+            Form::Struct(of) => of.fields.iter().map(|f| f.1).collect(),
+            Form::Tuple(of) => of.clone(),
+            _ => another_type(),
+        };
+
+        for (i, of) in forms.into_iter().enumerate() {
+            let order = self.part_in_order(a, b, i as u32, of, at, only_same)?;
+
+            if order != Some(Ordering::Equal) {
+                return Ok(order);
+            }
+        }
+
+        Ok(Some(Ordering::Equal))
+    }
+    fn part_in_order(
+        &mut self,
+        a: &Value,
+        b: &Value,
+        i: u32,
+        of: FormId,
+        at: At,
+        only_same: bool,
+    ) -> Result<Option<Ordering>, Out> {
+        let (a, b) = (self.part(a, i, of), self.part(b, i, of));
+
+        if only_same {
+            Ok(self.same(&a, &b, [of, of], at)?.then_some(Ordering::Equal))
+        } else {
+            self.order(&a, &b, [of, of], at)
+        }
+    }
+
+    /// The same where no type in it has a function for it. Also good to see if they are the same.
+    pub fn order_of(&self, a: &Value, b: &Value, [of, with]: [FormId; 2]) -> Option<Ordering> {
+        match (a, b) {
+            (Value::Lent(_), _) => return self.behind(a, |a| self.order_of(a, b, [self.behind_form(of), with])),
+            (_, Value::Lent(_)) => return self.behind(b, |b| self.order_of(a, b, [of, self.behind_form(with)])),
+            (Value::Node(a), _) => return self.order_of(&a.borrow(), b, [of, with]),
+            (_, Value::Node(b)) => return self.order_of(a, &b.borrow(), [of, with]),
+            _ => {}
+        }
+
+        let each = |a: &[Value], b: &[Value], forms: &mut dyn Iterator<Item = [FormId; 2]>| {
+            for ((a, b), forms) in a.iter().zip(b).zip(forms) {
+                let order = self.order_of(a, b, forms);
+
+                if order != Some(Ordering::Equal) {
+                    return order;
+                }
+            }
+
+            Some(a.len().cmp(&b.len()))
+        };
+
+        let forms = &self.code.forms;
+
+        match (&forms[of as usize], &forms[with as usize], a, b) {
+            (Form::Lent(of), ..) => self.order_of(a, b, [*of, with]),
+            (_, Form::Lent(with), ..) => self.order_of(a, b, [of, *with]),
+            (Form::Int(width), _, Value::Int(a), Value::Int(b)) => {
+                Some(if width.is_unsigned() { (*a as u64).cmp(&(*b as u64)) } else { a.cmp(b) })
+            }
+            (.., Value::Bool(a), Value::Bool(b)) => Some(a.cmp(b)),
+            (.., Value::Char(a), Value::Char(b)) => Some(a.cmp(b)),
+            (.., Value::Float(a), Value::Float(b)) => a.partial_cmp(b),
+            (.., Value::Single(a), Value::Single(b)) => a.partial_cmp(b),
+            (Form::Text, _, Value::Text(a), Value::Text(b)) => Some(a.cmp(b)),
+            (Form::List(x), Form::List(y), Value::Many(a), Value::Many(b)) => {
+                each(a, b, &mut std::iter::repeat([*x, *y]))
+            }
+            // The bytes of a text on one side.
+            (Form::List(_), Form::List(_), a, b) => {
+                self.with_items(a, |a| self.with_items(b, |b| each(a, b, &mut std::iter::repeat([BYTE; 2]))))
+            }
+            (Form::Tuple(x), Form::Tuple(y), Value::Many(a), Value::Many(b)) => {
+                each(a, b, &mut x.iter().zip(y).map(|(x, y)| [*x, *y]))
+            }
+            (Form::Range(of), _, Value::Many(a), Value::Many(b)) => each(a, b, &mut std::iter::repeat([*of; 2])),
+            (Form::Struct(x), Form::Struct(y), Value::Many(a), Value::Many(b)) => {
+                each(a, b, &mut x.fields.iter().zip(&y.fields).map(|(x, y)| [x.1, y.1]))
+            }
+            (Form::Bare(_), _, Value::Empty, b) => {
+                Some(if matches!(b, Value::Empty) { Ordering::Equal } else { Ordering::Less })
+            }
+            (Form::Bare(_), _, _, Value::Empty) => Some(Ordering::Greater),
+            (Form::Bare(x), Form::Bare(y), ..) => self.order_of(a, b, [*x, *y]),
+            (Form::Enum(x, _), Form::Enum(y, _), ..) => match a.tag().cmp(&b.tag()) {
+                Ordering::Equal => {
+                    let (Value::Variant(a), Value::Variant(b)) = (a, b) else { return Some(Ordering::Equal) };
+                    let (x, y) = (&x[a.tag as usize].fields, &y[b.tag as usize].fields);
+
+                    match self.order_of(&a.first, &b.first, [x[0].1, y[0].1]) {
+                        Some(Ordering::Equal) => {
+                            each(&a.others, &b.others, &mut x[1..].iter().zip(&y[1..]).map(|(x, y)| [x.1, y.1]))
+                        }
+                        order => order,
+                    }
+                }
+                order => Some(order),
+            },
+            (.., Value::Empty, Value::Empty) => Some(Ordering::Equal),
+            _ => another_type(),
+        }
+    }
+    /// Is this the form of a number that needs all 64 bits?
+    pub fn is_unsigned(&self, form: FormId) -> bool {
+        matches!(self.code.forms[form as usize], Form::Int(width) if width.is_unsigned())
+    }
+    fn behind_form(&self, form: FormId) -> FormId {
+        match self.code.forms[form as usize] {
+            Form::Lent(of) => of,
+            _ => form,
+        }
+    }
+
+    /// What a borrow of a borrow leads to, which is a borrow too.
+    fn without_outer(&self, borrow: &Value) -> Value {
+        self.behind(borrow, |v| if let Value::Lent(_) = v { v.copy() } else { borrow.copy() })
+    }
+
+    /// A borrow of a part.
+    pub fn part(&self, borrow: &Value, i: u32, form: FormId) -> Value {
+        let part = self.lent_item(borrow, i);
+
+        match part {
+            Some(part) if self.code.is_small[form as usize] => self.behind(&part, Value::copy),
+            Some(part) => part,
+            None => another_type(),
+        }
+    }
+
+    /// A value of its own from this borrow of one.
+    pub fn clone_of(&mut self, borrow: &Value, form: FormId, at: At) -> Result<Value, Out> {
+        if !self.code.has_own[form as usize] {
+            return Ok(match (&self.code.forms[form as usize], self.behind(borrow, Value::copy)) {
+                // The borrowed bytes of a text are the text itself.
+                (Form::List(_), Value::Text(text)) => {
+                    Value::many(text.bytes().map(|byte| Value::Int(byte.into())).collect())
+                }
+                (_, copy) => copy,
+            });
+        }
+
+        let code = self.code;
+
+        let (tag, forms): (Option<u32>, Vec<FormId>) = match &code.forms[form as usize] {
+            // A copy of a borrow is another borrow of the same.
+            Form::Lent(_) => return Ok(self.behind(borrow, Value::copy)),
+            Form::Struct(Named { own: Own { clone: Some(clone), .. }, .. })
+            | Form::Enum(_, Own { clone: Some(clone), .. }) => {
+                self.stack.push(borrow.copy());
+                return self.call(*clone, at);
+            }
+            Form::Bare(of) => {
+                return match self.behind(borrow, |v| matches!(v, Value::Empty)) {
+                    true => Ok(Value::Empty),
+                    false => self.clone_of(borrow, *of, at),
+                };
+            }
+            Form::List(of) => (None, vec![*of; self.length(borrow)]),
+            Form::Tuple(of) => (None, of.clone()),
+            Form::Struct(of) => (None, of.fields.iter().map(|f| f.1).collect()),
+            Form::Enum(cases, _) => {
+                let tag = self.behind(borrow, Value::tag);
+                (Some(tag), cases[tag as usize].fields.iter().map(|f| f.1).collect())
+            }
+            _ => another_type(),
+        };
+        let mut parts = Vec::with_capacity(forms.len());
+
+        for (i, form) in forms.into_iter().enumerate() {
+            let part = self.part(borrow, i as u32, form);
+            parts.push(self.clone_of(&part, form, at)?);
+        }
+
+        let value = match tag {
+            Some(tag) => Value::variant(tag, parts),
+            None => Value::many(parts),
+        };
+
+        Ok(if self.behind(borrow, |v| matches!(v, Value::Node(_))) {
+            Value::Node(std::rc::Rc::new(std::cell::RefCell::new(value)))
+        } else {
+            value
+        })
+    }
+}

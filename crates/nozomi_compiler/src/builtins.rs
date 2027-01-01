@@ -563,7 +563,7 @@ fn sink<'a>(it: &mut Interp<'a>, items: &mut [Value<'a>], span: &Span) -> R<'a, 
 }
 
 /// A merge sort, because the comparison can stop the program.
-fn sorted<'a, T>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> R<'a, Ordering>) -> R<'a, Vec<T>> {
+pub fn sorted<T, E>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> Result<Ordering, E>) -> Result<Vec<T>, E> {
     if left.len() < 2 {
         return Ok(left);
     }

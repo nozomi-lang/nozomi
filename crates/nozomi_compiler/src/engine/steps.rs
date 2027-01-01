@@ -1,0 +1,260 @@
+//! What a function is made into: a tree of steps, where every name is already a number. `make`
+//! builds it, and `run` goes through it.
+
+use super::place::Place;
+use super::run::{Machine, Out};
+use super::show::Format;
+use super::types::{Form, FormId};
+use super::value::Value;
+use crate::ast::Span;
+
+/// Where a step can stop, as its number in `Code::places`.
+pub type At = u32;
+
+/// A whole program.
+pub struct Code {
+    pub functions: Vec<Function>,
+    /// The constants and the texts of the program. They are at the bottom of the stack.
+    pub fixed: Vec<Step>,
+    /// How many slots they need while they are worked out.
+    pub fixed_slots: usize,
+    pub places: Vec<Span>,
+    /// Where the library is in the text of the program.
+    pub library: Vec<Span>,
+    /// What showing, comparing and cloning have to know about the types.
+    pub forms: Vec<Form>,
+    /// For each of them: has a type in it an `impl Clone`, an `impl Eq` or an `impl Ord`?
+    pub has_own: Vec<bool>,
+    /// And is a borrow of it the value itself?
+    pub is_small: Vec<bool>,
+    pub main: u32,
+}
+
+pub struct Function {
+    /// Its name in the program, as an error shows it. A function of the library has none.
+    pub name: Option<String>,
+    pub parameters: usize,
+    /// How many values it has room for, with its parameters.
+    pub slots: usize,
+    pub body: Step,
+}
+
+pub enum Step {
+    Empty,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Single(f32),
+    Char(char),
+    Tag(u32),
+    Text(Box<str>),
+
+    Copy(Place),
+    /// Nothing is left there.
+    Take(Place),
+    /// A borrow.
+    Lend(Place),
+
+    // Whole numbers. What can overflow stops the program.
+    Add(Width, Box<[Step; 2]>, At),
+    Sub(Width, Box<[Step; 2]>, At),
+    Mul(Width, Box<[Step; 2]>, At),
+    Whole(Math, Width, Box<[Step; 2]>, At),
+    Negate(Width, Box<Step>, At),
+    /// Numbers with a point: of 64 bits, and of 32.
+    Real(Math, Box<[Step; 2]>),
+    Real32(Math, Box<[Step; 2]>),
+    NegateReal(Box<Step>),
+
+    // Tests.
+    Less(Box<[Step; 2]>),
+    Same(Box<[Step; 2]>),
+    Compare(Test, Kind, Box<[Step; 2]>, At),
+    Is(Box<(Place, Check)>),
+    Not(Box<Step>),
+    And(Box<[Step; 2]>),
+    Or(Box<[Step; 2]>),
+
+    If(Box<[Step; 3]>),
+    /// The steps before the last one give nothing.
+    Block(Box<[Step]>),
+    /// The value of a new name.
+    Let(u32, Box<Step>),
+    Set(Box<(Place, Step)>),
+    /// `place += value` for whole numbers, and for those with a point.
+    Change(Math, Width, Box<(Place, Step)>, At),
+    ChangeReal(Math, Box<(Place, Step)>),
+
+    Count(Box<Count>),
+    Each(Box<Each>),
+    /// A loop over what a method `next` gives.
+    Next(Box<Next>),
+    While(Box<[Step; 2]>),
+    Break,
+    Continue,
+    Return(Box<Step>),
+    /// A `return` in it leaves only this.
+    Inline(Box<Step>),
+
+    Call(Box<Call>),
+    /// The function calls itself as its last step, so it starts again.
+    Again(Box<[Step]>),
+    /// Something that the library does.
+    Do(Box<Do>),
+
+    Many(Box<[Step]>),
+    Variant(u32, Box<[Step]>),
+    Node(Box<Step>),
+    /// The value without some of its fields, and those.
+    Update(Box<(Step, Vec<(u32, Step)>)>),
+    Exit(Box<Step>, At),
+    /// An error that the program has in it.
+    Stop(Box<str>, At),
+    Format(Box<Format>),
+    Order(Box<Order>),
+    Assert(Box<Assert>),
+    /// The first test that is true says which step comes.
+    Match(Box<[(Step, Step)]>),
+}
+
+/// A comparison of two borrows.
+pub struct Order {
+    pub test: Test,
+    pub of: [Step; 2],
+    pub forms: [FormId; 2],
+    pub at: At,
+}
+
+/// `assert (a == b)`
+pub struct Assert {
+    pub test: Step,
+    /// The slots of both sides of a comparison, and their forms.
+    pub sides: Option<[(u32, FormId); 2]>,
+    pub at: At,
+}
+
+/// `for i in from..to`
+pub struct Count {
+    pub name: Option<u32>,
+    pub from: Step,
+    pub to: Step,
+    pub is_inclusive: bool,
+    pub is_unsigned: bool,
+    pub body: Step,
+}
+
+/// `for item in items`
+pub struct Each {
+    pub name: Option<u32>,
+    pub items: Step,
+    pub gives: Gives,
+    /// The items are kept here while the loop runs, if it takes them.
+    pub home: u32,
+    pub body: Step,
+}
+
+/// What a loop gives of each item.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Gives {
+    Itself,
+    Copy,
+    Borrow,
+}
+
+pub struct Next {
+    pub name: u32,
+    /// The function `next`, and where what it is called on lives.
+    pub next: u32,
+    pub home: u32,
+    pub of: Step,
+    pub body: Step,
+    /// Is a `Some` only what is in it?
+    pub is_bare: bool,
+    pub at: At,
+}
+
+pub struct Call {
+    pub function: u32,
+    pub given: Box<[Step]>,
+    pub at: At,
+}
+
+pub type Native = fn(&mut Machine, &Do) -> Result<Value, Out>;
+
+pub struct Do {
+    pub run: Native,
+    pub given: Box<[Step]>,
+    pub at: At,
+    // What else it has to know, and not all of them need all of it.
+    /// The form of what it works with.
+    pub form: FormId,
+    /// The type of the whole number that it gives, and of the one that it gets.
+    pub width: Width,
+    pub from: Width,
+    /// Is a `Some` only what is in it, of the Option that it gives or gets?
+    pub is_bare: bool,
+    /// Nobody reads the text of the error that it gives.
+    pub is_quiet: bool,
+}
+
+/// What a pattern asks of a place.
+pub enum Check {
+    Tag(u32),
+    Some,
+    None,
+    Text(Box<str>),
+    /// So many items, or at least so many.
+    Length(usize, bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Math {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    WrapAdd,
+    WrapSub,
+    WrapMul,
+    Shl,
+    WrapShl,
+    Shr,
+    Xor,
+    And,
+    Or,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Test {
+    Same,
+    Differ,
+    Less,
+    AtMost,
+    More,
+    AtLeast,
+}
+
+/// What a comparison compares, so that nothing has to look at the values for that.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Signed,
+    Unsigned,
+    Real,
+    Other,
+}
+
+/// The type of a whole number.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Width {
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    Isize,
+    Usize,
+}

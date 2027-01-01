@@ -1,0 +1,19 @@
+//! Runs a program for `nozomi run`, from the lowered form that `nozomi build` prints as Rust.
+//!
+//! `make` turns the functions that `main` needs into steps, and refuses a program with something
+//! that it doesn't know yet, which then runs in `eval` or is built. `run` goes through the steps.
+
+mod compare;
+mod library;
+mod make;
+mod numbers;
+mod place;
+mod run;
+mod show;
+mod start;
+mod steps;
+mod types;
+mod value;
+mod walk;
+
+pub use start::{chosen, Choice, Ready};

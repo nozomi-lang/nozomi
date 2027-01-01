@@ -1,0 +1,50 @@
+//! What a value of each type looks like while the engine runs, and what showing, comparing and
+//! cloning it have to know: a value itself has no type.
+
+use super::steps::Width;
+
+/// The number of a form in `Code::forms`.
+pub type FormId = u32;
+/// The form of a `u8`.
+pub const BYTE: FormId = 0;
+
+pub enum Form {
+    Unit,
+    Bool,
+    Int(Width),
+    Float,
+    Single,
+    Char,
+    Text,
+    /// A borrow that isn't the value itself.
+    Lent(FormId),
+    List(FormId),
+    Tuple(Vec<FormId>),
+    Range(FormId),
+    Struct(Named),
+    Enum(Vec<Case>, Own),
+    /// An Option that is `Empty` for `None`, and else what is in its `Some`.
+    Bare(FormId),
+}
+
+/// A struct: its name, and its fields with their names.
+pub struct Named {
+    pub name: String,
+    pub fields: Vec<(String, FormId)>,
+    pub own: Own,
+}
+
+pub struct Case {
+    pub name: String,
+    /// Are its fields written with their names?
+    pub is_record: bool,
+    pub fields: Vec<(String, FormId)>,
+}
+
+/// The functions of an `impl Clone`, an `impl Eq` and an `impl Ord`.
+#[derive(Default, Clone, Copy)]
+pub struct Own {
+    pub clone: Option<u32>,
+    pub eq: Option<u32>,
+    pub cmp: Option<u32>,
+}

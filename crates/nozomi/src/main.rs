@@ -90,6 +90,7 @@ use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{to_run, BuildError, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
+use nozomi_compiler::engine::{self, Choice};
 use nozomi_compiler::eval::{run_in, Output, World};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
@@ -102,6 +103,7 @@ use std::io::IsTerminal;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 const USAGE: &str = "\
 usage:
@@ -963,9 +965,9 @@ fn eval_command(args: &[String]) -> ExitCode {
 
 /// Checks a program and runs it.
 fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
-    let (file, sources, facts) = match ready(path, source, false) {
-        Ok(Ready::Interpret(file, sources, facts)) => (file, sources, facts),
+    let ready = match ready_to_run(path, source) {
         Ok(Ready::Build) => return run_built(path, source, rest),
+        Ok(ready) => ready,
         Err(failure) => return failure,
     };
 
@@ -975,7 +977,12 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     // run it on a thread with a large stack.
     let thread = std::thread::Builder::new().stack_size(nozomi_compiler::eval::STACK).spawn(move || {
         keep_blocks();
-        let (result, _) = run_in(world, &file, "main", facts);
+        let (sources, (result, _)) = match ready {
+            Ready::Run(engine, sources) => (sources, engine.run(world)),
+            Ready::Interpret(file, sources, facts) => (sources, run_in(world, &file, "main", facts)),
+            Ready::Build => unreachable!("it is built by now"),
+        };
+
         match result {
             Ok(code) => code,
             Err(e) => {
@@ -1000,28 +1007,55 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
 
 /// How to run a program.
 enum Ready {
+    Run(Arc<engine::Ready>, Sources),
     Interpret(Box<File>, Sources, Facts),
     Build,
 }
 
-/// Check a program before it runs.
+/// Check a program before it runs in `eval`, or is built.
 fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCode> {
     // Reading what a crate has takes a while, so not twice.
-    if source.lines().any(|line| line.starts_with("use Rust.")) {
+    if uses_crate(source) {
         return Ok(Ready::Build);
     }
 
-    let Some(ToRun { file, sources, facts, changes_copy, .. }) =
-        to_run(path, source, with_examples).map_err(build_failed)?
-    else {
+    let checked = to_run(path, source, with_examples).map_err(build_failed)?;
+    Ok(checked.map_or(Ready::Build, ready_for_eval))
+}
+
+/// Check a program for `nozomi run`.
+fn ready_to_run(path: &str, source: &str) -> Result<Ready, ExitCode> {
+    if uses_crate(source) {
+        return Ok(Ready::Build);
+    }
+
+    let Some(checked) = to_run(path, source, false).map_err(build_failed)? else {
         return Ok(Ready::Build);
     };
 
+    match (engine::chosen(), checked.engine) {
+        (Choice::New, Ok(engine)) => Ok(Ready::Run(engine, checked.sources)),
+        (Choice::New, Err(missing)) => {
+            eprintln!("the new engine doesn't have {missing} yet");
+            Err(ExitCode::from(NOT_YET))
+        }
+        (_, engine) => Ok(ready_for_eval(ToRun { engine, ..checked })),
+    }
+}
+
+/// What `NOZOMI_ENGINE=new` ends with for a program that needs something else.
+const NOT_YET: u8 = 99;
+
+fn uses_crate(source: &str) -> bool {
+    source.lines().any(|line| line.starts_with("use Rust."))
+}
+
+fn ready_for_eval(ToRun { file, sources, facts, changes_copy, .. }: ToRun) -> Ready {
     if facts.is_parallel || facts.is_async || changes_copy {
-        return Ok(Ready::Build);
+        return Ready::Build;
     }
 
-    Ok(Ready::Interpret(Box::new(file), sources, facts))
+    Ready::Interpret(Box::new(file), sources, facts)
 }
 
 /// `run` for a program that the interpreter can't run, or not as fast as its

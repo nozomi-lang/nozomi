@@ -121,7 +121,7 @@ fn try_line(kept: &[String], shown: &str, text: &str) -> Option<Done> {
 fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
     let (file, sources, facts) = match ready(path, source, false) {
         Ok(Ready::Interpret(file, sources, facts)) => (file, sources, facts),
-        Ok(Ready::Build) => {
+        Ok(_) => {
             show("error: `nozomi repl` can't run a line that needs `nozomi build`\n");
             return None;
         }

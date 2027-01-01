@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::{closures, lent, Rng};
+use super::{closures, lent, plain, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -742,6 +742,13 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let funs = (0..count).map(|i| closures::function(&mut rng, &format!("f{i}"), seed / 4 % 2 == 0)).collect();
         Batch { mode: Mode::MutBorrows, prelude: closures::PRELUDE.into(), funs }
+    }
+
+    /// Functions with plain values.
+    pub fn plain(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let funs = (0..count).map(|i| plain::function(&mut rng, &format!("f{i}"))).collect();
+        Batch { mode: Mode::InterpSync, prelude: plain::PRELUDE.into(), funs }
     }
 
     pub fn assemble(&self, indices: &[usize]) -> String {

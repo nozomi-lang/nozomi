@@ -1,5 +1,5 @@
 //! The program corpus in `tests/programs/`: every `x.nz` runs in the
-//! interpreter and its output must equal `x.out`, or, for a program that
+//! interpreter, and in the new engine if that has all it needs, and its output must equal `x.out`, or, for a program that
 //! must fail, its error message must equal `x.err`. `x.args` holds the
 //! command line. Every later stage (checker, Cranelift, LLVM) must pass
 //! the same corpus. Every program must type-check first.
@@ -7,8 +7,10 @@
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
-use nozomi_compiler::eval::{run_in, Output, World, STACK};
-use std::path::PathBuf;
+use nozomi_compiler::eval::{run_in, Output, RtError, World, STACK};
+use nozomi_compiler::link::Sources;
+use nozomi_compiler::report::stopped_at;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 
 /// Runs a program, after `change` has had its way with the text.
@@ -21,7 +23,7 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
     }
 
     let source = change(&std::fs::read_to_string(path).unwrap());
-    let ToRun { file, sources, facts, .. } = match check_to_run(&path.to_string_lossy(), &source, false) {
+    let checked = match check_to_run(&path.to_string_lossy(), &source, false) {
         Ok(checked) => checked,
         Err(BuildError::Program(errors, sources)) => {
             let shown = |e: &CheckError| format!("  error[{}] at {}: {}", e.code, sources.place(&e.span), e.message);
@@ -29,34 +31,49 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
         }
         Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => return Err(e),
     };
+    let ToRun { file, sources, facts, engine, .. } = checked;
+    let old = captured(path, move |world| run_in(world, &file, "main", facts));
+    let why = is_expected(path, &sources, &old)?;
 
-    let args: Vec<String> = std::fs::read_to_string(path.with_extension("args"))
-        .map(|s| s.split_whitespace().map(String::from).collect())
-        .unwrap_or_default();
+    let Ok(engine) = engine else { return Ok(()) };
+    let new = captured(path, move |world| engine.run(world));
+    let new_why = is_expected(path, &sources, &new).map_err(|e| format!("in the new engine: {e}"))?;
+
+    match why == new_why {
+        true => Ok(()),
+        false => Err(format!("the old engine says\n{why}and the new one\n{new_why}")),
+    }
+}
+
+/// How a program ended, and what it printed.
+type Ran = (Result<i32, RtError>, String);
+
+fn root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}
+
+/// Runs it with what `x.args` says, on a large stack for deep recursion, as `nozomi run` does.
+fn captured(path: &Path, run: impl FnOnce(World) -> (Result<i32, RtError>, Output) + Send) -> Ran {
+    let args = std::fs::read_to_string(path.with_extension("args")).unwrap_or_default();
     // Paths in `.args` are relative to the workspace root.
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let args: Vec<String> = args
-        .into_iter()
-        .map(|a| if root.join(&a).exists() { root.join(&a).to_string_lossy().into_owned() } else { a })
-        .collect();
+    let whole =
+        |a: &str| if root().join(a).exists() { root().join(a).to_string_lossy().into_owned() } else { a.into() };
+    let args = args.split_whitespace().map(whole).collect();
     // It reads nothing: the input of the test itself can stay open for ever.
     let world = World { input: Some(Default::default()), ..World::new(args, Output::Capture(String::new())) };
-    // Deep recursion needs a large stack, as `nozomi run` gives it.
     let (result, out) = std::thread::scope(|s| {
-        std::thread::Builder::new()
-            .stack_size(STACK)
-            .spawn_scoped(s, || run_in(world, &file, "main", facts))
-            .unwrap()
-            .join()
-            .unwrap()
+        std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, || run(world)).unwrap().join().unwrap()
     });
     let Output::Capture(out) = out else { unreachable!() };
-    let out = out.replace(&format!("{}/", root.display()), "");
+    (result, out.replace(&format!("{}/", root().display()), ""))
+}
 
+/// Gives what stopped the program, as a user sees it, or "".
+fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<String, String> {
     match (result, std::fs::read_to_string(path.with_extension("err"))) {
         (Err(e), Ok(expected)) => {
             if e.msg.trim() == expected.trim() {
-                Ok(())
+                Ok(stopped_at(sources, e))
             } else {
                 Err(format!("expected the error\n  {}\ngot\n  {}", expected.trim(), e.msg))
             }
@@ -65,15 +82,17 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
             Err(format!("run-time error: {} at {}\noutput so far:\n{out}", e.msg, sources.place(&e.span)))
         }
         // `main` gave the error back.
-        (Ok(1), Ok(expected)) if out.lines().last() == Some(&format!("error: {}", expected.trim())) => Ok(()),
+        (Ok(1), Ok(expected)) if out.lines().last() == Some(&format!("error: {}", expected.trim())) => {
+            Ok(String::new())
+        }
         (Ok(_), Ok(expected)) => {
             Err(format!("expected the error `{}`, but the program finished:\n{out}", expected.trim()))
         }
         (Ok(_), Err(_)) => {
             let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
 
-            if out == expected {
-                Ok(())
+            if *out == expected {
+                Ok(String::new())
             } else {
                 Err(format!("--- expected\n{expected}--- got\n{out}"))
             }
@@ -110,6 +129,23 @@ fn programs_run_and_print_what_they_should() {
     let modules = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/modules");
     paths.extend(std::fs::read_dir(modules).unwrap().map(|e| e.unwrap().path().join("main.nz")).filter(|p| p.exists()));
     run_all(paths, str::to_string);
+}
+
+/// Some of `tests/native` can't run in the old engine, but in the new one.
+#[test]
+fn programs_for_the_build_run_in_the_new_engine() {
+    let run = |path: &PathBuf| {
+        let source = std::fs::read_to_string(path).unwrap();
+        let Ok(ToRun { sources, engine: Ok(engine), .. }) = check_to_run(&path.to_string_lossy(), &source, false)
+        else {
+            return Ok(false);
+        };
+        let ran = captured(path, move |world| engine.run(world));
+        is_expected(path, &sources, &ran).map(|_| true).map_err(|msg| format!("== {}\n{msg}", path.display()))
+    };
+    let ran: Result<Vec<bool>, String> = side_by_side(&programs_in("tests/native"), run).into_iter().collect();
+    let count = ran.unwrap_or_else(|msg| panic!("{msg}")).into_iter().filter(|ran| *ran).count();
+    assert!(count >= 10, "only {count} of them ran");
 }
 
 /// `nozomi fmt` never changes what a program does.

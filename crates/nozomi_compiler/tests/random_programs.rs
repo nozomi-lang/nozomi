@@ -11,7 +11,7 @@
 //! - `NOZOMI_FUZZ_BATCHES`: number of batches to run (default `8`)
 //! - `NOZOMI_FUZZ_SECONDS`: run continuously with incrementing seeds for this many seconds
 //! - `NOZOMI_FUZZ_CONTINUE`: if set, keep running after a find and report all distinct finds at the end
-//! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent` or `closures`
+//! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent`, `plain` or `closures`
 //! - `NOZOMI_FUZZ_SHOW`: print generated batches, and don't run them if it is `only`
 
 mod common;
@@ -21,8 +21,9 @@ use common::programs::{format_build_error, refused, run_binary};
 use common::{install_panic_hook, run_catching, setting};
 use nozomi_compiler::build::{build, check, check_to_run, to_rust, BuildError, ToRun};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::{run_checked, Output, RtError, World};
 use nozomi_compiler::must_build::{must_build, uses_tasks};
+use nozomi_compiler::report::stopped_at;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -96,39 +97,85 @@ fn test_standalone(source: &str, work: &Path) -> Option<(String, String)> {
         return Some(("exe-signal".into(), format!("binary terminated by signal\nstderr: {exe_err}")));
     }
 
-    let Ok(ToRun { file, facts, uses_rust, changes_copy, .. }) = check_to_run("main.nz", source, false) else {
-        return None;
-    };
-    if uses_rust || changes_copy || must_build(&file) || uses_tasks(&file) {
-        return None;
+    let checked = check_to_run("main.nz", source, false).ok()?;
+    compare_runs(&checked, &[], &Built { code: exe_code, out: exe_out, err: exe_err }, &mut Stats::default())
+}
+
+/// What a built program did.
+struct Built {
+    code: Option<i32>,
+    out: String,
+    err: String,
+}
+
+/// Both engines of `nozomi run` have to do the same as the built program, and what stops a program
+/// has the same text and the same place in both.
+fn compare_runs(checked: &ToRun, args: &[String], built: &Built, stats: &mut Stats) -> Option<(String, String)> {
+    let is_for_build =
+        checked.uses_rust || checked.changes_copy || must_build(&checked.file) || uses_tasks(&checked.file);
+    let (mut old, mut new) = (None, None);
+
+    if !is_for_build {
+        stats.interpreted += 1;
+        let (file, facts, args) = (checked.file.clone(), checked.facts.clone(), args.to_vec());
+        let run = move || run_checked(&file, args, Output::Capture(String::new()), facts);
+
+        match caught("run", run).and_then(|ran| as_built("run", ran, checked, built)) {
+            Ok(error) => old = Some(error),
+            Err(bug) => return Some(bug),
+        }
     }
 
-    let interp = match run_catching("fuzz-run".into(), RUN_TIMEOUT, move || {
-        let (res, out) = run_checked(&file, vec![], Output::Capture(String::new()), facts);
-        let Output::Capture(said) = out else { unreachable!() };
-        (res.map_err(|e| e.msg), said)
-    }) {
-        Ok(Ok(v)) => v,
-        Ok(Err((at, msg))) => return Some(("run-panic".into(), format!("interpreter panic at {at}: {msg}"))),
-        Err(()) => return Some(("run-timeout".into(), "interpreter timed out".into())),
-    };
+    if let Ok(engine) = &checked.engine {
+        stats.in_engine += 1;
+        let (engine, args) = (engine.clone(), args.to_vec());
+        let run = move || engine.run(World::new(args, Output::Capture(String::new())));
 
-    let (run_res, run_out) = interp;
-    let run_ok = run_res.is_ok();
-    let exe_ok = exe_code == Some(0);
-    if run_ok != exe_ok {
-        return Some((
-            "exit-code-diff".into(),
+        match caught("engine", run).and_then(|ran| as_built("engine", ran, checked, built)) {
+            Ok(error) => new = Some(error),
+            Err(bug) => return Some(bug),
+        }
+    }
+
+    match (old, new) {
+        (Some(old), Some(new)) if old != new => {
+            Some(("engine-error-diff".into(), format!("the old engine:\n{old}\n--- the new one:\n{new}")))
+        }
+        _ => None,
+    }
+}
+
+type Ran = (Result<i32, RtError>, Output);
+
+fn caught(engine: &str, run: impl FnOnce() -> Ran + Send + 'static) -> Result<Ran, (String, String)> {
+    match run_catching(format!("fuzz-{engine}"), RUN_TIMEOUT, run) {
+        Ok(Ok(ran)) => Ok(ran),
+        Ok(Err((at, msg))) => Err((format!("{engine}-panic"), format!("panic at {at}: {msg}"))),
+        Err(()) => Err((format!("{engine}-timeout"), "it ran for too long".into())),
+    }
+}
+
+/// Gives what stopped the program, as a user sees it, if it printed the same as the built one.
+fn as_built(engine: &str, ran: Ran, checked: &ToRun, built: &Built) -> Result<String, (String, String)> {
+    let (result, Output::Capture(out)) = ran else { unreachable!() };
+    let error = result.as_ref().err().map(|e| stopped_at(&checked.sources, e)).unwrap_or_default();
+
+    if result.is_ok() != (built.code == Some(0)) {
+        return Err((
+            format!("{engine}-exit-code-diff"),
             format!(
-                "run_ok={run_ok} (err={:?}), exe_code={exe_code:?}\nrun_out={run_out:?}\nexe_out={exe_out:?}\nexe_err={exe_err:?}",
-                run_res.err()
+                "run: {error:?}, built: {:?}\nrun_out={out:?}\nexe_out={:?}\nexe_err={:?}",
+                built.code, built.out, built.err
             ),
         ));
     }
-    if run_ok && run_out != exe_out {
-        return Some(("stdout-diff".into(), format!("run_out:\n{run_out}\n--- exe_out:\n{exe_out}")));
+
+    // What it printed before it stopped counts too.
+    if out != built.out {
+        return Err((format!("{engine}-stdout-diff"), format!("run_out:\n{out}\n--- exe_out:\n{}", built.out)));
     }
-    None
+
+    Ok(error)
 }
 
 fn shrink(initial: String, expected_kind: &str, work: &Path) -> String {
@@ -162,8 +209,9 @@ fn bisect_function(batch: &Batch, indices: &[usize], fails: impl Fn(&str) -> boo
 fn batch(seed: u64) -> (Batch, usize) {
     let only = std::env::var("NOZOMI_FUZZ_ONLY").ok();
 
-    match only.as_deref().unwrap_or(["any", "lent", "any", "closures"][seed as usize % 4]) {
+    match only.as_deref().unwrap_or(["any", "lent", "plain", "any", "closures"][seed as usize % 5]) {
         "lent" => (Batch::lent(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
+        "plain" => (Batch::plain(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "closures" => (Batch::closures(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
         _ => (Batch::generate(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
     }
@@ -285,9 +333,6 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
     }
 
     let checked_for_run = check_to_run("main.nz", &clean_source, false).ok();
-    let can_interpret = checked_for_run
-        .as_ref()
-        .is_some_and(|tr| !tr.uses_rust && !tr.changes_copy && !must_build(&tr.file) && !uses_tasks(&tr.file));
 
     for (pos, &fn_idx) in clean_indices.iter().enumerate() {
         let args = if clean_indices.len() == 1 { vec![] } else { vec![pos.to_string()] };
@@ -309,56 +354,13 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
             });
         }
 
-        if can_interpret {
-            stats.interpreted += 1;
-            let tr = checked_for_run.as_ref().unwrap();
-            let file_clone = tr.file.clone();
-            let facts_clone = tr.facts.clone();
-            let args_clone = args.clone();
-            let interp = match run_catching(format!("fuzz-run-{seed}-{pos}"), RUN_TIMEOUT, move || {
-                let (res, out) = run_checked(&file_clone, args_clone, Output::Capture(String::new()), facts_clone);
-                let Output::Capture(said) = out else { unreachable!() };
-                (res.map_err(|e| e.msg), said)
-            }) {
-                Ok(Ok(v)) => v,
-                Ok(Err((at, msg))) => {
-                    let single = batch.assemble(&[fn_idx]);
-                    let shrunk = shrink(single, "run-panic", work);
-                    return Some(Bug {
-                        kind: "run-panic".into(),
-                        detail: format!("interpreter panic at {at}: {msg}"),
-                        source: shrunk,
-                    });
-                }
-                Err(()) => {
-                    let single = batch.assemble(&[fn_idx]);
-                    let shrunk = shrink(single, "run-timeout", work);
-                    return Some(Bug {
-                        kind: "run-timeout".into(),
-                        detail: "interpreter timed out".into(),
-                        source: shrunk,
-                    });
-                }
-            };
+        let built = Built { code: exe_code, out: exe_out, err: exe_err };
 
-            let (run_res, run_out) = interp;
-            let run_ok = run_res.is_ok();
-            let exe_ok = exe_code == Some(0);
-            if run_ok != exe_ok {
-                let single = batch.assemble(&[fn_idx]);
-                let detail = format!(
-                    "run_ok={run_ok} (err={:?}), exe_code={exe_code:?}\nrun_out={run_out:?}\nexe_out={exe_out:?}\nexe_err={exe_err:?}",
-                    run_res.err()
-                );
-                let shrunk = shrink(single, "exit-code-diff", work);
-                return Some(Bug { kind: "exit-code-diff".into(), detail, source: shrunk });
-            }
-            if run_ok && run_out != exe_out {
-                let single = batch.assemble(&[fn_idx]);
-                let detail = format!("run_out:\n{run_out}\n--- exe_out:\n{exe_out}");
-                let shrunk = shrink(single, "stdout-diff", work);
-                return Some(Bug { kind: "stdout-diff".into(), detail, source: shrunk });
-            }
+        if let Some((kind, detail)) =
+            checked_for_run.as_ref().and_then(|checked| compare_runs(checked, &args, &built, stats))
+        {
+            let source = shrink(batch.assemble(&[fn_idx]), &kind, work);
+            return Some(Bug { kind, detail, source });
         }
     }
 
@@ -371,6 +373,7 @@ struct Stats {
     checked_ok: usize,
     batches_built: usize,
     interpreted: usize,
+    in_engine: usize,
 }
 
 #[test]
@@ -423,10 +426,11 @@ fn random_programs_agree_across_check_run_and_build() {
     let _ = std::panic::take_hook();
     let generated = done_batches * FUNS_PER_BATCH;
     eprintln!(
-        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted) in {:.1}s, {} finding(s)",
+        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted, {} in the new engine) in {:.1}s, {} finding(s)",
         stats.checked_ok,
         stats.batches_built,
         stats.interpreted,
+        stats.in_engine,
         started.elapsed().as_secs_f64(),
         findings.len()
     );

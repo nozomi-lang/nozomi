@@ -14,6 +14,7 @@ pub mod core;
 mod crash_report;
 pub mod disk;
 mod dyn_traits;
+pub mod engine;
 pub mod eval;
 pub mod export;
 pub mod fix;

@@ -525,7 +525,7 @@ fn steps_of(test: &str, text: &str, args: &[&str]) -> (String, Vec<String>) {
 fn run_checks_a_program_once() {
     let (printed, steps) = steps("checks-once", &["run", "main.nz"]);
     assert_eq!(printed, "hi\n");
-    assert_eq!(steps, ["link", "check", "lower", "ownership"]);
+    assert_eq!(steps, ["link", "check", "lower", "ownership", "engine"]);
 }
 
 /// The interpreter can't run this one, and the build checks it anyway.
