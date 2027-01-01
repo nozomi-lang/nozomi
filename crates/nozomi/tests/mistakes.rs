@@ -823,3 +823,24 @@ fn a_vector_is_no_tuple() {
         "take it apart with `let [a, b, c] = … else …`"
     );
 }
+
+/// `people.map .age |> .sum / 2` divides the step.
+#[test]
+fn steps_before_an_operator_need_parentheses() {
+    let program = "let main () =\n  let ages = [3i64, 5]\n  print ((ages.map (_ + 1) |> .sum) / 2)\n";
+    let mistakes = [
+        ("((ages.map (_ + 1) |> .sum) / 2)", "(ages.map (_ + 1) |> .sum / 2)"),
+        ("((ages.map (_ + 1) |> .sum) - 2)", "(ages.map (_ + 1) |> .sum - 2)"),
+        ("((ages.map (_ + 1) |> .sum) * 2 + 1)", "(ages.map (_ + 1) |> .sum * 2 + 1)"),
+    ];
+
+    for (right, wrong) in mistakes {
+        let program = program.replace("((ages.map (_ + 1) |> .sum) / 2)", right);
+        assert_taken_out(&program, &[(right, wrong)]);
+        assert_eq!(errors_of(&program.replace(right, wrong)).unwrap().0.len(), 1);
+    }
+
+    // The `-1` is meant as an argument here.
+    let argument = "let main () = print (Some 3i32 |> .unwrap_or (-1))\n";
+    assert_taken_out(argument, &[("(-1)", "-1")]);
+}

@@ -1278,6 +1278,10 @@ impl<'a> Checker<'a> {
                 lt = Ty::Error;
             }
 
+            if self.operator_behind_step(a, b) {
+                return Ty::Error;
+            }
+
             let (awaiting, label) = match &b.kind {
                 ExprKind::Try { expr, label } => {
                     self.check_jump("try", &b.span);
@@ -1717,6 +1721,35 @@ impl<'a> Checker<'a> {
             e.help = Some("put the parentheses around all of it: `try (… |> …)`".into());
             e.fix = Fix::around(Applies::Maybe, expr.span.start..whole.end);
         }
+    }
+
+    /// `xs |> .sum / n`, where the `/` comes first. Says to put parentheses around the steps.
+    fn operator_behind_step(&mut self, value: &Expr, step: &Expr) -> bool {
+        let mut first = step;
+
+        while let ExprKind::Binary(op, left, right) = &first.kind {
+            use BinOp::*;
+            let is_step = matches!(&left.kind, ExprKind::Closure { params, .. } if is_method_step(params));
+            // `x |> .f -1`, whose `-1` is an argument.
+            let is_argument = matches!(op, Sub | Mul) && right.span.start - left.span.end < " - ".len();
+
+            if matches!(op, Pipe | Compose) || is_step && is_argument {
+                return false;
+            }
+
+            if is_step {
+                let message = format!("`{}` comes before `|>`, so it gets this step and not its result", op.text());
+                let e = self.error("type-mismatch", &left.span, message);
+                e.help = Some(format!("put parentheses around the steps: `(… |> …) {} …`", op.text()));
+                e.fix = Fix::around(Applies::Maybe, value.span.start..left.span.end);
+                self.forget_types(&(value.span.start..step.span.end));
+                return true;
+            }
+
+            first = left;
+        }
+
+        false
     }
 
     /// `1 + xs |> .len` is `(1 + xs) |> .len`. Says so if only the steps give what the operator needs.
