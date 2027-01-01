@@ -1,0 +1,33 @@
+//! `(rule 2).add` as a function makes its rule once, and not again for every call.
+
+struct Rule
+  name: String
+  n: u32
+
+impl Rule
+  let add &self (x: u32) = self.n + x
+  let label &self (x: &String) = "#{self.name}#{x}"
+  let grow &mut self (x: u32) : u32 =
+    self.n += x
+    self.n
+
+let rule (n: u32) =
+  print "rule #{n}"
+  Rule { name: "r#{n}", n }
+
+let twice (x: u32) = x * 2
+
+let main () =
+  let xs = [1u32, 2]
+
+  let add = (rule 1).add
+  print "#{add 1} #{add 2}"
+  print "#{xs.map (rule 2).add |> .collect:?}"
+  print "#{xs.map ((rule 3).add >> twice) |> .collect:?}"
+  print "#{xs.map (rule 4).grow |> .collect:?}"
+
+  let words = ["a", "b"]
+  print "#{words.map (rule 5).label |> .collect:?}"
+
+  let rules = [rule 6, rule 7]
+  print "#{xs.map rules[xs.len - 1].add |> .collect:?}"

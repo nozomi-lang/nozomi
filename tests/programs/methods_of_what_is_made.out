@@ -1,0 +1,13 @@
+rule 1
+2 3
+rule 2
+[3, 4]
+rule 3
+[8, 10]
+rule 4
+[5, 7]
+rule 5
+["r5a", "r5b"]
+rule 6
+rule 7
+[8, 9]

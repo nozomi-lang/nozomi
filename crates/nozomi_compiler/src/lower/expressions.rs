@@ -1078,6 +1078,22 @@ impl<'a> Lowerer<'a> {
             return unit(&f.span);
         }
 
+        // `(rule 2).add`: the rule is made once, and not for each call.
+        if let ExprKind::Field(of, name) = &f.kind {
+            if self.is_made(of) {
+                let name = self.t.versions.get(&f.span).unwrap_or(name).clone();
+                let mut first = Vec::new();
+                let of = self.expr(of, None);
+                let of = self.named_first(of, &mut first);
+
+                let closure = self.closure(f, want, |l, ps, ret| {
+                    let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();
+                    l.member(of, &name, f, args, Some(ret.strip().clone()), f, None)
+                });
+                return keeping(first, closure);
+            }
+        }
+
         let around = self.value_of.replace(f);
         let value = self.closure(f, want, |l, ps, ret| {
             let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();
