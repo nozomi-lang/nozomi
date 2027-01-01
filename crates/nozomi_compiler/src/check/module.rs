@@ -270,6 +270,7 @@ impl<'a> Checker<'a> {
                 let has_attribute = attributes.iter().any(|a| !a.is_doc && a.member == member);
 
                 if !is_rust {
+                    self.check_given(t, &params, span);
                     self.check_part(name, &deriving, t, &ty, span);
 
                     for tr in &from_rust {

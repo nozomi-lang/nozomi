@@ -46,4 +46,30 @@ impl Checker<'_> {
             (e.help, e.of_type) = (Some(format!("write `{name}{params}`")), of_type);
         }
     }
+
+    /// Nothing else says what an open type in a field is: a `Pair` there needs its types.
+    pub(super) fn check_given(&mut self, t: &Type, params: &HashMap<String, Ty>, span: &Span) {
+        match t {
+            Type::Path { segments, args } => {
+                let name = segments.join(".");
+                let takes = self.params_of(&name).filter(|_| !name.starts_with("Rust.")).map(Vec::len);
+
+                if let Some(takes) = takes.filter(|takes| args.len() < *takes && !params.contains_key(&name)) {
+                    self.wrong_count(&name, args.len(), takes, span);
+                }
+
+                args.iter().for_each(|t| self.check_given(t, params, span));
+            }
+            Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
+                self.check_given(inner, params, span)
+            }
+            Type::Array { elem, .. } => self.check_given(elem, params, span),
+            Type::Tuple(ts) => ts.iter().for_each(|t| self.check_given(t, params, span)),
+            Type::Fn { params: ps, ret } => {
+                ps.iter().for_each(|t| self.check_given(t, params, span));
+                self.check_given(ret, params, span);
+            }
+            Type::Dyn(_) | Type::Infer => {}
+        }
+    }
 }

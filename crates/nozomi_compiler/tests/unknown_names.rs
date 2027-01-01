@@ -237,6 +237,8 @@ fn how_many_types_a_type_takes() {
         ("PAIRlet f (x: Pair<u8, u8, u8>) : u32 = 1", "`Pair` takes 2 types, but has 3", "Pair"),
         ("PAIRimpl Cup<u32>\n  let show &self : u32 = 1", "`Cup` takes no type, but has 1", "Cup"),
         ("trait Twin\n  val twin : &self -> Self<u32>", "`Self` takes no type, but has 1", "Self"),
+        ("PAIRstruct Row\n  both: Pair<u32>", "`Pair` takes 2 types, but has 1", "Pair"),
+        ("PAIRenum Row\n  | Both (Vector<Pair>)", "`Pair` takes 2 types, but has 0", "Pair"),
     ]);
     are_right(&[
         "let f (a: &Atomic<u32>) (b: Range<u32>) (c: *const u32) (d: async u32) : u32 = 1",
