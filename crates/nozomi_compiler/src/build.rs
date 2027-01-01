@@ -268,6 +268,7 @@ fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) 
                 Err(found) => errors = again.with_tried_helps(found, &sources),
             }
         } else {
+            again.read.borrow_mut().name_what_is_near(&mut errors);
             crate::fix::write_fixes(&mut errors, &sources);
             errors = again.with_one_slip(errors, &sources);
         }
@@ -420,6 +421,7 @@ fn translate_program(
     let (mut errors, _, typed, mut found) = step("check", || check_to_lower(&file));
 
     if !errors.is_empty() {
+        again.read.borrow_mut().name_what_is_near(&mut errors);
         crate::fix::write_fixes(&mut errors, &sources);
         return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
@@ -797,7 +799,7 @@ fn analyze_with(
         mod_targets,
         use_targets,
         module_scopes,
-        read,
+        mut read,
         ..
     } = link_with_open(&main_path, &main_source, &edited);
 
@@ -850,6 +852,7 @@ fn analyze_with(
         errors.append(&mut link_errors);
     } else {
         let (mut type_errors, facts, typed, mut found) = check_file_typed(&file);
+        read.name_what_is_near(&mut type_errors);
         crate::fix::write_fixes(&mut type_errors, &sources);
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
         pats = typed.pats.clone();

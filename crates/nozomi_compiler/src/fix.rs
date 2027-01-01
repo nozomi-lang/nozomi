@@ -745,6 +745,13 @@ impl Fix {
     pub fn rename_last(span: &Span, wrong: &str, right: &str) -> Option<Fix> {
         Fix::replace(Applies::Maybe, span.clone(), format!("{LAST_NAME}{wrong} {right}"))
     }
+    /// The `wrong` in the `text` of this place becomes `right`, if it is there once.
+    pub fn rename_only(text: &str, span: &Span, wrong: &str, right: &str) -> Option<Fix> {
+        let tokens = lex(text).tokens;
+        let mut found = tokens.iter().map(|t| t.range.clone()).filter(|at| &text[at.clone()] == wrong);
+        let at = found.next().filter(|_| found.next().is_none())?;
+        Fix::replace(Applies::Maybe, span.start + at.start..span.start + at.end, right)
+    }
     /// `x.method`, which is here, becomes the text of `x`.
     pub fn text_of(span: &Span, method: &str) -> Option<Fix> {
         Fix::replace(Applies::Machine, span.clone(), format!("{AS_TEXT}{method} "))

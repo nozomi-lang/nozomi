@@ -225,6 +225,18 @@ pub struct CheckError {
     pub changes: Option<crate::fix::Changed>,
     /// The parameter that takes the value that is wrong here.
     pub given_to: Option<crate::fix::GivenTo>,
+    /// The name that is wrong here, if the docs of a crate may say which one is meant.
+    pub misspelt: Option<Box<Misspelt>>,
+}
+
+/// A name after a dot that isn't there.
+#[derive(Debug, Clone)]
+pub struct Misspelt {
+    pub name: String,
+    /// The types that were asked for it: a value's own one, and what it leads to.
+    pub of: Vec<Ty>,
+    /// Is it `x.name`, and not `T.name`?
+    pub is_on_value: bool,
 }
 
 impl CheckError {
@@ -243,6 +255,7 @@ impl CheckError {
             of_type: None,
             changes: None,
             given_to: None,
+            misspelt: None,
         }
     }
 

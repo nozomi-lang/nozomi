@@ -320,6 +320,7 @@ impl<'a> Checker<'a> {
             if let Some(target) = target {
                 let before = self.errors.len();
                 let t = self.member(&target, name, span);
+                self.also_asked(before, &rt);
                 let help = self.copy_hint(&target, name);
 
                 if let (Some(e), true) = (self.errors.get_mut(before), help.is_some()) {
@@ -338,7 +339,10 @@ impl<'a> Checker<'a> {
 
         // A Rust iterator has the methods of the Vector of its items.
         if let Some(item) = if foreign { self.item_of_next(&rt, tn, span) } else { None } {
-            return self.member(&Ty::Con("Vector".into(), vec![item]), name, span);
+            let before = self.errors.len();
+            let t = self.member(&Ty::Con("Vector".into(), vec![item]), name, span);
+            self.also_asked(before, &rt);
+            return t;
         }
 
         // What the type has itself comes before what a trait of a crate gives it, as in Rust.
@@ -382,12 +386,29 @@ impl<'a> Checker<'a> {
                 }
 
                 let near = hint.as_ref().and_then(|h| h.name.clone());
-                self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).offer(name, hint);
+                let misspelt = self.misspelt(&rt, name, true).filter(|_| hint.is_none() || near.is_some());
+                let e = self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
+                e.offer(name, hint);
+                e.misspelt = misspelt;
                 return self.as_if(near, |c, near| c.member(&rt, near, span));
             }
         }
 
         Ty::Error
+    }
+
+    /// For the docs of its crate, which know more names than the program uses.
+    fn misspelt(&self, of: &Ty, name: &str, is_on_value: bool) -> Option<Box<Misspelt>> {
+        Some(Box::new(Misspelt { name: name.into(), of: vec![self.zonk(of)], is_on_value }))
+    }
+
+    /// The last error is about what `t` leads to, and the name can be meant for `t` itself.
+    fn also_asked(&mut self, errors_before: usize, t: &Ty) {
+        let t = self.zonk(t);
+
+        if let Some(misspelt) = self.errors.get_mut(errors_before).and_then(|e| e.misspelt.as_mut()) {
+            misspelt.of.insert(0, t);
+        }
     }
 
     /// A method that the language or its library gives `rt`, whose name is `tn`.
@@ -966,8 +987,11 @@ impl<'a> Checker<'a> {
                 };
 
                 let near = hint.as_ref().and_then(|h| h.name.clone());
+                let misspelt = self.misspelt(&Ty::Con(tn.clone(), vec![]), name, false);
+                let misspelt = misspelt.filter(|_| hint.is_none() || near.is_some());
                 let e = self.error("unknown-name", span, format!("`{tn}.{name}` isn't defined"));
                 e.offer(name, hint);
+                e.misspelt = misspelt;
 
                 if (tn.as_str(), name) == ("Io", "lines") {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), "Io.read_all.lines");

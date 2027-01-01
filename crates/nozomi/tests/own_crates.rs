@@ -1140,6 +1140,144 @@ pub fn shown(n: u32) -> impl std::fmt::Display { format!(\"<{n}>\") }
     assert!(!worked && error.contains("+   let text: String = \"#{shown 3}\"\n"), "{error}");
 }
 
+/// The docs of a crate have all its names, and the program only those that it writes right.
+#[test]
+fn a_misspelt_name_of_a_crate_gets_the_right_one() {
+    let folder = for_test("own-crates-names").canonicalize().unwrap();
+    write(&folder, "rooms/Cargo.toml", "[package]\nname = \"rooms\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "rooms/src/lib.rs",
+        r#"pub struct Room(Lamp);
+impl Room {
+    pub fn furnished() -> Room { Room(Lamp) }
+    pub fn ventilate(&self) -> u32 { 1 }
+    pub fn steps(&self) -> Steps { Steps }
+    pub fn lamp(&self) -> &Lamp { &self.0 }
+    pub fn turn(&self) -> u32 { 2 }
+    pub fn fun(&self) -> u32 { 3 }
+    #[doc(hidden)]
+    pub fn demolish(&self) {}
+}
+impl std::ops::Deref for Room {
+    type Target = Lamp;
+    fn deref(&self) -> &Lamp { &self.0 }
+}
+
+pub struct Bell(pub u32);
+impl std::io::Write for Bell {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { Ok(bytes.len()) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+pub struct Steps;
+impl Iterator for Steps {
+    type Item = u32;
+    fn next(&mut self) -> Option<u32> { None }
+}
+
+pub trait Weighed {
+    fn weight(&self) -> u32;
+}
+impl Weighed for u32 {
+    fn weight(&self) -> u32 { *self }
+}
+
+#[derive(Clone)]
+pub struct Lamp;
+impl Lamp {
+    pub fn brightness(&self) -> u32 { 7 }
+}
+
+pub trait Heated {
+    fn temperature(&self) -> u32 { 20 }
+}
+impl Heated for Room {}
+
+pub struct Shelf<T>(Vec<T>);
+impl<T> Shelf<T> {
+    pub fn holding(item: T) -> Shelf<T> { Shelf(vec![item]) }
+}
+impl Shelf<u32> {
+    pub fn heaviest(&self) -> u32 { self.0[0] }
+}
+
+pub trait Measured {
+    fn centimetres(&self) -> u32;
+}
+impl Measured for u32 {
+    fn centimetres(&self) -> u32 { self * 100 }
+}
+
+pub mod doors {
+    pub fn unlocked() -> u32 { 3 }
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nrooms = { path = \"../rooms\" }\n");
+    let helps = |program: &str| -> Vec<String> {
+        let uses = "use Rust.rooms\nuse Rust.rooms.{Bell, Room, Shelf, Measured}\n\n";
+        write(&tool, "src/main.nz", &format!("{uses}let main () =\n  let room = Room.furnished\n{program}"));
+        let (_, said) = nozomi(&tool, &["check"]);
+        let helps = said.lines().filter_map(|l| l.trim().strip_prefix("= help: "));
+        helps.map(String::from).collect()
+    };
+
+    let near = [
+        ("  print room.ventlate\n", "did you mean `ventilate`?"),
+        ("  print room.tun\n", "did you mean `turn`?"),
+        // What a `Room` leads to, and a trait.
+        ("  print room.brightnes\n", "did you mean `brightness`?"),
+        ("  print room.temprature\n", "did you mean `temperature`?"),
+        ("  let other = Room.furnishd\n", "did you mean `Rust.rooms.Room.furnished`?"),
+        ("  print (Shelf.holding 3u32).heavest\n", "did you mean `heaviest`?"),
+        ("  print 3u32.centimeters\n", "did you mean `centimetres`?"),
+        ("  print rooms.doors.unloked\n", "did you mean `unlocked`?"),
+        // The right name, whose trait has no `use` here.
+        (
+            "  let mut bell = Bell 0\n  bell.wirte_all []\n",
+            "did you mean `write_all`? It needs `use Rust.std.io.Write` in this file",
+        ),
+        (
+            "  let mut bell = Bell 0\n  bell.write_all []\n",
+            "a Rust trait has it: add `use Rust.std.io.Write` to this file",
+        ),
+        ("  print 3u32.weight\n", "a Rust trait has it: add `use Rust.rooms.Weighed` to this file"),
+        ("  let other = room.lamp.clne\n", "did you mean `clone`?"),
+        ("  let text = \"a\".repat 3\n", "did you mean `repeat`?"),
+    ];
+
+    for (program, help) in near {
+        assert!(helps(program).contains(&help.to_string()), "{program}: {:?}", helps(program));
+    }
+
+    // Something that isn't there, or not in this way.
+    let none = [
+        "  room.demolsh\n",
+        "  let other = room.furnishd\n",
+        "  print (Room.ventlate room)\n",
+        "  print (Shelf.holding \"a\").heavest\n",
+        "  print \"a\".centimeters\n",
+        // An iterator of a crate has the methods of a Vector here.
+        "  print \"#{room.steps.step_by 2:?}\"\n",
+        "  print \"#{room.steps.size_hnt:?}\"\n",
+    ];
+
+    for program in none {
+        assert!(!helps(program).iter().any(|help| help.starts_with("did you mean")), "{program}: {:?}", helps(program));
+    }
+
+    // It is a guess, so nobody writes it.
+    helps("  print room.ventlate\n");
+    let (_, said) = nozomi(&tool, &["fix"]);
+    assert!(said.contains("ventilate"), "{said}");
+    assert!(fs::read_to_string(tool.join("src/main.nz")).unwrap().contains("ventlate"));
+    helps("  print rooms.doors.unloked\n");
+    let (_, said) = nozomi(&tool, &["fix"]);
+    assert!(said.contains("+   print rooms.doors.unlocked"), "{said}");
+}
+
 /// What a crate gives as an `impl Count` has only a `&mut dyn Count` as its type.
 #[test]
 fn a_trait_in_the_place_of_a_type_gets_its_dyn() {

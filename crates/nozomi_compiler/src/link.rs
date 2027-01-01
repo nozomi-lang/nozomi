@@ -2949,7 +2949,14 @@ impl Linker {
                 Some((Target::RustModule(names.iter().map(|n| n.to_string()).collect()), used))
             }
             Err(problem) => {
+                let misspelt = rust.misspelt.take();
+                let before = self.errors.len();
                 self.rust_error(span, problem);
+
+                if let (Some(e), Some((wrong, near))) = (self.errors.get_mut(before), misspelt) {
+                    e.fix = Fix::rename_only(self.sources.text(span), span, &wrong, &near);
+                }
+
                 None
             }
         }

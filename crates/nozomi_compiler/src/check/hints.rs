@@ -269,6 +269,34 @@ impl super::CheckError {
 
         self.help = Some(hint.help);
     }
+
+    /// The same once the docs of a crate say what is `near`, and which `use` it `needs`. A name that
+    /// is nearer stays.
+    pub(crate) fn offer_near(&mut self, wrong: &super::Misspelt, near: &str, needs: Option<&str>) {
+        let offered = self.fix.as_ref().and_then(|fix| fix.edits.first()?.new.rsplit(' ').next());
+        let far = (distance(&wrong.name, near), needs.is_some());
+
+        if offered.is_some_and(|other| (distance(&wrong.name, other), false) < far) {
+            return;
+        }
+
+        if let Some(needs) = needs.filter(|_| near == wrong.name) {
+            let hint = Hint::words(format!("a Rust trait has it: add `use {needs}` to this file"));
+            return self.offer(&wrong.name, Some(hint));
+        }
+
+        let shown = match &wrong.of[..] {
+            [Ty::Con(of, _)] if !wrong.is_on_value => format!("{of}.{near}"),
+            _ => near.to_string(),
+        };
+        let mut hint = Hint { help: format!("did you mean `{shown}`?"), ..Hint::near(near) };
+
+        if let Some(needs) = needs {
+            hint.help += &format!(" It needs `use {needs}` in this file");
+        }
+
+        self.offer(&wrong.name, Some(hint));
+    }
 }
 
 /// The `x` of "did you mean `x`?".

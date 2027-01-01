@@ -293,6 +293,16 @@ impl Docs {
         let same = all[all.partition_point(|one| one.0 < wanted)..].iter().take_while(move |one| one.0 == wanted);
         same.map(|one| (one.2, &self.declared[&one.2])).filter(move |(_, d)| d.path == path)
     }
+    /// The traits of this crate with this method.
+    pub fn traits_with(&self, method: &str) -> Vec<Id> {
+        if !self.text.contains(&format!("\"name\":\"{method}\"")) {
+            return vec![];
+        }
+
+        let is_it = |id: &Id| self.item(*id).is_some_and(|item| name(item) == method);
+        let all = self.declared.iter().filter(|(_, d)| d.own && d.kind == "trait").map(|(id, _)| *id);
+        all.filter(|id| self.item(*id).is_some_and(|tr| ids(inner(tr).1.get("items")).iter().any(is_it))).collect()
+    }
     /// A public name here for an item declared in another crate.
     pub fn reexport(&self, path: &[String]) -> Option<&str> {
         self.declared_at(path).find_map(|(id, _)| self.public(id))

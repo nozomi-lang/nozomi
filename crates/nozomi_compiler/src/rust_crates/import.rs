@@ -20,6 +20,7 @@ use std::rc::Rc;
 
 mod handlers;
 mod implement;
+mod near;
 mod walks;
 
 pub use implement::Implemented;
@@ -83,6 +84,10 @@ pub struct AlreadyRead {
     docs: HashMap<String, Rc<Docs>>,
     /// Are the crates built before anything of Rust's library is asked for?
     crates_first: bool,
+    /// What the program used of them, for the help of an error. See `Importer`.
+    homes: HashMap<String, (Rc<Docs>, Id)>,
+    traits: Vec<Pending>,
+    seen_in: HashMap<String, String>,
 }
 
 impl AlreadyRead {
@@ -121,6 +126,8 @@ pub struct Importer {
     docs: HashMap<String, Result<Rc<Docs>, String>>,
     /// The crates of the package without docs, and the first `use` that needed them.
     unread: Vec<(String, Span)>,
+    /// A name that a crate doesn't have, and the one that is near.
+    pub misspelt: Option<(String, String)>,
     /// A help line, once `rustdoc` wrote something newer than Nozomi knows.
     pub newer_docs: Option<String>,
     crates: Crates,
@@ -418,6 +425,7 @@ impl Importer {
             failed: false,
             docs: HashMap::new(),
             unread: Vec::new(),
+            misspelt: None,
             newer_docs: None,
             crates: Crates::default(),
             names: HashMap::new(),
@@ -723,7 +731,9 @@ impl Importer {
                     return Err(has_derive(&format!("Rust.{seen}")));
                 }
 
-                let near = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
+                let same = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
+                let near = same.or_else(|| crate::check::nearest(part, docs.names_in(&inside)));
+                self.misspelt = near.map(|near| (part.to_string(), near.to_string()));
                 return Err((format!("the Rust crate has no `{seen}`"), near.map(|n| format!("did you mean `{n}`?"))));
             };
             let full = format!("Rust.{seen}");
@@ -1048,9 +1058,11 @@ impl Importer {
 
         self.needs_of_handlers();
         self.crates.versions = self.package.as_ref().map(|p| p.versions()).unwrap_or_default();
+        let warnings = self.warnings();
+        let read = self.leave();
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
         Imported {
-            warnings: self.warnings(),
+            warnings,
             items: self.items,
             refused: self.refused,
             unnamed,
@@ -1058,11 +1070,7 @@ impl Importer {
             asked: self.asked,
             crates: self.crates,
             problems: self.problems,
-            read: AlreadyRead {
-                package: self.package.or(self.read.package),
-                docs: self.docs.into_iter().filter_map(|(name, docs)| Some((name, docs.ok()?))).collect(),
-                crates_first: false,
-            },
+            read,
         }
     }
 
