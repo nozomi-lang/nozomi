@@ -1,0 +1,39 @@
+// A second name for a function doesn't send it to another thread, so it can still use a channel.
+let named (f: () -> ()) =
+  let g = f
+  g ()
+
+let wrapped (f: () -> ()) =
+  let g = fun () -> f ()
+  let h = move fun () -> g ()
+  h ()
+
+let matched (f: () -> ()) =
+  match f with
+    | g -> g ()
+
+let unused (f: () -> ()) =
+  _ = f
+
+let joined (f: () -> ()) =
+  let g = f >> (fun _ -> 1u8)
+  print (g ())
+
+let both (f: () -> ()) (g: () -> ()) =
+  par for _ in 0..2u8
+    g ()
+  f ()
+
+let async main () =
+  let sent: Channel<u8> = Channel.new 9
+  let show = fun () -> print sent.is_closed
+
+  named show
+  named fun () -> show ()
+  wrapped show
+  matched show
+  unused show
+  joined show
+  both show (fun () -> ())
+  named fun () -> sent.close
+  named show

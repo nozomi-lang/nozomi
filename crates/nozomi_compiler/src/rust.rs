@@ -1757,8 +1757,11 @@ impl{args} Default for {name}{args} {{
                 self.declare_borrowed(value);
                 put!(self, "let mut {n}");
 
-                // The type of a lazy chain has no name.
-                if !matches!(t, Ty::Fn(..) | Ty::Lazy(_)) {
+                // The type of a lazy chain has no name, and a second name for a function that came in
+                // doesn't change what that is.
+                let is_second = matches!(value.kind, Kind::Copy(_)) && matches!(t.strip(), Ty::Fn(..));
+
+                if !matches!(t, Ty::Fn(..) | Ty::Lazy(_)) && !is_second {
                     let ty = self.ty(t);
                     put!(self, ": {ty}");
                 }

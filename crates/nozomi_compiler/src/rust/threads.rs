@@ -9,7 +9,7 @@
 //! a call through a `dyn` for each pixel of an image takes longer than the work itself. An
 //! `async` function has one for all.
 
-use crate::core::{is_on_all_cores, Expr, Kind, Program, Stmt, Ty};
+use crate::core::{is_on_all_cores, Expr, Kind, Pat, Program, Stmt, Ty};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// A parameter of a function: their name and number.
@@ -25,8 +25,11 @@ enum Goal {
 
 struct Walk<'a> {
     program: &'a Program,
-    /// The parameters that are functions, by their names in the body.
+    /// The parameters that are functions, by their names in the body, and the names that a `let`
+    /// gives to functions. Those are a parameter too, of a function that isn't there.
     params: HashMap<String, Param>,
+    /// Those of them that are made here: `let g = fun () -> f ()`.
+    own: HashSet<String>,
     /// Where the closures around this code go.
     around: Vec<Goal>,
     shared: HashSet<Param>,
@@ -55,6 +58,7 @@ pub(super) fn functions(p: &Program) -> Functions {
     let mut walk = Walk {
         program: p,
         params: HashMap::new(),
+        own: HashSet::new(),
         around: Vec::new(),
         shared: HashSet::new(),
         given: Vec::new(),
@@ -110,6 +114,13 @@ pub(super) fn functions(p: &Program) -> Functions {
 fn is_function(t: &Ty) -> bool {
     matches!(t.strip(), Ty::Fn(..))
 }
+fn is_closure(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Closure { .. } => true,
+        Kind::Ref(x) | Kind::RefMut(x) | Kind::Copy(x) | Kind::Move(x) | Kind::Block(_, Some(x)) => is_closure(x),
+        _ => false,
+    }
+}
 fn source(e: &mut Expr) -> &mut Expr {
     match e.kind {
         Kind::Ref(_) | Kind::RefMut(_) | Kind::Copy(_) | Kind::Move(_) | Kind::Deref(_) => {}
@@ -145,7 +156,9 @@ impl Walk<'_> {
                 for (i, x) in xs.iter_mut().enumerate() {
                     let goal = if is_known { Goal::To((name.clone(), i)) } else { Goal::Anywhere };
 
-                    if is_known && !matches!(&source(x).kind, Kind::Local(name) if self.params.contains_key(name)) {
+                    let is_param = |name: &String| self.params.contains_key(name) && !self.own.contains(name);
+
+                    if is_known && !matches!(&source(x).kind, Kind::Local(name) if is_param(name)) {
                         self.made.push((self.current.clone(), (name.clone(), i)));
                     }
 
@@ -154,16 +167,62 @@ impl Walk<'_> {
             }
             Kind::Std(name, xs) if calls_here(name) => xs.iter_mut().for_each(|x| self.argument(x, None)),
             Kind::Closure { .. } => self.parts(e, Some(Goal::Anywhere)),
+            Kind::Match(x, arms) if is_function(&x.ty) => {
+                let outer = self.params.clone();
+
+                for arm in arms {
+                    self.named(&arm.pat, &mut x.clone());
+                    self.expr(&mut arm.body);
+                    self.params = outer.clone();
+                }
+            }
             Kind::Block(stmts, last) => {
-                for stmt in std::mem::take(stmts) {
+                let outer = self.params.clone();
+                self.stmts(std::mem::take(stmts));
+                last.iter_mut().for_each(|x| self.expr(x));
+                self.params = outer;
+            }
+            _ => self.parts(e, None),
+        }
+    }
+    fn stmts(&mut self, stmts: Vec<Stmt>) {
+        for mut stmt in stmts {
+            match &mut stmt {
+                Stmt::Let { pat, value, else_: None } => self.named(pat, value),
+                _ => {
                     let goal = matches!(stmt, Stmt::For { par: true, .. }).then_some(Goal::Anywhere);
                     let (ty, span) = (Ty::Unit, 0..0);
                     self.parts(&mut Expr { kind: Kind::Block(vec![stmt], None), ty, span }, goal);
                 }
-
-                last.iter_mut().for_each(|x| self.expr(x));
             }
-            _ => self.parts(e, None),
+        }
+    }
+    /// A function with a name goes where that name does.
+    fn named(&mut self, pat: &Pat, value: &mut Expr) {
+        let name = match pat {
+            Pat::Bind(name, ..) if is_function(&value.ty) => name,
+            Pat::Wild if is_function(&value.ty) => "_",
+            _ => return self.expr(value),
+        };
+        let to = (format!("{} {name}", self.current), 0);
+        self.copied.insert(to.clone());
+
+        match is_closure(value) {
+            true => self.own.insert(name.into()),
+            false => self.own.remove(name),
+        };
+        self.goes_to(value, &to);
+        self.params.insert(name.into(), to);
+    }
+    fn goes_to(&mut self, value: &mut Expr, to: &Param) {
+        match &mut value.kind {
+            Kind::Block(stmts, Some(last)) => {
+                let outer = self.params.clone();
+                self.stmts(std::mem::take(stmts));
+                self.goes_to(last, to);
+                self.params = outer;
+            }
+            _ => self.argument(value, Some(Goal::To(to.clone()))),
         }
     }
     fn parts(&mut self, e: &mut Expr, goal: Option<Goal>) {
