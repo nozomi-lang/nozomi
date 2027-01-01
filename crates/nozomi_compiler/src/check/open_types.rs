@@ -74,7 +74,14 @@ pub fn open_types(
 
         let new = c.name_vars(&o.ty, &mut names, &mut letters);
 
-        if o.is_main {
+        if o.is_main && o.place != Place::Generics {
+            // With a written type it would take fewer errors than without.
+            let takes_every_error =
+                matches!(c.resolve(&o.ty), Ty::Con(n, of) if n == "Result" && c.resolve(&of[1]) == con("Error"));
+            if takes_every_error {
+                continue;
+            }
+        } else if o.is_main {
             // Its arguments are text if nothing else says what they are.
             names.values_mut().filter(|t| new.iter().any(|n| **t == con(n))).for_each(|t| *t = con("String"));
             continue;
@@ -184,9 +191,11 @@ impl Checker<'_> {
         let next = || Some(Type::Option(Box::new(item()?.1.clone())));
         let given = || borrows_of_closure(&def.body);
         let written = def.ret.clone().or_else(next).or_else(|| promised().cloned()).or_else(given);
+        let is_main = self.is_main(def);
 
         if let Some(open) = self.open.as_mut().and_then(|all| all.last_mut()) {
             open.written = written;
+            open.is_main = is_main;
         }
     }
 
