@@ -755,3 +755,12 @@ fn the_first_try_of_a_main_is_offered() {
     assert_eq!(help(other), "use it, or throw it away with `_ = …`");
     assert_eq!(repaired(&main(other)), main(&other.replace("  save 1", "  _ = save 1")));
 }
+
+/// What comes out of a value with an unknown type has no error of its own.
+#[test]
+fn an_unknown_type_is_told_once() {
+    let count = |text: &str| errors_of(text).map_or(0, |(errors, _)| errors.len());
+    assert_eq!(count("let main () =\n  let x = nothing.here\n  for y in x\n    print (y.a + y.b)\n"), 1);
+    assert_eq!(count("let main () =\n  let f = fun x -> x.size + x.other\n  print 1u8\n"), 1);
+    assert_eq!(count("let main () =\n  let f = fun x -> x.size\n  let g = fun y -> y.size\n  print 1u8\n"), 2);
+}

@@ -119,11 +119,31 @@ impl<'a> Checker<'a> {
         self.settle_open_defaults();
 
         let mut seen_open = HashSet::new();
+        let mut mistaken = Vec::new();
+        self.mistaken.iter().for_each(|t| self.free_vars(t, &mut mistaken));
 
         for d in std::mem::take(&mut self.deferred) {
+            // One error for each unknown type. What comes out of such a value has none of its own.
+            if let Deferred::Member { recv: of, result, .. }
+            | Deferred::Index { base: of, result, .. }
+            | Deferred::Iter { coll: of, elem: result, .. } = &d
+            {
+                let of = self.resolve(of);
+                let is_told = matches!(of, Ty::Error) || matches!(of, Ty::Var(v) if mistaken.contains(&v));
+
+                // A number has an error of its own.
+                if !matches!(of, Ty::Var(v) if self.vars[v as usize].kind != Kind::Any) {
+                    self.give_up(&of);
+                }
+
+                self.give_up(result);
+
+                if is_told {
+                    continue;
+                }
+            }
+
             match d {
-                // What a derive gives is already reported.
-                Deferred::Member { recv, .. } if matches!(self.resolve(&recv), Ty::Error) => {}
                 Deferred::Member { name, span, .. } if self.is_behind_words(&name, &span) => {}
                 Deferred::Member { name, span, .. } => {
                     let e = self.error(
