@@ -617,6 +617,64 @@ fn a_long_text_is_printed_in_its_place() {
     assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
 }
 
+/// At most how many bytes a program asked for that it had not given back yet.
+fn most_memory(name: &str, source: &str) -> usize {
+    const COUNTED: &str = "
+struct Counted;
+static NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static MOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+unsafe impl std::alloc::GlobalAlloc for Counted {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let now = NOW.fetch_add(layout.size(), std::sync::atomic::Ordering::Relaxed) + layout.size();
+        MOST.fetch_max(now, std::sync::atomic::Ordering::Relaxed);
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, block: *mut u8, layout: std::alloc::Layout) {
+        NOW.fetch_sub(layout.size(), std::sync::atomic::Ordering::Relaxed);
+        unsafe { std::alloc::System.dealloc(block, layout) }
+    }
+}
+";
+    let work = for_test(name);
+    let rust = nozomi_compiler::build::to_rust("main.nz", source).map_err(show).unwrap().source;
+    let (own, main) = ("static MEMORY: nz::SmallBlocks = nz::SmallBlocks;", "        main_01();\n");
+    assert!(rust.contains(own) && rust.contains(main), "{rust}");
+    let said = "        main_01();\n        eprintln!(\"{}\", MOST.load(std::sync::atomic::Ordering::Relaxed));\n";
+    let rust = rust.replace(own, "static MEMORY: Counted = Counted;").replace(main, said) + COUNTED;
+    std::fs::write(work.join("main.rs"), rust).unwrap();
+    let args = ["--edition=2024", "-Copt-level=1", "-Awarnings", "main.rs", "-o", "program"];
+    let out = Command::new("rustc").args(args).current_dir(&work).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = run_new(&mut Command::new(work.join("program"))).unwrap();
+    String::from_utf8(out.stderr).unwrap().trim().parse().unwrap()
+}
+
+/// A node has at most 32 keys. Its room for them was 60 if it came from a split. A small map has
+/// room for 4.
+#[test]
+fn a_sorted_map_has_no_room_that_it_never_needs() {
+    let map = |keys: usize| {
+        let source = format!(
+            "use Nozomi.SortedMap
+
+let main () =
+  let mut map: SortedMap<u64, u64> = SortedMap.new
+  let mut key: u64 = 42
+
+  for _ in 0..{keys}
+    key = key *% 6364136223846793005 +% 1442695040888963407
+    _ = map.insert (key >> 20) 1
+
+  print map.len
+"
+        );
+        most_memory(&format!("test-sorted-map-{keys}"), &source)
+    };
+    let (none, few, many) = (map(0), map(3), map(20_000));
+    assert!(few - none <= 2 * 4 * 8, "{none} {few}");
+    assert!((many - none) / 20_000 <= 32, "{none} {many}");
+}
+
 /// A pipe holds 64 KB. A program that writes a little more at once waits until someone reads, and
 /// then a second time for the rest. Here nobody reads before the program has gone on.
 #[cfg(unix)]

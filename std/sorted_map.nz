@@ -275,8 +275,16 @@ impl<K, V> Node<K, V>
   let split &mut self (place: usize) =
     let full = &mut self.nodes[place]
     let half = full.keys.len / 2
-    let nodes = if full.is_leaf then [] else full.nodes.split_off (half + 1)
-    let end = Node { keys: full.keys.split_off (half + 1), values: full.values.split_off (half + 1), nodes }
+    // It gets more keys until it is full. If its room grew from half of that, it would end with twice
+    // as much as it needs.
+    let mut end = Node {
+      keys: Vector.with_capacity (MOST + 1),
+      values: Vector.with_capacity (MOST + 1),
+      nodes: if full.is_leaf then [] else Vector.with_capacity (MOST + 2),
+    }
+    end.keys.extend (full.keys.split_off (half + 1))
+    end.values.extend (full.values.split_off (half + 1))
+    if !full.is_leaf then end.nodes.extend (full.nodes.split_off (half + 1))
     let key = full.keys.pop.unwrap
     let value = full.values.pop.unwrap
     self.keys.insert place key
