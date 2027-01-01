@@ -122,8 +122,8 @@ fn a_draft_fits_its_source() {
     let fits = |program: &PathBuf| {
         let name = program.file_stem().unwrap().to_string_lossy();
 
-        // Its statements can't be in a module.
-        if name == "script" {
+        // A module can't have statements, and only the `main` of a program takes every error.
+        if name == "script" || name == "main_any_error" {
             return;
         }
 

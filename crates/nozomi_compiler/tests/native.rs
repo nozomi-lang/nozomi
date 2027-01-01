@@ -500,7 +500,7 @@ fn a_program_says_that_it_has_too_few_threads() {
     assert_eq!(with_cores("sides", TWO_SIDES, 2), ("0\n1\n2\n3\n4\n".into(), String::new()));
     let (_, error) = with_cores("sides", TWO_SIDES, 1);
     let expected = "error: every thread waits for a `CoreChannel`, and 1 round of this `par for` hasn't started: \
-                    there is only 1 thread for 2 rounds\n --> sides.nz:4:19\n  help: put the sides";
+                    there is only 1 thread for 2 rounds\n --> 1-cores-sides.nz:4:19\n  help: put the sides";
     assert!(error.starts_with(expected), "{error}");
 }
 
