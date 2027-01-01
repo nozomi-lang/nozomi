@@ -141,3 +141,9 @@ pub fn same<'a>(text: &'a str) -> impl Fn(&'a str) -> bool {
 pub fn same_as_any(text: &str) -> impl for<'b> Fn(&'b str) -> bool + use<'_> {
     move |other| text == other
 }
+
+/// Takes the letters out of one text, and says in the other how many there were.
+pub fn drained<'a>(from: &'a mut String, log: &mut String) -> Box<dyn Iterator<Item = char> + 'a> {
+    log.push_str(&from.len().to_string());
+    Box::new(from.drain(..))
+}

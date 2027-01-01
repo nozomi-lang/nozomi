@@ -37,3 +37,10 @@ let main () =
   for letter in more.letters (Mark.new &word)
     word.push letter
   print word
+
+  // Both texts change, and the result only keeps the first one until the loop ends.
+  let mut log = "letters: ".lower
+  let mut drinks = ["tea".lower, "coffee".lower]
+  for letter in drained &mut drinks[0] &mut log
+    print letter
+  print "#{drained &mut drinks[1] &mut log |> .count} #{drinks:?} #{log}"

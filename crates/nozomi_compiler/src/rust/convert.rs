@@ -410,6 +410,16 @@ impl Printer<'_> {
         let (held, swapped): (Vec<usize>, Vec<usize>) =
             (0..xs.len()).filter(|i| f.params[*i].is_swapped()).partition(|i| self.is_held_by_result(f, *i));
         let mut names = HashMap::new();
+        // What the result still changes goes back at the end of the statement, and so after the
+        // block for the others.
+        let outside = if swapped.is_empty() { &[][..] } else { &held[..] };
+        let kept: HashMap<usize, String> = outside.iter().map(|i| (*i, self.fresh("kept"))).collect();
+
+        for i in outside {
+            put!(self, "match ");
+            self.lent_to_result(&xs[*i], &f.params[*i]);
+            put!(self, " {{ {} => ", kept[i]);
+        }
 
         for i in &swapped {
             let RustTy::Ref(_, inside) = &f.params[*i] else { continue };
@@ -497,6 +507,7 @@ impl Printer<'_> {
                     }
                 ),
                 Some(v) => put!(self, "{v}"),
+                None if kept.contains_key(&i) => put!(self, "{}", kept[&i]),
                 None if held.contains(&i) => self.lent_to_result(x, t),
                 None if f.boxed.contains(&i) => {
                     put!(self, "(Box::new(::std::iter::IntoIterator::into_iter(");
@@ -543,7 +554,7 @@ impl Printer<'_> {
         }
 
         if !swapped.is_empty() {
-            put!(self, "{result} }}");
+            put!(self, "{result} }}{}", " }".repeat(kept.len()));
         }
 
         self.map.push((start..self.out.len(), span.clone()));
