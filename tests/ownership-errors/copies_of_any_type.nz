@@ -1,0 +1,19 @@
+/// A `dyn` has no copy, also where a function takes it as a `&T`.
+trait Named
+  val name : &self -> String
+
+struct Square
+  side: u32
+
+impl Named for Square
+  let name &self = "square"
+
+let copied<T: Named> (x: &T) =
+  let y = x.clone
+  print y.name
+
+let main () =
+  let square = Square { side: 2 }
+  copied square
+  let named: &dyn Named = dyn &square
+  copied named

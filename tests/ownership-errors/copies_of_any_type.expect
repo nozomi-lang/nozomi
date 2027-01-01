@@ -1,0 +1,1 @@
+12: error[missing-impl]: a `dyn Named` can't be copied

@@ -3139,6 +3139,7 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => false,
             },
+            Ty::Named(n, _) if is_dyn(n) => false,
             // Only who asks first gets here, so this doesn't ask for that function.
             Ty::Named(..) if self.trait_def(t, "Clone").is_some() => true,
             Ty::Named(..) => {
