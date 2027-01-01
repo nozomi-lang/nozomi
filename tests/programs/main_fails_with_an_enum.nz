@@ -1,0 +1,11 @@
+//! An error that is copied, of a `main` that gives a code.
+enum Problem deriving Copy, Debug
+  | Full
+  | Line u32
+
+impl Display for Problem
+  let fmt &self = match self with
+    | .Full -> "nothing fits in any more"
+    | .Line n -> "line #{n} is wrong"
+
+let main () : Result<u8, Problem> = Err (.Line 3)

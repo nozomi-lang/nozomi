@@ -22,23 +22,8 @@ impl<'a> Lowerer<'a> {
             return (listed, None);
         }
 
-        let f = Function {
-            name: listed.core.clone(),
-            written: Some(crate::link::short_name(name).into()),
-            generics: vec![],
-            params: vec![],
-            is_async: false,
-            ret: x.ty.clone(),
-            writes_borrow: false,
-            span: x.span.clone(),
-            body: x,
-            lending: Lending::default(),
-            closures: Closures::default(),
-            functions: HashMap::new(),
-            last_calls: HashSet::new(),
-            split: 0,
-            own_fields: OwnFields::Used,
-        };
+        let written = Some(crate::link::short_name(name).into());
+        let f = Function { written, ..functions::made_function(listed.core.clone(), vec![], x) };
         (listed, Some(f))
     }
 

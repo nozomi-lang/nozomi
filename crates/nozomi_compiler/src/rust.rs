@@ -4840,11 +4840,18 @@ fn start(p: &Program, name: &str, args: &str, gives_code: bool) -> String {
     }
 
     let error = f.and_then(|f| if let Ty::Result(_, error) = &f.ret { Some(&**error) } else { None });
-    let fail = if error.is_some_and(|t| p.crates.has_causes(t)) { "fail_with_causes" } else { "fail" };
+    let fail = match error {
+        Some(t) if p.crates.has_causes(t) => "nz::fail_with_causes(&e)".to_string(),
+        Some(t) => match p.error_texts.get(t) {
+            Some(text) => format!("nz::fail(&{text}(&e))"),
+            None => "nz::fail(&e)".into(),
+        },
+        None => String::new(),
+    };
 
     match (error.is_some(), gives_code) {
-        (true, true) => format!("match {call} {{ Ok(code) => nz::exit(code), Err(e) => nz::{fail}(&e) }}"),
-        (true, false) => format!("if let Err(e) = {call} {{ nz::{fail}(&e) }}"),
+        (true, true) => format!("match {call} {{ Ok(code) => nz::exit(code), Err(e) => {fail} }}"),
+        (true, false) => format!("if let Err(e) = {call} {{ {fail} }}"),
         (false, true) => format!("nz::exit({call})"),
         (false, false) => call,
     }

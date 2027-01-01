@@ -251,6 +251,8 @@ pub struct Program {
     pub gives_code: bool,
     /// The same for tests, which are there instead of a `main`.
     pub tests: Vec<String>,
+    /// The functions that give the text of an error with its own `Display` that one of them ends with.
+    pub error_texts: HashMap<Ty, String>,
     pub args: Vec<MainArg>,
     /// What the docs of `main` say.
     pub about: String,

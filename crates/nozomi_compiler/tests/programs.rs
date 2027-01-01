@@ -64,6 +64,8 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
         (Err(e), Err(_)) => {
             Err(format!("run-time error: {} at {}\noutput so far:\n{out}", e.msg, sources.place(&e.span)))
         }
+        // `main` gave the error back.
+        (Ok(1), Ok(expected)) if out.lines().last() == Some(&format!("error: {}", expected.trim())) => Ok(()),
         (Ok(_), Ok(expected)) => {
             Err(format!("expected the error `{}`, but the program finished:\n{out}", expected.trim()))
         }

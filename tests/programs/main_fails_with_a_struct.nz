@@ -1,0 +1,8 @@
+//! A built program shows the `Display` of its own error, as the interpreter does.
+struct Problem deriving Debug
+  cause: String
+
+impl Display for Problem
+  let fmt &self = "can't go on: #{self.cause}"
+
+let main () : Result<(), Problem> = Err Problem { cause: "no file" }

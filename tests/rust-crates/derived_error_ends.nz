@@ -1,0 +1,8 @@
+//! The text that a derive of a crate writes is also what a program ends with.
+enum StoreError deriving Rust.shapes_derive.Error, Debug
+  #[error("no key `{0}`")]
+  | Missing String
+  #[error("the store is full")]
+  | Full
+
+let main () : Result<(), StoreError> = Err (.Missing "tea")

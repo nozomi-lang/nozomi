@@ -1,0 +1,12 @@
+//! An `Error` shows the text of the error in it.
+struct Problem deriving Debug
+  cause: String
+
+impl Display for Problem
+  let fmt &self = "can't go on: #{self.cause}"
+
+let read () : Result<u32, Problem> = Err Problem { cause: "no file" }
+
+let main () : Result<(), Error> =
+  print (try read)
+  Ok ()

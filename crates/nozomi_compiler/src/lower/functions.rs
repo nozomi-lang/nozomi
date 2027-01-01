@@ -81,6 +81,10 @@ impl<'a> Lowerer<'a> {
 
         p.tests = tests.iter().map(|test| self.instance(test, None, None, vec![], None).0).collect();
 
+        for def in main.iter().chain(tests) {
+            self.error_text(def, &mut p);
+        }
+
         if let Some(listed) = listed {
             let (all, made) = match listed.is_for_c {
                 true => (self.listed_for_c(listed), vec![]),
@@ -262,6 +266,23 @@ impl<'a> Lowerer<'a> {
         }
 
         (self.instance(main, None, None, tys, None).0, args)
+    }
+
+    /// A program that fails with an error that has its own `Display` ends with that text.
+    fn error_text(&mut self, start: &'a FnDef, p: &mut Program) {
+        let check::Ty::Fn(_, ret) = self.signature(start) else { return };
+        let Ty::Result(_, error) = self.ty(&ret) else { return };
+
+        if p.error_texts.contains_key(&error) {
+            return;
+        }
+
+        let Some(fmt) = self.own_display(&error) else { return };
+        let borrowed = Ty::Ref(error.clone());
+        let body = self.shown_by(fmt, ex(Kind::Local("e".into()), borrowed.clone(), &start.span));
+        let name = self.function_name("error_text", "");
+        p.error_texts.insert(*error, name.clone());
+        p.fns.push(name.clone(), made_function(name, vec![("e".into(), borrowed)], body));
     }
 
     /// The functions of the program: those without type parameters, and the generic ones.
@@ -1093,6 +1114,27 @@ impl<'a> Lowerer<'a> {
         let r = f(self);
         self.cx.scopes.pop();
         r
+    }
+}
+
+/// A function that isn't in the source.
+pub(super) fn made_function(name: String, params: Vec<(String, Ty)>, body: Expr) -> Function {
+    Function {
+        name,
+        written: None,
+        generics: vec![],
+        params,
+        is_async: false,
+        ret: body.ty.clone(),
+        writes_borrow: false,
+        span: body.span.clone(),
+        body,
+        lending: Lending::default(),
+        closures: Closures::default(),
+        functions: HashMap::new(),
+        last_calls: HashSet::new(),
+        split: 0,
+        own_fields: OwnFields::Used,
     }
 }
 
