@@ -1,2 +1,4 @@
 11: error[borrow-conflict]: `held` is still borrowed, so it can't be changed or moved here
 18: error[borrow-conflict]: `held` is still borrowed, so it can't be changed or moved here
+43: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+51: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here

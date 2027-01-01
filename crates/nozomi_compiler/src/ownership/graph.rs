@@ -3097,6 +3097,11 @@ impl Builder<'_> {
 
                     if let (Some(other), Ty::Fn(..)) = (self.variable_in(value), &value.ty) {
                         self.locals[local].keeps_arguments = self.locals[other].keeps_arguments;
+
+                        if self.locals[other].has_drop {
+                            self.locals[local].has_drop = true;
+                            self.locals[local].drop_uses = Uses::All;
+                        }
                     }
 
                     if let Some(&start) = self.program.named_values.get(&value.span.end) {

@@ -26,7 +26,44 @@ let fine () =
   let g = if held 1 > 5 then held else pick 3
   print (g 1)
 
+struct Loud<T>
+  it: T
+
+impl<T> Drop for Loud<T>
+  let drop &mut self = print "gone"
+
+let look<T> (_loud: T) = print "look"
+
+// Another name for it ends just as it does.
+let with_another_name (mut text: String) =
+  let loud = Loud { it: &text }
+  let f = move fun () -> look &loud
+  let g = f
+  g ()
+  text.push '!'
+
+let with_a_type (mut text: String) =
+  let loud = Loud { it: &text }
+  let f = move fun () -> look &loud
+  let g: () -> () = f
+  let h = g
+  h ()
+  text.push '!'
+
+// It is gone before the change.
+let ended (mut text: String) =
+  let loud = Loud { it: &text }
+  let f = move fun () -> look &loud
+  let g = f
+  g ()
+  drop g
+  text.push '!'
+  print text
+
 let main () =
   by_hand
   joined
   fine
+  with_another_name "a"
+  with_a_type "b"
+  ended "c"
