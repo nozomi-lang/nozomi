@@ -61,6 +61,8 @@ const LIBRARY: &str = include_str!("runtime/library.rs");
 const PANICS: &str = include_str!("runtime/panics.rs");
 const FOR_C: &str = include_str!("runtime/for_c.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
+const COMMAND_LINE: &str = include_str!("runtime/command_line.rs");
+const REASONS: &str = concat!(include_str!("runtime/reasons.rs"), include_str!("runtime/sides.rs"));
 const DECIMALS: &str = include_str!("runtime/decimals.rs");
 const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runtime/registers.rs"));
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");
@@ -98,9 +100,9 @@ const PAR_SORT: &str = include_str!("runtime/par_sort.rs");
 pub(crate) const CRASH: &str = include_str!("runtime/crash.rs");
 const OUTPUT: &str = include_str!("runtime/output.rs");
 /// What there is of `runtime_crate` in a program that is linked to it.
-const BESIDE_RUNTIME: &str = "use nozomi_runtime::{arguments, crash, decimals, output, small_blocks};\n";
+const BESIDE_RUNTIME: &str =
+    "use nozomi_runtime::{arguments, command_line, crash, decimals, output, reasons, small_blocks};\n";
 const UTF8: &str = include_str!("runtime/utf8.rs");
-const SIDES: &str = include_str!("runtime/sides.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
 const BOXES: &str = include_str!("runtime/boxes.rs");
 /// Not for debug builds, whose tools must see every block.
@@ -294,7 +296,14 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 /// The modules of the runtime that know nothing of the program. They are also a crate, see
 /// `runtime_crate.rs`.
 pub(crate) fn runtime_crate() -> String {
-    let modules = [("arguments", ARGUMENTS), ("crash", CRASH), ("decimals", DECIMALS), ("output", OUTPUT)];
+    let modules = [
+        ("arguments", ARGUMENTS),
+        ("command_line", COMMAND_LINE),
+        ("crash", CRASH),
+        ("decimals", DECIMALS),
+        ("output", OUTPUT),
+        ("reasons", REASONS),
+    ];
     let modules = modules.map(|(name, text)| format!("#[allow(warnings)]\npub mod {name} {{\n{text}}}\n"));
     format!("{}{}", modules.concat(), small_blocks())
 }
@@ -305,7 +314,7 @@ fn small_blocks() -> String {
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 38] = [
+const RUNTIME_SOURCES: [&str; 39] = [
     RUNTIME,
     PROGRAM,
     OUTPUT,
@@ -339,7 +348,8 @@ const RUNTIME_SOURCES: [&str; 38] = [
     PAR_SORT,
     CRASH,
     UTF8,
-    SIDES,
+    REASONS,
+    COMMAND_LINE,
     TUPLES,
     BOXES,
     SIGNALS,
@@ -673,15 +683,15 @@ impl<'a> Printer<'a> {
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
         self.out.push_str(UTF8);
-        self.out.push_str(SIDES);
         self.out.push_str(BOXES);
 
         if !parts.contains(&PROGRAM) {
-            put!(self, "mod decimals {{\n{DECIMALS}}}\n");
+            put!(self, "mod decimals {{\n{DECIMALS}}}\nmod reasons {{\n{REASONS}}}\n");
         } else if is_file {
-            put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
+            put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod command_line {{\n{COMMAND_LINE}}}\n");
+            put!(self, "mod decimals {{\n{DECIMALS}}}\nmod reasons {{\n{REASONS}}}\n");
         } else {
-            self.out.push_str("pub(crate) use crate::arguments;\nuse crate::decimals;\n");
+            self.out.push_str("pub(crate) use crate::arguments;\nuse crate::command_line;\nuse crate::decimals;\nuse crate::reasons;\n");
         }
 
         parts.iter().for_each(|part| self.out.push_str(part));

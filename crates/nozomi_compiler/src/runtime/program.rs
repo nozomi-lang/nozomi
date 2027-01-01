@@ -178,64 +178,35 @@ fn command_line() -> Vec<std::string::String> {
 pub fn check_arguments() {
     crash::check_arguments()
 }
-pub struct Args {
-    usage: std::string::String,
-    positional: std::vec::IntoIter<std::string::String>,
-    flags: Vec<(std::string::String, Option<std::string::String>)>,
-}
+pub struct Args(command_line::CommandLine);
 impl Args {
     pub fn read<const HAS_FLAGS: bool>(texts: &arguments::Texts<'static>, flags: &[arguments::Flag]) -> Args {
+        use command_line::CommandLine;
         check_arguments();
-
-        let mut arguments = std::env::args();
-        let program = arguments.next().unwrap_or_default();
-        let program = std::path::Path::new(&program).file_name().unwrap_or_default().to_string_lossy();
-        let program = program.strip_suffix(".exe").unwrap_or(&program);
-
-        let all = arguments.collect();
-        let given = if HAS_FLAGS { arguments::read(program, texts, flags, all) } else { arguments::read_without_flags(program, texts, all) };
-        let given = match given {
-            Ok(given) => given,
-            Err(stop) if stop.is_help => {
-                write_out(&mut OUT.lock().unwrap(), stop.text.as_bytes(), b"\n");
-                std::process::exit(0)
-            }
-            Err(stop) => {
-                eprintln!("{}", stop.text);
-                std::process::exit(2)
-            }
-        };
-
-        Args { usage: texts.usage(program), positional: given.positional.into_iter(), flags: given.flags }
-    }
-    fn stop(&self, message: &str) -> ! {
-        if !message.is_empty() {
-            eprintln!("{message}");
-        }
-
-        eprintln!("{}", self.usage);
-        std::process::exit(2)
+        Args(if HAS_FLAGS { CommandLine::read(texts, flags) } else { CommandLine::read_without_flags(texts) })
     }
     fn parse<T: FromArg>(&self, text: &str) -> T {
-        T::from_arg(text).unwrap_or_else(|| self.stop(&format!("`{text}` is not {}", T::WHAT)))
+        T::from_arg(text).unwrap_or_else(|| self.0.is_not(text, T::WHAT))
     }
     pub fn positional<T: FromArg>(&mut self) -> T {
-        match self.positional.next() {
+        match self.0.next() {
             Some(x) => self.parse(&x),
-            None => self.stop(""),
+            None => self.0.stop(""),
         }
     }
     /// Every argument that is left, for a `Vector` parameter.
     pub fn rest<T: FromArg>(&mut self) -> Vector<T> {
-        let texts: Vec<_> = self.positional.by_ref().collect();
-        texts.iter().map(|x| self.parse(x)).collect()
+        let mut all = super::vector_new();
+        while let Some(x) = self.0.next() {
+            super::vector_push(&mut all, self.parse(&x));
+        }
+        all
     }
     pub fn flag<T: FromArg>(&mut self, name: &str) -> Option<T> {
-        let (_, v) = self.flags.iter().rev().find(|f| f.0 == name)?;
-        Some(self.parse(v.as_deref().unwrap_or("true")))
+        Some(self.parse(self.0.flag(name)?))
     }
     pub fn required<T: FromArg>(&mut self, name: &str) -> T {
-        self.flag(name).unwrap_or_else(|| self.stop(""))
+        self.flag(name).unwrap_or_else(|| self.0.stop(""))
     }
 }
 pub trait FromArg: Sized {

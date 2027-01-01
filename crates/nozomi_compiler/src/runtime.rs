@@ -46,14 +46,14 @@ macro_rules! stops { ($($v:vis fn $f:ident($($x:ident: $t:ty),*) $body:block)*) 
 stops! { pub fn trap(message: &str, at: &str) { stop(message, at, "") } }
 stops! {
     pub fn not_true(what: &str, compared: Option<[&dyn Show; 2]>, at: &str) {
-        let text = |side: &dyn Show| {
-            let mut shown = String::new();
-            side.debug(&mut shown);
-            shown
-        };
-        let shown = compared.map_or("".into(), |[left, right]| both_sides(&text(left), &text(right)));
-        trap(&format!("this isn't true: `{what}`{shown}"), at)
+        let sides = compared.map(|sides| sides.map(debugged));
+        trap(&reasons::not_true(what, sides.as_ref().map(|[left, right]| [&**left, &**right])), at)
     }
+}
+fn debugged(x: &dyn Show) -> String {
+    let mut out = String::new();
+    x.debug(&mut out);
+    out
 }
 
 // ---- numbers
@@ -108,15 +108,7 @@ pub trait Int: Num + Ord {
     const NAME: &'static str;
 }
 stops! {
-    fn overflow(op: &str, ty: &str, at: &str) {
-        let wraps = match op {
-            "+" | "-" | "*" => format!("; `{op}%` wraps"),
-            "<<" => format!("; `<<%` lets bits fall out"),
-            _ => format!(""),
-        };
-    
-        trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
-    }
+    fn overflow(op: &str, ty: &str, at: &str) { trap(&reasons::overflow(op, ty), at) }
 }
 macro_rules! checked { ($a:expr, $f:ident, $b:expr, $op:literal, $t:ty, $at:expr) => {
     match $a.$f($b) { Some(x) => x, None => overflow($op, stringify!($t), $at) }
@@ -317,7 +309,7 @@ macro_rules! numbers { ($($t:ident)*) => { $(
         fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
         fn to_f32(self) -> f32 { self as f32 }
         fn to_f64(self) -> f64 { self as f64 }
-        fn text(self) -> std::string::String { self.to_string() }
+        fn text(self) -> std::string::String { reasons::digits(self as i128) }
     }
 )* } }
 numbers!(i8 i16 i32 i64 i128 u8 u16 u32 u64 usize isize);
@@ -356,13 +348,13 @@ impl Number for char {
     fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
     fn to_f32(self) -> f32 { self as u32 as f32 }
     fn to_f64(self) -> f64 { self as u32 as f64 }
-    fn text(self) -> std::string::String { (self as u32).to_string() }
+    fn text(self) -> std::string::String { reasons::digits(self as i128) }
 }
 impl Number for bool {
     fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
     fn to_f32(self) -> f32 { self as u8 as f32 }
     fn to_f64(self) -> f64 { self as u8 as f64 }
-    fn text(self) -> std::string::String { (self as u8).to_string() }
+    fn text(self) -> std::string::String { reasons::digits(self as i128) }
 }
 #[inline(always)]
 pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
@@ -373,7 +365,7 @@ pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
 }
 #[inline(always)]
 pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
-    match x.truncate() { Some(x) => x, None => trap(&format!("{} doesn't fit in {}", x.text(), T::NAME), at) }
+    match x.truncate() { Some(x) => x, None => trap(&reasons::no_fit(&x.text(), T::NAME), at) }
 }
 #[inline(always)]
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
@@ -383,10 +375,10 @@ pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
 pub fn int_try_from_quiet<T: Int>(x: impl Number) -> Result<T, String> { x.to_int().ok_or(text("")) }
 #[cold]
 #[inline(never)]
-fn no_fit(x: impl Number, name: &str) -> String { format!("{} doesn't fit in {name}", x.text()).into() }
+fn no_fit(x: impl Number, name: &str) -> String { reasons::no_fit(&x.text(), name).into() }
 stops! {
     fn misfit(x: impl Number, name: &str, at: &str) {
-        trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
+        trap(&reasons::misfit(&x.text(), name), at)
     }
 }
 stops! { fn not_a_char(x: impl Number, at: &str) { trap(&format!("{} is not a character", x.text()), at) } }
@@ -433,8 +425,7 @@ fn of_bytes<T: Int>(bytes: &[u8], order: &str, at: &str) -> T {
 }
 stops! {
     fn wrong_size(name: &str, size: usize, order: &str, found: usize, at: &str) {
-        let s = if size == 1 { "" } else { "s" };
-        trap(&format!("`{name}.from_{order}_bytes` needs {size} byte{s}, found {found}"), at)
+        trap(&reasons::wrong_size(name, size, order, found), at)
     }
 }
 pub fn int_min<T: Ord>(a: T, b: T) -> T { a.min(b) }
@@ -1493,7 +1484,7 @@ pub fn index(i: usize, len: usize, at: &str) -> usize {
 }
 stops! {
     fn out_of_bounds(i: usize, len: usize, at: &str) {
-        trap(&format!("index {i} is out of bounds for length {len}"), at)
+        trap(&reasons::out_of_bounds(i, len), at)
     }
 }
 #[inline(always)]
@@ -1557,7 +1548,7 @@ pub fn vector_split_off<T>(v: &mut Vector<T>, i: usize, at: &str) -> Vector<T> {
 #[inline(always)]
 fn is_inside(r: &Range<usize>, len: usize, at: &str) {
     if r.start > r.end || r.end > len {
-        trap(&format!("the range {}..{} is out of bounds for length {len}", r.start, r.end), at)
+        trap(&reasons::not_inside(r.start, r.end, len), at)
     }
 }
 pub fn vector_cut<T>(v: impl Into<Vector<T>>, r: Range<usize>, at: &str) -> Vector<T> {

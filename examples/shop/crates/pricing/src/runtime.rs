@@ -1178,15 +1178,7 @@ pub trait Int: Num + Ord {
     const NAME: &'static str;
 }
 stops! {
-    fn overflow(op: &str, ty: &str, at: &str) {
-        let wraps = match op {
-            "+" | "-" | "*" => format!("; `{op}%` wraps"),
-            "<<" => format!("; `<<%` lets bits fall out"),
-            _ => format!(""),
-        };
-    
-        trap(&format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})"), at)
-    }
+    fn overflow(op: &str, ty: &str, at: &str) { trap(&reasons::overflow(op, ty), at) }
 }
 macro_rules! checked { ($a:expr, $f:ident, $b:expr, $op:literal, $t:ty, $at:expr) => {
     match $a.$f($b) { Some(x) => x, None => overflow($op, stringify!($t), $at) }
@@ -1335,7 +1327,7 @@ macro_rules! numbers { ($($t:ident)*) => { $(
     impl Number for $t {
         fn truncate<T: Int>(self) -> Option<T> { Some(T::cut(self as u128)) }
         fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
-        fn text(self) -> std::string::String { self.to_string() }
+        fn text(self) -> std::string::String { reasons::digits(self as i128) }
     }
 )* } }
 numbers!(i8 i16 i32 i64 i128 u8 u16 u32 u64 usize isize);
@@ -1368,11 +1360,11 @@ impl Number for u128 {
 }
 impl Number for char {
     fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
-    fn text(self) -> std::string::String { (self as u32).to_string() }
+    fn text(self) -> std::string::String { reasons::digits(self as i128) }
 }
 impl Number for bool {
     fn to_int<T: Int>(self) -> Option<T> { T::narrow(self as i128) }
-    fn text(self) -> std::string::String { (self as u8).to_string() }
+    fn text(self) -> std::string::String { reasons::digits(self as i128) }
 }
 #[inline(always)]
 pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
@@ -1383,7 +1375,7 @@ pub fn int_from<T: Int>(x: impl Number, at: &str) -> T {
 }
 #[inline(always)]
 pub fn int_truncate_from<T: Int>(x: impl Number, at: &str) -> T {
-    match x.truncate() { Some(x) => x, None => trap(&format!("{} doesn't fit in {}", x.text(), T::NAME), at) }
+    match x.truncate() { Some(x) => x, None => trap(&reasons::no_fit(&x.text(), T::NAME), at) }
 }
 #[inline(always)]
 pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
@@ -1391,10 +1383,10 @@ pub fn int_try_from<T: Int>(x: impl Number) -> Result<T, String> {
 }
 #[cold]
 #[inline(never)]
-fn no_fit(x: impl Number, name: &str) -> String { format!("{} doesn't fit in {name}", x.text()).into() }
+fn no_fit(x: impl Number, name: &str) -> String { reasons::no_fit(&x.text(), name).into() }
 stops! {
     fn misfit(x: impl Number, name: &str, at: &str) {
-        trap(&format!("{} doesn't fit in {name}: use `{name}.try_from`", x.text()), at)
+        trap(&reasons::misfit(&x.text(), name), at)
     }
 }
 pub fn int_min<T: Ord>(a: T, b: T) -> T { a.min(b) }
@@ -1877,7 +1869,7 @@ pub fn index(i: usize, len: usize, at: &str) -> usize {
 }
 stops! {
     fn out_of_bounds(i: usize, len: usize, at: &str) {
-        trap(&format!("index {i} is out of bounds for length {len}"), at)
+        trap(&reasons::out_of_bounds(i, len), at)
     }
 }
 #[inline(always)]
@@ -1895,7 +1887,7 @@ pub fn vector_swap<T>(v: &mut Vector<T>, i: usize, j: usize, at: &str) {
 #[inline(always)]
 fn is_inside(r: &Range<usize>, len: usize, at: &str) {
     if r.start > r.end || r.end > len {
-        trap(&format!("the range {}..{} is out of bounds for length {len}", r.start, r.end), at)
+        trap(&reasons::not_inside(r.start, r.end, len), at)
     }
 }
 pub fn vector_slice<T: Copy>(v: List<'_, T>, r: Range<usize>, at: &str) -> Vector<T> {
@@ -2482,6 +2474,34 @@ fn shortest(whole: u64, power: i32, is_near: bool) -> (u64, i32) {
     let (is_below, is_above) = (from <= 4 * digits, 4 * digits + 4 <= to);
     let is_up = if is_below != is_above { is_above } else { number >= 4 * digits + 2 };
     (digits + u64::from(is_up), k)
+}
+}
+mod reasons {
+// Why a program stops: the texts that are the same in every program.
+
+pub fn overflow(op: &str, ty: &str) -> String {
+    let wraps = match op {
+        "+" | "-" | "*" => format!("; `{op}%` wraps"),
+        "<<" => format!("; `<<%` lets bits fall out"),
+        _ => String::new(),
+    };
+    format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})")
+}
+pub fn no_fit(number: &str, name: &str) -> String {
+    format!("{number} doesn't fit in {name}")
+}
+pub fn misfit(number: &str, name: &str) -> String {
+    format!("{number} doesn't fit in {name}: use `{name}.try_from`")
+}
+pub fn out_of_bounds(i: usize, len: usize) -> String {
+    format!("index {i} is out of bounds for length {len}")
+}
+pub fn not_inside(start: usize, end: usize, len: usize) -> String {
+    format!("the range {start}..{end} is out of bounds for length {len}")
+}
+/// A whole number as text.
+pub fn digits(n: i128) -> String {
+    n.to_string()
 }
 }
 // ---- What a crate for Rust code has instead of `program.rs`: an error is a
