@@ -661,6 +661,53 @@ fn the_help_joins_characters() {
     }
 }
 
+/// Only where the value is used or taken apart does it show that it is one in a Result or a future.
+/// The edit is where the value comes from.
+#[test]
+fn a_word_goes_where_the_value_comes_from() {
+    let text = "\
+let parts (n: u32) : Result<(u32, String), Error> = Ok (n, \"a\")
+
+let async names (n: u32) : Result<Vector<String>, Error> = Ok [(try parts n).1]
+
+let async size (n: u32) : usize = (await names n).map .len |> .unwrap_or 0
+
+enum State
+  | Empty
+  | Full u32
+
+let state (n: u32) : Result<State, Error> = Ok (if n == 0 then .Empty else .Full n)
+
+let async all () : Result<usize, Error> =
+  let (count, name) = try parts 1
+  let size = await size 1
+  let long = try await names count
+  print \"#{name} #{size + 1} #{long.len}\"
+  for name in long
+    print name.len
+  match try state 1 with
+    | .Empty -> Ok 1
+    | .Full n -> Ok (size + usize.from n)
+
+let async main () = print \"#{await all:?}\"
+";
+    let words = [
+        ("= try parts 1", "= parts 1"),
+        ("= await size 1", "= size 1"),
+        ("= try await names count", "= await names count"),
+        ("match try state", "match state"),
+    ];
+    assert!(nozomi(&["check", file("words-right", text).to_str().unwrap()]).0);
+
+    for (right, wrong) in words {
+        let path = file("words", &text.replace(right, wrong));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        let line = text.lines().find(|line| line.contains(right)).unwrap();
+        assert!(err.ends_with("1 error\n"), "{wrong}:\n{err}");
+        assert!(err.contains(&format!("+ {line}\n")), "{wrong}:\n{err}");
+    }
+}
+
 /// These have more than one fix, so the help shows the code to choose from.
 #[test]
 fn the_syntax_of_other_languages_gives_a_hint() {

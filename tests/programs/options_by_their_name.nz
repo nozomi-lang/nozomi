@@ -1,0 +1,15 @@
+// A pattern for an Option or a Result can have the type before it.
+let size (x: u32?) : u32 = match x with
+  | Option.None -> 0
+  | Option.Some n -> n + 1
+
+let said (x: Result<u32, String>) : String = match x with
+  | Result.Ok n -> "ok #{n}"
+  | Result.Err why -> "not: #{why}"
+
+let main () =
+  let first = Some 4u32
+  let Option.Some n = first else return ()
+  print "#{size first} #{size None} #{n}"
+  print "#{said (Ok 1)} #{said (Err "no")}"
+  if let Option.Some n = first then print "#{n}"

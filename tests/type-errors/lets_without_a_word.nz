@@ -1,0 +1,49 @@
+struct Store
+  names: Vector<String>
+  size: u32
+
+impl Store
+  let open (name: String) : Result<Self, Error> = Ok (Self { names: [name], size: 1 })
+
+  let found &self (at: usize) : String? = self.names.get at |> .map .clone
+
+  let count &self = self.names.len
+
+let show (store: Store) (times: u32) = print "#{store.size * times}"
+
+let async load (name: String) : Store = Store { names: [name], size: 2 }
+
+/// Each name has one mistake where it gets its value, and a few uses.
+let async uses () : Result<u32, Error> =
+  let store = Store.open "a"
+  print "#{store.count}"
+  show store 2
+  let loaded = load "b"
+  print "#{loaded.count}"
+  show loaded 1
+  let sized = Store.open "c"
+  let all = [1u32, 2]
+  print "#{sized.size + all.len}"
+  let first = all.get
+  print "#{first.is_some}"
+  let total = Store.open "d"
+  for name in total
+    print name
+  Ok store.size
+
+let maybe (store: Store) : String? =
+  let name = store.found 1
+  print name.trim
+  Some "#{name.len} #{name}"
+
+/// Here no `try` can stand where it gets its value.
+let plain () =
+  let store = Store.open "a"
+  print "#{store.count}"
+  let answer = Store.open "b"
+  if answer.is_ok then print "ok"
+  match answer with
+    | Ok store -> show store 1
+    | Err _ -> ()
+
+let main () = plain

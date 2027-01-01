@@ -41,6 +41,10 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                if ty.is_none() {
+                    vt = self.taken_apart(value, vt, &[pat]);
+                }
+
                 // The `let _ = …` of `nozomi eval` has no pattern span, and is a value to print.
                 if matches!(pat.kind, PatKind::Wild) && !pat.span.is_empty() && self.is_plain_place(value) {
                     let e = self.error("unused-result", span, "this does nothing: `_ =` is for what a call gives");
@@ -75,6 +79,10 @@ impl<'a> Checker<'a> {
                 }
 
                 self.bind_all(binds, &pat.span);
+
+                if ty.is_none() {
+                    self.note_let(pat, &vt, value);
+                }
             }
             Stmt::Fns { fns, .. } => {
                 // Local functions are monomorphic: one type per scope.
@@ -90,6 +98,7 @@ impl<'a> Checker<'a> {
                             scheme: Scheme::mono(t.clone()),
                             auto_call: f.unit_param && f.params.is_empty(),
                             constant: None,
+                            of_let: None,
                         },
                     );
                     self.local_fns.push((f, t.clone()));
@@ -114,7 +123,7 @@ impl<'a> Checker<'a> {
                 }
 
                 let constant = self.note_constant(name, value, span, true);
-                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
+                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant, of_let: None };
                 self.scopes.last_mut().unwrap().insert(name.clone(), binding);
             }
             Stmt::Struct(_)

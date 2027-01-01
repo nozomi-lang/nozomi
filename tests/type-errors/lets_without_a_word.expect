@@ -1,0 +1,7 @@
+error[type-mismatch]: a `Result<Store, Error>` has no field or method `count`
+error[type-mismatch]: a `async Store` has no field or method `count`
+error[type-mismatch]: a `Result<Store, Error>` has no field or method `size`
+error[type-mismatch]: a `usize -> u32?` has no field or method `is_some`
+error[type-mismatch]: a `Result<Store, Error>` can't be looped over
+error[type-mismatch]: a `String?` has no field or method `trim`
+error[type-mismatch]: a `Result<Store, Error>` has no field or method `count`

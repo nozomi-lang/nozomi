@@ -498,6 +498,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::IfLet { pat, value, then, else_ } => {
                 let vt = self.infer(value);
+                let vt = self.taken_apart(value, vt, &[pat]);
                 self.scopes.push(HashMap::new());
                 let mut binds = Vec::new();
                 self.pat(pat, &vt, &mut binds);
@@ -524,6 +525,8 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Match { scrutinee, arms } => {
                 let st = self.infer(scrutinee);
+                let pats: Vec<&Pat> = arms.iter().map(|arm| &arm.pat).collect();
+                let st = self.taken_apart(scrutinee, st, &pats);
                 let r = self.fresh(Kind::Any, span);
                 let head = scrutinee.span.start..scrutinee.span.end;
                 let span = e.span.start..head.end;
@@ -1266,6 +1269,7 @@ impl<'a> Checker<'a> {
                     let errors = self.errors.len();
                     let r = self.infer(body);
                     self.scopes.pop();
+                    self.lead_to_step(errors, a);
                     self.expr_types.insert(step, fn_ty(vec![lt], r.clone()));
 
                     if self.word_before_step(errors, a, body, span) {
@@ -2603,6 +2607,7 @@ impl<'a> Checker<'a> {
             }
 
             self.note_named_fun(n, &b, span);
+            b.of_let.into_iter().for_each(|of| self.note_used(of, span));
             let t = self.instantiate(&b.scheme, span);
             return if b.auto_call { self.call(&t, vec![], span) } else { t };
         }

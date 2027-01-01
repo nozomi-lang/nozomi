@@ -1,0 +1,10 @@
+error[type-mismatch]: expected `(u32, String)`, found `Result<(u32, String), Error>`
+error[type-mismatch]: expected `(u32, u32)`, found `Result<(u32, u32), Error>`
+error[type-mismatch]: expected `(u32, u32)`, found `async Result<(u32, u32), Error>`
+error[type-mismatch]: expected `(u32, String)`, found `Result<(u32, String), Error>`
+error[type-mismatch]: expected `State`, found `async State`
+error[type-mismatch]: expected `State`, found `async State`
+error[type-mismatch]: expected `(u32, String)`, found `Result<(u32, String), Error>`
+error[type-mismatch]: expected `State`, found `u32 -> State`
+error[type-mismatch]: expected `State`, found `State?`
+error[type-mismatch]: expected `Result<(u32, String), Error>`, found a whole number

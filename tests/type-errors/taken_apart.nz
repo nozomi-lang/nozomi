@@ -1,0 +1,46 @@
+enum State
+  | Empty
+  | Full u32
+
+let ask (name: String) : Result<(u32, String), Error> = Ok (3, name)
+
+let state (n: u32) : State = .Full n
+
+let found (n: u32) : State? = Some (state n)
+
+let async late (n: u32) : State = state n
+
+let async later (n: u32) : Result<(u32, u32), Error> = Ok (n, n)
+
+/// The value has the mistake, and not each pattern.
+let async pairs () : Result<u32, Error> =
+  let (count, name) = ask "a"
+  let (a, b) = await later 1
+  let (c, d) = later 1
+  print name
+  match ask "b" with
+    | (1, _) -> ()
+    | (_, other) -> print other
+  match await late 1 with
+    | .Empty -> ()
+    | .Full n -> print "#{n}"
+  match late 1 with
+    | .Empty -> ()
+    | .Full n -> print "#{n}"
+  if let State.Full n = late 2 then print "#{n}"
+  Ok (count + a + b + c + d)
+
+let show () =
+  let (count, _) = ask "a"
+  match state with
+    | .Empty -> ()
+    | .Full n -> print "#{n + count}"
+  match found 2 with
+    | .Full n -> print "#{n}"
+    | _ -> ()
+  match ask "c" with
+    | Ok (_, text) -> print text
+    | 5 -> ()
+    | Err _ -> ()
+
+let main () = show

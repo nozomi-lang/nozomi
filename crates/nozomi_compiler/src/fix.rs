@@ -601,7 +601,7 @@ impl<'a> Places<'a> {
         let after = &self.text[end..];
         let Some((last, open)) = self.before(start) else { return after.starts_with('.') };
         let text = &self.text[..start];
-        let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", "then", "in", "else", "return"];
+        let starts = ["(", "[", "{", ",", ":", "=", "->", "|>", "then", "in", "else", "return", "match"];
 
         // On a line of its own it is an argument if that line is further to the right, or in brackets.
         let line_of = |at: usize| text[..at].rfind('\n').map_or(0, |i| i + 1);

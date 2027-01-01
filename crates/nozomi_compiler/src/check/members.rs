@@ -1068,8 +1068,9 @@ impl<'a> Checker<'a> {
                     _ => None,
                 };
 
+                let inside = self.uncalled(other).or_else(|| self.taken_out(other).map(|held| held.0));
                 let e = self.error("type-mismatch", span, format!("a `{s}` can't be indexed"));
-                e.help = help.map(Into::into);
+                e.help = help.map(Into::into).or(inside);
                 Ty::Error
             }
         }

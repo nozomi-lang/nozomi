@@ -1,0 +1,173 @@
+//! A `let` without the `try`, the `await` or the arguments that its value needs. Only its uses show
+//! that, so the first one gets the error, which leads to the `let`. The others say nothing new.
+
+use super::members::{builtin_key, builtin_method};
+use super::*;
+use crate::fix::Fix;
+
+/// A name that gets a value, and the function around it.
+pub(super) struct Let {
+    name: String,
+    at: Span,
+    ty: Ty,
+    around: Option<RetCtx>,
+}
+
+/// Where such a name is used, and the type it has there.
+pub(super) struct Used {
+    at: Span,
+    of: usize,
+    shown: String,
+}
+
+impl Checker<'_> {
+    pub(super) fn note_let(&mut self, pat: &Pat, ty: &Ty, value: &Expr) {
+        let PatKind::Bind { name, .. } = &pat.kind else { return };
+        let made = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
+
+        // Someone who writes `Some x` means that, and not what is in it.
+        if matches!(&made.kind, ExprKind::Name(n) if matches!(n.as_str(), "Some" | "None" | "Ok" | "Err")) {
+            return;
+        }
+
+        let (at, ty, around) = (value.span.clone(), ty.clone(), self.ret.last().cloned());
+        self.lets.push(Let { name: name.clone(), at, ty, around });
+        let binding = self.scopes.last_mut().and_then(|scope| scope.get_mut(name));
+        binding.expect("it has a value").of_let = Some(self.lets.len() - 1);
+    }
+
+    pub(super) fn note_used(&mut self, of: usize, at: &Span) {
+        let ty = self.resolve(&self.lets[of].ty);
+
+        if self.needs_a_word(&ty) {
+            self.used.push(Used { at: at.clone(), of, shown: self.show(&ty) });
+        }
+    }
+
+    /// Is this what a function, a Result, an Option or a future is?
+    fn needs_a_word(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Fn(..) => true,
+            Ty::Con(n, _) => matches!(n.as_str(), "Option" | "Result") || self.is_future(t),
+            _ => false,
+        }
+    }
+
+    pub(super) fn lead_to_lets(&mut self) {
+        let used = std::mem::take(&mut self.used);
+
+        for i in 0..self.lets.len() {
+            let of: Vec<&Used> = used.iter().filter(|u| u.of == i).collect();
+
+            if !of.is_empty() && !self.errors.is_empty() {
+                self.lead_to(i, &of);
+            }
+        }
+    }
+
+    fn lead_to(&mut self, of: usize, used: &[&Used]) {
+        let Let { name, at, ty, around } = &self.lets[of];
+        let (name, at, whole, around) = (name.clone(), at.clone(), self.resolve(ty), around.clone());
+
+        self.ret.extend(around);
+        let inside = self.step_inside(&whole, &at);
+        self.ret.pop();
+
+        let Some((inside, word, help)) = inside else { return };
+        let inside = self.resolve(&inside);
+        let mut about: Vec<(usize, &str)> = Vec::new();
+
+        for i in 0..self.errors.len() {
+            let of = used.iter().find(|used| self.is_about(i, used, &inside));
+            about.extend(of.map(|used| (i, used.shown.as_str())));
+        }
+
+        if word.is_none() && !matches!(whole, Ty::Fn(..)) {
+            // The function gives something else than it seemed to at first.
+            for (i, _) in about {
+                let e = &mut self.errors[i];
+
+                if e.help.as_ref().is_some_and(|h| h.contains("`try` takes the value out")) {
+                    (e.help, e.fix) = (Some(help.clone()), None);
+                }
+            }
+
+            return;
+        }
+
+        let Some(&(first, shown)) = about.iter().min_by_key(|(i, _)| self.errors[*i].span.start) else { return };
+        let e = &mut self.errors[first];
+        e.notes.push((at.clone(), format!("`{name}` gets a `{shown}` here")));
+
+        if let Some(word) = word {
+            let why = match whole {
+                _ if word == "await" => String::new(),
+                Ty::Con(of, _) if of == "Option" => "it may be `None`: ".into(),
+                _ => "it may be an `Err`: ".into(),
+            };
+            e.help = Some(format!("{why}write `{word}` where `{name}` gets its value"));
+            e.fix = Fix::inside(&at, word);
+        }
+
+        let mut i = 0;
+        self.errors.retain(|_| {
+            i += 1;
+            i - 1 == first || !about.iter().any(|a| a.0 == i - 1)
+        });
+    }
+
+    /// `x |> .max |> .data xs`, where the `.max` has no argument and so the next step has the error.
+    pub(super) fn lead_to_step(&mut self, errors: usize, before: &Expr) {
+        let ExprKind::Binary(BinOp::Pipe, _, step) = &before.kind else { return };
+        let says = |e: &&mut CheckError| e.help.as_ref().is_some_and(|h| h.starts_with("nothing calls this function"));
+
+        if let Some(e) = self.errors.get_mut(errors).filter(says) {
+            e.notes.push((step.span.clone(), "this is the function".into()));
+        }
+    }
+
+    /// Does this error come from a use of the name, and would it be gone if the name had what is
+    /// `inside` of its value?
+    fn is_about(&mut self, i: usize, used: &Used, inside: &Ty) -> bool {
+        let e = &self.errors[i];
+        let (at, of, shown) = (&e.span, &used.at, &used.shown);
+        let (message, span) = (e.message.clone(), e.span.clone());
+
+        // `n == 0`, where the `0` has the error.
+        if of.end < at.start && at.start - of.end <= 4 {
+            return message.starts_with(&format!("expected `{shown}`"));
+        }
+
+        if of.start < at.start || of.end > at.end || !message.contains(shown) {
+            return false;
+        }
+
+        if matches!(inside, Ty::Var(_) | Ty::Error) {
+            return true;
+        }
+
+        if let Some((_, member)) = message.split_once("has no field or method `") {
+            return self.has_member(inside, member.trim_end_matches('`'));
+        }
+
+        let Some((wanted, found)) = message.strip_prefix("expected `").and_then(|m| m.split_once("`, found `")) else {
+            return true;
+        };
+        // `Ok x`, where `x` is a Result.
+        let is_twice = found.starts_with(&format!("Result<{shown}"));
+        let help = e.help.as_deref().unwrap_or_default();
+        let is_wanted = ["it may be ", "`await` it first", "it needs an argument"].iter().any(|h| help.starts_with(h));
+        is_twice || found.strip_suffix('`') == Some(shown) && (is_wanted || self.leads_to_shown(inside, wanted, &span))
+    }
+
+    /// Is there a type with this name behind this one of a crate?
+    fn leads_to_shown(&mut self, t: &Ty, wanted: &str, span: &Span) -> bool {
+        self.rust_target(t, span).is_some_and(|behind| self.show(&behind) == wanted)
+    }
+
+    fn has_member(&self, t: &Ty, name: &str) -> bool {
+        let Ty::Con(of, _) = t else { return false };
+        let has_field = self.structs.get(of).is_some_and(|s| s.fields.iter().any(|f| f.0 == name));
+        has_field || self.has_method(of, name) || builtin_method(builtin_key(of), name).is_some()
+    }
+}

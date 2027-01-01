@@ -23,6 +23,7 @@ mod hints;
 mod lanes;
 mod lazy;
 mod lengths;
+mod lets;
 mod members;
 mod module;
 mod names;
@@ -35,6 +36,7 @@ mod patterns;
 mod points;
 mod rust_types;
 mod statements;
+mod taken_apart;
 mod unify;
 mod unused_types;
 mod waiting;
@@ -196,6 +198,8 @@ struct Binding {
     /// The place in `Checker::constants` of a `const` in a function that needs none of its
     /// variables.
     constant: Option<usize>,
+    /// The place in `Checker::lets` of the `let` that it is from.
+    of_let: Option<usize>,
 }
 
 // ------------------------------------------------------------- errors
@@ -466,6 +470,7 @@ impl Jumps {
     }
 }
 
+#[derive(Clone)]
 struct RetCtx {
     ret: Ty,
     is_written: bool,
@@ -862,6 +867,9 @@ pub struct Checker<'a> {
     is_scope: bool,
     /// The error type of each task scope whose result has none.
     calm_scopes: Vec<(Ty, Span)>,
+    /// The `let`s without a type, and the uses of those that hold no plain value.
+    lets: Vec<lets::Let>,
+    used: Vec<lets::Used>,
     /// What each `select` waits for.
     events: Vec<&'a Expr>,
     /// How many values the variant about to be checked is given.
@@ -1007,6 +1015,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     }
 
     c.say_both_results(file);
+    c.lead_to_lets();
     let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
@@ -1159,6 +1168,8 @@ impl<'a> Checker<'a> {
             is_scope: false,
             awaits_at_top: false,
             calm_scopes: Vec::new(),
+            lets: Vec::new(),
+            used: Vec::new(),
             events: Vec::new(),
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
