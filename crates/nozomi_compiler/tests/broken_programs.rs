@@ -363,3 +363,12 @@ fn a_function_of_another_language_is_one_mistake() {
     let found = errors("trait Named\n  fn name(&self) -> String\n\nlet main () = ()\n");
     assert_eq!(found, ["2:3 syntax: a function without a body is a `val`"]);
 }
+
+/// The search for a single edit once read the program again for each of its signs.
+#[test]
+fn a_line_with_thousands_of_signs_takes_no_minute() {
+    for (open, close) in [("-(", ")"), ("!", "")] {
+        let source = format!("let main () = print {}1i64{}\n", open.repeat(20_000), close.repeat(20_000));
+        assert_eq!(errors(&source).len(), 1, "{open}");
+    }
+}

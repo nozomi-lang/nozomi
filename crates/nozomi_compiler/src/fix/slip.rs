@@ -21,6 +21,8 @@ const MOST_WITH_CRATES: usize = 6;
 const MOST_BYTES: usize = 600_000;
 /// A longer file would only be read for the edits, and that very often.
 const LONGEST: usize = 100_000;
+/// So many bytes are read for all edits: a line can have thousands of places for one.
+const MOST_READ: usize = 20_000_000;
 /// So many lines below an open bracket can have its end.
 const MOST_LINES: usize = 12;
 
@@ -109,6 +111,11 @@ pub(crate) fn one_slip(
     // A file with spaces before its first line would be a script, also if it has a `main`.
     let first_line = own.lines[0].start..own.lines[0].start + own.lines[0].spaces;
     slips.retain(|slip| first_line.is_empty() || slip.edit == (first_line.clone(), String::new()));
+
+    if slips.len() * text.len() > MOST_READ {
+        return None;
+    }
+
     slips.retain(|slip| {
         let new = edited(text, &slip.edit);
         !is_needless_pair(&new, slip) && parse_file(&new).1.is_empty()
