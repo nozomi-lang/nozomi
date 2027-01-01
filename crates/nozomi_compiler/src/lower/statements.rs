@@ -204,12 +204,7 @@ impl<'a> Lowerer<'a> {
             }
             ast::Stmt::Fns { fns, .. } => self.local_fns(fns),
             ast::Stmt::Const { name, ty, value, .. } => {
-                let before = self.atomics;
-                let value = self.constant_value(ty.as_ref(), value);
-                let ty = value.ty.clone();
-                let core = self.declare(name, ty.clone(), false, None);
-                self.local_constants.insert(core.clone(), self.atomics > before);
-                out.push(Stmt::Let { pat: Pat::Bind(core, ty, false), value, else_: None });
+                out.extend(self.local_constant(name, ty.as_ref(), value));
             }
             ast::Stmt::Struct(_) | ast::Stmt::Enum(_) | ast::Stmt::Impl(_) | ast::Stmt::Trait(_) => {
                 self.unsupported(&stmt_span(s), "a type or an impl inside a function");
@@ -976,6 +971,7 @@ impl<'a> Lowerer<'a> {
 
         let mut captures: Vec<(String, String)> = Vec::new();
         let mut siblings: Vec<(String, &'a FnDef)> = Vec::new();
+        let mut constants = Vec::new();
 
         for n in names {
             match self.lookup(&n) {
@@ -997,13 +993,10 @@ impl<'a> Lowerer<'a> {
 
                     siblings.push((n, f.def));
                 }
+                Some(constant @ Entry::Const(_)) => constants.push((n, constant)),
                 _ => {}
             }
         }
-
-        let is_captured = |name: &str| captures.iter().any(|c| c.1 == name);
-        let constants = self.local_constants.iter().filter(|c| is_captured(c.0));
-        let constants: HashMap<String, bool> = constants.map(|(name, has)| (name.clone(), *has)).collect();
 
         for f in fns {
             siblings.retain(|s| s.0 != f.name);

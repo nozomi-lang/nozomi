@@ -961,7 +961,7 @@ impl<'a> Checker<'a> {
         let awaits = self.ret.last().map_or(Awaits::No, |r| r.awaits);
         self.awaits_at_top |= awaits == Awaits::AtTop;
 
-        if matches!(awaits, Awaits::No | Awaits::Closure) {
+        if matches!(awaits, Awaits::No | Awaits::Closure) && !self.not_in_constant("await", span) {
             let (around, help) = match awaits {
                 Awaits::Closure => ("a `fun`", "use a loop, or a function made with `let async`"),
                 _ => ("this function", "make it one that can: `let async name … =`"),
@@ -1047,6 +1047,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn try_type(&mut self, t: &Ty, label: Option<&'a TryLabel>, span: &Span) -> Ty {
         let ret = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
+        self.not_in_constant("try", span);
         let mut rt = self.resolve(t);
 
         // What a `timeout` of `tokio` gives depends on the future in it, which can give an Option.
@@ -2630,6 +2631,7 @@ impl<'a> Checker<'a> {
                 }
             }
 
+            self.not_constant(n, span);
             self.note_named_fun(n, &b, span);
             b.of_let.into_iter().for_each(|of| self.note_used(of, span));
             let t = self.instantiate(&b.scheme, span);
@@ -2664,7 +2666,8 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(&i) = self.free_by_name.get(n).filter(|_| self.in_constant.is_some()) {
-            return self.call_in_constant(NodeId::Free(i), span);
+            self.call_in_constant(NodeId::Free(i), span);
+            return Ty::Error;
         }
 
         if self.is_type_name(n) {

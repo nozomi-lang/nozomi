@@ -3,7 +3,10 @@
 use super::{Applies, Fix};
 use crate::ast::{ExprKind, FnDef, Span, Stmt};
 use crate::check::CheckError;
+use crate::constants::let_instead;
+use crate::link::each_expr::in_items;
 use crate::link::{stmt_span, Sources};
+use nozomi_syntax::lexer::{lex, TokenKind};
 use nozomi_syntax::parser::parse_file;
 
 /// Before the new name of a constant that needs a `let` first.
@@ -35,6 +38,81 @@ pub fn write(errors: &mut [CheckError], sources: &Sources) {
             Some(fix)
         });
     }
+}
+
+/// `let double = n * 2` for a `const` in a function whose value isn't constant. A name as in `DOUBLE`
+/// gets small letters at each use.
+pub fn write_let(error: &mut CheckError, sources: &Sources) {
+    let (_, file, at) = sources.locate(&error.span);
+    let offset = error.span.start - at.start;
+    let mut items = parse_file(file).0.items;
+    let mut found = None;
+
+    in_items(&mut items, &mut |e| {
+        let ExprKind::Block(stmts) = &e.kind else { return };
+        let consts = stmts.iter().filter_map(|s| match s {
+            Stmt::Const { name, span, value, .. } => Some((name.clone(), span.clone(), value.span.start)),
+            _ => None,
+        });
+
+        // The inner blocks come first.
+        for (name, span, value) in consts {
+            if found.is_none() && span.start <= at.start && at.end <= span.end {
+                found = Some((name, span, value, e.span.clone()));
+            }
+        }
+    });
+
+    let Some((name, span, value, block)) = found else { return };
+    let small = name.to_lowercase();
+    error.help = Some(let_instead(&small));
+
+    if !file[span.start..].starts_with("const") {
+        return;
+    }
+
+    let mut edits = vec![(span.start..span.start + "const".len(), "let")];
+
+    if small != name {
+        let text = &file[block.clone()];
+        let is_word = matches!(lex(&small).tokens.as_slice(), [t] if matches!(t.kind, TokenKind::Ident));
+        let is_length = text.contains(&format!("; {name}]"));
+
+        if !is_word || is_length || has_name(text, &small) || text.matches(&format!("const {name}")).count() > 1 {
+            return;
+        }
+
+        let Some(at) = file[span.start..value].find(&name) else { return };
+        edits.push((span.start + at..span.start + at + name.len(), &small));
+
+        in_items(&mut items, &mut |e| {
+            if matches!(&e.kind, ExprKind::Name(n) if *n == name)
+                && block.start <= e.span.start
+                && e.span.end <= block.end
+            {
+                edits.push((e.span.clone(), &small));
+            }
+        });
+    }
+
+    let edits =
+        edits.into_iter().map(|(at, new)| Fix::replace(Applies::Machine, offset + at.start..offset + at.end, new));
+    error.fix = edits
+        .reduce(|all, next| {
+            let mut all = all?;
+            all.edits.extend(next?.edits);
+            Some(all)
+        })
+        .flatten();
+}
+
+/// Does the program use this name here? A text only does in a `#{…}`.
+fn has_name(text: &str, name: &str) -> bool {
+    lex(text).tokens.iter().any(|t| match t.kind {
+        TokenKind::Ident => t.text(text) == name,
+        TokenKind::Literal => t.text(text).contains("#{") && words(t.text(text)).any(|w| w == name),
+        _ => false,
+    })
 }
 
 /// The start of the line that the `let` comes before. There is only one if the function uses the

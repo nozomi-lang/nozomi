@@ -129,6 +129,15 @@ struct Var {
 enum Entry<'a> {
     Var(String),
     Fn(LocalFn<'a>),
+    Const(Rc<LocalConst<'a>>),
+}
+
+/// A `const` in a function.
+struct LocalConst<'a> {
+    ty: Option<&'a Type>,
+    value: E<'a>,
+    /// The constants of the function that its value can use.
+    around: HashMap<String, Entry<'a>>,
 }
 
 #[derive(Clone)]
@@ -136,8 +145,8 @@ struct LocalFn<'a> {
     def: &'a FnDef,
     /// Captured variables, by their name in the core.
     captures: Vec<(String, String)>,
-    /// Those of them that are constants, as in `local_constants`.
-    constants: HashMap<String, bool>,
+    /// The constants of the function around it, by their names in the program.
+    constants: Vec<(String, Entry<'a>)>,
     /// The local functions its body can call.
     fns: Vec<(String, &'a FnDef)>,
 }
@@ -266,8 +275,6 @@ struct Lowerer<'a> {
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
     /// The constants that are used, by the places of their values.
     constants: HashMap<Span, UsedConstant>,
-    /// The names of the constants inside this function. Has the value an `Atomic` in it?
-    local_constants: HashMap<String, bool>,
     /// How many times an `Atomic` is made.
     atomics: usize,
     rust_constants: Vec<(String, Expr)>,
@@ -474,7 +481,6 @@ fn lower_once<'a>(
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
-        local_constants: HashMap::new(),
         atomics: 0,
         rust_constants: Vec::new(),
         changing_stored: HashSet::new(),
@@ -876,7 +882,6 @@ impl<'a> Lowerer<'a> {
         self.fun_results.clear();
         self.empty.start_function();
         self.bound.clear();
-        self.local_constants.clear();
         self.piped.clear();
         self.reasons.clear();
         self.results.clear();

@@ -19,7 +19,7 @@
 //! All the files' text is joined too: a `Span` is a range in the whole, and
 //! `Sources::locate` turns it back into a file and a place in it.
 
-mod each_expr;
+pub(crate) mod each_expr;
 mod examples;
 mod near_names;
 pub mod shared_names;

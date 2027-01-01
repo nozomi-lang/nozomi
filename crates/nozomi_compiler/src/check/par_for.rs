@@ -180,19 +180,22 @@ impl<'a> Checker<'a> {
     }
 
     /// A built program works out a constant at each use, and the interpreter only once.
-    pub(super) fn call_in_constant(&mut self, n: NodeId, span: &Span) -> Ty {
-        let constant = crate::link::short_name(self.in_constant.unwrap_or_default()).to_lowercase();
+    pub(super) fn call_in_constant(&mut self, n: NodeId, span: &Span) {
+        if self.is_told_in_constant() {
+            return;
+        }
+
+        let help = self.let_in_place();
+        self.told_in_constant();
         let def = self.node_def(n);
         let is_foreign = crate::rust_crates::is_foreign(def);
         let e = self.error("const-call", span, crate::constants::cannot_use(crate::link::short_name(&def.name)));
-        e.help = Some(format!("write a function in place of the constant: `let {constant} () = …`"));
+        e.help = Some(help);
 
         if is_foreign {
             e.label = Some(crate::constants::NOT_CONST.into());
             e.help = Some(crate::constants::MAKE_IN_MAIN.into());
         }
-
-        Ty::Error
     }
 
     pub(super) fn node_scheme_ty(&mut self, n: NodeId, span: &Span) -> Ty {
@@ -226,13 +229,19 @@ impl<'a> Checker<'a> {
             self.ignorable.insert(span.clone());
         }
 
+        let is_refused = self.in_constant.is_some() && !self.node_def(n).is_const && !self.only_wraps(n);
+
+        if is_refused {
+            self.call_in_constant(n, span);
+        }
+
         if self.checked.contains(&n) {
             self.note_left_open(n, &s);
             return self.instantiate(&s, span);
         }
 
-        if self.in_constant.is_some() && !self.node_def(n).is_const {
-            return self.call_in_constant(n, span);
+        if is_refused {
+            return Ty::Error;
         }
 
         // With every type written there is nothing to work out first, so a

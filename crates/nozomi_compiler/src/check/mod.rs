@@ -594,6 +594,8 @@ pub struct Typed<'a> {
     pub fns: HashMap<*const FnDef, Ty>,
     /// The constants that only the program itself can work out, at its start.
     pub late_constants: Vec<String>,
+    /// The values of those in functions, which are worked out where they stand.
+    pub late_in_functions: HashSet<*const Expr>,
     pub free_fns: HashMap<String, &'a FnDef>,
     /// The name of the library's `SortedMap`, whose entries are places.
     /// The program may have a type of its own with that name.
@@ -760,7 +762,7 @@ pub struct Checker<'a> {
     now: Vec<NodeId>,
     given: waiting::Given,
     /// The constant that is being checked.
-    in_constant: Option<&'a str>,
+    in_constant: Option<constants::InConstant<'a>>,
     constants: Vec<Constant<'a>>,
     /// Each `const`, for `outside.rs`.
     written_constants: Vec<outside::WrittenConstant<'a>>,
@@ -1030,7 +1032,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     }
 
     if c.errors.is_empty() {
-        typed.late_constants = c.check_constants(file, &typed, &facts);
+        c.check_constants(file, &mut typed, &facts);
     }
 
     c.say_both_results(file);

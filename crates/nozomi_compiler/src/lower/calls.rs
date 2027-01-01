@@ -518,6 +518,10 @@ impl<'a> Lowerer<'a> {
                         let t = result(self);
                         return self.call_fn(lf.def, None, Some(&lf), None, args, Some(t), span);
                     }
+                    Some(Entry::Const(c)) => {
+                        let x = self.used_constant(n, c.ty, c.value, c.around.clone(), &f.span);
+                        return if args.is_empty() { x } else { self.call_value(x, args, span) };
+                    }
                     None => {}
                 }
 
@@ -536,19 +540,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if let Some((ty, value)) = self.consts.get(n).copied() {
-                    let scopes = std::mem::replace(&mut self.cx.scopes, vec![HashMap::new()]);
-                    let before = self.atomics;
-                    let mut x = self.global_constant(n, ty, value);
-                    self.cx.scopes = scopes;
-
-                    // An error about it is one about this use. What stops in it stops there.
-                    if !matches!(x.kind, Kind::Arith(..) | Kind::Neg(..) | Kind::Index(..)) {
-                        x.span = f.span.clone();
-                    }
-
-                    let name = crate::link::written_name(n).to_string();
-                    let used = UsedConstant { name, at: f.span.clone(), has_atomic: self.atomics > before };
-                    self.constants.insert(x.span.clone(), used);
+                    let x = self.used_constant(n, ty, value, HashMap::new(), &f.span);
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
 

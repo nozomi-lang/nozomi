@@ -42,8 +42,16 @@ let sum () : u32 =
 
   sum
 
+/// The same in a function, where each use is worked out by `rustc` as well.
+let inside () =
+  const SEVEN = NonZeroU32.new 7 |> .unwrap
+  const WAIT: Duration = Duration.from_secs (SECONDS + 1)
+  const TABLE = Table.of [1, 2] (3, true)
+  print "#{SEVEN} #{WAIT:?} #{WAIT.as_secs} #{TABLE.start} #{TABLE.square 2}"
+
 let main () =
   print "#{PAUSE:?} #{home} #{NEAR:?} #{ANY} #{THREE} #{FOUR}"
   print "#{SQUARES.square 9} #{EMPTY.square 9} #{STEPS.start} #{table.square 3} #{sum}"
   print "#{PAIR:?} #{ONE.1} #{LEFT} #{LIMITS.wait:?} #{LIMITS.most}"
   print NAME.text
+  inside

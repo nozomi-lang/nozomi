@@ -4,7 +4,7 @@ use crate::ast::*;
 
 type See<'a> = &'a mut dyn FnMut(&mut Expr);
 
-pub(super) fn in_items(items: &mut [Stmt], see: See) {
+pub(crate) fn in_items(items: &mut [Stmt], see: See) {
     items.iter_mut().for_each(|item| in_stmt(item, see));
 }
 

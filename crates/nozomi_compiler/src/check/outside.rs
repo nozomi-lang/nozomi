@@ -90,9 +90,9 @@ impl<'a> Checker<'a> {
                 format!("a `const` can't use `{called}`, which reaches outside the program with `{does}`")
             };
             let help = if c.is_local {
-                format!("write `let {} = …`: a `const` is only a value", c.name.to_lowercase())
+                crate::constants::let_instead(&c.name.to_lowercase())
             } else {
-                "do it in `main` and pass the value along".into()
+                crate::constants::DO_IN_MAIN.into()
             };
             self.error("const-call", &c.value.span, message).help = Some(help);
         }

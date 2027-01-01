@@ -862,7 +862,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Closure { types, .. } => return types.clone(),
             ExprKind::Name(n) => match self.lookup(n) {
                 Some(Entry::Fn(local)) => Some(local.def),
-                Some(Entry::Var(_)) => None,
+                Some(Entry::Var(_) | Entry::Const(_)) => None,
                 None => self.t.free_fns.get(n).copied(),
             },
             ExprKind::Field(of, name) => match &of.kind {
@@ -1098,7 +1098,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Binary(BinOp::Shr | BinOp::Compose, a, b) => self.is_made(a) || self.is_made(b),
             ExprKind::Name(n) => {
                 let def = match self.lookup(n) {
-                    Some(Entry::Var(_)) => None,
+                    Some(Entry::Var(_) | Entry::Const(_)) => None,
                     Some(Entry::Fn(f)) => Some(f.def),
                     None => self.t.free_fns.get(n).copied(),
                 };

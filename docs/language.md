@@ -190,7 +190,7 @@ It is a whole number, or the name of a `const` that is one.
 
 `nozomi check` works out each constant, also one that nothing uses: `const FREE = SEATS - 6` is an
 error if `SEATS` is a `u32` and 5. What only the program itself can work out, such as
-`"-".repeat 80`, is made when it starts.
+`"-".repeat 80`, is made when it starts, and in a function where the `const` stands.
 
 What makes a constant can't reach outside the program: it can't print, read input or files, or
 ask for the time, a random number or the environment, also not in a function that it calls. Do
@@ -198,6 +198,7 @@ that in `main` and pass the value along.
 
 A constant can't call a function that is written in Nozomi, yours or one of the library such as
 `Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
+In a function, a `const` can't use the variables around it either: that is a `let`, and `nozomi fix` writes it.
 It can call [some functions of Rust crates](rust-crates.md#constants).
 
 ## Text

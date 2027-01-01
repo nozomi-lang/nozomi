@@ -901,7 +901,9 @@ impl<'a> Lowerer<'a> {
         }
 
         if let Some(l) = &job.local {
-            self.local_constants.extend(l.constants.clone());
+            for (name, constant) in &l.constants {
+                self.cx.scopes[0].entry(name.clone()).or_insert(constant.clone());
+            }
 
             // A parameter can have the name of a function: `let size (size: u32) = …`.
             for (name, def) in &l.fns {

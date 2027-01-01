@@ -409,7 +409,6 @@ impl<'a> Lowerer<'a> {
         }
 
         match &place.kind {
-            Kind::Local(n) if self.local_constants.contains_key(n) => drop(self.refuse_constant(place)),
             Kind::Local(n) => {
                 let v = self.cx.vars[n].clone();
 
@@ -516,13 +515,7 @@ impl<'a> Lowerer<'a> {
             };
         }
 
-        match &whole.kind {
-            Kind::Local(n) => {
-                let has_atomic = *self.local_constants.get(n)?;
-                Some(UsedConstant { name: source_name(n)?.into(), at: whole.span.clone(), has_atomic })
-            }
-            _ => self.constants.get(&whole.span).cloned(),
-        }
+        self.constants.get(&whole.span).cloned()
     }
 
     /// Even a `&` can change an `Atomic`, and each use of a constant with one has its own. So

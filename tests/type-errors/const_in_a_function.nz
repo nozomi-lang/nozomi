@@ -1,0 +1,78 @@
+// A `const` in a function is known before the program runs, as one outside is.
+struct Point
+  x: u32
+
+impl Point
+  let new (x: u32) : Point = Point { x }
+  let twice &self : u32 = self.x * 2
+
+  let size &self : u32 =
+    const SIZE = self.x
+    SIZE
+
+type Port = distinct u32
+
+const LIMIT = 10u32
+
+let add (n: u32) : u32 = n + 1
+let handler () : u32 -> u32 = fun x -> add x
+
+let of_variables (n: u32) (names: &Vector<String>) =
+  let local = 3u32
+  let mut changing = 4u32
+  let inner (x: u32) = x + 1
+  const A = n * 2
+  const b = local + LIMIT
+  const C = changing
+  const D = names.len
+  const E = fun (x: u32) -> x + n
+  const F = "#{local}"
+  const G = inner 3
+  const H = [inner]
+  const I = if LIMIT > 3 then n else 0
+  changing += 1
+
+  for i in 0u32..3
+    const J = i + 1
+    print J
+
+  let more = fun (x: u32) ->
+    const K = x
+    K
+
+  print "#{A} #{b} #{C} #{D} #{E 1} #{F} #{G} #{H.len} #{I} #{more 2}"
+
+let of_functions () =
+  const A = add 3
+  const B = Point.new 2
+  const C = Point { x: 1 }.twice
+  const D = [1u32, 2].map add
+  const E = handler
+  const F = fun (x: u32) -> add x
+  const G: Set<u32> = Set.new
+  const H = Env.get "NOPE"
+  const I = Time.now
+  const J = Fs.read "a"
+  const K = Random.below 3u32
+  print "#{A} #{B.x} #{C} #{D:?} #{E 1} #{F 2} #{G.len}"
+
+let that_leave () : u32? =
+  const A = try (Some 3u32)
+  const B =
+    return None
+  Some A
+
+// These are fine.
+let right () =
+  const NAMES = ["a", "b"]
+  const COUNT = NAMES.len + 1
+  const PORT = Port.from 80
+  const DOUBLE = fun (x: u32) -> x * LIMIT
+  const LINE = "-".repeat 3
+  print "#{NAMES:?} #{COUNT} #{PORT.value} #{DOUBLE 2} #{LINE}"
+
+let main () =
+  of_variables 1 ["a"]
+  of_functions
+  print "#{that_leave:?} #{Point.new 3 |> .size}"
+  right

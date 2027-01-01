@@ -1,0 +1,10 @@
+// No function is around a `const`, so nothing in it can leave one.
+const A = try (Some 3u32)
+const B =
+  return 4u32
+
+const C = fun (x: u32?) ->
+  if x.is_none then return 0u32
+  x.unwrap
+
+let main () = print "#{A} #{B} #{C None}"

@@ -115,16 +115,7 @@ impl<'a> Checker<'a> {
                 }
             }
             Stmt::Const { name, ty, value, span } => {
-                let vt = self.constant(ty.as_ref(), value, span);
-                self.note_written(name, value, true);
-
-                if let Some(ty) = ty {
-                    self.check_count(ty, value);
-                }
-
-                let constant = self.note_constant(name, value, span, true);
-                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant, of_let: None };
-                self.scopes.last_mut().unwrap().insert(name.clone(), binding);
+                self.local_constant(name, ty.as_ref(), value, span);
             }
             Stmt::Struct(_)
             | Stmt::Enum(_)
@@ -204,6 +195,7 @@ impl<'a> Checker<'a> {
             }
             Stmt::Return { value, guard, span } => {
                 self.check_jump("return", span);
+                self.not_in_constant("return", span);
                 self.guard(guard);
 
                 let vt = match value {
@@ -231,6 +223,7 @@ impl<'a> Checker<'a> {
             }
             Stmt::Fail { value, guard, span } => {
                 self.check_jump("fail", span);
+                self.not_in_constant("fail", span);
                 self.guard(guard);
                 let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
                 let wanted = match self.resolve(&r) {

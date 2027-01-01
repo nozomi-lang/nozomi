@@ -18,55 +18,14 @@ impl Eq for Noisy
     print "compared"
     self.x == other.x
 
-let loud (x: u32) : u32 =
-  print "loud"
-  x + 1
-
-let louder (x: u32) : u32 = loud x
-let handler () : u32 -> u32 = fun x -> louder x
-let twice_of (f: u32 -> u32) (x: u32) : u32 = f (f x)
-let table () : Map<String, u32> =
-  let mut all = Map.new
-  all["a"] = 1
-  all
-
-let even (n: u32) : bool = if n == 0 then true else odd (n - 1)
-let odd (n: u32) : bool =
-  if n == 1 then print "odd"
-  if n == 0 then false else even (n - 1)
-
 let main () =
-  let inner (x: u32) =
-    print "inner"
-    x
-  let calm (x: u32) = x + 1
   const A = print "a"
-  const B = louder 3
-  const C = Noisy.new 2
-  const C2 = Noisy.quiet 2
-  const D = C2.twice
-  const E = Env.get "NOPE"
-  const F = [1u32, 2].map louder
-  const F2 = [1u32, 2].map calm
-  const G = fun (x: u32) -> louder x
-  const H = Time.now
+  const G = fun (x: u32) -> print x
   const I = Io.read_line
   const J = G 3
-  const K = inner 3
-  const K2 = calm 3
-  const L = [louder, loud]
-  const M = [("a", louder)]
-  const N = handler
-  const O = twice_of louder 3
-  const P = [Noisy.quiet 1].contains &(Noisy.quiet 1)
+  const P = [Noisy { x: 1 }].contains &Noisy { x: 1 }
   const Q = [3u32, 1].contains &1
-  const R = even 4
-  const S = table
-  const T = Fs.read "a"
-  const U = Time.secs 3
-  const V = Some louder
+  const V = Some G
   const W = print
-  const X = if B > 100 then Process.exit 3 else 1u32
-  const Y = Json.parse "1"
-  const Z = Random.below 3u32
+  const X = if Q then Process.exit 3 else 1u32
   print "main"

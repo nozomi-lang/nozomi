@@ -1,0 +1,25 @@
+error[const-call]: `self` isn't constant, so a `const` can't use it
+error[const-call]: `n` isn't constant, so a `const` can't use it
+error[const-call]: `local` isn't constant, so a `const` can't use it
+error[const-call]: `changing` isn't constant, so a `const` can't use it
+error[const-call]: `names` isn't constant, so a `const` can't use it
+error[const-call]: `n` isn't constant, so a `const` can't use it
+error[const-call]: `local` isn't constant, so a `const` can't use it
+error[const-call]: a `const` can't use the function `inner`
+error[const-call]: a `const` can't use the function `inner`
+error[const-call]: `n` isn't constant, so a `const` can't use it
+error[const-call]: `i` isn't constant, so a `const` can't use it
+error[const-call]: `x` isn't constant, so a `const` can't use it
+error[const-call]: a `const` can't use the function `add`
+error[const-call]: a `const` can't use the function `new`
+error[const-call]: a `const` can't use the function `twice`
+error[const-call]: a `const` can't use the function `add`
+error[const-call]: a `const` can't use the function `handler`
+error[const-call]: a `const` can't use the function `add`
+error[const-call]: a `const` can't use the function `new`
+error[const-call]: a `const` can't use the function `get`
+error[const-call]: a `const` can't use the function `now`
+error[const-call]: a `const` can't use the function `read`
+error[const-call]: a `const` can't use the function `below`
+error[const-call]: a `const` can't use `try`: it is only a value, and no function is around it
+error[const-call]: a `const` can't use `return`: it is only a value, and no function is around it

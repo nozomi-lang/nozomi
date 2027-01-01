@@ -1,0 +1,71 @@
+/// A `const` in a function is one as outside: its value can be used any number of times.
+type Port = distinct u32
+
+struct Shop
+  name: String
+  sizes: Vector<u32>
+
+const LIMIT = 10u32
+
+let take (names: Vector<String>) : usize = names.len
+let keep (name: String) : String = name
+
+let used_again () =
+  const NAMES = ["ana", "ben"]
+  const SHOP = Shop { name: "tea", sizes: [LIMIT, 3] }
+  const title = "shop"
+  print "#{take NAMES} #{take NAMES} #{NAMES.join "+"}"
+  print "#{keep title} #{keep title} #{title}"
+  let mut shop = SHOP
+  shop.sizes.push 4
+  print "#{shop.sizes:?} #{SHOP.sizes:?} #{shop.name}"
+
+/// Nothing of the function gives its text away, so it can be returned.
+let lent () : &String =
+  const WORDS: [&String; 2] = ["one", "two"]
+  WORDS[1]
+
+/// Each is the one that was there where the value is written.
+let hidden () =
+  const size = 2u32
+  const DOUBLE = size * 2
+  const size = 7u32
+  print "#{size} #{DOUBLE}"
+
+  if DOUBLE > 3 then
+    const size = "small"
+    const DOUBLE = size.len
+    print "#{size} #{DOUBLE}"
+
+  print "#{size} #{DOUBLE}"
+
+let in_others () =
+  const STEP = 3u32
+  const STEPS = [STEP, STEP * 2]
+  let next (n: u32) = n + STEP + STEPS[1]
+  let far = fun (n: u32) ->
+    const MORE = STEPS[0]
+    next n + MORE
+  let sums = [1u32, 2].map (fun n -> far n + STEP)
+  print "#{next 1} #{far 1} #{sums:?}"
+
+  for n in STEPS
+    const HALF = STEP / 2
+    print "#{n} #{HALF}"
+
+let of_any<T: Clone> (x: &T) : Vector<T> =
+  const TIMES = 2usize
+  let mut all = []
+  for _ in 0..TIMES
+    all.push x.clone
+  all
+
+let main () =
+  const PORT = Port.from 80
+  const LINE = "-".repeat 5
+  const SHOUT = fun (text: &String) -> "#{text}!"
+  used_again
+  print lent
+  hidden
+  in_others
+  print "#{PORT.value} #{LINE} #{LINE.len} #{SHOUT "a"} #{SHOUT LINE} #{(of_any 3u32):?}"

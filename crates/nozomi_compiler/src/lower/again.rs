@@ -127,6 +127,17 @@ impl Lowered<'_> {
     }
 }
 
+impl PartialEq for Entry<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Entry::Var(a), Entry::Var(b)) => a == b,
+            (Entry::Fn(a), Entry::Fn(b)) => a == b,
+            (Entry::Const(a), Entry::Const(b)) => std::ptr::eq(a.value, b.value),
+            _ => false,
+        }
+    }
+}
+
 impl PartialEq for LocalFn<'_> {
     fn eq(&self, other: &Self) -> bool {
         let same = |((name, def), (other, of)): (&(String, &FnDef), &(String, &FnDef))| {

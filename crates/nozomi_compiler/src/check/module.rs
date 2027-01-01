@@ -539,7 +539,7 @@ impl<'a> Checker<'a> {
 
         for item in &file.items {
             if let Stmt::Const { name, ty, value, span } = item {
-                self.in_constant = Some(name);
+                self.in_constant = Some(constants::InConstant::global(name));
                 let val = self.vals.get(name).copied();
                 let listed = ty.as_ref().or(val.map(|v| &v.ret));
                 let vt = self.constant(listed, value, span);
@@ -552,7 +552,8 @@ impl<'a> Checker<'a> {
 
                 self.note_written(name, value, false);
                 let constant = self.note_constant(name, value, span, false);
-                let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant, of_let: None };
+                let binding =
+                    Binding { scheme: Scheme::mono(vt), auto_call: false, constant: Some(constant), of_let: None };
                 self.scopes[0].insert(name.clone(), binding);
             }
         }
@@ -1491,7 +1492,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Is it the `from` that a `distinct` type gets by itself?
-    fn only_wraps(&self, n: NodeId) -> bool {
+    pub(super) fn only_wraps(&self, n: NodeId) -> bool {
         let NodeId::Method(i) = n else { return false };
         let (of, def, _) = &self.method_defs[i];
         let is_ours = self.library.iter().any(|part| part.contains(&def.span.start));

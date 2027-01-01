@@ -24,12 +24,10 @@ const TEXT = "#{LIST.len} #{SEATS:>4}"
 const LEFT = if SEATS > 9 then SEATS - 9 else 0
 const LINE = "-".repeat 5
 
-let first (n: u8) =
+let first () =
   const N = 3u8
   const M = N - 4
-  // Not known before `first` runs.
-  const K = n - 4
-  print "#{M} #{K}"
+  print M
 
 let second () =
   const N = 9u8
@@ -38,5 +36,5 @@ let second () =
 
 let main () =
   print "#{MORE} #{LAST} #{PART:?} #{HALF} #{NONE} #{TEXT} #{LARGE} #{SUM} #{BELOW} #{LEFT} #{LINE} #{BOTH:?}"
-  first 3
+  first
   second

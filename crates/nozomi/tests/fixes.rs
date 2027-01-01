@@ -3532,6 +3532,51 @@ function main() {
     assert_eq!(out, "8 3\n");
 }
 
+/// A `const` in a function that isn't constant is a `let`, and that has small letters.
+#[test]
+fn a_const_that_is_not_constant_becomes_a_let() {
+    let program = "\
+let twice (n: i64) = n * 2
+
+let area (width: i64) =
+  const MARGIN = 4i64
+  const INNER = width - MARGIN * 2
+  const double = twice INNER
+  const Third: i64 = INNER + double
+  print \"INNER #{INNER} #{double} #{Third:>4}\"
+  INNER * INNER
+
+let main () = print (area 20)
+";
+    let path = file("const-of-a-variable", program);
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    let wanted = "\
+  const MARGIN = 4i64
+  let inner = width - MARGIN * 2
+  let double = twice inner
+  let third: i64 = inner + double
+  print \"INNER #{inner} #{double} #{third:>4}\"
+  inner * inner
+";
+    assert!(fixed.contains(wanted), "{fixed}");
+    let (_, out, _) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "INNER 12 24   36\n144\n");
+
+    // `total` is there already, so another name is for the one who writes it.
+    let program = "\
+let main () =
+  let total = 3i64
+  const TOTAL = total + 1
+  print TOTAL
+";
+    let path = file("const-with-a-taken-name", program);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("`total` isn't constant"), "{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
+}
+
 /// Fixes `text`, and gives what it prints then.
 fn printed_after_fix(name: &str, text: &str) -> String {
     let path = file(name, text);

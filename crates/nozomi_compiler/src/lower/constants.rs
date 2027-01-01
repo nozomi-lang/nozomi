@@ -76,7 +76,59 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// What a use of a constant at the top of a file is.
+    /// A `const` in a function: each use of it is its value, as outside. What can stop in it does so
+    /// here, whether something uses it or not.
+    #[inline(never)]
+    pub(super) fn local_constant(&mut self, name: &str, ty: Option<&'a Type>, value: E<'a>) -> Option<Stmt> {
+        let mut around = HashMap::new();
+
+        for (name, entry) in self.cx.scopes.iter().flatten() {
+            if matches!(entry, Entry::Const(_)) {
+                around.insert(name.clone(), entry.clone());
+            } else {
+                around.remove(name);
+            }
+        }
+
+        let x = self.in_scope(around.clone(), |l| l.global_constant(name, ty, value));
+        let constant = Entry::Const(Rc::new(LocalConst { ty, value, around }));
+        self.cx.scopes.last_mut().unwrap().insert(name.into(), constant);
+        let is_late = self.t.late_in_functions.contains(&(value as *const _));
+        let is_of_rust = matches!(&x.kind, Kind::Rust(f, _) if f.is_constant);
+        (is_late && !is_of_rust).then_some(Stmt::Expr(x))
+    }
+
+    /// The use at `at` of a constant that sees only the ones in `around`.
+    pub(super) fn used_constant(
+        &mut self,
+        name: &str,
+        ty: Option<&Type>,
+        value: E<'a>,
+        around: HashMap<String, Entry<'a>>,
+        at: &Span,
+    ) -> Expr {
+        let before = self.atomics;
+        let mut x = self.in_scope(around, |l| l.global_constant(name, ty, value));
+
+        // An error about it is one about this use. What stops in it stops there.
+        if !matches!(x.kind, Kind::Arith(..) | Kind::Neg(..) | Kind::Index(..)) {
+            x.span = at.clone();
+        }
+
+        let name = crate::link::written_name(name).to_string();
+        let used = UsedConstant { name, at: at.clone(), has_atomic: self.atomics > before };
+        self.constants.insert(x.span.clone(), used);
+        x
+    }
+
+    fn in_scope<T>(&mut self, scope: HashMap<String, Entry<'a>>, f: impl FnOnce(&mut Self) -> T) -> T {
+        let scopes = std::mem::replace(&mut self.cx.scopes, vec![scope]);
+        let x = f(self);
+        self.cx.scopes = scopes;
+        x
+    }
+
+    /// What a use of a constant is.
     pub(super) fn global_constant(&mut self, name: &str, ty: Option<&Type>, value: E<'a>) -> Expr {
         let mut x = self.constant_value(ty, value);
 

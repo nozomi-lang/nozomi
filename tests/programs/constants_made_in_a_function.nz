@@ -1,0 +1,13 @@
+/// What only the program itself can work out is made where the `const` stands, also if nothing uses it.
+let parts (last: bool) =
+  const LINE = "ab-".repeat 3
+  const SIZES = LINE.split "-" |> .map .len |> .collect
+  print "#{SIZES.len} #{SIZES[2]}"
+
+  if last then
+    const LAST = SIZES[4]
+    print "never printed"
+
+let main () =
+  parts false
+  parts true

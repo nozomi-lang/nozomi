@@ -2921,6 +2921,7 @@ impl<'a> Lowerer<'a> {
                     _ => false,
                 },
                 Some(Entry::Fn(lf)) => param_ty(&lf.def.params),
+                Some(Entry::Const(_)) => false,
                 None => self.t.free_fns.get(n).is_some_and(|def| param_ty(&def.params)),
             },
             ExprKind::Field(base, name) => {

@@ -1,7 +1,7 @@
 //! Edits that solve an error.
 
 mod changeable;
-mod constants;
+pub(crate) mod constants;
 mod ours;
 mod results;
 mod slashes;
@@ -183,7 +183,11 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
 
     ours::write(errors, text, &mut places);
     values::write(errors, text, &mut places);
-    errors.iter_mut().filter(|e| e.code == "const-call").for_each(|e| let_for_const(e, sources));
+
+    for error in errors.iter_mut().filter(|e| e.code == "const-call") {
+        constants::write_let(error, sources);
+        let_for_const(error, sources);
+    }
 
     for error in errors.iter_mut() {
         let is_name =

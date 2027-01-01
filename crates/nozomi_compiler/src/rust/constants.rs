@@ -45,6 +45,7 @@ pub fn check(p: &Program, sources: &crate::link::Sources, libraries: &Libraries)
     }
 
     errors.sort_by_key(|e| e.span.start);
+    errors.iter_mut().for_each(|e| crate::fix::constants::write_let(e, sources));
     errors
 }
 

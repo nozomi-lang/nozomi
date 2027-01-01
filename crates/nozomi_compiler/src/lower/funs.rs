@@ -49,6 +49,7 @@ impl<'a> Lowerer<'a> {
             ExprKind::Name(n) => match self.lookup(n) {
                 Some(Entry::Var(core)) => self.fun_of(&core),
                 Some(Entry::Fn(local)) => Some(self.named_function(value, local.def)),
+                Some(Entry::Const(_)) => Some(value as *const _),
                 None => Some(match self.t.free_fns.get(n).copied() {
                     Some(def) => self.named_function(value, def),
                     None => value,

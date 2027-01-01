@@ -16,43 +16,135 @@ pub struct Constant<'a> {
     pub is_plain: bool,
 }
 
+/// The constant that is being checked.
+#[derive(Clone, Copy)]
+pub(super) struct InConstant<'a> {
+    name: &'a str,
+    /// For one in a function: the scopes around it, which its value sees only the constants of.
+    around: Option<usize>,
+    is_told: bool,
+}
+
+impl<'a> InConstant<'a> {
+    pub(super) fn global(name: &'a str) -> Self {
+        InConstant { name, around: None, is_told: false }
+    }
+}
+
 /// These do more than give a value, or can take any time and memory.
 const NOT_NOW: [&str; 7] = ["print", "eprint", "Io", "Intrinsics", "Task", "repeat", "filled"];
 
 impl<'a> Checker<'a> {
-    /// Notes a `const`, unless it is a variable in disguise: `const X = n - 4` in a function with
-    /// an `n`.
-    pub(super) fn note_constant(
-        &mut self,
-        name: &'a str,
-        value: &'a Expr,
-        span: &Span,
-        is_local: bool,
-    ) -> Option<usize> {
+    /// A `const` in a function is one by the same rules as outside: nothing of the function is known
+    /// before the program runs.
+    #[inline(never)]
+    pub(super) fn local_constant(&mut self, name: &'a str, ty: Option<&Type>, value: &'a Expr, span: &Span) {
+        let here = InConstant { name, around: Some(self.scopes.len()), is_told: false };
+        let outer = self.in_constant.replace(here);
+        let ret = std::mem::take(&mut self.ret);
+        let jumps = std::mem::replace(&mut self.jumps, Jumps::OutsideLoops);
+
+        let t = self.constant(ty, value, span);
+        self.solve(false);
+        (self.in_constant, self.ret, self.jumps) = (outer, ret, jumps);
+
+        if let Some(ty) = ty {
+            self.check_count(ty, value);
+        }
+
+        self.note_written(name, value, true);
+        let constant = Some(self.note_constant(name, value, span, true));
+        let binding = Binding { scheme: Scheme::mono(t), auto_call: false, constant, of_let: None };
+        self.scopes.last_mut().unwrap().insert(name.into(), binding);
+    }
+
+    /// Says that `name`, a variable or a function in a function, isn't known to the constant that
+    /// is being checked.
+    pub(super) fn not_constant(&mut self, name: &str, span: &Span) {
+        let Some(InConstant { around: Some(around), is_told: false, .. }) = self.in_constant else { return };
+        let found = self.scopes[..around].iter().rev().find_map(|scope| scope.get(name));
+        let is_fun = self.local_defs.contains_key(name);
+
+        match found {
+            // A function of the program, which has its own words.
+            None | Some(Binding { constant: Some(_), .. }) => return,
+            Some(b) if matches!(b.scheme.ty, Ty::Error) && self.lookup_is_global(name) => return,
+            Some(_) => {}
+        }
+
+        let message = if is_fun {
+            crate::constants::cannot_use(name)
+        } else {
+            format!("`{name}` isn't constant, so a `const` can't use it")
+        };
+        self.told_in_constant();
+        let help = self.let_in_place();
+        let e = self.error("const-call", span, message);
+        e.help = Some(help);
+
+        if !is_fun {
+            e.label = Some("only the running program knows it".into());
+        }
+    }
+
+    /// Says that no function is around a constant that `what` could leave, or wait in.
+    pub(super) fn not_in_constant(&mut self, what: &str, span: &Span) -> bool {
+        let Some(InConstant { around, .. }) = self.in_constant.filter(|_| self.ret.is_empty()) else { return false };
+
+        if !self.is_told_in_constant() {
+            self.told_in_constant();
+            let help = if around.is_some() { self.let_in_place() } else { crate::constants::DO_IN_MAIN.into() };
+            let message = format!("a `const` can't use `{what}`: it is only a value, and no function is around it");
+            self.error("const-call", span, message).help = Some(help);
+        }
+
+        true
+    }
+
+    pub(super) fn told_in_constant(&mut self) {
+        self.in_constant.iter_mut().for_each(|c| c.is_told = true);
+    }
+
+    /// One reason is enough for a `let`.
+    pub(super) fn is_told_in_constant(&self) -> bool {
+        self.in_constant.is_some_and(|c| c.is_told && c.around.is_some())
+    }
+
+    /// What to write in place of the constant.
+    pub(super) fn let_in_place(&self) -> String {
+        let Some(InConstant { name, around, .. }) = self.in_constant else { return String::new() };
+        let name = crate::link::short_name(name).to_lowercase();
+
+        if around.is_some() {
+            crate::constants::let_instead(&name)
+        } else {
+            format!("write a function in place of the constant: `let {name} () = …`")
+        }
+    }
+
+    /// Notes a `const`, and gives its place in `constants`.
+    pub(super) fn note_constant(&mut self, name: &'a str, value: &'a Expr, span: &Span, is_local: bool) -> usize {
         let mut names = Vec::new();
         refs_expr(value, &mut names, &mut Vec::new());
         let mut uses = Vec::new();
 
         for name in names {
-            match self.scopes.iter().rev().enumerate().find_map(|(i, scope)| Some((i, scope.get(&name)?))) {
-                Some((_, Binding { constant: Some(n), .. })) => uses.push(*n),
-                Some((i, _)) if i + 1 < self.scopes.len() => return None,
-                _ => {}
+            if let Some(Binding { constant: Some(n), .. }) = self.lookup(&name) {
+                uses.push(n);
             }
         }
 
         self.constants.push(Constant { name, value, span: span.clone(), is_local, uses, is_plain: false });
-        Some(self.constants.len() - 1)
+        self.constants.len() - 1
     }
 
-    /// Reports each constant that stops. Gives the names of those at the top of a file that only
-    /// the program itself can work out, and does at its start.
-    pub(super) fn check_constants(&mut self, file: &File, typed: &Typed, facts: &Facts) -> Vec<String> {
+    /// Reports each constant that stops, and notes those that only the program itself can work out.
+    pub(super) fn check_constants(&mut self, file: &File, typed: &mut Typed, facts: &Facts) {
         let mut all = std::mem::take(&mut self.constants);
         let is_library = |at: &Span| file.library.iter().any(|part| part.contains(&at.start));
 
         if !all.iter().any(|c| !is_library(&c.span) && !is_literal(c.value)) {
-            return Vec::new();
+            return;
         }
 
         let impls = file.items.iter().filter_map(|item| match item {
@@ -100,10 +192,10 @@ impl<'a> Checker<'a> {
         let own: HashSet<String> = own.collect();
         // A constant is there for ever, so no `drop` may run at the start.
         let may_drop = |c: &Constant| !drops.is_empty() && has_any(&typed.exprs[&(c.value as *const _)], &own);
-        let late = all
-            .iter()
-            .filter(|c| !c.is_plain && !c.is_local && !is_library(&c.span) && !is_fun(c.value) && !may_drop(c));
-        late.map(|c| c.name.to_string()).collect()
+        let late = all.iter().filter(|c| !c.is_plain && !is_library(&c.span) && !is_fun(c.value) && !may_drop(c));
+        let (local, global): (Vec<_>, Vec<_>) = late.partition(|c| c.is_local);
+        typed.late_constants = global.into_iter().map(|c| c.name.to_string()).collect();
+        typed.late_in_functions = local.into_iter().map(|c| c.value as *const _).collect();
     }
 }
 

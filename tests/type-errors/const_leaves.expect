@@ -1,0 +1,2 @@
+error[const-call]: a `const` can't use `try`: it is only a value, and no function is around it
+error[const-call]: a `const` can't use `return`: it is only a value, and no function is around it

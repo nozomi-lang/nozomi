@@ -22,15 +22,25 @@ let main () = print limit
 ```
 
 Nothing that makes a constant can reach outside the program: it can't print, read
-input or files, or ask for the time, a random number or the environment. That goes
-for a `const` in a function too, which can call functions that only give a value.
-In place of `const NAME = Io.read_line`, write a `let` in `main` and pass the value
-along:
+input or files, or ask for the time, a random number or the environment. In place of
+`const NAME = Io.read_line`, write a `let` in `main` and pass the value along:
 
 ```nozomi
 let main () =
   let name = Io.read_line
   print "#{name:?}"
+```
+
+A `const` in a function follows the same rules. It can't use a variable or a
+parameter, which only the running program knows. `nozomi fix` writes a `let` there:
+
+```nozomi
+let area (width: u32) =
+  const MARGIN = 4u32
+  let inner = width - MARGIN * 2
+  inner * inner
+
+let main () = print (area 20)
 ```
 
 A value of a Rust crate that only a running program can make, such as a `Regex`,

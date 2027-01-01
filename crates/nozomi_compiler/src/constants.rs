@@ -32,6 +32,11 @@ pub fn lend(program: &mut Program) {
 pub fn cannot_use(function: &str) -> String {
     format!("a `const` can't use the function `{function}`")
 }
+/// What to write for a `const` in a function whose value isn't constant.
+pub fn let_instead(name: &str) -> String {
+    format!("write `let {name} = …`: a `const` is known before the program runs")
+}
+pub const DO_IN_MAIN: &str = "do it in `main` and pass the value along";
 /// Nothing that the whole program shares is made at its first use.
 pub const MAKE_IN_MAIN: &str = "make it in `main` and pass it along";
 pub const NOT_CONST: &str = "Rust doesn't mark it as `const`, so only a running program can call it";
