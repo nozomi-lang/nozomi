@@ -6,6 +6,18 @@
 use super::*;
 use crate::rust_crates::{near, text_name};
 
+/// What a function has said before something is only tried: how many errors, warnings, jobs and asked
+/// functions, and what goes with having asked for a function.
+struct SoFar {
+    errors: usize,
+    warnings: usize,
+    jobs: usize,
+    asked: usize,
+    index_places: HashMap<Ty, String>,
+    filled: HashMap<Ty, String>,
+    twins: HashSet<Ty>,
+}
+
 impl<'a> Lowerer<'a> {
     /// The type `ty`, with a borrow wherever `written` has one. A borrow of a
     /// `Copy` value is the value.
@@ -568,7 +580,7 @@ impl<'a> Lowerer<'a> {
     /// Lowers something only to see its type.
     pub(super) fn tried(&mut self, f: impl FnOnce(&mut Self) -> Option<Ty>) -> Option<Ty> {
         let before = self.so_far();
-        let found = f(self).filter(|_| self.notes.errors.len() == before.0);
+        let found = f(self).filter(|_| self.notes.errors.len() == before.errors);
         self.forget(before);
         found
     }
@@ -576,7 +588,7 @@ impl<'a> Lowerer<'a> {
     /// Lowers something in a way that isn't always possible. `None` leaves everything as it was.
     pub(super) fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
         let before = self.so_far();
-        let found = f(self).filter(|_| self.notes.errors.len() == before.0);
+        let found = f(self).filter(|_| self.notes.errors.len() == before.errors);
 
         if found.is_none() {
             self.forget(before);
@@ -585,19 +597,28 @@ impl<'a> Lowerer<'a> {
         found
     }
 
-    /// How many errors, warnings, jobs and asked functions there are.
-    fn so_far(&self) -> (usize, usize, usize, usize) {
-        (self.notes.errors.len(), self.notes.warnings.len(), self.jobs.len(), self.notes.asked.len())
+    fn so_far(&self) -> SoFar {
+        SoFar {
+            errors: self.notes.errors.len(),
+            warnings: self.notes.warnings.len(),
+            jobs: self.jobs.len(),
+            asked: self.notes.asked.len(),
+            index_places: self.notes.index_places.clone(),
+            filled: self.notes.filled.clone(),
+            twins: self.notes.twins.clone(),
+        }
     }
 
-    fn forget(&mut self, (errors, warnings, jobs, asked): (usize, usize, usize, usize)) {
-        self.notes.errors.truncate(errors);
-        self.notes.warnings.truncate(warnings);
-        self.notes.asked[asked..].iter_mut().for_each(|(_, is_needed)| *is_needed = false);
+    fn forget(&mut self, before: SoFar) {
+        self.notes.errors.truncate(before.errors);
+        self.notes.warnings.truncate(before.warnings);
+        self.notes.asked[before.asked..].iter_mut().for_each(|(_, is_needed)| *is_needed = false);
+        self.notes.index_places = before.index_places;
+        self.notes.filled = before.filled;
+        self.notes.twins = before.twins;
 
-        for job in self.jobs.split_off(jobs) {
+        for job in self.jobs.split_off(before.jobs) {
             self.names.remove(&job.key);
-            self.notes.filled.retain(|_, insert| *insert != job.name);
             self.generic_names.retain(|_, (name, _)| *name != job.name);
         }
     }

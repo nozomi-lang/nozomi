@@ -286,7 +286,8 @@ struct Lowerer<'a> {
     notes: Notes,
     /// What the types of the program say.
     of_types: Notes,
-    /// The functions that have an error in their types, for each one that calls them.
+    /// The functions that have an error in their types, for each one that calls them. Those of the
+    /// last round stay, since a caller that is taken from there doesn't look again.
     refused: HashMap<Key, Vec<CheckError>>,
     /// What the ownership check would say, for a program that doesn't get there.
     if_others: Vec<CheckError>,
@@ -753,7 +754,6 @@ impl<'a> Lowerer<'a> {
             self.notes = Notes::default();
             self.names.clear();
             self.generic_names.clear();
-            self.refused.clear();
             self.types.clear();
             self.known_types.clear();
             self.variants_cache.clear();

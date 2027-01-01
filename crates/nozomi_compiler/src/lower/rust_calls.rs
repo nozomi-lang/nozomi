@@ -3114,7 +3114,8 @@ impl<'a> Lowerer<'a> {
                 }
                 _ => false,
             },
-            Ty::Named(..) if self.trait_fn(t, "Clone").is_some() => true,
+            // Only who asks first gets here, so this doesn't ask for that function.
+            Ty::Named(..) if self.trait_def(t, "Clone").is_some() => true,
             Ty::Named(..) => {
                 if !seen.insert(t.clone()) {
                     return true;

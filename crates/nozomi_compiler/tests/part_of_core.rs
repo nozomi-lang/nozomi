@@ -79,14 +79,84 @@ fn a_function_that_is_taken_again_is_the_same() {
         let entries = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
 
         for path in entries.filter(|p| p.extension().is_some_and(|e| e == "nz")) {
-            let source = std::fs::read_to_string(&path).unwrap();
-            let all = linked(&path.to_string_lossy(), &source, Core::All);
-            let typed = || check_to_lower(&all.file).2;
-            let again = lower_to_check(&all.file, typed(), &all.crates);
-            let anew = lower_to_check_anew(&all.file, typed(), &all.crates);
-            assert!(all_of(again) == all_of(anew), "{}", path.display());
+            is_the_same_again(&path.to_string_lossy(), &std::fs::read_to_string(&path).unwrap());
         }
     }
+}
+
+/// What the functions of a program share doesn't depend on which of them asks first: the types in
+/// another type, whether a value has a `clone`, and the errors in the types of a function.
+#[test]
+fn a_function_says_the_same_if_another_one_asked_before() {
+    let in_a_type = "\
+use Nozomi.SortedMap
+
+let none (names: &Vector<String>) : Vector<&String> =
+  names.fold [] fun found name ->
+    found
+
+let main () =
+  let names = [\"a\", \"b\"]
+  let counts = names.fold Map.new fun counts name ->
+    let mut counts: Map<&String, u32> = counts
+    counts[&name] += 1
+    counts
+  let sorted: SortedMap<String, u32> = names.fold SortedMap.new fun sorted name ->
+    _ = sorted.insert &name 1
+    sorted
+";
+    let with_a_clone = "\
+struct Inner
+  name: String
+
+impl Clone for Inner
+  let clone &self = Inner { name: self.name.clone }
+
+struct Outer
+  inner: Inner
+
+let twice (outer: &Outer) = [outer.clone, outer.clone]
+
+let eat outer = count outer
+
+let count outer =
+  let kept = [outer]
+  kept.len
+
+let main () =
+  let outer = Outer { inner: Inner { name: \"a\" } }
+  print \"#{(twice &outer).len} #{eat outer}\"
+";
+    let refused = "\
+let lost (n: u32) : &mut Vector<u32> =
+  let mut all = [n]
+  &mut all
+
+let one () = (lost 1).len
+
+let two () = (lost 2).len
+
+let eat names = count names
+
+let count names =
+  let kept = [names]
+  kept.len
+
+let main () =
+  print \"#{one} #{two} #{eat [\"a\", \"b\"]}\"
+";
+
+    for source in [in_a_type, with_a_clone, refused] {
+        is_the_same_again("main.nz", source);
+    }
+}
+
+fn is_the_same_again(path: &str, source: &str) {
+    let all = linked(path, source, Core::All);
+    let typed = || check_to_lower(&all.file).2;
+    let again = lower_to_check(&all.file, typed(), &all.crates);
+    let anew = lower_to_check_anew(&all.file, typed(), &all.crates);
+    assert!(all_of(again) == all_of(anew), "{path}\n{source}");
 }
 
 /// The functions and what is known about the program, or its mistakes. The number in `count_012` is

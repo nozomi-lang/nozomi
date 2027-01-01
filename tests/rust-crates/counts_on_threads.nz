@@ -1,0 +1,27 @@
+use Rust.std.sync.Arc
+use Rust.std.sync.Mutex
+use Rust.std.thread.spawn
+
+// Nothing else needs the `insert` of this Map, and the compiler looks at `len_of` more than once.
+let main () =
+  let empty: Map<String, u32> = Map.new
+  let counts = Arc.new (Mutex.new empty)
+  let mut threads = Vector.new
+
+  for name in ["a", "b", "a"]
+    let mine = counts.clone
+    threads.push (spawn move fun () ->
+      let mut held = mine.lock |> .unwrap
+      _ = held.insert name.clone 7)
+
+  for t in move threads
+    _ = t.join |> .unwrap
+
+  let held = counts.lock |> .unwrap
+  print "#{held.len} #{len_of ["a", "b"]}"
+
+let len_of names = kept_of names
+
+let kept_of names =
+  let kept = [names]
+  kept.len

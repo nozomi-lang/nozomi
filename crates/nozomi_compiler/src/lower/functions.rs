@@ -352,6 +352,16 @@ impl<'a> Lowerer<'a> {
 
     /// The one method of `impl Drop for …`, or of `Clone`, `Eq`, `Ord`, `Display` or `Default`.
     pub(super) fn trait_fn(&mut self, ty: &Ty, tr: &str) -> Option<String> {
+        let Ty::Named(n, _) = ty else { return None };
+        let def = self.trait_def(ty, tr)?;
+        let actual = vec![ty.clone(); def.receiver.is_some() as usize + def.params.len()];
+        // Without a `self`, nothing else says which type it is.
+        let owner = Owner { name: n.clone(), ty: def.receiver.is_none().then(|| ty.clone()) };
+        Some(self.instance(def, Some(owner), None, actual, None).0)
+    }
+
+    /// The same, for who only wants to know if there is one.
+    pub(super) fn trait_def(&mut self, ty: &Ty, tr: &str) -> Option<&'a FnDef> {
         let Ty::Named(n, args) = ty else { return None };
 
         // Entries<T> implements Clone only when its items do.
@@ -363,11 +373,7 @@ impl<'a> Lowerer<'a> {
             return None;
         }
 
-        let def = self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr))?.0;
-        let actual = vec![ty.clone(); def.receiver.is_some() as usize + def.params.len()];
-        // Without a `self`, nothing else says which type it is.
-        let owner = Owner { name: n.clone(), ty: def.receiver.is_none().then(|| ty.clone()) };
-        Some(self.instance(def, Some(owner), None, actual, None).0)
+        self.t.methods.get(n)?.iter().find(|m| m.1.as_deref() == Some(tr)).map(|m| m.0)
     }
 
     /// The type of a function as it is written, for any type parameters.
@@ -685,8 +691,9 @@ impl<'a> Lowerer<'a> {
                 Some(format!("use such a value in the function that makes it{more}"));
         }
 
-        if self.notes.errors.len() > errors {
-            self.refused.insert(key.clone(), self.notes.errors[errors..].to_vec());
+        match &self.notes.errors[errors..] {
+            [] => _ = self.refused.remove(&key),
+            errors => _ = self.refused.insert(key.clone(), errors.to_vec()),
         }
 
         let generics = self.generics(&key.1, &key.2, &subst);

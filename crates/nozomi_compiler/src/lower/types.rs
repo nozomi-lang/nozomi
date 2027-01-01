@@ -153,20 +153,31 @@ impl<'a> Lowerer<'a> {
         }
 
         self.types.push(t.clone());
-        // What is said about it here doesn't depend on the function that has it first.
-        let of_function = std::mem::take(&mut self.notes);
-        let before = std::mem::replace(&mut self.is_exact, is_exact);
-        self.variants(t);
-        self.is_exact = before;
+        self.say_of_type(|l| {
+            let before = std::mem::replace(&mut l.is_exact, is_exact);
+            l.variants(t);
 
-        if let Ty::Named(n, args) = t {
-            if n.starts_with("Rust.") {
-                self.need_twins_in(args);
+            // Who has a value of it sees its parts like those of any other type.
+            if std::mem::take(&mut l.is_exact) {
+                l.variants(t);
             }
-        }
 
+            l.is_exact = before;
+
+            if let Ty::Named(n, args) = t {
+                if n.starts_with("Rust.") {
+                    l.need_twins_in(args);
+                }
+            }
+        });
+    }
+    /// What is said about a type doesn't depend on the function that looks at it first.
+    fn say_of_type<T>(&mut self, look: impl FnOnce(&mut Self) -> T) -> T {
+        let of_function = std::mem::take(&mut self.notes);
+        let found = look(self);
         let of_type = std::mem::replace(&mut self.notes, of_function);
         self.of_types.add(of_type);
+        found
     }
     /// What the `impl` for the type `of` says its `Item` is.
     pub(super) fn item_of(&mut self, of: &Ty, name: &str) -> Ty {
@@ -288,7 +299,7 @@ impl<'a> Lowerer<'a> {
                 fields: fields
                     .into_iter()
                     .map(|(name, ft)| {
-                        let ty = self.written(ft, &map);
+                        let ty = self.say_of_type(|l| l.written(ft, &map));
                         let mut boxed = if is_generic {
                             self.contains(&ty, n, &mut HashSet::new())
                         } else {
