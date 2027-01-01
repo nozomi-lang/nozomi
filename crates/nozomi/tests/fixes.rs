@@ -1499,14 +1499,16 @@ let main () =
     assert!(is_good, "{err}");
 }
 
-/// A number gets its type where it is bound, so that is what the error shows.
+/// A number gets its type where it is bound, so that is what the error shows. Without a name, it is
+/// the number that the edit changes.
 #[test]
 fn a_number_without_a_type_is_shown_at_its_binding() {
     for (body, place) in [
         ("  let mut n = 0\n  n += 1\n  print n", ":2:7"),
         ("  let n = 0\n  let m = n\n  print m", ":2:7"),
-        ("  let xs = [1, 2]\n  print xs.len", ":2:16"),
-        ("  print (1 + 2)", ":2:14"),
+        ("  let xs = [1, 2]\n  print xs.len", ":2:13"),
+        ("  print (1 + 2)", ":2:10"),
+        ("  for i in 0..3\n    print i", ":2:12"),
     ] {
         let path = file("binding", &format!("let main () =\n{body}\n"));
         let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);

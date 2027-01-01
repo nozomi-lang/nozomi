@@ -1738,8 +1738,10 @@ impl<'a> Checker<'a> {
                 }
 
                 let bound = self.untyped.iter().filter(|(_, t)| self.resolve(t) == Ty::Var(v as u32));
-                let span = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned().unwrap_or(span);
+                let bound = bound.map(|(at, _)| at).min_by_key(|at| at.start).cloned();
                 let literal = literals.iter().find(|(_, _, t)| self.resolve(t) == Ty::Var(v as u32));
+                // Without a name for it, the mark is where the edit is.
+                let span = bound.or(literal.map(|(at, ..)| at.clone())).unwrap_or(span);
                 // Only some types are right for an `impl Into<Size>`.
                 let taken = self.could_become.get(&(v as u32)).map(Vec::as_slice).unwrap_or_default();
                 let fits =
