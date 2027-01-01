@@ -924,6 +924,17 @@ impl<'a> Lowerer<'a> {
         Stmt::Let { pat: Pat::Bind(name.to_string(), ty, false), value, else_: None }
     }
 
+    /// A parameter `f: &(u8 -> u8)` can be any function, and a place for a `&(u8 -> u8)` only has
+    /// one that is stored.
+    #[inline(never)]
+    fn borrowed_function_kept(&mut self, e: Expr) -> Expr {
+        let message = "a borrow of a function can't be kept, as in a field or a list";
+        self.error("unsupported", &e.span, message).help = Some(
+            "keep the function itself: take it without the `&`, and write the type of the place without it".into(),
+        );
+        unit(&e.span)
+    }
+
     /// A value of exactly type `want`.
     pub(super) fn own_as(&mut self, e: Expr, want: &Ty) -> Expr {
         if let (Ty::Lazy(_), Ty::Vector(_) | Ty::Range(_)) = (want, &e.ty) {
@@ -989,6 +1000,12 @@ impl<'a> Lowerer<'a> {
             if let (Ty::Ref(held), Ty::Ref(function)) = (&e.ty, want) {
                 if matches!(&**held, Ty::Stored(signature) if signature == function) {
                     return Expr { ty: want.clone(), ..e };
+                }
+            }
+
+            if let (Ty::Ref(function), Ty::Ref(held)) = (&e.ty, want) {
+                if matches!(&**held, Ty::Stored(signature) if signature == function) {
+                    return self.borrowed_function_kept(e);
                 }
             }
 

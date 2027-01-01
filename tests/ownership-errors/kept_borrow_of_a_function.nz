@@ -1,0 +1,23 @@
+struct Lent
+  it: &(u8 -> u8)
+
+struct Own
+  it: u8 -> u8
+
+// This `f` can be any function, and a field or a list only keeps a borrow of a stored one.
+let kept (f: &(u8 -> u8)) =
+  let held = Lent { it: f }
+  let all: Vector<&(u8 -> u8)> = [f]
+  let one: &(u8 -> u8)? = Some f
+  print "#{held.it 1} #{all.len} #{one.is_some}"
+
+// These are right.
+let given (f: u8 -> u8) =
+  let held = Own { it: f }
+  let lent = Lent { it: &held.it }
+  let all: Vector<&(u8 -> u8)> = [&held.it, lent.it]
+  print "#{all[0] 1} #{all[1] 2}"
+
+let main () =
+  kept (fun x -> x + 1)
+  given (fun x -> x + 1)
