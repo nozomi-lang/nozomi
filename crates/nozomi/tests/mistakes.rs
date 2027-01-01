@@ -515,6 +515,9 @@ let area (w: f64) (h: f64) = w * h
     assert_eq!(help("print (area 2.0)"), "a `f64` is missing, and there is no currying");
     assert_eq!(help("print (price true 2.0)"), "it takes a `String`, a `u32` and a `f64`");
     assert_eq!(help("print (area 1.0 2.0 3.0)"), "it takes only a `f64` and a `f64`");
+    // The `n` can be the right one: only its size is open.
+    let (help, edit) = first_help(known, "\n  for n in [1, 2]\n    print (price \"a\" n 4u32 2.0)");
+    assert_eq!((help.unwrap(), edit), ("it takes only a `String`, a `u32` and a `f64`".into(), None));
 }
 
 #[test]

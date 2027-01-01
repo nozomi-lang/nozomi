@@ -102,7 +102,8 @@ impl Checker<'_> {
             return Vec::new();
         }
 
-        let is_open = |t: &Ty| matches!(self.resolve(t), Ty::Var(_));
+        // Of a number, only its size can be open.
+        let is_open = |t: &Ty| matches!(self.resolve(t), Ty::Var(v) if self.vars[v as usize].kind == super::Kind::Any);
         let mut ways: Vec<(usize, Vec<usize>)> = vec![(0, Vec::new())];
 
         for (i, t) in more.iter().enumerate() {
