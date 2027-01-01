@@ -1564,7 +1564,9 @@ impl Builder<'_> {
             }
             Kind::C(_) => self.result(&e.ty),
             Kind::Rust(f, xs) => {
-                let is_held = std::mem::take(&mut self.is_lent_by_rust) || self.holds(&e.ty);
+                // `Unit` is what a call has whose result a `for` goes through. That can hold borrows too.
+                let is_walked = f.ret == RustTy::Core(Ty::Unit);
+                let is_held = std::mem::take(&mut self.is_lent_by_rust) || is_walked || self.holds(&e.ty);
                 // In `place = value`, Rust has the value first.
                 let is_set = matches!(f.path, Path::Set);
                 let early = if is_set { vec![] } else { early_for_rust(f, xs) };
@@ -1644,7 +1646,7 @@ impl Builder<'_> {
 
                 let stays_in_rust =
                     |t: &RustTy| matches!(t, RustTy::Named(..) | RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..));
-                let has_items = !is_rust(e.ty.strip()) && !f.ret.any(&stays_in_rust);
+                let has_items = !is_walked && !is_rust(e.ty.strip()) && !f.ret.any(&stays_in_rust);
                 let texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
                 let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside));
                 let from = from.map(|from| match from {

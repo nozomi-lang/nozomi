@@ -456,18 +456,13 @@ impl Printer<'_> {
 
         put!(self, "{before}");
 
-        if !early.is_empty() {
+        // One for each of them: `rustc` thinks that a tuple is still there after its parts were moved.
+        for i in &early {
             put!(self, "match (");
-
-            for i in &early {
-                self.argument(&xs[*i], &f.params[*i]);
-                put!(self, ", ");
-                let v = self.fresh("a");
-                names.insert(*i, v);
-            }
-
-            let early: Vec<&str> = early.iter().map(|i| names[i].as_str()).collect();
-            put!(self, ") {{ ({},) => ", early.join(", "));
+            self.argument(&xs[*i], &f.params[*i]);
+            let v = self.fresh("a");
+            put!(self, ") {{ {v} => ");
+            names.insert(*i, v);
         }
 
         // The result may be all that says what a type parameter is.
@@ -521,7 +516,7 @@ impl Printer<'_> {
 
         put!(self, "{close}{}", if f.is_unsafe { " }" } else { "" });
         put!(self, "{wait}{}", if typed { ")" } else { "" });
-        put!(self, "{}{after}", if early.is_empty() { "" } else { " }" });
+        put!(self, "{}{after}", " }".repeat(early.len()));
 
         // The result can lead to what is put back now, as in `fn trimmed(text: &mut String) -> &str`.
         if !swapped.is_empty() && taken != result {

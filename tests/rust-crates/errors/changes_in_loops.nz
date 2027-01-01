@@ -1,0 +1,27 @@
+use Rust.shapes.Notebook
+use Rust.shapes.lasting.spelled
+
+/// Rust's own iterator still has the table.
+let of_the_value () =
+  let mut table = Notebook.new
+  for text in table.mapped (fun n -> "<#{n}>")
+    table.add 3
+    print text
+
+/// It has what its function uses, too.
+let of_the_function () =
+  let table = Notebook.new
+  let mut names = ["a"]
+  for text in table.mapped (fun n -> "#{n}#{names.len}")
+    names.push text
+
+/// Here it has a `&&str`, which is only there for the call.
+let of_the_text () =
+  let mut name = "tea".upper
+  for letter in spelled &name
+    name.push letter
+
+let main () =
+  of_the_value
+  of_the_function
+  of_the_text
