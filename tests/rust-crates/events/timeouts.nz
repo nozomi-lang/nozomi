@@ -1,0 +1,21 @@
+use Rust.tokio.sync.mpsc
+use Rust.tokio.time.timeout
+
+/// What `timeout` gives depends on the future in it: one of these gives an Option.
+let async next (jobs: &mut mpsc.Receiver<u32>) : Result<u32, Error> =
+  Ok (try (try await timeout (secs 5) jobs.recv) else "nothing left")
+
+let async soon (jobs: &mut mpsc.Receiver<u32>) : Result<u32, Error> =
+  match await timeout (millis 5) jobs.recv with
+    | Ok (Some n) -> Ok n
+    | Ok None -> fail "closed"
+    | Err late -> fail "late"
+
+let async main () =
+  let (send, mut jobs) = mpsc.channel 4
+  _ = await send.send 7
+  _ = await send.send 8
+  print "#{await next &mut jobs:?} #{await soon &mut jobs:?}"
+  print "#{await soon &mut jobs:?}"
+  drop send
+  print "#{await soon &mut jobs:?} #{await next &mut jobs:?}"

@@ -1028,6 +1028,12 @@ impl<'a> Checker<'a> {
         let ret = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
         let mut rt = self.resolve(t);
 
+        // What a `timeout` of `tokio` gives depends on the future in it, which can give an Option.
+        if matches!(rt, Ty::Var(_)) {
+            self.solve(false);
+            rt = self.resolve(t);
+        }
+
         if let Ty::Var(_) = rt {
             let ok = self.fresh(Kind::Any, span);
             let er = self.fresh(Kind::Any, span);
