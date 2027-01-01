@@ -840,6 +840,15 @@ fn steps_before_an_operator_need_parentheses() {
         assert_eq!(errors_of(&program.replace(right, wrong)).unwrap().0.len(), 1);
     }
 
+    // Each edit is for its own steps.
+    let two = "let main () =\n  let a = [1u32, 2]\n  print (a.skip 1 |> .count + a.skip 2 |> .count + 1)\n";
+    let (errors, sources) = errors_of(two).unwrap();
+    let marked = errors.iter().map(|e| {
+        let edits = &e.fix.as_ref().unwrap().edits;
+        sources.text(&(edits[0].span.start..edits[1].span.end)).to_string()
+    });
+    assert_eq!(marked.collect::<Vec<_>>(), ["a.skip 1 |> .count", "a.skip 2 |> .count"]);
+
     // The `-1` is meant as an argument here.
     let argument = "let main () = print (Some 3i32 |> .unwrap_or (-1))\n";
     assert_taken_out(argument, &[("(-1)", "-1")]);

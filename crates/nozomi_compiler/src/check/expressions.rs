@@ -1761,7 +1761,15 @@ impl<'a> Checker<'a> {
                 let message = format!("`{}` comes before `|>`, so it gets this step and not its result", op.text());
                 let e = self.error("type-mismatch", &left.span, message);
                 e.help = Some(format!("put parentheses around the steps: `(… |> …) {} …`", op.text()));
-                e.fix = Fix::around(Applies::Maybe, value.span.start..left.span.end);
+                // In `x |> .len + y |> .len`, the second step is meant for `y` alone.
+                let start = match &value.kind {
+                    ExprKind::Binary(Pipe, _, steps) => match &steps.kind {
+                        ExprKind::Binary(op, _, last) if !matches!(op, Pipe | Compose) => last.span.start,
+                        _ => value.span.start,
+                    },
+                    _ => value.span.start,
+                };
+                e.fix = Fix::around(Applies::Maybe, start..left.span.end);
                 self.forget_types(&(value.span.start..step.span.end));
                 return true;
             }
