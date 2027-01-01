@@ -120,8 +120,12 @@ fn is_useful(item: &Json) -> bool {
     let is_own = kind == "impl" && data.has("trait").is_none();
     // Nobody has to give a hidden field, or an arm for a hidden variant.
     let is_left_out = matches!(kind, "struct_field" | "variant") && is_hidden(item);
+    // The docs with everything private have these since Rust 1.101. Paths through the `use super::*`
+    // of private modules would lead round in circles.
+    let is_private_use = kind == "use" && item.get("visibility").and_then(Json::str) != Some("public");
     (level.and_then(Json::str) != Some("unstable") || is_own)
         && !is_left_out
+        && !is_private_use
         && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_type(data))
 }
 /// `rustdoc` works out itself for which types these are. What isn't `Freeze` has a `Cell` in it.
@@ -692,4 +696,33 @@ fn deep_types_fit_in_a_small_stack() {
         assert!(Rustdoc::read("deep", &nested(MAX_DEPTH * 100)).is_none());
     };
     std::thread::Builder::new().stack_size(1 << 20).spawn(read).unwrap().join().unwrap();
+}
+
+/// Two private modules with `use super::*`, as Rust 1.101 writes them for `--document-private-items`.
+#[test]
+fn a_private_use_leads_nowhere() {
+    let module = |name: &str, visibility: &str, items: &str| {
+        format!(r#"{{"name":"{name}","visibility":{visibility},"inner":{{"module":{{"items":[{items}]}}}}}}"#)
+    };
+    let above = |module: &str| {
+        let visibility = format!(r#"{{"restricted":{{"parent":1,"path":"::{module}"}}}}"#);
+        format!(r#"{{"name":null,"visibility":{visibility},"inner":{{"use":{{"name":"super","id":0,"is_glob":true}}}}}}"#)
+    };
+    let one = r#"{"name":"One","visibility":"public","inner":{"struct":{}}}"#;
+    let shown = r#"{"name":null,"visibility":"public","inner":{"use":{"name":"One","id":5,"is_glob":false}}}"#;
+    let items = [
+        module("two", r#""public""#, "1,2,6"),
+        module("first", r#""crate""#, "3,5"),
+        module("second", r#""crate""#, "4"),
+        above("first"),
+        above("second"),
+        one.into(),
+        shown.into(),
+    ];
+    let index: Vec<String> = items.iter().enumerate().map(|(id, item)| format!(r#""{id}":{item}"#)).collect();
+    let docs = Rustdoc::read("two", &format!(r#"{{"root":0,"paths":{{}},"index":{{{}}}}}"#, index.join(",")));
+    let mut paths: Vec<String> = docs.unwrap().paths.into_iter().map(|(_, _, path)| path).collect();
+    paths.sort();
+    paths.dedup();
+    assert_eq!(paths, ["two::One", "two::first", "two::first::One", "two::second"]);
 }
