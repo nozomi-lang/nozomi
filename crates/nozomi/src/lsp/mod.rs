@@ -709,15 +709,7 @@ impl<W: Write> Server<W> {
                 if let Some(other) = still_open {
                     push_unique(dirty, other);
                 } else {
-                    if let Some(pk) = prog_key {
-                        if let Some(removed) = self.programs.remove(&pk) {
-                            for old_uri in removed.uris {
-                                self.clear_diagnostics(&old_uri);
-                            }
-                        }
-
-                        self.file_to_program.retain(|_, v| v != &pk);
-                    }
+                    prog_key.iter().for_each(|key| self.forget_program(key));
 
                     self.clear_diagnostics(uri);
                 }
@@ -801,6 +793,21 @@ impl<W: Write> Server<W> {
                 }
             }
         }
+
+        // The last open file of a program can have left it.
+        let used: HashSet<PathBuf> = self.open_docs.keys().filter_map(|path| self.find_program_key(path)).collect();
+        let unused: Vec<PathBuf> = self.programs.keys().filter(|key| !used.contains(*key)).cloned().collect();
+        unused.iter().for_each(|key| self.forget_program(key));
+    }
+
+    fn forget_program(&mut self, key: &Path) {
+        for uri in self.programs.remove(key).map(|p| p.uris).unwrap_or_default() {
+            if !self.programs.values().any(|p| p.uris.contains(&uri)) {
+                self.clear_diagnostics(&uri);
+            }
+        }
+
+        self.file_to_program.retain(|_, program| program != key);
     }
 
     /// Returns the open files that the program doesn't have any more.

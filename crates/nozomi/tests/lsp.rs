@@ -4723,6 +4723,24 @@ fn a_file_that_leaves_a_program_keeps_its_own_errors() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn a_closed_file_shows_nothing_once_no_open_file_is_in_its_program() {
+    let dir = workspace("closed-alone");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let (main, shapes) = (path_to_uri(&dir.join("main.nz")), path_to_uri(&dir.join("shapes.nz")));
+    c.did_open(&main, 1, "mod Shapes\n\nlet main () = print nothing\n");
+    c.did_open(&shapes, 1, "let side () = 2u32\n");
+    assert!(shown_by_now(&mut c, &main).is_some_and(|all| !all.is_empty()));
+
+    let new = "let main () = print nothing\n";
+    c.did_change_full(&main, 2, new);
+    std::fs::write(dir.join("main.nz"), new).unwrap();
+    c.notify("textDocument/didClose", about(&main));
+    assert_eq!(shown_by_now(&mut c, &main), Some(Vec::new()));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// The one in the module comes first in the program, but its file is after the main file.
 #[test]
 fn hints_come_with_statements_in_a_module_and_the_main_file() {
