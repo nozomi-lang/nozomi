@@ -161,12 +161,10 @@ crate `hashbrown`, Rust comes closer: 87 ms, next to 69 ms for Nozomi. Counting 
 every core, Nozomi is the slowest of three: 306 ms, next to 292 ms for Rust and 259 ms for Go.
 [Here are the programs and the numbers](comparisons#time-and-memory).
 
-`nozomi bench` runs 75 races against plain Rust, C++, Go and Python, each with only what
-it comes with. Nozomi wins 51 of them and loses 11, with no clear difference in 13. Its
-overflow checks stay on. Against tuned Rust with crates such as `hashbrown`, Nozomi is
-neck-and-neck with Rust (since `nozomi build` compiles through `rustc`); the wins over plain
-`std` Rust mostly come from stdlib defaults such as a faster non-SipHash `Map`, compact `Texts`
-and `Pool`, and range analysis. [All results](benches/RESULTS.md) and
+`nozomi build` compiles through `rustc`, so a built program runs about as fast as Rust and
+takes as long to build. Overflow checks stay on. Where Nozomi beats plain `std` Rust, it is
+mostly the defaults: a faster hash than SipHash, and an allocator that keeps small blocks.
+With crates such as `hashbrown`, Rust can have both. [All results](benches/RESULTS.md) and
 [how we measure](benches/METHOD.md) are in the repository.
 
 ## Errors that show the way out
