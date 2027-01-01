@@ -34,6 +34,7 @@ mod points;
 mod rust_types;
 mod statements;
 mod unify;
+mod unused_types;
 mod waiting;
 
 use crate::ast::*;

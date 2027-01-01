@@ -1,0 +1,91 @@
+struct Cup deriving Debug, Clone
+  size: u32
+  name: String
+
+struct Pair<A, B>
+  first: A
+  second: B
+  both: Map<String, Vector<Cup>>
+
+enum Drink<T> deriving Debug
+  | Tea
+  | Mixed T Cup
+  | Served { cup: Cup, extra: T, more: Vector<Cup>? }
+
+type Cups = Vector<Cup>
+
+type ById<K> = Map<K, Cup>
+
+type Price = distinct u32
+
+type Maker = Cup -> String -> Result<Cup, String>
+
+trait Washed
+  val wash : &mut self -> Cup -> Result<Cup, String>
+  val title : &self -> String
+
+trait Stored: Washed
+  type Key
+  type Value: Clone
+  val find : &self -> &Self.Key -> Cups?
+  default val is_clean : &self -> bool
+  let is_clean &self = true
+
+trait Made
+  val make : (&Cup -> String) -> [Cup; 3] -> (Cup, String) -> *const Cup -> ~cup:Cup -> Self
+
+const LIMIT: u32 = 3
+const NAMES: Map<String, Cup> = Map.new
+
+val twice : Cup -> Vector<Cup>
+let twice cup = [cup.clone, cup]
+
+let keep<T: Washed + Clone> (x: T) (ys: &Vector<Cup>) : T = x
+
+let lent (x: &dyn Washed) (f: &Cup -> String) : String = x.title
+
+let inner (n: u32) : u32 =
+  let add (m: u32) : u32 = m + n
+  const MORE: u32 = 2
+  let cups: Vector<Cup> = []
+  let show = fun (c: &Cup) -> c.name.len
+  let size = match n with
+    | 0 -> MORE
+    | m when m == LIMIT -> 2
+    | _ -> add 1
+  size + u32.truncate_from cups.len
+
+let made (x: u32) : Drink<u32> = .Served { cup: Cup { size: x, name: "a" }, extra: 1, more: None }
+
+let async waits (x: u32) : u32 = x
+
+impl Cup
+  let grow &mut self (by: u32) : Cup =
+    self.size += by
+    { self.clone with size: LIMIT }
+
+  let of (size: u32) : Self = Cup { size, name: "#{LIMIT}" }
+
+impl<A: Clone, B: Debug + Display> Pair<A, B>
+  let swap self : Pair<B, A> = Pair { first: self.second, second: self.first, both: Map.new }
+
+impl Washed for Cup
+  let wash &mut self other = Ok other
+  let title &self = self.name.clone
+
+impl<T: Clone> Washed for Drink<T>
+  let wash &mut self other = Err "no #{other.name}"
+  let title &self = "drink"
+
+impl Display for Cup
+  let fmt &self = "#{self.name}"
+
+impl Iterator for Cup
+  type Item = Cup
+  let next &mut self : Cup? = None
+
+#[test]
+let works () =
+  assert LIMIT == 3
+
+let main () = print "a"

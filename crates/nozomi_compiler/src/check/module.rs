@@ -117,7 +117,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn params_of(&self, name: &str) -> Option<&Vec<String>> {
+    pub(super) fn params_of(&self, name: &str) -> Option<&Vec<String>> {
         let of_struct = || self.structs.get(name).map(|s| &s.params);
         self.enums.get(name).map(|e| &e.params).or_else(of_struct)
     }
@@ -131,7 +131,7 @@ impl<'a> Checker<'a> {
     }
 
     /// An argument of the type `of`, which is a number in `Matrix<f64, 3>`.
-    fn conv_arg(&mut self, of: &str, arg: &Type, params: &HashMap<String, Ty>, span: &Span) -> Ty {
+    pub(super) fn conv_arg(&mut self, of: &str, arg: &Type, params: &HashMap<String, Ty>, span: &Span) -> Ty {
         match arg {
             Type::Path { segments, .. } if of.starts_with("Rust.") && is_number(&segments[0]) => con(&segments[0]),
             _ => self.conv_type(arg, params, span),
@@ -139,7 +139,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Is there a type called this, that the program doesn't declare?
-    fn known_type(&mut self, name: &str, span: &Span) -> bool {
+    pub(super) fn known_type(&mut self, name: &str, span: &Span) -> bool {
         let known = crate::builtins::is_builtin_type(name)
             // What is missing in a crate has been told where the crate was read.
             || name.starts_with("Rust.")
@@ -547,6 +547,7 @@ impl<'a> Checker<'a> {
         self.check_field_names(&file.items);
         self.check_endless(&file.items);
         self.check_vals(&file.items);
+        self.check_unused_types(&file.items);
 
         for n in 0..self.free_fns.len() {
             self.name_free_fn(n);
@@ -1358,8 +1359,10 @@ impl<'a> Checker<'a> {
     /// `impl<T: Eq> Set<T>`: the parameters are rigid in the methods, which
     /// know only what the bounds say.
     pub(super) fn impl_params(&mut self, method: usize) -> HashMap<String, Ty> {
-        let imp = self.method_impls[method];
+        self.params_of_impl(self.method_impls[method])
+    }
 
+    pub(super) fn params_of_impl(&mut self, imp: &'a ImplDef) -> HashMap<String, Ty> {
         if let Some(m) = self.impl_params.get(&(imp as *const _)) {
             return m.clone();
         }
