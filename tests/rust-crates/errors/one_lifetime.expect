@@ -1,0 +1,4 @@
+7: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+11: error[borrow-conflict]: `page.text` is still borrowed, so it can't be changed or moved here
+15: error[borrow-conflict]: `sizes` is still borrowed, so it can't be changed or moved here
+19: error[borrow-conflict]: `other` is still borrowed, so it can't be changed or moved here

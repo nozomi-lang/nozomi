@@ -82,6 +82,7 @@ pub mod names;
 pub mod nested;
 pub mod nets;
 pub mod on_texts;
+pub mod one_lifetime;
 pub mod pairs;
 pub mod parsers;
 pub mod parts;

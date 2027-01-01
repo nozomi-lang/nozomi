@@ -1,0 +1,19 @@
+use Rust.shapes.one_lifetime.{Page, all_of, shared}
+
+/// Each of these loops changes what its iterator goes through.
+let main () =
+  let mut text = "a cab".upper.lower
+  for letter in shared &text "abc"
+    text.push letter
+
+  let mut page = Page { text: "tea time" }
+  for letter in page.without "e"
+    page.text.push letter
+
+  let mut sizes = [4, 9, 12]
+  for size in page.longer &sizes
+    sizes.push size.clone
+
+  let mut other = "a".upper
+  for size in all_of "tea" [&other]
+    other.push_str "#{size}"

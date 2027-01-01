@@ -6083,13 +6083,44 @@ fn kept_in_impl(inputs: &[Json], to: &Json, of_self: &[String], takes_lifetimes:
         _ => takes_lifetimes,
     };
     let args = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?)));
+    let has_impl = |t: &Json| t.any(&|t| t.get("impl_trait").is_some());
+
+    // For an `impl Shape + 'a`, only what is borrowed for `'a` has to last, and `lends` finds that.
+    // Except what is in a `&'a impl Shape`, which has no name.
+    if let Some(one) = the_lifetime_of(to) {
+        let lifetime = |t: &Json| t.get("borrowed_ref").map(|b| b.has("lifetime").is_some());
+        let can_last = |t: &Json| has_impl(t) && lifetime(t).is_some_and(|is_named| is_named || one == "'_");
+        return args.filter(|(_, t)| can_last(t)).map(|(i, _)| (i, true)).collect();
+    }
 
     args.flat_map(|(i, t)| {
-        let is_open = t.any(&|t| t.get("impl_trait").is_some());
+        let is_open = has_impl(t);
         let kept = borrows(t, of_self).into_iter().filter(|b| is_kept(&b.0)).map(move |b| (i, b.1));
         kept.chain(is_open.then(|| (i, t.get("borrowed_ref").is_some()))).collect::<Vec<_>>()
     })
     .collect()
+}
+
+/// The `'a` of an `impl Shape + 'a`, if each `impl Trait` in here says that one.
+fn the_lifetime_of(t: &Json) -> Option<&str> {
+    let mut found = Vec::new();
+    lifetimes_of_impls(t, &mut found);
+    found.dedup();
+    found.pop().filter(|_| found.is_empty())?
+}
+
+/// `None` for one without a lifetime.
+fn lifetimes_of_impls<'j>(t: &'j Json, found: &mut Vec<Option<&'j str>>) {
+    if let Some(bounds) = t.get("impl_trait") {
+        let all: Vec<_> = bounds.items().iter().filter_map(|b| b.get("outlives")?.str()).map(Some).collect();
+        found.extend(if all.is_empty() { vec![None] } else { all });
+    }
+
+    match t {
+        Json::Array(all) => all.iter().for_each(|t| lifetimes_of_impls(t, found)),
+        Json::Object(fields) => fields.iter().for_each(|f| lifetimes_of_impls(&f.1, found)),
+        _ => {}
+    }
 }
 
 /// `'b: 'a`: the lifetimes, each with those that it is at least as long as.
