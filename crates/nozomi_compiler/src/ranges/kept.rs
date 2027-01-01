@@ -7,6 +7,8 @@
 //!
 //! The ownership check has made sure that nothing changes what the steps borrow until then. The
 //! chain stays where it is if making it does more than to borrow, or if it is used in a closure.
+//! It also does if a variable gets another borrow until then, as after `xs = &others`: the steps
+//! stay with the earlier one.
 
 use super::*;
 
@@ -41,6 +43,10 @@ fn in_blocks(e: &mut Expr, names: &Names) {
         };
 
         if (1..=MOST_USES).contains(&count(e, &name, true)) && count(e, &name, false) == count(e, &name, true) {
+            if gets_another_borrow(e, at, &name, &chain) {
+                continue;
+            }
+
             at -= 1;
             let Kind::Block(stmts, _) = &mut e.kind else { unreachable!("it is still a block") };
             stmts.remove(at);
@@ -49,6 +55,54 @@ fn in_blocks(e: &mut Expr, names: &Names) {
     }
 
     e.parts(&mut |x| in_blocks(x, names));
+}
+
+/// Does a variable that the steps read change before the last use of `name`? That is after the
+/// first `at` statements of this block.
+fn gets_another_borrow(block: &Expr, at: usize, name: &str, steps: &Expr) -> bool {
+    let Kind::Block(stmts, last) = &block.kind else { return false };
+    let part = |stmts: &[Stmt], last: Option<Box<Expr>>| Expr {
+        kind: Kind::Block(stmts.to_vec(), last),
+        ty: Ty::Unit,
+        span: block.span.clone(),
+    };
+    let is_used = |stmts: &[Stmt], last| count(&mut part(stmts, last), name, true) > 0;
+
+    let mut until_then = if is_used(&[], last.clone()) {
+        part(&stmts[at..], last.clone())
+    } else {
+        let used = stmts[at..].iter().rposition(|s| is_used(std::slice::from_ref(s), None));
+        part(&stmts[at..at + used.map_or(0, |i| i + 1)], None)
+    };
+
+    let mut read = HashSet::new();
+    each_local(&mut steps.clone(), &mut |name, _| {
+        read.insert(name.to_string());
+    });
+    changes_one(&mut until_then, &read)
+}
+
+/// Is one of these variables changed here, or something that it leads to?
+fn changes_one(e: &mut Expr, names: &HashSet<String>) -> bool {
+    let is_one = |place: &Expr| {
+        let mut root = place;
+
+        while let Kind::Index(of, _) | Kind::Field(of, _) | Kind::Deref(of) = &root.kind {
+            root = of;
+        }
+
+        matches!(&root.kind, Kind::Local(name) if names.contains(name))
+    };
+    let mut found = match &e.kind {
+        Kind::RefMut(place) => is_one(place),
+        Kind::Block(stmts, _) => stmts.iter().any(|s| match s {
+            Stmt::Assign(place, _) | Stmt::Update(place, ..) => is_one(place),
+            _ => false,
+        }),
+        _ => false,
+    };
+    e.parts(&mut |x| found = found || changes_one(x, names));
+    found
 }
 
 /// `let big = …`, if the steps can be made later too.

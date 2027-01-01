@@ -1,0 +1,46 @@
+struct Person
+  name: String
+  age: u32
+
+struct Holder
+  list: &Vector<u32>
+
+/// A chain in a name stays with what it was made from when a variable gets another borrow, as a
+/// closure does.
+let main () =
+  let people = [Person { name: "Ada", age: 36 }, Person { name: "Bob", age: 40 }]
+  let numbers = [1u32, 2, 3]
+  let others = [7u32, 8]
+
+  let mut list = &numbers
+  let big = list.lazy.filter (fun n -> n > 1)
+  list = &others
+  print "#{big.collect:?} #{list.len}"
+
+  let mut last = &people[0]
+  let sums = numbers.lazy.map (fun n -> n + last.age)
+  last = &people[1]
+  print "#{sums.collect:?} #{last.name}"
+
+  let mut holder = Holder { list: &numbers }
+  let small = holder.list.lazy.filter (fun n -> n < 3)
+  let count = small.clone.count
+  holder.list = &others
+  print "#{count} #{small.sum} #{holder.list.len}"
+
+  // In a loop, each round changes what the next one starts with.
+  let mut at = &people[1]
+  for person in people
+    let each = numbers.lazy.map (fun n -> n * at.age)
+    print "#{each.sum} #{person.name}"
+    at = person
+
+  // The head of a loop, and a field of a field.
+  for x in numbers.lazy.map (fun n -> n + at.age)
+    at = &people[0]
+    print "#{x} #{at.age}"
+
+  let mut pair = (Holder { list: &numbers }, 1u32)
+  for x in numbers.lazy.map (fun n -> n + pair.0.list[0] + pair.1)
+    pair.0.list = &others
+    print "#{x} #{pair.0.list[0]}"
