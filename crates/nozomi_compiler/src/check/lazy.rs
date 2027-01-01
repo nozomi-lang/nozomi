@@ -153,7 +153,7 @@ impl<'a> Checker<'a> {
             _ if is_of_trait => "a method of a trait",
             def if def.is_async => "an `async` function",
             def if def.is_c => "a function of C",
-            def if def.name == "main" => "`main`",
+            def if self.is_main(def) => "`main`",
             _ => return,
         };
         let how = match params.iter().any(|p| self.is_chain(&p.ty)) {

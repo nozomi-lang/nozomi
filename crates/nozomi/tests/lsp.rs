@@ -4248,3 +4248,23 @@ fn hints_come_with_statements_in_a_module_and_the_main_file() {
     assert_eq!(hinted(&mut c, &uri, source, 0..100), source.replace("let n =", "let n: u8 ="));
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+#[test]
+fn a_method_called_main_gets_another_name() {
+    let dir = workspace("method-main");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "struct Tool\n  n: u32\n\nimpl Tool\n  let main &self = self.n\n\nlet main () =\n  print (Tool { n: 1 }).main\n";
+    c.did_open(&uri, 1, source);
+    let mut rename = |line, column| {
+        let Json::Object(mut params) = td_pos(&uri, line, column) else { unreachable!() };
+        params.push(("newName".into(), Json::Str("start".into())));
+        c.call("textDocument/rename", Json::Object(params))
+    };
+    let edits = rename(4, 7).get("result").and_then(|r| r.get("changes")?.get(&uri).cloned()).unwrap();
+    let expected = source.replace("main &self", "start &self").replace(").main", ").start");
+    assert_eq!(apply_utf16_edits(source, edits.items()), expected);
+    assert!(rename(6, 5).to_json_string().contains("starts at `main`"));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

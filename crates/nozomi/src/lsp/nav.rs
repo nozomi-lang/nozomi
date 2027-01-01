@@ -2467,6 +2467,12 @@ fn member_by_trait(sources: &Sources, e: &Expr, base: &Expr, member: &str) -> Op
     })
 }
 
+/// Is this where the program starts? A method can have that name too.
+pub fn is_main(analysis: &Analysis, def: &FnDef) -> bool {
+    let is_it = |item: &Stmt| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| std::ptr::eq(f, def)));
+    def.name == "main" && analysis.file.items.iter().any(is_it)
+}
+
 /// Narrow a declaration's full span (`let foo ... = ...` or `struct Foo ...`)
 /// to its identifier token span.
 pub fn find_name_span(sources: &Sources, item_span: &Span, full_name: &str) -> Span {

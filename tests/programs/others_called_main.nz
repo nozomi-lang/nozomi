@@ -1,0 +1,39 @@
+/// Only the `main` of a program is where it starts. A method and a local function with that name
+/// are like all others.
+trait Runs
+  val main : &self -> u32 -> u32
+
+struct Tool
+  n: u32
+  name: String
+
+impl Tool
+  let main &self k = k + self.n
+  let show &self = self.name.clone
+
+struct Other
+  n: u32
+
+impl Runs for Other
+  let main &self k = k * self.n
+
+struct Made
+  text: String
+
+impl Made
+  let main (text: &String) = Self { text: text.clone }
+
+let run () =
+  let main xs = xs.len
+  let all = ["a", "b"]
+  print "#{main all} #{main all}"
+
+let main () =
+  let b = Tool { n: 3, name: "x" }
+  print "#{b.main 1} #{b.main 2} #{b.show}"
+  let o = Other { n: 4 }
+  print "#{o.main 1} #{o.main 2}"
+  let t = "t".clone
+  let made = [Made.main t, Made.main t]
+  print "#{made[0].text} #{t}"
+  run

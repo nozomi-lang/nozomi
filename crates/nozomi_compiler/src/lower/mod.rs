@@ -242,6 +242,8 @@ enum Way {
 
 struct Lowerer<'a> {
     library: &'a [Span],
+    /// Where the program starts. A method can have that name too.
+    main: Option<*const FnDef>,
     t: Typed<'a>,
     /// The type of each expression.
     types_of: Rc<HashMap<*const ast::Expr, check::Ty>>,
@@ -449,6 +451,7 @@ fn lower_from<'a>(
 ) -> Result<Program, Vec<CheckError>> {
     let mut l = Lowerer {
         library: &file.library,
+        main: None,
         types_of: Rc::new(std::mem::take(&mut typed.exprs)),
         t: typed,
         structs: HashMap::new(),
@@ -565,6 +568,8 @@ fn lower_from<'a>(
             other => top_level = top_level.or(Some(stmt_span(other))),
         }
     }
+
+    l.main = main.map(|def| def as *const _);
 
     if let Some(span) = top_level {
         l.unsupported(&span, "a statement outside a function");

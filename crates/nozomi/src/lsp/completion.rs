@@ -552,7 +552,7 @@ impl<'a> Finder<'a> {
 
         let name = short_name(full);
 
-        if name == "main" || is_made_up(name) || is_cursor(name) {
+        if full == "main" || is_made_up(name) || is_cursor(name) {
             return None;
         }
 

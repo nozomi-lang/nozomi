@@ -3,7 +3,9 @@
 //!
 //! They come from the check that also made the errors, so a request checks nothing.
 
-use crate::lsp::nav::{borrows_of, expr_type, find_source_file, resolve_at, Resolved, SymbolIndex, TypeFormatter};
+use crate::lsp::nav::{
+    borrows_of, expr_type, find_source_file, is_main, resolve_at, Resolved, SymbolIndex, TypeFormatter,
+};
 use crate::lsp::position::{LineIndex, LspRange, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::annotate::{self, Edit};
@@ -152,7 +154,7 @@ impl<'a> Hints<'a> {
         let Some(ty) = self.analysis.fn_types.get(&f.span).filter(|_| self.has_borrows) else { return Vec::new() };
 
         // The arguments of a program are text if nothing else says what they are.
-        if f.name == "main" {
+        if is_main(self.analysis, f) {
             names.name_all(ty, "String");
         }
 
@@ -208,7 +210,7 @@ impl<'a> Hints<'a> {
             ty => ty,
         };
         // `let main () : () =` says nothing.
-        let is_plain_main = f.name == "main" && matches!(ty, Ty::Tuple(items) if items.is_empty());
+        let is_plain_main = is_main(self.analysis, f) && matches!(ty, Ty::Tuple(items) if items.is_empty());
 
         if f.ret.is_some() || is_plain_main || !names.is_known(ty) || self.is_cut_off(&f.body.span) {
             return;

@@ -248,6 +248,8 @@ impl Checker<'_> {
     }
 
     pub(super) fn note_generics(&mut self, def: &FnDef, params: &[FnParam], result: &Ty) {
+        let is_main = self.is_main(def);
+
         if let Some(open) = &mut self.open {
             let ty = Ty::Fn(params.to_vec(), Box::new(result.clone()));
             let bounds = |t: &String| def.bounds.iter().find(|b| b.param == *t).map_or(vec![], |b| b.traits.clone());
@@ -256,7 +258,6 @@ impl Checker<'_> {
                 traits => format!("{t}: {}", traits.join(" + ")),
             };
             let generics = def.generics.iter().map(generic).collect::<Vec<_>>().join(", ");
-            let is_main = def.name == "main";
             open.push(Open { place: Place::Generics, span: def.span.clone(), ty, is_main, generics, written: None });
         }
     }

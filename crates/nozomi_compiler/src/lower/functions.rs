@@ -594,7 +594,7 @@ impl<'a> Lowerer<'a> {
             }));
         }
 
-        if def.name == "main" {
+        if self.main == Some(def as *const _) {
             written.iter_mut().for_each(|w| *w = Some(Mode::Own));
         }
 
@@ -804,7 +804,9 @@ impl<'a> Lowerer<'a> {
                 PatKind::Bind { name, mutable } => {
                     let is_function = matches!(ty.strip(), Ty::Fn(..) | Ty::Stored(_));
                     let is_lent = matches!(ty, Ty::RefMut(_));
-                    let inferred = (p.ty.is_none() && !is_lent || is_function) && !is_promised && def.name != "main";
+                    let inferred = (p.ty.is_none() && !is_lent || is_function)
+                        && !is_promised
+                        && self.main != Some(def as *const _);
                     // A parameter the body takes over may also be changed.
                     let owned = inferred && !self.is_copy(&ty) && !matches!(ty, Ty::Ref(_) | Ty::RefMut(_));
 

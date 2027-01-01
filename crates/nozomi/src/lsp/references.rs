@@ -225,7 +225,10 @@ fn can_rename(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCa
         return Err(format!("`{}` belongs to another package", found.name));
     }
 
-    if found.name == "main" {
+    let main = analysis.file.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
+    let mut main = main.flatten().filter(|def| def.name == "main");
+
+    if main.any(|def| find_name_span(&analysis.sources, &def.span, "main") == found.home) {
         return Err("a program starts at `main`, so it keeps that name".into());
     }
 

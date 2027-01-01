@@ -1638,7 +1638,7 @@ impl<'a> Checker<'a> {
                 }
             }
 
-            let is_main = def.name == "main";
+            let is_main = self.is_main(def);
 
             if def.ret.is_none() && (def.is_async || is_main) && self.is_future(&body) {
                 self.unused_future(&span, "run it with `await`: the function gives its result, not another future");
@@ -1647,7 +1647,7 @@ impl<'a> Checker<'a> {
 
         // `main` can pass on errors of any kind.
         if let Ty::Con(name, args) = self.resolve(ret) {
-            if fallible && def.name == "main" && name == "Result" && matches!(self.resolve(&args[1]), Ty::Var(_)) {
+            if fallible && self.is_main(def) && name == "Result" && matches!(self.resolve(&args[1]), Ty::Var(_)) {
                 self.expect(&args[1], &con("Error"), &def.span);
             }
         }

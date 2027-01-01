@@ -2538,6 +2538,11 @@ impl<'a> Checker<'a> {
         self.free_by_name.get(name).map(|&i| self.free_fns[i])
     }
 
+    /// Is this where the program starts? A method can have that name too.
+    pub(super) fn is_main(&self, def: &FnDef) -> bool {
+        def.name == "main" && self.free_fn("main").is_some_and(|main| std::ptr::eq(main, def))
+    }
+
     pub(super) fn is_type_name(&self, n: &str) -> bool {
         self.structs.contains_key(n) || self.enums.contains_key(n) || crate::builtins::is_builtin_type(n) || n == "Self"
     }
