@@ -160,9 +160,14 @@ fn fix(path: &str, source: &str, mut check: impl FnMut(&str) -> Checked) -> (Str
         let is_gone = |(of, made): (&Name, &usize)| still.get(of).unwrap_or(&0) + made <= known[of];
         // `x.clone.clone` has the same warning again with one copy less.
         let is_less = after.is_ok() && left.len() <= all.len();
-        let is_copy = |of: &Name| of.0 == "needless-clone";
+        let is_copy = |of: &Name| is_less && of.0 == "needless-clone";
+        // `user.name().clone()` has the same error again, for the second `()`.
+        let is_shorter = made.text.len() < text.len() && left.len() <= all.len();
+        let is_call = |of: &Name| is_shorter && of.1.contains(CANT_BE_CALLED);
         let is_solved = !is_worse
-            && counted(made.of.iter().cloned()).iter().all(|(of, made)| is_less && is_copy(of) || is_gone((of, made)));
+            && counted(made.of.iter().cloned())
+                .iter()
+                .all(|(of, made)| is_copy(of) || is_call(of) || is_gone((of, made)));
 
         if is_solved && !matches!(after, Err(BuildError::Tool(_))) {
             let level = if result.is_ok() { "warning" } else { "error" };
@@ -178,6 +183,9 @@ fn fix(path: &str, source: &str, mut check: impl FnMut(&str) -> Checked) -> (Str
 
     (text, solved)
 }
+
+/// What `check` says of a `()` after something that isn't a function.
+const CANT_BE_CALLED: &str = "can't be called";
 
 /// The code and the message, with its notes: the same message can be about another part of the text.
 type Name = (&'static str, String);

@@ -3225,6 +3225,81 @@ fn a_call_of_an_own_func_is_no_function_of_go() {
     }
 }
 
+/// `nozomi fmt` leaves a `()` after what it doesn't know. `check` tells where it is too much.
+#[test]
+fn a_call_with_nothing_is_told_and_fixed() {
+    let own = "struct Lamp\n  watts: u32\n\nimpl Lamp\n  let is_light &self = self.watts < 10\n  \
+               let make () = Lamp { watts: 3 }\n\nlet plain () = 5u32\n";
+    let body =
+        "let main () =\n  let lamp = Lamp.make()\n  let time = Duration.from_secs 3\n  let mut xs = [2u32, 1]\n  \
+                xs.sort()\n  if lamp.is_light() then print \"light\"\n  \
+                print \"#{lamp.is_light()} #{lamp.watts()} #{plain()} #{xs.max():?} #{time.as_secs()}\"\n";
+    let right =
+        "let main () =\n  let lamp = Lamp.make\n  let time = Duration.from_secs 3\n  let mut xs = [2u32, 1]\n  \
+                 xs.sort\n  if lamp.is_light then print \"light\"\n  \
+                 print \"#{lamp.is_light} #{lamp.watts} #{plain} #{xs.max:?} #{time.as_secs}\"\n";
+    let used = "use Rust.std.time.Duration\n\n";
+    let other = "mod Lights\n\nuse Crate.Lights.{Lamp, plain}\n";
+
+    for (name, start) in [("own-units", format!("{used}{own}\n")), ("other-units", format!("{other}{used}"))] {
+        for is_formatted in [false, true] {
+            let path = file(name, &format!("{start}{body}"));
+            std::fs::write(path.with_file_name("lights.nz"), own).unwrap();
+            let path = path.to_str().unwrap();
+
+            if is_formatted {
+                nozomi(&["fmt", path]);
+            }
+
+            let (is_good, _, err) = nozomi(&["check", path]);
+            assert!(!is_good && err.contains("leave out the `()`"), "{name}: {err}");
+            let (is_good, out, err) = nozomi(&["fix", path]);
+            assert!(is_good, "{name}: {out}{err}");
+            assert_eq!(std::fs::read_to_string(path).unwrap(), format!("{start}{right}"), "{name}");
+        }
+    }
+}
+
+/// What `order` is comes after the `fun`.
+#[test]
+fn a_call_with_nothing_is_told_once_the_type_is_known() {
+    let program = |clone: &str, len: &str| {
+        format!(
+            "struct Order\n  item: String\n\nlet main () =\n  let orders = [Order {{ item: \"tea\" }}]\n  \
+             let item = fun order -> order.item{clone}\n  let size = fun order -> order.item{clone}{len}\n  \
+             print \"#{{orders.map item:?}} #{{orders.map size:?}}\"\n"
+        )
+    };
+    let path = file("late-units", &program(".clone()", ".len()"));
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), program(".clone", ".len"));
+}
+
+/// Behind the first `()` comes the same error again.
+#[test]
+fn a_chain_of_calls_with_nothing_is_fixed() {
+    // A number that isn't known yet is no function.
+    let path = file("open-units", "let main () =\n  let n: u32 = \"3\".parse().unwrap()\n  print ([n, 1].sum() + 1)\n");
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("leave out the `()`"), "{err}");
+
+    let own = "struct Person\n  name: String\n\n\
+               impl Person\n  let first &self : String = (self.name.split_once \" \").unwrap.0.clone\n\n\
+               let show (all: &Vector<Person>) =\n  let name = ";
+    let end = "\n  print name\n\nlet main () = show [Person { name: \"Ana Lu\" }]\n";
+
+    for (old, new) in [
+        ("all[0].first().clone().upper()", "all[0].first.clone.upper"),
+        ("((all[0].first ()).clone ()).upper ()", "all[0].first.clone.upper"),
+    ] {
+        let path = file("chain-of-units", &format!("{own}{old}{end}"));
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{out}{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{own}{new}{end}"));
+    }
+}
+
 /// Where someone has to decide, there are only words.
 #[test]
 fn what_needs_a_decision_has_no_edit() {

@@ -626,6 +626,28 @@ impl<'a> Checker<'a> {
         e.help = Some(format!("give it an `async` function that awaits yours and then gives `{needed}`"));
     }
 
+    /// Is this `fun order -> order.item.clone ()`, where the name alone calls the method, and it
+    /// wasn't known yet what that is? Says so if it is.
+    fn was_called_already(&mut self, result: &Ty, given: &Ty, member: &Span) -> bool {
+        let Ty::Fn(_, gives) = self.resolve(result) else { return false };
+
+        if matches!(self.resolve(given), Ty::Fn(..) | Ty::Var(_) | Ty::Error) {
+            return false;
+        }
+
+        let call = self.late_calls.iter().find(|call| call.0 == *result);
+        let Some([(None, unit, at)]) = call.map(|call| &call.1[..]) else { return false };
+        let (unit, at) = (unit.clone(), at.clone());
+
+        if !matches!(self.resolve(&unit), Ty::Tuple(all) if all.is_empty()) {
+            return false;
+        }
+
+        self.needless_unit(given, member.end..at.end, &(member.start..at.end));
+        self.expect(&gives, given, member);
+        true
+    }
+
     /// Try to settle one deferred constraint; give it back if its type is
     /// still unknown.
     pub(super) fn try_deferred(&mut self, d: Deferred) -> Option<Deferred> {
@@ -708,6 +730,10 @@ impl<'a> Checker<'a> {
                     if self.errors.len() > before {
                         t = Ty::Error;
                     }
+                }
+
+                if self.was_called_already(&result, &t, &span) {
+                    return None;
                 }
 
                 self.expect(&result, &t, &span);

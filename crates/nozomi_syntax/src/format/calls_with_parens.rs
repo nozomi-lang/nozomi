@@ -1,28 +1,48 @@
-//! `x.m(a, b)` is `x.m a b`, and `x.m()` is `x.m`. But `text.split()` is `text.split ()`, which is an
-//! error: `text.split` is a function that waits for its argument, so the program could be right.
+//! `x.m(a, b)` is `x.m a b`, and `x.len()` is `x.len`. An empty `()` goes only where it is known that
+//! the name takes no argument. Else the program could mean something else without it: `text.split()`
+//! is an error, and `text.split` is a function that waits for its argument. What is an extra `()`
+//! elsewhere is said by `nozomi check`, which knows the types, and `nozomi fix` takes it away.
 
 use super::view::View;
 use super::*;
 
-/// What the library has with an argument, at least for some types. Not `max` and `min`, which a
-/// Vector has without one.
+/// What the library has with an argument, at least for some types.
 pub const WITH_ARGUMENT: &str =
-    "add after all and_then any append append_bytes atan2 Atomic.new before below between binary_search bind \
-    Block.new canonicalize chain check checked_add checked_mul checked_sub choose chunk_by chunks clamp \
-    components connect contains contains_key copy create difference div_ceil ends_with eq_ignore_case equal \
-    exists exit expect extend extension fetch_add fetch_sub file_name fill filled filter filter_map find \
-    find_from flat_map fold from from_be_bytes from_le_bytes from_mut from_ref from_utf8 gcd get get_mut \
-    greater group_by ieee_eq insert inserted inspect intersection is_absolute is_dir is_file is_subset join \
-    Json.parse lcm lerp less listen load map map_err max_by max_with metadata micros millis min_by min_with \
-    mkdir_all mul_add Mutex.new nanos ok_or open open_range or par_sort_by par_sort_with parent parse_base \
-    partition pick pointer pointer_to position pow push push_back push_front push_str pushed read \
-    read_byte_lines read_bytes read_dir record recv_from reduce remove remove_all removed rename repeat \
-    replace replaced resize retain rfind rotate_left rotate_right rsplit_once run run_bytes saturating_add \
-    saturating_mul saturating_sub scan scope secs seeded send send_to set_current_dir shuffle skip \
-    skip_while sleep sort_by sort_with spawn spawn_isolated split split_off split_once split_where \
-    start_mut starting starts_with stem step_by store strip_prefix strip_suffix swap swap_remove take \
-    take_while top top_by total_cmp trim_where truncate truncate_from try_from try_send union unwrap_or \
-    unwrap_or_else updated vector windows with_capacity write write_bytes write_text zip";
+    "add after all and_then any append atan2 before below between binary_search chain checked_add \
+    checked_mul checked_sub choose chunk_by chunks clamp cmp connect contains contains_key copy_from \
+    difference div_ceil ends_with eq eq_ignore_case equal expect extend fetch_add fetch_sub fill \
+    filter filter_map find find_from flat_map fold get get_mut greater group_by ieee_eq insert \
+    inserted inspect intersection is_subset join less load map map_err max max_by max_with min min_by \
+    min_with mul_add ok_or or par_sort_by par_sort_with parse_base partition pick position pow push \
+    push_back push_front push_str pushed read read_byte_lines read_bytes recv recv_from reduce remove \
+    removed repeat replace replaced resize retain rfind rotate_left rotate_right rsplit_once \
+    saturating_add saturating_mul saturating_sub scan send send_to shuffle skip skip_while sort_by \
+    sort_with spawn spawn_isolated split split_off split_once split_where starting starts_with step_by \
+    store strip_prefix strip_suffix swap swap_remove take take_while top top_by total_cmp trim_where \
+    truncate try_send union unwrap_or unwrap_or_else updated vector windows write write_bytes \
+    write_text zip";
+
+/// What the library has without an argument, for each type that has it. `sort` isn't here: it
+/// is also a function that takes its Vector, as `Vector.sort`.
+pub const WITHOUT_ARGUMENT: &str =
+    "Default.default Deque.new Env.args Env.current_dir Env.vars Float.default Heap.new Integer.default \
+    Io.read_all Io.read_line List.new Map.default Map.new Option.default Pool.new \
+    Process.asked_to_stop Ptr.null Ptr.null_mut Random.float Random.rng Set.new SortedMap.new \
+    String.default String.new Task.cores Texts.new Time.now Time.unix_millis Time.unix_secs \
+    Vector.default Vector.new abs accept acos address advance all_ok all_some as_const as_micros \
+    as_millis as_nanos as_secs asin atan bool bytes ceil char chars clear clone close collect cos \
+    count count_ones cursor dedup drop drop_in_place elapsed enumerate exp f64 finish first flatten \
+    float floor flush fmt fract i32 i64 ids into is_alphabetic is_alphanumeric is_closed is_digit \
+    is_empty is_err is_finite is_infinite is_lowercase is_nan is_none is_null is_ok is_power_of_two \
+    is_punctuation is_some is_sorted is_uppercase is_whitespace isqrt iter keys kill largest last \
+    last_mut lazy leading_zeros len lines ln lock log10 log2 lower next next_power_of_two ok par_sort \
+    parse peer places pop pop_back pop_first pop_front pop_last product read_all read_line reverse \
+    reversed round share sin smallest sorted sqrt start string sum tan to_be_bytes to_digit \
+    to_le_bytes to_set to_text to_vector trailing_zeros transpose trim trim_end trim_start trunc \
+    try_recv u32 u64 unwrap unzip upper value values wait words";
+
+/// The ones of them whose result can be a function, which takes the `()`.
+pub const GIVES_ANY: &str = "clone into largest share smallest unwrap value";
 
 type Edits = Vec<(usize, usize, String)>;
 
@@ -49,16 +69,96 @@ pub(super) fn call_parens_with(source: &str, known: &Known) -> String {
 /// What a file says about its names.
 pub(super) struct Known {
     with_one: Vec<String>,
-    /// What it declares, and whether it is called with something somewhere.
-    declared: Vec<(String, bool)>,
+    declared: Vec<Own>,
     nullary: Vec<String>,
+    types: Vec<String>,
+    /// Is a function a value somewhere?
+    has_functions: bool,
 }
 
 impl Known {
     pub(super) fn of(source: &str) -> Known {
         let view = View::new(source);
-        Known { with_one: with_one_parameter(source, &view), declared: declared(&view), nullary: nullary(&view) }
+        let values = named(&view, &[NodeKind::StructItem, NodeKind::EnumItem]);
+        let has_functions = has_functions(source, &view);
+        let declared = declared(&view, &values, has_functions);
+        let mut nullary = nullary(&view);
+        nullary.retain(|name| declared.iter().any(|own| own.name == *name && !own.can_take));
+        let types = [values, named(&view, &[NodeKind::TypeAlias])].concat();
+
+        Known { with_one: with_one_parameter(source, &view), declared, nullary, types, has_functions }
     }
+
+    /// Is it sure that this takes no argument, and that its result doesn't either? `of` is what
+    /// stands before the dot.
+    fn takes_nothing(&self, of: Option<&str>, name: &str) -> bool {
+        let own = self.declared.iter().find(|own| own.name == name);
+        let has = |all: &str, name: &str| all.split_whitespace().any(|known| known == name);
+
+        match of {
+            None => self.nullary.iter().any(|known| known == name),
+            // `Shape.width` is a function that waits for its Shape.
+            Some(of) if of == "Self" || self.types.iter().any(|known| known == of) => {
+                own.is_some_and(|own| !own.can_take && !own.has_self)
+            }
+            // `u32.isqrt` too.
+            Some(of) if of.starts_with(char::is_uppercase) || has(PLAIN, of) => {
+                has(WITHOUT_ARGUMENT, &format!("{of}.{name}"))
+            }
+            Some(_) => match own {
+                Some(own) => !own.can_take && !has(WITH_ARGUMENT, name),
+                None => has(WITHOUT_ARGUMENT, name) && !(self.has_functions && has(GIVES_ANY, name)),
+            },
+        }
+    }
+}
+
+/// A field or a function of this file, or all of this name.
+struct Own {
+    name: String,
+    /// Can a `()` after it have a meaning?
+    can_take: bool,
+    has_self: bool,
+}
+
+/// Has it a `fun`, a type of functions or `f >> g`?
+fn has_functions(source: &str, view: &View) -> bool {
+    let kinds = [NodeKind::Field, NodeKind::TypeAnnot, NodeKind::Params, NodeKind::TypeAlias];
+    let is_type = |id: u32| kinds.contains(&view.node(id).kind) && view.text(id).contains("->");
+    let lexed = lex(source);
+    let mut texts = lexed.tokens.iter().map(|t| t.text(source));
+    texts.any(|text| text == "fun") || source.contains(">>") || kinds.iter().any(|&k| view.all(k).any(is_type))
+}
+
+/// The names of the items of these kinds.
+fn named(view: &View, kinds: &[NodeKind]) -> Vec<String> {
+    let items = kinds.iter().flat_map(|&kind| view.all(kind));
+    items.filter_map(|item| view.tokens(&view.kids(item)).get(1).map(|name| name.to_string())).collect()
+}
+
+/// `b` and `f` of `a.b.f<u32>`, and only `f` of `f`.
+fn callee(text: &str) -> (Option<&str>, &str) {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let text = without_generics(text).trim_end_matches("::");
+    let before = text.trim_end_matches(is_part);
+    let name = &text[before.len()..];
+    let before = before.trim_end();
+    let of = before.strip_suffix('.').or_else(|| before.strip_suffix("::"));
+    (of.map(|of| without_generics(of.trim_end())).map(|of| &of[of.trim_end_matches(is_part).len()..]), name)
+}
+
+fn without_generics(text: &str) -> &str {
+    let mut depth = 0;
+
+    for (at, c) in text.char_indices().rev() {
+        depth += (c == '>') as i32 - (c == '<') as i32;
+
+        if depth == 0 {
+            return if c == '<' { &text[..at] } else { text };
+        }
+    }
+
+    text
 }
 
 struct Calls<'a> {
@@ -67,29 +167,58 @@ struct Calls<'a> {
     known: &'a Known,
 }
 
-fn declared(view: &View) -> Vec<(String, bool)> {
-    let mut all: Vec<(String, bool)> = Vec::new();
+fn declared(view: &View, values: &[String], has_functions: bool) -> Vec<Own> {
+    let mut all: Vec<Own> = Vec::new();
+    // Is a value of this type surely no function?
+    let is_plain = |ty: &str| {
+        let is_known = |word: &str| values.iter().any(|own| own == word) || PLAIN.split(' ').any(|plain| plain == word);
+        !ty.contains("->") && words(ty).filter(|word| !word.is_empty()).all(is_known)
+    };
+    let mut add = |name: Option<&str>, can_take: bool, has_self: bool| {
+        let Some(name) = name else { return };
+
+        match all.iter_mut().find(|own| own.name == name) {
+            Some(own) => {
+                own.can_take |= can_take;
+                own.has_self |= has_self;
+            }
+            None => all.push(Own { name: name.into(), can_take, has_self }),
+        }
+    };
 
     // `look.now()` calls the function in the field `now: () -> u32`.
-    for field in view.all(NodeKind::Field).map(|f| view.text(f)).filter(|text| text.contains("->")) {
-        let name = field.split(':').next().and_then(|before| words(before.trim_end()).last());
-        all.extend(name.map(|name| (name.into(), true)));
+    // `Look { now: 1 }` has such nodes too.
+    for field in view.all(NodeKind::Field).filter(|&f| !view.parent(f).is_some_and(|p| view.is(p, NodeKind::StructLit)))
+    {
+        let Some((before, ty)) = view.text(field).split_once(':') else { continue };
+        add(words(before.trim_end()).last(), !is_plain(ty), true);
     }
 
     for def in view.all(NodeKind::DefName) {
-        let Some(name) = words(view.text(def)).next() else { continue };
         let after = view.after(def);
-        let mut params = after.iter().filter(|&&c| view.is(c, NodeKind::Params) || view.is(c, NodeKind::Param));
-        let has_one = params.any(|&p| view.tokens(&view.kids(p)) != ["(", ")"]);
-
-        match all.iter_mut().find(|known| known.0 == name) {
-            Some(known) => known.1 |= has_one,
-            None => all.push((name.into(), has_one)),
-        }
+        let has_one = params(view, def).into_iter().any(|p| view.text(p) != "()");
+        let has_self = after.iter().any(|&c| is_self(view, c));
+        let result = after.iter().find(|&&c| view.is(c, NodeKind::TypeAnnot));
+        let can_give_function = has_functions && !result.is_some_and(|&ty| is_plain(view.text(ty)));
+        add(words(view.text(def)).next(), has_one || can_give_function, has_self);
     }
 
     all
 }
+
+const PARAMS: [NodeKind; 4] = [NodeKind::Params, NodeKind::Param, NodeKind::LabeledParam, NodeKind::Receiver];
+
+fn is_self(view: &View, id: u32) -> bool {
+    PARAMS.contains(&view.node(id).kind) && words(view.text(id)).last() == Some("self")
+}
+
+/// The parameters of a function, without its `self`.
+fn params(view: &View, name: u32) -> Vec<u32> {
+    let is_param = |&c: &u32| PARAMS.contains(&view.node(c).kind) && !is_self(view, c);
+    view.after(name).into_iter().filter(is_param).collect()
+}
+
+const PLAIN: &str = "u8 u16 u32 u64 usize i8 i16 i32 i64 isize f32 f64 bool char String Vector Map Set";
 
 /// What surely takes one value, which can be a tuple or a `()`: `Some`, `push`, `from`, and what this file
 /// declares with one parameter. `insert` belongs to a `Set` too.
@@ -112,10 +241,7 @@ fn with_one_parameter(source: &str, view: &View) -> Vec<String> {
     let mut names = ONE.map(String::from).to_vec();
 
     for name in view.all(NodeKind::DefName) {
-        let after = view.after(name);
-        let mut params = after.iter().filter(|&&c| view.is(c, NodeKind::Params) || view.is(c, NodeKind::Param));
-
-        if params.next().is_some_and(|&p| view.tokens(&view.kids(p)) != ["(", ")"]) && params.next().is_none() {
+        if matches!(params(view, name)[..], [p] if view.text(p) != "()") {
             names.extend(words(view.text(name)).next().map(String::from));
         }
     }
@@ -209,35 +335,18 @@ impl Calls<'_> {
 
         let callee = around[at - 1];
         let gap = self.view.node(callee).range.end;
+        // `x.len ()` stays, for `nozomi check` to tell.
+        let has_dot = self.view.kids(callee).iter().any(|&c| self.view.is(c, NodeKind::Member));
 
-        if self.is_function(&self.view.kids(callee)) && self.is_blank(gap, start) {
+        if !has_dot && self.takes_nothing(gap) && self.is_blank(gap, start) {
             edits.push((gap, end, String::new()));
         }
     }
 
-    /// Is this surely a function, and not a closure in a variable?
-    fn is_function(&self, callee: &[u32]) -> bool {
-        let tokens = self.view.tokens(callee);
-        tokens.contains(&"::")
-            || callee.iter().any(|&c| self.view.is(c, NodeKind::Generics))
-            || (tokens.len() == 1 && self.known.nullary.iter().any(|name| name == tokens[0]))
-    }
-
-    /// Can what ends here need an argument? A variant can too.
-    fn needs_argument(&self, end: usize) -> bool {
-        let is_part = |c: char| c.is_alphanumeric() || c == '_';
-        let before = self.source[..end].trim_end_matches(is_part);
-        let name = &self.source[before.len()..end];
-        let of = &before[before.trim_end_matches(|c| is_part(c) || c == '.').len()..];
-
-        match self.known.declared.iter().find(|known| known.0 == name) {
-            Some(known) => known.1,
-            None if name.starts_with(char::is_uppercase) => true,
-            None => WITH_ARGUMENT.split_whitespace().any(|known| match known.strip_suffix(name) {
-                Some(rest) => rest.is_empty() || rest.ends_with('.') && of == rest,
-                None => false,
-            }),
-        }
+    /// Is a `()` after the name that ends here surely too much?
+    fn takes_nothing(&self, end: usize) -> bool {
+        let (of, name) = callee(&self.source[..end]);
+        self.known.takes_nothing(of, name)
     }
 
     /// Does the name that ends here belong to something with one parameter?
@@ -296,23 +405,13 @@ impl Calls<'_> {
         let next = self.next_in_chain(args);
 
         // `pair(1, 2)` gives one tuple if `pair` has one parameter.
-        if items.len() != 1 && self.takes_one(start) || self.is_empty(args) && self.needs_argument(start) {
+        if items.len() != 1 && self.takes_one(start) || self.is_empty(args) && !self.takes_nothing(start) {
             self.wrap_call(chain, chain_start, end, next, edits);
             edits.push((start, start, " ".into()));
             return;
         }
 
-        let is_method = self.view.parent(args) != Some(chain);
-
         if self.is_empty(args) {
-            let head: Vec<u32> = self.view.kids(chain).into_iter().take_while(|&c| c != args).collect();
-
-            if !is_method && !self.is_function(&head) {
-                self.wrap_call(chain, chain_start, end, next, edits);
-                edits.push((start, start, " ".into()));
-                return;
-            }
-
             edits.push((start, end, String::new()));
 
             if next.is_some_and(|n| self.view.is(n, NodeKind::Arg)) {
@@ -518,7 +617,7 @@ impl Calls<'_> {
         }
 
         let keeps = |args: u32| {
-            !self.is_empty(args) || self.view.span(args).is_some_and(|(start, _)| self.needs_argument(start))
+            !self.is_empty(args) || self.view.span(args).is_some_and(|(start, _)| !self.takes_nothing(start))
         };
         self.view.is(last, NodeKind::Member)
             && self.view.kids(last).iter().any(|&c| self.view.is(c, NodeKind::Arg) && keeps(c))

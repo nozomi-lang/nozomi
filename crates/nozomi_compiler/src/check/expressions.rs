@@ -2185,7 +2185,13 @@ impl<'a> Checker<'a> {
     fn called_already(&mut self, f: &Expr, ft: &Ty, args: &[Arg], span: &Span) -> bool {
         let given = self.resolve(ft);
 
-        if matches!(given, Ty::Fn(..) | Ty::Var(_) | Ty::Error) {
+        let is_open = match given {
+            Ty::Var(v) => self.vars[v as usize].kind == Kind::Any,
+            Ty::Fn(..) | Ty::Error => true,
+            _ => false,
+        };
+
+        if is_open {
             return false;
         }
 
@@ -2202,11 +2208,16 @@ impl<'a> Checker<'a> {
             return true;
         };
 
-        let message = format!("a `{}` can't be called", self.show(&given));
-        let e = self.error("type-mismatch", span, message);
-        e.help = Some("leave out the `()`: a function without parameters is called by its name alone".into());
-        e.fix = Fix::replace(Applies::Machine, f.span.end..unit.end, "");
+        self.needless_unit(&given, f.span.end..unit.end, span);
         true
+    }
+
+    /// A `()` after what is no function, but a `given`.
+    pub(super) fn needless_unit(&mut self, given: &Ty, unit: Span, call: &Span) {
+        let message = format!("a `{}` can't be called", self.show(given));
+        let e = self.error("type-mismatch", call, message);
+        e.help = Some("leave out the `()`: a function without parameters is called by its name alone".into());
+        e.fix = Fix::replace(Applies::Machine, unit, "");
     }
 
     /// `assert` has no message.

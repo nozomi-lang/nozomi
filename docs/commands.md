@@ -29,7 +29,7 @@
 | `nozomi asm function file.nz` | Shows the instructions of a function in the built program. See [below](#the-instructions-of-a-function) |
 | `nozomi types file.nz` | Shows the inferred types that can be named in the file |
 | `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
-| `nozomi fmt file.nz` | Formats a file, and never changes what the program does. `--check` lists files that would change and exits non-zero without writing; `--diff` prints a unified diff for each file that would change without writing. What only the types can say, such as an `&` that a call doesn't need, `nozomi check` finds and `nozomi fix` changes |
+| `nozomi fmt file.nz` | Formats a file, and never changes what the program does. `--check` lists files that would change and exits non-zero without writing; `--diff` prints a unified diff for each file that would change without writing. What only the types can say, such as an `&` or a `()` that a call doesn't need, `nozomi check` finds and `nozomi fix` changes |
 | `nozomi toolchain` | Shows which Rust `build` uses. `install` downloads one for Nozomi only, and `remove` removes it |
 | `nozomi lsp` | Runs the [language server](../README.md#editors), which also shows [the types that a file leaves out](../editors/README.md#types-in-the-code) and [the parameters of a call](../editors/README.md#parameters-of-a-call) in an editor |
 | `nozomi test` | Runs the functions with `#[test]` above them, and the examples in doc comments. `--promote` updates [`Test.record`](language.md#tests) in the source, and `--seed 2751` gives [`Test.check`](language.md#tests) the same inputs as in the run that showed this number |

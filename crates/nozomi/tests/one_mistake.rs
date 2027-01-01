@@ -19,7 +19,7 @@ use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_syntax::format::{format, WITH_ARGUMENT};
+use nozomi_syntax::format::format;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::parse_file;
 use std::collections::BTreeMap;
@@ -145,17 +145,9 @@ impl<'a> Program<'a> {
                 needed.map(|at| (at, String::new())).collect()
             }
             "a () for the arguments" => {
-                // `xs.max` and `a.unwrap` mostly need nothing, and the formatter can't know that
-                // `Shape.width` is a method that is used as a function.
-                let keeps = |f: &Range<usize>| {
-                    let (of, name) = self.text[f.clone()].rsplit_once('.').unwrap_or(("", &self.text[f.clone()]));
-                    let is_type = of.starts_with(char::is_uppercase) && !of.contains(['.', ' ']);
-                    let is_known = || WITH_ARGUMENT.split_whitespace().any(|known| known == name);
-                    // The name of `let made () = fun n -> n` is a call already.
-                    let is_called = self.text.contains(&format!("let {name} ()"));
-                    !["print", "max", "min", "unwrap"].contains(&name) && !is_called && (!is_type || is_known())
-                };
-                let calls = self.calls_in_a_line().filter(|(f, _)| keeps(f));
+                // `print ()` and `xs.push ()` can be right.
+                let is_right = |f: &str| f == "print" || f.ends_with(".push");
+                let calls = self.calls_in_a_line().filter(|(f, _)| !is_right(&self.text[f.clone()]));
                 calls.map(|(f, args)| (f.end..args[args.len() - 1].end, "()".into())).collect()
             }
             "two swapped arguments" => {

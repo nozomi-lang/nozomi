@@ -971,7 +971,7 @@ let total = carrier.track order.id weight
 let point = Point { x: 0, y: 0 }
 let pair = (1, 2)
 let swap (a, b) = a
-let q = query<(&mut Transform, &Velocity)>
+let q = query<(&mut Transform, &Velocity)> ()
 let broken = carrier.track a b c
 let kept = carrier.track a b // trailing comment
 let rewritten = f a b
@@ -1014,7 +1014,7 @@ let point = Point { x: 0, y: 1 }
 let subtotal (items: &[Item]) : Money = items
 let ship (host, ~port:u16) = host
 let sized = connect \"db\" ~port:6543
-let v = query<&mut Transform, &Velocity>
+let v = query<&mut Transform, &Velocity> ()
 ";
     assert_eq!(format(bad), canonical);
     // Formatting is stable: canonical code formats to itself.
@@ -1037,7 +1037,7 @@ let fee rate =
     let canonical = "\
 let fee rate =
   match rate with
-    | (.Hr | .Si | .At, [only]) when only.is_light -> 3
+    | (.Hr | .Si | .At, [only]) when only.is_light () -> 3
     | (.Hr | .Si, _) -> 7
     | _ -> 0
 ";
@@ -1833,8 +1833,56 @@ fn what_needs_its_parens_keeps_them() {
             "impl A\n  let add &self (a: u32) (b: u32) = a\n\nprint \"#{one.add()} #{ages.len()}\"\n",
             "impl A\n  let add &self (a: u32) (b: u32) = a\n\nprint \"#{one.add ()} #{ages.len}\"\n",
         ),
-        ("impl A\n  let get &self = 1\n\nlet a = one.get()\n", "impl A\n  let get &self = 1\n\nlet a = one.get\n"),
+        // Another `get` of the library takes one.
+        ("impl A\n  let get &self = 1\n\nlet a = one.get()\n", "impl A\n  let get &self = 1\n\nlet a = one.get ()\n"),
+        // What they are isn't known here.
+        ("let a = one.is_light()\n", "let a = one.is_light ()\n"),
+        ("let a = Lamp.new()\n", "let a = Lamp.new ()\n"),
+        ("let a = u32.isqrt()\n", "let a = u32.isqrt ()\n"),
+        ("let a = xs.max()\n", "let a = xs.max ()\n"),
+        ("xs.sort()\n", "xs.sort ()\n"),
+        ("let a = one.at().b\n", "let a = (one.at ()).b\n"),
     ]);
+}
+
+/// The file says that they take none.
+#[test]
+fn own_functions_without_arguments_lose_their_parens() {
+    let own = "struct Lamp\n  watts: u32\n  on: Switch\n\nimpl Lamp\n  let new () = Lamp { watts: 1 }\n  \
+               let is_light &self = true\n  let moved self = self\n\n";
+
+    for (old, new) in [
+        ("one.is_light()", "one.is_light"),
+        ("one.moved()", "one.moved"),
+        ("one.watts()", "one.watts"),
+        ("one.on()", "one.on ()"),
+        ("Lamp.new()", "Lamp.new"),
+        ("Other.new()", "Other.new ()"),
+        // It lacks its Lamp.
+        ("Lamp.is_light()", "Lamp.is_light ()"),
+        ("\"#{one.is_light()}\"", "\"#{one.is_light}\""),
+    ] {
+        assert_becomes(&[(&format!("{own}let a = {old}\n"), &format!("{own}let a = {new}\n"))]);
+    }
+}
+
+/// What a function gives can be a function, which the `()` calls.
+#[test]
+fn a_function_that_is_given_back_can_be_called() {
+    let own = "struct Button\n  press: () -> u32\n\nimpl Button\n  let action &self = self.press\n  \
+               let size &self : u32 = 3\n\nlet local () = fun () -> 1u32\n\n\
+               let twice () = fun x -> x * 2\n\n";
+
+    for (old, new) in [
+        ("one.action()", "one.action ()"),
+        ("one.size()", "one.size"),
+        ("local()", "local ()"),
+        ("twice()", "twice ()"),
+        ("all.first.unwrap()", "all.first.unwrap ()"),
+        ("all.len()", "all.len"),
+    ] {
+        assert_becomes(&[(&format!("{own}let a = {old}\n"), &format!("{own}let a = {new}\n"))]);
+    }
 }
 
 #[test]
@@ -1852,7 +1900,7 @@ fn old_calls_keep_their_meaning() {
         ("f(a /* why */, b)\n", "f(a /* why */, b)\n"),
         ("xs.each(fun x ->\n  print(x)\n)\n", "xs.each fun x ->\n  print x\n"),
         ("xs.each(fun x -> x) if yes\n", "xs.each (fun x -> x) if yes\n"),
-        ("let a = xs\n  .iter()\n  .map(g).sum()\n  .max()\n", "let a = xs\n  .map g\n  .sum\n  .max\n"),
+        ("let a = xs\n  .iter()\n  .map(g).sum()\n  .max()\n", "let a = xs\n  .map g\n  .sum\n  .max ()\n"),
     ]);
 }
 

@@ -30,7 +30,7 @@ use crate::tree::NodeKind;
 use assert_parens::assert_parens;
 use calls::*;
 use calls_with_parens::call_parens;
-pub use calls_with_parens::WITH_ARGUMENT;
+pub use calls_with_parens::{GIVES_ANY, WITHOUT_ARGUMENT, WITH_ARGUMENT};
 use edits::*;
 use holes::holes;
 use lines::*;
