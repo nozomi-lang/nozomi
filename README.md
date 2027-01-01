@@ -121,8 +121,8 @@ On an M4 Max, the first of these takes 15 ms, with all the checks. A script that
 
 The interpreter is made to start fast, not to compute fast: build a program that has a lot to
 do. Programs with Rust crates, `async` or `par for` are always compiled, also by `nozomi run`.
-Full and incremental native builds compile through `rustc` (about Rust speed, with Cargo
-caching crate dependencies), so the interpreter is what keeps everyday iteration fast.
+Native builds go through `rustc` and take longer, so the interpreter is what keeps everyday
+work fast.
 
 ## What you don't write
 
@@ -136,10 +136,11 @@ A graph doesn't fit the rule of one owner here either. Keep its nodes in a
 [`Pool`](std/pool.nzi), and let them point at each other with an `Id`.
 
 There is no formal proof that these rules are right. That is why `rustc` checks the borrows
-again, and a program that Nozomi accepts and `rustc` refuses is a bug in Nozomi. `rustc` misses
-one case, a future that borrows from its closure, and there our check is the only one. It also
-can't judge the `unsafe` code in our library. For that, `nozomi run --check-unsafe` runs your
-program in [Miri](https://github.com/rust-lang/miri).
+again, and a program that Nozomi accepts and `rustc` refuses is a bug in Nozomi. `rustc`
+can't see every borrow, such as that of a future from its closure, and there our check is the
+only one: [the list](ARCHITECTURE.md#where-rustc-cant-see-a-borrow). It also can't judge the
+`unsafe` code in our library. For that, `nozomi run --check-unsafe` runs your program in
+[Miri](https://github.com/rust-lang/miri).
 
 [Memory safety without lifetimes](docs/ownership.md) has the rules, with programs that pass and
 programs that don't.
@@ -334,7 +335,7 @@ all: please [report](https://github.com/nozomi-lang/nozomi/issues/new/choose) th
 There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.md) takes you
 to a first pull request. The compiler, the formatter and the language server are about 100,000
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
-[`std`](std) is about 5,200 lines of Nozomi, and the best place to learn the language. If you
+[`std`](std) is about 4,100 lines of Nozomi, and the best place to learn the language. If you
 have a question, ask it [on Discord](https://discord.gg/AfRNMKqVrQ).
 
 Code in Nozomi also comes from:
