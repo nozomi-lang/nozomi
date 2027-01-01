@@ -32,6 +32,15 @@ fn writes_mut(a: &Arg) -> bool {
     }
 }
 
+/// `first` in `it.first.unwrap`.
+pub(crate) fn first_method<'e>(body: &'e ast::Expr, it: &str) -> Option<&'e str> {
+    match &body.kind {
+        ExprKind::Field(base, name) if matches!(&base.kind, ExprKind::Name(n) if n == it) => Some(name),
+        ExprKind::Field(base, _) | ExprKind::Call(base, _) | ExprKind::Index(base, _) => first_method(base, it),
+        _ => None,
+    }
+}
+
 /// Is this a step such as `.name args` or `.a.name args`, and not a function
 /// that the program wrote? What it holds then belongs to the function around it.
 pub(crate) fn is_method_step(params: &[APat]) -> bool {

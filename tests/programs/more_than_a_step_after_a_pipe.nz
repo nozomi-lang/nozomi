@@ -1,0 +1,17 @@
+//! What comes first after a `|>` says how many items a chain makes, also if more follows it.
+
+let say (n: u32) =
+  print "say #{n}"
+  n
+
+let main () =
+  let xs = [1u32, 2, 3]
+  print (xs.map say |> .first.unwrap)
+  print "#{xs.map say |> .filter (_ > 1) |> .first.map (_ + 1):?}"
+  print "#{xs.map say |> .any (_ > 1) |> .cmp true} #{xs.map say |> .contains 1 |> .cmp true}"
+  print "#{xs.map (fun x -> [say x]) |> .get 1 |> .unwrap.len}"
+  print "#{xs.map (fun x -> (say x, "a")) |> .first.unwrap.1}"
+  print "#{(1u8..=255) |> .reversed.first:?} #{(1u8..=255) |> .reversed.take 2 |> .collect:?}"
+
+  // These need all of them.
+  print "#{xs.map say |> .last.unwrap} #{xs.map say |> .sorted.first:?}"

@@ -3408,7 +3408,7 @@ fn takes_items(f: &Value) -> bool {
     matches!(&**f, Func::Builtin { name, .. } if matches!(name.as_str(), "list.zip" | "list.chain" | "list.extend"))
 }
 
-/// The name, the method and the body of the second half of `x |> .method args`.
+/// The name, the first method and the body of the second half of `x |> .method args`.
 fn method_step(step: &Expr) -> Option<(&str, Option<&str>, &Expr)> {
     let ExprKind::Closure { params, body, .. } = &step.kind else { return None };
 
@@ -3417,8 +3417,7 @@ fn method_step(step: &Expr) -> Option<(&str, Option<&str>, &Expr)> {
     }
 
     let PatKind::Bind { name: it, .. } = &params[0].kind else { return None };
-    let method = crate::lower::section(params, body).map(|(_, name, _)| name);
-    Some((it, method, body))
+    Some((it, crate::lower::first_method(body, it), body))
 }
 
 pub fn is_item(s: &Stmt) -> bool {

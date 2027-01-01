@@ -21,7 +21,7 @@ mod calls;
 mod changing;
 mod constants;
 mod copied_chains;
-pub(crate) use calls::{is_method_step, last_call, mentions, section};
+pub(crate) use calls::{first_method, is_method_step, last_call, mentions, section};
 pub(crate) use constants::whole;
 mod dyn_values;
 mod empty;
