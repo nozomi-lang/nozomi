@@ -1562,7 +1562,7 @@ impl Importer {
 
             if all.is_empty() {
                 all.extend(family_of_functions(&docs, about, name));
-                all.extend(families_of_same_parts(&declared.path));
+                all.extend(families_of_private_traits(&declared.path));
             }
 
             // `impl<T> Shape for T` and `for &T` come after those for one type.
@@ -5929,10 +5929,22 @@ fn family_of_functions(docs: &Docs, tr: &Json, wanted: &str) -> Option<RustFamil
     Some(RustFamily { params: [params, vec![MADE.into()]].concat(), args, is: made })
 }
 
-/// The `T::Item` of a tuple such as `(T, T)`, which `tuple_windows` and `collect_tuple` of
-/// `itertools` make. The trait is in a private module, so `rustdoc` hides its impls.
-fn families_of_same_parts(of: &[String]) -> Vec<RustFamily> {
+/// What traits in a private module say, as `rustdoc` hides their impls: the `T::Item` of a tuple
+/// such as `(T, T)`, which `tuple_windows` and `collect_tuple` of `itertools` make, and the `T::Output`
+/// of a Result or an Option in `try_reduce` and the like of `rayon`.
+fn families_of_private_traits(of: &[String]) -> Vec<RustFamily> {
     const ITEM: &str = "Item";
+
+    if of == ["rayon", "iter", "private", "Try"] {
+        let [item, error] = [ITEM, "Error"].map(|name| RustTy::Param(name.into()));
+        let result = RustTy::Result(item.clone().boxed(), error.boxed());
+        let option = RustTy::Option(item.clone().boxed());
+
+        return vec![
+            RustFamily { params: vec![ITEM.into(), "Error".into()], args: vec![result], is: item.clone() },
+            RustFamily { params: vec![ITEM.into()], args: vec![option], is: item },
+        ];
+    }
 
     if of != ["itertools", "tuple_impl", "TupleCollect"] {
         return vec![];

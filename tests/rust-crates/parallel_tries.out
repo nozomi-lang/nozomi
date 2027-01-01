@@ -1,0 +1,4 @@
+Ok 7 Err "3 is odd"
+Some (Some 7)
+Err "8 is much"
+Ok 7

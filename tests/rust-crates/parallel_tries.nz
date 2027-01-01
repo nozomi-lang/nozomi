@@ -1,0 +1,23 @@
+use Rust.rayon.prelude.*
+
+let half (n: u32) : Result<u32, String> = if n % 2 == 0 then Ok (n / 2) else Err "#{n} is odd"
+
+/// What `rayon` stops early: a Result or an Option.
+let main () =
+  let even = [2u32, 4, 8]
+  let sum = even.par_iter.map half |> .try_reduce (fun () -> 0) (fun a b -> Ok (a + b))
+  let wrong = [2u32, 3].par_iter.map half |> .try_reduce (fun () -> 0) (fun a b -> Ok (a + b))
+  print "#{sum:?} #{wrong:?}"
+
+  let largest = even.par_iter.map (fun n -> n.checked_sub 1) |> .try_reduce_with (fun a b -> Some (a.max b))
+  print "#{largest:?}"
+
+  let all: Result<(), String> = even.par_iter.try_for_each fun n -> if n > 7 then Err "#{n} is much" else Ok ()
+  print "#{all:?}"
+
+  let words = ["tea", "milk"]
+  let letters: Result<usize, String> =
+    words.par_iter
+      .try_fold (fun () -> 0usize) (fun sum word -> Ok (sum + word.len))
+      .try_reduce (fun () -> 0) (fun a b -> Ok (a + b))
+  print "#{letters:?}"
