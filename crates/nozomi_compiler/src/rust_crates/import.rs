@@ -3177,6 +3177,13 @@ impl Importer {
                 Some((function, like))
             });
             let (mut function, mut like) = shape.map_or((None, None), |(function, like)| (Some(function), like));
+            let mut of_any_length =
+                bounds.iter().filter_map(|b| bound(b)).find_map(|b| self.of_any_length(&scope.docs, &b));
+
+            if let Some(called) = &mut of_any_length {
+                called.is_kept |= is_static(bounds);
+                (function, like) = (None, None);
+            }
 
             if function.is_none() {
                 like = bounds.iter().filter_map(|b| bound(b)).find_map(|b| self.like_parts(&b, &scope));
@@ -3221,6 +3228,7 @@ impl Importer {
                 takes_string,
                 is_lent,
                 is_awaited,
+                of_any_length,
             });
         }
 
@@ -4045,6 +4053,39 @@ impl Importer {
         }
 
         None
+    }
+
+    /// Does a macro give this trait to functions with one parameter, with two and so on?
+    fn of_any_length(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> Option<Called> {
+        let (docs, tr) = self.origin(docs, asked.id?).ok().filter(|o| !STD.contains(&o.0.name.as_str()))?;
+        let mut found: Option<(usize, Called)> = None;
+        let mut is_one = true;
+
+        for id in ids(inner(docs.item(tr)?).1.get("implementations")) {
+            let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
+            let bounds = bounds_of(imp);
+            let of = |name: &str| bounds.iter().find(|b| b.0 == name).map(|b| b.1.as_slice()).unwrap_or_default();
+            let Some(own) = imp.get("for").and_then(|f| f.get("generic")).and_then(Json::str).map(of) else { continue };
+            let Some((tr, shape)) = own.iter().find_map(|b| function_in(b)) else { continue };
+            let gives = shape.has("output").and_then(|t| t.get("generic")).and_then(Json::str);
+
+            // `is_awaited` is for these.
+            if gives.is_some_and(|gives| of(gives).iter().filter_map(|b| bound(b)).any(|b| b.trait_ == "Future")) {
+                return None;
+            }
+
+            let count = shape.get("inputs").map_or(0, |i| i.items().len());
+            let called = Called {
+                changes: !tr.ends_with("Fn"),
+                once: tr.ends_with("FnOnce"),
+                is_kept: is_static(own),
+                ..Called::default()
+            };
+            is_one &= found.is_none_or(|f| f.0 == count);
+            found = Some((count, called));
+        }
+
+        found.filter(|_| !is_one).map(|f| f.1)
     }
 
     /// `P: Parser<I, O>`, which this function has.
@@ -5872,6 +5913,7 @@ fn add_generics(def: &mut FnDef, f: &mut RustFn, of: &RustTy, bounds: &[(String,
                 takes_string: false,
                 is_lent: false,
                 is_awaited: false,
+                of_any_length: None,
             });
         }
     }
@@ -6555,6 +6597,7 @@ fn owned_generic(name: String) -> Generic {
         takes_string: false,
         is_lent: false,
         is_awaited: false,
+        of_any_length: None,
     }
 }
 
@@ -6829,6 +6872,11 @@ fn bound(b: &Json) -> Option<Bounded<'_>> {
     Some(Bounded { trait_, id: tr.get("id").and_then(id), args: tr.has("args") })
 }
 
+/// `Fn` and what it takes and gives, of the bound `Fn(A) -> B`.
+fn function_in(b: &Json) -> Option<(String, &Json)> {
+    let b = bound(b)?;
+    Some((b.trait_, b.args?.get("parenthesized")?))
+}
 /// Is there a type in the brackets of this trait, as in `From<T>`? Not if it is `own`.
 fn has_type_args(asked: &Bounded, own: &str) -> bool {
     let args = asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();

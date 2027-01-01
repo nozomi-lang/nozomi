@@ -606,6 +606,9 @@ pub struct Generic {
     pub is_lent: bool,
     /// Can it be any `async` function that Rust awaits itself, such as a handler of `axum`?
     pub is_awaited: bool,
+    /// Can it be a function with one parameter and also one with two, such as a filter of `minijinja`?
+    /// Then this is how Rust calls it.
+    pub of_any_length: Option<Called>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

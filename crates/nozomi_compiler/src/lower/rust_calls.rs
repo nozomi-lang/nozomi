@@ -1392,6 +1392,11 @@ impl<'a> Lowerer<'a> {
                     }
                 }
 
+                if let (Ty::Fn(ps, gives), Some(called)) = (t, own.and_then(|g| g.of_any_length)) {
+                    let ps = ps.iter().map(|t| self.crates.inside(t.strip())).collect();
+                    return (name.clone(), RustTy::Fn(ps, self.crates.inside(gives).boxed(), called));
+                }
+
                 // Rust does nothing with such a value itself, so it can have
                 // Nozomi's own, without a copy.
                 let is_inside = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Named(..)) && t.mentions(name));

@@ -105,6 +105,7 @@ pub mod search {
         }
     }
 }
+pub mod plugins;
 pub mod read_me;
 pub mod readers;
 pub mod reads;

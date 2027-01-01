@@ -1,0 +1,14 @@
+// A crate can take functions with any number of parameters.
+use Rust.shapes.plugins.{Form, Plugins}
+
+let join (a: String) (b: String) = "#{a}-#{b}"
+
+let main () =
+  let unit = "km"
+  let mut plugins = Plugins.default
+  plugins.add "km" (move fun (x: f64) -> "#{x} #{unit}")
+  plugins.add "sum" (fun (a: u32) (b: u32) -> a + b)
+  plugins.add "join" join
+  plugins.add "tea" (fun () -> "tea")
+  print "#{plugins.run "km" ["2.5"]:?} #{plugins.run "sum" ["1", "2"]:?}"
+  print "#{plugins.run "join" ["a", "b"]:?} #{plugins.run "tea" []:?} #{plugins.run "sum" ["1"]:?}"
