@@ -5077,6 +5077,11 @@ fn a_completion_starts_with_what_is_usual() {
     let types = at("struct Item\n  name: ‸\n");
     let place = |name: &str| types.iter().position(|n| n == name).unwrap_or(usize::MAX);
     assert!(place("String") < 4 && place("u32") < 6 && place("String") < place("Atomic"), "{types:?}");
+
+    // A program without a `main` needs one.
+    assert_eq!(at("let twice (n: u32) = n * 2\n\nlet m‸\n"), ["main", "mut"]);
+    assert_eq!(at("let main () = print 1\n\nlet m‸\n"), ["mut"]);
+    assert_eq!(at("let main () =\n  let m‸\n"), ["mut"]);
 }
 
 /// A variant that another arm takes comes after those that none takes.

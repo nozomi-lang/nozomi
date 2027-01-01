@@ -23,6 +23,7 @@ use nozomi_compiler::eval::type_last_name;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::shared_names::{is_of_trait, without_traits};
 use nozomi_compiler::link::{self, short_name, ModuleScope, UseTarget};
+use nozomi_compiler::program::main_file_with;
 use nozomi_compiler::rust_crates::{is_by_use, with_all_methods_of};
 use nozomi_syntax::lexer::{lex, Keyword, Lexed, TokenKind};
 use nozomi_syntax::parser::is_made_up;
@@ -158,6 +159,17 @@ pub fn complete(
     if words.is_empty() && start < offset {
         let starts = items.iter_mut().filter(|i| i.kind == KEYWORD && STARTS.contains(&i.label.as_str()));
         starts.for_each(|i| i.rank = 0);
+    }
+
+    // Each program needs one.
+    let is_main = || main_file_with(path, open).is_none_or(|main| main == path);
+    let has_main = || text.lines().any(|l| l.starts_with("let main") || l.starts_with("let async main"));
+
+    if words == ["let"] && !text[line..].starts_with(' ') && "main".starts_with(&text[start..offset]) {
+        let main =
+            || Item { label: "main".into(), kind: FUNCTION, detail: None, doc: None, rank: 0, order: Order::At(0) };
+        items.iter_mut().for_each(|i| i.order = Order::At(1));
+        items.extend((!has_main() && is_main()).then(main));
     }
 
     // No module of the library has a trait.
