@@ -195,13 +195,22 @@ pub fn references(
     path: &Path,
     offset: usize,
     with_definition: bool,
+    folders: &[PathBuf],
+    open: &HashMap<PathBuf, String>,
     std_cache: &StdCache,
     encoding: PositionEncoding,
 ) -> Json {
     let Some(found) = find(analysis, path, offset, std_cache) else { return Json::Array(Vec::new()) };
     let uses = found.uses.iter().filter(|u| with_definition || u.span != found.home);
     let mut places = Places::new(&analysis.sources, encoding);
-    Json::Array(uses.filter_map(|u| location_json(&mut places, &u.span, std_cache)).collect())
+    let mut all: Vec<Json> = uses.filter_map(|u| location_json(&mut places, &u.span, std_cache)).collect();
+
+    each_other_program(analysis, &found, folders, open, std_cache, |other, uses, _| {
+        let mut places = Places::new(&other.sources, encoding);
+        all.extend(uses.iter().filter_map(|u| location_json(&mut places, &u.span, std_cache)));
+        true
+    });
+    Json::Array(all)
 }
 
 /// The uses in the file itself, which an editor marks.
@@ -390,7 +399,15 @@ pub fn rename(
 
     check(analysis, &found, new, path, &files, &expected, std_cache)?;
 
-    if let Some(place) = used_by_others(analysis, &found, path, offset, folders, open, std_cache) {
+    let mut elsewhere = None;
+    each_other_program(analysis, &found, folders, open, std_cache, |other, uses, is_of_package| {
+        let what = if is_of_package { "program" } else { "package" };
+        let place = other.sources.place(&uses[0].span);
+        elsewhere = Some(format!("another {what} uses `{}` too, in {place}", found.name));
+        false
+    });
+
+    if let Some(place) = elsewhere {
         let message = format!("{place}. A rename changes only this one, so change the name in both by hand");
         return Err(message);
     }
@@ -460,23 +477,29 @@ fn check(
     }
 }
 
-/// Another program with the package of this file that uses the name: one of the same package, or
-/// of another one. It is looked for in the `folders` of the editor, and in the repository.
-fn used_by_others(
+/// Calls `see` with each other program that uses the name, its uses in files that weren't seen yet,
+/// and whether it is of the package that has the name. They are looked for in the `folders` of the
+/// editor, and in the repository, until `see` says no.
+fn each_other_program(
     analysis: &Analysis,
     found: &Found,
-    path: &Path,
-    offset: usize,
     folders: &[PathBuf],
     open: &HashMap<PathBuf, String>,
     std_cache: &StdCache,
-) -> Option<String> {
+    mut see: impl FnMut(&Analysis, &[&Use], bool) -> bool,
+) {
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let package = |file: &Path| Some(real(find_manifest(file)?.parent()?));
 
-    let here = real(path);
-    let own = package(path)?;
-    let known: Vec<PathBuf> = analysis.sources.files().map(|(file, _, _)| real(Path::new(file))).collect();
+    let (home, _, at) = analysis.sources.locate(&found.home);
+
+    if StdCache::is_std_compiler_path(home) {
+        return;
+    }
+
+    let here = real(Path::new(home));
+    let Some(own) = package(&here) else { return };
+    let mut known: Vec<PathBuf> = analysis.sources.files().map(|(file, _, _)| real(Path::new(file))).collect();
     let open: HashMap<PathBuf, String> = open.iter().map(|(p, text)| (real(p), text.clone())).collect();
     let text_of = |file: &Path| {
         let written = open.get(file).cloned();
@@ -488,7 +511,11 @@ fn used_by_others(
     let files: BTreeSet<PathBuf> = around.chain(repository).flat_map(|folder| source_files(&folder)).collect();
     let mut seen = Vec::new();
 
-    for file in files.iter().filter(|f| !known.contains(f)) {
+    for file in &files {
+        if known.contains(file) {
+            continue;
+        }
+
         let text = text_of(file);
 
         if !text.contains(&found.name) || words(&text, &found.name).is_empty() {
@@ -502,18 +529,17 @@ fn used_by_others(
         }
 
         let other = build::analyze_while(&main.to_string_lossy(), &text_of(&main), &open, || false);
-        let uses = find(&other, &here, offset, std_cache).map(|f| f.uses).unwrap_or_default();
-        let theirs = uses.iter().find(|u| !known.contains(&real(Path::new(other.sources.locate(&u.span).0))));
+        let uses = find(&other, &here, at.start, std_cache).map(|f| f.uses).unwrap_or_default();
+        let is_new = |u: &&Use| !known.contains(&real(Path::new(other.sources.locate(&u.span).0)));
+        let theirs: Vec<&Use> = uses.iter().filter(is_new).collect();
 
-        if let Some(at) = theirs {
-            let what = if package(&main).as_ref() == Some(&own) { "program" } else { "package" };
-            return Some(format!("another {what} uses `{}` too, in {}", found.name, other.sources.place(&at.span)));
+        if !theirs.is_empty() && !see(&other, &theirs, package(&main).as_ref() == Some(&own)) {
+            return;
         }
 
+        known.extend(other.sources.files().map(|(file, _, _)| real(Path::new(file))));
         seen.push(main);
     }
-
-    None
 }
 
 /// The offset of a position in the text that was checked.

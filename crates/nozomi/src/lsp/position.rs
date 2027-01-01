@@ -2,7 +2,7 @@
 
 use nozomi_compiler::json::Json;
 use std::ops::Range as ByteRange;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PositionEncoding {
@@ -172,6 +172,7 @@ pub fn path_to_uri(path: &Path) -> String {
     } else {
         std::env::current_dir().map(|d| d.join(path)).unwrap_or_else(|_| path.to_path_buf())
     };
+    let abs = without_parents(abs);
 
     let s = abs.to_string_lossy().replace('\\', "/");
     let mut out = String::from("file://");
@@ -191,6 +192,27 @@ pub fn path_to_uri(path: &Path) -> String {
     }
 
     out
+}
+
+/// A file has one address: `shop/../tea/lib.nz` is `tea/lib.nz`. Only if `shop` is a link, it can be
+/// another one.
+fn without_parents(path: PathBuf) -> PathBuf {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return path;
+    }
+
+    let mut short = PathBuf::new();
+
+    for part in path.components() {
+        if part != Component::ParentDir || !short.pop() {
+            short.push(part);
+        }
+    }
+
+    match path.canonicalize() {
+        Ok(real) if short.canonicalize().ok().as_ref() != Some(&real) => real,
+        _ => short,
+    }
 }
 
 pub fn uri_to_path(uri: &str) -> Option<PathBuf> {

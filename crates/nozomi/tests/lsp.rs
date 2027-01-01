@@ -2096,6 +2096,62 @@ fn refuses_to_rename_what_another_package_uses() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The package `billing` uses `pricing`, which is in a folder beside it, and both are open.
+#[test]
+fn two_packages_in_one_window() {
+    let dir = workspace("two-packages");
+    let write = |file: &str, text: &str| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    write("pricing/package.toml", "[package]\nname = \"pricing\"\n");
+    write(
+        "billing/package.toml",
+        "[package]\nname = \"billing\"\n\n[dependencies]\npricing = { path = \"../pricing\" }\n",
+    );
+    let lib = "struct Price\n  cents: u32\n\nimpl Price\n  let discount &self (by: u32) = self.cents - by\n\nlet half (p: &Price) = p.discount (p.cents / 2)\n\nlet wrong () : u32 = \"a\"\n";
+    let main = "use Pricing.Price\n\nlet main () =\n  let p = Price { cents: 5 }\n  print (p.discount 1)\n";
+    let uris = [("pricing/src/lib.nz", lib), ("billing/src/main.nz", main)].map(|(file, text)| {
+        let path = write(file, text);
+        (path_to_uri(&path), text)
+    });
+
+    for order in [[0, 1], [1, 0]] {
+        let mut c = Client::start(&dir.join("std-cache"));
+        c.initialize_in(&dir);
+        order.iter().for_each(|&i| c.did_open(&uris[i].0, 1, uris[i].1));
+
+        // The file with the method has one address, and with that its error only once.
+        let definition = c.call("textDocument/definition", td_pos(&uris[1].0, 4, 12));
+        let to = definition.get("result").and_then(|r| r.get("uri")).and_then(Json::str);
+        assert_eq!(to, Some(uris[0].0.as_str()));
+
+        let mut asked = |i: usize, line: i64, column: i64| {
+            let mut params = td_pos(&uris[i].0, line, column);
+            let Json::Object(fields) = &mut params else { unreachable!() };
+            fields.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(true))])));
+            let answer = c.call("textDocument/references", params);
+            let place = |u: &Json| {
+                let line = u.get("range").and_then(|r| r.get("start")).and_then(|s| s.get("line")).and_then(Json::i64);
+                (u.get("uri").and_then(Json::str).unwrap().to_string(), line.unwrap())
+            };
+            let mut places: Vec<_> = answer.get("result").unwrap().items().iter().map(place).collect();
+            places.sort();
+            places
+        };
+        let (here, there) = (uris[0].0.clone(), uris[1].0.clone());
+        let all = [(there, 4), (here.clone(), 4), (here, 6)];
+        assert_eq!(asked(0, 4, 8), all);
+        assert_eq!(asked(1, 4, 12), all);
+
+        let said: Vec<String> = c.pending_diags.iter().map(|d| format!("{d:?}")).collect();
+        assert!(!said.is_empty() && said.iter().all(|d| !d.contains("../")), "{said:?}");
+        assert_eq!(c.shutdown_and_exit(), 0);
+    }
+}
+
 /// Where the word `name` is in a text, as `line:column`.
 fn places(text: &str, name: &str) -> Vec<String> {
     let is_part = |c: char| c.is_alphanumeric() || c == '_';

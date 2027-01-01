@@ -842,15 +842,15 @@ impl<W: Write> Server<W> {
     /// Returns the open files that the program doesn't have any more.
     fn store_and_publish(&mut self, mut analysis: Analysis) -> Vec<PathBuf> {
         let prog_key = PathBuf::from(&analysis.main_path);
-        let diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
-        let new_uris: HashSet<String> = diags_by_uri.keys().cloned().collect();
-
-        // Clear any URI that belonged to this program previously and disappeared.
 
         if let Some(known) = self.programs.get(&prog_key) {
             analysis.keep_borrows(&known.analysis);
         }
 
+        let diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
+        let new_uris: HashSet<String> = diags_by_uri.keys().cloned().collect();
+
+        // Clear any URI that belonged to this program previously and disappeared.
         if let Some(prev) = self.programs.get(&prog_key) {
             let is_shown = |uri: &&String| self.programs.iter().any(|(k, p)| *k != prog_key && p.uris.contains(*uri));
             // A file without its `mod` line is a program of its own, which can be checked already.
@@ -1101,7 +1101,17 @@ impl<W: Write> Server<W> {
         let analysis = &self.programs[&key].analysis;
         let with_definition =
             params.get("context").and_then(|c| c.get("includeDeclaration")).is_some_and(Json::is_true);
-        Ok(references::references(analysis, &path, offset, with_definition, &self.std_cache, self.encoding))
+        let open = self.open_texts();
+        Ok(references::references(
+            analysis,
+            &path,
+            offset,
+            with_definition,
+            &self.folders,
+            &open,
+            &self.std_cache,
+            self.encoding,
+        ))
     }
 
     fn on_highlight(&mut self, params: &Json) -> Result<Json, (i64, String)> {
