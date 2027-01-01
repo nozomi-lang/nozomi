@@ -1,8 +1,8 @@
 //! `textDocument/hover`: inferred `val` signatures, types, and `///` doc comments.
 
 use crate::lsp::nav::{
-    doc_above, doc_comment, expr_type, find_field_span, find_source_file, find_variant_span, format_fn_val, head_line,
-    resolve_at, Resolved, SymbolIndex, TypeFormatter,
+    doc_above, doc_comment, expr_type, find_source_file, find_variant_span, format_fn_val, head_line, resolve_at,
+    Resolved, SymbolIndex, TypeFormatter,
 };
 use crate::lsp::position::{LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
@@ -102,7 +102,7 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
             let doc = doc_comment(analysis, &def.span);
             (header, doc, at_span)
         }
-        Resolved::Field { struct_def, field_name, field_ty, instantiated, at_span } => {
+        Resolved::Field { of, field_name, field_ty, instantiated, at_span } => {
             let mut fmt = TypeFormatter::new(analysis, at_span.clone(), &[]);
 
             let ty_str = match instantiated {
@@ -110,8 +110,7 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
                 None => nozomi_compiler::print::ty(field_ty),
             };
 
-            let doc = find_field_span(&analysis.sources, &struct_def.span, field_name)
-                .and_then(|sp| doc_above(&analysis.sources, &sp));
+            let doc = of.place(&analysis.sources, field_name).and_then(|sp| doc_above(&analysis.sources, &sp));
             (format!("{field_name}: {ty_str}"), doc, at_span)
         }
         Resolved::Variant { enum_def, variant, at_span } => {

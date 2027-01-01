@@ -61,7 +61,7 @@ pub enum Resolved<'a> {
         at_span: Span,
     },
     Field {
-        struct_def: &'a StructDef,
+        of: Fields<'a>,
         field_name: &'a str,
         field_ty: &'a Type,
         instantiated: Option<Ty>,
@@ -112,6 +112,56 @@ pub enum Resolved<'a> {
     },
 }
 
+/// What has fields: a struct, or a variant as `If { test: Expr }`.
+#[derive(Clone, Copy)]
+pub enum Fields<'a> {
+    Struct(&'a StructDef),
+    Variant(&'a EnumDef, &'a VariantDef),
+}
+
+impl<'a> Fields<'a> {
+    pub fn all(self) -> &'a [(String, Type)] {
+        match self {
+            Fields::Struct(def) => &def.fields,
+            Fields::Variant(_, VariantDef { payload: VariantPayload::Record(fields), .. }) => fields,
+            Fields::Variant(..) => &[],
+        }
+    }
+
+    pub fn name_of_type(self) -> &'a str {
+        match self {
+            Fields::Struct(def) => &def.name,
+            Fields::Variant(def, _) => &def.name,
+        }
+    }
+
+    /// Where this field is defined.
+    pub fn place(self, sources: &Sources, field: &str) -> Option<Span> {
+        let (of, variant) = match self {
+            Fields::Struct(def) => return find_field_span(sources, &def.span, field),
+            Fields::Variant(of, variant) => (of, variant),
+        };
+        let start = find_variant_span(sources, &of.span, &variant.name)?.end;
+        let text = &sources.whole()[start..of.span.end.max(start)];
+        let tokens = lex(text).tokens;
+        let mut depth = 0;
+
+        for (token, next) in tokens.iter().zip(tokens.iter().skip(1)) {
+            match &text[token.range.clone()] {
+                "{" | "(" | "[" => depth += 1,
+                "}" if depth == 1 => return None,
+                "}" | ")" | "]" => depth -= 1,
+                name if depth == 1 && name == field && &text[next.range.clone()] == ":" => {
+                    return Some(start + token.range.start..start + token.range.end);
+                }
+                _ => {}
+            }
+        }
+
+        None
+    }
+}
+
 /// Stands for the word at the cursor, so that a line that isn't finished has
 /// something to check.
 pub const CURSOR: &str = "word_at_the_cursor";
@@ -127,8 +177,8 @@ pub enum Place {
     MemberOf(Ty),
     /// `Json.…` or `Status.…`
     ItemOf(String),
-    /// `Order { … }`, and the fields that are there already.
-    FieldOf(String, Vec<String>),
+    /// `Order { … }` or `.If { … }`: the type, the variant, and the fields that are there already.
+    FieldOf(String, Option<String>, Vec<String>),
     /// `.…`, and the enum that it is from.
     Variant(Option<String>),
     /// `| …`
@@ -494,7 +544,11 @@ pub fn resolve_at<'a>(
         if let Some(field) = listed.and_then(|l| l.fields.as_ref()) {
             let (word, span) = word_at(file_text, offset)?;
             let at_span = file_range.start + span.start..file_range.start + span.end;
-            return field.iter().any(|f| f == word).then(|| field_of(idx.find_struct(of), word, &at_span)).flatten();
+            return field
+                .iter()
+                .any(|f| f == word)
+                .then(|| field_of(idx.find_struct(of).map(Fields::Struct), word, &at_span))
+                .flatten();
         }
     }
 
@@ -645,8 +699,10 @@ impl Resolved<'_> {
             Resolved::Enum { def, .. } => named(&def.span, &def.name),
             Resolved::Trait { def, .. } => named(&def.span, &def.name),
             Resolved::TypeAlias { def, .. } => named(&def.span, &def.name),
-            Resolved::Field { struct_def, field_name, .. } => find_field_span(sources, &struct_def.span, field_name)
-                .unwrap_or_else(|| named(&struct_def.span, &struct_def.name)),
+            Resolved::Field { of, field_name, .. } => of.place(sources, field_name).unwrap_or_else(|| match of {
+                Fields::Struct(def) => named(&def.span, &def.name),
+                Fields::Variant(def, _) => named(&def.span, &def.name),
+            }),
             Resolved::Variant { enum_def, variant, .. } => find_variant_span(sources, &enum_def.span, &variant.name)
                 .unwrap_or_else(|| named(&enum_def.span, &enum_def.name)),
             Resolved::TraitVal { val, .. } => named(&val.span, &val.name),
@@ -668,7 +724,7 @@ impl Resolved<'_> {
             Resolved::Enum { def, .. } => &def.name,
             Resolved::Trait { def, .. } => &def.name,
             Resolved::TypeAlias { def, .. } => &def.name,
-            Resolved::Field { struct_def, field_name, .. } if struct_def.name.starts_with("Rust.") => {
+            Resolved::Field { of, field_name, .. } if of.name_of_type().starts_with("Rust.") => {
                 return Some(field_name);
             }
             Resolved::Variant { enum_def, variant, .. } if enum_def.name.starts_with("Rust.") => {
@@ -698,10 +754,28 @@ fn cursor<'a>(place: Place, locals: &[Vec<LocalEntry<'a>>]) -> Option<Resolved<'
     Some(Resolved::Cursor { place, locals })
 }
 
-fn field_of<'a>(def: Option<&'a StructDef>, name: &str, at_span: &Span) -> Option<Resolved<'a>> {
-    let struct_def = def?;
-    let (field_name, field_ty) = struct_def.fields.iter().find(|f| f.0 == name).map(|f| (&f.0, &f.1))?;
-    Some(Resolved::Field { struct_def, field_name, field_ty, instantiated: None, at_span: at_span.clone() })
+fn field_of<'a>(of: Option<Fields<'a>>, name: &str, at_span: &Span) -> Option<Resolved<'a>> {
+    let of = of?;
+    let (field_name, field_ty) = of.all().iter().find(|f| f.0 == name).map(|f| (&f.0, &f.1))?;
+    Some(Resolved::Field { of, field_name, field_ty, instantiated: None, at_span: at_span.clone() })
+}
+
+/// What has the fields in `{ … }` at this place, after the name of a variant or a struct.
+fn with_fields<'a>(analysis: &Analysis, idx: &SymbolIndex<'a>, at: &Span, name: &str) -> Option<Fields<'a>> {
+    let of_enum = analysis.variants.get(at).and_then(|of| idx.enums.get(of.as_str()).copied());
+    let variant = of_enum.and_then(|def| Some((def, def.variants.iter().find(|v| v.name == short_name(name))?)));
+    variant.map(|(def, v)| Fields::Variant(def, v)).or_else(|| idx.find_struct(name).map(Fields::Struct))
+}
+
+/// The cursor in the name of a field.
+fn field_at_cursor<'a, 'n>(
+    of: Option<Fields<'a>>,
+    names: impl Iterator<Item = &'n String>,
+    locals: &[Vec<LocalEntry<'a>>],
+) -> Option<Resolved<'a>> {
+    let variant = if let Some(Fields::Variant(_, v)) = of { Some(v.name.clone()) } else { None };
+    let others = names.filter(|name| !is_cursor(name)).cloned().collect();
+    cursor(Place::FieldOf(of.map_or("", Fields::name_of_type).to_string(), variant, others), locals)
 }
 
 fn both<'a>(field: Option<Resolved<'a>>, local: Option<Resolved<'a>>) -> Option<Resolved<'a>> {
@@ -803,7 +877,7 @@ fn walk_top_item<'a>(
                 if let Some(fspan) = find_field_span(&analysis.sources, &s.span, fname) {
                     if contains(&fspan, global) {
                         return Some(Resolved::Field {
-                            struct_def: s,
+                            of: Fields::Struct(s),
                             field_name: fname.as_str(),
                             field_ty: fty,
                             instantiated: None,
@@ -826,6 +900,14 @@ fn walk_top_item<'a>(
                 if let Some(vspan) = find_variant_span(&analysis.sources, &e.span, &v.name) {
                     if contains(&vspan, global) {
                         return Some(Resolved::Variant { enum_def: e, variant: v, at_span: vspan });
+                    }
+                }
+
+                let of = Fields::Variant(e, v);
+
+                for (name, _) in of.all() {
+                    if let Some(at) = of.place(&analysis.sources, name).filter(|at| contains(at, global)) {
+                        return field_of(Some(of), name, &at);
                     }
                 }
             }
@@ -1394,25 +1476,24 @@ fn walk_expr<'a>(
         }),
         ExprKind::Struct { name, fields } => {
             let full = match expr_type(analysis, e) {
+                // `Shape.Box { … }` is `.Box` of `Shape` by now.
+                _ if name[0].starts_with('.') => name[0].clone(),
                 Some(Ty::Con(of, _)) if name.last().is_some_and(|n| n == "Self") => of.clone(),
                 _ => name.join("."),
             };
 
             // `.‸ { from, to }`
-            if name.last().is_some_and(|last| is_cursor(last.trim_start_matches('.')))
-                && global < fields.first()?.1.span.start
-            {
-                return cursor(Place::Variant(None), locals);
+            if is_cursor(name[0].trim_start_matches('.')) && global < fields.first()?.1.span.start {
+                return cursor(Place::Variant(name.get(1).filter(|of| *of != "Self").cloned()), locals);
             }
+
+            let def = with_fields(analysis, idx, &e.span, &full);
 
             for (fname, val) in fields {
                 if contains(&val.span, global) {
                     if is_cursor(fname) {
-                        let others = fields.iter().map(|f| f.0.clone()).filter(|f| !is_cursor(f)).collect();
-                        return cursor(Place::FieldOf(full, others), locals);
+                        return field_at_cursor(def, fields.iter().map(|f| &f.0), locals);
                     }
-
-                    let def = idx.find_struct(&full);
 
                     if is_shorthand(&analysis.sources, fname, &val.span) {
                         let field = field_of(def, fname, &val.span);
@@ -1421,7 +1502,7 @@ fn walk_expr<'a>(
                     }
 
                     if matches!(&val.kind, ExprKind::Variant(n) if is_cursor(n)) {
-                        let ty = def.and_then(|d| d.fields.iter().find(|f| f.0 == *fname)).map(|f| &f.1);
+                        let ty = def.and_then(|d| d.all().iter().find(|f| f.0 == *fname)).map(|f| &f.1);
                         return cursor(Place::Variant(ty.and_then(nozomi_compiler::eval::type_last_name)), locals);
                     }
 
@@ -1429,52 +1510,44 @@ fn walk_expr<'a>(
                 }
             }
 
+            if fields.iter().any(|f| is_cursor(&f.0)) {
+                return field_at_cursor(def, fields.iter().map(|f| &f.0), locals);
+            }
+
             if let Some((word, word_span)) = word_at(file_text, offset) {
+                let at_span = file_range.start + word_span.start..file_range.start + word_span.end;
+
+                if let Some(field) = field_of(def, word, &at_span) {
+                    return Some(field);
+                }
+
                 let of = analysis.variants.get(&e.span).and_then(|of| idx.enums.get(of.as_str()));
 
                 if let Some(enum_def) = of.copied() {
                     let variant = enum_def.variants.iter().find(|v| v.name == word)?;
-                    let at_span = file_range.start + word_span.start..file_range.start + word_span.end;
                     return Some(Resolved::Variant { enum_def, variant, at_span });
                 }
-            }
 
-            if let Some(struct_def) = idx.find_struct(&full) {
-                if let Some((word, word_span)) = word_at(file_text, offset) {
-                    let gword = file_range.start + word_span.start..file_range.start + word_span.end;
-
-                    if let Some((fname, fty)) = struct_def.fields.iter().find(|(f, _)| f == word) {
-                        return Some(Resolved::Field {
-                            struct_def,
-                            field_name: fname.as_str(),
-                            field_ty: fty,
-                            instantiated: None,
-                            at_span: gword,
-                        });
-                    }
-
-                    if word == short_name(&struct_def.name) {
-                        return Some(Resolved::Struct { def: struct_def, at_span: gword });
-                    }
+                if let Some(def) = idx.find_struct(&full).filter(|def| word == short_name(&def.name)) {
+                    return Some(Resolved::Struct { def, at_span });
                 }
             }
 
             None
         }
         ExprKind::RecordUpdate { base, fields } => {
+            let def = match expr_type(analysis, base) {
+                Some(Ty::Con(of, _)) => idx.find_struct(of).map(Fields::Struct),
+                _ => None,
+            };
+
             for (fname, val) in fields {
                 if contains(&val.span, global) {
-                    if let (true, Some(Ty::Con(of, _))) = (is_cursor(fname), expr_type(analysis, base)) {
-                        let others = fields.iter().map(|f| f.0.clone()).filter(|f| !is_cursor(f)).collect();
-                        return cursor(Place::FieldOf(of.clone(), others), locals);
+                    if is_cursor(fname) {
+                        return field_at_cursor(def, fields.iter().map(|f| &f.0), locals);
                     }
 
                     if is_shorthand(&analysis.sources, fname, &val.span) {
-                        let def = match expr_type(analysis, base) {
-                            Some(Ty::Con(of, _)) => idx.find_struct(of),
-                            _ => None,
-                        };
-
                         let field = field_of(def, fname, &val.span);
                         let local = walk_expr(analysis, idx, scope, file_range, file_text, offset, global, val, locals);
                         return both(field, local);
@@ -1488,24 +1561,12 @@ fn walk_expr<'a>(
                 return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, base, locals);
             }
 
-            if let Some(Ty::Con(tn, _)) = expr_type(analysis, base) {
-                if let Some(struct_def) = idx.find_struct(tn) {
-                    if let Some((word, word_span)) = word_at(file_text, offset) {
-                        if let Some((fname, fty)) = struct_def.fields.iter().find(|(f, _)| f == word) {
-                            let gword = file_range.start + word_span.start..file_range.start + word_span.end;
-                            return Some(Resolved::Field {
-                                struct_def,
-                                field_name: fname.as_str(),
-                                field_ty: fty,
-                                instantiated: None,
-                                at_span: gword,
-                            });
-                        }
-                    }
-                }
+            if fields.iter().any(|f| is_cursor(&f.0)) {
+                return field_at_cursor(def, fields.iter().map(|f| &f.0), locals);
             }
 
-            None
+            let (word, at) = word_at(file_text, offset)?;
+            field_of(def, word, &(file_range.start + at.start..file_range.start + at.end))
         }
         ExprKind::Closure { params, types, body, .. } => {
             for (i, p) in params.iter().enumerate() {
@@ -1826,7 +1887,7 @@ pub fn resolve_member_on_type<'a>(
         if let Some(struct_def) = idx.structs.get(tn) {
             if let Some((fname, fty)) = struct_def.fields.iter().find(|(f, _)| f == member) {
                 return Some(Resolved::Field {
-                    struct_def,
+                    of: Fields::Struct(struct_def),
                     field_name: fname.as_str(),
                     field_ty: fty,
                     instantiated,
@@ -2263,7 +2324,7 @@ fn resolve_pat_at<'a>(
             let in_args = args.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, None, global));
             let in_record = || {
                 let fields = record.as_ref().map_or(&[][..], |r| &r.0);
-                resolve_in_fields(analysis, idx, idx.find_struct(name), fields, global)
+                resolve_in_fields(analysis, idx, with_fields(analysis, idx, &p.span, name), fields, global)
             };
 
             if let Some(found) = in_args.or_else(in_record) {
@@ -2286,7 +2347,7 @@ fn resolve_pat_at<'a>(
         }
         PatKind::Struct { name, fields, .. } => {
             let def = if name.is_empty() { idx.find_struct(&of?) } else { idx.find_struct(name) };
-            resolve_in_fields(analysis, idx, def, fields, global)
+            resolve_in_fields(analysis, idx, def.map(Fields::Struct), fields, global)
         }
         PatKind::Slice { before, rest, after } => {
             if let Some(Rest { name: Some(name), span }) = rest {
@@ -2331,11 +2392,15 @@ fn resolve_pat_at<'a>(
 fn resolve_in_fields<'a>(
     analysis: &'a Analysis,
     idx: &SymbolIndex<'a>,
-    def: Option<&'a StructDef>,
+    def: Option<Fields<'a>>,
     fields: &'a [(String, Pat)],
     global: usize,
 ) -> Option<Resolved<'a>> {
     for (name, sub) in fields {
+        if is_cursor(name) && contains(&sub.span, global) {
+            return field_at_cursor(def, fields.iter().map(|f| &f.0), &[]);
+        }
+
         if contains(&sub.span, global) {
             let local = resolve_pat_at(analysis, idx, sub, None, global);
             let is_short = is_shorthand(&analysis.sources, name, &sub.span);
@@ -2349,7 +2414,10 @@ fn resolve_in_fields<'a>(
             let name_span = before.len().saturating_sub(name.len())..before.len();
 
             if contains(&name_span, global) {
-                return field_of(def, name, &name_span);
+                return match is_cursor(name) {
+                    true => field_at_cursor(def, fields.iter().map(|f| &f.0), &[]),
+                    false => field_of(def, name, &name_span),
+                };
             }
         }
     }

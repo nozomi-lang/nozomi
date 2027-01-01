@@ -5,8 +5,8 @@
 
 use crate::lsp::hover::format_builtin_val;
 use crate::lsp::nav::{
-    behind, doc_above, doc_comment, find_field_span, find_source_file, find_variant_span, format_fn_val, is_cursor,
-    resolve_at, LocalEntry, Place, Resolved, SymbolIndex, TypeFormatter, CURSOR,
+    behind, doc_above, doc_comment, find_source_file, find_variant_span, format_fn_val, is_cursor, resolve_at, Fields,
+    LocalEntry, Place, Resolved, SymbolIndex, TypeFormatter, CURSOR,
 };
 use crate::lsp::position::{LineIndex, PositionEncoding};
 use crate::lsp::references::is_in_hole;
@@ -210,20 +210,22 @@ fn files_beside(path: &Path) -> Vec<Item> {
 /// Do the words of a line end within the type of a parameter, or in what a function returns?
 fn is_in_type(before: &[&str]) -> bool {
     let is_head = ["let", "val"].iter().any(|w| before.first() == Some(w));
-    let mut open = 0;
+    let mut open = Vec::new();
     // How many brackets were open at the last `:`.
     let mut colon = None;
 
     for word in before {
         match *word {
-            "(" | "[" | "{" => open += 1,
+            "(" | "[" | "{" => open.push(*word),
             ")" | "]" | "}" => {
-                open -= 1;
-                colon = colon.filter(|at| *at <= open);
+                open.pop();
+                colon = colon.filter(|at| *at <= open.len());
             }
-            ":" => colon = Some(open),
+            // `let Point { x: a, …` has a name there.
+            ":" if open.last() == Some(&"{") => {}
+            ":" => colon = Some(open.len()),
             // After the head there is the value.
-            "=" if open == 0 => return false,
+            "=" if open.is_empty() => return false,
             "=" => colon = None,
             _ => {}
         }
@@ -429,10 +431,13 @@ impl<'a> Finder<'a> {
             Place::Name => self.names(locals),
             Place::MemberOf(t) => self.members(&t),
             Place::ItemOf(name) => self.of_item(&name),
-            Place::FieldOf(name, others) => {
-                let mut items = self.fields(&name, None);
+            // `Order { total }` needs a variable of that name too, so nothing else fits.
+            Place::FieldOf(name, variant, others) => {
+                let mut items = match variant.and_then(|variant| self.variant(&name, &variant)) {
+                    Some(fields) => self.shown_fields(fields, None),
+                    None => self.fields(&name, None),
+                };
                 items.retain(|i| !others.contains(&i.label));
-                items.extend(self.names(locals));
                 items
             }
             Place::Variant(of) => self.variants(of.as_deref(), ""),
@@ -745,14 +750,23 @@ impl<'a> Finder<'a> {
             return Vec::new();
         }
 
+        self.shown_fields(Fields::Struct(def), args.map(|args| (&def.generics[..], args)))
+    }
+
+    fn variant(&self, of: &str, name: &str) -> Option<Fields<'a>> {
+        let def = *self.idx.enums.get(of)?;
+        Some(Fields::Variant(def, def.variants.iter().find(|v| v.name == name)?))
+    }
+
+    fn shown_fields(&self, of: Fields, given: Option<(&[String], &[Ty])>) -> Vec<Item> {
         let sources = &self.analysis.sources;
 
-        let fields = def.fields.iter().filter(|(name, _)| !is_cursor(name)).map(|(name, ty)| {
+        let fields = of.all().iter().filter(|(name, _)| !is_cursor(name)).map(|(name, ty)| {
             // `value: T` in a `Box<u32>` is a `u32`.
-            let whole = args.unwrap_or_default().iter().zip(&def.generics);
+            let whole = given.into_iter().flat_map(|(generics, args)| args.iter().zip(generics));
             let whole =
                 whole.filter(|(_, g)| nozomi_compiler::print::ty(ty) == **g).map(|(t, _)| self.show(t, None)).next();
-            let doc = find_field_span(sources, &def.span, name).and_then(|span| doc_above(sources, &span));
+            let doc = of.place(sources, name).and_then(|span| doc_above(sources, &span));
             let detail = Some(whole.unwrap_or_else(|| nozomi_compiler::print::ty(ty)));
             Item { detail, doc, ..self.simple(name, FIELD, 0) }
         });

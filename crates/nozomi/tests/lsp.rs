@@ -1207,6 +1207,49 @@ fn completes_what_fits_at_the_cursor() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn completes_the_fields_that_are_left() {
+    let dir = workspace("completion-fields");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let source = "\
+enum Shape
+  | Line u32
+  | Box { side: u32, text: String }
+
+struct Point
+  x: u32
+  y: u32
+  z: u32
+
+let main () =
+  let x: u32 = 1
+  let p = Point { x, y: 2, z: 3 }
+  let shape = Shape.Box { side: 4, text: \"a\" }
+";
+    let mut at = |line: &str| {
+        let found = completions(&mut c, &dir, &format!("{source}  {line}\n"));
+        found.into_iter().map(|i| i.0).collect::<Vec<_>>()
+    };
+
+    for (line, left) in [
+        ("let q = Point { ‸ }", &["x", "y", "z"][..]),
+        ("let q = Point { x‸ }", &["x", "y", "z"]),
+        ("let q = Point { x‸, z: 1 }", &["x", "y"]),
+        ("let q = Point { x, y‸: 1 }", &["y", "z"]),
+        ("let q = { p with z: 1, x‸ }", &["x", "y"]),
+        ("let Point { x‸, .. } = p", &["x", "y", "z"]),
+        ("let Point { x: a, y‸: b, .. } = p", &["y", "z"]),
+        ("let s = Shape.Box { side: 1, t‸ }", &["text"]),
+        ("let s: Shape = .Box { s‸: 1 }", &["side", "text"]),
+        ("if let .Box { text, s‸ } = shape then print text", &["side"]),
+    ] {
+        assert_eq!(at(line), left, "{line}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// `then` is a name there. Only a crate has such ones.
 #[test]
 fn completes_after_a_word_of_the_language() {
@@ -1279,6 +1322,54 @@ fn rename(c: &mut Client, files: &[(&Path, &str)], new: &str) -> Result<Vec<Stri
         apply_utf16_edits(&text.replacen('‸', "", 1), &edits)
     });
     Ok(after.collect())
+}
+
+#[test]
+fn finds_the_named_parts_of_a_variant() {
+    let dir = workspace("fields-of-a-variant");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let path = dir.join("main.nz");
+    let uri = path_to_uri(&path);
+    let source = "\
+enum Shape
+  | Line u32
+  | Box { text: String, side: u32 }
+
+let area (shape: &Shape) = match shape with
+  | .Line n -> n * 1
+  | .Box { side, .. } -> side * side
+
+let main () =
+  let side: u32 = 4
+  let boxed = Shape.Box { text: \"side\", side }
+  let other: Shape = .Box { side: 5, text: \"\" }
+  if let .Box { side: n, text } = &boxed then print \"#{n} #{text}\"
+  print \"#{area (&boxed)} #{area (&other)} #{area (&Shape.Line side)}\"
+";
+    let expected = source
+        .replace("String, side: u32", "String, width: u32")
+        .replace("{ side, .. }", "{ width: side, .. }")
+        .replace("\"side\", side }", "\"side\", width: side }")
+        .replace("{ side: 5", "{ width: 5")
+        .replace("{ side: n", "{ width: n");
+
+    for (from, to) in [("String, side", "String, si‸de"), ("{ side: 5", "{ si‸de: 5"), ("{ side: n", "{ ‸side: n")]
+    {
+        let marked_source = source.replace(from, to);
+        let after = rename(&mut c, &[(&path, &marked_source)], "width").unwrap().remove(0);
+        assert_eq!(after, expected, "{to}");
+
+        let (_, line, column) = marked(&marked_source);
+        let hover = c.call("textDocument/hover", td_pos(&uri, line, column)).to_json_string();
+        assert!(hover.contains("side: u32"), "{to}: {hover}");
+
+        let found = c.call("textDocument/definition", td_pos(&uri, line, column));
+        let start = found.get("result").unwrap().get("range").unwrap().get("start").unwrap().to_json_string();
+        assert_eq!(start, r#"{"line":2,"character":24}"#, "{to}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
 }
 
 #[test]
