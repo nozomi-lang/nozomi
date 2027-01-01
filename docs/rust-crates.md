@@ -1134,6 +1134,10 @@ in `show s`, or takes the same field twice. The whole list is copied by:
 - A chain that a name keeps, as in `let late = state.sites.lazy.map .hits`.
 - A loop, or a function in a chain, that changes something behind the same lock.
 
+In a Map behind a lock of Rust, `get`, `contains_key` and `len` find what you want where it is. A
+change, such as `insert`, takes the whole Map out and gives it back, item by item. The
+[`Mutex` of the library](language.md#every-core) doesn't.
+
 With a derive for Rust's `FromStr`, `parse` reads a text into your type. The one of `strum` is
 called `EnumString`:
 

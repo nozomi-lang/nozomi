@@ -249,6 +249,10 @@ impl<'a> Lowerer<'a> {
                 let (k, v) = ((**k).clone(), (**v).clone());
                 let seen = |l: &Self, t: &Ty| if l.is_copy(t) { t.clone() } else { t.clone().by_ref() };
 
+                if let Some(found) = self.found_in_rust(&recv, name, &args, &ty, span) {
+                    return found;
+                }
+
                 match name {
                     "len" | "is_empty" => {
                         let r = self.borrow(recv);

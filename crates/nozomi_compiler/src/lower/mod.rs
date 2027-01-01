@@ -216,6 +216,8 @@ struct Ctx<'a> {
     /// The names in a pattern for what a `&mut` leads to, where the value that has the
     /// `&mut` is only looked at.
     behind_mut: HashSet<String>,
+    /// The guards whose value is in a variable of its own here, as Rust has it in another way.
+    taken_out: HashMap<String, String>,
     /// The names in a pattern for a `&mut` to a Rust value, which have a copy of their part.
     copies_of_rust: HashSet<String>,
     /// The names for what a Rust value lends, where Nozomi has a copy of it.

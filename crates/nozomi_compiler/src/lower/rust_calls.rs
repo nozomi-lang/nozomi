@@ -307,6 +307,13 @@ fn there_in_rust(x: &Expr) -> Option<(Expr, RustTy)> {
 
     Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &x.span), *of))
 }
+/// The variable that leads to this place by itself, such as the guard of a lock.
+fn guard_of(place: &Expr) -> Option<&str> {
+    let Kind::Rust(f, xs) = &place.kind else { return None };
+    let Kind::RefMut(guard) = &xs.first()?.kind else { return None };
+    let Kind::Local(name) = &guard.kind else { return None };
+    matches!(&f.path, Path::Method(_, Some(_), by) if by == "deref_mut").then_some(name)
+}
 /// A list that Rust lends, as it is there, and the type of its items.
 pub(super) fn list_in_rust(list: &Expr) -> Option<(Expr, RustTy)> {
     match there_in_rust(list)? {
@@ -2288,6 +2295,13 @@ impl<'a> Lowerer<'a> {
     /// What `Deref` makes of a Rust value.
     pub(super) fn rust_target(&mut self, x: &Expr, changes: bool, span: &Span) -> Option<Expr> {
         let Ty::Named(n, _) = x.ty.strip().clone() else { return None };
+
+        if let Kind::Local(guard) = &x.kind {
+            if let Some(inside) = self.cx.taken_out.get(guard).cloned() {
+                return Some(self.local(&inside, span));
+            }
+        }
+
         let name = if changes { "deref_mut" } else { "deref" };
         let def = self.rust_version(&n, name, x.ty.strip())?;
         Some(self.call_rust(def, Some(n.into()), Some(x.clone()), vec![], None, None, span))
@@ -2543,6 +2557,63 @@ impl<'a> Lowerer<'a> {
             _ => return None,
         };
         Some(Expr { span: span.clone(), ..of_slice(there, &item, name, RustTy::Prim(ret.into()), ty.clone()) })
+    }
+
+    /// What is in a Map that Rust lends, without a copy of it: in the one behind the guard of a lock.
+    pub(super) fn found_in_rust(
+        &mut self,
+        map: &Expr,
+        name: &str,
+        args: &Args<'a>,
+        ty: &Ty,
+        span: &Span,
+    ) -> Option<Expr> {
+        let (there, of) = there_in_rust(map)?;
+        let RustTy::Map(k, v) = &of else { return None };
+        let is_text = matches!(**k, RustTy::Text(Text::String));
+        let value = self.plain(v, span);
+        let is_copied = self.is_copy(&value);
+
+        let ret = match name {
+            "len" => RustTy::Prim("usize".into()),
+            "is_empty" | "contains_key" => RustTy::Prim("bool".into()),
+            "get" if is_copied => RustTy::Core(Ty::Unit),
+            "get" => RustTy::Option(RustTy::Ref(false, v.clone()).boxed()),
+            _ => return None,
+        };
+
+        if !args.is_empty() && !is_text && !k.is_same() || name == "get" && is_copied && !v.is_same() {
+            return None;
+        }
+
+        let key = if is_text { lent_text() } else { RustTy::Ref(false, k.clone()) };
+        let key_ty = self.plain(k, span).by_ref();
+        let ty = match name {
+            "get" if is_copied => Ty::hidden(),
+            "get" => self.taken(&ret, span),
+            _ => ty.clone(),
+        };
+        let mut params = vec![RustTy::Core(Ty::hidden().by_ref())];
+        let mut xs = vec![ex(Kind::Ref(bx(there)), Ty::hidden().by_ref(), span)];
+
+        for (_, arg) in args {
+            params.push(key.clone());
+            xs.push(self.lent_arg(arg, &key_ty));
+        }
+
+        let mut found = made(Path::Method(of.clone(), None, name.into()), params, xs, ret, ty, span);
+
+        if let Kind::Rust(f, _) = &mut found.kind {
+            f.lends.truncate(1);
+        }
+
+        if name != "get" || !is_copied {
+            return Some(found);
+        }
+
+        let (path, params) =
+            (Path::Free("::core::option::Option::<&_>::copied".into()), vec![RustTy::Core(Ty::hidden())]);
+        Some(made(path, params, vec![found], RustTy::Option(v.clone()), option(value), span))
     }
 
     pub(super) fn rust_variant(&mut self, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
@@ -2869,7 +2940,17 @@ impl<'a> Lowerer<'a> {
         }
 
         let Kind::InRust { name, ty, place, body } = subject.kind else { unreachable!("just seen") };
+        let guard = guard_of(&place).map(String::from);
+        let outer = guard.clone().and_then(|guard| self.cx.taken_out.insert(guard, name.clone()));
         let body = self.while_in_rust(*body, rest);
+
+        if let Some(guard) = guard {
+            match outer {
+                Some(outer) => _ = self.cx.taken_out.insert(guard, outer),
+                None => _ = self.cx.taken_out.remove(&guard),
+            }
+        }
+
         let of = body.ty.clone();
         ex(Kind::InRust { name, ty, place, body: bx(body) }, of, &subject.span)
     }

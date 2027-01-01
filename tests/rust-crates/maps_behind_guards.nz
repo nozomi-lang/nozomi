@@ -1,0 +1,68 @@
+// A Map behind the guard of a lock is looked up where it is, and can change while it is looked at.
+use Rust.std.sync.{Arc, Mutex, RwLock}
+
+struct Price deriving Copy, Debug
+  cents: u32
+
+struct Shop
+  words: RwLock<Map<String, Vector<String>>>
+  names: Arc<RwLock<Map<String, String>>>
+  prices: Mutex<Map<u32, Price>>
+
+let add (shop: &Shop) (key: &String) (word: String) =
+  let mut all = shop.words.write |> .unwrap
+
+  match all.get_mut key with
+    | Some known -> known.push word
+    | None -> _ = all.insert key.clone [word]
+
+let words (shop: &Shop) (key: &String) : Vector<String> =
+  let all = shop.words.read |> .unwrap
+  all.get key |> .map .clone |> .unwrap_or []
+
+let count (shop: &Shop) (key: &String) : usize? =
+  let all = shop.words.read |> .unwrap
+  let Some known = all.get key else return None
+  Some known.len
+
+let name (shop: &Shop) (key: &String) : String =
+  let all = shop.names.read |> .unwrap
+
+  match all.get key with
+    | Some name -> name.clone
+    | None -> "nobody"
+
+let cents (shop: &Shop) (key: u32) : u32 =
+  let mut all = shop.prices.lock |> .unwrap
+
+  if let Some price = all.get &key then return price.cents
+
+  _ = all.insert key (Price { cents: key * 2 })
+  u32.truncate_from all.len
+
+let main () =
+  let shop = Shop {
+    words: RwLock.new Map.new,
+    names: Arc.new (RwLock.new Map.new),
+    prices: Mutex.new Map.new,
+  }
+
+  add shop "a" "one"
+  add shop "a" "two"
+  add shop "b" "x"
+  print "#{words &shop "a":?} #{words &shop "c":?}"
+  print "#{count &shop "a":?} #{count &shop "c":?}"
+
+  _ = shop.names.write |> .unwrap |> .insert "a" "Ana"
+  print "#{name &shop "a"} #{name &shop "b"}"
+  print "#{cents &shop 4} #{cents &shop 4} #{cents &shop 5}"
+
+  let all = shop.names.read |> .unwrap
+  print "#{all.contains_key "a"} #{all.contains_key "b"} #{all.len} #{all.is_empty}"
+
+  // A value that is copied is no borrow.
+  let places: RwLock<Map<String, (u32, bool)>> = RwLock.new Map.new
+  _ = places.write |> .unwrap |> .insert "a" (3, true)
+  let place = places.read |> .unwrap |> .get "a"
+  let price = shop.prices.lock |> .unwrap |> .get &4
+  print "#{place:?} #{price:?}"
