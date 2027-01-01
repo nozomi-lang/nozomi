@@ -970,7 +970,7 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     // Deep recursion in the program is deep recursion in the interpreter:
     // run it on a thread with a large stack.
     let handle = std::thread::Builder::new()
-        .stack_size(1 << 30)
+        .stack_size(nozomi_compiler::eval::STACK)
         .spawn(move || {
             keep_blocks();
             let (result, _) =

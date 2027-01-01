@@ -338,3 +338,31 @@ fn a_closure_stays_with_the_borrow_that_it_was_made_with() {
     let expected = std::fs::read_to_string(file.with_extension("out")).unwrap();
     assert_eq!(run(&["run", file.to_str().unwrap()]), (Some(0), expected, String::new()));
 }
+
+/// Each call of `down` takes much more of the interpreter's stack than a small function does.
+const DEEP: &str = "\
+let down (n: u64) : u64 =
+  if n == 0 then
+    0
+  else
+    let parts = [1i64, 2].map fun x ->
+      match x with
+        | 1 ->
+          let some = [n].map fun k -> if true then (if k > 0 then 1 + down (k - 1) else 0) else 0
+          some.sum
+        | _ -> 0
+    parts.sum
+
+let main () =
+  print (down 1000)
+  print (down 90_000)
+";
+
+#[test]
+fn a_deep_recursion_ends_with_an_error() {
+    let folder = for_test("deep-recursion");
+    std::fs::write(folder.join("deep.nz"), DEEP).unwrap();
+    let (code, stdout, stderr) = run_in(&folder, &["run", "deep.nz"]);
+    assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
+    assert!(stderr.starts_with("error: the call stack is too deep ("), "{stderr}");
+}

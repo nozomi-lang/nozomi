@@ -144,7 +144,7 @@ fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
 /// Runs `file` on a big stack, as `nozomi run` does, and gives its exit code and what it printed.
 fn capture(file: File, facts: Facts) -> Result<(i32, String), Option<RtError>> {
     let handle = std::thread::Builder::new()
-        .stack_size(1 << 30)
+        .stack_size(eval::STACK)
         .spawn(move || {
             nozomi_compiler::small_blocks::keep_blocks();
             let (result, out) = eval::run_checked(&file, Vec::new(), Output::Capture(String::new()), facts);

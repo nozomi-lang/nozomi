@@ -7,7 +7,7 @@
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
-use nozomi_compiler::eval::{run_in, Output, World};
+use nozomi_compiler::eval::{run_in, Output, World, STACK};
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
@@ -44,7 +44,7 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
     // Deep recursion needs a large stack, as `nozomi run` gives it.
     let (result, out) = std::thread::scope(|s| {
         std::thread::Builder::new()
-            .stack_size(1 << 30)
+            .stack_size(STACK)
             .spawn_scoped(s, || run_in(world, &file, "main", facts))
             .unwrap()
             .join()

@@ -40,6 +40,7 @@ impl Page {
             has_system: false,
             max_calls: self.max_depth,
             max_nested: self.max_depth.saturating_mul(USUAL_COST),
+            max_stack: usize::MAX,
         }
     }
 }

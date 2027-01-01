@@ -248,7 +248,7 @@ fn run_each(
     std::thread::scope(|scope| {
         for _ in 0..cores.min(tests.len()) {
             // The interpreter needs a deep stack for a deep recursion.
-            let thread = std::thread::Builder::new().stack_size(1 << 30);
+            let thread = std::thread::Builder::new().stack_size(eval::STACK);
             thread.spawn_scoped(scope, run).expect("cannot start a thread for the tests");
         }
     });

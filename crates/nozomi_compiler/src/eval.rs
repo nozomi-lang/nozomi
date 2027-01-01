@@ -126,7 +126,14 @@ pub struct World {
     pub max_calls: usize,
     /// How much of the stack they can take, with `USUAL_COST` for a small one.
     pub max_nested: usize,
+    /// How many bytes of it they can take. A web page can't tell, and has only the other two.
+    pub max_stack: usize,
 }
+
+/// The stack of a thread that runs a program.
+pub const STACK: usize = 1 << 30;
+/// What is left of it for the last call, and to free what the program had.
+const SPARE_STACK: usize = 1 << 26;
 
 impl World {
     /// This process, as `nozomi run` has it.
@@ -140,6 +147,7 @@ impl World {
             has_system: true,
             max_calls: MAX_CALLS,
             max_nested: usize::MAX,
+            max_stack: STACK - SPARE_STACK,
         }
     }
 }
@@ -158,6 +166,8 @@ pub struct Interp<'a> {
     /// How many calls are inside each other, and what they left of the stack.
     calls: usize,
     nested_left: usize,
+    /// An address in the stack where the program starts.
+    stack_start: usize,
     /// Which sides to try next of a pattern with `|`, in an arm with a `when`.
     sides: Option<Sides>,
     pub world: World,
@@ -246,6 +256,13 @@ const CALL_COST: usize = 2;
 const BUILTIN_COST: usize = 3;
 pub const USUAL_COST: usize = CALL_COST + 3 * EXPRESSION_COST;
 const SHOWN_CALLS: usize = 8;
+
+/// An address in the part of the stack that is in use now.
+#[inline(always)]
+fn stack_place() -> usize {
+    let here = 0_u8;
+    std::ptr::from_ref(&here).addr()
+}
 
 /// Run `file`: its top-level statements in order, then `main` if it has
 /// one, with `args` as the command line. Returns the exit code.
@@ -356,6 +373,7 @@ impl<'a> Interp<'a> {
             self_ty: Vec::new(),
             calls: 0,
             nested_left: world.max_nested,
+            stack_start: stack_place(),
             sides: None,
             world,
             library: Vec::new(),
@@ -3060,6 +3078,10 @@ impl<'a> Interp<'a> {
                 (thousands, calls) => format!("{thousands},{calls:03}"),
             };
             return err(span, format!("the call stack is too deep (more than {limit} nested calls)"));
+        }
+
+        if self.stack_start.abs_diff(stack_place()) > self.world.max_stack {
+            self.too_deep(span)?;
         }
 
         self.goes_in(CALL_COST, span)?;
