@@ -1,0 +1,13 @@
+// A number below zero is in parentheses in a `Some`, but neither `-0.0` nor a range is.
+enum Shape deriving Debug
+  | Point f64 f32
+  | At { x: f64 }
+
+let main () =
+  let (zero, small): (f64, f32) = (-0.0, -0.0)
+  print "#{Some zero:?} #{Some small:?} #{Some (-1.5):?} #{Some (-3i32):?} #{Some 3i32:?}"
+  print "#{[Shape.Point zero (-1.0), .At { x: -2.0 }]:?}"
+  let borrowed = &zero
+  print "#{Some borrowed:?} #{Some (-3i32..5):?}"
+  let result: Result<i64, f64> = Err zero
+  print "#{result:?}"

@@ -127,22 +127,25 @@ impl Machine<'_> {
         out.push_str(" }");
     }
 
-    /// What a variant holds stands after its name, in parentheses if it has more than one part.
+    /// What a variant holds stands after its name, in parentheses if it has more than one part or
+    /// is a number below zero.
     pub fn payload(&self, v: &Value, form: FormId, out: &mut String) {
         let start = out.len();
         self.debug(v, form, out);
-        let has_parts = self.is_variant_with_fields(v, form) || out[start..].starts_with('-');
-        out.insert_str(start, if has_parts { " (" } else { " " });
+        let is_open = self.needs_parentheses(v, form);
+        out.insert_str(start, if is_open { " (" } else { " " });
 
-        if has_parts {
+        if is_open {
             out.push(')');
         }
     }
-    fn is_variant_with_fields(&self, v: &Value, form: FormId) -> bool {
+    fn needs_parentheses(&self, v: &Value, form: FormId) -> bool {
         match (&self.code.forms[form as usize], v) {
-            (Form::Lent(of), Value::Lent(_)) => self.behind(v, |v| self.is_variant_with_fields(v, *of)),
-            (Form::Lent(of), v) => self.is_variant_with_fields(v, *of),
-            (_, Value::Node(node)) => self.is_variant_with_fields(&node.borrow(), form),
+            (Form::Lent(of), Value::Lent(_)) => self.behind(v, |v| self.needs_parentheses(v, *of)),
+            (Form::Lent(of), v) => self.needs_parentheses(v, *of),
+            (_, Value::Node(node)) => self.needs_parentheses(&node.borrow(), form),
+            (Form::Int(width), v) => !width.is_unsigned() && v.int() < 0,
+            (Form::Float | Form::Single, v) => v.float() < 0.0,
             (Form::Bare(_), v) => !matches!(v, Value::Empty),
             (Form::Enum(cases, _), Value::Variant(of)) => !cases[of.tag as usize].is_record,
             _ => false,

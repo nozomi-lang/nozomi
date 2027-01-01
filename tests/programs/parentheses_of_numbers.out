@@ -1,0 +1,4 @@
+Some -0.0 Some -0.0 Some (-1.5) Some (-3) Some 3
+[Point -0.0 (-1.0), At { x: -2.0 }]
+Some -0.0 Some -3..5
+Err -0.0
