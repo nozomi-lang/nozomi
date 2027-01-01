@@ -133,8 +133,7 @@ impl Order
   package val audit : &self -> usize
 ```
 
-`nozomi check` and `nozomi test` work in the folder of a package, and `nozomi
-interface src/order.nz` writes a draft of an interface. The tests of a package
+`nozomi interface src/order.nz` writes a draft of an interface. The tests of a package
 run there, and not in the programs that use it. The same goes for its warnings.
 
 ## Rust Crates
