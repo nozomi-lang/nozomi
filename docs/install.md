@@ -27,7 +27,8 @@ nozomi run
 
 `nozomi build` (and `nozomi run` for `async`, `par for`, and Rust crates) compiles
 Nozomi through Rust. It uses the `rustc` on `PATH` from version 1.85 on, or 1.95 for
-Rust crates. If there is none, it offers to download one:
+Rust crates. The tests of Rust crates passed with 1.100, 1.101 and the beta of 1.102. If there
+is none, it offers to download one:
 
 ```text
 Building needs the Rust compiler, which isn't installed.

@@ -108,6 +108,30 @@ the answer may be no. A fix for a bug needs no question.
 Code written with AI is welcome under the same rules. Whoever sends it has read it,
 tested it, and can explain it.
 
+## When Rust Has a New Beta
+
+Rust has a new version every six weeks, and people update on the same day. Its beta is there
+six weeks earlier, so somebody tries each one by hand:
+
+```sh
+tests/with_rust.sh beta
+```
+
+`rustup` installs it next to your usual Rust, which still builds the compiler. Only the
+programs of `tests/rust-crates` get the beta. That takes about 20 minutes, and covers what
+has changed in Rust before, or will:
+
+- The script says if the JSON of `rustdoc` has a newer format than `NEWEST_FORMAT` in
+  `crates/nozomi_compiler/src/rust_crates/docs.rs`. If all tests pass, write the new number
+  there. If not, the
+  [changes of `rustdoc-json-types`](https://github.com/rust-lang/rust/commits/main/src/rustdoc-json-types)
+  say what is different.
+- `errors/hidden.nz` fails if `rustdoc` says in another way that an item has `#[doc(hidden)]`
+  ([rust#153512](https://github.com/rust-lang/rust/issues/153512)).
+- Every program is built with `-generate-arange-section=false`, a flag of LLVM that can go away.
+
+Then write the version in [docs/install.md](docs/install.md), and open an issue for what fails.
+
 ## Looking After a Part
 
 Someone who has sent a few good pull requests in one area may be asked to look
