@@ -241,7 +241,8 @@ impl<'a> Name<'a> {
 
         if self.word(start) == "for" && last == end {
             return Some(match self.at - start {
-                _ if self.word(self.at - 1) == "mut" => return None,
+                // `for mut page in pages` changes them already.
+                2 if self.word(self.at - 1) == "mut" => return None,
                 1 => {
                     let help = format!("write `for mut {name}`, which changes the items in their places");
                     (help, Some(insert(self.starts(self.at), "mut ")))

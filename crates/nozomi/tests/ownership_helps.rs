@@ -107,6 +107,7 @@ fn what_gives_a_name_its_value_says_mut() {
         "for page in &pages => for page in &mut pages\n    page.n += 1",
         "for page in pages => for mut page in pages\n    page.title.push '!'",
         "for (_, all) in ages => for (_, all) in &mut ages\n    all.push 1",
+        "for (_, mut all) in ages => for (_, mut all) in &mut ages\n    all.push 1",
         "if let Some all = ages.get \"x\" then all.push 1 => if let Some all = ages.get_mut \"x\" then all.push 1",
         "match ages.get \"x\" with => match ages.get_mut \"x\" with\n    | Some all -> all.push 1\n    | None -> ()",
         "if let Some page = pages.last then page.n += 1 => if let Some page = pages.last_mut then page.n += 1",
