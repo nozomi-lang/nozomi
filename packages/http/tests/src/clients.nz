@@ -162,12 +162,17 @@ let async two_ends_are_refused () =
   assert await sent "Transfer-Encoding : chunked" == refused
   assert await sent "Transfer-Encoding: gzip, chunked" == "501"
   assert await sent "Transfer-Encoding: identity" == "501"
+  // Only for Unicode is this a space, and this a `k`. A proxy in front may see something else.
+  assert await sent "Transfer-Encoding: chunked\u{a0}" == "501"
+  assert await sent "Transfer-Encoding: chun\u{212a}ed" == "501"
+  assert await sent "Content-Length: 5\u{a0}" == refused
   assert await status "POST /echo HTTP/1.0\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n" == refused
 
   for wrong in ["-1", "+5", "5 5", "0x5", "", "5.0", "5, 5"]
     assert await sent "Content-Length: #{wrong}" == refused
 
-  for wrong in ["x\r\n", "-1\r\n", "\r\n", "2\r\nabc\r\n0\r\n\r\n", "1\na\r\n0\r\n\r\n", "ffffffffffffffff\r\n"]
+  for wrong in ["x\r\n", "-1\r\n", "\r\n", "2\r\nabc\r\n0\r\n\r\n", "1\na\r\n0\r\n\r\n", "ffffffffffffffff\r\n",
+                "1\u{a0}\r\na\r\n0\r\n\r\n"]
     assert await status "POST /echo HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n#{wrong}" == refused
 
 #[test]

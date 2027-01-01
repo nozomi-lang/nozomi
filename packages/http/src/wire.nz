@@ -30,6 +30,10 @@ let check_header (name: &String) (value: &String) : Result<(), String> =
   let is_line = value.bytes.all (fun b -> b >= 32 && b != 127 || b == 9)
   fail "the header `#{name}` has a line break or something else in it that ends it" if !is_line
 
+/// Without the spaces around it that HTTP has. `trim` also knows those of Unicode, which a proxy
+/// in front of a server would leave there.
+let bare (text: &String) : &String = text.trim_where fun c -> c == ' ' || c == '\t'
+
 let header_of (headers: &Vector<(String, String)>) (name: &String) : String? =
   let name = name.lower
   headers.find (fun (key, _) -> key.lower == name) |> .map fun (_, value) -> value.clone
@@ -75,7 +79,7 @@ let async headers (line: &mut Line) (left: &mut usize) (most: usize) : Result<Ve
     fail Fault.LongHead if headers.len == most
     let (name, value) = next.split_once ":" |> .unwrap_or ("", "")
     fail Fault.Nonsense "sent a header without a name" if !(is_word name)
-    headers.push (name.lower, value.trim.clone)
+    headers.push (name.lower, (bare value).clone)
 
 /// The number of a `content-length`. One with more digits than a `usize` has room for is too
 /// much for any limit.
@@ -103,7 +107,7 @@ let async chunks (line: &mut Line) (limit: usize) : Result<Vector<u8>, Fault> =
 
   while true
     let first = try await text_line &mut line &mut left
-    let digits = first.split ";" |> .get 0 |> .unwrap_or "" |> .trim
+    let digits = bare (first.split ";" |> .get 0 |> .unwrap_or "")
     let Some size = number digits else fail Fault.Nonsense "sent a part without its length"
     break if size == 0
     try await part &mut line &mut all size limit

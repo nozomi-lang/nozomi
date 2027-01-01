@@ -49,7 +49,7 @@ let has_body (method: &String) (status: u16) = method != "HEAD" && status != 204
 
 let async body (line: &mut Line) (headers: &Vector<(String, String)>) (limit: usize) : Result<Vector<u8>, Fault> =
   if let Some way = header_of headers "transfer-encoding" then
-    fail Fault.Nonsense "packed its answer as `#{way}`, and only `chunked` is known" if way.lower != "chunked"
+    fail Fault.Nonsense "packed its answer as `#{way}`, and only `chunked` is known" if !(way.eq_ignore_case "chunked")
     return await chunks &mut line limit
 
   let sizes = all_of headers "content-length"

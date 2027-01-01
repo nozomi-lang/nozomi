@@ -195,7 +195,7 @@ let async body (line: &mut Line) (is_new: bool) (headers: &Vector<(String, Strin
   // With two of them, a proxy in front could see another end than this server, and the rest would
   // be a request that it has never looked at.
   fail End.Refused 400 if ways.len + sizes.len > 1 || !ways.is_empty && !is_new
-  fail End.Refused 501 if ways.any fun way -> way.lower != "chunked"
+  fail End.Refused 501 if ways.any fun way -> !(way.eq_ignore_case "chunked")
   return Ok [] if ways.is_empty && sizes.is_empty
   let size = if ways.is_empty then try (length sizes[0] |> .map_err end_of) else 0
   fail End.Refused 413 if size > limit
