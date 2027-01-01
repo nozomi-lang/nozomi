@@ -1365,7 +1365,7 @@ impl Linker {
         }
 
         let package = module.package;
-        let packages = if CLibrary::is_always(&library) { None } else { Some(self.packages(&span)) };
+        let packages = if CLibrary::is_always(&library) { None } else { Some(self.packages()) };
         let package_of = packages.zip(package).and_then(|(all, p)| all.all.get(p));
         let from = package_of.map(|p| (p.folder.as_path(), p.manifest.as_str()));
 
@@ -2201,10 +2201,11 @@ impl Linker {
 
     // ------------------------------------------------------------- packages
 
-    fn packages(&mut self, span: &Span) -> &Packages {
+    fn packages(&mut self) -> &Packages {
         if self.packages.is_none() {
-            let found = Packages::of(Path::new(&self.program)).unwrap_or_else(|(message, help)| {
-                self.error("package", span, message, help);
+            let found = Packages::of(Path::new(&self.program)).unwrap_or_else(|((message, help), line)| {
+                let start = self.sources.add(line.file, &line.text);
+                self.error("package", &(start + line.at.start..start + line.at.end), message, help);
                 self.has_package_error = true;
                 Packages::default()
             });
@@ -2218,14 +2219,14 @@ impl Linker {
     /// resolved can use one of that name.
     fn package(&mut self, name: &str, span: &Span) -> Option<usize> {
         let own = self.modules[self.at].package?;
-        let packages = self.packages(span);
+        let packages = self.packages();
         let at = packages.all.get(own)?.uses.iter().find(|(n, _)| n == name)?.1;
 
         if let Some(m) = self.roots.get(&at) {
             return Some(*m);
         }
 
-        let dir = PathBuf::from(packages::shown(&self.packages(span).all[at].folder)).join("src");
+        let dir = PathBuf::from(packages::shown(&self.packages().all[at].folder)).join("src");
         let path = dir.join("lib.nz");
         let text = self.read(&path).unwrap_or_else(|e| {
             let message = format!("the package `{name}` can't be used: `{}`: {e}", path.display());
@@ -2252,9 +2253,9 @@ impl Linker {
         Some(m)
     }
 
-    fn package_like(&mut self, name: &str, span: &Span) -> Option<String> {
+    fn package_like(&mut self, name: &str) -> Option<String> {
         let own = self.modules[self.at].package?;
-        let uses = self.packages(span).all.get(own)?.uses.iter().map(|(n, _)| n);
+        let uses = self.packages().all.get(own)?.uses.iter().map(|(n, _)| n);
         let mut near = uses.filter(|n| n.eq_ignore_ascii_case(name) || n.starts_with(name) || name.starts_with(*n));
         near.next().cloned()
     }
@@ -2870,7 +2871,7 @@ impl Linker {
         }
 
         if self.rust.is_none() {
-            let others = self.packages(&(0..0)).others();
+            let others = self.packages().others();
             // A crate can give a `Duration` to a program that names none.
             let duration = self.duration();
             let (crates_for, read) = (self.crates_for.clone(), std::mem::take(&mut self.read));
@@ -2884,7 +2885,7 @@ impl Linker {
     /// Where Rust awaits a function, `Time.sleep` and `within` need the Tokio of the package, also if
     /// no code names a crate.
     fn load_crates(&mut self, span: &Span) {
-        let others = self.packages(&(0..0)).others();
+        let others = self.packages().others();
 
         if !Package::lists_crates(Path::new(&self.program), &others) {
             return;
@@ -3019,7 +3020,7 @@ impl Linker {
             return;
         }
 
-        let packages = self.packages(span);
+        let packages = self.packages();
         let uses = own.and_then(|own| packages.all.get(own)).is_some_and(|p| p.uses.iter().any(|(n, _)| n == name));
 
         let (line, help) = if let Some(m) = module {
@@ -3194,7 +3195,7 @@ impl Linker {
 
                 let help = if is_std || self.inside(self.root(), first).is_some() {
                     format!("write `use {start}.{}`", rest.join("."))
-                } else if let Some(near) = self.package_like(first, span) {
+                } else if let Some(near) = self.package_like(first) {
                     format!("did you mean the package `{near}`?")
                 } else {
                     "a package needs a line under `[dependencies]` in `package.toml`".to_string()

@@ -176,7 +176,12 @@ fn checked_with(path: &str, source: &str, edited: (&str, &str)) -> Result<Transl
         Err(BuildError::Program(errors, sources)) => (errors, sources),
         Err(e) => return Err(e),
     };
-    errors.retain(|e| is_here(sources.locate(&e.span).0));
+    // A line of `package.toml` is about every file of the program.
+    let is_manifest = |file: &str| Path::new(file).ends_with("package.toml");
+    errors.retain(|e| {
+        let file = sources.locate(&e.span).0;
+        is_here(file) || is_manifest(file)
+    });
 
     if errors.is_empty() {
         // An error in another file can hide one in this file.

@@ -95,6 +95,16 @@ fn key(line: &str) -> String {
     line.split(['=', '.']).next().unwrap_or_default().trim().trim_matches(['"', '\'']).to_string()
 }
 
+/// The last line that starts what a table has under this name, without its comment.
+pub fn place_of(manifest: &str, table: Table, name: &str) -> Range<usize> {
+    let Some(entry) = entries(manifest).into_iter().rfind(|e| e.table == table && e.name == name) else { return 0..0 };
+    let mut lines = manifest.split_inclusive('\n');
+    let start: usize = lines.by_ref().take(entry.lines.start).map(str::len).sum();
+    let line = without_comment(lines.next().unwrap_or_default());
+    let start = start + line.len() - line.trim_start().len();
+    start..start + line.trim().len()
+}
+
 /// The manifest with one more line in a table, after the last one there.
 pub fn with(manifest: &str, table: Table, line: &str) -> String {
     let end = if manifest.contains("\r\n") { "\r\n" } else { "\n" };

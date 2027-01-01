@@ -57,7 +57,7 @@ impl CLibrary {
         let wrong = |message: String| {
             (format!("`{}`: {message}", shown(&folder.join("package.toml"))), Some(format!("write {LINES}")))
         };
-        let listed = table(manifest, "c").map_err(wrong)?;
+        let listed = table(manifest, "c").map_err(|(message, _)| wrong(message))?;
 
         let mut lines = listed.iter().filter(|(n, _)| n == name);
 

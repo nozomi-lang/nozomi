@@ -4159,6 +4159,30 @@ fn changed_outside(c: &mut Client, path: &Path) {
     c.notify("workspace/didChangeWatchedFiles", params);
 }
 
+/// It goes away there once the line is right.
+#[test]
+fn a_wrong_line_of_a_manifest_is_shown_in_it() {
+    // Not in our own `target`, where files don't count.
+    let dir = for_test("lsp-manifest");
+    let (manifest, file) = (dir.join("package.toml"), dir.join("main.nz"));
+    std::fs::write(&manifest, "[dependencies]\nshop = \"1\"\n").unwrap();
+    let source = "use Rust.std.cmp.max\n\nlet main () = print (max 1 2)\n";
+    std::fs::write(&file, source).unwrap();
+
+    let mut c = Client::start(&dir.join("std"));
+    c.initialize(false, false);
+    c.did_open(&path_to_uri(&file), 1, source);
+    let wrong = c.next_diagnostics_for(&path_to_uri(&manifest));
+    assert!(wrong.len() == 1 && format!("{wrong:?}").contains("`shop` needs a place"), "{wrong:?}");
+    let line = wrong[0].get("range").and_then(|range| range.get("start")?.get("line")?.usize());
+    assert_eq!(line, Some(1), "{wrong:?}");
+
+    std::fs::write(&manifest, "[dependencies]\n").unwrap();
+    changed_outside(&mut c, &manifest);
+    assert!(c.next_diagnostics_for(&path_to_uri(&manifest)).is_empty());
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn a_change_in_an_own_rust_crate_is_seen() {
     // Not in our own `target`, where files don't count.

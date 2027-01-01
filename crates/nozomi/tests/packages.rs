@@ -55,6 +55,12 @@ fn messages(folder: &Path, args: &[&str]) -> Vec<String> {
     out.lines().filter(is_said).map(|l| l.trim().to_string()).collect()
 }
 
+/// The places that errors show, such as `package.toml:2:1`.
+fn places(folder: &Path, args: &[&str]) -> Vec<String> {
+    let (_, out) = nozomi(folder, args);
+    out.lines().filter_map(|l| Some(l.trim().strip_prefix("--> ")?.to_string())).collect()
+}
+
 #[test]
 fn a_program_uses_a_package() {
     let app = packages().join("app");
@@ -293,10 +299,38 @@ fn a_wrong_line_in_a_manifest_says_what_is_wrong() {
     ] {
         let (is_run, out) = run(&format!("[dependencies]\n{lines}\n"));
         assert!(!is_run && out.starts_with(&format!("error[package]: `package.toml`: {message}\n")), "{out}");
+        // The last of two lines that don't go together.
+        let line = if lines.contains("\nmy_") { 3 } else { 2 };
+        assert_eq!(places(&app, &["check"]), [format!("package.toml:{line}:1")], "{lines}");
     }
 
     let (is_run, out) = run("[dependencies]\nshop = { path = \"../shop\" }\nshop = { path = \"../other\" }\n");
     assert!(!is_run && out.starts_with("error[package]: `package.toml` lists `shop` twice\n"), "{out}");
+    assert!(out.contains("\n --> package.toml:3:1\n"), "{out}");
+}
+
+/// Also if a Rust crate is the first that needs to know the packages, and if the line is nowhere.
+#[test]
+fn a_wrong_manifest_shows_its_own_line() {
+    let here = folder("its-line");
+    let manifest = "[package]\nname = \"sums\"\n\n[dependencies] # all\n  sha2 = \"0.11.3\"  # from crates.io\n";
+    let program = "use Rust.sha2.Sha256\n\nlet main () = print 1\n";
+    write(&here, &[("package.toml", manifest), ("src/main.nz", program), ("src/order.nz", "let price = 1\n")]);
+    let (_, out) = nozomi(&here, &["check"]);
+    let expected = "error[package]: `package.toml`: `sha2` needs a place: there is no registry of packages yet
+ --> package.toml:5:3
+  |
+5 |   sha2 = \"0.11.3\"  # from crates.io
+  |   ^^^^^^^^^^^^^^^
+";
+    assert!(out.contains(expected), "{out}");
+    assert!(!out.contains("std/"), "{out}");
+
+    // From another folder, and without a line that it could show.
+    let (_, out) = nozomi(here.parent().unwrap(), &["check", &format!("{}/src/main.nz", here.display())]);
+    assert!(out.contains("package.toml:5:3\n"), "{out}");
+    fs::write(here.join("package.toml"), b"[package]\nname = \"\xff\"\n").unwrap();
+    assert_eq!(places(&here, &["check"]).last().unwrap(), "package.toml:1:1");
 }
 
 /// Packages that aren't where they should be, or that need each other.
@@ -325,6 +359,8 @@ fn a_problem_between_packages_names_them() {
              move what both need into a third package",
         ]
     );
+    // The line that closes the circle.
+    assert_eq!(places(&app, &["check"]), ["../wood/package.toml:2:1"]);
     write(&here, &[("shop/package.toml", &needs("shop", "."))]);
     assert_eq!(check()[1], "= help: remove its own line from its `[dependencies]`");
 
@@ -337,6 +373,7 @@ fn a_problem_between_packages_names_them() {
             "= help: if it is in another folder now, change the `path` of `shelf` in `../shop/package.toml`",
         ]
     );
+    assert_eq!(places(&app, &["check"]), ["../shop/package.toml:2:1"]);
 }
 
 /// What Git fetched is in our cache, which says nothing to anybody.
@@ -364,6 +401,8 @@ fn a_problem_in_a_git_package_shows_its_address() {
             "= help: it has to list `shelf` with a `git` address",
         ]
     );
+    // The line of the program that wants it.
+    assert_eq!(places(&app, &["check"]), ["package.toml:2:1"]);
     assert_eq!(
         after("[dependencies]\nshelf = { path = \"shelf\" }\n"),
         [

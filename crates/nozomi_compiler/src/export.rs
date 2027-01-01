@@ -690,7 +690,7 @@ fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Re
         let text =
             std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
         version = version_in(&text).unwrap_or(version);
-        let others = Packages::of(Path::new(path)).map_err(|(message, _)| message)?.others();
+        let others = Packages::of(Path::new(path)).map_err(|((message, _), _)| message)?.others();
         let is_used = |name: &str| code.iter().any(|text| names_crate(text, name));
         crates = dependencies(&text, &folder_of(&manifest), &others, is_used, |folder| way(out, &real(folder)))?;
     }

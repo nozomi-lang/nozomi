@@ -4,6 +4,7 @@
 use crate::disk::{use_now, Store};
 use crate::rust_crates::{cache, find_manifest, name_in};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -14,10 +15,33 @@ mod change;
 mod manifest;
 
 pub use change::{Changes, Place, Project};
+use manifest::place_of;
 pub use manifest::Table;
 
 /// What is wrong, and what helps.
 pub type Problem = (String, Option<String>);
+
+/// A line of a `package.toml`, or its start.
+pub struct Line {
+    pub file: String,
+    pub text: String,
+    pub at: Range<usize>,
+}
+/// A problem, and the line that it is about, if that is known yet.
+struct Wrong {
+    problem: Problem,
+    line: Option<Line>,
+}
+impl From<Problem> for Wrong {
+    fn from(problem: Problem) -> Wrong {
+        Wrong { problem, line: None }
+    }
+}
+impl From<Wrong> for Problem {
+    fn from(wrong: Wrong) -> Problem {
+        wrong.problem
+    }
+}
 
 const SOURCES: &str = "`shop = { path = \"../shop\" }` or `shop = { git = \"https://…\", tag = \"v1\" }`";
 /// `--locked`: nothing changes `package.lock`.
@@ -44,9 +68,20 @@ pub struct Packages {
 }
 
 impl Packages {
-    /// The packages of the program that starts at this file.
-    pub fn of(program: &Path) -> Result<Packages, Problem> {
+    /// The packages of the program that starts at this file, or what is wrong, and where.
+    pub fn of(program: &Path) -> Result<Packages, (Problem, Line)> {
         let Some(manifest) = find_manifest(program) else { return Ok(Packages::default()) };
+        Packages::listed_in(&manifest).map_err(|Wrong { problem, line }| {
+            let start = || {
+                let text = std::fs::read_to_string(&manifest).unwrap_or_default();
+                let at = text.find("[dependencies]").map_or(0..0, |at| at..at + "[dependencies]".len());
+                Line { file: shown(&manifest), text, at }
+            };
+            (problem, line.unwrap_or_else(start))
+        })
+    }
+
+    fn listed_in(manifest: &Path) -> Result<Packages, Wrong> {
         let root = manifest.parent().unwrap_or(Path::new("")).to_path_buf();
         let path = root.join("package.lock");
         let read = || std::fs::read_to_string(&path).unwrap_or_default();
@@ -54,7 +89,7 @@ impl Packages {
 
         if found.lock.write(&read()) != read() {
             if LOCKED.load(Relaxed) {
-                return Err(would_change(&read()));
+                return Err(would_change(&read()).into());
             }
 
             let write = || {
@@ -73,14 +108,14 @@ impl Packages {
 
     /// The packages of the program in the folder `root`, and `manifest` if its `package.toml`
     /// is about to change.
-    fn with(root: &Path, manifest: Option<&str>, lock: Lock) -> Result<Packages, Problem> {
+    fn with(root: &Path, manifest: Option<&str>, lock: Lock) -> Result<Packages, Wrong> {
         let mut found = Packages { all: Vec::new(), lock };
         found.add(root.to_path_buf(), manifest, &mut Vec::new())?;
         Ok(found)
     }
 
     /// `around` has the packages that need this one.
-    fn add(&mut self, folder: PathBuf, manifest: Option<&str>, around: &mut Vec<PathBuf>) -> Result<usize, Problem> {
+    fn add(&mut self, folder: PathBuf, manifest: Option<&str>, around: &mut Vec<PathBuf>) -> Result<usize, Wrong> {
         let place = folder.canonicalize().unwrap_or(folder);
         let file = place.join("package.toml");
         let manifest = manifest
@@ -93,7 +128,7 @@ impl Packages {
                 1 => "remove its own line from its `[dependencies]`".to_string(),
                 _ => format!("it needs {}: move what both need into a third package", way.join(", which needs ")),
             };
-            return Err((format!("the package in {} needs itself", self.said(&place)), Some(help)));
+            return Err((format!("the package in {} needs itself", self.said(&place)), Some(help)).into());
         }
 
         if let Some(at) = self.all.iter().position(|p| p.folder == place) {
@@ -102,22 +137,35 @@ impl Packages {
 
         let shown_file = self.said(&file);
         let wrong = |message: String| (format!("{shown_file}: {message}"), Some(format!("write {SOURCES}")));
-        let listed = dependencies(&manifest).map_err(wrong)?;
+        // What is fetched is in our cache, and nobody can repair it there. Then it is about the line
+        // that asked for it.
+        let is_fetched = self.is_fetched(&place);
+        let on = |text: &str, at: Range<usize>, problem: Problem| {
+            let line = (!is_fetched).then(|| Line { file: shown(&file), text: text.into(), at });
+            Wrong { problem, line }
+        };
+        let listed = dependencies(&manifest).map_err(|(message, at)| on(&manifest, at, wrong(message)))?;
         let at = self.all.len();
-        self.all.push(Package { folder: place.clone(), manifest, uses: Vec::new() });
+        self.all.push(Package { folder: place.clone(), manifest: manifest.clone(), uses: Vec::new() });
         around.push(place.clone());
 
         for (i, (name, keys)) in listed.iter().enumerate() {
-            let source = source(name, keys).map_err(wrong)?;
+            // What is wrong in a package that this one needs may have a line there.
+            let here = |e: Wrong| match e.line {
+                Some(_) => e,
+                None => on(&manifest, place_of(&manifest, Table::Packages, name), e.problem),
+            };
+            let source = source(name, keys).map_err(|message| here(wrong(message).into()))?;
 
             if let Some((other, _)) = listed[..i].iter().find(|(other, _)| in_code(other) == in_code(name)) {
-                return Err(match other == name {
+                let problem: Problem = match other == name {
                     true => (format!("{shown_file} lists `{name}` twice"), Some("remove one of the two".into())),
                     false => (
                         format!("{shown_file}: `{other}` and `{name}` are both `{}` in a `use`", in_code(name)),
                         Some("give one of them another name".into()),
                     ),
-                });
+                };
+                return Err(here(problem.into()));
             }
 
             let folder = match source {
@@ -125,15 +173,18 @@ impl Packages {
                     let folder = place.join(&path);
 
                     if !folder.join("package.toml").is_file() {
-                        return Err(self.missing(name, &path, &place));
+                        return Err(here(self.missing(name, &path, &place).into()));
                     }
 
                     folder
                 }
-                Source::Git(url, wanted) => named(&self.lock.fetch(name, &url, &wanted)?, name, &url)?,
+                Source::Git(url, wanted) => {
+                    let fetched = self.lock.fetch(name, &url, &wanted);
+                    fetched.and_then(|all| named(&all, name, &url)).map_err(|problem| here(problem.into()))?
+                }
             };
 
-            let package = self.add(folder, None, around)?;
+            let package = self.add(folder, None, around).map_err(here)?;
             self.all[at].uses.push((in_code(name), package));
         }
 
@@ -144,9 +195,8 @@ impl Packages {
     /// What to say if there is no package at the `path` that the one in `from` has for `name`.
     fn missing(&self, name: &str, path: &str, from: &Path) -> Problem {
         let folder = &tidy(&from.join(path));
-        let is_in = |at: &Path| self.lock.fetched.iter().any(|(repository, _)| at.starts_with(repository));
 
-        if is_in(from) && !is_in(folder) {
+        if self.is_fetched(from) && !self.is_fetched(folder) {
             let message = format!("{} needs `{name}` in `{path}`, outside of its repository", self.said(from));
             return (message, Some(format!("it has to list `{name}` with a `git` address")));
         }
@@ -158,6 +208,11 @@ impl Packages {
         let file = self.said(&from.join("package.toml"));
         let help = format!("if it is in another folder now, change the `path` of `{name}` in {file}");
         (format!("there is no folder {}, where `{name}` should be", self.said(folder)), Some(help))
+    }
+
+    /// Is this a place in the files of a repository?
+    fn is_fetched(&self, at: &Path) -> bool {
+        self.lock.fetched.iter().any(|(repository, _)| at.starts_with(repository))
     }
 
     /// A path as its user knows it: Git's files are at an address, and not in our cache.
@@ -272,17 +327,23 @@ pub(crate) enum Given {
     Other,
 }
 
+/// What can't be read in a manifest, and where that is.
+pub(crate) type Unread = (String, Range<usize>);
+
 /// What `[dependencies]` lists: each name, and what is said about it.
-fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, String> {
-    let with_keys = |(name, given)| match given {
+fn dependencies(manifest: &str) -> Result<Vec<(String, Keys)>, Unread> {
+    let with_keys = |(name, given): (String, Given)| match given {
         Given::Keys(keys) => Ok((name, keys)),
-        _ => Err(format!("`{name}` needs a place: there is no registry of packages yet")),
+        _ => {
+            let at = place_of(manifest, Table::Packages, &name);
+            Err((format!("`{name}` needs a place: there is no registry of packages yet"), at))
+        }
     };
     table(manifest, "dependencies")?.into_iter().map(with_keys).collect()
 }
 
 /// The lines of a table such as `[dependencies]`.
-pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>, String> {
+pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>, Unread> {
     let mut all: Vec<(String, Given)> = Vec::new();
     // `[dependencies]` itself, or `[dependencies.shop]`.
     let (mut is_inside, mut is_one) = (false, false);
@@ -306,7 +367,10 @@ pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>,
             continue;
         }
 
-        let unread = || format!("the line `{line}` can't be read");
+        // `line` is a part of `manifest`.
+        let start = line.as_ptr() as usize - manifest.as_ptr() as usize;
+        let here = |message: String| (message, start..start + line.len());
+        let unread = || here(format!("the line `{line}` can't be read"));
         let (key, value) = line.split_once('=').ok_or_else(unread)?;
         let value = value.trim();
 
@@ -343,14 +407,16 @@ pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>,
             all.push((name.into(), text(value).map_or(Given::Other, Given::Text)));
             continue;
         };
-        let keys = keys.strip_suffix('}').ok_or(format!("the line of `{name}` has no `}}` at its end"))?;
+        let keys =
+            keys.strip_suffix('}').ok_or_else(|| here(format!("the line of `{name}` has no `}}` at its end")))?;
         let pair = |part: &str| {
             let (key, value) = part.split_once('=')?;
             Some((bare(key).to_string(), text(value.trim())?))
         };
         let parts = split(keys).into_iter().filter(|part| !part.trim().is_empty());
         let keys: Option<Keys> = parts.map(pair).collect();
-        all.push((name.into(), Given::Keys(keys.ok_or(format!("the line of `{name}` can't be read"))?)));
+        let keys = keys.ok_or_else(|| here(format!("the line of `{name}` can't be read")))?;
+        all.push((name.into(), Given::Keys(keys)));
     }
 
     Ok(all)
@@ -764,7 +830,7 @@ mod tests {
                 ("Last".into(), Source::Git("https://x.org/l".into(), "".into())),
             ]
         );
-        assert!(dependencies("[dependencies]\nshop = \"1\"\n").unwrap_err().contains("registry"));
+        assert!(dependencies("[dependencies]\nshop = \"1\"\n").unwrap_err().0.contains("registry"));
 
         for wrong in ["{ }", "{ path = \"a\", git = \"b\" }", "{ git = \"b\", rev = \"main\" }", "{ url = \"b\" }"] {
             let found = dependencies(&format!("[dependencies]\nshop = {wrong}\n")).unwrap();
