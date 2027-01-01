@@ -1915,6 +1915,7 @@ impl Parser<'_> {
         // There are none if no arm could be read.
         if is_too_far_left && !places.is_empty() {
             let edits = places.iter().map(|&at| (at..at, "  ".to_string())).collect();
+            let may_be_farther_left = self.may_be_farther_left(start);
 
             let word = match self.toks[start - 1].kind {
                 K::Kw(Keyword::Function) => "function",
@@ -1922,12 +1923,30 @@ impl Parser<'_> {
                 _ => "match",
             };
 
+            let message = format!("the arms of a `{word}` are indented");
             let help = "put two more spaces before each `|`, and before the lines below it";
-            self.mistake(places[0]..places[0] + 1, &format!("the arms of a `{word}` are indented"), help, edits);
+
+            if may_be_farther_left {
+                let help = format!("{help}. Or does the line with the `{word}` belong two to the left?");
+                self.mistake(places[0]..places[0] + 1, &message, &help, Vec::new());
+            } else {
+                self.mistake(places[0]..places[0] + 1, &message, help, edits);
+            }
         }
 
         Ok(arms)
     }
+    /// Could the line of this token stand after the block that it ends? Then the arms below it are
+    /// where they belong, and the line isn't.
+    fn may_be_farther_left(&self, at: usize) -> bool {
+        let line = self.toks[..at].iter().rposition(|t| is_layout(t.kind));
+        let Some(line) = line.filter(|&i| self.toks[i].kind != K::Indent) else { return false };
+        let first = self.toks[line + 1].span.start;
+        let indent = first - self.src[..first].rfind('\n').map_or(0, |n| n + 1);
+        let next = self.toks[self.pos..].iter().map(|t| t.kind).find(|&kind| kind != K::Newline);
+        indent >= 4 && matches!(next, Some(K::Dedent | K::Eof))
+    }
+
     /// Do the arms stand right under the line with the `match`, as in OCaml? Below another
     /// arm they could be that one's.
     fn starts_arms_too_far_left(&self) -> bool {

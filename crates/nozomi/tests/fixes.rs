@@ -3300,6 +3300,29 @@ fn a_chain_of_calls_with_nothing_is_fixed() {
     }
 }
 
+/// The arms can be too far left, or the `match` too far right.
+#[test]
+fn arms_get_an_edit_only_where_there_is_one_place() {
+    let arms = |deep: &str| format!("{deep}| 1 -> print \"one\"\n{deep}| _ -> print \"more\"\n");
+    let head = "let main () =\n  let n = 1i64\n  for i in 0..2\n    print i\n";
+    let (two, four) = (arms("  "), arms("    "));
+
+    for (body, is_sure) in [
+        (format!("    match n with\n{four}"), false),
+        (format!("    match n with\n{four}  print n\n"), false),
+        (format!("    match n with\n{four}    print n\n"), true),
+        (format!("  match n with\n{two}"), true),
+        (format!("  while false\n    match n with\n{four}"), true),
+    ] {
+        let program = format!("{head}{body}");
+        let path = file("arms", &program);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert_eq!(is_good, is_sure, "{program}{out}{err}");
+        assert!(is_sure || err.contains("belong two to the left?"), "{err}");
+        assert!(is_sure || std::fs::read_to_string(&path).unwrap() == program, "{program}");
+    }
+}
+
 /// Where someone has to decide, there are only words.
 #[test]
 fn what_needs_a_decision_has_no_edit() {
