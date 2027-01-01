@@ -75,6 +75,8 @@ impl Checker<'_> {
                 match n.as_str() {
                     "Result" => matches!(name.as_str(), "Ok" | "Err"),
                     "Option" => matches!(name.as_str(), "Some" | "None"),
+                    // The `Either` of a crate can be a future too.
+                    _ if self.enum_with_variant(name, &t).is_some() => true,
                     _ => n != ASYNC && !self.becomes_future(&t),
                 }
             }

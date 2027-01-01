@@ -1,0 +1,14 @@
+// An enum of a crate that is a future too: its patterns are for itself, and need no `await`.
+use Rust.shapes.buffers.Side
+
+let length (side: Side<String, Vector<u8>>) : usize =
+  match side with
+    | Side.Left text -> text.len
+    | Side.Right bytes -> bytes.len
+
+let main () =
+  print (length (Side.Left "a cup"))
+  print (length (Side.Right [1, 2]))
+
+  let side: Side<u32, String> = Side.Left 7
+  if let .Left n = side then print n

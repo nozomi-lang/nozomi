@@ -1029,9 +1029,11 @@ fn filled(t: &Ty, plain: &Ty) -> Ty {
         (Ty::Lazy(a), Ty::Lazy(b)) => Ty::Lazy(one(a, b)),
         (Ty::Result(a, b), Ty::Result(c, d)) => Ty::Result(one(a, c), one(b, d)),
         (Ty::Tuple(a), Ty::Tuple(b)) => Ty::Tuple(a.iter().zip(b).map(|(a, b)| filled(a, b)).collect()),
-        // A type of a crate has a `fun` itself, and not a stored one.
-        (Ty::Named(n, a), Ty::Named(m, b)) if n == m && !is_rust(t) => {
-            Ty::Named(n.clone(), a.iter().zip(b).map(|(a, b)| filled(a, b)).collect())
+        (Ty::Named(n, a), Ty::Named(m, b)) if n == m => {
+            // A type of a crate has a `fun` itself, and not a stored one.
+            let is_as_it_is = |a: &Ty| is_rust(t) && matches!(a, Ty::Fn(..));
+            let one = |(a, b): (&Ty, &Ty)| if is_as_it_is(a) { a.clone() } else { filled(a, b) };
+            Ty::Named(n.clone(), a.iter().zip(b).map(one).collect())
         }
         _ => t.clone(),
     }

@@ -63,3 +63,20 @@ impl<S: Service<Request>, Request> Future for Once<S, Request> {
         self.answer.as_mut().poll(cx)
     }
 }
+
+/// One of two, which is a future if both are, as the `Either` of `either` is.
+pub enum Side<A, B> {
+    Left(A),
+    Right(B),
+}
+
+impl<A: Future + Unpin, B: Future<Output = A::Output> + Unpin> Future for Side<A, B> {
+    type Output = A::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<A::Output> {
+        match self.get_mut() {
+            Side::Left(a) => Pin::new(a).poll(cx),
+            Side::Right(b) => Pin::new(b).poll(cx),
+        }
+    }
+}
