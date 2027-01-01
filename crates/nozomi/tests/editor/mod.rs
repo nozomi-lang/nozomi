@@ -3,10 +3,11 @@
 #![allow(dead_code)]
 
 use nozomi_compiler::json::{self, Json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub fn path_to_uri(path: &Path) -> String {
@@ -64,6 +65,10 @@ pub struct LspClient {
     rx: mpsc::Receiver<Result<Json, String>>,
     next_id: i64,
     pub pending_diags: Vec<Json>,
+    /// To what was asked without waiting, by the number of the question.
+    pub answers: HashMap<i64, Json>,
+    /// What the server wrote for its log.
+    pub log: Arc<Mutex<String>>,
 }
 
 impl LspClient {
@@ -73,11 +78,20 @@ impl LspClient {
             .env("NOZOMI_STD_CACHE", std_cache)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .expect("spawn nozomi lsp");
         let stdin = child.stdin.take().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
+        let (mut stderr, log) = (child.stderr.take().unwrap(), Arc::new(Mutex::new(String::new())));
+        let written = Arc::clone(&log);
+        std::thread::spawn(move || {
+            let mut part = [0; 4096];
+
+            while let Ok(n @ 1..) = stderr.read(&mut part) {
+                written.lock().unwrap().push_str(&String::from_utf8_lossy(&part[..n]));
+            }
+        });
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || loop {
             let res = read_msg_raw(&mut stdout);
@@ -86,7 +100,7 @@ impl LspClient {
                 break;
             }
         });
-        LspClient { child, stdin, rx, next_id: 1, pending_diags: Vec::new() }
+        LspClient { child, stdin, rx, next_id: 1, pending_diags: Vec::new(), answers: HashMap::new(), log }
     }
 
     pub fn next_id(&self) -> i64 {
@@ -106,7 +120,8 @@ impl LspClient {
         ]))
     }
 
-    pub fn call(&mut self, method: &str, params: Json, limit: Duration) -> Result<Json, String> {
+    /// Asks without waiting. The answer is in `answers` once a later `call` has its own.
+    pub fn ask(&mut self, method: &str, params: Json) -> Result<i64, String> {
         let id = self.next_id;
         self.next_id += 1;
         self.send(&Json::Object(vec![
@@ -115,6 +130,11 @@ impl LspClient {
             ("method".into(), Json::Str(method.into())),
             ("params".into(), params),
         ]))?;
+        Ok(id)
+    }
+
+    pub fn call(&mut self, method: &str, params: Json, limit: Duration) -> Result<Json, String> {
+        let id = self.ask(method, params)?;
         let deadline = Instant::now() + limit;
         loop {
             let rem = deadline.saturating_duration_since(Instant::now());
@@ -123,8 +143,12 @@ impl LspClient {
             }
             let msg =
                 self.rx.recv_timeout(rem).map_err(|_| format!("{method} timed out (>{}ms)", limit.as_millis()))??;
-            if msg.get("id").and_then(Json::i64) == Some(id) {
-                return Ok(msg);
+            if let Some(answered) = msg.get("id").and_then(Json::i64) {
+                if answered == id {
+                    return Ok(msg);
+                }
+                self.answers.insert(answered, msg);
+                continue;
             }
             if msg.get("method").and_then(Json::str) == Some("textDocument/publishDiagnostics") {
                 self.pending_diags.push(msg);
