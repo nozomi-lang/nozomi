@@ -13,6 +13,7 @@ use crate::lsp::position::{LineIndex, PositionEncoding};
 use crate::lsp::references::is_in_hole;
 use crate::lsp::signature::labels_left;
 use crate::lsp::std_cache::StdCache;
+use crate::lsp::usual;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
 use nozomi_compiler::builtins::steps::{gives_steps, is_of_chain};
@@ -41,15 +42,21 @@ const VARIANT: i64 = 20;
 const CONSTANT: i64 = 21;
 const STRUCT: i64 = 22;
 
-const BUILT_IN_TYPES: &[&str] = &[
+pub const BUILT_IN_TYPES: &[&str] = &[
     "Vector", "Map", "String", "Option", "Result", "Range", "Lazy", "Atomic", "Ptr", "Task", "Io", "bool", "char",
     "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "Error",
 ];
 
-const KEYWORDS: &[&str] = &[
+pub const KEYWORDS: &[&str] = &[
     "let", "rec", "mut", "and", "use", "mod", "struct", "enum", "trait", "impl", "const", "type", "match", "with",
     "when", "if", "then", "else", "for", "while", "in", "par", "fun", "function", "return", "continue", "break",
     "default", "extern", "fail", "move", "unsafe", "async", "await", "try", "true", "false", "val", "select",
+];
+
+/// The words that most lines start with.
+const STARTS: &[&str] = &[
+    "let", "if", "for", "while", "match", "return", "break", "continue", "use", "mod", "struct", "enum", "trait",
+    "impl", "const", "type", "val", "fail", "try",
 ];
 
 /// Methods that need not be written: a loop takes the values themselves.
@@ -68,6 +75,22 @@ struct Item {
     doc: Option<String>,
     /// What is nearest comes first.
     rank: u8,
+    /// The place among those with the same rank, or how usual the name is.
+    order: Order,
+}
+
+#[derive(Clone, Copy)]
+enum Order {
+    /// As the program declares them.
+    At(usize),
+    /// After a dot.
+    UsualMember,
+    UsualWord,
+}
+
+/// One after the other, as they are here.
+fn in_order(items: impl Iterator<Item = Item>) -> impl Iterator<Item = Item> {
+    items.enumerate().map(|(i, item)| Item { order: Order::At(i), ..item })
 }
 
 pub fn complete(
@@ -131,10 +154,24 @@ pub fn complete(
         items.extend(at_cursor(path, text, line, start..end, open, std_cache));
     }
 
+    // `f` is for a `for` there, and seldom for a name that the program has.
+    if words.is_empty() && start < offset {
+        let starts = items.iter_mut().filter(|i| i.kind == KEYWORD && STARTS.contains(&i.label.as_str()));
+        starts.for_each(|i| i.rank = 0);
+    }
+
     // No module of the library has a trait.
     let has_traits = |i: &Item| i.kind == TRAIT || i.kind == MODULE && i.rank < 4;
-    let type_of_program = |name: &str| Item { label: name.into(), kind: STRUCT, detail: None, doc: None, rank: 1 };
-    let of_language = |tr: &'static str| Item { label: tr.into(), kind: TRAIT, detail: None, doc: None, rank: 4 };
+    let type_of_program =
+        |name: &str| Item { label: name.into(), kind: STRUCT, detail: None, doc: None, rank: 1, order: Order::At(0) };
+    let of_language = |tr: &'static str| Item {
+        label: tr.into(),
+        kind: TRAIT,
+        detail: None,
+        doc: None,
+        rank: 4,
+        order: Order::At(0),
+    };
 
     if words.last() == Some(&"dyn") {
         items.retain(has_traits);
@@ -200,7 +237,14 @@ fn is_quiet(text: &str, lexed: &Lexed, start: usize) -> bool {
 /// Is that all that fits there, because the program has only a new name to add?
 fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
     let some = |labels: &[&str], kind: i64| {
-        let items = labels.iter().map(|l| Item { label: l.to_string(), kind, detail: None, doc: None, rank: 0 });
+        let items = labels.iter().map(|l| Item {
+            label: l.to_string(),
+            kind,
+            detail: None,
+            doc: None,
+            rank: 0,
+            order: Order::At(0),
+        });
         items.collect::<Vec<_>>()
     };
     let words = |labels: &[&str]| some(labels, KEYWORD);
@@ -233,6 +277,9 @@ fn of_language(before: &[&str], is_indented: bool) -> (Vec<Item>, bool) {
         ["impl", .., "for"] => (Vec::new(), false),
         ["impl", name] if is_name(name) => (words(&["for"]), true),
         [.., "for"] => (words(&["mut"]), true),
+        ["for", .., last] | ["par", "for", .., last] if !before.contains(&"in") && is_whole(last) => {
+            (words(&["in"]), true)
+        }
         ["|", .., last] if !before.contains(&"->") && !before.contains(&"when") && is_whole(last) => {
             (words(&["when", "as"]), false)
         }
@@ -256,7 +303,14 @@ fn files_beside(path: &Path) -> Vec<Item> {
         let name = file.strip_suffix(".nz").filter(|name| *name != own && *name != "main")?;
         let is_name = name.starts_with(|c: char| c.is_ascii_lowercase()) && !name.contains(['.', '-']);
         let parts = name.split('_').map(|part| part[..1.min(part.len())].to_uppercase() + part.get(1..).unwrap_or(""));
-        is_name.then(|| Item { label: parts.collect(), kind: MODULE, detail: None, doc: None, rank: 0 })
+        is_name.then(|| Item {
+            label: parts.collect(),
+            kind: MODULE,
+            detail: None,
+            doc: None,
+            rank: 0,
+            order: Order::At(0),
+        })
     });
     modules.collect()
 }
@@ -417,7 +471,8 @@ fn needs_use(module: &str) -> bool {
 
 /// `use Nozomi.…`
 fn after_use(before: &str) -> Vec<Item> {
-    let module = |name: &str| Item { label: name.into(), kind: MODULE, detail: None, doc: None, rank: 1 };
+    let module =
+        |name: &str| Item { label: name.into(), kind: MODULE, detail: None, doc: None, rank: 1, order: Order::At(0) };
 
     match before {
         "" => ["Crate", "Nozomi", "Rust"].map(module).into(),
@@ -540,7 +595,7 @@ fn at_cursor(
             let labels = labels_left(&analysis, path, checked, at + CURSOR.len(), std_cache);
             let named =
                 |(name, about): (String, String)| Item { detail: Some(about), ..finder.simple(&name, VARIABLE, 0) };
-            items.extend(labels.into_iter().map(named));
+            items.extend(in_order(labels.into_iter().map(named)));
             return None;
         }
 
@@ -558,6 +613,16 @@ fn at_cursor(
                 }
 
                 items.extend(finder.fitting(place, &locals, is_first));
+
+                // What no other arm takes comes first.
+                let written = before[line..].trim_start();
+
+                if written.starts_with('|') && !["(", "[", "->", " when "].iter().any(|s| written.contains(s)) {
+                    let taken = taken_variants(text, line);
+                    let is_taken =
+                        |i: &&mut Item| i.kind == VARIANT && taken.contains(&i.label.trim_start_matches('.'));
+                    items.iter_mut().filter(is_taken).for_each(|i| i.rank = 1);
+                }
             }
             _ if is_pattern => {}
             _ if has_base => {
@@ -576,10 +641,12 @@ fn at_cursor(
                 let before = before.trim_end();
 
                 let before = before.strip_suffix("mut").filter(|b| b.ends_with('&')).unwrap_or(before);
+                let is_borrowed = before.ends_with('&') && !text[..word.start].trim_end().ends_with("mut");
                 let before = before.trim_end_matches('&').trim_end();
 
                 if before.ends_with([':', '<']) || before.ends_with("->") {
                     items.retain(|i| [STRUCT, ENUM, TRAIT, MODULE].contains(&i.kind));
+                    items.extend(is_borrowed.then(|| finder.simple("mut", KEYWORD, 0)));
                 }
             }
             _ => {}
@@ -601,6 +668,28 @@ fn at_cursor(
     }
 
     items
+}
+
+/// The variants that the other arms of a `match` take whole: `| .Left n ->`, but not `| .Left 1 ->`.
+fn taken_variants(text: &str, line: usize) -> Vec<&str> {
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    let end = text[line..].find('\n').map_or(text.len(), |i| line + i);
+    let own = depth(&text[line..end]);
+    // The arms are on lines of this depth, with what they do below them.
+    let is_within =
+        move |l: &&str| l.trim().is_empty() || depth(l) > own || depth(l) == own && l.trim_start().starts_with('|');
+    let above = text[..line].lines().rev().take_while(is_within);
+    let below = text[end..].lines().skip(1).take_while(is_within);
+
+    let arms = above.chain(below).filter(|l| depth(l) == own).filter_map(|l| l.split_once("->"));
+    let patterns = arms.filter(|(pattern, _)| !pattern.contains(" when ")).flat_map(|(pattern, _)| pattern.split('|'));
+
+    let taken = patterns.filter_map(|pattern| {
+        let (name, rest) = pattern.trim().split_once(' ').unwrap_or((pattern.trim(), ""));
+        let is_any = !rest.contains(|c: char| c.is_ascii_digit() || c.is_uppercase() || "\"'.[".contains(c));
+        is_any.then_some(name.trim_start_matches('.'))
+    });
+    taken.collect()
 }
 
 /// The `order.lines[0].` at the end of a text.
@@ -676,6 +765,11 @@ impl<'a> Finder<'a> {
         names.filter(|n| self.is_of_crate(n)).collect()
     }
 
+    /// Is this in the program, and not in the library?
+    fn is_own(&self, span: &Span) -> bool {
+        !self.analysis.file.library.iter().any(|part| part.contains(&span.start))
+    }
+
     fn is_own_type(&self, name: &str) -> bool {
         !name.starts_with("Rust.") && (self.idx.structs.contains_key(name) || self.idx.enums.contains_key(name))
     }
@@ -685,7 +779,12 @@ impl<'a> Finder<'a> {
     }
 
     fn simple(&self, label: &str, kind: i64, rank: u8) -> Item {
-        Item { label: label.to_string(), kind, detail: None, doc: None, rank }
+        let order = match kind {
+            _ if rank < 2 => Order::At(0),
+            METHOD => Order::UsualMember,
+            _ => Order::UsualWord,
+        };
+        Item { label: label.to_string(), kind, detail: None, doc: None, rank, order }
     }
 
     fn show(&self, t: &Ty, written: Option<&Type>) -> String {
@@ -793,7 +892,8 @@ impl<'a> Finder<'a> {
         }
 
         let detail = detail.or_else(|| self.analysis.sources.text(&span).lines().next().map(|l| l.trim().to_string()));
-        Some(Item { detail, doc: doc_comment(self.analysis, &span), ..self.simple(name, kind, 2) })
+        let order = if self.is_own(&span) { Order::At(0) } else { Order::UsualWord };
+        Some(Item { detail, doc: doc_comment(self.analysis, &span), order, ..self.simple(name, kind, 2) })
     }
 
     /// The full names that this one can have here, the likeliest first.
@@ -878,6 +978,7 @@ impl<'a> Finder<'a> {
             let built_in = builtin_members(name, !is_method).filter(|m| !NEEDLESS.contains(&m.0));
             items.extend(built_in.map(|(n, sig)| Item {
                 detail: Some(format!("val {n} : {sig}")),
+                order: Order::UsualMember,
                 ..self.simple(n, if n.starts_with(char::is_uppercase) { CONSTANT } else { FUNCTION }, rank)
             }));
         }
@@ -898,10 +999,20 @@ impl<'a> Finder<'a> {
             self.idx.methods.get(full).into_iter().flatten().filter(|(f, from)| f.name != "drop" || from.is_none());
         let all = all.filter(|(f, _)| f.receiver.is_none() || !full.starts_with("Rust."));
         let items = all.filter_map(|(f, _)| {
+            // `names.map Order.total` can take a method too.
             let rank = if f.receiver.is_some() { 3 } else { 1 };
             Some(Item { rank, ..self.method(full, f, FUNCTION)? })
         });
-        items.collect()
+        self.as_declared(items)
+    }
+
+    /// The methods of a type of the program, which come as they are declared.
+    fn as_declared(&self, items: impl Iterator<Item = Item>) -> Vec<Item> {
+        let place = |(i, item): (usize, Item)| match item.order {
+            Order::At(_) => Item { order: Order::At(i), ..item },
+            _ => item,
+        };
+        items.enumerate().map(place).collect()
     }
 
     fn method(&self, of: &str, f: &FnDef, kind: i64) -> Option<Item> {
@@ -917,7 +1028,8 @@ impl<'a> Finder<'a> {
         }
 
         let detail = Some(format_fn_val(self.analysis, f, None));
-        Some(Item { detail, doc: doc_comment(self.analysis, &f.span), ..self.simple(name, kind, 1) })
+        let (rank, order) = if self.is_own(&f.span) { (1, Order::At(0)) } else { (2, Order::UsualMember) };
+        Some(Item { detail, doc: doc_comment(self.analysis, &f.span), order, ..self.simple(name, kind, rank) })
     }
 
     /// A method that is only there with a `use` of its trait needs that in this file. Others with a
@@ -951,7 +1063,7 @@ impl<'a> Finder<'a> {
                     detail: Some(self.show(t, None)),
                     ..self.simple(&i.to_string(), FIELD, 0)
                 };
-                return parts.iter().enumerate().map(part).chain([clone]).chain(cmp).collect();
+                return in_order(parts.iter().enumerate().map(part)).chain([clone]).chain(cmp).collect();
             }
             _ => return Vec::new(),
         };
@@ -961,7 +1073,7 @@ impl<'a> Finder<'a> {
         let methods = self.idx.methods_for(of, args).into_iter();
         // The one that a `for` or the end of a scope calls.
         let methods = methods.filter(|(f, from)| f.receiver.is_some() && (f.name != "drop" || from.is_none()));
-        items.extend(methods.filter_map(|(f, _)| self.method(of, f, METHOD)));
+        items.extend(self.as_declared(methods.filter_map(|(f, _)| self.method(of, f, METHOD))));
 
         items.extend(self.of_traits(self.idx.methods_from_traits(of)));
 
@@ -979,7 +1091,7 @@ impl<'a> Finder<'a> {
 
         if let Some(item) = item {
             let detail = Some(format!("val lazy : &self -> Lazy<{}>", self.show(&item, None)));
-            items.push(Item { detail, ..self.simple("lazy", METHOD, 1) });
+            items.push(Item { detail, ..self.simple("lazy", METHOD, 2) });
         }
 
         // Every value of the program can be copied.
@@ -1008,7 +1120,7 @@ impl<'a> Finder<'a> {
     /// `cmp` of a value that has an order, and `clone`.
     fn of_all(&self, t: &Ty) -> (Option<Item>, Item) {
         let shown = self.show(t, None);
-        let method = |name: &str, line: String| Item { detail: Some(line), ..self.simple(name, METHOD, 1) };
+        let method = |name: &str, line: String| Item { detail: Some(line), ..self.simple(name, METHOD, 2) };
         let has_order = self.idx.has_order(self.analysis, t);
         (
             has_order.then(|| method("cmp", format!("val cmp : &self -> {shown} -> i32"))),
@@ -1020,7 +1132,7 @@ impl<'a> Finder<'a> {
     fn of_chain(&self, chain: &Ty, args: &[Ty]) -> Vec<Item> {
         let clone = Item {
             detail: Some(format!("val clone : &self -> {}", self.show(chain, None))),
-            ..self.simple("clone", METHOD, 1)
+            ..self.simple("clone", METHOD, 2)
         };
         let steps = self.of_items(args.first()).into_iter().map(|item| {
             let detail = item.detail.map(|d| match d.rsplit_once("-> Vector<") {
@@ -1036,7 +1148,7 @@ impl<'a> Finder<'a> {
     fn of_items(&self, item: Option<&Ty>) -> Vec<Item> {
         let shown = item.map_or("T".into(), |t| self.show(t, None));
         let lazy =
-            Item { detail: Some(format!("val lazy : &self -> Lazy<{shown}>")), ..self.simple("lazy", METHOD, 1) };
+            Item { detail: Some(format!("val lazy : &self -> Lazy<{shown}>")), ..self.simple("lazy", METHOD, 2) };
 
         let built_in = builtin_members("Vector", false).filter(|m| is_of_chain(m.0)).map(|(name, sig)| {
             let sig = item.map_or(sig.to_string(), |t| self.with_types(sig, t, std::slice::from_ref(t)));
@@ -1052,7 +1164,7 @@ impl<'a> Finder<'a> {
     fn built_in(&self, of: &str, name: &str, sig: &str) -> Item {
         let core = self.idx.find_method(of, name).map(|m| m.0);
         let doc = core.and_then(|f| doc_comment(self.analysis, &f.span));
-        Item { detail: Some(format_builtin_val(name, sig, false, core)), doc, ..self.simple(name, METHOD, 1) }
+        Item { detail: Some(format_builtin_val(name, sig, false, core)), doc, ..self.simple(name, METHOD, 2) }
     }
 
     /// `Vector<T> -> T?` on a `Vector<u32>` is `Vector<u32> -> u32?`.
@@ -1083,10 +1195,13 @@ impl<'a> Finder<'a> {
             let head = line.strip_prefix("  let ")?;
             let name = head.split([' ', '<']).next()?;
             let detail = head.rsplit_once(" =").map_or(head, |(head, _)| head);
-            head.contains("self")
-                .then(|| Item { detail: Some(format!("let {detail}")), ..self.simple(name, METHOD, 1) })
+            head.contains("self").then(|| (name, format!("let {detail}")))
         });
-        methods.collect()
+        let item = |(name, detail): (&str, String)| Item {
+            detail: Some(detail),
+            ..self.simple(name, METHOD, 2)
+        };
+        methods.map(item).collect()
     }
 
     fn of_traits(&self, vals: Vec<&ValDef>) -> Vec<Item> {
@@ -1095,9 +1210,10 @@ impl<'a> Finder<'a> {
         let items = vals.into_iter().map(|v| Item {
             detail: Some(sources.text(&v.span).trim().to_string()),
             doc: doc_above(sources, &v.span),
-            ..self.simple(&without_traits(&v.name), METHOD, 1)
+            order: if self.is_own(&v.span) { Order::At(0) } else { Order::UsualMember },
+            ..self.simple(&without_traits(&v.name), METHOD, if self.is_own(&v.span) { 1 } else { 2 })
         });
-        items.collect()
+        self.as_declared(items)
     }
 
     /// The fields of a struct, with the type that each has here.
@@ -1128,7 +1244,7 @@ impl<'a> Finder<'a> {
             let detail = Some(whole.unwrap_or_else(|| nozomi_compiler::print::ty(ty)));
             Item { detail, doc, ..self.simple(name, FIELD, 0) }
         });
-        fields.collect()
+        in_order(fields).collect()
     }
 
     /// What a pattern for a value of this type can start with: `Point { x }`, or `Shapes.Circle r`
@@ -1171,11 +1287,12 @@ impl<'a> Finder<'a> {
         }
 
         let is_own = |e: &&&EnumDef| !self.analysis.file.library.iter().any(|part| part.contains(&e.span.start));
-        let own = self.idx.enums.values().filter(is_own).flat_map(|e| self.variants_of(&e.name, dot));
-        let own: Vec<Item> = own.collect();
+        let mut enums: Vec<_> = self.idx.enums.values().filter(is_own).collect();
+        enums.sort_by_key(|e| e.span.start);
+        let own: Vec<Item> = in_order(enums.iter().flat_map(|e| self.variants_of(&e.name, dot))).collect();
 
         if own.is_empty() {
-            return ["Option", "Result"].iter().flat_map(|of| self.variants_of(of, dot)).collect();
+            return in_order(["Option", "Result"].iter().flat_map(|of| self.variants_of(of, dot))).collect();
         }
 
         own
@@ -1190,7 +1307,8 @@ impl<'a> Finder<'a> {
         };
 
         if !of_language.is_empty() {
-            return of_language.iter().map(|name| self.simple(&format!("{dot}{name}"), VARIANT, 0)).collect();
+            let items = of_language.iter().map(|name| self.simple(&format!("{dot}{name}"), VARIANT, 0));
+            return in_order(items).collect();
         }
 
         let Some(def) = self.idx.enums.get(of) else { return Vec::new() };
@@ -1204,12 +1322,19 @@ impl<'a> Finder<'a> {
             let detail = line.map(|l| format!("{}.{l}", short_name(of)));
             Item { detail, doc, ..self.simple(&format!("{dot}{}", v.name), VARIANT, 0) }
         });
-        variants.collect()
+        in_order(variants).collect()
     }
 }
 
 fn to_json(item: Item, range: &Json) -> Json {
-    let sort = format!("{}{}", item.rank, item.label.trim_start_matches('.'));
+    let name = item.label.trim_start_matches('.');
+    let place = match item.order {
+        Order::At(place) => place,
+        Order::UsualMember => usual::place(name, true),
+        Order::UsualWord => usual::place(name, false),
+    };
+    // What the program doesn't have itself comes as usual as it is.
+    let sort = format!("{}{place:04}{name}", item.rank.min(3));
     let edit = vec![("range".into(), range.clone()), ("newText".into(), Json::Str(item.label.clone()))];
 
     let mut fields = vec![

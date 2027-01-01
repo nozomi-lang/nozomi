@@ -1147,7 +1147,7 @@ fn completes_what_fits_at_the_cursor() {
     c.initialize(false, false);
     let mut at = |line: &str| completions(&mut c, &dir, &format!("{TRAINS}{line}"));
     let names = |items: Vec<(String, String)>| items.into_iter().map(|i| i.0).collect::<Vec<_>>();
-    let train = ["status", "to", "clone", "name"];
+    let train = ["to", "status", "name", "clone"];
 
     // After a value: its fields and methods, also when the line isn't finished.
     for line in ["  first.‸\n", "  if first.t‸\n", "  print \"#{first.‸}\"\n", "  let n = trains[0].‸\n"] {
@@ -1167,16 +1167,16 @@ fn completes_what_fits_at_the_cursor() {
         "  match first.status with\n    | .‸\n",
         "  let s = Status.‸\n",
     ] {
-        assert_eq!(names(at(line)), ["Left", "Waiting"], "{line}");
+        assert_eq!(names(at(line)), ["Waiting", "Left"], "{line}");
     }
 
-    assert_eq!(names(at("  match first.status with\n    | ‸\n")), [".Left", ".Waiting"]);
+    assert_eq!(names(at("  match first.status with\n    | ‸\n")), [".Waiting", ".Left"]);
     let of_all = names(at("  let s: Status = .‸ { to: 1 }\n"));
     assert!(of_all.iter().any(|n| n == "Left"), "{of_all:?}");
 
     // A function that is a field comes before one that is a variant.
     for line in ["  let all = trains.map .‸\n", "  let all = trains.pop |> .map .‸\n"] {
-        assert_eq!(names(at(line)), ["status", "to", "clone", "name", "Left", "Waiting"], "{line}");
+        assert_eq!(names(at(line)), ["to", "status", "name", "clone", "Waiting", "Left"], "{line}");
     }
 
     // The parts of a tuple have members too.
@@ -1195,7 +1195,7 @@ fn completes_what_fits_at_the_cursor() {
 
     // The variants of the language, and only types after a `&` in a type.
     let orders = names(at("  let count = Atomic.new 1\n  let n = count.load .‸\n"));
-    assert_eq!(orders, ["AcqRel", "Acquire", "Relaxed", "Release", "SeqCst"]);
+    assert_eq!(orders, ["Relaxed", "Acquire", "Release", "AcqRel", "SeqCst"]);
     let types = names(at("  let f = fun (x: &‸) -> 1\n"));
     assert!(types.contains(&"Train".into()) && !types.contains(&"Ok".into()), "{types:?}");
 
@@ -1216,7 +1216,7 @@ fn completes_what_fits_at_the_cursor() {
     assert!(of_vector.contains(&("lazy".into(), "val lazy : &self -> Lazy<Train>".into())), "{of_vector:?}");
 
     assert!(names(at("  let e: Io.‸\n")).contains(&"Error".into()));
-    assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["None", "Some"]);
+    assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["Some", "None"]);
 
     // The fields that a struct still needs come first.
     assert_eq!(names(at("  let o = Train { to: \"a\", ‸ }\n"))[0], "status");
@@ -1254,7 +1254,7 @@ fn completes_what_fits_at_the_cursor() {
     assert!(!of_type.iter().any(|i| i.0 == "fold"), "{of_type:?}");
 
     let of_any = names(completions(&mut c, &dir, "let main () =\n  let n = .‸\n"));
-    assert_eq!(of_any, ["Err", "None", "Ok", "Some"]);
+    assert_eq!(of_any, ["Some", "None", "Ok", "Err"]);
     let sorted = "use Nozomi.SortedMap\n\nlet main () =\n  let mut all: SortedMap<u32, SortedMap<char, String>> = SortedMap.new\n  all[1]['a'].‸\n";
     assert!(names(completions(&mut c, &dir, sorted)).contains(&"push_str".into()));
     assert_eq!(names(completions(&mut c, &dir, "use Nozomi.‸\n"))[..2], ["Block", "C"]);
@@ -2863,7 +2863,7 @@ fn completes_words_of_the_language_where_a_new_name_can_be() {
     let types = at(&TRAINS.replace("Named for Train", "Named for ‸"));
     assert!(has(types.clone(), "Train") && !has(types, "print"));
     let in_guard = format!("{TRAINS}  match trains.pop with\n    | Some t when t.‸\n");
-    assert_eq!(at(&in_guard), ["status", "to", "clone", "name"]);
+    assert_eq!(at(&in_guard), ["to", "status", "name", "clone"]);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
@@ -2909,7 +2909,7 @@ fn completes_variants_and_types_in_unfinished_lines() {
         "  let to = try find first else .‸\n",
         "  _ = [first.status].contains .‸\n",
     ] {
-        assert_eq!(at(&format!("{TRAINS}{line}")), ["Left", "Waiting"], "{line}");
+        assert_eq!(at(&format!("{TRAINS}{line}")), ["Waiting", "Left"], "{line}");
     }
 
     for (source, name) in [
@@ -2929,7 +2929,7 @@ fn completes_variants_and_types_in_unfinished_lines() {
 
     // The names of a call's arguments.
     let ship = "let ship (id: u32) ~(to: String) ~(late = false) = print \"#{id} #{to} #{late}\"\n\n";
-    assert_eq!(at(&format!("{ship}let main () =\n  ship 1 ~‸\n")), ["late", "to"]);
+    assert_eq!(at(&format!("{ship}let main () =\n  ship 1 ~‸\n")), ["to", "late"]);
     assert_eq!(at(&format!("{ship}let main () =\n  ship 1 ~to:\"Zadar\" ~l‸\n")), ["late"]);
 
     // Other files, and modules of the library.
@@ -5035,4 +5035,63 @@ fn hover_still_says_what_is_borrowed_while_there_is_an_error() {
         c.did_change_full(&uri, 2 + i as i64, &broken);
         assert_eq!(all(&mut c, &broken)[..3], before[..3], "{line}");
     }
+}
+
+/// What is used most comes before what comes first in the alphabet.
+#[test]
+fn a_completion_starts_with_what_is_usual() {
+    let dir = workspace("usual");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    // An editor shows those that go on with what is written.
+    let mut at = |source: &str| -> Vec<String> {
+        let (before, _) = source.split_once('‸').unwrap();
+        let typed = &before[before.trim_end_matches(|c: char| c.is_alphanumeric()).len()..];
+        let found = completions(&mut c, &dir, source).into_iter().map(|i| i.0);
+        found.filter(|name| name.starts_with(typed)).collect()
+    };
+    let program = |line: &str| format!("{TRAINS}{line}");
+
+    let methods = at(&program("  let mut ns = [1u32]\n  ns.‸\n"));
+    let place = |name: &str| methods.iter().position(|n| n == name).unwrap_or(usize::MAX);
+    assert!(place("push") < 5 && place("len") < 5 && place("map") < 10, "{methods:?}");
+    assert!(place("push") < place("binary_search") && place("len") < place("all"), "{methods:?}");
+
+    // At the start of a line, a word of the language. In it, a name of the program.
+    for (line, first) in [
+        ("  f‸\n", "for"),
+        ("  w‸\n", "while"),
+        ("  m‸\n", "match"),
+        ("  l‸\n", "let"),
+        ("  let n = f‸\n", "first"),
+        ("  let n = t‸\n", "trains"),
+        ("  print f‸\n", "first"),
+        ("  for t ‸\n", "in"),
+        ("  let n = S‸\n", "Status"),
+        ("  let f = fun (x: &‸) -> 1\n", "mut"),
+    ] {
+        assert_eq!(at(&program(line))[0], first, "{line}");
+    }
+
+    // The types that a program needs all the time.
+    let types = at("struct Item\n  name: ‸\n");
+    let place = |name: &str| types.iter().position(|n| n == name).unwrap_or(usize::MAX);
+    assert!(place("String") < 4 && place("u32") < 6 && place("String") < place("Atomic"), "{types:?}");
+}
+
+/// A variant that another arm takes comes after those that none takes.
+#[test]
+fn completes_the_variants_that_have_no_arm() {
+    let dir = workspace("arms-left");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let mut at = |arms: &str| -> Vec<String> {
+        let source = format!("{TRAINS}  match first.status with\n{arms}");
+        completions(&mut c, &dir, &source).into_iter().map(|i| i.0).collect()
+    };
+    assert_eq!(at("    | .Waiting -> print 1\n    | .‸\n"), ["Left", "Waiting"]);
+    assert_eq!(at("    | .Left n -> print n\n    | .‸\n"), ["Waiting", "Left"]);
+    assert_eq!(at("    | .‸\n    | .Waiting -> print 1\n"), ["Left", "Waiting"]);
+    // One that takes only a part leaves the rest.
+    assert_eq!(at("    | .Waiting when false -> print 1\n    | .‸\n"), ["Waiting", "Left"]);
 }
