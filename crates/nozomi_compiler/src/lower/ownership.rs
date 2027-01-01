@@ -440,6 +440,17 @@ impl<'a> Lowerer<'a> {
                     return;
                 }
 
+                // `slot: &mut u32?`
+                if let Ty::Option(held) = &place.ty {
+                    if let Ty::RefMut(of) = &**held {
+                        e.help = Some(format!(
+                            "{}. Or bind it with `mut` to put another borrow there",
+                            borrow_of_option(of)
+                        ));
+                        return;
+                    }
+                }
+
                 let Some(name) = name else {
                     e.help = Some("give it a name that can change, as in `fun (mut x) -> …`".into());
                     return;
@@ -933,12 +944,23 @@ impl<'a> Lowerer<'a> {
                     let first = if is_collect { ", with `.cloned` before the `.collect`" } else { "" };
                     format!("Rust gets a copy of these, and can't lend yours: write `{}`{first}", e.ty)
                 }
+                _ if borrowed_option(want, &e.ty).is_some() => {
+                    borrowed_option(want, &e.ty).map(borrow_of_option).unwrap_or_default()
+                }
                 _ => "a `&` inside a type counts too: write the type that the value has, or take the borrows of all \
                       items, as in `.map (fun x -> x)`"
                     .into(),
             };
             let is_same = without_borrows(want) == e.ty;
             self.error("type-mismatch", &e.span, message).help = is_same.then_some(help);
+            return e;
+        }
+
+        // `slot.take`, where the `slot` has the mistake.
+        let is_told =
+            |x: &CheckError| x.code == "not-mutable" && e.span.start <= x.span.start && x.span.end <= e.span.end;
+
+        if self.notes.errors.iter().any(is_told) {
             return e;
         }
 
@@ -1174,6 +1196,21 @@ const PART_HELP: &str =
      take a `&mut [T]` can change it. A loop over the range can change its items one by one, and a \
      function of your own can take the whole Vector and the range";
 /// How to change what a `&mut` inside a value leads to.
+/// The `u32` if a `(&mut u32)?` is wanted and there is a `u32?`.
+fn borrowed_option<'t>(want: &'t Ty, found: &Ty) -> Option<&'t Ty> {
+    match (want, found) {
+        (Ty::Option(held), Ty::Option(own)) => match &**held {
+            Ty::RefMut(of) if of == own => Some(of),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn borrow_of_option(of: &Ty) -> String {
+    format!("`&mut {of}?` is an Option with a borrow in it: a borrow of an Option is a `&mut ({of}?)`")
+}
+
 const BY_BORROW: &str =
     "write `&mut` or `move` before the value that the pattern is for, as in `match &mut pair` or `match move pair`";
 

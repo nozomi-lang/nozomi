@@ -875,3 +875,26 @@ let main () =
     let (errors, _) = errors_of(&two).unwrap();
     assert!(errors[0].help.is_none() && errors[0].fix.is_none(), "{errors:?}");
 }
+
+/// `&mut u32?` is an Option with a borrow in it.
+#[test]
+fn a_borrow_of_an_option_needs_parentheses() {
+    let program = "\
+let clear (slot: &mut (u32?)) =
+  *slot = None
+
+let main () =
+  let mut x = Some 3u32
+  clear &mut x
+  print \"#{x:?}\"
+";
+    assert!(errors_of(program).is_none());
+    let wrong = program.replace("&mut (u32?)", "&mut u32?").replace("*slot = None", "_ = slot.take");
+    let (errors, _) = errors_of(&wrong).unwrap();
+    let says = "`&mut u32?` is an Option with a borrow in it: a borrow of an Option is a `&mut (u32?)`";
+    assert!(!errors.is_empty());
+
+    for e in errors {
+        assert!(e.help.as_ref().is_some_and(|help| help.starts_with(says)) && e.fix.is_none(), "{e:?}");
+    }
+}
