@@ -5221,6 +5221,8 @@ impl Importer {
         let is_open = of.any(&|t| matches!(t, RustTy::Param(_))) && !STD.contains(&p.docs.name.as_str());
         let whole = Some(&self_ty).filter(|_| !blanket && !is_open && is_one_of_several_forms(p, imp));
 
+        let constant = if blanket { None } else { constant_in(p, imp) };
+
         // `impl<K: Ord, V> BTreeMap<K, V>`: a call of its methods asks this of the `K`.
         let asked_of_all = if blanket { vec![] } else { bounds_of(imp) };
         let of_all: Vec<Vec<String>> = params
@@ -5285,11 +5287,24 @@ impl Importer {
             let path = Path::Method(of.clone(), from_trait.clone(), n.clone());
 
             let made = match data.get("type").filter(|_| kind == "assoc_const") {
+                // `Iso8601.DATE`, whose type has another number than an `Iso8601`. Only Rust knows it.
+                Some(t) if constant.is_some() && self.ty(t, &scope).as_ref() == Ok(&of) => {
+                    let path = Path::Free(format!("{}::{n}", self.crates.types[&p.name].path));
+                    let made = self.with_another(p, constant.unwrap_or_default());
+                    let (def, f) = self.value(&key, path, made);
+                    Ok((FnDef { is_const: true, ..def }, f))
+                }
                 Some(t) => self
                     .ty(t, &scope)
                     .map(|t| self.value(&key, path, t))
                     .map(|(def, f)| (FnDef { is_const: true, ..def }, f)),
-                None => self.signature(item, &key, path, &scope),
+                None => match constant {
+                    Some(param) => {
+                        let of = crate::link::short_name(&p.name);
+                        Err(format!("it is for a `{of}` with another `{param}`"))
+                    }
+                    None => self.signature(item, &key, path, &scope),
+                },
             };
 
             let (mut def, mut f) = match made {
@@ -5432,6 +5447,20 @@ impl Importer {
         Ok(())
     }
 
+    /// The type of `p` with a number in place of `param` that only Rust knows. A program can keep its
+    /// value and give it to a crate, and that is all.
+    fn with_another(&mut self, p: &Pending, param: &str) -> RustTy {
+        let name = format!("{}(another {param}){PRIVATE}", p.name);
+
+        if !self.crates.types.contains_key(&name) {
+            self.add_type(&name, "", true, p.docs.clone(), p.id);
+            self.queue.pop();
+            self.crates.types.get_mut(&name).expect("it was just added").path = "_".into();
+        }
+
+        RustTy::Named(name, vec![])
+    }
+
     /// What `param` and `of` have to do with each other: one of the impls of this trait for `p` has
     /// both.
     fn from_impls(&mut self, family: String, tr: Id, p: &Pending, of: &RustTy, param: &str) -> (String, Type) {
@@ -5526,6 +5555,23 @@ fn is_any_type(t: &Json) -> bool {
         Some(t) => is_any_type(t),
         None => t.has("generic").is_some(),
     }
+}
+
+/// The parameter of the type that is a constant in an `impl Iso8601<DATE>`. The usual one, such as
+/// the `DEFAULT` of `{ Config::DEFAULT.encode() }`, doesn't count.
+fn constant_in<'j>(p: &'j Pending, imp: &Json) -> Option<&'j str> {
+    let params = inner(p.docs.item(p.id)?).1.get("generics")?.get("params")?;
+    let params = params.items().iter().filter(|p| p.get("kind").is_some_and(|k| k.get("lifetime").is_none()));
+    let args = imp.get("for")?.get("resolved_path")?.has("args")?.get("angle_bracketed")?.get("args")?;
+    let args = args.items().iter().filter(|a| a.get("lifetime").is_none());
+    let own = bounds_of(imp);
+
+    params.zip(args).find_map(|(param, arg)| {
+        let usual = param.get("kind")?.get("const")?.has("default").and_then(Json::str)?;
+        let given = arg.get("const")?.get("expr").and_then(Json::str)?;
+        let is_usual = usual.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == given);
+        (is_name(given) && !is_usual && !own.iter().any(|p| p.0 == given)).then_some(name(param))
+    })
 }
 
 /// Does this type have `From` for another form of it too, as `DateTime<Utc>` and `DateTime<Local>` do?

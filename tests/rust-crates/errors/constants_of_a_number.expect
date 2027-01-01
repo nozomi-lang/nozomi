@@ -1,0 +1,2 @@
+7: error[type-mismatch]: expected `Rust.shapes.rulers.Ruler`, found `Rust.shapes.rulers.Ruler(another MARKS)`
+8: error[unsupported]: `Rust.shapes.rulers.Ruler.half` can't be used yet: it is for a `Ruler` with another `MARKS`

@@ -1,0 +1,16 @@
+//! `Ruler.SHORT` has another number in its type than a `Ruler`, and only Rust knows it.
+
+use Rust.shapes.rulers.{Ruler, count}
+
+struct Box
+  ruler: Ruler
+
+let main () =
+  print (count &Ruler.SHORT)
+  print (count &Ruler.DEFAULT)
+
+  let short = Ruler.SHORT
+  print (count &short)
+
+  let box = Box { ruler: Ruler.DEFAULT }
+  print (count &box.ruler)

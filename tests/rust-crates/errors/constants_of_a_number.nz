@@ -1,0 +1,8 @@
+use Rust.shapes.rulers.Ruler
+
+struct Box
+  ruler: Ruler
+
+let main () =
+  let _box = Box { ruler: Ruler.SHORT }
+  let _half = Ruler.half

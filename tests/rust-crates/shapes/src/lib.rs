@@ -100,6 +100,7 @@ pub mod read_me;
 pub mod reads;
 pub mod rules;
 pub mod same_names;
+pub mod rulers;
 pub mod screens;
 pub mod services;
 pub mod shared_objects;
