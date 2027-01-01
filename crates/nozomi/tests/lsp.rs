@@ -4741,6 +4741,22 @@ fn a_closed_file_shows_nothing_once_no_open_file_is_in_its_program() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn a_question_about_a_half_written_line_has_an_answer() {
+    let dir = workspace("half-written");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, "modé Shapes\n\nml } t main\n");
+
+    for what in ["references", "documentHighlight"] {
+        let answer = c.call(&format!("textDocument/{what}"), td_pos(&uri, 2, 8));
+        assert!(answer.get("error").is_none(), "{answer:?}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// The one in the module comes first in the program, but its file is after the main file.
 #[test]
 fn hints_come_with_statements_in_a_module_and_the_main_file() {

@@ -45,7 +45,7 @@ fn find(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -
     let home = home(analysis, &idx, &resolved)?;
 
     // Not for a `use` line that names a module, or for the `(+)` of a closure.
-    if analysis.sources.text(&home) != name || name == "self" || name == "_" {
+    if analysis.sources.whole().get(home.clone()) != Some(name) || name == "self" || name == "_" {
         return None;
     }
 
