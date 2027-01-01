@@ -1,0 +1,9 @@
+use Rust.std.cmp.Ordering
+use Rust.std.collections.VecDeque
+
+/// The help says where an `Ordering` comes from.
+let order (a: u32) (b: u32) : Ordering = a.cmp b
+
+let main () =
+  let sizes = VecDeque.from [1u32, 4, 9]
+  print "#{sizes.binary_search_by fun size -> size.cmp 4:?}"

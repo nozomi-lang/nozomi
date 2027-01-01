@@ -566,6 +566,19 @@ let (place, count): (&mut Place, &u32) = (world.query_one_mut one).unwrap
 Some types aren't in the result, as in `bytes.read_u16::<BigEndian>()` with `byteorder`. Then
 start from the type, if its trait has a function for that: `BigEndian.read_u16 &bytes`.
 
+`a.cmp b` gives a number in Nozomi. Where a crate wants the `Ordering` of Rust, take the `cmp` of
+its `Ord`:
+
+```fsharp
+use Rust.rayon.prelude.*
+use Rust.std.cmp.Ord
+
+let main () =
+  let mut teas = [("mint", 3u32), ("green", 5)]
+  teas.par_sort_by fun a b -> Ord.cmp &b.1 &a.1
+  print teas.len
+```
+
 A struct whose fields have no names has them one after the other in a pattern, as in Rust. If
 the value is an enum with a variant of that name, it is the variant:
 

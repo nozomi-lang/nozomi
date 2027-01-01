@@ -1,0 +1,12 @@
+use Rust.std.cmp.Ord
+use Rust.std.collections.VecDeque
+use Rust.rayon.prelude.*
+
+/// A crate wants the `Ordering` of Rust, which the `cmp` of its `Ord` gives.
+let main () =
+  let mut teas = [("mint", 3u32), ("green", 5), ("black", 3)]
+  teas.par_sort_unstable_by fun (name, a) (other, b) -> Ord.cmp b a |> .then (Ord.cmp name other)
+  print "#{teas:?}"
+
+  let sizes = VecDeque.from [1u32, 4, 9]
+  print "#{sizes.binary_search_by fun size -> Ord.cmp size &4:?}"

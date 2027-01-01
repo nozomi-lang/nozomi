@@ -557,8 +557,17 @@ impl<'a> Checker<'a> {
 
     /// A type of a crate that has a `from` for what was found.
     pub(super) fn from_hint(&mut self, expected: &Ty, found: &Ty, span: &Span) -> Option<String> {
-        let (expected, found) = (self.resolve(expected), self.resolve(found));
+        let (expected, found) = match (self.resolve(expected), self.resolve(found)) {
+            // `names.sort_by fun a b -> a.cmp b`
+            (Ty::Fn(_, e), Ty::Fn(_, f)) if is_order(&self.resolve(&e)) => (self.resolve(&e), self.resolve(&f)),
+            types => types,
+        };
         let Ty::Con(tn, _) = &expected else { return None };
+
+        if is_order(&expected) && is_int(&found) {
+            let help = "Nozomi's `cmp` gives a number. With `use Rust.std.cmp.Ord`, `Ord.cmp a b` gives an `Ordering`";
+            return Some(help.into());
+        }
 
         let short = tn.rsplit('.').next()?;
 
@@ -783,6 +792,10 @@ pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&
         .filter(|(distance, ..)| *distance <= 2 && distance * 2 <= name.len())
         .min()
         .map(|(.., other)| other)
+}
+
+fn is_order(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, _) if n == "Rust.std.cmp.Ordering")
 }
 
 #[cfg(test)]

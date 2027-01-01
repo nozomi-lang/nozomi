@@ -1,0 +1,2 @@
+5: error[type-mismatch]: expected `Rust.std.cmp.Ordering`, found `i32`
+9: error[type-mismatch]: expected `u32 -> Rust.std.cmp.Ordering`, found `u32 -> i32`
