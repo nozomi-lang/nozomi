@@ -1179,7 +1179,7 @@ impl<'a> Checker<'a> {
             Ty::Con(n, args) if matches!(n.as_str(), "Vector" | "Range" | LAZY) => args[0].clone(),
             Ty::Con(n, args) if n == "Map" => Ty::Tuple(vec![args[0].clone(), args[1].clone()]),
             Ty::Con(n, _) if n == "String" => {
-                let e = self.error("type-mismatch", span, "a String can't be looped over directly");
+                let e = self.error("type-mismatch", span, super::habits::NO_LOOP_OVER_TEXT);
                 e.help = Some("loop over `.chars`, `.bytes`, `.lines` or `.words`".into());
                 Ty::Error
             }

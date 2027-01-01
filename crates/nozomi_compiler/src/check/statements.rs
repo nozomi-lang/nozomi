@@ -138,8 +138,10 @@ impl<'a> Checker<'a> {
                 let items = if *par { None } else { self.items_of_python(iter) };
                 let ct = items.unwrap_or_else(|| self.infer(iter));
                 let elem = self.fresh(Kind::Any, &iter.span);
+                let errors = self.errors.len();
                 self.deferred.push(Deferred::Iter { coll: ct, elem: elem.clone(), span: iter.span.clone() });
                 self.solve(false);
+                self.goes_over_characters(errors, pat, iter);
                 let outside = (self.par_depth, self.jumps, self.breaks);
 
                 if *par {

@@ -299,6 +299,8 @@ impl Parser<'_> {
 
         // In JavaScript an `in` goes over the places, and not over the items.
         let is_index = is_word && between.kind == K::Kw(Keyword::In);
+        // The `char`s of a text are its bytes in C++.
+        let is_byte = is_colon && self.text_of(self.peek_at(1)) == "char";
         let from = self.peek().span.start;
         let name = self.text_of(self.peek_at(n)).to_string();
         (0..n + 2).for_each(|_| drop(self.bump()));
@@ -320,7 +322,16 @@ impl Parser<'_> {
             format!("{name} in {}", &self.src[list])
         };
 
-        Some(self.for_with(start, from..self.span_from(from).end, ITEMS, &header))
+        let at = self.errors.len();
+        let stmt = self.for_with(start, from..self.span_from(from).end, ITEMS, &header);
+
+        if is_byte {
+            self.errors[at].help =
+                Some(format!("write `for {header}` for a list, and `for {header}.chars` for the characters of a text"));
+            self.errors[at].edits.clear();
+        }
+
+        Some(stmt)
     }
 
     /// The loop that starts at `start`, with `header` instead of what is in `range`.

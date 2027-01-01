@@ -4,8 +4,8 @@
 use super::hints::{nearest, own_word, word_of_others};
 use super::{con, Checker, Kind, Ty, INTS};
 use crate::arguments::distance;
-use crate::ast::{Arg, BinOp, Expr, ExprKind, Span};
-use crate::fix::{Applies, Edit, Fix};
+use crate::ast::{Arg, BinOp, Expr, ExprKind, Pat, PatKind, Span};
+use crate::fix::{Applies, Edit, Fix, BEFORE_NAME};
 
 fn edits(all: Vec<(Span, &str)>) -> Option<Fix> {
     let edit = |(span, new): (Span, &str)| Edit { span, new: new.into(), from: None, after: None };
@@ -32,6 +32,7 @@ fn whole_of_theirs(e: &Expr) -> Option<&Span> {
     }
 }
 
+pub(super) const NO_LOOP_OVER_TEXT: &str = "a String can't be looped over directly";
 pub(super) const WHOLE: &str =
     "Between whole numbers, `/` gives a whole number: `f64.from a / f64.from b` gives a fraction";
 
@@ -77,6 +78,26 @@ impl<'a> Checker<'a> {
             if applies == Applies::Maybe {
                 self.may_want_a_fraction(&at);
             }
+        }
+    }
+
+    /// `for c in text` goes over the characters in Python, Go and JavaScript. One that is called
+    /// `line` was meant to be something else.
+    #[inline(never)]
+    pub(super) fn goes_over_characters(&mut self, errors: usize, pat: &Pat, text: &Expr) {
+        let PatKind::Bind { name, .. } = &pat.kind else { return };
+
+        if ["line", "word", "byte", "b", "w", "l"]
+            .iter()
+            .any(|one| *one == name || one.len() > 1 && name.starts_with(one))
+        {
+            return;
+        }
+
+        let is_it = |e: &&mut super::CheckError| e.span == text.span && e.message == NO_LOOP_OVER_TEXT;
+
+        if let Some(e) = self.errors[errors..].iter_mut().find(is_it) {
+            e.fix = Fix::replace(Applies::Machine, text.span.clone(), format!("{BEFORE_NAME}chars"));
         }
     }
 

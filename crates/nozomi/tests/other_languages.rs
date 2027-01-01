@@ -283,3 +283,27 @@ fn whole_numbers_beside_a_float_get_their_point() {
         assert!(!is_good && err.contains("`9 / 5` is a whole number here, as in C and Go"), "{body}: {err}");
     }
 }
+
+#[test]
+fn a_loop_over_a_text_goes_over_its_characters() {
+    for (i, (body, printed)) in [
+        ("for c in text:\n    print(c)", "č a "),
+        ("for (const c of text.trim()) {\n    console.log(c);\n  }", "č a "),
+        ("for _, c := range text {\n    fmt.Println(c)\n  }", "č a "),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(printed_after_fix(&format!("text-{i}"), &format!("  let text = \"ča\"\n  {body}\n")), *printed);
+    }
+
+    // The bytes in C++, and nobody knows what in the other one.
+    for (body, help) in [
+        ("for (char c : text) {\n    print c\n  }", "`for c in text.chars` for the characters of a text"),
+        ("for line in text\n    print line", "loop over `.chars`, `.bytes`, `.lines` or `.words`"),
+    ] {
+        let path = file("no-text", &format!("let main () =\n  let text = \"ča\"\n  {body}\n"));
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains(help), "{body}: {err}");
+    }
+}
