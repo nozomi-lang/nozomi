@@ -162,9 +162,10 @@ impl Parser<'_> {
         self.statement()
     }
 
-    /// Does something in this file have the word here as its name?
+    /// Does something in this file have the word here as its name? The code in a text doesn't see the
+    /// rest of the file, but nothing is declared there either.
     pub(super) fn is_own_name(&self) -> bool {
-        self.has_name(self.text())
+        self.keeps_tokens || self.has_name(self.text())
     }
 
     /// `struct point p;`, a name for a struct without its values

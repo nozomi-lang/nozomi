@@ -3324,6 +3324,20 @@ let main () =
     assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
 }
 
+/// The code in a text doesn't see that `typedef` is a function of ours.
+#[test]
+fn an_own_name_in_a_text_is_no_word_of_another_language() {
+    for word in ["typedef", "var", "func"] {
+        let program = format!(
+            "let {word} (n: i64) = n + 1\n\nlet main () =\n  let x = 3\n  \
+             print \"#{{if x > 2 then {word} x else {word} 1}}\"\n"
+        );
+        let path = file(&format!("own-{word}-in-a-text"), &program);
+        let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert!(is_good && out == "4\n", "{word}: {out}{err}");
+    }
+}
+
 /// `func (a) (B { … })` has the `(…)` and the `{` of a function of Go.
 #[test]
 fn a_call_of_an_own_func_is_no_function_of_go() {
