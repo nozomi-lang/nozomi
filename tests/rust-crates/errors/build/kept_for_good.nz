@@ -1,0 +1,14 @@
+// Rust keeps the error for as long as it likes, so a borrow of it won't do.
+use Rust.shapes.dice.Kept
+
+enum TeaError deriving Debug
+  | Missing
+
+impl Display for TeaError
+  let fmt &self = "no tea"
+
+impl Rust.std.error.Error for TeaError
+
+let main () =
+  let why = TeaError.Missing
+  print "#{Kept.new &why}"

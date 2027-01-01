@@ -4774,7 +4774,9 @@ pub fn translate_error(
             "borrow-outlives-value",
             format!("{} doesn't live long enough for this borrow", named("this value")),
             vec![],
-            None,
+            others.iter().any(|(_, label)| out.uses_crates && label.contains("borrowed for `'static`")).then(|| {
+                "Rust keeps it for as long as it likes: give it the value itself, or a `.clone` of it".to_string()
+            }),
         ),
         // A Rust value can keep a borrow through a `&`, which its signature doesn't say.
         _ if out.uses_crates && message.starts_with("lifetime may not live long enough") => (

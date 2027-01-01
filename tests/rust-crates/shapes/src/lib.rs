@@ -46,6 +46,7 @@ pub mod counts;
 pub mod cursors;
 pub mod defaults;
 pub mod derived;
+pub mod dice;
 pub mod digests;
 pub mod doors;
 pub mod edits;

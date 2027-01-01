@@ -1,0 +1,17 @@
+// Methods and functions that take a value as their own.
+use Rust.shapes.dice.{Die, Kept, Rolls}
+
+enum TeaError deriving Debug
+  | Missing
+
+impl Display for TeaError
+  let fmt &self = "no tea"
+
+impl Rust.std.error.Error for TeaError
+
+let main () =
+  let die = Die 3
+  print "#{die.rolls 2:?}"
+
+  let why = TeaError.Missing
+  print "#{Kept.new why}"
