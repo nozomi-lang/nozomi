@@ -798,8 +798,9 @@ fn is_known(ty: &str) -> bool {
 }
 
 /// The whole statement: for a function, with its body.
-fn span_of(s: &Stmt) -> Span {
+pub(crate) fn span_of(s: &Stmt) -> Span {
     match s {
+        Stmt::Use { span, .. } | Stmt::Mod { span, .. } => span.clone(),
         Stmt::Fns { fns, .. } => fns.first().map_or(0..0, |f| f.span.start..fns[fns.len() - 1].body.span.end),
         Stmt::Impl(d) => d.items.iter().map(span_of).fold(d.span.clone(), |a, b| a.start..a.end.max(b.end)),
         Stmt::Trait(d) => d.items.iter().map(span_of).fold(d.span.clone(), |a, b| a.start..a.end.max(b.end)),

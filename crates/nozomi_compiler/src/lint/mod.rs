@@ -6,7 +6,7 @@
 
 mod walk;
 
-pub(crate) use walk::{leaves, walk};
+pub(crate) use walk::{leaves, span_of, walk};
 
 use crate::ast::{File, Span, Type};
 use crate::check::CheckError;

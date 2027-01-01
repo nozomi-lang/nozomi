@@ -3443,6 +3443,7 @@ impl Linker {
                 let span = d.span.clone();
                 self.traits(&mut d.supers, &span);
                 self.no_fields_of_self(&d.items);
+                self.only_members("trait", &d.items);
                 d.items.iter_mut().for_each(|i| self.member_item(i, &[]));
                 d.name = self.modules[at].full(&d.name);
             }
@@ -3498,6 +3499,7 @@ impl Linker {
                 self.rust_impl(d);
 
                 self.bounds(&mut d.bounds, &generics, &d.span);
+                self.only_members(if d.trait_name.is_some() { "impl of a trait" } else { "impl" }, &d.items);
                 d.items.iter_mut().for_each(|i| self.member_item(i, &generics));
             }
             Stmt::Const { name, ty, value, span } => {
@@ -3541,6 +3543,60 @@ impl Linker {
 
                 self.stmt(other);
             }
+        }
+    }
+
+    /// An error for each line of an `impl` or a `trait` that nothing would read.
+    fn only_members(&mut self, place: &str, items: &[Stmt]) {
+        let (block, holds) = match place {
+            "trait" => ("trait", "a trait has only `val` lines, functions and `type` lines"),
+            _ => ("impl", "an `impl` has only functions"),
+        };
+
+        for item in items {
+            let (message, help) = match item {
+                // What can't be read has its error already, or gets one.
+                Stmt::Fns { .. } | Stmt::Decl { .. } => continue,
+                Stmt::Val(_) if block == "trait" => continue,
+                Stmt::Type(_) if place != "impl" => continue,
+                Stmt::Val(v) => {
+                    let takes = match v.receiver {
+                        Some(Receiver::Ref) => "&self",
+                        Some(Receiver::RefMut) => "&mut self",
+                        Some(Receiver::Value) => "self",
+                        None => "…",
+                    };
+                    let (name, gives) = (&v.name, crate::print::ty(&v.ret));
+                    let help = format!("write the types in its `let` line: `let {name} {takes} : {gives} = …`");
+                    ("a `val` line goes in a trait or an interface".to_string(), help)
+                }
+                Stmt::Type(_) => {
+                    let help =
+                        "move it to the top of the file: only the `impl` of a trait can say what a type of it is";
+                    ("a `type` line goes at the top level of the file".into(), help.to_string())
+                }
+                Stmt::Const { name, .. } => {
+                    let help = format!("move it out of the `{block}`, to the top of the file: then it is `{name}`");
+                    ("a constant goes at the top level of the file".into(), help)
+                }
+                Stmt::Struct(_)
+                | Stmt::Enum(_)
+                | Stmt::Trait(_)
+                | Stmt::Impl(_)
+                | Stmt::Extern(_)
+                | Stmt::Use { .. }
+                | Stmt::Mod { .. } => (holds.into(), format!("move this out of the `{block}`, to the top of the file")),
+                Stmt::Let { .. }
+                | Stmt::Assign { .. }
+                | Stmt::For { .. }
+                | Stmt::While { .. }
+                | Stmt::Return { .. }
+                | Stmt::Continue { .. }
+                | Stmt::Break { .. }
+                | Stmt::Fail { .. }
+                | Stmt::Expr(_) => (holds.into(), "put this in one of its functions".into()),
+            };
+            self.error("syntax", &crate::lint::span_of(item), message, Some(help));
         }
     }
 

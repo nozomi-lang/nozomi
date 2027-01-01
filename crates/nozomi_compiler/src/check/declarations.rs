@@ -295,6 +295,7 @@ impl<'a> Checker<'a> {
             let given: Vec<&FnDef> = functions(&imp.items).collect();
 
             if let Some(by_hand) = BY_HAND.iter().find(|b| b.0 == tr) {
+                self.check_items(imp, &tr);
                 self.check_methods(imp, &tr, &given, &[(by_hand.1.to_string(), Some(by_hand.2), true)]);
                 continue;
             }
@@ -489,7 +490,7 @@ impl<'a> Checker<'a> {
             if g.ty.is_none() {
                 let message = format!("`type {}` doesn't say which type it is", g.name);
                 self.error("missing-type", &g.span, message).help = Some(format!("write `type {} = …`", g.name));
-            } else if !wanted.iter().any(|t| t.name == g.name) && !STD_TRAITS.contains(&tr) {
+            } else if !wanted.iter().any(|t| t.name == g.name) {
                 self.error("unknown-name", &g.span, format!("the trait `{tr}` has no type `{}`", g.name));
             }
 
