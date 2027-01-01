@@ -180,9 +180,11 @@ const COMPLETION: &str = "textDocument/completion";
 /// An editor asks for a completion this soon after a letter.
 const COMPLETION_COMES: Duration = Duration::from_millis(30);
 
-/// How long nobody types before the errors in other lines are shown, and before the server looks for
-/// the one sign that they all come from.
-const PAUSE: Duration = Duration::from_secs(1);
+/// How long nobody types before new errors are shown, and before the server looks for the one sign
+/// that they all come from. Each letter of a name would have an error of its own.
+const PAUSE: Duration = Duration::from_millis(500);
+/// How long until also those are shown that the next lines can take away.
+const LONG_PAUSE: Duration = Duration::from_secs(5);
 
 /// The editor tells about changes in files that it was asked to watch.
 const FILES_CHANGED: &str = "workspace/didChangeWatchedFiles";
@@ -194,9 +196,9 @@ fn is_built(path: &Path) -> bool {
     path.components().any(|part| part.as_os_str() == "target")
 }
 
-/// The line that somebody types in, if that is the difference between these texts. With Enter it
-/// is the new line.
-fn typed_line(before: &str, after: &str) -> Option<i64> {
+/// Where somebody types, if what they wrote is the difference between these texts and in one line.
+/// With Enter it is the new line.
+fn typed_at(before: &str, after: &str) -> Option<usize> {
     let same = |a: (char, char)| (a.0 == a.1).then_some(a.0.len_utf8());
     let start: usize = before.chars().zip(after.chars()).map_while(same).sum();
     let (old, new) = (&before[start..], &after[start..]);
@@ -205,7 +207,7 @@ fn typed_line(before: &str, after: &str) -> Option<i64> {
 
     let is_enter = new.matches('\n').count() == 1 && new.trim_start().is_empty();
     let is_typed = !old.contains('\n') && (is_enter || !new.contains('\n')) && old != new;
-    is_typed.then(|| after[..start + new.len()].matches('\n').count() as i64)
+    is_typed.then_some(start + new.len())
 }
 
 struct OpenDoc {
@@ -252,17 +254,19 @@ struct Server<W: Write> {
     unchecked: Vec<PathBuf>,
     /// What the client shows for each URI that has something.
     published: HashMap<String, Vec<Json>>,
-    /// The file and the line that something is typed in, if that is all that has changed.
-    typed_in: Option<(String, i64)>,
+    /// The file and the place that something is typed in, if that is all that has changed.
+    typed_in: Option<(String, Position)>,
     /// What is shown for the one sign that is missing or too many in a file. It stays there while
     /// somebody types in another line.
     slips: HashMap<String, Json>,
     after_pause: Option<AfterPause>,
 }
 
-/// While a line is half-written, other lines can have errors only because of it.
+/// While a line is half-written, it has errors only because of that, and other lines too.
 struct AfterPause {
     until: Instant,
+    /// Nobody has typed for the long pause then.
+    is_long: bool,
     /// All that there is to show for these URIs.
     held_back: Vec<(String, Vec<Json>)>,
     /// These may have errors that all come from one sign.
@@ -394,8 +398,28 @@ impl<W: Write> Server<W> {
             after.programs.pop();
         }
 
-        if self.inbox.generation() == generation {
-            after.held_back.into_iter().for_each(|(uri, diags)| self.publish_diagnostics(uri, diags));
+        if self.inbox.generation() != generation {
+            self.after_pause = Some(after);
+            return;
+        }
+
+        let mut held_back = Vec::new();
+
+        for (uri, diags) in after.held_back {
+            let now = if after.is_long { diags.clone() } else { self.without_what_may_settle(&uri, &diags) };
+
+            if now != diags {
+                held_back.push((uri.clone(), diags));
+            }
+
+            if self.published.get(&uri).map(Vec::as_slice).unwrap_or_default() != &now[..] {
+                self.publish_diagnostics(uri, now);
+            }
+        }
+
+        if !held_back.is_empty() {
+            let until = Instant::now() + LONG_PAUSE - PAUSE;
+            self.after_pause = Some(AfterPause { until, is_long: true, held_back, programs: Vec::new() });
         }
     }
 
@@ -471,7 +495,7 @@ impl<W: Write> Server<W> {
             let mut dirty = std::mem::take(&mut self.unchecked);
 
             if let Some(after) = &mut self.after_pause {
-                after.until = Instant::now() + PAUSE;
+                (after.until, after.is_long) = (Instant::now() + PAUSE, false);
             }
 
             self.apply_doc_sync(&method, &params, &mut dirty);
@@ -675,7 +699,8 @@ impl<W: Write> Server<W> {
                 }
 
                 doc.version = version;
-                self.typed_in = typed_line(&before, &doc.text).map(|line| (uri.to_string(), line));
+                let place = |at| LineIndex::new(&doc.text).offset_to_position(at, self.encoding);
+                self.typed_in = typed_at(&before, &doc.text).map(|at| (uri.to_string(), place(at)));
                 let is_enter = doc.text.matches('\n').count() > before.matches('\n').count();
                 self.move_slip(uri, is_enter);
                 push_unique(dirty, path);
@@ -722,7 +747,7 @@ impl<W: Write> Server<W> {
     fn move_slip(&mut self, uri: &str, is_enter: bool) {
         let Some(Json::Object(mut slip)) = self.slips.remove(uri) else { return };
         let Some((_, typed)) = self.typed_in else { return };
-        let (range, typed) = (&mut slip[0].1, typed as usize);
+        let (range, typed) = (&mut slip[0].1, typed.line);
         let Some(mut at) = LspRange::from_json(range) else { return };
 
         if is_enter && at.start.line >= typed {
@@ -841,7 +866,10 @@ impl<W: Write> Server<W> {
                 self.slips.remove(&uri);
             }
 
-            let mut now = self.without_new_in_other_lines(&uri, &diags);
+            let mut now = match &self.typed_in {
+                Some(_) => self.known(&uri, &diags),
+                None => diags.clone(),
+            };
             let place = |d: &Json| d.get("range").and_then(|range| range.get("start")).cloned();
 
             if let Some(slip) = self.slips.get(&uri).filter(|_| may_have_slip) {
@@ -864,7 +892,8 @@ impl<W: Write> Server<W> {
                 known.map(|after| (after.held_back, after.programs)).unwrap_or_default();
             held_back.append(&mut held);
             programs.extend(may_have_slip.then(|| prog_key.clone()));
-            self.after_pause = Some(AfterPause { until: Instant::now() + PAUSE, held_back, programs });
+            let until = Instant::now() + PAUSE;
+            self.after_pause = Some(AfterPause { until, is_long: false, held_back, programs });
         }
 
         let known = self.file_to_program.extract_if(|_, program| *program == prog_key);
@@ -917,17 +946,41 @@ impl<W: Write> Server<W> {
         after.programs.retain(|key| key != program);
     }
 
-    /// While a line is typed: its own problems, and those of other lines that are shown already.
-    fn without_new_in_other_lines(&self, uri: &str, diags: &[Json]) -> Vec<Json> {
-        let Some((typed_uri, typed_line)) = &self.typed_in else { return diags.to_vec() };
-        let line = |d: &Json| d.get("range")?.get("start")?.get("line")?.i64();
+    /// Those of the problems that are shown already.
+    fn known(&self, uri: &str, diags: &[Json]) -> Vec<Json> {
         // Its line can have moved.
         let what = |d: &Json| (d.get("code").cloned(), d.get("message").cloned());
         let mut shown: Vec<_> = self.published.get(uri).into_iter().flatten().map(what).collect();
 
+        let is_known = |d: &&Json| {
+            let at = shown.iter().position(|s| *s == what(d));
+            at.map(|at| shown.swap_remove(at)).is_some()
+        };
+        diags.iter().filter(is_known).cloned().collect()
+    }
+
+    /// What is shown after a short pause. One error is enough for a line that isn't finished, since
+    /// the others mostly follow from it.
+    fn without_what_may_settle(&self, uri: &str, diags: &[Json]) -> Vec<Json> {
+        let typed = self.typed_in.as_ref().filter(|(typed, _)| typed == uri);
+        let doc = self.open_docs.values().find(|d| d.uri == uri);
+        let (Some(&(_, cursor)), Some(doc)) = (typed, doc) else { return diags.to_vec() };
+
+        let known = self.known(uri, diags);
+        let may_settle = |d: &Json| diagnostics::may_settle(&doc.text, cursor.line, d);
+        let of_line =
+            |d: &&Json| diagnostics::is_error(d) && diagnostics::start(d).is_some_and(|s| s.line == cursor.line);
+        // What is written now, and nothing that the cursor has gone past.
+        let nearness = |d: &Json| {
+            let start = diagnostics::start(d).filter(|start| *start <= cursor);
+            (d.get("code").and_then(Json::str) == Some("syntax"), start)
+        };
+        let new = diags.iter().filter(of_line).filter(|d| !may_settle(d));
+        let first = known.iter().find(of_line).or_else(|| new.rev().max_by_key(|d| nearness(d)));
+
         let stays = |d: &&Json| {
-            let known = shown.iter().position(|s| *s == what(d)).map(|at| shown.swap_remove(at));
-            known.is_some() || uri == typed_uri && line(d) == Some(*typed_line)
+            let is_one = !of_line(d) || first == Some(*d);
+            known.contains(d) || is_one && !may_settle(d)
         };
         diags.iter().filter(stays).cloned().collect()
     }

@@ -1020,6 +1020,7 @@ fn a_completion_comes_before_the_check_of_the_letter() {
     assert!(c.pending_diags.is_empty(), "the letter was checked first");
 
     // It is checked after that, also without a next message.
+    assert_eq!(c.next_diagnostics_for(&uri), [], "somebody may still type");
     assert_eq!(c.next_diagnostics_for(&uri).len(), 1);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
@@ -1050,6 +1051,7 @@ fn a_script_with_a_line_for_the_system() {
     assert!(formatted.get("result").unwrap().items().is_empty(), "it is formatted already");
 
     c.did_change_full(&uri, 2, &source.replace("read_dir", "red_dir"));
+    assert_eq!(c.next_diagnostics_for(&uri), []);
     let diags = format!("{:?}", c.next_diagnostics_for(&uri));
     assert!(diags.contains("has no `red_dir`") && diags.contains("(\"line\", Int(2))"), "{diags}");
     assert_eq!(c.shutdown_and_exit(), 0);
@@ -1172,13 +1174,13 @@ fn completes_what_fits_at_the_cursor() {
     let of_all = names(at("  let s: Status = .‸ { to: 1 }\n"));
     assert!(of_all.iter().any(|n| n == "Left"), "{of_all:?}");
 
-    // The parts of a tuple have members too.
-    let of_text = names(at("  let pair = (\"a\", first)\n  let n = pair.0.‸\n"));
     // A function that is a field comes before one that is a variant.
     for line in ["  let all = trains.map .‸\n", "  let all = trains.pop |> .map .‸\n"] {
         assert_eq!(names(at(line)), ["status", "to", "clone", "name", "Left", "Waiting"], "{line}");
     }
 
+    // The parts of a tuple have members too.
+    let of_text = names(at("  let pair = (\"a\", first)\n  let n = pair.0.‸\n"));
     assert!(of_text.contains(&"upper".into()), "{of_text:?}");
     assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.‸\n")), ["0", "1", "clone"]);
     let of_part = names(at("  let pair = (\"a\", (\"b\", first))\n  let n = pair.1.0.‸\n"));
@@ -2374,6 +2376,7 @@ let main () =
     assert_eq!(hovered(&mut c, map, &text, "let entry = unsafe", "entry"), "let entry: &Entry<K, V>");
 
     c.did_change_full(&uri, 2, &source.replace("n + 1", "n + \"a\""));
+    assert_eq!(c.next_diagnostics_for(&uri), []);
     let [error] = &c.next_diagnostics_for(&uri)[..] else { panic!("one error") };
     assert_eq!(error.get("range"), Some(&lsp_range(3, 40, 3, 43)));
     assert_eq!(c.shutdown_and_exit(), 0);
@@ -2617,7 +2620,7 @@ fn errors_in_other_lines_wait_until_nobody_types() {
     // The type is gone, and the line below is only wrong because of that.
     let half = program("3").replace("total: u32", "total: S");
     c.did_change_full(&uri, 2, &half.replace("= 3", "= \"\""));
-    assert_eq!(lines(c.next_diagnostics_for(&uri)), [1]);
+    assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
     let half = program("3").replace("total: u32", "total: String").replace("= 3", "= \"\"");
     c.did_change_full(&uri, 3, &half);
     assert_eq!(lines(c.next_diagnostics_for(&uri)), []);
@@ -2635,6 +2638,133 @@ fn errors_in_other_lines_wait_until_nobody_types() {
     let document = Json::Object(vec![("uri".into(), Json::Str(uri.clone()))]);
     c.notify("textDocument/didSave", Json::Object(vec![("textDocument".into(), document)]));
     assert_eq!(lines(c.next_diagnostics_for(&uri)), [2]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// The line and the message of each.
+fn lines_and_messages(diags: &[Json]) -> Vec<String> {
+    let show = |d: &Json| {
+        let line = d.get("range").unwrap().get("start").unwrap().get("line").and_then(Json::i64).unwrap();
+        format!("{line}: {}", d.get("message").and_then(Json::str).unwrap())
+    };
+    diags.iter().map(show).collect()
+}
+
+/// Each letter of a name would have an error of its own.
+#[test]
+fn errors_do_not_jump_while_somebody_types() {
+    let dir = workspace("errors-jump");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let start = "let main () =\n  let counter: u32 = 3\n  print counter\n  ";
+    let mut text = start.to_string();
+    c.did_open(&uri, 1, &text);
+    assert!(c.next_diagnostics_for(&uri).is_empty());
+
+    for (i, letter) in "print counte".chars().enumerate() {
+        text.push(letter);
+        c.did_change_full(&uri, i as i64 + 2, &text);
+        let shown = shown_by_now(&mut c, &uri).unwrap();
+        assert!(shown.is_empty(), "{text:?}: {shown:?}");
+    }
+
+    let unknown = ["3: `counte` is not defined"];
+    assert_eq!(lines_and_messages(&c.next_diagnostics_for(&uri)), unknown, "after a pause");
+    // It is gone at once.
+    c.did_change_full(&uri, 20, &(text + "r"));
+    assert_eq!(c.next_diagnostics_for(&uri), []);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Nothing stays hidden: once nobody types for longer, or after a save, it is what `check` shows.
+#[test]
+fn errors_that_the_next_lines_can_take_away_wait_longer() {
+    let dir = workspace("errors-settle");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let way = "enum Way\n  | Left\n  | Right\n\n";
+    let trait_ = "trait Shown\n  val shown : &self -> String\n  val short : &self -> String\n\nstruct P\n  x: u32\n\n";
+    let main = "\nlet main () = print 1u8\n";
+
+    for (i, (before, typed, after, soon, later)) in [
+        (
+            "let main () =\n  let mut n = 0\n  ".to_string(),
+            "print 2u8",
+            "",
+            vec![],
+            vec!["1: the type of this number isn't known: integers have no default type"],
+        ),
+        (
+            format!("{way}let turn (way: &Way) =\n  match way with\n    | .Left -> "),
+            "1u8",
+            main,
+            vec![],
+            vec!["5: this `match` doesn't cover every `Way`: not matched: `.Right`"],
+        ),
+        (
+            format!("{trait_}impl Shown for P\n  let shown &self = "),
+            "\"a\"",
+            main,
+            vec![],
+            vec!["7: `impl Shown for P` is missing `short`"],
+        ),
+        (
+            "let twice (n: u32) : u32 =\n  let m = ".to_string(),
+            "n * 2",
+            main,
+            vec![],
+            vec!["1: expected `u32`, found `()`: the block ends here, without a value"],
+        ),
+        // Only one of the errors of a line that isn't finished.
+        (
+            "struct Item\n  text: String\n  done: bool\n\nlet main () =\n  print Item { te".to_string(),
+            "x",
+            " }\n",
+            vec!["5: `Item` has no field `tex`"],
+            vec!["5: `Item` has no field `tex`", "5: `tex` is not defined"],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let saves = i % 2 == 1;
+        let path = dir.join(format!("main{i}.nz"));
+        let uri = path_to_uri(&path);
+        let whole = format!("{before}{typed}{after}");
+        c.did_open(&uri, 1, &format!("{before}{}{after}", &typed[1..]));
+        c.next_diagnostics_for(&uri);
+        // What is shown now would stay.
+        c.did_change_full(&uri, 2, "print 1u8\n");
+        assert_eq!(c.next_diagnostics_for(&uri), []);
+        c.did_change_full(&uri, 3, &format!("{before}{after}"));
+        c.did_change_full(&uri, 4, &whole);
+        let start = std::time::Instant::now();
+        let mut shown = shown_by_now(&mut c, &uri).unwrap_or_default();
+
+        // A check can take longer than that here, and then it has shown this already.
+        while start.elapsed() < std::time::Duration::from_millis(1500) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            shown = shown_by_now(&mut c, &uri).unwrap_or(shown);
+        }
+
+        assert_eq!(lines_and_messages(&shown), soon, "{whole}");
+
+        if saves {
+            c.notify("textDocument/didSave", about(&uri));
+        }
+
+        let all = lines_and_messages(&c.next_diagnostics_for(&uri));
+        assert!(!saves || start.elapsed() < std::time::Duration::from_secs(5), "it waited after the save");
+        assert!(later.iter().all(|l| all.iter().any(|a| a == l)), "{whole}\n{all:?}");
+        std::fs::write(&path, &whole).unwrap();
+        let errors = match nozomi_compiler::build::check(&path.to_string_lossy(), &whole) {
+            Err(nozomi_compiler::build::BuildError::Program(errors, _)) => errors.len(),
+            _ => 0,
+        };
+        assert_eq!(all.len(), errors, "{whole}\n{all:?}");
+    }
+
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
@@ -4026,6 +4156,10 @@ fn signature_help_marks_the_parameter_that_is_next() {
             ("items.map fun n -> area n ‸", AREA_2),
             ("items.map (fun n -> area n 1) ‸", "nothing"),
             ("items.map fun n ->\n    let a = 1\n    a ‸", "nothing"),
+            // An argument that is borrowed.
+            ("greet & ‸", GREET),
+            ("apply &mut ‸", "val apply : [(u32 -> u32)] -> u32 -> u32"),
+            ("apply step &mut ‸", "val apply : (u32 -> u32) -> [u32] -> u32"),
             // Several lines.
             ("area\n    1\n    ‸", AREA_2),
             ("area\n    1\n    2‸", AREA_2),
@@ -4161,10 +4295,6 @@ fn typed(c: &mut Client, uri: &str, source: &str, line: &str) -> Vec<String> {
 
 /// Half of these letters leave a line that is no program. The help stays all the same.
 #[test]
-            // An argument that is borrowed.
-            ("greet & ‸", GREET),
-            ("apply &mut ‸", "val apply : [(u32 -> u32)] -> u32 -> u32"),
-            ("apply step &mut ‸", "val apply : (u32 -> u32) -> [u32] -> u32"),
 fn signature_help_stays_while_a_line_is_typed() {
     let dir = workspace("signature-typed");
     let mut c = start_with_offsets(&dir);
@@ -4623,7 +4753,12 @@ fn changes_in_two_programs_check_both() {
     uris.iter().for_each(|uri| c.did_open(uri, 1, good));
 
     for i in 0..24 {
-        c.did_change_full(&uris[0], i + 2, &format!("let main () = print unknown_{i}\n"));
+        // More than a line changes, so nothing waits.
+        c.did_change_full(
+            &uris[0],
+            i + 2,
+            &format!("let main () =\n  print unknown_{i}\n{}", "\n".repeat(i as usize % 2)),
+        );
         std::thread::sleep(std::time::Duration::from_micros(i as u64 * 250));
         c.did_change_full(&uris[1], i + 2, good);
         shown.update(&mut c, &uris[0]);
@@ -4659,6 +4794,9 @@ fn typing_gives_the_answers_of_the_text_that_is_there() {
     };
     // `area` in the other file, with its type.
     let answers = |c: &mut Client, shown: &mut Shown| {
+        shown.update(c, uri);
+        // Now nothing waits for somebody who still types.
+        c.notify("textDocument/didSave", about(uri));
         shown.update(c, uri);
         let hover = c.call("textDocument/hover", td_pos(&files[0].0, 6, 10)).get("result").cloned();
         format!("{:?} {:?}", shown.0, hover)

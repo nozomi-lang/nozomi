@@ -1,6 +1,6 @@
 //! Converting compiler errors and `nozomi lint` warnings to LSP diagnostics.
 
-use crate::lsp::position::{path_to_uri, LineIndex, LspRange, PositionEncoding};
+use crate::lsp::position::{path_to_uri, LineIndex, LspRange, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::build::Analysis;
 use nozomi_compiler::check::CheckError;
@@ -122,4 +122,37 @@ pub fn diagnostic_json(places: &mut Places, e: &CheckError, severity: i64, std_c
     }
 
     Json::Object(fields)
+}
+
+pub fn start(problem: &Json) -> Option<Position> {
+    Position::from_json(problem.get("range")?.get("start")?)
+}
+
+pub fn is_error(problem: &Json) -> bool {
+    problem.get("severity").and_then(Json::i64) == Some(SEVERITY_ERROR)
+}
+
+/// Can the lines that somebody still writes, now at the line `typed`, take this problem away?
+pub fn may_settle(text: &str, typed: usize, problem: &Json) -> bool {
+    let of = |key: &str| problem.get(key).and_then(Json::str).unwrap_or("");
+    let Some(at) = start(problem).map(|start| start.line).filter(|at| *at <= typed) else { return false };
+    let mut lines = text.lines().skip(at).take(typed - at + 1);
+    let depth = |line: &str| line.len() - line.trim_start().len();
+    let head = lines.next().map_or(0, depth);
+    let mut below = lines.filter(|line| !line.trim().is_empty());
+
+    match of("code") {
+        // A later line of the same block can say the type, or use the name.
+        "annotation-needed" | "unused-variable" | "unused-mut" | "unused-use" | "unused-function" => {
+            below.all(|line| depth(line) >= head)
+        }
+        "type-mismatch" if ["without a value", "has no value"].iter().any(|end| of("message").ends_with(end)) => {
+            below.all(|line| depth(line) >= head)
+        }
+        // More arms, and more functions of an `impl`.
+        "non-exhaustive" | "missing-method" => {
+            below.all(|line| depth(line) > head || depth(line) == head && line.trim_start().starts_with('|'))
+        }
+        _ => false,
+    }
 }
