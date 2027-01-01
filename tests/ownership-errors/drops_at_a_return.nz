@@ -1,0 +1,56 @@
+// A `return` ends the variables it leaves too, and their `drop` uses what they borrow.
+struct Player
+  score: u32
+  name: String
+
+struct Loud<T>
+  it: T
+
+impl<T> Drop for Loud<T>
+  let drop &mut self = print "bye"
+
+let reward (p: &mut Player) : u32? =
+  if p.score > 0 then
+    let _loud = Loud { it: &p }
+    p.score += 1
+    return Some p.score
+  None
+
+let given_away (p: Player) : Player? =
+  if p.score > 0 then
+    let _loud = Loud { it: &p }
+    return Some p
+  None
+
+let in_a_loop (names: Vector<String>) : usize =
+  for name in names
+    let mut long = name.clone
+    let _loud = Loud { it: &long }
+    if long.len > 3 then
+      long = ""
+      return long.len
+  0
+
+// Here it is gone before, or has nothing that changes.
+let fine (p: &mut Player) : &String? =
+  if p.score > 3 then
+    let loud = Loud { it: &p }
+    drop loud
+    p.score += 1
+    return Some &p.name
+  if p.score > 2 then
+    let _loud = Loud { it: &p.name }
+    p.score += 1
+    return Some &p.name
+  let quiet = &p.score
+  if quiet > 1 then
+    p.score = 0
+    return None
+  None
+
+let main () =
+  let mut p = Player { score: 1, name: "ada" }
+  print "#{reward &mut p:?}"
+  print "#{fine &mut p:?}"
+  print (in_a_loop ["eve"])
+  print "#{(given_away p).is_some}"

@@ -1514,9 +1514,10 @@ impl Builder<'_> {
                     returned.push(Returned { call: span.clone(), at: self.at, left, made: first..self.locals.len() });
                 }
 
+                self.leave(1);
+
                 if !self.lasting.is_empty() {
                     // What they hold has to be there after this.
-                    self.leave(1);
                     self.use_lasting();
                 }
 
