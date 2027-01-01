@@ -4,7 +4,8 @@
 //!
 //! An item stays if its name is anywhere in the code that stays, also in a text, and a trait if
 //! one of its methods is called. An `impl` stays if its trait and its type do: nobody can need it
-//! without them. So there may be more than a program needs, but never less.
+//! without them. Of a trait of the runtime, and of a type's own functions, only those stay whose
+//! name is there. So there may be more than a program needs, but never less.
 //!
 //! In the runtime's files each item starts at the start of a line, and what is in it doesn't.
 
@@ -17,8 +18,9 @@ const RARE: [&str; 4] = ["i8", "i16", "u16", "f32"];
 
 #[derive(Debug)]
 struct Item<'a> {
-    /// With the comments and attributes before it.
-    text: &'a str,
+    /// With the comments and attributes before it, but without the functions that are items
+    /// themselves. Those are between these parts.
+    text: Vec<&'a str>,
     stays: Stays<'a>,
 }
 
@@ -33,6 +35,9 @@ enum Stays<'a> {
     WithTrait(Vec<&'a str>),
     /// If all of these stay that are names of items.
     WithAll(Vec<&'a str>),
+    /// Functions in a trait or an `impl`: if the item with this number stays, and any code there
+    /// has one of these names.
+    In(usize, Vec<&'a str>),
 }
 
 /// Which use of its name an item needs to stay.
@@ -44,6 +49,8 @@ enum Needs {
     Method,
     /// `T::x`, for a function of a trait without `self`
     Path,
+    /// Any of these, or `fn x`: an `impl` has to have what its trait has.
+    Word,
 }
 
 /// How code uses a word.
@@ -52,14 +59,17 @@ enum Use {
     Name,
     Method,
     Path,
+    /// `fn x`
+    Written,
 }
 
 impl Needs {
     fn has(self, found: Use) -> bool {
         match self {
-            Needs::Name => found != Use::Method,
-            Needs::Method => found != Use::Name,
+            Needs::Name => matches!(found, Use::Name | Use::Path),
+            Needs::Method => matches!(found, Use::Method | Use::Path),
             Needs::Path => found == Use::Path,
+            Needs::Word => true,
         }
     }
 }
@@ -68,8 +78,9 @@ impl Needs {
 /// are at `library` in `code`, one after another.
 pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>, String) {
     let mut items: Vec<Item> = library.iter().map(|at| function(&code[at.clone()])).collect();
-    items.extend(items_of(runtime));
+    items.extend(items_of(runtime, library.len()));
     let mut named: HashMap<&str, Vec<(Needs, usize)>> = HashMap::new();
+    let mut inside = vec![Vec::new(); items.len()];
 
     for (i, item) in items.iter().enumerate() {
         let mut add = |name, needs| named.entry(name).or_default().push((needs, i));
@@ -80,6 +91,10 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
                 add(name, Needs::Name);
                 functions.iter().for_each(|(name, needs)| add(name, *needs));
             }
+            Stays::In(around, names) => {
+                inside[*around].push(i);
+                names.iter().for_each(|name| add(name, Needs::Word));
+            }
             _ => {}
         }
     }
@@ -87,6 +102,8 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
     let mut stays = vec![false; items.len()];
     // Names that the code that stays has, and those of the items that do.
     let (mut found, mut there) = (HashSet::new(), HashSet::<&str>::new());
+    // Functions whose name is there, before what is around them.
+    let mut is_named = vec![false; items.len()];
     let mut left: Vec<usize> = Vec::new();
     let mut read = |text, left: &mut Vec<usize>| {
         for word in words(text) {
@@ -109,9 +126,14 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
 
     while !left.is_empty() {
         while let Some(i) = left.pop() {
-            if std::mem::replace(&mut stays[i], true) {
+            is_named[i] = true;
+
+            if stays[i] || matches!(items[i].stays, Stays::In(around, _) if !stays[around]) {
                 continue;
             }
+
+            stays[i] = true;
+            left.extend(inside[i].iter().filter(|i| is_named[**i]));
 
             match &items[i].stays {
                 Stays::WithOne(names) => there.extend(names),
@@ -119,8 +141,8 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
                 _ => {}
             }
 
-            let code = items[i].text.lines().filter(|line| !line.trim_start().starts_with("//"));
-            code.for_each(|line| read(line, &mut left));
+            let lines = items[i].text.iter().flat_map(|text| text.lines());
+            lines.filter(|line| !line.trim_start().starts_with("//")).for_each(|line| read(line, &mut left));
         }
 
         let is_item =
@@ -134,14 +156,15 @@ pub(super) fn needed(code: &str, library: &[Span], runtime: &str) -> (Vec<bool>,
         left.extend((0..items.len()).filter(is_next));
     }
 
-    let of_runtime = items.iter().zip(&stays).skip(library.len());
-    let runtime = of_runtime.filter(|(_, stays)| **stays).map(|(item, _)| item.text).collect();
+    let of_runtime = items.iter().zip(&stays).skip(library.len()).filter(|(_, stays)| **stays);
+    let mut texts: Vec<&str> = of_runtime.flat_map(|(item, _)| item.text.iter().copied()).collect();
+    texts.sort_unstable_by_key(|text| text.as_ptr());
     stays.truncate(library.len());
-    (stays, runtime)
+    (stays, texts.concat())
 }
 
-/// How `text` uses this word of it. A field, as in `x.size`, and the name of a function where it is
-/// written are no uses, and `size::of` is in a module.
+/// How `text` uses this word of it. A field, as in `x.size`, is no use, and `size::of` is in a
+/// module.
 fn use_of(text: &str, word: &str) -> Option<Use> {
     let start = word.as_ptr() as usize - text.as_ptr() as usize;
     let (before, after) = (&text[..start], text[start + word.len()..].trim_start());
@@ -151,8 +174,12 @@ fn use_of(text: &str, word: &str) -> Option<Use> {
     }
 
     let is_module = after.starts_with("::") && !after.starts_with("::<");
-    let use_of_name = if before.ends_with("::") && !is_module { Use::Path } else { Use::Name };
-    (!before.ends_with("fn ")).then_some(use_of_name)
+
+    Some(match before {
+        _ if before.ends_with("fn ") => Use::Written,
+        _ if before.ends_with("::") && !is_module => Use::Path,
+        _ => Use::Name,
+    })
 }
 
 /// The runtime without the numbers that nothing in the program names, in lists such as
@@ -196,11 +223,12 @@ fn is_for_f32(line: &str) -> bool {
 /// One of the library, which can have its rest in a second one.
 fn function(text: &str) -> Item<'_> {
     let names = words(text).zip(words(text).skip(1)).filter(|(word, _)| *word == "fn").map(|(_, name)| name);
-    Item { text, stays: Stays::WithOne(names.collect()) }
+    Item { text: vec![text], stays: Stays::WithOne(names.collect()) }
 }
 
-fn items_of(runtime: &str) -> Vec<Item<'_>> {
-    let mut items = Vec::new();
+/// The first one gets the number `first`.
+fn items_of(runtime: &str, first: usize) -> Vec<Item<'_>> {
+    let mut found = Vec::new();
     let mut lines = runtime.split_inclusive('\n').peekable();
     // Macros that make functions for the words that they get, or only `impl`s of these traits.
     let mut makers = HashMap::new();
@@ -225,22 +253,103 @@ fn items_of(runtime: &str) -> Vec<Item<'_>> {
 
         let text = &runtime[start..end];
         let stays = if is_around { Stays::Always } else { stays(&text[before(text)..], &mut makers) };
-        items.push(Item { text, stays });
+        found.push((text, stays));
         start = end;
     }
 
-    items.push(Item { text: &runtime[start..], stays: Stays::Always });
-    let implemented: HashSet<&str> = items.iter().flat_map(|item| traits(item.text)).collect();
+    found.push((&runtime[start..], Stays::Always));
+    let implemented: HashSet<&str> = found.iter().flat_map(|(text, _)| traits(text)).collect();
+    let declared = found.iter().filter_map(|(_, stays)| match stays {
+        Stays::WithCall(name, _) => Some(*name),
+        _ => None,
+    });
+    let declared: HashSet<&str> = declared.collect();
+    let mut items = Vec::new();
 
-    for item in &mut items {
-        match &mut item.stays {
+    for (text, mut stays) in found {
+        match &mut stays {
             // It is for types of the program, which name it.
             Stays::WithCall(name, functions) if !implemented.contains(name) => functions.clear(),
             _ => {}
         }
+
+        let (around, functions) = functions_of(text, &declared);
+        let number = first + items.len();
+        items.push(Item { text: around, stays });
+        items.extend(functions.into_iter().map(|text| {
+            let names = words(text).zip(words(text).skip(1)).filter(|(word, _)| *word == "fn").map(|(_, name)| name);
+            Item { text: vec![text], stays: Stays::In(number, names.collect()) }
+        }));
     }
 
     items
+}
+
+/// Takes the functions out of each trait and `impl` in an item that could do without some of them:
+/// not where it implements a trait of Rust. In a macro these are indented.
+fn functions_of<'a>(item: &'a str, declared: &HashSet<&str>) -> (Vec<&'a str>, Vec<&'a str>) {
+    let (mut around, mut functions) = (Vec::new(), Vec::new());
+    let mut lines = item.split_inclusive('\n').peekable();
+    // How far the functions are indented, if there can be any here.
+    let mut level = None;
+    // All that is before `start` is in one of the lists, and a function can start there.
+    let (mut start, mut end) = (0, 0);
+
+    while let Some(line) = lines.next() {
+        end += line.len();
+        let code = line.trim_start();
+        let indent = line.len() - code.len();
+
+        if level != Some(indent) {
+            if code.starts_with('}') {
+                level = None;
+            } else if has_functions(code, declared) {
+                level = Some(indent + 4);
+            }
+        } else if is_before_item(code) {
+            continue;
+        } else if is_function(code) {
+            let is_inside = |line: &str| line.len() - line.trim_start().len() > indent;
+            let mut is_open = lines.peek().is_some_and(|next| is_inside(next)) || !is_whole(line);
+
+            while let Some(line) = lines.next_if(|_| is_open) {
+                end += line.len();
+                is_open = is_inside(line) || !line.trim_start().starts_with(['}', ')', ']']) || !is_whole(line);
+            }
+
+            functions.push(&item[start..end]);
+            start = end;
+            continue;
+        }
+
+        around.push(&item[start..end]);
+        start = end;
+    }
+
+    around.push(&item[start..]);
+    (around, functions)
+}
+
+/// Is this the first line of a trait, or of an `impl` that isn't for a trait of Rust?
+fn has_functions(line: &str, declared: &HashSet<&str>) -> bool {
+    let mut words = words(line).skip_while(|word| ["pub", "super", "unsafe"].contains(word));
+    let is_own = || !line.contains(" for ") || traits(line).next().is_some_and(|name| declared.contains(name));
+    line.trim_end().ends_with('{')
+        && match words.next() {
+            Some("trait") => true,
+            Some("impl") => is_own(),
+            _ => false,
+        }
+}
+
+/// Does a function start in this line? It can have `#[inline]` before it.
+fn is_function(mut line: &str) -> bool {
+    while let Some((_, after)) = line.strip_prefix("#[").and_then(|line| line.split_once(']')) {
+        line = after.trim_start();
+    }
+
+    let before = ["pub", "super", "crate", "unsafe", "async", "const"];
+    words(line).find(|word| !before.contains(word)) == Some("fn")
 }
 
 /// The traits that this code implements: `Show` in `impl<T: Show> nz::Show for Vector<T>`.
@@ -373,8 +482,16 @@ makes!(one two);
 ";
 
     fn stay(program: &str) -> Vec<String> {
-        let named = |item: &Item| words(&item.text[before(item.text)..]).take(4).collect::<Vec<_>>().join(" ");
-        items_of(&needed(program, &[], SOME).1).iter().map(named).filter(|name| !name.is_empty()).collect()
+        // Each item with the functions that are taken out of it.
+        let runtime = needed(program, &[], SOME).1;
+        let items = items_of(&runtime, 0);
+        let whole = items.iter().enumerate().filter(|(_, item)| !matches!(item.stays, Stays::In(..)));
+        let named = whole.map(|(i, item)| {
+            let inside = items.iter().filter(|other| matches!(other.stays, Stays::In(around, _) if around == i));
+            let text: String = item.text.iter().copied().chain(inside.flat_map(|other| other.text.clone())).collect();
+            words(&text[before(&text)..]).take(4).collect::<Vec<_>>().join(" ")
+        });
+        named.filter(|name| !name.is_empty()).collect()
     }
 
     #[test]
@@ -458,13 +575,15 @@ makes!(one two);
     #[test]
     fn items_of_the_runtime_are_whole() {
         for source in super::super::RUNTIME_SOURCES {
-            let items = items_of(source);
-            assert_eq!(items.iter().map(|item| item.text).collect::<String>(), source);
+            let items = items_of(source, 0);
+            let mut all: Vec<&str> = items.iter().flat_map(|item| item.text.iter().copied()).collect();
+            all.sort_by_key(|text| text.as_ptr());
+            assert_eq!(all.concat(), source);
 
-            for item in items {
-                let code = without_texts(item.text);
+            for text in items.iter().map(|item| item.text.concat()) {
+                let code = without_texts(&text);
                 let count = |signs: [char; 3]| code.matches(signs).count();
-                assert_eq!(count(['(', '[', '{']), count([')', ']', '}']), "{}", item.text);
+                assert_eq!(count(['(', '[', '{']), count([')', ']', '}']), "{text}");
             }
         }
     }
@@ -485,5 +604,62 @@ makes!(one two);
         }
 
         out
+    }
+
+    const METHODS: &str = "
+pub trait Count: Copy {
+    /// Each of them.
+    fn all(
+        self,
+    ) -> usize;
+    fn twice(self) -> usize { 2 * self.all() }
+    #[inline]
+    fn none() -> Self;
+    const NAME: &'static str;
+}
+macro_rules! counts { ($($t:ident)*) => { $(
+    impl Count for $t {
+        fn all(
+            self,
+        ) -> usize {
+            if self > 0 { self as usize } else { 0 }
+        }
+        // Nothing.
+        #[inline(always)] fn none() -> Self { nothing() as $t }
+        const NAME: &'static str = stringify!($t);
+    }
+)* } }
+counts!(u8 u16);
+fn nothing() -> u8 { 0 }
+pub struct Shelf(usize);
+impl Shelf {
+    pub fn put(&mut self) { self.0 += 1 }
+
+    pub const fn none() -> Self { Shelf(0) }
+}
+impl std::fmt::Write for Shelf {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result { Ok(()) }
+}
+";
+
+    #[test]
+    fn only_the_functions_stay_whose_names_are_there() {
+        let all = needed("x.none::<Shelf>(); x.all(); x.put()", &[], METHODS).1;
+        assert_eq!(all, METHODS.replace("    fn twice(self) -> usize { 2 * self.all() }\n", ""));
+
+        let twice = needed("8_u8.twice()", &[], METHODS).1;
+        assert!(twice.contains("    /// Each of them.\n    fn all(\n        self,\n    ) -> usize;\n"), "{twice}");
+        assert!(twice.contains("        ) -> usize {\n            if self > 0"), "{twice}");
+        assert!(
+            twice.contains("const NAME: &'static str = stringify!($t);\n    }\n)* } }\ncounts!(u8 u16);\n"),
+            "{twice}"
+        );
+        assert!(!["none", "Nothing", "nothing", "inline", "Shelf"].iter().any(|name| twice.contains(name)), "{twice}");
+
+        // What a trait of Rust asks for stays, and so does what the program has for a trait.
+        let shelf = needed("nz::Shelf(1).0", &[], METHODS).1;
+        assert!(shelf.contains("fn write_str") && !shelf.contains("fn put") && !shelf.contains("none"), "{shelf}");
+        let own = needed("impl nz::Count for Mine { fn none() -> Mine { Mine } }", &[], METHODS).1;
+        assert!(own.contains("    fn none() -> Self;") && !own.contains("fn all"), "{own}");
     }
 }
