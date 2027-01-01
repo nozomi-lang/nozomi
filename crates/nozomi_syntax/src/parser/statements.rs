@@ -323,7 +323,7 @@ impl Parser<'_> {
 
         while self.eat_p(Punct::Dot) {
             if self.at_p(Punct::LBrace) {
-                return self.use_group(path);
+                return self.use_group(path, start);
             }
 
             if self.eat_p(Punct::Star) {
@@ -364,9 +364,10 @@ impl Parser<'_> {
         self.mistake(self.span_from(start), "a `use` can't give another name", &help, vec![]);
     }
 
-    /// `{open, close}`, from the module at `module`.
-    fn use_group(&mut self, module: Vec<String>) -> PResult<Vec<UsedName>> {
-        let mut names = Vec::new();
+    /// `{open, close}`, from the module at `module`, whose path starts at `start`.
+    fn use_group(&mut self, module: Vec<String>, start: usize) -> PResult<Vec<UsedName>> {
+        let (mut names, mut itself) = (Vec::new(), None);
+        let open = self.peek().span.start;
         self.expect_p(Punct::LBrace)?;
 
         while !self.at_p(Punct::RBrace) {
@@ -374,10 +375,10 @@ impl Parser<'_> {
             let name = self.ident()?;
 
             if name == "self" {
-                let help = format!("write `use {}` on a line of its own", module.join("."));
-                self.mistake(span, "a `use` has no `self`", &help, Vec::new());
+                let is_last = !self.eat_p(Punct::Comma);
+                itself = Some((span, self.peek().span.start));
 
-                if !self.eat_p(Punct::Comma) {
+                if is_last {
                     break;
                 }
 
@@ -398,11 +399,26 @@ impl Parser<'_> {
             }
         }
 
-        if names.is_empty() {
+        if names.is_empty() && itself.is_none() {
             self.error_here("expected a name")?;
         }
 
         self.expect_p(Punct::RBrace)?;
+
+        // `use Rust.std.fs.{self, File}`
+        if let Some((span, next)) = itself {
+            let module = module.join(".");
+            let edits = match names.last() {
+                None => vec![(open - 1..self.span_from(start).end, String::new())],
+                Some(last) => {
+                    let from = if last.span.end < span.start { last.span.end } else { span.start };
+                    vec![(start..start, format!("{module}\nuse ")), (from..next, String::new())]
+                }
+            };
+            let help = format!("write `use {module}` on a line of its own");
+            self.mistake(span, "a `use` has no `self`", &help, edits);
+        }
+
         Ok(names)
     }
 

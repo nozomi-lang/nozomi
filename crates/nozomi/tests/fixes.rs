@@ -541,6 +541,39 @@ let main () =
     assert!(is_good, "{err}");
 }
 
+/// The module itself, as `{self, File}` of Rust names it, gets a line of its own.
+#[test]
+fn fix_gives_a_module_its_own_use() {
+    let uses = "\
+use Rust.std.fs.{self}
+use Rust.std.collections.{
+  HashSet,
+  self,
+  VecDeque,
+}
+use Rust.std.time.{self, Duration} // both
+";
+    let rest = "
+let count (all: &collections.BTreeSet<u32>) (few: &HashSet<u32>) (last: &VecDeque<u32>) = all.len + few.len + last.len
+let late (long: Duration) (now: time.Instant) = now.elapsed > long
+
+let main () =
+  print \"#{fs.exists \"/\" |> .unwrap}\"
+";
+    let path = file("own-use", &format!("{uses}{rest}"));
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    let wanted = "\
+use Rust.std.fs
+use Rust.std.collections
+use Rust.std.collections.{HashSet, VecDeque}
+use Rust.std.time
+use Rust.std.time.Duration // both
+";
+    assert_eq!(fixed, format!("{wanted}{rest}"));
+}
+
 /// `loop`, `elif`, `=>`, `;`, `[0; n]` and the types in a `let`.
 #[test]
 fn fix_translates_the_syntax_of_other_languages() {
