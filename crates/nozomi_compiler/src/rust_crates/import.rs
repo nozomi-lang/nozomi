@@ -4453,38 +4453,18 @@ impl Importer {
         crates.sort_by(|a, b| a.name.cmp(&b.name));
 
         for docs in crates {
-            // `&path / "name"` rather than `&mut path / "name"`, where a type has both.
-            let named = docs.operators.iter().filter(|(_, key)| members.contains(*key));
-            let (changing, others): (Vec<_>, Vec<_>) =
-                named.partition(|(id, _)| docs.item(*id).is_some_and(is_for_changing));
+            for &(id, key, of) in docs.operators.iter().filter(|(_, key, _)| members.contains(*key)) {
+                let is_known = |of: Id| docs.declared(of).is_some_and(|d| self.names.contains_key(&d.path));
+                let Some(imp) = docs.item(id).filter(|_| is_known(of)).map(|i| inner(i).1) else { continue };
 
-            for &(id, key) in others.into_iter().chain(changing) {
-                let Some(imp) = docs.item(id).map(|i| inner(i).1) else { continue };
-                let right = imp.has("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
-                let right = right.and_then(|a| a.items().first()?.get("type"));
-                let known = |t: &Json| {
-                    let t = t.get("borrowed_ref").and_then(|t| t.get("type")).unwrap_or(t);
-                    let id = t.get("resolved_path").and_then(|p| p.get("id")).and_then(super::docs::id);
-                    id.and_then(|id| docs.declared(id)).is_some_and(|d| self.names.contains_key(&d.path))
-                };
-                let Some(left) = imp.get("for") else { continue };
+                if key == FROM {
+                    let Some(right) = right_of(imp) else { continue };
+                    let is_for_all = || bounds_of(imp).iter().all(|(_, bounds)| bounds.is_empty());
+                    let is_one = || right.has("resolved_path").is_some() && type_behind(right).is_some_and(is_known);
 
-                // Two values of one type are compared without a function of the crate.
-                if key == EQ && right.is_none_or(|right| right == left || is_any_type(right)) {
-                    continue;
-                }
-
-                let wanted = match right {
-                    Some(right) if key == FROM && is_from_any_error(&docs, imp, right) => known(left),
-                    Some(right) if key == FROM => {
-                        let is_for_all = bounds_of(imp).iter().all(|(_, bounds)| bounds.is_empty());
-                        is_for_all && known(left) && right.has("resolved_path").is_some() && known(right)
+                    if !is_from_any_error(&docs, imp, right) && !(is_for_all() && is_one()) {
+                        continue;
                     }
-                    _ => known(left) || left.get("primitive").is_some() && right.is_some_and(known),
-                };
-
-                if !wanted {
-                    continue;
                 }
 
                 for kind in self.kinds_for(&docs, imp) {
@@ -5696,7 +5676,7 @@ fn integer_name(t: &RustTy) -> Option<&str> {
 }
 
 /// Is this the `T` of an impl, or a borrow of it?
-fn is_any_type(t: &Json) -> bool {
+pub(super) fn is_any_type(t: &Json) -> bool {
     match t.get("borrowed_ref").and_then(|t| t.get("type")) {
         Some(t) => is_any_type(t),
         None => t.has("generic").is_some(),
@@ -6002,9 +5982,15 @@ fn only_integer(types: &[&Json]) -> Option<String> {
 }
 
 /// Is this an `impl Trait for &mut Type`?
-fn is_for_changing(imp: &Json) -> bool {
-    let of = inner(imp).1.get("for").and_then(|t| t.get("borrowed_ref"));
-    of.and_then(|t| t.get("is_mutable")).is_some_and(Json::is_true)
+/// The type on the right of an operator, as in `impl Div<&Path> for Path`.
+pub(super) fn right_of(imp: &Json) -> Option<&Json> {
+    let args = imp.has("trait")?.has("args")?.get("angle_bracketed")?.get("args")?;
+    args.items().first()?.get("type")
+}
+/// The number of this type, or of the one in this borrow.
+pub(super) fn type_behind(t: &Json) -> Option<Id> {
+    let t = t.get("borrowed_ref").and_then(|t| t.get("type")).unwrap_or(t);
+    t.get("resolved_path")?.get("id").and_then(id)
 }
 
 /// A trait for functions that `rustdoc` hides the impls of, as `futures` has one:

@@ -31,8 +31,9 @@ pub struct Docs {
     by_path: OnceCell<Vec<(u64, usize, Id)>>,
     /// The shortest public path of each item: `regex::Regex`.
     public: HashMap<Id, String>,
-    /// The impls of operators, with the operator's key.
-    pub operators: Vec<(Id, &'static str)>,
+    /// The impls of operators, with the operator's key and a type: without that one, the operator
+    /// isn't for the program.
+    pub operators: Vec<(Id, &'static str, Id)>,
     /// The impls here for types of other crates, by the type.
     for_others: HashMap<Id, Vec<Id>>,
     conversions: Vec<Id>,
@@ -165,8 +166,9 @@ impl Docs {
             whole.push((path.to_string(), declared.get(&module)?.path.join("::")));
             Some(())
         })?;
-        lines.table("operators", |id, key, _| {
-            operators.push((id, super::OPERATORS.iter().find(|o| o.1 == key)?.1));
+        lines.table("operators", |id, rest, _| {
+            let (key, of) = rest.split_once(' ')?;
+            operators.push((id, super::OPERATORS.iter().find(|o| o.1 == key)?.1, of.parse().ok()?));
             Some(())
         })?;
         lines.table("others", |of, id, _| {

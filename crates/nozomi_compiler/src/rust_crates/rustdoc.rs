@@ -2,6 +2,7 @@
 //! of them, such as their public paths, once, and writes it for `docs.rs`.
 
 use super::docs::{id, ids, inner, name, Declared, Id, MAX_DEPTH, SEEN};
+use super::import::{is_any_type, right_of, type_behind};
 use crate::json::{parse_nested, Json};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
@@ -282,7 +283,10 @@ impl Rustdoc {
         let paths = self.paths.iter().map(|(id, shown, path)| format!("{id} {} {path}", *shown as u8));
         table("paths", paths.collect());
         table("whole", self.whole.iter().map(|(module, path)| format!("{module} {path}")).collect());
-        table("operators", self.find_operators().into_iter().map(|(id, key)| format!("{id} {key}")).collect());
+        table(
+            "operators",
+            self.find_operators().into_iter().map(|(.., id, key, of)| format!("{id} {key} {of}")).collect(),
+        );
         table("others", self.find_for_others().into_iter().map(|(of, id)| format!("{of} {id}")).collect());
         table("conversions", self.conversions().map(|id| id.to_string()).collect());
         table("aliases", self.aliases().map(|(alias, of)| format!("{alias} {of}")).collect());
@@ -527,7 +531,8 @@ impl Rustdoc {
         }
     }
 
-    fn find_operators(&self) -> Vec<(Id, &'static str)> {
+    /// `&path / "name"` comes before `&mut path / "name"`, for a type that has both.
+    fn find_operators(&self) -> Vec<(bool, Id, &'static str, Id)> {
         let key = |item: &Json| {
             let tr = inner(item).1.has("trait")?;
             let declared = self.declared(tr.get("id").and_then(id)?)?;
@@ -536,7 +541,22 @@ impl Rustdoc {
             super::OPERATORS.iter().find(|o| is_std && declared.path.last().is_some_and(|n| n == o.0)).map(|o| o.1)
         };
         let impls = self.index.iter().filter(|(_, item)| inner(item).0 == "impl");
-        let mut out: Vec<_> = impls.filter_map(|(id, item)| Some((*id, key(item)?))).collect();
+        let about = |(id, item): (&Id, &Json)| {
+            let (key, imp) = (key(item)?, inner(item).1);
+            let (left, right) = (imp.get("for")?, right_of(imp));
+
+            // Two values of one type are compared without a function of the crate.
+            if key == super::EQ && right.is_none_or(|right| right == left || is_any_type(right)) {
+                return None;
+            }
+
+            // `2.0 * vector`
+            let is_number = key != super::FROM && left.get("primitive").is_some();
+            let of = type_behind(left).or_else(|| type_behind(right.filter(|_| is_number)?))?;
+            let is_changing = left.get("borrowed_ref").and_then(|t| t.get("is_mutable")).is_some_and(Json::is_true);
+            Some((is_changing, *id, key, of))
+        };
+        let mut out: Vec<_> = impls.filter_map(about).collect();
         out.sort();
         out
     }
