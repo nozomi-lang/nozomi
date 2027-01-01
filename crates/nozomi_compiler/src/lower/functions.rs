@@ -347,7 +347,14 @@ impl<'a> Lowerer<'a> {
         let check::Ty::Fn(ps, _) = self.signature(def) else { unreachable!() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
         let tys = ps.iter().map(|p| self.ty(&p.ty)).collect();
-        self.instance(def, self_name.map(Owner::from), None, tys, None)
+        let jobs = self.jobs.len();
+        let root = self.instance(def, self_name.map(Owner::from), None, tys, None);
+
+        if let Some(job) = self.jobs.get(jobs) {
+            self.guessed.insert(job.key.clone());
+        }
+
+        root
     }
 
     /// The one method of `impl Drop for …`, or of `Clone`, `Eq`, `Ord`, `Display` or `Default`.
@@ -717,6 +724,10 @@ impl<'a> Lowerer<'a> {
                 self.function_name(&def.name, &of)
             }
         };
+
+        if self.cx.key.as_ref().is_some_and(|caller| self.guessed.contains(caller)) {
+            self.guessed.insert(key.clone());
+        }
 
         self.names.insert(key.clone(), name.clone());
         self.notes.asked.push((Rc::new(Asked { key: key.clone(), modes: inferred, name: name.clone() }), true));

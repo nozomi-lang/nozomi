@@ -275,6 +275,10 @@ impl<'a> Lowerer<'a> {
     /// A `want` is needed here. A variable that got borrows can need values, so there they
     /// need a copy. One that got nothing can take borrows, as in `add_words text &mut all`.
     pub(super) fn is_settled(&mut self, e: &Expr, want: &Ty) -> bool {
+        if self.can_have_borrows(e, want) {
+            return true;
+        }
+
         let (is, want) = (e.ty.strip(), want.strip());
         let Some(at) = self.started(e).filter(|at| borrows::adds_borrows(want, &at.1)) else { return false };
 
@@ -288,6 +292,31 @@ impl<'a> Lowerer<'a> {
         }
 
         true
+    }
+
+    /// Is this a parameter without a type, in a function that no call gives its types yet? A call
+    /// can give it borrows, as `want` has them.
+    fn can_have_borrows(&mut self, e: &Expr, want: &Ty) -> bool {
+        let (mut from, mut is_part) = (e, false);
+
+        while let Kind::Ref(of) | Kind::RefMut(of) | Kind::Deref(of) | Kind::Field(of, _) = &from.kind {
+            is_part |= matches!(from.kind, Kind::Field(..));
+            from = of;
+        }
+
+        let Kind::Local(name) = &from.kind else { return false };
+        let has_no_type = self.cx.vars[name].param.is_some() || self.cx.parts.contains_key(name);
+        let is_guessed = self.cx.key.as_ref().is_some_and(|key| self.guessed.contains(key));
+        let can = has_no_type && is_guessed && borrows::adds_borrows(want.strip(), e.ty.strip());
+
+        // A draft of the `.nzi` says them too.
+        if let Some(at) = self.bound.get(name).filter(|_| can && !is_part) {
+            let want = want.strip().clone();
+            let want = if matches!(from.ty, Ty::Ref(_)) { want.by_ref() } else { want };
+            self.notes.borrows.push((*at, borrows::borrows_in(&want), false));
+        }
+
+        can
     }
 
     fn empty_name(&self, at: &Started) -> String {

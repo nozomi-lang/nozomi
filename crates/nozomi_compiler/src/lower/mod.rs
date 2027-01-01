@@ -287,6 +287,9 @@ struct Lowerer<'a> {
     modes: HashMap<Key, Vec<Mode>>,
     /// The functions that get a `&mut` for a parameter without a type.
     given_mut: HashSet<*const FnDef>,
+    /// The functions that are only looked at because the program has them, with the types that the
+    /// checker knows. Those have no `&` inside them.
+    guessed: HashSet<Key>,
     funs: funs::Funs,
     changed: bool,
     /// Does `main` need the function being lowered?
@@ -490,6 +493,7 @@ fn lower_once<'a>(
         lending: HashSet::new(),
         modes: HashMap::new(),
         given_mut: HashSet::new(),
+        guessed: HashSet::new(),
         funs: funs::Funs::default(),
         changed: false,
         is_used: true,

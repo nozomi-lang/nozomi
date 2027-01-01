@@ -1,0 +1,28 @@
+/// A parameter without a type gets the borrows that a call has inside its value, also if another
+/// function needs them there.
+let count (rows: &Vector<Vector<&String>>) : usize = rows.map .len |> .sum
+
+let last rows = count rows
+
+let both rows = (last rows, count rows)
+
+let pair (rows, n) = (count rows, n + 1u32)
+
+/// The pair is taken apart for good.
+let apart pair =
+  let (rows, name) = pair
+  (count rows, name)
+
+let length (row: (u32, &String)) : usize = row.1.len
+
+let of_pair row = length row
+
+let odd rows n : usize = if n == 0u32 then count rows else even rows (n - 1)
+
+let even rows n : usize = if n == 0u32 then count rows + 1 else odd rows (n - 1)
+
+let main () =
+  let a = "a".clone
+  let b = "bcd".clone
+  let rows = [[&a], [&b, &a]]
+  print "#{both rows:?} #{pair (rows.clone, 2):?} #{of_pair (1, &b)} #{odd rows 3} #{apart (rows, 'c'):?}"
