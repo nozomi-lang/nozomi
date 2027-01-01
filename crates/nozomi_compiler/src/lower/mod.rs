@@ -975,7 +975,8 @@ pub fn parse_spec(spec: &str) -> Option<Spec> {
     let rest: String = chars[align.is_some() as usize..].iter().collect();
 
     let (width, precision) = match rest.split_once('.') {
-        Some((w, p)) => (w.to_string(), Some(p.parse().ok()?)),
+        // Rust takes no more places than this.
+        Some((w, p)) => (w.to_string(), Some(p.parse::<u16>().ok()?.into())),
         None => (rest, None),
     };
 

@@ -1,0 +1,4 @@
+// A float can show 65535 places after the point.
+let main () =
+  print "#{1.5:.65536}"
+  print "#{"#{1.5:.65535}".len}"
