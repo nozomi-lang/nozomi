@@ -36,6 +36,8 @@ pub struct Local {
     pub is_out_of_rust: bool,
     /// Is it a function from Rust that two threads can't call at the same time?
     pub is_for_one_thread: bool,
+    /// Is it a function from Rust that takes only one kind of borrow, which lasts as long as it does?
+    pub keeps_arguments: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,
     /// What those use of the borrows that it holds.
@@ -146,6 +148,7 @@ impl Local {
             is_lent_briefly: false,
             is_out_of_rust: false,
             is_for_one_thread: false,
+            keeps_arguments: false,
             has_drop: false,
             drop_uses: Uses::Part,
             has_end: false,
@@ -1356,6 +1359,8 @@ impl Builder<'_> {
                 let first = self.nodes.len();
                 let value = self.parts(xs.iter(), e, lasts);
 
+                self.takes_any_borrow(&xs[0]);
+
                 if !self.program.changing_stored.contains(&e.ty) {
                     self.can_be_shared(&xs[0]);
                 }
@@ -2027,6 +2032,7 @@ impl Builder<'_> {
         let early = is_late.then(|| self.early_arguments(xs));
         let is_future = matches!(e.ty, Ty::Future(_));
         let stored = matches!(f.ty.strip(), Ty::Stored(_));
+        let kept_in = self.variable_in(f).filter(|&local| self.locals[local].keeps_arguments);
 
         let f = if stored {
             Some(self.borrow(f, self.program.changing_stored.contains(f.ty.strip()), None, &f.span))
@@ -2060,6 +2066,12 @@ impl Builder<'_> {
             }
         }
 
+        if let Some(function) = kept_in {
+            for &from in values.iter().flatten() {
+                self.then(Act::StoreAt { into: Place::of(function), from }, span);
+            }
+        }
+
         let mut same: Vec<From> = if is_future {
             // It runs later, with all that it is given.
             values.iter().flatten().map(|v| From::Same(*v)).collect()
@@ -2074,6 +2086,14 @@ impl Builder<'_> {
 
         same.extend(f.map(From::Result));
         self.holds(&e.ty).then(|| self.made(same, &e.ty, span))
+    }
+    fn variable_in(&self, mut e: &Expr) -> Option<usize> {
+        while let Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) = &e.kind {
+            e = x;
+        }
+
+        let Kind::Local(name) = &e.kind else { return None };
+        self.names.get(name).copied()
     }
     /// A borrow of the function that gives a future, which can need it as long as that.
     fn called(&mut self, f: &Expr) -> usize {
@@ -2950,6 +2970,11 @@ impl Builder<'_> {
                         self.locals[local].has_drop = true;
                         self.locals[local].drop_uses = Uses::All;
                         self.locals[local].is_for_one_thread = function.is_for_one_thread();
+                        self.locals[local].keeps_arguments = function.called().is_some_and(|c| c.is_for_one);
+                    }
+
+                    if let (Some(other), Ty::Fn(..)) = (self.variable_in(value), &value.ty) {
+                        self.locals[local].keeps_arguments = self.locals[other].keeps_arguments;
                     }
 
                     if let Some(&start) = self.program.named_values.get(&value.span.end) {
@@ -3246,15 +3271,26 @@ impl Builder<'_> {
         }
     }
 
+    /// Whoever has a stored function can call it with any borrow.
+    fn takes_any_borrow(&mut self, function: &Expr) {
+        let is_for_one = function.from_rust().and_then(RustTy::called).is_some_and(|c| c.is_for_one);
+        let local = self.variable_in(function);
+
+        if is_for_one || local.is_some_and(|local| self.locals[local].keeps_arguments) {
+            let message = "this function of Rust can't be stored: it takes only borrows that last as long as it does";
+            self.errors.push(CheckError {
+                help: Some("call it where it was made, and store what it gives".into()),
+                ..CheckError::new("borrow-outlives-value", &function.span, message)
+            });
+        }
+    }
     /// Any thread can call a function that is stored, so all that it uses has to be shared.
     fn can_be_shared(&mut self, function: &Expr) {
         let is_for_one = |b: &Self, place: &Place| place.path.is_empty() && b.locals[place.local].is_for_one_thread;
         let mut stays = function.from_rust().is_some_and(RustTy::is_for_one_thread);
 
-        if let Kind::Copy(x) | Kind::Move(x) = &function.kind {
-            let local = if let Kind::Local(name) = &x.kind { self.names.get(name).copied() } else { None };
-            stays |= local.is_some_and(|local| is_for_one(self, &Place::of(local)));
-        }
+        let local = self.variable_in(function);
+        stays |= local.is_some_and(|local| is_for_one(self, &Place::of(local)));
 
         if is_closure(function) {
             let captures = self.bodies.last().map(|b| b.captures.as_slice()).unwrap_or_default();

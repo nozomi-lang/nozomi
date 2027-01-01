@@ -2464,7 +2464,7 @@ impl Importer {
     /// The type that a list of bounds comes down to: a function, a list, text
     /// or a range. `None` when any type with those traits will do.
     fn from_bounds(&mut self, bounds: &[&Json], scope: &Scope) -> Result<Option<RustTy>, Refused> {
-        for b in bounds.iter().filter_map(|b| bound(b)) {
+        for (asked, b) in bounds.iter().filter_map(|b| Some((b, bound(b)?))) {
             let brackets = b.args.and_then(|a| a.get("angle_bracketed"));
             let first = |s: &mut Self| -> Option<RustTy> {
                 let t = brackets?.get("args")?.items().iter().find_map(|a| a.get("type"))?;
@@ -2488,7 +2488,7 @@ impl Importer {
                         is_kept: !scope.is_result && is_static(bounds),
                         is_awaited: false,
                         is_async_fn: b.trait_.starts_with("Async"),
-                        is_for_one: false,
+                        is_for_one: scope.is_result && takes_one_lifetime(asked, inputs),
                         // The future of an `AsyncFn` has the borrow.
                         is_brief: !b.trait_.starts_with("Async") && is_brief(inputs, shape.has("output")),
                         is_plain: false,
@@ -5831,6 +5831,14 @@ fn is_brief(inputs: &[Json], gives: Option<&Json>) -> bool {
         None => !t.any(&|t| t.get("generic").is_some()),
     };
     inputs.iter().all(is_lent) && !gives.is_some_and(has_lifetime)
+}
+
+/// Does this function take only the borrows of one lifetime: `impl Fn(&'a str)`, but not
+/// `impl for<'a> Fn(&'a str)`?
+fn takes_one_lifetime(asked: &Json, inputs: &[Json]) -> bool {
+    let own = asked.get("trait_bound").unwrap_or(asked).get("generic_params").map(|p| p.items()).unwrap_or_default();
+    let is_outer = |n: &str| n.starts_with('\'') && n != "'static" && !own.iter().any(|p| name(p) == n);
+    inputs.iter().flat_map(|t| borrows(t, &[])).any(|b| b.0.is_some_and(|n| is_outer(&n)))
 }
 
 /// The arguments that a result borrows from, as the signature says it. A

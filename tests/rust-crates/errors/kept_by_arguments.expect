@@ -1,0 +1,4 @@
+12: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+18: error[borrow-conflict]: `other` is still borrowed, so it can't be changed or moved here
+26: error[borrow-outlives-value]: this function of Rust can't be stored: it takes only borrows that last as long as it does
+27: error[borrow-outlives-value]: this function of Rust can't be stored: it takes only borrows that last as long as it does

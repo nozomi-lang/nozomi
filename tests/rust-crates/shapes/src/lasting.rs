@@ -131,3 +131,13 @@ pub fn shared<I: IntoIterator<Item = char>>(one: I, other: I) -> String {
     let other: Vec<char> = other.into_iter().collect();
     one.into_iter().filter(|c| other.contains(c)).collect()
 }
+
+/// Is it this text? It only takes texts that are there as long as the function.
+pub fn same<'a>(text: &'a str) -> impl Fn(&'a str) -> bool {
+    move |other| text == other
+}
+
+/// The same for any text.
+pub fn same_as_any(text: &str) -> impl for<'b> Fn(&'b str) -> bool + use<'_> {
+    move |other| text == other
+}
