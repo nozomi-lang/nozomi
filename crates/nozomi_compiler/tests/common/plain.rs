@@ -101,6 +101,22 @@ let rec length (chain: &Chain) : i32 =
     | Some next -> 1 + length next
     | None -> 1
 
+let rec cut (chain: &mut Chain) (after: i32) : Chain? =
+  return chain.next.take if after <= 0
+  match &mut chain.next with
+    | Some next -> cut (&mut next) (after - 1)
+    | None -> None
+
+let turned (chain: Chain) : Chain =
+  let mut rest = chain
+  let mut left = rest.next.take
+  while true
+    let Some found = left.take else break
+    let mut first = found
+    left = replace &mut first.next (Some rest)
+    rest = first
+  rest
+
 let rec collatz (n: i64) (steps: i32) : i32 =
   return steps if n <= 1 || steps > 300
   collatz (if n % 2 == 0 then n / 2 else 3 * n + 1) (steps + 1)
@@ -338,6 +354,9 @@ impl Function<'_> {
                     false => format!("{}{name}", self.rng.pick(&of_all)),
                 }
             }
+            Type::Float if self.rng.chance(1, 5) => {
+                self.rng.pick(&["(0.0 / 0.0)", "f64.INFINITY", "(-f64.INFINITY)", "(-0.0)"]).to_string()
+            }
             Type::Float => self.rng.pick(&["0.0", "1.5", "(-2.25)", "1e10", "0.1", "3.0"]).to_string(),
             Type::Bool => self.rng.pick(&["true", "false"]).to_string(),
             Type::Char => self.rng.pick(&["'a'", "'Z'", "'é'", "'日'", "'0'", "' '"]).to_string(),
@@ -420,7 +439,13 @@ impl Function<'_> {
     fn test(&mut self, depth: usize) -> String {
         let order = ["==", "!=", "<", "<=", ">", ">="];
 
-        match self.rng.below(9) {
+        match self.rng.below(10) {
+            9 => {
+                let (a, b) = (self.value(&Type::Float, depth.saturating_sub(1)), self.value(&Type::Float, 0));
+                // A NaN stops the program in the last four.
+                let order = if self.rng.chance(1, 2) { &order[..2] } else { &order };
+                format!("({a} {} {b})", self.rng.pick(order))
+            }
             0 => format!("({} {} {})", self.test_of_one(), self.rng.pick(&["&&", "||"]), self.test_of_one()),
             1 => format!("(!{})", self.test_of_one()),
             2 => format!("({}.is_empty)", self.text(0)),
@@ -597,9 +622,14 @@ impl Function<'_> {
                 self.line(&line);
             }
             Type::Tree if self.rng.chance(1, 2) => self.line(&format!("double (&mut {name})")),
-            Type::Maybe if self.rng.chance(1, 2) => {
-                self.block(&format!("if let Some inner = &mut {name} then"), |f| f.line("inner = inner +% 5"));
-            }
+            Type::Maybe if self.rng.chance(1, 2) => match self.rng.below(3) {
+                0 => self.line(&format!("print \"#{{{name}.take:?}}\"")),
+                1 => {
+                    let value = self.value(&ty, 1);
+                    self.line(&format!("print \"#{{replace &mut {name} {value}:?}}\""));
+                }
+                _ => self.block(&format!("if let Some inner = &mut {name} then"), |f| f.line("inner = inner +% 5")),
+            },
             _ => {
                 let value = self.value(&ty, 2);
                 self.line(&format!("{name} = {value}"));
@@ -829,6 +859,18 @@ impl Function<'_> {
                 self.line(&format!("  {chain} = Chain {{ value: i, next: Some {chain} }}"));
                 self.line(&format!("if let Some next = &mut {chain}.next then next.value = next.value -% 9"));
                 self.line(&format!("print \"#{{length {chain}}} #{{{chain}:?}}\""));
+
+                for _ in 0..self.rng.below(3) {
+                    let change = match self.rng.below(5) {
+                        0 => format!("print \"#{{{chain}.next.take:?}}\""),
+                        1 => format!("print \"#{{replace &mut {chain}.next None:?}}\""),
+                        2 => format!("print \"#{{cut (&mut {chain}) {}:?}}\"", self.rng.below(4)),
+                        3 => format!("{chain} = turned {chain}"),
+                        _ => format!("{chain}.next = Some (Chain {{ value: 5, next: {chain}.next.take }})"),
+                    };
+                    self.line(&change);
+                    self.line(&format!("print \"#{{length {chain}}} #{{{chain}:?}}\""));
+                }
             }
             3 => {
                 let Some(list) = self.name_of(&Type::List(Box::new(I32)), true) else { return self.statement(depth) };

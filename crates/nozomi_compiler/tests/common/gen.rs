@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::{closures, lent, plain, Rng};
+use super::{chains, closures, lent, plain, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -734,7 +734,7 @@ impl Batch {
         let mode = if seed % 2 == 0 { Mode::MutBorrows } else { Mode::AsyncDrop };
         let waits = mode == Mode::AsyncDrop;
         let funs = (0..count).map(|i| lent::function(&mut rng, &format!("f{i}"), waits)).collect();
-        Batch { mode, prelude: lent::prelude(waits), funs }
+        Batch { mode, prelude: lent::prelude(waits, seed % 4 != 0), funs }
     }
 
     /// Functions with a `fun` that lends.
@@ -742,6 +742,13 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let funs = (0..count).map(|i| closures::function(&mut rng, &format!("f{i}"), seed / 4 % 2 == 0)).collect();
         Batch { mode: Mode::MutBorrows, prelude: closures::PRELUDE.into(), funs }
+    }
+
+    /// Functions with chains of steps, and with a `fun` that has a state.
+    pub fn chains(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let funs = (0..count).map(|i| chains::function(&mut rng, &format!("f{i}"))).collect();
+        Batch { mode: Mode::InterpSync, prelude: chains::PRELUDE.into(), funs }
     }
 
     /// Functions with plain values.

@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod chains;
 pub mod changes;
 pub mod closures;
 pub mod gen;

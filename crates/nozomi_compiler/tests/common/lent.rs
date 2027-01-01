@@ -10,9 +10,6 @@ const PRELUDE: &str = r#"struct Tag deriving Debug
 struct Loud<T>
   v: T
 
-impl<T: Debug> Drop for Loud<T>
-  let drop &mut self = print "bye #{self.v:?}"
-
 struct Bag
   all: &mut Vector<&String>
 
@@ -46,6 +43,11 @@ let each_of (all: &Vector<String>) (f: &String -> ()) =
     f s
 "#;
 
+const END: &str = r#"
+impl<T: Debug> Drop for Loud<T>
+  let drop &mut self = print "bye #{self.v:?}"
+"#;
+
 const WAITS: &str = r#"
 struct Office
   desks: Vector<Channel<&String>>
@@ -70,8 +72,8 @@ let async run (f: () -> async usize) : usize = await f ()
 let async run_with (f: &String -> async ()) (s: &String) = await f s
 "#;
 
-pub fn prelude(waits: bool) -> String {
-    format!("{PRELUDE}{}", if waits { WAITS } else { "" })
+pub fn prelude(waits: bool, has_end: bool) -> String {
+    format!("{PRELUDE}{}{}", if has_end { END } else { "" }, if waits { WAITS } else { "" })
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
