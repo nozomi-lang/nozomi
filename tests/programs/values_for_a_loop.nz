@@ -1,0 +1,27 @@
+// A value that is made for the head of a `for` is there until the loop ends.
+use Nozomi.SortedMap
+
+struct Words
+  all: &Vector<String>
+  at: usize
+
+impl Iterator for Words
+  type Item = &String
+  let next &mut self : &String? =
+    self.at += 1
+    self.all.get (self.at - 1)
+
+let words (all: &Vector<String>) : Words = Words { all, at: 0 }
+
+let main () =
+  let mut sizes: SortedMap<String, i32> = SortedMap.new
+  sizes["ab"] = 1
+  sizes["ad"] = 2
+  sizes["b"] = 3
+  for (name, size) in sizes.between "a" "AD".lower
+    print "#{name} #{size}"
+
+  for word in words ["a".upper, "b".upper]
+    for other in words ["c", word.clone]
+      if other == "B" then break
+      print "#{word} #{other}"

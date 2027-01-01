@@ -1893,12 +1893,14 @@ impl{args} Default for {name}{args} {{
                     }
                     Iter::User(x, next) => {
                         let it = self.fresh("iter_");
-                        put!(self, "let mut {it} = ");
+                        put!(self, "match (");
                         self.expr(x);
-                        put!(self, ";\n{label}: while let Some({v}) = {next}(&mut {it})");
+                        put!(self, ") {{ mut {it} => {{\n{label}: while let Some({v}) = {next}(&mut {it})");
                         Ty::Unit
                     }
                 };
+
+                let is_in_match = !places.is_empty() || matches!(iter, Iter::User(..));
 
                 // What the items borrow lives until the end of the `match`.
                 if !places.is_empty() {
@@ -1915,7 +1917,7 @@ impl{args} Default for {name}{args} {{
                 self.expr(body);
                 self.loops.pop();
                 self.rooms.truncate(self.rooms.len() - places.len());
-                put!(self, ";\n}}{}\n", if places.is_empty() { "" } else { " }}" });
+                put!(self, ";\n}}{}\n", if is_in_match { " }}" } else { "" });
             }
             Stmt::While(c, b) => {
                 let label = self.fresh("'loop_");
