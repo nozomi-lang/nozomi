@@ -2041,7 +2041,7 @@ impl<'a> Interp<'a> {
 
         for name in names.iter() {
             if let Some(Slot::Own(value)) = env.lookup(name) {
-                own.define(name, Slot::own(value.borrow().copied()));
+                own.define(name, Slot::own(value.borrow().with_own_fields()));
             }
         }
 

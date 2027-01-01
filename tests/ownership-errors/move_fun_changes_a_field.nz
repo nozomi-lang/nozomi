@@ -1,0 +1,58 @@
+// What a `move fun` changes in a struct or a tuple is its own, so nobody else can use it then.
+struct Count
+  n: u32
+  name: String
+
+impl Count
+  let up &mut self (x: u32) : u32 =
+    self.n += x
+    self.n
+  let see &self : u32 = self.n
+
+struct Rule
+  run: u32 -> u32
+
+let field () =
+  let mut c = Count { n: 3, name: "a" }
+  let add = move fun (x: u32) ->
+    c.n += x
+    c.n
+  print "#{add 1} #{c.n}"
+
+let method () =
+  let mut c = Count { n: 3, name: "b" }
+  let rule = Rule { run: fun x -> x + c.see }
+  let add = move fun (x: u32) -> x + c.up 9
+  print "#{add 1} #{c.see}"
+
+let part () =
+  let mut pair = (1, "c")
+  let add = move fun (x: i32) ->
+    pair.0 += x
+    pair.0
+  print "#{add 1} #{pair.0}"
+
+let again () =
+  let mut c = Count { n: 3, name: "d" }
+  for i in 0i64..2
+    let add = move fun (x: u32) ->
+      c.n += x
+      c.n
+    print "#{i} #{add 1}"
+
+// The name isn't in the `fun`, and `n` gets another value.
+let fine () =
+  let mut c = Count { n: 3, name: "e" }
+  let add = move fun (x: u32) ->
+    c.n += x
+    c.n
+  print "#{add 1} #{c.name}"
+  c.n = 5
+  print c.see
+
+let main () =
+  field
+  method
+  part
+  again
+  fine

@@ -1,0 +1,56 @@
+// A `move fun` has its own copy of a number in a struct or a tuple, from when it was made.
+
+struct Size
+  wide: u32
+  high: u32
+
+struct Box
+  name: String
+  size: Size
+  count: u32
+
+impl Box
+  let grow &mut self (by: u32) =
+    self.count += by
+    self.size.high += by
+
+let later (b: &mut Box) =
+  let count = b.count
+  let see = move fun (x: u32) -> x + count
+  b.count = 50
+  print "later #{see 1} #{b.count}"
+
+let main () =
+  let mut b = Box { name: "old", size: Size { wide: 2, high: 3 }, count: 1 }
+  let see = move fun (x: u32) -> x * 100 + b.size.high * 10 + b.count
+
+  b.count = 7
+  b.size.high = 9
+  print "box #{see 1} #{b.count} #{b.size.high}"
+
+  b.size = Size { wide: 4, high: 5 }
+  b.grow 1
+  print "box #{see 1} #{b.count} #{b.size.high} #{b.size.wide} #{b.name}"
+
+  let mut pair = (1, "text")
+  let first = move fun (x: i32) -> x + pair.0
+  pair.0 = 10
+  print "pair #{first 1} #{pair.0} #{pair.1}"
+
+  let mut nested = (Size { wide: 1, high: 1 }, ("deep", 2))
+  let deep = move fun (x: i32) -> x + nested.1.1
+  nested.1.1 = 20
+  nested.0.wide = 30
+  print "nested #{deep 1} #{nested.1.1} #{nested.0.wide}"
+
+  // What it changes is its own too, if nobody uses it after that.
+  let mut counter = Box { name: "counter", size: Size { wide: 0, high: 0 }, count: 5 }
+  let count = move fun (by: u32) ->
+    counter.count += by
+    counter.count
+
+  print "count #{count 1} #{count 2} #{counter.name}"
+  counter.count = 100
+  print "count #{count 3} #{counter.count}"
+
+  later &mut b

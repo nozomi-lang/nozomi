@@ -1,0 +1,7 @@
+box 131 7 9
+box 131 8 6 4 old
+pair 2 10 text
+nested 3 20 30
+count 6 8 counter
+count 11 100
+later 9 50

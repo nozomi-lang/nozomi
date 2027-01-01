@@ -1,0 +1,5 @@
+20: error[use-after-move]: `c.n` was moved, so it can't be used here
+25: error[borrow-conflict]: `c.n` is still borrowed, so it can't be changed or moved here
+26: error[use-after-move]: `c.n` was moved, so it can't be used here
+33: error[use-after-move]: `pair.0` was moved, so it can't be used here
+40: error[use-after-move]: `c.n` was moved in the round before, so it can't be used here

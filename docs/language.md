@@ -484,7 +484,9 @@ differences:
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
   In `for mut x in &xs`, `x` is a borrow, so `x = &other` changes only what `x` stands for.
-- A closure captures by borrow, and `move fun` takes what it uses. After
+- A closure captures by borrow, and `move fun` takes what it uses. Of a struct or a tuple
+  that is only the fields it names: a number that it reads is copied when the `move fun` is
+  made, and one that it changes can't be used elsewhere after that. After
   `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
   `age` stays with the old one. If the closure gives back `last` itself, that is an error.
 - What a function gives back from a variable is a borrow of all that the variable ever had.

@@ -2507,7 +2507,10 @@ impl Builder<'_> {
             let ty = self.type_of(&c.place);
             let is_function = c.place.path.is_empty() && self.locals[c.place.local].moves;
 
-            if moves && (is_function || ty.as_ref().is_some_and(|t| self.is_moved(t))) {
+            // A field that it changes is its own too: nobody else sees what it has then.
+            let is_changed_field = c.how == How::Change && !c.place.path.is_empty();
+
+            if moves && (is_function || is_changed_field || ty.as_ref().is_some_and(|t| self.is_moved(t))) {
                 c.how = How::Take;
             }
 

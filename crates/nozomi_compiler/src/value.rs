@@ -576,6 +576,19 @@ impl<'a> Value<'a> {
         }
     }
 
+    /// What a `move fun` takes along. It can take one field and leave the others, so each
+    /// field is copied or moved on its own.
+    pub fn with_own_fields(&self) -> Value<'a> {
+        match self {
+            Value::Struct(o) => Value::Struct(Rc::new(Obj {
+                ty: o.ty.clone(),
+                fields: RefCell::new(o.fields.borrow().iter().map(|f| f.with_own_fields()).collect()),
+            })),
+            Value::Tuple(t) => Value::tuple(t.borrow().iter().map(|x| x.with_own_fields()).collect()),
+            other => other.copied(),
+        }
+    }
+
     fn has_atomic(&self) -> bool {
         let any = |items: &RefCell<Vec<Value<'a>>>| items.borrow().iter().any(Value::has_atomic);
 
