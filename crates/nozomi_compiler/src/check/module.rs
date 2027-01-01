@@ -970,7 +970,7 @@ impl<'a> Checker<'a> {
                     }
                 }
 
-                if self.is_own_trait(tr) {
+                if self.is_own_trait(tr) && !self.is_rust_bound(tr) {
                     return Some(false);
                 }
 

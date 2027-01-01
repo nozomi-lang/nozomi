@@ -1,0 +1,35 @@
+use Rust.shapes.meters.{Gauge, Meter, Named, Steps, boxed_steps, steps}
+
+let twice<S: Steps> (s: &mut S) = s.step + s.step
+let labelled<S: Steps> (s: &S) = "#{s.label}!"
+let last_step<S: Steps> (s: S) =
+  let mut s = s
+  let label = s.label.clone
+  "#{label} #{s.step}"
+
+let read<M: Meter> (m: &mut M) =
+  let first = m.next
+  let count = m.add [7, 9] "more"
+  "#{first} #{count} #{m.twice} #{m.last:?} #{m.unit}"
+let name<N: Named> (n: &N) = n.name.upper
+
+struct Down
+  at: u32
+
+impl Steps for Down
+  let step &mut self =
+    self.at -= 1
+    self.at
+  let label &self = "down"
+
+let main () =
+  let mut up = steps
+  let mut boxed = boxed_steps 10
+  let mut down = Down { at: 9 }
+  print "#{twice &mut up} #{twice &mut boxed} #{twice &mut down}"
+  print "#{labelled up} #{labelled boxed} #{labelled down}"
+  print "#{last_step up}, #{last_step boxed}, #{last_step down}"
+
+  let mut gauge = Gauge.new 3
+  print (read &mut gauge)
+  print "#{name gauge} #{gauge.values:?}"

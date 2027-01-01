@@ -715,6 +715,14 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Why a `T: Rust.rand.Rng` can't have this method.
+    pub(super) fn refused_of_bound(&self, tr: &str, name: &str) -> Option<String> {
+        let refused = self.refused?;
+        let of_method = refused.get(&format!("{tr}.{name}"));
+        let of_method = of_method.map(|why| format!("`{tr}.{name}` can't be used yet: {why}"));
+        of_method.or_else(|| Some(format!("the methods of `{tr}` can't be used yet: {}", refused.get(tr)?)))
+    }
+
     /// What a type parameter with these bounds doesn't have.
     pub(super) fn bounds_hint(&self, bounds: &[String], name: &str) -> Hint {
         let vals = bounds.iter().filter_map(|b| self.traits.get(b)).flat_map(|t| &t.vals);

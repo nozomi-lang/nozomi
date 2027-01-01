@@ -1,0 +1,11 @@
+use Rust.shapes.meters.{Meter, Turn, Gauge}
+
+let shown<M: Meter> (m: &M) = m.shows 3
+let turned<T: Turn> (t: &T) = t.turned 3
+let other<M: Meter> (m: &M) = m.unitt
+let read<M: Meter> (m: &mut M) = m.next
+
+let main () =
+  let mut gauge = Gauge.new 3
+  print "#{shown gauge}"
+  print "#{read "text"}"

@@ -117,7 +117,7 @@ impl Importer {
             self.span = imp.span.clone();
 
             if done.insert(imp.tr.clone()) {
-                if let Err(why) = self.define_trait(&docs, id, &imp.tr) {
+                if let Err(why) = self.define_trait(&docs, id, &imp.tr, false) {
                     let short = crate::link::short_name(&imp.tr);
                     self.problems.push((imp.span, (format!("`{short}` can't be implemented yet: {why}"), None)));
                     continue;
@@ -137,6 +137,15 @@ impl Importer {
             self.now_has(&docs, id, &imp);
             self.default_methods(&docs, id, &imp, members, own);
         }
+
+        // A function can call those methods of its `T: Count` that have a type here.
+        for full in std::mem::take(&mut self.bound_traits) {
+            let Some((docs, id)) = self.trait_named(&full).filter(|_| done.insert(full.clone())) else { continue };
+
+            if let Err(why) = self.define_trait(&docs, id, &full, true) {
+                self.refused.insert(full, why);
+            }
+        }
     }
 
     /// A function that asks for the trait takes this type from now on.
@@ -154,8 +163,9 @@ impl Importer {
         }
     }
 
-    /// `Rust.my_engine.System` as a `trait`, with a `val` line for each method.
-    fn define_trait(&mut self, docs: &Rc<Docs>, id: Id, full: &str) -> Result<(), Refused> {
+    /// `Rust.my_engine.System` as a `trait`, with a `val` line for each method. Only an `impl` needs
+    /// all of them.
+    fn define_trait(&mut self, docs: &Rc<Docs>, id: Id, full: &str, is_bound: bool) -> Result<(), Refused> {
         let about = docs.item(id).map(|i| inner(i).1).ok_or("rustdoc doesn't describe it")?;
         let path = self.trait_path(docs, id).ok_or("a program can't name it")?;
 
@@ -172,7 +182,7 @@ impl Importer {
         // `ApplicationHandler<T = ()>` is one for `()`.
         let (_, mut scope) = known.map_err(|_| "it has types in its brackets")?;
 
-        let (supers, on_threads, is_static) = self.supers(docs, about)?;
+        let (supers, on_threads, is_static) = self.supers(docs, about, is_bound)?;
         let all: Vec<&Json> = ids(about.get("items")).into_iter().filter_map(|id| docs.item(id)).collect();
         let mut tr = RustTrait {
             path: rust_path(&path),
@@ -230,7 +240,7 @@ impl Importer {
                     tr.errors.extend(error.map(|e| (n.clone(), e)));
                     tr.fns.insert(n, f);
                 }
-                Err(why) if has_body => drop(self.refused.insert(format!("{full}.{n}"), why)),
+                Err(why) if has_body || is_bound => drop(self.refused.insert(format!("{full}.{n}"), why)),
                 Err(why) => return Err(format!("its method `{n}` has no Nozomi type: {why}")),
             }
 
@@ -244,7 +254,12 @@ impl Importer {
 
     /// The traits that a type needs for this one, whether it has to be `Send` and `Sync`,
     /// and whether it can't hold a borrow.
-    fn supers(&mut self, docs: &Rc<Docs>, about: &Json) -> Result<(Vec<String>, [bool; 2], bool), Refused> {
+    fn supers(
+        &mut self,
+        docs: &Rc<Docs>,
+        about: &Json,
+        is_bound: bool,
+    ) -> Result<(Vec<String>, [bool; 2], bool), Refused> {
         let mut supers = Vec::new();
         let mut on_threads = [false; 2];
         let bounds = about.get("bounds").map(|b| b.items()).unwrap_or_default();
@@ -257,6 +272,11 @@ impl Importer {
                 name if AUTO.contains(&name) || name == "Any" => {}
                 name => {
                     let path = b.id.and_then(|id| self.trait_path(docs, id));
+
+                    if is_bound && path.is_none() {
+                        continue;
+                    }
+
                     let path = path.ok_or_else(|| format!("it needs the trait `{name}`, which can't be named"))?;
 
                     supers.push(match own_trait(&path) {

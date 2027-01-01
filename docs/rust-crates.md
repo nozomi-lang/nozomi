@@ -105,6 +105,10 @@ the `read_exact` of `Rust.std.io.Read`, is there in the files that name the trai
 A Rust type can have a field and a method of one name. As in Rust, `style.fg` is the
 field, and `style.fg Color.Green` calls the method.
 
+A function of yours can take any type with a trait of a crate, and call its methods:
+`let quotes<D: Dialect> (d: &D) = d.is_identifier_start 'a'`. The trait can have no types in its
+brackets, and a method that is generic itself can't be called this way.
+
 With `rayon = "1"`, a Vector can give its items to a parallel iterator:
 
 ```fsharp

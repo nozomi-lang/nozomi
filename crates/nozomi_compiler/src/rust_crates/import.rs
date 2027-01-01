@@ -144,6 +144,8 @@ pub struct Importer {
     traits: Vec<Pending>,
     /// The ones that it has an `impl` for.
     implemented: Vec<Implemented>,
+    /// The traits that a function of the program asks for.
+    bound_traits: Vec<String>,
     /// An `impl` is being read, so its trait is meant if something else has that name too.
     pub is_impl: bool,
     /// The function being read is one that Rust calls: a `&dyn Trait` comes from there.
@@ -416,6 +418,7 @@ impl Importer {
             objects: HashMap::new(),
             traits: Vec::new(),
             implemented: Vec::new(),
+            bound_traits: Vec::new(),
             is_impl: false,
             is_called_by_rust: false,
             problems: Vec::new(),
@@ -825,6 +828,7 @@ impl Importer {
         }
 
         self.has_bounds = true;
+        self.bound_traits.push(full.to_string());
 
         if let Some(asked) = self.name_trait(&name, &docs, id) {
             self.answered(asked, |s| s.impls_of(&docs, id));

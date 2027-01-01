@@ -177,6 +177,13 @@ impl<'a> Checker<'a> {
             }
 
             let pn = self.params[*p as usize].name.clone();
+
+            if let Some(message) = bounds.iter().find_map(|b| self.refused_of_bound(b, name)) {
+                let help = format!("write the type itself in place of `{pn}`, if that has the method");
+                self.error("unsupported", span, message).help = Some(help);
+                return Ty::Error;
+            }
+
             let hint = self.bounds_hint(&self.with_supers(&bounds), name);
             let e = self.error("missing-impl", span, format!("`{pn}` has no method `{name}`"));
             e.help = Some(if bounds.is_empty() {

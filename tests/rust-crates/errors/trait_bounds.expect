@@ -1,0 +1,4 @@
+3: error[unsupported]: `Rust.shapes.meters.Meter.shows` can't be used yet: it works with any type that has some trait
+4: error[unsupported]: the methods of `Rust.shapes.meters.Turn` can't be used yet: it has types in its brackets
+5: error[missing-impl]: `M` has no method `unitt`
+11: error[missing-impl]: `String` doesn't implement `Rust.shapes.meters.Meter`, which this call needs (`M: Rust.shapes.meters.Meter`)
