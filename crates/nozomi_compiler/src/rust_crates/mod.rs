@@ -456,6 +456,18 @@ pub struct RustFn {
     pub keeps_thread: bool,
     /// What it asks of its type parameters, where that depends on how Rust gets a value.
     pub asks: Vec<(String, Ask)>,
+    pub told: Told,
+}
+
+/// The type parameters that Rust can find through a trait, where the program doesn't say them. Those
+/// of the `impl` around the function count too.
+#[derive(Debug, Clone, Default)]
+pub struct Told {
+    /// The `S` of an `L: Sheet<S>`.
+    pub is: Vec<String>,
+    /// Those with a part that Rust can find: the `T` in a `Layer<T>` that is given for an
+    /// `L: Sheet<Ground>`.
+    pub inside: Vec<String>,
 }
 
 /// A bound that a borrow and the value itself, or a `&str` and a `String`, don't both have.

@@ -1,0 +1,32 @@
+use Rust.shapes.heaps.{by_day, heap, place_in, size_by}
+use Rust.std.cell.{Cell, RefCell}
+use Rust.std.collections.{BTreeMap, VecDeque}
+use Rust.std.rc.Rc
+
+/// Nobody calls it, so nobody has to know.
+let unused () =
+  let all = BTreeMap.new
+  print all.len
+
+/// Rust finds what is in the brackets where the program doesn't say it.
+let main () =
+  print (heap by_day).place
+
+  let it = heap by_day
+  print (size_by &it by_day)
+  print (place_in (heap by_day))
+
+  let mut names = BTreeMap.new
+  names.extend [("Ada", "London")]
+  print names.len
+
+  let words = Rc.new (RefCell.new [])
+  words.borrow_mut.push "one"
+  print words.borrow.len
+
+  let last = Rc.new (Cell.new None)
+  last.set (Some "two")
+  print "#{last.take:?}"
+
+  let all = VecDeque.from [1u8, 2]
+  print all.len

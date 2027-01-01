@@ -242,6 +242,13 @@ impl CheckError {
         }
     }
 
+    /// Nothing in the program says what is in the brackets of this value's type.
+    pub fn open_type(span: &Span) -> CheckError {
+        let message = "nothing says which type this is, or what is in its brackets";
+        let help = "give it a name with its whole type, as in `let all: Stack<u32> = …`";
+        CheckError { help: Some(help.into()), ..CheckError::new("annotation-needed", span, message) }
+    }
+
     /// With the names of types as the program writes them.
     pub fn with_written_names(&mut self) {
         let notes = self.notes.iter_mut().map(|n| &mut n.1);
@@ -545,6 +552,17 @@ impl Facts {
     }
 }
 
+/// What a call has for a type parameter of the function.
+#[derive(Debug, Clone)]
+pub struct OpenParam {
+    pub at: Span,
+    /// None if the function doesn't write it.
+    pub param: Option<u32>,
+    /// Only the result has it, no argument.
+    pub is_made: bool,
+    pub ty: Ty,
+}
+
 /// Every type the checker found, for the backends (`lower/`). Nodes are
 /// keyed by address, so the `File` must not move while this is used.
 #[derive(Default)]
@@ -603,6 +621,8 @@ pub struct Typed<'a> {
     pub awaits_at_top: bool,
     /// The calls that ask a trait of a type which nothing says.
     pub open_calls: Vec<(Span, String)>,
+    /// In a program with Rust crates: the type parameters for which nothing says all.
+    pub open_params: Vec<OpenParam>,
     /// The checker, if functions of `std/core` still wait for it.
     waiting: Option<Box<Checker<'a>>>,
 }
@@ -687,6 +707,8 @@ pub struct Checker<'a> {
     conversions: Vec<Conversion>,
     /// See `Typed::open_calls`.
     open_calls: Vec<(Span, String)>,
+    /// See `Typed::open_params`.
+    params_of_calls: Vec<OpenParam>,
     vars: Vec<VarInfo>,
     scopes: Vec<HashMap<String, Binding>>,
     structs: HashMap<String, StructInfo<'a>>,
@@ -1158,6 +1180,7 @@ impl<'a> Checker<'a> {
             closure_params: Vec::new(),
             conversions: Vec::new(),
             open_calls: Vec::new(),
+            params_of_calls: Vec::new(),
             vars: Vec::new(),
             scopes: vec![HashMap::new()],
             structs: HashMap::new(),
@@ -1280,6 +1303,12 @@ impl<'a> Checker<'a> {
         for (span, of) in std::mem::take(&mut self.asked) {
             if !self.has_open(&of) {
                 t.asked.insert(span, self.zonk(&of));
+            }
+        }
+
+        for p in std::mem::take(&mut self.params_of_calls) {
+            if self.has_open(&p.ty) {
+                t.open_params.push(OpenParam { ty: self.zonk(&p.ty), ..p });
             }
         }
 

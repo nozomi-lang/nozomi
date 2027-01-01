@@ -791,7 +791,28 @@ impl<'a> Checker<'a> {
 
         let t = self.subst_vars(&s.ty, &map);
         let t = self.subst_params(&t, &pmap);
+
+        if self.uses_crates {
+            let params = s.params.iter().map(|p| (Some(*p), pmap[p].clone()));
+            let all: Vec<_> = s.vars.iter().map(|v| (None, map[v].clone())).chain(params).collect();
+            self.note_params(all, &t, span);
+        }
+
         self.with_families(t, span)
+    }
+
+    /// See `Typed::open_params`.
+    fn note_params(&mut self, all: Vec<(Option<u32>, Ty)>, called: &Ty, at: &Span) {
+        let mut given = Vec::new();
+
+        if let Ty::Fn(ps, _) = called {
+            ps.iter().for_each(|p| self.free_vars(&p.ty, &mut given));
+        }
+
+        for (param, ty) in all {
+            let is_made = !matches!(ty, Ty::Var(v) if given.contains(&v));
+            self.params_of_calls.push(OpenParam { at: at.clone(), param, is_made, ty });
+        }
     }
 
     pub(super) fn subst_params(&self, t: &Ty, map: &HashMap<u32, Ty>) -> Ty {

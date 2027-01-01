@@ -57,6 +57,7 @@ pub mod forms;
 pub mod futures;
 pub mod grids;
 mod hidden;
+pub mod heaps;
 pub mod iterators;
 pub mod kept_lists;
 pub mod known;

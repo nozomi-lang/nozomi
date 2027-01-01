@@ -447,6 +447,10 @@ let page (url: Url) = Page { pairs: url.query_pairs.collect, url }
   becomes a `�`, without an error, so that `String` is no longer the name of the file. If you
   need such files, give Rust the value that has the path, such as the `DirEntry`.
 
+What is in the brackets of a value's type is found from how the program uses the value, or from
+what the crate asks of it. If neither says it, as for a `BTreeMap.new` in which nobody puts
+anything, write it: `let all: BTreeMap<String, u32> = BTreeMap.new`.
+
 `parse` makes a value of a Rust type that has `FromStr`, if something says which type it is.
 As for numbers, the error is a text. `T.from_str` gives the error of the crate:
 

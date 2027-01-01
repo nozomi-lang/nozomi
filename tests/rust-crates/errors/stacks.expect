@@ -1,1 +1,1 @@
-3: error[unsupported]: `loud` gives a `Rust.shapes.stacks.Lines<_>`, and a part of that type has no name
+6: error[annotation-needed]: nothing says which type this is, or what is in its brackets

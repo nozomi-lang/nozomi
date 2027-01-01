@@ -69,6 +69,8 @@ pub(super) struct Notes {
     pub filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
     pub twins: HashSet<Ty>,
+    /// The types in the brackets of a Rust type that the checker left open, if the program needs them.
+    pub open_types: HashSet<u32>,
 }
 
 impl Notes {
@@ -94,6 +96,7 @@ impl Notes {
         self.index_places.extend(more.index_places);
         self.filled.extend(more.filled);
         self.twins.extend(more.twins);
+        self.open_types.extend(more.open_types);
     }
 
     /// See `Program::borrows`.

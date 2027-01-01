@@ -39,6 +39,7 @@ mod listed;
 mod listed_for_c;
 mod maps;
 mod notes;
+mod open_rust;
 mod ownership;
 mod parts;
 mod patterns;
@@ -588,6 +589,7 @@ fn lower_from<'a>(
     tests.sort_by_key(|def| def.span.start);
 
     let mut program = l.lowered(main, &tests, &roots, listed);
+    l.say_open_types();
 
     if l.lacks_core {
         return Err(vec![CheckError::new(LACKS_CORE, &(0..0), "a module of `std/core` is missing")]);

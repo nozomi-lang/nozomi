@@ -79,10 +79,19 @@ impl<'a> Lowerer<'a> {
             }
             check::Ty::Con(n, args) => {
                 // Nothing here says what the `S` of a `fmt::Layer<S>` is, but Rust can know it.
-                let is_open =
-                    |a: &check::Ty| n.starts_with("Rust.") && matches!(a, check::Ty::Var(v) if !s.vars.contains_key(v));
-                let args: Vec<Ty> =
-                    args.iter().map(|a| if is_open(a) { unnamed() } else { stored(self.ty_with(a, s)) }).collect();
+                let open = |a: &check::Ty| match a {
+                    check::Ty::Var(v) if n.starts_with("Rust.") && !s.vars.contains_key(v) => Some(*v),
+                    _ => None,
+                };
+
+                if self.is_used {
+                    self.notes.open_types.extend(args.iter().filter_map(open));
+                }
+
+                let args: Vec<Ty> = args
+                    .iter()
+                    .map(|a| if open(a).is_some() { unnamed() } else { stored(self.ty_with(a, s)) })
+                    .collect();
                 self.named(n, args)
             }
         }

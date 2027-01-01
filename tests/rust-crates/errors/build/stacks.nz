@@ -1,5 +1,0 @@
-use Rust.shapes.stacks.lines
-
-let main () =
-  let all = lines.loud true
-  print "done"

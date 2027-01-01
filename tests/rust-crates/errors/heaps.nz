@@ -1,0 +1,24 @@
+use Rust.shapes.heaps.{by_day, heap, shown}
+use Rust.shapes.stacks.lines
+use Rust.std.collections.{BTreeMap, BTreeSet}
+
+let empty () = BTreeSet.new
+
+let size all = BTreeSet.len &all
+
+/// Neither the program nor a bound of the crate says what is in these.
+let main () =
+  let quiet = lines.loud true
+  let all = heap by_day
+  print all.size
+  print (shown &(heap by_day))
+
+  let names = BTreeMap.new
+  print names.len
+
+  let some = Some BTreeSet.new
+  print some.is_some
+  print (size empty)
+
+  let later = fun () -> BTreeMap.new.len
+  print (later ())

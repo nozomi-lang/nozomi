@@ -2633,6 +2633,7 @@ impl Importer {
                 is_static: false,
                 keeps_thread: false,
                 asks: vec![],
+                told: Told::default(),
             },
         )
     }
@@ -2719,6 +2720,7 @@ impl Importer {
                     is_static: false,
                     keeps_thread: false,
                     asks: vec![],
+                    told: Told::default(),
                 };
                 (def, f)
             }
@@ -3348,6 +3350,7 @@ impl Importer {
             is_static: inputs.last().is_some_and(is_static_text),
             keeps_thread: false,
             asks,
+            told: told(data),
         };
 
         if !self.is_called_by_rust {
@@ -5340,6 +5343,12 @@ impl Importer {
             add_generics(&mut def, &mut f, &of, &by_call);
             f.asks.extend(self.asks(&asked_of_all, &scope));
 
+            if !blanket {
+                let around = told(imp);
+                f.told.is.extend(around.is);
+                f.told.inside.extend(around.inside);
+            }
+
             if let Some((param, item)) = only.as_ref().zip(of_impls.clone()).filter(|(p, _)| def.generics.contains(p)) {
                 let items = vec![item];
                 def.bounds.push(Bound { param: param.clone(), traits: vec![], places: vec![], items });
@@ -5789,6 +5798,44 @@ fn bounds_of_others(data: &Json) -> Vec<(String, Vec<&Json>)> {
         (!is_own).then(|| (name.to_string(), bounds.iter().collect()))
     });
     others.collect()
+}
+
+/// What the traits in this signature or `impl` can say about its type parameters.
+fn told(t: &Json) -> Told {
+    let is_mark = |b: &&Json| bound(b).is_none_or(|b| ["Send", "Sync", "Unpin", "Sized"].contains(&b.trait_.as_str()));
+    let mut all = bounds_of(t);
+    all.extend(bounds_of_others(t));
+    all.retain(|(_, bounds)| !bounds.iter().all(is_mark));
+    let mut is = Vec::new();
+    in_traits(t, &mut is);
+    // `where Vec<T>: Shape`
+    let others = predicates(t).filter(|(of, _)| of.get("generic").is_none());
+    others.for_each(|(of, _)| generics_in(of, &mut is));
+    Told { is, inside: all.into_iter().map(|b| b.0).collect() }
+}
+
+fn in_traits(t: &Json, names: &mut Vec<String>) {
+    match t {
+        Json::Array(all) => all.iter().for_each(|t| in_traits(t, names)),
+        Json::Object(fields) => {
+            if let Some(args) = t.get("trait").and_then(|t| t.get("args")) {
+                generics_in(args, names);
+            }
+            fields.iter().for_each(|f| in_traits(&f.1, names));
+        }
+        _ => {}
+    }
+}
+
+fn generics_in(t: &Json, names: &mut Vec<String>) {
+    match t {
+        Json::Array(all) => all.iter().for_each(|t| generics_in(t, names)),
+        Json::Object(fields) => {
+            names.extend(t.get("generic").and_then(Json::str).map(String::from));
+            fields.iter().for_each(|f| generics_in(&f.1, names));
+        }
+        _ => {}
+    }
 }
 
 /// The name of a type parameter for what is in `own`, if all that a function

@@ -59,6 +59,7 @@ pub(super) fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, 
         is_static: false,
         keeps_thread: false,
         asks: vec![],
+        told: Default::default(),
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
 }
