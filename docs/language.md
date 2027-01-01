@@ -452,7 +452,8 @@ differences:
   `seen.push x` or `Some x`, such a name for a number is a copy.
 - A method borrows only the fields of `self` that it uses: in
   `for order in self.orders`, `self.note "…"` can change `self.log`.
-- `for x in xs` borrows. `for x in move xs` takes the items out.
+- `for x in xs` borrows. `for x in move xs` takes the items out. In a chain, `move` stands at
+  the value: `for (x, y) in (move xs).zip ys`.
 - Text in quotes is a `String`, and there is no `&str`.
 - A part of something is always lent, and a copy is always written `.clone`. See
   [Parts](#parts).
