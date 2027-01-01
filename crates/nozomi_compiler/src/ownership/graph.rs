@@ -1412,6 +1412,7 @@ impl Builder<'_> {
             Kind::Await(x) => {
                 let result = match &x.kind {
                     Kind::Call(name, xs) => self.call(name, xs, e),
+                    Kind::Rust(f, xs) if f.is_async => self.rust_call(f, xs, e),
                     _ => {
                         let value = self.value(x);
                         self.use_all(&[value], span);
@@ -1577,115 +1578,7 @@ impl Builder<'_> {
                 None
             }
             Kind::C(_) => self.result(&e.ty),
-            Kind::Rust(f, xs) => {
-                // `Unit` is what a call has whose result a `for` goes through. That can hold borrows too.
-                let is_walked = f.ret == RustTy::Core(Ty::Unit);
-                let is_held = std::mem::take(&mut self.is_lent_by_rust) || is_walked || self.holds(&e.ty);
-                // In `place = value`, Rust has the value first.
-                let is_set = matches!(f.path, Path::Set);
-                let early = if is_set { vec![] } else { early_for_rust(f, xs) };
-                let mut values: Vec<_> = xs.iter().map(|_| None).collect();
-                let mut late: Vec<usize> = (0..xs.len()).filter(|i| !early.contains(i)).collect();
-
-                if is_set {
-                    late.reverse();
-                }
-
-                let lent = (!early.is_empty()).then(|| self.lend_place(&xs[0]));
-
-                for &i in &early {
-                    values[i] = self.value_for_rust(f, i, &xs[i]);
-                }
-
-                if let Some(lent) = lent {
-                    self.lent_until_here(lent, LentTo::Call);
-                }
-
-                for i in late {
-                    values[i] = self.value_for_rust(f, i, &xs[i]);
-                }
-
-                self.use_all(&values, span);
-                // Rust makes a list of its own kind of text, for one.
-                let is_copied = |i: usize, inside: bool| {
-                    let from = xs.get(i).map(|x| x.ty.strip());
-                    let is_it = |t: &RustTy| t.lends_copies() || !inside && t.is_lent_as_copy(from);
-                    f.params.get(i).is_some_and(is_it)
-                };
-                let kept = f.keeps.iter().map(|k| (k.1, k.2));
-                let used = f.lends.iter().copied().filter(|_| is_held).chain(kept);
-                let copied: HashSet<usize> = used.filter(|&(i, inside)| is_copied(i, inside)).map(|u| u.0).collect();
-                let mut copies = HashMap::new();
-
-                for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
-                    // What Rust changes goes back into the list at the end of the statement.
-                    let goes_back = values[i].filter(|_| matches!(f.params[i], RustTy::Ref(true, _)));
-                    let lends = |t: &RustTy| t.is_list_of_lent_texts() || is_lent_twice(t);
-                    let still_lent = values[i].filter(|_| lends(&f.params[i]));
-                    let local = self.temporary(goes_back.or(still_lent), x.ty.strip(), &x.span, None);
-                    self.locals[local].is_rust_copy = true;
-
-                    if goes_back.is_some() {
-                        self.locals[local].has_drop = true;
-                        self.locals[local].drop_uses = Uses::All;
-                    }
-
-                    copies.insert(i, self.borrow_local(local, &x.span));
-                }
-
-                // The `&str`s of a `&[&str]` can be those of the Vector itself.
-                let is_moved_on = |x: &Expr| matches!(&x.ty, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
-                let has_inside: Vec<bool> = xs.iter().map(|x| is_moved_on(x) || self.holds(x.ty.strip())).collect();
-                let lent = |i: usize, inside: bool| {
-                    let v = (*values.get(i)?)?;
-                    let inside = inside || gives_items_inside(&f.params[i], &xs[i].ty) && has_inside[i];
-
-                    match copies.get(&i) {
-                        Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
-                        _ if inside && has_inside[i] => Some(From::Inside(v)),
-                        // An `L::Service` can only have what the `L` of a `&Builder<L>` has.
-                        _ if inside && !has_unnamed(xs[i].ty.strip()) && !is_lent_twice(&f.params[i]) => None,
-                        _ => Some(From::Same(v)),
-                    }
-                };
-
-                for &(into, from, inside) in &f.keeps {
-                    let (Ty::Ref(t) | Ty::RefMut(t)) = &xs[into].ty else { continue };
-                    let (holds, mutable) = (self.holds(t), matches!(xs[into].ty, Ty::RefMut(_)));
-
-                    if let (true, Some(into), Some(from)) = (holds, values[into], lent(from, inside)) {
-                        self.then(Act::Store { into, mutable, behind: false, from: vec![from] }, span);
-                    }
-                }
-
-                let stays_in_rust =
-                    |t: &RustTy| matches!(t, RustTy::Named(..) | RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..));
-                let has_items = !is_walked && !is_rust(e.ty.strip()) && !f.ret.any(&stays_in_rust);
-                let texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
-                let from = f.lends.iter().filter_map(|&(i, inside)| lent(i, inside));
-                let from = from.map(|from| match from {
-                    From::Same(of) if has_items => From::Items { of, texts },
-                    from => from,
-                });
-                let from = from.collect();
-                let inside: Vec<From> = f.lends_inside.iter().filter_map(|&(i, inside)| lent(i, inside)).collect();
-                is_held.then(|| {
-                    let result = self.held(from, span);
-
-                    // What a `&View<'a>` leads to has a borrow too, which a copy of the `View` keeps.
-                    if !inside.is_empty() {
-                        let of = self.unnamed();
-                        let all = inside.into_iter().chain([From::Same(of)]).collect();
-                        self.then(Act::Hold { to: of, from: all }, span);
-                        self.then(
-                            Act::Borrow { to: result, place: Place::of(of), mutable: false, carries: true },
-                            span,
-                        );
-                    }
-
-                    result
-                })
-            }
+            Kind::Rust(f, xs) => self.rust_call(f, xs, e),
             Kind::FromRust(_, x) => {
                 let is_held = self.is_lent_by_rust || self.holds(&e.ty);
                 let v = self.value(x);
@@ -1710,6 +1603,116 @@ impl Builder<'_> {
                 Some(steps)
             }
         }
+    }
+
+    /// `e` is the call, or the `await` of it: then it has what comes out of the future.
+    fn rust_call(&mut self, f: &RustFn, xs: &[Expr], e: &Expr) -> Option<usize> {
+        let span = &e.span;
+        let lends = if matches!(e.kind, Kind::Await(_)) { &f.lends_after_await } else { &f.lends };
+        // `Unit` is what a call has whose result a `for` goes through. That can hold borrows too.
+        let is_walked = f.ret == RustTy::Core(Ty::Unit);
+        let is_held = std::mem::take(&mut self.is_lent_by_rust) || is_walked || self.holds(&e.ty);
+        // In `place = value`, Rust has the value first.
+        let is_set = matches!(f.path, Path::Set);
+        let early = if is_set { vec![] } else { early_for_rust(f, xs) };
+        let mut values: Vec<_> = xs.iter().map(|_| None).collect();
+        let mut late: Vec<usize> = (0..xs.len()).filter(|i| !early.contains(i)).collect();
+
+        if is_set {
+            late.reverse();
+        }
+
+        let lent = (!early.is_empty()).then(|| self.lend_place(&xs[0]));
+
+        for &i in &early {
+            values[i] = self.value_for_rust(f, i, &xs[i]);
+        }
+
+        if let Some(lent) = lent {
+            self.lent_until_here(lent, LentTo::Call);
+        }
+
+        for i in late {
+            values[i] = self.value_for_rust(f, i, &xs[i]);
+        }
+
+        self.use_all(&values, span);
+        // Rust makes a list of its own kind of text, for one.
+        let is_copied = |i: usize, inside: bool| {
+            let from = xs.get(i).map(|x| x.ty.strip());
+            let is_it = |t: &RustTy| t.lends_copies() || !inside && t.is_lent_as_copy(from);
+            f.params.get(i).is_some_and(is_it)
+        };
+        let kept = f.keeps.iter().map(|k| (k.1, k.2));
+        let used = lends.iter().copied().filter(|_| is_held).chain(kept);
+        let copied: HashSet<usize> = used.filter(|&(i, inside)| is_copied(i, inside)).map(|u| u.0).collect();
+        let mut copies = HashMap::new();
+
+        for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
+            // What Rust changes goes back into the list at the end of the statement.
+            let goes_back = values[i].filter(|_| matches!(f.params[i], RustTy::Ref(true, _)));
+            let lends = |t: &RustTy| t.is_list_of_lent_texts() || is_lent_twice(t);
+            let still_lent = values[i].filter(|_| lends(&f.params[i]));
+            let local = self.temporary(goes_back.or(still_lent), x.ty.strip(), &x.span, None);
+            self.locals[local].is_rust_copy = true;
+
+            if goes_back.is_some() {
+                self.locals[local].has_drop = true;
+                self.locals[local].drop_uses = Uses::All;
+            }
+
+            copies.insert(i, self.borrow_local(local, &x.span));
+        }
+
+        // The `&str`s of a `&[&str]` can be those of the Vector itself.
+        let is_moved_on = |x: &Expr| matches!(&x.ty, Ty::RefMut(t) if matches!(**t, Ty::Ref(_)));
+        let has_inside: Vec<bool> = xs.iter().map(|x| is_moved_on(x) || self.holds(x.ty.strip())).collect();
+        let lent = |i: usize, inside: bool| {
+            let v = (*values.get(i)?)?;
+            let inside = inside || gives_items_inside(&f.params[i], &xs[i].ty) && has_inside[i];
+
+            match copies.get(&i) {
+                Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
+                _ if inside && has_inside[i] => Some(From::Inside(v)),
+                // An `L::Service` can only have what the `L` of a `&Builder<L>` has.
+                _ if inside && !has_unnamed(xs[i].ty.strip()) && !is_lent_twice(&f.params[i]) => None,
+                _ => Some(From::Same(v)),
+            }
+        };
+
+        for &(into, from, inside) in &f.keeps {
+            let (Ty::Ref(t) | Ty::RefMut(t)) = &xs[into].ty else { continue };
+            let (holds, mutable) = (self.holds(t), matches!(xs[into].ty, Ty::RefMut(_)));
+
+            if let (true, Some(into), Some(from)) = (holds, values[into], lent(from, inside)) {
+                self.then(Act::Store { into, mutable, behind: false, from: vec![from] }, span);
+            }
+        }
+
+        let stays_in_rust =
+            |t: &RustTy| matches!(t, RustTy::Named(..) | RustTy::Iter(_) | RustTy::Impl(_) | RustTy::Fn(..));
+        let has_items = !is_walked && !is_rust(e.ty.strip()) && !f.ret.any(&stays_in_rust);
+        let texts = f.ret.any(&|t| matches!(t, RustTy::Kept(_)));
+        let from = lends.iter().filter_map(|&(i, inside)| lent(i, inside));
+        let from = from.map(|from| match from {
+            From::Same(of) if has_items => From::Items { of, texts },
+            from => from,
+        });
+        let from = from.collect();
+        let inside: Vec<From> = f.lends_inside.iter().filter_map(|&(i, inside)| lent(i, inside)).collect();
+        is_held.then(|| {
+            let result = self.held(from, span);
+
+            // What a `&View<'a>` leads to has a borrow too, which a copy of the `View` keeps.
+            if !inside.is_empty() {
+                let of = self.unnamed();
+                let all = inside.into_iter().chain([From::Same(of)]).collect();
+                self.then(Act::Hold { to: of, from: all }, span);
+                self.then(Act::Borrow { to: result, place: Place::of(of), mutable: false, carries: true }, span);
+            }
+
+            result
+        })
     }
 
     /// Read a place that stays as it is.

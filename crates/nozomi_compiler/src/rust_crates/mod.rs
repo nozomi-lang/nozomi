@@ -441,6 +441,8 @@ pub struct RustFn {
     pub lends: Vec<(usize, bool)>,
     /// Those of them that are in what the result leads to: the `'a` of a `&View<'a>`.
     pub lends_inside: Vec<(usize, bool)>,
+    /// Those that are still lent when the `await` is over. The future itself holds all arguments.
+    pub lends_after_await: Vec<(usize, bool)>,
     /// The arguments that a `&mut` argument, the first number, can keep: `sink.put text`.
     pub keeps: Vec<(usize, usize, bool)>,
     /// The arguments that another thread may get, which have to be `Send`. `true`: that

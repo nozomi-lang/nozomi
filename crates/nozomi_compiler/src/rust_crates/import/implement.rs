@@ -459,6 +459,7 @@ pub(super) fn iterator(of: &HashMap<String, Span>) -> RustTrait {
         walks: vec![],
         boxed: vec![],
         lends_inside: vec![],
+        lends_after_await: vec![],
         is_static: false,
         keeps_thread: false,
         asks: vec![],

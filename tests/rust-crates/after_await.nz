@@ -1,0 +1,26 @@
+use Rust.shapes.after_await.{Shelf, first_line, line_with, with_end}
+
+/// What only the future had is free after the `await`.
+let async main () =
+  let text = "one\ntwo words\nthree".lower
+
+  let mut word = "wor".lower
+  let line = await line_with &text &word
+  word.push_str "ds"
+  print "#{line.text} #{line.size} #{word}"
+
+  let mut skips = []
+  let second = await first_line &text &mut skips
+  skips.push 2
+  print "#{second.text} #{skips.len}"
+
+  let mut shelf = Shelf { names: [] }
+  let long = await shelf.longest &line
+  shelf.names.push "end"
+  print "#{long.text} #{shelf.names:?}"
+
+  // The text goes away with its block, and only the future had it.
+  let done =
+    let mut start = "tea".upper
+    await with_end &mut start &word
+  print done

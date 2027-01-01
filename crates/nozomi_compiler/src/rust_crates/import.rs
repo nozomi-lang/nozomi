@@ -2630,6 +2630,7 @@ impl Importer {
                 walks: vec![],
                 boxed: vec![],
                 lends_inside: vec![],
+                lends_after_await: vec![],
                 is_static: false,
                 keeps_thread: false,
                 asks: vec![],
@@ -2717,6 +2718,7 @@ impl Importer {
                     walks: vec![],
                     boxed: vec![],
                     lends_inside: vec![],
+                    lends_after_await: vec![],
                     is_static: false,
                     keeps_thread: false,
                     asks: vec![],
@@ -3308,7 +3310,20 @@ impl Importer {
         with_items.extend(bounds_of_others(data));
         let all = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
         let lends_inside = all.iter().filter(|l| l.1).map(|l| l.0).collect();
-        let mut lends: Vec<_> = all.into_iter().map(|l| l.0).chain(of_impl).collect();
+        let mut lends: Vec<_> = all.into_iter().map(|l| l.0).collect();
+        let mut lends_after_await = vec![];
+
+        if is_async {
+            lends_after_await.extend(&lends);
+
+            // An `impl Shape` that comes out of the future can hold as much as the future. But the
+            // `impl Future` of a function that isn't an `async fn` says what comes out of it.
+            if header("is_async") || to.is_some_and(has_impl_inside) {
+                lends_after_await.extend(&of_impl);
+            }
+        }
+
+        lends.extend(of_impl);
         lends.sort_unstable();
         lends.dedup();
 
@@ -3343,6 +3358,7 @@ impl Importer {
             is_constant: false,
             lends,
             lends_inside,
+            lends_after_await,
             keeps,
             to_threads,
             walks: vec![],
@@ -4328,7 +4344,15 @@ impl Importer {
         let path = Path::Method(of.clone(), Some(("::std::future::IntoFuture".into(), vec![])), INTO_FUTURE.into());
         let (def, f) = self.value(INTO_FUTURE, path, gives);
         // The future holds the value.
-        let f = RustFn { params: vec![of], is_async: true, is_value: false, lends: vec![(0, false)], ..f };
+        let all = vec![(0, false)];
+        let f = RustFn {
+            params: vec![of],
+            is_async: true,
+            is_value: false,
+            lends: all.clone(),
+            lends_after_await: all,
+            ..f
+        };
         self.crates.fns.insert(full, vec![f]);
         Some(FnDef { receiver: Some(Receiver::Value), unit_param: false, is_async: true, ..def })
     }
@@ -6099,6 +6123,11 @@ fn kept_in_impl(inputs: &[Json], to: &Json, of_self: &[String], takes_lifetimes:
         kept.chain(is_open.then(|| (i, t.get("borrowed_ref").is_some()))).collect::<Vec<_>>()
     })
     .collect()
+}
+
+/// Is there an `impl Trait` in the brackets of this `impl Trait`?
+fn has_impl_inside(t: &Json) -> bool {
+    t.get("impl_trait").is_some_and(|bounds| bounds.any(&|t| t.get("impl_trait").is_some()))
 }
 
 /// The `'a` of an `impl Shape + 'a`, if each `impl Trait` in here says that one.

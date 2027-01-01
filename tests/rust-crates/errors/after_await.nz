@@ -1,0 +1,13 @@
+use Rust.shapes.after_await.line_with
+
+/// The line is a part of the text, and a future has all that its function gets.
+let async main () =
+  let mut text = "one\ntwo".lower
+  let line = await line_with &text "two"
+  text.push_str "three"
+  print line.text
+
+  let mut word = "one".lower
+  let work = line_with &text &word
+  word.push_str "s"
+  print (await work).text
