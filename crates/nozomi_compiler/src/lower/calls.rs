@@ -612,7 +612,8 @@ impl<'a> Lowerer<'a> {
 
                     if let (true, Some((f, name, rest))) = (is_new || of_rust, section(params, body)) {
                         let rest = rest.iter().map(|a| (a.label.clone(), Arg::Ast(&a.value))).collect();
-                        return self.member(x, name, f, rest, Some(t), body, want);
+                        let name = self.t.versions.get(&f.span).cloned().unwrap_or(name.into());
+                        return self.member(x, &name, f, rest, Some(t), body, want);
                     }
 
                     // `x |> .a.b` is `x.a.b`: a name for `x` would end the borrows in it, too.

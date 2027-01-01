@@ -1,0 +1,12 @@
+use Rust.std.io.{Cursor, Read}
+
+/// A method of a trait from a `use`, called after a pipe from a new value.
+let main () =
+  let data = "green tea".bytes
+  let mut text = ""
+  let n = try (Cursor.new &data |> .read_to_string &mut text)
+  print "#{n}: #{text}"
+
+  let mut first: Vector<u8> = [0, 0, 0]
+  try (Cursor.new &data |> .read_exact &mut first)
+  print "#{first:?}"
