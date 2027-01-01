@@ -556,6 +556,8 @@ pub struct Analysis {
     /// `Step::Types` what may be missing around the first one.
     untried: Option<(Again<'static>, tried::Found)>,
     pub warnings: Vec<CheckError>,
+    /// Do `borrows` and `own_fields` also have what is inside the functions of `std/core`?
+    knows_core: bool,
     pub expr_types: HashMap<(usize, usize, u8), Ty>,
     /// See `Typed::pats`.
     pub pats: HashMap<Span, Ty>,
@@ -586,6 +588,15 @@ impl Analysis {
         if let Some((again, found)) = self.untried.take_if(|(_, found)| found.step != Step::Types) {
             self.errors = again.with_tried_helps(found, &self.sources);
             crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
+        }
+    }
+
+    /// For someone who looks into a file of `std/core`. That takes as long as a check, so nobody else
+    /// waits for it.
+    pub fn look_into_core(&mut self, source: &str, open: &HashMap<PathBuf, String>) {
+        if !self.knows_core {
+            let whole = analyze_with(&self.main_path, source, open, || true, true);
+            (self.borrows, self.own_fields, self.knows_core) = (whole.borrows, whole.own_fields, true);
         }
     }
 
@@ -677,6 +688,17 @@ pub fn analyze_while(
     open: &HashMap<PathBuf, String>,
     goes_on: impl Fn() -> bool,
 ) -> Analysis {
+    analyze_with(path, source, open, goes_on, false)
+}
+
+fn analyze_with(
+    path: &str,
+    source: &str,
+    open: &HashMap<PathBuf, String>,
+    goes_on: impl Fn() -> bool,
+    knows_core: bool,
+) -> Analysis {
+    let lower = if knows_core { crate::lower::lower_all } else { crate::lower::lower_to_check };
     let (main_path, main_source) = match main_file_with(Path::new(path), open) {
         Some(main) => {
             let main_str = main.to_string_lossy().into_owned();
@@ -778,7 +800,7 @@ pub fn analyze_while(
         if !are_types_right || !goes_on() {
             errors = type_errors;
         } else {
-            match crate::lower::lower_all(&file, typed, &crates) {
+            match lower(&file, typed, &crates) {
                 Err(mut lower_errors) => {
                     for e in &mut lower_errors {
                         e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
@@ -826,7 +848,7 @@ pub fn analyze_while(
     let again = Again {
         path: main_path.clone(),
         source: main_source,
-        lower: &crate::lower::lower_all,
+        lower: &crate::lower::lower_to_check,
         with_examples: false,
         edited,
         crates_for: CratesFor::Run,
@@ -845,6 +867,7 @@ pub fn analyze_while(
         errors,
         are_types_right,
         warnings,
+        knows_core,
         expr_types,
         pats,
         fn_types,

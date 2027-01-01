@@ -1890,6 +1890,45 @@ fn hovered(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> S
     hover_text(c, uri, source, line, word).lines().nth(1).unwrap_or("").to_string()
 }
 
+/// The editor leaves the bodies of `std/core` out until somebody looks into one.
+#[test]
+fn names_of_the_library_are_known_from_outside_and_inside() {
+    let dir = workspace("names-of-the-library");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(true, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "\
+let main () =
+  let mut ages: Map<String, u32> = Map.new
+  ages[\"ann\"] = 41
+  let next = [1u32, 2].map fun n -> n + 1
+  let first = next.first
+  print \"#{ages.get \"ann\":?} #{next:?} #{first:?}\"
+";
+    c.did_open(&uri, 1, source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (line, word, code) in [
+        ("[1u32, 2].map", "map", "val map : &self -> (T -> U) -> Vector<U>"),
+        ("next.first", "first", "val first : &self -> T?"),
+        ("ages.get", "get", "val get : &self -> K -> V?"),
+    ] {
+        assert_eq!(hovered(&mut c, &uri, source, line, word), code, "`{word}` in `{line}`");
+    }
+
+    let found =
+        c.call("textDocument/definition", td_pos(&uri, 5, source.lines().nth(5).unwrap().find("get").unwrap() as i64));
+    let map = found.get("result").and_then(|r| r.get("uri")).and_then(Json::str).unwrap();
+    assert!(map.ends_with("/std/core/map.nz"), "{map}");
+    let text = std::fs::read_to_string(uri_to_path(map)).unwrap();
+    assert_eq!(hovered(&mut c, map, &text, "let entry = unsafe", "entry"), "let entry: &Entry<K, V>");
+
+    c.did_change_full(&uri, 2, &source.replace("n + 1", "n + \"a\""));
+    let [error] = &c.next_diagnostics_for(&uri)[..] else { panic!("one error") };
+    assert_eq!(error.get("range"), Some(&lsp_range(3, 40, 3, 43)));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_knows_the_types_in_patterns_and_of_a_crate() {
     let dir = workspace("hover-patterns");

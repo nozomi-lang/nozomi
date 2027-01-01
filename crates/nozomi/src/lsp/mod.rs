@@ -941,8 +941,13 @@ impl<W: Write> Server<W> {
                 .iter()
                 .find(|(_, cp)| cp.analysis.sources.files().any(|(p, _, _)| p == std_key))
                 .map(|(k, _)| k.clone());
-            if found_key.is_some() {
-                return found_key;
+
+            if let Some(key) = found_key {
+                if std_key.starts_with("std/core/") {
+                    self.look_into_core(&key);
+                }
+
+                return Some(key);
             }
         }
 
@@ -968,6 +973,15 @@ impl<W: Write> Server<W> {
         let program = CachedProgram { analysis, before: None, is_broken, uris: HashSet::new() };
         self.programs.insert(prog_key.clone(), program);
         Some(prog_key)
+    }
+
+    fn look_into_core(&mut self, main: &Path) {
+        let open = self.open_texts();
+        let text = open.get(main).cloned().or_else(|| std::fs::read_to_string(main).ok());
+
+        if let (Some(text), Some(program)) = (text, self.programs.get_mut(main)) {
+            program.analysis.look_into_core(&text, &open);
+        }
     }
 
     fn on_hover(&mut self, params: &Json) -> Result<Json, (i64, String)> {
