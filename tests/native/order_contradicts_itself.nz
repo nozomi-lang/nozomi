@@ -1,0 +1,11 @@
+// Rust's sort may notice an order in which each of two numbers comes before the other one.
+let main () =
+  for size in 21u64..200
+    let mut numbers = []
+
+    for i in 0..size
+      numbers.push (i * 7919 % 101)
+
+    numbers.par_sort_with fun a b -> i32.from (u8.truncate_from ((a * 31 + b * 17 + a * b * 7 + 3) % 11 % 3)) - 1
+
+  print "not noticed"

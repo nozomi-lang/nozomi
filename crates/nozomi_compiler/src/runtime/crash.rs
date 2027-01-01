@@ -206,9 +206,12 @@ pub fn show_panics(stop: fn(&str, &str, &str) -> !, tables: fn() -> Tables) {
             (_, Some(text)) => text,
             _ => "",
         };
+        // A sort of Rust says so about a `cmp`.
+        let is_order = text.starts_with("user-provided comparison function");
+        let text = if is_order { "this order contradicts itself, so nothing can be sorted by it" } else { text };
         let mut place = String::new();
 
-        if let Some(at) = panic.location() {
+        if let Some(at) = panic.location().filter(|_| !is_order) {
             place += "\n  in Rust, at ";
             add_place(&mut place, file_in_crate(at.file()), at.line(), at.column());
         }
