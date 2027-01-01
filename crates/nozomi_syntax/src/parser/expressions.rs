@@ -189,6 +189,13 @@ impl Parser<'_> {
                 break;
             }
 
+            if let Some(sign) = self.assigning_sign() {
+                self.bump();
+                self.bump();
+                self.assigned_by_sign(start, sign)?;
+                break;
+            }
+
             let Some((op, prec)) = self.binop() else { break };
 
             if prec < min {
@@ -235,6 +242,42 @@ impl Parser<'_> {
         }
 
         Ok(lhs)
+    }
+
+    /// The sign of `^=` and its like, which other languages have. Here only `+`, `-`, `*`, `/` and
+    /// `%` have one.
+    fn assigning_sign(&self) -> Option<&'static str> {
+        let sign = match self.text() {
+            "&" | "&&" => "&&",
+            "|" | "||" => "||",
+            "^" => "^",
+            "<<" => "<<",
+            ">>" => ">>",
+            "+%" => "+%",
+            "-%" => "-%",
+            "*%" => "*%",
+            _ => return None,
+        };
+        let next = self.peek_at(1);
+        (next.kind == K::P(Punct::Assign) && next.touches).then_some(sign)
+    }
+
+    /// `flags |= 4` is `flags = flags || 4`. What it changes starts at `start`.
+    fn assigned_by_sign(&mut self, start: usize, sign: &str) -> PResult<()> {
+        let end = self.toks[self.pos - 1].span.end;
+        let written = self.toks[self.pos - 2].span.start;
+        let value = self.binary(0)?;
+        let place = self.src[start..written].trim_end();
+        let mut edits = vec![(written..end, format!("= {place} {sign}"))];
+
+        if matches!(value.kind, ExprKind::Binary(..)) {
+            edits.push((value.span.start..value.span.start, "(".into()));
+            edits.push((value.span.end..value.span.end, ")".into()));
+        }
+
+        let message = format!("Nozomi has no `{}`", &self.src[written..end]);
+        self.mistake(written..end, &message, &format!("write `{place} = {place} {sign} …`"), edits);
+        Ok(())
     }
 
     /// `f 0 -200 100` reads as `f 0 - (200 100)`, and a number can't be called.
@@ -509,7 +552,8 @@ impl Parser<'_> {
 
         match t.kind {
             K::Ident => !matches!(self.text(), "as" | "deriving" | "do") && !(self.else_taken && self.at_elif()),
-            K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Amp) | K::P(Punct::Tilde) => true,
+            K::P(Punct::Amp) => self.assigning_sign().is_none(),
+            K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::P(Punct::Tilde) => true,
             K::P(Punct::LBrace) => self.brace_has_with(0),
             K::P(Punct::Dot) => !t.first_on_line && matches!(self.peek_at(1).kind, K::Ident | K::Lit),
             K::P(Punct::Pipe) if self.at_rust_closure() => true,

@@ -4685,3 +4685,37 @@ fn a_float_inside_needs_an_impl() {
     let own = "impl Eq for Value\n  let eq &self other = false\n\nlet main () = print (Answer.Done == .Done)";
     assert_eq!(hints(own), ["derive it: `enum Answer deriving Eq`"]);
 }
+
+/// Only `+`, `-`, `*`, `/` and `%` have a form with `=`.
+#[test]
+fn other_signs_have_no_form_that_assigns() {
+    let text = "let main () =
+  let mut flags = 1u32
+  flags |= 4
+  flags &= 5
+  flags ^= 1 + 2
+  flags <<= 2
+  flags +%= 3
+  let mut xs = [1u8, 2]
+  xs[0] ^= xs[1]
+  xs[0] ||= 4
+  print (flags, xs[0])
+";
+    let fixed = "let main () =
+  let mut flags = 1u32
+  flags = flags || 4
+  flags = flags && 5
+  flags = flags ^ (1 + 2)
+  flags = flags << 2
+  flags = flags +% 3
+  let mut xs = [1u8, 2]
+  xs[0] = xs[0] ^ xs[1]
+  xs[0] = xs[0] || 4
+  print (flags, xs[0])
+";
+    let path = file("assigning-signs", text);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("Nozomi has no `|=`") && err.contains("write `flags = flags || …`"), "{err}");
+    let (_, _, err) = nozomi(&["fix", "--allow-dirty", path.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), fixed, "{err}");
+}
