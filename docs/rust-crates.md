@@ -1308,6 +1308,9 @@ It takes what Rust takes as an error. An error of yours needs a derive for that,
 errors of Nozomi's library and of other packages, such as `Http.Error`, go over as their text if they
 have none of these. A `String` is no error.
 
+Some crates want more of an error, as the `Report` of `miette` does: derive their trait for it, here
+`Rust.miette.Diagnostic`.
+
 An `Error` of `anyhow` that ends the program is printed with its causes, on one line, as `{:#}` does
 in Rust. One that becomes an `Error` of Nozomi has them in its text too. `#{error}` has only the first
 part of that line.
