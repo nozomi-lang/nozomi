@@ -217,7 +217,9 @@ fn fix_goes_through_the_project() {
     // The whole project has to be clean.
     assert!(Command::new("git").args(["init", "-q"]).current_dir(&shop).status().unwrap().success());
     let (done, said) = nozomi(&shop, &["fix"]);
-    assert!(!done && said.contains("isn't committed yet"), "{said}");
+    // There is no commit at all: it says what to type.
+    assert!(!done && said.contains("isn't committed yet") && said.contains("--allow-dirty"), "{said}");
+    assert!(said.contains("`git add -A && git commit -m start`"), "{said}");
 
     let (done, said) = nozomi(&shop.join("src"), &["fix", "--allow-dirty"]);
     assert!(done && said.starts_with("fixed "), "{said}");

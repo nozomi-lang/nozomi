@@ -1613,15 +1613,26 @@ fn fix_leaves_other_files_with_uncommitted_changes() {
     let way = "let pick (n: i32) : i32 =\n  return n\n";
     std::fs::write(&module, way).unwrap();
     git(folder, &["init", "-q"]);
-    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
-    // There is no commit at all: it says what to type.
-    assert!(!is_good && err.contains("`git add -A && git commit -m start`"), "{err}");
-    assert!(err.contains("way.nz` isn't committed yet") && err.contains("--allow-dirty"), "{err}");
+    let [main, other] = [&path, &module].map(|path| path.to_str().unwrap());
+    let all = format!("commit it, or name each file that may change: `nozomi fix {main} {other}`\n");
+    let (is_good, _, err) = nozomi(&["fix", main]);
+    assert!(!is_good && err.contains("way.nz` isn't committed yet") && err.ends_with(&all), "{err}");
     assert_eq!(std::fs::read_to_string(&module).unwrap(), way);
 
     git(folder, &["commit", "-q", "--allow-empty", "-m", "start"]);
-    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
-    assert!(!is_good && err.contains("has changes that aren't committed"), "{err}");
+    let (is_good, _, err) = nozomi(&["fix", main]);
+    assert!(!is_good && err.contains("way.nz` has changes that aren't committed") && err.ends_with(&all), "{err}");
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), way);
+
+    // What it says to type does it, once for each file.
+    for named in [[main, other], [other, main]] {
+        std::fs::write(&module, way).unwrap();
+        let (is_good, out, err) = nozomi(&["fix", named[0], named[1]]);
+        assert!(is_good && out.matches("fixed ").count() == 1 && err.is_empty(), "{out}{err}");
+        assert_eq!(std::fs::read_to_string(&module).unwrap(), way.replace("return ", ""));
+    }
+
+    std::fs::write(&module, way).unwrap();
 
     git(folder, &["add", "-A"]);
     git(folder, &["commit", "-q", "-m", "all"]);

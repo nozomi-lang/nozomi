@@ -1,7 +1,7 @@
 //! `nozomi fix`: makes the edits that need no decision, and takes back one that
 //! doesn't solve its problem: errors first, then warnings.
 //! Then it formats the file. With the main file of a program, that goes for its
-//! modules too.
+//! modules too. A file with changes that no commit has is only changed if it is named.
 
 use crate::report::build_failed;
 use nozomi_compiler::ast::Span;
@@ -44,46 +44,90 @@ pub fn command(args: &[String]) -> ExitCode {
         }
     }
 
-    let [path] = paths.as_slice() else {
-        eprintln!("usage: nozomi fix [file.nz] [--allow-dirty]");
-        return ExitCode::FAILURE;
-    };
+    let mut programs = Vec::new();
 
-    let source = match std::fs::read_to_string(path) {
-        Ok(source) => source,
-        Err(err) => {
-            eprintln!("{path}: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    let mut files = vec![path.to_string()];
-    files.extend(modules(path, &source));
-
-    if !is_dirty_fine {
-        if let Some(path) = files.iter().skip(named).find(|f| is_dirty(f)) {
-            if has_commit(path) {
-                eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
-            } else {
-                eprintln!("error: `{path}` isn't committed yet, so there would be no way back");
-                eprintln!("type `git add -A && git commit -m start`, and then `nozomi fix` again");
-                eprintln!("`nozomi fix --allow-dirty` changes it without that");
+    for path in paths {
+        match std::fs::read_to_string(&path) {
+            Ok(source) => programs.push((modules(&path, &source), path)),
+            Err(err) => {
+                eprintln!("{path}: {err}");
+                return ExitCode::FAILURE;
             }
-
-            return ExitCode::FAILURE;
         }
     }
 
+    if !is_dirty_fine && is_refused(&programs, named > 0) {
+        return ExitCode::FAILURE;
+    }
+
+    // `main.nz` goes through its `shop.nz`, also if that is named too.
+    let is_module = |path: &str| programs.iter().any(|(modules, _)| modules.iter().any(|m| same_file(m, path)));
+    let programs: Vec<_> = programs.iter().filter(|(_, path)| !is_module(path)).collect();
+    let good = programs.iter().filter(|(modules, path)| fix_program(path, modules)).count();
+
+    match good == programs.len() {
+        true => ExitCode::SUCCESS,
+        false => ExitCode::FAILURE,
+    }
+}
+
+/// Is there a file that no commit has as it is, and that nobody named? Says what to do then.
+fn is_refused(programs: &[(Vec<String>, String)], are_named: bool) -> bool {
+    let named: Vec<&String> = programs.iter().map(|(_, path)| path).filter(|_| are_named).collect();
+    let mains = programs.iter().map(|(_, path)| path);
+    let mut others: Vec<&String> = Vec::new();
+
+    for file in mains.chain(programs.iter().flat_map(|(modules, _)| modules)) {
+        if !named.iter().chain(&others).any(|known| same_file(known, file)) && is_dirty(file) {
+            others.push(file);
+        }
+    }
+
+    let Some(path) = others.first() else { return false };
+
+    let why = match has_commit(path) {
+        true => "has changes that aren't committed",
+        false => "isn't committed yet, so there would be no way back",
+    };
+
+    if are_named {
+        let files: Vec<String> = named.iter().chain(&others).map(|file| as_word(file)).collect();
+        eprintln!("error: `{path}` {why}");
+        eprintln!("commit it, or name each file that may change: `nozomi fix {}`", files.join(" "));
+    } else if has_commit(path) {
+        eprintln!("error: `{path}` {why}: commit them, or add `--allow-dirty`");
+    } else {
+        eprintln!("error: `{path}` {why}");
+        eprintln!("type `git add -A && git commit -m start`, and then `nozomi fix` again");
+        eprintln!("`nozomi fix --allow-dirty` changes it without that");
+    }
+
+    true
+}
+
+/// A path as it is written in a command.
+fn as_word(path: &str) -> String {
+    let is_plain = path.chars().all(|c| c.is_alphanumeric() || "/._-+,:@%".contains(c));
+
+    if is_plain {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+/// Fixes a program, and says what is left. Is it right then?
+fn fix_program(path: &str, modules: &[String]) -> bool {
     // An error in one file can hide those in another.
-    for _ in 0..=files.len() {
+    for _ in 0..=modules.len() + 1 {
         let mut count = 0;
 
-        for file in &files {
-            match fix_file(file, *file == *path) {
+        for file in std::iter::once(path).chain(modules.iter().map(String::as_str)) {
+            match fix_file(file, file == path) {
                 Ok(solved) => count += solved,
                 Err(err) => {
                     eprintln!("{file}: {err}");
-                    return ExitCode::FAILURE;
+                    return false;
                 }
             }
         }
@@ -93,15 +137,24 @@ pub fn command(args: &[String]) -> ExitCode {
         }
     }
 
-    let text = std::fs::read_to_string(path).unwrap_or(source);
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("{path}: {err}");
+            return false;
+        }
+    };
 
     match check(path, &text) {
         Ok((warnings, sources)) => {
             let shown: Vec<_> = warnings.into_iter().filter(|w| !PEDANTIC.contains(&w.code)).collect();
             crate::report::warnings(&sources, &shown);
-            ExitCode::SUCCESS
+            true
         }
-        Err(e) => build_failed(e),
+        Err(e) => {
+            _ = build_failed(e);
+            false
+        }
     }
 }
 

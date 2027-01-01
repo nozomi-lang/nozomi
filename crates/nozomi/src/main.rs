@@ -150,7 +150,7 @@ nozomi check <file.nz>          look for errors: --canonical also shows what
                                 one line of JSON for each error
 nozomi lint <file.nz>           the same, but a warning fails too: --pedantic
                                 adds stricter ones
-nozomi fix [file.nz]            make the fixes that need no decision
+nozomi fix [file.nz …]          make the fixes that need no decision
 nozomi explain <code>           explain an error, such as `use-after-move`:
                                 --last explains the last one you got
 nozomi guide                    the whole language, for an AI: a name, such as
