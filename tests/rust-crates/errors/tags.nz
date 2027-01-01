@@ -1,0 +1,11 @@
+use Rust.shapes.tags.Tag
+
+/// A `Tag` keeps the text that it was lent.
+let main () =
+  let mut all: Vector<Tag> = []
+
+  for n in 0..3u32
+    let text = "#{n} teas"
+    all.push (Tag.from &text)
+
+  print all.len

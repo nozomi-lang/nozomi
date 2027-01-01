@@ -5365,6 +5365,21 @@ impl Importer {
                 }
             };
             add_generics(&mut def, &mut f, &of, &by_call);
+
+            // `impl<'a, T: Into<Cow<'a, str>>> From<T> for Span<'a>`: a `Span` can keep the text.
+            for g in &mut f.generics {
+                let mut asked = by_call.iter().filter(|b| b.0 == g.name).flat_map(|b| &b.1).filter_map(|b| bound(b));
+                g.takes_string |= asked.any(|b| self.is_made_from_string(&p.docs, &b));
+            }
+
+            if let Some(sig) = data.get("sig").filter(|_| !by_call.is_empty()) {
+                let inputs = sig.get("inputs").map(Json::items).unwrap_or_default();
+                let kept = lends(inputs, sig.get("output").unwrap_or(&Json::Null), &scope.lifetimes, &by_call, &[]);
+                f.lends.extend(kept.into_iter().map(|l| l.0));
+                f.lends.sort_unstable();
+                f.lends.dedup();
+            }
+
             f.asks.extend(self.asks(&asked_of_all, &scope));
 
             if !blanket {
@@ -5400,15 +5415,15 @@ impl Importer {
 
             if one_of_many && !is_clear && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
-                def.generics.push("From".into());
-                def.params = vec![self.param("from".into(), &RustTy::Param("From".into()))];
+                def.generics.push(FROM_PARAM.into());
+                def.params = vec![self.param("from".into(), &RustTy::Param(FROM_PARAM.into()))];
                 def.walks.clear();
 
                 // It also says what the `T` of an `impl<T> From<Metres<T>> for Feet<T>` is.
                 if let (true, Some(path), Some(tr)) = (is_open || whole.is_some(), &trait_path, trait_id) {
                     let family = format!("{IMPLS}{}>.{}", path.join("."), path.last().expect("it has a name"));
-                    let items = vec![self.from_impls(family, tr, p, whole.unwrap_or(&of), "From")];
-                    def.bounds.push(Bound { param: "From".into(), traits: vec![], places: vec![], items });
+                    let items = vec![self.from_impls(family, tr, p, whole.unwrap_or(&of), FROM_PARAM)];
+                    def.bounds.push(Bound { param: FROM_PARAM.into(), traits: vec![], places: vec![], items });
                 }
 
                 // `DateTime.from time` can be a `DateTime<Utc>` and a `DateTime<Local>`.

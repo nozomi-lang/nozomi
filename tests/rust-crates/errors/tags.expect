@@ -1,0 +1,1 @@
+9: error[borrow-outlives-value]: `text` doesn't live long enough for this borrow

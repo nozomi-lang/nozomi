@@ -10,7 +10,7 @@ use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, trait_of_object, Ask, Called, Event, Generic, Handed, Like, Path, RustFn, Text,
-    TextAs, ANY_FORM, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, MOVED_ITEM, OUTPUT, SAID, TO_STRING,
+    TextAs, ANY_FORM, FROM_PARAM, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, MOVED_ITEM, OUTPUT, SAID, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -1219,6 +1219,14 @@ impl<'a> Lowerer<'a> {
         let mut known: Vec<(String, Ty)> =
             subst.params.iter().map(|(id, t)| (self.t.params[*id as usize].0.clone(), t.clone())).collect();
         let f = match all.as_slice() {
+            // `impl<T: Into<String>> From<T> for Name` calls it a `T`.
+            [RustFn { params, .. }] if matches!(known.as_slice(), [(from, _)] if from == FROM_PARAM) => {
+                if let [RustTy::Param(name)] = params.as_slice() {
+                    known[0].0 = name.clone();
+                }
+
+                &all[0]
+            }
             [one] => one,
             many => {
                 let first = known.iter().map(|(name, t)| (name.clone(), self.crates.inside(t))).collect();

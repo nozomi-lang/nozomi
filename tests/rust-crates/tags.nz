@@ -1,0 +1,11 @@
+use Rust.shapes.tags.{Stamp, Tag}
+
+/// A new text goes into the value, which can leave the function with it.
+let count (n: u32) : Tag = Tag.from "#{n} teas"
+let stamp (n: u32) : Stamp = Stamp.from "#{n} teas"
+
+let main () =
+  let name = "mint"
+  let lent = Tag.from &name
+  print "#{lent.text} #{(Tag.from "green").text} #{(count 2).text}"
+  print "#{(stamp 3).text} #{(Stamp.from &name).text} #{(Stamp.from "black").text}"

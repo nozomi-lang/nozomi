@@ -960,6 +960,9 @@ pub const IMPLS: &str = "Rust.<impls ";
 /// it only says what the type is in general.
 pub const ANY_FORM: &str = "any form";
 
+/// What `T.from x` calls the type of its `x`, where a crate can have several of them.
+pub const FROM_PARAM: &str = "From";
+
 /// Is this the name of an associated type: `Rust.<shapes.Shape>.Side`?
 pub fn is_family(name: &str) -> bool {
     name.starts_with("Rust.<")
