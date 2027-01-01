@@ -1,5 +1,5 @@
-//! The length of `[u32; 3]`. Such a list can still be a longer one, so the length only has to be a
-//! right one, and to fit the values of a constant.
+//! The length of `[u32; 3]`: it has to be a right one, and to fit the values of a constant.
+//! `crate::lengths` holds every other value against it.
 
 use super::*;
 
@@ -40,6 +40,22 @@ impl Checker<'_> {
                     self.no_length(span);
                 }
             }
+        }
+    }
+
+    /// Any function can stand for a function type, and anything can go to a `fun`, so nothing would
+    /// look at a length there.
+    pub(super) fn no_length_of_function(&mut self, t: &Type) {
+        match t {
+            Type::Array { len: Some(len), .. } => {
+                let e = self.error("type-mismatch", &len.span, "nothing looks at the length of a list here");
+                e.help = Some("write a `Vector<…>`".into());
+            }
+            Type::Array { elem: t, .. } | Type::Ref { inner: t, .. } | Type::Slice(t) | Type::Option(t) => {
+                self.no_length_of_function(t);
+            }
+            Type::Tuple(ts) | Type::Path { args: ts, .. } => ts.iter().for_each(|t| self.no_length_of_function(t)),
+            _ => {}
         }
     }
 

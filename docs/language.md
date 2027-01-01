@@ -299,6 +299,8 @@ Field { side: 3.0, name: "north" } 15.0
   names. A `&` stands in the type of a name and never before the name: `(name: &String)`.
 - A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
   `..rest` gives a name to [what is left](#the-rest-of-a-vector).
+- `[u32; 3]` is the type of a list with three values. Nothing else can go there, and it can't
+  grow. Where nothing says how many there are, as in a list that was read, write `Vector<u32>`.
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`
   is a type of its own, which can't be mixed up with an `OrderId`: make one with
   `UserId.from 5`, and `id.value` is the number in it.

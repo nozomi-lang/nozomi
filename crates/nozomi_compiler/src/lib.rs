@@ -23,6 +23,7 @@ pub mod json;
 mod kept;
 pub mod lanes;
 mod last_build;
+mod lengths;
 pub mod link;
 pub mod lint;
 pub mod lower;

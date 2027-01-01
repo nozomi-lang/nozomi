@@ -1,0 +1,44 @@
+/// What changes items, adds whole ones or takes them out leaves each length as it is.
+
+struct Table
+  rows: Vector<[i64; 2]>
+  last: [i64; 2]?
+
+let ends () : [i64; 2] = [7, 9]
+
+let main () =
+  const SIZES: [usize; 2] = [3, 4]
+  const LARGE = SIZES[1]
+  print "#{ends[1]} #{LARGE}"
+  let mut xs: [i64; 3] = [3, 1, 2]
+  xs.sort
+  xs.sort_by (fun x -> x)
+  xs.sort_with (fun a b -> if a < b then 1 else -1)
+  xs.par_sort
+  xs.reverse
+  xs.swap 0 1
+  if let Some x = xs.last_mut then x += 1
+  print "#{xs:?}"
+  xs.fill 4
+  let mut t = Table { rows: [[1, 2]], last: None }
+  t.rows.push [3, 4]
+  t.rows.insert 0 [5, 6]
+  t.rows.extend [[7, 8], [9, 9]]
+  t.rows.swap 0 1
+  t.rows.truncate 4
+  let gone = t.rows.pop
+  t.last = Some [1, 2]
+  t.rows[0] = [0, 0]
+  t.rows[0][1] = 4
+  for mut row in t.rows
+    row[0] += 1
+  print "#{t.rows:?} #{t.last:?} #{gone:?}"
+  let taken = t.last.take
+  print "#{taken:?}"
+  let mut by: Map<String, [i64; 2]> = Map.new
+  by["a"] = [1, 2]
+  by.insert "b" [3, 4]
+  by.remove "a"
+  let pairs = [(1i64, [1i64, 2, 3])]
+  let (_, ones): (i64, [i64; 3]) = pairs[0].clone
+  print "#{by:?} #{ones:?}"

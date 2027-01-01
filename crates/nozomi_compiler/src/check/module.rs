@@ -46,6 +46,12 @@ impl<'a> Checker<'a> {
             Type::Tuple(items) => Ty::Tuple(items.iter().map(|a| self.conv_type(a, params, span)).collect()),
             Type::Array { elem, len } => {
                 if let Some(len) = len {
+                    self.writes_length = true;
+
+                    if let ExprKind::Name(name) = &len.kind {
+                        self.named_lengths.insert(name.clone());
+                    }
+
                     self.check_length(len);
                 }
 
@@ -54,6 +60,7 @@ impl<'a> Checker<'a> {
             Type::Slice(elem) => Ty::Con("Vector".into(), vec![self.conv_type(elem, params, span)]),
             Type::Option(inner) => Ty::Con("Option".into(), vec![self.conv_type(inner, params, span)]),
             Type::Fn { params: ps, ret } => {
+                ps.iter().chain([&**ret]).for_each(|t| self.no_length_of_function(t));
                 let ps: Vec<Ty> = ps.iter().map(|p| self.conv_type(p, params, span)).collect();
                 let r = self.conv_type(ret, params, span);
                 fn_ty(ps, r)

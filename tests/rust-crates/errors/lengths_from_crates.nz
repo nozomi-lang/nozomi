@@ -1,0 +1,8 @@
+use Rust.std.net.Ipv4Addr
+
+let first (xs: &[u8; 3]) = xs[0]
+
+let main () =
+  let parts = (Ipv4Addr.new 10 0 0 1).octets
+  print (first parts)
+  print (first (Ipv4Addr.new 9 0 0 1).octets)

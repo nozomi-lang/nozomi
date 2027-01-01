@@ -1,0 +1,6 @@
+let each (f: [i64; 2] -> usize) = f [1, 2]
+
+let main () =
+  let g = fun (x: [i64; 2]) -> x.len
+  print (each g)
+  print (each (fun xs -> xs.len))

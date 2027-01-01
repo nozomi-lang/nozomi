@@ -1,0 +1,40 @@
+// Each of these would leave a list with another length than its type says.
+
+struct Table
+  rows: Vector<[i64; 2]>
+  last: [i64; 2]?
+  by: Map<String, [i64; 2]>
+  pair: ([i64; 2], u32)
+  at: [i64; 2]
+
+impl Table
+  let place &mut self : &mut Vector<i64> = &mut self.at
+  let all &mut self : &mut Vector<Vector<i64>> = &mut self.rows
+
+let sort (xs: &mut Vector<i64>) = xs.push 1
+let longer (rows: &mut Vector<Vector<i64>>) = rows[0].push 1
+let option (x: &mut Option<Vector<i64>>) =
+  x = Some [1]
+let map (x: &mut Map<String, Vector<i64>>) = x.insert "a" [1]
+
+let main () =
+  let mut t = Table { rows: [[1, 2]], last: None, by: Map.new, pair: ([1, 2], 3), at: [1, 2] }
+  sort &mut t.at
+  longer &mut t.rows
+  option &mut t.last
+  _ = map &mut t.by
+  if let Some row = t.rows.last_mut then row.push 1
+  t.rows.push [1]
+  t.rows.extend [[1]]
+  t.rows.fill [1, 2, 3]
+  t.rows[0].push 4
+  t.by.insert "b" [1]
+  t.by["c"] = [1]
+  t.by["a"].push 3
+  t.pair.0.push 1
+  for mut row in t.rows
+    row.push 1
+  let mut three: [i64; 3] = [1, 2, 3]
+  let either = if t.at[0] > 1 then &mut t.at else &mut three
+  either.push 1
+  if let Some last = &mut t.last then last.push 1

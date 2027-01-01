@@ -146,6 +146,7 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
 
     if items.contains_key("main") {
         used.push("main".into());
+        used.extend(typed.named_lengths.iter().cloned());
         used.extend(file.tests.iter().map(|t| t.name.clone()));
         used.extend(file.interfaces.iter().flat_map(|i| i.functions.iter().cloned()));
         let mut reached = HashSet::new();

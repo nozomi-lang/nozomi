@@ -1,0 +1,6 @@
+const SIZE: usize = 2
+const OTHER: usize = 3
+
+let first (xs: &[i64; SIZE]) = xs[0]
+
+let main () = print (first [1, 2])

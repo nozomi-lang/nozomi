@@ -610,6 +610,10 @@ pub struct Typed<'a> {
     pub late_constants: Vec<String>,
     /// The values of those in functions, which are worked out where they stand.
     pub late_in_functions: HashSet<*const Expr>,
+    /// Does it write a type such as `[u32; 5]`?
+    pub writes_length: bool,
+    /// The constants that such a type names.
+    pub named_lengths: HashSet<String>,
     pub free_fns: HashMap<String, &'a FnDef>,
     /// The name of the library's `SortedMap`, whose entries are places.
     /// The program may have a type of its own with that name.
@@ -836,6 +840,8 @@ pub struct Checker<'a> {
     lengths: Option<&'a HashMap<String, String>>,
     /// The constants that are the length of a list, until the constants have their types.
     early_lengths: Option<Vec<(String, Span)>>,
+    writes_length: bool,
+    named_lengths: HashSet<String>,
     uses_crates: bool,
     /// Where a function of a crate is given what its `G::NodeId` is, by the variable of that type.
     families_given: HashMap<u32, Span>,
@@ -1264,6 +1270,8 @@ impl<'a> Checker<'a> {
             given: waiting::Given::default(),
             in_constant: None,
             early_lengths: Some(Vec::new()),
+            writes_length: false,
+            named_lengths: HashSet::new(),
             constants: Vec::new(),
             written_constants: Vec::new(),
             uses: Vec::new(),
@@ -1312,7 +1320,13 @@ impl<'a> Checker<'a> {
     }
 
     fn typed(&mut self) -> Typed<'a> {
-        let mut t = Typed { impls: self.impls.clone(), trait_self: self.trait_self.clone(), ..Typed::default() };
+        let mut t = Typed {
+            impls: self.impls.clone(),
+            trait_self: self.trait_self.clone(),
+            writes_length: self.writes_length,
+            named_lengths: std::mem::take(&mut self.named_lengths),
+            ..Typed::default()
+        };
         t.conditions = self.conditions.clone();
         t.awaits_at_top = self.awaits_at_top;
         t.sorted_map = self.sorted_map.clone();

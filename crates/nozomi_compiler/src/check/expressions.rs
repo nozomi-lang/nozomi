@@ -422,7 +422,10 @@ impl<'a> Checker<'a> {
                     let wanted = wanted.next();
 
                     let t = match ty {
-                        Some(ty) => self.conv_type(ty, &HashMap::new(), &p.span),
+                        Some(ty) => {
+                            self.no_length_of_function(ty);
+                            self.conv_type(ty, &HashMap::new(), &p.span)
+                        }
                         None => {
                             let t = wanted.unwrap_or_else(|| self.fresh(Kind::Any, &p.span));
 

@@ -1,0 +1,107 @@
+/// The `3` of `[i64; 3]` says how many values a list has. These all fit.
+
+const START: [i64; 3] = [1, 2, 3]
+const SIZE: usize = 1 + 1
+const TWICE: usize = SIZE * 2
+
+struct Point
+  at: [i64; 3]
+
+enum Shape
+  | Line [f64; 2]
+  | Box { sides: [u32; 3] }
+
+trait Corner
+  val corner : &self -> [i64; SIZE]
+  val put : &mut self -> [i64; 2] -> ()
+
+impl Point
+  let sum &self = total self.at
+  let moved &self (by: [i64; 3]) = Point { at: [self.at[0] + by[0], self.at[1] + by[1], self.at[2] + by[2]] }
+
+  let flip &mut self =
+    self.at.reverse
+    self.at[0] = 9
+
+impl Corner for Point
+  let corner &self = [self.at[0], self.at[1]]
+
+  let put &mut self to =
+    self.at[0] = to[0]
+    self.at[1] = to[1]
+
+let total (xs: &[i64; 3]) = xs[0] + xs[1] + xs[2]
+let one (x: &[i64; 2]) = x[0] * x[1]
+let pair (n: i64) : [i64; SIZE] = if n > 0 then [n, n] else [0, 0]
+let any (xs: &Vector<i64>) = xs.len
+let four (xs: [i64; TWICE]) = xs.len
+let first (xs: &[u8; 3]) = xs[0]
+let by_any (c: &dyn Corner) = one c.corner
+
+let rows (xs: &Vector<[i64; 2]>) =
+  let mut sum = 0i64
+
+  for row in xs
+    sum += one row
+
+  sum
+
+let maybe (x: [i64; 2]?) =
+  match x with
+    | Some x -> one x
+    | None -> 0
+
+let fill (xs: &mut [i64; 3]) =
+  for mut x in xs
+    x += 1
+
+  xs[0] = 7
+  xs.swap 0 1
+
+/// Each function has a length of its own with this name.
+let of_two () =
+  const LENGTH: usize = 2
+  let xs: [i64; LENGTH] = [1, 2]
+  xs.len
+
+let of_three () =
+  const LENGTH: usize = 3
+  let xs: [i64; LENGTH] = [1, 2, 3]
+  xs.len
+
+let main () =
+  let mut p = Point { at: [1, 2, 3] }
+  p.flip
+  print "#{p.sum} #{total START} #{(p.moved START).sum} #{any p.at}"
+  p.put [3, 4]
+  print "#{one p.corner} #{by_any (dyn &p)} #{first b"abc"}"
+
+  let (a, b) = (pair 3, pair 0)
+  print "#{one a} #{one b} #{maybe (Some a.clone)} #{maybe None}"
+  print "#{rows [[1, 2], pair 7, a]} #{four [1, 2, 3, 4]} #{of_two} #{of_three}"
+
+  let mut more: Vector<[i64; 2]> = []
+  more.push [1, 2]
+  more.push (pair 5)
+  print (rows more)
+
+  let mut xs: [i64; 3] = [1, 2, 3]
+  fill &mut xs
+  let inner (zs: &[i64; 3]) = total zs
+  let list = if xs[0] > 3 then [1i64, 2, 3] else [4, 5, 6]
+  let chosen = match xs[0] with
+    | 0 -> [1i64, 2, 3]
+    | n -> [n, n, n]
+  print "#{total xs} #{inner xs} #{total list} #{total chosen}"
+
+  // Nothing says how many these are, so they can change.
+  let mut free = [1i64, 2, 3]
+  free.push 4
+  let mut taken = xs
+  taken.push 5
+  print "#{free.len} #{taken.len}"
+
+  for shape in [Shape.Box { sides: [1, 2, 3] }, Shape.Line [0.5, 1.5]]
+    match shape with
+      | .Box { sides } -> print sides.len
+      | .Line ends -> print ends.len

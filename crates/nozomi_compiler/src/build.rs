@@ -582,6 +582,7 @@ fn lowered<'a>(
     (sources, names): (&Sources, &Names),
     lower: &Lower,
 ) -> Result<Program, tried::Found> {
+    let writes_length = typed.writes_length;
     let mut program = step("lower", || lower(file, typed, crates)).map_err(|mut errors| {
         for e in &mut errors {
             e.fix = e.fix.take().map(|f| f.keep_parens(|span| sources.text(span).to_string()));
@@ -601,6 +602,7 @@ fn lowered<'a>(
             errors.extend(crate::ownership::check(part, &file.library));
         }
 
+        program.unused = unused;
         errors.sort_by_key(|e| (e.span.start, e.span.end));
         errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
         errors
@@ -617,7 +619,12 @@ fn lowered<'a>(
         return Err(tried::Found { errors, step: Step::Ownership });
     }
 
-    let errors = crate::rust::constants::check(&program, sources, &crates.libraries);
+    let mut errors = crate::lengths::check(writes_length, file, &program);
+    program.unused = None;
+
+    if errors.is_empty() {
+        errors = crate::rust::constants::check(&program, sources, &crates.libraries);
+    }
 
     if !errors.is_empty() {
         return Err(tried::Found { errors, step: Step::Ownership });
@@ -911,6 +918,8 @@ fn analyze_with(
         if !are_types_right || !goes_on() {
             errors = type_errors;
         } else {
+            let writes_length = typed.writes_length;
+
             match lower(&file, typed, &crates) {
                 Err(mut lower_errors) => {
                     for e in &mut lower_errors {
@@ -924,6 +933,10 @@ fn analyze_with(
                 Ok(mut program) => {
                     crate::ownership::find_lending(&mut program, &file.library);
                     let mut own_errors = crate::ownership::check(&mut program, &file.library);
+
+                    if own_errors.is_empty() {
+                        own_errors = crate::lengths::check(writes_length, &file, &program);
+                    }
 
                     if own_errors.is_empty() {
                         own_errors = crate::rust::constants::check(&program, &sources, &crates.libraries);
