@@ -11,6 +11,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 pub mod labels;
+pub mod told;
 
 type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 

@@ -4,7 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
-use crate::rust_crates::{is_error_trait, renamed, trait_of_dyn, traits_of};
+use crate::rust_crates::{is_error_trait, renamed, trait_of_dyn, traits_of, HANDLER};
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -61,6 +61,10 @@ impl<'a> Checker<'a> {
             return matches!(&t, Ty::Con(n, _) if n == "String");
         }
 
+        if tr.starts_with(HANDLER) {
+            return self.lacks_for_handler(&t, tr).is_none();
+        }
+
         let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else {
             return !is_of_std(tr) || self.may_have_of_std(&t, crate::link::short_name(tr));
         };
@@ -75,7 +79,7 @@ impl<'a> Checker<'a> {
         let impls = self.impls_of_crate_type(&question.0).filter(|_| is_plain);
 
         if impls.is_some_and(|(_, all)| all.iter().any(|own| own == short)) {
-            return true;
+            return self.impl_fits(&question.0, short, asked);
         }
 
         asked.push(question.clone());
@@ -90,6 +94,74 @@ impl<'a> Checker<'a> {
         let has_any = is_listed(&|name| name.starts_with('(') && !["()", "(0)"].contains(&name));
         let may_hide = |n: usize| has_any && !is_listed(&|name| name == format!("({n})"));
         has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && may_hide(ts.len()))
+    }
+
+    /// The impl of a trait for this type of a crate can need something of what is in its brackets, as
+    /// that for a `Json<T>` does. Only what handlers need is known.
+    fn impl_fits(&self, t: &Ty, tr: &str, asked: &mut Vec<(Ty, String)>) -> bool {
+        let Ty::Con(name, parts) = t else { return true };
+        let all = self.rust_traits.and_then(|traits| traits.get(&format!("{name} {tr}")));
+        all.is_none_or(|all| {
+            all.iter().any(|of| match of {
+                Having::Type(_, needs) => parts.iter().zip(needs).all(|(t, of)| self.may_be(t, of, asked)),
+                Having::With(_) => true,
+            })
+        })
+    }
+
+    /// The value in the brackets of a type of a crate that lacks what an impl for it needs, and that
+    /// trait: `Note` and `Serialize` for the `IntoResponse` of a `Json<Note>`.
+    fn lacks_inside(&self, t: &Ty, tr: &str) -> (Ty, String) {
+        let t = self.resolve(t);
+        let of = |name: &str| self.rust_traits.and_then(|all| all.get(name)).into_iter().flatten();
+        let own = match &t {
+            Ty::Con(name, _) => format!("{name} {}", crate::link::short_name(tr)),
+            _ => String::new(),
+        };
+
+        // What is `Deserialize` is `DeserializeOwned` too.
+        if let [Having::With(traits)] = of(tr).collect::<Vec<_>>()[..] {
+            if let Some(tr) = traits.iter().find(|tr| self.surely_lacks(&t, tr)) {
+                return self.lacks_inside(&t, tr);
+            }
+        }
+
+        for of in of(&own).chain(of(tr)) {
+            let Having::Type(name, needs) = of else { continue };
+
+            for (part, needs) in self.parts_of(&t, name).unwrap_or_default().iter().zip(needs) {
+                let Having::With(traits) = needs else { continue };
+
+                if let Some(tr) = traits.iter().find(|tr| self.surely_lacks(part, tr)) {
+                    return self.lacks_inside(part, tr);
+                }
+            }
+        }
+
+        (t, tr.to_string())
+    }
+
+    /// The parameter of this function or its result that surely can't be there in a handler of a crate,
+    /// and the trait that it lacks.
+    fn lacks_for_handler(&self, t: &Ty, tr: &str) -> Option<(Ty, String)> {
+        let [Having::With(takes), Having::With(gives)] = self.rust_traits?.get(tr)?.as_slice() else { return None };
+        // A function that takes nothing is an `async` here.
+        let (params, ret) = match self.resolve(t) {
+            Ty::Fn(params, ret) => (params, self.resolve(&ret)),
+            t => (vec![], t),
+        };
+        let lacks = |t: &Ty, traits: &[String]| {
+            let surely = !traits.is_empty() && traits.iter().all(|tr| self.surely_lacks(t, tr));
+            let mut all = traits.iter().filter(|_| surely).map(|tr| self.lacks_inside(t, tr)).peekable();
+            let first = all.peek().cloned();
+            all.find(|(part, _)| *part != self.resolve(t)).or(first)
+        };
+        let gives_it = |ret: &Ty| match ret {
+            Ty::Con(n, args) if n == ASYNC => lacks(&args[0], gives),
+            _ => None,
+        };
+
+        params.iter().find_map(|p| lacks(&p.ty, takes)).or_else(|| gives_it(&ret))
     }
 
     /// Is it known that this type doesn't have a trait that a crate asks for?
@@ -512,6 +584,10 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn no_rust_trait(&mut self, t: &Ty, tr: &str, span: &Span) {
+        if let Some((part, lacks)) = self.lacks_for_handler(t, tr) {
+            return self.no_rust_trait(&part, &lacks, span);
+        }
+
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
         let lacks = self.first_without_derive(t, short);
         let here = own_name(short);

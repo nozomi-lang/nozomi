@@ -65,6 +65,8 @@ pub const SAME: &str = "asked same";
 pub const LIKE: &str = "asked like ";
 /// The same after it for `(A, B): Alt<I, O>`, where the `A` and the `B` are each a `Parser<I, O>`.
 pub const PARTS: &str = "parts of ";
+/// Before the name of a trait of the `async` functions that a crate awaits itself.
+pub const HANDLER: &str = "asked handler ";
 /// Before the name of a trait of a type that a function only gives, where the program has to say
 /// which type that is.
 pub const SAID: &str = "asked by name ";

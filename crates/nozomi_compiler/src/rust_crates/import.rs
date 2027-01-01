@@ -18,6 +18,7 @@ use std::borrow::Cow;
 use std::path::Path as File;
 use std::rc::Rc;
 
+mod handlers;
 mod implement;
 mod walks;
 
@@ -180,6 +181,8 @@ pub struct Importer {
     shapes: HashMap<String, Type>,
     /// See `File::rust_traits`.
     asked: HashMap<String, Vec<Having>>,
+    /// The types with type parameters.
+    generic_types: Vec<(String, Rc<Docs>, Id)>,
     /// What the parameters stand for that a type here leaves out: the `S` of an
     /// `IndexSet<T, S>`.
     usual: HashMap<String, RustTy>,
@@ -446,6 +449,7 @@ impl Importer {
             named: HashSet::new(),
             shapes: HashMap::new(),
             asked: HashMap::new(),
+            generic_types: Vec::new(),
             usual: HashMap::new(),
             usual_functions: vec![],
             keeps_in_impl: false,
@@ -1042,6 +1046,7 @@ impl Importer {
             self.families_of_impls();
         }
 
+        self.needs_of_handlers();
         self.crates.versions = self.package.as_ref().map(|p| p.versions()).unwrap_or_default();
         let unnamed = self.crates.types.keys().filter(|n| !self.named.contains(*n)).cloned().collect();
         Imported {
@@ -3242,6 +3247,11 @@ impl Importer {
                 traits.push(key);
             }
 
+            if g.is_awaited {
+                let asked = asked.iter().filter_map(|b| bound(b)?.id).find(|tr| self.is_awaited(&scope.docs, *tr));
+                traits.extend(asked.and_then(|tr| self.handler(&scope.docs, tr)));
+            }
+
             // A list for one of `is_array` is passed as an array, which can be `Copy`.
             let known = asked.iter().filter_map(|b| bound(b)).filter(|b| !(g.is_array && b.trait_ == "Copy"));
             traits.extend(known.filter_map(|b| self.asked_trait(&scope.docs, &g.name, &b, true)));
@@ -4879,6 +4889,10 @@ impl Importer {
 
         let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
         let has_numbers = params.iter().any(|p| p.get("kind").is_some_and(|k| k.get("const").is_some()));
+
+        if params.iter().any(|p| p.get("kind").is_some_and(|k| k.get("type").is_some())) {
+            self.generic_types.push((p.name.clone(), p.docs.clone(), p.id));
+        }
 
         if !has_numbers {
             self.asked.extend(ASKED_OF_RUST.iter().map(|tr| (answer(tr), vec![])));
@@ -6815,9 +6829,16 @@ fn having(t: &Json, params: &HashMap<String, Vec<String>>, docs: &Docs) -> Havin
             // The crate can `use` it by another name.
             let name = declared.and_then(|d| d.path.last()).map_or("", |n| n.as_str());
 
+            // `Response<T>` of `axum` is `http::Response<T>`.
+            let other = about.get("id").and_then(id).and_then(|id| Some(inner(docs.item(id)?)));
+
+            if let Some(("type_alias", data)) = other {
+                return data.get("type").map_or(any, |t| having(t, &HashMap::new(), docs));
+            }
+
             // Any type can be behind another name, but not behind Rust's `NonZeroU8` and `AtomicU8`.
             let is_open = |d: &Declared| {
-                let is_number = name.starts_with("NonZero") || name.starts_with("Atomic");
+                let is_number = ["NonZero", "Atomic", "Infallible"].iter().any(|n| name.starts_with(n));
                 d.kind == "type_alias" && !(is_number && STD.contains(&d.path[0].as_str()))
             };
 

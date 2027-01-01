@@ -1,0 +1,6 @@
+26: error[missing-impl]: `Cup` doesn't implement `Hear`, which this Rust function needs
+26: error[missing-impl]: `Cup` doesn't implement `IntoReply`, which this Rust function needs
+27: error[missing-impl]: `u32` doesn't implement `FromPath`, which this Rust function needs
+27: error[missing-impl]: `Cup` doesn't implement `IntoReply`, which this Rust function needs
+28: error[missing-impl]: `Cup` doesn't implement `Tell`, which this Rust function needs
+28: error[missing-impl]: `Cup` doesn't implement `IntoReply`, which this Rust function needs

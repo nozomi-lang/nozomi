@@ -1,0 +1,29 @@
+// What the functions that a crate runs itself take and give has the traits that the crate needs.
+use Rust.desk.{Desk, Last, State}
+use Rust.desk.told.Told
+
+struct Cup
+  name: String
+
+let async named (cup: Told<Cup>) : String = cup.0.name.clone
+
+let async given (number: Last<u32>) : Told<Cup> = Told (Cup { name: "#{number.0}" })
+
+let async numbered (number: Last<u32>) : Cup = Cup { name: "#{number.0}" }
+
+let async whole (number: u32) : String = "#{number}"
+
+let async perhaps (number: Last<u32>) : Result<String, Cup> = Ok "#{number.0}"
+
+let async nothing () : Cup = Cup { name: "" }
+
+let async told (number: Told<u32>) : Told<u32> = number
+
+let async fine (number: Last<u32>) (all: State<u32>) : Result<String, (u16, String)> =
+  Ok "#{number.0 + all.0}"
+
+let main () =
+  let desk = Desk.new |> .on "/named" named |> .on "/numbered" numbered
+  let desk = desk |> .on "/whole" whole |> .on "/perhaps" perhaps |> .on "/fine" fine
+  let desk = desk |> .on "/given" given |> .on "/told" told |> .on "/nothing" nothing
+  _ = desk.with_state 5u32
