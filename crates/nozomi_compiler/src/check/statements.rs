@@ -1,6 +1,7 @@
 //! Statements.
 
 use super::*;
+use crate::lower::last_call;
 
 impl<'a> Checker<'a> {
     /// A variable or a field, and not a method without arguments.
@@ -557,7 +558,9 @@ impl<'a> Checker<'a> {
 
     /// The function or the field that this value comes from, as `File::lengths` has it.
     fn rust_source(&self, value: &Expr) -> Option<String> {
-        let value = value.on_its_own_line();
+        let value = last_call(value);
+        // `text |> parts`
+        let value = if let ExprKind::Binary(BinOp::Pipe, _, step) = &value.kind { step } else { value };
         let f = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
 
         match &f.kind {

@@ -38,6 +38,17 @@ pub(crate) fn is_method_step(params: &[APat]) -> bool {
     matches!(params, [APat { kind: PatKind::Bind { name, .. }, .. }] if is_made_up(name))
 }
 
+/// The call that a value comes from: `it.areas rect` in `layout |> .areas rect`.
+pub(crate) fn last_call(value: &ast::Expr) -> &ast::Expr {
+    let value = value.on_its_own_line();
+    let ExprKind::Binary(BinOp::Pipe, _, step) = &value.kind else { return value };
+
+    match &step.kind {
+        ExprKind::Closure { params, body, .. } if is_method_step(params) => body,
+        _ => value,
+    }
+}
+
 /// Is there a `return` in `e` that leaves what `e` is in?
 fn returns(e: &mut Expr) -> bool {
     match e.kind {

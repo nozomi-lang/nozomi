@@ -13,6 +13,10 @@ let main () =
   let [_, ..] = halves 7
   print "#{first} #{second}"
 
+  let [low_half, high_half] = 11 |> halves
+  let [x, y, z] = Cuts 12 |> .parts
+  print "#{low_half} #{high_half} #{x} #{y} #{z}"
+
   let [Some start, Some stop] = cuts.ends else return
   print "#{start} #{stop}"
 

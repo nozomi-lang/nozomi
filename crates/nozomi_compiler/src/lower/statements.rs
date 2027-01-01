@@ -88,7 +88,7 @@ impl<'a> Lowerer<'a> {
         match s {
             ast::Stmt::Let { pat, ty, value, else_, .. } => {
                 if matches!(pat.kind, PatKind::Slice { .. } | PatKind::Tuple(_)) {
-                    self.taken_apart = Some((value.on_its_own_line().span.clone(), pat));
+                    self.taken_apart = Some((last_call(value).span.clone(), pat));
                 }
 
                 if let ExprKind::Ref { mutable: true, expr } = &value.kind {
