@@ -460,6 +460,17 @@ fn no_round_is_lost_without_threads() {
     assert!(error.starts_with("error: every thread waits for a `CoreChannel`"), "{error}");
 }
 
+/// Not even the one that `main` runs on.
+#[test]
+fn a_program_without_its_first_thread_says_so() {
+    let changes = [("const STACK: usize = 1 << 30;", "const STACK: usize = 1 << 60;")];
+    let expected = (String::new(), "error: cannot start the program's thread\n".to_string());
+
+    for (name, source) in [("threads", LOOPS), ("no-threads", "let main () = print \"one\"")] {
+        assert_eq!(with_changes(&format!("no-first-{name}"), source, &changes), expected, "{name}");
+    }
+}
+
 #[test]
 fn a_task_that_stops_no_other_says_why_it_failed() {
     let source = "let async failing () : Result<(), String> = Err \"no luck\"\n\nlet async main () =\n  \

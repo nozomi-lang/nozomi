@@ -969,22 +969,26 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     let program_args: Vec<String> = rest.to_vec();
     // Deep recursion in the program is deep recursion in the interpreter:
     // run it on a thread with a large stack.
-    let handle = std::thread::Builder::new()
-        .stack_size(nozomi_compiler::eval::STACK)
-        .spawn(move || {
-            keep_blocks();
-            let (result, _) =
-                nozomi_compiler::eval::run_checked(&file, program_args, nozomi_compiler::eval::Output::Stdout, facts);
-            match result {
-                Ok(code) => code,
-                Err(e) => {
-                    report::show(&stopped_at(&sources, &e));
-                    1
-                }
+    let thread = std::thread::Builder::new().stack_size(nozomi_compiler::eval::STACK).spawn(move || {
+        keep_blocks();
+        let (result, _) =
+            nozomi_compiler::eval::run_checked(&file, program_args, nozomi_compiler::eval::Output::Stdout, facts);
+        match result {
+            Ok(code) => code,
+            Err(e) => {
+                report::show(&stopped_at(&sources, &e));
+                1
             }
-        })
-        .expect("cannot start the interpreter thread");
-    match handle.join() {
+        }
+    });
+
+    let Ok(thread) = thread else {
+        // As a built program says it.
+        eprintln!("error: cannot start the program's thread");
+        return ExitCode::FAILURE;
+    };
+
+    match thread.join() {
         Ok(0) => ExitCode::SUCCESS,
         Ok(code) => ExitCode::from(code.clamp(1, 255) as u8),
         Err(_) => ExitCode::FAILURE,

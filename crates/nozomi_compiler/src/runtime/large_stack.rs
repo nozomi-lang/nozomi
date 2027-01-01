@@ -6,7 +6,12 @@ const STACK: usize = 1 << 30;
 pub fn on_rust_thread(run: impl FnOnce() + Send + 'static) {
     let t = std::thread::Builder::new().name("main".into()).stack_size(STACK).spawn(run);
 
-    if t.expect("cannot start the program's thread").join().is_err() {
+    let Ok(t) = t else {
+        eprintln!("error: cannot start the program's thread");
+        std::process::exit(1)
+    };
+
+    if t.join().is_err() {
         std::process::exit(101);
     }
 }
