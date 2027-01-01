@@ -16,11 +16,11 @@ The five [tools](tools) also exist in C++:
 
 | Lines | Nozomi | Rust | C++ | Go | Python |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [count](tools/count.nz), like `wc` | 25 | 32 | 37 | 42 | 17 |
+| [count](tools/count.nz), like `wc` | 25 | 47 | 40 | 62 | 26 |
 | [sort_lines](tools/sort_lines.nz), like `sort` | 58 | 75 | 91 | 95 | 33 |
-| [sum](tools/sum.nz), like `sha256sum` | 76 | 64 | 76 | 74 | 41 |
+| [sum](tools/sum.nz), like `sha256sum` | 76 | 75 | 78 | 91 | 48 |
 | [pick](tools/pick.nz), like `jq` | 65 |  |  | 110 | 37 |
-| [columns](tools/columns.nz), like `cut` and `awk` | 65 | 65 | 80 | 82 | 40 |
+| [columns](tools/columns.nz), like `cut` and `awk` | 65 | 82 | 92 | 104 | 42 |
 
 Lines are counted without empty lines and comments, after `nozomi fmt`, `rustfmt`
 with the settings of this repository, and `gofmt`. Python is formatted by hand.

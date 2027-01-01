@@ -4,12 +4,16 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"io"
 	"log"
 	"math/bits"
 	"os"
 )
 
 const block = 64
+
+// How much of the file it reads at a time, in whole blocks.
+const partSize = 1 << 20
 
 // The first 32 bits after the point of the cube roots of the first 64 primes.
 var rounds = [64]uint32{
@@ -27,23 +31,38 @@ func main() {
 	if len(os.Args) != 2 {
 		log.Fatal("usage: sum FILE")
 	}
-	content, err := os.ReadFile(os.Args[1])
+	file, err := os.Open(os.Args[1])
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, word := range sha256(content) {
+	sum, err := sha256(file)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, word := range sum {
 		fmt.Printf("%08x", word)
 	}
 	fmt.Printf("  %s\n", os.Args[1])
 }
 
-func sha256(content []byte) [8]uint32 {
+func sha256(file io.Reader) ([8]uint32, error) {
 	// The same for the square roots of the first 8 primes.
 	state := [8]uint32{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19}
-	whole := len(content) / block * block
-	mix(&state, content[:whole])
-	mix(&state, ending(content[whole:], len(content)))
-	return state
+	part := make([]byte, partSize)
+	size := 0
+	for {
+		n, err := io.ReadFull(file, part)
+		size += n
+		whole := n / block * block
+		mix(&state, part[:whole])
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			mix(&state, ending(part[whole:n], size))
+			return state, nil
+		}
+		if err != nil {
+			return state, err
+		}
+	}
 }
 
 // What is left after the last whole block, a 1 bit, zeros, and the length in bits.

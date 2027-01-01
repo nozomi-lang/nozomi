@@ -1,9 +1,13 @@
 //! Prints the SHA-256 of a file, as `sha256sum` does.
 
+use std::env;
 use std::error::Error;
-use std::{env, fs};
+use std::fs::File;
+use std::io::{self, Read};
 
 const BLOCK: usize = 64;
+/// How much of the file it reads at a time, in whole blocks.
+const PART: usize = 1 << 20;
 
 /// The first 32 bits after the point of the cube roots of the first 64 primes.
 #[rustfmt::skip]
@@ -20,19 +24,27 @@ const ROUNDS: [u32; 64] = [
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = env::args().nth(1).ok_or("usage: sum FILE")?;
-    let words = sha256(&fs::read(&path)?);
+    let words = sha256(File::open(&path)?)?;
     let sum: String = words.iter().map(|word| format!("{word:08x}")).collect();
     println!("{sum}  {path}");
     Ok(())
 }
 
-fn sha256(bytes: &[u8]) -> [u32; 8] {
+fn sha256(mut file: File) -> io::Result<[u32; 8]> {
     // The same for the square roots of the first 8 primes.
     let mut state = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    let (whole, left) = bytes.split_at(bytes.len() / BLOCK * BLOCK);
-    mix(&mut state, whole);
-    mix(&mut state, &ending(left, bytes.len()));
-    state
+    let mut part = Vec::with_capacity(PART);
+    let mut len = 0;
+    loop {
+        part.clear();
+        len += file.by_ref().take(PART as u64).read_to_end(&mut part)?;
+        let (whole, left) = part.split_at(part.len() / BLOCK * BLOCK);
+        mix(&mut state, whole);
+        if part.len() < PART {
+            mix(&mut state, &ending(left, len));
+            return Ok(state);
+        }
+    }
 }
 
 /// What is left after the last whole block, a 1 bit, zeros, and the length in bits.

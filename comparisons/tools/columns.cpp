@@ -2,7 +2,7 @@
 // name in the other one, as people do with `awk`.
 #include <algorithm>
 #include <charconv>
-#include <filesystem>
+#include <deque>
 #include <fstream>
 #include <iostream>
 #include <print>
@@ -12,12 +12,21 @@
 #include <unordered_map>
 #include <vector>
 
-std::string read(const char* path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error(std::string("can't read ") + path);
-    std::string text(std::filesystem::file_size(path), '\0');
-    file.read(text.data(), text.size());
-    return text;
+// How much of the file it reads at a time.
+constexpr size_t PART = 1 << 17;
+
+// Calls `use` with the lines of the file: as many as a part has, and the rest of the last one.
+void each_text(std::ifstream& file, auto use) {
+    std::string text, rest;
+    while (file) {
+        text.resize(PART);
+        file.read(text.data(), text.size());
+        text.resize(file.gcount());
+        if (std::getline(file, rest)) text += rest;
+        else if (text.ends_with('\n')) text.pop_back();
+        else if (text.empty()) return;
+        use(std::string_view(text));
+    }
 }
 
 // Calls `use` with each part, and how many were before it.
@@ -41,36 +50,45 @@ double to_number(std::string_view text) {
 }
 
 // A line without a separator is printed as it is.
-void print_columns(std::string_view text, char separator, const std::vector<size_t>& wanted) {
+void print_columns(std::ifstream& file, char separator, const std::vector<size_t>& wanted) {
     std::string kept;
-    each_part(text, '\n', [&](size_t, std::string_view line) {
-        size_t count = 0;
-        if (!line.contains(separator)) kept += line;
-        else each_part(line, separator, [&](size_t i, std::string_view field) {
-            if (!std::ranges::contains(wanted, i + 1)) return;
-            if (count++ > 0) kept += separator;
-            kept += field;
+    each_text(file, [&](std::string_view text) {
+        kept.clear();
+        each_part(text, '\n', [&](size_t, std::string_view line) {
+            size_t count = 0;
+            if (!line.contains(separator)) kept += line;
+            else each_part(line, separator, [&](size_t i, std::string_view field) {
+                if (!std::ranges::contains(wanted, i + 1)) return;
+                if (count++ > 0) kept += separator;
+                kept += field;
+            });
+            kept += '\n';
         });
-        kept += '\n';
+        std::cout << kept;
     });
-    std::cout << kept;
 }
 
-void print_totals(std::string_view text, char separator, size_t names, size_t amounts) {
-    std::unordered_map<std::string_view, size_t> places;
-    std::vector<std::pair<std::string_view, double>> totals;
-    each_part(text, '\n', [&](size_t, std::string_view line) {
-        std::string_view name;
-        double amount = 0;
-        each_part(line, separator, [&](size_t i, std::string_view field) {
-            if (i + 1 == names) name = field;
-            if (i + 1 == amounts) amount = to_number(field);
+void print_totals(std::ifstream& file, char separator, size_t names, size_t amounts) {
+    // A deque leaves its items where they are, so the names and places stay right.
+    std::deque<std::pair<std::string, double>> totals;
+    std::unordered_map<std::string_view, double*> places;
+    each_text(file, [&](std::string_view text) {
+        each_part(text, '\n', [&](size_t, std::string_view line) {
+            std::string_view name;
+            double amount = 0;
+            each_part(line, separator, [&](size_t i, std::string_view field) {
+                if (i + 1 == names) name = field;
+                if (i + 1 == amounts) amount = to_number(field);
+            });
+            auto place = places.find(name);
+            if (place == places.end()) {
+                auto& total = totals.emplace_back(name, 0);
+                place = places.emplace(total.first, &total.second).first;
+            }
+            *place->second += amount;
         });
-        auto [place, is_new] = places.try_emplace(name, totals.size());
-        if (is_new) totals.emplace_back(name, 0);
-        totals[place->second].second += amount;
     });
-    for (auto [name, total] : totals) std::println("{}{}{:.2f}", name, separator, total);
+    for (auto& [name, total] : totals) std::println("{}{}{:.2f}", name, separator, total);
 }
 
 int main(int count, char** args) {
@@ -83,9 +101,7 @@ int main(int count, char** args) {
     }
     std::vector<size_t> wanted;
     each_part(args[count - 2], ',', [&](size_t, std::string_view n) { wanted.push_back(std::stoul(std::string(n))); });
-    auto content = read(args[count - 1]);
-    std::string_view text = content;
-    if (text.empty()) return 0;
-    if (text.ends_with('\n')) text.remove_suffix(1);
-    total > 0 ? print_totals(text, separator, wanted[0], total) : print_columns(text, separator, wanted);
+    std::ifstream file(args[count - 1], std::ios::binary);
+    if (!file) throw std::runtime_error(std::string("can't read ") + args[count - 1]);
+    total > 0 ? print_totals(file, separator, wanted[0], total) : print_columns(file, separator, wanted);
 }

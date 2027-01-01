@@ -2,7 +2,6 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <print>
@@ -13,6 +12,8 @@
 
 using State = std::array<uint32_t, 8>;
 constexpr size_t BLOCK = 64;
+// How much of the file it reads at a time, in whole blocks.
+constexpr size_t PART = 1 << 20;
 
 // The first 32 bits after the point of the cube roots of the first 64 primes.
 constexpr std::array<uint32_t, 64> ROUNDS = {
@@ -64,26 +65,27 @@ std::vector<uint8_t> ending(std::span<const uint8_t> left, uint64_t size) {
     return end;
 }
 
-State sha256(std::span<const uint8_t> bytes) {
+State sha256(std::ifstream& file) {
     // The same for the square roots of the first 8 primes.
     State state = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-    auto whole = bytes.size() / BLOCK * BLOCK;
-    mix(state, bytes.first(whole));
-    mix(state, ending(bytes.subspan(whole), bytes.size()));
-    return state;
-}
-
-std::string read(const char* path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) throw std::runtime_error(std::string("can't read ") + path);
-    std::string text(std::filesystem::file_size(path), '\0');
-    file.read(text.data(), text.size());
-    return text;
+    std::vector<uint8_t> part(PART);
+    uint64_t size = 0;
+    while (true) {
+        file.read(reinterpret_cast<char*>(part.data()), part.size());
+        auto bytes = std::span<const uint8_t>(part).first(file.gcount());
+        auto whole = bytes.size() / BLOCK * BLOCK;
+        size += bytes.size();
+        mix(state, bytes.first(whole));
+        if (file) continue;
+        mix(state, ending(bytes.subspan(whole), size));
+        return state;
+    }
 }
 
 int main(int count, char** args) {
     if (count != 2) return std::println(std::cerr, "usage: sum FILE"), 1;
-    auto text = read(args[1]);
-    for (auto word : sha256({reinterpret_cast<const uint8_t*>(text.data()), text.size()})) std::print("{:08x}", word);
+    std::ifstream file(args[1], std::ios::binary);
+    if (!file) throw std::runtime_error(std::string("can't read ") + args[1]);
+    for (auto word : sha256(file)) std::print("{:08x}", word);
     std::println("  {}", args[1]);
 }

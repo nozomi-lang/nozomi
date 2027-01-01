@@ -1,10 +1,11 @@
 """Prints the SHA-256 of a file, as `sha256sum` does."""
 
-import pathlib
 import struct
 import sys
 
 BLOCK = 64
+# How much of the file it reads at a time, in whole blocks.
+PART = 1 << 20
 MASK = 0xFFFFFFFF
 
 # The first 32 bits after the point of the cube roots of the first 64 primes.
@@ -20,15 +21,21 @@ ROUNDS = [
 ]
 
 
-def sha256(content):
+def sha256(file):
     # The same for the square roots of the first 8 primes.
     state = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
-    # A 1 bit, zeros, and the length in bits.
-    zeros = bytes((BLOCK - 9 - len(content)) % BLOCK)
-    content += b"\x80" + zeros + struct.pack(">Q", len(content) * 8)
-    for block in struct.iter_unpack(">16I", content):
-        state = mix(state, block)
-    return state
+    size = 0
+    while True:
+        part = file.read(PART)
+        size += len(part)
+        is_last = len(part) < PART
+        if is_last:
+            # A 1 bit, zeros, and the length in bits.
+            part += b"\x80" + bytes((BLOCK - 9 - size) % BLOCK) + struct.pack(">Q", size * 8)
+        for block in struct.iter_unpack(">16I", part):
+            state = mix(state, block)
+        if is_last:
+            return state
 
 
 def mix(state, block):
@@ -52,4 +59,5 @@ def mix(state, block):
 
 
 path = sys.argv[1]
-print("".join(f"{word:08x}" for word in sha256(pathlib.Path(path).read_bytes())) + "  " + path)
+with open(path, "rb") as file:
+    print("".join(f"{word:08x}" for word in sha256(file)) + "  " + path)

@@ -6,11 +6,11 @@ In Nozomi, the options are the parameters of `main`.
 
 | Lines | Nozomi | Rust | C++ | Go | Python | |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `count` | [25](count.nz) | [32](count.rs) | [37](count.cpp) | [42](count.go) | [17](count.py) | `count --words notes.txt` |
+| `count` | [25](count.nz) | [47](count.rs) | [40](count.cpp) | [62](count.go) | [26](count.py) | `count --words notes.txt` |
 | `sort_lines` | [58](sort_lines.nz) | [75](sort_lines.rs) | [91](sort_lines.cpp) | [95](sort_lines.go) | [33](sort_lines.py) | `sort_lines --numeric --unique prices.txt` |
-| `sum` | [76](sum.nz) | [64](sum.rs) | [76](sum.cpp) | [74](sum.go) | [41](sum.py) | `sum notes.txt` |
+| `sum` | [76](sum.nz) | [75](sum.rs) | [78](sum.cpp) | [91](sum.go) | [48](sum.py) | `sum notes.txt` |
 | `pick` | [65](pick.nz) | | | [110](pick.go) | [37](pick.py) | `pick --raw ".items[].name" orders.json` |
-| `columns` | [65](columns.nz) | [65](columns.rs) | [80](columns.cpp) | [82](columns.go) | [40](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
+| `columns` | [65](columns.nz) | [82](columns.rs) | [92](columns.cpp) | [104](columns.go) | [42](columns.py) | `columns 2,5 orders.csv` and `columns --total 5 2 orders.csv` |
 
 Lines are counted without empty ones and comments.
 
@@ -78,9 +78,8 @@ tools themselves. `nozomi bench tool_sort_text` runs one of these races.
 Only `sort_lines` is, with numbers: by 5%, and it needs more memory for them. For text it's the
 fastest.
 
-`count`, `sum` and `columns` read the file in parts with `Fs.open`, so they need only 2 or 3 MB,
-however long the file is. The other languages read all of it at once. `count` and `sum` did so too
-when this race was run.
+`count`, `sum` and `columns` read the file in parts in every language, so they need only a few MB,
+however long the file is. When this race was run, only `columns` in Nozomi did so.
 
 ## What They Don't Do
 

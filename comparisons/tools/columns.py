@@ -5,6 +5,15 @@ import argparse
 import sys
 
 
+# How much of the file it reads at a time.
+PART = 1 << 17
+
+
+def lines_of(file):
+    while text := file.read(PART) + file.readline():
+        yield from text.removesuffix("\n").split("\n")
+
+
 def number(text):
     """What isn't a number counts as 0."""
     try:
@@ -41,10 +50,8 @@ parser.add_argument("path")
 args = parser.parse_args()
 wanted = sorted({int(column) for column in args.columns.split(",")})
 sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-with open(args.path, encoding="utf-8", newline="") as file:
-    text = file.read()
-if text:
-    lines = text.removesuffix("\n").split("\n")
+with open(args.path, encoding="utf-8", newline="\n") as file:
+    lines = lines_of(file)
     if args.total:
         print_totals(lines, args.separator, wanted[0], args.total)
     else:
