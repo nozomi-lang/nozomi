@@ -87,6 +87,9 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
     let unused = warnings.iter().filter(|w| w.code == "unused-variable");
     let unused: HashSet<Span> = unused.map(|w| w.span.clone()).collect();
     warnings.retain(|w| w.code != "unused-mut" || !unused.contains(&w.span));
+    // Nobody reads a `()`, so that isn't the mistake.
+    let nothing: Vec<Span> = warnings.iter().filter(|w| w.code == "named-nothing").map(|w| w.span.clone()).collect();
+    warnings.retain(|w| w.code != "unused-variable" || !nothing.contains(&w.span));
     warnings.sort_by_key(|w| (w.span.start, w.span.end));
     // A generic function is lowered once for each type. Two crates on one line are two problems.
     warnings.dedup_by(|a, b| a.span == b.span && a.code == b.code && a.code != "rust-crate");

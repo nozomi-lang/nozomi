@@ -999,3 +999,29 @@ fn a_derive_of_serde_says_what_it_needs() {
     assert_eq!(errors[0].help.as_deref(), Some(help));
     assert!(errors[0].fix.is_some());
 }
+
+/// The mistake is at the `let`, and its uses further down show it.
+#[test]
+fn a_name_for_nothing_leads_to_the_let() {
+    let main = |line: &str| format!("let main () =\n  let mut xs = [3u32, 1, 2]\n  {line}\n");
+
+    for line in ["print s[0]", "print s.len", "for x in s\n    print x", "print s.len\n  print s[0]"] {
+        let (errors, _) = errors_of(&main(&format!("let s = xs.sort\n  {line}"))).unwrap();
+        assert_eq!(errors.len(), 1, "{line}");
+        let e = &errors[0];
+        assert_eq!(e.notes[0].1, "this changes something and gives nothing, so `s` is only a `()`", "{line}");
+        let help = "`.sorted` gives a new list, and `.sort` changes the one that is there";
+        assert_eq!(e.help.as_deref(), Some(help), "{line}");
+        assert!(e.fix.is_some(), "{line}");
+    }
+
+    let help = |line: &str| errors_of(&main(line)).unwrap().0[0].help.clone().unwrap();
+    assert_eq!(
+        help("let s = xs.sort_by (fun x -> x % 3)\n  print s.len"),
+        "sort a copy: `let mut s = xs.clone`, and then `s.sort_by …`"
+    );
+    assert_eq!(help("let s = xs.push 4\n  print s.len"), "leave out the `let s =`");
+    let right = "let s = xs.sorted\n  print \"#{s[0]} #{s.len} #{xs.len}\"";
+    assert_eq!(repaired(&main(&right.replace("sorted", "sort"))), main(right));
+    assert!(errors_of(&main(right)).is_none());
+}

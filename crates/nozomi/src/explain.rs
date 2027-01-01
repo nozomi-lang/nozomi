@@ -40,6 +40,7 @@ const PAGES: &[(&str, &str)] = &[
     ("missing-mut-borrow", include_str!("../explain/missing-mut-borrow.md")),
     ("missing-type", include_str!("../explain/missing-type.md")),
     ("move-out-of-borrow", include_str!("../explain/move-out-of-borrow.md")),
+    ("named-nothing", include_str!("../explain/named-nothing.md")),
     ("needless-borrow", include_str!("../explain/needless-borrow.md")),
     ("needless-clone", include_str!("../explain/needless-clone.md")),
     ("needs-unsafe", include_str!("../explain/needs-unsafe.md")),

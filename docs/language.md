@@ -1620,6 +1620,7 @@ value is marked with `!`, which isn't part of its name.
 | `println!("{x}")`, `format!("{x}")` | `print "#{x}"`, `"#{x}"` |
 | `text.parse::<u32>()`, `Pair<u8>.new` | `let n: Result<u32, _> = text.parse`: the type goes where the value does |
 | `a + b` for text | `"#{a}#{b}"`, or `text.push_str b` |
+| `let sorted = xs.sort` | `let sorted = xs.sorted`: `sort` changes `xs`, and gives nothing |
 | `vec![1, 2]`, `HashMap::new()` | `[1, 2]`, `Map.new` |
 | `pub`, `export`, `public` | nothing: other files can use what a file has, and an `.nzi` file says less |
 | `static LIMIT: u32 = 3;`, `#define LIMIT 3` | `const LIMIT: u32 = 3`, `const LIMIT = 3` |

@@ -1,0 +1,36 @@
+struct Shelf
+  books: Vector<String>
+
+impl Shelf
+  let sort &mut self = self.books.sort
+
+let greet (name: &String) = print name
+
+let same x = x
+
+let pass<T> (x: T) =
+  let y = x
+  y
+
+let wait () = ()
+
+let main () =
+  let mut xs = [3u32, 1, 2]
+  let sorted = xs.sort
+  let back = xs.reverse
+  let by = xs.sort_by (fun x -> x % 3)
+  let more = xs.push 4
+  let mut shelf = Shelf { books: ["b", "a"] }
+  let shelved = shelf.sort
+  let greeted = greet "Ada"
+  let waited = wait
+  let chosen = if xs.len > 2 then print "many" else print "few"
+
+  // These are meant.
+  let _ = xs.sort
+  _ = xs.sort
+  let _done = xs.sort
+  let done: () = xs.sort
+  let (a, b) = ((), 1u32)
+  pass ()
+  print "#{xs:?} #{same done:?} #{a:?} #{b}"

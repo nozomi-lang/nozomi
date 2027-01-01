@@ -389,6 +389,17 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         w.help = Some("give the new value a name of its own".into());
     }
 
+    /// `let sorted = xs.sort`
+    fn named_nothing(&mut self, name: &str, span: &Span, value: &Expr) {
+        if name.starts_with('_') || is_made_up(name) || name == "main" {
+            return;
+        }
+
+        let (help, fix) = crate::check::instead_of_nothing(name, value, self.typed);
+        let w = self.warn("named-nothing", span, format!("`{name}` is only a `()`, since this gives nothing"));
+        (w.help, w.fix) = (Some(help), fix);
+    }
+
     // ------------------------------------------------------------- functions
 
     fn methods(&mut self, items: &[Stmt], in_trait: bool) {
@@ -512,7 +523,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
     fn stmt(&mut self, s: &Stmt) {
         match s {
-            Stmt::Let { pat, value, else_, .. } => {
+            Stmt::Let { pat, ty: written, value, else_, .. } => {
                 match self.thrown(pat, value) {
                     Some(of) => {
                         self.expr(of);
@@ -530,6 +541,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
                 if let (PatKind::Bind { name, .. }, Some(ty)) = (&pat.kind, &ty) {
                     self.check_hidden(name, &pat.span, ty);
+
+                    if ty == "()" && written.is_none() {
+                        self.named_nothing(name, &pat.span, value);
+                    }
                 }
 
                 // Through `let count = &mut total` or a `MutexGuard`, a change

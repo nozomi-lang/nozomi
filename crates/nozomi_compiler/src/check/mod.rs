@@ -58,6 +58,7 @@ use exhaustive::*;
 use expressions::*;
 pub use hints::{is_written_as_method, nearest};
 use hints::{no_trait, own_word};
+pub(crate) use lets::instead_of_nothing;
 pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub(crate) use module::{few, reads_text, FROM_STR};
@@ -900,7 +901,7 @@ pub struct Checker<'a> {
     /// The error type of each task scope whose result has none.
     calm_scopes: Vec<(Ty, Span)>,
     /// The `let`s without a type, and the uses of those that hold no plain value.
-    lets: Vec<lets::Let>,
+    lets: Vec<lets::Let<'a>>,
     used: Vec<lets::Used>,
     /// What each `select` waits for.
     events: Vec<&'a Expr>,
@@ -1047,7 +1048,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     }
 
     c.say_both_results(file);
-    c.lead_to_lets();
+    c.lead_to_lets(&typed);
     let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));

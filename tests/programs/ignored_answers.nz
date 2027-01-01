@@ -38,5 +38,5 @@ let main () =
   let mut index = Index { words: Map.new }
   index.note "x" [1, 2, 1]
   index.note "y" [3]
-  let nothing = index.forget "y"
+  let nothing: () = index.forget "y"
   print "#{index.words:?} #{nothing:?}"

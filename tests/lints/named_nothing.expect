@@ -1,0 +1,8 @@
+named_nothing.nz:19:7: warning[named-nothing]: `sorted` is only a `()`, since this gives nothing
+named_nothing.nz:20:7: warning[named-nothing]: `back` is only a `()`, since this gives nothing
+named_nothing.nz:21:7: warning[named-nothing]: `by` is only a `()`, since this gives nothing
+named_nothing.nz:22:7: warning[named-nothing]: `more` is only a `()`, since this gives nothing
+named_nothing.nz:24:7: warning[named-nothing]: `shelved` is only a `()`, since this gives nothing
+named_nothing.nz:25:7: warning[named-nothing]: `greeted` is only a `()`, since this gives nothing
+named_nothing.nz:26:7: warning[named-nothing]: `waited` is only a `()`, since this gives nothing
+named_nothing.nz:27:7: warning[named-nothing]: `chosen` is only a `()`, since this gives nothing
