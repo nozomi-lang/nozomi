@@ -1,0 +1,19 @@
+// Text from someone else can't fill the stack.
+
+let says (text: &String) =
+  match Json.parse text with
+    | Ok value -> if value.to_text == text then "the same" else "another one"
+    | Err e -> "#{e}"
+
+let main () =
+  let nested = fun (open: &String) (close: &String) (count: usize) -> "#{open.repeat count}1#{close.repeat count}"
+
+  for count in [999, 1000, 1001, 100_000]
+    print "#{count}: #{says (nested "[" "]" count)}"
+    print "#{count}: #{says (nested "{\"a\":" "}" count)}"
+
+  print (says (nested "[{\"a\":" "}]" 500))
+  print (says (nested "[{\"a\":" "}]" 501))
+  // Only those around each other count.
+  print (says "[#{"[[]],".repeat 5000}1]")
+  print (says ("\n[".repeat 100_000))

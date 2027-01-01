@@ -5,9 +5,13 @@ use Nozomi.Core.String.skip_spaces
 impl Display for Problem
   let fmt &self = "line #{self.line}: #{self.message}"
 
+/// The most lists and objects inside each other. Each takes some of the stack, and a thread of
+/// Rust has only 2 MB.
+const DEEPEST: usize = 1000
+
 let parse (text: &String) =
   let mut reader = Reader { bytes: text.bytes, text, at: 0, sizes: 0, parts: "" }
-  let value = try reader.value
+  let value = try (reader.value DEEPEST)
   reader.skip_space
   fail reader.problem "there is more text after the value" if reader.at < reader.bytes.len
   Ok value
@@ -149,13 +153,16 @@ impl Reader
     self.skip_space
     self.skip c
 
+  let too_deep &self = self.problem "more than #{DEEPEST} lists and objects are inside each other"
+
   let expected &self (c: char) = self.problem "expected `#{c}`"
 
   let problem &self (message: String) =
     Intrinsics.rare
     Problem { message, line: 1 + (self.bytes.take self.at |> .filter (_ == 10) |> .count) }
 
-  let value &mut self : Result<Value, Problem> =
+  /// `left` is how many more lists and objects can be inside each other here.
+  let value &mut self (left: usize) : Result<Value, Problem> =
     self.skip_space
     let Some byte = self.peek else fail self.problem "expected a value, found the end"
 
@@ -165,10 +172,10 @@ impl Reader
         Ok (.Text (try self.string))
       | '[' ->
         self.at += 1
-        self.list
+        self.list left
       | '{' ->
         self.at += 1
-        self.object
+        self.object left
       | '-' -> self.number
       | 't' ->
         try self.word "true"
@@ -183,27 +190,30 @@ impl Reader
       | _ -> Err (self.problem "expected a value")
 
   /// What comes after a `[`.
-  let list &mut self : Result<Value, Problem> =
+  let list &mut self (left: usize) : Result<Value, Problem> =
+    fail self.too_deep if left == 0
     return Ok (.List []) if self.eat ']'
     // Many lists are pairs.
     let mut items = Vector.with_capacity 2
 
-    items.push (try self.item)
+    items.push (try (self.item (left - 1)))
 
     while self.eat ','
-      items.push (try self.item)
+      items.push (try (self.item (left - 1)))
 
-    fail self.expected ']' if !(self.eat ']')
+    // Looking for the comma has skipped the spaces.
+    fail self.expected ']' if !(self.skip ']')
     Intrinsics.fit &mut items
     Ok (.List items)
 
   /// A list in a list takes much less of the stack without `value` in between.
-  let item &mut self =
+  let item &mut self (left: usize) =
     self.skip_space
-    if self.skip '[' then self.list else self.value
+    if self.skip '[' then self.list left else self.value left
 
   /// What comes after a `{`.
-  let object &mut self =
+  let object &mut self (left: usize) =
+    fail self.too_deep if left == 0
     let mut fields = Map.new
     return Ok (.Object fields) if self.eat '}'
     let mut like: usize = 0
@@ -217,10 +227,10 @@ impl Reader
         Intrinsics.room_for &mut fields (Eight.at self.sizes like)
 
       fail self.expected ':' if !(self.eat ':')
-      fields[name] = try self.value
+      fields[name] = try (self.value (left - 1))
       break if !(self.eat ',')
 
-    fail self.expected '}' if !(self.eat '}')
+    fail self.expected '}' if !(self.skip '}')
     Intrinsics.fit &mut fields
     self.sizes = Eight.replace self.sizes like (u64.from (fields.len.min 255))
     Ok (.Object fields)
