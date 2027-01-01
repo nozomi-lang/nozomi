@@ -1,3 +1,3 @@
 error[type-mismatch]: expected `Result<usize, Problem>`, found `Result<usize, String>`
 error[type-mismatch]: expected `Result<u32, Error>`, found `Result<u32, u32>`
-error[type-mismatch]: expected `u32?`, found `Result<_, String>`
+error[type-mismatch]: `fail` needs the function to return a Result, but it returns `u32?`

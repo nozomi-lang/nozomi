@@ -1,0 +1,4 @@
+error[type-mismatch]: `fail` needs the function to return a Result, but it returns `()`
+error[type-mismatch]: `fail` needs the function to return a Result, but it returns `()`
+error[type-mismatch]: `fail` needs the function to return a Result, but it returns `u32`
+error[type-mismatch]: `fail` needs the function to return a Result, but it returns `u32?`

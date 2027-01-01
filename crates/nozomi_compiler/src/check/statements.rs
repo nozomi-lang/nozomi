@@ -328,7 +328,12 @@ impl<'a> Checker<'a> {
                 let ok = self.fresh(Kind::Any, &value.span);
                 let made = self.made_error(value, &wanted);
                 let error = self.error_of_main(made, &value.span);
-                self.expect(&r, &Ty::Con("Result".into(), vec![ok, error]), &value.span);
+
+                match self.resolve(&r) {
+                    Ty::Con(n, _) if n != "Result" => self.cant_fail(&r, &error, span),
+                    Ty::Tuple(_) | Ty::Fn(..) => self.cant_fail(&r, &error, span),
+                    _ => self.expect(&r, &Ty::Con("Result".into(), vec![ok, error]), &value.span),
+                }
             }
             Stmt::Expr(e) => {
                 if !self.is_old_next(e) {
@@ -338,6 +343,19 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// A `fail` in a function that gives a `ret`, and no Result.
+    fn cant_fail(&mut self, ret: &Ty, error: &Ty, span: &Span) {
+        let (shown, error) = (self.show(ret), self.show(error));
+        let help = match self.resolve(ret) {
+            Ty::Con(name, args) if name == "Option" => {
+                format!("write `return None`, or let it return a `Result<{}, {error}>`", self.show(&args[0]))
+            }
+            _ => format!("let it return a `Result<{shown}, {error}>`"),
+        };
+        let message = format!("`fail` needs the function to return a Result, but it returns `{shown}`");
+        self.error("type-mismatch", span, message).help = Some(help);
     }
 
     /// Nothing takes this value, so there shouldn't be one.

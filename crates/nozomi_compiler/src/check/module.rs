@@ -1739,6 +1739,7 @@ impl<'a> Checker<'a> {
                 Ty::Con(n, args) if n == "Result" => self.resolve(&args[0]),
                 other => other,
             };
+            let is_known = self.resolve(ret) == unit() && self.errors.len() > known;
 
             // `Ok ()` is of no use where a value is missing.
             let made = match ok {
@@ -1746,7 +1747,11 @@ impl<'a> Checker<'a> {
                 ok if ok == unit() => Ty::Con("Result".into(), vec![unit(), e]),
                 _ => unit(),
             };
-            self.expect(ret, &made, &last_expr_span(&def.body));
+
+            // The `try` or `fail` has an error for a function that gives nothing.
+            if !is_known {
+                self.expect(ret, &made, &last_expr_span(&def.body));
+            }
         } else {
             let span = last_expr_span(&def.body);
             let lacks_ok = self.wrapper(ret, &body) == Some("Ok");

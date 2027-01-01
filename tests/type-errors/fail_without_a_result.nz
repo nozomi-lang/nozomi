@@ -1,0 +1,20 @@
+// Each `fail` gives one error, and nothing around it gets another.
+let quiet (n: u32) : () =
+  if n > 3 then fail "too large"
+
+let shown (n: u32) : () =
+  fail "too large" if n > 3
+  print n
+
+let half (n: u32) : u32 =
+  fail "odd" if n % 2 == 1
+  n / 2
+
+let first (all: &Vector<u32>) : u32? =
+  fail "empty" if all.is_empty
+  Some all[0]
+
+let main () =
+  quiet 1
+  shown 2
+  print "#{half 2} #{first [1]:?}"
