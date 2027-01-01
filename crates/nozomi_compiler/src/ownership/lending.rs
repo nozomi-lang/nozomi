@@ -128,33 +128,49 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         Kind::Dispatch(name, _) => of_any(p, &numbers, f, name),
         _ => flow::lending(&graph::build_open(p, f)),
     };
-    // A function lends what the ones it calls lend.
+    let with_types = |p: &Program, f: &Function, is_unknown: bool| {
+        let mut found = alone(p, f);
+        found.kept.extend(kept_behind_pointer(p, f));
+
+        // To Rust, a chain has all types in it that the function is called with.
+        if matches!(f.ret, Ty::Lazy(_)) {
+            let chains = f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::Lazy(_)));
+            found.returned.extend(chains.map(|(i, _)| (i, true)));
+        }
+
+        if f.params.iter().any(|(_, t)| matches!(t, Ty::RefMut(_)) && gives_borrow(p, t)) {
+            found.together.extend(flow::together(&graph::build(p, f)));
+        }
+
+        if is_unknown {
+            found.returned.extend(anything(p, f));
+        }
+
+        found
+    };
+    // A function lends what the ones it calls lend. So after the first time, only the callers of
+    // one that lends something else now can change.
+    let callers = callers(p, &open);
+    let mut again: BTreeSet<usize> = open.iter().copied().collect();
     let (mut unknown, mut settled) = (BTreeSet::new(), BTreeSet::new());
 
     loop {
         let mut is_done = true;
 
         for &i in &open {
+            let is_needed = again.remove(&i);
+
+            if !is_needed && !cfg!(debug_assertions) {
+                continue;
+            }
+
             let f = &p.fns[i];
-            let mut found = alone(p, f);
-            found.kept.extend(kept_behind_pointer(p, f));
-
-            // To Rust, a chain has all types in it that the function is called with.
-            if matches!(f.ret, Ty::Lazy(_)) {
-                let chains = f.params.iter().enumerate().filter(|(_, (_, t))| matches!(t, Ty::Lazy(_)));
-                found.returned.extend(chains.map(|(i, _)| (i, true)));
-            }
-
-            if f.params.iter().any(|(_, t)| matches!(t, Ty::RefMut(_)) && gives_borrow(p, t)) {
-                found.together.extend(flow::together(&graph::build(p, f)));
-            }
-
-            if unknown.contains(&i) {
-                found.returned.extend(anything(p, f));
-            }
+            let found = with_types(p, f, unknown.contains(&i));
 
             if f.lending != found {
+                debug_assert!(is_needed, "`{}` lends something else, and nothing that it calls does", f.name);
                 p.fns[i].lending = found;
+                again.extend(callers.get(&i).into_iter().flatten());
                 is_done = false;
             }
         }
@@ -172,6 +188,7 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         let more: Vec<usize> = open.iter().copied().filter(|&i| is_unknown(&p.fns[i])).collect();
 
         if !more.is_empty() {
+            again.extend(&more);
             unknown.extend(more);
             continue;
         }
@@ -184,9 +201,42 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
             break;
         }
 
+        again.extend(&known);
         unknown.retain(|i| !known.contains(i));
         settled.extend(known);
     }
+}
+
+/// For each of these functions, the ones of them that call it.
+fn callers(p: &Program, open: &[usize]) -> HashMap<usize, Vec<usize>> {
+    let numbers: HashMap<&str, usize> = open.iter().map(|&i| (p.fns[i].name.as_str(), i)).collect();
+    let mut callers: HashMap<usize, Vec<usize>> = HashMap::new();
+
+    for &i in open {
+        let f = &p.fns[i];
+        let mut called = Vec::new();
+
+        // Any method of any type: a `dyn` doesn't say more.
+        if let Kind::Dispatch(..) = &f.body.kind {
+            called.extend(p.dyns.iter().flat_map(|d| &d.impls).flat_map(|i| &i.1).map(|(name, _)| name.as_str()));
+        }
+
+        add_calls(&f.body, &mut called);
+
+        for of in called.iter().filter_map(|name| numbers.get(name)) {
+            callers.entry(*of).or_default().push(i);
+        }
+    }
+
+    callers
+}
+
+fn add_calls<'p>(e: &'p Expr, all: &mut Vec<&'p str>) {
+    if let Kind::Call(name, _) = &e.kind {
+        all.push(name);
+    }
+
+    e.parts_ref(&mut |x| add_calls(x, all));
 }
 
 /// A method of a `dyn` can do what the method of any of its types does.
