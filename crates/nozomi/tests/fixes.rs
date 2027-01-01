@@ -714,6 +714,22 @@ let main () = print (kind [1])
     assert_eq!(fixed, text.replace("..rest", ".."));
 }
 
+/// The value of a `fun` with several lines is its last line.
+#[test]
+fn a_fun_of_another_type_shows_its_last_line() {
+    let text = "\
+let main (n: u32) =
+  let check = fun (x: u32) ->
+    fail \"too large\" if x > n
+    x
+  print \"#{check 3:?}\"
+";
+    let path = file("last-line-of-a-fun", text);
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("4 |     x\n  |     ^ this is a `u32`\n"), "{err}");
+    assert!(err.contains("4 +     Ok x\n"), "{err}");
+}
+
 /// A list of characters is no text, but it makes one.
 #[test]
 fn the_help_joins_characters() {

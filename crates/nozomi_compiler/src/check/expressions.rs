@@ -475,10 +475,10 @@ impl<'a> Checker<'a> {
                         self.pending_closures.insert(*v, (bt.clone(), body.span.clone(), span.clone()));
                         self.droppable.insert(span.clone(), (span.clone(), *v));
                     } else {
-                        self.expect(&r, &bt, &body.span);
+                        self.expect(&r, &bt, &last_expr_span(body));
                     }
                 } else {
-                    self.expect(&r, &bt, &body.span);
+                    self.expect(&r, &bt, &last_expr_span(body));
                 }
 
                 self.ret.pop();
