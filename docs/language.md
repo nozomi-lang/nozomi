@@ -1456,8 +1456,8 @@ let main () = print (try half 10)
 ```
 
 `assert` works in any code, also in a program that was built, and shows both
-sides of a comparison. It takes all that follows it as the condition, so
-`assert a == b` needs no parentheses:
+sides of a comparison, or of long values the first place where they differ. It
+takes all that follows it as the condition, so `assert a == b` needs no parentheses:
 
 ```text
 error: this isn't true: `try half 8 == 5`

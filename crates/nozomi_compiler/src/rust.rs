@@ -99,6 +99,7 @@ pub(crate) const CRASH: &str = include_str!("runtime/crash.rs");
 /// What there is of it in a program that is linked to its crate.
 const CRASH_CRATE: &str = "extern crate nozomi_crash as crash;\n";
 const UTF8: &str = include_str!("runtime/utf8.rs");
+const SIDES: &str = include_str!("runtime/sides.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
 const BOXES: &str = include_str!("runtime/boxes.rs");
 /// Not for debug builds, whose tools must see every block.
@@ -286,7 +287,7 @@ fn crash() -> String {
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 34] = [
+const RUNTIME_SOURCES: [&str; 35] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -319,6 +320,7 @@ const RUNTIME_SOURCES: [&str; 34] = [
     PAR_SORT,
     CRASH,
     UTF8,
+    SIDES,
     TUPLES,
     BOXES,
 ];
@@ -615,6 +617,7 @@ impl<'a> Printer<'a> {
         self.out.push_str(RUNTIME);
         self.out.push_str(SORT_GROUPS);
         self.out.push_str(UTF8);
+        self.out.push_str(SIDES);
         self.out.push_str(BOXES);
         put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         parts.iter().for_each(|part| self.out.push_str(part));

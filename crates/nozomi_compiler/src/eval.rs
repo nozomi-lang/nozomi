@@ -2846,7 +2846,7 @@ impl<'a> Interp<'a> {
         let result = match &what.kind {
             ExprKind::Binary(op, a, b) if op.is_comparison() => {
                 let (a, b) = (self.eval(a, env)?, self.eval(b, env)?);
-                sides = format!("\n  left:  {}\n  right: {}", builtins::debug(&a), builtins::debug(&b));
+                sides = crate::both_sides(&builtins::debug(&a), &builtins::debug(&b));
                 builtins::binop(self, *op, a, b, &what.span)?
             }
             _ => self.eval(what, env)?,

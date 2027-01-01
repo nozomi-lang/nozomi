@@ -480,9 +480,13 @@ impl Assert {
 
         let mut why = "this isn't true".to_string();
 
-        for (name, (slot, form)) in ["\n  left:  ", "\n  right: "].iter().zip(self.sides.iter().flatten()) {
-            why.push_str(name);
-            m.debug(m.local(*slot), *form, &mut why);
+        if let Some(sides) = &self.sides {
+            let [left, right] = sides.map(|(slot, form)| {
+                let mut shown = String::new();
+                m.debug(m.local(slot), form, &mut shown);
+                shown
+            });
+            why += &crate::both_sides(&left, &right);
         }
 
         Err(m.stop(self.at, why))

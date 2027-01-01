@@ -395,3 +395,69 @@ fn a_deep_recursion_ends_with_an_error() {
     assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
     assert!(stderr.starts_with("error: the call stack is too deep ("), "{stderr}");
 }
+
+const LONG_SIDES: &str = r##"
+let main (which: String) =
+  let all = (0i64..20_000).collect
+  let mut other = all.clone
+  other[9_000] = -1
+  let text = "é".repeat 500
+
+  match which with
+    | "short" -> assert all[..30] == all[1..31]
+    | "middle" -> assert all == other
+    | "start" -> assert other == all[1..]
+    | "end" -> assert all == all[..19_999]
+    | "empty" -> assert all == []
+    | "text" -> assert "#{text}a" == "#{text}ü"
+    | "same" -> assert all != all.clone
+    | _ -> assert all.len < 2
+"##;
+
+/// Nobody finds the place in 100 KB of text.
+#[test]
+fn a_failed_assert_shows_where_long_values_differ() {
+    let folder = for_test("long-sides");
+    std::fs::write(folder.join("sides.nz"), LONG_SIDES).unwrap();
+    assert_eq!(run_in(&folder, &["build", "sides.nz"]), (Some(0), String::new(), String::new()));
+    let numbers = |from: i64, to: i64| (from..to).map(|n| n.to_string()).collect::<Vec<_>>().join(", ");
+    let begin = |last: &str| format!("[{}, {last}…", numbers(0, 27));
+
+    for (which, left, right) in [
+        ("short", format!("[{}]", numbers(0, 30)), format!("[{}]", numbers(1, 31))),
+        (
+            "middle",
+            format!("…93, {}…", numbers(8994, 9017)),
+            format!("…93, {}, -1, {}, …", numbers(8994, 9000), numbers(9001, 9017)),
+        ),
+        ("start", begin("27"), format!("[{}, 2…", numbers(1, 28))),
+        ("end", format!("…{}]", numbers(19_993, 20_000)), format!("…{}]", numbers(19_993, 19_999))),
+        ("empty", begin("27"), "[]".into()),
+        ("text", format!("…{}a\"", "é".repeat(40)), format!("…{}ü\"", "é".repeat(40))),
+        ("same", begin("2"), begin("2")),
+        ("order", "20000".into(), "2".into()),
+    ] {
+        let sides = |stderr: &str| -> Vec<String> {
+            let lines = stderr.lines().filter(|l| l.starts_with("  left:") || l.starts_with("  right:"));
+            lines.map(String::from).collect()
+        };
+        let (_, _, interpreted) = run_in(&folder, &["run", "sides.nz", which]);
+        let built = Command::new(folder.join("sides")).arg(which).output().unwrap();
+        let built = String::from_utf8(built.stderr).unwrap();
+        assert_eq!(sides(&interpreted), sides(&built), "{which}: {interpreted}");
+        assert_eq!(sides(&built), [format!("  left:  {left}"), format!("  right: {right}")], "{which}");
+    }
+
+    // Both engines of `nozomi run` can do this one.
+    let pushes = "let main () =\n  let mut xs = []\n  let mut ys = []\n  for i in 0i64..900\n    xs.push i\n    \
+                  ys.push (if i == 500 then 7 else i)\n  assert xs == ys\n";
+    std::fs::write(folder.join("pushes.nz"), pushes).unwrap();
+
+    for engine in ["old", "new"] {
+        let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let out = nozomi.args(["run", "pushes.nz"]).env("NOZOMI_ENGINE", engine).current_dir(&folder).output().unwrap();
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.contains(", 498, 499, 500, 501,") && said.contains(", 498, 499, 7, 501,"), "{engine}: {said}");
+        assert!(said.len() < 500, "{engine}: {said}");
+    }
+}

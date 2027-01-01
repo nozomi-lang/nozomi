@@ -39,15 +39,14 @@ macro_rules! stops { ($($v:vis fn $f:ident($($x:ident: $t:ty),*) $body:block)*) 
 )* } }
 stops! { pub fn trap(message: &str, at: &str) { stop(message, at, "") } }
 stops! {
-    pub fn not_true(what: &str, sides: Option<[&dyn Show; 2]>, at: &str) {
-        let mut shown = String::new();
-    
-        for (name, x) in ["\n  left:  ", "\n  right: "].iter().zip(sides.iter().flatten()) {
-            shown.push_str(name);
-            x.debug(&mut shown);
-        }
-    
-        trap(&format!("this isn't true: `{what}`{}", &*shown), at)
+    pub fn not_true(what: &str, compared: Option<[&dyn Show; 2]>, at: &str) {
+        let text = |side: &dyn Show| {
+            let mut shown = String::new();
+            side.debug(&mut shown);
+            shown
+        };
+        let shown = compared.map_or("".into(), |[left, right]| both_sides(&text(left), &text(right)));
+        trap(&format!("this isn't true: `{what}`{shown}"), at)
     }
 }
 
