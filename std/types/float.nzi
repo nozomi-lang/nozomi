@@ -78,4 +78,7 @@ impl Float
   val ieee_eq : self -> Self -> bool
   /// An order in which NaN has a place too, for `sort_with`: below zero if `self` comes
   /// first.
+  ///
+  /// `-0.0` comes before `0.0`. A NaN comes first or last, by its sign, which depends on the
+  /// processor for a result such as `0.0 / 0.0`.
   val total_cmp : self -> Self -> i32
