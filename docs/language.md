@@ -1185,7 +1185,10 @@ in it.
 Threads can change a value in a `Mutex` together. `lock` waits until no other thread
 has it, and `value` is what is in it. The lock is free again at the end of the
 statement, or when the variable it is in goes out of scope. That variable needs a `mut` only
-where `value` changes, so `let all = counts.lock` is enough to read it:
+where `value` changes, so `let all = counts.lock` is enough to read it. `for i in
+0..all.lock.value.len` lets go of the lock before its first round, but `for x in
+all.lock.value.clone` has it until the last one: write `let copy = all.lock.value.clone`
+before such a loop:
 
 ```fsharp
 let main () =

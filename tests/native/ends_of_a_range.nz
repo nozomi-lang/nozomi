@@ -1,0 +1,76 @@
+// The ends of a range are worked out and let go of before the first round. A collection that a loop
+// goes through lasts until its last round.
+struct Loud
+  name: String
+  items: Vector<u32>
+  span: Range<u32>
+
+impl Drop for Loud
+  let drop &mut self =
+    print "  end of #{self.name}"
+
+let make (name: &str) : Loud =
+  print "  #{name}"
+  Loud { name: name.clone, items: [1, 2], span: 1..3 }
+
+let asked (name: &str) : Result<Loud, String> =
+  if name == "nobody" then
+    fail "there is no nobody"
+  Ok (make name)
+
+let span_of (loud: &Loud) : Range<u32> =
+  loud.span
+
+let loops () : Result<(), String> =
+  print "one end"
+  for i in 0..(make "a").items.len
+    print i
+
+  print "both ends"
+  for i in (make "a").items[0]..=(make "b").items[1]
+    print i
+
+  print "leaving early"
+  for i in 0..(make "a").items.len
+    if i == 0 then
+      continue
+    break
+
+  print "no rounds"
+  for i in (make "a").items.len..2
+    print i
+
+  print "a range that something has"
+  for i in (make "a").span
+    print i
+  for i in span_of (make "b")
+    print i
+
+  print "with a name"
+  let a = make "a"
+  for i in 0..a.items.len
+    print i
+  drop a
+
+  print "one in another"
+  for i in 0..(make "a").items[0]
+    for j in i..(make "b").items[1]
+      print "#{i} #{j}"
+
+  print "at the same time"
+  par for i in (make "a").items[1]..(make "b").items[0] + 2
+    print i
+
+  print "a collection"
+  for item in &(make "a").items
+    print item
+
+  print "with an error"
+  for i in 0..(try asked "a").items.len
+    print i
+  for i in (make "b").items.len..(try asked "nobody").items.len
+    print i
+
+let main () =
+  if let Err e = loops then
+    print "error: #{e}"

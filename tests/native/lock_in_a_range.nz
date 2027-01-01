@@ -1,0 +1,25 @@
+// The lock at an end of a range is free again when the rounds start.
+struct Board
+  from: usize
+  scores: Vector<u32>
+
+let main () =
+  let board = Mutex.new (Board { from: 1, scores: [3, 5, 8] })
+
+  for i in 0..board.lock.value.scores.len
+    let mut now = board.lock
+    now.value.scores[i] += 1
+
+  // Each end lets go of its own before the next one is worked out.
+  for i in board.lock.value.from..board.lock.value.scores.len
+    let mut now = board.lock
+    now.value.scores[i] *= 2
+
+  par for i in 0..board.lock.value.scores.len
+    let mut now = board.lock
+    now.value.scores[i] += 1
+
+  print "#{board.lock.value.scores:?}"
+
+  for i in board.lock.value.from..=board.lock.value.from
+    print "#{i} #{board.lock.value.scores[i]}"

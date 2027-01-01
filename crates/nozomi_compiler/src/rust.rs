@@ -1877,6 +1877,7 @@ impl{args} Default for {name}{args} {{
                                 self.list(xs);
                                 put!(self, "]");
                             }
+                            _ if matches!(x.ty, Ty::Range(_)) => self.before_rounds(x),
                             _ => self.expr(x),
                         }
 
@@ -1965,9 +1966,9 @@ impl{args} Default for {name}{args} {{
         let ty = match iter {
             Iter::Range(a, b, inclusive) => {
                 put!(self, "nz::Numbers::new(");
-                self.expr(a);
+                self.before_rounds(a);
                 put!(self, ", ");
-                self.expr(b);
+                self.before_rounds(b);
                 put!(self, ", {inclusive})");
                 a.ty.clone()
             }
@@ -1978,7 +1979,11 @@ impl{args} Default for {name}{args} {{
                 };
 
                 put!(self, "{slice}(");
-                self.expr(x);
+
+                match &x.ty {
+                    Ty::Range(_) => self.before_rounds(x),
+                    _ => self.expr(x),
+                }
 
                 let (how, ty) = match (&x.ty, x.ty.strip()) {
                     (Ty::Ref(_), Ty::Vector(t)) => (".0", (**t).clone().by_ref()),
@@ -2591,10 +2596,43 @@ impl{args} Default for {name}{args} {{
     /// The start or the end of a loop. A block there needs parentheses: Rust takes its `{` for
     /// that of the loop.
     fn bound(&mut self, e: &Expr) {
-        let is_simple = matches!(&e.kind, Kind::Int(_) | Kind::Copy(_) | Kind::Local(_));
+        let is_simple = matches!(&e.kind, Kind::Int(_) | Kind::Copy(_) | Kind::Local(_)) && !self.makes_values(e);
         put!(self, "{}", if is_simple { "" } else { "(" });
-        self.expr(e);
+        self.before_rounds(e);
         put!(self, "{}", if is_simple { "" } else { ")" });
+    }
+
+    /// What a loop counts through. Whatever is made for it, such as the guard of a lock, is let
+    /// go of before the first round.
+    fn before_rounds(&mut self, e: &Expr) {
+        if !self.makes_values(e) {
+            return self.expr(e);
+        }
+
+        let value = self.fresh("end_");
+        put!(self, "{{ let {value} = ");
+        self.expr(e);
+        put!(self, "; {value} }}");
+    }
+
+    /// Does this make a value that has to be let go of?
+    fn makes_values(&self, e: &Expr) -> bool {
+        let is_place = matches!(e.kind, Kind::Local(_) | Kind::Field(..) | Kind::Index(..) | Kind::Deref(_));
+        let mut makes = !is_place && !self.is_plain(&e.ty);
+        e.parts_ref(&mut |part| makes = makes || self.makes_values(part));
+        makes
+    }
+
+    fn is_plain(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Lanes(..) => true,
+            Ty::Range(_) | Ty::Ref(_) | Ty::RefMut(_) | Ty::Ptr(..) => true,
+            Ty::Option(t) => self.is_plain(t),
+            Ty::Result(a, b) => self.is_plain(a) && self.is_plain(b),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.is_plain(t)),
+            Ty::Named(..) => self.types.get(ty).is_some_and(|t| t.copy),
+            _ => false,
+        }
     }
 
     /// What a `&` is in front of. If a function takes a `&Vector`, Rust looks

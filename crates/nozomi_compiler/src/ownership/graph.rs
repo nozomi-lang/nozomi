@@ -3243,10 +3243,16 @@ impl Builder<'_> {
 
     fn for_loop(&mut self, par: bool, pat: &Pat, iter: &Iter, body: &Expr) {
         let (items, item) = match iter {
+            // What is made for a range is let go of before the first round.
             Iter::Range(a, b, _) => {
-                self.value(a);
-                self.value(b);
+                self.scope(true, |it| it.value(a));
+                self.scope(true, |it| it.value(b));
                 (None, a.ty.clone())
+            }
+            Iter::Items(x) if matches!(x.ty, Ty::Range(_)) => {
+                self.scope(true, |it| it.value(x));
+                let Ty::Range(item) = &x.ty else { unreachable!("just seen") };
+                (None, (**item).clone())
             }
             Iter::Items(x) => {
                 let wrap = |t: &Ty| match &x.ty {
