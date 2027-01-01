@@ -1174,6 +1174,21 @@ fn as_place<'a>(v: &Value<'a>, span: &Span) -> R<'a, i64> {
     as_int(v, span)
 }
 
+/// The number that a parameter of type `usize` gets.
+fn as_count<'a>(v: &Value<'a>, span: &Span) -> R<'a, usize> {
+    Ok(usize::try_from(as_whole(v, span)?).unwrap_or(0))
+}
+
+/// Memory for so many items, if the system has as much.
+fn room_for<'a, T>(count: usize, span: &Span) -> R<'a, Vec<T>> {
+    let mut items = Vec::new();
+
+    match items.try_reserve_exact(count) {
+        Ok(()) => Ok(items),
+        Err(_) => err(span, "this is too much memory".to_string()),
+    }
+}
+
 fn as_whole<'a>(v: &Value<'a>, span: &Span) -> R<'a, Whole> {
     v.as_whole().ok_or(()).or_else(|_| err(span, format!("expected an integer, found {}", v.type_name())))
 }
@@ -1343,19 +1358,12 @@ pub fn call<'a>(
             Ok(Value::str(as_str(&r, span)?.replace(as_str(&a(0)?, span)?.as_str(), as_str(&a(1)?, span)?.as_str())))
         }
         "str.repeat" => {
-            let text = as_str(&r, span)?;
-            let count = usize::try_from(as_whole(&a(0)?, span)?).unwrap_or(0);
+            let (text, count) = (as_str(&r, span)?, as_count(&a(0)?, span)?);
             let Some(size) = text.len().checked_mul(count) else {
                 return err(span, "integer overflow in `*` on `usize` (it traps, always; `*%` wraps)".to_string());
             };
-            let mut all = String::new();
-
-            if all.try_reserve_exact(size).is_err() {
-                return err(span, "this is too much memory".to_string());
-            }
-
-            (0..size.checked_div(text.len()).unwrap_or(0)).for_each(|_| all.push_str(&text));
-            Ok(Value::str(all))
+            room_for::<u8>(size, span)?;
+            Ok(Value::str(text.repeat(if text.is_empty() { 0 } else { count })))
         }
         "str.find" => {
             Ok(Value::option(as_str(&r, span)?.find(as_str(&a(0)?, span)?.as_str()).map(|i| Value::Int(i as i64))))
@@ -1394,9 +1402,15 @@ pub fn call<'a>(
         // ---- vectors
         "Vector.from" => Ok(Value::list(items_of(&a(0)?, span)?)),
         "Vector.filled" => {
-            let n = as_int(&a(0)?, span)?;
+            let n = as_count(&a(0)?, span)?;
             let x = a(1)?;
-            Ok(Value::list((0..n).map(|_| it.cloned(&x, span)).collect::<R<_>>()?))
+            let mut all = room_for(n, span)?;
+
+            for _ in 0..n {
+                all.push(it.cloned(&x, span)?);
+            }
+
+            Ok(Value::list(all))
         }
         "String.from_utf8" => {
             let bytes = bytes_of(&a(0)?, span)?;
@@ -1494,8 +1508,9 @@ pub fn call<'a>(
             to.borrow_mut()[at..at + count].clone_from_slice(&moved);
             Ok(Value::Unit)
         }
-        "String.with_capacity" => Ok(Value::str("")),
-        "Vector.with_capacity" => Ok(Value::list(vec![])),
+        // Nothing needs the room here, but a built program stops if there isn't as much.
+        "String.with_capacity" => room_for::<u8>(as_count(&a(0)?, span)?, span).map(|_| Value::str("")),
+        "Vector.with_capacity" => room_for::<Value>(as_count(&a(0)?, span)?, span).map(|_| Value::list(vec![])),
         "list.collect" | "list.iter" => Ok(r),
         "range.start" | "range.end" => {
             let Value::Range(range) = r else { return err(span, "expected a range") };

@@ -1,0 +1,4 @@
+// The system doesn't have as much.
+let main () =
+  print (Vector.filled 3 0u8).len
+  print (Vector.filled 500_000_000_000_000 0u64).len

@@ -2474,7 +2474,10 @@ pub fn fills_page<T>(_: &T, count: usize) -> bool {
 /// is 0 already, which the system gives without writing to it.
 #[inline(never)]
 pub fn alloc_filled<T: Clone>(count: usize, item: T) -> *mut T {
-    if std::alloc::Layout::array::<T>(count).is_err() { trap("this is too much memory", "alloc") }
+    // `vec!` ends the program with a message of Rust if the system refuses the memory. Asking
+    // twice takes no time next to filling a gigabyte.
+    let is_large = count.saturating_mul(size_of::<T>()) >> 30 > 0;
+    if is_large && Vec::<T>::new().try_reserve_exact(count).is_err() { trap("this is too much memory", "alloc") }
     // `vec!` promises room for exactly `count` items, so `free` gives back all of it.
     std::mem::ManuallyDrop::new(vec![item; count]).as_mut_ptr()
 }

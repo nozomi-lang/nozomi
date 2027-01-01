@@ -1,0 +1,6 @@
+// The system doesn't have as much.
+let main () =
+  let few: Vector<u64> = Vector.with_capacity 3
+  print few.len
+  let many: Vector<u64> = Vector.with_capacity 500_000_000_000_000
+  print many.len
