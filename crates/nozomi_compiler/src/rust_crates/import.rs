@@ -4522,7 +4522,7 @@ impl Importer {
                     let is_for_all = || bounds_of(imp).iter().all(|(_, bounds)| bounds.is_empty());
                     let is_one = || right.has("resolved_path").is_some() && type_behind(right).is_some_and(is_known);
 
-                    if !is_from_any_error(&docs, imp, right) && !(is_for_all() && is_one()) {
+                    if !takes_any_with_trait(&docs, imp, right) && !(is_for_all() && is_one()) {
                         continue;
                     }
                 }
@@ -4556,7 +4556,7 @@ impl Importer {
             scope.types.insert(p.clone(), RustTy::Param(p.clone()));
         }
 
-        let takes_any = key == FROM && made_from(imp).is_some_and(|from| is_from_any_error(docs, imp, from));
+        let takes_any = key == FROM && made_from(imp).is_some_and(|from| takes_any_with_trait(docs, imp, from));
 
         for (p, bounds) in &bounds {
             if let Some(t) = self.from_bounds(bounds, &scope)? {
@@ -5789,6 +5789,16 @@ fn is_from_any_error(docs: &Docs, imp: &Json, from: &Json) -> bool {
     };
     let asks = |bounds: &[&Json]| bounds.iter().filter_map(|b| bound(b)).any(is_error);
     bounds_of(imp).iter().any(|(param, bounds)| param == from && asks(bounds))
+}
+/// The same with a trait of a crate, as the `impl<E: Diagnostic> From<E> for Report` of `miette` has one.
+fn takes_any_with_trait(docs: &Docs, imp: &Json, from: &Json) -> bool {
+    let Some(own) = from.get("generic").and_then(Json::str) else { return false };
+    let is_of_crate = |b: Bounded| {
+        let declared = b.id.and_then(|id| docs.declared(id));
+        declared.is_some_and(|d| d.kind == "trait" && !STD.contains(&d.path[0].as_str()))
+    };
+    let asks = |bounds: &[&Json]| bounds.iter().filter_map(|b| bound(b)).any(is_of_crate);
+    is_from_any_error(docs, imp, from) || bounds_of(imp).iter().any(|(param, bounds)| param == own && asks(bounds))
 }
 /// This function as if the parameters of its `impl` were its own.
 fn with_generics_of<'j>(item: &'j Json, imp: &Json) -> Cow<'j, Json> {

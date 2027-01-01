@@ -1,0 +1,33 @@
+// `try` makes an error that takes any other one with a trait of its crate, as the `Report` of
+// `miette` takes each `Diagnostic`.
+use Rust.shapes.any_error.{Advice, Report, put}
+
+enum TeaError deriving Debug
+  | Missing { name: String }
+
+impl Display for TeaError
+  let fmt &self =
+    match self with
+      | .Missing { name } -> "no tea called #{name}"
+
+impl Rust.std.error.Error for TeaError
+
+impl Advice for TeaError
+  let advice &self = "try another"
+
+let tea (name: String) : Result<u32, TeaError> =
+  if name == "mint" then Ok 3 else Err (.Missing { name })
+
+let order (name: String) (n: u32) : Result<u32, Report> =
+  let price = try tea name
+  Ok (price * try put n)
+
+let show (result: Result<u32, Report>) =
+  match result with
+    | Ok n -> print n
+    | Err why -> print "#{why:?}"
+
+let main () =
+  show (order "mint" 2)
+  show (order "sand" 2)
+  show (order "mint" 20)

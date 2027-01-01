@@ -67,3 +67,30 @@ impl StdError for Here {}
 pub fn stay(n: u32) -> Result<u32, Here> {
     if n < 10 { Ok(n) } else { Err(Here(Rc::new(n))) }
 }
+
+/// A trait of this crate for errors, as the `Diagnostic` of `miette` is one.
+pub trait Advice: StdError {
+    fn advice(&self) -> String {
+        "look again".into()
+    }
+}
+
+/// It takes any error with an `Advice`, but no other.
+pub struct Report(Box<dyn Advice + Send + Sync>);
+
+impl<E: Advice + Send + Sync + 'static> From<E> for Report {
+    fn from(e: E) -> Self {
+        Report(Box::new(e))
+    }
+}
+impl fmt::Debug for Report {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.0, self.0.advice())
+    }
+}
+
+impl Advice for Full {
+    fn advice(&self) -> String {
+        "take a larger box".into()
+    }
+}

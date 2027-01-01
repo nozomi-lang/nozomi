@@ -1,0 +1,18 @@
+// An error that takes only those with a trait of its crate.
+use Rust.shapes.any_error.{Report, count}
+
+enum TeaError deriving Debug
+  | Missing
+
+impl Display for TeaError
+  let fmt &self = "no tea"
+
+impl Rust.std.error.Error for TeaError
+
+let tea () : Result<u32, TeaError> = Err .Missing
+
+let order () : Result<u32, Report> = Ok (try tea)
+
+let other (n: u32) : Result<u32, Report> = Ok (try count n)
+
+let main () = print "never"

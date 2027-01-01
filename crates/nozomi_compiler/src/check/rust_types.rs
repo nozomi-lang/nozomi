@@ -223,16 +223,19 @@ impl<'a> Checker<'a> {
     pub(super) fn surely_lacks(&self, t: &Ty, tr: &str) -> bool {
         let t = self.resolve(t);
         let short = crate::link::short_name(tr);
-        let has_impl = |name: &String| {
-            self.impls.get(name).is_some_and(|all| all.iter().any(|t| crate::link::short_name(t) == short))
-        };
 
         match &t {
-            Ty::Con(name, _) if has_impl(name) => false,
+            _ if self.has_trait_called(&t, short) => false,
             // Only an `impl` makes a type of the program a future.
             _ if short == "Future" && self.is_our_own(&t) => true,
             _ => !self.may_have(&t, tr, &mut vec![]),
         }
+    }
+
+    /// Does the program give this type such a trait, in an `impl` or with a derive?
+    fn has_trait_called(&self, t: &Ty, short: &str) -> bool {
+        let Ty::Con(name, _) = self.resolve(t) else { return false };
+        self.impls.get(&name).is_some_and(|all| all.iter().any(|t| crate::link::short_name(t) == short))
     }
 
     /// `dyn &x` for the `dyn` type `of` of a crate.
@@ -792,6 +795,18 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// The traits of crates that such an error needs: the `Diagnostic` of `miette`.
+    fn asked_of_any_error(&self, t: &Ty) -> Vec<&'a String> {
+        let Ty::Con(name, _) = self.resolve(t) else { return vec![] };
+        let is_for_it = |def: &FnDef| match &def.ret {
+            Some(Type::Path { segments, .. }) => segments.join(".") == name,
+            _ => false,
+        };
+        let all = self.operators.get(FROM).into_iter().flatten().map(|id| self.node_def(*id));
+        let bounds = all.filter(|def| is_for_it(def)).flat_map(|def| &def.bounds);
+        bounds.flat_map(|b| &b.traits).filter(|tr| tr.starts_with(ASKED) && !is_of_std(tr)).collect()
+    }
+
     /// Would Rust take this type of ours as an error? One of the library or of another package can
     /// go there as its text.
     fn is_error_for_rust(&self, t: &Ty) -> bool {
@@ -820,6 +835,11 @@ impl<'a> Checker<'a> {
             return format!("only a function whose result is written does that, as in `: Result<…, {wanted}>`");
         }
 
+        if let Some(tr) = self.asked_of_any_error(to).first() {
+            let tr = crate::link::short_name(tr);
+            return format!("it takes an error that has the `{tr}` of its crate, by a derive or an `impl`");
+        }
+
         match self.resolve(from) {
             Ty::Con(n, _) if !self.is_rust(from) && is_own(&n) => format!(
                 "a `{shown}` is no error for Rust: add `impl Rust.std.error.Error for {shown}`, which needs a `Display`"
@@ -837,7 +857,12 @@ impl<'a> Checker<'a> {
         }
 
         if !self.is_rust(from) {
-            let is_made = takes_any && self.is_error_for_rust(from);
+            let asked = self.asked_of_any_error(to);
+            let is_made = takes_any
+                && match asked.is_empty() {
+                    true => self.is_error_for_rust(from),
+                    false => asked.iter().all(|tr| self.has_trait_called(from, crate::link::short_name(tr))),
+                };
 
             if is_made {
                 self.made_errors.insert(span.clone(), self.resolve(to));
