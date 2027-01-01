@@ -2085,7 +2085,9 @@ fn is_code_word(words: &Lexed, text: &str, span: &Span) -> bool {
     words.tokens.get(around).is_some_and(|t| match t.kind {
         TokenKind::Ident => t.range == *span,
         TokenKind::Literal => {
-            t.range.start < span.start && span.end < t.range.end && is_in_hole(&text[t.range.start..span.start])
+            t.range.start < span.start
+                && span.end < t.range.end
+                && is_in_hole(&text[t.range.clone()], span.start - t.range.start)
         }
         _ => false,
     })

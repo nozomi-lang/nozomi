@@ -1442,6 +1442,16 @@ let main () =
     let e = one(&marked, "name").unwrap_err();
     assert!(e.starts_with("`t` can't be called `name`: "), "{e}");
 
+    // In the code of a text, with `}` in a text and in a character of its own.
+    let texts = "\
+let main () =
+  let word = \"a\"
+  print \"#{\"}\".len + word.len} #{\"{\".len} {word} #{'}' == '{' || word == \"#{word}\"} #{r\"#{word}\"}\"
+";
+    let expected = texts.replace("let word", "let part").replace("word.len", "part.len").replace("word ==", "part ==");
+    let expected = expected.replace("== \"#{word}", "== \"#{part}");
+    assert_eq!(one(&texts.replace("let word", "let wo‸rd"), "part").unwrap(), expected);
+
     // In a pattern, a `mut` is the variable's, and `x: (x)` has two names already.
     let parts = "\
 struct Point

@@ -13,7 +13,7 @@ use nozomi_compiler::link::short_name;
 use nozomi_compiler::packages;
 use nozomi_compiler::program::{main_file_with, source_files};
 use nozomi_compiler::rust_crates::find_manifest;
-use nozomi_syntax::lexer::{lex, TokenKind};
+use nozomi_syntax::lexer::{hole_end, lex, TokenKind};
 use nozomi_syntax::parser::parse_file;
 use nozomi_syntax::table::HashMap;
 use std::collections::BTreeSet;
@@ -130,7 +130,7 @@ fn words(text: &str, name: &str) -> Vec<Span> {
                 for (i, _) in written.match_indices(name) {
                     let is_whole = word_at(written, i).is_some_and(|(w, _)| w == name);
 
-                    if is_whole && is_in_hole(&written[..i]) {
+                    if is_whole && is_in_hole(written, i) {
                         found.push(t.range.start + i..t.range.start + i + name.len());
                     }
                 }
@@ -142,21 +142,38 @@ fn words(text: &str, name: &str) -> Vec<Span> {
     found
 }
 
-/// Is the end of this beginning of a text inside `#{…}`?
-pub fn is_in_hole(before: &str) -> bool {
-    let mut depth = 0;
-    let mut chars = before.char_indices();
+/// Is this place of a text as it is written in the code of a `#{…}`?
+pub fn is_in_hole(text: &str, place: usize) -> bool {
+    let bytes = text.as_bytes();
+    let mut at = 1;
 
-    while let Some((i, c)) = chars.next() {
-        match c {
-            '\\' => _ = chars.next(),
-            '{' if depth > 0 || before[..i].ends_with('#') => depth += 1,
-            '}' if depth > 0 => depth -= 1,
-            _ => {}
-        }
+    // `r"C:\"`, a character or a number.
+    if !text.starts_with('"') {
+        return false;
     }
 
-    depth > 0
+    while at < place {
+        if !bytes[at..].starts_with(b"#{") {
+            at += if bytes[at] == b'\\' { 2 } else { 1 };
+            continue;
+        }
+
+        let start = at + 2;
+        let end = hole_end(bytes, start).min(bytes.len());
+
+        if (start..=end).contains(&place) {
+            let code = &text[start..end];
+            let place = place - start;
+            let tokens = lex(code).tokens;
+            let literal = tokens.iter().find(|t| t.kind == TokenKind::Literal && t.range.contains(&place));
+            return literal
+                .is_none_or(|t| t.range.start == place || is_in_hole(&code[t.range.clone()], place - t.range.start));
+        }
+
+        at = end + 1;
+    }
+
+    false
 }
 
 pub fn references(

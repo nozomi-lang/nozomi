@@ -123,10 +123,8 @@ fn is_quiet(text: &str, lexed: &Lexed, start: usize) -> bool {
     let Some(before) = next.checked_sub(1).map(|i| &tokens[i]) else { return false };
 
     if before.kind == TokenKind::Literal {
-        let written = &text[before.range.start..start.min(before.range.end)];
-
         if start < before.range.end {
-            return !is_in_hole(written);
+            return !is_in_hole(&text[before.range.clone()], start - before.range.start);
         }
 
         return start == before.range.end;
