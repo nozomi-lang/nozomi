@@ -49,6 +49,7 @@ pub mod edits;
 pub mod engines;
 pub mod error_from;
 pub mod every;
+pub mod feeds;
 pub mod fields;
 pub mod filters;
 pub mod flags;

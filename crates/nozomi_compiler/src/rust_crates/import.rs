@@ -3378,6 +3378,9 @@ impl Importer {
                 _ if is_std && WRITTEN.contains(&short) && !has_type_args(&b, own) => {
                     WRITTEN.iter().find(|tr| **tr == short).map(|tr| Ask::Written(tr))
                 }
+                _ if is_std && path[1] == "io" => {
+                    ["BufRead", "Read", "Write"].into_iter().find(|tr| *tr == short).map(Ask::Io)
+                }
                 ("Extend", _) if is_std => item(self).map(Ask::Extend),
                 ("FromIterator", _) if is_std => item(self).map(Ask::Collect),
                 ("FromParallelIterator", _) if path[0] == "rayon" => item(self).map(Ask::Collect),

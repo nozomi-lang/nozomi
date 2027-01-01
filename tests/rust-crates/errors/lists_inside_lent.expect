@@ -1,0 +1,2 @@
+6: error[missing-impl]: this Rust function takes a list only as a borrow
+7: error[missing-impl]: this Rust function takes a list only as a borrow

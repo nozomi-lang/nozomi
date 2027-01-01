@@ -1,0 +1,17 @@
+use Rust.shapes.feeds.{Feed, Lines, WriteNumbers, count}
+use Rust.std.io.Cursor
+
+/// Rust writes at the end of a list, also through a trait for everything that can be written to.
+let add (out: &mut Vector<u8>) (n: u8) = out.write_one n
+
+let main () =
+  let mut out: Vector<u8> = [1]
+  try out.write_one 2
+  try add &mut out 3
+  print "#{out:?}"
+
+  // It reads from a borrow of a list, or from a `Cursor` that has the list.
+  print (try (Feed.new &out |> .sum))
+  print (try (Lines.of &"one\ntwo".bytes |> .first))
+  print (try count &out)
+  print (try (Feed.new (Cursor.new out) |> .sum))

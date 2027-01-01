@@ -1,0 +1,9 @@
+use Rust.shapes.feeds.{Feed, Lines}
+
+/// Only a borrow of a list can be read from, also if a value of the crate keeps it.
+let main () =
+  let data: Vector<u8> = [1, 2]
+  let mut feed = Feed.new data
+  let mut lines = Lines.of data
+  print (try feed.sum)
+  print (try lines.first)

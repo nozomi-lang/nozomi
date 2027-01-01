@@ -81,6 +81,8 @@ impl<'a> Lowerer<'a> {
                     let other = kinds.iter().zip(has).find(|(_, has)| **has).map_or("", |(kind, _)| kind);
                     format!("Rust gets this text as a `{}`, and only a `{other}` implements `{tr}`", kinds[i])
                 }
+                // `call_rust` knows if a list is lent.
+                Ask::Io(_) => continue,
                 Ask::Owned => {
                     let Some(lent) = self.first_with_borrows(t) else { continue };
                     let message = format!("`{lent}` holds borrows, and this Rust function has nothing to lend it");

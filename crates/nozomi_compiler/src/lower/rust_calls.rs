@@ -1241,7 +1241,12 @@ impl<'a> Lowerer<'a> {
 
         let keeps_thread = waits_here(f);
         let is_seen = keeps_thread && self.cx.is_async && self.cx.ret.len() == 1;
-        let is_lent = |name: &String| f.generics.iter().any(|g| g.name == *name && g.is_lent);
+        let has_ask = |name: &String, all: &[&str]| {
+            f.asks.iter().any(|(of, ask)| of == name && matches!(ask, Ask::Io(tr) if all.contains(tr)))
+        };
+        let is_lent = |name: &String| {
+            f.generics.iter().any(|g| g.name == *name && g.is_lent) || has_ask(name, &["Read", "BufRead"])
+        };
         let given = actual.iter().zip(&f.params).skip(actual.len() - args.len());
         let mut lent = Vec::new();
 
@@ -1254,8 +1259,12 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let at = if let Arg::Ast(e) = a { &e.span } else { span };
+                let can_own = has_ask(name, &["Read", "BufRead"]) && f.says_where(name);
                 let e = self.error("missing-impl", at, "this Rust function takes a list only as a borrow");
-                e.help = Some("write `&` before it".into());
+                e.help = Some(match can_own {
+                    true => "write `&` before it, or give it away in a `Cursor` of `Rust.std.io`".into(),
+                    false => "write `&` before it".into(),
+                });
                 e.fix = Fix::insert(Applies::Machine, at.start, "&");
                 // What follows is checked as if it was there.
                 let list = self.arg(a, None);
@@ -1366,7 +1375,8 @@ impl<'a> Lowerer<'a> {
                     (Some(TextAs::Borrowed), RustTy::Text(_)) if is_changed => RustTy::Core(Ty::Str),
                     (Some(TextAs::Borrowed), RustTy::Text(_)) => RustTy::Ref(false, RustTy::Text(Text::Str).boxed()),
                     (Some(TextAs::Unsized), RustTy::Text(_)) => RustTy::Text(Text::Str),
-                    (Some(TextAs::Unsized), RustTy::Vec(t)) => RustTy::Slice(t),
+                    // Rust can write to the end of a `Vec<u8>`, and a `[u8]` has no end to write to.
+                    (Some(TextAs::Unsized), RustTy::Vec(t)) if !has_ask(name, &["Write"]) => RustTy::Slice(t),
                     (_, t) => t,
                 };
 
