@@ -158,6 +158,8 @@ pub struct Interp<'a> {
     /// How many calls are inside each other, and what they left of the stack.
     calls: usize,
     nested_left: usize,
+    /// Which sides to try next of a pattern with `|`, in an arm with a `when`.
+    sides: Option<Sides>,
     pub world: World,
     pub stdout_buf: Vec<u8>,
     /// The integer type of each arithmetic operation, from the checker:
@@ -190,6 +192,43 @@ pub struct Interp<'a> {
     named: HashMap<*const Expr, Rc<[&'a str]>>,
     /// Closures whose result is dropped, because it is an `ignorable val`.
     dropped_closures: HashSet<Span>,
+}
+
+/// Goes through the sides of each `|` in a pattern, in the order of `alternatives` in
+/// `lower/patterns.rs`: those of the last `|` change first.
+#[derive(Default)]
+struct Sides {
+    /// For each `|`, the side whose turn it is, and how many there are.
+    turns: Vec<(usize, usize)>,
+    /// How many of them this round has come to.
+    seen: usize,
+}
+impl Sides {
+    fn next(&mut self, count: usize) -> usize {
+        if self.seen == self.turns.len() {
+            self.turns.push((0, count));
+        }
+
+        self.seen += 1;
+        self.turns[self.seen - 1].0
+    }
+    /// Is there another round?
+    fn go_on(&mut self) -> bool {
+        self.turns.truncate(self.seen);
+        self.seen = 0;
+
+        while let Some((at, count)) = self.turns.last_mut() {
+            *at += 1;
+
+            if at < count {
+                return true;
+            }
+
+            self.turns.pop();
+        }
+
+        false
+    }
 }
 
 #[derive(Default)]
@@ -317,6 +356,7 @@ impl<'a> Interp<'a> {
             self_ty: Vec::new(),
             calls: 0,
             nested_left: world.max_nested,
+            sides: None,
             world,
             library: Vec::new(),
             stdout_buf: Vec::new(),
@@ -1349,7 +1389,7 @@ impl<'a> Interp<'a> {
                 Ok(true)
             }
             PatKind::Or(alts) => {
-                for alt in alts {
+                for alt in self.sides_of(alts) {
                     let mut trial = Vec::new();
 
                     if self.match_pat(alt, v, place.clone(), mutable, &mut trial)? {
@@ -1398,7 +1438,7 @@ impl<'a> Interp<'a> {
                 Ok(fits)
             }
             PatKind::Or(alts) => {
-                for alt in alts {
+                for alt in self.sides_of(alts) {
                     let mut trial = Vec::new();
 
                     if self.match_whole(alt, v, Some(at.clone()), mutable, &mut trial)? {
@@ -1411,6 +1451,13 @@ impl<'a> Interp<'a> {
             }
             _ => self.match_pat(pat, v, None, mutable, binds),
         }
+    }
+
+    /// All sides of a `|`, or the one that it is the turn of.
+    fn sides_of(&mut self, alts: &'a [Pat]) -> &'a [Pat] {
+        let Some(sides) = &mut self.sides else { return alts };
+        let at = sides.next(alts.len());
+        &alts[at..=at]
     }
 
     fn match_struct_fields(
@@ -1747,27 +1794,38 @@ impl<'a> Interp<'a> {
         span: &Span,
     ) -> R<'a, Value<'a>> {
         for arm in arms {
-            let mut binds = Vec::new();
+            let mut sides = arm.guard.as_ref().map(|_| Sides::default());
 
-            if !self.match_whole(&arm.pat, v, at.clone(), mutable, &mut binds)? {
-                continue;
-            }
+            loop {
+                let mut binds = Vec::new();
+                let outside = std::mem::replace(&mut self.sides, sides.take());
+                let fits = self.match_whole(&arm.pat, v, at.clone(), mutable, &mut binds);
+                sides = std::mem::replace(&mut self.sides, outside);
 
-            let scope = Scope::new(Some(env.clone()));
+                if fits? {
+                    let scope = Scope::new(Some(env.clone()));
 
-            for (n, s) in binds {
-                scope.define(&n, s);
-            }
+                    for (n, s) in binds {
+                        scope.define(&n, s);
+                    }
 
-            if let Some(g) = &arm.guard {
-                let gv = self.eval(g, &scope)?;
+                    let is_it = match &arm.guard {
+                        Some(g) => {
+                            let gv = self.eval(g, &scope)?;
+                            self.truthy(&gv, &g.span)?
+                        }
+                        None => true,
+                    };
 
-                if !self.truthy(&gv, &g.span)? {
-                    continue;
+                    if is_it {
+                        return self.eval(&arm.body, &scope);
+                    }
+                }
+
+                if !sides.as_mut().is_some_and(Sides::go_on) {
+                    break;
                 }
             }
-
-            return self.eval(&arm.body, &scope);
         }
 
         err(span, format!("no arm matches {} (the checker will report this as `non-exhaustive`)", builtins::debug(v)))
