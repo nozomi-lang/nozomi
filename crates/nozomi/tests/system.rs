@@ -644,6 +644,66 @@ fn large_texts_stay_in_order() {
     assert!(works("large", LARGE_TEXTS, |_| {}) == expected);
 }
 
+/// What is printed just before, at and after the end of the memory where it waits. Errors and
+/// other programs write into the same file, and there every line stays in its place.
+#[test]
+#[cfg(unix)]
+fn a_full_output_stays_in_order() {
+    let source = "let main () =
+  // With its line end, and with the 5 bytes of `kept`, each of these is at a limit.
+  let sizes: Vector<usize> = [65529, 65530, 65531, 65534, 65535, 65536]
+  for size in sizes
+    print \"kept\"
+    print (\"y\".repeat size)
+    print \"after\"
+    eprint \"error #{size}\"
+    print \"before the child\"
+    _ = try Process.read \"sh\" [\"-c\", \"echo child >> log\"]
+";
+    let start = |command: &mut Command| {
+        let log = command.get_current_dir().unwrap().join("log");
+        let file = std::fs::File::options().create(true).append(true).open(&log).unwrap();
+        let mut out = command.stdout(file.try_clone().unwrap()).stderr(file).output().unwrap();
+        out.stdout = std::fs::read(log).unwrap();
+        out
+    };
+    let expected: String = [65529, 65530, 65531, 65534, 65535, 65536]
+        .map(|size| format!("kept\n{}\nafter\nerror {size}\nbefore the child\nchild\n", "y".repeat(size)))
+        .concat();
+    assert!(said(&both("full-output", source, |_| {}, start)) == expected);
+}
+
+/// However a program ends, everything that it printed comes out.
+#[test]
+fn a_full_output_comes_out_at_every_end() {
+    for (name, end, code, error) in [
+        ("exit", "Process.exit 3", 3, ""),
+        ("crash", "print sizes[sizes.len]", 1, "index 4 is out of bounds"),
+        ("error", "print (try Fs.read \"gone\")", 1, "gone: No such file"),
+        ("end", "print \"end\"", 0, "end"),
+    ] {
+        let source = format!(
+            "let main () =
+  let sizes: Vector<usize> = [99, 65400, 34, 1]
+  for size in sizes
+    print (\"y\".repeat size)
+  {end}
+"
+        );
+        // `run` and a built program show the line of a crash in different ways.
+        let start = |command: &mut Command| {
+            let mut out = command.output().unwrap();
+            assert!(said(&out).contains(error), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+            out.stderr.clear();
+            out
+        };
+        let out = both(&format!("full-{name}"), &source, |_| (), start);
+        let lines = [99, 65400, 34, 1].map(|size| "y".repeat(size) + "\n").concat();
+        assert_eq!(out.status.code(), Some(code), "{name}");
+        assert!(said(&out).strip_prefix(&lines).is_some_and(|rest| ["", "end\n"].contains(&rest)), "{name}");
+    }
+}
+
 /// The second `try` has another kind of error than the first.
 #[test]
 fn main_passes_on_any_error() {

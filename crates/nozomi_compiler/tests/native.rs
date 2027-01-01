@@ -617,6 +617,34 @@ fn a_long_text_is_printed_in_its_place() {
     assert!(out.stdout == format!("before\n{}\nafter\n", "0123456789".repeat(100_000)).into_bytes());
 }
 
+/// A pipe holds 64 KB. A program that writes a little more at once waits until someone reads, and
+/// then a second time for the rest. Here nobody reads before the program has gone on.
+#[cfg(unix)]
+#[test]
+fn the_lines_that_wait_fit_in_a_pipe() {
+    let work = for_test("test-full-pipe");
+    let source = "let main path =
+  let line = \"x\".repeat 99
+  for _ in 0..656
+    print line
+  try Fs.write path \"went on\"
+";
+    let (program, file) = (work.join("program"), work.join("went-on"));
+    build("main.nz", source, &work, &program, false).map_err(show).unwrap();
+    _ = std::fs::remove_file(&file);
+    let mut child = Command::new(&program).arg(&file).stdout(std::process::Stdio::piped()).spawn().unwrap();
+    let start = std::time::Instant::now();
+
+    while !file.exists() && start.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    let went_on = file.exists();
+    let out = child.stdout.take().map(std::io::read_to_string).unwrap().unwrap();
+    assert!(child.wait().unwrap().success() && out == ("x".repeat(99) + "\n").repeat(656));
+    assert!(went_on, "the program waited for someone who reads");
+}
+
 /// What a program doesn't need for its arguments isn't in it, because that isn't small.
 #[test]
 fn a_program_has_only_what_its_arguments_need() {

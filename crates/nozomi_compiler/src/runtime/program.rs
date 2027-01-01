@@ -56,11 +56,19 @@ pub fn print_bytes(bytes: &[u8]) {
     add_out(bytes, b"")
 }
 fn add_out(text: &[u8], line_end: &[u8]) {
+    // As much as a pipe holds. For a little more, a program would wait for the reader twice.
     const FULL: usize = 1 << 16;
     let o = &mut *OUT.lock().unwrap();
+    let length = text.len() + line_end.len();
 
-    if o.text.len() + text.len() > FULL {
-        return write_out(o, text, line_end);
+    // Another one as long would not fit, so this one goes out without a copy. What is kept goes out
+    // before it if only the two together are too long.
+    while o.text.len() + 2 * length > FULL {
+        if length > FULL || o.text.len() + length <= FULL {
+            return write_out(o, text, line_end);
+        }
+
+        flush_out(o);
     }
 
     o.text.extend_from_slice(text);
