@@ -914,6 +914,25 @@ let started = Time.now
     assert_eq!(format(source), source);
 }
 
+/// `same(own) "ab"` calls what `same own` gives, and `same own "ab"` calls `same` with two arguments.
+#[test]
+fn a_call_that_is_called_keeps_its_parens() {
+    let bad = "\
+let n = same(own) \"ab\"
+print (same(own)(\"ab\"))
+let m = table.find(name) 1 2
+let k = (pick first) own
+";
+    let canonical = "\
+let n = (same own) \"ab\"
+print ((same own) \"ab\")
+let m = (table.find name) 1 2
+let k = (pick first) own
+";
+    assert_eq!(format(bad), canonical);
+    assert_eq!(format(canonical), canonical);
+}
+
 /// Match arm heads get canonical spacing: one space after the `|`, one
 /// space on both sides of `when` and `->`, and a touching `<-`.
 /// An `->` that ends a line keeps its break (the body starts the next

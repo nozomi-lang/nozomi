@@ -487,7 +487,10 @@ impl Calls<'_> {
     /// an argument. On its own line of a chain it doesn't.
     fn wrap_call(&self, chain: u32, chain_start: usize, end: usize, next: Option<u32>, edits: &mut Edits) {
         let Some(next) = next else {
-            if self.is_argument(chain) {
+            // `f(x) y` calls what `f x` gives.
+            let is_called = self.view.after(chain).first().is_some_and(|&c| self.view.is(c, NodeKind::Arg));
+
+            if is_called || self.is_argument(chain) {
                 self.wrap(chain_start, end, edits);
             }
 
