@@ -1,0 +1,32 @@
+// A `move fun` ends what it took along, also if that still borrows something.
+let twice (x: u32) : u32 = x * 2
+let pick (n: u32) : u32 -> u32 = move fun x -> x + n
+let maybe (n: u32) : (u32 -> u32)? = if n > 1 then Some (pick n) else None
+
+let by_hand () =
+  let held = pick 9
+  let made = (maybe 1).unwrap_or (twice >> held)
+  let f = move fun (x: u32) -> made x
+  print (f 1)
+  let g = if held 1 > 5 then held else pick 3
+  print (g 1)
+
+let joined () =
+  let held = pick 9
+  let f = twice >> ((maybe 1).unwrap_or (twice >> held))
+  print (f 1)
+  let g = if held 1 > 5 then held else pick 3
+  print (g 1)
+
+// This one takes nothing that borrows.
+let fine () =
+  let held = pick 9
+  let f = twice >> pick 2
+  print (f 1)
+  let g = if held 1 > 5 then held else pick 3
+  print (g 1)
+
+let main () =
+  by_hand
+  joined
+  fine

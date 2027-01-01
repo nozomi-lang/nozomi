@@ -2961,6 +2961,25 @@ impl Builder<'_> {
         to
     }
 
+    /// Does this `move fun` take something along whose end can use what it borrows? That ends with
+    /// the function.
+    fn takes_a_drop(&self, fun: &Expr) -> bool {
+        match &fun.kind {
+            Kind::Block(_, Some(fun)) => self.takes_a_drop(fun),
+            Kind::Closure { body, moves: true, .. } => self.names_a_drop(body),
+            _ => false,
+        }
+    }
+    fn names_a_drop(&self, x: &Expr) -> bool {
+        if let Kind::Local(name) = &x.kind {
+            return self.names.get(name).is_some_and(|&local| self.locals[local].has_drop);
+        }
+
+        let mut is_named = false;
+        x.parts_ref(&mut |part| is_named |= self.names_a_drop(part));
+        is_named
+    }
+
     // ------------------------------------------------------------- statements
 
     fn stmt(&mut self, s: &Stmt) {
@@ -2989,6 +3008,11 @@ impl Builder<'_> {
                         self.locals[local].drop_uses = Uses::All;
                         self.locals[local].is_for_one_thread = function.is_for_one_thread();
                         self.locals[local].keeps_arguments = function.called().is_some_and(|c| c.is_for_one);
+                    }
+
+                    if matches!(value.ty, Ty::Fn(..)) && self.takes_a_drop(value) {
+                        self.locals[local].has_drop = true;
+                        self.locals[local].drop_uses = Uses::All;
                     }
 
                     if let (Some(other), Ty::Fn(..)) = (self.variable_in(value), &value.ty) {
