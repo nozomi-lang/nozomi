@@ -1,0 +1,25 @@
+// A method can have the name of a part that one variant has.
+enum Shape
+  | Dot
+  | Box { width: i32, height: i32 }
+
+impl Shape
+  let width &self =
+    match self with
+      | .Dot -> 1
+      | .Box { width, .. } -> width * 10
+
+  let grow &mut self =
+    match &mut self with
+      | .Dot -> ()
+      | .Box { width, height } ->
+        width += 1
+        height += 1
+
+  let height &self = "high"
+
+let main () =
+  let mut shapes: Vector<Shape> = [.Dot, .Box { width: 3, height: 4 }]
+  print "#{shapes.map .width:?} #{shapes[1].width} #{Shape.width &shapes[1]}"
+  shapes[1].grow
+  print "#{shapes[1].width} #{shapes[1].height} #{shapes[1]:?}"

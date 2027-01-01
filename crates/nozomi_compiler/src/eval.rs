@@ -1108,16 +1108,6 @@ impl<'a> Interp<'a> {
                         o.fields.borrow_mut()[i] = new;
                         Ok(())
                     }
-                    Value::Variant(v) if v.field_names.is_some() => {
-                        let i = v.field_names.as_ref().unwrap().iter().position(|f| f == field);
-                        let Some(i) = i else {
-                            return err(&target.span, format!("`.{}` has no field `{field}`", v.name));
-                        };
-                        let old = v.fields.borrow()[i].clone();
-                        let new = combine(self, old)?;
-                        v.fields.borrow_mut()[i] = new;
-                        Ok(())
-                    }
                     Value::Tuple(t) => {
                         let Ok(i) = field.parse::<usize>() else { unreachable!("the checker knows its parts") };
                         let old = t.borrow()[i].clone();
@@ -2823,13 +2813,6 @@ impl<'a> Interp<'a> {
                     }
                 }
             }
-            Value::Variant(var) => {
-                if let Some(names) = &var.field_names {
-                    if let Some(i) = names.iter().position(|f| f == name) {
-                        return Ok(var.fields.borrow()[i].clone());
-                    }
-                }
-            }
             Value::Tuple(t) => {
                 if let Ok(i) = name.parse::<usize>() {
                     return match t.borrow().get(i) {
@@ -3473,16 +3456,12 @@ fn lendable(v: &Value) -> bool {
     }
 }
 
-/// Where the field `name` of `v` is, if it has one.
+/// Where the field `name` of `v` is, if it has one. Only a pattern can name those of a variant.
 fn field_of<'a>(v: &Value<'a>, name: &str) -> Option<Slot<'a>> {
     let (of, i) = match v {
         Value::Struct(o) => {
             let TypeKind::Struct { fields } = &o.ty.kind else { return None };
             (Container::Struct(o.clone()), fields.iter().position(|f| f == name)?)
-        }
-        Value::Variant(var) => {
-            let i = var.field_names.as_ref()?.iter().position(|f| f == name)?;
-            (Container::Variant(var.clone()), i)
         }
         Value::Tuple(t) => {
             let i = name.parse().ok().filter(|i| *i < t.borrow().len())?;
