@@ -1,1 +1,0 @@
-integer overflow in `+` on `usize` (it traps, always; `+%` wraps)

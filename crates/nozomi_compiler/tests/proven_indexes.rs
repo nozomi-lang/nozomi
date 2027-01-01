@@ -1530,3 +1530,20 @@ let twice (all: &Vector<{item}>) = all.len + all.len\n\nlet main () = print (twi
         assert_eq!(rust.contains("nz::Fits::add(vector_len"), !can_be_longer, "{item}");
     }
 }
+
+/// A range can have more items than any list, and built, steps over them cost nothing. So the
+/// number of an item needs all 64 bits. The interpreter takes each step, which would need years.
+#[test]
+fn a_range_can_be_longer_than_any_list() {
+    let source = "let main () =
+  match (0u64..18_000_000_000_000_000_000).lazy.enumerate.skip 10_000_000_000_000_000_000 |> .first with
+    | Some (i, _) -> print \"#{i + i}\"
+    | None -> print \"none\"\n";
+    let work = for_test("test-long-range");
+    let built = work.join("program");
+    build("main.nz", source, &work, &built, false).unwrap_or_else(|e| panic!("{}", messages(e)));
+
+    let out = run_new(&mut Command::new(&built)).unwrap();
+    let (out, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.is_empty() && err.contains("integer overflow in `+` on `usize`"), "{out}{err}");
+}

@@ -1,6 +1,0 @@
-// A range can have more items than any list, and steps over them cost nothing. So the number of
-// an item needs all 64 bits.
-let main () =
-  match (0u64..18_000_000_000_000_000_000).lazy.enumerate.skip 10_000_000_000_000_000_000 |> .first with
-    | Some (i, _) -> print "#{i + i}"
-    | None -> print "none"
