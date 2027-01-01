@@ -1827,6 +1827,97 @@ pub fn body() -> Body {
     }
 }
 
+/// A prelude can have a trait without its name, for Rust's `use bits::prelude::*`.
+#[test]
+fn the_help_says_where_a_crate_has_a_name() {
+    let folder = for_test("own-crates-place").canonicalize().unwrap();
+    write(&folder, "bits/Cargo.toml", "[package]\nname = \"bits\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "bits/src/lib.rs",
+        r#"pub mod prelude {
+    pub use crate::vec::BitVec;
+    pub use crate::view::BitView as _;
+}
+pub mod vec {
+    pub struct BitVec;
+    pub struct Part;
+}
+pub mod view {
+    pub trait BitView {}
+    pub struct Part;
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nbits = { path = \"../bits\" }\n");
+    let programs = [
+        ("prelude.BitView", Some("it is `Rust.bits.view.BitView`")),
+        ("BitVec", Some("it is `Rust.bits.prelude.BitVec`")),
+        ("prelude.BitVek", Some("did you mean `BitVec`?")),
+        // There are two of them.
+        ("prelude.Part", None),
+    ];
+
+    for (name, help) in programs {
+        write(&tool, "src/main.nz", &format!("use Rust.bits.{name}\n\nlet main () = print 1\n"));
+        let (_, said) = nozomi(&tool, &["check"]);
+        let hint = said.lines().find_map(|l| l.trim().strip_prefix("= help: "));
+        assert_eq!(hint, help, "{name}: {said}");
+    }
+}
+
+/// No line of the program names one of these crates.
+#[test]
+fn the_help_adds_a_name_of_a_crate_that_is_only_listed() {
+    let folder = for_test("own-crates-listed").canonicalize().unwrap();
+
+    for (name, code) in [
+        ("hashes", "pub struct Sha256;\npub struct Digest;\nimpl Sha256 { pub fn new() -> Sha256 { Sha256 } }\n"),
+        ("marks", "pub mod inside { pub struct Mark; }\npub use inside::Mark;\npub struct Digest;\n"),
+    ] {
+        let manifest = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+        write(&folder, &format!("{name}/Cargo.toml"), &manifest);
+        write(&folder, &format!("{name}/src/lib.rs"), code);
+    }
+
+    let tool = folder.join("tool");
+    let crates = "hashes = { path = \"../hashes\" }\nmarks = { path = \"../marks\" }\n";
+    write(&tool, "package.toml", &format!("[package]\nname = \"tool\"\n\n[rust]\n{crates}"));
+    let programs = [
+        ("let main () =\n  _ = Sha256.new", Some("use Rust.hashes.Sha256")),
+        ("let see (_mark: &Mark) = print \"a\"\n\nlet main () = print \"a\"", Some("use Rust.marks.Mark")),
+        // Both have one.
+        ("let see (_digest: &Digest) = print \"a\"\n\nlet main () = print \"a\"", None),
+        ("let see (_mark: &Merk) = print \"a\"\n\nlet main () = print \"a\"", None),
+    ];
+
+    // Nothing builds the crates for the help of an error.
+    write(
+        &tool,
+        "src/main.nz",
+        "use Rust.hashes.Digest\n\nlet see (_digest: &Digest) = print \"a\"\n\nlet main () = print \"a\"\n",
+    );
+    let (worked, said) = nozomi(&tool, &["check"]);
+    assert!(worked, "{said}");
+
+    for (program, line) in programs {
+        write(&tool, "src/main.nz", &format!("{program}\n"));
+        let (_, said) = nozomi(&tool, &["check"]);
+        assert!(said.contains("error["), "{program}: {said}");
+        let help = line.map(|line| format!("it is from Rust: add `{line}`"));
+        let hint =
+            said.lines().find_map(|l| l.trim().strip_prefix("= help: it is from")).map(|l| format!("it is from{l}"));
+        assert_eq!(hint, help, "{program}: {said}");
+
+        if let Some(line) = line {
+            nozomi(&tool, &["fix"]);
+            let fixed = fs::read_to_string(tool.join("src/main.nz")).unwrap();
+            assert_eq!(fixed, format!("{line}\n\n{program}\n"));
+        }
+    }
+}
+
 #[test]
 fn the_help_says_how_to_make_what_a_crate_wants() {
     let folder = for_test("own-crates-makes").canonicalize().unwrap();

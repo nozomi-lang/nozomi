@@ -281,6 +281,17 @@ impl Docs {
         let prefix = format!("{path}::");
         self.at.keys().filter_map(move |p| p.strip_prefix(&prefix)).filter(|n| !n.contains("::"))
     }
+    fn places_of<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a String> {
+        self.at.keys().filter(move |path| path.rsplit_once("::").is_some_and(|(_, last)| last == name))
+    }
+    pub fn has(&self, name: &str) -> bool {
+        self.places_of(name).next().is_some()
+    }
+    /// Where this crate has the only item with this name, if it has just one.
+    pub fn place_of<'a>(&'a self, name: &'a str) -> Option<&'a str> {
+        let first = self.places_of(name).min_by_key(|path| (path.matches("::").count(), path.as_str()))?;
+        self.places_of(name).all(|path| self.at(path) == self.at(first)).then_some(first)
+    }
     /// The impls of `From` and `Into`: what is made into what, and the impl.
     pub fn conversions(&self) -> impl Iterator<Item = (&Json, &Json, &Json)> {
         self.conversions.iter().filter_map(|imp| {

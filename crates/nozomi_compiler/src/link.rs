@@ -3266,7 +3266,7 @@ impl Linker {
             let line = format!("use Nozomi.{name}");
             let help = format!("it is in the standard library: add `{line}`");
             (line, help)
-        } else if let Some(path) = self.rust_name(name) {
+        } else if let Some(path) = self.rust_name(name).or_else(|| self.name_in_crates(name)) {
             let line = format!("use {path}");
             let help = format!("it is from Rust: add `{line}`");
             (line, help)
@@ -3296,6 +3296,25 @@ impl Linker {
         let used: Vec<String> = used.filter(|path| path.starts_with("Rust.")).collect();
         let known = RUST_TYPES.iter().map(|path| format!("Rust.std.{path}")).filter(|_| !used.is_empty());
         used.iter().cloned().chain(known).find(|path| short_name(path) == name)
+    }
+
+    /// `Rust.sha2.Sha256` for a `Sha256` that a crate of `package.toml` has, if only one of them does.
+    fn name_in_crates(&mut self, name: &str) -> Option<String> {
+        let mut lines = self.modules[self.at].use_lines.iter().flat_map(|(names, _)| names);
+        let is_used = lines.any(|used| used.path.last().is_some_and(|last| last == name));
+
+        // `Self` comes here in right programs too, and reading every crate takes long.
+        if self.without_crates || is_used || name == "Self" || !name.starts_with(char::is_uppercase) {
+            return None;
+        }
+
+        let others = self.packages().others();
+
+        if !Package::lists_crates(Path::new(&self.program), &others) {
+            return None;
+        }
+
+        self.importer("")?.place_of(name)
     }
 
     /// Adds a `use` line to the file that `at` is in.

@@ -502,6 +502,20 @@ impl Importer {
         built
     }
 
+    /// Where the crates of `package.toml` have the only item with this name, if it has just one.
+    pub fn place_of(&mut self, name: &str) -> Option<String> {
+        self.load().ok()?;
+        let crates: Vec<String> = self.package.as_ref()?.names().map(String::from).collect();
+        // No code names these crates, so nobody has to hear that one can't be read.
+        let unread = self.unread.len();
+        let docs: Vec<Rc<Docs>> = crates.iter().filter_map(|krate| self.docs(krate).ok()).collect();
+        self.unread.truncate(unread);
+
+        let mut places = docs.iter().filter(|docs| docs.has(name)).map(|docs| docs.place_of(name));
+        let place = places.next()??;
+        places.next().is_none().then(|| format!("Rust.{}", place.replace("::", ".")))
+    }
+
     /// Does `[rust]` list this crate?
     fn lists(&self, krate: &str) -> bool {
         self.package.as_ref().is_some_and(|p| p.names().any(|n| n == krate))
@@ -731,6 +745,12 @@ impl Importer {
             let Some(id) = module.or_else(|| docs.first_at(&at)) else {
                 if self.has_hidden_derive(krate, part) {
                     return Err(has_derive(&format!("Rust.{seen}")));
+                }
+
+                // `pub use crate::view::BitView as _` in a prelude gives no name.
+                if let Some(place) = docs.place_of(part) {
+                    let help = format!("it is `Rust.{}`", place.replace("::", "."));
+                    return Err((format!("the Rust crate has no `{seen}`"), Some(help)));
                 }
 
                 let same = docs.names_in(&inside).find(|n| n.eq_ignore_ascii_case(part));
