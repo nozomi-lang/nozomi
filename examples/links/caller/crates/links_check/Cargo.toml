@@ -1,8 +1,11 @@
-# Made by `nozomi build --crate lib.nz`. Changes here are lost.
+# Made by `nozomi build --crate ../../../lib/src/lib.nz`. Changes here are lost.
 [package]
 name = "links_check"
 version = "0.1.0"
 edition = "2024"
+
+[package.metadata.nozomi]
+version = "0.1.0"
 
 [lib]
 test = false

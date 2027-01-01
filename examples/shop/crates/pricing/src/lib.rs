@@ -1,4 +1,4 @@
-// Made by `nozomi build --crate pricing.nz`. Changes here are lost.
+// Made by `nozomi build --crate ../../pricing/pricing.nz`. Changes here are lost.
 //! What the customers of the shop pay. It is written in Nozomi, in the folder `pricing`.
 
 #![cfg_attr(rustfmt, rustfmt::skip)]

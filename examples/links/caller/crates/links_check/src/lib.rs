@@ -1,4 +1,4 @@
-// Made by `nozomi build --crate lib.nz`. Changes here are lost.
+// Made by `nozomi build --crate ../../../lib/src/lib.nz`. Changes here are lost.
 //! Checks Markdown files in a folder for broken local links and `#heading` anchors.
 
 #![cfg_attr(rustfmt, rustfmt::skip)]
@@ -61,3 +61,9 @@ impl std::fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl std::convert::From<Error> for std::io::Error {
+    fn from(e: Error) -> std::io::Error {
+        std::io::Error::other(e)
+    }
+}

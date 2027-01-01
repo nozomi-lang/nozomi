@@ -297,6 +297,17 @@ fn the_files_are_the_same_everywhere() {
     assert!(manifest.ends_with("\n[dependencies]\ntouchy = { path = \"../touchy\" }\n"), "{manifest}");
 }
 
+/// Others read `examples/shop/crates/pricing` to see what a generated crate looks like.
+/// Each change of the generated code makes it old, so this only has to pass before a release.
+#[test]
+#[ignore]
+fn the_crate_of_the_example_is_the_newest() {
+    let folder = copy("examples/shop", "newest").join("pricing");
+    let said = nozomi(&folder, &["build", "--crate", "pricing.nz", "-o", "../crates/pricing", "--check"]);
+    let help = "run `nozomi build --crate pricing.nz -o ../crates/pricing` in `examples/shop/pricing`, and commit it";
+    assert_eq!(said, (true, String::new()), "{help}");
+}
+
 /// `examples/shop` has a program in Rust that uses a crate from Nozomi, and both know the
 /// types of another crate.
 #[test]

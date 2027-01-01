@@ -1,8 +1,11 @@
-# Made by `nozomi build --crate pricing.nz`. Changes here are lost.
+# Made by `nozomi build --crate ../../pricing/pricing.nz`. Changes here are lost.
 [package]
 name = "pricing"
 version = "0.1.0"
 edition = "2024"
+
+[package.metadata.nozomi]
+version = "0.1.0"
 
 [lib]
 test = false
