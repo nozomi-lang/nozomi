@@ -4658,3 +4658,30 @@ fn a_habit_of_another_language_gets_its_line() {
     let (_, _, err) = nozomi(&["check", file("habit_cfg", first).to_str().unwrap()]);
     assert!(err.contains("leave it out: tests stand beside the code, and only `nozomi test` runs them"), "{err}");
 }
+
+/// A type with a float can't derive `Eq`, so that isn't the help.
+#[test]
+fn a_float_inside_needs_an_impl() {
+    let hints = |line: &str| {
+        let types = "enum Value\n  | Null\n  | Float f64\n\nenum Answer\n  | Done\n  | Rows Vector<Value>\n";
+        let text = format!("{types}\n{line}\n");
+        let (_, _, err) = nozomi(&["check", file("float-inside", &text).to_str().unwrap()]);
+        err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let eq = "`Value` holds a float, which has no `Eq`: write `impl Eq for Value`, with `.ieee_eq` for the float";
+    let hash = "`Value` holds a float, which has no `Hash`. Its text can be a key, as in `\"#{x}\"`, or a SortedMap \
+                takes the value itself, with an `impl Ord for Value`";
+
+    assert_eq!(hints("let main () = print (Value.Null == .Null)"), [eq]);
+    assert_eq!(hints("let main () = print ([Answer.Done] == [])"), [eq]);
+    assert_eq!(
+        hints("let main () = print (Answer.Done == .Done)"),
+        [format!("{eq}. Then derive it: `enum Answer deriving Eq`")]
+    );
+    assert_eq!(hints("struct Half deriving Eq\n  part: Value\n\nlet main () = ()"), [eq]);
+    assert_eq!(hints("let main () =\n  let mut all: Map<Value, u32> = Map.new\n  all[.Null] += 1"), [hash]);
+
+    // With its own `==`, the rest can derive it.
+    let own = "impl Eq for Value\n  let eq &self other = false\n\nlet main () = print (Answer.Done == .Done)";
+    assert_eq!(hints(own), ["derive it: `enum Answer deriving Eq`"]);
+}

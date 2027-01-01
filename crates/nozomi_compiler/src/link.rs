@@ -1113,7 +1113,7 @@ fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
     }
 }
 /// The types that this one names.
-fn names_in_type(t: &Type, names: &mut Vec<String>) {
+pub(crate) fn names_in_type(t: &Type, names: &mut Vec<String>) {
     match t {
         Type::Path { segments, args } => {
             names.push(segments.join("."));

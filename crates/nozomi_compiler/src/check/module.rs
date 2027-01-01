@@ -402,8 +402,14 @@ impl<'a> Checker<'a> {
 
         if !missing.is_empty() {
             let part = if crate::lower::has_borrow(t) { crate::print::ty(t) } else { self.show(ty) };
+            let first = deriving.iter().find(|tr| !has(tr)).map_or("", |tr| tr.as_str());
+            let help = match self.has_float(ty) {
+                true => self.by_hand(name, first),
+                false => self.derive_inside(&Ty::Tuple(vec![ty.clone()]), first),
+            };
             let missing = list(&missing);
-            self.error("missing-impl", span, format!("`{name}` can't derive {missing}, which `{part}` lacks"));
+            let message = format!("`{name}` can't derive {missing}, which `{part}` lacks");
+            self.error("missing-impl", span, message).help = help;
         }
     }
 
@@ -1294,7 +1300,7 @@ impl<'a> Checker<'a> {
             }
             // These are the language's own.
             (Some((_, n)), _) if n == "Option" || n == "Result" => self.derive_inside(&rt, tr),
-            (Some((kind, n)), _) => Some(format!("derive it: `{kind} {n} deriving {tr}`")),
+            (Some((kind, n)), _) => Some(self.derive_or_write(kind, n, tr)),
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
             _ => self.derive_inside(&rt, tr),
         });
@@ -1324,12 +1330,67 @@ impl<'a> Checker<'a> {
 
             match own {
                 Some((kind, _)) if DERIVABLE.contains(&tr) && self.implements(part, tr) == Some(false) => {
-                    Some(format!("`{n}` lacks `{tr}`: derive it, `{kind} {n} deriving {tr}`"))
+                    let short = crate::link::short_name(&n);
+                    let of_float = self.holder_of_float(&n, tr, &mut Vec::new()).and_then(|of| self.by_hand(&of, tr));
+                    Some(of_float.unwrap_or_else(|| {
+                        format!("`{short}` lacks `{tr}`: derive it, `{kind} {short} deriving {tr}`")
+                    }))
                 }
                 Some(_) => None,
                 None => self.derive_inside(part, tr),
             }
         })
+    }
+
+    /// How a type of the program gets this trait.
+    fn derive_or_write(&self, kind: &str, n: &str, tr: &str) -> String {
+        let derived = format!("`{kind} {} deriving {tr}`", crate::link::short_name(n));
+
+        match self.holder_of_float(n, tr, &mut Vec::new()) {
+            Some(of) if of == n || tr == "Hash" => self.by_hand(&of, tr),
+            Some(of) => self.by_hand(&of, tr).map(|help| format!("{help}. Then derive it: {derived}")),
+            None => None,
+        }
+        .unwrap_or_else(|| format!("derive it: {derived}"))
+    }
+
+    /// What to do for a type with a float in it, which can't derive this.
+    fn by_hand(&self, n: &str, tr: &str) -> Option<String> {
+        let n = crate::link::short_name(n);
+        let with = match tr {
+            "Eq" => ".ieee_eq",
+            "Ord" => ".total_cmp",
+            "Hash" => {
+                return Some(format!(
+                    "`{n}` holds a float, which has no `Hash`. Its text can be a key, as in `\"#{{x}}\"`, or a \
+                     SortedMap takes the value itself, with an `impl Ord for {n}`"
+                ));
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "`{n}` holds a float, which has no `{tr}`: write `impl {tr} for {n}`, with `{with}` for the float"
+        ))
+    }
+
+    /// The type in which the float is that keeps `of` from deriving this.
+    fn holder_of_float(&self, of: &str, tr: &str, seen: &mut Vec<String>) -> Option<String> {
+        let is_written = self.impls.get(of).is_some_and(|all| all.iter().any(|own| own == tr));
+
+        if is_written || seen.iter().any(|known| known == of) {
+            return None;
+        }
+
+        seen.push(of.to_string());
+        let fields = self.structs.get(of).into_iter().flat_map(|s| s.fields.iter().map(|f| f.1));
+        let variants = self.enums.get(of).into_iter().flat_map(|e| e.variants.iter().flat_map(|v| &v.payload));
+        let mut names = Vec::new();
+        fields.chain(variants).for_each(|t| crate::link::names_in_type(t, &mut names));
+
+        match names.iter().any(|name| FLOATS.contains(&name.as_str())) {
+            true => Some(of.to_string()),
+            false => names.iter().find_map(|name| self.holder_of_float(name, tr, seen)),
+        }
     }
 
     /// An `f64?`, a tuple with an `f32` or a list of them, but no type of the program.
@@ -1376,7 +1437,16 @@ impl<'a> Checker<'a> {
             };
             let help = match (own, self.missing_in(&key, lacking[0])) {
                 (_, Some((part, _))) => Some(format!("it could be one if `{}` had both", self.show(&part))),
-                (Some(kind), None) => Some(format!("derive it: `{kind} {shown} deriving {}`", lacking.join(", "))),
+                (Some(kind), None) => Some(match (&key, lacking.contains(&"Hash")) {
+                    (Ty::Con(n, _), true) if self.holder_of_float(n, "Hash", &mut Vec::new()).is_some() => {
+                        self.derive_or_write(kind, n, "Hash")
+                    }
+                    _ => format!(
+                        "derive it: `{kind} {} deriving {}`",
+                        crate::link::short_name(&shown),
+                        lacking.join(", ")
+                    ),
+                }),
                 (None, None) => None,
             };
             let message = format!("a `{shown}` can't be the key of a Map, which needs `Eq` and `Hash`");
