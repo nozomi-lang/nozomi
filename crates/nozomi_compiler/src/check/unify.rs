@@ -317,9 +317,16 @@ impl<'a> Checker<'a> {
                 }
                 _ => None,
             };
-            let is_behind = self
-                .rust_target(&f, span)
-                .is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(&e, &t));
+            let is_behind = self.leads_to(&f, &e, span);
+            // `Ok body`, where the `body` leads to what is wanted.
+            let leads_inside = match (&e, &f) {
+                (Ty::Con(n, es), Ty::Con(m, fs)) if n == m && matches!(n.as_str(), "Option" | "Result") => {
+                    let pairs: Vec<_> = es.iter().zip(fs).map(|(e, f)| (self.resolve(e), self.resolve(f))).collect();
+                    let found = pairs.into_iter().find(|(e, f)| self.leads_to(f, e, span));
+                    found.map(|(e, _)| self.show(&e))
+                }
+                _ => None,
+            };
             let from = self.from_hint(&e, &f, span);
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let is_dyn = |t: &Ty| matches!(t, Ty::Con(n, _) if is_dyn(n) || trait_of_dyn(n).is_some());
@@ -371,6 +378,8 @@ impl<'a> Checker<'a> {
                 err.help = Some(format!("the `{es}` in it is `.value`"));
             } else if is_behind {
                 err.help = Some(format!("it leads to a `{es}`: put `&*` before it, or write `(*x).clone` for a copy"));
+            } else if let Some(wanted) = leads_inside {
+                err.help = Some(format!("what is in it leads to a `{wanted}`: write `(*x).clone` for a copy of that"));
             } else if from.is_some() {
                 err.help = from;
             } else if es.starts_with("Vector<") && has_items {
@@ -415,6 +424,12 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// Is there a `wanted` behind this value of a crate, as a `Vec<u8>` behind a `Bytes`?
+    fn leads_to(&mut self, found: &Ty, wanted: &Ty, span: &Span) -> bool {
+        let target = self.rust_target(found, span);
+        target.is_some_and(|t| !matches!(self.resolve(&t), Ty::Var(_)) && self.could_be(wanted, &t))
     }
 
     /// A block that should give an `expected` ends in a line such as a `let` or a loop.

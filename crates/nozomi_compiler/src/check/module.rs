@@ -1267,10 +1267,10 @@ impl<'a> Checker<'a> {
                 Some(format!("add `impl {tr} for {n}`"))
             }
             // These are the language's own.
-            (Some((_, n)), _) if n == "Option" || n == "Result" => None,
+            (Some((_, n)), _) if n == "Option" || n == "Result" => self.derive_inside(&rt, tr),
             (Some((kind, n)), _) => Some(format!("derive it: `{kind} {n} deriving {tr}`")),
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
-            _ => None,
+            _ => self.derive_inside(&rt, tr),
         });
         let help = self.uncalled(&rt).or(help);
         let asks = self.asks_for_none(span).filter(|_| tr == "Eq");
@@ -1284,6 +1284,26 @@ impl<'a> Checker<'a> {
         let e = self.error("missing-impl", span, message);
         e.help = if asks.is_some() { Some(super::null::IS_THERE.into()) } else { help };
         e.fix = asks.or_else(|| Fix::as_debug_text(&printed?, !is_option));
+    }
+
+    /// A `Result<Point, E>` has an `==` if the program gives its `Point` one.
+    fn derive_inside(&self, t: &Ty, tr: &str) -> Option<String> {
+        let (Ty::Con(_, parts) | Ty::Tuple(parts)) = self.resolve(t) else { return None };
+
+        parts.iter().find_map(|part| {
+            let Ty::Con(n, _) = self.resolve(part) else { return self.derive_inside(part, tr) };
+            let kinds = [("struct", self.structs.get(&n).map(|s| s.at)), ("enum", self.enums.get(&n).map(|e| e.at))];
+            let own = kinds.into_iter().find(|(_, at)| at.is_some_and(|at| !self.is_library(&(at..at))));
+            let own = own.filter(|_| !n.starts_with("Rust.") && !matches!(n.as_str(), "Option" | "Result"));
+
+            match own {
+                Some((kind, _)) if DERIVABLE.contains(&tr) && self.implements(part, tr) == Some(false) => {
+                    Some(format!("`{n}` lacks `{tr}`: derive it, `{kind} {n} deriving {tr}`"))
+                }
+                Some(_) => None,
+                None => self.derive_inside(part, tr),
+            }
+        })
     }
 
     /// An `f64?`, a tuple with an `f32` or a list of them, but no type of the program.

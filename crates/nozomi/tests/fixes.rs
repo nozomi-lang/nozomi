@@ -4120,3 +4120,28 @@ let main () =
     assert_eq!(err.matches("`size` only reads `names`: let it take a `&`").count(), 2, "{err}");
     assert!(err.contains("2 errors\n") && err.contains("main.nz:5:") && err.contains("main.nz:10:"), "{err}");
 }
+
+/// A list and a Result have what is in them, so the help is about that.
+#[test]
+fn the_help_names_the_type_inside() {
+    let hints = |line: &str| {
+        let types = "struct Point\n  x: u32\n\nenum Why\n  | Late\n\nstruct Fine deriving Eq\n  x: u32\n";
+        let text = format!("{types}\nlet main () =\n  let p = Point {{ x: 1 }}\n{line}\n  print p.x\n");
+        let (_, _, err) = nozomi(&["check", file("inside", &text).to_str().unwrap()]);
+        err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    let point = "`Point` lacks `Eq`: derive it, `struct Point deriving Eq`";
+    let why = "`Why` lacks `Eq`: derive it, `enum Why deriving Eq`";
+    let pair = "  let a: Result<Point, Why> = Ok p.clone\n  print (a == a)";
+
+    assert!(hints(pair).contains(&point.to_string()), "{:?}", hints(pair));
+    assert_eq!(hints("  let a: Result<Fine, Why> = Err Why.Late\n  print (a == a)"), [why]);
+    assert_eq!(hints("  print ([(1u32, [p])] == [])"), [point]);
+    assert_eq!(hints("  print (p == p)"), ["derive it: `struct Point deriving Eq`"]);
+
+    let all =
+        "  let read () : Result<Vector<u32>, String> = Ok (try [\"1\"].map (fun t -> t.parse))\n  print read.is_ok";
+    assert!(hints(all).contains(&"`.all_ok` gives all the values, or the first error".to_string()));
+    let all = "  let read () : Vector<u32>? = Some (try [Some 1u32])\n  print read.is_some";
+    assert_eq!(hints(all), ["`.all_some` gives all the values, or `None`"]);
+}

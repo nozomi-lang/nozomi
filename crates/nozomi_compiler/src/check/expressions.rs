@@ -1052,8 +1052,17 @@ impl<'a> Checker<'a> {
             "Result" => (args[0].clone(), Some(args[1].clone())),
             _ => {
                 let s = self.show(&rt);
+                let item = args.first().filter(|_| n == "Vector").map(|t| self.resolve(t));
+                let help = match item {
+                    _ if n == ASYNC => Some("`await` it first: `try await …`"),
+                    Some(Ty::Con(of, _)) if of == "Result" => {
+                        Some("`.all_ok` gives all the values, or the first error")
+                    }
+                    Some(Ty::Con(of, _)) if of == "Option" => Some("`.all_some` gives all the values, or `None`"),
+                    _ => None,
+                };
                 let e = self.error("type-mismatch", span, format!("{TRY_NEEDS}, found `{s}`"));
-                e.help = (n == ASYNC).then(|| "`await` it first: `try await …`".into());
+                e.help = help.map(String::from);
                 return Ty::Error;
             }
         };

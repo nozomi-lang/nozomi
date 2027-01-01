@@ -154,16 +154,44 @@ impl<'a> Checker<'a> {
             return self.impls_of_crate_type(&t).is_none_or(|(own, _)| own == name);
         }
 
-        let (is_it, parts) = match &t {
+        match &t {
+            Ty::Con(..) | Ty::Tuple(_) => self
+                .parts_of(&t, name)
+                .is_some_and(|parts| parts.iter().zip(needs).all(|(t, of)| self.may_be(t, of, asked))),
+            _ => true,
+        }
+    }
+
+    /// What is in the brackets of this type, if an impl for a `name` is for it.
+    fn parts_of<'t>(&self, t: &'t Ty, name: &str) -> Option<&'t [Ty]> {
+        let (is_it, parts) = match t {
             Ty::Con(n, parts) if n.starts_with("Rust.") => (crate::link::short_name(n) == name, parts),
             Ty::Con(n, parts) => {
-                let is_set = *name == "HashSet" && self.set.as_ref() == Some(n);
-                (n == name || is_set || *name == "Duration" && is_duration(n), parts)
+                let is_set = name == "HashSet" && self.set.as_ref() == Some(n);
+                (n == name || is_set || name == "Duration" && is_duration(n), parts)
             }
-            Ty::Tuple(parts) => (*name == format!("({})", parts.len()), parts),
-            _ => return true,
+            Ty::Tuple(parts) => (name == format!("({})", parts.len()), parts),
+            _ => return None,
         };
-        is_it && parts.iter().zip(needs).all(|(t, of)| self.may_be(t, of, asked))
+        is_it.then_some(parts.as_slice())
+    }
+
+    /// The part of this type without which it lacks the trait, and the trait which that one lacks: the
+    /// `Money` of a `(u32, Money)` that is given for some `Params`, and `ToSql`.
+    fn part_without(&self, t: &Ty, tr: &str) -> Option<(Ty, String)> {
+        let t = self.resolve(t);
+        let all = self.rust_traits?.get(tr)?;
+
+        all.iter().find_map(|of| {
+            let Having::Type(name, needs) = of else { return None };
+            let mut parts = self.parts_of(&t, name)?.iter().zip(needs);
+
+            parts.find_map(|(part, needs)| {
+                let Having::With(traits) = needs else { return None };
+                let lacks = traits.iter().find(|tr| !self.may_have(part, tr, &mut vec![]))?;
+                Some(self.part_without(part, lacks).unwrap_or_else(|| (self.resolve(part), lacks.clone())))
+            })
+        })
     }
 
     /// Is it known which traits of a crate this type has? Not for a type of a crate, or
@@ -503,8 +531,13 @@ impl<'a> Checker<'a> {
             None => format!("`{shown}` doesn't implement `{short}`"),
         };
         let is_enum = lacks.as_ref().is_some_and(|name| self.enums.contains_key(name));
+        let inside = self.part_without(t, tr).filter(|(_, lacks)| !is_of_std(lacks) && lacks != tr);
         let is_for_serde = matches!(short, "Serialize" | "Deserialize" | "DeserializeOwned");
         let help = match lacks {
+            _ if inside.is_some() => inside.map(|(part, tr)| {
+                let (part, tr) = (self.show(&part), crate::link::short_name(&tr).to_string());
+                format!("it would if `{part}` implemented `{tr}`")
+            }),
             Some(name) if here == "Default" && is_enum => {
                 Some(format!("write an `impl Default for {name}`, with a `default` that says which one"))
             }
@@ -536,7 +569,9 @@ impl<'a> Checker<'a> {
             // A derive can't help a `Cell`, but it can help what is in an `Rc`.
             Ty::Con(n, _) if n.starts_with("Rust.") && !has_impl(n) => None,
             Ty::Con(n, _)
-                if !n.starts_with("Rust.") && (self.structs.contains_key(n) || self.enums.contains_key(n)) =>
+                if !n.starts_with("Rust.")
+                    && !matches!(n.as_str(), "Option" | "Result")
+                    && (self.structs.contains_key(n) || self.enums.contains_key(n)) =>
             {
                 let is_known = !self.has_rust_derive(n) || tr == "Default" && self.derives_no_default(n);
                 is_known.then(|| n.clone())

@@ -1492,3 +1492,57 @@ pub fn open(name: &str) -> Result<u32, Fault> {
         }
     }
 }
+
+/// As in `rusqlite`, a tuple is a list of values if each part of it is a value.
+#[test]
+fn the_help_names_the_part_that_a_crate_does_not_take() {
+    let folder = for_test("own-crates-parts").canonicalize().unwrap();
+    write(&folder, "rows/Cargo.toml", "[package]\nname = \"rows\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "rows/src/lib.rs",
+        r#"pub trait Value {}
+impl Value for u32 {}
+impl Value for String {}
+impl Value for &str {}
+impl<T: Value> Value for Option<T> {}
+
+pub trait Values {}
+impl<A: Value, B: Value> Values for (A, B) {}
+
+pub fn add(_: impl Values) {}
+
+/// It leads to its bytes.
+#[derive(Clone)]
+pub struct Body(Vec<u8>);
+
+impl std::ops::Deref for Body {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+pub fn body() -> Body {
+    Body(vec![1])
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nrows = { path = \"../rows\" }\n");
+    let copy = "what is in it leads to a `Vector<u8>`: write `(*x).clone` for a copy of that";
+    let programs = [
+        ("let main () = add (1u32, Money { cents: 2 })", "it would if `Money` implemented `Value`"),
+        ("let main () = add (1u32, Some (Money { cents: 2 }))", "it would if `Money` implemented `Value`"),
+        ("let main () = add (Some 1u32, [1u32])", "it would if `Vector<u32>` implemented `Value`"),
+        ("let bytes () : Result<Vector<u8>, String> = Ok body\n\nlet main () = print bytes.is_ok", copy),
+        ("let bytes () : Vector<u8>? = Some body\n\nlet main () = print bytes.is_some", copy),
+    ];
+
+    for (program, help) in programs {
+        let text = format!("use Rust.rows.{{add, body}}\n\nstruct Money\n  cents: u32\n\n{program}\n");
+        write(&tool, "src/main.nz", &text);
+        let (_, said) = nozomi(&tool, &["check"]);
+        let hints: Vec<&str> = said.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+        assert!(hints.contains(&help), "{program}: {said}");
+    }
+}
