@@ -846,6 +846,12 @@ fn emit_deps(deps: &str) {
     assert!(ok, "{said}");
     assert!(!said.contains("Compiling pricing") && !said.contains("Compiling app"), "unexpected recompile:\n{said}");
 
+    // `nozomi update` writes other versions of the crates there.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "nz/package.lock", &fs::read_to_string(folder.join("nz/package.lock")).unwrap());
+    let (ok, said) = cargo_test("110", bin);
+    assert!(ok && said.contains("Compiling pricing"), "{said}");
+
     // 3. Change in a transitive module (pricing -> rates -> tax) is noticed.
     std::thread::sleep(std::time::Duration::from_millis(50));
     write(&folder, "nz/rates/tax.nz", "let vat (n: u32) : u32 = n / 5\n");

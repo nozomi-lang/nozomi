@@ -1351,9 +1351,9 @@ has one in a Cargo workspace, next to a Rust program that uses it.
   `[rust]` that the code uses are there too.
 - **To rebuild automatically in Cargo** when you edit Nozomi and Rust side by side, generate
   the crate once and put a `build.rs` in the crate's folder. `--depfile <path>` writes a
-  Makefile-style list of every `.nz`, `.nzi` and `package.toml` that was read, and of the files
-  of the crates that `[rust]` has with a `path` (also when the build fails, so Cargo runs again
-  after a fix). Unchanged files aren't rewritten:
+  Makefile-style list of every `.nz`, `.nzi` and `package.toml` that was read, of the
+  `package.lock`, and of the files of the crates that `[rust]` has with a `path` (also when the
+  build fails, so Cargo runs again after a fix). Unchanged files aren't rewritten:
 
 ```rust
 use std::env;

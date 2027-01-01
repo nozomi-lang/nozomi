@@ -145,8 +145,9 @@ fn without_maker(text: &str) -> String {
     before.to_string() + rest.split_once('\n').map_or("", |(_, rest)| rest)
 }
 
-/// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read, and the files
-/// of the Rust crates that are in folders. Cargo takes one that doesn't exist as changed each time.
+/// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read, the
+/// `package.lock`, and the files of the Rust crates that are in folders. Cargo takes one that doesn't
+/// exist as changed each time.
 pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<&Sources>) -> Result<(), String> {
     let mut deps = BTreeSet::new();
     let main_path = Path::new(path);
@@ -174,6 +175,9 @@ pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<
     match Packages::of(main_path) {
         Ok(pkgs) => {
             deps.extend(files_in_folders(main_path, &pkgs.others()).iter().map(|file| real(file)));
+            // `nozomi update` writes other versions there.
+            let lock = find_manifest(main_path).map(|manifest| manifest.with_file_name("package.lock"));
+            deps.extend(lock.filter(|lock| lock.is_file()).map(|lock| real(&lock)));
 
             for pkg in pkgs.all {
                 deps.insert(real(&pkg.folder.join("package.toml")));
