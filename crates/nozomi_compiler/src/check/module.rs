@@ -1677,6 +1677,22 @@ impl<'a> Checker<'a> {
             if fallible && self.is_main(def) && name == "Result" && matches!(self.resolve(&args[1]), Ty::Var(_)) {
                 self.expect(&args[1], &con("Error"), &def.span);
             }
+
+            // Without a `try`, the Result on the last line says which error it is.
+            for (made, span) in std::mem::take(&mut self.main_errors) {
+                let error = self.resolve(&args[1]);
+
+                if error == con("Error") || self.unify(&error, &made, &span).is_ok() {
+                    continue;
+                }
+
+                let (error, made) = (self.show(&error), self.show(&made));
+                let message = format!("the error of this function is `{error}`, and this is `{made}`");
+                let last = last_expr_span(&def.body);
+                let e = self.error("type-mismatch", &span, message);
+                e.help = Some("with a `try` before its last line, `main` can end with any error".into());
+                e.fix = Fix::insert(Applies::Maybe, last.start, "try ");
+            }
         }
 
         self.jumps = jumps;

@@ -756,6 +756,34 @@ fn the_first_try_of_a_main_is_offered() {
     assert_eq!(repaired(&main(other)), main(&other.replace("  save 1", "  _ = save 1")));
 }
 
+/// A `main` without a written type ends with any error, also with one that it makes.
+#[test]
+fn a_main_passes_on_every_error() {
+    let main = |body: &str| {
+        format!(
+            "enum Bad\n  | Empty\n\nlet check (text: &String) : Result<(), Bad> = if text.is_empty then Err .Empty else Ok ()\n\n\
+             let main () =\n{body}\n"
+        )
+    };
+    let errors = |body: &str| errors_of(&main(body)).map_or(vec![], |(errors, _)| errors);
+
+    for body in [
+        "  try check \"a\"\n  print (try Fs.read \"a\").len",
+        "  let text = try Fs.read \"a\"\n  fail Bad.Empty if text.is_empty\n  fail \"short\" if text.len < 3",
+        "  fail Bad.Empty if Env.args.is_empty\n  let n: u32 = try \"1\".parse\n  print n",
+        "  let text = try Fs.read \"a\" else Bad.Empty\n  try Fs.write \"b\" text",
+    ] {
+        assert!(errors(body).is_empty(), "{body}: {:?}", errors(body));
+    }
+
+    // The Result on the last line is the one that `main` gives, and a `try` makes it one of any kind.
+    let body = "  fail Bad.Empty if Env.args.is_empty\n  Fs.write \"b\" \"c\"";
+    let told = errors(body);
+    assert_eq!(told[0].message, "the error of this function is `Io.Error`, and this is `Bad`");
+    assert_eq!(told[0].help.as_deref(), Some("with a `try` before its last line, `main` can end with any error"));
+    assert_eq!(repaired(&main(body)), main(&body.replace("  Fs.write", "  try Fs.write")));
+}
+
 /// What comes out of a value with an unknown type has no error of its own.
 #[test]
 fn an_unknown_type_is_told_once() {

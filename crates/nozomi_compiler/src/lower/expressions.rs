@@ -790,12 +790,14 @@ impl<'a> Lowerer<'a> {
 
     /// The error of a `fail`, or of a call after `try … else`. A text becomes an `Error`.
     pub(super) fn made_error(&mut self, e: E<'a>, target: &Ty, span: &Span) -> Expr {
-        if *target != Ty::Error || *self.type_of(e).strip() != Ty::Str {
+        let own = self.type_of(e).strip().clone();
+
+        if *target != Ty::Error || own == Ty::Error {
             return self.tail(e, target);
         }
 
-        let text = self.tail(e, &Ty::Str);
-        self.convert_error(text, target, span)
+        let made = self.tail(e, &own);
+        self.convert_error(made, target, span)
     }
 
     /// `try` turns an error into the function's error type.

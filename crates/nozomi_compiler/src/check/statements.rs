@@ -236,7 +236,8 @@ impl<'a> Checker<'a> {
                     _ => Ty::Error,
                 };
                 let ok = self.fresh(Kind::Any, &value.span);
-                let error = self.made_error(value, &wanted);
+                let made = self.made_error(value, &wanted);
+                let error = self.error_of_main(made, &value.span);
                 self.expect(&r, &Ty::Con("Result".into(), vec![ok, error]), &value.span);
             }
             Stmt::Expr(e) => {

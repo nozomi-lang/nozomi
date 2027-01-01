@@ -686,6 +686,8 @@ pub struct Checker<'a> {
     /// See `Facts::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
+    /// What a `main` without a written type fails with.
+    main_errors: Vec<(Ty, Span)>,
     /// What the ranges go over. It has to stay a whole number.
     counted: Vec<Ty>,
     /// With what each number is as an `f64` and as an `f32`.
@@ -1201,6 +1203,7 @@ impl<'a> Checker<'a> {
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
             int_lits: Vec::new(),
+            main_errors: Vec::new(),
             counted: Vec::new(),
             float_lits: Vec::new(),
             map_keys: Vec::new(),

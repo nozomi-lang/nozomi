@@ -1,0 +1,16 @@
+// A `main` without a written type ends with any error: of a library, a text or an own one.
+enum Bad
+  | Empty
+  | Long usize
+
+let check (text: &String) : Result<(), Bad> =
+  fail .Empty if text.is_empty
+
+let main ~(way: u8 = 0) =
+  let n: u32 = try "12".parse
+  try check "a"
+  fail "too small" if way == 1
+  if way == 2 then try check ""
+  fail (Bad.Long 7) if way == 3
+  if way == 4 then print (try Fs.read "no/file")
+  print n

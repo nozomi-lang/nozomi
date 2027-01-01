@@ -1046,6 +1046,19 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// A `main` without a written type ends with an error of any kind. So what it fails with isn't
+    /// the one type of its errors, and waits for the end of `main`.
+    pub(super) fn error_of_main(&mut self, made: Ty, span: &Span) -> Ty {
+        let is_known = !matches!(self.resolve(&made), Ty::Var(_) | Ty::Error);
+
+        if !is_known || !self.ret.last().is_some_and(|r| r.is_open_main) {
+            return made;
+        }
+
+        self.main_errors.push((made, span.clone()));
+        self.fresh(Kind::Any, span)
+    }
+
     pub(super) fn try_type(&mut self, t: &Ty, label: Option<&'a TryLabel>, span: &Span) -> Ty {
         let ret = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
         self.not_in_constant("try", span);
@@ -1145,7 +1158,8 @@ impl<'a> Checker<'a> {
                 let ok = self.fresh(Kind::Any, span);
                 let error = self.fresh(Kind::Any, span);
                 self.expect(&ret, &Ty::Con("Result".into(), vec![ok, error.clone()]), span);
-                let t = self.made_error(e, &error);
+                let made = self.made_error(e, &error);
+                let t = self.error_of_main(made, &e.span);
 
                 if self.unify(&error, &t, &e.span).is_err() {
                     let (error, t) = (self.show(&error), self.show(&t));

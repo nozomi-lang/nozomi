@@ -884,7 +884,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 - A function with a `try` or a `fail` that gives a `Result<(), E>` ends with `Ok ()` by itself.
   `nozomi fmt` takes a written one away after a loop or an assignment. After a call it stays,
   since the call could give a result too.
-- A `main` without a `val` line, and a script, can `try` errors of different types.
+- A `main` whose result isn't written takes every error, with `try` and with `fail`. So does a
+  script. It prints the error and ends with code 1.
 - `.unwrap` and `.expect "why"` stop the program.
 - `.all_ok` on a `Vector<Result<T, E>>` gives the values, or the first error; `.all_some` on a
   `Vector<T?>` gives the values, or `None`. Both stop at the first one that fails.
