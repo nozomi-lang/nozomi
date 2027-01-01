@@ -376,8 +376,6 @@ fn the_page_is_written_from_the_result_file_alone() {
     let at = |row: &str| text.find(row).unwrap_or_else(|| panic!("no {row} in {text}"));
     // Groups have an order of their own, and programs that of the alphabet.
     let order = [
-        "## Tools",
-        "| [`tool_find_name`]",
         "## JSON",
         "| [`json_filter`]",
         "## Words",
@@ -385,6 +383,8 @@ fn the_page_is_written_from_the_result_file_alone() {
         "| [`word_freq`]",
         "## Size",
         "| [`size_hello`]",
+        "## Tools",
+        "| [`tool_find_name`]",
     ];
     assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
     assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
@@ -431,19 +431,21 @@ fn a_run_without_tuned_rust_leaves_its_column_empty() {
     assert!(text.contains(row), "{text}");
 }
 
-/// They have a table of their own, with a row for each tool.
+/// They have a table of their own after all the languages, with a row for each tool.
 #[test]
 fn real_tools_are_apart_from_the_languages() {
     let folder = results("tools", |text| text);
     assert!(bench(&folder, &["--page"]).status.success());
     let text = &page(&folder.join("benches"))[0].1;
     let (_, tools) = text.split_once("## Tools\n").unwrap();
-    let (tools, _) = tools.split_once("## JSON\n").unwrap();
+    let (tools, _) = tools.split_once("## The Computer").unwrap();
+    assert!(tools.starts_with("\n**This is a check, and no race between equals.**"), "{tools}");
+    assert!(!tools.contains("x faster") && !tools.contains("x slower"), "{tools}");
 
     for part in [
-        "| [`tool_find_name`](#tool_find_name) | GNU find | 35.0 ms | 28.0 ms | 1.25x (1.25 to 1.25) | 1.25x slower |",
-        "| [`tool_find_name`](#tool_find_name) | find of macOS | 35.0 ms | 70.0 ms | 0.50x (0.50 to 0.50) | 2.00x faster |",
-        "| [`tool_find_name`](#tool_find_name) | fd | 35.0 ms | not installed | - | - |",
+        "| [`tool_find_name`](#tool_find_name) | GNU find | 35.0 ms | 28.0 ms | 1.25x (1.25 to 1.25) |",
+        "| [`tool_find_name`](#tool_find_name) | find of macOS | 35.0 ms | 70.0 ms | 0.50x (0.50 to 0.50) |",
+        "| [`tool_find_name`](#tool_find_name) | fd | 35.0 ms | not installed | - |",
         "The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 29 lines.",
         "| GNU find | `gfind tree -name '*a\\|b*'` | find (GNU findutils) 4.10.0 |",
         "| GNU find | real tool | 28.0 ms |",

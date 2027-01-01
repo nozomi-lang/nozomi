@@ -119,8 +119,8 @@ python3 comparisons/measure.py
 The script needs `cargo`, `go` and Python 3.12 or newer. It builds everything, checks that
 all versions print the same, and prints the tables above.
 
-[search](search) is a whole search tool in Nozomi. `comparisons/search/race.py` races it against
-`ripgrep` and `grep`.
+[search](search) is a small search tool in Nozomi. `comparisons/search/race.py` checks whether it is
+quick enough next to `ripgrep` and `grep`, which do far more.
 
 [tools](tools) has five everyday tools, such as one that counts words and one that sorts lines.
 `comparisons/tools/race.py` checks them against the tools of the system, and races them against
@@ -147,11 +147,13 @@ that they make the same trades, and times the slowest messages too.
 contests, the One Billion Row Challenge and `related_post_gen`. Each has a simple program and a
 fast one, in Nozomi and in Rust.
 
-The group "Tools" of [the official results](../benches/RESULTS.md) has all of these against the
-real ones, such as `sort`, `jq` and `fd`. `nozomi bench tool_sort_text` runs one of these races.
+At the end of [the official results](../benches/RESULTS.md), the group "Tools" has the small tools next
+to real ones, such as `sort`, `jq` and `fd`. That is a check whether a tool of your own is quick
+enough, and no race between equals, since the real ones do far more. `nozomi bench tool_sort_text`
+runs one of them.
 
 There are also seven larger programs that do a real job, such as searching a log or
-answering HTTP requests. They race `ripgrep`, `jq`, `simdjson`, `tokio` and others:
+answering HTTP requests. They race libraries such as `simdjson` and `tokio`:
 
 ```sh
 cargo build --release

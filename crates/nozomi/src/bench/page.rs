@@ -4,7 +4,7 @@ use super::again::Reason;
 use super::chart::{self, escape, Bar, Section};
 use super::groups::{self, Kind};
 use super::languages::is_plain;
-use super::measure::{Runs, Times, Verdict, SMALL};
+use super::measure::{Runs, Times, SMALL};
 use super::real_tools;
 use super::report::{Commands, Entry, Report, Unit};
 use super::tuned::{self, About};
@@ -135,14 +135,6 @@ fn system(report: &Report) -> String {
     format!("{os}{}", report.hardware.os_version)
 }
 
-fn verdict(unit: Unit, ratio: f64, verdict: Verdict) -> String {
-    match verdict {
-        Verdict::Same => unit.word(verdict).into(),
-        Verdict::Better => format!("{:.2}x {}", 1.0 / ratio, unit.word(verdict)),
-        Verdict::Worse => format!("{ratio:.2}x {}", unit.word(verdict)),
-    }
-}
-
 fn ratio(nozomi: &Runs, rival: &Runs) -> String {
     let ratio = nozomi.median() / rival.median();
 
@@ -244,7 +236,7 @@ fn size_row(entry: &Entry, times: &Times) -> String {
 /// behind the fastest can be the one that everybody uses.
 fn against_tools(group: &[(&Entry, &Times)]) -> String {
     let mut table = String::from(
-        "| Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |\n| --- | --- | ---: | ---: | ---: | --- |\n",
+        "| Race | Against | Nozomi | The tool | Nozomi / the tool |\n| --- | --- | ---: | ---: | ---: |\n",
     );
 
     for (entry, times) in group {
@@ -252,14 +244,12 @@ fn against_tools(group: &[(&Entry, &Times)]) -> String {
         let start = |tool: &str| format!("| [`{name}`](#{name}) | {tool} | {} |", unit.show(times.new.median()));
 
         for tool in shown(name, times) {
-            let won = times.new.verdict(tool.runs);
-            let how_much = times.new.median() / tool.runs.median();
-            let (time, word) = (unit.show(tool.runs.median()), verdict(unit, how_much, won));
-            let _ = writeln!(table, "{} {time} | {} | {word} |", start(tool.name), ratio(&times.new, tool.runs));
+            let time = unit.show(tool.runs.median());
+            let _ = writeln!(table, "{} {time} | {} |", start(tool.name), ratio(&times.new, tool.runs));
         }
 
         for tool in &times.missing_rivals {
-            let _ = writeln!(table, "{} not installed | - | - |", start(tool));
+            let _ = writeln!(table, "{} not installed | - |", start(tool));
         }
     }
 

@@ -35,13 +35,13 @@ memory. So you can see how much of a difference comes from that alone.
 
 ## Real Tools
 
-The group "Tools" answers another question: how fast is a tool that I write in Nozomi, next to the
-one that I would install? The programs are in `comparisons`. Each races against the tool that
-everybody knows, such as `grep`, and the fastest that we know for the same job, such as `ripgrep`.
+The group "Tools" is a check, and no race between equals: is a small tool that you write yourself
+quick enough? The programs are in `comparisons`. Each stands next to the tool that everybody knows,
+such as `grep`, and the fastest that we know for the same job, such as `ripgrep`.
 
-These races aren't equal, and the page says so above them. A real tool can do much more. Some use
-what the processor has for just this job. And the search tool in Nozomi uses crates, as `ripgrep`
-does. So they have their own numbers, and don't count at the top of the page.
+The real tools do far more. Some use what the processor has for just this job. And the search tool
+in Nozomi uses crates, as `ripgrep` does. So these numbers say nothing about the languages. They
+stand at the end of the page, and it says so above them.
 
 - **Which one it was.** macOS and Linux have different tools with the same name. The page says
   `sort of macOS` or `GNU sort`, with the version. If both are installed, both race.
@@ -49,8 +49,7 @@ does. So they have their own numbers, and don't count at the top of the page.
   before we compare, and the race says so.
 - **One thread each.** If a tool can use more, there is a second race, with as many as it takes by
   itself. Its name ends with `_threads`.
-- **Each tool has a row**, also if Nozomi is slower. The numbers above the table only count the
-  fastest tool of each race.
+- **Each tool has a row**, also if Nozomi is slower.
 - All run with `LC_ALL=C`, so that letters are bytes for all of them.
 
 `comparisons/inputs.py` writes the files that they read. It needs Python 3.12.

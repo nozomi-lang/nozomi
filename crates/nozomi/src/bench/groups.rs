@@ -6,8 +6,8 @@ use super::tuned;
 
 /// The headings of a report, in this order. One without a benchmark isn't shown.
 const GROUPS: &[&str] = &[
-    "Search", "Tools", "JSON", "Words", "Server", "Zip", "Images", "Numbers", "Text", "Lists", "Maps", "Trees",
-    "Tasks", "Crates", "Size", OTHER,
+    "Search", "JSON", "Words", "Server", "Zip", "Images", "Numbers", "Text", "Lists", "Maps", "Trees", "Tasks",
+    "Crates", "Size", "Tools", OTHER,
 ];
 const OTHER: &str = "Other";
 

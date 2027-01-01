@@ -10,8 +10,9 @@ find_files invoice documents --extension pdf --ignore-case
 It looks at all folders of one level at a time, on as many threads as `--threads` says, which is
 all of them if you don't. Hidden files and folders are left out, unless you say `--hidden`.
 
-`nozomi bench tool_find_name` races it against `find` and [`fd`](https://github.com/sharkdp/fd),
-in 2,550 folders with 50,000 files. The times are in the group "Tools" of
+`nozomi bench tool_find_name` checks whether a small tool like this is quick enough, next to `find`
+and [`fd`](https://github.com/sharkdp/fd), in 2,550 folders with 50,000 files. That is no race between
+equals, since those two do far more. The times are in the group "Tools" of
 [the official results](../../benches/RESULTS.md).
 
 ## What It Can't Do

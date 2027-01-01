@@ -110,987 +110,6 @@ Search, split and replace in a text of 4 MB.
 
 </details>
 
-## Tools
-
-Tools written in Nozomi against the real ones for the same job: the one that everybody knows, and the fastest that we know. **These races aren't equal.** The real tools can do much more, and those in Nozomi have only some of their options. `sha256sum` uses instructions that the processor has for SHA-256, and in Nozomi it is written by hand. The search tool uses the crates `regex` and `memchr`, as `ripgrep` does. `find_files` only knows a part of a name and an ending, and `fd` knows patterns.
-
-All run with `LC_ALL=C`, so letters are bytes, and with one thread. A name with `_threads` at its end is the same race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its own, and these races don't count in the numbers at the top.
-
-| Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |
-| --- | --- | ---: | ---: | ---: | --- |
-| [`tool_checksum`](#tool_checksum) | GNU sha256sum | 102.9 ms | 16.2 ms | 6.37x (6.24 to 6.61) | 6.37x slower |
-| [`tool_checksum`](#tool_checksum) | sha256sum of macOS | 102.9 ms | 18.3 ms | 5.61x (5.54 to 5.78) | 5.61x slower |
-| [`tool_count_all`](#tool_count_all) | wc of macOS | 12.9 ms | 49.4 ms | 0.26x (0.26 to 0.26) | 3.84x faster |
-| [`tool_count_all`](#tool_count_all) | GNU wc | 12.9 ms | 63.6 ms | 0.20x (0.20 to 0.20) | 4.94x faster |
-| [`tool_count_lines`](#tool_count_lines) | GNU wc | 5.72 ms | 7.65 ms | 0.75x (0.74 to 0.77) | 1.34x faster |
-| [`tool_count_lines`](#tool_count_lines) | wc of macOS | 5.72 ms | 30.6 ms | 0.19x (0.19 to 0.19) | 5.35x faster |
-| [`tool_csv_columns`](#tool_csv_columns) | xan | 43.6 ms | 51.3 ms | 0.85x (0.85 to 0.85) | 1.18x faster |
-| [`tool_csv_columns`](#tool_csv_columns) | GNU cut | 43.6 ms | 106.0 ms | 0.41x (0.41 to 0.41) | 2.43x faster |
-| [`tool_csv_columns`](#tool_csv_columns) | cut of macOS | 43.6 ms | 368.7 ms | 0.12x (0.12 to 0.12) | 8.46x faster |
-| [`tool_csv_totals`](#tool_csv_totals) | xan | 56.0 ms | 140.8 ms | 0.40x (0.39 to 0.40) | 2.51x faster |
-| [`tool_csv_totals`](#tool_csv_totals) | GNU awk | 56.0 ms | 270.0 ms | 0.21x (0.21 to 0.21) | 4.82x faster |
-| [`tool_csv_totals`](#tool_csv_totals) | awk of macOS | 56.0 ms | 826.3 ms | 0.07x (0.07 to 0.07) | 14.75x faster |
-| [`tool_csv_totals_threads`](#tool_csv_totals_threads) | xan | 56.2 ms | 43.3 ms | 1.30x (1.21 to 1.37) | 1.30x slower |
-| [`tool_find_ending`](#tool_find_ending) | fd | 55.2 ms | 74.7 ms | 0.74x (0.73 to 0.74) | 1.35x faster |
-| [`tool_find_ending`](#tool_find_ending) | find of macOS | 55.2 ms | 132.4 ms | 0.42x (0.41 to 0.42) | 2.40x faster |
-| [`tool_find_ending_threads`](#tool_find_ending_threads) | fd | 48.6 ms | 51.7 ms | 0.94x (0.93 to 0.95) | 1.06x faster |
-| [`tool_find_name`](#tool_find_name) | fd | 54.9 ms | 62.8 ms | 0.87x (0.87 to 0.88) | 1.14x faster |
-| [`tool_find_name`](#tool_find_name) | find of macOS | 54.9 ms | 132.5 ms | 0.41x (0.40 to 0.42) | 2.41x faster |
-| [`tool_find_name_threads`](#tool_find_name_threads) | fd | 49.2 ms | 50.5 ms | 0.97x (0.96 to 0.99) | no clear difference |
-| [`tool_json_names`](#tool_json_names) | jaq | 95.0 ms | 299.7 ms | 0.32x (0.32 to 0.32) | 3.16x faster |
-| [`tool_json_names`](#tool_json_names) | jq of macOS | 95.0 ms | 371.5 ms | 0.26x (0.25 to 0.26) | 3.91x faster |
-| [`tool_json_objects`](#tool_json_objects) | jaq | 114.5 ms | 342.9 ms | 0.33x (0.33 to 0.34) | 2.99x faster |
-| [`tool_json_objects`](#tool_json_objects) | jq of macOS | 114.5 ms | 506.7 ms | 0.23x (0.22 to 0.23) | 4.42x faster |
-| [`tool_search_code_any`](#tool_search_code_any) | ripgrep | 53.6 ms | 55.8 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
-| [`tool_search_code_any`](#tool_search_code_any) | grep of macOS | 53.6 ms | 1414.1 ms | 0.04x (0.04 to 0.04) | 26.39x faster |
-| [`tool_search_code_any_threads`](#tool_search_code_any_threads) | ripgrep | 69.2 ms | 62.2 ms | 1.11x (1.10 to 1.13) | 1.11x slower |
-| [`tool_search_code_common`](#tool_search_code_common) | ripgrep | 45.2 ms | 79.2 ms | 0.57x (0.57 to 0.57) | 1.75x faster |
-| [`tool_search_code_common`](#tool_search_code_common) | grep of macOS | 45.2 ms | 115.7 ms | 0.39x (0.39 to 0.39) | 2.56x faster |
-| [`tool_search_code_common_threads`](#tool_search_code_common_threads) | ripgrep | 70.5 ms | 94.1 ms | 0.75x (0.74 to 0.75) | 1.34x faster |
-| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | ripgrep | 49.0 ms | 51.0 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
-| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | grep of macOS | 49.0 ms | 518.6 ms | 0.09x (0.09 to 0.10) | 10.59x faster |
-| [`tool_search_code_ignore_case_threads`](#tool_search_code_ignore_case_threads) | ripgrep | 69.7 ms | 62.9 ms | 1.11x (1.10 to 1.12) | 1.11x slower |
-| [`tool_search_code_pattern`](#tool_search_code_pattern) | ripgrep | 53.1 ms | 55.4 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
-| [`tool_search_code_pattern`](#tool_search_code_pattern) | grep of macOS | 53.1 ms | 296.9 ms | 0.18x (0.18 to 0.18) | 5.59x faster |
-| [`tool_search_code_pattern_threads`](#tool_search_code_pattern_threads) | ripgrep | 69.0 ms | 62.6 ms | 1.10x (1.10 to 1.11) | 1.10x slower |
-| [`tool_search_code_rare`](#tool_search_code_rare) | ripgrep | 46.1 ms | 48.1 ms | 0.96x (0.95 to 0.97) | 1.04x faster |
-| [`tool_search_code_rare`](#tool_search_code_rare) | grep of macOS | 46.1 ms | 230.7 ms | 0.20x (0.20 to 0.20) | 5.01x faster |
-| [`tool_search_code_rare_threads`](#tool_search_code_rare_threads) | ripgrep | 70.0 ms | 63.1 ms | 1.11x (1.11 to 1.12) | 1.11x slower |
-| [`tool_search_log_any`](#tool_search_log_any) | ripgrep | 92.3 ms | 89.5 ms | 1.03x (1.03 to 1.04) | 1.03x slower |
-| [`tool_search_log_any`](#tool_search_log_any) | grep of macOS | 92.3 ms | 2012.0 ms | 0.05x (0.04 to 0.05) | 21.80x faster |
-| [`tool_search_log_common`](#tool_search_log_common) | ripgrep | 35.6 ms | 46.5 ms | 0.76x (0.76 to 0.77) | 1.31x faster |
-| [`tool_search_log_common`](#tool_search_log_common) | grep of macOS | 35.6 ms | 110.2 ms | 0.32x (0.32 to 0.33) | 3.09x faster |
-| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | ripgrep | 12.5 ms | 11.9 ms | 1.05x (1.02 to 1.07) | 1.05x slower |
-| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | grep of macOS | 12.5 ms | 680.6 ms | 0.02x (0.02 to 0.02) | 54.41x faster |
-| [`tool_search_log_pattern`](#tool_search_log_pattern) | ripgrep | 9.51 ms | 9.09 ms | 1.05x (1.04 to 1.06) | 1.05x slower |
-| [`tool_search_log_pattern`](#tool_search_log_pattern) | grep of macOS | 9.51 ms | 111.3 ms | 0.09x (0.08 to 0.09) | 11.71x faster |
-| [`tool_search_log_rare`](#tool_search_log_rare) | ripgrep | 7.93 ms | 7.61 ms | 1.04x (1.04 to 1.06) | 1.04x slower |
-| [`tool_search_log_rare`](#tool_search_log_rare) | grep of macOS | 7.93 ms | 165.8 ms | 0.05x (0.05 to 0.05) | 20.92x faster |
-| [`tool_sort_in_order`](#tool_sort_in_order) | GNU sort | 19.8 ms | 37.3 ms | 0.53x (0.53 to 0.53) | 1.88x faster |
-| [`tool_sort_in_order`](#tool_sort_in_order) | sort of macOS | 19.8 ms | 61.7 ms | 0.32x (0.32 to 0.32) | 3.11x faster |
-| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | GNU sort | 19.8 ms | 29.0 ms | 0.68x (0.68 to 0.69) | 1.46x faster |
-| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | sort of macOS | 19.8 ms | 62.0 ms | 0.32x (0.32 to 0.32) | 3.13x faster |
-| [`tool_sort_numbers`](#tool_sort_numbers) | GNU sort | 336.8 ms | 731.0 ms | 0.46x (0.46 to 0.46) | 2.17x faster |
-| [`tool_sort_numbers`](#tool_sort_numbers) | sort of macOS | 336.8 ms | 1096.6 ms | 0.31x (0.31 to 0.31) | 3.26x faster |
-| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | GNU sort | 338.1 ms | 208.7 ms | 1.62x (1.59 to 1.64) | 1.62x slower |
-| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | sort of macOS | 338.1 ms | 1100.0 ms | 0.31x (0.31 to 0.31) | 3.25x faster |
-| [`tool_sort_text`](#tool_sort_text) | sort of macOS | 85.6 ms | 183.2 ms | 0.47x (0.47 to 0.47) | 2.14x faster |
-| [`tool_sort_text`](#tool_sort_text) | GNU sort | 85.6 ms | 224.7 ms | 0.38x (0.38 to 0.40) | 2.63x faster |
-| [`tool_sort_text_threads`](#tool_sort_text_threads) | GNU sort | 86.0 ms | 89.5 ms | 0.96x (0.96 to 0.96) | 1.04x faster |
-| [`tool_sort_text_threads`](#tool_sort_text_threads) | sort of macOS | 86.0 ms | 184.0 ms | 0.47x (0.46 to 0.47) | 2.14x faster |
-
-### tool_checksum
-
-Work out the SHA-256 of a file of 41 MB.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_checksum-dark.svg">
-  <img src="charts/tool_checksum.svg" width="640" alt="Work out the SHA-256 of a file of 41 MB: Nozomi 102.9 ms, GNU sha256sum 16.2 ms, sha256sum of macOS 18.3 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sum](../comparisons/tools/sum.nz), with 61 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sum text.txt` | - |
-| sha256sum of macOS | `sha256sum text.txt` | sha256sum (Darwin) 1.0 |
-| GNU sha256sum | `gsha256sum text.txt` | sha256sum (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 102.9 ms | 114.3 ms | - | 42.8 MB | 603 KB |
-| Nozomi, the same program again | - | 102.0 ms | 119.1 ms | 1.01x (0.99 to 1.04) | 42.8 MB | 603 KB |
-| GNU sha256sum | real tool | 16.2 ms | 16.5 ms | 6.37x (6.24 to 6.61) | 2.2 MB | - |
-| sha256sum of macOS | real tool | 18.3 ms | 18.5 ms | 5.61x (5.54 to 5.78) | 1.8 MB | - |
-
-</details>
-
-### tool_count_all
-
-Count the lines, words and bytes of a text of 41 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_all-dark.svg">
-  <img src="charts/tool_count_all.svg" width="640" alt="Count the lines, words and bytes of a text of 41 MB: Nozomi 12.9 ms, wc of macOS 49.4 ms, GNU wc 63.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `count text.txt` | - |
-| wc of macOS | `wc text.txt` | it doesn't say |
-| GNU wc | `gwc text.txt` | wc (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 12.9 ms | 13.5 ms | - | 42.7 MB | 603 KB |
-| Nozomi, the same program again | - | 12.8 ms | 12.9 ms | 1.01x (1.00 to 1.02) | 42.7 MB | 603 KB |
-| wc of macOS | real tool | 49.4 ms | 50.1 ms | 0.26x (0.26 to 0.26) | 2.3 MB | - |
-| GNU wc | real tool | 63.6 ms | 65.7 ms | 0.20x (0.20 to 0.20) | 2.1 MB | - |
-
-</details>
-
-### tool_count_lines
-
-Count the lines of a log of 42 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_lines-dark.svg">
-  <img src="charts/tool_count_lines.svg" width="640" alt="Count the lines of a log of 42 MB: Nozomi 5.72 ms, GNU wc 7.65 ms, wc of macOS 30.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `count --lines server.log` | - |
-| wc of macOS | `wc -l server.log` | it doesn't say |
-| GNU wc | `gwc -l server.log` | wc (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 5.72 ms | 6.07 ms | - | 43.7 MB | 603 KB |
-| Nozomi, the same program again | - | 5.61 ms | 5.75 ms | 1.02x (1.01 to 1.03) | 43.7 MB | 603 KB |
-| GNU wc | real tool | 7.65 ms | 7.83 ms | 0.75x (0.74 to 0.77) | 2.1 MB | - |
-| wc of macOS | real tool | 30.6 ms | 30.8 ms | 0.19x (0.19 to 0.19) | 2.3 MB | - |
-
-</details>
-
-### tool_csv_columns
-
-Print two columns of a CSV file with 1.1 million lines. `xan` knows quotes in CSV. `cut` and `columns` don't.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_columns-dark.svg">
-  <img src="charts/tool_csv_columns.svg" width="640" alt="Print two columns of a CSV file with 1.1 million lines: Nozomi 43.6 ms, xan 51.3 ms, GNU cut 106.0 ms, cut of macOS 368.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `columns 2,5 orders.csv` | - |
-| cut of macOS | `cut -d, -f2,5 orders.csv` | it doesn't say |
-| GNU cut | `gcut -d, -f2,5 orders.csv` | cut (GNU coreutils) 9.13 |
-| xan | `xan select region,price orders.csv` | 0.61.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 43.6 ms | 44.0 ms | - | 2.6 MB | 683 KB |
-| Nozomi, the same program again | - | 43.7 ms | 44.2 ms | 1.00x (0.99 to 1.00) | 2.7 MB | 683 KB |
-| xan | real tool | 51.3 ms | 51.7 ms | 0.85x (0.85 to 0.85) | 12.2 MB | - |
-| GNU cut | real tool | 106.0 ms | 107.6 ms | 0.41x (0.41 to 0.41) | 2.2 MB | - |
-| cut of macOS | real tool | 368.7 ms | 382.7 ms | 0.12x (0.12 to 0.12) | 1.2 MB | - |
-
-</details>
-
-### tool_csv_totals
-
-Add up a column of a CSV file with 1.1 million lines, for each of 200 names. `xan` gives the names in another order and calls the column something else, so that doesn't count. `awk` and `columns` don't know quotes in CSV.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals-dark.svg">
-  <img src="charts/tool_csv_totals.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.0 ms, xan 140.8 ms, GNU awk 270.0 ms, awk of macOS 826.3 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `columns --total 5 2 orders.csv` | - |
-| awk of macOS | `awk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | awk version 20200816 |
-| GNU awk | `gawk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0) |
-| xan | `xan groupby region 'sum(price)' orders.csv` | 0.61.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 56.0 ms | 56.5 ms | - | 2.4 MB | 683 KB |
-| Nozomi, the same program again | - | 56.0 ms | 56.8 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
-| xan | real tool | 140.8 ms | 142.6 ms | 0.40x (0.39 to 0.40) | 13.1 MB | - |
-| GNU awk | real tool | 270.0 ms | 276.7 ms | 0.21x (0.21 to 0.21) | 7.4 MB | - |
-| awk of macOS | real tool | 826.3 ms | 863.3 ms | 0.07x (0.07 to 0.07) | 1.4 MB | - |
-
-</details>
-
-### tool_csv_totals_threads
-
-Add up a column of a CSV file with 1.1 million lines, for each of 200 names. The program in Nozomi has only one thread here too.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals_threads-dark.svg">
-  <img src="charts/tool_csv_totals_threads.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.2 ms, xan 43.3 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `columns --total 5 2 orders.csv` | - |
-| xan | `xan groupby --parallel region 'sum(price)' orders.csv` | 0.61.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 56.2 ms | 56.7 ms | - | 2.4 MB | 683 KB |
-| Nozomi, the same program again | - | 56.1 ms | 57.4 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
-| xan | real tool | 43.3 ms | 51.9 ms | 1.30x (1.21 to 1.37) | 16.2 MB | - |
-
-</details>
-
-### tool_find_ending
-
-Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending-dark.svg">
-  <img src="charts/tool_find_ending.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 55.2 ms, fd 74.7 ms, find of macOS 132.4 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `find_files '' tree --extension rs --threads 1` | - |
-| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*.rs' -print` | it doesn't say |
-| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 --extension rs '' tree` | fd 10.5.2 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 55.2 ms | 55.8 ms | - | 4.0 MB | 699 KB |
-| Nozomi, the same program again | - | 54.8 ms | 56.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 699 KB |
-| fd | real tool | 74.7 ms | 75.3 ms | 0.74x (0.73 to 0.74) | 8.7 MB | - |
-| find of macOS | real tool | 132.4 ms | 143.5 ms | 0.42x (0.41 to 0.42) | 1.3 MB | - |
-
-</details>
-
-### tool_find_ending_threads
-
-Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending_threads-dark.svg">
-  <img src="charts/tool_find_ending_threads.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 48.6 ms, fd 51.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `find_files '' tree --extension rs` | - |
-| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --extension rs '' tree` | fd 10.5.2 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 48.6 ms | 50.4 ms | - | 5.4 MB | 699 KB |
-| Nozomi, the same program again | - | 49.1 ms | 50.2 ms | 0.99x (0.98 to 1.00) | 5.6 MB | 699 KB |
-| fd | real tool | 51.7 ms | 53.9 ms | 0.94x (0.93 to 0.95) | 11.0 MB | - |
-
-</details>
-
-### tool_find_name
-
-Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name-dark.svg">
-  <img src="charts/tool_find_name.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 54.9 ms, fd 62.8 ms, find of macOS 132.5 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `find_files invoice tree --threads 1` | - |
-| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*invoice*' -print` | it doesn't say |
-| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 invoice tree` | fd 10.5.2 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 54.9 ms | 55.4 ms | - | 3.0 MB | 699 KB |
-| Nozomi, the same program again | - | 54.4 ms | 55.9 ms | 1.01x (1.00 to 1.02) | 3.0 MB | 699 KB |
-| fd | real tool | 62.8 ms | 63.1 ms | 0.87x (0.87 to 0.88) | 8.1 MB | - |
-| find of macOS | real tool | 132.5 ms | 142.7 ms | 0.41x (0.40 to 0.42) | 1.3 MB | - |
-
-</details>
-
-### tool_find_name_threads
-
-Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name_threads-dark.svg">
-  <img src="charts/tool_find_name_threads.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 49.2 ms, fd 50.5 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `find_files invoice tree` | - |
-| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file invoice tree` | fd 10.5.2 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 49.2 ms | 50.7 ms | - | 4.0 MB | 699 KB |
-| Nozomi, the same program again | - | 48.8 ms | 50.1 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 699 KB |
-| fd | real tool | 50.5 ms | 52.9 ms | 0.97x (0.96 to 0.99) | 9.8 MB | - |
-
-</details>
-
-### tool_json_names
-
-Print the name of each of 250,000 things in a JSON file.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_names-dark.svg">
-  <img src="charts/tool_json_names.svg" width="640" alt="Print the name of each of 250,000 things in a JSON file: Nozomi 95.0 ms, jaq 299.7 ms, jq of macOS 371.5 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `pick --raw '.items[].name' orders.json` | - |
-| jq of macOS | `jq -r '.items[].name' orders.json` | jq-1.7.1-apple |
-| jaq | `jaq -r '.items[].name' orders.json` | jaq 3.2.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 95.0 ms | 95.5 ms | - | 230.7 MB | 723 KB |
-| Nozomi, the same program again | - | 95.1 ms | 95.9 ms | 1.00x (1.00 to 1.00) | 230.7 MB | 723 KB |
-| jaq | real tool | 299.7 ms | 301.9 ms | 0.32x (0.32 to 0.32) | 452.2 MB | - |
-| jq of macOS | real tool | 371.5 ms | 374.6 ms | 0.26x (0.25 to 0.26) | 440.7 MB | - |
-
-</details>
-
-### tool_json_objects
-
-Print an object from each of 250,000 things in a JSON file.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_objects-dark.svg">
-  <img src="charts/tool_json_objects.svg" width="640" alt="Print an object from each of 250,000 things in a JSON file: Nozomi 114.5 ms, jaq 342.9 ms, jq of macOS 506.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `pick '.items[].stock' orders.json` | - |
-| jq of macOS | `jq '.items[].stock' orders.json` | jq-1.7.1-apple |
-| jaq | `jaq '.items[].stock' orders.json` | jaq 3.2.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 114.5 ms | 116.9 ms | - | 230.8 MB | 723 KB |
-| Nozomi, the same program again | - | 114.3 ms | 115.0 ms | 1.00x (1.00 to 1.01) | 230.8 MB | 723 KB |
-| jaq | real tool | 342.9 ms | 346.6 ms | 0.33x (0.33 to 0.34) | 452.2 MB | - |
-| jq of macOS | real tool | 506.7 ms | 520.7 ms | 0.23x (0.22 to 0.23) | 448.0 MB | - |
-
-</details>
-
-### tool_search_code_any
-
-Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any-dark.svg">
-  <img src="charts/tool_search_code_any.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 53.6 ms, ripgrep 55.8 ms, grep of macOS 1414.1 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source --threads 1` | - |
-| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 53.6 ms | 54.5 ms | - | 4.1 MB | 2.5 MB |
-| Nozomi, the same program again | - | 52.9 ms | 54.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
-| ripgrep | real tool | 55.8 ms | 56.6 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
-| grep of macOS | real tool | 1414.1 ms | 1576.0 ms | 0.04x (0.04 to 0.04) | 1.5 MB | - |
-
-</details>
-
-### tool_search_code_any_threads
-
-Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any_threads-dark.svg">
-  <img src="charts/tool_search_code_any_threads.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 69.2 ms, ripgrep 62.2 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source` | - |
-| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 69.2 ms | 70.1 ms | - | 5.5 MB | 2.5 MB |
-| Nozomi, the same program again | - | 69.3 ms | 69.9 ms | 1.00x (0.99 to 1.00) | 5.6 MB | 2.5 MB |
-| ripgrep | real tool | 62.2 ms | 63.0 ms | 1.11x (1.10 to 1.13) | 7.5 MB | - |
-
-</details>
-
-### tool_search_code_common
-
-Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common-dark.svg">
-  <img src="charts/tool_search_code_common.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 45.2 ms, ripgrep 79.2 ms, grep of macOS 115.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'import' source --files-with-matches --threads 1` | - |
-| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -l -e 'import' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 45.2 ms | 45.6 ms | - | 4.0 MB | 2.5 MB |
-| Nozomi, the same program again | - | 44.7 ms | 45.8 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
-| ripgrep | real tool | 79.2 ms | 80.4 ms | 0.57x (0.57 to 0.57) | 5.7 MB | - |
-| grep of macOS | real tool | 115.7 ms | 117.1 ms | 0.39x (0.39 to 0.39) | 1.4 MB | - |
-
-</details>
-
-### tool_search_code_common_threads
-
-Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common_threads-dark.svg">
-  <img src="charts/tool_search_code_common_threads.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 70.5 ms, ripgrep 94.1 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'import' source --files-with-matches` | - |
-| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 70.5 ms | 70.9 ms | - | 5.4 MB | 2.5 MB |
-| Nozomi, the same program again | - | 70.3 ms | 71.2 ms | 1.00x (1.00 to 1.01) | 5.3 MB | 2.5 MB |
-| ripgrep | real tool | 94.1 ms | 94.7 ms | 0.75x (0.74 to 0.75) | 7.5 MB | - |
-
-</details>
-
-### tool_search_code_ignore_case
-
-Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case-dark.svg">
-  <img src="charts/tool_search_code_ignore_case.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 49.0 ms, ripgrep 51.0 ms, grep of macOS 518.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'todo' source --ignore-case --threads 1` | - |
-| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -i -e 'todo' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 49.0 ms | 51.2 ms | - | 4.3 MB | 2.5 MB |
-| Nozomi, the same program again | - | 48.5 ms | 49.6 ms | 1.01x (1.00 to 1.03) | 4.2 MB | 2.5 MB |
-| ripgrep | real tool | 51.0 ms | 51.4 ms | 0.96x (0.95 to 0.97) | 5.8 MB | - |
-| grep of macOS | real tool | 518.6 ms | 523.1 ms | 0.09x (0.09 to 0.10) | 1.5 MB | - |
-
-</details>
-
-### tool_search_code_ignore_case_threads
-
-Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case_threads-dark.svg">
-  <img src="charts/tool_search_code_ignore_case_threads.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 69.7 ms, ripgrep 62.9 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'todo' source --ignore-case` | - |
-| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 69.7 ms | 70.5 ms | - | 5.6 MB | 2.5 MB |
-| Nozomi, the same program again | - | 69.7 ms | 70.6 ms | 1.00x (1.00 to 1.00) | 5.7 MB | 2.5 MB |
-| ripgrep | real tool | 62.9 ms | 63.7 ms | 1.11x (1.10 to 1.12) | 7.8 MB | - |
-
-</details>
-
-### tool_search_code_pattern
-
-Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern-dark.svg">
-  <img src="charts/tool_search_code_pattern.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 53.1 ms, ripgrep 55.4 ms, grep of macOS 296.9 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source --threads 1` | - |
-| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e 'let [a-z_]+ = parse_[a-z]+' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 53.1 ms | 53.6 ms | - | 4.1 MB | 2.5 MB |
-| Nozomi, the same program again | - | 52.4 ms | 53.3 ms | 1.01x (1.01 to 1.02) | 4.1 MB | 2.5 MB |
-| ripgrep | real tool | 55.4 ms | 57.2 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
-| grep of macOS | real tool | 296.9 ms | 298.6 ms | 0.18x (0.18 to 0.18) | 1.5 MB | - |
-
-</details>
-
-### tool_search_code_pattern_threads
-
-Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern_threads-dark.svg">
-  <img src="charts/tool_search_code_pattern_threads.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 69.0 ms, ripgrep 62.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source` | - |
-| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 69.0 ms | 69.8 ms | - | 5.6 MB | 2.5 MB |
-| Nozomi, the same program again | - | 69.5 ms | 70.2 ms | 0.99x (0.99 to 1.00) | 5.8 MB | 2.5 MB |
-| ripgrep | real tool | 62.6 ms | 64.2 ms | 1.10x (1.10 to 1.11) | 7.6 MB | - |
-
-</details>
-
-### tool_search_code_rare
-
-Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare-dark.svg">
-  <img src="charts/tool_search_code_rare.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 46.1 ms, ripgrep 48.1 ms, grep of macOS 230.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'fix_rounding' source --threads 1` | - |
-| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -e 'fix_rounding' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 46.1 ms | 48.0 ms | - | 3.9 MB | 2.5 MB |
-| Nozomi, the same program again | - | 45.5 ms | 46.5 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 2.5 MB |
-| ripgrep | real tool | 48.1 ms | 48.5 ms | 0.96x (0.95 to 0.97) | 5.6 MB | - |
-| grep of macOS | real tool | 230.7 ms | 232.4 ms | 0.20x (0.20 to 0.20) | 1.5 MB | - |
-
-</details>
-
-### tool_search_code_rare_threads
-
-Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare_threads-dark.svg">
-  <img src="charts/tool_search_code_rare_threads.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 70.0 ms, ripgrep 63.1 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'fix_rounding' source` | - |
-| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 70.0 ms | 70.9 ms | - | 5.3 MB | 2.5 MB |
-| Nozomi, the same program again | - | 70.2 ms | 70.7 ms | 1.00x (1.00 to 1.00) | 5.3 MB | 2.5 MB |
-| ripgrep | real tool | 63.1 ms | 63.8 ms | 1.11x (1.11 to 1.12) | 7.4 MB | - |
-
-</details>
-
-### tool_search_log_any
-
-Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_any-dark.svg">
-  <img src="charts/tool_search_log_any.svg" width="640" alt="Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`: Nozomi 92.3 ms, ripgrep 89.5 ms, grep of macOS 2012.0 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search '[a-z]+[3-9]/[a-z]+' log --threads 1` | - |
-| grep of macOS | `grep -nH -E -e '[a-z]+[3-9]/[a-z]+' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg --no-config -nH -j1 -e '[a-z]+[3-9]/[a-z]+' log` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 92.3 ms | 93.5 ms | - | 3.8 MB | 2.5 MB |
-| Nozomi, the same program again | - | 92.5 ms | 93.6 ms | 1.00x (0.99 to 1.01) | 3.9 MB | 2.5 MB |
-| ripgrep | real tool | 89.5 ms | 89.7 ms | 1.03x (1.03 to 1.04) | 5.7 MB | - |
-| grep of macOS | real tool | 2012.0 ms | 2223.9 ms | 0.05x (0.04 to 0.05) | 1.3 MB | - |
-
-</details>
-
-### tool_search_log_common
-
-Find a common word in a log of 59 MB: `INFO`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_common-dark.svg">
-  <img src="charts/tool_search_log_common.svg" width="640" alt="Find a common word in a log of 59 MB: `INFO`: Nozomi 35.6 ms, ripgrep 46.5 ms, grep of macOS 110.2 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'INFO' log --threads 1` | - |
-| grep of macOS | `grep -nH -F -e 'INFO' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg --no-config -nH -j1 -e 'INFO' log` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 35.6 ms | 35.8 ms | - | 3.2 MB | 2.5 MB |
-| Nozomi, the same program again | - | 35.5 ms | 36.0 ms | 1.00x (0.99 to 1.01) | 3.2 MB | 2.5 MB |
-| ripgrep | real tool | 46.5 ms | 47.1 ms | 0.76x (0.76 to 0.77) | 5.6 MB | - |
-| grep of macOS | real tool | 110.2 ms | 115.8 ms | 0.32x (0.32 to 0.33) | 1.3 MB | - |
-
-</details>
-
-### tool_search_log_ignore_case
-
-Find two words in small or capital letters in a log of 59 MB: `connection lost`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_ignore_case-dark.svg">
-  <img src="charts/tool_search_log_ignore_case.svg" width="640" alt="Find two words in small or capital letters in a log of 59 MB: `connection lost`: Nozomi 12.5 ms, ripgrep 11.9 ms, grep of macOS 680.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'connection lost' log --ignore-case --threads 1` | - |
-| grep of macOS | `grep -nH -F -i -e 'connection lost' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg --no-config -nH -j1 -i -e 'connection lost' log` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 12.5 ms | 13.1 ms | - | 4.0 MB | 2.5 MB |
-| Nozomi, the same program again | - | 12.4 ms | 13.1 ms | 1.01x (0.96 to 1.02) | 4.0 MB | 2.5 MB |
-| ripgrep | real tool | 11.9 ms | 12.0 ms | 1.05x (1.02 to 1.07) | 6.1 MB | - |
-| grep of macOS | real tool | 680.6 ms | 685.7 ms | 0.02x (0.02 to 0.02) | 1.3 MB | - |
-
-</details>
-
-### tool_search_log_pattern
-
-Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_pattern-dark.svg">
-  <img src="charts/tool_search_log_pattern.svg" width="640" alt="Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`: Nozomi 9.51 ms, ripgrep 9.09 ms, grep of macOS 111.3 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'ERROR .* timeout' log --threads 1` | - |
-| grep of macOS | `grep -nH -E -e 'ERROR .* timeout' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg --no-config -nH -j1 -e 'ERROR .* timeout' log` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 9.51 ms | 9.77 ms | - | 3.8 MB | 2.5 MB |
-| Nozomi, the same program again | - | 9.55 ms | 9.95 ms | 1.00x (0.99 to 1.00) | 3.8 MB | 2.5 MB |
-| ripgrep | real tool | 9.09 ms | 9.28 ms | 1.05x (1.04 to 1.06) | 6.1 MB | - |
-| grep of macOS | real tool | 111.3 ms | 112.9 ms | 0.09x (0.08 to 0.09) | 1.3 MB | - |
-
-</details>
-
-### tool_search_log_rare
-
-Find a rare word in a log of 59 MB: `deadlock`.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_rare-dark.svg">
-  <img src="charts/tool_search_log_rare.svg" width="640" alt="Find a rare word in a log of 59 MB: `deadlock`: Nozomi 7.93 ms, ripgrep 7.61 ms, grep of macOS 165.8 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `search 'deadlock' log --threads 1` | - |
-| grep of macOS | `grep -nH -F -e 'deadlock' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
-| ripgrep | `rg --no-config -nH -j1 -e 'deadlock' log` | ripgrep 16.0.0 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 7.93 ms | 8.51 ms | - | 2.8 MB | 2.5 MB |
-| Nozomi, the same program again | - | 7.91 ms | 8.11 ms | 1.00x (0.99 to 1.02) | 2.8 MB | 2.5 MB |
-| ripgrep | real tool | 7.61 ms | 7.65 ms | 1.04x (1.04 to 1.06) | 5.6 MB | - |
-| grep of macOS | real tool | 165.8 ms | 167.0 ms | 0.05x (0.05 to 0.05) | 1.3 MB | - |
-
-</details>
-
-### tool_sort_in_order
-
-Sort a log of 42 MB that is in order already.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order-dark.svg">
-  <img src="charts/tool_sort_in_order.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 37.3 ms, sort of macOS 61.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines server.log` | - |
-| sort of macOS | `sort --parallel=1 server.log` | 2.3-Apple (201) |
-| GNU sort | `gsort --parallel=1 server.log` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
-| Nozomi, the same program again | - | 19.8 ms | 20.2 ms | 1.00x (1.00 to 1.01) | 97.5 MB | 697 KB |
-| GNU sort | real tool | 37.3 ms | 38.7 ms | 0.53x (0.53 to 0.53) | 63.8 MB | - |
-| sort of macOS | real tool | 61.7 ms | 64.5 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
-
-</details>
-
-### tool_sort_in_order_threads
-
-Sort a log of 42 MB that is in order already. The program in Nozomi has only one thread here too.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order_threads-dark.svg">
-  <img src="charts/tool_sort_in_order_threads.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 29.0 ms, sort of macOS 62.0 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines server.log` | - |
-| sort of macOS | `sort server.log` | 2.3-Apple (201) |
-| GNU sort | `gsort server.log` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
-| Nozomi, the same program again | - | 19.9 ms | 20.2 ms | 1.00x (0.99 to 1.00) | 97.5 MB | 697 KB |
-| GNU sort | real tool | 29.0 ms | 29.8 ms | 0.68x (0.68 to 0.69) | 84.1 MB | - |
-| sort of macOS | real tool | 62.0 ms | 65.1 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
-
-</details>
-
-### tool_sort_numbers
-
-Sort two million numbers.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers-dark.svg">
-  <img src="charts/tool_sort_numbers.svg" width="640" alt="Sort two million numbers: Nozomi 336.8 ms, GNU sort 731.0 ms, sort of macOS 1096.6 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines --numeric numbers.txt` | - |
-| sort of macOS | `sort --parallel=1 -n numbers.txt` | 2.3-Apple (201) |
-| GNU sort | `gsort --parallel=1 -n numbers.txt` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 336.8 ms | 338.4 ms | - | 299.5 MB | 697 KB |
-| Nozomi, the same program again | - | 336.6 ms | 337.9 ms | 1.00x (1.00 to 1.00) | 301.6 MB | 697 KB |
-| GNU sort | real tool | 731.0 ms | 744.7 ms | 0.46x (0.46 to 0.46) | 117.9 MB | - |
-| sort of macOS | real tool | 1096.6 ms | 1102.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
-
-</details>
-
-### tool_sort_numbers_threads
-
-Sort two million numbers. The program in Nozomi has only one thread here too.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers_threads-dark.svg">
-  <img src="charts/tool_sort_numbers_threads.svg" width="640" alt="Sort two million numbers: Nozomi 338.1 ms, GNU sort 208.7 ms, sort of macOS 1100.0 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines --numeric numbers.txt` | - |
-| sort of macOS | `sort -n numbers.txt` | 2.3-Apple (201) |
-| GNU sort | `gsort -n numbers.txt` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 338.1 ms | 339.8 ms | - | 300.5 MB | 697 KB |
-| Nozomi, the same program again | - | 339.8 ms | 342.1 ms | 1.00x (0.99 to 1.00) | 301.7 MB | 697 KB |
-| GNU sort | real tool | 208.7 ms | 217.7 ms | 1.62x (1.59 to 1.64) | 278.1 MB | - |
-| sort of macOS | real tool | 1100.0 ms | 1106.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
-
-</details>
-
-### tool_sort_text
-
-Sort the 700,000 lines of a text.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text-dark.svg">
-  <img src="charts/tool_sort_text.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 85.6 ms, sort of macOS 183.2 ms, GNU sort 224.7 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines text.txt` | - |
-| sort of macOS | `sort --parallel=1 text.txt` | 2.3-Apple (201) |
-| GNU sort | `gsort --parallel=1 text.txt` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 85.6 ms | 86.4 ms | - | 96.9 MB | 697 KB |
-| Nozomi, the same program again | - | 85.6 ms | 86.4 ms | 1.00x (0.99 to 1.00) | 99.1 MB | 697 KB |
-| sort of macOS | real tool | 183.2 ms | 184.3 ms | 0.47x (0.47 to 0.47) | 80.4 MB | - |
-| GNU sort | real tool | 224.7 ms | 227.3 ms | 0.38x (0.38 to 0.40) | 76.4 MB | - |
-
-</details>
-
-### tool_sort_text_threads
-
-Sort the 700,000 lines of a text. The program in Nozomi has only one thread here too.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text_threads-dark.svg">
-  <img src="charts/tool_sort_text_threads.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 86.0 ms, GNU sort 89.5 ms, sort of macOS 184.0 ms">
-</picture>
-
-<details><summary>All the numbers</summary>
-
-The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
-
-| Program | Command | Version |
-| --- | --- | --- |
-| Nozomi | `sort_lines text.txt` | - |
-| sort of macOS | `sort text.txt` | 2.3-Apple (201) |
-| GNU sort | `gsort text.txt` | sort (GNU coreutils) 9.13 |
-
-| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Nozomi | - | 86.0 ms | 87.2 ms | - | 96.9 MB | 697 KB |
-| Nozomi, the same program again | - | 86.3 ms | 87.5 ms | 1.00x (0.99 to 1.00) | 96.9 MB | 697 KB |
-| GNU sort | real tool | 89.5 ms | 91.1 ms | 0.96x (0.96 to 0.96) | 132.5 MB | - |
-| sort of macOS | real tool | 184.0 ms | 192.5 ms | 0.47x (0.46 to 0.47) | 80.4 MB | - |
-
-</details>
-
 ## JSON
 
 | Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
@@ -2751,6 +1770,989 @@ How big the program `write_floats` is. This is the file as it is built, with the
 | Rust | same steps | 510 KB | 376 KB | 166 KB | 1.10x |
 | Go | same steps | 2.1 MB | 2.0 MB | 1.2 MB | 0.26x |
 | C++ | without checks | 36 KB | 35 KB | 3 KB | 15.70x |
+
+</details>
+
+## Tools
+
+**This is a check, and no race between equals.** Is a small tool that you write yourself quick enough? The real tools do far more, and those in Nozomi have only some of their options. Each stands next to the one that everybody knows, and the fastest that we know for the same job.
+
+So these numbers say nothing about the languages. `sha256sum` uses instructions that the processor has for SHA-256, and in Nozomi it is written by hand. The search tool uses the crates `regex` and `memchr`, as `ripgrep` does. `find_files` only knows a part of a name and an ending, and `fd` knows patterns.
+
+All run with `LC_ALL=C`, so letters are bytes, and with one thread. A name with `_threads` at its end is the same race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its own.
+
+| Race | Against | Nozomi | The tool | Nozomi / the tool |
+| --- | --- | ---: | ---: | ---: |
+| [`tool_checksum`](#tool_checksum) | GNU sha256sum | 102.9 ms | 16.2 ms | 6.37x (6.24 to 6.61) |
+| [`tool_checksum`](#tool_checksum) | sha256sum of macOS | 102.9 ms | 18.3 ms | 5.61x (5.54 to 5.78) |
+| [`tool_count_all`](#tool_count_all) | wc of macOS | 12.9 ms | 49.4 ms | 0.26x (0.26 to 0.26) |
+| [`tool_count_all`](#tool_count_all) | GNU wc | 12.9 ms | 63.6 ms | 0.20x (0.20 to 0.20) |
+| [`tool_count_lines`](#tool_count_lines) | GNU wc | 5.72 ms | 7.65 ms | 0.75x (0.74 to 0.77) |
+| [`tool_count_lines`](#tool_count_lines) | wc of macOS | 5.72 ms | 30.6 ms | 0.19x (0.19 to 0.19) |
+| [`tool_csv_columns`](#tool_csv_columns) | xan | 43.6 ms | 51.3 ms | 0.85x (0.85 to 0.85) |
+| [`tool_csv_columns`](#tool_csv_columns) | GNU cut | 43.6 ms | 106.0 ms | 0.41x (0.41 to 0.41) |
+| [`tool_csv_columns`](#tool_csv_columns) | cut of macOS | 43.6 ms | 368.7 ms | 0.12x (0.12 to 0.12) |
+| [`tool_csv_totals`](#tool_csv_totals) | xan | 56.0 ms | 140.8 ms | 0.40x (0.39 to 0.40) |
+| [`tool_csv_totals`](#tool_csv_totals) | GNU awk | 56.0 ms | 270.0 ms | 0.21x (0.21 to 0.21) |
+| [`tool_csv_totals`](#tool_csv_totals) | awk of macOS | 56.0 ms | 826.3 ms | 0.07x (0.07 to 0.07) |
+| [`tool_csv_totals_threads`](#tool_csv_totals_threads) | xan | 56.2 ms | 43.3 ms | 1.30x (1.21 to 1.37) |
+| [`tool_find_ending`](#tool_find_ending) | fd | 55.2 ms | 74.7 ms | 0.74x (0.73 to 0.74) |
+| [`tool_find_ending`](#tool_find_ending) | find of macOS | 55.2 ms | 132.4 ms | 0.42x (0.41 to 0.42) |
+| [`tool_find_ending_threads`](#tool_find_ending_threads) | fd | 48.6 ms | 51.7 ms | 0.94x (0.93 to 0.95) |
+| [`tool_find_name`](#tool_find_name) | fd | 54.9 ms | 62.8 ms | 0.87x (0.87 to 0.88) |
+| [`tool_find_name`](#tool_find_name) | find of macOS | 54.9 ms | 132.5 ms | 0.41x (0.40 to 0.42) |
+| [`tool_find_name_threads`](#tool_find_name_threads) | fd | 49.2 ms | 50.5 ms | 0.97x (0.96 to 0.99) |
+| [`tool_json_names`](#tool_json_names) | jaq | 95.0 ms | 299.7 ms | 0.32x (0.32 to 0.32) |
+| [`tool_json_names`](#tool_json_names) | jq of macOS | 95.0 ms | 371.5 ms | 0.26x (0.25 to 0.26) |
+| [`tool_json_objects`](#tool_json_objects) | jaq | 114.5 ms | 342.9 ms | 0.33x (0.33 to 0.34) |
+| [`tool_json_objects`](#tool_json_objects) | jq of macOS | 114.5 ms | 506.7 ms | 0.23x (0.22 to 0.23) |
+| [`tool_search_code_any`](#tool_search_code_any) | ripgrep | 53.6 ms | 55.8 ms | 0.96x (0.95 to 0.97) |
+| [`tool_search_code_any`](#tool_search_code_any) | grep of macOS | 53.6 ms | 1414.1 ms | 0.04x (0.04 to 0.04) |
+| [`tool_search_code_any_threads`](#tool_search_code_any_threads) | ripgrep | 69.2 ms | 62.2 ms | 1.11x (1.10 to 1.13) |
+| [`tool_search_code_common`](#tool_search_code_common) | ripgrep | 45.2 ms | 79.2 ms | 0.57x (0.57 to 0.57) |
+| [`tool_search_code_common`](#tool_search_code_common) | grep of macOS | 45.2 ms | 115.7 ms | 0.39x (0.39 to 0.39) |
+| [`tool_search_code_common_threads`](#tool_search_code_common_threads) | ripgrep | 70.5 ms | 94.1 ms | 0.75x (0.74 to 0.75) |
+| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | ripgrep | 49.0 ms | 51.0 ms | 0.96x (0.95 to 0.97) |
+| [`tool_search_code_ignore_case`](#tool_search_code_ignore_case) | grep of macOS | 49.0 ms | 518.6 ms | 0.09x (0.09 to 0.10) |
+| [`tool_search_code_ignore_case_threads`](#tool_search_code_ignore_case_threads) | ripgrep | 69.7 ms | 62.9 ms | 1.11x (1.10 to 1.12) |
+| [`tool_search_code_pattern`](#tool_search_code_pattern) | ripgrep | 53.1 ms | 55.4 ms | 0.96x (0.95 to 0.97) |
+| [`tool_search_code_pattern`](#tool_search_code_pattern) | grep of macOS | 53.1 ms | 296.9 ms | 0.18x (0.18 to 0.18) |
+| [`tool_search_code_pattern_threads`](#tool_search_code_pattern_threads) | ripgrep | 69.0 ms | 62.6 ms | 1.10x (1.10 to 1.11) |
+| [`tool_search_code_rare`](#tool_search_code_rare) | ripgrep | 46.1 ms | 48.1 ms | 0.96x (0.95 to 0.97) |
+| [`tool_search_code_rare`](#tool_search_code_rare) | grep of macOS | 46.1 ms | 230.7 ms | 0.20x (0.20 to 0.20) |
+| [`tool_search_code_rare_threads`](#tool_search_code_rare_threads) | ripgrep | 70.0 ms | 63.1 ms | 1.11x (1.11 to 1.12) |
+| [`tool_search_log_any`](#tool_search_log_any) | ripgrep | 92.3 ms | 89.5 ms | 1.03x (1.03 to 1.04) |
+| [`tool_search_log_any`](#tool_search_log_any) | grep of macOS | 92.3 ms | 2012.0 ms | 0.05x (0.04 to 0.05) |
+| [`tool_search_log_common`](#tool_search_log_common) | ripgrep | 35.6 ms | 46.5 ms | 0.76x (0.76 to 0.77) |
+| [`tool_search_log_common`](#tool_search_log_common) | grep of macOS | 35.6 ms | 110.2 ms | 0.32x (0.32 to 0.33) |
+| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | ripgrep | 12.5 ms | 11.9 ms | 1.05x (1.02 to 1.07) |
+| [`tool_search_log_ignore_case`](#tool_search_log_ignore_case) | grep of macOS | 12.5 ms | 680.6 ms | 0.02x (0.02 to 0.02) |
+| [`tool_search_log_pattern`](#tool_search_log_pattern) | ripgrep | 9.51 ms | 9.09 ms | 1.05x (1.04 to 1.06) |
+| [`tool_search_log_pattern`](#tool_search_log_pattern) | grep of macOS | 9.51 ms | 111.3 ms | 0.09x (0.08 to 0.09) |
+| [`tool_search_log_rare`](#tool_search_log_rare) | ripgrep | 7.93 ms | 7.61 ms | 1.04x (1.04 to 1.06) |
+| [`tool_search_log_rare`](#tool_search_log_rare) | grep of macOS | 7.93 ms | 165.8 ms | 0.05x (0.05 to 0.05) |
+| [`tool_sort_in_order`](#tool_sort_in_order) | GNU sort | 19.8 ms | 37.3 ms | 0.53x (0.53 to 0.53) |
+| [`tool_sort_in_order`](#tool_sort_in_order) | sort of macOS | 19.8 ms | 61.7 ms | 0.32x (0.32 to 0.32) |
+| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | GNU sort | 19.8 ms | 29.0 ms | 0.68x (0.68 to 0.69) |
+| [`tool_sort_in_order_threads`](#tool_sort_in_order_threads) | sort of macOS | 19.8 ms | 62.0 ms | 0.32x (0.32 to 0.32) |
+| [`tool_sort_numbers`](#tool_sort_numbers) | GNU sort | 336.8 ms | 731.0 ms | 0.46x (0.46 to 0.46) |
+| [`tool_sort_numbers`](#tool_sort_numbers) | sort of macOS | 336.8 ms | 1096.6 ms | 0.31x (0.31 to 0.31) |
+| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | GNU sort | 338.1 ms | 208.7 ms | 1.62x (1.59 to 1.64) |
+| [`tool_sort_numbers_threads`](#tool_sort_numbers_threads) | sort of macOS | 338.1 ms | 1100.0 ms | 0.31x (0.31 to 0.31) |
+| [`tool_sort_text`](#tool_sort_text) | sort of macOS | 85.6 ms | 183.2 ms | 0.47x (0.47 to 0.47) |
+| [`tool_sort_text`](#tool_sort_text) | GNU sort | 85.6 ms | 224.7 ms | 0.38x (0.38 to 0.40) |
+| [`tool_sort_text_threads`](#tool_sort_text_threads) | GNU sort | 86.0 ms | 89.5 ms | 0.96x (0.96 to 0.96) |
+| [`tool_sort_text_threads`](#tool_sort_text_threads) | sort of macOS | 86.0 ms | 184.0 ms | 0.47x (0.46 to 0.47) |
+
+### tool_checksum
+
+Work out the SHA-256 of a file of 41 MB.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_checksum-dark.svg">
+  <img src="charts/tool_checksum.svg" width="640" alt="Work out the SHA-256 of a file of 41 MB: Nozomi 102.9 ms, GNU sha256sum 16.2 ms, sha256sum of macOS 18.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sum](../comparisons/tools/sum.nz), with 61 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sum text.txt` | - |
+| sha256sum of macOS | `sha256sum text.txt` | sha256sum (Darwin) 1.0 |
+| GNU sha256sum | `gsha256sum text.txt` | sha256sum (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 102.9 ms | 114.3 ms | - | 42.8 MB | 603 KB |
+| Nozomi, the same program again | - | 102.0 ms | 119.1 ms | 1.01x (0.99 to 1.04) | 42.8 MB | 603 KB |
+| GNU sha256sum | real tool | 16.2 ms | 16.5 ms | 6.37x (6.24 to 6.61) | 2.2 MB | - |
+| sha256sum of macOS | real tool | 18.3 ms | 18.5 ms | 5.61x (5.54 to 5.78) | 1.8 MB | - |
+
+</details>
+
+### tool_count_all
+
+Count the lines, words and bytes of a text of 41 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_all-dark.svg">
+  <img src="charts/tool_count_all.svg" width="640" alt="Count the lines, words and bytes of a text of 41 MB: Nozomi 12.9 ms, wc of macOS 49.4 ms, GNU wc 63.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `count text.txt` | - |
+| wc of macOS | `wc text.txt` | it doesn't say |
+| GNU wc | `gwc text.txt` | wc (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 12.9 ms | 13.5 ms | - | 42.7 MB | 603 KB |
+| Nozomi, the same program again | - | 12.8 ms | 12.9 ms | 1.01x (1.00 to 1.02) | 42.7 MB | 603 KB |
+| wc of macOS | real tool | 49.4 ms | 50.1 ms | 0.26x (0.26 to 0.26) | 2.3 MB | - |
+| GNU wc | real tool | 63.6 ms | 65.7 ms | 0.20x (0.20 to 0.20) | 2.1 MB | - |
+
+</details>
+
+### tool_count_lines
+
+Count the lines of a log of 42 MB. GNU's `wc` puts other spaces between the numbers, so they don't count.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_count_lines-dark.svg">
+  <img src="charts/tool_count_lines.svg" width="640" alt="Count the lines of a log of 42 MB: Nozomi 5.72 ms, GNU wc 7.65 ms, wc of macOS 30.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [count](../comparisons/tools/count.nz), with 17 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `count --lines server.log` | - |
+| wc of macOS | `wc -l server.log` | it doesn't say |
+| GNU wc | `gwc -l server.log` | wc (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 5.72 ms | 6.07 ms | - | 43.7 MB | 603 KB |
+| Nozomi, the same program again | - | 5.61 ms | 5.75 ms | 1.02x (1.01 to 1.03) | 43.7 MB | 603 KB |
+| GNU wc | real tool | 7.65 ms | 7.83 ms | 0.75x (0.74 to 0.77) | 2.1 MB | - |
+| wc of macOS | real tool | 30.6 ms | 30.8 ms | 0.19x (0.19 to 0.19) | 2.3 MB | - |
+
+</details>
+
+### tool_csv_columns
+
+Print two columns of a CSV file with 1.1 million lines. `xan` knows quotes in CSV. `cut` and `columns` don't.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_columns-dark.svg">
+  <img src="charts/tool_csv_columns.svg" width="640" alt="Print two columns of a CSV file with 1.1 million lines: Nozomi 43.6 ms, xan 51.3 ms, GNU cut 106.0 ms, cut of macOS 368.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns 2,5 orders.csv` | - |
+| cut of macOS | `cut -d, -f2,5 orders.csv` | it doesn't say |
+| GNU cut | `gcut -d, -f2,5 orders.csv` | cut (GNU coreutils) 9.13 |
+| xan | `xan select region,price orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 43.6 ms | 44.0 ms | - | 2.6 MB | 683 KB |
+| Nozomi, the same program again | - | 43.7 ms | 44.2 ms | 1.00x (0.99 to 1.00) | 2.7 MB | 683 KB |
+| xan | real tool | 51.3 ms | 51.7 ms | 0.85x (0.85 to 0.85) | 12.2 MB | - |
+| GNU cut | real tool | 106.0 ms | 107.6 ms | 0.41x (0.41 to 0.41) | 2.2 MB | - |
+| cut of macOS | real tool | 368.7 ms | 382.7 ms | 0.12x (0.12 to 0.12) | 1.2 MB | - |
+
+</details>
+
+### tool_csv_totals
+
+Add up a column of a CSV file with 1.1 million lines, for each of 200 names. `xan` gives the names in another order and calls the column something else, so that doesn't count. `awk` and `columns` don't know quotes in CSV.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals-dark.svg">
+  <img src="charts/tool_csv_totals.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.0 ms, xan 140.8 ms, GNU awk 270.0 ms, awk of macOS 826.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns --total 5 2 orders.csv` | - |
+| awk of macOS | `awk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | awk version 20200816 |
+| GNU awk | `gawk -F, '!($2 in total) { names[++n] = $2 } { total[$2] += $5 } END { for (i = 1; i <= n; i++) printf "%s,%.2f\n", names[i], total[names[i]] }' orders.csv` | GNU Awk 5.4.2, API 4.1, PMA Avon 8-g1, (GNU MPFR 4.2.2, GNU MP 6.3.0) |
+| xan | `xan groupby region 'sum(price)' orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 56.0 ms | 56.5 ms | - | 2.4 MB | 683 KB |
+| Nozomi, the same program again | - | 56.0 ms | 56.8 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
+| xan | real tool | 140.8 ms | 142.6 ms | 0.40x (0.39 to 0.40) | 13.1 MB | - |
+| GNU awk | real tool | 270.0 ms | 276.7 ms | 0.21x (0.21 to 0.21) | 7.4 MB | - |
+| awk of macOS | real tool | 826.3 ms | 863.3 ms | 0.07x (0.07 to 0.07) | 1.4 MB | - |
+
+</details>
+
+### tool_csv_totals_threads
+
+Add up a column of a CSV file with 1.1 million lines, for each of 200 names. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_csv_totals_threads-dark.svg">
+  <img src="charts/tool_csv_totals_threads.svg" width="640" alt="Add up a column of a CSV file with 1.1 million lines, for each of 200 names: Nozomi 56.2 ms, xan 43.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [columns](../comparisons/tools/columns.nz), with 40 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `columns --total 5 2 orders.csv` | - |
+| xan | `xan groupby --parallel region 'sum(price)' orders.csv` | 0.61.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 56.2 ms | 56.7 ms | - | 2.4 MB | 683 KB |
+| Nozomi, the same program again | - | 56.1 ms | 57.4 ms | 1.00x (0.99 to 1.01) | 2.4 MB | 683 KB |
+| xan | real tool | 43.3 ms | 51.9 ms | 1.30x (1.21 to 1.37) | 16.2 MB | - |
+
+</details>
+
+### tool_find_ending
+
+Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending-dark.svg">
+  <img src="charts/tool_find_ending.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 55.2 ms, fd 74.7 ms, find of macOS 132.4 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files '' tree --extension rs --threads 1` | - |
+| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*.rs' -print` | it doesn't say |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 --extension rs '' tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 55.2 ms | 55.8 ms | - | 4.0 MB | 699 KB |
+| Nozomi, the same program again | - | 54.8 ms | 56.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 699 KB |
+| fd | real tool | 74.7 ms | 75.3 ms | 0.74x (0.73 to 0.74) | 8.7 MB | - |
+| find of macOS | real tool | 132.4 ms | 143.5 ms | 0.42x (0.41 to 0.42) | 1.3 MB | - |
+
+</details>
+
+### tool_find_ending_threads
+
+Find some of 50,000 files by the ending. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_ending_threads-dark.svg">
+  <img src="charts/tool_find_ending_threads.svg" width="640" alt="Find some of 50,000 files by the ending: Nozomi 48.6 ms, fd 51.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files '' tree --extension rs` | - |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --extension rs '' tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 48.6 ms | 50.4 ms | - | 5.4 MB | 699 KB |
+| Nozomi, the same program again | - | 49.1 ms | 50.2 ms | 0.99x (0.98 to 1.00) | 5.6 MB | 699 KB |
+| fd | real tool | 51.7 ms | 53.9 ms | 0.94x (0.93 to 0.95) | 11.0 MB | - |
+
+</details>
+
+### tool_find_name
+
+Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name-dark.svg">
+  <img src="charts/tool_find_name.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 54.9 ms, fd 62.8 ms, find of macOS 132.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files invoice tree --threads 1` | - |
+| find of macOS | `find tree -name '.?*' -prune -o -type f -name '*invoice*' -print` | it doesn't say |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file --threads 1 invoice tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 54.9 ms | 55.4 ms | - | 3.0 MB | 699 KB |
+| Nozomi, the same program again | - | 54.4 ms | 55.9 ms | 1.01x (1.00 to 1.02) | 3.0 MB | 699 KB |
+| fd | real tool | 62.8 ms | 63.1 ms | 0.87x (0.87 to 0.88) | 8.1 MB | - |
+| find of macOS | real tool | 132.5 ms | 142.7 ms | 0.41x (0.40 to 0.42) | 1.3 MB | - |
+
+</details>
+
+### tool_find_name_threads
+
+Find some of 50,000 files by a part of the name. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_find_name_threads-dark.svg">
+  <img src="charts/tool_find_name_threads.svg" width="640" alt="Find some of 50,000 files by a part of the name: Nozomi 49.2 ms, fd 50.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [find_files](../comparisons/find_files/main.nz), with 26 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `find_files invoice tree` | - |
+| fd | `fd --no-ignore --case-sensitive --fixed-strings --type file invoice tree` | fd 10.5.2 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 49.2 ms | 50.7 ms | - | 4.0 MB | 699 KB |
+| Nozomi, the same program again | - | 48.8 ms | 50.1 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 699 KB |
+| fd | real tool | 50.5 ms | 52.9 ms | 0.97x (0.96 to 0.99) | 9.8 MB | - |
+
+</details>
+
+### tool_json_names
+
+Print the name of each of 250,000 things in a JSON file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_names-dark.svg">
+  <img src="charts/tool_json_names.svg" width="640" alt="Print the name of each of 250,000 things in a JSON file: Nozomi 95.0 ms, jaq 299.7 ms, jq of macOS 371.5 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `pick --raw '.items[].name' orders.json` | - |
+| jq of macOS | `jq -r '.items[].name' orders.json` | jq-1.7.1-apple |
+| jaq | `jaq -r '.items[].name' orders.json` | jaq 3.2.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 95.0 ms | 95.5 ms | - | 230.7 MB | 723 KB |
+| Nozomi, the same program again | - | 95.1 ms | 95.9 ms | 1.00x (1.00 to 1.00) | 230.7 MB | 723 KB |
+| jaq | real tool | 299.7 ms | 301.9 ms | 0.32x (0.32 to 0.32) | 452.2 MB | - |
+| jq of macOS | real tool | 371.5 ms | 374.6 ms | 0.26x (0.25 to 0.26) | 440.7 MB | - |
+
+</details>
+
+### tool_json_objects
+
+Print an object from each of 250,000 things in a JSON file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_json_objects-dark.svg">
+  <img src="charts/tool_json_objects.svg" width="640" alt="Print an object from each of 250,000 things in a JSON file: Nozomi 114.5 ms, jaq 342.9 ms, jq of macOS 506.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [pick](../comparisons/tools/pick.nz), with 65 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `pick '.items[].stock' orders.json` | - |
+| jq of macOS | `jq '.items[].stock' orders.json` | jq-1.7.1-apple |
+| jaq | `jaq '.items[].stock' orders.json` | jaq 3.2.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 114.5 ms | 116.9 ms | - | 230.8 MB | 723 KB |
+| Nozomi, the same program again | - | 114.3 ms | 115.0 ms | 1.00x (1.00 to 1.01) | 230.8 MB | 723 KB |
+| jaq | real tool | 342.9 ms | 346.6 ms | 0.33x (0.33 to 0.34) | 452.2 MB | - |
+| jq of macOS | real tool | 506.7 ms | 520.7 ms | 0.23x (0.22 to 0.23) | 448.0 MB | - |
+
+</details>
+
+### tool_search_code_any
+
+Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any-dark.svg">
+  <img src="charts/tool_search_code_any.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 53.6 ms, ripgrep 55.8 ms, grep of macOS 1414.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source --threads 1` | - |
+| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 53.6 ms | 54.5 ms | - | 4.1 MB | 2.5 MB |
+| Nozomi, the same program again | - | 52.9 ms | 54.0 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 55.8 ms | 56.6 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
+| grep of macOS | real tool | 1414.1 ms | 1576.0 ms | 0.04x (0.04 to 0.04) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_any_threads
+
+Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_any_threads-dark.svg">
+  <img src="charts/tool_search_code_any_threads.svg" width="640" alt="Find a pattern without a fixed part in 3,000 files of code: `[a-z]+_[a-z]+[(][0-9]+[)]`: Nozomi 69.2 ms, ripgrep 62.2 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+_[a-z]+[(][0-9]+[)]' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e '[a-z]+_[a-z]+[(][0-9]+[)]' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.2 ms | 70.1 ms | - | 5.5 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.3 ms | 69.9 ms | 1.00x (0.99 to 1.00) | 5.6 MB | 2.5 MB |
+| ripgrep | real tool | 62.2 ms | 63.0 ms | 1.11x (1.10 to 1.13) | 7.5 MB | - |
+
+</details>
+
+### tool_search_code_common
+
+Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common-dark.svg">
+  <img src="charts/tool_search_code_common.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 45.2 ms, ripgrep 79.2 ms, grep of macOS 115.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'import' source --files-with-matches --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -l -e 'import' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 45.2 ms | 45.6 ms | - | 4.0 MB | 2.5 MB |
+| Nozomi, the same program again | - | 44.7 ms | 45.8 ms | 1.01x (1.00 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 79.2 ms | 80.4 ms | 0.57x (0.57 to 0.57) | 5.7 MB | - |
+| grep of macOS | real tool | 115.7 ms | 117.1 ms | 0.39x (0.39 to 0.39) | 1.4 MB | - |
+
+</details>
+
+### tool_search_code_common_threads
+
+Find the files with a common word in 3,000 files of code: `import`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_common_threads-dark.svg">
+  <img src="charts/tool_search_code_common_threads.svg" width="640" alt="Find the files with a common word in 3,000 files of code: `import`: Nozomi 70.5 ms, ripgrep 94.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'import' source --files-with-matches` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -l -e 'import' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 70.5 ms | 70.9 ms | - | 5.4 MB | 2.5 MB |
+| Nozomi, the same program again | - | 70.3 ms | 71.2 ms | 1.00x (1.00 to 1.01) | 5.3 MB | 2.5 MB |
+| ripgrep | real tool | 94.1 ms | 94.7 ms | 0.75x (0.74 to 0.75) | 7.5 MB | - |
+
+</details>
+
+### tool_search_code_ignore_case
+
+Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case-dark.svg">
+  <img src="charts/tool_search_code_ignore_case.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 49.0 ms, ripgrep 51.0 ms, grep of macOS 518.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'todo' source --ignore-case --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -i -e 'todo' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 49.0 ms | 51.2 ms | - | 4.3 MB | 2.5 MB |
+| Nozomi, the same program again | - | 48.5 ms | 49.6 ms | 1.01x (1.00 to 1.03) | 4.2 MB | 2.5 MB |
+| ripgrep | real tool | 51.0 ms | 51.4 ms | 0.96x (0.95 to 0.97) | 5.8 MB | - |
+| grep of macOS | real tool | 518.6 ms | 523.1 ms | 0.09x (0.09 to 0.10) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_ignore_case_threads
+
+Find a word in small or capital letters in 3,000 files of code: `todo`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_ignore_case_threads-dark.svg">
+  <img src="charts/tool_search_code_ignore_case_threads.svg" width="640" alt="Find a word in small or capital letters in 3,000 files of code: `todo`: Nozomi 69.7 ms, ripgrep 62.9 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'todo' source --ignore-case` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -i -e 'todo' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.7 ms | 70.5 ms | - | 5.6 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.7 ms | 70.6 ms | 1.00x (1.00 to 1.00) | 5.7 MB | 2.5 MB |
+| ripgrep | real tool | 62.9 ms | 63.7 ms | 1.11x (1.10 to 1.12) | 7.8 MB | - |
+
+</details>
+
+### tool_search_code_pattern
+
+Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern-dark.svg">
+  <img src="charts/tool_search_code_pattern.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 53.1 ms, ripgrep 55.4 ms, grep of macOS 296.9 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source --threads 1` | - |
+| grep of macOS | `grep -rInH -E --exclude='*.min.js' --exclude=.gitignore -e 'let [a-z_]+ = parse_[a-z]+' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 53.1 ms | 53.6 ms | - | 4.1 MB | 2.5 MB |
+| Nozomi, the same program again | - | 52.4 ms | 53.3 ms | 1.01x (1.01 to 1.02) | 4.1 MB | 2.5 MB |
+| ripgrep | real tool | 55.4 ms | 57.2 ms | 0.96x (0.95 to 0.97) | 5.7 MB | - |
+| grep of macOS | real tool | 296.9 ms | 298.6 ms | 0.18x (0.18 to 0.18) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_pattern_threads
+
+Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_pattern_threads-dark.svg">
+  <img src="charts/tool_search_code_pattern_threads.svg" width="640" alt="Find a pattern with a fixed part in 3,000 files of code: `let [a-z_]+ = parse_[a-z]+`: Nozomi 69.0 ms, ripgrep 62.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'let [a-z_]+ = parse_[a-z]+' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'let [a-z_]+ = parse_[a-z]+' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 69.0 ms | 69.8 ms | - | 5.6 MB | 2.5 MB |
+| Nozomi, the same program again | - | 69.5 ms | 70.2 ms | 0.99x (0.99 to 1.00) | 5.8 MB | 2.5 MB |
+| ripgrep | real tool | 62.6 ms | 64.2 ms | 1.10x (1.10 to 1.11) | 7.6 MB | - |
+
+</details>
+
+### tool_search_code_rare
+
+Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared. `grep` doesn't know `.gitignore`, and is told what to leave out.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare-dark.svg">
+  <img src="charts/tool_search_code_rare.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 46.1 ms, ripgrep 48.1 ms, grep of macOS 230.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'fix_rounding' source --threads 1` | - |
+| grep of macOS | `grep -rInH -F --exclude='*.min.js' --exclude=.gitignore -e 'fix_rounding' source` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg -j1 --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 46.1 ms | 48.0 ms | - | 3.9 MB | 2.5 MB |
+| Nozomi, the same program again | - | 45.5 ms | 46.5 ms | 1.01x (1.00 to 1.02) | 3.9 MB | 2.5 MB |
+| ripgrep | real tool | 48.1 ms | 48.5 ms | 0.96x (0.95 to 0.97) | 5.6 MB | - |
+| grep of macOS | real tool | 230.7 ms | 232.4 ms | 0.20x (0.20 to 0.20) | 1.5 MB | - |
+
+</details>
+
+### tool_search_code_rare_threads
+
+Find a rare word in 3,000 files of code: `fix_rounding`. Each tool finds the files in another order, so the lines are sorted before they are compared.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_code_rare_threads-dark.svg">
+  <img src="charts/tool_search_code_rare_threads.svg" width="640" alt="Find a rare word in 3,000 files of code: `fix_rounding`: Nozomi 70.0 ms, ripgrep 63.1 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'fix_rounding' source` | - |
+| ripgrep | `rg --no-config -nH --no-require-git --no-ignore-global --no-ignore-parent --no-ignore-dot --no-ignore-exclude -e 'fix_rounding' source` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 70.0 ms | 70.9 ms | - | 5.3 MB | 2.5 MB |
+| Nozomi, the same program again | - | 70.2 ms | 70.7 ms | 1.00x (1.00 to 1.00) | 5.3 MB | 2.5 MB |
+| ripgrep | real tool | 63.1 ms | 63.8 ms | 1.11x (1.11 to 1.12) | 7.4 MB | - |
+
+</details>
+
+### tool_search_log_any
+
+Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_any-dark.svg">
+  <img src="charts/tool_search_log_any.svg" width="640" alt="Find a pattern without a fixed part in a log of 59 MB: `[a-z]+[3-9]/[a-z]+`: Nozomi 92.3 ms, ripgrep 89.5 ms, grep of macOS 2012.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search '[a-z]+[3-9]/[a-z]+' log --threads 1` | - |
+| grep of macOS | `grep -nH -E -e '[a-z]+[3-9]/[a-z]+' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e '[a-z]+[3-9]/[a-z]+' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 92.3 ms | 93.5 ms | - | 3.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 92.5 ms | 93.6 ms | 1.00x (0.99 to 1.01) | 3.9 MB | 2.5 MB |
+| ripgrep | real tool | 89.5 ms | 89.7 ms | 1.03x (1.03 to 1.04) | 5.7 MB | - |
+| grep of macOS | real tool | 2012.0 ms | 2223.9 ms | 0.05x (0.04 to 0.05) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_common
+
+Find a common word in a log of 59 MB: `INFO`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_common-dark.svg">
+  <img src="charts/tool_search_log_common.svg" width="640" alt="Find a common word in a log of 59 MB: `INFO`: Nozomi 35.6 ms, ripgrep 46.5 ms, grep of macOS 110.2 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'INFO' log --threads 1` | - |
+| grep of macOS | `grep -nH -F -e 'INFO' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'INFO' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 35.6 ms | 35.8 ms | - | 3.2 MB | 2.5 MB |
+| Nozomi, the same program again | - | 35.5 ms | 36.0 ms | 1.00x (0.99 to 1.01) | 3.2 MB | 2.5 MB |
+| ripgrep | real tool | 46.5 ms | 47.1 ms | 0.76x (0.76 to 0.77) | 5.6 MB | - |
+| grep of macOS | real tool | 110.2 ms | 115.8 ms | 0.32x (0.32 to 0.33) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_ignore_case
+
+Find two words in small or capital letters in a log of 59 MB: `connection lost`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_ignore_case-dark.svg">
+  <img src="charts/tool_search_log_ignore_case.svg" width="640" alt="Find two words in small or capital letters in a log of 59 MB: `connection lost`: Nozomi 12.5 ms, ripgrep 11.9 ms, grep of macOS 680.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'connection lost' log --ignore-case --threads 1` | - |
+| grep of macOS | `grep -nH -F -i -e 'connection lost' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -i -e 'connection lost' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 12.5 ms | 13.1 ms | - | 4.0 MB | 2.5 MB |
+| Nozomi, the same program again | - | 12.4 ms | 13.1 ms | 1.01x (0.96 to 1.02) | 4.0 MB | 2.5 MB |
+| ripgrep | real tool | 11.9 ms | 12.0 ms | 1.05x (1.02 to 1.07) | 6.1 MB | - |
+| grep of macOS | real tool | 680.6 ms | 685.7 ms | 0.02x (0.02 to 0.02) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_pattern
+
+Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_pattern-dark.svg">
+  <img src="charts/tool_search_log_pattern.svg" width="640" alt="Find a pattern with a fixed part in a log of 59 MB: `ERROR .* timeout`: Nozomi 9.51 ms, ripgrep 9.09 ms, grep of macOS 111.3 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'ERROR .* timeout' log --threads 1` | - |
+| grep of macOS | `grep -nH -E -e 'ERROR .* timeout' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'ERROR .* timeout' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 9.51 ms | 9.77 ms | - | 3.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 9.55 ms | 9.95 ms | 1.00x (0.99 to 1.00) | 3.8 MB | 2.5 MB |
+| ripgrep | real tool | 9.09 ms | 9.28 ms | 1.05x (1.04 to 1.06) | 6.1 MB | - |
+| grep of macOS | real tool | 111.3 ms | 112.9 ms | 0.09x (0.08 to 0.09) | 1.3 MB | - |
+
+</details>
+
+### tool_search_log_rare
+
+Find a rare word in a log of 59 MB: `deadlock`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_search_log_rare-dark.svg">
+  <img src="charts/tool_search_log_rare.svg" width="640" alt="Find a rare word in a log of 59 MB: `deadlock`: Nozomi 7.93 ms, ripgrep 7.61 ms, grep of macOS 165.8 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [search](../comparisons/search/main.nz), with 115 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `search 'deadlock' log --threads 1` | - |
+| grep of macOS | `grep -nH -F -e 'deadlock' log` | grep (BSD grep, GNU compatible) 2.6.0-FreeBSD |
+| ripgrep | `rg --no-config -nH -j1 -e 'deadlock' log` | ripgrep 16.0.0 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 7.93 ms | 8.51 ms | - | 2.8 MB | 2.5 MB |
+| Nozomi, the same program again | - | 7.91 ms | 8.11 ms | 1.00x (0.99 to 1.02) | 2.8 MB | 2.5 MB |
+| ripgrep | real tool | 7.61 ms | 7.65 ms | 1.04x (1.04 to 1.06) | 5.6 MB | - |
+| grep of macOS | real tool | 165.8 ms | 167.0 ms | 0.05x (0.05 to 0.05) | 1.3 MB | - |
+
+</details>
+
+### tool_sort_in_order
+
+Sort a log of 42 MB that is in order already.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order-dark.svg">
+  <img src="charts/tool_sort_in_order.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 37.3 ms, sort of macOS 61.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines server.log` | - |
+| sort of macOS | `sort --parallel=1 server.log` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 server.log` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
+| Nozomi, the same program again | - | 19.8 ms | 20.2 ms | 1.00x (1.00 to 1.01) | 97.5 MB | 697 KB |
+| GNU sort | real tool | 37.3 ms | 38.7 ms | 0.53x (0.53 to 0.53) | 63.8 MB | - |
+| sort of macOS | real tool | 61.7 ms | 64.5 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
+
+</details>
+
+### tool_sort_in_order_threads
+
+Sort a log of 42 MB that is in order already. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_in_order_threads-dark.svg">
+  <img src="charts/tool_sort_in_order_threads.svg" width="640" alt="Sort a log of 42 MB that is in order already: Nozomi 19.8 ms, GNU sort 29.0 ms, sort of macOS 62.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines server.log` | - |
+| sort of macOS | `sort server.log` | 2.3-Apple (201) |
+| GNU sort | `gsort server.log` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 19.8 ms | 20.2 ms | - | 97.5 MB | 697 KB |
+| Nozomi, the same program again | - | 19.9 ms | 20.2 ms | 1.00x (0.99 to 1.00) | 97.5 MB | 697 KB |
+| GNU sort | real tool | 29.0 ms | 29.8 ms | 0.68x (0.68 to 0.69) | 84.1 MB | - |
+| sort of macOS | real tool | 62.0 ms | 65.1 ms | 0.32x (0.32 to 0.32) | 70.6 MB | - |
+
+</details>
+
+### tool_sort_numbers
+
+Sort two million numbers.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers-dark.svg">
+  <img src="charts/tool_sort_numbers.svg" width="640" alt="Sort two million numbers: Nozomi 336.8 ms, GNU sort 731.0 ms, sort of macOS 1096.6 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines --numeric numbers.txt` | - |
+| sort of macOS | `sort --parallel=1 -n numbers.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 -n numbers.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 336.8 ms | 338.4 ms | - | 299.5 MB | 697 KB |
+| Nozomi, the same program again | - | 336.6 ms | 337.9 ms | 1.00x (1.00 to 1.00) | 301.6 MB | 697 KB |
+| GNU sort | real tool | 731.0 ms | 744.7 ms | 0.46x (0.46 to 0.46) | 117.9 MB | - |
+| sort of macOS | real tool | 1096.6 ms | 1102.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
+
+</details>
+
+### tool_sort_numbers_threads
+
+Sort two million numbers. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_numbers_threads-dark.svg">
+  <img src="charts/tool_sort_numbers_threads.svg" width="640" alt="Sort two million numbers: Nozomi 338.1 ms, GNU sort 208.7 ms, sort of macOS 1100.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines --numeric numbers.txt` | - |
+| sort of macOS | `sort -n numbers.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort -n numbers.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 338.1 ms | 339.8 ms | - | 300.5 MB | 697 KB |
+| Nozomi, the same program again | - | 339.8 ms | 342.1 ms | 1.00x (0.99 to 1.00) | 301.7 MB | 697 KB |
+| GNU sort | real tool | 208.7 ms | 217.7 ms | 1.62x (1.59 to 1.64) | 278.1 MB | - |
+| sort of macOS | real tool | 1100.0 ms | 1106.9 ms | 0.31x (0.31 to 0.31) | 195.9 MB | - |
+
+</details>
+
+### tool_sort_text
+
+Sort the 700,000 lines of a text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text-dark.svg">
+  <img src="charts/tool_sort_text.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 85.6 ms, sort of macOS 183.2 ms, GNU sort 224.7 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines text.txt` | - |
+| sort of macOS | `sort --parallel=1 text.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort --parallel=1 text.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 85.6 ms | 86.4 ms | - | 96.9 MB | 697 KB |
+| Nozomi, the same program again | - | 85.6 ms | 86.4 ms | 1.00x (0.99 to 1.00) | 99.1 MB | 697 KB |
+| sort of macOS | real tool | 183.2 ms | 184.3 ms | 0.47x (0.47 to 0.47) | 80.4 MB | - |
+| GNU sort | real tool | 224.7 ms | 227.3 ms | 0.38x (0.38 to 0.40) | 76.4 MB | - |
+
+</details>
+
+### tool_sort_text_threads
+
+Sort the 700,000 lines of a text. The program in Nozomi has only one thread here too.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="charts/tool_sort_text_threads-dark.svg">
+  <img src="charts/tool_sort_text_threads.svg" width="640" alt="Sort the 700,000 lines of a text: Nozomi 86.0 ms, GNU sort 89.5 ms, sort of macOS 184.0 ms">
+</picture>
+
+<details><summary>All the numbers</summary>
+
+The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 53 lines.
+
+| Program | Command | Version |
+| --- | --- | --- |
+| Nozomi | `sort_lines text.txt` | - |
+| sort of macOS | `sort text.txt` | 2.3-Apple (201) |
+| GNU sort | `gsort text.txt` | sort (GNU coreutils) 9.13 |
+
+| Program | Race | Time | 95 of 100 runs took at most | Nozomi / this | Most memory | Size of the program |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Nozomi | - | 86.0 ms | 87.2 ms | - | 96.9 MB | 697 KB |
+| Nozomi, the same program again | - | 86.3 ms | 87.5 ms | 1.00x (0.99 to 1.00) | 96.9 MB | 697 KB |
+| GNU sort | real tool | 89.5 ms | 91.1 ms | 0.96x (0.96 to 0.96) | 132.5 MB | - |
+| sort of macOS | real tool | 184.0 ms | 192.5 ms | 0.47x (0.46 to 0.47) | 80.4 MB | - |
 
 </details>
 

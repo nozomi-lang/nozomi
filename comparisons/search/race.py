@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Races the search tool in this folder against ripgrep and grep.
+"""Checks whether the small search tool in this folder is quick enough, next to ripgrep and grep.
 
     cargo build --release
     python3 comparisons/search/race.py
@@ -15,7 +15,7 @@ import itertools, os, pathlib, shutil, sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import inputs, racing
-from racing import ms, verdict
+from racing import ms
 
 WORK = racing.ROOT / "target/comparisons/search"
 TOOL = WORK / "search"
@@ -74,7 +74,7 @@ racing.build(HERE / "main.nz", WORK)
 inputs.write(WORK, "log")
 inputs.write(WORK, "source")
 
-columns = ["Nozomi", "rg", "grep", "against rg", "Nozomi, many", "rg, many", "against rg"]
+columns = ["Nozomi", "rg", "grep", "Nozomi, many", "rg, many"]
 used = {}
 for place, group in itertools.groupby(SEARCHES, key=lambda search: search[3]):
     print("\n" + racing.head([f"In the {place}", "lines", *columns]))
@@ -82,12 +82,10 @@ for place, group in itertools.groupby(SEARCHES, key=lambda search: search[3]):
 
     for what, pattern, option, _ in group:
         times, memory, first = racing.race(commands(pattern, option, place), WORK, ENV, as_same, SELDOM)
-        one, every = verdict(times["Nozomi"], times["rg"]), verdict(times["Nozomi, many"], times["rg, many"])
         took = {tool: ms(all_times) for tool, all_times in times.items()}
         shown = f"`{pattern}`".replace("|", "\\|")
         found = first["Nozomi"][2].count(b"\n")
-        cells = [took["Nozomi"], took["rg"], took["grep"], one, took["Nozomi, many"], took["rg, many"], every]
-        print(racing.line([f"{what}: {shown}", f"{found:,}", *cells]), flush=True)
+        print(racing.line([f"{what}: {shown}", f"{found:,}", *(took[column] for column in columns)]), flush=True)
         used = {tool: max(used.get(tool, 0), most) for tool, most in memory.items()}
 
 print("\nThe most memory: " + ", ".join(f"{tool} {most:.0f} MB" for tool, most in used.items()))

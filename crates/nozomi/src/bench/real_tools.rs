@@ -25,14 +25,14 @@ const PROGRAMS: [(&str, &str); 7] = [
 ];
 
 /// What the page says above the table.
-pub const ABOUT: &str = "Tools written in Nozomi against the real ones for the same job: the one that everybody \
-    knows, and the fastest that we know. **These races aren't equal.** The real tools can do much more, and those in \
-    Nozomi have only some of their options. `sha256sum` uses instructions that the processor has for SHA-256, and in \
+pub const ABOUT: &str = "**This is a check, and no race between equals.** Is a small tool that you write yourself quick \
+    enough? The real tools do far more, and those in Nozomi have only some of their options. Each stands next to the \
+    one that everybody knows, and the fastest that we know for the same job.\n\n\
+    So these numbers say nothing about the languages. `sha256sum` uses instructions that the processor has for SHA-256, and in \
     Nozomi it is written by hand. The search tool uses the crates `regex` and `memchr`, as `ripgrep` does. \
     `find_files` only knows a part of a name and an ending, and `fd` knows patterns.\n\n\
     All run with `LC_ALL=C`, so letters are bytes, and with one thread. A name with `_threads` at its end is the same \
-    race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its \
-    own, and these races don't count in the numbers at the top.";
+    race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its own.";
 
 /// What to change before the outputs are compared, where the tools don't agree on it.
 type Same = fn(Vec<u8>) -> Vec<u8>;
