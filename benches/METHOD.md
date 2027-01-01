@@ -235,11 +235,11 @@ There is the same program in Rust and in Go, and all three have to print the sam
 
 - **First** is a build from nothing. **Change** is the next one, after one number in one
   function became another.
-- Every command has a cache of its own, which starts empty, and the table says which have
-  one at all. For Nozomi, only `build --debug` has one, for programs of up to about 60,000
-  lines that aren't small: `rustc` compiles what changed. Nozomi itself reads and checks the
-  whole program each time. Go gets its library compiled before, since Rust's comes compiled
-  too.
+- Every command has a cache of its own, which starts empty, and the table says which have one at
+  all. For Nozomi, only `build --debug` has one: `rustc` compiles [only the pieces that
+  changed](../docs/commands.md#what-a-debug-build-keeps). `run` starts this program without
+  building it. Nozomi itself reads and checks the whole program each time. Go gets its library
+  compiled before, since Rust's comes compiled too.
 - **A line** is the time of the first build, divided by how many lines were asked for. If it
   grows from one size to the next, something in the compiler does too much.
 - `run` counts until the first line is there, which `main` prints before it does anything.
