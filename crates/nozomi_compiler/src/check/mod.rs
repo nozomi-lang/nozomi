@@ -643,7 +643,8 @@ pub struct Checker<'a> {
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
     /// The keys that a Map is asked for or gets, which need an `==` and a hash.
-    map_keys: Vec<(Span, Ty)>,
+    /// With the name of the type, if the span is the line that it is in.
+    map_keys: Vec<(Span, Ty, Option<String>)>,
     /// The `let`s of a name without a type, which is where a number gets one.
     untyped: Vec<(Span, Ty)>,
     /// What a function with type parameters leaves open for its calls: a parameter without a

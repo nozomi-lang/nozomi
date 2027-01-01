@@ -412,7 +412,7 @@ impl<'a> Checker<'a> {
 
             if let (Ty::Con(_, args), "Map", "insert" | "get" | "get_mut" | "remove" | "contains_key") = (rt, key, name)
             {
-                self.map_keys.push((span.clone(), args[0].clone()));
+                self.map_keys.push((span.clone(), args[0].clone(), None));
             }
 
             if let (Ty::Con(_, args), "Vector") = (rt, key) {

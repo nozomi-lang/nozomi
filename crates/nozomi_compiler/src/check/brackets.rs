@@ -72,4 +72,22 @@ impl Checker<'_> {
             Type::Dyn(_) | Type::Infer => {}
         }
     }
+
+    /// `Map<f64, u32>` and `Atomic<String>` can't be, used or not.
+    pub(super) fn check_held(&mut self, name: &str, args: &[Ty], span: &Span) {
+        match (name, args) {
+            // The uses tell what an open one is.
+            ("Map", [key, _]) if !self.has_open(key) => {
+                self.map_keys.push((span.clone(), key.clone(), Some("Map".into())))
+            }
+            ("Atomic", [held]) => {
+                let held = self.resolve(held);
+
+                if !matches!(held, Ty::Param(_)) && self.implements(&held, ATOMIC) == Some(false) {
+                    self.impl_error(&held, ATOMIC, span, None);
+                }
+            }
+            _ => {}
+        }
+    }
 }

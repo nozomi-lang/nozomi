@@ -7,5 +7,5 @@
 15: error[missing-impl]: `Rust.shapes.content.Cup<Rust.shapes.content.Plain>` can't be compared with `<`
 16: error[missing-impl]: `Rust.shapes.content.Cup<Rust.shapes.content.Plain>` doesn't implement `Ord`
 17: error[missing-impl]: `Rust.shapes.content.Cup<Rust.shapes.content.Plain>` doesn't implement `Display`
-19: error[missing-impl]: a `Rust.shapes.content.Cup<Rust.shapes.content.Plain>` can't be the key of a Map, which needs `Eq` and `Hash`
-21: error[missing-impl]: a `Rust.shapes.content.Cup<f64>` can't be the key of a Map, which needs `Eq` and `Hash`
+18: error[missing-impl]: a `Rust.shapes.content.Cup<Rust.shapes.content.Plain>` can't be the key of a Map, which needs `Eq` and `Hash`
+20: error[missing-impl]: a `Rust.shapes.content.Cup<f64>` can't be the key of a Map, which needs `Eq` and `Hash`

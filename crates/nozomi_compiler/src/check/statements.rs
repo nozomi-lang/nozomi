@@ -300,7 +300,7 @@ impl<'a> Checker<'a> {
 
     fn note_map_key(&mut self, map: &str, key: &Ty, span: &Span) {
         if map == "Map" {
-            self.map_keys.push((span.clone(), key.clone()));
+            self.map_keys.push((span.clone(), key.clone(), None));
         }
     }
 

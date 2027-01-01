@@ -88,6 +88,7 @@ impl<'a> Checker<'a> {
 
         let mut args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
         args.truncate(self.most_types(&name, args.len(), span));
+        self.check_held(&name, &args, span);
 
         match name.as_str() {
             "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
@@ -1154,7 +1155,13 @@ impl<'a> Checker<'a> {
         let t = self.show(ty);
 
         if tr == ATOMIC {
-            let e = self.error("atomic-type", span, format!("an `Atomic` can't hold a `{t}`"));
+            let message = format!("an `Atomic` can't hold a `{t}`");
+
+            if self.errors.iter().any(|e| e.message == message) {
+                return;
+            }
+
+            let e = self.error("atomic-type", span, message);
             e.help = Some("it holds an integer or a `bool`, which the processor can change in one step".into());
             return;
         }
@@ -1297,7 +1304,7 @@ impl<'a> Checker<'a> {
     pub(super) fn check_map_keys(&mut self) {
         let mut told = HashSet::new();
 
-        for (span, key) in std::mem::take(&mut self.map_keys) {
+        for (span, key, of_type) in std::mem::take(&mut self.map_keys) {
             let mut params = Vec::new();
             self.free_params(&key, &mut params);
 
@@ -1327,7 +1334,8 @@ impl<'a> Checker<'a> {
                 (None, None) => None,
             };
             let message = format!("a `{shown}` can't be the key of a Map, which needs `Eq` and `Hash`");
-            self.error("missing-impl", &span, message).help = help;
+            let e = self.error("missing-impl", &span, message);
+            (e.help, e.of_type) = (help, of_type);
         }
     }
 

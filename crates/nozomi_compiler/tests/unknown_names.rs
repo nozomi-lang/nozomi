@@ -245,3 +245,18 @@ fn how_many_types_a_type_takes() {
         "PAIRlet f (x: Pair) (y: Pair<u32>) : u32 = y.a\n\nconst BOTH: Pair = Pair { a: 1u32, b: 2u8 }\n\ntype Both = Pair",
     ]);
 }
+
+#[test]
+fn what_a_map_and_an_atomic_can_hold() {
+    let key = "a `f64` can't be the key of a Map, which needs `Eq` and `Hash`";
+    let held = "an `Atomic` can't hold a `String`";
+    say(&[
+        ("struct Row\n  by: Map<f64, u32>", key, "Map"),
+        ("type By = Map<f64, u32>", key, "Map"),
+        ("let f (by: &Map<f64, u32>) : u32 = 1", key, "Map"),
+        ("let f (by: &Map<f64, u32>) : bool = by.contains_key 1.5", key, "Map"),
+        ("struct Row\n  a: Atomic<String>", held, "Atomic"),
+        ("let f () =\n  let a: Atomic<String> = Atomic.new \"a\"\n  print 1u32", held, "Atomic"),
+    ]);
+    are_right(&["struct Row<K>\n  by: Map<K, u32>", "let f<K> (by: &Map<K, u32>) : u32 = 1"]);
+}
