@@ -1,0 +1,21 @@
+use Rust.desk.{Desk, State}
+use Rust.desk.states.Given
+use Rust.std.sync.Arc
+
+struct Shop
+  tea: u32
+
+let async price (shop: State<Arc<Shop>>) : String = "tea is #{shop.tea}"
+
+let async twice (shop: Given<Arc<Shop>>) : String = "two are #{shop.tea * 2}"
+
+let async size (n: State<usize>) : String = "#{n.0} seats"
+
+let async main () =
+  let shop = Arc.new (Shop { tea: 4 })
+  let desk = Desk.new |> .on "/price" price |> .on "/twice" twice |> .with_state shop
+  print (await desk.ask "/price")
+  print (await desk.ask "/twice")
+  // The handler says what the number is.
+  let seats = Desk.new |> .on "/size" size |> .with_state 12
+  print (await seats.ask "/size")

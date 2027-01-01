@@ -2418,6 +2418,7 @@ impl<'a> Checker<'a> {
                 let spans = given.iter().map(|a| a.2.clone());
                 let given: Vec<_> = positional.iter().map(|p| p.ty.clone()).zip(spans).collect();
                 self.walks_given(&given);
+                self.states_given(&given);
                 self.label_order(&params, &args);
                 *ret
             }

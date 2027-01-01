@@ -3277,6 +3277,10 @@ impl Importer {
 
             let mut items = self.related(&g.name, &asked, data, &scope);
 
+            if g.is_awaited {
+                items.extend(asked.iter().filter_map(|b| self.state_of_handler(&bound(b)?, &scope)));
+            }
+
             if let Some(like) = &g.like {
                 let [args, text] = [&like.args, &like.text].map(|ts| RustTy::Tuple(ts.clone()));
                 let all = RustTy::Tuple(vec![args, like.function.clone(), text]);

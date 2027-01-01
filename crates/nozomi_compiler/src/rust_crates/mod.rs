@@ -69,6 +69,13 @@ pub const LIKE: &str = "asked like ";
 pub const PARTS: &str = "parts of ";
 /// Before the name of a trait of the `async` functions that a crate awaits itself.
 pub const HANDLER: &str = "asked handler ";
+/// The type of the state that such a function gets from the crate, beside what it takes.
+pub const STATE: &str = "asked state";
+/// The key for a type with that state in its brackets, such as a `State<Room>`: the trait that makes
+/// a part of it from another state, and the places of the state.
+pub fn state_in(name: &str) -> String {
+    format!("state in {name}")
+}
 /// Before the name of a trait of a type that a function only gives, where the program has to say
 /// which type that is.
 pub const SAID: &str = "asked by name ";

@@ -1,0 +1,19 @@
+use Rust.desk.{Desk, State}
+use Rust.desk.states.Given
+use Rust.std.sync.Arc
+
+struct Room
+  seats: u32
+
+let async seats (room: State<Arc<Room>>) : String = "#{room.seats}"
+
+let async given (room: Given<Arc<Room>>) : String = "#{room.seats}"
+
+let async number (n: State<u32>) : String = "#{n.0}"
+
+let main () =
+  let first = Desk.new |> .on "/seats" seats |> .with_state 5u32
+  let second = Desk.new |> .on "/given" given |> .with_state "five"
+  let third = Desk.new |> .on "/seats" seats |> .on "/number" number
+  let room = Arc.new (Room { seats: 3 })
+  let right = Desk.new |> .on "/seats" seats |> .on "/given" given |> .with_state room

@@ -789,6 +789,11 @@ impl<'a> Checker<'a> {
                     continue;
                 }
 
+                if name == STATE {
+                    self.states.push((pmap[p].clone(), result));
+                    continue;
+                }
+
                 self.deferred.push(Deferred::Item { of: pmap[p].clone(), name, result, span: span.clone() });
             }
         }

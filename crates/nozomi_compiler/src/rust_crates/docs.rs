@@ -303,6 +303,11 @@ impl Docs {
         let all = self.declared.iter().filter(|(_, d)| d.own && d.kind == "trait").map(|(id, _)| *id);
         all.filter(|id| self.item(*id).is_some_and(|tr| ids(inner(tr).1.get("items")).iter().any(is_it))).collect()
     }
+    /// Does an impl for a type of another crate say this word?
+    pub fn says_for_others(&self, word: &str) -> bool {
+        let all = self.for_others.values().flatten().filter_map(|id| self.items.get(id));
+        all.into_iter().any(|item| self.text[item.place.clone()].contains(word))
+    }
     /// A public name here for an item declared in another crate.
     pub fn reexport(&self, path: &[String]) -> Option<&str> {
         self.declared_at(path).find_map(|(id, _)| self.public(id))

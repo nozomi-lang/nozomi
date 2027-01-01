@@ -4,7 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
-use crate::rust_crates::{is_error_trait, renamed, trait_of_dyn, traits_of, HANDLER};
+use crate::rust_crates::{is_error_trait, renamed, state_in, trait_of_dyn, traits_of, HANDLER};
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -162,6 +162,38 @@ impl<'a> Checker<'a> {
         };
 
         params.iter().find_map(|p| lacks(&p.ty, takes)).or_else(|| gives_it(&ret))
+    }
+
+    /// A `get seats` for a `seats` that takes a `State<Arc<Room>>` can only be in a `Router<Arc<Room>>`:
+    /// what gives the router another state is wrong, and not the function.
+    pub(super) fn states_given(&mut self, given: &[(Ty, Span)]) {
+        for (handler, state) in std::mem::take(&mut self.states) {
+            let Some((_, span)) = given.iter().find(|(t, _)| *t == handler) else { continue };
+            let Ty::Fn(params, _) = self.resolve(&handler) else { continue };
+
+            for param in params {
+                let Ty::Con(name, parts) = self.resolve(&param.ty) else { continue };
+                let places = self.rust_traits.and_then(|all| all.get(&state_in(&name)));
+                let Some([Having::Type(makes, places)]) = places.map(Vec::as_slice) else { continue };
+
+                for (part, place) in parts.iter().zip(places) {
+                    let is_state = matches!(place, Having::With(all) if !all.is_empty());
+
+                    if is_state && self.is_whole_state(part, makes) {
+                        self.expect(&state, part, span);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Can nobody make this from another state with the trait `makes`? For a type of a crate, that
+    /// crate could, and for any the program.
+    fn is_whole_state(&self, part: &Ty, makes: &str) -> bool {
+        let Ty::Con(name, _) = self.resolve(part) else { return false };
+        let is_of_crate = name.starts_with("Rust.") && !name.starts_with("Rust.std.");
+        let has = self.impls.values().flatten().any(|tr| crate::link::short_name(tr) == makes);
+        makes.is_empty() || !is_of_crate && !has && !self.has_open(part)
     }
 
     /// Is it known that this type doesn't have a trait that a crate asks for?

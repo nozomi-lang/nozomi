@@ -50,7 +50,7 @@ use crate::lint::Found;
 use crate::rust_crates::{
     is_behind_own, is_by_use, is_family, is_foreign, is_version_of, operator_key, operator_trait, refused_key,
     trait_method, trait_of_object, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM, LENT_ITEM, LIKE, MOVED_ITEM, NEG, NOT,
-    OBJECT, OUTPUT, PARTS, SAME,
+    OBJECT, OUTPUT, PARTS, SAME, STATE,
 };
 use crate::Whole;
 pub use declarations::traits_by_hand;
@@ -817,6 +817,8 @@ pub struct Checker<'a> {
     /// The constants that are the length of a list, until the constants have their types.
     early_lengths: Option<Vec<(String, Span)>>,
     uses_crates: bool,
+    /// The functions that the calls so far gave a crate to run, each with the state they get.
+    states: Vec<(Ty, Ty)>,
     versions: HashMap<Span, String>,
     led: HashMap<Span, usize>,
     led_anyway: HashSet<Span>,
@@ -1144,6 +1146,7 @@ impl<'a> Checker<'a> {
             unnamed: None,
             lengths: None,
             uses_crates: false,
+            states: Vec::new(),
             twice: Vec::new(),
             shapes: None,
             rust_traits: None,
