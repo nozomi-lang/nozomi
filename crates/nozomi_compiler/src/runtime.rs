@@ -798,7 +798,16 @@ impl<T> std::ops::Deref for Vector<T> {
 }
 impl<T> std::ops::DerefMut for Vector<T> {
     #[inline(always)]
-    fn deref_mut(&mut self) -> &mut [T] { unsafe { std::slice::from_raw_parts_mut(self.f_block.f_start.as_ptr(), self.f_count) } }
+    fn deref_mut(&mut self) -> &mut [T] {
+        is_its_own(self);
+        unsafe { std::slice::from_raw_parts_mut(self.f_block.f_start.as_ptr(), self.f_count) }
+    }
+}
+/// The bytes of a literal belong to the program, so nobody may change or free them. Their block
+/// has the size 0.
+#[inline(always)]
+fn is_its_own<T>(items: &Vector<T>) {
+    if cfg!(debug_assertions) { debug_check(items.f_count <= items.f_block.f_size, "a list") }
 }
 /// It owns its items, so it is as safe to send and to share as they are.
 unsafe impl<T: Send> Send for Vector<T> {}
@@ -1323,6 +1332,7 @@ pub fn vector_from<T>(items: Vec<T>) -> Vector<T> {
 }
 pub fn rust_vec<T>(items: impl Into<Vector<T>>) -> Vec<T> {
     let items = std::mem::ManuallyDrop::new(items.into());
+    is_its_own(&*items);
     // SAFETY: the memory is from the same allocator, with this many slots.
     unsafe { Vec::from_raw_parts(items.f_block.f_start.as_ptr(), items.f_count, items.f_block.f_size) }
 }

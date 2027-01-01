@@ -113,6 +113,120 @@ fn it_finds_wrong_unsafe_code_in_a_big_program() {
     assert!(err.contains("big_and_wrong.nz:5:10"), "{err}");
 }
 
+/// How to call each method that changes a text or a list. None of these values has memory of its
+/// own: they are parts of the program.
+const CHANGES: &[(&str, &[&str])] = &[
+    (
+        "String",
+        &[
+            "push 'x'",
+            "push 'é'",
+            "push '日'",
+            "push_str \"\"",
+            "push_str \"more\"",
+            "pop",
+            "insert 0 'x'",
+            "insert 0 '日'",
+            "insert text.len 'x'",
+            "remove 0",
+            "clear",
+        ],
+    ),
+    (
+        "Vector<T>",
+        &[
+            "push 9",
+            "pop",
+            "last_mut",
+            "insert 0 9",
+            "insert 2 9",
+            "remove 0",
+            "swap_remove 0",
+            "swap 0 1",
+            "extend [9, 9]",
+            "clear",
+            "fill 9",
+            "truncate 1",
+            "split_off 1",
+            "retain (fun x -> *x > 1)",
+            "dedup",
+            "sort",
+            "sort_by (fun x -> 255 - *x)",
+            "sort_with (fun a b -> b.cmp a)",
+            "par_sort",
+            "par_sort_by (fun x -> 255 - *x)",
+            "par_sort_with (fun a b -> b.cmp a)",
+            "reverse",
+        ],
+    ),
+];
+
+/// The methods with a `!` in the table of the language page.
+fn methods_that_change(ty: &str) -> Vec<String> {
+    let page = std::fs::read_to_string(tests().join("../docs/language.md")).unwrap();
+    let row = page.lines().find(|l| l.starts_with(&format!("| `{ty}` |"))).unwrap();
+    let parts: Vec<&str> = row.split('`').collect();
+    let changing = parts.windows(2).skip(3).step_by(2).filter(|p| p[1].starts_with('!'));
+    changing.map(|p| p[0].split(' ').next().unwrap().to_string()).collect()
+}
+
+/// Each method on each text and list, and then one more change.
+fn changes_of_literals() -> String {
+    let mut source = String::from(
+        "const TEXTS: Vector<String> = [\"abc\", \"é\", \"日本\", \"more than a few bytes, for a longer way\"]
+const LISTS: Vector<Vector<u8>> = [[3, 1, 1, 2], [2, 1]]
+
+",
+    );
+    let mut main = String::from("let main () =\n");
+
+    for ((_, calls), (name, item, all, more)) in
+        CHANGES.iter().zip([("text", "String", "TEXTS", "push 'z'"), ("list", "Vector<u8>", "LISTS", "push 7")])
+    {
+        for (i, call) in calls.iter().enumerate() {
+            source += &format!(
+                "let {name}_{i} ({name}: &mut {item}) =
+  _ = {name}.{call}
+  {name}.{more}
+  print \"#{{{name}:?}}\"
+
+"
+            );
+            main += &format!(
+                "  for i in 0..{all}.len
+    let mut {name} = {all}[i]
+    {name}_{i} &mut {name}
+"
+            );
+        }
+    }
+
+    source + &main + "  let mut text = \"abc\"\n  text_0 &mut text\n  print \"#{TEXTS:?} #{LISTS:?}\"\n"
+}
+
+/// The built program must copy a literal before it changes it. Nothing else shows that it
+/// didn't where the memory of the program can be changed.
+#[test]
+fn a_literal_is_copied_before_a_change() {
+    for (ty, calls) in CHANGES {
+        for method in methods_that_change(ty) {
+            let is_called = calls.iter().any(|c| c.split(' ').next() == Some(&method));
+            assert!(is_called, "`CHANGES` has no call of `{method}` of a {ty}");
+        }
+    }
+
+    if !has_miri() {
+        return;
+    }
+
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("changes_of_literals.nz");
+    std::fs::write(&file, changes_of_literals()).unwrap();
+    let file = file.to_str().unwrap();
+    let (is_good, out, err) = nozomi(&["run", "--check-unsafe", file]);
+    assert!(is_good, "{out}{err}");
+    assert_eq!(out, nozomi(&["run", file]).1);
+}
+
 /// Loops that Miri needs minutes for, and how to make them shorter.
 const SHORTER: &[(&str, &str, &str)] = &[
     ("find_everywhere", ", 23, 24, 25, 31, 32, 33, 63, 64, 65, 79, 80, 81, 130, 200]", ", 33]"),

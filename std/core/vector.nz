@@ -28,6 +28,8 @@ impl Vector<T>
   let reserve &mut self (more: usize) : () =
     let needed = self.count + more
     return () if needed <= self.block.len
+    // The items of a literal aren't in memory of its own, so they would stay behind.
+    Intrinsics.debug_check (self.count <= self.block.len)
     self.block.resize (next_size self.block.len needed)
 
   /// Gives back most of the room that has no items. A literal has none.
@@ -41,6 +43,7 @@ impl Vector<T>
 
   let last_mut &mut self : &mut T? =
     return None if self.is_empty
+    Intrinsics.debug_check (self.count <= self.block.len)
     // SAFETY: the last slot is filled, and the borrow can't outlive the Vector.
     Some (unsafe &mut *(self.block.slots.add (self.count - 1)))
 
