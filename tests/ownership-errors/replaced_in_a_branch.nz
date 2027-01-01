@@ -1,0 +1,37 @@
+/// A variable that is given back has one lifetime in Rust, also for what it borrowed in a block
+/// that is long over.
+struct Task
+  name: String
+
+let in_an_if (one: &Task) (is_odd: bool) : &Task =
+  let mut best = one
+  if is_odd then
+    let own = Task { name: "own" }
+    best = &own
+    print best.name
+  best = one
+  best
+
+let in_a_loop (tasks: &Vector<Task>) : &Task =
+  let mut last = &tasks[0]
+  for task in tasks
+    let copy = Task { name: task.name.clone }
+    last = &copy
+    print last.name
+  last = &tasks[1]
+  last
+
+let only_here (one: &Task) =
+  let mut best = one
+  if one.name.len > 1 then
+    let own = Task { name: "own" }
+    best = &own
+    print best.name
+  best = one
+  print best.name
+
+let main () =
+  let tasks = [Task { name: "a" }, Task { name: "b" }]
+  print (in_an_if tasks[0] true).name
+  print (in_a_loop tasks).name
+  only_here tasks[0]

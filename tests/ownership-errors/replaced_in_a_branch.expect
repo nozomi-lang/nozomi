@@ -1,0 +1,2 @@
+10: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+19: error[borrow-outlives-value]: `copy` doesn't live long enough for this borrow

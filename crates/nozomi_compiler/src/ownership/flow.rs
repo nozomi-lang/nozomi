@@ -813,22 +813,23 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The variable that can hold a borrow and gets another value in this step.
+    fn gets_new_value(&self, i: usize) -> Option<usize> {
+        let place = match &self.nodes[i].act {
+            Act::Write(p) => p,
+            // `last = p` in a closure.
+            Act::StoreAt { into, .. } if self.nodes[i].is_inside && self.locals[into.local].name.is_some() => into,
+            _ => return None,
+        };
+        (place.path.is_empty() && self.locals[place.local].holds).then_some(place.local)
+    }
     /// The variables that get another value while they hold a borrow.
     fn replaced(&self, states: &BlockStates) -> BTreeSet<usize> {
-        let new_value = |i: usize| match &self.nodes[i].act {
-            Act::Write(p) => Some(p),
-            // `last = p` in a closure.
-            Act::StoreAt { into, .. } if self.nodes[i].is_inside && self.locals[into.local].name.is_some() => {
-                Some(into)
-            }
-            _ => None,
-        };
-        let new_value = |i| new_value(i).filter(|p| p.path.is_empty() && self.locals[p.local].holds).map(|p| p.local);
         let mut all = BTreeSet::new();
 
-        if (0..self.nodes.len()).any(|i| new_value(i).is_some()) {
+        if (0..self.nodes.len()).any(|i| self.gets_new_value(i).is_some()) {
             self.for_each_state(states, |i, state| {
-                all.extend(new_value(i).filter(|&l| !state.held(l).is_empty()));
+                all.extend(self.gets_new_value(i).filter(|&l| !state.held(l).is_empty()));
             });
         }
 
@@ -1484,7 +1485,14 @@ impl<'a> Flow<'a> {
         let mut returned: Borrows = all.iter().copied().filter(is_long).collect();
         let returns = self.nodes.iter().any(|n| matches!(n.act, Act::Return(value) if self.locals[value].holds));
         let lends = returns || self.graph.origins.iter().any(|o| o.2 != Origin::Inside);
-        let replaced = if lends { self.replaced(states) } else { BTreeSet::new() };
+        let mut replaced = BTreeSet::new();
+
+        if lends && (0..self.nodes.len()).any(|i| self.gets_new_value(i).is_some()) {
+            // `if is_first then best = &own`: after that, `own` is gone, but its borrow counts.
+            self.keeps_ended = true;
+            replaced = self.replaced(&self.states());
+            self.keeps_ended = false;
+        }
 
         if !replaced.is_empty() {
             self.keeps_ended = true;
