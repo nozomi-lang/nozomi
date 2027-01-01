@@ -116,6 +116,9 @@ impl Around<'_> {
         let mut calls = Vec::new();
         // Does a bracket that is still open go on to the cursor, or a closure?
         let (mut in_bracket, mut in_closure) = (false, false);
+        // `&mut ` is the beginning of an argument.
+        let before = self.tree.source[..self.cursor].trim_end();
+        let in_borrow = before.strip_suffix("mut").map_or(before, str::trim_end).ends_with('&');
 
         for depth in (1..self.path.len()).rev() {
             let node = self.tree.node(self.path[depth]);
@@ -126,7 +129,7 @@ impl Around<'_> {
 
             in_bracket |= self.is_open(self.path[depth]);
             in_closure |= node.kind == NodeKind::Closure;
-            let is_in = in_bracket || in_closure || self.cursor <= node.range.end;
+            let is_in = in_bracket || in_closure || in_borrow || self.cursor <= node.range.end;
             let call = self.with_parentheses(depth).or_else(|| self.call(depth, is_in));
             calls.extend(call.filter(|call| in_bracket || self.is_same_line(call)));
         }

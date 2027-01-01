@@ -4156,6 +4156,10 @@ fn typed(c: &mut Client, uri: &str, source: &str, line: &str) -> Vec<String> {
 
 /// Half of these letters leave a line that is no program. The help stays all the same.
 #[test]
+            // An argument that is borrowed.
+            ("greet & ‸", GREET),
+            ("apply &mut ‸", "val apply : [(u32 -> u32)] -> u32 -> u32"),
+            ("apply step &mut ‸", "val apply : (u32 -> u32) -> [u32] -> u32"),
 fn signature_help_stays_while_a_line_is_typed() {
     let dir = workspace("signature-typed");
     let mut c = start_with_offsets(&dir);
