@@ -2689,6 +2689,64 @@ fn bits_before_a_comparison_get_parentheses() {
     assert!(err.contains("`!=` is calculated before `&&`") && err.contains("3 errors"), "{err}");
 }
 
+/// A pattern that leaves fields out gets its `..`, however it is laid out.
+#[test]
+fn a_pattern_without_all_fields_gets_dots() {
+    let program = r##"struct Item
+  name: String
+  count: u32
+  price: u32
+
+enum Shape
+  | Box { width: u32, height: u32 }
+  | Line u32 u32
+  | Dot
+
+let count_of ({ count }: &Item) = count
+
+let width (shape: &Shape) =
+  match shape with
+    | .Box { width: 1 | 2 } -> 0
+    | .Box { width } -> width
+    | .Line {} -> 1
+    | .Dot -> 0
+
+let main () =
+  let item = Item { name: "a", count: 1, price: 2 }
+  let { name } = &item
+  let Item { price, } = &item
+  let Item { } = &item
+  let {
+    name: word, // the first
+    price: (other) // in parentheses
+  } = &item
+  let {
+    price: again,
+  } = &item
+  for { name: each } in &[item.clone]
+    print each
+  let counts = [item].map (fun { count } -> count)
+  print "#{name} #{price} #{word} #{other} #{again} #{counts:?}"
+  print "#{width .Dot} #{count_of &item}"
+"##;
+    let right = program
+        .replace("let count_of ({ count }", "let count_of ({ count, .. }")
+        .replace("{ width: 1 | 2 }", "{ width: 1 | 2, .. }")
+        .replace("{ width }", "{ width, .. }")
+        .replace(".Line {}", ".Line { .. }")
+        .replace("{ name }", "{ name, .. }")
+        .replace("{ price, }", "{ price, .. }")
+        .replace("Item { }", "Item { .. }")
+        .replace("(other) // in parentheses\n", "(other), // in parentheses\n    ..\n")
+        .replace("price: again,\n", "price: again,\n    ..\n")
+        .replace("{ name: each }", "{ name: each, .. }")
+        .replace("fun { count }", "fun { count, .. }");
+
+    let path = file("dots", program);
+    let (_, _, err) = nozomi(&["fix", "--allow-dirty", path.to_str().unwrap()]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), right, "{err}");
+}
+
 /// `sqrt x` and `Math.sqrt x`: a number has them as methods here.
 #[test]
 fn a_function_of_other_languages_becomes_a_method() {

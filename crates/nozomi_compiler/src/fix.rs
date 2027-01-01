@@ -12,7 +12,7 @@ mod values;
 
 pub use changeable::{Changed, GivenTo, Held};
 
-pub use missing::{add_fields, add_functions};
+pub use missing::{add_fields, add_functions, add_rest};
 
 use crate::ast::{Span, Stmt};
 use crate::check::CheckError;
@@ -473,6 +473,7 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
 /// The last step for the fixes of errors about ownership, which has the text of the program.
 pub fn write_copies(errors: &mut [CheckError], sources: &Sources, names: &Names) {
     let text = sources.whole();
+    missing::write(errors, text);
     changeable::write(errors, text);
     changeable::write_readers(errors, sources);
     constants::write(errors, sources);

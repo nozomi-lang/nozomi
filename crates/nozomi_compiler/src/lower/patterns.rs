@@ -77,10 +77,17 @@ impl<'a> Lowerer<'a> {
                 let parts = items.iter().zip(ts.clone()).map(|(i, t)| self.part(i, t, through)).collect();
                 Pat::Tuple(ts, parts)
             }
-            PatKind::Struct { fields, .. } => self.struct_pat(fields, base, through, &p.span),
+            PatKind::Struct { fields, rest, .. } => {
+                self.needs_rest(base, "", *rest, &p.span);
+                self.struct_pat(fields, base, through, &p.span)
+            }
             PatKind::Variant { name, args, record, .. } => {
                 let vs = self.variants(base);
                 let is_struct = matches!(base, Ty::Named(n, _) if self.structs.contains_key(n));
+
+                if let Some((_, rest)) = record {
+                    self.needs_rest(base, if is_struct { "" } else { name }, *rest, &p.span);
+                }
 
                 if let (true, Some((fields, _))) = (is_struct, record) {
                     return self.struct_pat(fields, base, through, &p.span);
@@ -263,6 +270,19 @@ impl<'a> Lowerer<'a> {
             _ => self.pat(p, &through(field)),
         }
     }
+    /// A crate can have fields that a program doesn't see, and add more of them.
+    #[inline(never)]
+    fn needs_rest(&mut self, of: &Ty, variant: &str, rest: bool, span: &Span) {
+        let Ty::Named(n, _) = of else { return };
+
+        if !rest && self.crates.types.get(n).is_some_and(|t| t.partial.contains(variant)) {
+            let shown = if variant.is_empty() { n.clone() } else { format!(".{variant}") };
+            let e = self.error("type-mismatch", span, format!("`{shown}` has fields that this program can't use"));
+            e.help = Some("write `..` at the end of the pattern, for the rest".into());
+            e.fix = crate::fix::add_rest(span);
+        }
+    }
+
     pub(super) fn struct_pat(
         &mut self,
         fields: &[(String, APat)],

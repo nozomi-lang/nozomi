@@ -1,0 +1,48 @@
+struct Item
+  name: String
+  count: u32
+
+struct Wide
+  a: u32
+  b: u32
+  c: u32
+  d: u32
+  e: u32
+
+enum Shape
+  | Box { width: u32, height: u32 }
+  | Line u32 u32
+  | Dot
+
+// A pattern that leaves out fields needs `..`.
+let count_of ({ count }: &Item) = count
+
+let width (shape: &Shape) =
+  match shape with
+    | .Box { width } -> width
+    | .Line {} -> 1
+    | .Dot -> 0
+
+let main () =
+  let item = Item { name: "a", count: 1 }
+  let { name } = &item
+  let Item { count, } = &item
+  let {} = &item
+  let {
+    a, // the first
+    b // the second
+  } = Wide { a: 1, b: 2, c: 3, d: 4, e: 5 }
+  let {
+    c: (c),
+  } = Wide { a: 1, b: 2, c: 3, d: 4, e: 5 }
+  for { name: word } in &[item]
+    print word
+  let counts = [Item { name: "c", count: 2 }].map (fun { count } -> count)
+  if let Some (Item { count: 1 }) = Some &item then print "one"
+  // The misspelt one is told alone.
+  let { nmae } = &item
+  // These are right.
+  let Item { name: _, count: _ } = &item
+  let { .. } = &item
+  let { d, .. } = Wide { a: 1, b: 2, c: 3, d: 4, e: 5 }
+  print "#{name} #{count} #{a} #{b} #{c} #{d} #{counts:?} #{width .Dot} #{count_of &item}"

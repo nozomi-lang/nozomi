@@ -1,0 +1,12 @@
+use Rust.shapes.left_out.{Letter, Parcel, letters, stamp}
+
+// A crate can have fields that a program can't name, and a pattern has `..` for them.
+let days (letter: &Letter) =
+  match letter with
+    | .Sent { days, .. } -> days
+    | .Lost { days } -> days
+
+let main () =
+  let { weight, sender, .. } = Parcel.new 3
+  let { cents, .. } = stamp
+  print "#{weight} #{sender} #{cents} #{days &letters[0]}"

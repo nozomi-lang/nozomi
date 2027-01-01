@@ -2,12 +2,21 @@
 
 use super::{Applies, CheckError, Edit, Fix};
 use crate::ast::Span;
+use nozomi_syntax::lexer::{lex, Punct, TokenKind};
 
 /// Before the names of the fields, one in each line.
 const FIELDS: &str = "({)";
 
 /// Before the functions, one in each line.
 const FUNCTIONS: &str = "(=)=";
+
+/// In the place of the `..` of a pattern.
+const REST: &str = "(..)";
+
+/// Adds `..` to the pattern at `whole`, which ends with a `}`.
+pub fn add_rest(whole: &Span) -> Option<Fix> {
+    Fix::replace(Applies::Machine, whole.clone(), REST)
+}
 
 /// Adds the fields to the value at `whole`, in which `last` is the last value.
 pub fn add_fields(names: &[&str], last: Option<Span>, whole: &Span) -> Option<Fix> {
@@ -26,7 +35,10 @@ pub(super) fn write(errors: &mut [CheckError], text: &str) {
         let Some(fix) = &mut error.fix else { continue };
         let [edit] = &mut fix.edits[..] else { continue };
 
-        if let Some(names) = edit.new.strip_prefix(FIELDS) {
+        if edit.new == REST {
+            let edits = rest(&edit.span, text);
+            error.fix = edits.map(|edits| Fix { applies: Applies::Machine, edits });
+        } else if let Some(names) = edit.new.strip_prefix(FIELDS) {
             let edits = fields(names, edit.from.take(), &edit.span, text);
             error.fix = edits.map(|edits| Fix { applies: Applies::Maybe, edits });
         } else if let Some(heads) = edit.new.strip_prefix(FUNCTIONS) {
@@ -61,6 +73,35 @@ fn fields(names: &str, last: Option<Span>, whole: &Span, text: &str) -> Option<V
     let at = after_comment(text, comma.unwrap_or(last.end));
     let comma = comma.is_none().then(|| edit(last.end..last.end, ",".into()));
     Some(comma.into_iter().chain([edit(at..at, new)]).collect())
+}
+
+fn rest(whole: &Span, text: &str) -> Option<Vec<Edit>> {
+    let insert = |at, new: String| Edit { span: at..at, new, from: None, after: None };
+    let tokens = lex(&text[whole.clone()]).tokens;
+    let [.., last, close] = &tokens[..] else { return None };
+    let end = whole.start + last.range.end;
+    let behind = &text[end..whole.start + close.range.start];
+
+    match last.kind {
+        _ if close.kind != TokenKind::Punct(Punct::RBrace) => return None,
+        TokenKind::Punct(Punct::LBrace) if behind.trim().is_empty() => {
+            return Some(vec![Edit { span: end..end + behind.len(), new: " .. ".into(), from: None, after: None }]);
+        }
+        TokenKind::Punct(Punct::LBrace) => return Some(vec![insert(end, " ..".into())]),
+        _ => {}
+    }
+
+    let has_comma = last.kind == TokenKind::Punct(Punct::Comma);
+    let line = text[..end].rfind('\n').map_or(0, |i| i + 1);
+
+    // One field in each line.
+    if behind.contains('\n') && line > whole.start {
+        let new = insert(after_comment(text, end), format!("\n{}..", indent(&text[line..])));
+        let comma = (!has_comma).then(|| insert(end, ",".into()));
+        return Some(comma.into_iter().chain([new]).collect());
+    }
+
+    Some(vec![insert(end, if has_comma { " .." } else { ", .." }.into())])
 }
 
 fn functions(heads: &str, whole: &Span, text: &str) -> (Span, String) {

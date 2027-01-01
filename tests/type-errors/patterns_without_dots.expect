@@ -1,0 +1,12 @@
+error[type-mismatch]: this leaves out the field `name` of `Item`
+error[type-mismatch]: this leaves out the field `height` of `.Box`
+error[type-mismatch]: this leaves out what `.Line` holds
+error[type-mismatch]: this leaves out the field `count` of `Item`
+error[type-mismatch]: this leaves out the field `name` of `Item`
+error[type-mismatch]: this leaves out the fields `name` and `count` of `Item`
+error[type-mismatch]: this leaves out the fields `c`, `d` and `e` of `Wide`
+error[type-mismatch]: this leaves out the fields `a`, `b`, `d` and one other of `Wide`
+error[type-mismatch]: this leaves out the field `count` of `Item`
+error[type-mismatch]: this leaves out the field `name` of `Item`
+error[type-mismatch]: this leaves out the field `name` of `Item`
+error[type-mismatch]: `Item` has no field `nmae`

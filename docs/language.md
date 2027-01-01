@@ -300,6 +300,9 @@ Field { side: 3.0, name: "north" } 15.0
   same names: `let (.Circle r | .Ring r) = shape else return`. What a `let` pattern leaves
   out, as in `let (a, _) = pair ()`, lives until the end of the block too, and ends after its
   names. A `&` stands in the type of a name and never before the name: `(name: &String)`.
+- A pattern that leaves fields out says so with `..` at the end: `let Order { id, .. } = order`,
+  `| .Box { width, .. } -> …`. Without it, a field that is missing is an error, so a new field
+  shows each place that may need it.
 - A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
   `..rest` gives a name to [what is left](#the-rest-of-a-vector).
 - `[u32; 3]` is the type of a list with three values. Nothing else can go there, and it can't

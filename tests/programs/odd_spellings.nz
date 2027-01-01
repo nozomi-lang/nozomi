@@ -23,7 +23,7 @@ let closures () =
     | (1, c) -> a + c
     | _ -> 0
   let points = [Point { x: 1, y: 2 }].map fun x -> match x with
-    | Point { x: y } -> x.y + y
+    | Point { x: y, .. } -> x.y + y
   let guards: Vector<u8> = [1, 2].map fun x -> match x with
     | y when x == 1 -> y + 9
     | _ -> 0

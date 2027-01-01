@@ -1,0 +1,3 @@
+6: error[type-mismatch]: `.Sent` has fields that this program can't use
+10: error[type-mismatch]: `Rust.shapes.left_out.Parcel` has fields that this program can't use
+11: error[type-mismatch]: `Rust.shapes.left_out.Stamp` has fields that this program can't use

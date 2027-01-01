@@ -87,13 +87,8 @@ impl<'a> Checker<'a> {
                     let st = self.struct_type(name, &p.span);
                     self.expect(t, &st, &p.span);
 
-                    if let Some((fields, _)) = record {
-                        self.given_once(fields, |p| &p.span);
-
-                        for (f, fp) in fields {
-                            let ft = self.field_type(&st, f, &fp.span);
-                            self.pat(fp, &ft, binds);
-                        }
+                    if let Some((fields, rest)) = record {
+                        self.fields_of_struct(fields, *rest, &st, &p.span, binds);
                     }
 
                     return;
@@ -104,9 +99,16 @@ impl<'a> Checker<'a> {
                     return;
                 };
 
-                if let Some((fields, _)) = record {
+                if let Some((fields, rest)) = record {
+                    let is_tuple = names.is_none() && !payload.is_empty();
                     let names = names.unwrap_or_default();
                     self.given_once(fields, |p| &p.span);
+
+                    if !rest && is_tuple && fields.is_empty() {
+                        self.error_of_rest(&p.span, format!("this leaves out what `.{name}` holds"));
+                    } else if !rest {
+                        self.leaves_out(&format!(".{name}"), &names, fields, &p.span);
+                    }
 
                     for (f, fp) in fields {
                         match names.iter().position(|n| n == f) {
@@ -142,14 +144,9 @@ impl<'a> Checker<'a> {
                     self.pat(a, &at, binds);
                 }
             }
-            PatKind::Struct { fields, .. } => match self.resolve(t) {
+            PatKind::Struct { fields, rest, .. } => match self.resolve(t) {
                 Ty::Con(n, _) if self.structs.contains_key(&n) => {
-                    self.given_once(fields, |p| &p.span);
-
-                    for (f, fp) in fields {
-                        let ft = self.field_type(t, f, &fp.span);
-                        self.pat(fp, &ft, binds);
-                    }
+                    self.fields_of_struct(fields, *rest, t, &p.span, binds);
                 }
                 Ty::Var(_) => {
                     self.error(
@@ -251,6 +248,52 @@ impl<'a> Checker<'a> {
         for (name, ty) in binds {
             self.bind(&name, ty);
         }
+    }
+
+    fn fields_of_struct(
+        &mut self,
+        fields: &'a [(String, Pat)],
+        rest: bool,
+        st: &Ty,
+        span: &Span,
+        binds: &mut Vec<(String, Ty)>,
+    ) {
+        self.given_once(fields, |p| &p.span);
+
+        for (f, fp) in fields {
+            let ft = self.field_type(st, f, &fp.span);
+            self.pat(fp, &ft, binds);
+        }
+
+        let Ty::Con(n, _) = self.resolve(st) else { return };
+        let Some(info) = self.structs.get(&n).filter(|_| !rest) else { return };
+        let declared: Vec<String> = info.fields.iter().map(|f| f.0.clone()).collect();
+
+        if self.interface(&n, span).is_none_or(|(_, listed)| listed.fields) {
+            self.leaves_out(&n, &declared, fields, span);
+        } else if fields.is_empty() && !declared.is_empty() {
+            self.error_of_rest(span, format!("this leaves out the private fields of `{n}`"));
+        }
+    }
+
+    /// `{ name }` where `of` has more fields.
+    fn leaves_out(&mut self, of: &str, declared: &[String], fields: &[(String, Pat)], span: &Span) {
+        let missing: Vec<&String> = declared.iter().filter(|d| !fields.iter().any(|(f, _)| f == *d)).collect();
+
+        // What isn't a field has been told already.
+        if missing.is_empty() || fields.iter().any(|(f, _)| !declared.contains(f)) {
+            return;
+        }
+
+        let missing: Vec<String> = missing.iter().map(|d| format!("`{d}`")).collect();
+        let word = if missing.len() == 1 { "field" } else { "fields" };
+        self.error_of_rest(span, format!("this leaves out the {word} {} of `{of}`", few(&missing)));
+    }
+
+    fn error_of_rest(&mut self, span: &Span, message: String) {
+        let e = self.error("type-mismatch", span, message);
+        e.help = Some("if you don't need the rest, write `..` at the end".into());
+        e.fix = crate::fix::add_rest(span);
     }
 
     /// Does `Reverse x` mean the struct of a crate, and not a variant with that name?
