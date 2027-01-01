@@ -86,8 +86,10 @@ impl<'a> Checker<'a> {
         asked.pop();
         // `rustdoc` can hide the impls for longer tuples.
         let is_listed =
-            |n: usize| all.iter().any(|of| matches!(of, Having::Type(name, _) if *name == format!("({n})")));
-        has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && !is_listed(ts.len()))
+            |is: &dyn Fn(&str) -> bool| all.iter().any(|of| matches!(of, Having::Type(name, _) if is(name)));
+        let has_any = is_listed(&|name| name.starts_with('(') && !["()", "(0)"].contains(&name));
+        let may_hide = |n: usize| has_any && !is_listed(&|name| name == format!("({n})"));
+        has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && may_hide(ts.len()))
     }
 
     /// Is it known that this type doesn't have a trait that a crate asks for?

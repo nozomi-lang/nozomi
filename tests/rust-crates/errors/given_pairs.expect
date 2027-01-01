@@ -1,0 +1,2 @@
+5: error[missing-impl]: `(u8, u8)` doesn't implement `IntoAddress`, which this Rust function needs
+6: error[missing-impl]: `(String, String, String)` doesn't implement `IntoAddress`, which this Rust function needs

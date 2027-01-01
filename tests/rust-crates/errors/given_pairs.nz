@@ -1,0 +1,6 @@
+use Rust.shapes.given_whole.visit
+
+/// No tuple at all has the trait.
+let main () =
+  print (visit (1u8, 2u8))
+  print (visit ("a", "b", "c"))
