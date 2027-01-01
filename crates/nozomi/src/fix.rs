@@ -59,7 +59,14 @@ pub fn command(args: &[String]) -> ExitCode {
 
     if !is_dirty_fine {
         if let Some(path) = files.iter().find(|f| is_dirty(f)) {
-            eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
+            if has_commit(path) {
+                eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
+            } else {
+                eprintln!("error: `{path}` isn't committed yet, so there would be no way back");
+                eprintln!("type `git add -A && git commit -m start`, and then `nozomi fix` again");
+                eprintln!("`nozomi fix --allow-dirty` changes it without that");
+            }
+
             return ExitCode::FAILURE;
         }
     }
@@ -296,11 +303,22 @@ fn errors(e: &BuildError) -> &[CheckError] {
 
 /// Does Git know of changes in this file? Outside Git, nothing is known.
 fn is_dirty(path: &str) -> bool {
-    let path = Path::new(path);
-    let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let Some(name) = path.file_name() else { return false };
-    let git = Command::new("git").arg("-C").arg(folder).args(["status", "--porcelain", "--"]).arg(name).output();
+    let Some(name) = Path::new(path).file_name() else { return false };
+    let git = git_beside(path).args(["status", "--porcelain", "--"]).arg(name).output();
     git.is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+}
+
+/// Has the repository of this file any commit?
+fn has_commit(path: &str) -> bool {
+    let git = git_beside(path).args(["rev-parse", "--verify", "--quiet", "HEAD"]).output();
+    git.is_ok_and(|out| out.status.success())
+}
+
+fn git_beside(path: &str) -> Command {
+    let folder = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut git = Command::new("git");
+    git.arg("-C").arg(folder);
+    git
 }
 
 #[cfg(test)]

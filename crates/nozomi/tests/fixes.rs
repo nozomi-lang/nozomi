@@ -1534,8 +1534,18 @@ fn fix_leaves_a_file_with_uncommitted_changes() {
     let folder = path.parent().unwrap();
     assert!(Command::new("git").args(["init", "-q"]).current_dir(folder).status().unwrap().success());
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
-    assert!(!is_good && err.contains("--allow-dirty"), "{err}");
+    // There is no commit at all: it says what to type.
+    assert!(!is_good && err.contains("`git add -A && git commit -m start`"), "{err}");
+    assert!(err.contains("--allow-dirty"), "{err}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), BROKEN);
+
+    let git = |args: &[&str]| {
+        let name = ["-c", "user.name=a", "-c", "user.email=a@example.org"];
+        assert!(Command::new("git").args(name).args(args).current_dir(folder).status().unwrap().success());
+    };
+    git(&["commit", "-q", "--allow-empty", "-m", "start"]);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("has changes that aren't committed"), "{err}");
 }
 
 /// The codes that need several files, a Rust crate, Miri or a mistake in the
