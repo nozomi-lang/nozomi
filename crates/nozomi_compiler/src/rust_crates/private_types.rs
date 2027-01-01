@@ -5,6 +5,8 @@
 //!   `fn read(…) -> Read<'_, Self>`
 //! - the associated types of one in a public `type` line, such as the `CounterVecBuilder` of
 //!   `prometheus`' `type CounterVec = MetricVec<CounterVecBuilder>`
+//! - the traits of one that a constant has or that a trait makes of another type, such as the
+//!   `SchemaFlagList` of `tantivy`'s `STORED`. A program can keep such a value in a name.
 
 use super::docs::{id, ids, inner, name, Docs, Id};
 use super::import::{future_impl, STD};
@@ -12,11 +14,14 @@ use super::rustdoc::Rustdoc;
 use crate::json::Json;
 use std::collections::BTreeSet;
 
+/// Marks a private type whose values a program can keep.
+pub const IS_VALUE: &str = "is_private_value";
+
 /// `with_private` makes the docs of the crate that show everything.
 pub fn add_private_types(docs: &mut Rustdoc, with_private: &dyn Fn() -> Option<Docs>) {
-    let (futures, hidden) = (futures(docs), docs.hidden_in_aliases());
+    let (futures, hidden, kept) = (futures(docs), docs.hidden_in_aliases(), docs.private_values());
 
-    if futures.is_empty() && hidden.is_empty() {
+    if futures.is_empty() && hidden.is_empty() && kept.is_empty() {
         return;
     }
 
@@ -24,6 +29,8 @@ pub fn add_private_types(docs: &mut Rustdoc, with_private: &dyn Fn() -> Option<D
         for ty in futures.union(&hidden) {
             add(docs, &whole, *ty, futures.contains(ty), hidden.contains(ty));
         }
+
+        add_values(docs, &whole, &kept);
     }
 }
 
@@ -79,6 +86,32 @@ fn add(docs: &mut Rustdoc, whole: &Docs, own: Id, is_future: bool, is_hidden: bo
     }
 
     Some(())
+}
+/// Adds the traits of these types, and what can be made from one.
+fn add_values(docs: &mut Rustdoc, whole: &Docs, kept: &BTreeSet<Id>) {
+    let paths: Vec<Vec<String>> = kept.iter().filter_map(|ty| Some(docs.declared(*ty)?.path.clone())).collect();
+    let there: BTreeSet<Id> = whole.all_declared().filter(|(_, d)| paths.contains(&d.path)).map(|(id, _)| id).collect();
+    let own = there.iter().filter_map(|ty| whole.item(*ty)).flat_map(|item| ids(inner(item).1.get("impls")));
+    let is_it = |t: &Json| t.get("id").and_then(id).is_some_and(|id| there.contains(&id));
+    let all: BTreeSet<Id> = own.chain(whole.conversions_with(&is_it)).collect();
+
+    for imp in all.into_iter().filter_map(|i| Some(inner(whole.item(i)?).1)) {
+        let is_written = imp.has("blanket_impl").is_none() && !imp.get("is_synthetic").is_some_and(Json::is_true);
+        let Some(tr) = imp.has("trait").filter(|_| is_written) else { continue };
+        let items = ids(imp.get("items")).into_iter().filter_map(|id| whole.item(id));
+        let items: Vec<Json> = items.map(|item| renumbered(item, docs, whole)).collect();
+        let (mut new, tr) = (renumbered(imp, docs, whole), renumbered(tr, docs, whole));
+        let items = items.into_iter().map(|item| Json::Int(docs.add(item) as i64)).collect();
+        let of = new.get("for").and_then(|t| t.get("resolved_path")?.get("id")).and_then(id);
+        let (Some(of), Some(list)) = (of, new.at_mut(&["items"])) else { continue };
+        *list = Json::Array(items);
+
+        let new = Json::Object(vec![("impl".into(), new)]);
+        let new = docs.add_impl(of, Json::Object(vec![("name".into(), Json::Null), ("inner".into(), new)]));
+        tr.get("id").and_then(id).into_iter().for_each(|tr| docs.add_to(tr, "implementations", new));
+    }
+
+    kept.iter().for_each(|ty| docs.mark(*ty, IS_VALUE));
 }
 /// An `impl` of a trait of this crate for one type.
 fn own_impl(whole: &Docs, imp: Id) -> Option<&Json> {

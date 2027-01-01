@@ -118,3 +118,20 @@ impl Step for Shorter {
         private::Short(first)
     }
 }
+
+/// What this makes has no type in Nozomi.
+pub struct Nowhere;
+
+impl<T> Cut for *const T {
+    fn cut(&self, _: &str) -> Vec<String> {
+        vec![]
+    }
+}
+
+impl Step for Nowhere {
+    type Made<T: Cut> = *const T;
+
+    fn after<T: Cut>(self, _: T) -> *const T {
+        std::ptr::null()
+    }
+}

@@ -237,7 +237,7 @@ Often it is only an `.into`, which Nozomi doesn't have: name the type that you w
 | rusqlite 0.44.0 | The macro `params!` | [Use a tuple](#rusqlite) |
 | smallvec 2.0.0 | The macro `smallvec!`, and `v[0] = v[1] + v[2]` ([#431](https://github.com/nozomi-lang/nozomi/issues/431)) | [Use `from`, and a name for the value](#smallvec) |
 | socket2 0.6.7 | `address.into` and `socket.into` | `SockAddr.from address` and `TcpListener.from socket` |
-| tantivy 0.27.0 | `TEXT \| STORED`: the type of `STORED` is private | `TEXT.set_stored` |
+| tantivy 0.27.0 | `TEXT \| STORED` | `TEXT \|\| STORED`: Rust's `\|` is `\|\|` here |
 | termcolor 1.4.1 | The macro `writeln!` | `stdout.write_all "green text!\n".bytes` |
 | tokio 1.55.1 | `tokio.spawn` with a function of yours | [Use `Task.scope`](#tokio) |
 | tracing 0.1.45 | The macros `info!`, `warn!` and the others | [Put them into a crate of your own](#tracing) |

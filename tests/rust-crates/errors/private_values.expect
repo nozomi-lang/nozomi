@@ -1,0 +1,3 @@
+7: error[unsupported]: `short` gives a `Rust.shapes.fields.Chain<Rust.shapes.fields.private.Short<Rust.shapes.fields.Spaces>>`, and the crate `shapes` keeps the type `Short` private
+11: error[unsupported]: a `Kept<Rust.shapes.flags.private.Flags<Rust.shapes.flags.private.Fast, ()>>` can't be made, because the crate `shapes` keeps the type `Flags` private
+12: error[unsupported]: a `Rust.shapes.flags.private.Flags<Rust.shapes.flags.private.Fast, Rust.shapes.flags.private.Flags<Rust.shapes.flags.private.Stored, ()>>` can't be shown, because the crate `shapes` keeps the type `Flags` private

@@ -1,0 +1,17 @@
+use Rust.shapes.fields.{Louder, Shorter, Spaces, chain}
+use Rust.shapes.flags.{FAST, Options, STORED, field}
+
+/// The types of `STORED` and of what `Shorter` makes are private in the crate. Their values can
+/// have a name here.
+let main () =
+  let words = (chain Spaces).then Shorter
+  let loud = words.then Louder
+  print "#{loud.cut "a green tea":?}"
+
+  print (field "name" STORED)
+  let both = STORED || FAST
+  print (field "price" both)
+  print "#{Options.default || FAST:?}"
+
+  for name in ["a", "b"]
+    print (field name (FAST || STORED))

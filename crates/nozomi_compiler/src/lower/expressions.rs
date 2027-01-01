@@ -2,7 +2,7 @@
 
 use super::rust_calls::{opened, with_own_iterator};
 use super::*;
-use crate::rust_crates::{has_unnamed, is_error_trait};
+use crate::rust_crates::{has_unnamed, is_error_trait, why_private};
 use nozomi_syntax::parser::{as_operator, spec_help};
 
 impl<'a> Lowerer<'a> {
@@ -528,7 +528,8 @@ impl<'a> Lowerer<'a> {
     /// Rust writes the types in a struct, so each needs a name.
     pub(super) fn can_be_kept(&mut self, of: &Ty, span: &Span) {
         if has_unnamed(of) {
-            let message = format!("a `{of}` can't be made, because a part of its type has no name");
+            let why = why_private(of).unwrap_or("a part of its type has no name".into());
+            let message = format!("a `{of}` can't be made, because {why}");
             self.error("unsupported", span, message).help =
                 Some("use such a value in the function that makes it".into());
         }
@@ -540,7 +541,8 @@ impl<'a> Lowerer<'a> {
 
     pub(super) fn showable_type(&mut self, t: &Ty, span: &Span) {
         if has_unnamed(t) {
-            let message = format!("a `{}` can't be shown, because a part of its type has no name", t.strip());
+            let why = why_private(t).unwrap_or("a part of its type has no name".into());
+            let message = format!("a `{}` can't be shown, because {why}", t.strip());
             self.error("unsupported", span, message);
         }
     }

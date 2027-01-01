@@ -6,6 +6,7 @@
 use super::cargo::{find_manifest, rust, CratesFor, Package, StdDocs};
 use super::docs::{id, ids, inner, name, Declared, Docs, Id, SEEN};
 use super::ends::{FIXES_BORROWS, USES_BORROWS};
+use super::private_types::IS_VALUE;
 use super::rustdoc::is_hidden;
 use super::same_docs::{docs_of, has_all_methods, next_check, std_docs_of};
 use super::*;
@@ -1074,6 +1075,14 @@ impl Importer {
         };
 
         let Some(public) = public else {
+            // A program can keep such a value in a name.
+            if origin.item(own_id).is_some_and(|item| inner(item).1.get(IS_VALUE).is_some()) {
+                let name = format!("Rust.{}{PRIVATE}", declared.path.join("."));
+                self.names.insert(declared.path.clone(), name.clone());
+                self.add_type(&name, "", declared.kind == "struct", origin, own_id);
+                self.crates.types.get_mut(&name).expect("it was just added").path = "_".into();
+                return Ok(name);
+            }
             if !self.may_hide || is_std {
                 return Err(is_private(&name));
             }

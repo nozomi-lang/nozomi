@@ -1,0 +1,6 @@
+["A", "TEA"]
+name Options { is_stored: true, is_fast: false }
+price Options { is_stored: true, is_fast: true }
+Options { is_stored: false, is_fast: true }
+a Options { is_stored: true, is_fast: true }
+b Options { is_stored: true, is_fast: true }

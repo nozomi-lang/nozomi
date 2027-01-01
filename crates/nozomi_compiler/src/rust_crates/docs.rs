@@ -266,6 +266,10 @@ impl Docs {
             Some(if is_into { (arg, of, imp) } else { (of, arg, imp) })
         })
     }
+    /// The impls of `From` and `Into` that say this somewhere.
+    pub fn conversions_with<'a>(&'a self, says: &'a impl Fn(&Json) -> bool) -> impl Iterator<Item = Id> + 'a {
+        self.conversions.iter().copied().filter(move |imp| self.item(*imp).is_some_and(|i| i.any(says)))
+    }
     /// The impls of this crate for a type of another one.
     pub fn impls_for(&self, other: Id) -> &[Id] {
         self.for_others.get(&other).map(|v| v.as_slice()).unwrap_or_default()

@@ -1457,6 +1457,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   functions, there are `Task.scope`, `race` and `within`.
 - A type that is private in its crate, such as the `ServiceFn` that `service_fn` of `hyper` gives.
   It works if the crate has a public name for the whole, as `CounterVec` of `prometheus` is one.
+  The value of a constant, such as `STORED` of `tantivy`, and what a trait makes of another type,
+  as its `.filter` does, can be used in the function where they are made.
 - Functions that take lists of texts more than one borrow deep, as in `&[&[&[String]]]`.
   `&[&[String]]` works.
 - A value whose type has no name, such as one with a closure or a `Box<dyn Error>` in its

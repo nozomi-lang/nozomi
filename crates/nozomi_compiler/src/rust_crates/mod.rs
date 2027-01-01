@@ -840,7 +840,7 @@ fn has(t: &Ty, test: &impl Fn(&str) -> bool) -> bool {
             let is_rust = n.starts_with("Rust.");
             let has_inside =
                 |t: &Ty| is_rust && matches!(t, Ty::Fn(..) | Ty::Stored(_)) && test(UNNAMED) || has(t, test);
-            let is_nameless = n.ends_with(NAMELESS) && test(UNNAMED);
+            let is_nameless = (n.ends_with(NAMELESS) || n.ends_with(PRIVATE)) && test(UNNAMED);
             is_nameless || exact_name(t).is_some_and(|t| test(t.0)) || ts.iter().any(has_inside)
         }
         _ => false,
@@ -853,6 +853,13 @@ pub fn has_unwritable(t: &Ty) -> bool {
 /// Is there something without a name in the brackets of a Rust type here, such as a closure?
 pub fn has_unnamed(t: &Ty) -> bool {
     has(t, &|name| name == UNNAMED)
+}
+/// Why this type, or one in its brackets, has no name: nobody should look for it.
+pub fn why_private(t: &Ty) -> Option<String> {
+    let text = t.to_string();
+    let path = text.split_once(PRIVATE)?.0.rsplit(['<', ' ', '(', '&', '[']).next()?;
+    let (krate, short) = (path.split('.').nth(1)?, crate::link::short_name(path));
+    Some(format!("the crate `{krate}` keeps the type `{short}` private"))
 }
 fn vector_item(t: &Ty) -> &Ty {
     let Ty::Vector(t) = t else { unreachable!("it is a Vector") };
@@ -956,10 +963,12 @@ pub const OBJECT: &str = ".dyn ";
 const UNBOXED: &str = " + ?Sized";
 /// For an `impl Shape` that can't be in a box, so that its type has no name.
 const NAMELESS: &str = " + ?Named";
+/// For a type that only its crate can name.
+const PRIVATE: &str = " + ?Private";
 
 /// `Rust.shapes.dyn Shape` in a message is `dyn Rust.shapes.Shape`.
 pub fn with_dyn_first(text: &str) -> String {
-    let mut out = text.to_string();
+    let mut out = text.replace(PRIVATE, "");
 
     while let Some(at) = out.find(OBJECT) {
         let start = out[..at].rfind(|c: char| !c.is_alphanumeric() && c != '_' && c != '.').map_or(0, |i| i + 1);

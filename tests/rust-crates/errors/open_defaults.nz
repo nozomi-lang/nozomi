@@ -1,8 +1,8 @@
-use Rust.shapes.fields.{Field, Louder, Shorter, Spaces, chain}
+use Rust.shapes.fields.{Field, Louder, Nowhere, Spaces, chain}
 
 let around (field: &Field) = field.around
 
 let main () =
-  let short = ((chain Spaces).then Shorter).then Louder
-  print "#{short.cut "green tea":?}"
+  let none = ((chain Spaces).then Nowhere).then Louder
+  print "#{none.cut "green tea":?}"
   print "#{around &(Field.new [1.5f32])}"

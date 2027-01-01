@@ -580,6 +580,27 @@ impl Rustdoc {
         let aliases = self.aliases().map(|a| a.0).filter(|alias| public.contains(alias));
         aliases.flat_map(|alias| self.behind(alias)).flat_map(|path| self.private_in(path, &public)).collect()
     }
+    /// The private types of the values that a constant is, or that a trait makes of any other one,
+    /// as the `type Tokenizer<T> = …` of a filter does. Most crates have none, and looking at all
+    /// that is private takes time.
+    pub fn private_values(&self) -> BTreeSet<Id> {
+        let public = self.all_public();
+        let is_around = |about: &Json| {
+            let params = about.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+            params.iter().any(|p| p.get("kind").is_some_and(|k| k.get("type").is_some()))
+        };
+        let mut types: Vec<&Json> = Vec::new();
+
+        for (at, item) in &self.index {
+            match inner(item) {
+                ("constant", about) if public.contains(at) => types.extend(about.get("type")),
+                ("assoc_type", about) if is_around(about) => types.extend(about.has("type")),
+                _ => {}
+            }
+        }
+
+        types.into_iter().flat_map(|t| self.private_in(t, &public)).collect()
+    }
     fn all_public(&self) -> HashSet<Id> {
         self.paths.iter().map(|(id, ..)| *id).collect()
     }

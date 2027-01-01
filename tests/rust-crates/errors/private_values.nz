@@ -1,0 +1,12 @@
+use Rust.shapes.fields.{Shorter, Spaces, chain}
+use Rust.shapes.flags.{FAST, STORED}
+
+struct Kept<T>
+  flags: T
+
+let short () = (chain Spaces).then Shorter
+
+let main () =
+  let words = short
+  let kept = Kept { flags: FAST }
+  print "#{STORED || FAST:?}"

@@ -173,7 +173,7 @@ impl Printer<'_> {
             RustTy::Named(n, args) => {
                 let Some(t) = self.crates.types.get(n) else { return "_".into() };
 
-                if t.object.is_some() {
+                if t.object.is_some() || t.path == "_" {
                     return filled(&t.path, &all(args));
                 }
 
