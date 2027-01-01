@@ -436,7 +436,7 @@ struct Again<'a> {
 impl Again<'_> {
     fn with_tried_helps(&self, mut found: tried::Found, sources: &Sources) -> Vec<CheckError> {
         found.errors.iter_mut().for_each(CheckError::with_written_names);
-        tried::keep_what_helps(&mut found, sources, &|edited| self.check(edited));
+        tried::keep_what_helps(&mut found, sources, &|edited| self.check_beside(edited, sources));
         found.errors
     }
 
@@ -449,8 +449,48 @@ impl Again<'_> {
         self.check_while(edited, &|| true).expect("nobody stops it")
     }
 
+    /// The same, with the places that the errors have if the files stay in the order of `sources`.
+    /// The first check can have left out a part of the library, which comes before the modules.
+    fn check_beside(&self, edited: tried::Edited, sources: &Sources) -> tried::Found {
+        let (mut found, after) = self.check_with_sources(edited.clone(), &|| true).expect("nobody stops it");
+        let of_file = |path: &str| sources.files().find(|f| same_file(f.0, path));
+        let grown = |before: usize| -> isize {
+            let all = edited.iter().filter_map(|(path, new)| Some((of_file(path)?, new)));
+            all.filter(|((_, _, at), _)| at.start < before)
+                .map(|((_, old, _), new)| new.len() as isize - old.len() as isize)
+                .sum()
+        };
+        let moved = |span: &mut Span| {
+            if span.end > after.whole().len() {
+                return;
+            }
+
+            let (path, _, inside) = after.locate(span);
+
+            if let Some((_, _, at)) = of_file(path) {
+                let start = at.start.saturating_add_signed(grown(at.start)) + inside.start;
+                *span = start..start + inside.len();
+            }
+        };
+
+        for e in &mut found.errors {
+            moved(&mut e.span);
+            e.notes.iter_mut().for_each(|(at, _)| moved(at));
+        }
+
+        found
+    }
+
     /// `None` once `goes_on` says no.
-    fn check_while(&self, mut edited: tried::Edited, goes_on: &dyn Fn() -> bool) -> Option<tried::Found> {
+    fn check_while(&self, edited: tried::Edited, goes_on: &dyn Fn() -> bool) -> Option<tried::Found> {
+        self.check_with_sources(edited, goes_on).map(|checked| checked.0)
+    }
+
+    fn check_with_sources(
+        &self,
+        mut edited: tried::Edited,
+        goes_on: &dyn Fn() -> bool,
+    ) -> Option<(tried::Found, Sources)> {
         let main = edited.iter().find(|(file, _)| same_file(file, &self.path));
         let source = main.map_or(&self.source, |(_, text)| text).to_string();
 
@@ -489,7 +529,7 @@ impl Again<'_> {
         }
 
         found.errors.iter_mut().for_each(CheckError::with_written_names);
-        Some(found)
+        Some((found, linked.sources))
     }
 }
 

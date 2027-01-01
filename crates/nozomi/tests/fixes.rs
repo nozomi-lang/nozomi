@@ -661,6 +661,26 @@ fn the_help_joins_characters() {
     }
 }
 
+/// A program of more than one file tries its edits too: a borrow isn't enough here.
+#[test]
+fn an_edit_is_tried_in_a_module() {
+    let path = file("module", "mod Store\nuse Crate.Store\n\nlet main () = print (Store.make \"a\").path\n");
+    let store = "\
+struct File
+  path: String
+  size: u32
+
+let make (path: &String) : File =
+  let file = fun (path: &String) (size: u32) -> File { path, size }
+  file path 1
+";
+    std::fs::write(path.with_file_name("store.nz"), store).unwrap();
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    let fixed = std::fs::read_to_string(path.with_file_name("store.nz")).unwrap();
+    assert_eq!(fixed, store.replace("{ path, size }", "{ path: path.clone, size }"));
+}
+
 /// Only where the value is used or taken apart does it show that it is one in a Result or a future.
 /// The edit is where the value comes from.
 #[test]
