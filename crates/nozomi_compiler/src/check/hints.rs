@@ -124,6 +124,8 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("Vector", "shift" | "pop_front") => "`.remove 0` takes the first one out, and a `Deque` has `pop_front`",
         ("Vector", "unshift" | "push_front") => "`.insert 0 x` puts it first, and a `Deque` has `push_front`",
         ("Vector", "set") => "write `xs[i] = x`",
+        ("Vector", "starts_with") => "write `xs.len >= ys.len && xs[..ys.len] == ys`",
+        ("Vector", "ends_with") => "write `xs.len >= ys.len && xs[xs.len - ys.len..] == ys`",
         ("Vector", "next" | "next_back" | "peekable") => {
             "with a name, a chain and the iterator of a crate are a Vector of their items: loop over it, or take \
              the last one out with `.pop`. Only `.lazy`, as in `xs.lazy.map f`, keeps the iterator, for one loop"
@@ -152,6 +154,13 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         }
         ("Option", "get" | "value") => "`.unwrap` takes it out, and stops if there is none",
         ("Option", "is_some_and") => "write `x.map f |> .unwrap_or false`",
+        ("Option", "replace" | "insert" | "get_or_insert") => {
+            "`replace &mut x (Some value)` puts a value there, and gives the old one"
+        }
+        ("Option", "iter" | "into_iter" | "to_vector" | "to_vec" | "to_list" | "collect") => {
+            "`if let Some v = x then …` uses what is in it, and `match x with` can make a Vector of it: \
+             `| Some v -> [v]` and `| None -> []`"
+        }
         ("Option", "if_present") => "write `if let Some v = x then …`",
         ("int" | "uint", "overflowing_add" | "overflowing_sub" | "overflowing_mul") => {
             "`checked_add`, `checked_sub` and `checked_mul` give an Option, which is `None` if the number doesn't fit"
@@ -161,6 +170,9 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("int" | "uint", "is_odd" | "odd") => "write `x % 2 != 0`",
         ("int" | "uint", "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "exp" | "ln" | "log2" | "log10") => {
             return Some(format!("write `f64.from x |> .{name}`"));
+        }
+        ("float", "to_bits" | "to_le_bytes" | "to_be_bytes" | "to_ne_bytes") => {
+            "`\"#{x}\"` has all of its digits, and `text.parse` reads the same number again"
         }
         ("float", "log") => "`.ln` is the natural logarithm, and there are `.log2` and `.log10`",
         ("int" | "uint", "times") => "write `for _ in 0..x`",
@@ -371,6 +383,7 @@ impl<'a> Checker<'a> {
         let near = nearest(name, STD_TRAITS.iter().copied().chain(self.traits.keys().map(String::as_str)));
         let near = near.map(String::from);
         let own = own_trait(name);
+        let makes_one = matches!(name, "From" | "Into" | "TryFrom" | "TryInto");
         let e = self.error("unknown-name", span, message);
 
         match own {
@@ -380,6 +393,11 @@ impl<'a> Checker<'a> {
                 if is_name && own == "Display" {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), own);
                 }
+            }
+            None if makes_one => {
+                let help = "a function makes one of another type. For an error, a variant such as \
+                            `| File Io.Error from` lets `try` do it";
+                e.help = Some(help.into());
             }
             None => {
                 // One of another module may need its path.

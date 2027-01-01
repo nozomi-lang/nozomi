@@ -4719,3 +4719,19 @@ fn other_signs_have_no_form_that_assigns() {
     let (_, _, err) = nozomi(&["fix", "--allow-dirty", path.to_str().unwrap()]);
     assert_eq!(std::fs::read_to_string(path).unwrap(), fixed, "{err}");
 }
+
+#[test]
+fn methods_of_other_languages_get_what_to_write() {
+    let help = |line: &str| {
+        let text = format!("let main () =\n  let mut slot = Some 5u32\n  let bytes = [1u8, 2]\n  {line}\n");
+        let (_, _, err) = nozomi(&["check", file("methods-of-others", &text).to_str().unwrap()]);
+        err.lines().find_map(|l| l.trim().strip_prefix("= help: ")).unwrap_or(&err).to_string()
+    };
+    assert_eq!(help("slot.replace 6"), "`replace &mut x (Some value)` puts a value there, and gives the old one");
+    assert!(help("print slot.to_vector.len").contains("`| Some v -> [v]` and `| None -> []`"));
+    assert_eq!(help("print (bytes.starts_with [1])"), "write `xs.len >= ys.len && xs[..ys.len] == ys`");
+    assert!(help("print 2.5.to_bits").contains("`text.parse` reads the same number again"));
+    let from = "enum Problem\n  | File String\n\nimpl From<String> for Problem\n  let from text = .File text\n\nlet main () = ()\n";
+    let (_, _, err) = nozomi(&["check", file("from-of-rust", from).to_str().unwrap()]);
+    assert!(err.contains("a variant such as `| File Io.Error from` lets `try` do it"), "{err}");
+}
