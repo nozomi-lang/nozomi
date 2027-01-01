@@ -1,0 +1,17 @@
+// A NaN equals nothing, and a comparison with `==` or `!=` doesn't stop at one.
+#[expect(float-equality)]
+let compared (x: f64) (y: f64) =
+  print "#{x == y} #{x != y}"
+
+#[expect(float-equality)]
+let main () =
+  let nan = 0.0 / 0.0
+  compared nan nan
+  compared nan 1.0
+  compared 1.0 nan
+  compared 1.0 1.0
+  let small = f32.from nan
+  print "#{small == small} #{small != small}"
+  if nan == nan then
+    print "the same"
+  assert nan != nan

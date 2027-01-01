@@ -538,7 +538,8 @@ fn compare(test: Test, kind: Kind, of: &[Step; 2], at: At, m: &mut Machine) -> R
             let a = of[0].float(m)?;
             let b = of[1].float(m)?;
 
-            if a.is_nan() || b.is_nan() {
+            // It equals nothing, not even itself.
+            if !matches!(test, Test::Same | Test::Differ) && (a.is_nan() || b.is_nan()) {
                 return Err(m.stop(at, NOT_IN_ORDER));
             }
 
