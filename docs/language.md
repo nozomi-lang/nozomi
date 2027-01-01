@@ -223,6 +223,8 @@ some
 
 The bits are `&&`, `||`, `^`, `!`, `<<` and `>>` on numbers, the same operators
 as for `bool`. `<<` stops the program if a bit that is set falls out: `<<%` lets it.
+On numbers, a `^` beside `&&` or `||` needs parentheses, `(a ^ b) && c` or `a ^ (b && c)`:
+without them Nozomi would calculate the `^` first, and Rust and C the `&`.
 
 ## Types, `match` and Traits
 

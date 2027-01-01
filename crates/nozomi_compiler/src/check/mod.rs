@@ -713,6 +713,8 @@ pub struct Checker<'a> {
     counted: Vec<Ty>,
     /// With what each number is as an `f64` and as an `f32`.
     float_lits: Vec<(Span, f64, f32, Ty)>,
+    /// Each `a ^ b` right beside a `&&` or `||`, without parentheses.
+    bare_xors: Vec<(BinOp, &'a Expr)>,
     /// The keys that a Map is asked for or gets, which need an `==` and a hash.
     /// With the name of the type, if the span is the line that it is in.
     map_keys: Vec<(Span, Ty, Option<String>)>,
@@ -1245,6 +1247,7 @@ impl<'a> Checker<'a> {
             main_errors: Vec::new(),
             counted: Vec::new(),
             float_lits: Vec::new(),
+            bare_xors: Vec::new(),
             map_keys: Vec::new(),
             untyped: Vec::new(),
             left_open: Vec::new(),
@@ -1697,6 +1700,10 @@ impl<'a> Checker<'a> {
                 e.label = Some(format!("an `{name}` goes up to {largest}"));
                 e.help = Some(format!("write `{minus}{name}.INFINITY` if this should be infinite"));
             }
+        }
+
+        for (op, xor) in std::mem::take(&mut self.bare_xors) {
+            self.check_bare_xor(op, xor);
         }
 
         for conversion in std::mem::take(&mut self.conversions) {

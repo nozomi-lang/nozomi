@@ -1,0 +1,6 @@
+error[type-mismatch]: `^` beside `&&` needs parentheses
+error[type-mismatch]: `^` beside `&&` needs parentheses
+error[type-mismatch]: `^` beside `&&` needs parentheses
+error[type-mismatch]: `^` beside `&&` needs parentheses
+error[type-mismatch]: `^` beside `||` needs parentheses
+error[type-mismatch]: `&&` needs parentheses here

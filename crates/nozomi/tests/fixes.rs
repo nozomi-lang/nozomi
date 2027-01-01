@@ -2747,6 +2747,24 @@ let main () =
     assert_eq!(std::fs::read_to_string(&path).unwrap(), right, "{err}");
 }
 
+/// `6 ^ 3 && 1` keeps its value: 1, and not the 7 of Rust and C.
+#[test]
+fn xor_beside_other_bits_gets_parentheses() {
+    let path = file(
+        "xor",
+        "let mix a (b: u32) c = a ^ b && c\n\nlet main () =\n  let flag = true ^ false && true\n  \
+         print \"#{6 ^ 3 && 1i64} #{1i64 || 6 ^ 3 ^ 2} #{mix 6 3 1} #{flag}\"\n",
+    );
+    nozomi(&["fix", "--allow-dirty", path.to_str().unwrap()]);
+
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "let mix a (b: u32) c = (a ^ b) && c\n\nlet main () =\n  let flag = true ^ false && true\n  \
+         print \"#{(6 ^ 3) && 1i64} #{1i64 || (6 ^ 3 ^ 2)} #{mix 6 3 1} #{flag}\"\n"
+    );
+    assert_eq!(nozomi(&["run", path.to_str().unwrap()]).1, "1 7 1 true\n");
+}
+
 /// `sqrt x` and `Math.sqrt x`: a number has them as methods here.
 #[test]
 fn a_function_of_other_languages_becomes_a_method() {

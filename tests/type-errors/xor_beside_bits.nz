@@ -1,0 +1,17 @@
+// Rust and C calculate `b & c` before the `^`, and Nozomi the `^`: on numbers it needs parentheses.
+let mix a (b: u32) c = a ^ b && c
+
+let open () : u8 =
+  let mask = 1 && 6 ^ 3
+  mask
+
+let main (a: u32) (p: bool) (q: bool) =
+  let lanes = u32x4.all 6 ^ u32x4.all 3 && u32x4.all 1
+  let many = 7 && a ^ 3 && 5 || 1 ^ a ^ 4
+  // This one is another mistake.
+  if p && a ^ 2 && 4 != 0 then print "bits"
+  // These are right.
+  if p ^ q && p || q ^ p then print "`bool`s"
+  if a ^ 2 == 4 && p then print "a comparison"
+  let right = (a ^ 1) && 3 || ((a ^ (2 && a)) ^ 1)
+  print "#{lanes:?} #{many} #{right} #{mix a 1 2} #{open}"

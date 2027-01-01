@@ -1500,6 +1500,11 @@ impl<'a> Checker<'a> {
             }
         }
 
+        if matches!(op, And | Or) {
+            let sides = [a, b].into_iter().filter(|e| matches!(&e.kind, ExprKind::Binary(Xor, x, y) if x.span.start == e.span.start && y.span.end == e.span.end));
+            self.bare_xors.extend(sides.map(|e| (op, e)));
+        }
+
         if !op.is_comparison() && (self.has_rust_operator(op.text(), &lt) || self.is_rust(&rt)) {
             return self.rust_operator(op.text(), &[lt, rt], span);
         }
@@ -1692,6 +1697,31 @@ impl<'a> Checker<'a> {
             }
             Pipe => unreachable!(),
         }
+    }
+
+    /// `6 ^ 3 && 1` is 1, and with the operators of Rust or C it is 7. For `bool`s too, `^` comes
+    /// first, and there nobody knows it from another language.
+    pub(super) fn check_bare_xor(&mut self, op: BinOp, xor: &'a Expr) {
+        let Some(t) = self.expr_types.get(&std::ptr::from_ref(xor)).map(|t| self.resolve(t)) else { return };
+        let is_told = |e: &CheckError| e.span.start <= xor.span.start && e.span.end >= xor.span.end;
+
+        let has_bits = match &t {
+            Ty::Var(v) => matches!(self.vars[*v as usize].kind, Kind::Num | Kind::Int),
+            t => is_int(t) || self.lanes_of(t).is_some_and(|(_, of)| is_int(&con(of))),
+        };
+
+        if !has_bits || self.errors.iter().any(is_told) {
+            return;
+        }
+
+        let help = match op {
+            BinOp::And => "Nozomi calculates the `^` first, and Rust and C the `&`",
+            _ => "the `^` is calculated first",
+        };
+
+        let e = self.error("type-mismatch", &xor.span, format!("`^` beside `{}` needs parentheses", op.text()));
+        e.help = Some(help.into());
+        e.fix = Fix::around(Applies::Machine, xor.span.clone());
     }
 
     /// `a && b != 0` with whole numbers is `a && (b != 0)`, but whoever writes it means the bits

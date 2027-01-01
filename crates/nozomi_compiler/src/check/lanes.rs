@@ -4,7 +4,7 @@ use super::*;
 use crate::lanes;
 
 impl<'a> Checker<'a> {
-    fn lanes_of(&self, t: &Ty) -> Option<(String, &'static str)> {
+    pub(super) fn lanes_of(&self, t: &Ty) -> Option<(String, &'static str)> {
         let Ty::Con(name, _) = self.resolve(t) else { return None };
         lanes(&name).map(|(of, _)| (name, of))
     }
