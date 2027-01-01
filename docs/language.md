@@ -284,6 +284,8 @@ Field { side: 3.0, name: "north" } 15.0
   `| .Add a b -> .Add (simplify a) (simplify b)` asks for no memory.
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
+- A trait has no type parameters. With the line `type Item` in it, each `impl` says what that is,
+  as in `type Item = u32`, and the trait writes it as `Self.Item`: `val first : &self -> Self.Item`.
 - Two traits can give a type a method of the same name. Then `kettle.level` is an error, and
   `Heat.level kettle` says which one is meant. A method of the type itself comes before both.
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its

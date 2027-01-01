@@ -1,0 +1,31 @@
+trait Shout
+  val shout : &self -> String
+
+struct Box<T>
+  value: T
+
+impl Shout<u32> for bool
+  let shout &self = "a"
+
+impl Shout<String> for bool
+  let shout &self = "b"
+
+impl<T> Shout for T
+  let shout &self = "HEY"
+
+impl<T: Display> Shout for &T
+  let shout &self = "HEY"
+
+impl Shout for Nothing
+  let shout &self = "HEY"
+
+impl<T: Display> Shout for Box<T>
+  let shout &self = "#{self.value}"
+
+impl Shout for u32
+  let shout &self = "#{self}"
+
+impl Iterator<u32> for Box<u32>
+  let next &mut self = None
+
+let main () = print "#{(Box { value: 1u32 }).shout} #{2u32.shout}"

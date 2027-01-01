@@ -180,11 +180,15 @@ fn a_type_in_a_line_that_nothing_uses() {
         ("trait Store\n  type Value: Nope", "no trait named `Nope`", "type Value: Nope"),
         ("SHOWimpl Show for Nope\n  let show &self = \"a\"", "there is no type `Nope`", "Nope"),
         ("impl Display for Nope\n  let fmt &self = \"a\"", "there is no type `Nope`", "Nope"),
+        (
+            "SHOWimpl<T: Clone> Show for T\n  let show &self = \"v\"",
+            "an `impl` is for one type, and `T` can be any",
+            "impl<T: Clone> Show for T\n  let show &self = \"v\"",
+        ),
     ]);
     are_right(&[
         "SHOWimpl Show for Vector\n  let show &self = \"v\"\n\nimpl Show for Map\n  let show &self = \"m\"",
         "SHOWimpl Show for Result<A, B>\n  let show &self = \"v\"\n\nimpl Show for u32\n  let show &self = \"v\"",
-        "SHOWimpl<T: Clone> Show for T\n  let show &self = \"v\"",
         "type Step<T> = T -> Result<T, String>\n\ntrait Store\n  type Key: Eq\n  val find : &self -> Self.Key -> Self.Key?",
     ]);
 }

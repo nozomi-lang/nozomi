@@ -296,6 +296,10 @@ impl<'a> Checker<'a> {
                 continue;
             }
 
+            if !self.is_library(&imp.span) && !self.can_have_trait(imp, &tr, &of) {
+                continue;
+            }
+
             self.check_derived(imp, &tr, &of);
             let given: Vec<&FnDef> = functions(&imp.items).collect();
 
@@ -354,6 +358,32 @@ impl<'a> Checker<'a> {
             let methods: Vec<_> = vals.chain(bodies).collect();
             self.check_methods(imp, &tr, &given, &methods);
         }
+    }
+
+    /// Is this an `impl` of a trait without type parameters, for one type that there is?
+    fn can_have_trait(&mut self, imp: &ImplDef, tr: &str, of: &str) -> bool {
+        let has_args = matches!(&imp.trait_name, Some(Type::Path { args, .. }) if !args.is_empty());
+
+        let is_ours = self.traits.contains_key(tr) || BY_HAND.iter().any(|b| b.0 == tr);
+
+        // A name such as Rust's `From` gets its own error.
+        if has_args && is_ours && !tr.starts_with("Rust.") {
+            let message = format!("the trait `{}` has no type parameters", crate::link::short_name(tr));
+            let e = self.error("unsupported", &imp.span, message);
+            e.help = Some("leave out the `<…>`. What differs from type to type is a `type` line in the trait".into());
+            return false;
+        }
+
+        if imp.bounds.iter().any(|b| b.param == of) {
+            let message = format!("an `impl` is for one type, and `{of}` can be any");
+            let e = self.error("unsupported", &imp.span, message);
+            e.help = Some(format!(
+                "write one for each type, or a function that takes them all: `let f<{of}> (x: &{of}) = …`"
+            ));
+            return false;
+        }
+
+        self.structs.contains_key(of) || self.enums.contains_key(of) || self.known_type(of, &imp.span)
     }
 
     /// Can this type have an `impl` of a trait of a crate? The linker says why it doesn't know

@@ -1,0 +1,7 @@
+trait Named<T>
+  val name : &self -> String
+
+trait Pair<A: Eq, B>
+  val first : &self -> u32
+
+let main () = print 1u32

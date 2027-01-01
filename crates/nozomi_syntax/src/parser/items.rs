@@ -679,11 +679,25 @@ impl Parser<'_> {
         Ok(Stmt::Impl(ImplDef { trait_name, ty, bounds, items, span: self.span_from(start) }))
     }
 
+    /// `trait Named<T>`: an `impl` says such a type with a name.
+    fn params_of_trait(&mut self) -> PResult<()> {
+        let start = self.peek().span.start;
+        let params = self.generic_params()?;
+
+        if let Some(first) = params.first() {
+            let (range, name) = (self.span_from(start), &first.param);
+            let help = format!("write `type {name}` as a line of the trait, and `type {name} = …` in each `impl`");
+            self.mistake(range, "a trait has no type parameters", &help, Vec::new());
+        }
+
+        Ok(())
+    }
+
     pub(super) fn trait_item(&mut self, start: usize) -> PResult<Stmt> {
         self.bump(); // trait
         let errors = self.errors.len();
         let name = self.ident()?;
-        self.generic_names()?;
+        self.params_of_trait()?;
         let at = self.peek().span.clone();
         let Bound { traits: supers, items: given, .. } = self.trait_list()?;
 

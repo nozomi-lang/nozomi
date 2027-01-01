@@ -1,0 +1,6 @@
+error[unsupported]: the trait `Shout` has no type parameters
+error[unsupported]: the trait `Shout` has no type parameters
+error[unsupported]: an `impl` is for one type, and `T` can be any
+error[unsupported]: an `impl` is for one type, and `T` can be any
+error[unknown-type]: there is no type `Nothing`
+error[unsupported]: the trait `Iterator` has no type parameters
