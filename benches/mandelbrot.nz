@@ -42,9 +42,7 @@ let main () =
     for i in 0..SIZE / 8
       row.bits.push (points (f64x8.load places (i * 8) - f64x8.all 1.5) y)
 
-  let mut image = "P4\n#{SIZE} #{SIZE}\n".bytes.clone
+  print "P4\n#{SIZE} #{SIZE}"
 
-  for row in move rows
-    image.extend row.bits
-
-  Io.write_bytes image
+  for row in rows
+    Io.write_bytes row.bits
