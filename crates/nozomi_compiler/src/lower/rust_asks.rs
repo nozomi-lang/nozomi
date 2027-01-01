@@ -68,7 +68,7 @@ impl<'a> Lowerer<'a> {
                         format!("a `{}` can't be collected from a `{}`", self.shown(t, span), self.shown(&item, span))
                     } else if owns_what_is_lent(t, &item) {
                         let message = format!("a `{}` owns its items, and these are borrowed", self.shown(t, span));
-                        let help = "write `.cloned` before it, which copies each item";
+                        let help = "write `.map .clone` before it, which copies each item";
                         self.error("missing-impl", span, message).help = Some(help.into());
                         continue;
                     } else {

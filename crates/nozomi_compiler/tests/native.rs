@@ -1177,6 +1177,15 @@ fn a_value_of_a_crate_says_how_it_becomes_another_one() {
     );
 }
 
+#[test]
+fn a_list_that_owns_its_items_says_how_to_copy_them() {
+    let path = root().join("tests/rust-crates/errors/collected_borrows.nz");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let Err(BuildError::Program(errors, _)) = check(&path.to_string_lossy(), &source) else { panic!("it is wrong") };
+    let help: Vec<&str> = errors.iter().filter_map(|e| e.help.as_deref()).collect();
+    assert_eq!(help, ["write `.map .clone` before it, which copies each item"; 3]);
+}
+
 /// A program shows "can't compile this yet" only once, so each way has its own here.
 #[test]
 fn no_change_inside_a_lent_copy_is_lost() {
