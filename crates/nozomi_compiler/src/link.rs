@@ -1005,6 +1005,19 @@ fn sort_constants(items: &mut [Stmt]) {
     }
 }
 
+/// The type whose function makes this value: the `BitVec` of a `BitVec.with_capacity 8`.
+fn made_by(value: &mut Expr) -> Option<(&mut String, &Span)> {
+    match &mut value.kind {
+        ExprKind::Call(f, _) => made_by(f),
+        ExprKind::Try { expr, .. } => made_by(expr),
+        ExprKind::Field(of, _) => match &mut of.kind {
+            ExprKind::Name(name) => Some((name, &of.span)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// See `File::lengths`.
 fn note_lengths(name: String, t: &RustTy, lengths: &mut HashMap<String, String>) {
     match t {
@@ -4144,6 +4157,22 @@ impl Linker {
         }
     }
 
+    /// `let crc: Crc<u16> = Crc.new …`: what is written here says whose `new` is meant.
+    fn make_as_written(&mut self, ty: &Type, value: &mut Expr) {
+        let (Type::Path { segments, .. }, Some((of, span))) = (ty, made_by(value)) else { return };
+        let Some(rust) = &self.rust else { return };
+        let full = &segments[0];
+
+        if rust.is_another_kind(full, of) {
+            of.clone_from(full);
+        }
+
+        if of == full && full.starts_with("Rust.") && !self.aliased.contains_key(span) {
+            let meant = Aliased { params: vec![], ty: ty.clone(), open: None, is_guess: true };
+            self.aliased.insert(span.clone(), meant);
+        }
+    }
+
     fn scope(&mut self, f: impl FnOnce(&mut Self)) {
         self.locals.push(HashSet::new());
         f(self);
@@ -4169,6 +4198,10 @@ impl Linker {
                 }
 
                 self.expr(value);
+
+                if let Some(ty @ Type::Path { .. }) = ty {
+                    self.make_as_written(ty, value);
+                }
 
                 if let Some(e) = else_ {
                     self.expr(e);

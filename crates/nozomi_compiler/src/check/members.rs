@@ -910,6 +910,8 @@ impl<'a> Checker<'a> {
                 self.usual.push((open.clone(), usual, base.clone()));
                 open
             });
+            let is_guess = self.aliased.and_then(|a| a.get(base)).is_some_and(|alias| alias.is_guess);
+            let of = of.filter(|of| !is_guess || self.says_which(&tn, name, of, span));
             let found = self.rust_method(name, of.as_ref(), &tn, span);
 
             if let (Some(_), Some(of)) = (&found, of) {

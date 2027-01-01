@@ -304,7 +304,7 @@ impl Linker {
     pub(super) fn rust_meaning(&mut self, full: &str) -> Option<Aliased> {
         let is_rust = |t: &Type| matches!(t, Type::Path { segments, .. } if segments[0].starts_with("Rust."));
         let (params, ty) = self.meaning(full).filter(|m| is_rust(&m.1))?;
-        Some(Aliased { params, ty, open: self.aliases.get(full).and_then(|a| a.open.clone()) })
+        Some(Aliased { params, ty, open: self.aliases.get(full).and_then(|a| a.open.clone()), is_guess: false })
     }
 
     /// `type Row = Vector<u32>`: `Row.new` is `Vector.new`.

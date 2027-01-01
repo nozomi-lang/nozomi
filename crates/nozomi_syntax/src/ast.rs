@@ -32,6 +32,9 @@ pub struct Aliased {
     /// The same, with the parameters that have a default. That counts only if nothing else says
     /// what they are.
     pub open: Option<(Vec<String>, Type)>,
+    /// Is it only the type that the value should have? Then it chooses between several functions of
+    /// this name, and says nothing else.
+    pub is_guess: bool,
 }
 
 /// A name such as `Strng`, which is no type.

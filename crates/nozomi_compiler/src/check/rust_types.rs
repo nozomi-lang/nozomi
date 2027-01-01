@@ -1076,6 +1076,21 @@ impl<'a> Checker<'a> {
         Some((id, t))
     }
 
+    /// Does the type that a value should have say which of several functions makes it?
+    pub(super) fn says_which(&mut self, tn: &str, name: &str, of: &Ty, span: &Span) -> bool {
+        let ids = self.versions_here(tn, name, span);
+        let before = self.deferred.len();
+
+        let fits = ids.iter().filter(|id| {
+            let is_for = self.with_self(**id, span).0;
+            self.could_be(&is_for, of)
+        });
+        let count = fits.count();
+
+        self.deferred.truncate(before);
+        (1..ids.len()).contains(&count)
+    }
+
     /// The trait that gives a crate's type this method.
     fn trait_with(&self, tn: &str, method: NodeId) -> Option<&'a TraitMethod> {
         self.trait_uses?.get(&format!("{tn}.{}", self.node_def(method).name))

@@ -1,0 +1,19 @@
+// Types that leave out a type parameter with a default.
+use Rust.shapes.digests.{Bits, Last, Sum, Table}
+
+let main () =
+  // The functions are for any `Table<L>`, and so for the usual one.
+  let small: Sum<u16> = Sum.new &7
+  let large: Sum<u32> = Sum.new &7
+  let other: Sum<u16, Table<4>> = Sum.new &7
+  print "#{small.of "tea".bytes} #{large.of "tea".bytes} #{other.of "tea".bytes}"
+  print "#{small.steps} #{other.steps}"
+
+  // What is written beside the name says which one `new` makes.
+  let mut usual: Bits<u8> = Bits.new
+  let mut last: Bits<u8, Last> = Bits.new
+  let most: Bits<u8, Last> = Bits.with_capacity 8
+  usual.push 1
+  last.push 1
+  last.push 2
+  print "#{usual.about}, #{last.about}, #{most.about}"

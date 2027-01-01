@@ -817,7 +817,8 @@ let main () =
 ```
 
 `FastMap.default` and `FastMap.with_hasher` make one, and `IndexMap.with_hasher` still wants the
-usual hasher.
+usual hasher. A `let` can say it too: with `bitvec`, `let mut bits: BitVec<u8, Msb0> = BitVec.new`
+makes one with that order.
 
 ### Parsers
 

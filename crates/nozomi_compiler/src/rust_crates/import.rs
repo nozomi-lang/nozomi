@@ -1327,6 +1327,16 @@ impl Importer {
         Some(Ok((kind.name, own)))
     }
 
+    /// Is the first one the second with other defaults, as in `let bits: BitVec<u8, Msb0> = BitVec.new`?
+    pub fn is_another_kind(&self, name: &str, usual: &str) -> bool {
+        // `TwoWayNet` already says which one it is.
+        if self.kind_called(usual).is_some() {
+            return false;
+        }
+
+        let [Some(a), Some(b)] = [name, usual].map(|name| self.homes.get(name)) else { return false };
+        name != usual && a.0.name == b.0.name && a.1 == b.1
+    }
     fn kind_called(&self, name: &str) -> Option<&Kind> {
         self.kinds.values().flatten().find(|k| k.name == name)
     }
@@ -1347,6 +1357,10 @@ impl Importer {
                 (RustTy::Param(_), _) => {}
                 (t, Ok(default)) if *t == default => {}
                 (t, Ok(default)) if is_as_plain(t, &default) => self.usual_functions.push(default),
+                // `impl<const L: usize> Crc<u16, Table<L>>` is also for the usual `Table<1>`.
+                (t, Ok(default)) if !default.any(&|t| matches!(t, RustTy::Fn(..))) && t.covers(&default) => {
+                    self.usual.extend(t.filled_as(&default).into_iter().flatten());
+                }
                 (t, _) => changed.push((i, t.clone())),
             }
         }
@@ -2032,7 +2046,8 @@ impl Importer {
                         Some(is) => {
                             if let Some(known) = is.filled_as(t) {
                                 self.usual.extend(known);
-                                changed.iter_mut().filter(|c| c.0 == *i).for_each(|c| c.1 = t.clone());
+                                changed.retain(|c| c.0 != *i);
+                                changed.push((*i, t.clone()));
                             }
                         }
                         None => {}
