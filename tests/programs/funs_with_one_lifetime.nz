@@ -8,6 +8,14 @@ let early (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
   print (pick &all[1]).name
   early
 
+/// The same, with something else in between.
+let apart (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
+  let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
+  let early = pick one
+  if all.len > 1 then print "more"
+  print (pick &all[1]).name
+  early
+
 let late (one: &Person) (two: &Person) (all: &Vector<Person>) : &Person =
   let pick = fun (p: &Person) -> if p.name.len > 3 then p else two
   print (pick one).name
@@ -26,5 +34,6 @@ let main () =
   let zed = Person { name: "Zed" }
   let all = [Person { name: "Ada" }, Person { name: "Cynthia" }]
   print (early bob zed all).name
+  print (apart bob zed all).name
   print (late bob zed all).name
   print (own bob).name

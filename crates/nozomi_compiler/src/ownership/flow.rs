@@ -574,7 +574,8 @@ impl<'a> Flow<'a> {
     /// One closure can call another, so what the first keeps is known only after the second.
     fn states_of_closures(&mut self) -> BlockStates {
         loop {
-            let states = self.states();
+            let mut states = self.states();
+            let known = self.closures.clone();
             self.closures = self.find_closures(&states);
 
             let replaced = if self.has_given { self.replaced(&states) } else { BTreeSet::new() };
@@ -590,6 +591,13 @@ impl<'a> Flow<'a> {
             let looked_at = brief.iter().copied().filter(|l| !self.closures.contains_key(l)).collect();
 
             if brief == self.brief && looked_at == self.looked_at {
+                // What a `fun` gives depends on what its other calls got.
+                let is_kept = |all: &BTreeMap<usize, bool>, l: &usize| all.get(l) == Some(&true);
+
+                if self.closures.keys().chain(known.keys()).any(|l| is_kept(&self.closures, l) != is_kept(&known, l)) {
+                    states = self.states();
+                }
+
                 return self.with_all_in_closures(states);
             }
 
