@@ -452,7 +452,7 @@ impl<'a> Checker<'a> {
                     self.pat(p, &t, &mut binds);
                     let help =
                         "take the value by a name and `match` it, or write a `function` with an arm for each case";
-                    self.only_patterns.push(OnlyPattern { pat: p, ty: t.clone(), help });
+                    self.only_patterns.push(OnlyPattern { pat: p, ty: t.clone(), help: Some(help) });
                     ps.push(t);
                 }
 
@@ -524,6 +524,10 @@ impl<'a> Checker<'a> {
                 let mut binds = Vec::new();
                 self.pat(pat, &vt, &mut binds);
                 self.bind_all(binds, &pat.span);
+
+                if has_sides(pat) {
+                    self.only_patterns.push(OnlyPattern { pat, ty: vt, help: None });
+                }
 
                 if else_.is_none() {
                     self.note_unused(then);

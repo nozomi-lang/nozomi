@@ -18,30 +18,79 @@ pub(super) enum SPat {
     Range(Whole, Whole),
     /// `[a, .., b]`: at least `before + after` items.
     SliceRest(Vec<SPat>, Vec<SPat>),
-    Or(Vec<SPat>),
+    /// The sides of a `|`, and where each one stands.
+    Or(Vec<(Span, SPat)>),
 }
 
-/// The patterns without `|` that this one stands for.
-pub(super) fn expand_or(p: &SPat) -> Vec<SPat> {
-    let each = |parts: &[SPat]| {
-        parts.iter().fold(vec![vec![]], |rows: Vec<Vec<SPat>>, part| {
+/// A pattern without `|`, and the sides that were chosen for it.
+type Chosen = (SPat, Vec<Span>);
+
+/// The patterns without `|` that this one stands for, in the order they are tried.
+pub(super) fn expand_or(p: &SPat) -> Vec<Chosen> {
+    let each = |parts: &[SPat], whole: &dyn Fn(Vec<SPat>) -> SPat| -> Vec<Chosen> {
+        let none = vec![(vec![], vec![])];
+
+        let rows = parts.iter().fold(none, |rows: Vec<(Vec<SPat>, Vec<Span>)>, part| {
             let sides = expand_or(part);
-            rows.iter().flat_map(|r| sides.iter().map(|s| [r.as_slice(), &[s.clone()]].concat())).collect()
-        })
+            let with = |row: &(Vec<SPat>, Vec<Span>), side: &Chosen| {
+                ([row.0.as_slice(), &[side.0.clone()]].concat(), [row.1.as_slice(), &side.1].concat())
+            };
+            rows.iter().flat_map(|row| sides.iter().map(|side| with(row, side))).collect()
+        });
+
+        rows.into_iter().map(|(parts, chosen)| (whole(parts), chosen)).collect()
     };
 
     match p {
-        SPat::Or(sides) => sides.iter().flat_map(expand_or).collect(),
-        SPat::Ctor(name, parts) => each(parts).into_iter().map(|parts| SPat::Ctor(name.clone(), parts)).collect(),
+        SPat::Or(sides) => {
+            let of = |(at, side): &(Span, SPat)| {
+                let rows = expand_or(side).into_iter();
+                rows.map(|(p, chosen)| (p, [&[at.clone()], chosen.as_slice()].concat())).collect::<Vec<_>>()
+            };
+            sides.iter().flat_map(of).collect()
+        }
+        SPat::Ctor(name, parts) => each(parts, &|parts| SPat::Ctor(name.clone(), parts)),
         SPat::Fields(fields) => {
             let (names, parts): (Vec<String>, Vec<SPat>) = fields.iter().cloned().unzip();
-            each(&parts).into_iter().map(|parts| SPat::Fields(names.iter().cloned().zip(parts).collect())).collect()
+            each(&parts, &|parts| SPat::Fields(names.iter().cloned().zip(parts).collect()))
         }
-        SPat::SliceRest(before, after) => {
-            let rows = each(&[before.as_slice(), after].concat()).into_iter();
-            rows.map(|r| SPat::SliceRest(r[..before.len()].to_vec(), r[before.len()..].to_vec())).collect()
+        SPat::SliceRest(before, after) => each(&[before.as_slice(), after].concat(), &|all| {
+            SPat::SliceRest(all[..before.len()].to_vec(), all[before.len()..].to_vec())
+        }),
+        SPat::Wild | SPat::Lit(_) | SPat::Range(..) => vec![(p.clone(), vec![])],
+    }
+}
+
+/// Is there a `|` in this pattern?
+pub(super) fn has_sides(p: &Pat) -> bool {
+    let mut found = Vec::new();
+    sides(p, &mut found);
+    !found.is_empty()
+}
+
+/// Each side of a `|` in this pattern, an outer one before those in it, with what goes if it is
+/// taken out.
+fn sides(p: &Pat, out: &mut Vec<(Span, Span)>) {
+    match &p.kind {
+        PatKind::Or(all) => {
+            for (i, side) in all.iter().enumerate() {
+                let without = match i {
+                    0 => side.span.start..all[1].span.start,
+                    _ => all[i - 1].span.end..side.span.end,
+                };
+                out.push((side.span.clone(), without));
+                sides(side, out);
+            }
         }
-        SPat::Wild | SPat::Lit(_) | SPat::Range(..) => vec![p.clone()],
+        PatKind::Tuple(parts) => parts.iter().for_each(|p| sides(p, out)),
+        PatKind::Variant { args, record, .. } => {
+            let fields = record.iter().flat_map(|(fields, _)| fields.iter().map(|f| &f.1));
+            args.iter().chain(fields).for_each(|p| sides(p, out));
+        }
+        PatKind::Struct { fields, .. } => fields.iter().for_each(|(_, p)| sides(p, out)),
+        PatKind::Slice { before, after, .. } => before.iter().chain(after).for_each(|p| sides(p, out)),
+        PatKind::As(inner, _) => sides(inner, out),
+        PatKind::Wild | PatKind::Bind { .. } | PatKind::Lit(_) | PatKind::Range { .. } | PatKind::Unit => {}
     }
 }
 
@@ -143,7 +192,7 @@ impl<'a> Checker<'a> {
             PatKind::Wild | PatKind::Bind { .. } => SPat::Wild,
             PatKind::Unit => SPat::Ctor("()".into(), vec![]),
             PatKind::As(inner, _) => self.simplify(inner),
-            PatKind::Or(alts) => SPat::Or(alts.iter().map(|a| self.simplify(a)).collect()),
+            PatKind::Or(alts) => SPat::Or(alts.iter().map(|a| (a.span.clone(), self.simplify(a))).collect()),
             PatKind::Lit(e) => match &e.kind {
                 ExprKind::Bool(b) => SPat::Ctor(b.to_string(), vec![]),
                 _ => match written_number(e) {
@@ -392,6 +441,80 @@ impl<'a> Checker<'a> {
             let rows: Vec<Vec<SPat>> = rows.iter().filter_map(|r| part_of(r)).collect();
             self.is_useful(&rows, &row, &[parts.as_slice(), &tys[1..]].concat())
         })
+    }
+
+    /// Adds what `p` takes to `rows`, and says which sides of a `|` in it can never match because
+    /// of what is before them. With a `when`, a later side is for what an earlier one has too.
+    /// Gives `false` if nothing in `p` can match.
+    pub(super) fn add_arm(&mut self, rows: &mut Vec<Vec<SPat>>, p: &Pat, ty: &Ty, has_when: bool) -> bool {
+        if !has_sides(p) {
+            let row = vec![self.simplify(p)];
+            let is_reached = self.is_useful(rows, &row, std::slice::from_ref(ty));
+
+            if !has_when {
+                rows.push(row);
+            }
+
+            return is_reached;
+        }
+
+        let all = expand_or(&self.simplify(p));
+        let mut reached = HashSet::new();
+        let mut is_reached = false;
+
+        for (row, chosen) in &all {
+            let is_known = is_reached && chosen.iter().all(|side| reached.contains(side));
+
+            if !is_known && self.is_useful(rows, std::slice::from_ref(row), std::slice::from_ref(ty)) {
+                is_reached = true;
+                reached.extend(chosen.iter().cloned());
+            }
+
+            if !has_when {
+                rows.push(vec![row.clone()]);
+            }
+        }
+
+        if !is_reached {
+            return false;
+        }
+
+        let mut found = Vec::new();
+        sides(p, &mut found);
+        let mut last = 0..0;
+
+        for (side, without) in found.into_iter().filter(|(side, _)| !reached.contains(side)) {
+            // The sides in it can't match either.
+            if last.start <= side.start && side.end <= last.end {
+                continue;
+            }
+
+            let rows = all.iter().filter(|(_, chosen)| chosen.contains(&side)).map(|(row, _)| row.clone()).collect();
+            self.never_matches("side", &side, rows, ty).fix = Fix::replace(Applies::Machine, without, "");
+            last = side;
+        }
+
+        true
+    }
+
+    /// The error for an arm, or a side of a `|`, that stands for these rows.
+    pub(super) fn never_matches(&mut self, what: &str, span: &Span, rows: Vec<SPat>, ty: &Ty) -> &mut CheckError {
+        if let Some(length) = rows.iter().find_map(|row| self.never_as_long(row, ty)) {
+            let items = format!("{length} item{}", if length == 1 { "" } else { "s" });
+            let message = format!("this {what} never matches: the list always has {items}");
+            let e = self.error("unreachable-arm", span, message);
+            e.help = Some(format!("write {items}, or fewer and a `..`"));
+            return e;
+        }
+
+        let e = self.error("unreachable-arm", span, format!("this {what} never matches"));
+        let (label, help) = match what {
+            "arm" => ("the arms above it take all of this", "remove it, or move it up"),
+            _ => ("what comes before it takes all of this", "remove it"),
+        };
+        e.label = Some(label.into());
+        e.help = Some(help.into());
+        e
     }
 
     /// The length of a list in it that always has another one than `p` says.

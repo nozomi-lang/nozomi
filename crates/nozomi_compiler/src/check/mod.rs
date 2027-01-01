@@ -467,11 +467,12 @@ struct MatchRecord<'a> {
     what: String,
 }
 
-/// A pattern with no other arm to go to, so it has to match every value.
+/// A pattern with no other arm to go to.
 struct OnlyPattern<'a> {
     pat: &'a Pat,
     ty: Ty,
-    help: &'static str,
+    /// For one that has to match every value, and doesn't.
+    help: Option<&'static str>,
 }
 
 /// What is around this code, for the jumps it can make.
@@ -1728,23 +1729,9 @@ impl<'a> Checker<'a> {
             let mut rows: Vec<Vec<SPat>> = Vec::new();
 
             for (p, is_guarded) in &m.arms {
-                let sides = expand_or(&self.simplify(p));
-
-                if !sides.iter().any(|s| self.is_useful(&rows, std::slice::from_ref(s), std::slice::from_ref(&ty))) {
-                    if let Some(length) = sides.iter().find_map(|s| self.never_as_long(s, &ty)) {
-                        let items = format!("{length} item{}", if length == 1 { "" } else { "s" });
-                        let message = format!("this arm never matches: the list always has {items}");
-                        let e = self.error("unreachable-arm", &p.span, message);
-                        e.help = Some(format!("write {items}, or fewer and a `..`"));
-                    } else {
-                        let e = self.error("unreachable-arm", &p.span, "this arm never matches");
-                        e.label = Some("the arms above it take all of this".into());
-                        e.help = Some("remove it, or move it up".into());
-                    }
-                }
-
-                if !is_guarded {
-                    rows.extend(sides.into_iter().map(|s| vec![s]));
+                if !self.add_arm(&mut rows, p, &ty, *is_guarded) {
+                    let of_arm = expand_or(&self.simplify(p)).into_iter().map(|(row, _)| row).collect();
+                    self.never_matches("arm", &p.span, of_arm, &ty);
                 }
             }
 
@@ -1770,12 +1757,20 @@ impl<'a> Checker<'a> {
                 continue;
             }
 
-            let rows: Vec<Vec<SPat>> = expand_or(&self.simplify(only.pat)).into_iter().map(|s| vec![s]).collect();
+            let mut rows = Vec::new();
+
+            if has_sides(only.pat) {
+                self.add_arm(&mut rows, only.pat, &ty, false);
+            } else {
+                rows.push(vec![self.simplify(only.pat)]);
+            }
+
+            let Some(help) = only.help else { continue };
 
             if let Some(w) = self.missing(&rows, std::slice::from_ref(&ty)) {
                 let e = self.error("non-exhaustive", &only.pat.span, "this pattern doesn't always match");
                 e.label = Some(format!("not matched: `{}`", w[0]));
-                e.help = Some(only.help.into());
+                e.help = Some(help.into());
             }
         }
 

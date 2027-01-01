@@ -102,11 +102,14 @@ fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
     Some((edit.span.start + at.start..edit.span.start + at.end, right.to_string()))
 }
 
+fn has_comment(text: &str) -> bool {
+    lex(text).trivia.iter().any(|t| t.kind.is_comment())
+}
+
 /// `1` and `(a + b)` for `(1, a + b)`.
 fn apart(tuple: &str) -> Option<Vec<String>> {
-    let lexed = lex(tuple);
-    let has_comment = lexed.trivia.iter().any(|t| t.kind.is_comment());
-    let inside = tuple.strip_prefix('(')?.strip_suffix(')').filter(|_| has_parentheses(tuple) && !has_comment)?;
+    let is_plain = has_parentheses(tuple) && !has_comment(tuple);
+    let inside = tuple.strip_prefix('(')?.strip_suffix(')').filter(|_| is_plain)?;
     let (mut depth, mut start) = (0, 0);
     let mut values = Vec::new();
 
@@ -482,6 +485,12 @@ pub fn write_copies(errors: &mut [CheckError], sources: &Sources, names: &Names)
 
     for error in errors.iter_mut() {
         let Some(mut fix) = error.fix.take().map(|f| f.name_fields(text)) else { continue };
+
+        // A side of a `|` that goes would take the comment before it along.
+        if error.code == "unreachable-arm" && fix.edits.iter().any(|e| has_comment(&text[e.span.clone()])) {
+            continue;
+        }
+
         let in_type = without_borrows(text, &fix);
 
         if let [edit] = &mut fix.edits[..] {

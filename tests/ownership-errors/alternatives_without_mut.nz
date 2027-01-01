@@ -2,18 +2,19 @@
 enum Word
   | Plain String
   | Loud String
+  | Shout String
 
 let read_only () =
   let v = Word.Plain "x"
-  let (.Plain a | .Loud a) = v
+  let (.Plain a | .Loud a | .Shout a) = v
   a.push '!'
 
 let not_mut () =
-  let (.Plain a | .Loud a) = Word.Plain "x"
+  let (.Plain a | .Loud a | .Shout a) = Word.Plain "x"
   a.push '!'
 
 let in_one_only () =
-  let (.Plain mut a | (.Loud a | .Loud a)) = Word.Plain "x"
+  let (.Plain mut a | (.Loud a | .Shout a)) = Word.Plain "x"
   a.push '!'
 
 let main () =

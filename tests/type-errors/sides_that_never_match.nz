@@ -1,0 +1,53 @@
+// Each side of a `|` has to match something that nothing before it takes.
+enum Shape
+  | Round f64
+  | Box { width: u32, height: u32 }
+  | Empty
+
+let numbers (n: u8) =
+  match n with
+    | 0..=9 | 5 -> "small"
+    | 7 | 20 | 21 -> "twenty"
+    | 22..=30 | 25..=40 | 28..=35 -> "more"
+    | 41..=100 | 101..=200 | 41..=200 | 201 -> "many"
+    | _ -> "most"
+
+let words (word: String) =
+  match word with
+    | "a" | "b" | "a" -> "first"
+    | "c" | _ | "d" -> "rest"
+
+let inside (pair: (Shape?, bool)) =
+  match pair with
+    | (Some (.Round _ | .Empty | .Round _), true | false) -> "simple"
+    | (Some (.Box { width: 1 | 2 | 1, .. }), _) -> "narrow"
+    | (None | Some (.Empty | .Box { .. }), true | false) -> "none"
+
+let all_of_it (pair: (u32, bool)) =
+  match pair with
+    | (0, _) -> "none"
+    | (_, true | false | _) -> "rest"
+
+let names (pair: (u32, u32)) =
+  match pair with
+    | (0, n) | (n, 0) | (0, n) -> n
+    | (1 | 2, n) | (n, 1 | 2) -> n
+    | (2, n) | (n, _) -> n
+
+let only (pair: (u32, u32)) (one: u32?) =
+  let (a, _) | (_, a) = pair
+  if let Some 1 | None | Some 1 = one then print "one"
+  let Some (b | b) = one else return
+  for (c, _) | (_, c) in [pair]
+    print c
+  print "#{a} #{b}"
+
+// A `when` tries every side, and these only overlap in part.
+let right (pair: (u32, u32)) =
+  match pair with
+    | (n, _) | (_, n) when n > 9 -> n
+    | (1 | 1, n) | (1, n) when n > 5 -> n
+    | (0..=5, n) | (3..=9, n) -> n
+    | (n, 0) | (0..=10, n) | (n, _) -> n
+
+let main () = print "done"

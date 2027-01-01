@@ -1685,7 +1685,7 @@ impl<'a> Checker<'a> {
             let mut binds = Vec::new();
             self.pat(&p.pat, &fp.ty, &mut binds);
             let help = "take the value by a name, and `match` it in the body";
-            self.only_patterns.push(OnlyPattern { pat: &p.pat, ty: fp.ty.clone(), help });
+            self.only_patterns.push(OnlyPattern { pat: &p.pat, ty: fp.ty.clone(), help: Some(help) });
 
             for (n, _) in &binds {
                 if names.contains(n) {

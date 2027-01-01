@@ -296,8 +296,8 @@ Field { side: 3.0, name: "north" } 15.0
   that the value is a `Shape`.
 - Patterns: `| 0 -> …`, `| 1..=9 -> …`, `| 'a'..='z' | '_' -> …`, `| n when n > 9 -> …`,
   `| "a" | "b" -> …`, `| (x, _) -> …`, `| Some (.Circle r) -> …`, `| _ -> …`. Every case
-  must be covered, and an arm that can't match is an error. With `|` and a `when`, each side
-  that fits is tried in turn, until the `when` is true.
+  must be covered, and an arm that can't match is an error, as is the `5` of `| 0..=9 | 5 -> …`.
+  With `|` and a `when`, each side that fits is tried in turn, until the `when` is true.
 - A `let`, a `for` and a parameter take a pattern too, also with `|` if each side has the
   same names: `let (.Circle r | .Ring r) = shape else return`. What a `let` pattern leaves
   out, as in `let (a, _) = pair ()`, lives until the end of the block too, and ends after its

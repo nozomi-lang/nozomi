@@ -135,6 +135,10 @@ impl<'a> Checker<'a> {
                 self.pat(pat, &vt, &mut binds);
 
                 if let Some(e) = else_ {
+                    if has_sides(pat) {
+                        self.only_patterns.push(OnlyPattern { pat, ty: vt.clone(), help: None });
+                    }
+
                     let before = self.errors.len();
                     self.infer(e);
 
@@ -149,7 +153,11 @@ impl<'a> Checker<'a> {
 
                     let parts = self.rust_source(value).and_then(|name| self.parts_there(pat, &vt, &name));
                     let parts = parts.unwrap_or_else(|| vec![(pat, vt.clone())]);
-                    self.only_patterns.extend(parts.into_iter().map(|(pat, ty)| OnlyPattern { pat, ty, help }));
+                    self.only_patterns.extend(parts.into_iter().map(|(pat, ty)| OnlyPattern {
+                        pat,
+                        ty,
+                        help: Some(help),
+                    }));
                 }
 
                 self.bind_all(binds, &pat.span);
@@ -250,7 +258,7 @@ impl<'a> Checker<'a> {
                 let mut binds = Vec::new();
                 self.pat(pat, &elem, &mut binds);
                 let help = "give each item a name, and `match` it in the loop";
-                self.only_patterns.push(OnlyPattern { pat, ty: elem.clone(), help });
+                self.only_patterns.push(OnlyPattern { pat, ty: elem.clone(), help: Some(help) });
                 self.bind_all(binds, &pat.span);
 
                 if matches!(pat.kind, PatKind::Wild) {

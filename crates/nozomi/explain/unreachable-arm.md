@@ -22,3 +22,6 @@ let price (age: u32?) =
 
 let main () = print "#{price (Some 0)}"
 ```
+
+The same goes for a side of a `|`: in `| 0..=3 | 0 -> 0.0` the `0` is in `0..=3`
+already, so leave it out.
