@@ -585,6 +585,24 @@ fn run_timed(program: &str, folder: &Path, args: &[&str], env: &[(&str, &str)]) 
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
 
+/// Neither its versions nor its warnings are about the generated crate.
+#[test]
+fn it_changes_nothing_for_its_workspace() {
+    let folder = small("in-workspace", "val one : () -> u32", "let one () = 1\n");
+    make(&folder, "a");
+    write(
+        &folder,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"3\"\nmembers = [\"a\"]\n\n[workspace.lints.rust]\nunused = \"deny\"\n",
+    );
+    let (ok, said) = run("cargo", &folder, &["check", "--offline"]);
+    assert!(ok && !said.contains("warning"), "{said}");
+
+    // Cargo takes older versions of every crate for the oldest Rust that one of them names.
+    let (_, about) = run("cargo", &folder, &["metadata", "--offline", "--no-deps", "--format-version", "1"]);
+    assert!(about.contains("\"rust_version\":null"), "{about}");
+}
+
 #[test]
 fn depfile_lists_all_inputs_escapes_paths_and_writes_on_error() {
     let base = for_test("crate-depfile");

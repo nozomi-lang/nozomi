@@ -706,10 +706,11 @@ fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Re
     let between = if crates.is_empty() || tokio.is_empty() { "" } else { "\n" };
     let crates = crates + between + &tokio;
 
+    // No `rust-version`: Cargo would hold back each crate of the workspace for it, and the edition needs
+    // that Rust anyway. The empty `[lints]` keeps those of the workspace out.
     Ok(format!(
-        "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\
-         rust-version = \"1.{}\"\n\n[lib]\ntest = false\ndoctest = false\n{}{crates}",
-        crate::build::OLDEST,
+        "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\n\
+         [lib]\ntest = false\ndoctest = false\n\n[lints]\n{}{crates}",
         if crates.is_empty() { "" } else { "\n" }
     ))
 }
