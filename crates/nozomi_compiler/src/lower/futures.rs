@@ -89,6 +89,7 @@ impl<'a> Lowerer<'a> {
 
         for (_, a) in &args {
             let x = self.arg(a, None);
+            let x = self.rust_future(&x, span).unwrap_or(x);
             let of = x.ty.strip().clone();
             xs.push(self.own_as(x, &of));
         }

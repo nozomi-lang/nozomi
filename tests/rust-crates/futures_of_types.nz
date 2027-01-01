@@ -1,0 +1,15 @@
+use Rust.shapes.chimes.Chime
+use Rust.shapes.words_first.shift
+
+/// A type of a crate that `await` takes is a future for `within`, `race` and the others, too.
+let async main () =
+  let chime = Chime.new 3
+  let silent = Chime.new 0
+
+  print "#{await within (secs 5) chime.ring:?}"
+  print "#{await within (millis 1) silent.ring:?}"
+  print "#{await race silent.ring chime.ring:?}"
+
+  let (a, b) = await join (shift 6) chime.ring
+  print "#{a:?} #{b:?}"
+  print "#{await try_join (shift 8) (shift 9):?}"

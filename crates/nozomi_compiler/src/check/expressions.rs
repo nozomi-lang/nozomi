@@ -196,6 +196,9 @@ impl<'a> Checker<'a> {
 
                 if is_select {
                     self.events.extend(args.iter().map(|a| &a.value));
+                }
+
+                if is_select || self.waits_for_args(f) {
                     argv = argv.into_iter().map(|(label, t, span)| (label, self.as_future(t, &span), span)).collect();
                 }
 
@@ -961,7 +964,14 @@ impl<'a> Checker<'a> {
         matches!(self.resolve(t), Ty::Con(n, _) if n == ASYNC)
     }
 
-    /// The future that a `Sleep` of `tokio` becomes in a `select`, as in an `await`.
+    /// Is it one of the language's functions that run futures?
+    fn waits_for_args(&self, f: &Expr) -> bool {
+        let ExprKind::Name(n) = &f.kind else { return false };
+        let is_own = || self.lookup(n).is_some() || self.free_by_name.contains_key(n.as_str());
+        matches!(n.as_str(), "within" | "join" | "try_join" | "race") && !is_own()
+    }
+
+    /// The future that a `Sleep` of `tokio` becomes in a `select` or a `within`, as in an `await`.
     fn as_future(&mut self, t: Ty, span: &Span) -> Ty {
         let found = self.resolve(&t);
         if self.becomes_future(&found) {
