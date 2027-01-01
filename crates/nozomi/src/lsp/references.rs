@@ -404,15 +404,13 @@ fn is_type(name: &str) -> bool {
 
 /// Does this file have a `mod Money` or a `use Crate.Money`, and no `use` of the type in it?
 fn brings_module(text: &str, name: &str) -> bool {
-    let is_module = |path: &[String]| path.len() < 2 || path[path.len() - 2] != name;
-
-    parse_file(text).0.items.iter().any(|item| match item {
-        Stmt::Mod { name: module, .. } => module == name,
-        Stmt::Use { names, .. } => {
-            names.iter().any(|u| u.path.last().is_some_and(|last| last == name) && is_module(&u.path))
-        }
-        _ => false,
-    })
+    let items = parse_file(text).0.items;
+    let uses = items.iter().filter_map(|item| if let Stmt::Use { names, .. } = item { Some(names) } else { None });
+    let paths: Vec<&[String]> =
+        uses.flatten().map(|u| &u.path[..]).filter(|p| p.last().is_some_and(|l| l == name)).collect();
+    let is_type = |path: &&[String]| path.len() > 1 && path[path.len() - 2] == name;
+    let has_mod = items.iter().any(|item| matches!(item, Stmt::Mod { name: module, .. } if module == name));
+    !paths.iter().any(is_type) && (has_mod || !paths.is_empty())
 }
 
 /// Where the `mut` before this name starts, or the name itself.

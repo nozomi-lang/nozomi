@@ -1987,6 +1987,21 @@ let main () =
         assert_eq!(after[1], of_money.replace("Money", "Coin"));
     }
 
+    // This one has the `mod` too, but it takes the type itself out of the module.
+    let of_main = "\
+mod Money
+
+use Crate.Money.{Money, sum}
+
+let main () =
+  let all = [Money { cents: 4 }]
+  print (sum &all)
+";
+    std::fs::write(&main, of_main).unwrap();
+    let after = rename(&mut c, &[(&main, of_main), (&money, &marked)], "Coin").unwrap();
+    assert_eq!(after[0], of_main.replace("{Money, sum}", "{Coin, sum}").replace("[Money", "[Coin"));
+    assert_eq!(after[1], of_money.replace("Money", "Coin"));
+
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
