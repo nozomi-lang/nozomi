@@ -1883,8 +1883,8 @@ impl Linker {
 
     /// `type Item = u32` in the interface and in the `impl`.
     fn same_type(&mut self, file: &str, listed: &TypeItem, own: &TypeItem) {
-        // Types have no spans of their own, so equal ones print the same.
-        if format!("{:?}", listed.ty) != format!("{:?}", own.ty) {
+        // The length in `[u32; 3]` has a place, so the types themselves differ.
+        if listed.ty.as_ref().map(crate::print::ty) != own.ty.as_ref().map(crate::print::ty) {
             let says = self.sources.text[listed.span.clone()].trim().to_string();
             let message = format!("`{}` doesn't match its interface", own.name);
             self.error("interface-mismatch", &own.span, message, Some(format!("`{file}` says `{says}`")));
@@ -1943,8 +1943,12 @@ impl Linker {
             && is_async == def.is_async
             && unit == (def.unit_param && def.params.is_empty())
             && params.iter().map(|p| &p.label).eq(def.params.iter().map(|p| &p.label));
-        // Types have no spans of their own, so equal ones print the same.
-        let text = |t: &Type| format!("{t:?}").replace("\"Self\"", &format!("{of:?}"));
+        let text = |t: &Type| {
+            let shown = crate::print::ty(t);
+            let words = shown.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_');
+            let is_self = |word: &str| word.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_') == "Self";
+            words.map(|w| if is_self(w) { w.replace("Self", of) } else { w.to_string() }).collect::<String>()
+        };
         let differs = |a: &Type, b: &Option<Type>| b.as_ref().is_some_and(|b| text(a) != text(b));
 
         if !same || differs(&ret, &def.ret) || params.iter().zip(&def.params).any(|(p, d)| differs(&p.ty, &d.ty)) {

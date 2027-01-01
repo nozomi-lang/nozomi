@@ -137,6 +137,23 @@ fn a_draft_fits_its_source() {
     side_by_side(&files, fits);
 }
 
+/// The place of the `3` isn't a part of the type.
+#[test]
+fn a_list_of_a_fixed_length_is_the_same_in_both() {
+    let source = "const SIGNS: [String; 3] = [\"=\", \"+\", \"-\"]\n\nlet first (xs: [u32; 3]) : u32 = xs[0]\n\n\
+                  impl Row\n  let of (xs: [u32; 3]) : Row = Row { xs }\n";
+    let file = module("fixed_lengths", source);
+    let listed = "val first : [u32; 3] -> u32\nval SIGNS : [String; 3]\n\nstruct Row\n  xs: [u32; 3]\n\nimpl Row\n  \
+                  val of : [u32; 3] -> Self\n";
+    std::fs::write(file.with_extension("nzi"), listed).unwrap();
+    assert_eq!(nozomi(&["check", &file.to_string_lossy()]), (true, String::new()));
+    std::fs::write(file.with_extension("nzi"), listed.replace("-> u32", "-> u8").replace("String; 3", "String; 2"))
+        .unwrap();
+    let (is_good, out) = nozomi(&["check", &file.to_string_lossy()]);
+    assert!(!is_good && out.contains("`first` doesn't match its interface"), "{out}");
+    assert!(out.contains("`SIGNS` doesn't match its interface") && out.contains("2 errors"), "{out}");
+}
+
 #[test]
 fn optional_types_keep_their_meaning() {
     let source = "let clear (slot: &mut Option<u32>) =
