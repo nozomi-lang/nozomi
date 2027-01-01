@@ -1,4 +1,5 @@
 37: error[borrow-outlives-value]: `first` doesn't live long enough for this borrow
 39: error[borrow-outlives-value]: `second` doesn't live long enough for this borrow
 41: error[borrow-outlives-value]: `third` doesn't live long enough for this borrow
+43: error[data-race]: this can't be a `dyn`, which any thread can use: a `Channel<&String>` stays on the thread that made it
 43: error[borrow-outlives-value]: `fourth` doesn't live long enough for this borrow

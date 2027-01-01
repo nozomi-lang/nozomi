@@ -1569,7 +1569,10 @@ impl Builder<'_> {
                 self.at = exit;
                 result
             }
-            Kind::Dyn(x) => self.value(x),
+            Kind::Dyn(x) => {
+                self.goes_to_threads(None, x.ty.strip(), Need::Sync, Threads::OfDyn, &x.span);
+                self.value(x)
+            }
             Kind::RustDyn(x, t) => {
                 if !t.is_lent_as_copy(Some(x.ty.strip())) {
                     self.lasts = lasts;
@@ -3461,6 +3464,7 @@ impl Builder<'_> {
                 Threads::OfRust => "make it on the thread that uses it".into(),
                 Threads::OfCalled => "work out what the function needs of it before this call".into(),
                 Threads::OfStored => "store what the function needs of it, such as a `.clone` of what is in it".into(),
+                Threads::OfDyn => "use it with its own type, or through a type parameter".into(),
                 Threads::OfSort(sort) => format!("use `{sort}`, which stays on this thread"),
             };
             (format!("a `{stays}` stays on the thread that made it"), help)
@@ -3482,6 +3486,7 @@ impl Builder<'_> {
             Threads::OfSort(_) => "used by several threads",
             Threads::OfCalled => "used in a function that other threads may call",
             Threads::OfStored => "used in a function that is stored, which any thread can call",
+            Threads::OfDyn => "a `dyn`, which any thread can use",
         };
         self.errors.push(CheckError {
             help: Some(help),
@@ -3499,6 +3504,7 @@ enum Threads<'a> {
     OfCalled,
     /// The function is in a value.
     OfStored,
+    OfDyn,
     /// `par_sort_by`, and here it is the name of the method that uses only one thread.
     OfSort(&'a str),
 }

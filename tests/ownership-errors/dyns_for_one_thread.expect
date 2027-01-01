@@ -1,0 +1,4 @@
+23: error[data-race]: this can't be a `dyn`, which any thread can use: a `async usize` stays on the thread that made it
+27: error[data-race]: this can't be a `dyn`, which any thread can use: only one thread at a time can use a `Rust.std.cell.Cell<i32>`
+28: error[data-race]: this can't be a `dyn`, which any thread can use: only one thread at a time can use a `Rust.std.cell.Cell<i32>`
+32: error[data-race]: this can't be a `dyn`, which any thread can use: a `Rust.std.rc.Rc<i32>` stays on the thread that made it

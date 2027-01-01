@@ -1,0 +1,37 @@
+// Threads can share a `dyn`, so what stays on one thread can't be one.
+use Rust.std.cell.Cell
+use Rust.std.rc.Rc
+
+trait Names
+  val name : &self -> String
+
+struct Named<T>
+  it: T
+  title: String
+
+impl<T> Names for Named<T>
+  let name &self = self.title.clone
+
+let named<T> (it: T) : Named<T> = Named { it, title: "it" }
+
+let show (names: &dyn Names) = print names.name
+
+let async size (text: String) = text.len
+
+let async main () =
+  let future = named (size "abc")
+  show (dyn &future)
+  print (await future.it)
+
+  let mut cell = named (Cell.new 1i32)
+  show (dyn &cell)
+  let change: &mut dyn Names = dyn &mut cell
+  print change.name
+
+  let shared = named (Rc.new 1i32)
+  show (dyn &shared)
+
+  // This one is fine.
+  let text = named "text"
+  show (dyn &text)
+  print shared.name
