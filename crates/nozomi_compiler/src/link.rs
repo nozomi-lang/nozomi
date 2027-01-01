@@ -3652,7 +3652,8 @@ impl Linker {
             let names: Vec<String> = t.split('.').map(String::from).collect();
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
 
-            if let Some((Target::Item(full, _), _)) = self.path(&names, span) {
+            // Nothing is in a trait: `Store.Key` is none.
+            if let Some((Target::Item(full, _), _)) = self.path(&names, span).filter(|(_, used)| *used == names.len()) {
                 *t = full;
 
                 if let Some(rust) = self.rust.as_mut().filter(|_| t.starts_with("Rust.")) {

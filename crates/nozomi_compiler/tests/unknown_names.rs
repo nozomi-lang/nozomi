@@ -186,3 +186,15 @@ fn a_type_in_a_line_that_nothing_uses() {
         "type Step<T> = T -> Result<T, String>\n\ntrait Store\n  type Key: Eq\n  val find : &self -> Self.Key -> Self.Key?",
     ]);
 }
+
+#[test]
+fn a_trait_has_nothing_in_it() {
+    say(&[
+        ("SHOWlet f<S: Show.Nope> (s: &S) : u32 = 1", "no trait named `Show.Nope`", "Show.Nope"),
+        (
+            "SHOWtrait Store: Show.Nope\n  val f : &self -> u32",
+            "no trait named `Show.Nope`",
+            "trait Store: Show.Nope\n  val f : &self -> u32",
+        ),
+    ]);
+}
