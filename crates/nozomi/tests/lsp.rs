@@ -2374,6 +2374,40 @@ let main () =
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The compiler has these itself, and the library writes down what they do.
+#[test]
+fn definition_of_a_method_without_code() {
+    let dir = workspace("method-without-code");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(true, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let source = "\
+let main () =
+  let next = [1u32, 2].map fun n -> n + 1
+  let whole = (0i64..3).contains 2
+  let ends = (0i64..3).map fun n -> n.pow 2
+  print \"#{next:?} #{whole} #{ends:?} #{\"a\".upper}\"
+";
+    c.did_open(&uri, 1, source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (row, word, file) in [(1, "map", "vector"), (3, "map", "vector"), (3, "pow", "integer"), (4, "upper", "string")]
+    {
+        let column = source.lines().nth(row).unwrap().find(word).unwrap() as i64;
+        let found = c.call("textDocument/definition", td_pos(&uri, row as i64, column));
+        let found = found.get("result").unwrap();
+        let path = found.get("uri").and_then(Json::str).unwrap();
+        assert!(path.ends_with(&format!("/std/types/{file}.nzi")), "{word}: {path}");
+        let at = found.get("range").unwrap().get("start").unwrap();
+        let text = std::fs::read_to_string(uri_to_path(path)).unwrap();
+        let line = text.lines().nth(at.get("line").and_then(Json::usize).unwrap()).unwrap();
+        let from = at.get("character").and_then(Json::usize).unwrap();
+        assert!(line.starts_with("  val ") && line[from..].starts_with(word), "{word}: {line}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_knows_the_types_in_patterns_and_of_a_crate() {
     let dir = workspace("hover-patterns");

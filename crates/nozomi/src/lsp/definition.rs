@@ -1,12 +1,13 @@
 //! `textDocument/definition`: jump to local, module, and `std/*.nz` definitions.
 
 use crate::lsp::diagnostics::Places;
-use crate::lsp::nav::{find_source_file, resolve_at, SymbolIndex};
-use crate::lsp::position::{path_to_uri, LineIndex, Position, PositionEncoding};
+use crate::lsp::nav::{find_source_file, resolve_at, Resolved, SymbolIndex};
+use crate::lsp::position::{path_to_uri, LineIndex, LspRange, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::Span;
 use nozomi_compiler::build::Analysis;
 use nozomi_compiler::json::Json;
+use nozomi_compiler::link::built_in_line;
 use std::path::Path;
 
 pub fn definition(
@@ -21,6 +22,12 @@ pub fn definition(
     let byte_offset = line_idx.position_to_offset(pos, encoding);
     let sym_idx = SymbolIndex::build(&analysis.file);
     let resolved = resolve_at(analysis, &sym_idx, doc_path, byte_offset, std_cache)?;
+
+    // The compiler has it itself, and no program reads that file.
+    if let Resolved::BuiltinMethod { std_def: None, name, of, .. } = &resolved {
+        let (path, text, span) = built_in_line(of, name)?;
+        return Some(location(&std_cache.resolve_path(&path), LineIndex::new(text).span_to_range(&span, encoding)));
+    }
 
     let target_span = resolved.definition(analysis)?;
     location_json(&mut Places::new(&analysis.sources, encoding), &target_span, std_cache)
@@ -38,6 +45,9 @@ pub fn location_json(places: &mut Places, span: &Span, std_cache: &StdCache) -> 
         return None;
     }
 
-    let uri = path_to_uri(&std_cache.resolve_path(path));
-    Some(Json::Object(vec![("uri".into(), Json::Str(uri)), ("range".into(), range.to_json())]))
+    Some(location(&std_cache.resolve_path(path), range))
+}
+
+fn location(file: &Path, range: LspRange) -> Json {
+    Json::Object(vec![("uri".into(), Json::Str(path_to_uri(file))), ("range".into(), range.to_json())])
 }

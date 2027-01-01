@@ -81,6 +81,8 @@ pub enum Resolved<'a> {
         sig: &'static str,
         is_static: bool,
         std_def: Option<(&'a FnDef, &'a str)>,
+        /// The type that has it.
+        of: String,
         at_span: Span,
     },
     Module {
@@ -1965,6 +1967,7 @@ pub fn resolve_member_on_type<'a>(
                 sig,
                 is_static,
                 std_def: Some((def, owner)),
+                of: tn.to_string(),
                 at_span: member_span,
             });
         }
@@ -1992,6 +1995,7 @@ pub fn resolve_member_on_type<'a>(
             sig,
             is_static,
             std_def: None,
+            of: tn.to_string(),
             at_span: member_span,
         });
     }

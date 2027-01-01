@@ -135,7 +135,7 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
             let doc = doc_above(&analysis.sources, &val.span);
             (sig, doc, at_span)
         }
-        Resolved::BuiltinMethod { name, sig, is_static, std_def, at_span } => {
+        Resolved::BuiltinMethod { name, sig, is_static, std_def, at_span, .. } => {
             let rendered = format_builtin_val(&name, sig, is_static, std_def.map(|(d, _)| d));
             let doc = std_def.and_then(|(d, _)| doc_comment(analysis, &d.span));
             (rendered, doc, at_span)

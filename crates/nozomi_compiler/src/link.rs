@@ -192,9 +192,11 @@ pub struct LibraryModule {
 
 /// The types that every program has, and then the modules.
 pub fn library() -> Vec<LibraryModule> {
-    let built_in = BUILT_IN.iter().map(|(name, interface)| {
-        let path = format!("std/types/{}.nzi", name.to_lowercase());
-        LibraryModule { name, path, needs_use: false, interface }
+    let built_in = BUILT_IN.iter().map(|(name, interface)| LibraryModule {
+        name,
+        path: built_in_path(name),
+        needs_use: false,
+        interface,
     });
     let modules = STD.iter().map(|(name, is_known, _, interface)| {
         let path = format!("std/{}.nzi", snake(name));
@@ -269,7 +271,34 @@ pub fn embedded_std_files() -> Vec<(String, &'static str)> {
         out.push(((*path).to_string(), *nz));
     }
 
+    out.extend(BUILT_IN.iter().map(|(name, nzi)| (built_in_path(name), *nzi)));
     out
+}
+
+fn built_in_path(name: &str) -> String {
+    format!("std/types/{}.nzi", name.to_lowercase())
+}
+
+/// Where the library writes down a method that the compiler has itself: the file, its text, and the
+/// name there.
+pub fn built_in_line(of: &str, method: &str) -> Option<(String, &'static str, Span)> {
+    let of = match of {
+        of if crate::check::INTS.contains(&of) => "Integer",
+        of if crate::check::FLOATS.contains(&of) => "Float",
+        _ => of,
+    };
+    // A Range has the methods of a Vector too.
+    let files = [of, if of == "Range" { "Vector" } else { of }];
+    files.into_iter().find_map(|of| {
+        let (name, text) = BUILT_IN.iter().find(|file| file.0 == of)?;
+        let start = "  val ";
+        let mut places = text.match_indices(start).map(|(at, _)| at + start.len());
+        let at = places.find(|at| {
+            let rest = text[*at..].strip_prefix(method);
+            text[..*at - start.len()].ends_with('\n') && rest.is_some_and(|rest| rest.starts_with([' ', '<']))
+        })?;
+        Some((built_in_path(name), *text, at..at + method.len()))
+    })
 }
 
 #[derive(Clone)]
