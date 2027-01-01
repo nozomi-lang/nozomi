@@ -555,7 +555,11 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                     self.printed = args.first().map(|a| a.value.span.start);
                 }
 
-                args.iter().for_each(|a| self.expr(&a.value));
+                for a in args {
+                    if !(is_route(&a.value) && self.is_of_crate(f)) {
+                        self.expr(&a.value);
+                    }
+                }
             }
             ExprKind::Try { expr, label } => {
                 self.expr(expr);
@@ -592,6 +596,14 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::Todo => {}
             ExprKind::Exit(code) => self.expr(code),
         }
+    }
+
+    /// Does a crate have this function?
+    fn is_of_crate(&self, f: &Expr) -> bool {
+        let is_named = |e: &Expr| matches!(&e.kind, ExprKind::Name(n) if n.starts_with("Rust."));
+        let ExprKind::Field(of, _) = &f.kind else { return is_named(f) };
+        let t = self.typed.exprs.get(&(&**of as *const Expr));
+        is_named(of) || matches!(t, Some(crate::check::Ty::Con(n, _)) if n.starts_with("Rust."))
     }
 
     /// `"hello {name}"`, where there is a `name`.
@@ -905,4 +917,10 @@ fn has_break(e: &Expr) -> bool {
         ExprKind::Unsafe(e) => has_break(e),
         _ => false,
     }
+}
+
+/// `"/notes/{id}"`, where the braces are for the crate.
+fn is_route(e: &Expr) -> bool {
+    let ExprKind::Str(parts) = &e.kind else { return false };
+    matches!(&parts[..], [StrPart::Text(text)] if text.starts_with('/'))
 }

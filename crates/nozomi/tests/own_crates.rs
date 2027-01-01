@@ -160,6 +160,23 @@ fn a_tool_uses_the_crates_of_a_workspace() {
     assert_eq!(theirs(&team), before);
 }
 
+/// The `{id}` of a route is for the crate, also beside a value with that name.
+#[test]
+fn a_route_is_no_forgotten_value() {
+    let team = team("route");
+    let tool = team.join("tool");
+    write(&team, "crates/numbers/src/lib.rs", "pub fn route(path: &str) -> usize { path.len() }\n");
+    let program = |text: &str| {
+        format!("let main () =\n  let id = 7u32\n  print \"#{{id}} #{{Rust.numbers.route \"{text}\"}}\"\n")
+    };
+
+    write(&tool, "src/main.nz", &program("/notes/{id}"));
+    assert_eq!(nozomi(&tool, &["check"]), ok(""));
+    write(&tool, "src/main.nz", &program("note {id}"));
+    let (_, said) = nozomi(&tool, &["check"]);
+    assert!(said.contains("warning[plain-braces]"), "{said}");
+}
+
 /// A team that builds for other computers has that in its `.cargo`. A Nozomi program is for this one.
 #[test]
 fn a_target_of_the_team_is_not_for_the_program() {
