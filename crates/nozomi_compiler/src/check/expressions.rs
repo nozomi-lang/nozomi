@@ -2,13 +2,14 @@
 
 use super::habits::WHOLE;
 use super::hints::word_of_others;
+use super::other_languages::path;
 use super::points::divides_numbers;
 use super::*;
 use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
 use crate::lower::is_method_step;
 use nozomi_syntax::parser::{how_to_stop, DEFAULT_VALUE};
-use nozomi_syntax::templates::{with_percents, Part};
+use nozomi_syntax::templates::{with_percents, Part, STAYS_ON_LINE};
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
 
@@ -1312,6 +1313,10 @@ impl<'a> Checker<'a> {
             };
         }
 
+        if op == Shl && self.writes_like_c((a, b)) {
+            return Ty::Error;
+        }
+
         if let Some(first) = self.printed_first(op, a) {
             let message = "this goes on with what `print` gives, and that is nothing";
             let e = self.error("type-mismatch", span, message);
@@ -2033,17 +2038,12 @@ impl<'a> Checker<'a> {
 
     /// `console.log(a, b)`, `fmt.Println(a)` and `printf("%d\n", n)`. Says what they are here.
     fn prints_like_others(&mut self, f: &'a Expr, args: &'a [Arg]) -> Option<Ty> {
-        let (root, name) = match &f.kind {
-            ExprKind::Name(n) => (n.as_str(), n.clone()),
-            ExprKind::Field(of, n) => match &of.kind {
-                ExprKind::Name(of) => (of.as_str(), format!("{of}.{n}")),
-                _ => return None,
-            },
-            _ => return None,
-        };
+        let name = path(f)?;
+        let root = name.split('.').next()?;
 
         let own = match name.as_str() {
             "console.log" | "console.info" | "console.debug" | "fmt.Println" | "fmt.Printf" | "printf" => "print",
+            "fmt.Print" | "process.stdout.write" | "sys.stdout.write" => "print",
             "console.error" | "console.warn" => "eprint",
             "fmt.Sprintf" => "",
             _ => return None,
@@ -2080,6 +2080,13 @@ impl<'a> Checker<'a> {
             }),
         };
 
+        let writes_part = matches!(&*name, "fmt.Print" | "process.stdout.write" | "sys.stdout.write")
+            || has_places && own == "print" && parts.first().is_some_and(|text| !ends_line(text));
+
+        if writes_part {
+            fix = None;
+        }
+
         // `7 / 2` is 3.5 in JavaScript, and `%d` of a `char` is a number in C.
         let wants_fraction = name.starts_with("console.") && parts.iter().any(|part| self.gives_whole(part));
         let is_char = |part: &&Expr| self.expr_types.get(&(*part as *const Expr)) == Some(&con("char"));
@@ -2091,6 +2098,7 @@ impl<'a> Checker<'a> {
 
         let help = match own {
             "" => "a text holds the values itself: write `\"#{name} is #{age}\"`".to_string(),
+            _ if writes_part => STAYS_ON_LINE.to_string(),
             _ if has_places => format!("write `{own} \"#{{name}} is #{{age}}\"`, which ends the line too"),
             _ => format!("write `{own} x`, or `{own} \"#{{a}} #{{b}}\"` for more than one"),
         };
@@ -2717,6 +2725,14 @@ pub(super) fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
         _ => part.span.clone(),
     });
     Some(Fix::joined(whole, parts, sep))
+}
+
+/// Is it a text with a `\n` at its end, or a name that may have one?
+pub(super) fn ends_line(text: &Expr) -> bool {
+    match &text.kind {
+        ExprKind::Str(parts) => matches!(parts.last(), Some(StrPart::Text(text)) if text.ends_with('\n')),
+        _ => true,
+    }
 }
 
 fn has_number_place(text: &Expr) -> bool {

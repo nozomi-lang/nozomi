@@ -3554,7 +3554,7 @@ print fmt.Sprintf(\"many (%d)\", n)
     // Nothing here ends no line, spreads a value over several, or takes a message.
     for (line, help) in [
         ("print!(\"{n}\")", "every `print` ends its line"),
-        ("printf(\"%d\", n)", "which ends the line too"),
+        ("printf(\"%d\", n)", "every `print` ends its line"),
         ("println!(\"{n:#?}\")", "shows a value on one line"),
         ("assert!(n > 2, \"small\")", "say what it checks in a comment"),
     ] {

@@ -201,7 +201,7 @@ fn rows(name: &str, is_method: bool) -> impl Iterator<Item = Found> + '_ {
 }
 
 /// `strings.ToUpper` of the expression that says it.
-fn path(e: &Expr) -> Option<String> {
+pub(super) fn path(e: &Expr) -> Option<String> {
     match &e.kind {
         ExprKind::Name(name) => Some(name.clone()),
         ExprKind::Field(of, name) => Some(format!("{}.{name}", path(of)?)),

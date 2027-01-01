@@ -1,11 +1,14 @@
 //! What Python has a word for, and what needs one here: `not x`, `range(10)`, and `total = 0` for
 //! a new name.
 
+use super::expressions::ends_line;
 use super::hints::{nearest, own_word, word_of_others};
+use super::other_languages::path;
 use super::{con, Checker, Kind, Ty, INTS};
 use crate::arguments::distance;
 use crate::ast::{Arg, BinOp, Expr, ExprKind, Pat, PatKind, Span};
 use crate::fix::{Applies, Edit, Fix, BEFORE_NAME};
+use nozomi_syntax::templates::STAYS_ON_LINE;
 
 fn edits(all: Vec<(Span, &str)>) -> Option<Fix> {
     let edit = |(span, new): (Span, &str)| Edit { span, new: new.into(), from: None, after: None };
@@ -99,6 +102,41 @@ impl<'a> Checker<'a> {
         if let Some(e) = self.errors[errors..].iter_mut().find(is_it) {
             e.fix = Fix::replace(Applies::Machine, text.span.clone(), format!("{BEFORE_NAME}chars"));
         }
+    }
+
+    /// `cout << "a" << n << endl` of C++ is one mistake.
+    #[inline(never)]
+    pub(super) fn writes_like_c(&mut self, chain: (&'a Expr, &'a Expr)) -> bool {
+        let (mut first, mut values) = (chain.0, vec![chain.1]);
+
+        while let ExprKind::Binary(BinOp::Shl, before, value) = &first.kind {
+            first = before;
+            values.push(value);
+        }
+
+        let Some(name) = path(first) else { return false };
+        let is_known = self.lookup(name.split('.').next().unwrap_or_default()).is_some();
+        let word = match name.trim_start_matches("std.") {
+            "cout" => "print",
+            "cerr" => "eprint",
+            _ => return false,
+        };
+
+        if is_known {
+            return false;
+        }
+
+        let is_end = |e: &Expr| path(e).is_some_and(|name| matches!(name.trim_start_matches("std."), "endl" | "flush"));
+        let is_over = is_end(values[0]) || matches!(values[0].kind, ExprKind::Str(_)) && ends_line(values[0]);
+        values.into_iter().filter(|value| !is_end(value)).for_each(|value| drop(self.infer(value)));
+
+        let help = match is_over {
+            true => format!("write `{word} \"#{{a}} and #{{b}}\"`, with all of the line in one text"),
+            false => STAYS_ON_LINE.to_string(),
+        };
+        let e = self.error("unknown-name", &first.span, format!("`{name}` is not defined"));
+        e.help = Some(help);
+        true
     }
 
     /// Is there a `/` between two whole numbers in this? Python and JavaScript give a fraction.

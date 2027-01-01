@@ -1,6 +1,10 @@
 //! Texts with places for values, as `"{} is {:.2}"` and `"%s is %.2f"`, and how they are
 //! written with `#{…}`.
 
+/// For a `print` of another language that doesn't end the line.
+pub const STAYS_ON_LINE: &str =
+    "every `print` ends its line. What stays on the line is written with `Io.write_bytes \"#{n} \".bytes`";
+
 #[derive(Debug, PartialEq)]
 pub enum Part {
     /// As it stands between the quotes.

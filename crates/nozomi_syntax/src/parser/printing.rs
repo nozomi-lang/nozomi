@@ -4,7 +4,7 @@ use super::tokens::K;
 use super::{PResult, Parser};
 use crate::ast::*;
 use crate::lexer::Punct;
-use crate::templates::{hole, in_text, with_braces};
+use crate::templates::{hole, in_text, with_braces, STAYS_ON_LINE};
 
 const NO_MACROS: &str = "Nozomi has no `!` macros";
 const TO_PRINT: &str = "write `print \"hello\"` (no `!` or parentheses needed)";
@@ -39,10 +39,9 @@ impl Parser<'_> {
         let text = given.text.map_or("", |at| &self.src[at]);
 
         let (message, help) = match name {
-            "print" | "eprint" if !text.ends_with("\\n") => (
-                "Nozomi has no `!` macros: write `print ...`",
-                "every `print` ends its line, so put a line in one text",
-            ),
+            "print" | "eprint" if !text.ends_with("\\n") => {
+                ("Nozomi has no `!` macros: write `print ...`", STAYS_ON_LINE)
+            }
             "println" | "format" if text.contains(":#?}") => {
                 (NO_MACROS, "`#{x:?}` shows a value on one line, and there is nothing that spreads it over several")
             }

@@ -307,3 +307,28 @@ fn a_loop_over_a_text_goes_over_its_characters() {
         assert!(!is_good && err.contains(help), "{body}: {err}");
     }
 }
+
+/// Nothing is written for these, and there is one error for each.
+#[test]
+fn what_stays_on_the_line_is_told() {
+    let stays = "every `print` ends its line. What stays on the line is written with `Io.write_bytes \"#{n} \".bytes`";
+
+    for (line, help) in [
+        ("print(n, end=\" \")", stays),
+        ("print!(\"{} \", n)", stays),
+        ("printf(\"%d \", n)", stays),
+        ("fmt.Print(n, \" \")", stays),
+        ("process.stdout.write(\"#{n} \")", stays),
+        ("std.cout << n << \" \"", stays),
+        ("cout << \"n is \" << n << endl", "write `print \"#{a} and #{b}\"`, with all of the line in one text"),
+        ("std.cerr << n << \"\\n\"", "write `eprint \"#{a} and #{b}\"`"),
+    ] {
+        let text = format!("let main () =\n  let n = 5i64\n  {line}\n");
+        let path = file("line", &text);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(help) && err.contains("1 error\n"), "{line}: {err}");
+        let (is_good, _, _) = nozomi(&["fix", path.to_str().unwrap()]);
+        let fixed = std::fs::read_to_string(&path).unwrap();
+        assert!(!is_good && !fixed.contains("print \"") && !fixed.contains("Io."), "{line}: {fixed}");
+    }
+}

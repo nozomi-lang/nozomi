@@ -6,6 +6,7 @@ use super::{is_end, is_layout, is_upper, PResult, Parser};
 use crate::ast::*;
 use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
+use crate::templates::STAYS_ON_LINE;
 use crate::tree::NodeKind;
 
 /// What helps when a value is where `try … else` needs an error.
@@ -1988,6 +1989,7 @@ impl Parser<'_> {
                 items.push(item(self)?);
             }
 
+            self.end_of_print(start);
             self.close(start, Punct::RParen)?;
             Expr { kind: ExprKind::Tuple(items), span: self.span_from(start) }
         } else {
@@ -2015,6 +2017,22 @@ impl Parser<'_> {
         }
 
         Ok(e)
+    }
+
+    /// The `end=" "` of a `print` of Python, where the `=` is next.
+    #[inline(never)]
+    fn end_of_print(&mut self, open: usize) {
+        let word = self.toks[self.pos - 1].span.clone();
+
+        if !self.at_p(Punct::Assign) || &self.src[word.clone()] != "end" || !self.src[..open].ends_with("print") {
+            return;
+        }
+
+        self.mistake(word, "a `print` has no `end`", STAYS_ON_LINE, Vec::new());
+
+        while !is_end(self.kind()) {
+            self.bump();
+        }
     }
 
     /// `(x => x * 2)` and `((a, b) => a + b)`, behind the `(` at `start`.
