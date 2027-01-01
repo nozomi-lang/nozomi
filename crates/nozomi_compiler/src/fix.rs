@@ -449,13 +449,15 @@ fn place_of_type(text: &str, name: &str, from: usize) -> Option<Span> {
     let texts: Vec<&str> = tokens.iter().map(|t| t.text(near)).collect();
     let names: Vec<&str> = name.split('.').collect();
 
-    (0..names.len()).find_map(|first| {
+    let places = (0..names.len()).filter_map(|first| {
         let wanted: Vec<&str> = names[first..].iter().flat_map(|n| [".", n]).skip(1).collect();
         // `(string: string)` has it as the name of a parameter first.
         let is_type = |at: usize| texts.get(at + wanted.len()) != Some(&":") && (at == 0 || texts[at - 1] != ".");
         let at = texts.windows(wanted.len()).enumerate().position(|(at, w)| w == wanted && is_type(at))?;
         Some(from + tokens[at].range.start..from + tokens[at + wanted.len() - 1].range.end)
-    })
+    });
+    // The whole name can be in the `use` line of the next file.
+    places.min_by_key(|place| place.start)
 }
 
 /// The last step for the fixes of errors about ownership, which has the text of the program.
@@ -901,6 +903,14 @@ thread_local! {
 mod tests {
     use super::*;
     use crate::link::Sources;
+
+    #[test]
+    fn a_type_is_found_where_it_is_written_first() {
+        let text = "struct Page\n  url: Url\n\nuse Rust.url.Url\nlet f (u: Rust.url.Url) = ()\n";
+        let place = |from: usize| place_of_type(text, "Rust.url.Url", from).unwrap();
+        assert_eq!(place(0), 19..22);
+        assert_eq!(&text[place(24)], "Rust.url.Url");
+    }
 
     /// What `Places` keeps gives the same as reading each place anew.
     #[test]
