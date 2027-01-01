@@ -1045,7 +1045,8 @@ task 2
   [future of a Rust crate](rust-crates.md#stopping-them) has no place for that error. It is
   dropped, and the functions that wait for it end right there.
 - `within d f` gives back the same type as `f` and `Stopped` becomes one of its errors, so
-  `await within (secs 5) (Http.send "HEAD" url)` gives a `Result<Http.Response, Http.Error>`.
+  `await within (secs 5) (Http.send "HEAD" url)` gives a `Result<Http.Response, Http.Error>`. What a
+  future of a Rust crate gives is put [into a Result](rust-crates.md#stopping-them).
 - `join a b` runs two at once, `try_join a b` stops at the first error,
   `join_all xs` takes a Vector, and `race a b` gives the first result and stops the
   other. The type of a future is `async T`.

@@ -31,14 +31,10 @@ let async tries (line: &Line) : Result<u32, Trouble> =
 /// Values of a `within` that can't say that it stopped something.
 let async main () =
   let line = Line.new
-  let shop = await Shop.open "green" |> .unwrap
   print (await within (secs 5) (count line))
-  print (await within (secs 5) (shop.order "tea"))
   print "#{await within (secs 5) (fails line):?}"
   print "#{await within (secs 5) (join (count line) (own "a")):?}"
   await within (secs 5) (Task.scope fun tasks -> tasks.spawn (says line))
-  let kept = give 5u32
-  print (await within (secs 5) kept)
   let work = Work { next: line.wait }
   print (await within (secs 5) work.next)
   let mut all: Vector<async String> = [own "a"]
@@ -54,6 +50,10 @@ let async main () =
   print (await passes_on (own "b"))
   print "#{await within (secs 5) (tries line):?}"
   print "#{await within (secs 5) line.price:?}"
+  let shop = await Shop.open "green" |> .unwrap
+  print "#{await within (secs 5) (shop.order "tea"):?}"
+  let kept = give 5u32
+  print "#{await within (secs 5) kept:?}"
   print (await within (secs 5) (own "c"))
   print (await race line.wait (own "d"))
 

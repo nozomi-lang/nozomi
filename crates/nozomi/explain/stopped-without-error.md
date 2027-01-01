@@ -16,4 +16,6 @@ Right:
 
 The error can also be an `Error`, or an `enum` of your own with a variant such as
 `| Late Stopped from`. If it is one of a Rust crate, nothing has to change: `within` then puts a
-second Result around it, and `try try await within …` takes both apart.
+second Result around it, and `try try await within …` takes both apart. Around a future of a crate
+itself, nothing has to change either: `within (secs 5) (shop.price_of "tea")` gives a
+`Result<u32, Stopped>`.

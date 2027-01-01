@@ -40,6 +40,7 @@ mod taken_apart;
 mod unify;
 mod unused_types;
 mod waiting;
+mod within;
 
 use crate::ast::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
@@ -412,10 +413,12 @@ enum Deferred {
         span: Span,
     },
     /// `within d f`, which gives the `result` of `f`. The error of a Rust crate has no place for
-    /// `Stopped`, so then there is a Result around it.
+    /// `Stopped`, so then there is a Result around it. The same goes for what a future of a crate
+    /// gives, if that has no error at all.
     Within {
         of: Ty,
         result: Ty,
+        is_of_crate: bool,
         span: Span,
     },
     /// `tasks.spawn child`: it gives `()`, or a `Result` with the error of the

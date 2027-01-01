@@ -199,6 +199,10 @@ impl<'a> Checker<'a> {
                     self.events.extend(args.iter().map(|a| &a.value));
                 }
 
+                if let [_, work] = args.as_slice() {
+                    self.note_within(f, &work.value);
+                }
+
                 if is_select || self.waits_for_args(f) {
                     argv = argv.into_iter().map(|(label, t, span)| (label, self.as_future(t, &span), span)).collect();
                 }
@@ -1371,6 +1375,11 @@ impl<'a> Checker<'a> {
                         ExprKind::Call(_, args) => args.last().map(|a| &a.value),
                         _ => Some(a),
                     };
+
+                    if let Some(work) = last {
+                        self.note_within(f, work);
+                    }
+
                     let ft = self.search(f, ft, last, &argv);
                     self.call(&ft, argv, span)
                 }

@@ -1,10 +1,8 @@
-35: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `u32` has no place for `Stopped`
-36: error[stopped-without-error]: `within` can stop this while it waits for `order`, and `String` has no place for `Stopped`
-37: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `Result<u32, String>` has no place for `Stopped`
-38: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `(u32, String)` has no place for `Stopped`
-39: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `()` has no place for `Stopped`
-41: error[stopped-without-error]: `within` can stop this while it waits for `give`, and `u32` has no place for `Stopped`
-43: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `String` has no place for `Stopped`
-46: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `Vector<String>` has no place for `Stopped`
-49: error[stopped-without-error]: `limited` can stop this while it waits for `wait`, and `String` has no place for `Stopped`
-50: error[stopped-without-error]: `passes_on` can stop this while it waits for `wait`, and `String` has no place for `Stopped`
+34: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `u32` has no place for `Stopped`
+35: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `Result<u32, String>` has no place for `Stopped`
+36: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `(u32, String)` has no place for `Stopped`
+37: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `()` has no place for `Stopped`
+39: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `String` has no place for `Stopped`
+42: error[stopped-without-error]: `within` can stop this while it waits for `wait`, and `Vector<String>` has no place for `Stopped`
+45: error[stopped-without-error]: `limited` can stop this while it waits for `wait`, and `String` has no place for `Stopped`
+46: error[stopped-without-error]: `passes_on` can stop this while it waits for `wait`, and `String` has no place for `Stopped`

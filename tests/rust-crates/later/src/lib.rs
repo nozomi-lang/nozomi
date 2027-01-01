@@ -1,6 +1,7 @@
 //! Async functions that need no runtime: another thread wakes them.
 
 pub mod held;
+pub mod parcels;
 pub mod plain;
 pub mod pots;
 pub mod wakes;

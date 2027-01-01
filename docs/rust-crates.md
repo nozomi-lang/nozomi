@@ -883,13 +883,22 @@ first `try` that runs is for the time, and the other one for the request. An `as
 your own whose error is an `Error`, or an `enum` with a variant such as `| Late Stopped from`, needs
 only one: `try await within (secs 20) (load client url)`.
 
+What has no error at all gets one Result, so "too late" and "nothing came" are two answers:
+
+```fsharp
+match await within (secs 5) messages.next with
+  | Ok (Some message) -> print message
+  | Ok None -> print "that was the last one"
+  | Err _ -> print "nothing for 5 seconds"
+```
+
 What stops a task, such as a `within`, a `race` or a scope that fails, drops the future of a crate,
 as in Rust. That future can't say so to the function that awaits it, so the function ends right
 there, and the ones that wait for it too, up to the `within`, `race` or scope. What they hold is
 dropped, as at a `return`, but nothing after the `await` runs.
 
-If a function gives a `u32`, a `within` around it can't say that it was stopped, so
-`nozomi check` refuses that. Let it give a `Result<u32, Stopped>`.
+If a function of yours that waits for a crate gives a `u32`, a `within` around it can't say that it
+was stopped, so `nozomi check` refuses that. Let it give a `Result<u32, Stopped>`.
 
 ### The Runtime
 

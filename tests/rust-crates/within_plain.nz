@@ -1,0 +1,46 @@
+// A future of a crate can't say that it was stopped, so `within` puts a Result around what it gives.
+
+use Rust.later.{Shop, give}
+use Rust.later.parcels.{Parcels, Van}
+use Rust.std.sync.Arc
+
+struct Board
+  parcels: Parcels
+
+impl Board
+  /// One of our own, behind an `Arc` too.
+  let async first &self : Result<String, Stopped> = Ok (await give "ours")
+
+let async main () : Result<(), Error> =
+  let soon = secs 60
+
+  // "Too late" and "nothing came" are two answers.
+  let mut parcels = Parcels.of 1
+  for _ in 0..2
+    match await within soon parcels.next with
+      | Ok (Some n) -> print n
+      | Ok None -> print "no more"
+      | Err why -> print "too late: #{why}"
+
+  let mut late = Parcels.late
+  match await within (millis 3) late.next with
+    | Ok _ -> print "never here"
+    | Err why -> print "too late: #{why}"
+
+  // Any other value, and one that `try` takes out.
+  print "#{await within soon parcels.weight:?}"
+  print (try await within soon (give 5u32))
+  print "#{await (soon |> within (give "piped")):?}"
+  let van = Van.with (Parcels.of 2)
+  print "#{await within soon van.weight:?}"
+
+  // A name for the future, and an error without a place for `Stopped`.
+  let kept = give true
+  print "#{await within soon kept:?}"
+  print "#{await within soon (Shop.open "") |> .is_ok}"
+
+  // What gives a Result of our own stays as it is.
+  let board = Arc.new (Board { parcels })
+  print (try await within soon board.first)
+  print "#{await within soon board.parcels.weight:?}"
+  Ok ()

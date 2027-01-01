@@ -11,6 +11,8 @@ pub(super) struct Let<'a> {
     value: &'a Expr,
     ty: Ty,
     around: Option<RetCtx>,
+    /// Is it a future of a crate?
+    pub(super) waits: bool,
 }
 
 /// Where such a name is used, and the type it has there.
@@ -54,7 +56,8 @@ impl<'a> Checker<'a> {
         }
 
         let (ty, around) = (ty.clone(), self.ret.last().cloned());
-        self.lets.push(Let { name: name.clone(), value, ty, around });
+        let waits = self.is_future_of_crate(value);
+        self.lets.push(Let { name: name.clone(), value, ty, around, waits });
         let binding = self.scopes.last_mut().and_then(|scope| scope.get_mut(name));
         binding.expect("it has a value").of_let = Some(self.lets.len() - 1);
     }
@@ -90,7 +93,7 @@ impl<'a> Checker<'a> {
     }
 
     fn lead_to(&mut self, of: usize, used: &[&Used], typed: &Typed) {
-        let Let { name, value, ty, around } = &self.lets[of];
+        let Let { name, value, ty, around, .. } = &self.lets[of];
         let (name, at, whole, around) = (name.clone(), value.span.clone(), self.resolve(ty), around.clone());
 
         if whole == unit() {

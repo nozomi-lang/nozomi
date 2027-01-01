@@ -351,8 +351,8 @@ let async main () =
   print "#{await receiver.recv:?}"
 ```
 
-In place of `timeout`, you can also write `within (secs 5) (load url)`. The function has to give a
-Result, so that it can say that it was stopped.
+In place of `timeout`, you can also write `within (secs 5) receiver.recv`. A function of yours has to
+give a Result there, so that it can say that it was stopped.
 
 ### tracing
 

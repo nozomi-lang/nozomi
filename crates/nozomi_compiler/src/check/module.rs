@@ -431,7 +431,7 @@ impl<'a> Checker<'a> {
         let Ty::Fn(params, result) = &t else { unreachable!("a function") };
         let (Ty::Con(_, of), Ty::Con(_, result)) = (&params[1].ty, &**result) else { unreachable!("futures") };
         let (of, result) = (of[0].clone(), result[0].clone());
-        self.deferred.push(Deferred::Within { of, result, span: span.clone() });
+        self.deferred.push(Deferred::Within { of, result, is_of_crate: false, span: span.clone() });
         t
     }
 

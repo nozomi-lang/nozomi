@@ -286,7 +286,7 @@ impl<'a> Checker<'a> {
                 | Deferred::Items { .. }
                 | Deferred::Logic { .. }
                 | Deferred::Scope { .. } => {}
-                Deferred::Within { of, result, span } => self.expect(&result, &of, &span),
+                Deferred::Within { of, result, span, .. } => self.expect(&result, &of, &span),
             }
         }
     }
@@ -798,7 +798,7 @@ impl<'a> Checker<'a> {
 
                 None
             }
-            Deferred::Within { of, result, span } => {
+            Deferred::Within { of, result, is_of_crate, span } => {
                 let is_known = match self.resolve(&of) {
                     Ty::Var(_) => false,
                     Ty::Con(n, args) if n == "Result" => !matches!(self.resolve(&args[1]), Ty::Var(_)),
@@ -806,7 +806,7 @@ impl<'a> Checker<'a> {
                 };
 
                 if !is_known {
-                    return Some(Deferred::Within { of, result, span });
+                    return Some(Deferred::Within { of, result, is_of_crate, span });
                 }
 
                 let is_foreign = match self.resolve(&of) {
@@ -815,8 +815,11 @@ impl<'a> Checker<'a> {
                     }
                     _ => false,
                 };
-                let gives = if is_foreign {
-                    self.twice.push((span.clone(), of.clone()));
+                let gives = if is_foreign || is_of_crate && !self.has_place_for_stopped(&of, &span) {
+                    if matches!(&self.resolve(&of), Ty::Con(n, _) if n == "Result") {
+                        self.twice.push((span.clone(), of.clone()));
+                    }
+
                     Ty::Con("Result".into(), vec![of, con(STOPPED)])
                 } else {
                     of
