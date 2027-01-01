@@ -1,12 +1,13 @@
 //! A project is a folder with a `package.toml`: `nozomi new` and `nozomi init`
 //! make one, and inside it commands need no file.
 
+use nozomi_compiler::git::git_here;
 use nozomi_compiler::program::source_files;
 use nozomi_syntax::lexer::Keyword;
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{ExitCode, Stdio};
 
 const MAIN: &str = "\
 // Another file is a module. For `src/prices.nz`, write `mod Prices` in this one, and
@@ -175,7 +176,7 @@ fn fill(folder: &Path, name: &str, lib: bool) -> ExitCode {
 fn make_repository(folder: &Path) {
     let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
     let git = |args: &[&str]| {
-        let mut git = Command::new("git");
+        let mut git = git_here();
         git.arg("-C").arg(folder).args(args).stdout(Stdio::null());
         git
     };

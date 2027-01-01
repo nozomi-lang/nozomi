@@ -6,7 +6,6 @@ use crate::rust_crates::{cache, find_manifest, name_in};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -775,7 +774,7 @@ static TRIED: Mutex<Vec<Tried>> = Mutex::new(Vec::new());
 /// Puts the files of a repository in an empty folder, and says at which commit.
 fn clone(folder: &Path, url: &str, wanted: &str) -> Result<String, String> {
     let git = |args: &[&str]| {
-        let mut git = Command::new("git");
+        let mut git = crate::git::git();
         // An editor can't answer a question about a password.
         git.env("GIT_TERMINAL_PROMPT", "0");
 

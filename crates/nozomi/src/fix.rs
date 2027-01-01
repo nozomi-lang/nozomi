@@ -8,6 +8,7 @@ use nozomi_compiler::ast::Span;
 use nozomi_compiler::build::{check, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::fix::{Applies, Edit};
+use nozomi_compiler::git::git_here;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::program::{main_file, same_file};
@@ -358,11 +359,25 @@ fn errors(e: &BuildError) -> &[CheckError] {
     }
 }
 
-/// Does Git know of changes in this file? Outside Git, nothing is known.
+/// Is this file in a repository, and not as its last commit has it? Outside Git, nothing is known.
+/// `git status` says it too, but can start a program that the repository names.
 fn is_dirty(path: &str) -> bool {
-    let Some(name) = Path::new(path).file_name() else { return false };
-    let git = git_beside(path).args(["status", "--porcelain", "--"]).arg(name).output();
-    git.is_ok_and(|out| out.status.success() && !out.stdout.is_empty())
+    let Some(name) = Path::new(path).file_name().and_then(|name| name.to_str()) else { return false };
+    let committed = git_beside(path).args(["cat-file", "blob", &format!("HEAD:./{name}")]).output();
+
+    match committed {
+        Ok(out) if out.status.success() => {
+            // Git can write other line ends into the file than it keeps.
+            let lines = |text: &[u8]| String::from_utf8_lossy(text).replace("\r\n", "\n");
+            std::fs::read(path).is_ok_and(|now| lines(&now) != lines(&out.stdout))
+        }
+        Ok(_) => {
+            // 0: it is ignored. 1: it isn't. Anything else: there is no repository.
+            let ignored = git_beside(path).args(["check-ignore", "--quiet", "--", name]).output();
+            ignored.is_ok_and(|out| out.status.code() == Some(1))
+        }
+        Err(_) => false,
+    }
 }
 
 /// Has the repository of this file any commit?
@@ -373,7 +388,7 @@ fn has_commit(path: &str) -> bool {
 
 fn git_beside(path: &str) -> Command {
     let folder = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let mut git = Command::new("git");
+    let mut git = git_here();
     git.arg("-C").arg(folder);
     git
 }

@@ -18,6 +18,7 @@ pub mod engine;
 pub mod eval;
 pub mod export;
 pub mod fix;
+pub mod git;
 mod in_place;
 mod interface;
 pub mod json;

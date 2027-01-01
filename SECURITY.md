@@ -13,8 +13,9 @@ somebody else's project can run code before you run the program itself:
 | `add`, `update`, `remove`, `fmt`, `explain`, `guide` | No code of a crate or of the program |
 
 Other tools that Nozomi starts read their settings in the project, and a setting can name a program
-to run: Cargo reads `.cargo/config.toml`, rustup `rust-toolchain.toml`, and Git `.git/config`. They
-start when there are Rust crates, for a `build`, and when `fix` asks Git what has changed.
+to run: Cargo reads `.cargo/config.toml`, and rustup `rust-toolchain.toml`. They start when there are
+Rust crates, and for a `build`. Nozomi also asks Git, as `fix` does to know what has changed. Of all
+commands, only `bench` then starts a program that `.git/config` names.
 
 If you don't trust a project, read these files first, or open it in a container. VS Code and Zed
 start the language server only in a folder that you trust. Neovim and Helix may start it in every

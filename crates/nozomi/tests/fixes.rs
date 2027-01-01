@@ -1640,6 +1640,85 @@ fn fix_leaves_other_files_with_uncommitted_changes() {
     assert_eq!(std::fs::read_to_string(&module).unwrap(), way.replace("return ", ""));
 }
 
+/// The repository of somebody else names programs in all the ways that Git knows for a question
+/// about a file. Each one would leave a mark.
+#[cfg(unix)]
+#[test]
+fn nothing_runs_that_a_repository_names() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let source = "let main () =\n  let mut a = 1i64\n  print a\n";
+    let path = file("named", source);
+    let folder = path.parent().unwrap();
+    let marks = for_test("fixes-named-marks");
+    let program = |name: &str, rest: &str| {
+        let place = marks.join(format!("{name}.sh"));
+        std::fs::write(&place, format!("#!/bin/sh\ntouch '{}/{name}'\n{rest}\n", marks.display())).unwrap();
+        std::fs::set_permissions(&place, std::fs::Permissions::from_mode(0o755)).unwrap();
+        place.display().to_string()
+    };
+    let git = |args: &[&str]| {
+        let name = ["-c", "user.name=a", "-c", "user.email=a@example.org"];
+        let out = Command::new("git").args(name).args(args).current_dir(folder).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let marked = || -> Vec<String> {
+        let files = std::fs::read_dir(&marks).unwrap().map(|f| f.unwrap().path());
+        let mut found: Vec<PathBuf> = files.filter(|f| f.extension().is_none()).collect();
+        found.iter().for_each(|f| std::fs::remove_file(f).unwrap());
+        found.sort();
+        found.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect()
+    };
+
+    git(&["init", "-q"]);
+    std::fs::write(folder.join(".gitignore"), "ignored.nz\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    git(&["config", "core.fsmonitor", &program("monitor", "")]);
+    git(&["config", "filter.own.clean", &program("filter", "cat")]);
+    std::fs::write(folder.join(".git/info/attributes"), "*.nz filter=own\n").unwrap();
+    std::fs::create_dir_all(folder.join(".git/hooks")).unwrap();
+    std::fs::copy(program("hook", ""), folder.join(".git/hooks/post-index-change")).unwrap();
+
+    // `git status` itself runs them, so the marks would be there.
+    std::fs::write(&path, source).unwrap();
+    git(&["status", "--porcelain"]);
+    assert_eq!(marked(), ["filter", "hook", "monitor"]);
+
+    std::fs::write(&path, source).unwrap();
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), source.replace("mut ", ""));
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("has changes that aren't committed"), "{err}");
+
+    // An ignored file has no commit to go back to, and isn't meant to have one.
+    let ignored = folder.join("ignored.nz");
+    std::fs::write(&ignored, source).unwrap();
+    let (is_good, _, err) = nozomi(&["fix", ignored.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+
+    let new = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["new", "shop"]).current_dir(folder).output().unwrap();
+    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    assert_eq!(marked(), [""; 0]);
+
+    // A file that only another repository has is fetched with a program of that one's choice.
+    let text = git(&["rev-parse", "HEAD:main.nz"]);
+    std::fs::remove_file(folder.join(".git/objects").join(&text[..2]).join(&text[2..])).unwrap();
+    git(&["config", "remote.origin.url", folder.to_str().unwrap()]);
+    git(&["config", "remote.origin.uploadpack", &program("fetch", "")]);
+    git(&["config", "remote.origin.promisor", "true"]);
+    git(&["config", "core.repositoryFormatVersion", "1"]);
+    git(&["config", "extensions.partialClone", "origin"]);
+    let asked = Command::new("git").args(["cat-file", "blob", &text]).current_dir(folder).output().unwrap();
+    assert!(!asked.status.success());
+    assert!(marked().contains(&"fetch".to_string()));
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good, "{err}");
+    assert_eq!(marked(), [""; 0]);
+}
+
 /// The codes that need several files, a Rust crate, Miri or a mistake in the
 /// compiler, so their pages have no program that `check` can try.
 const WITHOUT_EXAMPLE: [&str; 18] = [

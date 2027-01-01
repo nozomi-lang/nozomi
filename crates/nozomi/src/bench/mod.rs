@@ -42,6 +42,7 @@ use groups::Kind;
 use inputs::Input;
 use languages::Target;
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
+use nozomi_compiler::git::git;
 use nozomi_compiler::release::PLACE;
 use nozomi_compiler::toolchain::{self, Needs, Rust};
 use places::{may_be_luck, was_luck, Places, PLACES};
@@ -674,7 +675,7 @@ impl Old {
     /// revision.
     fn at(revision: &str, work: &Path, this: &Path, rust: &Rust) -> Result<Old, String> {
         let git = |args: &[&str]| -> Result<Vec<u8>, String> {
-            let out = Command::new("git").args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+            let out = git().args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
 
             if !out.status.success() {
                 return Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("fatal: ").to_string());

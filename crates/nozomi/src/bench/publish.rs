@@ -7,9 +7,9 @@ use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
 use super::page;
 use super::report::{self, Commands, Entry, Hardware, Report, Unit};
+use nozomi_compiler::git::git_here;
 use nozomi_compiler::json::{self, Json};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const RESULTS: &str = "benches/results";
@@ -132,7 +132,7 @@ pub fn check_first() -> Result<(), String> {
 /// `--publish` writes doesn't count.
 pub fn commit() -> (Option<String>, bool) {
     let git = |args: &[&str]| {
-        let out = Command::new("git").args(args).output().ok()?;
+        let out = git_here().args(args).output().ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
     };
     let own = [RESULTS, PAGE, CHARTS].map(|path| format!(":(exclude){path}"));
