@@ -1582,7 +1582,7 @@ impl Parser<'_> {
         }
     }
 
-    /// `fun x (y: u32) () -> body`
+    /// `fun x (y: u32) -> body`
     pub(super) fn closure(&mut self) -> PResult<ExprKind> {
         let fun = self.bump().span;
         let (mut params, mut types, mut units) = (Vec::new(), Vec::new(), Vec::new());
@@ -1600,6 +1600,7 @@ impl Parser<'_> {
                     return p.pattern_group();
                 }
 
+                p.idle_borrow_of_param();
                 Ok(Some((p.pattern_atom()?, None)))
             })?;
 
@@ -1617,8 +1618,8 @@ impl Parser<'_> {
             self.mistake(fun, "this `fun` has no parameters", "write `fun () -> …`", edits);
         }
 
-        let unit = params.is_empty() || !units.is_empty();
-        self.one_unit(units);
+        let unit = params.is_empty();
+        self.one_unit(units, unit);
         self.expect_p(Punct::Arrow)?;
         let is_condition = std::mem::replace(&mut self.in_condition, false);
         let body = self.expr_or_block();

@@ -2,12 +2,12 @@ mod Order
 mod Shapes
 use Crate.Shapes.Shape
 
-let of_order &order =
+let of_order order =
   match order with
     | Order.Queued -> "queued"
     | Order.Order.Sent n -> "sent #{n}"
 
-let of_shape &shape =
+let of_shape shape =
   match shape with
     | Shape.Box n -> n
     | Shapes.Shape.Dot -> 0
@@ -17,7 +17,7 @@ let of_other (other: &Shapes.Other) =
     | Shapes.Other.Box n -> n
     | .Dot -> 1
 
-let of_point &p =
+let of_point p =
   match p with
     | Shapes.Point { x, .. } -> x
 

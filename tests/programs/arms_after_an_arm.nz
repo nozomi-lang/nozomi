@@ -4,7 +4,7 @@ enum Way
   | Left u32
   | Box { width: u32 }
 
-let show_way &way =
+let show_way way =
   match way with
     | Way.Left n when n > 2 -> "far left" | Way.Left _ | Way.Box { .. } -> "elsewhere"
     | Way.Up -> "up"

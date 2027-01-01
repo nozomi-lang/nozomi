@@ -2293,6 +2293,88 @@ fn words_with_no_use_are_left_out() {
     }
 }
 
+#[test]
+fn spellings_that_do_nothing_are_left_out() {
+    let wrong = "\
+struct Pair
+  left: u32
+
+impl Pair
+  let twice &self () = self.left * 2
+  let set &mut self (n: u32) () =
+    self.left = n
+
+let take &name = [name]
+let length (&mut name: &String) = name.len
+let more () (x: u32) = x + 1
+let is_none (p: *u8) = p.is_null
+
+let main () =
+  let &x = 5u32
+  let mut pair = Pair { left: x }
+  pair.set 4
+  for (i, &n) in [x, pair.twice].enumerate
+    print \"#{i} #{more n}\"
+  let text = \"tea\"
+  print (length text + (take text).len)
+  let add = fun &a (& b: u32) () -> a + b
+  match Some (add 1 2) with
+    | Some &sum -> print sum
+    | None -> ()
+";
+    let right = "\
+struct Pair
+  left: u32
+
+impl Pair
+  let twice &self = self.left * 2
+  let set &mut self (n: u32) =
+    self.left = n
+
+let take name = [name]
+let length (name: &String) = name.len
+let more (x: u32) = x + 1
+let is_none (p: *const u8) = p.is_null
+
+let main () =
+  let x = 5u32
+  let mut pair = Pair { left: x }
+  pair.set 4
+  for (i, n) in [x, pair.twice].enumerate
+    print \"#{i} #{more n}\"
+  let text = \"tea\"
+  print (length text + (take text).len)
+  let add = fun a (b: u32) -> a + b
+  match Some (add 1 2) with
+    | Some sum -> print sum
+    | None -> ()
+";
+    assert_eq!(fixed("idle", wrong), right);
+}
+
+/// What takes a borrow off in Rust needs a `.clone` or a `*` of its own here.
+#[test]
+fn a_pattern_of_rust_gets_what_it_did_there() {
+    let wrong = "\
+let largest (xs: &[u32]) : u32 =
+  let mut best = 0u32
+  for &x in xs
+    if x > best then best = x
+  best
+
+let main () =
+  let xs = [3u32, 8]
+  let big = xs.filter (fun &&x -> x > 4)
+  let mut names: Vector<String> = []
+  for &name in &[\"tea\", \"oat\"]
+    names.push name
+  print \"#{largest xs} #{big.len} #{names.len}\"
+";
+    let right =
+        wrong.replace("for &", "for ").replace("fun &&x", "fun x").replace("names.push name", "names.push name.clone");
+    assert_eq!(fixed("patterns-of-rust", wrong), right);
+}
+
 /// Each marks the name of the type, and not the whole line of a function.
 #[test]
 fn an_error_about_a_type_marks_its_name() {

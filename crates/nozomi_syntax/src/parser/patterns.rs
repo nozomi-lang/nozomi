@@ -327,7 +327,7 @@ impl Parser<'_> {
     pub(super) fn pattern_arg_starts(&self) -> bool {
         match self.kind() {
             K::Ident => !matches!(self.text(), "as" | "when"),
-            K::Lit | K::P(Punct::LParen) | K::P(Punct::LBracket) | K::Kw(Keyword::Mut) => true,
+            K::Lit | K::P(Punct::LParen | Punct::LBracket | Punct::Amp) | K::Kw(Keyword::Mut) => true,
             K::Kw(Keyword::True) | K::Kw(Keyword::False) => true,
             K::P(Punct::Dot) => self.peek_at(1).kind == K::Ident || self.at_range_end(),
             K::P(Punct::Minus) => self.peek_at(1).kind == K::Lit,
@@ -394,6 +394,37 @@ impl Parser<'_> {
         self.mistake(place, message, &help, edits);
     }
 
+    /// The `&` or `&mut` that Rust writes before a name to take a borrow off. Here the name gets
+    /// the same with it and without it.
+    #[inline(never)]
+    pub(super) fn idle_borrow(&mut self, place: &str, help: &str) {
+        let start = self.peek().span.start;
+        let borrow = if self.peek_at(1).kind == K::Kw(Keyword::Mut) { "&mut" } else { "&" };
+
+        while self.eat_p(Punct::Amp) || self.eat_p(Punct::DoubleAmp) {
+            self.eat_kw(Keyword::Mut);
+        }
+
+        let range = self.span_from(start);
+        let message = format!("`{borrow}` does nothing {place}");
+        let rest = &self.src[range.end..];
+        let end = self.src.len() - rest.trim_start_matches(' ').len();
+        self.mistake(range, &message, help, vec![(start..end, String::new())]);
+    }
+
+    /// The same before the name of a parameter, where it looks as if it borrowed.
+    pub(super) fn idle_borrow_of_param(&mut self) {
+        if !matches!(self.kind(), K::P(Punct::Amp | Punct::DoubleAmp)) {
+            return;
+        }
+
+        let is_mut = self.peek_at(1).kind == K::Kw(Keyword::Mut);
+        let borrow = if is_mut { "&mut" } else { "&" };
+        let space = if is_mut { " " } else { "" };
+        let help = format!("to borrow, say it in the type, as in `(name: {borrow}{space}String)`");
+        self.idle_borrow("before the name of a parameter", &help);
+    }
+
     pub(super) fn pattern_atom(&mut self) -> PResult<Pat> {
         self.nested(|p| match p.kind() {
             K::P(Punct::LParen) => p.node(NodeKind::TuplePattern, |p| p.pattern_atom_inner()),
@@ -421,9 +452,8 @@ impl Parser<'_> {
                 self.eat_mut();
                 PatKind::Bind { name: self.ident()?, mutable: true }
             }
-            K::P(Punct::Amp) => {
-                self.bump();
-                self.eat_kw(Keyword::Mut);
+            K::P(Punct::Amp | Punct::DoubleAmp) => {
+                self.idle_borrow("in a pattern", "leave it out");
                 return self.pattern_atom();
             }
             K::Lit | K::Kw(Keyword::True) | K::Kw(Keyword::False) => {

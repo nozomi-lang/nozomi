@@ -972,7 +972,7 @@ impl Parser<'_> {
                     def.ret = Some(self.arrow_result()?);
                     break;
                 }
-                K::P(Punct::Amp) => self.node(NodeKind::Receiver, |p| p.borrowed_param(&mut def))?,
+                K::P(Punct::Amp | Punct::DoubleAmp) => self.node(NodeKind::Receiver, |p| p.borrowed_param(&mut def))?,
                 K::Ident if self.text() == "self" => {
                     self.node(NodeKind::Param, |p| p.bump());
                     def.receiver = Some(Receiver::Value);
@@ -1014,8 +1014,9 @@ impl Parser<'_> {
             }
         }
 
-        def.unit_param = !units.is_empty();
-        self.one_unit(units);
+        let is_alone = def.params.is_empty() && def.receiver.is_none();
+        def.unit_param = is_alone && !units.is_empty();
+        self.one_unit(units, is_alone);
 
         if def.ret.is_none() {
             def.ret = self.annotation()?;
@@ -1097,13 +1098,14 @@ impl Parser<'_> {
 
     /// `&self`, `&mut self`, or a borrowed pattern.
     pub(super) fn borrowed_param(&mut self, def: &mut FnDef) -> PResult<()> {
-        self.bump();
-        let mutable = self.eat_kw(Keyword::Mut);
+        let mutable = self.peek_at(1).kind == K::Kw(Keyword::Mut);
+        let name = self.peek_at(1 + usize::from(mutable));
 
-        if self.at_ident_text("self") {
-            self.bump();
+        if name.kind == K::Ident && self.text_of(name) == "self" {
+            (0..2 + usize::from(mutable)).for_each(|_| drop(self.bump()));
             def.receiver = Some(if mutable { Receiver::RefMut } else { Receiver::Ref });
         } else {
+            self.idle_borrow_of_param();
             let pat = self.pattern_atom()?;
             def.params.push(Param { pat, label: None, default: None, ty: None });
         }
@@ -1133,12 +1135,17 @@ impl Parser<'_> {
         Ok(())
     }
 
-    /// A second `()` of a function.
-    pub(super) fn one_unit(&mut self, units: Vec<Span>) {
-        for unit in units.into_iter().skip(1) {
+    /// `()` says that a function has no parameters, so it stands alone and once.
+    pub(super) fn one_unit(&mut self, units: Vec<Span>, is_alone: bool) {
+        let (message, help) = match is_alone {
+            true => ("`()` stands here twice", "leave one out"),
+            false => ("`()` does nothing beside a parameter", "leave it out: it says that there are no parameters"),
+        };
+
+        for unit in units.into_iter().skip(usize::from(is_alone)) {
             let start = self.src[..unit.start].trim_end().len();
             let edits = vec![(start..unit.end, String::new())];
-            self.mistake(unit, "`()` stands here twice", "leave one out", edits);
+            self.mistake(unit, message, help, edits);
         }
     }
 
@@ -1186,6 +1193,7 @@ impl Parser<'_> {
             return self.lone_param_of_c(start);
         }
 
+        self.idle_borrow_of_param();
         let mut pat = self.pattern()?;
         let mut ty = self.annotation()?;
 

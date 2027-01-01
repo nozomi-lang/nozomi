@@ -231,7 +231,6 @@ fn nested(n: usize) -> Vec<(&'static str, String)> {
         ("reference types", around("let x: ", "& ", "u32", "", " = y")),
         ("async types", around("let x: ", "async ", "u32", "", " = y")),
         ("tuple patterns", around("let ", "(", "x", ")", " = y")),
-        ("reference patterns", around("match y with | ", "& ", "x", "", " -> 1")),
         ("record patterns", around("match y with | ", ".A { a: ", "x", " }", " -> 1")),
         ("if blocks", staircase(n, "if a then", "f x")),
         ("for blocks", staircase(n, "for x in xs", "f x")),
@@ -247,6 +246,17 @@ fn nested(n: usize) -> Vec<(&'static str, String)> {
 fn nesting_that_people_write_is_fine() {
     let wrong: Vec<_> = nested(60).into_iter().filter(|(_, source)| !parse(source).errors.is_empty()).collect();
     assert_eq!(wrong, []);
+}
+
+#[test]
+fn many_borrows_before_a_name_are_one_error() {
+    for n in [1, 2, 1000] {
+        let source = format!("match y with | {}x -> 1\n", "& ".repeat(n));
+        let parsed = parse(&source);
+        let messages: Vec<&str> = parsed.errors.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(messages, ["`&` does nothing in a pattern"], "{n}");
+        assert!(parsed.tree.to_text() == source, "not lossless: {n}");
+    }
 }
 
 #[test]

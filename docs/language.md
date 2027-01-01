@@ -296,7 +296,7 @@ Field { side: 3.0, name: "north" } 15.0
 - A `let`, a `for` and a parameter take a pattern too, also with `|` if each side has the
   same names: `let (.Circle r | .Ring r) = shape else return`. What a `let` pattern leaves
   out, as in `let (a, _) = pair ()`, lives until the end of the block too, and ends after its
-  names.
+  names. A `&` stands in the type of a name and never before the name: `(name: &String)`.
 - A Vector has patterns for its length: `| [] -> …`, `| [x] -> …`, `| [first, .., last] -> …`.
   `..rest` gives a name to [what is left](#the-rest-of-a-vector).
 - `type Row = Vector<u32>` is another name for a type. `type UserId = distinct u64`

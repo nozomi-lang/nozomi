@@ -3734,11 +3734,11 @@ let main () =
 
 #[test]
 fn hints_fit_every_way_to_write_a_parameter() {
-    let source = r##"let push &mut x = x.push '!'
-let size &x = x.len
+    let source = r##"let push x = x.push '!'
+let size x = x.len
 let sum ( x ) (y  ) (  z) = x + y + z + "a".len
 let pair ( (a, b) ) ( /* c */ c /* d */ ) = a + b + c + "a".len
-let part ( &x ) (&y) = x.len + y.len
+let part ( x ) (y) = x.len + y.len
 let label ~a ~( b ) ~( c = 2 ) ( ~d = 3 ) : u32 = a + b + c + d
 
 let main () =
@@ -3747,11 +3747,11 @@ let main () =
   print (size s + sum 1 2 3 + pair (1, 2) 3 + part s s)
   print (label ~a:1 ~b:2)
 "##;
-    let expected = r##"let push (&mut x: &mut String) : () = x.push '!'
-let size (&x: &String) : usize = x.len
+    let expected = r##"let push (x: &mut String) : () = x.push '!'
+let size (x: &String) : usize = x.len
 let sum ( x: usize ) (y: usize  ) (  z: usize) : usize = x + y + z + "a".len
 let pair ( (a, b): (usize, usize) ) ( /* c */ c: usize /* d */ ) : usize = a + b + c + "a".len
-let part ( &x: &String ) (&y: &String) : usize = x.len + y.len
+let part ( x: &String ) (y: &String) : usize = x.len + y.len
 let label ~(a: u32) ~( b: u32 ) ~( c: u32 = 2 ) ( ~d: u32 = 3 ) : u32 = a + b + c + d
 
 let main () =

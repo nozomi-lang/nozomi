@@ -479,7 +479,12 @@ impl Parser<'_> {
             return self.param_of_c(start);
         }
 
-        let mutable = self.eat_kw(Keyword::Mut);
+        // `&x: &u32`, where Rust takes the borrow off
+        if is_lent && style == Style::Colon {
+            self.bump();
+        }
+
+        let mutable = self.eat_kw(Keyword::Mut) && !is_lent;
 
         if self.kind() != K::Ident {
             return None;

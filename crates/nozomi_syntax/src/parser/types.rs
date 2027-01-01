@@ -101,10 +101,14 @@ impl Parser<'_> {
             })?,
             // `*mut T`, `*const T`: raw pointers.
             K::P(Punct::Star) => self.node(NodeKind::TypePtr, |p| {
-                p.bump();
+                let star = p.bump().span;
                 let mutable = p.eat_kw(Keyword::Mut);
 
-                if p.at_kw(Keyword::Const) {
+                if !mutable && !p.at_kw(Keyword::Const) {
+                    let edits = vec![(star.end..star.end, "const ".to_string())];
+                    let help = "write `*const`, or `*mut` to change what is there";
+                    p.mistake(star, "a pointer is a `*const` or a `*mut`", help, edits);
+                } else if p.at_kw(Keyword::Const) {
                     let range = p.bump().span.start..p.peek().span.start;
 
                     if mutable {

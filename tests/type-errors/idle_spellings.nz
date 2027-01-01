@@ -1,0 +1,35 @@
+struct Pair
+  left: u32
+  right: u32
+
+impl Pair
+  let sum &self () = self.left + self.right
+  let set &mut self (n: u32) () =
+    self.left = n
+
+let take &name = [name]
+let change &mut name = [name]
+let typed (&name: &String) = name.len
+let typed_mut (&mut xs: &mut Vector<u32>) = xs.push 1
+let both (&a, &&b) = a + b
+let unit_last (x: u32) () = x
+let unit_first () (x: u32) = x
+let unit_named ~(top: u32) () = top
+let pointer (p: *u8) (q: *const *Pair) = p.is_null
+
+let main () =
+  let &x = 5i64
+  let Pair { left: &l, right: &mut r } = Pair { left: 1, right: 2 }
+  for &n in [x]
+    print n
+  for (i, &mut n) in [x].enumerate
+    print "#{i} #{n}"
+  match Some x with
+    | Some &n -> print n
+    | None -> ()
+  match [l, r] with
+    | [&first, ..] -> print first
+    | _ -> ()
+  let more = fun &n -> n + 1u32
+  let less = fun (&n: &u32) () -> n
+  print (more 2)

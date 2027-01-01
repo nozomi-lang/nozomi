@@ -11,13 +11,13 @@ enum B
 
 type Way = B
 
-let show &a =
+let show a =
   match a with
     | A.Up -> "up"
     | .Left n -> "left #{n}"
     | A.Box { width } -> "a box, #{width} wide"
 
-let show_way &way =
+let show_way way =
   match way with
     | Way.Up -> "way up"
     | Way.Left n when n > 2 -> "far left"

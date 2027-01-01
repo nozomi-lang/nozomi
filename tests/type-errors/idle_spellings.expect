@@ -1,0 +1,23 @@
+error[syntax]: `()` does nothing beside a parameter
+error[syntax]: `()` does nothing beside a parameter
+error[syntax]: `&` does nothing before the name of a parameter
+error[syntax]: `&mut` does nothing before the name of a parameter
+error[syntax]: `&` does nothing before the name of a parameter
+error[syntax]: `&mut` does nothing before the name of a parameter
+error[syntax]: `&` does nothing before the name of a parameter
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `()` does nothing beside a parameter
+error[syntax]: `()` does nothing beside a parameter
+error[syntax]: `()` does nothing beside a parameter
+error[syntax]: a pointer is a `*const` or a `*mut`
+error[syntax]: a pointer is a `*const` or a `*mut`
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `&mut` does nothing in a pattern
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `&mut` does nothing in a pattern
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `&` does nothing in a pattern
+error[syntax]: `&` does nothing before the name of a parameter
+error[syntax]: `&` does nothing before the name of a parameter
+error[syntax]: `()` does nothing beside a parameter
