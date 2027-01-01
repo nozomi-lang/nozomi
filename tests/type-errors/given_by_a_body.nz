@@ -1,0 +1,30 @@
+struct Item
+  name: String
+  price: f64
+
+impl Item
+  let cost &self = Some self.price
+
+  let doubled &self =
+    let cost = self.cost
+    cost
+
+let area w h = Some (w * h)
+
+let kind (item: &Item) =
+  if item.price > 2.0 then None else Some "cheap"
+
+let only x = Some x
+
+let written (item: &Item) : f64? = Some item.price
+
+let main () =
+  let item = Item { name: "a", price: 1.5 }
+  print (area 2u32 3)
+  let cost = item.doubled
+  print (cost * 2.0)
+  let name: String = kind item
+  let same: u32 = only 3u32
+  let shown: String = &item |> .cost
+  // Its type is written, so nothing else has to say it.
+  let said: String = written item

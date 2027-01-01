@@ -18,6 +18,7 @@ mod deferred;
 mod destructors;
 mod exhaustive;
 mod expressions;
+mod given;
 mod habits;
 mod hints;
 mod lanes;
@@ -920,6 +921,8 @@ pub struct Checker<'a> {
     /// The `let`s without a type, and the uses of those that hold no plain value.
     lets: Vec<lets::Let<'a>>,
     used: Vec<lets::Used>,
+    /// Where the names from them are used.
+    names_of_lets: Vec<(Span, usize)>,
     /// What each `select` waits for.
     events: Vec<&'a Expr>,
     /// How many values the variant about to be checked is given.
@@ -1068,6 +1071,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
 
     c.say_both_results(file);
     c.lead_to_lets(&typed);
+    c.lead_to_bodies(&file.library, &typed);
     let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.
     let is_shown = |at: &Span| *at != NOWHERE && !file.library.iter().any(|part| part.contains(&at.start));
@@ -1226,6 +1230,7 @@ impl<'a> Checker<'a> {
             calm_scopes: Vec::new(),
             lets: Vec::new(),
             used: Vec::new(),
+            names_of_lets: Vec::new(),
             events: Vec::new(),
             variant_args: 0,
             jumps: Jumps::OutsideLoops,

@@ -8,7 +8,7 @@ use crate::fix::{Applies, Fix};
 /// A name that gets a value, and the function around it.
 pub(super) struct Let<'a> {
     name: String,
-    value: &'a Expr,
+    pub(super) value: &'a Expr,
     ty: Ty,
     around: Option<RetCtx>,
     /// Is it a future of a crate?
@@ -63,6 +63,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn note_used(&mut self, of: usize, at: &Span) {
+        self.names_of_lets.push((at.clone(), of));
         let ty = self.resolve(&self.lets[of].ty);
 
         if self.needs_a_word(&ty) {

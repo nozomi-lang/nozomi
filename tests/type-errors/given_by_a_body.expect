@@ -1,0 +1,6 @@
+error[missing-impl]: `u32?` has no `Display`, so `#{…}` can't show it
+error[type-mismatch]: `*` needs a number, found `f64?`
+error[type-mismatch]: expected `String`, found `String?`
+error[type-mismatch]: expected `u32`, found `u32?`
+error[type-mismatch]: expected `String`, found `f64?`
+error[type-mismatch]: expected `String`, found `f64?`

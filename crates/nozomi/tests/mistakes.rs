@@ -1090,3 +1090,21 @@ let main () =
     let changed = [("not-mutable", empty.clone()), ("missing-mut-borrow", empty)];
     assert_eq!(led, changed);
 }
+
+/// The same for the type of what it gives.
+#[test]
+fn a_wrong_type_leads_to_the_value_in_the_body() {
+    let led = led_to("type-errors/given_by_a_body.nz").into_iter().map(|e| e.1);
+    let of = |line: u32, function: &str, ty: &str| {
+        format!("given_by_a_body.nz:{line}: `{function}` gives a `{ty}`, because of this")
+    };
+    let expected = [
+        vec![of(12, "area", "u32?")],
+        vec![of(9, "doubled", "f64?"), of(6, "cost", "f64?")],
+        vec![of(15, "kind", "String?")],
+        vec![of(17, "only", "u32?")],
+        vec![of(6, "cost", "f64?")],
+        vec![],
+    ];
+    assert_eq!(led.collect::<Vec<_>>(), expected);
+}
