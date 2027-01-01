@@ -1708,9 +1708,7 @@ val total : &Vector<u32> -> u32
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
-/// A package that others use, open in an editor: they are in the folder that is open, but not in
-/// the program of the file.
-/// `use Crate.Money` brings the type `Money.Money`, and with another name it is `Money.Coin`.
+/// `mod Money` or `use Crate.Money` brings the type `Money.Money`, and with another name it is `Money.Coin`.
 #[test]
 fn renames_a_type_with_the_name_of_its_module() {
     let dir = workspace("rename-module");
@@ -1750,10 +1748,15 @@ let main () =
 ";
     let marked = of_money.replacen("struct Money", "struct ‸Money", 1);
     std::fs::write(&money, of_money).unwrap();
-    std::fs::write(&main, of_main).unwrap();
-    let after = rename(&mut c, &[(&main, of_main), (&money, &marked)], "Coin").unwrap();
-    assert_eq!(after[0], expected);
-    assert_eq!(after[1], of_money.replace("Money", "Coin"));
+
+    for without in ["", "use Crate.Money\n"] {
+        let of_main = of_main.replace(without, "");
+        std::fs::write(&main, &of_main).unwrap();
+        let after = rename(&mut c, &[(&main, &of_main), (&money, &marked)], "Coin").unwrap();
+        assert_eq!(after[0], expected.replace(without, ""));
+        assert_eq!(after[1], of_money.replace("Money", "Coin"));
+    }
+
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
@@ -1800,6 +1803,8 @@ let main () = print \"#{Cat.name} #{kind &(Bag { items: [Cat {}] })} #{both &(Ca
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// A package that others use, open in an editor: they are in the folder that is open, but not in
+/// the program of the file.
 #[test]
 fn refuses_to_rename_what_another_package_uses() {
     let dir = workspace("rename-packages");

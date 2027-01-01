@@ -402,13 +402,17 @@ fn is_type(name: &str) -> bool {
     name.starts_with(char::is_uppercase)
 }
 
-/// Does this file have a `use Crate.Money`, and none of the type in it?
+/// Does this file have a `mod Money` or a `use Crate.Money`, and no `use` of the type in it?
 fn brings_module(text: &str, name: &str) -> bool {
-    let items = parse_file(text).0.items;
-    let mut used =
-        items.iter().filter_map(|item| if let Stmt::Use { names, .. } = item { Some(names) } else { None }).flatten();
     let is_module = |path: &[String]| path.len() < 2 || path[path.len() - 2] != name;
-    used.any(|u| u.path.last().is_some_and(|last| last == name) && is_module(&u.path))
+
+    parse_file(text).0.items.iter().any(|item| match item {
+        Stmt::Mod { name: module, .. } => module == name,
+        Stmt::Use { names, .. } => {
+            names.iter().any(|u| u.path.last().is_some_and(|last| last == name) && is_module(&u.path))
+        }
+        _ => false,
+    })
 }
 
 /// Where the `mut` before this name starts, or the name itself.
