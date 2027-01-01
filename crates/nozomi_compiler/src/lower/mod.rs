@@ -60,7 +60,7 @@ use crate::ast::{
 use crate::check::{self, CheckError, Typed};
 use crate::core::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
-use crate::fix::{Applies, Changed, Fix, GivenTo, Held};
+use crate::fix::{Applies, Changed, Edit, Fix, GivenTo, Held};
 use crate::lanes::lanes;
 use crate::rust::is_duration;
 use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, FROM, NEG, NOT};
@@ -277,6 +277,9 @@ enum Way {
     Move { can_change: bool, sign: Span },
     /// Write `&mut`, since a `&mut` leads to it.
     Mut { sign: Span },
+    /// A loop goes over `xs.zip ys`: write `(move xs).zip ys`, and `move` in the pattern inside it
+    /// if that is `also_inside`. Does a `move` stand before all of it, where it does nothing?
+    First { name: String, edits: Vec<Edit>, has_move: bool, also_inside: bool },
 }
 
 struct Lowerer<'a> {
@@ -361,6 +364,8 @@ struct Lowerer<'a> {
     sees_lent: bool,
     /// The variable that the chain of a loop starts with, and whether it is a `for mut`.
     chain_of: Option<(Items, bool)>,
+    /// The `move` before all that a loop goes over.
+    moves_all: Option<Span>,
     /// What each name of a pattern is borrowed from, by the place of the name, and the same for
     /// the pattern being read.
     lent_from: HashMap<usize, Lent>,
@@ -559,6 +564,7 @@ fn lower_once<'a>(
         sees_copies: false,
         sees_lent: false,
         chain_of: None,
+        moves_all: None,
         starts: Vec::new(),
         last_steps: HashSet::new(),
         taken_apart: None,

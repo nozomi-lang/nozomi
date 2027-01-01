@@ -328,7 +328,9 @@ impl<'a> Lowerer<'a> {
         let from_pattern;
         let help = if in_vector {
             "borrow it with `&` where a borrow is enough, or copy it with `.clone`"
-        } else if let Some(from) = &lent_from {
+        } else if let Some(from) =
+            lent_from.as_ref().filter(|from| !matches!(from.way, Some(Way::First { has_move: true, .. })))
+        {
             from_pattern =
                 format!("copy it with `.clone`, or take the value with `move` in the {} that borrows it", from.by);
             &from_pattern
@@ -344,7 +346,7 @@ impl<'a> Lowerer<'a> {
         };
         err.help = Some(format!("{help}{or_way_out}"));
 
-        if let Some(from @ Lent { way: Some(Way::Move { .. }), .. }) = lent_from {
+        if let Some(from @ Lent { way: Some(Way::Move { .. } | Way::First { .. }), .. }) = lent_from {
             self.parts_taken.insert(place.span.clone(), from);
         }
     }
@@ -362,8 +364,17 @@ impl<'a> Lowerer<'a> {
         }
 
         for e in &mut self.notes.errors {
-            let Some(Lent { span, by, way: Some(Way::Move { sign, .. }), .. }) = from(&self.parts_taken, e) else {
-                continue;
+            let Some(Lent { span, by, way: Some(way), .. }) = from(&self.parts_taken, e) else { continue };
+            let sign = match way {
+                Way::Move { sign, .. } => sign,
+                Way::First { name, edits, also_inside, .. } => {
+                    let inside = if also_inside { format!(" in the loop and `move` in the {by}") } else { "".into() };
+                    let help =
+                        format!("take the values themselves with `(move {name})`{inside}, or copy this with `.clone`");
+                    e.better = Some((help, Fix { applies: Applies::Machine, edits }));
+                    continue;
+                }
+                Way::Mut { .. } => continue,
             };
 
             let help = if taken[&span.start] > 1 {
@@ -686,6 +697,7 @@ impl<'a> Lowerer<'a> {
         let binding = root(borrow).filter(|_| !is_stored);
         let lent_from = binding.and_then(|n| self.lent_from.get(self.bound.get(n)?));
         let way = lent_from.filter(|from| !from.is_loop).and_then(|from| from.way.clone());
+        let way = way.filter(|way| !matches!(way, Way::First { .. }));
         let is_mut_name = binding.is_some_and(|n| self.cx.vars[n].mutable);
         let is_entry =
             root(borrow).and_then(|n| self.lent_from.get(self.bound.get(n)?)).is_some_and(|from| from.is_map);
@@ -710,6 +722,7 @@ impl<'a> Lowerer<'a> {
                     if is_mut_name { "move " } else { "&mut " },
                 ),
                 Way::Mut { sign } => ("write `&mut` before the value to change it in its place", sign, "&mut "),
+                Way::First { .. } => unreachable!("left out above"),
             };
             e.help = Some(format!("the pattern only borrows what is in the value: {help}"));
             e.fix = Fix::replace(Applies::Maybe, sign, word);
@@ -762,6 +775,15 @@ impl<'a> Lowerer<'a> {
                 Kind::Deref(x) if matches!(x.ty, Ty::RefMut(_)) => (from, is_behind_mut) = (x, true),
                 Kind::Deref(x) => match &x.kind {
                     Kind::Local(n) if self.cx.vars[n].param.is_some() && !self.keeps_borrow(n) => from = x,
+                    // The loop has to take it too.
+                    Kind::Local(n) => {
+                        let outer = self.bound.get(n).and_then(|at| self.lent_from.get(at));
+                        let mut way = outer.and_then(|outer| outer.way.clone());
+                        let Some(Way::First { edits, also_inside, .. }) = &mut way else { break None };
+                        edits.extend(Fix::replace(Applies::Machine, sign, "move ").into_iter().flat_map(|f| f.edits));
+                        *also_inside = true;
+                        break way;
+                    }
                     _ => break None,
                 },
                 _ => break None,
@@ -769,6 +791,34 @@ impl<'a> Lowerer<'a> {
         };
 
         Some(Lent { span: value.span.clone(), by, way, is_loop: false, is_map: false })
+    }
+
+    /// How to take the items of `xs` in a loop over `xs.zip ys`, if `xs` is a value with a name.
+    pub(super) fn first_of_steps(&self, steps: &Expr, all: Option<Span>) -> Option<Way> {
+        let mut first = steps;
+
+        while let Kind::Std(_, xs) | Kind::Call(_, xs) = &first.kind {
+            first = xs.first()?;
+
+            while let Kind::Ref(x) | Kind::Move(x) = &first.kind {
+                first = x;
+            }
+        }
+
+        let (is_steps, at) = (!std::ptr::eq(first, steps), first.span.clone());
+        let mut names = names_of_place(first).filter(|_| is_steps)?;
+        names[0] = source_name(names[0])?;
+        let has_move = all.is_some();
+        // Two edits can't stand in the same place.
+        let (out, from) = match all {
+            Some(all) if all.end == at.start => (None, all.start),
+            Some(all) => (Fix::replace(Applies::Machine, all, ""), at.start),
+            None => (None, at.start),
+        };
+        let take =
+            [Fix::replace(Applies::Machine, from..at.start, "(move "), Fix::insert(Applies::Machine, at.end, ")")];
+        let edits = [out].into_iter().chain(take).flatten().flat_map(|fix| fix.edits).collect();
+        Some(Way::First { name: names.join("."), edits, has_move, also_inside: false })
     }
 
     /// An error if a `&` leads to `e`, unless that is a parameter whose `&` is

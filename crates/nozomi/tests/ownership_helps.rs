@@ -520,6 +520,52 @@ fn a_value_is_taken_whole_for_several_parts() {
     assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
 }
 
+/// `move xs.zip ys` moves what `zip` gives, and `xs` stays where it is.
+const PAIRS: &str = "\
+struct Item
+  name: String
+  note: String?
+
+let names (items: Vector<Item>) (also: &[u32]) : Vector<String> =
+  let mut out = []
+  LOOP
+  out
+
+let main () =
+  let items = [Item { name: \"a\", note: Some \"b\" }, Item { name: \"c\", note: None }]
+  print \"#{names items [1, 2]:?}\"
+";
+
+#[test]
+fn a_loop_over_steps_takes_the_values_of_the_first_list() {
+    let program = |lines: &str| PAIRS.replace("LOOP", lines);
+    let programs = [
+        "for (item, n) in move items.zip also => for (item, n) in (move items).zip also\n    if *n > 1 then out.push item.name",
+        "for (item, n) in items.zip also => for (item, n) in (move items).zip also\n    if *n > 1 then out.push item.name",
+        "for (i, item) in move items.enumerate => for (i, item) in (move items).enumerate\n    if i > 0 then out.push item.name",
+        "for (item, n) in move items.zip also => for (item, n) in (move items).zip also\n    \
+         match item.note with => match move item.note with\n      | Some note when *n > 0 -> out.push note\n      | _ -> ()",
+    ]
+    .map(program);
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_help_says_no_move_that_stands_there() {
+    let lines = "for (item, n) in move items.zip also\n    \
+                 match item.note with\n      | Some note when *n > 0 -> out.push note\n      | _ -> ()";
+    let program = PAIRS.replace("LOOP", lines);
+    let help = |program: &str| errors_of(PATH, program).0[0].help.clone().unwrap();
+    assert_eq!(
+        help(&program),
+        "take the values themselves with `(move items)` in the loop and `move` in the `match` or `for`, or copy this \
+         with `.clone`"
+    );
+    // Here only a copy works.
+    assert_eq!(help(&program.replace("(items: Vector<Item>)", "(items: &Vector<Item>)")), "copy it with `.clone`");
+    assert_eq!(help(&program.replace("\n  out\n", "\n  print items.len\n  out\n")), "copy it with `.clone`");
+}
+
 /// The editor tries no edit while someone writes, and has the same ones once they are asked for.
 #[test]
 fn the_editor_offers_the_edits_of_check() {

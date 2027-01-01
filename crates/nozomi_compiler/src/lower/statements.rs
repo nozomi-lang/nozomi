@@ -818,7 +818,7 @@ impl<'a> Lowerer<'a> {
             _ => |t| t,
         };
 
-        let span = iter.span.clone();
+        let (written, span) = (iter, iter.span.clone());
         let (iter, elem) = match x.ty.strip().clone() {
             Ty::Vector(t) => (Iter::Items(x), wrap(*t)),
             Ty::Range(t) => (Iter::Items(x), *t),
@@ -866,6 +866,10 @@ impl<'a> Lowerer<'a> {
             self.chain_of = from;
         }
 
+        self.moves_all = match &written.kind {
+            ExprKind::Move(x) => Some(written.span.start..x.span.start),
+            _ => None,
+        };
         let mut stmt = self.for_body(par, pat, &elem, iter, body);
         self.list_copies(&mut stmt);
         out.push(with_kept(kept, stmt, &span));
@@ -988,8 +992,11 @@ impl<'a> Lowerer<'a> {
             _ => None,
         };
         let is_map = matches!(&iter, Iter::Items(x) if matches!(x.ty.strip(), Ty::Map(..)));
+        let moves_all = self.moves_all.take();
         let way = match &iter {
-            Iter::Items(x) if !par => self.lent_by(x, "").and_then(|lent| lent.way),
+            Iter::Items(x) | Iter::User(x, _) if !par => {
+                self.lent_by(x, "").and_then(|lent| lent.way).or_else(|| self.first_of_steps(x, moves_all))
+            }
             _ => None,
         };
         let over = over.map(|span| Lent { span, by: "`match` or `for`", way, is_loop: true, is_map });
