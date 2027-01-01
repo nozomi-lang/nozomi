@@ -57,6 +57,13 @@ impl<'a> Lowerer<'a> {
                         continue;
                     }
 
+                    if changes_what_is_only_lent(t, &item) {
+                        let message = "a list can't have a `&mut` of items that are only lent with a `&`";
+                        let help = "collect them with a `&`, or make the iterator from a `&mut` of the list";
+                        self.error("missing-impl", span, message).help = Some(help.into());
+                        continue;
+                    }
+
                     if !self.may_extend(t, &item, span) {
                         format!("a `{}` can't be collected from a `{}`", self.shown(t, span), self.shown(&item, span))
                     } else if owns_what_is_lent(t, &item) {
@@ -277,6 +284,22 @@ impl<'a> Lowerer<'a> {
 fn needs_copy(tr: &str, lacks: &str) -> String {
     let own = tr.trim_start_matches("Partial");
     format!("Rust uses your `impl {own}` with a copy, and a `{lacks}` can't be copied")
+}
+/// Does this list or map want a `&mut` of what the items have as a `&`?
+fn changes_what_is_only_lent(t: &RustTy, item: &RustTy) -> bool {
+    let is_only_lent =
+        |(of, item): (&RustTy, &RustTy)| matches!((of, item), (RustTy::Ref(true, _), RustTy::Ref(false, _)));
+
+    match (t, item) {
+        (RustTy::Vec(of), item) => is_only_lent((of, item)),
+        (RustTy::Map(k, v) | RustTy::SortedMap(_, k, v), RustTy::Tuple(ts)) => {
+            [&**k, &**v].into_iter().zip(ts).any(is_only_lent)
+        }
+        (RustTy::Option(t), RustTy::Option(item)) | (RustTy::Result(t, _), RustTy::Result(item, _)) => {
+            changes_what_is_only_lent(t, item)
+        }
+        _ => false,
+    }
 }
 /// Does this list or map own what the items only lend it?
 fn owns_what_is_lent(t: &RustTy, item: &RustTy) -> bool {

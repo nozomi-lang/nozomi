@@ -1,0 +1,6 @@
+use Rust.rayon.prelude.*
+
+let main () =
+  let names = ["Ulm", "Bern"]
+  let found: Vector<&mut String> = names.par_iter.collect
+  print found.len
