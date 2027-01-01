@@ -221,6 +221,10 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
         "typeof" | "type" => ("`nozomi types file.nz` shows the type of every name", None),
         "math" => ("numbers have methods for it, such as `2.0.sqrt` and `x.sin`", None),
         "os" | "sys" => ("`Fs` is for files, `Env` for the environment, and `Process` for other programs", None),
+        "process" => (
+            "`Env.get \"HOME\"` reads the environment, `Env.args` the arguments, and `Process.exit 1` ends the program",
+            None,
+        ),
         "json" | "JSON" => ("`Json.parse text` reads it", None),
         "random" => ("`Random.below 6u32` gives a number from 0 to 5", None),
         "time" | "datetime" => {

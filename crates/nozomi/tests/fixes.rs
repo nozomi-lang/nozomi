@@ -4574,3 +4574,43 @@ fn fix_keeps_the_name_of_an_own_module() {
     let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
     assert_eq!(out, "6\n", "{err}");
 }
+
+/// A name from another language leads to what the library has, not to the name that looks alike.
+#[test]
+fn a_function_of_another_library_leads_to_ours() {
+    let cases = [
+        ("print (Fs.list_dir \".\").is_ok", "it is called `read_dir`"),
+        ("print (Random.pick &[1u32, 2])", "write `let mut rng = Random.rng`, and then `rng.pick &xs` or `rng.shuffle &mut xs`"),
+        ("print (Random.randint 1 6)", "`Random.below 6u32` gives a number from 0 to 5"),
+        ("print (Process.env \"HOME\")", "`Env.get \"HOME\"` gives one as an Option, and `Env.vars` all of them"),
+        ("print (Json.dumps 1)", "`value.to_text` gives the text of a `Json.Value`"),
+        (
+            "print process.argv",
+            "`Env.get \"HOME\"` reads the environment, `Env.args` the arguments, and `Process.exit 1` ends the program",
+        ),
+        (
+            "use Nozomi.Http",
+            "HTTP is a package: type `nozomi add http --git https://github.com/nozomi-lang/nozomi`, and then write `use Http`",
+        ),
+        (
+            "use Http",
+            "HTTP is a package: type `nozomi add http --git https://github.com/nozomi-lang/nozomi`, and then write `use Http`",
+        ),
+    ];
+
+    for (i, (line, help)) in cases.iter().enumerate() {
+        let path = file(&format!("other_library_{i}"), &format!("{line}\n"));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        let hints: Vec<&str> = err.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+        assert_eq!(hints, [*help], "{err}");
+    }
+
+    let text = "\
+let mut rng = Random.rng
+let mut xs = [1u32, 2, 3]
+rng.shuffle &mut xs
+print \"#{(rng.pick &xs).is_some} #{xs.len} #{(Fs.read_dir \".\").is_ok} #{(Env.get \"HOME\").is_some} #{Random.below 6u32 < 6}\"
+";
+    let (_, out, err) = nozomi(&["run", file("our_library", text).to_str().unwrap()]);
+    assert_eq!(out, "true 3 true true true\n", "{err}");
+}

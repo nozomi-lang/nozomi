@@ -73,6 +73,49 @@ const STD: &[(&str, bool, &str, &str)] = &[
     ("Test", false, include_str!("../../../std/test.nz"), include_str!("../../../std/test.nzi")),
     ("Verify", false, include_str!("../../../std/verify.nz"), include_str!("../../../std/verify.nzi")),
 ];
+const HTTP: &str =
+    "HTTP is a package: type `nozomi add http --git https://github.com/nozomi-lang/nozomi`, and then write `use Http`";
+
+/// What a library module has for a `name` of other languages: words where another name isn't enough,
+/// or its own name.
+fn function_of_others(module: &str, name: &str) -> Option<(Option<&'static str>, Option<&'static str>)> {
+    let own = |name| Some((None, Some(name)));
+    let words = |words| Some((Some(words), None));
+
+    match (module, name) {
+        ("Fs", "list_dir" | "listdir" | "readdir" | "ls" | "list" | "entries") => own("read_dir"),
+        ("Fs", "read_to_string" | "read_text" | "read_file" | "readFile" | "load") => own("read"),
+        ("Fs", "write_text" | "write_file" | "writeFile" | "save") => own("write"),
+        ("Fs", "mkdir" | "makedirs" | "create_dir" | "create_dir_all") => own("mkdir_all"),
+        ("Fs", "delete" | "unlink" | "remove_file" | "rm") => own("remove"),
+        ("Fs", "remove_dir_all" | "rmtree") => own("remove_all"),
+        ("Fs", "move" | "mv") => own("rename"),
+        ("Fs", "stat" | "size" | "file_size") => own("metadata"),
+        ("Random", "pick" | "choice" | "choose" | "shuffle" | "sample") => {
+            words("write `let mut rng = Random.rng`, and then `rng.pick &xs` or `rng.shuffle &mut xs`")
+        }
+        ("Random", "int" | "randint" | "rand_range" | "gen_range" | "random_range" | "range" | "integer" | "intn") => {
+            words("`Random.below 6u32` gives a number from 0 to 5")
+        }
+        ("Random", "random" | "rand") => own("float"),
+        ("Env", "getenv" | "var" | "lookup") => own("get"),
+        ("Env", "argv") => own("args"),
+        ("Env", "cwd" | "getcwd") => own("current_dir"),
+        ("Process", "env") => words("`Env.get \"HOME\"` gives one as an Option, and `Env.vars` all of them"),
+        ("Process", "args" | "argv") => words(
+            "the parameters of `main` are the arguments: `let main path ~(top = 3) = …`. `Env.args` has them as texts",
+        ),
+        ("Process", "cwd") => words("write `Env.current_dir`"),
+        ("Process", "spawn") => own("start"),
+        ("Process", "call" | "exec" | "output") => own("run"),
+        ("Json", "loads" | "load" | "decode" | "unmarshal" | "from_str" | "deserialize") => own("parse"),
+        ("Json", "stringify" | "dumps" | "dump" | "encode" | "marshal" | "to_string" | "serialize") => {
+            words("`value.to_text` gives the text of a `Json.Value`")
+        }
+        _ => None,
+    }
+}
+
 /// The names of library modules that need no module before them.
 const STD_NAMES: &[(&str, &str)] = &[
     ("secs", "Time"),
@@ -2732,17 +2775,31 @@ impl Linker {
                 let near = crate::check::nearest(next, names_in().map(String::as_str)).map(String::from);
                 let near = near.or_else(|| names_in().find(is_like).cloned());
                 let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
-                let (help, fix) = match near {
-                    Some(n) => {
-                        let right = [&names[..used], &[&n], &names[used + 1..]].concat().join(".");
-                        (Some(format!("did you mean `{n}`?")), Fix::replace(Applies::Maybe, span.clone(), right))
-                    }
-                    None if is_io && names.len() == used + 1 => {
-                        let help = "the error of files and folders is `Io.Error`".to_string();
-                        (Some(help), Fix::replace(Applies::Machine, span.clone(), "Io.Error"))
-                    }
-                    None => (None, None),
-                };
+                let others = function_of_others(&self.modules[m].name, next).filter(|_| self.modules[m].std());
+
+                let (help, fix) =
+                    match near {
+                        _ if let Some((words, own)) = others => {
+                            let right = |own| [&names[..used], &[own], &names[used + 1..]].concat().join(".");
+                            let fix = own.and_then(|own| Fix::replace(Applies::Maybe, span.clone(), right(own)));
+                            (
+                                Some(words.map_or_else(
+                                    || format!("it is called `{}`", own.unwrap_or_default()),
+                                    String::from,
+                                )),
+                                fix,
+                            )
+                        }
+                        Some(n) => {
+                            let right = [&names[..used], &[&n], &names[used + 1..]].concat().join(".");
+                            (Some(format!("did you mean `{n}`?")), Fix::replace(Applies::Maybe, span.clone(), right))
+                        }
+                        None if is_io && names.len() == used + 1 => {
+                            let help = "the error of files and folders is `Io.Error`".to_string();
+                            (Some(help), Fix::replace(Applies::Machine, span.clone(), "Io.Error"))
+                        }
+                        None => (None, None),
+                    };
                 let is_whole = self.in_type.is_some() || self.sources.text(span) == names.join(".");
                 let before = self.errors.len();
                 self.error("unknown-name", span, format!("the {module} has no `{next}`"), help);
@@ -3148,6 +3205,7 @@ impl Linker {
 
             let message = "a `use` path starts at `Crate`, `Nozomi`, `Rust` or a package".to_string();
             let help = match STD.iter().find(|s| s.0.eq_ignore_ascii_case(&path[0])) {
+                _ if path[0].eq_ignore_ascii_case("http") => HTTP.into(),
                 Some((name, true, ..)) => format!("`{name}` is in the library and needs no such line"),
                 Some((name, ..)) => format!("write `use Nozomi.{name}` for the one in the library"),
                 None => "write `use Crate.Order` for the module in `order.nz`".into(),
@@ -3179,8 +3237,9 @@ impl Linker {
                 let Some(m) = self.std(&path[1]) else {
                     let known: Vec<&str> = STD.iter().map(|s| s.0).collect();
                     let message = format!("the standard library has no `{}` yet", path[1]);
-                    let help = format!("it has {}", known.join(", "));
-                    let known = known.into_iter().map(String::from).collect();
+                    let is_http = path[1].eq_ignore_ascii_case("http");
+                    let help = if is_http { HTTP.into() } else { format!("it has {}", known.join(", ")) };
+                    let known = known.into_iter().filter(|_| !is_http).map(String::from).collect();
                     self.misspelt_use((path, 1), known, message, help, span);
                     return None;
                 };
@@ -3229,7 +3288,9 @@ impl Linker {
                 let start = if is_std { "Nozomi" } else { "Crate" };
                 let rest = if is_std { &path[1..] } else { path };
 
-                let help = if is_std || self.inside(self.root(), first).is_some() {
+                let help = if first.eq_ignore_ascii_case("http") {
+                    HTTP.to_string()
+                } else if is_std || self.inside(self.root(), first).is_some() {
                     format!("write `use {start}.{}`", rest.join("."))
                 } else if let Some(near) = self.package_like(first) {
                     format!("did you mean the package `{near}`?")
