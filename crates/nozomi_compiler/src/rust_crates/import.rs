@@ -5419,8 +5419,11 @@ impl Importer {
                 def.params = vec![self.param("from".into(), &RustTy::Param(FROM_PARAM.into()))];
                 def.walks.clear();
 
-                // It also says what the `T` of an `impl<T> From<Metres<T>> for Feet<T>` is.
-                if let (true, Some(path), Some(tr)) = (is_open || whole.is_some(), &trait_path, trait_id) {
+                // It also says what the `T` of an `impl<T> From<Metres<T>> for Feet<T>` is, and what the
+                // numbers in `Position.from (3, 4)` are.
+                let is_known = is_open || !of.any(&|t| matches!(t, RustTy::Param(_)));
+
+                if let (true, Some(path), Some(tr)) = (is_known, &trait_path, trait_id) {
                     let family = format!("{IMPLS}{}>.{}", path.join("."), path.last().expect("it has a name"));
                     let items = vec![self.from_impls(family, tr, p, whole.unwrap_or(&of), FROM_PARAM)];
                     def.bounds.push(Bound { param: FROM_PARAM.into(), traits: vec![], places: vec![], items });

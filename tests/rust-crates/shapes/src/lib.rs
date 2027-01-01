@@ -108,6 +108,7 @@ pub mod same_names;
 pub mod rulers;
 pub mod screens;
 pub mod services;
+pub mod spots;
 pub mod shared_objects;
 pub mod stacks;
 pub mod states;

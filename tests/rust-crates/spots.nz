@@ -1,0 +1,7 @@
+use Rust.shapes.spots.{Field, Spot}
+
+/// Only one `from` of `Spot` takes two numbers, so it says what they are.
+let main () =
+  let spot = Spot.from (3, 4)
+  let field = Field.from (spot, 5)
+  print "#{spot.x + 65532} #{spot == Spot.from (3, 4)} #{field.size} #{Spot.from field == spot}"
