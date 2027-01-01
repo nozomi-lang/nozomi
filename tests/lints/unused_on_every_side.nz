@@ -1,0 +1,15 @@
+// A name on the sides of a `|` goes from all of them, or stays on all of them.
+enum Shape
+  | Flat u32 u32
+  | Deep { at: u32, size: u32 }
+  | Long (Vector<u32>)
+
+let kind (shape: &Shape) : u32 =
+  match shape with
+    | .Flat n 1 | (.Flat 1 n | .Flat n _) -> 1
+    | .Deep { at: 1, size } | .Deep { at: 2, size } -> 2
+    | .Deep { at, .. } | .Long [at] -> 3
+    | .Long ([1, ..rest] | [..rest, 1]) -> 4
+    | .Long all -> 5
+
+let main () = print (kind (Shape.Flat 1 2))

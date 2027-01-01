@@ -694,6 +694,26 @@ let main () =
     assert_eq!(out, "1 [2, 3]\n[1, 2] 3\n[2, 3]\n6\n", "{err}");
 }
 
+/// The sides of a `|` have the same names, so an edit for an unused one changes all of them.
+#[test]
+fn an_unused_name_goes_from_every_side() {
+    let text = "\
+let kind (xs: &Vector<u32>) : u32 =
+  match xs with
+    | [1, ..rest] | [..rest, 1] -> 1
+    | [2, n] | ([n, 2] | [_, n, 2]) -> 2
+    | _ -> 0
+
+let main () = print (kind [1])
+";
+    let path = file("unused-sides", text);
+    let (_, out, err) = nozomi(&["lint", "--json", path.to_str().unwrap()]);
+    let name = out.lines().find(|l| l.contains("nothing uses `n`")).unwrap_or_else(|| panic!("{out}{err}"));
+    assert_eq!(name.matches(r#""new":"_""#).count(), 3, "{name}");
+    let fixed = fixed("unused-sides", text);
+    assert_eq!(fixed, text.replace("..rest", ".."));
+}
+
 /// A list of characters is no text, but it makes one.
 #[test]
 fn the_help_joins_characters() {

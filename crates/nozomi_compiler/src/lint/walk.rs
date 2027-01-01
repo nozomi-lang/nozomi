@@ -26,6 +26,8 @@ struct Local {
     name: String,
     span: Span,
     what: What,
+    /// The same name on the sides of a `|` before this one.
+    others: Vec<(Span, What)>,
     ty: Option<String>,
     is_used: bool,
     is_changed: bool,
@@ -217,21 +219,29 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             };
 
             let w = self.warn("unused-variable", &l.span, message);
+            // Every side of a `|` has to have it, or none.
+            let spans: Vec<Span> = l.others.iter().map(|o| o.0.clone()).chain([l.span.clone()]).collect();
+            let is_same = l.others.iter().all(|o| o.1 == l.what);
+            let there = if l.others.is_empty() { "" } else { " on each side of the `|`" };
 
-            if l.what == What::Field {
-                w.help = Some("leave it out, and end the pattern with `..`".into());
+            if l.what == What::Field && is_same {
+                w.help = Some(format!("leave it out{there}, and end the pattern with `..`"));
                 continue;
             }
 
-            if l.what == What::Rest {
-                w.help = Some("leave out its name: `..`".into());
-                w.fix = Fix::replace(Applies::Machine, l.span.clone(), "..");
+            if l.what == What::Rest && is_same {
+                w.help = Some(format!("leave out its name{there}: `..`"));
+                w.fix = Fix::replace_each(Applies::Machine, spans, "..");
                 continue;
             }
 
-            w.help = Some(format!("remove it, or call it `_{name}` if this is on purpose"));
-            let is_alone = l.span.len() == name.len();
-            w.fix = Fix::insert(Applies::Maybe, l.span.start, "_").filter(|_| is_alone);
+            w.help = Some(match there {
+                "" => format!("remove it, or call it `_{name}` if this is on purpose"),
+                _ => format!("remove it{there}, or call it `_{name}` there if this is on purpose"),
+            });
+            let are_alone = is_same && spans.iter().all(|span| span.len() == name.len());
+            let starts = spans.iter().map(|span| span.start).collect();
+            w.fix = Fix::insert_at(Applies::Maybe, starts, "_").filter(|_| are_alone);
 
             if l.is_changed {
                 let unread = self.out.warnings.pop();
@@ -307,7 +317,15 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
     }
 
     fn bind(&mut self, name: &str, span: &Span, what: What, ty: Option<String>) {
-        let l = Local { name: name.into(), span: span.clone(), what, ty, is_used: false, is_changed: false };
+        let l = Local {
+            name: name.into(),
+            span: span.clone(),
+            what,
+            others: Vec::new(),
+            ty,
+            is_used: false,
+            is_changed: false,
+        };
         self.scopes.last_mut().expect("a name is in a scope").push(l);
     }
 
@@ -349,8 +367,15 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 let known = self.scopes.last().map_or(0, Vec::len);
 
                 for side in sides {
-                    self.scopes.last_mut().expect("a pattern is in a scope").truncate(known);
+                    let scope = self.scopes.last_mut().expect("a pattern is in a scope");
+                    let before = scope.split_off(known);
                     self.pat(side, what, None);
+
+                    for l in before {
+                        if let Some(same) = self.find(&l.name) {
+                            same.others.splice(0..0, l.others.into_iter().chain([(l.span, l.what)]));
+                        }
+                    }
                 }
             }
             PatKind::Lit(e) => self.expr(e),

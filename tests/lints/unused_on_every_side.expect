@@ -1,0 +1,5 @@
+unused_on_every_side.nz:9:38: warning[unused-variable]: nothing uses `n`
+unused_on_every_side.nz:10:46: warning[unused-variable]: nothing uses `size`
+unused_on_every_side.nz:11:33: warning[unused-variable]: nothing uses `at`
+unused_on_every_side.nz:12:29: warning[unused-variable]: nothing uses `rest`
+unused_on_every_side.nz:13:13: warning[unused-variable]: nothing uses `all`

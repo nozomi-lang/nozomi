@@ -881,8 +881,13 @@ impl Fix {
 
     /// The same text at each of these places, if there are any.
     pub fn insert_at(applies: Applies, places: Vec<usize>, new: &str) -> Option<Fix> {
-        let edit = |at| Edit { span: at..at, new: new.into(), from: None, after: None };
-        let edits: Vec<Edit> = places.into_iter().map(edit).collect();
+        Fix::replace_each(applies, places.into_iter().map(|at| at..at).collect(), new)
+    }
+
+    /// The same text in place of each of these, if there are any.
+    pub fn replace_each(applies: Applies, spans: Vec<Span>, new: &str) -> Option<Fix> {
+        let edit = |span| Edit { span, new: new.into(), from: None, after: None };
+        let edits: Vec<Edit> = spans.into_iter().map(edit).collect();
         (!edits.is_empty()).then_some(Fix { applies, edits })
     }
 }
