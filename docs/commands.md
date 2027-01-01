@@ -303,7 +303,8 @@ this computer: `~/Library/Caches/nozomi` on a Mac, `~/.cache/nozomi` on Linux.
 | `work` | The files of commands that run now. After one that was stopped, the next one removes them |
 
 All of it together, without `crates`, takes about 1 GB at most: builds look at it once a minute. If it is more, what
-nobody used for the longest time goes first, but nothing that was used in the last minute. With
+nobody used for the longest time goes first, but nothing that was used in the last minute. Packages
+only go if they alone are more than that, since `--offline` can't fetch them again. With
 `NOZOMI_CACHE` in the environment, the files go into that folder.
 
 If nothing changed since the last `nozomi build` (the program, the options, the crates and

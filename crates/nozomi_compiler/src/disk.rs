@@ -24,8 +24,8 @@ const NEW: Duration = Duration::from_secs(60);
 /// Another folder is a thing itself.
 const GROUPS: [&str; 7] = ["changes", "lines", "packages", "programs", "runtimes", "std", "work"];
 
-/// A folder with things that can be made again. One of them that is in use has a locked file
-/// `lock` in it.
+/// A folder with things that can be made or fetched again. One of them that is in use has a locked
+/// file `lock` in it.
 pub struct Store {
     pub folder: PathBuf,
     most: u64,
@@ -97,17 +97,32 @@ impl Store {
     /// Removes the oldest until there is space for so many bytes, and says whether there is.
     /// What `own` has doesn't count. Hold the lock for this.
     pub fn make_room(&self, bytes: u64, own: &Path) -> bool {
-        let things = self.things().into_iter().filter(|t| t != own);
-        let mut things: Vec<_> = things.map(|t| (used_at(&t), bytes_in(&t), t)).collect();
-        things.sort();
-        let mut all = bytes + things.iter().map(|t| t.1).sum::<u64>();
+        self.remove_oldest(self.measured(own), bytes)
+    }
 
-        for (used, size, thing) in things {
-            let is_new = used.and_then(|at| at.elapsed().ok()).is_none_or(|age| age < NEW);
-            let is_wanted = all <= self.most && !is_left_over(&thing);
+    fn measured(&self, own: &Path) -> Vec<Measured> {
+        let things = self.things().into_iter().filter(|t| t != own);
+        things.map(|t| (used_at(&t), bytes_in(&t), t)).collect()
+    }
+
+    fn remove_oldest(&self, mut things: Vec<Measured>, bytes: u64) -> bool {
+        things.sort();
+        let folder = self.folder.join("packages");
+        let is_package = |thing: &Path| thing.starts_with(&folder);
+        let mut all = bytes + things.iter().map(|t| t.1).sum::<u64>();
+        let mut packages: u64 = things.iter().filter(|t| is_package(&t.2)).map(|t| t.1).sum();
+
+        for (_, size, thing) in things {
+            // Only the network has a package, so it makes no room for what can be made again here.
+            let is_package = is_package(&thing);
+            let sum = if is_package { packages } else { all };
+            let is_wanted = sum <= self.most && !is_left_over(&thing);
+            // Someone may have used it since it was measured.
+            let is_new = used_at(&thing).and_then(|at| at.elapsed().ok()).is_none_or(|age| age < NEW);
 
             if !is_wanted && !is_new && is_free(&thing) && remove(&thing).is_ok() {
                 all -= size;
+                packages -= if is_package { size } else { 0 };
             }
         }
 
@@ -122,6 +137,9 @@ impl Store {
         things.filter(|f| !f.ends_with("lock") && *f != self.folder.join("crates")).collect()
     }
 }
+
+/// When it was used, its bytes, and where it is.
+type Measured = (Option<SystemTime>, u64, PathBuf);
 
 /// Notes that a thing is used now.
 pub fn use_now(thing: &Path) -> bool {
@@ -432,7 +450,7 @@ pub mod tests {
     #[test]
     fn everything_has_one_limit_and_the_oldest_goes_first() {
         let store = &store("limit", 3000);
-        let names = ["lines/a-1", "packages/b-2", "rustc-1.90.0", "std/0.1.0", "changes/c-3"];
+        let names = ["lines/a-1", "runtimes/b-2", "rustc-1.90.0", "std/0.1.0", "changes/c-3"];
         let things = [500, 900, 800, 600, 700].into_iter().zip(names).map(|(age, name)| add(store, name, age));
         let mut things: Vec<PathBuf> = things.collect();
         fs::create_dir_all(store.folder.join("programs")).unwrap();
@@ -479,6 +497,31 @@ pub mod tests {
         drop(lock);
         own.tidy();
         assert_eq!([&new, &busy, &used].map(|t| t.exists()), [true, false, true]);
+    }
+
+    #[test]
+    fn what_someone_uses_while_all_is_measured_stays() {
+        let own = store("measured", 100);
+        let things = ["lines/a", "lines/b"].map(|name| add(&own, name, 900));
+        let measured = own.measured(Path::new(""));
+        assert!(use_now(&things[0]));
+        assert!(!own.remove_oldest(measured, 0));
+        assert_eq!(things.map(|t| t.exists()), [true, false]);
+    }
+
+    /// Without the network nobody can get it again.
+    #[test]
+    fn a_package_goes_only_if_the_packages_are_too_much() {
+        let store = &store("packages", 1500);
+        let first = add(store, "packages/a", 9000);
+        let built = ["lines/a", "programs/b"].map(|name| add(store, name, 900));
+        store.tidy();
+        assert!(first.exists());
+        assert_eq!(built.map(|t| t.exists()), [false, false]);
+
+        let second = add(store, "packages/b", 800);
+        store.tidy();
+        assert_eq!([first, second].map(|t| t.exists()), [false, true]);
     }
 
     /// Such as when too many files are open. Nobody knows then whether someone uses the folder.
