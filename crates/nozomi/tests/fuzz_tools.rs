@@ -37,6 +37,7 @@ const TYPES_DEFAULT_ITERS: usize = 16;
 const SHRINK_BUDGET: Duration = Duration::from_secs(10);
 const TOOL_TIMEOUT: Duration = Duration::from_secs(15);
 const LSP_REPLY_LIMIT: Duration = Duration::from_secs(2);
+const SEARCH_LIMIT: Duration = Duration::from_secs(20);
 
 /// Generate one `check`-clean standalone program (`f0` + `main`) for `seed`.
 fn clean_program(seed: u64, funs: usize) -> Option<String> {
@@ -510,12 +511,39 @@ fn lsp_range_json(sl: i64, sc: i64, el: i64, ec: i64) -> Json {
     Json::Object(vec![("start".into(), lsp_pos_json(sl, sc)), ("end".into(), lsp_pos_json(el, ec))])
 }
 
-fn compare_diags_with_check(path: &Path, text: &str, diags: &[Json]) -> Result<(), String> {
+fn check_diags_in_bounds(text: &str, diags: &[Json]) -> Result<(), String> {
     for d in diags {
         if let Some(r) = d.get("range") {
             check_range_in_bounds(text, r, "diagnostic")?;
         }
     }
+    Ok(())
+}
+
+/// Does `check` name one missing sign, where the parser itself finds nothing wrong?
+fn lacks_one_sign(path: &Path, text: &str) -> bool {
+    syntax_error_count(text) == 0
+        && match check(&path.to_string_lossy(), text) {
+            Err(BuildError::Program(errs, _)) => errs.len() == 1 && errs[0].code.to_string() == "syntax",
+            _ => false,
+        }
+}
+
+/// What the editor shows once the server has read everything that was sent: the last list
+/// before the answer to a question.
+fn shown(client: &mut LspClient, uri: &str) -> Result<Vec<Json>, String> {
+    let doc = Json::Object(vec![("uri".into(), Json::Str(uri.into()))]);
+    let params = Json::Object(vec![("textDocument".into(), doc)]);
+    client.call("textDocument/documentSymbol", params, LSP_REPLY_LIMIT)?;
+
+    let all = std::mem::take(&mut client.pending_diags);
+    let of = |m: &Json| m.get("params").and_then(|p| p.get("uri")).and_then(Json::str) == Some(uri);
+    let last = all.iter().rev().find(|m| of(m)).ok_or("no diagnostics were published")?;
+    Ok(last.get("params").and_then(|p| p.get("diagnostics")).map(|d| d.items().to_vec()).unwrap_or_default())
+}
+
+fn compare_diags_with_check(path: &Path, text: &str, diags: &[Json]) -> Result<(), String> {
+    check_diags_in_bounds(text, diags)?;
     let mut lsp_err_codes: Vec<String> = diags
         .iter()
         .filter(|d| d.get("severity").and_then(Json::i64) == Some(1))
@@ -769,9 +797,23 @@ fn run_lsp_session(seed: u64, std_cache: &Path, work: &Path) -> Result<(), (Stri
                     )
                     .map_err(|e| ("lsp-change".into(), e, text.clone()))?;
 
-                let diags = client
-                    .next_diags(&uri, LSP_REPLY_LIMIT)
-                    .map_err(|e| ("lsp-diags-after-edit".into(), e, text.clone()))?;
+                let diags = shown(&mut client, &uri).map_err(|e| ("lsp-diags-after-edit".into(), e, text.clone()))?;
+                check_diags_in_bounds(&text, &diags).map_err(|e| ("lsp-diag-mismatch".into(), e, text.clone()))?;
+
+                // While somebody types, new errors wait. A save shows all of them at once.
+                client
+                    .notify("textDocument/didSave", Json::Object(vec![("textDocument".into(), doc)]))
+                    .map_err(|e| ("lsp-save".into(), e, text.clone()))?;
+                let mut diags =
+                    shown(&mut client, &uri).map_err(|e| ("lsp-diags-after-save".into(), e, text.clone()))?;
+
+                // The server looks for one missing sign only after a moment without a message.
+                if lacks_one_sign(&file, &text) && compare_diags_with_check(&file, &text, &diags).is_err() {
+                    diags = client
+                        .next_diags(&uri, SEARCH_LIMIT)
+                        .map_err(|e| ("lsp-diags-after-search".into(), e, text.clone()))?;
+                }
+
                 compare_diags_with_check(&file, &text, &diags)
                     .map_err(|e| ("lsp-diag-mismatch".into(), e, text.clone()))?;
             }
