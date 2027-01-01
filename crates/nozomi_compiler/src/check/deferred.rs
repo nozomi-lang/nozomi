@@ -441,11 +441,19 @@ impl<'a> Checker<'a> {
         let mut is_there = false;
 
         for d in &mut self.deferred {
-            let Deferred::Items { given, is_for_rust: true, span, .. } = d else { continue };
-
-            if let Some((_, at)) = params.iter().find(|(t, _)| t == given) {
-                *span = at.clone();
-                is_there = true;
+            match d {
+                Deferred::Items { given, is_for_rust: true, span, .. } => {
+                    if let Some((_, at)) = params.iter().find(|(t, _)| t == given) {
+                        *span = at.clone();
+                        is_there = true;
+                    }
+                }
+                // The `start: G::NodeId` of a `G: Graph`.
+                Deferred::Family { is: Ty::Var(v), .. } => {
+                    let given = params.iter().find(|(t, _)| *t == Ty::Var(*v));
+                    self.families_given.extend(given.map(|(_, at)| (*v, at.clone())));
+                }
+                _ => {}
             }
         }
 
@@ -831,7 +839,8 @@ impl<'a> Checker<'a> {
                 if self.errors.iter().any(|e| e.span == span) {
                     let _ = self.unify(&found, &is, &span);
                 } else if !self.is_future(&args[0]) {
-                    self.expect(&found, &is, &span);
+                    let given = if let Ty::Var(v) = &is { self.families_given.get(v).cloned() } else { None };
+                    self.expect(&found, &is, &given.unwrap_or(span));
                 } else if let Err((needed, found)) = self.unify(&is, &found, &span) {
                     self.gives_another(&needed, &found, &span);
                 }

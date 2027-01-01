@@ -147,7 +147,9 @@ impl Checker<'_> {
         }
 
         if let Some((_, member)) = message.split_once("has no field or method `") {
-            return self.has_member(inside, member.trim_end_matches('`'));
+            let member = member.trim_end_matches('`');
+            let has_it = self.has_member(inside, member);
+            return has_it || self.rust_target(inside, &span).is_some_and(|behind| self.has_member(&behind, member));
         }
 
         let Some((wanted, found)) = message.strip_prefix("expected `").and_then(|m| m.split_once("`, found `")) else {

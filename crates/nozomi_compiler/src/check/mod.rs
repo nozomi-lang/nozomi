@@ -817,6 +817,8 @@ pub struct Checker<'a> {
     /// The constants that are the length of a list, until the constants have their types.
     early_lengths: Option<Vec<(String, Span)>>,
     uses_crates: bool,
+    /// Where a function of a crate is given what its `G::NodeId` is, by the variable of that type.
+    families_given: HashMap<u32, Span>,
     /// The functions that the calls so far gave a crate to run, each with the state they get.
     states: Vec<(Ty, Ty)>,
     versions: HashMap<Span, String>,
@@ -1147,6 +1149,7 @@ impl<'a> Checker<'a> {
             lengths: None,
             uses_crates: false,
             states: Vec::new(),
+            families_given: HashMap::new(),
             twice: Vec::new(),
             shapes: None,
             rust_traits: None,

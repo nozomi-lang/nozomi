@@ -1278,6 +1278,53 @@ pub mod doors {
     assert!(said.contains("+   print rooms.doors.unlocked"), "{said}");
 }
 
+/// Not the function, but the argument that has another type, and the `let` whose value is no Room yet.
+#[test]
+fn an_error_leads_to_the_argument_or_the_let() {
+    let folder = for_test("own-crates-places").canonicalize().unwrap();
+    write(&folder, "mazes/Cargo.toml", "[package]\nname = \"mazes\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "mazes/src/lib.rs",
+        r#"pub trait Maze {
+    type Place;
+}
+pub struct Garden;
+#[derive(Clone, Copy)]
+pub struct Tile(pub u32);
+impl Maze for Garden {
+    type Place = Tile;
+}
+pub fn way<M: Maze>(_maze: &M, _start: M::Place, _steps: u32) -> u32 { 1 }
+
+pub struct Lamp;
+impl Lamp {
+    pub fn brightness(&self) -> u32 { 7 }
+}
+pub struct Room(Lamp);
+impl Room {
+    pub fn lit(on: bool) -> Result<Room, String> { if on { Ok(Room(Lamp)) } else { Err("dark".into()) } }
+}
+impl std::ops::Deref for Room {
+    type Target = Lamp;
+    fn deref(&self) -> &Lamp { &self.0 }
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nmazes = { path = \"../mazes\" }\n");
+    let said = |program: &str| {
+        let start = "use Rust.mazes.{Garden, Room, way}\n\nlet main () : Result<(), String> =\n";
+        write(&tool, "src/main.nz", &format!("{start}{program}  Ok ()\n"));
+        nozomi(&tool, &["check"]).1
+    };
+
+    let place = said("  print (way &Garden \"a\" 3)\n");
+    assert!(place.contains("main.nz:4:22") && place.contains("found `String`"), "{place}");
+    let room = said("  let room = Room.lit true\n  print room.brightness\n");
+    assert!(room.contains("where `room` gets its value"), "{room}");
+}
+
 /// A crate can give its types a trait of another crate, with more types in its brackets.
 #[test]
 fn a_bound_with_types_of_two_crates_is_known() {
