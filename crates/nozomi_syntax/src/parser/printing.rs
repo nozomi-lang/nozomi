@@ -1,10 +1,12 @@
 //! The macros of Rust, and the `f"…"` of Python.
 
+use super::expressions::FILLED;
 use super::tokens::K;
 use super::{PResult, Parser};
 use crate::ast::*;
 use crate::lexer::Punct;
 use crate::templates::{hole, in_text, with_braces, STAYS_ON_LINE};
+use crate::tree::ParseError;
 
 const NO_MACROS: &str = "Nozomi has no `!` macros";
 const TO_PRINT: &str = "write `print \"hello\"` (no `!` or parentheses needed)";
@@ -70,7 +72,8 @@ impl Parser<'_> {
     fn vec_of_rust(&mut self, word: Span) -> PResult<Expr> {
         let message = "Nozomi has no `vec![...]`: write `[1, 2, 3]`";
         let help = "list literals are already `Vector`s: `[1, 2, 3]`";
-        self.mistake(word.clone(), message, help, vec![(word, String::new())]);
+        let errors = self.errors.len();
+        self.mistake(word.clone(), message, help, vec![(word.clone(), String::new())]);
 
         // They would stand before the list otherwise.
         if !self.keeps_tokens {
@@ -78,7 +81,18 @@ impl Parser<'_> {
             self.pos -= 2;
         }
 
-        self.atom()
+        let list = self.atom();
+
+        // `vec![0; n]` is no list, and one edit replaces all of it.
+        let is_all = |e: &&mut ParseError| e.message == FILLED && e.range.start == word.end;
+
+        if let Some(filled) = self.errors[errors..].iter_mut().find(is_all) {
+            filled.range.start = word.start;
+            filled.edits.iter_mut().for_each(|(range, _)| range.start = word.start);
+            self.errors.remove(errors);
+        }
+
+        list
     }
 
     /// Reads the brackets of a macro.

@@ -4478,3 +4478,99 @@ fn the_help_names_the_type_inside() {
     let all = "  let read () : Vector<u32>? = Some (try [Some 1u32])\n  print read.is_some";
     assert_eq!(hints(all), ["`.all_some` gives all the values, or `None`"]);
 }
+
+/// What a newcomer writes on the first day, and what `fix` makes of it. Each of them got an edit that
+/// led to the next error before.
+#[test]
+fn the_edit_for_a_first_program_is_right() {
+    let cases = [
+        // A variant with `::` is no list.
+        (
+            "enum Expr\n  | Num i64\n  | Neg i64\n\nlet value (e: Expr) =\n  match e with\n    | Expr::Num n -> n\n    | Expr::Neg n -> -n\n\nprint (value (Expr::Neg 3))\n",
+            "    | Expr.Num n -> n\n    | Expr.Neg n -> -n\n",
+            "-3\n",
+        ),
+        // The items of a Map are pairs, and its first name is no place.
+        (
+            "let mut counts: Map<String, u32> = Map.new\ncounts[\"a\"] = 1\nfor name, n := range counts {\n  print \"#{name} #{n}\"\n}\n",
+            "for (name, n) in counts\n",
+            "a 1\n",
+        ),
+        (
+            "let mut counts: Map<String, u32> = Map.new\ncounts[\"a\"] = 1\nfor name := range counts {\n  print name\n}\n",
+            "for name in counts.keys\n",
+            "a\n",
+        ),
+        ("for i := range 3 {\n  print (i + 1i32)\n}\n", "for i in 0..3\n", "1\n2\n3\n"),
+        // One edit for all of it, not two that touch.
+        ("let n = 2\nlet row = vec![0u8; n + 1]\nprint \"#{row:?}\"\n", "let row = Vector.filled (n + 1) 0u8\n", "[0, 0, 0]\n"),
+        ("let rows = vec![vec![1u8; 2]; 2]\nprint \"#{rows:?}\"\n", "let rows = Vector.filled 2 (Vector.filled 2 1u8)\n", "[[1, 1], [1, 1]]\n"),
+        // A default of Python.
+        (
+            "let line length=16 = \"-\".repeat length\n\nprint (line ~length:3)\n",
+            "let line ~(length = 16) = \"-\".repeat length\n",
+            "---\n",
+        ),
+        ("let twice (n: u32) : u32 =>\n  n * 2\n\nprint (twice 2)\n", "let twice (n: u32) : u32 =\n", "4\n"),
+    ];
+
+    for (i, (wrong, line, printed)) in cases.iter().enumerate() {
+        let path = file(&format!("first_program_{i}"), wrong);
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        let fixed = std::fs::read_to_string(&path).unwrap();
+        assert!(is_good, "{fixed}\n{out}{err}");
+        assert!(fixed.contains(line), "{fixed}\n{out}{err}");
+        let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert_eq!(out, *printed, "{fixed}\n{err}");
+    }
+}
+
+/// Where the right line isn't known, the help says it, and no edit guesses.
+#[test]
+fn the_help_for_a_first_program_has_no_wrong_edit() {
+    let cases = [
+        (
+            "let mut groups: Map<String, u32> = Map.new\ngroups[\"a\"] ??= 1\nprint groups.len\n",
+            "`groups[\"a\"] += 1` starts at 0 in a Map, and `groups[\"a\"].push x` at an empty Vector",
+        ),
+        (
+            "let mut best: u32? = None\nbest ??= 1\nprint \"#{best:?}\"\n",
+            "write `if best.is_none then best = Some …` on a line of its own",
+        ),
+        ("let Clamp (x: i64) : i64 = x.min 9\n\nprint (Clamp 12)\n", "write `clamp`, also where it is called"),
+    ];
+
+    for (i, (wrong, help)) in cases.iter().enumerate() {
+        let path = file(&format!("first_help_{i}"), wrong);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("= help: {help}\n")), "{err}");
+        assert!(!err.contains("\n+ ") && !err.contains(" + "), "an edit in\n{err}");
+    }
+
+    let text = "\
+let mut groups: Map<String, u32> = Map.new
+let mut best: u32? = None
+let mut lists: Map<String, Vector<u32>> = Map.new
+groups[\"a\"] += 1
+lists[\"a\"].push 3
+if best.is_none then best = Some 1
+print \"#{groups:?} #{lists:?} #{best:?}\"
+";
+    let (_, out, err) = nozomi(&["run", file("first_help", text).to_str().unwrap()]);
+    assert_eq!(out, "{\"a\": 1} {\"a\": [3]} Some 1\n", "{err}");
+}
+
+/// The name of a module stays as the file declares it, in the code and in a `use`.
+#[test]
+fn fix_keeps_the_name_of_an_own_module() {
+    let text = "mod geometry\n\nuse geometry::Rect\n\nlet r = Rect { w: 2, h: 3 }\nprint (geometry::area &r)\n";
+    let path = file("own_module", text);
+    let module = "struct Rect\n  w: u32\n  h: u32\n\nlet area (r: &Rect) : u32 = r.w * r.h\n";
+    std::fs::write(path.with_file_name("geometry.nz"), module).unwrap();
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let fixed = std::fs::read_to_string(&path).unwrap();
+    assert!(fixed.contains("use Crate.geometry.Rect\n") && fixed.contains("(geometry.area r)"), "{fixed}");
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!(out, "6\n", "{err}");
+}

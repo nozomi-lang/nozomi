@@ -50,6 +50,12 @@ pub const STANDARD_OF_PYTHON: &[&str] = &[
     "typing",
 ];
 
+/// `my_module` is `MyModule`.
+pub fn capitalised(name: &str) -> String {
+    let word = |w: &str| w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect::<String>();
+    name.split('_').map(word).collect()
+}
+
 impl<'s> Parser<'s> {
     /// `use std::fs;` and `use serde::{Serialize, Deserialize};`
     pub(super) fn use_of_rust(&mut self, start: usize) -> Option<PResult<Stmt>> {
@@ -135,6 +141,12 @@ impl<'s> Parser<'s> {
         vec![(range.start..end, String::new())]
     }
 
+    /// The module `geometry` or `Geometry` that a `mod` of this file names.
+    fn own_module(&self, name: &str) -> Option<&'s str> {
+        let mut declared = self.src.lines().filter_map(|line| line.strip_prefix("mod ")).map(str::trim);
+        declared.find(|own| *own == name || *own == capitalised(name))
+    }
+
     /// Each name that `a::{b, c::d}` ends with, with its whole path.
     fn leaves(&self, line: &[Tok], at: &mut usize, mut path: Vec<&'s str>, out: &mut Vec<Vec<&'s str>>) -> Option<()> {
         loop {
@@ -178,6 +190,9 @@ impl<'s> Parser<'s> {
             match own {
                 Some((_, own, true)) => lines.push(format!("use Nozomi.{own}")),
                 Some((name, own, false)) => names.push((*name, *own)),
+                None if let Some(own) = self.own_module(path[0]) => {
+                    lines.push(format!("use Crate.{own}.{}", path[1..].join(".")));
+                }
                 None => lines.push(format!("use Rust.{}", path.join("."))),
             }
         }
@@ -190,9 +205,11 @@ impl<'s> Parser<'s> {
                 let own: Vec<String> = names.iter().map(|(_, own)| format!("`{own}`")).collect();
                 ("these need no `use`".into(), format!("leave the line out, and write {}", own.join(", ")))
             }
-            (lines, _) => {
+            (lines, names) => {
                 let lines: Vec<String> = lines.iter().map(|line| format!("`{line}`")).collect();
-                (DOTS.to_string(), format!("write {}", lines.join(" and ")))
+                let own: Vec<String> = names.iter().map(|(_, own)| format!("`{own}`")).collect();
+                let without = if own.is_empty() { "" } else { &format!(". No `use` is needed for {}", own.join(", ")) };
+                (DOTS.to_string(), format!("write {}{without}", lines.join(" and ")))
             }
         };
 

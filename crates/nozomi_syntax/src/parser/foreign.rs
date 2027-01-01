@@ -266,14 +266,33 @@ impl Parser<'_> {
             Err(()) => return Some(Err(())),
         };
 
-        let header = match (last, &*index, &*item) {
-            (0, ..) => format!("{index} in 0..{list}.len"),
-            (_, "_", _) => format!("{item} in {list}"),
-            (_, _, "_") => format!("{index} in 0..{list}.len"),
-            _ => format!("({index}, {item}) in {list}.enumerate"),
+        // A `range` of Go also goes over a map or a channel, and only the name shows which it is.
+        let is_place = matches!(&*index, "i" | "j" | "n" | "idx" | "index" | "pos" | "_");
+        let is_number = list.starts_with(|c: char| c.is_ascii_digit());
+
+        let (header, other) = match (last, &*index, &*item) {
+            (0, ..) if is_number => (format!("{index} in 0..{list}"), None),
+            (_, "_", _) if last > 0 => (format!("{item} in {list}"), None),
+            (0, ..) | (_, _, "_") if is_place => (format!("{index} in 0..{list}.len"), None),
+            (0, ..) | (_, _, "_") => {
+                let other = format!("`for {index} in {list}` for a channel, or `for {index} in 0..{list}.len`");
+                (format!("{index} in {list}.keys"), Some(("for the keys of a Map", other)))
+            }
+            _ if is_place => (format!("({index}, {item}) in {list}.enumerate"), None),
+            _ => {
+                let other = format!("`for ({index}, {item}) in {list}.enumerate` for the places of a Vector");
+                (format!("({index}, {item}) in {list}"), Some(("for a Map", other)))
+            }
         };
 
-        Some(self.for_with(start, from..self.span_from(from).end, ITEMS, &header))
+        let at = self.errors.len();
+        let stmt = self.for_with(start, from..self.span_from(from).end, ITEMS, &header);
+
+        if let Some((of, other)) = other {
+            self.errors[at].help = Some(format!("write `for {header}` {of}, {other}"));
+        }
+
+        Some(stmt)
     }
 
     /// `for (const x of xs)`, `for (auto x : xs)` and `for (x in xs)`

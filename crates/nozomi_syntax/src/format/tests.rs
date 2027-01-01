@@ -1931,7 +1931,11 @@ fn calls_without_arguments_have_no_parentheses() {
 fn paths_have_dots() {
     assert_becomes(&[
         ("let a = fs::read path\n", "let a = Fs.read path\n"),
-        ("let a = my_module::go 1\n", "let a = MyModule.go 1\n"),
+        ("mod MyModule\n\nlet a = my_module::go 1\n", "mod MyModule\n\nlet a = MyModule.go 1\n"),
+        // A module in small letters and a crate keep their names.
+        ("mod geometry\n\nlet a = geometry::area 2\n", "mod geometry\n\nlet a = geometry.area 2\n"),
+        ("let a = Rust.serde_json::to_string x\n", "let a = Rust.serde_json.to_string x\n"),
+        ("let a = serde_json::to_string x\n", "let a = serde_json.to_string x\n"),
         ("let a = u32::from x\n", "let a = u32.from x\n"),
         ("use std::io::Read\n", "use std.io.Read\n"),
     ]);

@@ -771,6 +771,13 @@ impl Parser<'_> {
             }
 
             Stmt::Fns { rec, fns }
+        } else if self.at_exported_name() {
+            let name = self.peek().span.clone();
+            let mut small = self.text().to_string();
+            small[..1].make_ascii_lowercase();
+            let help = format!("write `{small}`, also where it is called");
+            self.mistake(name, "the name of a function starts with a small letter", &help, Vec::new());
+            Stmt::Fns { rec, fns: vec![self.fn_def(start, is_async)?] }
         } else {
             let from = self.peek().span.start;
             let mutable = self.eat_mut();
@@ -837,6 +844,16 @@ impl Parser<'_> {
         }
 
         Ok(stmt)
+    }
+
+    /// `Clamp (x: i64)`, a function as Go names it. `Some (x, y)` is a pattern.
+    fn at_exported_name(&self) -> bool {
+        let is_group = self.peek_at(1).kind == K::P(Punct::LParen);
+        let (name, sign) = (self.peek_at(2).kind, self.peek_at(3).kind);
+        let has_type = name == K::Ident && sign == K::P(Punct::Colon);
+        let has_none = name == K::P(Punct::RParen) && matches!(sign, K::P(Punct::Assign | Punct::Colon));
+        let is_name = self.kind() == K::Ident && self.text().starts_with(|c: char| c.is_ascii_uppercase());
+        is_name && is_group && (has_type || has_none) && !matches!(self.text(), "Some" | "Ok" | "Err")
     }
 
     /// `: Type`, when there is one.
@@ -998,6 +1015,14 @@ impl Parser<'_> {
             }
 
             self.expect_p(Punct::Assign)?;
+
+            // `let f (n: u32) : u32 =>`
+            if self.at_p(Punct::Gt) && self.peek().touches {
+                let end = self.bump().span;
+                let edits = vec![(end.clone(), String::new())];
+                let message = "the body of a function stands behind a `=`, not a `=>`";
+                self.mistake(end.start - 1..end.end, message, "write `=`", edits);
+            }
         }
 
         def.body = self.node(NodeKind::DefBody, |p| p.expr_or_block())?;

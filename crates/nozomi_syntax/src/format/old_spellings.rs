@@ -2,8 +2,13 @@
 
 use super::view::View;
 use super::*;
+use crate::parser::capitalised;
 
-/// `Status::Pending` is `Status.Pending`, and `fs::read` is `Fs.read`.
+/// The modules of the library that Rust has in small letters, or a newcomer writes so.
+const LIBRARY: &[&str] = &["Env", "Fs", "Json", "Math", "Net", "Path", "Process", "Random", "Time"];
+
+/// `Status::Pending` is `Status.Pending`, and `fs::read` is `Fs.read`. The name of a crate, and of a
+/// module that the file names in small letters, stays as it is.
 pub(super) fn path_dots(source: &str) -> String {
     let lexed = lex(source);
     let tokens = &lexed.tokens;
@@ -25,8 +30,13 @@ pub(super) fn path_dots(source: &str) -> String {
         if i > 0 && is_module(text(i - 1)) && starts_lower(text(i + 1)) {
             let is_whole_path = (i < 2 || !matches!(text(i - 2), "::" | "." | "use")) && text(i + 2) != "::";
 
-            if is_whole_path {
-                edits.push((tokens[i - 1].range.start, tokens[i - 1].range.end, capitalised(text(i - 1))));
+            let name = capitalised(text(i - 1));
+            let declares =
+                |name: &str| source.lines().any(|l| l.strip_prefix("mod ").is_some_and(|m| m.trim() == name));
+            let is_known = declares(&name) || LIBRARY.contains(&&*name) && !declares(text(i - 1));
+
+            if is_whole_path && is_known {
+                edits.push((tokens[i - 1].range.start, tokens[i - 1].range.end, name));
             }
         }
     }
@@ -43,12 +53,6 @@ fn is_module(name: &str) -> bool {
     let is_number = name.starts_with(['i', 'u', 'f']) && name[1..].starts_with(|c: char| c.is_ascii_digit());
     let other = ["usize", "isize", "bool", "char", "str", "self", "super", "crate", "std", "core", "alloc"];
     starts_lower(name) && !is_number && !other.contains(&name)
-}
-
-/// `my_module` is `MyModule`.
-fn capitalised(name: &str) -> String {
-    let word = |w: &str| w.chars().take(1).flat_map(char::to_uppercase).chain(w.chars().skip(1)).collect::<String>();
-    name.split('_').map(word).collect()
 }
 
 /// `for x in &mut xs` is `for mut x in xs`.

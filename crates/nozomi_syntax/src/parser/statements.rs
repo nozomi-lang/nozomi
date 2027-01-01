@@ -123,6 +123,7 @@ impl Parser<'_> {
                             Stmt::Let { value, .. } if let Some(closure) = value.open_closure() => {
                                 self.change_as_value(op, closure, end);
                             }
+                            Stmt::Fns { fns, .. } if self.default_of_python(fns) => {}
                             _ => {
                                 let help = "put it on a line of its own, below the `=` or `->`";
                                 let body = match &stmt {
@@ -171,6 +172,25 @@ impl Parser<'_> {
         if self.pos == before {
             self.bump();
         }
+    }
+
+    /// `let f length=16 = …`, where `= 16` was read as the body.
+    fn default_of_python(&mut self, fns: &[FnDef]) -> bool {
+        let Some((param, body)) = fns.last().and_then(|f| Some((f.params.last()?, &f.body))) else { return false };
+        let PatKind::Bind { name, .. } = &param.pat.kind else { return false };
+        let range = param.pat.span.start..body.span.end;
+
+        if param.label.is_some()
+            || fns[fns.len() - 1].ret.is_some()
+            || self.src[param.pat.span.end..body.span.start] != *"="
+        {
+            return false;
+        }
+
+        let new = format!("~({name} = {})", &self.src[body.span.clone()]);
+        let help = format!("write `{new}`. A call gives another one by its name: `~{name}:…`");
+        self.mistake(range.clone(), "a parameter with a default has a `~` and parentheses", &help, vec![(range, new)]);
+        true
     }
 
     /// `fun x -> sum += x`, up to `end`

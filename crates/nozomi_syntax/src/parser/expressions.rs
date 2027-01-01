@@ -10,6 +10,7 @@ use crate::templates::STAYS_ON_LINE;
 use crate::tree::NodeKind;
 
 /// What helps when a value is where `try … else` needs an error.
+pub(super) const FILLED: &str = "a list has no `; n` in it";
 pub const DEFAULT_VALUE: &str = "for a default value use `.unwrap_or`";
 
 /// What to write for something that stops a program in other languages.
@@ -1412,7 +1413,7 @@ impl Parser<'_> {
         let new = if is_whole { call } else { format!("({call})") };
         // What is wrong inside it comes first.
         let edits = if self.errors.len() == errors { vec![(range.clone(), new)] } else { Vec::new() };
-        self.mistake(range, "a list has no `; n` in it", &help, edits);
+        self.mistake(range, FILLED, &help, edits);
         Ok(())
     }
 

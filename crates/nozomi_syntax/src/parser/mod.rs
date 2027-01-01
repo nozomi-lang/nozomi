@@ -45,7 +45,7 @@ pub use literals::{spec_help, split_spec};
 pub use select::{EVENT, SELECT};
 pub use statements::{own_line, CHANGE_IN_CLOSURE};
 pub use tokens::debug_tokens;
-pub use uses::{IMPORT_HELP, STANDARD_OF_PYTHON};
+pub use uses::{capitalised, IMPORT_HELP, STANDARD_OF_PYTHON};
 
 pub fn parse_file(source: &str) -> (File, Vec<ParseError>) {
     parse_part(source, 0)

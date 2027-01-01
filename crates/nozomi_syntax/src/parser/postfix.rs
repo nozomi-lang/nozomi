@@ -78,6 +78,19 @@ impl Parser<'_> {
     #[inline(never)]
     pub(super) fn or_else_of_others(&mut self, of: &Span) {
         let mark = self.bump().span.start..self.bump().span.end;
+
+        if self.at_p(Punct::Assign) && self.peek().touches {
+            let mark = mark.start..self.bump().span.end;
+            let place = &self.src[of.clone()];
+            let help = match place.ends_with(']') {
+                true => format!("`{place} += 1` starts at 0 in a Map, and `{place}.push x` at an empty Vector"),
+                false => format!("write `if {place}.is_none then {place} = Some …` on a line of its own"),
+            };
+            let _ = self.expr();
+            self.mistake(mark, "Nozomi has no `??=`", &help, Vec::new());
+            return;
+        }
+
         let errors = self.errors.len();
         // `f x |> .unwrap_or 0`, but `x.unwrap_or 0`.
         let is_one = !self.as_argument(of).starts_with('(') && !self.src[of.clone()].contains(['(', ' ']);

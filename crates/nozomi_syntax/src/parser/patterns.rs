@@ -306,10 +306,11 @@ impl Parser<'_> {
         Some((path, name))
     }
 
-    /// Is there a `.name` after `n` tokens?
+    /// Is there a `.name` after `n` tokens? `Expr::Num` is read as `Expr.Num`, as in an expression.
     fn goes_on(&self, n: usize) -> bool {
-        let dot = self.peek_at(n);
-        dot.kind == K::P(Punct::Dot) && dot.touches && self.peek_at(n + 1).kind == K::Ident
+        let (dot, name) = (self.peek_at(n), self.peek_at(n + 1));
+        let is_dot = dot.kind == K::P(Punct::Dot) || dot.kind == K::P(Punct::ColonColon) && name.touches;
+        is_dot && dot.touches && name.kind == K::Ident
     }
 
     /// Does `event.Event` start `n` tokens from here, more than one name with a type at the end?
