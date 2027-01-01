@@ -1478,6 +1478,13 @@ impl<'a> Checker<'a> {
         e.help = Some("a test says what has to be true with `assert …`".into());
     }
 
+    fn nothing_calls(&mut self, function: Span, params: &[FnParam]) {
+        let is_called_alone = params.iter().all(|p| p.ty == unit());
+        let e = self.error("unused-result", &function, "this is a function, and nothing calls it");
+        e.fix = Fix::insert(Applies::Maybe, function.end, " ()").filter(|_| is_called_alone);
+        e.help = e.fix.is_none().then(|| "give it its arguments".into());
+    }
+
     fn check_main(&mut self, main: &FnDef, typed: &Typed) {
         let Some(Ty::Fn(params, ret)) = typed.fns.get(&(main as *const _)) else { return };
 
@@ -1535,7 +1542,12 @@ impl<'a> Checker<'a> {
             None => (&**ret, expressions::last_expr_span(&main.body)),
         };
 
-        if matches!(unwrapped(ty), Ty::Fn(..)) {
+        let Ty::Fn(params, _) = unwrapped(ty) else { return };
+
+        // `xs.push` on the last line, and not a function that `main` is or makes.
+        if bound.is_none() && !matches!(expressions::last_expr(&main.body).kind, ExprKind::Closure { .. }) {
+            self.nothing_calls(span, params);
+        } else {
             let message = "`main` must be a function with no parameters, or with the arguments of the command \
                            line: this one gives a function, which nothing calls";
             let e = self.error("type-mismatch", &span, message);
@@ -1570,10 +1582,7 @@ impl<'a> Checker<'a> {
             }
 
             if let Ty::Fn(params, _) = &t {
-                let is_called_alone = params.iter().all(|p| p.ty == unit());
-                let e = self.error("unused-result", &span, "this is a function, and nothing calls it");
-                e.fix = Fix::insert(Applies::Maybe, span.end, " ()").filter(|_| is_called_alone);
-                e.help = e.fix.is_none().then(|| "give it its arguments".into());
+                self.nothing_calls(span, params);
                 continue;
             }
 

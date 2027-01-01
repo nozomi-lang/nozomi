@@ -4,4 +4,4 @@ error[unused-result]: this gives a `usize` that nothing uses
 error[unused-result]: this gives a `String?` that nothing uses
 error[unused-result]: this gives a `u32` that nothing uses
 error[unused-result]: this is a function, and nothing calls it
-error[type-mismatch]: `main` must be a function with no parameters, or with the arguments of the command line: this one gives a function, which nothing calls
+error[unused-result]: this is a function, and nothing calls it

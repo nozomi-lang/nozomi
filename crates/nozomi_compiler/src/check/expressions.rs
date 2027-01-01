@@ -2977,14 +2977,18 @@ pub(super) fn last_returns<'a>(e: &'a Expr, out: &mut Vec<(&'a Span, Option<&'a 
     }
 }
 
-pub(super) fn last_expr_span(e: &Expr) -> Span {
-    if let ExprKind::Block(stmts) = &e.kind {
-        if let Some(Stmt::Expr(last)) = stmts.last() {
-            return last_expr_span(last);
-        }
+pub(super) fn last_expr(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(Stmt::Expr(last)) => last_expr(last),
+            _ => e,
+        },
+        _ => e,
     }
+}
 
-    e.span.clone()
+pub(super) fn last_expr_span(e: &Expr) -> Span {
+    last_expr(e).span.clone()
 }
 
 /// What a call names, for each way in which `e` can end, or the end itself if it is no call.
