@@ -565,3 +565,12 @@ fn a_value_that_nobody_needs_later_is_moved() {
         "let all (names: Vector<String>) =\n  let mut first = []\n  for name in names\n    first.push name => first.push name.clone\n  (first, names)\n\nlet main () = print \"#{all [\"a\"]:?}\"",
     ]);
 }
+
+/// A `.clone` would take memory for a copy that is thrown away at once.
+#[test]
+fn what_is_cheap_to_copy_is_added_without_a_list() {
+    assert_followed(&[
+        "let add (out: &mut Vector<u8>) (text: &String) (more: &[u8]) =\n  out.extend text.bytes => out.extend text.bytes.iter\n  out.extend more => out.extend more.iter\n  out.extend more[1..] => out.extend more[1..].iter\n\nlet main () =\n  let mut out = []\n  add &mut out \"ab\" [1, 2]\n  print out.len",
+        "let add (out: &mut Vector<String>) (more: &[String]) =\n  out.extend more => out.extend more.clone\n\nlet main () =\n  let mut out = []\n  add &mut out [\"a\"]\n  print out.len",
+    ]);
+}

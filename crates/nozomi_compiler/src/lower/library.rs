@@ -688,7 +688,20 @@ impl<'a> Lowerer<'a> {
                             _ => self.lent_iter(&a(0), &t).map_or_else(|| a(0), Arg::Core),
                         };
 
+                        let errors = self.notes.errors.len();
+                        let is_cheap = self.is_copy(&t);
                         let x = self.arg_as(&more, &vector(t));
+
+                        // A `.clone` would take memory for a copy that nobody keeps.
+                        if let Some(e) = self.notes.errors.get_mut(errors).filter(|_| is_cheap) {
+                            let is_clone = |fix: &&mut Fix| matches!(&fix.edits[..], [edit] if edit.new == ".clone");
+
+                            if let Some(fix) = e.fix.as_mut().filter(is_clone) {
+                                fix.edits[0].new = ".iter".into();
+                                e.help = Some("write `.iter`, which adds its items and leaves it as it is".into());
+                            }
+                        }
+
                         let x = self.temp_mut(x);
                         self.core_vector("extend", vec![v, x], Ty::Unit, span)
                     }
