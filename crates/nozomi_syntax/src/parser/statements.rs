@@ -159,6 +159,11 @@ impl Parser<'_> {
             Err(()) => {
                 if !self.try_foreign_statement(before, start, errors, steps, out) {
                     self.skip_line();
+
+                    // What is left out of a program is never silent.
+                    if self.errors.is_empty() {
+                        self.error(start..self.span_from(start).end, "this line can't be read");
+                    }
                 }
             }
         }

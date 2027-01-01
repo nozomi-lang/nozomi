@@ -652,6 +652,7 @@ impl Parser<'_> {
 
     pub(super) fn trait_item(&mut self, start: usize) -> PResult<Stmt> {
         self.bump(); // trait
+        let errors = self.errors.len();
         let name = self.ident()?;
         self.generic_names()?;
         let at = self.peek().span.clone();
@@ -663,6 +664,10 @@ impl Parser<'_> {
 
         let braces = self.no_braces("trait", "`val area : &Self -> f64`");
         self.no_equals("trait");
+
+        if self.errors.len() == errors && !self.at_line_end() && self.kind() != K::Indent {
+            let _ = self.error_here("expected the end of the line");
+        }
 
         while !self.at_line_end() && self.kind() != K::Indent {
             self.bump();

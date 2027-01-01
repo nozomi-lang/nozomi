@@ -314,14 +314,10 @@ impl Parser<'_> {
         if is_make {
             self.bump();
             let errors = self.errors.len();
-            let is_type = self.ty().is_ok();
+            self.ty()?;
             self.errors.truncate(errors);
             let item = self.src[from..self.span_from(from).end].trim_start_matches("[]");
             nothing = if item == "int" { Some("0i64") } else { super::of_c::nothing_of(item) };
-
-            if !is_type {
-                return Err(());
-            }
         } else {
             while !self.at_p(Punct::LBrace) {
                 self.bump();
@@ -338,13 +334,17 @@ impl Parser<'_> {
         };
         let (open, close) = if is_make { (Punct::LParen, Punct::RParen) } else { (Punct::LBrace, Punct::RBrace) };
         let mut depth = usize::from(is_make);
+        let first = if is_make { from - 1 } else { self.peek().span.start };
         let count = self.pos + 1;
 
         loop {
             match self.kind() {
                 K::P(p) if p == open => depth += 1,
                 K::P(p) if p == close => depth -= 1,
-                kind if super::is_end(kind) && kind != K::Newline => return Err(()),
+                kind if super::is_end(kind) && kind != K::Newline => {
+                    self.close(first, close)?;
+                    return Err(());
+                }
                 _ => {}
             }
 

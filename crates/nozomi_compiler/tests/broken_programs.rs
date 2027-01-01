@@ -164,6 +164,26 @@ fn a_bracket_that_nothing_closes_has_the_error() {
     }
 }
 
+/// Nothing is left out of a program without an error.
+#[test]
+fn what_cannot_be_read_has_an_error() {
+    for (source, expected) in [
+        (
+            "trait Animal ({\n  val name : &Self -> String\n}\n\nprint 1\n",
+            "1:14 syntax: expected the end of the line, found `(`",
+        ),
+        ("trait Animal (\n\nprint 1\n", "1:14 syntax: expected the end of the line, found `(`"),
+        (
+            "trait Animal where\n  val name : &Self -> String\n",
+            "1:14 syntax: expected the end of the line, found `where`",
+        ),
+        ("let book = make(map[(string]string)\n", "1:28 syntax: expected `)`, found `]`"),
+        ("let book = make(map[string]string\n", "1:16 syntax: nothing closes this `(`"),
+    ] {
+        assert_eq!(errors(source), [expected], "{source}");
+    }
+}
+
 #[test]
 fn a_block_without_a_value_has_the_error_where_it_ends() {
     let source = "\
