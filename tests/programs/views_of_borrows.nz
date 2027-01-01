@@ -1,0 +1,41 @@
+/// These are right: the list is changed only after the last use of what came from the view.
+struct View
+  part: &Vector<&String>
+
+struct Held<T>
+  it: T
+
+let first (view: &View) : &String = view.part[0]
+let of (names: &Vector<&String>) : View = View { part: names }
+let call (f: &Vector<&String> -> View) (names: &Vector<&String>) : usize = (f names).part.len
+
+struct Maker
+  make: &Vector<&String> -> View
+
+let longest (names: &Vector<&String>) : &String =
+  let view = View { part: names }
+  view.part[0]
+
+let main () =
+  let (a, b) = ("a".upper, "b".upper)
+  let mut names = [&a]
+  let view = View { part: &names }
+  let one = view.part[0]
+  print one
+  print (first view)
+  print (call of names)
+  let maker = Maker { make: fun all -> View { part: all } }
+  print (maker.make names).part.len
+  print (longest names)
+  let direct = names[0]
+  let r = &names
+  let other = View { part: r }
+  let item = r[0]
+  print other.part.len
+  names.push &b
+  print "#{direct} #{item} #{names.len}"
+  let held = Held { it: &names }
+  let all = [held].map fun h -> h.it[0]
+  print "#{all:?}"
+  let found = (of names).part[1]
+  print found

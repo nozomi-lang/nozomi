@@ -1,0 +1,4 @@
+16: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+20: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+25: error[borrow-conflict]: `names` is still borrowed, so it can't be changed or moved here
+30: error[borrow-conflict]: `last` is still borrowed, so it can't be changed or moved here

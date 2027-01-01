@@ -53,6 +53,8 @@ pub struct Local {
     pub leads_to: Vec<(usize, Origin)>,
     /// It is what the caller has in a `Channel<&String>` that this function takes over.
     pub is_in_channel: bool,
+    /// It stands for all borrows in a value whose type has one lifetime for them. See `as_one`.
+    pub is_one: bool,
     /// It holds what a function gives. The variables before this one are not that
     /// function's.
     pub result_of: Option<usize>,
@@ -160,6 +162,7 @@ impl Local {
             given: None,
             leads_to: Vec::new(),
             is_in_channel: false,
+            is_one: false,
             result_of: None,
             is_brief: false,
             closure: None,
@@ -626,6 +629,23 @@ fn build_as<'a>(
 /// the other end, so what goes in lasts as long as the borrows that are in there.
 pub(super) fn has_channel(p: &Program, param: &Ty) -> bool {
     !matches!(param, Ty::Ref(_) | Ty::RefMut(_)) && is_pinned(p, param)
+}
+
+/// Does this type of a program have a `&` to other borrows, and the same lifetime for both?
+fn has_one_lifetime(p: &Program, t: &Ty) -> bool {
+    fn has_two(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::Ref(of) => p.holds(of),
+            Ty::Vector(t) | Ty::Option(t) => has_two(p, t, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => has_two(p, a, seen) || has_two(p, b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| has_two(p, t, seen)),
+            Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| has_two(p, &f.ty, seen)),
+            _ => false,
+        }
+    }
+
+    let is_own = matches!(t, Ty::Named(..)) && p.types.get(t).is_some();
+    is_own && p.holds(t) && !has_behind(p, t) && has_two(p, t, &mut HashSet::new())
 }
 
 fn gets_no_borrow(p: &Program, f: &Function) -> Option<(String, Span)> {
@@ -1340,7 +1360,23 @@ impl Builder<'_> {
             self.locals[local].drop_uses = self.uses(&e.ty);
         }
 
+        let is_new = matches!(e.kind, Kind::Struct(_) | Kind::Variant(..) | Kind::Call(..) | Kind::CallValue(..));
+
+        if is_new && has_one_lifetime(self.program, &e.ty) {
+            value.into_iter().for_each(|value| self.as_one(value, &e.span));
+        }
+
         value
+    }
+    /// A `struct View` with a `part: &Vector<&String>` has one lifetime in Rust. So who has a
+    /// `view.part[0]` also needs the borrow of the Vector.
+    fn as_one(&mut self, value: usize, span: &Span) {
+        let all = self.held(vec![From::Same(value)], span);
+        self.locals[all].is_one = true;
+
+        for to in [all, value] {
+            self.then(Act::Borrow { to, place: Place::of(all), mutable: false, carries: true }, span);
+        }
     }
     /// A new value, of which Rust only knows that it holds all of these.
     fn made(&mut self, from: Vec<From>, ty: &Ty, span: &Span) -> usize {

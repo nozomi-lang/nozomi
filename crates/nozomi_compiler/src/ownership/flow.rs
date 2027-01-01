@@ -241,6 +241,7 @@ pub fn lending(graph: &Graph) -> Lending {
                     Some((i, inside)) => given_by.extend(functions.iter().map(|&f| (f, i, inside))),
                     // What a reference leads to can stay, unless it is changed later.
                     None if flow.borrowed(b).0.is_behind_reference() && !flow.is_disturbed(b) => {}
+                    None if flow.locals[flow.borrowed(b).0.local].is_one => {}
                     None => lending.brief.extend(&functions),
                 }
             }
@@ -2160,7 +2161,8 @@ impl<'a> Flow<'a> {
                 let first = params.first().map_or(usize::MAX, |g| g.first);
                 let is_passed_on = |b: &usize| {
                     let place = self.borrowed(*b).0;
-                    place.local >= first && place.is_behind_reference() && given(b).is_none()
+                    let is_one = self.locals[place.local].is_one;
+                    is_one || place.local >= first && place.is_behind_reference() && given(b).is_none()
                 };
                 let is_wrong = |b: &usize| if lends_any { !is_lent(b) && !is_passed_on(b) } else { given(b).is_some() };
                 let results = reached.iter().map(|&b| self.borrowed(b).0.local);

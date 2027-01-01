@@ -1,0 +1,31 @@
+/// A struct with a borrow of borrows has one lifetime in Rust. So what comes out of it needs the
+/// list too, and not only what the list borrows.
+struct View
+  part: &Vector<&String>
+
+struct Held<T>
+  it: T
+
+let of (names: &Vector<&String>) : View = View { part: names }
+
+let main () =
+  let (a, b) = ("a".upper, "b".upper)
+  let mut names = [&a]
+  let view = View { part: &names }
+  let item = view.part[0]
+  names.push &b
+  print item
+
+  let made = (of names).part[1]
+  names.push &a
+  print made
+
+  let View { part } = View { part: &names }
+  let second = part[1]
+  names.push &b
+  print second
+
+  let mut last = names.last
+  let Held { it } = Held { it: &last }
+  last = None
+  print "#{it:?}"
