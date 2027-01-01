@@ -2510,6 +2510,7 @@ impl Importer {
                         once: b.trait_.ends_with("FnOnce"),
                         is_kept: !scope.is_result && is_static(bounds),
                         is_awaited: false,
+                        is_task: false,
                         is_async_fn: b.trait_.starts_with("Async"),
                         is_for_one: scope.is_result && takes_one_lifetime(asked, inputs),
                         // The future of an `AsyncFn` has the borrow.

@@ -5,7 +5,6 @@ use Rust.axum.http.StatusCode
 use Rust.axum.routing.get
 use Rust.std.sync.Arc
 use Rust.tokio.net.TcpListener
-use Rust.tokio_util.sync.CancellationToken
 
 /// A tea, and what a cup costs in cents.
 struct Tea deriving Rust.serde.Serialize, Rust.serde.Deserialize, Clone
@@ -39,29 +38,26 @@ let app () : Router =
     |> .route "/teas/{name}" (get one_tea)
     |> .with_state shop
 
-/// Answers until `stop` is cancelled. A request that it has begun to read still gets its answer.
-let async run (listener: TcpListener) (stop: CancellationToken) : Result<(), Error> =
-  try await (serve listener app |> .with_graceful_shutdown stop.cancelled_owned)
-  Ok ()
-
 /// Waits for ctrl-c, or for the signal of `kill`.
-let async stops (stop: CancellationToken) : Result<(), Error> =
+let async stops () =
   await Process.asked_to_stop
   print "answering the open requests"
-  stop.cancel
+
+/// A request that it has begun to read when `stops` is over still gets its answer.
+let async run (listener: TcpListener) : Result<(), Error> =
+  try await (serve listener app |> .with_graceful_shutdown stops)
   Ok ()
 
 let async main ~(address = "127.0.0.1:8080") : Result<(), Error> =
   let listener = try await TcpListener.bind address
   print "listening on http://#{try listener.local_addr}"
-  let stop = CancellationToken.new
-  _ = try await try_join (run listener stop.clone) (stops stop)
+  await run listener
 
 /// Runs the service on a free port while `work` uses it.
 let async with_service (work: String -> async Result<(), Error>) : Result<(), Error> =
   let listener = try await TcpListener.bind "127.0.0.1:0"
   let url = "http://#{try listener.local_addr}"
-  await race (work url) (run listener CancellationToken.new)
+  await race (work url) (run listener)
 
 let async asks (url: String) : Result<(), Error> =
   assert (try await read "#{url}/teas/green") == "{\"name\":\"green\",\"cents\":250}"

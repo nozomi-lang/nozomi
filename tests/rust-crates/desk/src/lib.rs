@@ -11,6 +11,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
 pub mod labels;
+pub mod services;
 pub mod states;
 pub mod told;
 

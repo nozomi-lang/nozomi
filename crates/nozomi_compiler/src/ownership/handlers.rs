@@ -119,7 +119,9 @@ fn given(p: &Program) -> Vec<Given> {
         Given { work, by: None }
     });
     let mut all: Vec<Given> = listed.collect();
-    let awaits = |f: &RustFn| f.generics.iter().any(|g| g.is_awaited || g.is_free) || f.params.iter().any(is_awaited);
+    let awaits = |f: &RustFn| {
+        f.takes_a_task() || f.generics.iter().any(|g| g.is_awaited || g.is_free) || f.params.iter().any(is_awaited)
+    };
 
     if !p.fns.iter().any(|f| f.is_async) || !p.crates.fns.values().flatten().any(awaits) {
         return all;
@@ -135,11 +137,23 @@ fn given(p: &Program) -> Vec<Given> {
 fn each_given(e: &mut Expr, f: &mut dyn FnMut(&mut Expr, &str)) {
     if let Kind::Rust(of, xs) = &mut e.kind {
         for (x, _) in xs.iter_mut().zip(&of.params).filter(|(_, t)| is_awaited(t)) {
-            f(x, name_of(&of.path));
+            f(without_its_start(x), name_of(&of.path));
         }
     }
 
     e.parts(&mut |x| each_given(x, f));
+}
+
+/// What is worked out before the function isn't a part of it.
+fn without_its_start(x: &mut Expr) -> &mut Expr {
+    let is_made = matches!(&x.kind, Kind::Block(_, Some(last)) if matches!(last.kind, Kind::Closure { .. }));
+
+    if !is_made {
+        return x;
+    }
+
+    let Kind::Block(_, Some(last)) = &mut x.kind else { unreachable!("just seen") };
+    last
 }
 
 fn is_awaited(t: &RustTy) -> bool {
@@ -308,6 +322,7 @@ impl Look<'_> {
                 return self.future(&mut xs[1]);
             }
             Kind::Std("time.sleep", _) if self.p.crates.has_tokio() => None,
+            Kind::Std("net.asked_to_stop", _) => None,
             Kind::Std("within_or" | "within_time", _) => Some(shown("within")),
             Kind::Std(name, _) if crate::rust::gives_kept(name) => Some(A_VALUE.into()),
             Kind::Std(name, _) => Some(shown(name)),

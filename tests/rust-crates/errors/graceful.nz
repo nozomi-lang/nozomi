@@ -1,0 +1,36 @@
+use Rust.desk.pause
+use Rust.desk.services.{Service, service}
+use Rust.std.rc.Rc
+
+let async soon () = await pause 1
+
+let async with_rc (names: Rc<String>) =
+  await pause 1
+  print names
+
+let async holds_rc () =
+  let name = Rc.new "tea"
+  await pause 1
+  print name
+
+let async waits_for_tasks () =
+  await Task.scope fun tasks -> tasks.spawn soon
+
+let async connects () =
+  _ = await Net.connect "127.0.0.1:1"
+
+// Each of these has to stay on this thread.
+let async stays () =
+  let names = Rc.new "tea"
+  _ = await (service ["a"] |> .with_graceful_shutdown (with_rc names))
+  _ = await (service ["b"] |> .with_graceful_shutdown holds_rc)
+  _ = await (service ["c"] |> .with_graceful_shutdown waits_for_tasks)
+  _ = await (service ["d"] |> .with_graceful_shutdown connects)
+
+// All other functions take none of ours.
+let async others () =
+  _ = await (service ["k"] |> .until soon)
+
+let async main () =
+  await stays
+  await others

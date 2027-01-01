@@ -1,0 +1,16 @@
+use Rust.desk.pause
+use Rust.desk.services.service
+
+let async soon () = await pause 1
+
+let async after (millis: u64) = await pause millis
+
+let async count (n: u32) : u32 =
+  await pause 1
+  n
+
+// It has to be a future, and one that gives nothing.
+let async main () =
+  _ = await (service ["a"] |> .with_graceful_shutdown (count 1))
+  _ = await (service ["b"] |> .with_graceful_shutdown after)
+  _ = await (service ["c"] |> .with_graceful_shutdown (fun () -> soon))

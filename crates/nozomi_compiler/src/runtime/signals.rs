@@ -40,7 +40,8 @@ fn listen() -> Option<Stop> {
     let (event, end) = UnixStream::pair().ok()?;
     Some(Stop { event, end, since: Instant::now() })
 }
-fn stop_event() -> io::Result<Rc<Socket>> {
+/// From here on, signals are for who asked.
+fn listened() -> io::Result<&'static Stop> {
     static HANDLERS: std::sync::Once = std::sync::Once::new();
     let stop = STOP.get_or_init(listen).as_ref().ok_or(io::ErrorKind::Other)?;
 
@@ -55,8 +56,9 @@ fn stop_event() -> io::Result<Rc<Socket>> {
         }
     });
 
-    Socket::new(stop.event.try_clone()?.into(), None, false)
+    Ok(stop)
 }
+fn stop_event() -> io::Result<Rc<Socket>> { Socket::new(listened()?.event.try_clone()?.into(), None, false) }
 pub async fn net_asked_to_stop() {
     match stop_event() {
         Ok(event) => _ = event.ready(READ).await,

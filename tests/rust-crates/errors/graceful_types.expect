@@ -1,0 +1,3 @@
+14: error[type-mismatch]: this needs a future that gives `()`, and gets one that gives `u32`
+15: error[type-mismatch]: this needs a future, and gets a function that gives one
+16: error[type-mismatch]: this needs a future, and gets a function that gives one

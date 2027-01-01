@@ -855,6 +855,11 @@ impl<'a> Lowerer<'a> {
                     self.mut_of_value(x)
                 }
             }
+            RustTy::Fn(_, _, Called { is_task: true, .. }) => {
+                let want = self.plain(t, span);
+                let work = self.arg(a, None);
+                self.task_for_rust(work, want)
+            }
             RustTy::Fn(ps, _, Called { is_awaited: true, .. }) if ps.is_empty() => {
                 let want = self.plain(t, span);
                 let work = self.arg(a, None);
@@ -1346,6 +1351,12 @@ impl<'a> Lowerer<'a> {
 
                 // In a value of the crate, it is done already.
                 let is_given = f.params.iter().any(|t| matches!(t, RustTy::Param(p) if p == name));
+
+                if let (true, true, Ty::Future(ret)) = (is_given, f.takes_a_task(), t) {
+                    let called =
+                        Called { once: true, is_kept: true, is_awaited: true, is_task: true, ..Called::default() };
+                    return (name.clone(), RustTy::Fn(vec![], self.crates.inside(ret).boxed(), called));
+                }
 
                 if is_given && own.is_some_and(|g| g.is_awaited || g.is_free && is_async) {
                     // The name of a function without parameters is a call of it.
@@ -3349,7 +3360,7 @@ fn written_lengths(tuple: &Arg) -> Vec<Option<usize>> {
 }
 
 /// A function that Rust awaits, with the `await` around the future that its body gives.
-fn with_await(mut work: Expr) -> Expr {
+pub(super) fn with_await(mut work: Expr) -> Expr {
     fn end(e: &mut Expr) {
         let Ty::Future(gives) = e.ty.clone() else { return };
 

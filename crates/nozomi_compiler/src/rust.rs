@@ -86,6 +86,7 @@ const CORE_WAITERS: &str = include_str!("runtime/core_waiters.rs");
 const COUNTED_THREADS: &str = include_str!("runtime/counted_threads.rs");
 const UNCOUNTED_THREADS: &str = include_str!("runtime/uncounted_threads.rs");
 const SIGNALS: &str = include_str!("runtime/signals.rs");
+const SENT_SIGNALS: &str = include_str!("runtime/sent_signals.rs");
 const TOOLS: &str = include_str!("runtime/tools.rs");
 const SYSTEM: &str = include_str!("runtime/system.rs");
 const TASKS: &str = include_str!("runtime/tasks.rs");
@@ -638,8 +639,10 @@ impl<'a> Printer<'a> {
         }
 
         let has_running = self.out.contains("nz::running_");
-        let has_net = has_running || has_bell || self.out.contains("nz::net_");
-        let has_tasks = has_tasks || self.out.contains("nz::waiters_");
+        let waits_in_crate = self.out.contains("nz::sent::net_asked_to_stop(");
+        let has_signals = waits_in_crate || self.out.contains("nz::net_asked_to_stop(");
+        let has_net = has_running || has_bell || has_signals || self.out.contains("nz::net_");
+        let has_tasks = has_tasks || has_signals || self.out.contains("nz::waiters_");
 
         if has_tasks || has_net {
             self.out.push_str(TASKS);
@@ -680,14 +683,15 @@ impl<'a> Printer<'a> {
         if self.out.contains("nz::sent::") {
             let clock = if has_own_clock { SENT_CLOCK } else { SENT_CLOCK_OF_CALLER };
             let [times, clock] = if has_times { [SENT_TIMES, clock] } else { [""; 2] };
-            put!(self, "pub mod sent {{\n{SENT}{times}{clock}}}\n");
+            let signals = if waits_in_crate { SENT_SIGNALS } else { "" };
+            put!(self, "pub mod sent {{\n{SENT}{times}{clock}{signals}}}\n");
         }
 
         if has_running {
             self.out.push_str(RUNNING);
         }
 
-        if self.out.contains("nz::net_asked_to_stop(") {
+        if has_signals {
             self.out.push_str(SIGNALS);
         }
 

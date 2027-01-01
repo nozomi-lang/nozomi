@@ -1,0 +1,59 @@
+// An `async` function that says when a service ends, as in `with_graceful_shutdown` of `axum`.
+
+use Rust.desk.pause
+use Rust.desk.services.{Service, service}
+use Rust.std.sync.Arc
+
+struct Cup
+  name: String
+
+impl Drop for Cup
+  let drop &mut self = print "  dropped #{self.name}"
+
+struct Shop
+  asked: Atomic<u32>
+
+let async soon () =
+  await pause 5
+  print "  soon"
+
+let async after (millis: u64) (why: &String) =
+  await pause millis
+  print "  after #{millis}: #{why}"
+
+let async keeps (cup: Cup) (shop: Arc<Shop>) =
+  await pause 5
+  _ = shop.asked.fetch_add 1 .Relaxed
+  print "  keeps #{cup.name}"
+
+let async never () = await pause 60_000
+
+let made (n: u64) : u64 =
+  print "  made #{n}"
+  n
+
+let async said (work: Service) : String =
+  match await work.with_graceful_shutdown soon with
+    | Ok text -> text
+    | Err _ -> "an error"
+
+let async main () =
+  print (await said (service ["tea"]))
+
+  // What it gets is worked out first, and the future has it then.
+  let why = "no more tea".clone
+  let work = service ["a", "b"] |> .with_graceful_shutdown (after (made 5) why)
+  print "  given"
+  print "#{await work:?}"
+
+  let shop = Arc.new (Shop { asked: Atomic.new 0 })
+  let cup = Cup { name: "cup" }
+  print "#{await (service ["c"] |> .with_graceful_shutdown (keeps cup shop.clone)):?}"
+  print "asked #{shop.asked.load .Relaxed}"
+
+  // The first one of two
+  print "#{await (service ["d"] |> .with_graceful_shutdown (race never (after 5 "or"))):?}"
+  print "#{await (service ["d"] |> .with_graceful_shutdown (race Process.asked_to_stop soon)):?}"
+
+  // One of a crate works as before.
+  print "#{await (service ["e"] |> .with_graceful_shutdown (pause 5)):?}"

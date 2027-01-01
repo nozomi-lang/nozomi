@@ -1,0 +1,2 @@
+9: error[borrow-outlives-value]: Rust keeps this function for as long as it wants, so it can't borrow `why`
+16: error[use-after-move]: `why` was moved, so it can't be used here

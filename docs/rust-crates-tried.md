@@ -332,8 +332,8 @@ let main () =
 
 ### tokio
 
-Its channels, locks, files, network and `timeout` work as they are. What starts a function of yours
-is in the language:
+Its channels, locks, files, network and `timeout` work as they are. `tokio.spawn` and a `JoinSet` take
+no `async` function of yours. What starts one is in the language:
 
 ```fsharp
 use Rust.tokio.sync.mpsc.{Receiver, Sender, channel}

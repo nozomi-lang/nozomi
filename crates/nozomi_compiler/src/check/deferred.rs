@@ -227,6 +227,11 @@ impl<'a> Checker<'a> {
                                 self.error("unsupported", &span, format!("this can't be used yet: {why}"));
                                 let _ = self.unify(&Ty::Error, &is, &span);
                             }
+                            None if name == "Output" && self.gives_future(&args[0]) => {
+                                let message = "this needs a future, and gets a function that gives one";
+                                self.error("type-mismatch", &span, message).help =
+                                    Some("call it here, with all that it takes".into());
+                            }
                             None => drop(self.error("missing-impl", &span, format!("Rust has no `{name}` for {of}"))),
                         }
                     }
@@ -644,6 +649,11 @@ impl<'a> Checker<'a> {
                 part => self.numbers_inside(&part, only, span),
             }
         }
+    }
+
+    /// Is it an `async` function that nobody called yet?
+    fn gives_future(&self, t: &Ty) -> bool {
+        matches!(self.resolve(t), Ty::Fn(_, gives) if matches!(self.resolve(&gives), Ty::Con(n, _) if n == ASYNC))
     }
 
     /// A future that a function gets gives another type than the function asks for.

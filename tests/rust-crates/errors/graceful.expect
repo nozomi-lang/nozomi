@@ -1,0 +1,6 @@
+8: error[data-race]: `names` can't be held during this `await`: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+13: error[data-race]: `name` can't be held during this `await`: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+17: error[wait-in-handler]: `Task.scope` can't be awaited in a function that a Rust crate runs
+20: error[wait-in-handler]: `Net.connect` can't be awaited in a function that a Rust crate runs
+25: error[data-race]: `names` can't be given to another thread: a `Rust.std.rc.Rc<String>` stays on the thread that made it
+32: error[data-race]: this can't be given to another thread: a `async ()` stays on the thread that made it

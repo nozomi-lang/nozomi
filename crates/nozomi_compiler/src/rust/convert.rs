@@ -708,9 +708,9 @@ impl Printer<'_> {
         }
 
         // The function that a call gives has a name before it: see `made_fn`.
-        if let (RustTy::Fn(..), Kind::Block(first, Some(closure))) = (t, &x.kind) {
-            // What a `match` is about lives as long as the statement.
-            if let Some((name, value, closure)) = lent_function(self.program, x) {
+        if let (RustTy::Fn(_, _, called), Kind::Block(first, Some(closure))) = (t, &x.kind) {
+            // What a `match` is about lives as long as the statement. A task has its own values.
+            if let Some((name, value, closure)) = lent_function(self.program, x).filter(|_| !called.is_task) {
                 put!(self, "match &(");
                 self.expr(value);
                 put!(self, ") {{ {name} => ");
@@ -724,8 +724,8 @@ impl Printer<'_> {
             return put!(self, " }}");
         }
 
-        if let (RustTy::Fn(ps, ret, Called { is_awaited: true, .. }), Kind::Closure { .. }) = (t, &x.kind) {
-            return self.awaited_by_rust(ps, ret, x);
+        if let (RustTy::Fn(ps, ret, Called { is_awaited: true, is_task, .. }), Kind::Closure { .. }) = (t, &x.kind) {
+            return self.awaited_by_rust(ps, ret, *is_task, x);
         }
 
         if let RustTy::Fn(ps, ret, Called { is_async_fn: true, .. }) = t {
@@ -840,12 +840,17 @@ impl Printer<'_> {
     }
 
     /// An `async` function that Rust calls and awaits.
-    fn awaited_by_rust(&mut self, ps: &[RustTy], ret: &RustTy, x: &Expr) {
+    fn awaited_by_rust(&mut self, ps: &[RustTy], ret: &RustTy, is_task: bool, x: &Expr) {
         let Kind::Closure { params, body, moves } = &x.kind else { unreachable!("just seen") };
         let typed: Vec<String> = params.iter().zip(ps).map(|(p, t)| format!("{}: {}", p.0, self.rust_ty(t))).collect();
         // The future has the parameters, and what a `move fun` has. The rest it can borrow.
         let moves = if *moves || !params.is_empty() { "move " } else { "" };
-        put!(self, "{moves}|{}| async {moves}{{ ", typed.join(", "));
+
+        if is_task {
+            put!(self, "async move {{ ");
+        } else {
+            put!(self, "{moves}|{}| async {moves}{{ ", typed.join(", "));
+        }
 
         for ((name, _), t) in params.iter().zip(ps) {
             put!(self, "let mut {name} = {}; ", self.take(name, t));

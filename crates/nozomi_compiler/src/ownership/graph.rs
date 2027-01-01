@@ -3362,24 +3362,32 @@ impl Builder<'_> {
     /// The argument `i` of a Rust function, which another thread may get.
     fn value_for_rust(&mut self, f: &RustFn, i: usize, x: &Expr) -> Option<usize> {
         let errors = self.errors.len();
+        // What a task gets is worked out before it: see `task_for_rust`.
+        let called = f.params[i].called();
+        let is_written = is_closure(x) || called.is_some_and(|c| c.is_task);
         self.is_kept_by_rust = f.params[i].is_kept_function();
-        self.is_for_rust = is_closure(x);
-        self.is_lent_briefly = is_closure(x) && f.params[i].called().is_some_and(|c| c.is_brief);
+        self.is_for_rust = is_written;
+        self.is_lent_briefly = is_closure(x) && called.is_some_and(|c| c.is_brief);
 
-        if self.is_kept_by_rust && !is_closure(x) {
+        if self.is_kept_by_rust && !is_written {
             self.kept_unseen(x);
         }
 
+        let start = self.nodes.len();
         let value = self.value(lent_in_some(x, &f.params[i]).unwrap_or(x));
+
+        // There is no `fun` in the program that takes these along.
+        if called.is_some_and(|c| c.is_task) {
+            self.nodes[start..].iter_mut().for_each(|node| node.is_capture = false);
+        }
+
         (self.is_kept_by_rust, self.is_for_rust, self.is_lent_briefly) = (false, false, false);
 
         if self.errors.len() > errors {
             return value;
         }
 
-        let called = f.params[i].called();
-
-        if called.is_some_and(|c| c.is_awaited) && is_closure(x) {
+        if called.is_some_and(|c| c.is_awaited) && is_written {
             self.changes_elsewhere();
         }
 
@@ -3403,7 +3411,7 @@ impl Builder<'_> {
         let of = asked_iterator(x).map_or(&x.ty, |x| &x.ty);
 
         for need in f.to_threads.iter().filter(|t| t.0 == i).map(|t| if t.1 { Need::Sync } else { Need::Send }) {
-            if !matches!(x.kind, Kind::Closure { .. }) {
+            if !is_written || matches!(x.kind, Kind::Ref(_) | Kind::RefMut(_)) {
                 self.goes_to_threads(None, of, need, Threads::OfRust, &x.span);
                 continue;
             }
@@ -3420,7 +3428,9 @@ impl Builder<'_> {
             }
         }
 
-        if let (RustTy::Fn(..), Some((_, made, _))) = (&f.params[i], lent_function(self.program, x)) {
+        let lent = lent_function(self.program, x).filter(|_| !called.is_some_and(|c| c.is_task));
+
+        if let (RustTy::Fn(..), Some((_, made, _))) = (&f.params[i], lent) {
             let local = self.temporary(value, &made.ty, &x.span, None);
             let lent = self.borrow_local(local, &x.span);
             // Rust keeps the function itself, and not only a future that it gave.

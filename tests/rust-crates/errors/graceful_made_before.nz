@@ -1,0 +1,8 @@
+use Rust.desk.pause
+use Rust.desk.services.service
+
+let async nothing () = await pause 1
+
+let async main () =
+  let work = nothing
+  _ = await (service ["a"] |> .with_graceful_shutdown work)

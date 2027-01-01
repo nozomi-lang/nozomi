@@ -1,5 +1,6 @@
 //! `await`, tasks, and what runs futures side by side.
 
+use super::rust_calls::with_await;
 use super::*;
 use crate::link::STOPPED;
 
@@ -185,6 +186,47 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The future of an `async` function, as a function without parameters that Rust awaits once.
+    pub(super) fn task_for_rust(&mut self, mut work: Expr, want: Ty) -> Expr {
+        let span = work.span.clone();
+        let mut first = Vec::new();
+
+        if is_simple(&work) {
+            let e =
+                self.error("data-race", &span, "this future was made before, so it stays on the thread that made it");
+            e.help = Some("write the call of the `async` function here".into());
+        }
+
+        self.work_out(&mut work, &mut first);
+
+        let task = ex(Kind::Closure { params: vec![], body: bx(work), moves: true }, want, &span);
+        after(first, with_await(task))
+    }
+
+    /// What the functions in this future get is worked out now, and not when Rust starts it.
+    fn work_out(&mut self, work: &mut Expr, first: &mut Vec<Stmt>) {
+        let args = match &mut work.kind {
+            Kind::Std(name, xs) if is_together(name) => {
+                let futures = xs.iter_mut().filter(|x| matches!(x.ty, Ty::Future(_)));
+                return futures.for_each(|x| self.work_out(x, first));
+            }
+            Kind::Call(_, xs) | Kind::Rust(_, xs) => xs,
+            _ => return,
+        };
+
+        args.iter_mut().for_each(written_borrow);
+
+        for x in args.iter_mut().filter(|x| !is_simple(x)) {
+            let value = match &mut x.kind {
+                Kind::Ref(of) | Kind::RefMut(of) => &mut **of,
+                _ => x,
+            };
+            let (name, span) = (self.fresh("given"), value.span.clone());
+            let local = ex(Kind::Local(name.clone()), value.ty.clone(), &span);
+            first.push(self.let_name(&name, std::mem::replace(value, local)));
+        }
+    }
+
     /// A future that is used after this statement: it takes along the values
     /// that nothing else has, and the variables that were `made_after` this one.
     pub(super) fn kept(&mut self, mut x: Expr, made_after: Option<usize>) -> Expr {
@@ -307,6 +349,17 @@ fn results(t: &Ty) -> usize {
         1 + results(t)
     } else {
         0
+    }
+}
+
+/// Is it the same now and later, or something that the future takes along itself?
+fn is_simple(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Str(_) | Kind::Closure { .. } => true,
+        Kind::Local(_) => true,
+        Kind::Ref(x) | Kind::RefMut(x) | Kind::Move(x) | Kind::Copy(x) => is_simple(x),
+        Kind::Field(x, ..) | Kind::Deref(x) => is_simple(x),
+        _ => false,
     }
 }
 

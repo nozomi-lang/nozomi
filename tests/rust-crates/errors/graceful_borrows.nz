@@ -1,0 +1,20 @@
+use Rust.desk.pause
+use Rust.desk.services.service
+
+let async says (why: &String) =
+  await pause 1
+  print why
+
+let async of_the_caller (why: &String) =
+  let work = service ["a"] |> .with_graceful_shutdown (says why)
+  _ = await work
+
+// The service has the text from there on.
+let async used_again () =
+  let why = "no tea".clone
+  _ = await (service ["b"] |> .with_graceful_shutdown (says why))
+  print why
+
+let async main () =
+  await of_the_caller "no tea"
+  await used_again

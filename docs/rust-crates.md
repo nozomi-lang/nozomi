@@ -988,10 +988,11 @@ Tokio runs these functions, as in a program in Rust. That is not how your other 
 - **If the client leaves, the function ends at its `await`, and nothing after that runs.** What it
   holds is dropped, as at a `return`. What has to be done in one piece needs a function without an
   `await`, or a transaction.
-- They can await functions of crates, `join`, `try_join`, `race`, `within`, `Time.sleep`, and your
-  own functions that wait for these. `join_all`, `Task.scope`, `Net`, `Http` and `Channel` need
-  Nozomi's own tasks, so `nozomi check` refuses them there. Wait for a few things at once with
-  `join` or `try_join`, for many in a loop, and use what a crate has for the network.
+- They can await functions of crates, `join`, `try_join`, `race`, `within`, `Time.sleep`,
+  `Process.asked_to_stop`, and your own functions that wait for these. `join_all`, `Task.scope`,
+  `Net`, `Http` and `Channel` need Nozomi's own tasks, so `nozomi check` refuses them there. Wait
+  for a few things at once with `join` or `try_join`, for many in a loop, and use what a crate has
+  for the network.
 - `within` and `Time.sleep` use the clock of Tokio there. If none of your crates is built on it, add
   `tokio = "1"` to `[rust]`.
 - What has to stay on its thread, such as an `Rc`, can't be held during an `await`.
@@ -1014,33 +1015,26 @@ let router () : Router =
   Router.new |> .route "/live" (get live) |> .layer (from_fn count)
 ```
 
-To answer open requests before the service ends, give `with_graceful_shutdown` a future of a crate.
-An `async` function of yours can't be used there. The `CancellationToken` of `tokio-util` has a
-future that fits:
+To answer open requests before the service ends, give `with_graceful_shutdown` an `async` function of
+yours. When it is over, the service takes no new requests and answers the ones it has:
 
 ```fsharp
-use Rust.tokio.signal.ctrl_c
-use Rust.tokio_util.sync.CancellationToken
-
-let async stop (token: CancellationToken) : Result<(), Error> =
-  try await ctrl_c
-  token.cancel
-  Ok ()
-
-let async listen (listener: TcpListener) (token: CancellationToken) : Result<(), Error> =
-  let app = Router.new |> .route "/" (get hello)
-  try await (serve listener app |> .with_graceful_shutdown token.cancelled_owned)
-  Ok ()
+let async stops () =
+  await Process.asked_to_stop
+  print "answering the open requests"
 
 let async main () : Result<(), Error> =
+  let app = Router.new |> .route "/" (get hello)
   let listener = try await TcpListener.bind "127.0.0.1:8080"
-  let token = CancellationToken.new
-  _ = try await try_join (listen listener token.clone) (stop token)
+  try await (serve listener app |> .with_graceful_shutdown stops)
   Ok ()
 ```
 
-A `race` with `ctrl_c` would cut them off. With `await Process.asked_to_stop` in place of `ctrl_c`,
-the signal of `kill` ends the service in the same way.
+`Process.asked_to_stop` waits for `Ctrl-C` and for the signal of `kill`. A `race` with it would cut
+the requests off. Tokio runs this function too, so the same goes for it as for a handler: what it
+gets has to be its own, and nothing in it can stay on one thread. Other functions of crates that take
+a future, such as `tokio.spawn` and the `spawn` of a `JoinSet`, take none of yours: for tasks, there
+is `Task.scope`.
 
 [`examples/teas`](../examples/teas) is a small service with JSON that ends like this, and
 [`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
@@ -1526,8 +1520,9 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   as in `Table<K, V, Box<Quick>>`.
 - Another writer for the `fmt.with_writer` of `tracing-subscriber`. For logs to stderr,
   [start them in a crate of your own](rust-crates-tried.md#tracing).
-- Functions that may take a task to another thread, as `spawn` of `tokio` does. For your own
-  functions, there are `Task.scope`, `race` and `within`.
+- Functions that may take a task to another thread, as `spawn` of `tokio` and of a `JoinSet` do. For
+  your own functions, there are `Task.scope`, `race` and `within`. Only
+  [`with_graceful_shutdown`](#handlers) takes one.
 - A type that is private in its crate, such as the `ServiceFn` that `service_fn` of `hyper` gives.
   It works if the crate has a public name for the whole, as `CounterVec` of `prometheus` is one.
   The value of a constant, such as `STORED` of `tantivy`, and what a trait makes of another type,

@@ -10,4 +10,3 @@ http = { path = "../../packages/http" }
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["net"] }
-tokio-util = "0.7"

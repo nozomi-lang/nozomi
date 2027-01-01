@@ -525,6 +525,12 @@ pub struct Walk {
 }
 
 impl RustFn {
+    /// Can it get the future of an `async` function that is written in Nozomi? Other functions, such
+    /// as `tokio::spawn`, could too. For tasks, the language has its own `Task.scope`.
+    pub fn takes_a_task(&self) -> bool {
+        matches!(&self.path, Path::Method(_, _, name) if name == "with_graceful_shutdown")
+    }
+
     /// Can a value of this type parameter still be somewhere after the call?
     pub fn keeps_type(&self, param: &str) -> bool {
         self.ret.any(&|t| matches!(t, RustTy::Impl(_))) || self.says_where(param)
@@ -741,6 +747,8 @@ pub struct Called {
     pub is_kept: bool,
     /// It is `async`, and Rust awaits what it gives, on any thread.
     pub is_awaited: bool,
+    /// Rust gets the future of it, and never calls it: see `RustFn::takes_a_task`.
+    pub is_task: bool,
     /// An `AsyncFn`, an `AsyncFnMut` or an `AsyncFnOnce`: its future can borrow what the function
     /// has. Rust sees that, and polls it on this thread.
     pub is_async_fn: bool,

@@ -21,6 +21,7 @@ Right, with what a crate has for it:
     let app = Router.new |> .route "/prices" (get prices)
 
 A function of any Rust crate can be awaited, and so can `join`, `try_join`, `race`, `within`,
-`Time.sleep` and your own functions that wait for these. `within` and `Time.sleep` need the clock
-of Tokio there: a program without a crate that is built on it needs `tokio = "1"` below `[rust]`.
+`Time.sleep`, `Process.asked_to_stop` and your own functions that wait for these. `within` and
+`Time.sleep` need the clock of Tokio there: a program without a crate that is built on it needs
+`tokio = "1"` below `[rust]`.
 `docs/rust-crates.md` says more about it.
