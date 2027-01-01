@@ -198,6 +198,7 @@ impl Parser<'_> {
         }
 
         self.errors.append(&mut p.errors);
+        self.length = self.length.max(p.length);
         e
     }
 }

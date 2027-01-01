@@ -267,6 +267,45 @@ fn the_parser_goes_on_after_nesting_too_deep() {
     }
 }
 
+/// Chains, whose start is inside `n` other expressions.
+fn chains(n: usize) -> Vec<(&'static str, String)> {
+    let steps = |before: &str, step: &str, after: &str| format!("{before}{}{after}\n", step.repeat(n));
+    vec![
+        ("fields", steps("let x = a", ".b", "")),
+        ("indexes", steps("let x = a", "[0]", "")),
+        ("steps", steps("let x = a", " |> f", "")),
+        ("steps in a text", steps("let x = \"#{a", " |> f", "}\"")),
+        ("steps on lines", steps("let x =\n  a", "\n    |> f", "")),
+        ("methods on lines", steps("let x =\n  a", "\n    .b", "")),
+        ("steps in the last step", format!("let x = a{} |> f (b{})\n", " |> f".repeat(n / 2), " |> f".repeat(n))),
+        ("steps of steps", format!("let x = (a{}){}\n", " |> f".repeat(n / 2), ".b".repeat(n - n / 2))),
+    ]
+}
+
+/// Chains on their own, next to each other.
+#[test]
+fn a_chain_can_be_long() {
+    let sum = |n: usize| ("sum", format!("let x = a{}\n", " + b * c".repeat(n)));
+    let many = ("many", format!("let x = [{}]\nlet y = f{}\n", "a.b.c |> f, ".repeat(3000), " a.b.c".repeat(3000)));
+    let all = chains(400).into_iter().chain([sum(1900), many]);
+    let wrong: Vec<_> = all.filter(|(_, source)| !parse(source).errors.is_empty()).map(|(what, _)| what).collect();
+    assert_eq!(wrong, [""; 0]);
+}
+
+#[test]
+fn a_chain_that_is_too_long_is_one_error() {
+    let sum = |n: usize| ("sum", format!("let x = a{}\n", " + b * c".repeat(n)));
+    let maybe = |n: usize| ("options", format!("let x: u8{} = y\n", "?".repeat(n)));
+
+    for (what, source) in chains(1000).into_iter().chain([sum(2100), maybe(1000)]) {
+        let parsed = parse(&source);
+        let messages: Vec<&str> = parsed.errors.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(messages, ["this is nested too deeply"], "{what}");
+        assert!(parsed.tree.to_text() == source, "not lossless: {what}");
+        assert_eq!(parse(&(source + "let y = )\n")).errors.len(), 2, "{what}");
+    }
+}
+
 /// `then` and `continue` stay reserved.
 #[test]
 fn a_reserved_word_is_not_a_name() {

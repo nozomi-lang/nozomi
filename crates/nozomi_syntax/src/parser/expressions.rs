@@ -2,7 +2,7 @@
 //! and `match`.
 
 use super::tokens::K;
-use super::{is_end, is_layout, is_upper, PResult, Parser};
+use super::{is_end, is_layout, is_upper, PResult, Parser, STEP};
 use crate::ast::*;
 use crate::layout::ELIF;
 use crate::lexer::{Keyword, Punct};
@@ -154,6 +154,10 @@ impl Parser<'_> {
     }
 
     pub(super) fn binary(&mut self, min: u8) -> PResult<Expr> {
+        self.measured(|p| p.binary_inner(min))
+    }
+
+    fn binary_inner(&mut self, min: u8) -> PResult<Expr> {
         let start = self.peek().span.start;
         let mut lhs = self.unary()?;
         self.conversions(&lhs);
@@ -191,6 +195,7 @@ impl Parser<'_> {
                 break;
             }
 
+            self.longer(if op == BinOp::Pipe { STEP } else { 1 })?;
             let sign = self.peek().span.clone();
 
             let rhs = self.node(NodeKind::BinOp, |p| {
@@ -575,6 +580,10 @@ impl Parser<'_> {
 
     /// A callee, its juxtaposed arguments and leading-dot lines.
     pub(super) fn call(&mut self) -> PResult<Expr> {
+        self.measured(Self::call_inner)
+    }
+
+    fn call_inner(&mut self) -> PResult<Expr> {
         let start = self.peek().span.start;
 
         if self.at_ident_text("dyn") && self.peek_at(1).kind == K::P(Punct::Amp) {
@@ -594,6 +603,7 @@ impl Parser<'_> {
                 let (mut e, name) = if shorthand { p.shorthand_head()? } else { (p.chain_inner()?, 0..0) };
 
                 while p.at_leading_method() {
+                    p.longer(STEP)?;
                     e = p.member(e, start)?;
                     e = p.chain_suffixes(e, start)?;
                 }
@@ -605,6 +615,7 @@ impl Parser<'_> {
 
         // Leading-dot lines continue the chain on the result.
         while self.at_leading_method() {
+            self.longer(STEP)?;
             e = self.node(NodeKind::Arg, |p| {
                 p.node(NodeKind::Path, |p| {
                     let e = p.member(e, start)?;
@@ -1164,9 +1175,11 @@ impl Parser<'_> {
     }
 
     pub(super) fn chain_inner(&mut self) -> PResult<Expr> {
-        let start = self.peek().span.start;
-        let e = self.atom()?;
-        self.chain_suffixes(e, start)
+        self.measured(|p| {
+            let start = p.peek().span.start;
+            let e = p.atom()?;
+            p.chain_suffixes(e, start)
+        })
     }
 
     pub(super) fn chain_suffixes(&mut self, mut e: Expr, start: usize) -> PResult<Expr> {
@@ -1217,6 +1230,8 @@ impl Parser<'_> {
                 K::P(Punct::LParen) => e = self.paren_call(e, start)?,
                 _ => break,
             }
+
+            self.longer(STEP)?;
         }
 
         Ok(e)

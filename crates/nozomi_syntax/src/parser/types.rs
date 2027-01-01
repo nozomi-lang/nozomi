@@ -1,7 +1,7 @@
 //! Types: `&T`, `[T]`, `Vector<T>`, `A -> B`, `T?`.
 
 use super::tokens::K;
-use super::{is_end, PResult, Parser};
+use super::{is_end, PResult, Parser, MOST_NESTED};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
@@ -41,8 +41,13 @@ impl Parser<'_> {
 
         let start = self.peek().span.start;
         let mut t = self.ty_whole()?;
+        let first = self.pos;
 
         while self.at_p(Punct::Question) && self.peek().touches {
+            if self.pos - first == MOST_NESTED {
+                return self.too_deep();
+            }
+
             self.node(NodeKind::TypeOptional, |p| p.bump());
             t = Type::Option(Box::new(t));
         }
