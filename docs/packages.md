@@ -97,6 +97,17 @@ nozomi build --locked --offline
 
 For `nozomi run`, they go before the file: what follows it is for the program.
 
+## Known Holes
+
+[`cargo audit`](https://rustsec.org) and [`cargo deny`](https://embarkstudios.github.io/cargo-deny/)
+know the holes that were found in Rust crates, and fail if a version in `package.lock` has one. The
+second one needs a `nozomi check` before it. Neither knows packages that are written in Nozomi.
+
+```sh
+cargo audit --file package.lock
+cargo deny --manifest-path target/nozomi/Cargo.toml check advisories
+```
+
 ## Writing a Package
 
 `nozomi new --lib pricing` makes one, with a small function, a `#[test]` and the

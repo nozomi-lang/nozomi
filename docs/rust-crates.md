@@ -143,7 +143,9 @@ command-line tool in Nozomi that uses the crate's struct, enum and errors.
 
 The first `nozomi check`, `run` or `build` takes longest: it builds the crates, and reads what is
 in those that the program uses. In a terminal it says so, as in `reading serde, serde_json`.
-After that, it only does this for what changed.
+After that, it only does this for what changed. To build a crate also runs its `build.rs` and its
+macros, with `check` and in the editor too, so look at a project that you don't trust
+[before you open it](../SECURITY.md).
 
 Nozomi builds the crates in `target/nozomi`, next to `package.toml`. It changes nothing
 in the workspace, neither its `Cargo.lock` nor its `target`. So three things are separate:

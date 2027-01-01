@@ -8,7 +8,7 @@ need no file: they take `src/main.nz`.
 | Command | What it does |
 | --- | --- |
 | `nozomi file.nz` | Checks and runs a program, as `nozomi run file.nz` does. What follows the file goes to the program |
-| `nozomi check file.nz` | Reports every error and warning, without running anything |
+| `nozomi check file.nz` | Reports every error and warning, without running the program. If that has Rust crates, [their `build.rs` and macros run](../SECURITY.md) |
 | `nozomi fix file.nz` | Makes the fixes that need no decision, in the modules of the program too. Without a file it takes the whole project. The files have to be in a Git commit, so that you can go back: `git add -A && git commit -m start` makes the first one. `--allow-dirty` goes without |
 | `nozomi explain code` | Explains an error or a warning, such as `use-after-move`. `--last` takes the last one |
 | `nozomi guide Map` | Shows what a type or a module of the library has. Without a name it prints [the whole language](language.md), for an AI. There is a [skill](../skills/nozomi/SKILL.md) that uses it |
