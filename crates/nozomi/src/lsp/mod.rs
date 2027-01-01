@@ -744,15 +744,18 @@ impl<W: Write> Server<W> {
         self.slips.insert(uri.into(), Json::Object(slip));
     }
 
-    fn reanalyze_dirty(&mut self, dirty: Vec<PathBuf>) {
+    fn reanalyze_dirty(&mut self, mut dirty: Vec<PathBuf>) {
         if dirty.is_empty() {
             return;
         }
 
         let open_map = self.open_texts();
         let mut checked_mains: Vec<PathBuf> = Vec::new();
+        let mut next = 0;
 
-        for (i, path) in dirty.iter().enumerate() {
+        while let Some(path) = dirty.get(next) {
+            next += 1;
+
             if self.std_cache.std_key(path).is_some() {
                 // Read-only std file opened by user: no diagnostics to publish.
                 continue;
@@ -780,12 +783,12 @@ impl<W: Write> Server<W> {
             // If a newer document edit arrived while checking, discard stale results. That one can
             // be of another program, so these files are checked again then too.
             if self.inbox.generation() != gen_before {
-                self.unchecked = dirty[i..].to_vec();
+                self.unchecked = dirty.split_off(next - 1);
                 return;
             }
 
             match result {
-                Ok(analysis) => self.store_and_publish(analysis),
+                Ok(analysis) => dirty.extend(self.store_and_publish(analysis)),
                 Err(panic_val) => {
                     eprintln!(
                         "nozomi lsp: compiler panicked while checking `{}`: {}",
@@ -800,7 +803,8 @@ impl<W: Write> Server<W> {
         }
     }
 
-    fn store_and_publish(&mut self, analysis: Analysis) {
+    /// Returns the open files that the program doesn't have any more.
+    fn store_and_publish(&mut self, analysis: Analysis) -> Vec<PathBuf> {
         let prog_key = PathBuf::from(&analysis.main_path);
         let diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
         let new_uris: HashSet<String> = diags_by_uri.keys().cloned().collect();
@@ -853,7 +857,12 @@ impl<W: Write> Server<W> {
             self.after_pause = Some(AfterPause { until: Instant::now() + PAUSE, held_back, programs });
         }
 
+        let known = self.file_to_program.extract_if(|_, program| *program == prog_key);
+        let mut left: Vec<PathBuf> = known.map(|(path, _)| path).collect();
+
         for (src_path, _, _) in analysis.sources.files() {
+            left.retain(|path| path != Path::new(src_path));
+
             if !StdCache::is_std_compiler_path(src_path) {
                 self.file_to_program.insert(PathBuf::from(src_path), prog_key.clone());
             }
@@ -863,6 +872,8 @@ impl<W: Write> Server<W> {
         let last = self.programs.remove(&prog_key).filter(|_| is_broken);
         let before = last.and_then(|p| if p.is_broken { p.before } else { Some(p.analysis) });
         self.programs.insert(prog_key, CachedProgram { analysis, before, is_broken, uris: new_uris });
+        left.retain(|path| self.open_docs.contains_key(path) && self.find_program_key(path).is_none());
+        left
     }
 
     fn is_open_uri(&self, uri: &str) -> bool {

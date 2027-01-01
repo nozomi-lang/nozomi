@@ -4212,3 +4212,25 @@ fn errors_that_wait_are_shown_after_an_edit_in_another_program() {
     assert_eq!(shown_by_now(&mut c, &first).map(|all| all.len()), Some(1), "after a pause");
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+#[test]
+fn a_file_that_leaves_a_program_is_checked_on_its_own() {
+    let dir = workspace("leaves");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let (main, shapes) = (path_to_uri(&dir.join("main.nz")), path_to_uri(&dir.join("shapes.nz")));
+    let module = "let side () = 2u32\n\nlet area () = side () * depth\n";
+    c.did_open(&main, 1, "mod Shapes\n\nlet main () = print 1u8\n");
+    c.did_open(&shapes, 1, module);
+    assert!(!c.next_diagnostics_for(&shapes).is_empty());
+
+    // Its line is gone, and then the file changes too.
+    c.did_change_full(&main, 2, "let main () = print 1u8\n");
+    assert!(shown_by_now(&mut c, &shapes).is_some_and(|all| !all.is_empty()));
+    let moved = format!("// é\n{module}");
+    c.did_change_full(&shapes, 2, &moved);
+    c.did_change_full(&main, 3, "let main () = print 2u8\n");
+    let hover = c.call("textDocument/hover", td_pos(&shapes, 1, 5));
+    assert!(hover.to_json_string().contains("side"), "{hover:?}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
