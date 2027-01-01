@@ -509,9 +509,8 @@ fn a_value_is_taken_whole_for_several_parts() {
         "match args.command with => match move args.command with\n    \
          | .Add { name, note } -> Task { name, note }\n    \
          | .Remove { name } -> Task { name, note: args.file }",
-        // One part is all that is copied.
-        "match args.command with\n    | .Add { name, .. } -> Task { name, note: \"\" } => \
-         | .Add { name, .. } -> Task { name: name.clone, note: \"\" }\n    | _ -> Task { name: \"\", note: \"\" }",
+        "match args.command with => match move args.command with\n    \
+         | .Add { name, .. } -> Task { name, note: \"\" }\n    | _ -> Task { name: \"\", note: \"\" }",
         "let task = match args.command with\n    \
          | .Add { name, note } -> Task { name, note } => | .Add { name, note } -> Task { name: name.clone, note: note.clone }\n    \
          | .Remove { name } -> Task { name, note: args.file.clone } => | .Remove { name } -> Task { name: name.clone, note: args.file.clone }\n  \
@@ -546,4 +545,23 @@ fn the_editor_offers_the_edits_of_check() {
     assert_eq!(edit(&analysis), ".clone");
     analysis.try_edits();
     assert_eq!(edit(&analysis), "&");
+}
+
+/// One `move` is enough where nobody needs the value later, and then nothing has to be copied.
+#[test]
+fn a_value_that_nobody_needs_later_is_moved() {
+    let value = "enum Value deriving Debug\n  | Null\n  | Text String\n\n";
+    let change = "enum Change\n  | Drop String\n  | Put { table: String, rows: Vector<String> }\n\n\
+                  struct Store\n  names: Vector<String>\n\n";
+    assert_followed(&[
+        // One part of it.
+        &format!("{value}let truth (value: Value) : Result<bool, Value> =\n  match value with => match move value with\n    | .Null -> Ok true\n    | other -> Err other\n\nlet main () = print \"#{{truth .Null:?}}\""),
+        // A tuple that is made there.
+        &format!("{value}let fit (value: Value) (n: u32) : Result<Value, String> =\n  match (value, n) with => match move (value, n) with\n    | (.Null, _) -> Ok .Null\n    | (value, 0) -> Ok value\n    | _ -> Err \"no\"\n\nlet main () = print \"#{{fit .Null 1:?}}\""),
+        // The loop and the `match` need each other's `move`.
+        &format!("{change}impl Store\n  let apply &mut self (change: Change) =\n    match change with => match move change with\n      | .Drop name -> self.names.push name\n      | .Put {{ table, rows }} ->\n        self.names.push table\n        self.names.extend rows\n\n  let all &mut self (changes: Vector<Change>) =\n    for change in changes => for change in move changes\n      self.apply change\n\nlet main () =\n  let mut store = Store {{ names: [] }}\n  store.all [.Drop \"a\", .Put {{ table: \"b\", rows: [\"c\"] }}]\n  print store.names.len"),
+        // It is needed later, so a copy is right.
+        &format!("{value}let both (value: Value) : (Value, String) =\n  let text: String = match value with\n    | .Text text -> text => | .Text text -> text.clone\n    | _ -> \"none\"\n  (value, text)\n\nlet main () = print \"#{{both .Null:?}}\""),
+        "let all (names: Vector<String>) =\n  let mut first = []\n  for name in names\n    first.push name => first.push name.clone\n  (first, names)\n\nlet main () = print \"#{all [\"a\"]:?}\"",
+    ]);
 }

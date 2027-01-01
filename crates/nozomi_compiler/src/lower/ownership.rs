@@ -250,7 +250,7 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        if is_named_only && !matches!(lent_from, Some(Lent { way: Some(_), .. })) {
+        if is_named_only && !matches!(lent_from, Some(Lent { way: Some(_), is_loop: false, .. })) {
             err.help = Some(format!("borrow it with `&`, or copy it with `.clone`{or_way_out}"));
             err.fix = Fix::insert(Applies::Maybe, place.span.start, "&");
             return;
@@ -296,8 +296,8 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    /// Where a pattern borrows a value and several of its parts are taken, one `move` before the
-    /// value does it for all of them. Trying it says if the value is needed later.
+    /// Where a pattern borrows a value and parts of it are taken, one `move` before the value does it
+    /// for all of them. Trying it says if the value is needed later.
     pub(super) fn offer_the_whole(&mut self) {
         let mut taken = HashMap::<usize, usize>::new();
         let from = |parts: &HashMap<Span, Lent>, e: &CheckError| {
@@ -313,13 +313,15 @@ impl<'a> Lowerer<'a> {
                 continue;
             };
 
-            if taken[&span.start] > 1 {
-                let help = format!(
+            let help = if taken[&span.start] > 1 {
+                format!(
                     "take the whole value with `move` in the {by}, so that no part needs a copy, or copy this one \
                      with `.clone`"
-                );
-                e.better = Fix::replace(Applies::Machine, sign, "move ").map(|fix| (help, fix));
-            }
+                )
+            } else {
+                format!("take the value with `move` in the {by}, or copy this with `.clone`")
+            };
+            e.better = Fix::replace(Applies::Machine, sign, "move ").map(|fix| (help, fix));
         }
     }
 
@@ -629,7 +631,8 @@ impl<'a> Lowerer<'a> {
         let items = root(borrow).and_then(|n| self.cx.lost.get(n)).cloned();
         let is_behind_mut = !is_part && root(borrow).is_some_and(|n| self.cx.behind_mut.contains(n));
         let binding = root(borrow).filter(|_| !is_stored);
-        let way = binding.and_then(|n| self.lent_from.get(self.bound.get(n)?)?.way.clone());
+        let lent_from = binding.and_then(|n| self.lent_from.get(self.bound.get(n)?));
+        let way = lent_from.filter(|from| !from.is_loop).and_then(|from| from.way.clone());
         let is_mut_name = binding.is_some_and(|n| self.cx.vars[n].mutable);
         let is_entry =
             root(borrow).and_then(|n| self.lent_from.get(self.bound.get(n)?)).is_some_and(|from| from.is_map);
@@ -687,6 +690,13 @@ impl<'a> Lowerer<'a> {
 
         let start = place.span.start;
         let sign = self.and_signs.get(&start).cloned().unwrap_or(start..start);
+
+        // `match (self, kind) with` only looks at both.
+        if let Kind::Tuple(_) = place.kind {
+            let way = Some(Way::Move { can_change: false, sign });
+            return Some(Lent { span: value.span.clone(), by, way, is_loop: false, is_map: false });
+        }
+
         let mut from = place;
         let mut is_behind_mut = false;
 
@@ -705,7 +715,7 @@ impl<'a> Lowerer<'a> {
             }
         };
 
-        Some(Lent { span: value.span.clone(), by, way, is_map: false })
+        Some(Lent { span: value.span.clone(), by, way, is_loop: false, is_map: false })
     }
 
     /// An error if a `&` leads to `e`, unless that is a parameter whose `&` is

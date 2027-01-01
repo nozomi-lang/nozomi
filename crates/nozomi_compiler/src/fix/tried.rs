@@ -47,11 +47,14 @@ pub(crate) fn keep_what_helps(found: &mut Found, sources: &Sources, check: &dyn 
             return *known;
         }
 
-        let is_right = with_the_others(fix, found).is_some_and(|(of, edits)| {
-            let after = check(edited(&edits, sources));
-            // Who gets a borrow in place of a copy can be anywhere, so nothing may be wrong then.
-            let is_last = after.errors.is_empty() || after.step == Step::Ownership && !fix.writes_result();
-            is_last && is_better(found, &of, &edits, &after, sources)
+        // What solves the others best can need this one, and the other way round.
+        let is_right = [best, usual].iter().any(|of_others| {
+            with_the_others(fix, found, *of_others).is_some_and(|(of, edits)| {
+                let after = check(edited(&edits, sources));
+                // Who gets a borrow in place of a copy can be anywhere, so nothing may be wrong then.
+                let is_last = after.errors.is_empty() || after.step == Step::Ownership && !fix.writes_result();
+                is_last && is_better(found, &of, &edits, &after, sources)
+            })
         });
         taken.push((fix.edits.clone(), is_right));
         is_right
@@ -87,15 +90,21 @@ fn needs_last_step(fix: &Fix) -> bool {
 fn is_same_edit(a: &[Edit], b: &[Edit]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.span == b.span && a.new == b.new)
 }
-/// This better edit with the usual ones of all errors that it isn't for, if each has one. And the
+/// This better edit with one for each of the errors that it isn't for, if each has one. And the
 /// errors that it is for.
-fn with_the_others<'f>(fix: &Fix, found: &'f Found) -> Option<(Vec<&'f CheckError>, Vec<Edit>)> {
+fn with_the_others<'f>(
+    fix: &Fix,
+    found: &'f Found,
+    of_others: fn(&CheckError) -> Option<&Fix>,
+) -> Option<(Vec<&'f CheckError>, Vec<Edit>)> {
     let is_for = |e: &&CheckError| e.better.as_ref().is_some_and(|(_, better)| is_same_edit(&better.edits, &fix.edits));
     let (of, others): (Vec<_>, Vec<_>) = found.errors.iter().partition(is_for);
     let mut edits = fix.edits.clone();
 
     for other in others {
-        edits.extend(other.fix.as_ref()?.edits.iter().cloned());
+        let more =
+            of_others(other)?.edits.iter().filter(|new| !edits.iter().any(|e| e.span == new.span && e.new == new.new));
+        edits.extend(more.cloned().collect::<Vec<_>>());
     }
 
     Some((of, edits))
@@ -103,6 +112,10 @@ fn with_the_others<'f>(fix: &Fix, found: &'f Found) -> Option<(Vec<&'f CheckErro
 
 fn best(error: &CheckError) -> Option<&Fix> {
     error.better.as_ref().map(|(_, fix)| fix).or(error.fix.as_ref())
+}
+
+fn usual(error: &CheckError) -> Option<&Fix> {
+    error.fix.as_ref()
 }
 
 /// The edits of these errors, if none is in the way of another.

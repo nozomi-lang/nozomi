@@ -244,6 +244,8 @@ struct Lent {
     by: &'static str,
     /// How to have the value itself in the pattern, if one word does it.
     way: Option<Way>,
+    /// Is it a loop, where `for mut` is for a change?
+    is_loop: bool,
     /// Does a loop go over a Map?
     is_map: bool,
 }

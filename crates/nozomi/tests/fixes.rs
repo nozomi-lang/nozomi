@@ -61,10 +61,10 @@ fn a_copy_in_a_short_field_names_the_field() {
     let program = |body: &str| format!("struct Both\n  a: String\n  b: String\n\nlet main () =\n{body}\n");
 
     for (body, new) in [
-        ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a, b: \"y\" }\n    print both.b", ": a.clone"),
+        ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a, b: \"y\" }\n    print both.b\n  print xs.len", ": a.clone"),
         ("  let b = \"x\"\n  let c = b\n  print \"#{Both { a: c, b }.a}\"", "b.clone"),
         ("  let (a, b) = (\"x\", \"y\")\n  let both = Both { a, b }\n  print \"#{b} #{both.a}\"", "b: b.clone"),
-        ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a: a, b: \"y\" }\n    print both.b", ".clone"),
+        ("  let xs = [\"x\"]\n  for a in xs\n    let both = Both { a: a, b: \"y\" }\n    print both.b\n  print xs.len", ".clone"),
         (
             "  let old = Both { a: \"p\", b: \"q\" }\n  let b = \"x\"\n  let new = { old with b }\n  print \"#{b} #{new.b}\"",
             "b: b.clone",

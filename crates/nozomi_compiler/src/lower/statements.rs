@@ -943,7 +943,11 @@ impl<'a> Lowerer<'a> {
             _ => None,
         };
         let is_map = matches!(&iter, Iter::Items(x) if matches!(x.ty.strip(), Ty::Map(..)));
-        let over = over.map(|span| Lent { span, by: "`match` or `for`", way: None, is_map });
+        let way = match &iter {
+            Iter::Items(x) if !par => self.lent_by(x, "").and_then(|lent| lent.way),
+            _ => None,
+        };
+        let over = over.map(|span| Lent { span, by: "`match` or `for`", way, is_loop: true, is_map });
 
         let whole = if let Iter::Items(x) = &iter { self.whole_of(x) } else { None };
 
