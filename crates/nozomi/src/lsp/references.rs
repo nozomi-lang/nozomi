@@ -214,7 +214,16 @@ fn can_rename(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCa
         return Err(why);
     }
 
-    let found = find(analysis, path, offset, std_cache).ok_or("only a name that the program defines can be renamed")?;
+    let Some(found) = find(analysis, path, offset, std_cache) else {
+        let idx = SymbolIndex::build(&analysis.file);
+        let word = find_source_file(analysis, path, std_cache).and_then(|(_, text)| word_at(text, offset));
+
+        return Err(match word.filter(|(_, at)| resolve_at(analysis, &idx, path, at.start, std_cache).is_none()) {
+            // Such as the `T` of `struct Pair<T>`.
+            Some((name, _)) => format!("the editor doesn't know where `{name}` is defined, so change it by hand"),
+            None => "only a name that the program defines can be renamed".into(),
+        });
+    };
     let is_in = |parts: &[Span]| parts.iter().any(|part| part.contains(&found.home.start));
 
     if StdCache::is_std_compiler_path(analysis.sources.locate(&found.home).0) || is_in(&analysis.file.library) {

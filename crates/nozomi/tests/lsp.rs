@@ -1430,6 +1430,12 @@ let main () =
         assert!(e.contains(why), "{e}");
     }
 
+    let exit = "let main ~(way: u8 = 0) =\n  if way > 9 then Process.exit w‸ay\n  Process.exit (way + 1)\n";
+    assert_eq!(one(exit, "code").unwrap(), exit.replace('‸', "").replace("way", "code"));
+
+    let e = one("struct Pair<T>\n  left: ‸T\n", "Item").unwrap_err();
+    assert_eq!(e, "the editor doesn't know where `T` is defined, so change it by hand");
+
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

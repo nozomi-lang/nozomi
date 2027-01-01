@@ -1381,6 +1381,7 @@ fn walk_expr<'a>(
         | ExprKind::Move(a)
         | ExprKind::Dyn(a)
         | ExprKind::Unsafe(a)
+        | ExprKind::Exit(a)
         | ExprKind::Await(a) => walk_expr(analysis, idx, scope, file_range, file_text, offset, global, a, locals),
         ExprKind::Tuple(xs) | ExprKind::Array(xs) => {
             xs.iter().find_map(|x| walk_expr(analysis, idx, scope, file_range, file_text, offset, global, x, locals))
@@ -1623,7 +1624,14 @@ fn walk_expr<'a>(
                 _ => None,
             }
         }
-        _ => None,
+        ExprKind::Unit
+        | ExprKind::Bool(_)
+        | ExprKind::Int(..)
+        | ExprKind::Float(..)
+        | ExprKind::Char(_)
+        | ExprKind::Bytes(_)
+        | ExprKind::End
+        | ExprKind::Todo => None,
     }
 }
 
