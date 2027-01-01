@@ -1129,7 +1129,7 @@ impl<'a> Checker<'a> {
             (None, Some(err)) => {
                 let ok = self.fresh(Kind::Any, span);
                 let fe = self.fresh(Kind::Any, span);
-                let r = Ty::Con("Result".into(), vec![ok, fe.clone()]);
+                let r = Ty::Con("Result".into(), vec![ok.clone(), fe.clone()]);
 
                 if self.unify(&ret, &r, span).is_err() {
                     let s = self.show(&ret);
@@ -1140,7 +1140,8 @@ impl<'a> Checker<'a> {
                     );
                 } else {
                     let is_written = self.ret.last().is_some_and(|r| r.is_written);
-                    self.deferred.push(Deferred::Convert { from: err, to: fe, is_written, span: span.clone() });
+                    let span = span.clone();
+                    self.deferred.push(Deferred::Convert { from: err, to: fe, good: ok, is_written, span });
                 }
             }
             (Some(TryLabel::Context(c)), _) => {

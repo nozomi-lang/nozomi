@@ -404,6 +404,8 @@ enum Deferred {
     Convert {
         from: Ty,
         to: Ty,
+        /// What the function gives if nothing fails.
+        good: Ty,
         /// Does the function say itself what its result is?
         is_written: bool,
         span: Span,

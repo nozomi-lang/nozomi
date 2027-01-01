@@ -970,3 +970,23 @@ fn what_there_is_follows_an_unknown_name() {
     assert_eq!(help("print ([1u32].weight_in_grams)"), "`nozomi guide Vector` shows what it has");
     assert_eq!(help("print (Fs.weight_in_grams \"a\")"), "`nozomi guide Fs` shows what it has");
 }
+
+#[test]
+fn the_type_for_try_is_what_the_function_gives() {
+    let text = "\
+enum Bad
+  | Empty
+
+let check (n: u32) : Result<(), Bad> =
+  fail .Empty if n == 0
+
+let read (text: &String) =
+  let n: u32 = try text.parse
+  try check n
+  Ok n
+
+let main () = print (try read \"3\")
+";
+    let help = errors_of(text).unwrap().0[0].help.clone().unwrap();
+    assert!(help.contains("`: Result<u32, Error>`"), "{help}");
+}

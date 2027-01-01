@@ -1045,11 +1045,11 @@ impl<'a> Checker<'a> {
                     None
                 }
             },
-            Deferred::Convert { from, to, is_written, span } => {
+            Deferred::Convert { from, to, good, is_written, span } => {
                 let (f, t) = (self.resolve(&from), self.resolve(&to));
 
                 if matches!(t, Ty::Var(_)) || matches!(f, Ty::Var(_)) {
-                    return Some(Deferred::Convert { from, to, is_written, span });
+                    return Some(Deferred::Convert { from, to, good, is_written, span });
                 }
 
                 if self.unify(&t, &f, &span).is_ok() || matches!(&t, Ty::Con(n, _) if n == "Error") {
@@ -1091,6 +1091,10 @@ impl<'a> Checker<'a> {
                 };
                 let is_of_crate = self.is_rust(&t);
                 let (fs, ts) = (self.show(&f), self.show(&t));
+                let good = match self.resolve(&good) {
+                    Ty::Var(_) | Ty::Error => "…".into(),
+                    good => self.show(&good),
+                };
                 let help = self.takes_any_error(&t).then(|| self.help_for_any_error(&f, &t, is_written));
                 let e = self.error("type-mismatch", &span, format!("`try` can't turn a `{fs}` error into `{ts}`"));
                 e.help = Some(if let Some(help) = help {
@@ -1100,7 +1104,9 @@ impl<'a> Checker<'a> {
                      Make the error with `.map_err`, or return a `Result<…, Error>`, which takes any error"
                         .into()
                 } else if is_library {
-                    "write `: Result<(), Error>` on the function so `try` can take errors of different types".into()
+                    format!(
+                        "write `: Result<{good}, Error>` on the function so `try` can take errors of different types"
+                    )
                 } else {
                     format!("add a variant `| Name {fs} from` to `{ts}`, or name one here: `try … else .Variant`")
                 });
