@@ -95,6 +95,21 @@ It refuses the run, and changes nothing, if
 A refused run may be repeated. A good run may not be thrown away because we don't like its
 numbers.
 
+### When We Measure Twice
+
+Each race can be good enough, and the whole run still come from a loud time. All programs of a
+race get slower then. The comparisons change less, but the times on the page are too high.
+
+So we make the whole run again if other programs used more than 2% of the processors in the typical
+race: half of the races had less, and half had more. We go on until a run has at most 2%.
+
+- Only `others_busy_pct` in the result file decides that. Who won has no say in it.
+- The files of all these runs stay in `benches/results`.
+- The page comes from the last one, whatever it says.
+
+This rule came after the run of 1 January 2027, which had 4%, and before the next one was started. So
+we knew who had won in that run. The two that were published until then had 1.6% and 0.6%.
+
 ## Three Kinds of Race
 
 They never share a row, because they answer different questions.
@@ -270,6 +285,7 @@ It never has the name of the computer, of its user or of a folder. Each of the `
 | `name`, `group`, `title` | `word_freq`, `Words`, and what it does in plain words |
 | `status` | `ok`, or `error` if there is no result |
 | `measured_again` | A reason for each time that it was measured again: `busy` or `against itself`. Mostly empty |
+| `others_busy_pct` | How much of the processors other programs used while it was timed, in percent |
 | `nozomi` | The numbers of Nozomi |
 | `itself` | Those of the same program once more |
 | `rivals` | Those of each rival, by its name |
