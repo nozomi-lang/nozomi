@@ -297,6 +297,9 @@ let main () =
   game.run
 ```
 
+If the crate opens a window, `package.toml` also needs
+[`main-thread = true`](commands.md#on-the-main-thread).
+
 `nozomi check` finds what can't work:
 
 - It can't borrow, so a text or a list that is a borrow needs a `.clone` before it. It can't

@@ -264,7 +264,7 @@ fn what_makes_no_sense_is_refused() {
     place.write("package.toml", "[build]\ntarget-cpu = 3\n");
     refused(&[], "`target-cpu` in `[build]` needs the name of a processor, as in `target-cpu = \"native\"`");
     place.write("package.toml", "[build]\ntarget_cpu = \"native\"\n");
-    refused(&[], "`[build]` in `package.toml` has no `target_cpu`: it can only say `target-cpu`");
+    refused(&[], "`[build]` in `package.toml` has no `target_cpu`: it can only say `main-thread` or `target-cpu`");
 }
 
 /// Without `llvm-profdata` this checks only what the error says.

@@ -19,7 +19,11 @@ extern "C" fn write_the_rest() {
     }
 }
 pub fn on_thread_with_crates(run: impl FnOnce() + Send + 'static) {
+    on_main_thread(|| on_rust_thread(run))
+}
+/// The thread that the system starts. In some systems a window works only there.
+pub fn on_main_thread(run: impl FnOnce()) {
     // SAFETY: the function is there until the end, and can't panic.
     unsafe { atexit(write_the_rest) };
-    on_rust_thread(run)
+    run()
 }

@@ -12,6 +12,7 @@ use crate::link::{
     link_edited, link_for_build, link_with_core, link_with_open, Core, ModuleScope, Names, Sources, UseTarget,
     NOT_THERE,
 };
+use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release, SPACE};
@@ -294,11 +295,30 @@ pub(crate) struct Translated {
 }
 
 fn translate(path: &str, source: &str, crates_for: CratesFor) -> Result<Translated, BuildError> {
-    with_c_libraries(translate_with(path, source, &crate::lower::lower, false, None, crates_for)?)
+    let t = translate_with(path, source, &crate::lower::lower, false, None, crates_for)?;
+    on_its_thread(with_c_libraries(t)?, path)
 }
 
 fn translate_tests(path: &str, source: &str) -> Result<Translated, BuildError> {
-    with_c_libraries(translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?)
+    let t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
+    on_its_thread(with_c_libraries(t)?, path)
+}
+
+/// Finds out whether `package.toml` wants `main` on the thread that the system starts. Only code
+/// that Nozomi didn't make can notice that.
+fn on_its_thread(mut t: Translated, path: &str) -> Result<Translated, BuildError> {
+    let crates = &mut t.program.crates;
+
+    if crates.has_others() && ForBuild::of(Path::new(path)).map_err(BuildError::Tool)?.on_main_thread {
+        crates.libraries.on_main_thread = true;
+
+        if cfg!(target_os = "macos") {
+            // As large as the linker allows it on ARM. The system gives it memory only when it is used.
+            t.crates.native.push("-Clink-arg=-Wl,-stack_size,0x20000000".into());
+        }
+    }
+
+    Ok(t)
 }
 
 /// Finds out where the C libraries of a program are, which only a build needs to know.

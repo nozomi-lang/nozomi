@@ -422,9 +422,27 @@ pub(crate) fn table(manifest: &str, table: &str) -> Result<Vec<(String, Given)>,
     Ok(all)
 }
 
-/// The processor that `[build]` makes programs for.
-pub fn target_cpu(manifest: &str) -> Result<Option<String>, String> {
-    let (mut is_inside, mut cpu) = (false, None);
+/// What `[build]` says about the programs of a package.
+#[derive(Debug, Default, PartialEq)]
+pub struct ForBuild {
+    /// The processor that they are made for.
+    pub cpu: Option<String>,
+    /// `main` stays on the thread that the system starts.
+    pub on_main_thread: bool,
+}
+
+impl ForBuild {
+    /// For this program.
+    pub fn of(program: &Path) -> Result<ForBuild, String> {
+        let Some(manifest) = find_manifest(program) else { return Ok(ForBuild::default()) };
+        let text =
+            std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
+        for_build(&text)
+    }
+}
+
+fn for_build(manifest: &str) -> Result<ForBuild, String> {
+    let (mut is_inside, mut found) = (false, ForBuild::default());
 
     for line in manifest.lines().map(|line| without_comment(line).trim()) {
         if line.starts_with('[') {
@@ -433,19 +451,26 @@ pub fn target_cpu(manifest: &str) -> Result<Option<String>, String> {
         }
 
         let Some((key, value)) = line.split_once('=').filter(|_| is_inside) else { continue };
-        let key = key.trim().trim_matches('"');
 
-        if key != "target-cpu" {
-            return Err(format!("`[build]` in `package.toml` has no `{key}`: it can only say `target-cpu`"));
+        match (key.trim().trim_matches('"'), value.trim()) {
+            ("target-cpu", value) => {
+                let named = text(value).filter(|name| !name.is_empty());
+                found.cpu = Some(named.ok_or(
+                    "`target-cpu` in `[build]` needs the name of a processor, as in `target-cpu = \"native\"`",
+                )?);
+            }
+            ("main-thread", "true") => found.on_main_thread = true,
+            ("main-thread", "false") => found.on_main_thread = false,
+            ("main-thread", _) => return Err("`main-thread` in `[build]` can only be `true` or `false`".into()),
+            (key, _) => {
+                return Err(format!(
+                    "`[build]` in `package.toml` has no `{key}`: it can only say `main-thread` or `target-cpu`"
+                ))
+            }
         }
-
-        let named = text(value.trim()).filter(|name| !name.is_empty());
-        cpu = Some(
-            named.ok_or("`target-cpu` in `[build]` needs the name of a processor, as in `target-cpu = \"native\"`")?,
-        );
     }
 
-    Ok(cpu)
+    Ok(found)
 }
 
 /// The text between two quotes.
@@ -804,7 +829,9 @@ mod tests {
 
     #[test]
     fn a_manifest_names_a_processor() {
-        let of = |build: &str| target_cpu(&format!("[package]\nname = \"x\"\n\n{build}\n\n[rust]\nregex = \"1\"\n"));
+        let of = |build: &str| {
+            for_build(&format!("[package]\nname = \"x\"\n\n{build}\n\n[rust]\nregex = \"1\"\n")).map(|found| found.cpu)
+        };
         assert_eq!(of(""), Ok(None));
         assert_eq!(of("[build]"), Ok(None));
         assert_eq!(of("[build] # fast\ntarget-cpu = \"x86-64\" # for all"), Ok(Some("x86-64".into())));

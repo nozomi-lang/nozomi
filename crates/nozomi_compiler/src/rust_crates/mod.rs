@@ -421,6 +421,8 @@ pub struct Libraries {
     pub tokio_has_net: bool,
     /// Another crate is built on Tokio.
     pub others_use_tokio: bool,
+    /// `main` stays on the thread that the system starts, as `package.toml` wants it.
+    pub on_main_thread: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -1,7 +1,8 @@
 //! What makes the programs of `nozomi build` fast: how `rustc` compiles them, for
 //! which processor, and what one run of a program teaches the next build.
 
-use crate::rust_crates::{find_manifest, CratesFor};
+use crate::packages::ForBuild;
+use crate::rust_crates::CratesFor;
 use crate::toolchain::{find, Needs, Rust};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -41,10 +42,8 @@ impl Release {
     pub fn for_program(&self, program: &Path) -> Result<Release, String> {
         let mut all = self.clone();
 
-        if let (None, Some(manifest)) = (&self.cpu, find_manifest(program)) {
-            let text =
-                std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
-            all.cpu = crate::packages::target_cpu(&text)?;
+        if self.cpu.is_none() {
+            all.cpu = ForBuild::of(program)?.cpu;
         }
 
         if let Some(cpu) = &all.cpu {

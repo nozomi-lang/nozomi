@@ -122,6 +122,20 @@ On ARM, programs run on every 64-bit processor, and on a Mac on every one since 
 Only Rust crates are the same for `check`, `run`, `test` and `build` if your computer has AVX2, so
 they are built once.
 
+## On the Main Thread
+
+`main` runs on a thread of its own with a large stack, so a function can call itself very often. But
+a Mac allows windows only on the main thread, the one that the system starts, and so do most crates
+that open one. Say in `package.toml` that `main` stays there:
+
+```toml
+[build]
+main-thread = true
+```
+
+This counts for `nozomi run`, `test` and `build`. The stack of the main thread is smaller: 512 MB
+instead of 1 GB on a Mac, and on Linux what `ulimit -s` says, usually 8 MB.
+
 ## Which Checks Stay
 
 A sum that gets too large stops the program, and so does an index outside of a list. Nozomi

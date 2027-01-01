@@ -579,7 +579,9 @@ impl<'a> Printer<'a> {
     }
     fn runtime_of_program(&mut self, has_lanes: bool) {
         // A Rust crate or a C library may start threads, and end the program.
-        let (thread, crates_end) = match self.program.crates.has_others() {
+        let crates = &self.program.crates;
+        let (thread, crates_end) = match crates.has_others() {
+            true if crates.libraries.on_main_thread => ("on_main_thread", CRATES_END),
             true => ("on_thread_with_crates", CRATES_END),
             false if self.starts_threads() => ("on_rust_thread", ""),
             false => ("on_own_thread", ""),
