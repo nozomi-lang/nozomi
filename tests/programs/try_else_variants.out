@@ -1,3 +1,3 @@
 Err (Name "a") Err (At 1 "a 5") Ok 2
 Err Between { from: 3, to: 5 } Ok 2
-Ok 7 Err (At 0 "700") Err Empty
+Ok 7 Err (At 0 "700") Err Empty Err Empty Err (Name "too large")

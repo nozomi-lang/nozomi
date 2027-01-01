@@ -883,7 +883,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 - `try x` gives what is in an `Ok` or `Some`, or returns the `Err` or `None`.
 - `try x else .Empty` returns this variant instead, and `try x else "no words"` an `Error`
   with the text, or the text if the errors of the function are a `String`. An Option needs
-  one of them in a function that gives a Result.
+  one of them in a function that gives a Result. If `x` is a Result, a variant that holds a
+  value takes its error, and one that holds none leaves it out.
 - `try x else wrong line` returns the error that this call gives, as `fail wrong line` does. The
   call only runs if there is an error. An operator or a `|>` can't follow it directly: write
   `(try x else wrong line) + 1`, or `try x else (wrong line |> with_name)`.

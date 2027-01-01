@@ -2,6 +2,7 @@
 enum Problem
   | Empty
   | At usize
+  | Between u32 u32
 
 let first (n: u32) : Result<u32, Problem> =
   match n with
@@ -18,4 +19,4 @@ let second (n: u32) : Result<u32, Problem> =
   else
     Err "too large"
 
-let third (n: u32) : Result<u8, Problem> = Ok (try u8.try_from n else .Empty)
+let third (n: u32) : Result<u8, Problem> = Ok (try u8.try_from n else .Between)

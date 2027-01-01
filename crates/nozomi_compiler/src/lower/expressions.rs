@@ -774,7 +774,7 @@ impl<'a> Lowerer<'a> {
 
                 let payload = match (payload, e, field) {
                     (Some(p), _, Some(t)) => vec![self.tail(p, &t)],
-                    (None, Some(e), _) => vec![e],
+                    (None, Some(e), Some(_)) => vec![e],
                     _ => vec![],
                 };
 

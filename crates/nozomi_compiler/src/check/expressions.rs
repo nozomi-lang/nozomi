@@ -1189,19 +1189,15 @@ impl<'a> Checker<'a> {
                 if let Some((ps, _)) = self.variant_payload(name, &fe, span) {
                     let given: Vec<Ty> = match (payload, failure) {
                         (Some(p), _) => vec![self.infer(p)],
-                        (None, Some(e)) => vec![e],
-                        (None, None) => vec![],
+                        // `else .TooLarge` leaves out the error that was there.
+                        (None, Some(e)) if !ps.is_empty() => vec![e],
+                        (None, _) => vec![],
                     };
 
                     if ps.len() != given.len() {
                         let message =
                             format!("`.{name}` holds {} value(s), but `try` gives it {}", ps.len(), given.len());
-                        let whole = format!("{}.{name}", self.show(&fe));
-                        let e = self.error("type-mismatch", span, message);
-
-                        if ps.is_empty() && payload.is_none() {
-                            e.help = Some(format!("write `try … else {whole}` to leave out the error that was there"));
-                        }
+                        self.error("type-mismatch", span, message);
                     } else {
                         for (p, g) in ps.iter().zip(given) {
                             self.expect(p, &g, span);
