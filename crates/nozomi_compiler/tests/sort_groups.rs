@@ -1,6 +1,7 @@
 //! How built programs sort many items, `runtime/sort_groups.rs`.
 
-use nozomi_compiler::sort_groups::sort_in_groups;
+use nozomi_compiler::sort_groups;
+use std::cmp::Ordering;
 
 const MANY: usize = 400_000;
 
@@ -11,6 +12,11 @@ fn numbers() -> impl Iterator<Item = u64> {
         let x = x ^ (x >> 7);
         Some(x ^ (x << 17))
     })
+}
+
+/// With Rust's own sort for each group.
+fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering, has_borrows: bool) -> bool {
+    sort_groups::sort_in_groups(items, &mut order, |group, order| group.sort_by(order), has_borrows)
 }
 
 /// Each text comes with its place, which the order doesn't look at. So this also

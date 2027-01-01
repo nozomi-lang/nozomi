@@ -6,8 +6,13 @@
 /// that. So this first moves the items to groups that do fit, one for each part
 /// of the order, and then sorts each group. It keeps the order of equal items.
 ///
+/// `sort` is the ordinary one, which each group gets too. A sort of Rust's library is a lot of work
+/// for `rustc`, and with another closure it is another sort. So nothing here has one of its own.
+///
 /// Returns false, with nothing moved, if an ordinary sort is as fast.
-pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Ordering, has_borrows: bool) -> bool {
+pub fn sort_in_groups<T, O: FnMut(&T, &T) -> Ordering>(
+    items: &mut [T], order: &mut O, sort: impl Fn(&mut [T], &mut O), has_borrows: bool,
+) -> bool {
     // Miri would take hours for the real sizes.
     const FEWEST: usize = if cfg!(miri) { 64 } else { 350_000 };
     const GROUP: usize = if cfg!(miri) { 8 } else { 16_384 };
@@ -29,8 +34,12 @@ pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Order
         return false;
     }
 
-    let mut borders: Vec<&T> = items.iter().step_by(step).take(samples).collect();
-    borders.sort_by(|a, b| order(a, b));
+    // There are at most 2,048, for millions of items.
+    let mut borders: Vec<&T> = Vec::with_capacity(samples);
+    for item in items.iter().step_by(step).take(samples) {
+        let place = borders.partition_point(|border| order(border, item).is_le());
+        borders.insert(place, item);
+    }
     let borders: Vec<&T> = borders.into_iter().skip(SAMPLES - 1).step_by(SAMPLES).collect();
 
     let mut sizes = vec![0; groups];
@@ -49,7 +58,7 @@ pub fn sort_in_groups<T>(items: &mut [T], mut order: impl FnMut(&T, &T) -> Order
     let mut rest = items;
     for size in sizes {
         let (group, others) = rest.split_at_mut(size);
-        group.sort_by(|a, b| order(a, b));
+        sort(group, order);
         rest = others;
     }
     true
@@ -70,7 +79,7 @@ fn move_to_groups<T>(items: &mut [T], group_of: &mut [u8], sizes: &[usize]) {
     unsafe {
         scatter(start, group_of, &mut [start, room], |group| usize::from(group >= half));
         std::ptr::copy_nonoverlapping(room, start.add(lower), upper);
-        group_of.sort_by_key(|group| usize::from(*group) >= half);
+        put_lower_first(group_of, half, upper);
 
         let (lower_groups, upper_groups) = group_of.split_at(lower);
         let halves = [(start, lower_groups, &sizes[..half]), (start.add(lower), upper_groups, &sizes[half..])];
@@ -86,6 +95,23 @@ fn move_to_groups<T>(items: &mut [T], group_of: &mut [u8], sizes: &[usize]) {
             std::ptr::copy_nonoverlapping(room, start, group_of.len());
         }
     }
+}
+
+/// Puts the groups below `half` before the others, of which there are `upper`. Otherwise they keep
+/// their order.
+fn put_lower_first(group_of: &mut [u8], half: usize, upper: usize) {
+    // It writes each one to both places and keeps one of them, as no processor can guess which.
+    let mut others = vec![0; upper + 1];
+    let (mut lower, mut higher) = (0, 0);
+    for i in 0..group_of.len() {
+        let group = group_of[i];
+        let is_lower = usize::from(group) < half;
+        group_of[lower] = group;
+        others[higher] = group;
+        lower += usize::from(is_lower);
+        higher += usize::from(!is_lower);
+    }
+    group_of[lower..].copy_from_slice(&others[..upper]);
 }
 
 /// Copies each item to the next free place for its group.

@@ -1646,7 +1646,7 @@ fn grown(start: *mut u8, size: usize, count: usize, more: usize, at: &str) -> (*
 }
 /// `has_borrows` is about the items.
 pub fn vector_sort<T: Ord>(v: &mut [T], has_borrows: bool) {
-    if !sort_in_groups(v, T::cmp, has_borrows) {
+    if !sort_in_groups(v, &mut T::cmp, |group, _| group.sort(), has_borrows) {
         v.sort()
     }
 }
@@ -1741,9 +1741,12 @@ pub fn items_at<T>(items: Vec<T>, places: Vec<usize>) -> Vector<T> {
 }
 pub fn vector_sort_with<T>(v: &mut [T], mut order: impl FnMut(&T, &T) -> i32, has_borrows: bool) {
     let mut order = |a: &T, b: &T| order(a, b).cmp(&0);
-    if !sort_in_groups(v, &mut order, has_borrows) {
-        v.sort_by(order)
+    if !sort_in_groups(v, &mut order, sort_as, has_borrows) {
+        sort_as(v, &mut order)
     }
+}
+fn sort_as<T>(v: &mut [T], order: &mut impl FnMut(&T, &T) -> Ordering) {
+    v.sort_by(|a, b| order(a, b))
 }
 pub fn range_len<T: Int>(r: Range<T>, at: &str) -> usize {
     usize::try_from(r.start.count_to(r.end)).unwrap_or_else(|_| trap("this range has too many numbers to count", at))
