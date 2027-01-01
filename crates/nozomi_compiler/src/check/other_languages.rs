@@ -82,6 +82,8 @@ const GO: &[Row] = &[
 ];
 
 const PYTHON: &[Row] = &[
+    ("len text", Differs("`a.len` counts bytes, and `a.chars.len` characters")),
+    ("len list", Same("a.len")),
     ("text.startswith text", Same("a.starts_with b")),
     ("text.endswith text", Same("a.ends_with b")),
     ("text.join list", Same("b.join a")),

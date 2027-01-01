@@ -4,6 +4,7 @@ mod changeable;
 mod constants;
 mod ours;
 mod results;
+mod slashes;
 pub(crate) mod slip;
 pub(crate) mod tried;
 mod values;
@@ -223,6 +224,8 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
             edit.span = edit.span.start + 1..edit.span.end - 1;
         }
     }
+
+    slashes::write(errors, sources);
 
     let has_apart = |f: &Fix| f.edits.iter().any(|e| e.new == APART);
 

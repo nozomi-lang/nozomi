@@ -216,3 +216,40 @@ fn a_loop_that_may_mean_something_else_is_only_told() {
         assert!(!is_good && err.contains(help) && text.contains("for (int"), "{body}: {err}\n{text}");
     }
 }
+
+/// Each does something else in the language that it is from than its edit would.
+#[test]
+fn what_would_print_something_else_is_only_told() {
+    let fraction = "`f64.from a / f64.from b` gives a fraction";
+    let programs = [
+        ("grades = [4, 5]\naverage = sum(grades) / len(grades)\nprint(average)\n", fraction),
+        ("grades = [4, 5, 3]\nprint(sum(grades) / 2)\n", fraction),
+        ("let xs = [1i64, 2, 4]\nconsole.log(xs.length / 2);\n", fraction),
+        ("let n = 7i64\nconsole.log(n / 2);\n", fraction),
+        ("let n = 7i64\nprint(n, n / 2)\n", fraction),
+        ("total = 7i64\nhalf = total / 2\nhalf += 1\nprint(half)\n", fraction),
+        ("total = 7\ncount = total // 2\nprint(count)\n", "`//` starts a comment"),
+        ("def half(n: int) -> int:\n    return n // 2\n\nprint(half(7))\n", "`//` starts a comment"),
+        ("name = \"čaša\"\nprint(len(name))\n", "`a.len` counts bytes, and `a.chars.len` characters"),
+        ("let half (n: u32) = n / 2\n\nprint half\n", "nothing calls this function"),
+        ("int main() {\n  char c = 'a';\n  printf(\"%d\\n\", c);\n}\n", "print \"#{name} is #{age}\""),
+    ];
+
+    for (i, (text, help)) in programs.iter().enumerate() {
+        let path = file(&format!("else-{i}"), text);
+        let path = path.to_str().unwrap();
+        let (_, _, first) = nozomi(&["check", path]);
+        let (is_good, _, _) = nozomi(&["fix", path]);
+        let (_, _, err) = nozomi(&["check", path]);
+        assert!(!is_good && (first + &err).contains(help), "{text}: {err}");
+    }
+
+    // A `/` of Go, a fraction already, and a comment that is none of Python's.
+    for (name, body, printed) in [
+        ("whole", "total := 7i64\n  fmt.Println(total / 2)", "3 "),
+        ("fraction", "let x = 5.0\n  console.log(x / 2.0);", "2.5 "),
+        ("comment", "let n = 2i64\n  m = n + 1 // one more\n  print m", "3 "),
+    ] {
+        assert_eq!(printed_after_fix(name, &format!("  {body}\n")), printed);
+    }
+}

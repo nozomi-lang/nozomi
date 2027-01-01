@@ -1188,7 +1188,8 @@ impl<'a> Checker<'a> {
         // `print xs` shows a list in most languages. An Option may have lost its `.unwrap`.
         let is_option = matches!(&rt, Ty::Con(n, _) if n == "Option");
         let is_result = matches!(&rt, Ty::Con(n, _) if n == "Result");
-        let is_plain = (user.is_none() || is_option) && !is_param && !is_result;
+        let is_function = matches!(&rt, Ty::Fn(..));
+        let is_plain = (user.is_none() || is_option) && !is_param && !is_result && !is_function;
         let printed = self.printed.get(&span.start).filter(|_| tr == "Display" && is_plain).cloned();
         let printed = printed.filter(|_| self.implements(&rt, "Debug") == Some(true));
         let e = self.error("missing-impl", span, message);

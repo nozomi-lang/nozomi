@@ -1,5 +1,6 @@
 //! Expressions.
 
+use super::habits::WHOLE;
 use super::hints::word_of_others;
 use super::*;
 use crate::fix::{Edit, APART};
@@ -1335,6 +1336,10 @@ impl<'a> Checker<'a> {
             self.solve(false);
         }
 
+        if op == Div && self.errors.len() > errors {
+            self.divides_theirs(a, b, [&lt, &rt], errors);
+        }
+
         if op.is_comparison() {
             if matches!(a.kind, ExprKind::Char(_)) && matches!(self.resolve(&rt), Ty::Var(..)) {
                 self.solve(false);
@@ -1990,6 +1995,7 @@ impl<'a> Checker<'a> {
             }
         }
 
+        let wants_fraction = touches && parts.iter().any(|part| self.gives_whole(part));
         let e = self.error("type-mismatch", &whole, "`print` takes one value");
 
         if is_call {
@@ -2002,11 +2008,15 @@ impl<'a> Checker<'a> {
             // `print("a", b)`: in the languages that write it, this puts spaces between them.
             // A text can't be a function that takes the others.
             if let Some(fix) = e.fix.as_mut().filter(|_| touches || is_text(parts[0])) {
-                fix.applies = Applies::Machine;
+                fix.applies = if wants_fraction { Applies::Maybe } else { Applies::Machine };
 
                 if touches {
                     fix.edits[0].new.insert(0, ' ');
                 }
+            }
+
+            if wants_fraction {
+                e.help = e.help.take().map(|help| format!("{help}. {WHOLE}"));
             }
         }
 
@@ -2051,7 +2061,7 @@ impl<'a> Checker<'a> {
         let has_places = name.ends_with('f');
         let whole = f.span.start..last.value.span.end;
 
-        let fix = match parts[..] {
+        let mut fix = match parts[..] {
             [text, ref values @ ..] if has_places => in_places(&whole, own, text, values),
             [] => Fix::replace(Applies::Machine, whole, format!("{own} \"\"")),
             [_] => Fix::replace(Applies::Machine, f.span.clone(), own),
@@ -2062,11 +2072,21 @@ impl<'a> Checker<'a> {
             }),
         };
 
+        // `7 / 2` is 3.5 in JavaScript, and `%d` of a `char` is a number in C.
+        let wants_fraction = name.starts_with("console.") && parts.iter().any(|part| self.gives_whole(part));
+        let is_char = |part: &&Expr| self.expr_types.get(&(*part as *const Expr)) == Some(&con("char"));
+        let has_char = has_places && parts.iter().any(is_char) && has_number_place(parts[0]);
+
+        if wants_fraction || has_char {
+            fix.iter_mut().for_each(|fix| fix.applies = Applies::Maybe);
+        }
+
         let help = match own {
             "" => "a text holds the values itself: write `\"#{name} is #{age}\"`".to_string(),
             _ if has_places => format!("write `{own} \"#{{name}} is #{{age}}\"`, which ends the line too"),
             _ => format!("write `{own} x`, or `{own} \"#{{a}} #{{b}}\"` for more than one"),
         };
+        let help = if wants_fraction { format!("{help}. {WHOLE}") } else { help };
 
         let e = self.error("unknown-name", &f.span, format!("`{name}` is not defined"));
         e.help = Some(help);
@@ -2689,6 +2709,10 @@ pub(super) fn as_text(whole: &Span, parts: &[&Expr], sep: &str) -> Option<Fix> {
         _ => part.span.clone(),
     });
     Some(Fix::joined(whole, parts, sep))
+}
+
+fn has_number_place(text: &Expr) -> bool {
+    matches!(&text.kind, ExprKind::Str(parts) if matches!(&parts[..], [StrPart::Text(text)] if text.contains("%d")))
 }
 
 /// `print "#{a} is #{b}"` for `printf("%s is %d\n", a, b)`, if nobody has to decide anything.

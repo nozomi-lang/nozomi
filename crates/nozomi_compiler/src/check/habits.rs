@@ -2,7 +2,7 @@
 //! a new name.
 
 use super::hints::{nearest, own_word, word_of_others};
-use super::{con, Checker, Kind, Ty};
+use super::{con, Checker, Kind, Ty, FLOATS, INTS};
 use crate::arguments::distance;
 use crate::ast::{Arg, BinOp, Expr, ExprKind, Span};
 use crate::fix::{Applies, Edit, Fix};
@@ -18,6 +18,22 @@ fn is_typo(name: &str, near: &str) -> bool {
     let has_number = name.ends_with(|c: char| c.is_ascii_digit());
     name.len() > 3 && !is_plural && !has_number && distance(name, near) == 1
 }
+
+/// `len(xs)`, `xs.length` and the others that give a whole number, if `e` has one on its outside.
+fn whole_of_theirs(e: &Expr) -> Option<&Span> {
+    match &e.kind {
+        ExprKind::Binary(_, a, b) => whole_of_theirs(a).or_else(|| whole_of_theirs(b)),
+        ExprKind::Call(f, _) => match &f.kind {
+            ExprKind::Name(name) if matches!(&**name, "len" | "sum" | "max" | "min" | "abs") => Some(&e.span),
+            _ => None,
+        },
+        ExprKind::Field(_, name) if name == "length" => Some(&e.span),
+        _ => None,
+    }
+}
+
+pub(super) const WHOLE: &str =
+    "Between whole numbers, `/` gives a whole number: `f64.from a / f64.from b` gives a fraction";
 
 impl<'a> Checker<'a> {
     fn is_call_of(&self, f: &Expr, word: &str) -> bool {
@@ -39,6 +55,11 @@ impl<'a> Checker<'a> {
         e.fix = Fix::insert(Applies::Machine, target.span.start, "let ");
         let t = self.infer(value);
         self.bind(name, t);
+
+        if self.gives_whole(value) {
+            self.may_want_a_fraction(&target.span);
+        }
+
         self.first_values.insert(name.clone(), target.span.clone());
         true
     }
@@ -49,8 +70,58 @@ impl<'a> Checker<'a> {
         let Some(at) = self.first_values.remove(name) else { return };
 
         if let Some(e) = self.errors.iter_mut().find(|e| e.span == at && e.code == "unknown-name") {
+            let applies = e.fix.as_ref().map_or(Applies::Machine, |fix| fix.applies);
             e.help = Some(format!("write `let mut {name} = …`: it changes later"));
-            e.fix = Fix::insert(Applies::Machine, at.start, "let mut ");
+            e.fix = Fix::insert(applies, at.start, "let mut ");
+
+            if applies == Applies::Maybe {
+                self.may_want_a_fraction(&at);
+            }
+        }
+    }
+
+    /// Is there a `/` between two whole numbers in this? Python and JavaScript give a fraction.
+    pub(super) fn gives_whole(&self, value: &Expr) -> bool {
+        let ExprKind::Binary(op, a, b) = &value.kind else { return false };
+        let is_whole = |e: &Expr| {
+            let t = self.expr_types.get(&(e as *const Expr)).map(|t| self.resolve(t));
+            t.is_some_and(|t| match t {
+                Ty::Var(v) => self.vars[v as usize].kind == Kind::Int,
+                Ty::Con(name, _) => INTS.contains(&&*name),
+                _ => false,
+            })
+        };
+
+        *op == BinOp::Div && is_whole(a) && is_whole(b) || self.gives_whole(a) || self.gives_whole(b)
+    }
+
+    /// The edit for the error at `span` would make a whole number of a fraction, so it is only shown.
+    fn may_want_a_fraction(&mut self, span: &Span) {
+        let Some(e) = self.errors.iter_mut().rev().find(|e| e.span == *span) else { return };
+        let help = e.help.take().unwrap_or_default();
+        e.help = Some(format!("{help}. {WHOLE}"));
+        e.fix.iter_mut().for_each(|fix| fix.applies = Applies::Maybe);
+    }
+
+    /// `len(grades) / 2`: a half in Python, and a whole number in Go.
+    #[inline(never)]
+    pub(super) fn divides_theirs(&mut self, a: &Expr, b: &Expr, types: [&Ty; 2], errors: usize) {
+        let is_float = |t: &Ty| match self.resolve(t) {
+            Ty::Var(v) => self.vars[v as usize].kind == Kind::Float,
+            Ty::Con(name, _) => FLOATS.contains(&&*name),
+            _ => false,
+        };
+
+        if types.into_iter().any(is_float) {
+            return;
+        }
+
+        let Some(span) = whole_of_theirs(a).or_else(|| whole_of_theirs(b)) else { return };
+        let is_it = |e: &&super::CheckError| e.span.start >= span.start && e.span.end <= span.end && e.fix.is_some();
+        let found = self.errors[errors..].iter().find(is_it).map(|e| e.span.clone());
+
+        if let Some(at) = found {
+            self.may_want_a_fraction(&at);
         }
     }
 
