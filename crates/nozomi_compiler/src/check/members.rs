@@ -337,9 +337,8 @@ impl<'a> Checker<'a> {
         }
 
         // A Rust iterator has the methods of the Vector of its items.
-        if foreign && self.has_method(tn, "next") {
-            let items = Ty::Con("Vector".into(), vec![self.elem_type(&rt, span)]);
-            return self.member(&items, name, span);
+        if let Some(item) = if foreign { self.item_of_next(&rt, tn, span) } else { None } {
+            return self.member(&Ty::Con("Vector".into(), vec![item]), name, span);
         }
 
         // What the type has itself comes before what a trait of a crate gives it, as in Rust.
@@ -1194,6 +1193,23 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// What the `next` of an iterator gives. That of a `Stream` is for an `await`.
+    fn item_of_next(&mut self, t: &Ty, name: &str, span: &Span) -> Option<Ty> {
+        if !self.has_method(name, "next") {
+            return None;
+        }
+
+        let next = self.library_member(t, "next", span);
+
+        if self.is_future(&next) || self.is_rust(&next) {
+            return None;
+        }
+
+        let item = self.fresh(Kind::Any, span);
+        self.expect(&Ty::Con("Option".into(), vec![item.clone()]), &next, span);
+        Some(item)
+    }
+
     pub(super) fn elem_type(&mut self, c: &Ty, span: &Span) -> Ty {
         match c {
             Ty::Con(n, args) if matches!(n.as_str(), "Vector" | "Range" | LAZY) => args[0].clone(),
@@ -1209,12 +1225,13 @@ impl<'a> Checker<'a> {
                 let key = if self.has_method(n, ITEM) { ITEM } else { LENT_ITEM };
                 self.library_member(c, key, span)
             }
-            Ty::Con(n, _) if self.has_method(n, "next") => {
-                let nt = self.library_member(c, "next", span);
-                let item = self.fresh(Kind::Any, span);
-                self.expect(&Ty::Con("Option".into(), vec![item.clone()]), &nt, span);
-                item
-            }
+            Ty::Con(n, _) if self.has_method(n, "next") => self.item_of_next(c, n, span).unwrap_or_else(|| {
+                let message = format!("a `{}` can't be looped over", self.show(c));
+                let help = "each item has to be awaited: write `while true`, and in it `let Some x = await items.next \
+                            else break`";
+                self.error("type-mismatch", span, message).help = Some(help.into());
+                Ty::Error
+            }),
             Ty::Con(n, _) if self.indexes_text(n) => con("String"),
             Ty::Con(n, _) if self.has_method(n, "iter") => self.elem_of_iter(c, span),
             Ty::Param(p) if self.with_supers(&self.params[*p as usize].bounds).iter().any(|b| b == "Iterator") => {

@@ -1,0 +1,11 @@
+// What gives its items one `await` at a time isn't a list.
+use Rust.desk.{pause, each, ComingExt, FlowExt}
+
+let async main () =
+  let mut all = each [1u64, 2] |> .changed (fun n -> pause n) |> .at_once
+  while true
+    let Some _ = await all.next else break
+
+  for x in all
+    print "#{x:?}"
+  print all.lenn
