@@ -2,7 +2,7 @@
 
 Nozomi 0.1.0 next to Rust, C++, Go and Python. The computer: Apple M4 Max with macOS 27.2.1.
 
-`nozomi build` turns a program into Rust, and `rustc` compiles it. So a plain loop takes about as long in both languages. Where they are far apart, the reason is mostly in what each comes with, and the last column says what that is.
+`nozomi build` compiles through `rustc`, so plain loops run about as fast as in Rust, with overflow checks always on. `nozomi run` starts small programs without a build. Where Nozomi and Rust are far apart, the reason is mostly in what each comes with, and the last column says what that is.
 
 - **Plain Rust** uses only what Rust comes with.
 - **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with this one to learn something about the language. Where a race has none, the last column says why. The numbers below each table have the ratio to every rival, also to plain Rust.
