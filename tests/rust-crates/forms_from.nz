@@ -1,0 +1,24 @@
+//! The type that is needed says which `from` of a crate is meant, and so does what it takes.
+
+use Rust.shapes.forms.{Far, Near, Seconds, Stamp}
+
+struct Entry
+  name: String
+  time: Stamp<Near>
+
+let far (seconds: u64) : Stamp<Far> = Stamp.from (Seconds seconds)
+
+let main () =
+  let near: Stamp<Near> = Stamp.from (Seconds 5)
+  print near.at
+  print (far 5).at
+
+  let back: Stamp<Near> = Stamp.from (far 5)
+  print back.at
+
+  let entry = Entry { name: "tea", time: Stamp.from (Seconds 20) }
+  print "#{entry.name} #{entry.time.at}"
+
+  // Only a `Stamp<Far>` can be made from it.
+  let late = Stamp.from true
+  print late.far_only

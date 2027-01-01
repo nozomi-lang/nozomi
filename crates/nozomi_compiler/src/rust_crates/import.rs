@@ -5216,6 +5216,7 @@ impl Importer {
         let param = only.as_deref().unwrap_or_default();
         let of_impls = asked.map(|(family, tr)| self.from_impls(family, tr, p, &of, param));
         let is_open = of.any(&|t| matches!(t, RustTy::Param(_))) && !STD.contains(&p.docs.name.as_str());
+        let whole = Some(&self_ty).filter(|_| !blanket && !is_open && is_one_of_several_forms(p, imp));
 
         // `impl<K: Ord, V> BTreeMap<K, V>`: a call of its methods asks this of the `K`.
         let asked_of_all = if blanket { vec![] } else { bounds_of(imp) };
@@ -5238,6 +5239,7 @@ impl Importer {
         by_call.retain(|(p, _)| !of.mentions(p));
         // The methods that ask the same are in one `impl`.
         let mut fns: Vec<(Vec<Vec<String>>, Vec<FnDef>)> = Vec::new();
+        let mut wide = Vec::new();
 
         for (item, scope) in found {
             let item = &*with_own_names(item, &scope);
@@ -5334,6 +5336,8 @@ impl Importer {
 
             let is_clear = only.is_some() || is_from_any(imp) || self.from_lists.contains(&p.name);
 
+            let mut versions = vec![f];
+
             if one_of_many && !is_clear && from_trait.as_ref().is_some_and(|t| !t.1.is_empty()) {
                 // The argument says which one is meant.
                 def.generics.push("From".into());
@@ -5341,10 +5345,18 @@ impl Importer {
                 def.walks.clear();
 
                 // It also says what the `T` of an `impl<T> From<Metres<T>> for Feet<T>` is.
-                if let (true, Some(path), Some(tr)) = (is_open, &trait_path, trait_id) {
+                if let (true, Some(path), Some(tr)) = (is_open || whole.is_some(), &trait_path, trait_id) {
                     let family = format!("{IMPLS}{}>.{}", path.join("."), path.last().expect("it has a name"));
-                    let items = vec![self.from_impls(family, tr, p, &of, "From")];
+                    let items = vec![self.from_impls(family, tr, p, whole.unwrap_or(&of), "From")];
                     def.bounds.push(Bound { param: "From".into(), traits: vec![], places: vec![], items });
+                }
+
+                // `DateTime.from time` can be a `DateTime<Utc>` and a `DateTime<Local>`.
+                if let Some(whole) = whole {
+                    def.ret = Some(written_type(whole));
+                    let path = Path::Method(whole.clone(), None, n.clone());
+                    let params = vec![RustTy::Param(ANY_FORM.into())];
+                    versions.insert(0, RustFn { path, params, ..versions[0].clone() });
                 }
             }
 
@@ -5353,7 +5365,7 @@ impl Importer {
             self.refused.remove(&first);
 
             if matches!(of, RustTy::Duration(_)) && def.receiver.take().is_some() {
-                self.method_of_own_type(&n, def, f);
+                self.method_of_own_type(&n, def, versions.remove(0));
                 continue;
             }
 
@@ -5363,7 +5375,13 @@ impl Importer {
                 self.crates.trait_methods.insert(full.clone(), about_trait.clone());
             }
 
-            self.crates.fns.insert(full, vec![f]);
+            let is_wide = versions.len() > 1;
+            self.crates.fns.insert(full, versions);
+
+            if is_wide {
+                wide.push(def);
+                continue;
+            }
 
             let mut asked = of_all.clone();
 
@@ -5379,6 +5397,17 @@ impl Importer {
                 Some((_, same)) => same.push(def),
                 None => fns.push((asked, vec![def])),
             }
+        }
+
+        if !wide.is_empty() {
+            let bound = |param| Bound { param, traits: vec![], places: vec![], items: vec![] };
+            self.items.push(Stmt::Impl(ImplDef {
+                trait_name: None,
+                ty: written_type(&self_ty),
+                bounds: self_ty.names().into_iter().map(bound).collect(),
+                items: vec![Stmt::Fns { rec: false, fns: wide }],
+                span: self.span.clone(),
+            }));
         }
 
         for (asked, fns) in fns {
@@ -5494,6 +5523,19 @@ fn is_any_type(t: &Json) -> bool {
         Some(t) => is_any_type(t),
         None => t.has("generic").is_some(),
     }
+}
+
+/// Does this type have `From` for another form of it too, as `DateTime<Utc>` and `DateTime<Local>` do?
+fn is_one_of_several_forms(p: &Pending, imp: &Json) -> bool {
+    let is_from = |imp: &Json| imp.has("trait").is_some_and(is_from);
+    let all = ids(p.docs.item(p.id).and_then(|i| inner(i).1.get("impls")));
+    let mut others = all.iter().filter_map(|id| p.docs.item(*id)).map(|i| inner(i).1);
+
+    is_from(imp)
+        && others.any(|other| {
+            let is_one = other.has("blanket_impl").is_none() && is_from(other) && is_for_the_type(other, p.id);
+            is_one && other.get("for") != imp.get("for")
+        })
 }
 
 /// Is it `impl<E: Error> From<E>`, where `from` is that `E`?

@@ -933,6 +933,10 @@ pub const RUST_DURATION: &str = "Rust.std.time.Duration";
 /// brackets of the trait. All of them give `()`.
 pub const IMPLS: &str = "Rust.<impls ";
 
+/// What the first of several `from` takes, if each makes another form of the type. Nothing calls it:
+/// it only says what the type is in general.
+pub const ANY_FORM: &str = "any form";
+
 /// Is this the name of an associated type: `Rust.<shapes.Shape>.Side`?
 pub fn is_family(name: &str) -> bool {
     name.starts_with("Rust.<")

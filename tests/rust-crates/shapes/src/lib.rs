@@ -51,6 +51,7 @@ pub mod every;
 pub mod fields;
 pub mod filters;
 pub mod flags;
+pub mod forms;
 pub mod futures;
 pub mod grids;
 mod hidden;
