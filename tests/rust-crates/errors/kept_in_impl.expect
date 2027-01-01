@@ -1,0 +1,2 @@
+8: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here
+15: error[borrow-conflict]: `text` is still borrowed, so it can't be changed or moved here

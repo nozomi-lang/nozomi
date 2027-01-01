@@ -609,8 +609,11 @@ fn gets_no_borrow(p: &Program, f: &Function) -> Option<(String, Span)> {
 
 /// Does Rust go through a `&Vector<&Town>` as `&Town`s, which don't need the list itself?
 fn gives_items_inside(t: &RustTy, given: &Ty) -> bool {
-    let is_twice = |t: &RustTy| matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Ref(..)));
-    matches!((t, given), (RustTy::Iter(item), Ty::Ref(_)) if !is_twice(item))
+    matches!((t, given), (RustTy::Iter(item), Ty::Ref(_)) if !is_lent_twice(item))
+}
+/// Is it a `&&str`? Rust gets that for a `&name` where it wants an `&impl Shape`.
+fn is_lent_twice(t: &RustTy) -> bool {
+    matches!(t, RustTy::Ref(_, t) if matches!(**t, RustTy::Ref(..)))
 }
 
 /// Are the other arguments worked out before `&mut xs`?
@@ -1592,8 +1595,9 @@ impl Builder<'_> {
                 for (i, x) in xs.iter().enumerate().filter(|(i, _)| copied.contains(i)) {
                     // What Rust changes goes back into the list at the end of the statement.
                     let goes_back = values[i].filter(|_| matches!(f.params[i], RustTy::Ref(true, _)));
-                    let lent_texts = values[i].filter(|_| f.params[i].is_list_of_lent_texts());
-                    let local = self.temporary(goes_back.or(lent_texts), x.ty.strip(), &x.span, None);
+                    let lends = |t: &RustTy| t.is_list_of_lent_texts() || is_lent_twice(t);
+                    let still_lent = values[i].filter(|_| lends(&f.params[i]));
+                    let local = self.temporary(goes_back.or(still_lent), x.ty.strip(), &x.span, None);
                     self.locals[local].is_rust_copy = true;
 
                     if goes_back.is_some() {
@@ -1615,7 +1619,7 @@ impl Builder<'_> {
                         Some(copy) if is_copied(i, inside) => Some(From::Same(*copy)),
                         _ if inside && has_inside[i] => Some(From::Inside(v)),
                         // An `L::Service` can only have what the `L` of a `&Builder<L>` has.
-                        _ if inside && !has_unnamed(xs[i].ty.strip()) => None,
+                        _ if inside && !has_unnamed(xs[i].ty.strip()) && !is_lent_twice(&f.params[i]) => None,
                         _ => Some(From::Same(v)),
                     }
                 };

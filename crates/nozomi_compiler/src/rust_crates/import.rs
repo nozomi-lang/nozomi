@@ -181,6 +181,8 @@ pub struct Importer {
     /// The functions that stand where a type has a `fn(&str) -> bool` as its default: the `G` of
     /// `fn with_test<G: Fn(&str) -> bool>(self, test: G) -> Screen<G>`.
     usual_functions: Vec<RustTy>,
+    /// Can the result of the function that is read now borrow what it gets, in an `impl Trait`?
+    keeps_in_impl: bool,
     /// The kinds of each type, by where it was declared.
     kinds: HashMap<Vec<String>, Vec<Kind>>,
     /// The one that an impl is read for.
@@ -440,6 +442,7 @@ impl Importer {
             asked: HashMap::new(),
             usual: HashMap::new(),
             usual_functions: vec![],
+            keeps_in_impl: false,
             kinds: HashMap::new(),
             kind: None,
             refused: HashMap::new(),
@@ -930,6 +933,11 @@ impl Importer {
         docs
     }
 
+    /// Is this crate written in Rust's edition 2024 or a newer one? Rust's own library is.
+    fn is_newer(&self, name: &str) -> bool {
+        STD.contains(&name) || self.package.as_ref().is_some_and(|p| p.is_newer(name))
+    }
+
     fn read_docs(&mut self, name: &str) -> Result<Rc<Docs>, String> {
         let docs = match self.read.docs.get(name).cloned().or_else(|| std_docs_of(name)) {
             Some(docs) => docs,
@@ -1406,7 +1414,8 @@ impl Importer {
                 match self.from_bounds(&bounds, scope)? {
                     Some(t) => t,
                     None if scope.is_result => {
-                        let lent = bounds.iter().any(|b| b.get("outlives").is_some_and(|l| l.str() != Some("'static")));
+                        let is_lent = |b: &&Json| b.get("outlives").is_some_and(|l| l.str() != Some("'static"));
+                        let lent = self.keeps_in_impl || bounds.iter().any(is_lent);
 
                         match self.fits_in_box(&bounds, scope) {
                             true => RustTy::Impl(self.object(&bounds, Held::Boxed { lent }, scope)?.boxed()),
@@ -3057,14 +3066,27 @@ impl Importer {
             return Err("it is `async`".into());
         }
 
-        let ret = match (awaited, sig.has("output")) {
-            (Some(t), _) => t,
-            (None, Some(t)) => match self.ty(t, &scope) {
-                Err(_) if self.derefs_to_str(t, &scope.docs) => RustTy::Text(Text::Str),
-                result => result?,
-            },
-            (None, None) => RustTy::Unit,
+        let around = bounds_of(data);
+        let of_impl = match sig.has("output") {
+            // The methods of traits aren't `pub`.
+            Some(to) => {
+                let is_in_trait = item.get("visibility").and_then(Json::str) == Some("default");
+                let takes_lifetimes = is_in_trait || self.is_newer(&scope.docs.name);
+                kept_in_impl(&inputs, to, &scope.lifetimes, takes_lifetimes)
+            }
+            None => vec![],
         };
+        self.keeps_in_impl = !of_impl.is_empty();
+        let ret = match (awaited, sig.has("output")) {
+            (Some(t), _) => Ok(t),
+            (None, Some(t)) => match self.ty(t, &scope) {
+                Err(_) if self.derefs_to_str(t, &scope.docs) => Ok(RustTy::Text(Text::Str)),
+                result => result,
+            },
+            (None, None) => Ok(RustTy::Unit),
+        };
+        self.keeps_in_impl = false;
+        let ret = ret?;
 
         // `fn union<S2>(&self, other: &Set<T, S2>) -> Union<T, S2>`, where the `S2` of the
         // other set is left out.
@@ -3260,13 +3282,15 @@ impl Importer {
         }
 
         let is_unsafe = def.is_unsafe;
-        let around = bounds_of(data);
         // What is in a list for a `T: IntoIterator` where `T::Item: Into<Cell<'a>>` can be kept too.
         let mut with_items = around.clone();
         with_items.iter_mut().for_each(|(own, bounds)| bounds.extend(bounds_of_items(own, data)));
         let to = sig.has("output");
         let of_self = asked_where(data, "Self");
         let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
+        lends.extend(of_impl);
+        lends.sort_unstable();
+        lends.dedup();
 
         if is_async {
             // The future holds all that the function gets.
@@ -5837,15 +5861,33 @@ fn lends(
         }
     }
 
-    // An `impl Trait` can have all that is of a type parameter in it.
-    if to.any(&|t| t.get("impl_trait").is_some()) {
-        let is_open = |g: &&(usize, Option<String>, bool)| g.1.as_ref().is_some_and(|n| !n.starts_with('\''));
-        out.extend(all.iter().filter(is_open).map(|g| (g.0, g.2)));
-    }
-
     out.sort_unstable();
     out.dedup();
     out
+}
+
+/// The arguments that an `impl Trait` in the result can have in it: those with a type parameter,
+/// and those with a lifetime. In an older edition, that has to be named there, and `lends` finds it.
+fn kept_in_impl(inputs: &[Json], to: &Json, of_self: &[String], takes_lifetimes: bool) -> Vec<(usize, bool)> {
+    if !to.any(&|t| t.get("impl_trait").is_some()) {
+        return vec![];
+    }
+
+    // `impl Shape + use<'a, T>` says which lifetimes it has, and always has all type parameters.
+    let takes_lifetimes = takes_lifetimes && !to.any(&|t| t.get("use").is_some());
+    let is_kept = |name: &Option<String>| match name.as_deref() {
+        Some("'static") => false,
+        Some(name) if !name.starts_with('\'') => true,
+        _ => takes_lifetimes,
+    };
+    let args = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?)));
+
+    args.flat_map(|(i, t)| {
+        let is_open = t.any(&|t| t.get("impl_trait").is_some());
+        let kept = borrows(t, of_self).into_iter().filter(|b| is_kept(&b.0)).map(move |b| (i, b.1));
+        kept.chain(is_open.then(|| (i, t.get("borrowed_ref").is_some()))).collect::<Vec<_>>()
+    })
+    .collect()
 }
 
 /// What an argument of this type can borrow. An `Old: IntoDiffInput<'old>` can be a borrow

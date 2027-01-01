@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::time::Duration;
 
+pub mod labels;
+
 type Boxed<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 /// What a handler answers with.

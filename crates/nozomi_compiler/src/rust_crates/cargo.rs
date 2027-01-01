@@ -119,6 +119,8 @@ pub struct Package {
     /// The name each package gives itself.
     own_names: HashMap<String, String>,
     versions: HashMap<String, String>,
+    /// The packages of edition 2024 or a newer one.
+    newer: HashSet<String>,
     /// The packages that each package uses.
     uses: HashMap<String, Vec<String>>,
     /// Where Cargo put the library of each package.
@@ -244,6 +246,7 @@ impl Package {
             ids: vec![],
             own_names: HashMap::new(),
             versions: HashMap::new(),
+            newer: HashSet::new(),
             uses: HashMap::new(),
             files: HashMap::new(),
             macro_files: HashMap::new(),
@@ -513,6 +516,10 @@ impl Package {
             self.own_names.insert(id.clone(), name.clone());
             self.versions.insert(id.clone(), p.get("version")?.str()?.to_string());
 
+            if p.get("edition").and_then(Json::str).is_some_and(|edition| edition >= "2024") {
+                self.newer.insert(id.clone());
+            }
+
             if !self.ids.iter().any(|(n, _)| *n == name) {
                 self.ids.push((name, id));
             } else if !self.ids.iter().any(|(_, i)| *i == id) {
@@ -659,6 +666,11 @@ impl Package {
     /// Is this one of the crates, or one that those use?
     pub fn knows(&self, name: &str) -> bool {
         self.ids.iter().any(|(n, _)| n == name)
+    }
+
+    /// Is it written in Rust's edition 2024 or a newer one?
+    pub fn is_newer(&self, name: &str) -> bool {
+        self.id(name).is_some_and(|id| self.newer.contains(id))
     }
 
     /// Where Cargo put this crate, or one that those use.

@@ -1,0 +1,20 @@
+use Rust.desk.labels.{Labelled, relabelled}
+use Rust.shapes.lasting.{Named, upper}
+
+/// An `impl Trait` in the result can have a borrow of all that the function gets.
+let of_a_new_crate () =
+  let mut text = "tea".upper
+  let big = upper &text
+  text.push '!'
+  print big.name
+
+/// In an older edition, it can have what is in the type of the argument.
+let of_an_old_crate () =
+  let mut text = "tea".upper
+  let label = relabelled &text
+  text.push '!'
+  print label.label
+
+let main () =
+  of_a_new_crate
+  of_an_old_crate

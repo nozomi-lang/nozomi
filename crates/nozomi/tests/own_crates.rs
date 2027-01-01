@@ -1379,7 +1379,7 @@ fn handlers_wait_as_tasks_do() {
     let folder = kept_for_test("own-crates-handlers");
     let desk = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/rust-crates/desk");
 
-    for file in ["Cargo.toml", "src/lib.rs"] {
+    for file in ["Cargo.toml", "src/lib.rs", "src/labels.rs"] {
         write(&folder, &format!("desk/{file}"), &fs::read_to_string(desk.join(file)).unwrap());
     }
 
