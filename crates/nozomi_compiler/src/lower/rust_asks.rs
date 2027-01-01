@@ -85,7 +85,9 @@ impl<'a> Lowerer<'a> {
                     let RustTy::Ref(changes, of) = t else { continue };
                     let RustTy::Named(name, _) = &**of else { continue };
 
-                    if *changes && *is_for_changes || !names.contains(crate::link::short_name(name)) {
+                    let has_it = self.crates.types.get(name).is_some_and(|t| names.contains(&t.declared));
+
+                    if *changes && *is_for_changes || !has_it {
                         continue;
                     }
 

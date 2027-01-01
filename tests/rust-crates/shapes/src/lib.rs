@@ -106,6 +106,7 @@ pub mod search {
     }
 }
 pub mod read_me;
+pub mod readers;
 pub mod reads;
 pub mod rules;
 pub mod same_names;

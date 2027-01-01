@@ -500,8 +500,8 @@ pub enum Ask {
     Collect(RustTy),
     /// A trait of a crate. Do a `str`, a `&str` and a `String` have it?
     OfText(String, [bool; 3]),
-    /// A trait that these types of crates have, by their short names, and no `&` of one has. Can a
-    /// `&mut` have it?
+    /// A trait that these types of crates have, by the place where they are declared, and no `&` of
+    /// one has. Can a `&mut` have it?
     Value(String, HashSet<String>, bool),
     /// A trait of `std::io`: a `Vec<u8>` has `Write`, and only a `&[u8]` has `Read` and `BufRead`.
     Io(&'static str),
@@ -631,6 +631,8 @@ pub struct OnThreads {
 pub struct RustType {
     /// `::regex::Regex`
     pub path: String,
+    /// Where its crate declares it, which can be another place than the public one.
+    pub declared: String,
     /// `dyn ::shapes::Shape`, if it is a box with that. The types in its brackets
     /// are `{0}` and so on, here and in the path.
     pub object: Option<String>,

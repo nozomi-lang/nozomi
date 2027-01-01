@@ -59,7 +59,7 @@ impl Importer {
         let (mut has, mut has_lent) = (Vec::new(), Vec::new());
         let named = |t: &Json| {
             let declared = docs.declared(t.get("resolved_path").and_then(|p| p.get("id")).and_then(id)?)?;
-            declared.own.then(|| declared.path.last().cloned())?
+            declared.own.then(|| declared.path.join("::"))
         };
 
         for imp in docs.impls_of(docs.seen_as(&tr.path)?, args) {

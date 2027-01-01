@@ -1,0 +1,9 @@
+// Two types with one name: `two` takes one of them itself, and a `&mut` of the other.
+use Rust.shapes.readers.{by_lending, two, whole}
+
+let main () =
+  let mut reader = by_lending.Reader.of "a cup of tea"
+  print (two &mut reader)
+  print (two &mut reader)
+  print reader.left
+  print (two (whole.Reader ["last", "first"]))

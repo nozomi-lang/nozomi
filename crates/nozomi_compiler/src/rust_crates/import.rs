@@ -1140,6 +1140,7 @@ impl Importer {
     fn add_type(&mut self, name: &str, path: &str, is_struct: bool, docs: Rc<Docs>, id: Id) {
         let ty = RustType {
             path: rust_path(path),
+            declared: docs.declared(id).map(|d| d.path.join("::")).unwrap_or_default(),
             object: None,
             numbers: vec![],
             changed: vec![],
@@ -2192,6 +2193,7 @@ impl Importer {
                     Held::Behind => format!("({object})"),
                     Held::Nameless { .. } => object.clone(),
                 },
+                declared: String::new(),
                 object: Some(object),
                 numbers: vec![],
                 changed: vec![],
@@ -3504,9 +3506,9 @@ impl Importer {
                 return None;
             }
 
-            let name = docs.declared(of)?.path.last()?.clone();
-            short = format!("Into<{name}>");
-            names.insert(name);
+            let made = docs.declared(of)?;
+            short = format!("Into<{}>", made.path.last()?);
+            names.insert(made.path.join("::"));
             Box::new(docs.conversions().filter(move |c| is_it(c.1)).map(|c| c.0))
         } else {
             let all = ids(inner(docs.item(of)?).1.get("implementations")).into_iter();
@@ -3515,7 +3517,7 @@ impl Importer {
 
         let named = |t: &Json| {
             let d = docs.declared(t.get("resolved_path").and_then(|p| p.get("id")).and_then(id)?)?;
-            (!STD.contains(&d.path[0].as_str())).then(|| d.path.last().cloned())?
+            (!STD.contains(&d.path[0].as_str())).then(|| d.path.join("::"))
         };
         let mut lent = HashSet::new();
 
