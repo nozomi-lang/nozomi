@@ -15,7 +15,7 @@
 use super::sums::{closure, is_simple};
 use super::*;
 
-pub(super) fn find(e: &mut Expr, empty: &HashSet<Ty>) {
+pub(super) fn find(e: &mut Expr, empty: &Empty) {
     e.parts(&mut |x| find(x, empty));
 
     if let Kind::Block(stmts, _) = &mut e.kind {
@@ -23,7 +23,7 @@ pub(super) fn find(e: &mut Expr, empty: &HashSet<Ty>) {
     }
 }
 
-fn in_loop(s: &mut Stmt, empty: &HashSet<Ty>) {
+fn in_loop(s: &mut Stmt, empty: &Empty) {
     let Stmt::For { par: false, pat: Pat::Bind(name, _, false), iter: Iter::Items(items), body } = s else { return };
     let Ty::RefMut(list) = &items.ty else { return };
     let Ty::Vector(ty) = &**list else { return };
@@ -108,7 +108,7 @@ fn by_value(e: &mut Expr, item: &str, ty: &Ty) -> bool {
 
 /// `if x > 100 then x -= 50` needs no check for any `x`. `rustc` sees that too, and then changes
 /// many at a time without looking at them first.
-fn always_fits(e: &Expr, empty: &HashSet<Ty>) -> bool {
+fn always_fits(e: &Expr, empty: &Empty) -> bool {
     let mut e = e.clone();
     let mut names = Names::default();
     names.read(&mut e, false);

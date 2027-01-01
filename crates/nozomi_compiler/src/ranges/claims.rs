@@ -47,7 +47,7 @@ impl Claims {
 }
 
 /// Puts a check around each number that something is known about.
-pub(super) fn write(program: &mut Program, names: &[Names], empty: &HashSet<Ty>, others: &Others) {
+pub(super) fn write(program: &mut Program, names: &[Names], empty: &Empty, others: &Others) {
     for (f, names) in program.fns.iter_mut().zip(names) {
         // The functions of the library are the same in each program.
         if f.written.is_none() {

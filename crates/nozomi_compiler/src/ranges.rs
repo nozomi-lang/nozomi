@@ -31,7 +31,7 @@ mod sums;
 use crate::ast::BinOp;
 use crate::check::INTS;
 use crate::core::*;
-use calls::{Others, Place, Shape, Talk};
+use calls::{name_of, Others, Place, Shape, Talk};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
 pub use notes::{Index, Notes, Number};
@@ -40,13 +40,16 @@ pub use sums::is_simple;
 /// The least and the greatest value.
 pub(crate) type Range = (i128, i128);
 
-/// No Vector or text is longer: its bytes have to fit in the memory.
+/// No Vector or text is longer: its bytes have to fit in the memory. One whose items take no
+/// memory can be, see `takes_memory`.
 const LONGEST: i128 = i64::MAX as i128;
+/// Nothing can be counted further.
+const MOST_COUNTED: i128 = u64::MAX as i128;
 /// Loops deeper than this are read once.
 const DEEP: usize = 3;
 
 pub(crate) fn prove(program: &mut Program) {
-    let empty: HashSet<Ty> = program.types.iter().filter(|t| is_empty(t)).map(|t| t.ty.clone()).collect();
+    let empty = Empty::of(program);
 
     joined::join(program);
     let mut all_names = Vec::new();
@@ -92,11 +95,64 @@ pub(crate) fn prove(program: &mut Program) {
     }
 }
 
-/// Maybe a type whose values take no memory.
-fn is_empty(t: &TypeDef) -> bool {
-    match &t.kind {
-        TypeKind::Struct(fields) => fields.iter().all(|f| !matches!(f.ty, Ty::Int(_) | Ty::Float(_) | Ty::Str)),
-        TypeKind::Enum(variants) => variants.len() < 2,
+/// The types of the program that may take no memory.
+#[derive(Default)]
+struct Empty {
+    types: HashSet<Ty>,
+    /// Those of them that may have no value at all, as an `enum` without variants.
+    never: HashSet<Ty>,
+}
+
+impl Empty {
+    fn of(program: &Program) -> Empty {
+        let mut empty = Empty::default();
+
+        loop {
+            let has_none = |t: &&TypeDef| match &t.kind {
+                TypeKind::Struct(fields) => fields.iter().any(|f| empty.has_none(&f.ty)),
+                TypeKind::Enum(variants) => variants.iter().all(|v| v.fields.iter().any(|f| empty.has_none(&f.ty))),
+            };
+            let never: HashSet<Ty> = program.types.iter().filter(has_none).map(|t| t.ty.clone()).collect();
+
+            if never.len() == empty.never.len() {
+                break;
+            }
+
+            empty.never = never;
+        }
+
+        let is_empty = |t: &&TypeDef| match &t.kind {
+            TypeKind::Struct(fields) => fields.iter().all(|f| !matches!(f.ty, Ty::Int(_) | Ty::Float(_) | Ty::Str)),
+            // One that nothing can have needs no number.
+            TypeKind::Enum(variants) => {
+                variants.iter().filter(|v| !v.fields.iter().any(|f| empty.has_none(&f.ty))).count() < 2
+            }
+        };
+        empty.types = program.types.iter().filter(is_empty).map(|t| t.ty.clone()).collect();
+        empty
+    }
+
+    /// Maybe a type without a value.
+    fn has_none(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Named(name, _) => name.starts_with("Rust.") || self.never.contains(ty),
+            Ty::Tuple(parts) => parts.iter().any(|t| self.has_none(t)),
+            Ty::Result(a, b) => self.has_none(a) && self.has_none(b),
+            Ty::Param(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Does each value of this type take memory?
+    fn takes_memory(&self, ty: &Ty) -> bool {
+        match ty {
+            // A Rust type may be empty too.
+            Ty::Named(name, _) => !name.starts_with("Rust.") && !self.types.contains(ty),
+            Ty::Unit | Ty::Tuple(_) | Ty::Param(_) | Ty::Fn(..) => false,
+            Ty::Option(x) => !self.has_none(x),
+            Ty::Result(a, b) => !self.has_none(a) && !self.has_none(b),
+            _ => true,
+        }
     }
 }
 
@@ -309,7 +365,7 @@ struct Loop {
 struct Prover<'p> {
     names: &'p Names,
     offsets: HashMap<(String, bool), (String, i128)>,
-    empty: &'p HashSet<Ty>,
+    empty: &'p Empty,
     loops: Vec<Loop>,
     /// What is known at each `return` that leaves the `Kind::Inline` around
     /// it. `None` outside of one, where a `return` leaves the function.
@@ -335,7 +391,7 @@ struct Prover<'p> {
 }
 
 impl<'p> Prover<'p> {
-    fn new(names: &'p Names, empty: &'p HashSet<Ty>, others: &'p Others) -> Self {
+    fn new(names: &'p Names, empty: &'p Empty, others: &'p Others) -> Self {
         Prover {
             offsets: HashMap::new(),
             names,
@@ -457,6 +513,11 @@ impl<'p> Prover<'p> {
                 let name = *name;
                 let shapes = self.operands(e, st);
                 made = calls::made_by(name, &shapes);
+
+                if let ("steps.enumerate", Kind::Std(_, xs)) = (name, &e.kind) {
+                    let last = (self.most_items(&xs[0], st) - 1).max(0);
+                    made = Shape::steps(Shape::Tuple(vec![Shape::Number((0, last)), shapes[0].item()]));
+                }
 
                 if name == crate::constants::LENT {
                     made = shapes[0].clone();
@@ -786,13 +847,50 @@ impl<'p> Prover<'p> {
     }
 
     fn takes_memory(&self, of: &Ty) -> bool {
-        let Ty::Vector(item) = of else { return false };
+        matches!(of, Ty::Vector(item) if self.empty.takes_memory(item))
+    }
 
-        match &**item {
-            // A Rust type may be empty too.
-            Ty::Named(name, _) => !name.starts_with("Rust.") && !self.empty.contains(item),
-            Ty::Unit | Ty::Tuple(_) | Ty::Param(_) | Ty::Fn(..) => false,
-            _ => true,
+    /// How many items these steps give at most.
+    fn most_items(&self, steps: &Expr, st: &State) -> i128 {
+        let Kind::Std(name, xs) = &steps.kind else {
+            let is_stored = matches!(steps.ty.strip(), Ty::Map(..)) || self.takes_memory(steps.ty.strip());
+            return if is_stored { LONGEST } else { MOST_COUNTED };
+        };
+
+        match name.trim_end_matches("_copied") {
+            "items.range" => {
+                let (Kind::Range(a, b, _), Ty::Range(item)) = (&xs[0].kind, &xs[0].ty) else { return MOST_COUNTED };
+                let ends = self.known(a, st).zip(self.known(b, st)).map(|(a, b)| (a.0, b.1));
+                let Some((first, last)) = ends.or_else(|| range_of(item)) else { return MOST_COUNTED };
+                (last - first + 1).clamp(0, MOST_COUNTED)
+            }
+            // The ones of the library go through a text or a list.
+            "steps.next" if name_of(&xs[0].ty).is_some_and(|name| crate::link::is_of_library(&name)) => LONGEST,
+            "steps.zip" | "steps.zip_in_turn" => self.most_items(&xs[0], st).min(self.most_items(&xs[1], st)),
+            "items.copied"
+            | "items.borrowed"
+            | "items.owned"
+            | "steps.entries"
+            | "steps.keys"
+            | "steps.values"
+            | "steps.map"
+            | "steps.filter"
+            | "steps.filter_map"
+            | "steps.enumerate"
+            | "steps.inspect"
+            | "steps.scan"
+            | "steps.skip"
+            | "steps.skip_while"
+            | "steps.take"
+            | "steps.take_while"
+            | "steps.step_by"
+            | "steps.reversed"
+            | "steps.reversed_later"
+            | "steps.chunks"
+            | "steps.chunks_of"
+            | "steps.windows"
+            | "steps.windows_of" => self.most_items(&xs[0], st),
+            _ => MOST_COUNTED,
         }
     }
 

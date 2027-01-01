@@ -1511,3 +1511,22 @@ const NOT_IN_ORDER: &[(&str, &str)] = &[
 fn a_nan_is_in_no_order() {
     stops(NOT_IN_ORDER, "test-order", "a NaN can't be ordered");
 }
+
+/// Nothing can be an `Empty`, so the values of the first three take no memory. A list of them can
+/// have more items than there are bytes, and then twice its length doesn't fit. Making such a list
+/// takes years without optimization, so this only reads the code.
+#[test]
+fn a_list_of_what_takes_no_memory_can_be_longer() {
+    let items =
+        [("Empty?", true), ("Result<(), Empty>", true), ("Either", true), ("u8?", false), ("Result<(), u8>", false)];
+
+    for (item, can_be_longer) in items {
+        let source = format!(
+            "enum Empty\n\nenum Either\n  | One\n  | Other Empty\n
+let twice (all: &Vector<{item}>) = all.len + all.len\n\nlet main () = print (twice [])\n"
+        );
+        let rust = to_rust("main.nz", &source).unwrap_or_else(|e| panic!("{item}: {}", messages(e))).source;
+        assert_eq!(rust.contains("nz::Num::add(vector_len"), can_be_longer, "{item}");
+        assert_eq!(rust.contains("nz::Fits::add(vector_len"), !can_be_longer, "{item}");
+    }
+}

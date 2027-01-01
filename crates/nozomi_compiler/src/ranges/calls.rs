@@ -204,7 +204,7 @@ impl Others {
     }
 }
 
-fn name_of(ty: &Ty) -> Option<String> {
+pub(super) fn name_of(ty: &Ty) -> Option<String> {
     if let Ty::Named(name, _) = ty.strip() {
         Some(name.clone())
     } else {
@@ -577,7 +577,6 @@ pub(super) fn made_by(method: &str, args: &[Shape]) -> Shape {
         ) => Shape::steps(arg(0).item()),
         ("steps", "map") => Shape::steps(arg(1)),
         ("steps", "chain") => Shape::steps(arg(0).item().or(arg(1).item())),
-        ("steps", "enumerate") => Shape::steps(Shape::Tuple(vec![Shape::Number((0, LONGEST)), arg(0).item()])),
         ("steps", "zip" | "zip_in_turn") => Shape::steps(Shape::Tuple(vec![arg(0).item(), arg(1).item()])),
         _ => Shape::Any,
     }
