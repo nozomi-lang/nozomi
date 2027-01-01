@@ -440,7 +440,7 @@ impl<'a> Checker<'a> {
                 self.bind_all(binds, span);
                 let r = self.fresh(Kind::Any, &body.span);
                 let awaits = if is_scope { Awaits::Yes } else { Awaits::Closure };
-                self.ret.push(RetCtx { ret: r.clone(), is_written: false, awaits });
+                self.ret.push(RetCtx { ret: r.clone(), is_written: false, is_open_main: false, awaits });
                 let jumps = std::mem::replace(&mut self.jumps, Jumps::OutsideLoops);
                 let bt = self.infer(body);
                 self.no_last_return(body);

@@ -732,3 +732,26 @@ fn what_stands_for_a_call_is_said_once() {
     assert_eq!(count("half + 1.0"), 1);
     assert_eq!(count("some + 1"), 1);
 }
+
+/// A `main` without a written type can fail as soon as a `try` is in it. So the first one is offered.
+#[test]
+fn the_first_try_of_a_main_is_offered() {
+    let known = "let save (n: u32) : Result<(), String> = if n == 0 then Err \"no\" else Ok ()\n\n\
+                 let list () : Result<Vector<u32>, String> = Ok [1]\n";
+    let main = |body: &str| format!("{known}\nlet main () =\n{body}  print 1u8\n");
+    let help = |body: &str| errors_of(&main(body)).unwrap().0[0].help.clone().unwrap();
+
+    let (wrong, right) = ("  let xs = list\n  print xs.len\n", "  let xs = try list\n  print xs.len\n");
+    assert_eq!(help(wrong), "it may be an `Err`: write `try` where `xs` gets its value");
+    assert_eq!(repaired(&main(wrong)), main(right));
+    assert!(errors_of(&main(right)).is_none());
+
+    assert_eq!(help("  save 1\n"), "it may be an `Err`: `try` returns it, and `_ = …` ignores it");
+    assert_eq!(repaired(&main("  save 1\n")), main("  try save 1\n"));
+    assert!(errors_of(&main("  try save 1\n")).is_none());
+
+    // This function gives a number, so no `try` can leave it.
+    let other = "  print other\n\nlet other () : u8 =\n  save 1\n  4\n\nlet last () =\n";
+    assert_eq!(help(other), "use it, or throw it away with `_ = …`");
+    assert_eq!(repaired(&main(other)), main(&other.replace("  save 1", "  _ = save 1")));
+}

@@ -590,7 +590,12 @@ impl<'a> Checker<'a> {
                 | Stmt::Val(_)
                 | Stmt::Const { .. } => {}
                 other => {
-                    self.ret.push(RetCtx { ret: Ty::Error, is_written: false, awaits: Awaits::Yes });
+                    self.ret.push(RetCtx {
+                        ret: Ty::Error,
+                        is_written: false,
+                        is_open_main: false,
+                        awaits: Awaits::Yes,
+                    });
                     self.stmt(other);
                     self.ret.pop();
                 }
@@ -1604,7 +1609,8 @@ impl<'a> Checker<'a> {
             false => Awaits::No,
         };
 
-        self.ret.push(RetCtx { ret: ret.clone(), is_written: def.ret.is_some(), awaits });
+        let (is_written, is_open_main) = (def.ret.is_some(), def.ret.is_none() && self.is_main(def));
+        self.ret.push(RetCtx { ret: ret.clone(), is_written, is_open_main, awaits });
         let known = self.errors.len();
 
         if def.ret.is_none() || fallible || self.resolve(ret) == unit() {

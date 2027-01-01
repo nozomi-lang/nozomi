@@ -487,6 +487,8 @@ impl Jumps {
 struct RetCtx {
     ret: Ty,
     is_written: bool,
+    /// Is it a `main` that nobody wrote a type for? A `try` anywhere makes it one that can fail.
+    is_open_main: bool,
     /// Can it `await`?
     awaits: Awaits,
 }
@@ -700,7 +702,7 @@ pub struct Checker<'a> {
     /// The value of each `print`, by where that word starts.
     printed: HashMap<usize, Span>,
     /// The values that nothing takes: a statement, or the end of a loop's body.
-    ignored: Vec<(Span, Ty, Vec<Span>)>,
+    ignored: Vec<(Span, Ty, Vec<Span>, Option<RetCtx>)>,
     /// Where an `ignorable val` is named.
     ignorable: HashSet<Span>,
     dropped_results: HashSet<Span>,
@@ -1545,7 +1547,7 @@ impl<'a> Checker<'a> {
         self.take_known_out();
 
         // Literals that don't fit their type.
-        for (span, t, calls) in std::mem::take(&mut self.ignored) {
+        for (span, t, calls, around) in std::mem::take(&mut self.ignored) {
             let t = self.resolve(&t);
 
             if t == unit() || matches!(t, Ty::Var(_) | Ty::Error) {
@@ -1570,9 +1572,17 @@ impl<'a> Checker<'a> {
             }
 
             let shown = self.show(&t);
+            self.ret.extend(around);
+            let can_try = self.taken_out(&t).is_some_and(|(_, can_try)| can_try);
+            self.ret.pop();
+            // An `Err` that nobody sees is seldom meant.
+            let (help, word) = match can_try {
+                true => ("it may be an `Err`: `try` returns it, and `_ = …` ignores it", "try "),
+                false => ("use it, or throw it away with `_ = …`", "_ = "),
+            };
             let e = self.error("unused-result", &span, format!("this gives a `{shown}` that nothing uses"));
-            e.help = Some("use it, or throw it away with `_ = …`".into());
-            e.fix = Fix::insert(Applies::Maybe, span.start, "_ = ");
+            e.help = Some(help.into());
+            e.fix = Fix::insert(Applies::Maybe, span.start, word);
         }
 
         for (error, span) in std::mem::take(&mut self.calm_scopes) {

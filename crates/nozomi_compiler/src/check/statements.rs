@@ -156,7 +156,12 @@ impl<'a> Checker<'a> {
                     self.is_parallel = true;
                     (self.par_depth, self.jumps) = (self.scopes.len(), Jumps::InPar);
                     // Each thread runs the tasks of its items.
-                    self.ret.push(RetCtx { ret: Ty::Error, is_written: false, awaits: Awaits::Yes });
+                    self.ret.push(RetCtx {
+                        ret: Ty::Error,
+                        is_written: false,
+                        is_open_main: false,
+                        awaits: Awaits::Yes,
+                    });
                 } else {
                     self.jumps = self.jumps.in_loop();
                 }
@@ -288,7 +293,7 @@ impl<'a> Checker<'a> {
 
         let mut calls = Vec::new();
         last_calls(e, &mut calls);
-        self.ignored.push((span, t, calls));
+        self.ignored.push((span, t, calls, self.ret.last().cloned()));
     }
 
     pub(super) fn guard(&mut self, g: &'a Option<Expr>) {

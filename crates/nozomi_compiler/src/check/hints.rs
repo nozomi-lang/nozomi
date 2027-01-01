@@ -3,7 +3,7 @@
 use super::expressions::is_int;
 use super::members::{builtin_key, builtin_members, builtin_method};
 use super::module::few;
-use super::{always_fits, con, Checker, Kind, Ty, INTS, STD_TRAITS};
+use super::{always_fits, con, unit, Checker, Kind, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
 use crate::ast::{Arg, Expr, ExprKind, File, Span, Stmt};
 use crate::fix::{Applies, Fix, BEFORE_NAME};
@@ -581,7 +581,7 @@ impl<'a> Checker<'a> {
         let can_try = self.ret.last().is_some_and(|r| match self.resolve(&r.ret) {
             Ty::Con(ret, _) => ret == of,
             Ty::Var(_) => of == "Result" && !is_closure,
-            _ => false,
+            t => of == "Result" && r.is_open_main && t == unit(),
         });
         let help = match can_try {
             true => format!("it may be {may_be}: `try` takes the value out, or returns {back}"),
