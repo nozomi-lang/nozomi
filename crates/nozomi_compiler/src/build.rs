@@ -162,7 +162,10 @@ fn checked_with(path: &str, source: &str, edited: (&str, &str)) -> Result<Transl
         return translate_to_check(path, source, false, Some(edited));
     };
     let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
-    let is_here = |file: &str| same_file(&Path::new(file).with_extension("nz").to_string_lossy(), path);
+    // A module and its interface are checked together.
+    let module = |file: &str| Path::new(file).with_extension("nz").to_string_lossy().into_owned();
+    let own = module(path);
+    let is_here = |file: &str| same_file(&module(file), &own);
     let main_path = main.to_string_lossy();
     let done = translate_to_check(&main_path, &text, false, Some(edited));
     let (mut errors, sources) = match done {

@@ -621,3 +621,19 @@ fn a_crash_with_closed_stderr_still_exits() {
         }
     }
 }
+
+/// Also when no program has the module.
+#[test]
+fn an_interface_is_checked_with_its_module() {
+    let folder = for_test("check-interface");
+    let (module, interface) = (folder.join("shapes.nz"), folder.join("shapes.nzi"));
+    std::fs::write(&module, "struct Square\n  side: u32\n\nimpl Square\n  let area &self = self.side * self.side\n")
+        .unwrap();
+    std::fs::write(&interface, "struct Square\n\nimpl Square\n  val area : &self -> u32\n").unwrap();
+    assert_eq!(check(&["check", &interface.to_string_lossy()]), (Some(0), String::new(), String::new()));
+
+    std::fs::write(&interface, "struct Square\n\nimpl Square\n  val area : &self -> u64\n").unwrap();
+    let of_module = check(&["check", &module.to_string_lossy()]);
+    assert_eq!(of_module.0, Some(1));
+    assert_eq!(check(&["check", &interface.to_string_lossy()]), of_module);
+}

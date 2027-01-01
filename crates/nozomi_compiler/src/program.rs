@@ -17,7 +17,15 @@ pub fn main_file(file: &Path) -> Option<PathBuf> {
 
 /// The same, reading open unsaved files from `open` instead of disk.
 pub fn main_file_with(file: &Path, open: &HashMap<PathBuf, String>) -> Option<PathBuf> {
-    Open::new(open).find(file, &mut Vec::new())
+    let open = Open::new(open);
+
+    open.find(file, &mut Vec::new()).or_else(|| {
+        // An interface says what its module has, also when no program has that one.
+        let module = file.with_extension("nz");
+        let is_interface = file.extension().is_some_and(|e| e == "nzi");
+        let is_open = || place(&module).is_some_and(|real| open.files.iter().any(|(_, at, _)| *at == real));
+        (is_interface && (module.exists() || is_open())).then_some(module)
+    })
 }
 
 /// The `.nz` and `.nzi` files in a folder, and in those inside it.
