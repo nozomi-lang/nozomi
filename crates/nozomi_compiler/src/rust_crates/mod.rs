@@ -925,6 +925,17 @@ pub fn has_unwritable(t: &Ty) -> bool {
 pub fn has_unnamed(t: &Ty) -> bool {
     has(t, &|name| name == UNNAMED)
 }
+/// Is there a future in the brackets of a Rust type here? It can be that of an `async` function,
+/// which has no name.
+pub fn has_future(t: &Ty) -> bool {
+    match t {
+        Ty::Named(n, ts) if n.starts_with("Rust.") => ts.iter().any(|t| matches!(t, Ty::Future(_)) || has_future(t)),
+        Ty::Named(_, ts) | Ty::Tuple(ts) => ts.iter().any(has_future),
+        Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::RefMut(t) => has_future(t),
+        Ty::Map(a, b) | Ty::Result(a, b) => has_future(a) || has_future(b),
+        _ => false,
+    }
+}
 /// Why this type, or one in its brackets, has no name: nobody should look for it.
 pub fn why_private(t: &Ty) -> Option<String> {
     let text = t.to_string();

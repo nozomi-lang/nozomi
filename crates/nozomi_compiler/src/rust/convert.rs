@@ -7,7 +7,7 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::{early_for_rust, lent_function, lent_in_some};
-use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text, ANY_LENGTH};
+use crate::rust_crates::{has_future, has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text, ANY_LENGTH};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -201,6 +201,7 @@ impl Printer<'_> {
             }
             // A type with a Rust derive lives in its own module, where `nz` isn't in scope.
             RustTy::Core(Ty::Error) => format!("{}::nz::Error", self.root),
+            RustTy::Core(Ty::Future(_)) if self.has_value.get() => "_".into(),
             RustTy::Core(Ty::Future(gives)) => format!("nz::Fut<'_, {}>", one(&self.crates.inside(gives))),
             RustTy::Core(t) => self.ty(t),
             RustTy::Kept(t) if *t.strip() == Ty::Str => "&str".into(),
@@ -232,7 +233,7 @@ impl Printer<'_> {
     }
     pub(super) fn show_rust(&mut self, t: &Ty) {
         let Ty::Named(n, _) = t else { return };
-        let Some(info) = self.crates.types.get(n).filter(|_| !has_unnamed(t)) else { return };
+        let Some(info) = self.crates.types.get(n).filter(|_| !has_unnamed(t) && !has_future(t)) else { return };
 
         // What is in a box is shown, and then so is the box.
         let name = match self.object(&self.crates.inside(t)) {
@@ -269,6 +270,9 @@ impl Printer<'_> {
 
     /// A call up to its arguments, the names of those if it has any, and how the call ends.
     fn call_in_rust<'f>(&self, f: &'f RustFn, is_empty: bool) -> (String, &'f [String], &'static str) {
+        self.type_of_value(|s| s.path_in_rust(f, is_empty))
+    }
+    fn path_in_rust<'f>(&self, f: &'f RustFn, is_empty: bool) -> (String, &'f [String], &'static str) {
         let mut names_of: &[String] = &[];
 
         let path = match &f.path {
@@ -505,7 +509,7 @@ impl Printer<'_> {
         let typed = self.says_type(f);
 
         if typed {
-            let ty = self.rust_ty(&f.ret);
+            let ty = self.type_of_value(|s| s.rust_ty(&f.ret));
             put!(self, "nz::typed::<{ty}>(");
         }
 

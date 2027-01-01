@@ -3,7 +3,7 @@
 use super::rust_calls::{opened, with_own_iterator};
 use super::walks::locals;
 use super::*;
-use crate::rust_crates::{has_unnamed, is_error_trait, why_private};
+use crate::rust_crates::{has_future, has_unnamed, is_error_trait, why_private};
 use nozomi_syntax::parser::{as_operator, spec_help};
 
 impl<'a> Lowerer<'a> {
@@ -552,7 +552,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn showable_type(&mut self, t: &Ty, span: &Span) {
-        if has_unnamed(t) {
+        if has_unnamed(t) || has_future(t) {
             let why = why_private(t).unwrap_or("a part of its type has no name".into());
             let message = format!("a `{}` can't be shown, because {why}", t.strip());
             self.error("unsupported", span, message);

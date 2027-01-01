@@ -14,7 +14,7 @@ use crate::ranges::is_simple;
 use crate::rust_crates::{rust_word, RustTy};
 use crate::usage;
 use nozomi_syntax::table::{HashMap, HashSet, New};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -197,6 +197,8 @@ struct Printer<'a> {
     is_sent: bool,
     /// Is the next closure called right where it is?
     is_called_here: bool,
+    /// Can Rust find out a part of this type that has no name?
+    has_value: Cell<bool>,
     /// The closures of the current function, and its type parameters.
     closures: &'a Closures,
     generics: Vec<String>,
@@ -410,6 +412,7 @@ impl<'a> Printer<'a> {
             current: "",
             is_sent: false,
             is_called_here: false,
+            has_value: Cell::new(false),
             closures: &NO_CLOSURES,
             generics: Vec::new(),
             with_behind: HashMap::new(),
@@ -827,6 +830,14 @@ impl<'a> Printer<'a> {
 
     fn ty(&self, t: &Ty) -> String {
         self.ty_with(t, Lifetimes::all("'_"))
+    }
+    /// The type of something that has its value right there. A crate's type can have the future of
+    /// an `async` function in its brackets, as the `Buffer<Request, F>` of `tower`.
+    fn type_of_value<T>(&self, print: impl FnOnce(&Self) -> T) -> T {
+        self.has_value.set(true);
+        let printed = print(self);
+        self.has_value.set(false);
+        printed
     }
     fn ty_with(&self, t: &Ty, lifetimes: Lifetimes) -> String {
         let here = lifetimes.here;
@@ -1801,7 +1812,7 @@ impl{args} Default for {name}{args} {{
                 let is_second = matches!(value.kind, Kind::Copy(_)) && matches!(t.strip(), Ty::Fn(..));
 
                 if !matches!(t, Ty::Fn(..) | Ty::Lazy(_)) && !is_second {
-                    let ty = self.ty(t);
+                    let ty = self.type_of_value(|s| s.ty(t));
                     put!(self, ": {ty}");
                 }
 

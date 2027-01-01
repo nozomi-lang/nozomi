@@ -1,0 +1,17 @@
+// The type of a service has the future of its `async` function.
+use Rust.shapes.buffers.{buffer, once}
+use Rust.shapes.services.{Service, service_fn}
+
+let async answer (n: u32) : Result<u32, String> =
+  if n == 0 then Err "nothing" else Ok (n * 2)
+
+let async main () =
+  let mut service = buffer (service_fn answer)
+  print "#{await service.call 21u32:?}"
+  print "#{await service.call 0u32:?}"
+  print service.calls
+
+  let lent = &mut service
+  let later = await lent.call 4u32
+  print "#{later:?} #{lent.calls}"
+  print "#{await once service 5u32:?}"
