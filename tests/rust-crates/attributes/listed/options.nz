@@ -1,0 +1,8 @@
+use Rust.clap.Parser
+
+struct Options deriving Rust.clap.Parser
+  #[arg(long)]
+  quiet: bool
+
+impl Options
+  let describe &self = if self.quiet then "quiet" else "loud"

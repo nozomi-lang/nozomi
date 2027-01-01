@@ -167,6 +167,8 @@ pub struct Listed {
     pub methods: HashSet<String>,
     /// Those that only the module's package can use.
     pub in_package: HashSet<String>,
+    /// Its line has a derive of a Rust crate, which gives it methods.
+    pub has_rust_derive: bool,
 }
 
 // ------------------------------------------------------------- items

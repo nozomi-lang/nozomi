@@ -1,0 +1,4 @@
+struct Options deriving Rust.clap.Parser
+
+impl Options
+  val describe : &self -> String

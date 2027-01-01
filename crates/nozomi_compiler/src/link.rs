@@ -1211,6 +1211,10 @@ struct Module {
     is_c: bool,
 }
 
+fn has_rust_derive(deriving: &[String]) -> bool {
+    deriving.iter().any(|name| name.starts_with("Rust."))
+}
+
 /// What a `.nzi` file lists, by short name.
 #[derive(Default)]
 struct Listing {
@@ -1786,10 +1790,13 @@ impl Linker {
                     }
 
                     out.names.insert(s.name.clone());
-                    out.types.insert(s.name, Listed::default());
+                    let has_rust_derive = has_rust_derive(&s.deriving);
+                    out.types.insert(s.name, Listed { has_rust_derive, ..Listed::default() });
                     self.interface_spans.insert(own.span.clone(), s.span.clone());
                 }
-                Stmt::Struct(StructDef { ref name, ref span, .. }) | Stmt::Enum(EnumDef { ref name, ref span, .. }) => {
+                Stmt::Struct(StructDef { ref name, ref deriving, ref span, .. })
+                | Stmt::Enum(EnumDef { ref name, ref deriving, ref span, .. }) => {
+                    let has_rust_derive = has_rust_derive(deriving);
                     let twice = items.iter().any(|i| match i {
                         Stmt::Struct(d) => d.name == *name,
                         Stmt::Enum(d) => d.name == *name,
@@ -1811,7 +1818,12 @@ impl Linker {
                     let from = matches!(&item, Stmt::Struct(s) if s.is_distinct).then(|| "from".to_string());
                     out.types.insert(
                         name.clone(),
-                        Listed { fields: true, methods: from.into_iter().collect(), ..Listed::default() },
+                        Listed {
+                            fields: true,
+                            methods: from.into_iter().collect(),
+                            has_rust_derive,
+                            ..Listed::default()
+                        },
                     );
                     moved.push(item);
                 }

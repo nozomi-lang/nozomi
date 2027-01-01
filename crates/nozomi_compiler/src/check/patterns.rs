@@ -482,6 +482,10 @@ impl<'a> Checker<'a> {
 
         let Some((i, listed)) = self.interface(tn, span) else { return };
 
+        if listed.has_rust_derive && crate::rust_crates::is_foreign(self.node_def(id)) {
+            return; // `parse` of a `deriving Rust.clap.Parser`
+        }
+
         if i.file.is_empty() {
             return self.private_to_package(&format!("the method `{name}`"), tn, span);
         }

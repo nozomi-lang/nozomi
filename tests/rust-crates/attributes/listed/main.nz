@@ -1,0 +1,5 @@
+mod Options
+use Crate.Options.Options
+
+// `parse` comes from a derive that the interface shows.
+let main () = print Options.parse.describe
