@@ -38,6 +38,27 @@ pub fn walks(f: &RustFn, inputs: &[Json], sig: &Json, data: &Json) -> Vec<Walk> 
     walks.filter_map(walk).collect()
 }
 
+/// The arguments that share the type parameter of an iterator. See `RustFn::boxed`.
+pub fn boxed(f: &RustFn, inputs: &[Json], sig: &Json, data: &Json) -> Vec<usize> {
+    const ASKED: [&str; 3] = ["IntoIterator", "Iterator", "Sized"];
+
+    let own = |x: &Json| x.items().get(1)?.get("generic")?.str().map(str::to_string);
+    let names: Vec<_> = inputs.iter().map(own).collect();
+    let is_shared = |own: &String| {
+        let count = names.iter().flatten().filter(|n| *n == own).count();
+        count > 1 && uses(sig, own) == count
+    };
+    let is_plain = |own: &String| {
+        let bounds = bounds_of(data).into_iter().filter(|g| g.0 == *own).flat_map(|g| g.1);
+        bounds.map(bound).all(|b| b.is_some_and(|b| ASKED.contains(&b.trait_.as_str())))
+    };
+    let is_boxed = |(i, own): &(usize, &Option<String>)| {
+        let is_iterator = matches!(f.params[*i], RustTy::Iter(_));
+        is_iterator && own.as_ref().is_some_and(|own| is_shared(own) && is_plain(own))
+    };
+    names.iter().enumerate().filter(is_boxed).map(|n| n.0).collect()
+}
+
 /// How often this mentions the type parameter `own`, apart from its bounds, its items and
 /// a result such as `Zip<Self, J::IntoIter>`.
 fn uses(json: &Json, own: &str) -> usize {

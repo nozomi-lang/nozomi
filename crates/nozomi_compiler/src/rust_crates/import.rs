@@ -2623,6 +2623,7 @@ impl Importer {
                 keeps: vec![],
                 to_threads: vec![],
                 walks: vec![],
+                boxed: vec![],
                 lends_inside: vec![],
                 is_static: false,
                 keeps_thread: false,
@@ -2708,6 +2709,7 @@ impl Importer {
                     keeps: vec![],
                     to_threads: vec![],
                     walks: vec![],
+                    boxed: vec![],
                     lends_inside: vec![],
                     is_static: false,
                     keeps_thread: false,
@@ -3332,6 +3334,7 @@ impl Importer {
             keeps,
             to_threads,
             walks: vec![],
+            boxed: vec![],
             is_static: inputs.last().is_some_and(is_static_text),
             keeps_thread: false,
             asks,
@@ -3339,6 +3342,7 @@ impl Importer {
 
         if !self.is_called_by_rust {
             f.walks = walks::walks(&f, inputs, sig, data);
+            f.boxed = walks::boxed(&f, inputs, sig, data);
             def.walks = f.walks.iter().map(|w| w.arg - def.receiver.is_some() as usize).collect();
 
             // `fn odd(numbers: impl Iterator<Item = u32>) -> impl Iterator<Item = u32>`

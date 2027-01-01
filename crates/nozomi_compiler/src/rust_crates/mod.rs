@@ -442,6 +442,9 @@ pub struct RustFn {
     /// threads may share, which have to be `Sync`.
     pub to_threads: Vec<(usize, bool)>,
     pub walks: Vec<Walk>,
+    /// The arguments that have to be iterators of one type, as in `fn both<I: Iterator>(a: I, b: I)`.
+    /// Rust gets each in a box, which gives them one.
+    pub boxed: Vec<usize>,
     /// What it takes last is a text that lasts as long as the program.
     pub is_static: bool,
     /// It keeps the thread until the future that it gets is done, as `block_on` does.

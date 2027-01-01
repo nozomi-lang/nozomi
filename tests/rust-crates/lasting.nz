@@ -1,0 +1,39 @@
+use Rust.desk.labels.{Labelled, framed}
+use Rust.shapes.lasting.*
+
+let main () =
+  // Nothing in these borrows the text any more.
+  let mut text = "Tea".upper
+  let small = lower &text
+  let frame = framed &text
+  text.push '!'
+  print "#{text} #{small.name} #{frame.label}"
+
+  // All of these do, as long as they are used.
+  let big = upper &text
+  let quote = Quote.new &text
+  let own = "a long text".upper
+  let long = longer quote (Quote.new &own)
+  print "#{big.name} #{long.text} #{(again &quote).text} #{(quote.or &own).text}"
+  let copied = *quote.beside &own
+  let in_box = boxed &text
+  print "#{copied.text} #{in_box.name}"
+
+  let count = counted &text
+  let greet = greeter
+  print "#{count ()} #{greet ()}"
+
+  // What is lent to itself can't be used again. But it can go.
+  let mut pile = Pile.new &own
+  print "#{pile.len} #{pile.double}"
+
+  // Two iterators of different types become one.
+  print (shared text.chars ['E', 'A'])
+  print (shared (text.chars.filter (fun c -> c != 'T')) own.chars)
+
+  // The mark is gone before the loop starts, so its text can change in there.
+  let mut more = Pile.new "one"
+  let mut word = "tea".upper
+  for letter in more.letters (Mark.new &word)
+    word.push letter
+  print word

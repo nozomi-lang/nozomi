@@ -498,6 +498,11 @@ impl Printer<'_> {
                 ),
                 Some(v) => put!(self, "{v}"),
                 None if held.contains(&i) => self.lent_to_result(x, t),
+                None if f.boxed.contains(&i) => {
+                    put!(self, "(Box::new(::std::iter::IntoIterator::into_iter(");
+                    self.argument(x, t);
+                    put!(self, ")) as Box<dyn ::std::iter::Iterator<Item = _> + '_>)");
+                }
                 None => self.argument(x, t),
             }
 
