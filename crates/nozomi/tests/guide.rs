@@ -1,6 +1,7 @@
 //! Every example in `docs/language.md`, which `nozomi guide` prints, is right: it has
 //! no error or warning, is formatted, and prints the text that follows it. Those in
-//! `docs/ownership.md` print theirs too, also when it is an error.
+//! `docs/ownership.md` print theirs too, also when it is an error, and the commands in
+//! `docs/commands.md` do.
 
 use std::io::Write;
 use std::path::Path;
@@ -213,6 +214,73 @@ fn the_page_about_c_is_right() {
         assert_eq!(nozomi(&["lint", file]), (true, String::new()), "{name}");
         assert_eq!(output, ("text", nozomi(&["run", file]).1.trim_end()), "{name}");
     }
+
+    // The library for C: its two files, what the header has of it, and a program that exits with 0.
+    let part = |of: &str| blocks.iter().find_map(|b| b.1.strip_prefix(of)).unwrap().trim_start();
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), format!("{text}\n")).unwrap();
+    write("pricing.nzi", part("// pricing.nzi\n"));
+    write("pricing.nz", part("// pricing.nz\n"));
+    write("main.c", &format!("#include{}", part("#include")));
+    let (file, library) = (folder.join("pricing.nz"), folder.join("pricing"));
+    let (file, library) = (file.to_str().unwrap(), library.to_str().unwrap());
+    assert_eq!(nozomi(&["check", "--canonical", file]), (true, String::new()));
+    assert_eq!(nozomi(&["build", "--c", file, "-o", library]), (true, String::new()));
+    let header = std::fs::read_to_string(folder.join("pricing/pricing.h")).unwrap();
+    assert!(header.contains(blocks.iter().find(|b| b.0 == "c").unwrap().1), "{header}");
+
+    #[cfg(unix)]
+    for command in [&["cc", "main.c", "pricing/libpricing.a", "-lm", "-o", "main"][..], &["./main"]] {
+        assert!(Command::new(command[0]).args(&command[1..]).current_dir(&folder).status().unwrap().success());
+    }
+}
+
+/// Is this what the page shows? A line with only a `…` stands for more lines.
+fn is_shown(said: &str, page: &str) -> bool {
+    let mut rest = said;
+    let found = page.split("…").all(|part| match rest.find(part.trim_matches('\n')) {
+        Some(at) => {
+            rest = &rest[at + part.trim_matches('\n').len()..];
+            true
+        }
+        None => false,
+    });
+    found && (page.contains('…') || said.trim_end() == page)
+}
+
+#[cfg(unix)]
+#[test]
+fn the_commands_print_what_their_page_shows() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("commands");
+    std::fs::create_dir_all(&folder).unwrap();
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/commands.md")).unwrap();
+    let blocks = blocks(&page);
+    let bin = Path::new(env!("CARGO_BIN_EXE_nozomi")).parent().unwrap().to_str().unwrap();
+    let path = format!("{bin}:{}", std::env::var("PATH").unwrap());
+    let mut commands = 0;
+
+    for pair in blocks.windows(2) {
+        let ((kind, code), (after, shown)) = (pair[0], pair[1]);
+
+        if let Some(name) = kind.strip_prefix("fsharp ") {
+            let file = folder.join(name);
+            std::fs::write(&file, format!("{code}\n")).unwrap();
+            assert_eq!(nozomi(&["lint", file.to_str().unwrap()]), (true, String::new()), "{name}");
+        } else if let Some(typed) = code.strip_prefix("$ nozomi repl\n") {
+            let lines = |is_typed: bool| typed.lines().filter(move |l| l.starts_with("> ") == is_typed);
+            let input: String = lines(true).map(|l| format!("{}\n", &l[2..])).collect();
+            let said = nozomi_reads(&input, &["repl"]).1;
+            assert!(is_shown(&said, &lines(false).collect::<Vec<_>>().join("\n")), "{said}");
+            commands += 1;
+        // The instructions are others on each processor.
+        } else if (kind, after) == ("sh", "text") && !code.starts_with("nozomi asm") {
+            let out = Command::new("sh").args(["-c", code]).current_dir(&folder).env("PATH", &path).output().unwrap();
+            let said = String::from_utf8(out.stdout).unwrap();
+            assert!(out.status.success() && is_shown(&said, shown), "{code}\n{said}");
+            commands += 1;
+        }
+    }
+
+    assert_eq!(commands, 5);
 }
 
 #[test]

@@ -247,7 +247,7 @@ let add_tax item rate =
 
 let is_cheap item = item.cents < 100
 
-let total items = items.map(_.cents).sum
+let total items = items.map .cents |> .sum
 ```
 
 ```sh
