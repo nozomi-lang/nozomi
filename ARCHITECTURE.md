@@ -36,7 +36,8 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 | Rust | `rust.rs`, `build.rs` | Prints the core as one Rust file, with `runtime.rs` in it, and gives it to `rustc`. A big program has its functions in modules, each a file (`rust/parts.rs`): `rustc` compiles modules at the same time, and some of its checks read a file again for every place that they look at |
 | Interpreter | `eval.rs`, `builtins.rs` | Runs the `ast` that `link` made, after all the checks |
 
-`build.rs` calls the steps in this order, in `translate_program`. `lint/` puts the
+`build.rs` calls the steps in this order, in `translate_program`, and those that only a build
+needs in `translate_with`. `lint/` puts the
 warnings together that the steps find on their way. `steps.rs` notes how long each of them
 takes, for `nozomi bench --compile`. `parallel.rs` lets several threads look at the functions
 of a large program, and gives what they found in the order of the functions.

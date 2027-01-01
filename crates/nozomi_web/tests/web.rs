@@ -137,6 +137,11 @@ let main () = print \"#{Task.new.net_total} #{Time.now.elapsed.as_secs > 0.0}\"
                  if let Some n = m.get_mut 1 then n += 1\n  print \"#{m:?}\"\n";
     assert_eq!(needs(entry), Json::Null);
     assert_eq!(run(entry).1, "{1: 2}\n");
+    let chain = "let next (numbers: &Vector<u32>) (seen: &mut u32) : Lazy<u32> =\n  seen += 10\n  \
+                 numbers.lazy.map fun n -> n + 1\n\nlet main () =\n  let mut seen = 1u32\n  \
+                 print \"#{(next [1u32, 2] &mut seen).collect:?} #{seen}\"\n";
+    assert_eq!(needs(chain), Json::Null);
+    assert_eq!(run(chain).1, "[2, 3] 11\n");
     let mutex =
         "let main () =\n  let m: Mutex<u32> = Mutex.new 1\n  *m.lock.value += 1\n  print \"#{*m.lock.value}\"\n";
     assert_eq!(needs(mutex), word("other"));

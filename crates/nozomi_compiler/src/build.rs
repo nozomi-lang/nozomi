@@ -323,10 +323,14 @@ pub(crate) fn translate_with(
     edited: Option<(&str, &str)>,
     crates_for: CratesFor,
 ) -> Result<Translated, BuildError> {
-    translate_with_core(path, source, lower, with_examples, edited, crates_for, Core::All)
+    let mut t = translate_with_core(path, source, lower, with_examples, edited, crates_for, Core::All)?;
+    step("ranges", || crate::ranges::prove(&mut t.program));
+    step("in place", || crate::in_place::change(&mut t.program));
+    Ok(t)
 }
 
-/// The same, only to look for mistakes in.
+/// The same, only to look for mistakes in. No mistake depends on the ranges, or on what is changed
+/// in place.
 fn translate_to_check(
     path: &str,
     source: &str,
@@ -405,8 +409,6 @@ fn translate_program(
         found.warnings.extend(crate::ownership::warnings(&mut program, &file.library));
         crate::lint::settle(found, &program.borrows, &file, &sources)
     });
-    step("ranges", || crate::ranges::prove(&mut program));
-    step("in place", || crate::in_place::change(&mut program));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     Ok(Translated { program, sources, crates: crates.libraries, uses_rust, file, names, warnings })
 }

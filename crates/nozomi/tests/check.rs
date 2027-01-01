@@ -492,16 +492,33 @@ fn a_crash_in_a_big_program_shows_the_calls() {
     }
 }
 
+/// What `let main () = print "hi"` gives, and the steps of the compiler for it.
+fn steps(test: &str, args: &[&str]) -> (String, Vec<String>) {
+    let folder = for_test(test);
+    std::fs::write(folder.join("main.nz"), "let main () = print \"hi\"\n").unwrap();
+    let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let out = nozomi.args(args).current_dir(&folder).env("NOZOMI_STEPS", folder.join("steps")).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let steps = std::fs::read_to_string(folder.join("steps")).unwrap();
+    let names = steps.lines().filter_map(|l| l.rsplit_once(' ')).map(|(name, _)| name.to_string());
+    (String::from_utf8_lossy(&out.stdout).into_owned(), names.filter(|name| name != "parse").collect())
+}
+
 #[test]
 fn run_checks_a_program_once() {
-    let folder = for_test("checks-once");
-    std::fs::write(folder.join("main.nz"), "let main () = print \"hi\"\n").unwrap();
-    let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-    let run = run.args(["run", "main.nz"]).current_dir(&folder).env("NOZOMI_STEPS", folder.join("steps"));
-    assert_eq!(String::from_utf8_lossy(&run.output().unwrap().stdout), "hi\n");
-    let steps = std::fs::read_to_string(folder.join("steps")).unwrap();
-    let steps: Vec<&str> = steps.lines().filter_map(|l| l.split(' ').next()).filter(|s| *s != "parse").collect();
+    let (printed, steps) = steps("checks-once", &["run", "main.nz"]);
+    assert_eq!(printed, "hi\n");
     assert_eq!(steps, ["link", "check", "lower", "ownership"]);
+}
+
+/// Nobody reads the ranges of numbers there, and they take long.
+#[test]
+fn only_a_build_looks_for_ranges() {
+    let check = ["link", "check", "lower", "ownership", "unread", "warnings"];
+    assert_eq!(steps("check-steps", &["check", "main.nz"]).1, check);
+    assert_eq!(steps("interface-steps", &["interface", "main.nz"]).1, check);
+    let (_, build) = steps("build-steps", &["build", "--rust", "main.nz"]);
+    assert!(build.iter().any(|name| name == "ranges"), "{build:?}");
 }
 
 /// `run` and a built program stop at the same index, after the same calls.
