@@ -844,3 +844,34 @@ fn steps_before_an_operator_need_parentheses() {
     let argument = "let main () = print (Some 3i32 |> .unwrap_or (-1))\n";
     assert_taken_out(argument, &[("(-1)", "-1")]);
 }
+
+/// A `Json.Value` is wanted, and there is a text.
+#[test]
+fn a_value_gets_the_variant_that_holds_it() {
+    let program = "\
+enum Value
+  | Nothing
+  | Text String
+  | Number f64
+  | Many Vector<Value>
+
+let show (v: Value) = match v with
+  | .Nothing | .Many _ -> print \"?\"
+  | .Text s -> print s
+  | .Number n -> print n
+
+let main () =
+  let first: Value = .Text \"tea\"
+  show first
+  show (.Number 1.5)
+  show (.Many [])
+  show .Nothing
+";
+    assert_taken_out(program, &[("= .Text \"tea\"", "= \"tea\""), ("(.Number 1.5)", "1.5")]);
+
+    // Two hold a text, so nobody knows which one is meant.
+    let two = program.replace("  | Number f64", "  | Name String\n  | Number f64");
+    let two = two.replace(".Nothing | .Many _", ".Nothing | .Many _ | .Name _").replace("= .Text \"tea\"", "= \"tea\"");
+    let (errors, _) = errors_of(&two).unwrap();
+    assert!(errors[0].help.is_none() && errors[0].fix.is_none(), "{errors:?}");
+}

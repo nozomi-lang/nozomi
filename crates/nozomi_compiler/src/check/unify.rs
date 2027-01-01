@@ -314,6 +314,7 @@ impl<'a> Checker<'a> {
                 }),
                 _ => None,
             };
+            let variant = self.variant_with(&e, &f, span).filter(|_| wrapper.is_none());
             let as_error = self.as_error(&e, &f);
             let held = match &f {
                 Ty::Con(n, args) if (n == "Option" || n == "Result") && self.could_be(&args[0], &e) => {
@@ -418,6 +419,9 @@ impl<'a> Checker<'a> {
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
                 err.fix = Fix::inside(span, wrapper);
+            } else if let Some(variant) = variant {
+                err.help = Some(format!("make one with `{variant} (…)`"));
+                err.fix = Fix::inside(span, &variant);
             } else if as_error.is_some() {
                 err.help = as_error;
             } else if es == fs {
@@ -586,6 +590,29 @@ impl<'a> Checker<'a> {
         };
 
         self.could_be(&args[0], found).then_some(wrapper)
+    }
+
+    /// `.Text`, if this is the only variant of the expected enum that holds such a value.
+    fn variant_with(&mut self, expected: &Ty, found: &Ty, span: &Span) -> Option<String> {
+        let Ty::Con(name, args) = self.resolve(expected) else { return None };
+        let info = self.enums.get(&name)?;
+        let params: HashMap<String, Ty> = info.params.iter().cloned().zip(args).collect();
+        let single = info.variants.iter().filter(|v| v.payload.len() == 1 && v.record.is_none());
+        let single: Vec<(String, Type)> = single.map(|v| (v.name.clone(), v.payload[0].clone())).collect();
+        let mut fitting = Vec::new();
+
+        for (variant, held) in single {
+            let held = self.conv_type(&held, &params, span);
+
+            if matches!(held, Ty::Con(..) | Ty::Tuple(_)) && self.could_be(&held, found) {
+                fitting.push(variant);
+            }
+        }
+
+        match &fitting[..] {
+            [one] => Some(format!(".{one}")),
+            _ => None,
+        }
     }
 
     /// What to write if there is another error where an `Error` is expected.
