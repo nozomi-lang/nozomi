@@ -2154,6 +2154,74 @@ fn two_packages_in_one_window() {
     }
 }
 
+/// The editor was started in the folder of one package, and the other one is beside it.
+#[test]
+fn uses_of_a_package_are_the_same_from_either_package() {
+    let dir = workspace("one-of-two-packages");
+    let write = |file: &str, text: &str| {
+        let path = dir.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    write("shop/package.toml", "[package]\nname = \"shop\"\n");
+    write("shop/src/lib.nz", "mod Order\n");
+    write("shop/src/lib.nzi", "use Crate.Order.Order\n");
+    write("shop/src/order.nzi", "struct Order\n  cents: u32\n\nimpl Order\n  val discount : &self -> u32\n");
+    let order_nz = write("shop/src/order.nz", "impl Order\n  let discount &self = self.cents / 10\n");
+    write("app/package.toml", "[package]\nname = \"app\"\n\n[dependencies]\nshop = { path = \"../shop\" }\n");
+    let main_nz = write(
+        "app/src/main.nz",
+        "use Shop.Order\n\nlet main () =\n  let order = Order { cents: 100 }\n  print order.discount\n",
+    );
+    let order_nzi = dir.join("shop/src/order.nzi");
+
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize_in(&dir.join("app"));
+    let (main_uri, order_uri) = (path_to_uri(&main_nz), path_to_uri(&order_nz));
+    c.did_open(&main_uri, 1, &std::fs::read_to_string(&main_nz).unwrap());
+    c.did_open(&order_uri, 1, &std::fs::read_to_string(&order_nz).unwrap());
+
+    let found = |c: &mut Client, uri: &str, line: i64, column: i64| {
+        let Json::Object(mut params) = td_pos(uri, line, column) else { unreachable!() };
+        params.push(("context".into(), Json::Object(vec![("includeDeclaration".into(), Json::Bool(true))])));
+        let answer = c.call("textDocument/references", Json::Object(params));
+        let mut places: Vec<(String, i64, i64)> = answer
+            .get("result")
+            .unwrap()
+            .items()
+            .iter()
+            .map(|found| {
+                let uri = found.get("uri").unwrap().str().unwrap().to_string();
+                let start = found.get("range").unwrap().get("start").unwrap();
+                let line = start.get("line").unwrap().i64().unwrap();
+                let column = start.get("character").unwrap().i64().unwrap();
+                (uri, line, column)
+            })
+            .collect();
+        places.sort();
+        places
+    };
+
+    // `order.discount` in `app/src/main.nz`.
+    let from_app = found(&mut c, &main_uri, 4, 15);
+    // The `discount` of the `impl` in `shop/src/order.nz`.
+    let from_shop = found(&mut c, &order_uri, 1, 9);
+    assert_eq!(from_app, from_shop);
+    assert_eq!(
+        from_app.iter().map(|(uri, line, column)| (uri.as_str(), *line, *column)).collect::<Vec<_>>(),
+        [(main_uri.as_str(), 4, 14), (order_uri.as_str(), 1, 6), (path_to_uri(&order_nzi).as_str(), 4, 6),]
+    );
+    assert!(from_app.iter().all(|(uri, ..)| !uri.contains("..")), "{from_app:?}");
+
+    let defined = c.call("textDocument/definition", td_pos(&main_uri, 4, 15));
+    let uri = defined.get("result").unwrap().get("uri").unwrap().str().unwrap();
+    assert_eq!(uri, order_uri);
+    assert!(!uri.contains(".."), "{uri}");
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// Where the word `name` is in a text, as `line:column`.
 fn places(text: &str, name: &str) -> Vec<String> {
     let is_part = |c: char| c.is_alphanumeric() || c == '_';

@@ -506,9 +506,11 @@ fn each_other_program(
         written.or_else(|| std::fs::read_to_string(file).ok()).unwrap_or_default()
     };
 
-    let around = folders.iter().map(|f| real(f)).filter(|f| here.starts_with(f));
+    // The package can be beside the folder that the editor was started in.
+    let window = folders.iter().map(|f| real(f));
     let repository = here.ancestors().find(|f| f.join(".git").exists()).map(Path::to_path_buf);
-    let files: BTreeSet<PathBuf> = around.chain(repository).flat_map(|folder| source_files(&folder)).collect();
+    let mut files: BTreeSet<PathBuf> = window.chain(repository).flat_map(|folder| source_files(&folder)).collect();
+    files.extend(open.keys().cloned());
     let mut seen = Vec::new();
 
     for file in &files {
