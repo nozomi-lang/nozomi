@@ -60,7 +60,7 @@ pub use hints::{is_written_as_method, nearest};
 use hints::{no_trait, own_word};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
-pub(crate) use module::{reads_text, FROM_STR};
+pub(crate) use module::{few, reads_text, FROM_STR};
 pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt};
 pub use names::{names_after, names_in, names_in_fn};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};

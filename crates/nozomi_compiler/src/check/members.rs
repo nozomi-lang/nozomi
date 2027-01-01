@@ -387,7 +387,9 @@ impl<'a> Checker<'a> {
 
                 let near = hint.as_ref().and_then(|h| h.name.clone());
                 let misspelt = self.misspelt(&rt, name, true).filter(|_| hint.is_none() || near.is_some());
+                let has = if hint.is_none() { self.what_it_has(tn) } else { None };
                 let e = self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
+                e.help = has;
                 e.offer(name, hint);
                 e.misspelt = misspelt;
                 return self.as_if(near, |c, near| c.member(&rt, near, span));
@@ -395,6 +397,31 @@ impl<'a> Checker<'a> {
         }
 
         Ty::Error
+    }
+
+    /// What there is instead, where no name is near.
+    fn what_it_has(&self, of: &str) -> Option<String> {
+        if let Some(info) = self.structs.get(of).filter(|s| !s.is_library && !of.starts_with("Rust.")) {
+            let methods = self.methods.get(of).into_iter().flatten().map(|(name, _)| name);
+            let mut all: Vec<String> = Vec::new();
+
+            for name in info.fields.iter().map(|f| &f.0).chain(methods).map(|name| format!("`{name}`")) {
+                if !all.contains(&name) {
+                    all.push(name);
+                }
+            }
+
+            return (!all.is_empty()).then(|| format!("it has {}", few(&all)));
+        }
+
+        let page = match builtin_key(of) {
+            "int" | "uint" => "Integer",
+            "float" => "Float",
+            own @ ("Vector" | "String" | "Map" | "Option" | "Result" | "bool" | "char") => own,
+            _ => return None,
+        };
+
+        Some(format!("`nozomi guide {page}` shows what it has"))
     }
 
     /// For the docs of its crate, which know more names than the program uses.

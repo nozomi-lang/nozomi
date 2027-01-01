@@ -1882,7 +1882,7 @@ fn list(names: &[impl AsRef<str>]) -> String {
 
 /// The first three, and how many more there are: `A, B, C and 7 others`. A long program
 /// must not make an error long.
-pub(super) fn few(names: &[String]) -> String {
+pub(crate) fn few(names: &[String]) -> String {
     match names.len() {
         0..=3 => list(names),
         4 => format!("{} and one other", names[..3].join(", ")),

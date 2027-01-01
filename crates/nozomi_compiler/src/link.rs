@@ -2798,7 +2798,16 @@ impl Linker {
                             let help = "the error of files and folders is `Io.Error`".to_string();
                             (Some(help), Fix::replace(Applies::Machine, span.clone(), "Io.Error"))
                         }
-                        None => (None, None),
+                        None if self.modules[m].std() => {
+                            let name = self.modules[m].name.strip_prefix("Nozomi.").unwrap_or(&self.modules[m].name);
+                            (Some(format!("`nozomi guide {name}` shows what it has")), None)
+                        }
+                        None => {
+                            let mut all: Vec<String> = names_in().map(|name| format!("`{name}`")).collect();
+                            all.sort();
+                            let help = format!("it has {}", crate::check::few(&all));
+                            (Some(help).filter(|_| !all.is_empty()), None)
+                        }
                     };
                 let is_whole = self.in_type.is_some() || self.sources.text(span) == names.join(".");
                 let before = self.errors.len();

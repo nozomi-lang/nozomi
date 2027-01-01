@@ -956,3 +956,17 @@ fn a_sorted_copy_is_made_first() {
     let wrong = errors_of(&main(right)).map(|(errors, _)| errors);
     assert!(wrong.is_none(), "{wrong:?}");
 }
+
+/// Without a name that is near, the help says what there is.
+#[test]
+fn what_there_is_follows_an_unknown_name() {
+    let of = "struct Cup\n  size: u32\n  color: String\n\nimpl Cup\n  let show &self = print self.color\n\nstruct One\n  size: u32\n\n\
+              let main () =\n  let cup = Cup { size: 1, color: \"red\" }\n  let one = One { size: 2 }\n  \
+              print \"#{cup.size} #{cup.color} #{one.size}\"\n  cup.show\n";
+    let help = |line: &str| errors_of(&format!("{of}  {line}\n")).unwrap().0[0].help.clone().unwrap();
+    assert_eq!(help("print cup.weight_in_grams"), "it has `size`, `color` and `show`");
+    assert_eq!(help("print one.weight_in_grams"), "it has `size`");
+    assert_eq!(help("print (one.size.weight_in_grams)"), "`nozomi guide Integer` shows what it has");
+    assert_eq!(help("print ([1u32].weight_in_grams)"), "`nozomi guide Vector` shows what it has");
+    assert_eq!(help("print (Fs.weight_in_grams \"a\")"), "`nozomi guide Fs` shows what it has");
+}

@@ -311,6 +311,7 @@ fn an_unknown_method_gives_a_hint() {
         "write `\"#{x}\"`, which makes text of any value",
         "did you mean `greeting`?",
         "did you mean `name`?",
+        "it has `name` and `greeting`",
         "write `m.get k`, which returns an Option, because the key may be missing",
         "it is called `contains_key`",
         "`nozomi guide SortedMap` shows what it has",
@@ -2469,6 +2470,7 @@ fn a_number_is_made_of_bytes() {
     let expected = [
         "`u32.from_be_bytes bytes[0..4]` makes one of the first 4 bytes",
         "`u16.from_le_bytes bytes[0..2]` makes one of the first 2 bytes",
+        "`nozomi guide Vector` shows what it has",
     ];
     assert_eq!(hints_for("type-errors/numbers_from_bytes.nz"), expected);
 }
