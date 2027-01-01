@@ -2794,6 +2794,8 @@ impl Builder<'_> {
         let stores = |act: &Act| match act {
             Act::Store { .. } | Act::StoreAt { .. } | Act::Give { .. } => true,
             Act::Return(_) => result.is_some(),
+            // Only here is it known what a function from outside can give.
+            Act::Stored { .. } => true,
             _ => false,
         };
 

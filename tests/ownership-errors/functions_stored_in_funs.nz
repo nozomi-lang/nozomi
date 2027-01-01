@@ -1,0 +1,15 @@
+/// A `fun` from around another one is stored in there.
+let same<T> (x: T) : T = x
+
+let main () =
+  let zed = "zed".clone
+  let words = ["a".upper]
+  let find = fun (_: &String) -> &zed
+  let size = fun (word: &String) -> ((same find) word).len
+  print (size "ab")
+  let other = fun (_: &String) -> &zed
+  print "#{words.map fun word -> ((same other) word).len:?}"
+  let sizes = words.map fun word ->
+    let own = fun (_: &String) -> &zed
+    ((same own) word).len
+  print "#{sizes:?}"

@@ -1,0 +1,11 @@
+/// A `fun` that gives back what it gets can be stored, also in another `fun`.
+let same<T> (x: T) : T = x
+
+let main () =
+  let words = ["a".upper, "bcd".upper]
+  let itself = fun (word: &String) -> word
+  print "#{words.map fun word -> ((same itself) word).len:?}"
+  let sizes = words.map fun word ->
+    let own = fun (word: &String) -> word
+    ((same own) word).len
+  print "#{sizes:?}"

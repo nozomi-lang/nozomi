@@ -67,7 +67,10 @@ pub fn errors(graph: &Graph) -> (Vec<CheckError>, Closures) {
         known.get_or_insert(flow.closures);
     }
 
-    let errors = errors.into_iter().rev().flatten().collect();
+    let mut errors: Vec<CheckError> = errors.into_iter().rev().flatten().collect();
+    // What a closure stores is looked at in it, and with what is around it.
+    let mut seen = HashSet::new();
+    errors.retain(|e| seen.insert((e.span.start, e.message.clone())));
 
     for (holder, is_kept) in known.unwrap_or_default() {
         let of = graph.locals[holder].given.as_ref().expect("a closure's parameter");
