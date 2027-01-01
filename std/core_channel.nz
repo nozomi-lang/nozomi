@@ -133,10 +133,9 @@ impl CoreChannel<T>
 
   let async send &self item =
     let mut left = item
+    try await turn
 
     while true
-      try await turn
-
       match self.send_or_wait left with
         | .Sent -> return Ok ()
         | .Closed -> fail .Closed
@@ -144,10 +143,11 @@ impl CoreChannel<T>
           left = item
           try await self.woken me true
 
+  // After `woken` it can't stop: nobody else was woken for this item.
   let async recv &self =
-    while true
-      try await turn
+    try await turn
 
+    while true
       match self.recv_or_wait with
         | .Item item -> return Ok item
         | .Closed -> fail .Closed

@@ -61,10 +61,9 @@ impl Channel<T>
 
   let async send &self item =
     let mut left = item
+    try await turn
 
     while true
-      try await turn
-
       match self.try_send left with
         | Ok () -> return Ok ()
         | Err item -> left = item
@@ -72,9 +71,11 @@ impl Channel<T>
       fail Error.Closed if self.is_closed
       try await self.has_room.wait
 
+  // After `wait` it can't stop: nobody else was woken for this item.
   let async recv &self =
+    try await turn
+
     while true
-      try await turn
       if let Some item = self.try_recv then return Ok item
       fail Error.Closed if self.is_closed
       try await self.has_items.wait

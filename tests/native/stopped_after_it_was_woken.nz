@@ -1,0 +1,53 @@
+// A task is woken for an item, and then something stops it. No item may stay in the channel while
+// another task waits for one.
+
+let async takes (jobs: &Channel<u32>) : u32? = (await jobs.recv).ok
+
+let async takes_on_core (jobs: &CoreChannel<u32>) : u32? = (await jobs.recv).ok
+
+/// Has so much to do that the others get their turn in between.
+let async is_busy (start: &Channel<u32>) : u32? =
+  let own: Channel<u32> = Channel.new 1
+  _ = await start.recv
+
+  for n in 0..50
+    _ = await own.send n
+    _ = await own.recv
+
+  None
+
+let async first (start: &Channel<u32>) (jobs: &Channel<u32>) =
+  print "first: #{await race (is_busy start) (takes jobs):?}"
+
+let async first_on_core (start: &Channel<u32>) (jobs: &CoreChannel<u32>) =
+  print "first: #{await race (is_busy start) (takes_on_core jobs):?}"
+
+let async second (jobs: &Channel<u32>) = print "second: #{await jobs.recv:?}"
+
+let async second_on_core (jobs: &CoreChannel<u32>) = print "second: #{await jobs.recv:?}"
+
+let async main () =
+  let start: Channel<u32> = Channel.new 1
+  let jobs: Channel<u32> = Channel.new 1
+
+  await Task.scope fun tasks ->
+    tasks.spawn (first start jobs)
+    tasks.spawn (second jobs)
+    _ = await Time.sleep (millis 10)
+    _ = start.try_send 1
+    _ = jobs.try_send 7
+    _ = await Time.sleep (millis 10)
+    print "#{jobs.len} left"
+    jobs.close
+
+  let on_core: CoreChannel<u32> = CoreChannel.new 1
+
+  await Task.scope fun tasks ->
+    tasks.spawn (first_on_core start on_core)
+    tasks.spawn (second_on_core on_core)
+    _ = await Time.sleep (millis 10)
+    _ = start.try_send 1
+    _ = on_core.try_send 8
+    _ = await Time.sleep (millis 10)
+    print "#{on_core.len} left"
+    on_core.close
