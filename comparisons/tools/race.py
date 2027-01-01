@@ -6,7 +6,9 @@
 
 It builds everything and makes the files to read. Then it compares what each program
 prints with `wc`, `sort`, `sha256sum`, `jq`, `cut` and `awk`, byte by byte, also for
-small files that are hard to get right. After that the programs take turns. It needs
+small files that are hard to get right. After that the programs take turns. At the end it
+changes one line of three tools, and measures the way from there to the result: with
+`nozomi run`, compiled by Nozomi and by `rustc`, and in Python. It needs
 `rustc`, `go`, a C++ compiler with C++23, `jq` 1.7 and Python 3.12 or newer. What it
 makes is in `target/comparisons`, and the results also go to `results.json` here.
 """
@@ -52,6 +54,13 @@ RACES = [
     ("all objects under a name", "orders.json", ["pick", ".items[].stock"], ["jq", ".items[].stock"]),
     ("two columns", "orders.csv", ["columns", "2,5"], ["cut", "-d,", "-f2,5"]),
     ("a total for each name", "orders.csv", ["columns", "--total", "5", "2"], ["awk", "-F,", TOTALS]),
+]
+
+# The tool, its options, the file, and the number that changes in Nozomi and in Rust.
+TOTAL = ["--total", "5", "2"]
+FROM_SOURCE = [
+    ("count", {}, "text.txt", {"nz": ("(usize, usize, usize) = (", 0), "rs": ("(mut lines, mut words, mut bytes) = (", 0)}),
+    ("columns", {"nz": ["--threads", "1", *TOTAL], "rs": TOTAL, "py": TOTAL}, "orders.csv", {"nz": ("total:.", 2), "rs": ("total:.", 2)}),
 ]
 
 # These are only compared, with files that are hard to get right.
@@ -189,6 +198,12 @@ def main():
 
     print("\n" + racing.head(["The most memory", *LANGUAGES]))
     print("\n".join(racing.line(row) for row in memories))
+
+    print("\n" + racing.head(["From a change to the result", *racing.FROM_SOURCE]))
+    for tool, options, file, changes in FROM_SOURCE:
+        sources = {ending: HERE / f"{tool}.{ending}" for ending in ("nz", "rs", "py")}
+        for row in racing.from_source(tool, sources, changes, WORK / file, options, WORK, ENV):
+            print(racing.line(row), flush=True)
 
     versions = {"Rust": racing.version("rustc"), "C++": racing.version("c++"), "Go": racing.said("go", "version"), "Python": racing.version(sys.executable)}
     checked = [racing.version(tool) for tool in ("wc", "sort", SHA[0], "jq", "cut", "awk")]

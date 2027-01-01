@@ -85,6 +85,30 @@ Ten runs each, in turns, of optimized programs: an Apple M4 Max with 14 cores, m
   Nozomi first makes Rust, and then `rustc` compiles all of it, which
   takes about half a second for `word_count`.
 
+## From a Change to the Result
+
+The same `word_count`, after one line of it has changed: how long until it has printed the result?
+The source is compiled first, or the interpreter reads it.
+
+| From a change to the result | Compile | First start | Run, 1,000 lines | Together | Run, 100,000 lines | Together |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `word_count`: `nozomi run` | - | - |  |  |  |  |
+| `word_count`: `nozomi build`, then run |  |  |  |  |  |  |
+| `word_count`: `rustc -Copt-level=3`, then run |  |  |  |  |  |  |
+| `word_count`: `rustc` without optimization, then run |  |  |  |  |  |  |
+| `word_count`: Python | - | - |  |  |  |  |
+
+The cells are empty because nobody has measured this yet.
+
+- `First start` is how much longer a new file took to start for the first time than the next time.
+  Every program from a compiler is a new file, and an interpreter isn't.
+- Nozomi itself is optimized here, with `cargo build --release`. An interpreter that isn't would be
+  many times slower.
+- `nozomi build` can't be faster than `rustc`. It checks the program, writes it as Rust, and then
+  `rustc` compiles that with `-Copt-level=3`, together with what the program uses of Nozomi's library.
+- `nozomi run` has nothing to compile, so it is for trying a program out with a small file. A loop
+  over every byte of a large file is where it is slow. Use `nozomi build` for that.
+
 ## Try It Yourself
 
 ```sh

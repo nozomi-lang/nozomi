@@ -64,6 +64,24 @@ with signs and decimals. Then the programs take turns, with one thread, and writ
 | `columns`: two columns | 3 MB | 40 MB | 78 MB | 81 MB | 303 MB |
 | `columns`: a total for each name | 3 MB | 40 MB | 40 MB | 81 MB | 303 MB |
 
+The same way from the source to the result, after one line has changed. All have one thread here:
+
+| From a change to the result | Compile | First start | Run, 1,000 lines | Together | Run, 100,000 lines | Together |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `count`: `nozomi run` | - | - |  |  |  |  |
+| `count`: `nozomi build`, then run |  |  |  |  |  |  |
+| `count`: `rustc -Copt-level=3`, then run |  |  |  |  |  |  |
+| `count`: `rustc` without optimization, then run |  |  |  |  |  |  |
+| `count`: Python | - | - |  |  |  |  |
+| `columns`: `nozomi run` | - | - |  |  |  |  |
+| `columns`: `nozomi build`, then run |  |  |  |  |  |  |
+| `columns`: `rustc -Copt-level=3`, then run |  |  |  |  |  |  |
+| `columns`: `rustc` without optimization, then run |  |  |  |  |  |  |
+| `columns`: Python | - | - |  |  |  |  |
+
+The cells are empty because nobody has measured this yet. [From a Change to the
+Result](../README.md#from-a-change-to-the-result) says what the rows mean.
+
 Medians of 6 to 30 runs in turns, two of Python, and one of Python for `sum`, with the files
 already in memory: an Apple M4 Max with 14 cores, macOS 27.2.1, rustc 1.100.1, Apple clang
 21.0.0, Go 1.27.5 and Python 3.15.3, on 2026-12-31. The computer had no other work. The last

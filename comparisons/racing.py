@@ -90,6 +90,81 @@ def race(tools, work, env, as_same=lambda printed: printed, seldom={}):
     return times, {tool: result[1] for tool, result in first.items()}, first
 
 
+# How one gets from the source to what the program prints: what the table says, which source it
+# reads, the command that compiles it, and the one that runs it. The flags are those of `nozomi build`.
+OPTIMIZED, QUICK = ["rustc", "--edition=2024", "-Copt-level=3"], ["rustc", "--edition=2024"]
+WAYS = [
+    ("`nozomi run`", "nz", None, [NOZOMI, "run", "{source}"]),
+    ("`nozomi build`, then run", "nz", [NOZOMI, "build", "{source}", "-o", "{program}"], ["{program}"]),
+    ("`rustc -Copt-level=3`, then run", "rs", [*OPTIMIZED, "{source}", "-o", "{program}"], ["{program}"]),
+    ("`rustc` without optimization, then run", "rs", [*QUICK, "{source}", "-o", "{program}"], ["{program}"]),
+    ("Python", "py", None, [sys.executable, "{source}"]),
+]
+SMALL_FILE, LARGE_FILE = 1_000, 100_000
+
+
+def from_source(name, sources, changes, text, options, work, env, rounds=5):
+    """The rows of a table: how long it takes from a change of one line to the result, for a file
+    of `SMALL_FILE` lines and one of `LARGE_FILE`. `sources`, `options` and `changes` have an entry
+    for each ending. A change is a number and what stands before it. It grows in each round, so
+    that no compiler can use what it kept. A new file can take longer to start for the first time, so
+    that has a column of its own, and both sums have it."""
+    folder = work / "from_source"
+    folder.mkdir(exist_ok=True)
+    files = []
+    for lines in (SMALL_FILE, LARGE_FILE):
+        with open(text, "rb") as whole, open(folder / f"{lines}.txt", "wb") as part:
+            part.writelines(line for line, _ in zip(whole, range(lines)))
+        files.append(f"{lines}.txt")
+
+    compiled, ran = {way[0]: [] for way in WAYS}, {way[0]: ([], []) for way in WAYS}
+    first = {way[0]: [] for way in WAYS}
+    # The first round only warms up, so its numbers go away.
+    for turn in range(rounds + 1):
+        printed = {}
+        for i, (way, ending, compile, start) in enumerate(WAYS):
+            source, program = folder / f"{name}_{i}.{ending}", folder / f"{name}_{i}"
+            code = sources[ending].read_text()
+            if ending in changes:
+                before, number = changes[ending]
+                assert f"{before}{number}" in code, f"no {before}{number} in {sources[ending]}"
+                code = code.replace(f"{before}{number}", f"{before}{number + turn}", 1)
+            source.write_text(code)
+            fill = lambda command: [part.format(source=source, program=program) for part in command]
+            if compile:
+                compiled[way].append(run(fill(compile), folder, env)[0])
+                first[way].append(run([*fill(start), *options.get(ending, []), files[0]], folder, env)[0])
+            for file, times in zip(files, ran[way]):
+                # A large file takes the interpreter long, and its first run says enough.
+                if way == "`nozomi run`" and file == files[1] and turn > 0:
+                    continue
+                took, _, printed[way, file] = run([*fill(start), *options.get(ending, []), file], folder, env)
+                times.append(took)
+        for file in files:
+            # Python has no changed line, so it only agrees in the first round.
+            same = {printed[way[0], file] for way in WAYS if (way[0], file) in printed and (turn == 0 or way[1] != "py")}
+            assert len(same) == 1, f"{name} prints different things for {file}"
+
+    rows = []
+    for way, *_ in WAYS:
+        keep = lambda times: statistics.median(times[1:] or times)
+        compile = keep(compiled[way]) if compiled[way] else None
+        runs = [keep(times) for times in ran[way]]
+        # How much longer the first start took than the next one with the same file.
+        check = max(keep(first[way]) - runs[0], 0) if compile else 0
+        before = [short(compile), short(check)] if compile else ["-", "-"]
+        cells = [cell for took in runs for cell in (short(took), short((compile or 0) + check + took))]
+        rows.append([f"`{name}`: {way}", *before, *cells])
+    return rows
+
+
+FROM_SOURCE = ["Compile", "First start", *(cell for lines in (SMALL_FILE, LARGE_FILE) for cell in (f"Run, {lines:,} lines", "Together"))]
+
+
+def short(took):
+    return f"{took:.1f} ms" if took < 100 else f"{took:.0f} ms" if took < 10_000 else f"{took / 1000:.0f} s"
+
+
 def verdict(ours, theirs):
     """Medians, and only a difference that is larger than the noise of both."""
     ratio = statistics.median(ours) / statistics.median(theirs)

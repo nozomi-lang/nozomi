@@ -5,11 +5,15 @@
     python3 comparisons/measure.py
 
 It builds each program in every language, checks that all print the same, counts
-their lines, and measures the two that take time. It needs `cargo`, `go` and
+their lines, and measures the two that take time. Then it changes one line of `word_count`,
+and measures the way from there to the result: with `nozomi run`, compiled by Nozomi and by
+`rustc`, and in Python. It needs `cargo`, `go` and
 Python 3.12 or newer, and nothing else. What it makes is in `target/comparisons`.
 """
 
 import os, pathlib, platform, random, shutil, statistics, subprocess, sys, time
+
+import racing
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -112,6 +116,11 @@ for task, args in [("word_count", [str(text)]), ("primes", [])]:
         memory = statistics.median(used for _, used in results)
         rows.append([language, f"{statistics.median(times):.0f} ms", f"{min(times):.0f} ms", f"{memory:.0f} MB"])
     table([task, "median", "fastest", "memory"], rows)
+
+width = ("{n:>", 7)
+sources = {ending: HERE / f"word_count/main.{ending}" for ending in ("nz", "rs", "py")}
+rows = racing.from_source("word_count", sources, {"nz": width, "rs": width}, text, {}, WORK, dict(os.environ))
+table(["From a change to the result", *racing.FROM_SOURCE], rows)
 
 if sys.platform == "darwin":
     chip = said("sysctl", "-n", "machdep.cpu.brand_string").strip()
