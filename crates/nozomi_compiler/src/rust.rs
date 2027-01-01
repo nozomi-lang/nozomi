@@ -3024,6 +3024,12 @@ impl{args} Default for {name}{args} {{
             }
             Kind::Ref(p) if self.lend_from_rust(p) => {}
             Kind::Ref(p) if is_wide(&e.ty) => self.lend_whole(p),
+            // To Rust, they are fields, and a borrow of one would be a borrow of the range.
+            Kind::Ref(p) if matches!(p.kind, Kind::Std("range.start" | "range.end", _)) => {
+                put!(self, "(&{{ ");
+                self.expr(p);
+                put!(self, " }})");
+            }
             Kind::Ref(p) => {
                 let is_made = self.make_borrowed(p);
                 put!(self, "(&");

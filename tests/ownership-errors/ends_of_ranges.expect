@@ -1,0 +1,3 @@
+10: error[not-mutable]: this is a value, so it can't be changed
+11: error[not-mutable]: this is a value, so it can't be changed
+13: error[not-mutable]: this is a value, so it can't be changed

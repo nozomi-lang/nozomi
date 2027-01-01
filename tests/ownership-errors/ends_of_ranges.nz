@@ -1,0 +1,15 @@
+/// The start and the end of a range look like fields, but they are values.
+struct Seats
+  free: Range<usize>
+
+let grow (x: &mut usize) =
+  x += 1
+
+let main () =
+  let mut part = 2..4usize
+  grow &mut part.start
+  part.end = 9
+  let mut seats = Seats { free: 1..3 }
+  let end = &mut seats.free.end
+  end = 8
+  print "#{part:?} #{seats.free:?}"

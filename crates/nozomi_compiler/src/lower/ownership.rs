@@ -464,6 +464,8 @@ impl<'a> Lowerer<'a> {
                 e.help = Some(PART_HELP.into());
             }
             Kind::Field(b, ..) | Kind::Index(b, _) => self.need_mut(b),
+            // `range.start` looks like a field.
+            Kind::Std("range.start" | "range.end", _) => self.not_a_place(place),
             _ if self.refuse_constant(place) => {}
             Kind::Deref(b) => {
                 if matches!(b.ty, Ty::RefMut(_)) {
