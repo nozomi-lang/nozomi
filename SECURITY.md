@@ -10,12 +10,13 @@ somebody else's project can run code before you run the program itself:
 | `check`, `lint`, `types`, `interface`, `why`, `fix`, and the language server in an editor | Nothing, if the program has no Rust crates. Otherwise the `build.rs` and the macros of each one, and of the crates and packages behind it |
 | `build`, `asm` | The same |
 | `run`, `test`, `bench`, `build --pgo`, `eval`, `repl` | The same, and the program, or what you type |
-| `add`, `update`, `remove`, `fmt`, `explain`, `guide` | No code of a crate or of the program |
+| `add`, `update` | No code of a crate or of the program, but a program that a settings file names |
+| `remove`, `fmt`, `explain`, `guide` | Nothing |
 
-Other tools that Nozomi starts read their settings in the project, and a setting can name a program
-to run: Cargo reads `.cargo/config.toml`, and rustup `rust-toolchain.toml`. They start when there are
-Rust crates, and for a `build`. Nozomi also asks Git, as `fix` does to know what has changed. Of all
-commands, only `bench` then starts a program that `.git/config` names.
+The settings files are `.cargo/config.toml`, which Cargo reads, and `rust-toolchain.toml`, which
+rustup reads. Both can name a program to run. That counts for the first three rows too, as soon as a
+program has Rust crates, and for each build. Nozomi also asks Git, as `fix` does to know what has
+changed. Of all commands, only `bench` then starts a program that `.git/config` names.
 
 If you don't trust a project, read these files first, or open it in a container. VS Code and Zed
 start the language server only in a folder that you trust. Neovim and Helix may start it in every
