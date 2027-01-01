@@ -982,7 +982,7 @@ impl Parser<'_> {
             if is_main && def.docs.len() == def.params.len() {
                 let mut docs = self.doc_text(param);
                 let default = def.params.last().and_then(|p| p.default.as_ref());
-                let default = default.map(|d| &self.src[d.span.clone()]);
+                let default = default.map(|d| without_type(&self.src[d.span.clone()]));
 
                 // `false` and `None` are what everyone expects without the flag.
                 if let Some(text) = default.filter(|t| !["false", "None"].contains(t) && !t.contains('\n')) {
@@ -1185,4 +1185,11 @@ impl Parser<'_> {
         self.expect_p(Punct::RParen)?;
         Ok(Some((pat, ty)))
     }
+}
+
+/// The `1` of `1u32`: whoever starts the program writes only that.
+fn without_type(text: &str) -> &str {
+    let is_number = text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit()) && !text.contains('x');
+    let of = crate::ast::NUMBER_TYPES.iter().find_map(|t| text.strip_suffix(t)).filter(|_| is_number);
+    of.map_or(text, |number| number.trim_end_matches('_'))
 }

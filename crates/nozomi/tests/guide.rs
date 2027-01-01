@@ -113,6 +113,91 @@ fn the_tour_asks_and_reads() {
     assert_eq!((is_good, out), (false, format!("{asked}{}\n", all[i + 1].1)));
 }
 
+/// The other programs of the tour print what follows them. A block with the name of an example is a
+/// part of it.
+#[test]
+fn the_programs_of_the_tour_work() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("tour");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("src/lib")).unwrap();
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.join(name), text).unwrap();
+        folder.join(name).to_str().unwrap().to_string()
+    };
+    let example = |name: &str| std::fs::read_to_string(root.join("examples").join(name)).unwrap();
+    let lines = |text: &str| text.lines().map(|l| l.trim_start().to_string()).collect::<Vec<_>>().join("\n");
+    let tour = std::fs::read_to_string(root.join("docs/tour.md")).unwrap();
+    let all = blocks(&tour);
+    let mut programs = 0;
+
+    write("ada.json", "{\"name\": \"Ada\"}");
+    write("package.toml", "[package]\nname = \"tea\"\n");
+
+    for (i, (kind, code)) in all.iter().enumerate() {
+        let code = format!("{code}\n");
+
+        match kind.split_once(' ') {
+            _ if code.contains("Io.read_line") => {}
+            None if *kind == "fsharp" => {
+                let path = write("greet.nz", &code);
+                assert_eq!(nozomi(&["check", "--canonical", &path]), (true, String::new()), "{code}");
+                assert_eq!(nozomi(&["lint", &path]), (true, String::new()), "{code}");
+                let json = folder.join("ada.json");
+                let args = ["run", &path, json.to_str().unwrap(), "--times", "2"];
+                let args = if code.contains("~(times") { &args[..] } else { &args[..2] };
+                assert_eq!(all[i + 1], ("text", nozomi(args).1.trim_end()), "{code}");
+                programs += 1;
+            }
+            // In a project, and with its modules in a folder.
+            Some((_, name)) if name.starts_with("src/") => {
+                write(name, &code);
+
+                if code.starts_with("mod Lib") {
+                    std::fs::rename(folder.join("src/copy.nz"), folder.join("src/lib/copy.nz")).unwrap();
+                    write("src/lib.nz", "mod Copy\n");
+                }
+
+                if name == "src/main.nz" {
+                    let path = folder.join(name);
+                    assert_eq!(nozomi(&["run", path.to_str().unwrap()]), (true, "tea tea\n".into()), "{code}");
+                    programs += 1;
+                }
+            }
+            Some((_, name)) if name != "shop.nz" => {
+                let of = lines(&example(if name == "ids.nz" { "ids/ids.nz" } else { name }));
+                assert!(code.split("\n\n").all(|part| of.contains(lines(part).trim_end())), "{name}: {code}");
+                programs += 1;
+            }
+            _ => {}
+        }
+    }
+
+    assert_eq!(programs, 10);
+
+    // What the compiler says about each mistake, without how to learn more.
+    let moved = example("errors.nz").replace("port name.clone", "port name");
+    let race = "let main () =\n  let mut found = 0u32\n  par for n in 0..9u32\n    found += n\n  print found\n";
+    let status = "enum Status\n  | Pending\n  | Shipped\n  | Cancelled\n\nlet describe status =\n  \
+                  match status with\n    | .Pending -> \"waiting\"\n    | .Shipped -> \"sent\"\n\n\
+                  let main () = print (describe .Cancelled)\n";
+
+    for (name, code) in [("errors.nz", &moved[..]), ("race.nz", race), ("status.nz", status)] {
+        let path = write(name, code);
+        let said = nozomi(&["check", &path]).1.replace(&path, name);
+        let said = said.split("  = run `nozomi").next().unwrap().trim_end().trim_end_matches("|").trim_end();
+        assert!(all.iter().any(|b| b.0 == "text" && b.1.trim_end() == said), "{said}");
+    }
+
+    let test = all.iter().position(|b| b.0.ends_with("shop.nz")).unwrap();
+    let shop = "enum Status\n  | Pending\n  | Cancelled\n\nstruct Order\n  id: u32\n  status: Status\n\n\
+                let order id status = Order { id, status }\n\n\
+                let count_open (orders: &[Order]) = orders.filter (_.id < 2) |> .len\n\n";
+    let path = write("shop.nz", &format!("{shop}{}\n\nlet main () = ()\n", all[test].1));
+    let said = nozomi(&["test", &path]).1.replace(&path, "shop.nz");
+    assert!(said.contains(all[test + 1].1), "{said}");
+}
+
 #[test]
 fn the_page_about_c_is_right() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("c-libraries");

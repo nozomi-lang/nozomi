@@ -1,6 +1,7 @@
 # A Tour of Nozomi
 
-Each part is short and can be read alone. The programs are in [`examples/`](../examples).
+Each part is short and can be read alone. To try one, put it in a file and type `nozomi`
+and its name. More programs are in [`examples/`](../examples).
 
 ## Ask, and read the answer
 
@@ -25,12 +26,62 @@ If the text is no number, `try` ends the program and says so:
 error: `abc` is not a number
 ```
 
-## Loops and functions are equals
+## Calls and numbers
 
-Write a loop when a loop is clearer, and a chain when a chain is. Neither is
-the "proper" way. This is from [`orders.nz`](../examples/orders.nz):
+A call is `f a b`. An argument that is a call itself gets parentheses, and a function
+without arguments is called by its name alone:
 
 ```fsharp
+let area width height = width * height
+
+let main () =
+  let width = 5i64
+
+  print (area width 3)
+  print " tea ".trim.len
+```
+
+```text
+15
+3
+```
+
+Whole numbers have no default type. If nothing else says which one it is, write it behind
+the number, as in `5i64`.
+
+## Arguments, files and JSON
+
+The parameters of `main` are the arguments of the program, and `~` makes an option of one.
+This is `greet.nz`:
+
+```fsharp
+use Nozomi.Json
+
+/// Greets who is named in a JSON file.
+let main (path: String) ~(times = 1u32) =
+  let person = try Json.parse (try Fs.read path)
+  let Some (.Text name) = person.get "name" else fail "no name in #{path}"
+
+  for _ in 0..times
+    print "Hello, #{name}!"
+```
+
+With `{"name": "Ada"}` in `ada.json`, `nozomi greet.nz ada.json --times 2` prints:
+
+```text
+Hello, Ada!
+Hello, Ada!
+```
+
+`try` takes the value out, or ends the program with the error. `nozomi greet.nz --help`
+shows the arguments. To read JSON into a struct of your own, use the crate
+[`serde_json`](../examples/short/rust_crate).
+
+## Loops and chains
+
+Write a loop when a loop is clearer, and a chain when a chain is. Both are from [`orders.nz`](../examples/orders.nz):
+
+```fsharp orders.nz
 let total_with_a_loop (orders: &[Order]) =
   let mut total = 0
 
@@ -48,28 +99,42 @@ let total_with_a_chain (orders: &[Order]) =
     .sum
 ```
 
-A list can also be taken apart. `rest` is a part of `xs`, and nothing is copied for it:
+A list can also be taken apart. `rest` is a part of `xs`, without a copy:
 
 ```fsharp
 let sum (xs: &Vector<i64>) : i64 =
   match xs with
     | [] -> 0
     | [x, ..rest] -> x + sum rest
+
+let main () = print (sum [1, 2, 3])
+```
+
+```text
+6
 ```
 
 ## No garbage collector, and little ceremony
 
-Memory works as it does in Rust: every value has one owner, and is freed when
-its owner goes away. There are no braces, semicolons or empty `()` after a call, and
-types are inferred, also for most parameters:
+Every value has one owner, and is freed when its owner goes away. There are no braces
+and no semicolons, and types are inferred, also for most parameters:
 
 ```fsharp
+struct Train
+  name: String
+
 let note train = print "#{train.name} is here"
+
+let main () = note Train { name: "Night Owl" }
 ```
 
-The compiler reads the whole program, so it knows the type of `train` from what the
-function does with it and from its callers. Writing `(train: &Train)` is allowed and
-changes nothing, and it is needed only where nothing else says the type.
+```text
+Night Owl is here
+```
+
+The compiler reads the whole program, so the callers of `note` say what a `train` is.
+Writing `(train: &Train)` is allowed and changes nothing. It is needed only where nothing
+else says the type.
 
 When something is wrong, the compiler points at both ends of the problem. This is
 [`errors.nz`](../examples/errors.nz) with a `.clone` left out:
@@ -94,13 +159,13 @@ error[use-after-move]: `name` was moved, so it can't be used here
 `mod` names a file that belongs to the program, and `use` makes a name shorter. In a
 project of `nozomi new`, this is `src/copy.nz`:
 
-```fsharp
+```fsharp src/copy.nz
 let twice text = "#{text} #{text}"
 ```
 
 And this is `src/main.nz`:
 
-```fsharp
+```fsharp src/main.nz
 mod Copy
 
 let main () = print (Copy.twice "tea")
@@ -118,7 +183,7 @@ src/lib/copy.nz    let twice text = …
 Now it is `Lib.Copy.twice`. A path that starts with `Crate` begins at `main.nz`, in
 every file of the program:
 
-```fsharp
+```fsharp src/main.nz
 mod Lib
 
 use Crate.Lib.Copy
@@ -133,7 +198,7 @@ After `use Crate.Lib.Copy.twice`, the name `twice` is enough.
 There are no exceptions. A function that can fail returns a `Result`, and
 `try` marks every place where it can stop early.
 
-```fsharp
+```fsharp errors.nz
 enum ConfigError
   | Missing String
   | NotANumber String
@@ -151,7 +216,7 @@ let port name : Result<u32, ConfigError> =
 
 Put `par` in front of a loop and it runs on every core.
 
-```fsharp
+```fsharp primes.nz
 let found: Atomic<u32> = Atomic.new 0
 
 par for n in 0..limit
@@ -186,7 +251,7 @@ error[non-exhaustive]: this `match` doesn't cover every `Status`
 
 ## Tests live next to the code
 
-```fsharp
+```fsharp shop.nz
 #[test]
 let open_orders_only () =
   let orders = [order 1 .Pending, order 2 .Cancelled]
@@ -221,7 +286,7 @@ regex = "1"
 
 Then use it as if it were written in Nozomi:
 
-```fsharp
+```fsharp ids.nz
 use Rust.regex.Regex
 
 /// Finds every `id=…` in a text, with the `regex` crate.
@@ -254,15 +319,11 @@ Even [`Vector`](../std/core/vector.nz), [`String`](../std/core/string.nz) and th
 [hash map](../std/core/map.nz) of compiled programs. They are short, and meant to
 be read.
 
-For trees and graphs, [`Pool`](../std/pool.nzi) keeps the nodes together and frees
-them together. With `use Nozomi.Pool`, `nodes.add node` gives you an `Id<Node>`
-for reading or changing `nodes[id]`. An optional link like `left: Id<Node>?`
-takes four bytes. See the [tree benchmark](../benches/pool.nz).
+`nozomi guide Vector` shows what a list has, and `nozomi guide Fs` what there is for
+files. For trees and graphs there is [`Pool`](../std/pool.nzi), and for many short texts
+[`Texts`](../std/texts.nzi). HTTP is a package: [Packages](packages.md) shows how to add it.
 
-For many short strings, [`Texts`](../std/texts.nzi) keeps the bytes together.
-With `use Nozomi.Texts`, start with `let mut words = Texts.new` and add a text
-with `words.push "word #{i}"`. Both `words[i]` and `for word in words` borrow the
-text. Use `words[i].clone` to keep a copy. See the [benchmark](../benches/texts.nz).
+## Where to go next
 
-For scripts and command-line tools there are [`Fs`](../std/fs.nzi), [`Path`](../std/path.nzi),
-[`Env`](../std/env.nzi) and [`Process`](../std/process.nzi), as in [`todos.nz`](../examples/todos.nz).
+[The language](language.md) has all of it on one page. `nozomi new shop` starts a project
+of your own.
