@@ -116,6 +116,13 @@ pub fn complete(
     if let Some(path_before) = text[line..start].trim_start().strip_prefix("use ") {
         let before = path_before.trim();
         items.extend(after_use(before));
+
+        // `Crate.Shapes.`, and `Crate.Shapes.{Circle, `.
+        let of = before.split('{').next().and_then(|of| of.strip_suffix('.'));
+
+        if let Some(of) = of.filter(|of| items.is_empty() && !of.starts_with("Rust")) {
+            items.extend(in_module(path, text, line, of, open, std_cache));
+        }
     } else if words == ["mod"] {
         items.extend(files_beside(path));
     }
@@ -421,6 +428,42 @@ fn after_use(before: &str) -> Vec<Item> {
         }
         _ => Vec::new(),
     }
+}
+
+/// What a `use` can take out of the module `of`: `Crate`, `Crate.Shapes` or `Nozomi.Json`.
+fn in_module(
+    path: &Path,
+    text: &str,
+    line: usize,
+    of: &str,
+    open: &HashMap<PathBuf, String>,
+    std_cache: &StdCache,
+) -> Vec<Item> {
+    let rest = text[line..].find('\n').map_or("", |i| &text[line + i..]);
+    let whole = if of == "Crate" { String::new() } else { format!("use {of}") };
+    let source = format!("{}{whole}{rest}", &text[..line]);
+    let mut files = open.clone();
+    files.insert(path.to_path_buf(), source.clone());
+
+    let analysis = build::analyze_while(&path.to_string_lossy(), &source, &files, || false);
+    let idx = SymbolIndex::build(&analysis.file);
+    let Some((file, _)) = find_source_file(&analysis, path, std_cache) else { return Vec::new() };
+    let finder = Finder::new(&analysis, &idx, file.start + line);
+
+    let name = of.strip_prefix("Crate").or(of.strip_prefix("Nozomi")).unwrap_or(of).trim_start_matches('.');
+    let is_own = |m: &&ModuleScope| !analysis.file.library.iter().any(|part| part.contains(&m.range.start));
+    let inside = analysis.module_scopes.iter().filter(is_own).filter_map(|m| match name {
+        "" => Some(m.name.as_str()),
+        _ => m.name.strip_prefix(name)?.strip_prefix('.'),
+    });
+    let modules = inside.filter(|m| !m.is_empty() && *m != "Main" && !m.contains('.'));
+    let mut items: Vec<Item> = modules.map(|m| finder.simple(m, MODULE, 1)).collect();
+
+    // What the main file has is for the other files.
+    if !name.is_empty() || finder.scope.is_some_and(|s| !matches!(s.name.as_str(), "" | "Main")) {
+        items.extend(finder.items_in(name, None));
+    }
+    items
 }
 
 fn at_cursor(

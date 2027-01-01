@@ -1298,6 +1298,28 @@ let main () =
 }
 
 #[test]
+fn completes_what_a_use_can_take() {
+    let dir = workspace("completion-use");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    std::fs::write(dir.join("shapes.nz"), "struct Square\n  side: u32\n\nlet area (s: &Square) = s.side\n").unwrap();
+
+    for (line, expected) in [
+        ("use Crate.‸", &["Shapes"][..]),
+        ("use Crate.Shapes.‸", &["Square", "area"]),
+        ("use Crate.Shapes.{area, S‸", &["Square", "area"]),
+        ("use Nozomi.Json.‸", &["Problem", "Value", "parse"]),
+    ] {
+        let found = completions(&mut c, &dir, &format!("mod Shapes\n{line}\n\nlet main () = print 1\n"));
+        let mut found: Vec<String> = found.into_iter().map(|i| i.0).collect();
+        found.sort();
+        assert_eq!(found, expected, "{line}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn completes_traits_where_only_a_trait_fits() {
     let dir = workspace("completion-traits");
     let mut c = Client::start(&dir.join("std-cache"));
