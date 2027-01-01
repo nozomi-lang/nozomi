@@ -1237,8 +1237,21 @@ impl<'a> Lowerer<'a> {
                 let Some((f, own)) = self.version_for(many, &first, (given.strip(), is_lent), written, want, span)
                 else {
                     let has_list = self.crates.inside(&given).any(&|t| matches!(t, RustTy::Vec(_)));
+                    let held = match given.strip() {
+                        Ty::Result(of, _) => Some((of, "an `Err`: `try` takes")),
+                        Ty::Option(of) => Some((of, "`None`: `try` takes")),
+                        _ => None,
+                    };
+                    let held = held
+                        .filter(|(of, _)| self.version_for(many, &first, (of, is_lent), None, want, span).is_some());
                     let e = self.error("missing-impl", span, format!("`{full}` has no version for this argument"));
-                    e.help = has_list.then(|| "a list in it may have to be written out, as in `([a, b], c)`".into());
+                    e.help = match held {
+                        Some((_, what)) => {
+                            Some(format!("it may be {what} the value out, in a function that can return that"))
+                        }
+                        None if has_list => Some("a list in it may have to be written out, as in `([a, b], c)`".into()),
+                        None => None,
+                    };
                     // The type is known, so that what uses it has no error of its own.
                     let made = first_made.with(&first);
                     let is_open = made.any(&|t| matches!(t, RustTy::Param(_) | RustTy::Assoc(..)));

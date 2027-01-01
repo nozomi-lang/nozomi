@@ -315,6 +315,15 @@ impl<'a> Checker<'a> {
                 Ty::Con(n, args) if (n == "Option" || n == "Result") && self.could_be(&args[0], &e) => {
                     self.taken_out(&f).map(|(help, can_try)| (help, can_try, args[0].clone()))
                 }
+                // `Some &headers`, where the headers can be an `Err`.
+                Ty::Con(n, args) if n == "Option" => match self.resolve(&args[0]) {
+                    Ty::Con(of, held) if of == "Result" => {
+                        let value = Ty::Con(n.clone(), vec![held[0].clone()]);
+                        let help = "what is in it may be an `Err`: take the value out of that first, with `try`";
+                        self.could_be(&value, &e).then(|| (help.into(), false, value))
+                    }
+                    _ => None,
+                },
                 _ => None,
             };
             let is_behind = self.leads_to(&f, &e, span);

@@ -1822,6 +1822,14 @@ impl From<Error> for Half {
         ("let add (a: u32) (b: u32) : Half = (1, 2).into", "make one with `Half.from`"),
         ("let same (a: Half) = a == (3, 4).into", "make one with `Half.from`"),
         ("let same (a: Half) = a == (3, 4)", "make one with `Half.from`"),
+        (
+            "let half (pair: Result<(u16, u16), String>) = Half.from pair",
+            "it may be an `Err`: `try` takes the value out, in a function that can return that",
+        ),
+        (
+            "let half (pair: (u16, u16)?) = Half.from pair",
+            "it may be `None`: `try` takes the value out, in a function that can return that",
+        ),
         ("let find (all: &VecDeque<u32>) = all.binary_search_by fun n -> n.cmp 4", order),
     ];
 

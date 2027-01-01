@@ -521,6 +521,13 @@ let area (w: f64) (h: f64) = w * h
 }
 
 #[test]
+fn a_result_inside_an_option_is_named() {
+    let known = "let longest (name: String?) : usize = name.map .len |> .unwrap_or 0\n\n";
+    let (help, _) = first_help(known, "print (longest (Some (Fs.read \"a\")))");
+    assert_eq!(help.unwrap(), "what is in it may be an `Err`: take the value out of that first, with `try`");
+}
+
+#[test]
 fn a_function_that_nothing_calls_is_named() {
     let help = |line: &str| first_help("let half (x: f64) = x / 2.0\n", line).0.unwrap();
     let uncalled = "nothing calls this function: it needs a `f64`";
