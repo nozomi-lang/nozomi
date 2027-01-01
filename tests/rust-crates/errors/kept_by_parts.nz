@@ -1,0 +1,11 @@
+use Rust.shapes.services.{NameLayer, ServiceBuilder, ServiceExt}
+
+let async add (n: u32) (text: &String) : Result<String, String> = Ok "#{n} #{text}"
+
+/// Its type is `L::Service` where `L: Layer<ServiceFn<F>>`, so it can have the function in it.
+let async main () =
+  let mut text = "tea".lower
+  let builder = ServiceBuilder.new |> .layer (NameLayer.new "outer")
+  let service = builder.service_fn (fun (n: u32) -> add n text)
+  text.push '!'
+  print "#{await service.oneshot 5u32:?}"

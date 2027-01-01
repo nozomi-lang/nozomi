@@ -3294,6 +3294,7 @@ impl Importer {
         let to = sig.has("output");
         let of_self = asked_where(data, "Self");
         with_items.extend(longer_lifetimes(data));
+        with_items.extend(bounds_of_others(data));
         let all = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
         let lends_inside = all.iter().filter(|l| l.1).map(|l| l.0).collect();
         let mut lends: Vec<_> = all.into_iter().map(|l| l.0).chain(of_impl).collect();
@@ -5887,7 +5888,7 @@ fn lends(
     let is_lent = |i: usize| args.iter().any(|(n, t)| *n == i && t.get("borrowed_ref").is_some());
     let inside = |i: usize| written.iter().filter(move |g| g.0 == i && g.2).filter_map(|g| g.1.clone());
 
-    for (name, is_inside) in named.iter().cloned().chain(of_bounds).chain(of_items) {
+    for (name, is_inside) in named.iter().cloned().chain(of_bounds).chain(of_parts(to, generics)).chain(of_items) {
         let name = name.or_else(|| left_out?.1.clone());
         let mut names: Vec<String> = match &name {
             Some(name) => vec![name.clone()],
@@ -5979,6 +5980,20 @@ fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec
     all
 }
 
+/// The `S` of an `L::Service` where `L: Layer<S>`: that type can have one in it.
+fn of_parts(to: &Json, generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
+    let of = |tr: &Json| tr.get("id").and_then(id);
+    let is_named = |own: &str, asked: &Json| {
+        to.any(&|t| {
+            let part = t.get("qualified_path");
+            let is_own = part.and_then(|p| p.get("self_type")?.get("generic")?.str()) == Some(own);
+            is_own && part.and_then(|p| of(p.get("trait")?)) == of(asked)
+        })
+    };
+    let asked = generics.iter().flat_map(|(own, bounds)| bounds.iter().filter_map(move |b| Some((own, trait_of(b)?))));
+    let asked = asked.filter(|(own, tr)| is_named(own, tr)).filter_map(|(_, tr)| tr.has("args"));
+    asked.flat_map(|args| borrows(args, &[])).map(|b| (b.0, false)).collect()
+}
 /// The `'a` of a `T: Trait<'a>`.
 fn lifetimes_of_bounds(
     own: &str,
