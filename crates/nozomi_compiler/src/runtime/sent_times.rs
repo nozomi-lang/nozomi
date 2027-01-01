@@ -7,12 +7,22 @@ pub async fn time_sleep(nanos: u64) -> u8 {
     let until = Instant::now().checked_add(Duration::from_nanos(nanos));
     let mut time = pin!(None);
     poll_fn(|context| {
-        if let Some(why) = limits.as_ref().and_then(|l| l.stopped()) {
-            return Poll::Ready(why);
+        // So a long calculation asks if it has to stop.
+        if nanos == 0 {
+            let why = limits.as_ref().and_then(|l| l.stopped_before_trying(MOST_LATE));
+            return Poll::Ready(why.unwrap_or(DONE));
         }
 
-        if nanos == 0 {
+        let why = limits.as_ref().and_then(|l| l.stopped());
+        let is_done = || time.is_some() && until.is_some_and(|until| until <= Instant::now());
+
+        // What is done when the time of a `within` is over counts.
+        if why != Some(CANCELLED) && is_done() {
             return Poll::Ready(DONE);
+        }
+
+        if let Some(why) = why {
+            return Poll::Ready(why);
         }
 
         // One without an end is only stopped.

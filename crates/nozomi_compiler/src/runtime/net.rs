@@ -79,27 +79,15 @@ impl Socket {
     /// Tries `work` whenever it can go on, until it has a result.
     async fn attempt<T>(&self, side: usize, mut work: impl FnMut() -> io::Result<T>) -> Result<T, Problem> {
         let limits = HERE.with(|h| h.limits.borrow().clone());
-        let mut is_first = true;
 
         loop {
-            breathe().await;
-            stopped(limits.stopped_before_trying().unwrap_or(DONE))?;
-            let late = match self.ready(side).await {
-                // It can be ready although no event has told so yet.
-                Err(why) if is_first && why.0 == TIMED_OUT => Some(why),
-                is_ready => {
-                    is_ready?;
-                    None
-                }
-            };
-            is_first = false;
+            let has_waited = breathe().await;
+            stopped(limits.stopped_before_trying(has_waited).unwrap_or(DONE))?;
+            self.ready(side).await?;
 
             match work() {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => match (late, side) {
-                    (Some(why), _) => return Err(why),
-                    (None, WRITE) => self.is_full()?,
-                    _ => self.is_empty(side),
-                },
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && side == WRITE => self.is_full()?,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => self.is_empty(side),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 result => return result.map_err(Problem::from),
             }
@@ -143,6 +131,16 @@ async fn ready(ends: &[&End]) -> Result<(), Problem> {
         false
     })
     .await;
+
+    if why == TIMED_OUT {
+        // One can be ready although no event has told so yet.
+        while EVENTS.with(|events| events.look(Some(Duration::ZERO))) {}
+
+        if ends.iter().any(|end| end.is_ready.get()) {
+            return Ok(());
+        }
+    }
+
     stopped(why)
 }
 
@@ -250,7 +248,7 @@ async fn connect_to(to: SocketAddr) -> Result<Rc<Socket>, Problem> {
     let (stream, is_connected) = events::start_connecting(to)?;
     let socket = Socket::of_stream(stream, Some(to), is_connected)?;
     let limits = HERE.with(|h| h.limits.borrow().clone());
-    stopped(limits.stopped().unwrap_or(DONE))?;
+    stopped(limits.stopped_before_trying(false).unwrap_or(DONE))?;
     socket.ready(WRITE).await?;
 
     if let Some(e) = socket.stream().take_error()? {

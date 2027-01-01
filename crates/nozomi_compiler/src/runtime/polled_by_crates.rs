@@ -135,6 +135,7 @@ impl Give for OfCrate<'_> {
         let work = self.work.as_mut().expect("only `drop` takes it");
         // SAFETY: `to` is the same place, for the same value.
         let is_done = unsafe { work.as_mut().give(&mut Context::from_waker(our_waker()), to) };
+        self.task.clock.set(None);
         HERE.with(|h| {
             *h.task.borrow_mut() = outside;
             *h.limits.borrow_mut() = limits;

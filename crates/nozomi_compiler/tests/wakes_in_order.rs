@@ -55,6 +55,8 @@ mod nz {
         }
     }
 
+    const CANCELLED: u8 = 1;
+
     #[derive(Default)]
     pub struct Limits {
         until: Option<Instant>,
@@ -64,7 +66,7 @@ mod nz {
         fn stopped(&self) -> Option<u8> {
             None
         }
-        fn stopped_before_trying(&self) -> Option<u8> {
+        fn stopped_before_trying(&self, _: bool) -> Option<u8> {
             None
         }
         fn stopped_by(&self, _: Option<Instant>) -> Option<u8> {
@@ -74,7 +76,9 @@ mod nz {
     async fn cut<T>() -> T {
         unreachable!("nothing stops it")
     }
-    async fn breathe() {}
+    async fn breathe() -> bool {
+        false
+    }
 
     #[derive(Default)]
     struct Slots(Vec<Option<Rc<Task>>>);

@@ -1,0 +1,17 @@
+sleep: Ok ()
+long sleep: Err TimedOut
+over after the limit: Err TimedOut
+inside another: Ok ()
+several steps: Ok 6
+from another task: Some 7
+nothing there: Err (Stopped TimedOut)
+scope: Ok 5
+race: early
+race with a limit: false
+race behind another task: early
+race after another one: early
+socket: Ok 5
+socket beside a sleep: Ok 5
+process: Ok (Some "hi")
+endless: Err (Stopped TimedOut)
+asking: true true

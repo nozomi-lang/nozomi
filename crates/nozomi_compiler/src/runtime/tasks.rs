@@ -74,6 +74,11 @@ struct Task {
     is_ready: Cell<bool>,
     /// The times that it waits for now.
     times: RefCell<Vec<Instant>>,
+    /// The last of its times that was over.
+    over: Cell<Option<Instant>>,
+    /// What time it is for its waits when a time wakes it: that one. Later ones may be over too
+    /// until it gets its turn, and they still end in their order.
+    clock: Cell<Option<Instant>>,
     /// Its place in `timers`, at the first of its times or before it. It stays there when the
     /// task waits no longer, because most deadlines move on many times before one is over.
     timer: Cell<Option<(Instant, u64)>>,
@@ -82,7 +87,16 @@ struct Task {
 impl Task {
     fn new(work: Option<Fut<'static, ()>>, outside: Outside) -> Rc<Task> {
         let (work, times) = (RefCell::new(work), RefCell::default());
-        Rc::new(Task { work, is_ready: Cell::new(false), times, timer: Cell::new(None), outside })
+        let (over, clock) = (Cell::new(None), Cell::new(None));
+        Rc::new(Task { work, is_ready: Cell::new(false), times, over, clock, timer: Cell::new(None), outside })
+    }
+    /// Is it the turn of this time, or would it come before one that was over first?
+    fn is_in_order(&self, time: Instant) -> bool {
+        match self.clock.get() {
+            Some(now) => time <= now,
+            // Something else has woken it.
+            None => !self.times.borrow().iter().any(|t| *t < time && Some(*t) > self.over.get()),
+        }
     }
     fn wait_until(self: &Rc<Task>, time: Instant) {
         self.times.borrow_mut().push(time);
@@ -175,7 +189,10 @@ fn go_on(task: &Rc<Task>) {
     });
     let mut work = task.work.borrow_mut();
 
-    if work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut Context::from_waker(our_waker())).is_ready()) {
+    let is_done = work.as_mut().is_some_and(|w| Pin::new(w).poll(&mut Context::from_waker(our_waker())).is_ready());
+    task.clock.set(None);
+
+    if is_done {
         *work = None;
         task.leave_timers();
     }
@@ -211,6 +228,7 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
                     return result;
                 }
 
+                program.clock.set(None);
                 continue;
             }
 
@@ -247,6 +265,12 @@ pub fn run<T>(main: impl Future<Output = T>) -> T {
 
         let Some(now) = now else { continue };
         wake_all_due(now);
+
+        // Something may have come from outside before a time that is late, and it counts too.
+        if time == Some(Duration::ZERO) && first.is_some_and(|first| now - first > Duration::from_millis(1)) {
+            HERE.with(|h| h.look.get()).into_iter().for_each(|look| look(Some(Duration::ZERO)));
+            not_looked = 0;
+        }
     }
 }
 
@@ -266,10 +290,19 @@ fn wake_due(tasks: impl Iterator<Item = Rc<Task>>, now: Instant) {
     for task in tasks {
         task.timer.set(None);
         task.outside.unwatch();
-        let first = task.times.borrow().iter().min().copied();
-        let next = task.times.borrow().iter().filter(|time| **time > now).min().copied();
+        let after = |over: Option<Instant>| task.times.borrow().iter().filter(|time| Some(**time) > over).min().copied();
+        let Some(first) = after(task.over.get()) else { continue };
+
+        if first > now {
+            task.look_at(first);
+            continue;
+        }
+
+        let next = after(Some(first));
+        task.over.set(Some(first));
+        task.clock.set(Some(first));
         next.inspect(|time| task.look_at(*time));
-        due.extend(first.filter(|time| *time <= now).map(|time| (time, task)));
+        due.push((first, task));
     }
 
     due.sort_by_key(|(time, _)| *time);
@@ -326,8 +359,8 @@ pub struct Limits {
     until: Option<Instant>,
     /// What stopped them before that time, or `DONE`.
     why: Cell<u8>,
-    /// The first operation gets one try, also without any time: `within (millis 0)`.
-    is_new: Cell<bool>,
+    /// Has a `Time.sleep` without any time asked already after the time was over?
+    was_asked: Cell<bool>,
     below: RefCell<Slots<Weak<Limits>>>,
     waiting: RefCell<Slots<Rc<Task>>>,
     /// Its number in the one above.
@@ -341,7 +374,7 @@ impl Limits {
     fn new(above: Option<Rc<Limits>>, until: Option<Instant>) -> Limits {
         let (below, waiting) = (Slots { items: vec![], free: vec![] }, Slots { items: vec![], free: vec![] });
         let (below, waiting) = (RefCell::new(below), RefCell::new(waiting));
-        Limits { above, until, why: Cell::new(DONE), is_new: Cell::new(true), below, waiting, number: Cell::new(0) }
+        Limits { above, until, why: Cell::new(DONE), was_asked: Cell::new(false), below, waiting, number: Cell::new(0) }
     }
     /// New ones under the ones of what runs now. A deadline can only get
     /// closer.
@@ -353,7 +386,12 @@ impl Limits {
         limits
     }
     fn stopped(&self) -> Option<u8> { self.stopped_by(self.until) }
-    fn stopped_before_trying(&self) -> Option<u8> { self.stopped_by(self.until.filter(|_| !self.is_new.replace(false))) }
+    /// What is ready counts, also if it was late. So only one that has waited is stopped when the
+    /// time is over, and one that waits for others to get their turn has.
+    fn stopped_before_trying(&self, has_waited: bool) -> Option<u8> {
+        let why = self.stopped_by(self.until.filter(|_| has_waited))?;
+        (has_waited || why == CANCELLED).then_some(why)
+    }
     fn stopped_by(&self, until: Option<Instant>) -> Option<u8> {
         let mut at = Some(self);
 
@@ -442,23 +480,35 @@ pub async fn within_time<T, E>(nanos: u64, work: impl Future<Output = T>, stoppe
 }
 
 pub async fn time_sleep(nanos: u64) -> u8 {
+    // So a long calculation asks if it has to stop.
+    if nanos == 0 {
+        let limits = HERE.with(|h| h.limits.borrow().clone());
+        return limits.stopped().filter(|why| *why == CANCELLED || limits.was_asked.replace(true)).unwrap_or(DONE);
+    }
+
     let until = Instant::now().checked_add(Duration::from_nanos(nanos));
-    let mut is_new = nanos > 0;
-    pause(until, || !std::mem::take(&mut is_new) && until.is_some_and(|until| until <= Instant::now())).await
+    let mut is_new = true;
+    pause(until, || !std::mem::take(&mut is_new) && until.is_some_and(is_over)).await
 }
+/// Is it over for the task that runs now?
+fn is_over(time: Instant) -> bool { time <= Instant::now() && HERE.with(|h| h.task.borrow().is_in_order(time)) }
 /// Waits until something stops it, or until `is_done`. What makes it done wakes
-/// the task, or it is the time `until`.
+/// the task, or it is the time `until`. What is done when the time of a `within` is over counts:
+/// the program may not have run for a while.
 async fn pause(until: Option<Instant>, mut is_done: impl FnMut() -> bool) -> u8 {
     let limits = HERE.with(|h| h.limits.borrow().clone());
     let until = [until, limits.until].into_iter().flatten().min();
     let mut waits = Pause { limits, until, place: None };
     poll_fn(|_| {
-        if let Some(why) = waits.limits.stopped() {
-            return Poll::Ready(why);
+        let why = waits.limits.stopped();
+
+        if why != Some(CANCELLED) && is_done() {
+            return Poll::Ready(DONE);
         }
 
-        if is_done() {
-            return Poll::Ready(DONE);
+        // If nobody stopped it, it is the time, and that comes after one that was over first.
+        if let Some(why) = why.filter(|_| waits.limits.stopped_by(None).is_some() || waits.limits.until.is_none_or(is_over)) {
+            return Poll::Ready(why);
         }
 
         if waits.place.is_none() {
@@ -483,27 +533,31 @@ impl Drop for Pause {
     }
 }
 
-/// Lets the others go on after a while, for work that never has to wait.
-async fn breathe() {
+/// Lets the others go on after a while, for work that never has to wait. Did it do so now?
+async fn breathe() -> bool {
+    let has_a_turn = || HERE.with(|h| h.turns.replace(h.turns.get().saturating_sub(1))) > 0;
+
+    if has_a_turn() {
+        return false;
+    }
+
     let mut is_new_turn = false;
     poll_fn(|_| {
-        let left = HERE.with(|h| h.turns.replace(h.turns.get().saturating_sub(1)));
-
-        if left > 0 || is_new_turn {
-            return Poll::Ready(());
+        if std::mem::replace(&mut is_new_turn, true) {
+            has_a_turn();
+            return Poll::Ready(true);
         }
 
-        is_new_turn = true;
         wake(&task());
         Poll::Pending
     })
-    .await;
+    .await
 }
 
 /// What an operation that may not have to wait begins with.
 pub async fn turn() -> u8 {
-    breathe().await;
-    HERE.with(|h| h.limits.borrow().stopped_before_trying()).unwrap_or(DONE)
+    let has_waited = breathe().await;
+    HERE.with(|h| h.limits.borrow().stopped_before_trying(has_waited)).unwrap_or(DONE)
 }
 
 /// Tasks that wait for another one, for `std/channel.nz`.

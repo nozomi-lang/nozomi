@@ -1,0 +1,201 @@
+use Nozomi.Net
+use Nozomi.Process
+
+// A program can stand still for longer than the time of a `within`, as on a crowded computer.
+// What is ready when it goes on counts all the same. Here a long calculation holds it up.
+
+let busy () =
+  let start = Time.now
+  while start.elapsed < millis 80
+    ()
+
+let async hold_up () = busy
+
+/// Holds up the others when the first ones of them are already awake.
+let async hold_up_later () =
+  _ = await Time.sleep (millis 1)
+  busy
+
+let async three (jobs: &Channel<u32>) : Result<u32, Stopped> =
+  try await Time.sleep (millis 1)
+  let mut sum = 0u32
+  for _ in 0..3
+    sum += (await jobs.recv).unwrap_or 0
+  Ok sum
+
+let async give (jobs: &Channel<u32>) =
+  _ = await Time.sleep (millis 1)
+  _ = await jobs.send 7
+
+/// Always ready, so only the time ends it.
+let async endless (jobs: &Channel<u32>) : Result<(), Channel.Error> =
+  while true
+    try await jobs.send 1
+    _ = try await jobs.recv
+
+let async asking () : u32 =
+  let mut rounds = 0u32
+  while (await Time.sleep (millis 0)).is_ok
+    rounds += 1
+  rounds
+
+let async scope () : Result<u32, Stopped> =
+  let mut sum = 0u32
+  try await Task.scope fun tasks ->
+    tasks.spawn (add &mut sum)
+    tasks.spawn hold_up
+    try await Time.sleep (millis 2)
+    Ok ()
+  Ok sum
+
+let async take (jobs: &Channel<u32>) (got: &mut Option<u32>) =
+  got = (await within (millis 40) jobs.recv).ok
+
+let async add (sum: &mut u32) =
+  if (await Time.sleep (millis 1)).is_ok then sum += 5
+
+let async write (to: &Net.TcpStream) =
+  _ = await to.write_text "hello"
+  busy
+
+let async sockets () : Result<String, Net.Error> =
+  let listener = try Net.listen "127.0.0.1:0"
+  let (there, here) = try await try_join (Net.connect listener.address) listener.accept
+  let mut buffer: Vector<u8> = []
+  let (read, ()) = await join (within (millis 40) (here.read &mut buffer)) (write there)
+  Ok "#{read.map .len:?}"
+
+/// The bytes are there and the time is over, and the first side counts.
+let async selected () : Result<String, Net.Error> =
+  let listener = try Net.listen "127.0.0.1:0"
+  let (there, here) = try await try_join (Net.connect listener.address) listener.accept
+  let (text, ()) = await join (read_or_sleep here) (write there)
+  Ok text
+
+let async read_or_sleep (from: &Net.TcpStream) : String =
+  let mut buffer: Vector<u8> = []
+  select
+    | read <- from.read &mut buffer -> "#{read.map .len:?}"
+    | _ <- Time.sleep (millis 40) -> "nothing yet"
+
+let async process () : Result<String, Error> =
+  let mut program = try Process.start "echo" ["hi"]
+  let (line, ()) = await join (within (millis 40) program.read_line) hold_up
+  Ok "#{line:?}"
+
+let async named (name: &String) (time: u64) : String =
+  _ = await Time.sleep (millis time)
+  name.clone
+
+let async limited (time: u64) : String =
+  "#{(await within (millis time) (Time.sleep (secs 60))).is_ok}"
+
+let async race_into (first: &mut String) =
+  first = await race (named "late" 60) (named "early" 2)
+
+/// The end of the first race wakes this task too, so here no time does.
+let async two_races (jobs: &Channel<u32>) (first: &mut String) =
+  _ = await race (tell jobs) (named "never" 60000)
+  await race_into &mut first
+
+let async tell (jobs: &Channel<u32>) : String =
+  _ = await Time.sleep (millis 1)
+  _ = jobs.try_send 1
+  "told"
+
+let async hold_up_when_told (jobs: &Channel<u32>) =
+  _ = await jobs.recv
+  busy
+
+let async short_work () =
+  let start = Time.now
+  while start.elapsed < millis 10
+    ()
+
+/// One case, as text.
+let async look (case: &str) : String =
+  let jobs: Channel<u32> = Channel.new 4
+  match case with
+    | "sleep" ->
+      let (slept, ()) = await join (within (millis 40) (Time.sleep (millis 1))) hold_up
+      "#{slept:?}"
+    | "long sleep" ->
+      let (slept, ()) = await join (within (millis 40) (Time.sleep (secs 60))) hold_up
+      "#{slept:?}"
+    | "over after the limit" ->
+      let (slept, ()) = await join (within (millis 10) (Time.sleep (millis 60))) hold_up
+      "#{slept:?}"
+    | "inside another" ->
+      let (slept, ()) = await join (within (secs 60) (within (millis 40) (Time.sleep (millis 1)))) hold_up
+      "#{slept:?}"
+    | "several steps" ->
+      for i in 1..=3u32
+        _ = jobs.try_send i
+      let (sum, ()) = await join (within (millis 40) (three jobs)) hold_up
+      "#{sum:?}"
+    | "from another task" ->
+      let mut got: u32? = None
+      await Task.scope fun tasks ->
+        tasks.spawn (take jobs &mut got)
+        tasks.spawn (give jobs)
+        tasks.spawn hold_up
+      "#{got:?}"
+    | "nothing there" ->
+      let (got, ()) = await join (within (millis 40) jobs.recv) hold_up
+      "#{got:?}"
+    | "scope" -> "#{await within (millis 40) scope:?}"
+    // Both times are over, and the one that was over first wins.
+    | "race" ->
+      let (first, ()) = await join (race (named "late" 30) (named "early" 2)) hold_up
+      first
+    | "race behind another task" ->
+      let mut first = ""
+      await Task.scope fun tasks ->
+        tasks.spawn hold_up_later
+        tasks.spawn (race_into &mut first)
+        tasks.spawn short_work
+      first
+    | "race after another one" ->
+      let mut first = ""
+      await Task.scope fun tasks ->
+        tasks.spawn (hold_up_when_told jobs)
+        tasks.spawn (two_races jobs &mut first)
+      first
+    | "socket" -> (await sockets).unwrap_or_else fun e -> "#{e}"
+    | "socket beside a sleep" -> (await selected).unwrap_or_else fun e -> "#{e}"
+    | "process" -> (await process).unwrap_or_else fun e -> "#{e}"
+    | _ ->
+      let (first, ()) = await join (race (named "late" 30) (limited 10)) hold_up
+      first
+
+/// Once more if the computer held the program up before all of a case began to wait.
+let async check (case: &str) (right: &str) =
+  let mut text = await look case
+  for _ in 0..3
+    break if text == right
+    text = await look case
+  print "#{case}: #{text}"
+
+let async main () =
+  await check "sleep" "Ok ()"
+  await check "long sleep" "Err TimedOut"
+  await check "over after the limit" "Err TimedOut"
+  await check "inside another" "Ok ()"
+  await check "several steps" "Ok 6"
+  await check "from another task" "Some 7"
+  await check "nothing there" "Err (Stopped TimedOut)"
+  await check "scope" "Ok 5"
+  await check "race" "early"
+  await check "race with a limit" "false"
+  await check "race behind another task" "early"
+  await check "race after another one" "early"
+  await check "socket" "Ok 5"
+  await check "socket beside a sleep" "Ok 5"
+  await check "process" "Ok (Some \"hi\")"
+
+  let jobs: Channel<u32> = Channel.new 4
+  let rounds = await within (millis 40) (endless jobs)
+  print "endless: #{rounds:?}"
+  let start = Time.now
+  let asked = await within (millis 40) asking
+  print "asking: #{asked > 0} #{start.elapsed < secs 20}"

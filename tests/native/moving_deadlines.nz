@@ -5,11 +5,14 @@ let async wait (name: &String) (time: Time.Duration) =
   print name
 
 /// Counts the beats, each with an hour to come, and then what stays away.
-let async listen (beats: &Channel<u32>) =
+let async listen (beats: &Channel<u32>) : Result<u32, Channel.Error> =
   for _ in 0..100
     _ = await within (secs 3600) beats.recv
 
-  print "#{await within (millis 200) beats.recv:?}"
+  await within (millis 200) beats.recv
+
+let async listen_to (beats: &Channel<u32>) (silence: &mut Result<u32, Channel.Error>) =
+  silence = await listen beats
 
 let async beat (beats: &Channel<u32>) =
   for i in 0..100
@@ -48,12 +51,15 @@ let async main () =
   _ = await within (secs 3600) (Time.sleep (millis 1))
 
   // The long one is there first, so the others come in front of it.
+  let mut silence = Ok 0
   await Task.scope fun tasks ->
-    tasks.spawn (listen beats)
+    tasks.spawn (listen_to beats &mut silence)
     tasks.spawn (beat beats)
     tasks.spawn (wait "last" (millis 1500))
     tasks.spawn (wait "second" (millis 60))
     tasks.spawn (wait "first" (millis 20))
+
+  print "#{silence:?}"
 
   // One task, with a time in each branch and one around them.
   let both = within (millis 800) (join (Time.sleep (millis 20)) (Time.sleep (secs 3600)))

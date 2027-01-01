@@ -1,0 +1,43 @@
+// The program stands still for longer than the time of a `within`. What is ready when it goes on
+// counts, also where a crate looks after the tasks.
+
+use Rust.desk.{ComingExt, FlowExt, each}
+
+let busy () =
+  let start = Time.now
+  while start.elapsed < millis 80
+    ()
+
+let async in_time (time: u64) : String = match await within (millis 40) (Time.sleep (millis time)) with
+  | Ok () -> "slept #{time}"
+  | Err why -> "#{time}: #{why}"
+
+let async slept (time: u64) : String =
+  if time == 0 then busy
+  if (await Time.sleep (millis time)).is_ok then "slept #{time}" else "stopped"
+
+/// Its own time is later than the one that the crate polls it under.
+let async patient (time: u64) : String =
+  "#{await within (secs 60) (Time.sleep (millis time)):?}"
+
+let async main () =
+  let mut all = each [1u64, 5000, 0] |> .changed (fun time -> held_up time) |> .at_once
+  let mut done = []
+  while true
+    let Some text = await all.next else break
+    done.push text
+  done.sort
+  print "#{done:?}"
+
+  let mut all = each [1u64, 5000, 0] |> .changed (fun time -> slept time) |> .at_once
+  print "#{await within (millis 40) all.next:?}"
+  print "#{await within (millis 40) all.next:?}"
+  print "#{await within (millis 10) all.next:?}"
+
+  let mut all = each [50000u64] |> .changed (fun time -> patient time) |> .at_once
+  print "#{await within (millis 10) all.next:?}"
+
+let async held_up (time: u64) : String =
+  if time > 0 then return await in_time time
+  busy
+  "busy"

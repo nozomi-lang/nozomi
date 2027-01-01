@@ -5,17 +5,15 @@ let shown (result: &Result<(&Vector<u8>, String), Net.Error>) =
     | Ok (bytes, _) -> "#{String.from_utf8 bytes:?}"
     | Err e -> "#{e}"
 
-/// Sends back what it gets, until nothing comes.
+/// Sends back what it gets, until that is the word `end`.
 let async echo (socket: &UdpSocket) : Result<u32, Net.Error> =
   let mut buffer = []
   let mut count = 0
   while true
-    match await within (millis 300) (socket.recv_from &mut buffer) with
-      | Err (.Stopped .TimedOut) -> return Ok count
-      | Err e -> fail e
-      | Ok (bytes, from) ->
-        try await socket.send_to bytes from
-        count += 1
+    let (bytes, from) = try await socket.recv_from &mut buffer
+    return Ok count if bytes == "end".bytes
+    try await socket.send_to bytes from
+    count += 1
 
 let async ask (peer: &String) : Result<(), Net.Error> =
   let socket = try UdpSocket.bind "127.0.0.1:0"
@@ -33,7 +31,7 @@ let async ask (peer: &String) : Result<(), Net.Error> =
   try await socket.send_to [1] peer
   let (bytes, _) = try await within (secs 5) (socket.recv_from &mut buffer)
   print "#{bytes:?}"
-  Ok ()
+  await socket.send_to "end".bytes peer
 
 let async send_late (socket: &UdpSocket) (peer: &String) : Result<(), Net.Error> =
   _ = await Time.sleep (millis 20)

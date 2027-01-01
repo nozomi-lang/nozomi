@@ -4,15 +4,17 @@
 // is one task of that crate. Whatever wakes that, everything that waits in it looks again.
 
 use super::*;
-use std::sync::{atomic::AtomicBool, Arc};
+use std::sync::{atomic::{AtomicBool, AtomicU32}, Arc};
+
+const MOST_LATE: u32 = 64;
 
 /// What can stop the operations under it.
 struct Limits {
     above: Option<Arc<Limits>>,
     until: Option<Instant>,
     is_cancelled: AtomicBool,
-    /// The first operation gets one try, also without any time: `within (millis 0)`.
-    is_new: AtomicBool,
+    /// How much was tried after the time was over.
+    late: AtomicU32,
 }
 
 thread_local! {
@@ -27,11 +29,13 @@ impl Limits {
     fn inside(until: Option<Instant>) -> Arc<Limits> {
         let above = LIMITS.with_borrow(Clone::clone);
         let until = [above.as_ref().and_then(|l| l.until), until].into_iter().flatten().min();
-        Arc::new(Limits { above, until, is_cancelled: AtomicBool::new(false), is_new: AtomicBool::new(true) })
+        Arc::new(Limits { above, until, is_cancelled: AtomicBool::new(false), late: AtomicU32::new(0) })
     }
     fn stopped(&self) -> Option<u8> { self.stopped_by(self.until) }
-    fn stopped_before_trying(&self) -> Option<u8> {
-        self.stopped_by(self.until.filter(|_| !self.is_new.swap(false, Order::Relaxed)))
+    /// What is ready counts, also if it was late, but not without an end.
+    fn stopped_before_trying(&self, tries: u32) -> Option<u8> {
+        let why = self.stopped();
+        why.filter(|why| *why == CANCELLED || self.late.fetch_add(tries, Order::Relaxed) >= MOST_LATE)
     }
     fn stopped_by(&self, until: Option<Instant>) -> Option<u8> {
         let mut all = std::iter::successors(Some(self), |l| l.above.as_deref());
@@ -68,7 +72,7 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     let mut work = pin!(work);
     let mut is_new = true;
     poll_fn(|context| {
-        let is_too_late = std::mem::take(&mut is_new) && limits.stopped_before_trying().is_some();
+        let is_too_late = std::mem::take(&mut is_new) && limits.stopped_before_trying(1).is_some();
 
         // Nobody would get what it gives after another one was first.
         if is_too_late || limits.stopped_by(None).is_some() {
@@ -76,10 +80,12 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
             return Poll::Pending;
         }
 
-        let result = poll_under(None, work.as_mut(), context);
+        let mut result = poll_under(None, work.as_mut(), context);
 
         if result.is_pending() && limits.stopped().is_some() {
-            IS_CUT.set(true);
+            // What is done by now counts.
+            result = poll_under(None, work.as_mut(), context);
+            IS_CUT.set(result.is_pending());
         }
 
         result

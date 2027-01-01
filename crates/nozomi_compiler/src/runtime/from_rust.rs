@@ -34,10 +34,10 @@ impl Call {
 /// What the future of a Rust crate gives. If something stops the task, that future is dropped.
 pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     let mut work = pin!(work);
-    breathe().await;
+    let has_waited = breathe().await;
     let limits = HERE.with(|h| h.limits.borrow().clone());
 
-    if limits.stopped_before_trying().is_some() {
+    if limits.stopped_before_trying(has_waited).is_some() {
         return cut().await;
     }
 
@@ -47,7 +47,7 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
     let mut waits = None;
     let result = poll_fn(|_| {
         // Nobody would get what it gives now, such as a message of a channel.
-        if limits.stopped_by(None).is_some() {
+        if limits.stopped_by(None) == Some(CANCELLED) {
             return Poll::Ready(None);
         }
 
@@ -59,7 +59,11 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
         }
 
         if limits.stopped().is_some() {
-            return Poll::Ready(None);
+            // What is done by now counts.
+            return match work.as_mut().poll(&mut Context::from_waker(&waker)) {
+                Poll::Ready(value) => Poll::Ready(Some(value)),
+                Poll::Pending => Poll::Ready(None),
+            };
         }
 
         if waits.is_none() {

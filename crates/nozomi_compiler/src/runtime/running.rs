@@ -95,8 +95,8 @@ impl Running {
     fn is_done(&self) -> bool { self.has_ended && !self.output.iter().any(Pipe::is_ready) }
     /// Waits until there is something to do, or until something stops this task.
     async fn next(&self, limits: &Limits) -> Result<(), Problem> {
-        breathe().await;
-        stopped(limits.stopped_before_trying().unwrap_or(DONE))?;
+        let has_waited = breathe().await;
+        stopped(limits.stopped_before_trying(has_waited).unwrap_or(DONE))?;
         let output = self.output.iter().filter_map(|pipe| pipe.file.as_ref()).map(|file| &file.ends[READ]);
         let input = self.input.iter().map(|(file, ..)| &file.ends[WRITE]);
         let end = (!self.has_ended).then_some(&self.end.ends[READ]);
