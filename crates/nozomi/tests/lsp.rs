@@ -4156,3 +4156,40 @@ fn typing_gives_the_answers_of_the_text_that_is_there() {
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+fn about(uri: &str) -> Json {
+    Json::Object(vec![("textDocument".into(), Json::Object(vec![("uri".into(), Json::Str(uri.into()))]))])
+}
+
+/// What is shown for a file by now, if the server said something new.
+fn shown_by_now(c: &mut Client, uri: &str) -> Option<Vec<Json>> {
+    c.call("textDocument/documentSymbol", about(uri));
+    let is_here = |d: &Json| d.get("params").unwrap().get("uri").and_then(Json::str) == Some(uri);
+    let (mut here, other): (Vec<Json>, _) = std::mem::take(&mut c.pending_diags).into_iter().partition(is_here);
+    c.pending_diags = other;
+    here.pop().map(|d| d.get("params").unwrap().get("diagnostics").unwrap().items().to_vec())
+}
+
+/// Somebody types and closes the file before it is checked.
+#[test]
+fn a_file_closed_right_after_an_edit_shows_nothing() {
+    let dir = workspace("closed");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, "print 1u8\n");
+    assert!(c.next_diagnostics_for(&uri).is_empty());
+
+    let save = [("method", "textDocument/didSave"), ("jsonrpc", "2.0")];
+    let close = [("method", "textDocument/didClose"), ("jsonrpc", "2.0")];
+    let message = |of: [(&str, &str); 2]| {
+        let mut fields: Vec<(String, Json)> =
+            of.iter().map(|(k, v)| (k.to_string(), Json::Str(v.to_string()))).collect();
+        fields.push(("params".into(), about(&uri)));
+        frame(&Json::Object(fields))
+    };
+    std::fs::write(dir.join("main.nz"), "print nothing\n").unwrap();
+    c.send_raw(&[message(save), message(close)].concat());
+    assert_eq!(shown_by_now(&mut c, &uri).unwrap_or_default(), []);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

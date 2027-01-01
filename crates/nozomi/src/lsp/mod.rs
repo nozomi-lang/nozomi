@@ -694,6 +694,7 @@ impl<W: Write> Server<W> {
                 let Some(uri) = td.get("uri").and_then(Json::str) else { return };
                 let Some(path) = uri_to_path(uri) else { return };
                 self.open_docs.remove(&path);
+                dirty.retain(|changed| *changed != path);
                 // If another open file belongs to the same program, re-check it
                 // (so disk state of the closed file takes effect); otherwise clear diagnostics.
                 let prog_key = self.find_program_key(&path);
