@@ -15,6 +15,11 @@ const BY_HAND: [(&str, &str, Receiver, &str); 3] = [
 /// Those that a program can only derive.
 const DERIVED: [&str; 3] = ["Copy", "Debug", "Hash"];
 
+/// The language's traits that an `impl` can name.
+pub fn traits_by_hand() -> impl Iterator<Item = &'static str> {
+    STD_TRAITS.iter().copied().filter(|tr| !DERIVED.contains(tr))
+}
+
 /// The language's traits that work as a program's own do.
 fn language_traits() -> &'static [Stmt] {
     static TRAITS: std::sync::OnceLock<Vec<Stmt>> = std::sync::OnceLock::new();

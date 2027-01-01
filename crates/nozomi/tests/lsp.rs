@@ -1175,7 +1175,30 @@ fn completes_what_fits_at_the_cursor() {
     // The parts of a tuple have members too.
     let of_text = names(at("  let pair = (\"a\", first)\n  let n = pair.0.‸\n"));
     assert!(of_text.contains(&"upper".into()), "{of_text:?}");
+    assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.‸\n")), ["0", "1", "clone"]);
+    let of_part = names(at("  let pair = (\"a\", (\"b\", first))\n  let n = pair.1.0.‸\n"));
+    assert!(of_part.contains(&"upper".into()), "{of_part:?}");
+    // What has an order can be compared.
+    let of_pair = at("  let pair = (\"a\", 1)\n  let n = pair.‸\n");
+    let cmp = ("cmp".to_string(), "val cmp : &self -> (String, whole number) -> i32".to_string());
+    assert!(of_pair.contains(&cmp), "{of_pair:?}");
+    assert!(names(at("  let n = 1.5\n  let m = n.‸\n")).iter().all(|n| n != "cmp"));
+    let of_numbers = names(at("  let n = [1].‸\n"));
+    assert!(of_numbers.contains(&"cmp".into()), "{of_numbers:?}");
+
+    // The variants of the language, and only types after a `&` in a type.
+    let orders = names(at("  let count = Atomic.new 1\n  let n = count.load .‸\n"));
+    assert_eq!(orders, ["AcqRel", "Acquire", "Relaxed", "Release", "SeqCst"]);
+    let types = names(at("  let f = fun (x: &‸) -> 1\n"));
+    assert!(types.contains(&"Train".into()) && !types.contains(&"Ok".into()), "{types:?}");
+
+    // A map gives no value like this, but it can be changed.
+    let of_map = names(at("  let mut all: Map<String, Vector<Train>> = Map.new\n  all[\"a\"].‸\n"));
+    assert!(of_map.contains(&"push".into()), "{of_map:?}");
+    let deep = "  let mut all: Map<u32, Map<char, Vector<Train>>> = Map.new\n  all[1]['a'].‸\n";
+    assert!(names(at(deep)).contains(&"push".into()));
     assert_eq!(names(at("  let pair = (\"a\", first)\n  let n = pair.1.‸\n")), train);
+
     assert!(names(at("  let e: Io.‸\n")).contains(&"Error".into()));
     assert_eq!(names(at("  match trains.pop with\n    | ‸\n")), ["None", "Some"]);
 
@@ -1203,6 +1226,10 @@ fn completes_what_fits_at_the_cursor() {
         assert!(at(line).is_empty(), "{line}");
     }
 
+    let of_any = names(completions(&mut c, &dir, "let main () =\n  let n = .‸\n"));
+    assert_eq!(of_any, ["Err", "None", "Ok", "Some"]);
+    let sorted = "use Nozomi.SortedMap\n\nlet main () =\n  let mut all: SortedMap<u32, SortedMap<char, String>> = SortedMap.new\n  all[1]['a'].‸\n";
+    assert!(names(completions(&mut c, &dir, sorted)).contains(&"push_str".into()));
     assert_eq!(names(completions(&mut c, &dir, "use Nozomi.‸\n"))[..2], ["Block", "C"]);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
@@ -1246,6 +1273,116 @@ let main () =
     ] {
         assert_eq!(at(line), left, "{line}");
     }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn completes_traits_where_only_a_trait_fits() {
+    let dir = workspace("completion-traits");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let source = "\
+trait Named
+  val name : &self -> String
+
+enum Shape
+  | Line u32
+  | Parts Vector<Shape>
+
+struct Point
+  x: u32
+
+";
+    let mut at = |line: &str| {
+        let found = completions(&mut c, &dir, &format!("{source}{line}\n"));
+        found.into_iter().map(|i| i.0).collect::<Vec<_>>()
+    };
+
+    // Traits of the program first, then those of the language. No modules, types or functions.
+    for (line, traits, none) in [
+        ("impl ‸", &["Named", "Point", "Shape", "Drop", "Iterator"][..], &["print", "Vector", "Json", "Hash"][..]),
+        ("impl Dr‸ for Point", &["Named", "Drop"], &["Point", "print", "Json", "Copy"]),
+        ("impl Named for ‸", &["Point", "Shape", "Vector"], &["Named", "print"]),
+        ("let show<T: ‸", &["Named", "Ord", "Copy"], &["Point", "Vector", "Json", "print"]),
+        ("let show<T: Named + ‸> (t: &T) = t.name", &["Ord"], &["Named", "Point", "Vector"]),
+        ("struct Pair<T: ‸>", &["Named", "Ord"], &["Point", "Vector"]),
+        ("trait Shown: ‸", &["Named", "Debug"], &["Shown", "Point", "Vector"]),
+        ("let show (named: &dyn ‸) = named.name", &["Named", "Display"], &["Point", "Vector", "Ord"]),
+        ("let show (named: ‸) = named.name", &["Point", "Vector"], &["Named", "Ord", "Gen", "print"]),
+    ] {
+        let found = at(line);
+        assert!(traits.iter().all(|name| found.iter().any(|f| f == name)), "{line}: {found:?}");
+        assert!(!none.iter().any(|name| found.iter().any(|f| f == name)), "{line}: {found:?}");
+    }
+
+    assert_eq!(at("impl Named ‸"), ["for"]);
+
+    // The type parameters of the line and of the one that it belongs to.
+    for (line, name) in [
+        ("impl<A: Ord, B> Named for Pair<A, ‸", "B"),
+        ("struct Pair<A>\n  left: ‸", "A"),
+        ("impl<A: Ord> Named for Pair<A>\n  let left &self : ‸", "A"),
+        ("impl Point\n  let new () = ‸", "Self"),
+    ] {
+        let found = at(line);
+        assert!(found.iter().any(|f| f == name), "{line}: {found:?}");
+    }
+
+    // New names, types in a declaration, and the beginning of a pattern.
+    for (line, some, none) in [
+        ("enum Size\n  | ‸", &[][..], &["print", "Point", "Size"][..]),
+        ("struct Size\n  ‸", &[], &["print", "Point"]),
+        ("enum Size\n  | Small ‸", &["Point", "Vector"], &["print", "when"]),
+        ("struct Size\n  all: Map<u8, ‸>", &["Point", "Vector"], &["print", "Named"]),
+        ("trait Box\n  type Item\n  val item : &self -> Self.‸", &["Item"], &["print"]),
+        ("let of (point: Point) =\n  let P‸oint { x } = point\n  x", &["Point"], &["print", "Vector"]),
+        ("let of (n: u32) =\n  let (a, b): (u8, ‸u8) = (1, 2)\n  a", &["u8", "Point"], &["print", "Some"]),
+        ("trait Box\n  type Item\n\nlet of<B: Box<I‸tem = u32>> (b: B) = 1", &["Item"], &["print"]),
+        (
+            "impl Named for Point\n  let name &self = \"\"\n\nlet of (p: Point) = Point.‸ p",
+            &["name", "clone"],
+            &["cmp"],
+        ),
+        ("trait Kind\n  default val name : &‸self -> String", &["self", "mut"], &["print"]),
+        ("trait Kind\n  val name : () -> String\n\nlet of<K: Kind> (k: K) = K.‸", &["name"], &["print"]),
+        ("trait Kind\n  val name : () -> String\n\nlet of<K: Kind> (k: K) =\n  K‸.name", &["K"], &[]),
+        ("let of_let (all: &Vector<P‸oint>) (n: u32) = n", &["Point"], &["print"]),
+        ("let of (at: *const P‸oint) = 1", &["Point"], &["print"]),
+        ("let of<I: Iterator<I‸tem = u32>> (it: I) = 1", &["Item"], &["print"]),
+        ("let of<I: Iterator> (it: I) =\n  let first: I.‸Item? = it.next", &["Item"], &["print"]),
+        ("let of (point: Point) =\n  let S‸hape.Line n = Shape.Line 1\n  n", &["Shape", "Some"], &["print"]),
+        ("let of<T> (x: T) = x.‸", &["clone"], &["cmp"]),
+        ("let of (n: u32) = (0..n).‸", &["reversed", "len"], &["reverse", "push"]),
+        ("type Way = Shape\n\nlet of (way: Way) = match way with\n  | W‸ay.Line _ -> 1", &["Way"], &["Point"]),
+        ("let of (x: u32?) = match x with\n  | O‸ption.None -> 1", &["Option"], &["Point"]),
+        (
+            "let of (all: &mut Vector<Point>) = match all.len with\n  | 0 -> ()\n  | n -> all.push (P‸oint { x: n })",
+            &["Point", "print"],
+            &[],
+        ),
+        ("let of (x: u32?) = match x with\n  | S‸ome x -> x\n  | None -> 0", &["Some", "None"], &["print", "Point"]),
+    ] {
+        let found = at(line);
+        assert!(some.iter().all(|name| found.iter().any(|f| f == name)), "{line}: {found:?}");
+        assert!(!none.iter().any(|name| found.iter().any(|f| f == name)), "{line}: {found:?}");
+    }
+
+    // A variant in a list.
+    for line in
+        ["let all: Vector<Shape> = [.‸]", "let all = Shape.Parts [.L‸ine 1]", "let all = Shape.Parts [.Line 1, .‸]"]
+    {
+        assert_eq!(at(line), ["Line", "Parts"], "{line}");
+    }
+
+    // An interface has the types of its module.
+    std::fs::write(dir.join("main.nz"), "mod Shapes\n\nlet main () = print 1\n").unwrap();
+    std::fs::write(dir.join("shapes.nz"), "struct Square\n  side: u32\n\nlet area (s: &Square) = s.side\n").unwrap();
+    let (text, line, column) = marked("struct Square\n\nval area : &Sq‸uare -> u32\n");
+    let uri = path_to_uri(&dir.join("shapes.nzi"));
+    c.did_open(&uri, 1, &text);
+    let reply = c.call("textDocument/completion", td_pos(&uri, line, column)).to_json_string();
+    assert!(reply.contains(r#""label":"Square""#), "{reply}");
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
@@ -2573,7 +2710,8 @@ fn completes_variants_and_types_in_unfinished_lines() {
     std::fs::write(dir.join("night_train.nz"), "let speed = 80\n").unwrap();
     assert_eq!(at("mod ‸\n"), ["NightTrain"]);
     let used = at("use ‸\n");
-    assert!(["Crate", "Json", "Nozomi", "Rust"].iter().all(|n| used.iter().any(|u| u == n)), "{used:?}");
+    // `use Json` is an error, and only these fit.
+    assert_eq!(used, ["Crate", "Nozomi", "Rust"]);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 

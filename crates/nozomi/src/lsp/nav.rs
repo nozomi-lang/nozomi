@@ -7,7 +7,7 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
 use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::open_types::{borrows_of_closure, type_of_fun};
-use nozomi_compiler::check::{builtin_signature, Ty};
+use nozomi_compiler::check::{builtin_signature, Ty, INTS};
 use nozomi_compiler::link::shared_names::without_traits;
 use nozomi_compiler::link::{
     short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
@@ -382,6 +382,26 @@ impl<'a> SymbolIndex<'a> {
     /// that these build on.
     pub fn bound_methods(&self, analysis: &Analysis, param: u32) -> Vec<&'a ValDef> {
         self.trait_methods(analysis.params.get(param as usize).map(|p| p.1.clone()).unwrap_or_default())
+    }
+
+    /// Can two of these be compared, with `cmp` and `<`?
+    pub fn has_order(&self, analysis: &Analysis, t: &Ty) -> bool {
+        let is_ord = |all: &[String]| all.iter().any(|tr| tr == "Ord");
+
+        match t {
+            Ty::Tuple(parts) => parts.iter().all(|t| self.has_order(analysis, t)),
+            Ty::Param(p) => analysis.params.get(*p as usize).is_some_and(|p| is_ord(&p.1)),
+            Ty::Var(v) => analysis.numbers.get(v) == Some(&"whole number"),
+            Ty::Con(of, args) => {
+                let of = of.as_str();
+                let derived = self.structs.get(of).map(|s| &s.deriving).or(self.enums.get(of).map(|e| &e.deriving));
+                let has_it = matches!(of, "bool" | "char" | "String" | "Vector" | "Option" | "Result")
+                    || INTS.contains(&of)
+                    || derived.into_iter().chain(self.impls.get(of)).any(|all| is_ord(all));
+                has_it && args.iter().all(|t| self.has_order(analysis, t))
+            }
+            _ => false,
+        }
     }
 
     pub fn vals_of(&self, tr: &str) -> Vec<&'a ValDef> {
@@ -779,6 +799,16 @@ fn with_fields<'a>(analysis: &Analysis, idx: &SymbolIndex<'a>, at: &Span, name: 
     let of_enum = analysis.variants.get(at).and_then(|of| idx.enums.get(of.as_str()).copied());
     let variant = of_enum.and_then(|def| Some((def, def.variants.iter().find(|v| v.name == short_name(name))?)));
     variant.map(|(def, v)| Fields::Variant(def, v)).or_else(|| idx.find_struct(name).map(Fields::Struct))
+}
+
+/// The type of `ages[name]`, where `ages` can be `of_town[town]` too.
+fn type_at<'a>(analysis: &'a Analysis, e: &Expr) -> Option<&'a Ty> {
+    let ExprKind::Index(of, _) = &e.kind else { return expr_type(analysis, e) };
+
+    match type_at(analysis, of) {
+        Some(Ty::Con(name, parts)) if matches!(short_name(name), "Map" | "SortedMap") => parts.get(1),
+        _ => expr_type(analysis, e),
+    }
 }
 
 /// The cursor in the name of a field.
@@ -1350,9 +1380,14 @@ fn walk_expr<'a>(
                         let of_impl = if tn == "Self" { self_type(analysis, e.span.start) } else { None };
                         let tn = of_impl.as_ref().unwrap_or(tn);
                         let of_const = idx.consts.get(tn.as_str()).and_then(|c| expr_type(analysis, c.2));
-                        let place = of_const.map_or(Place::ItemOf(tn.clone()), |t| Place::MemberOf(t.clone()));
+                        // `let orders () = …` gives a value.
+                        let is_call = idx.free_fns.get(tn.as_str()).is_some_and(|f| f.unit_param);
+                        let of_value = of_const.or_else(|| expr_type(analysis, base).filter(|_| is_call));
+                        let place = of_value.map_or(Place::ItemOf(tn.clone()), |t| Place::MemberOf(t.clone()));
                         cursor(place, locals)
                     }
+                    // Only a change can use `ages[name]` as it is, so the line isn't right yet.
+                    (ExprKind::Index(..), _) => cursor(Place::MemberOf(type_at(analysis, base)?.clone()), locals),
                     (_, Some(t)) => cursor(Place::MemberOf(t.clone()), locals),
                     _ => None,
                 };
@@ -1790,7 +1825,7 @@ fn walk_arms<'a>(
 }
 
 /// What `Self` is at a place in an `impl`.
-fn self_type(analysis: &Analysis, at: usize) -> Option<String> {
+pub fn self_type(analysis: &Analysis, at: usize) -> Option<String> {
     analysis.file.items.iter().find_map(|item| match item {
         Stmt::Impl(imp) if contains(&imp.span, at) && !is_from_crate(item) => {
             nozomi_compiler::eval::type_last_name(&imp.ty)
@@ -1998,6 +2033,16 @@ pub fn type_among<'a>(items: &'a [Stmt], name: &str) -> Option<&'a TypeItem> {
 pub fn types_of<'a>(analysis: &'a Analysis, idx: &SymbolIndex<'a>, of: &str, at: usize) -> Vec<&'a TypeItem> {
     let items = idx.with_supers(traits_of(analysis, of, at)).into_iter().flat_map(|def| &def.items);
     items.filter_map(|item| if let Stmt::Type(def) = item { Some(def) } else { None }).collect()
+}
+
+/// Is it the type parameter `I: Iterator`, which has an `I.Item`?
+pub fn has_items(analysis: &Analysis, of: &str, at: usize) -> bool {
+    traits_of(analysis, of, at).iter().any(|tr| tr == "Iterator")
+}
+
+/// What the traits of a type parameter ask for, as in `T.name`.
+pub fn vals_of_param<'a>(analysis: &'a Analysis, idx: &SymbolIndex<'a>, of: &str, at: usize) -> Vec<&'a ValDef> {
+    idx.trait_methods(traits_of(analysis, of, at))
 }
 
 /// The `Item` of `Self.Item`, of `C.Item`, of `Container<Item = u32>` and of `type Item = u32` in an `impl`.
@@ -2466,6 +2511,10 @@ fn resolve_pat_at<'a>(
     match &p.kind {
         PatKind::Bind { name, .. } if is_cursor(name) => cursor(Place::Pattern(ty), &[]),
         PatKind::Variant { name, .. } if is_cursor(name) => cursor(Place::Variant(of), &[]),
+        // `Shapes.Circle r`, with the cursor in `Shapes`.
+        PatKind::Variant { path, .. } if path.first().is_some_and(|first| is_cursor(first)) => {
+            cursor(Place::Pattern(ty), &[])
+        }
         PatKind::Bind { name, mutable } => {
             // `~(order: Order)` has the type in it.
             let span = last_word(&analysis.sources, &p.span, name);
@@ -2497,6 +2546,7 @@ fn resolve_pat_at<'a>(
             let variant = enum_def.variants.iter().find(|v| v.name == word)?;
             Some(Resolved::Variant { enum_def, variant, at_span })
         }
+        PatKind::Struct { name, .. } if is_cursor(name) => cursor(Place::Pattern(ty), &[]),
         PatKind::Struct { name, fields, .. } => {
             let def = if name.is_empty() { idx.find_struct(&of?) } else { idx.find_struct(name) };
             resolve_in_fields(analysis, idx, def.map(Fields::Struct), fields, global)

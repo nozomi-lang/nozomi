@@ -677,8 +677,13 @@ impl Parser<'_> {
             p.bump_text()
         });
 
-        for place in places.split('.') {
-            e = Expr { kind: ExprKind::Field(Box::new(e), place.to_string()), span: self.span_from(start) };
+        let mut end = self.span_from(start).end - places.len();
+
+        for place in places.split_inclusive('.') {
+            end += place.len();
+            let name = place.trim_end_matches('.');
+            let span = start..end - (place.len() - name.len());
+            e = Expr { kind: ExprKind::Field(Box::new(e), name.to_string()), span };
         }
 
         e

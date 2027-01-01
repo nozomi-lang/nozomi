@@ -51,6 +51,7 @@ use crate::rust_crates::{
     OBJECT, OUTPUT, PARTS, SAME,
 };
 use crate::Whole;
+pub use declarations::traits_by_hand;
 use exhaustive::*;
 use expressions::*;
 pub use hints::{is_written_as_method, nearest};
@@ -1743,7 +1744,7 @@ pub fn is_ordering(name: &str) -> bool {
     ORDERINGS.contains(&name)
 }
 
-const ORDERINGS: [&str; 5] = ["Relaxed", "Acquire", "Release", "AcqRel", "SeqCst"];
+pub const ORDERINGS: [&str; 5] = ["Relaxed", "Acquire", "Release", "AcqRel", "SeqCst"];
 
 /// Is every `from` also a `to`? `usize` has 64 bits, and a float rounds.
 fn always_fits(from: &str, to: &str) -> bool {
