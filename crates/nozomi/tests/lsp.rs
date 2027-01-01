@@ -4705,6 +4705,24 @@ fn a_file_that_leaves_a_program_is_checked_on_its_own() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+#[test]
+fn a_file_that_leaves_a_program_keeps_its_own_errors() {
+    let dir = workspace("leaves-with-errors");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let (main, shapes) = (path_to_uri(&dir.join("main.nz")), path_to_uri(&dir.join("shapes.nz")));
+    std::fs::write(dir.join("shapes.nz"), "let side () = 2u32\n").unwrap();
+    c.did_open(&main, 1, "mod Shapes\n\nlet main () = print 1u8\n");
+    c.did_open(&shapes, 1, "let side () = 2u32\n");
+    shown_by_now(&mut c, &shapes);
+
+    // Both at once: the file is checked before the program that it was in.
+    c.did_change_full(&shapes, 2, "let side () = 2u32\nlet area () = depth\n\nlet n = 1\n");
+    c.did_change_full(&main, 2, "let main () = print 1u8\n");
+    assert!(shown_by_now(&mut c, &shapes).is_some_and(|all| !all.is_empty()));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// The one in the module comes first in the program, but its file is after the main file.
 #[test]
 fn hints_come_with_statements_in_a_module_and_the_main_file() {

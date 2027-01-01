@@ -811,7 +811,10 @@ impl<W: Write> Server<W> {
 
         // Clear any URI that belonged to this program previously and disappeared.
         if let Some(prev) = self.programs.get(&prog_key) {
-            let stale: Vec<String> = prev.uris.difference(&new_uris).cloned().collect();
+            let is_shown = |uri: &&String| self.programs.iter().any(|(k, p)| *k != prog_key && p.uris.contains(*uri));
+            // A file without its `mod` line is a program of its own, which can be checked already.
+            let stale = prev.uris.difference(&new_uris).filter(|uri| !is_shown(uri));
+            let stale: Vec<String> = stale.cloned().collect();
 
             for uri in stale {
                 self.clear_diagnostics(&uri);
