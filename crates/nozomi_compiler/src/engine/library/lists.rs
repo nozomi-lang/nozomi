@@ -229,12 +229,19 @@ fn sort_by_own(m: &mut Machine, of: &Do, list: &Value) -> Gives {
         Ok(m.order(&a, &b, [of.form; 2], of.at)?.unwrap_or(Ordering::Equal))
     })?;
 
-    m.change_part(list, |places| {
-        let mut items: Vec<Value> = places.iter_mut().map(std::mem::take).collect();
-
-        for (place, i) in places.iter_mut().zip(order) {
-            *place = std::mem::take(&mut items[i]);
-        }
-    });
+    m.put_in_order(list, order);
     Ok(Value::Empty)
+}
+
+impl Machine<'_> {
+    /// Item `order[0]` of this list comes first, and so on.
+    pub fn put_in_order(&mut self, list: &Value, order: Vec<usize>) {
+        self.change_part(list, |places| {
+            let mut items: Vec<Value> = places.iter_mut().map(std::mem::take).collect();
+
+            for (place, i) in places.iter_mut().zip(order) {
+                *place = std::mem::take(&mut items[i]);
+            }
+        });
+    }
 }

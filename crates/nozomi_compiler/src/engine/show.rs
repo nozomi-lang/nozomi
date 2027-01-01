@@ -42,6 +42,7 @@ impl Machine<'_> {
             (Form::Lent(of), v) => self.debug(v, *of, out),
             (_, Value::Node(node)) => self.debug(&node.borrow(), form, out),
             (Form::Unit, _) => out.push_str("()"),
+            (Form::Fun, _) => out.push_str("<function>"),
             (Form::Bool, v) => out.push_str(if v.bool() { "true" } else { "false" }),
             (Form::Int(width), v) => show_int(*width, v.int(), out),
             (Form::Float, v) => show_float(v.float(), out),
@@ -146,7 +147,7 @@ impl Machine<'_> {
             (_, Value::Node(node)) => self.needs_parentheses(&node.borrow(), form),
             (Form::Int(width), v) => !width.is_unsigned() && v.int() < 0,
             (Form::Float | Form::Single, v) => v.float() < 0.0,
-            (Form::Bare(_), v) => !matches!(v, Value::Empty),
+            (Form::Bare(_), v) => !v.is_none(),
             (Form::Enum(cases, _), Value::Variant(of)) => !cases[of.tag as usize].is_record,
             _ => false,
         }

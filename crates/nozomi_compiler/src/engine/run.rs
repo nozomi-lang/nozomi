@@ -67,7 +67,7 @@ impl<'c> Machine<'c> {
 
     /// Most values that go have nothing behind them, and need no call.
     #[inline(always)]
-    fn set(&mut self, n: u32, value: Value) {
+    pub fn set(&mut self, n: u32, value: Value) {
         let old = std::mem::replace(self.local_mut(n), value);
 
         if old.is_plain() {
@@ -86,8 +86,10 @@ impl<'c> Machine<'c> {
     /// Calls a function whose arguments are the last values on the stack.
     pub fn call(&mut self, function: u32, at: At) -> Result<Value, Out> {
         let code = self.code;
-        let f = &code.functions[function as usize];
+        self.enter(&code.functions[function as usize], at)
+    }
 
+    pub fn enter(&mut self, f: &'c Function, at: At) -> Result<Value, Out> {
         if self.calls == self.world.max_calls {
             let message = too_deep(self.calls);
             return Err(self.stop(at, message));
@@ -129,7 +131,7 @@ impl<'c> Machine<'c> {
     #[cold]
     #[inline(never)]
     fn add_call(&mut self, f: &Function, at: At) {
-        let Some(error) = &mut self.stopped else { return };
+        let Some(error) = self.stopped.as_mut().filter(|_| !f.is_inside) else { return };
         let span = &self.code.places[at as usize];
         let is_in_library = self.code.library.iter().any(|part| part.contains(&span.start));
         error.add_call(f.name.clone(), span, is_in_library);
@@ -382,6 +384,18 @@ impl Step {
                 m.call(of.function, of.at)?
             }
             Step::Do(of) => (of.run)(m, of)?,
+            Step::CallValue(of) => {
+                let fun = of.fun.value(m)?;
+
+                for given in &of.given {
+                    let value = given.value(m)?;
+                    m.stack.push(value);
+                }
+
+                m.call_with_given(&fun, of.at)?
+            }
+            Step::Here(n) => Value::Here(*n),
+            Step::Fun(of) => of.make(m)?,
             Step::Single(x) => Value::Single(*x),
             Step::Char(c) => Value::Char(*c),
             Step::Tag(tag) => Value::Tag(*tag),
@@ -568,8 +582,8 @@ impl Check {
         match (self, v) {
             (_, Value::Node(node)) if !matches!(self, Check::Some | Check::None) => self.holds(&node.borrow()),
             (Check::Tag(tag), v) => v.tag() == *tag,
-            (Check::Some, v) => !matches!(v, Value::Empty),
-            (Check::None, v) => matches!(v, Value::Empty),
+            (Check::Some, v) => !v.is_none(),
+            (Check::None, v) => v.is_none(),
             (Check::Text(text), Value::Text(v)) => **v == **text,
             (Check::Length(n, is_open), v) => {
                 let length = super::place::length(v);
@@ -704,12 +718,7 @@ impl Next {
             };
             m.stack.push(borrow);
 
-            let item = match (m.call(self.next, self.at)?, self.is_bare) {
-                (Value::Empty, true) => break,
-                (item, true) => item,
-                (Value::Variant(some), false) => some.first,
-                _ => break,
-            };
+            let Some(item) = m.call(self.next, self.at)?.into_option(self.is_bare) else { break };
             *m.local_mut(self.name) = item;
 
             if !goes_on(self.body.run(m))? {

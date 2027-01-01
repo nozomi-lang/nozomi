@@ -8,7 +8,7 @@ use super::Gives;
 fn has_value(m: &mut Machine, of: &Do) -> Result<bool, super::super::run::Out> {
     let option = of.given[0].value(m)?;
     Ok(m.behind(&option, |v| match v {
-        v if of.is_bare => !matches!(v, Value::Empty),
+        v if of.is_bare => !v.is_none(),
         v => matches!(v, Value::Variant(_)),
     }))
 }
@@ -43,7 +43,7 @@ pub fn option_lent(m: &mut Machine, of: &Do) -> Gives {
 
     // A value that is the same as its `Some` has the same borrow, too.
     if of.is_bare {
-        let is_none = m.behind(&option, |v| matches!(v, Value::Empty));
+        let is_none = m.behind(&option, Value::is_none);
         return Ok(if is_none { Value::Empty } else { option });
     }
 

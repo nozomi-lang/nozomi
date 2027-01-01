@@ -391,9 +391,22 @@ let main () =
 fn a_deep_recursion_ends_with_an_error() {
     let folder = for_test("deep-recursion");
     std::fs::write(folder.join("deep.nz"), DEEP).unwrap();
-    let (code, stdout, stderr) = run_in(&folder, &["run", "deep.nz"]);
+    let deep_in = |engine: &str| {
+        let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let ended = run.env("NOZOMI_ENGINE", engine).args(["run", "deep.nz"]).current_dir(&folder).output().unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (ended.status.code(), text(ended.stdout), text(ended.stderr))
+    };
+    let (code, stdout, stderr) = deep_in("old");
     assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
     assert!(stderr.starts_with("error: the call stack is too deep ("), "{stderr}");
+
+    // The new engine takes less of the stack for a call, so only the number of calls ends this.
+    assert_eq!(deep_in("new"), (Some(0), "1000\n90000\n".into(), String::new()));
+    std::fs::write(folder.join("deep.nz"), DEEP.replace("90_000", "200_000")).unwrap();
+    let (code, stdout, stderr) = deep_in("new");
+    assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
+    assert!(stderr.starts_with("error: the call stack is too deep (more than 100,000 nested calls)"), "{stderr}");
 }
 
 const LONG_SIDES: &str = r##"

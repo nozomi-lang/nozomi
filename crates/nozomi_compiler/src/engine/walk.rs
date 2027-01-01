@@ -1,8 +1,10 @@
 //! What gives items one after the other: the numbers of a range, the items of a Vector, the words
 //! of a text. Each item is only made when somebody asks for it.
 
-use super::place::length;
+use super::functions::Given;
 use super::run::{Machine, Out};
+use super::steps::At;
+use super::types::FormId;
 use super::value::{another_type, Value};
 
 pub enum Walk {
@@ -48,28 +50,131 @@ pub enum Walk {
         at: usize,
         from: Option<usize>,
     },
+
+    // The steps of a chain. `chain.rs` says how they go on.
+    Map(Box<Walk>, Given),
+    Filter(Box<Walk>, Look),
+    FilterMap {
+        of: Box<Walk>,
+        fun: Given,
+        /// Is a `Some` only what is in it?
+        is_bare: bool,
+    },
+    FlatMap {
+        of: Box<Walk>,
+        fun: Given,
+        gives: Gives,
+        /// What the function gave for the last item.
+        inner: Option<Box<Walk>>,
+    },
+    /// With the number of the next item.
+    Enumerate(Box<Walk>, i64),
+    Reversed(Box<Walk>),
+    /// The steps before it only go forwards. They run when somebody asks for the first item.
+    ReversedLater(Box<Walk>),
+    /// Only so many items.
+    Take(Box<Walk>, usize),
+    /// Without so many items at the start.
+    Skip(Box<Walk>, usize),
+    StepBy {
+        of: Box<Walk>,
+        step: usize,
+        is_first: bool,
+    },
+    Zip(Box<[Walk; 2]>),
+    /// What a method `next` gives, which gets this borrow.
+    Next {
+        of: Value,
+        next: Given,
+        is_bare: bool,
+    },
+    TakeWhile {
+        of: Box<Walk>,
+        test: Look,
+        is_done: bool,
+    },
+    SkipWhile {
+        of: Box<Walk>,
+        test: Look,
+        is_skipping: bool,
+    },
+    Inspect(Box<Walk>, Look),
+    Scan {
+        of: Box<Walk>,
+        fun: Given,
+        state: Value,
+    },
+    /// The first one is gone when it has no more items.
+    Chain(Option<Box<Walk>>, Box<Walk>),
+    Chunks {
+        of: Option<Box<Walk>>,
+        size: usize,
+    },
+    /// With the window before.
+    Windows {
+        of: Box<Walk>,
+        size: usize,
+        window: Vec<Value>,
+        /// The form of an item, and where a clone of one can stop.
+        form: FormId,
+        at: At,
+    },
+    /// Neighbours that belong together, with the first item of the next group.
+    ChunkBy {
+        of: Option<Box<Walk>>,
+        next: Option<Value>,
+        same: Look,
+    },
+    /// The same three for parts of a borrowed list. The next part starts at `at`.
+    ChunksOf {
+        list: Value,
+        at: usize,
+        size: usize,
+    },
+    WindowsOf {
+        list: Value,
+        at: usize,
+        size: usize,
+    },
+    ChunkByOf {
+        list: Value,
+        at: usize,
+        same: Given,
+        form: FormId,
+    },
+}
+
+/// A function that looks at an item which somebody else has.
+pub struct Look {
+    pub fun: Given,
+    /// It gets a copy, and not a borrow.
+    pub is_copied: bool,
+}
+
+/// How a function for `flat_map` has the items that it gives.
+#[derive(Clone, Copy)]
+pub enum Gives {
+    Itself,
+    Copy,
+    Borrow,
 }
 
 impl Walk {
     /// What a value gives: one of these, or a whole Vector.
-    pub fn of(value: Value) -> Walk {
+    pub fn of(value: Value) -> Box<Walk> {
         match value {
-            Value::Walk(walk) => *walk,
-            other => Walk::Own(other.into_many().into_iter()),
+            Value::Walk(walk) => walk,
+            other => Box::new(Walk::Own(other.into_many().into_iter())),
         }
     }
 
     #[inline]
     pub fn next(&mut self, m: &mut Machine) -> Result<Option<Value>, Out> {
         Ok(match self {
-            Walk::Count { at, end, is_unsigned } => {
-                let goes = if *is_unsigned { (*at as u64) < *end as u64 } else { *at < *end };
-
-                goes.then(|| {
-                    *at = at.wrapping_add(1);
-                    Value::Int(at.wrapping_sub(1))
-                })
-            }
+            Walk::Count { at, end, is_unsigned } => goes(*at, *end, *is_unsigned).then(|| {
+                *at = at.wrapping_add(1);
+                Value::Int(at.wrapping_sub(1))
+            }),
             Walk::Items { list, at, end, is_copied } => {
                 if at == end {
                     return Ok(None);
@@ -79,21 +184,22 @@ impl Walk {
                 item(m, list, *at - 1, *is_copied)
             }
             Walk::Own(items) => items.next(),
-            _ => self.next_part(m),
+            Walk::Chars { .. }
+            | Walk::Words { .. }
+            | Walk::Lines { .. }
+            | Walk::LinesWith { .. }
+            | Walk::Parts { .. } => self.next_part(m),
+            _ => return self.next_step(m),
         })
     }
 
     /// The same from the end. The words and lines of a text can only be found from its start.
     pub fn next_back(&mut self, m: &mut Machine) -> Result<Option<Value>, Out> {
         Ok(match self {
-            Walk::Count { at, end, is_unsigned } => {
-                let goes = if *is_unsigned { (*at as u64) < *end as u64 } else { *at < *end };
-
-                goes.then(|| {
-                    *end = end.wrapping_sub(1);
-                    Value::Int(*end)
-                })
-            }
+            Walk::Count { at, end, is_unsigned } => goes(*at, *end, *is_unsigned).then(|| {
+                *end = end.wrapping_sub(1);
+                Value::Int(*end)
+            }),
             Walk::Items { list, at, end, is_copied } => {
                 if at == end {
                     return Ok(None);
@@ -172,6 +278,16 @@ impl Walk {
     }
 }
 
+/// Are there more numbers?
+#[inline(always)]
+pub fn goes(at: i64, end: i64, is_unsigned: bool) -> bool {
+    if is_unsigned {
+        (at as u64) < end as u64
+    } else {
+        at < end
+    }
+}
+
 fn item(m: &Machine, list: &Value, i: u32, is_copied: bool) -> Option<Value> {
     if is_copied {
         m.item(list, i)
@@ -219,7 +335,10 @@ fn next_line_with(text: &str, word: &str, mut at: usize) -> Option<(usize, usize
 impl Machine<'_> {
     /// The items of a borrowed Vector, one after the other.
     pub fn items_of(&self, list: Value, is_copied: bool) -> Value {
-        let end = self.with_part(&list, |v, part| part.map_or_else(|| length(v), |(start, end)| end - start));
-        Value::Walk(Box::new(Walk::Items { list, at: 0, end: end as u32, is_copied }))
+        Value::Walk(self.walk_through(list, is_copied))
+    }
+    pub fn walk_through(&self, list: Value, is_copied: bool) -> Box<Walk> {
+        let end = self.length(&list) as u32;
+        Box::new(Walk::Items { list, at: 0, end, is_copied })
     }
 }

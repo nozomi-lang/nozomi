@@ -1,16 +1,20 @@
 //! What the library does in the engine. `make/library.rs` says which function of the library is
 //! which of these.
 
+mod functions;
 mod items;
 mod lists;
 mod numbers;
 mod options;
+mod steps;
 mod texts;
 
+pub use functions::*;
 pub use items::*;
 pub use lists::*;
 pub use numbers::*;
 pub use options::*;
+pub use steps::*;
 pub use texts::*;
 
 use super::run::{Machine, Out};

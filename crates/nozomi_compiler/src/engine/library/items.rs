@@ -8,7 +8,7 @@ use super::super::walk::Walk;
 use super::Gives;
 use std::cmp::Ordering;
 
-fn walk(m: &mut Machine, of: &Do) -> Result<Walk, Out> {
+pub(super) fn walk(m: &mut Machine, of: &Do) -> Result<Box<Walk>, Out> {
     Ok(Walk::of(of.given[0].value(m)?))
 }
 
@@ -213,19 +213,8 @@ pub fn items_get(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
     let i = of.given[1].int(m)? as u64;
 
-    if let Walk::Items { at, end, .. } = &mut walk {
-        *at = u32::try_from(i).map_or(*end, |i| at.saturating_add(i).min(*end));
-        let item = walk.next(m)?;
-        return Ok(Value::option(item, of.is_bare));
-    }
-
-    for _ in 0..i {
-        if walk.next(m)?.is_none() {
-            return Ok(Value::option(None, of.is_bare));
-        }
-    }
-
-    let item = walk.next(m)?;
+    let is_there = walk.skip(m, i as usize)?;
+    let item = if is_there { walk.next(m)? } else { None };
     Ok(Value::option(item, of.is_bare))
 }
 pub fn items_contains(m: &mut Machine, of: &Do) -> Gives {

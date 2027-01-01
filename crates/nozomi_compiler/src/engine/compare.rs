@@ -56,7 +56,7 @@ impl Machine<'_> {
         only_same: bool,
     ) -> Result<Option<Ordering>, Out> {
         let code = self.code;
-        let tag_of = |m: &Self, v: &Value| m.behind(v, |v| if let Value::Empty = v { 0 } else { v.tag() });
+        let tag_of = |m: &Self, v: &Value| m.behind(v, |v| if v.is_none() { 0 } else { v.tag() });
 
         let forms: Vec<FormId> = match &code.forms[of as usize] {
             Form::Lent(of) => {
@@ -86,7 +86,7 @@ impl Machine<'_> {
                 return Ok(Some(lengths[0].cmp(&lengths[1])));
             }
             Form::Bare(of) => {
-                let has = [a, b].map(|v| self.behind(v, |v| !matches!(v, Value::Empty)));
+                let has = [a, b].map(|v| self.behind(v, |v| !v.is_none()));
 
                 return match has {
                     [true, true] if only_same => Ok(self.same(a, b, [*of, *of], at)?.then_some(Ordering::Equal)),
@@ -258,7 +258,7 @@ impl Machine<'_> {
                 return self.call(*clone, at);
             }
             Form::Bare(of) => {
-                return match self.behind(borrow, |v| matches!(v, Value::Empty)) {
+                return match self.behind(borrow, Value::is_none) {
                     true => Ok(Value::Empty),
                     false => self.clone_of(borrow, *of, at),
                 };

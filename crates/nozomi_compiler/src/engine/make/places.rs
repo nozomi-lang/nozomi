@@ -39,8 +39,12 @@ impl<'p> Maker<'p> {
     }
 
     fn path(&mut self, e: &'p Expr) -> Made<Path> {
+        if let Some(slot) = self.taken_borrow(e) {
+            return Ok(Path::of(From::Local(slot)));
+        }
+
         Ok(match &e.kind {
-            Is::Local(name) => Path::of(From::Local(self.slot_of(name)?)),
+            Is::Local(name) => Path::of(self.home_of(name)?),
             Is::Field(of, name) => {
                 let field = self.field(&of.ty, name)?;
                 self.path_into(of)?.further(Turn::Field(field))
@@ -81,10 +85,17 @@ impl<'p> Maker<'p> {
         if matches!(&borrow.ty, Ty::Ref(t) if self.is_small(t)) {
             return self.path(borrow);
         }
+        if let Some(slot) = self.taken_borrow(borrow) {
+            return Ok(Path::of(From::Behind(slot)));
+        }
 
         Ok(match &borrow.kind {
             Is::Ref(x) | Is::RefMut(x) if is_place(x) => self.path(x)?,
-            Is::Local(name) => Path::of(From::Behind(self.slot_of(name)?)),
+            Is::Local(name) => Path::of(match self.home_of(name)? {
+                From::Local(slot) => From::Behind(slot),
+                // The variable itself is behind a borrow.
+                home => From::Borrow(Step::Copy(Path::of(home).place())),
+            }),
             Is::Std(crate::constants::LENT | crate::constants::VALUE, of) => {
                 Path::of(From::Fixed(self.constant(&of[0])?))
             }
@@ -93,6 +104,14 @@ impl<'p> Maker<'p> {
         })
     }
 
+    /// Where the value of this name is.
+    fn home_of(&mut self, name: &str) -> Made<From> {
+        let slot = self.slot_of(name)?;
+        Ok(if self.lent_names.contains(&slot) { From::Behind(slot) } else { From::Local(slot) })
+    }
+    pub(super) fn place_of(&mut self, name: &str) -> Made<Place> {
+        Ok(Path::of(self.home_of(name)?).place())
+    }
     fn slot_of(&mut self, name: &str) -> Made<u32> {
         let found = self.names.iter().rev().find(|n| n.0 == name);
         let slot = found.map(|n| n.1).ok_or_else(|| format!("the name `{name}`"))?;

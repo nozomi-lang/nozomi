@@ -3,6 +3,7 @@
 //! A value doesn't know its type: each step is made for the type of what it gets. So a struct, a
 //! tuple and a Vector look the same here, and a `u64` is an `i64` with the same bits.
 
+use super::functions::Fun;
 use super::place::Joined;
 use super::walk::Walk;
 use std::cell::RefCell;
@@ -29,8 +30,12 @@ pub enum Value {
     /// nearest of these, so it stays short.
     Node(Rc<RefCell<Value>>),
     Lent(Lent),
-    /// What gives items one after the other, as `text.words` does. Nothing keeps it.
+    /// What gives items one after the other, as `text.words` does.
     Walk(Box<Walk>),
+    /// A function that is a part of the running one, by its number in `Code::here`.
+    Here(u32),
+    /// Any other function. What it changes is behind a borrow, so a copy is the same function.
+    Fun(Rc<Fun>),
 }
 
 // The tags of an Option that isn't bare, and of a Result.
@@ -98,10 +103,18 @@ impl Value {
             None => Value::Tag(NONE),
         }
     }
+    /// Is it the `None` of an Option that is bare? A node in such an Option stays when somebody with
+    /// a borrow of it puts a `None` there.
+    pub fn is_none(&self) -> bool {
+        match self {
+            Value::Empty => true,
+            Value::Node(node) => matches!(*node.borrow(), Value::Empty),
+            _ => false,
+        }
+    }
     pub fn into_option(self, is_bare: bool) -> Option<Value> {
         match self {
-            Value::Empty if is_bare => None,
-            value if is_bare => Some(value),
+            value if is_bare => (!value.is_none()).then_some(value),
             Value::Variant(some) => Some(some.first),
             Value::Tag(_) => None,
             _ => another_type(),
@@ -170,6 +183,7 @@ impl Value {
         match self {
             Value::Tag(tag) => *tag,
             Value::Variant(of) => of.tag,
+            Value::Node(node) => node.borrow().tag(),
             _ => another_type(),
         }
     }
@@ -202,7 +216,9 @@ impl Value {
             })),
             Value::Node(node) => Value::Node(Rc::new(RefCell::new(node.borrow().copy()))),
             Value::Lent(lent) => Value::Lent(lent.clone()),
-            Value::Walk(_) => another_type(),
+            Value::Walk(walk) => Value::Walk(Box::new(walk.copy())),
+            Value::Here(n) => Value::Here(*n),
+            Value::Fun(fun) => Value::Fun(fun.clone()),
         }
     }
 }

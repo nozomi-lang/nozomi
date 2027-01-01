@@ -3,10 +3,12 @@
 //! It starts at `main` and takes only the functions that are needed from there. What it doesn't
 //! know, it refuses with a name for it, before the program has done anything.
 
+mod functions;
 mod library;
 mod patterns;
 mod places;
 mod types;
+mod used;
 
 use super::place::{From, Place, Way};
 use super::show::{Format, Piece, Spec};
@@ -30,6 +32,8 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         sources,
         functions: HashMap::new(),
         left: Vec::new(),
+        inside: Vec::new(),
+        here: Vec::new(),
         fixed: Vec::new(),
         texts: HashMap::new(),
         // Nobody calls `main` the first time, so that is at no place where there can be a call.
@@ -40,6 +44,11 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         running: "",
         last_calls: None,
         names: Vec::new(),
+        lent_names: Vec::new(),
+        taken_borrows: Vec::new(),
+        is_kept: false,
+        body: None,
+        keeps_all: None,
         asked: Vec::new(),
         slots: 0,
         fixed_slots: 0,
@@ -62,7 +71,8 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
             Some(default) => {
                 (maker.slots, maker.running) = (0, "");
                 let body = maker.step(default)?;
-                defaults.push(Function { name: None, parameters: 0, slots: maker.slots as usize, body });
+                let slots = maker.slots as usize;
+                defaults.push(Function { name: None, is_inside: false, parameters: 0, slots, body });
                 Some(defaults.len() as u32 - 1)
             }
             None => None,
@@ -86,6 +96,8 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
     let (has_own, is_small) = maker.facts();
     let code = Code {
         functions,
+        inside: maker.inside,
+        here: maker.here,
         fixed: maker.fixed,
         fixed_slots: maker.fixed_slots as usize,
         places: maker.places,
@@ -104,6 +116,9 @@ struct Maker<'p> {
     /// The number of each function that is needed, and those in the order of their numbers.
     functions: HashMap<&'p str, u32>,
     left: Vec<&'p str>,
+    /// As in `Code`.
+    inside: Vec<Function>,
+    here: Vec<Here>,
     fixed: Vec<Step>,
     /// Where each text of the program is in `fixed`.
     texts: HashMap<String, u32>,
@@ -118,6 +133,16 @@ struct Maker<'p> {
     last_calls: Option<&'p HashSet<Span>>,
     /// Each name with its slot, the innermost last.
     names: Vec<(&'p str, u32)>,
+    /// The slots that only have a borrow of what the name is: a `fun` uses a variable around it.
+    lent_names: Vec<u32>,
+    /// The borrows that a `fun` took out of a field, each with its way and its slot.
+    taken_borrows: Vec<functions::TakenBorrow>,
+    /// Is it in a chain that a name keeps? That outlives the place where it is written.
+    is_kept: bool,
+    /// The function that is made now.
+    body: Option<&'p Expr>,
+    /// Does each `fun` in it have to be a function of its own? See `keeps_all`.
+    keeps_all: Option<bool>,
     /// The slots that were asked for, one after the other.
     asked: Vec<u32>,
     slots: u32,
@@ -145,6 +170,9 @@ impl<'p> Maker<'p> {
 
         (self.running, self.last_calls, self.slots) = (name, Some(&f.last_calls), 0);
         self.names.clear();
+        self.lent_names.clear();
+        self.taken_borrows.clear();
+        (self.body, self.keeps_all) = (Some(&f.body), None);
         self.asked.clear();
 
         for (name, ty) in &f.params {
@@ -153,7 +181,8 @@ impl<'p> Maker<'p> {
         }
 
         let body = self.step(&f.body)?;
-        Ok(Function { name: f.written.clone(), parameters: f.params.len(), slots: self.slots as usize, body })
+        let (name, parameters) = (f.written.clone(), f.params.len());
+        Ok(Function { name, is_inside: false, parameters, slots: self.slots as usize, body })
     }
 
     /// What a parameter of `main` is read as.
@@ -221,7 +250,7 @@ impl<'p> Maker<'p> {
             Is::Copy(x) | Is::Move(x) if !is_place(x) => self.step(x)?,
             Is::Copy(x) => Step::Copy(self.place(x)?),
             // What is small stays there, which nobody sees.
-            Is::Move(x) if self.is_small(&x.ty) || matches!(x.ty, Ty::RefMut(_)) => Step::Copy(self.place(x)?),
+            Is::Move(x) if self.is_small(&x.ty) => Step::Copy(self.place(x)?),
             Is::Move(x) => Step::Take(self.place(x)?),
             Is::Local(_) | Is::Field(..) | Is::Index(..) | Is::Deref(_) => Step::Copy(self.place(e)?),
             Is::Ref(x) => self.lent(x)?,
@@ -291,7 +320,8 @@ impl<'p> Maker<'p> {
             Is::Todo => Step::Stop("this isn't written yet".into(), self.at(&e.span)),
             Is::Exit(code) => Step::Exit(self.boxed(code)?, self.at(&e.span)),
 
-            Is::Closure { .. } | Is::CallValue(..) => return Err("a `fun`".into()),
+            Is::Closure { .. } => self.new_fun(e)?,
+            Is::CallValue(f, given) => self.call_value(f, given, e)?,
             Is::Dyn(_) | Is::Dispatch(..) => return Err("a `dyn`".into()),
             Is::Ordering(_) => return Err("an Atomic".into()),
             Is::Await(_) | Is::Scope(..) | Is::Keeping(..) => return Err("`async`".into()),

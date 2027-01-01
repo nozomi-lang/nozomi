@@ -200,7 +200,7 @@ fn own(place: Expr, program: &Program) -> Expr {
     Expr { kind: Kind::Std(if has_list { "clone" } else { COPIED }, vec![borrow]), ty, span }
 }
 
-fn is_copy(ty: &Ty, program: &Program) -> bool {
+pub fn is_copy(ty: &Ty, program: &Program) -> bool {
     match ty {
         Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Ref(_) => true,
         Ty::Option(t) => is_copy(t, program),

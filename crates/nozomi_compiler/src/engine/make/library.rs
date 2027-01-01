@@ -3,7 +3,8 @@
 use super::super::library as does;
 use super::super::place::Place;
 use super::super::show;
-use super::super::steps::{Assert, Do, Native, Step, Width};
+use super::super::steps::{Assert, Check, Do, Native, Step, Width};
+use super::super::value::{ERR, NONE, OK, SOME};
 use super::{block, Made, Maker};
 use crate::core::{is_changed_part, Expr, Kind as Is, Ty};
 
@@ -17,6 +18,8 @@ fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
         from: Width::I64,
         is_bare: false,
         is_quiet: false,
+        made: 0,
+        is_copied: false,
     }
 }
 
@@ -107,8 +110,8 @@ impl<'p> Maker<'p> {
         self.library_step(Do { form, is_bare, ..of }, given, e)
     }
     fn library_step(&mut self, of: Do, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
-        let (given, at) = (self.steps(given)?, self.at(&e.span));
-        Ok(Step::Do(Box::new(Do { given, at, ..of })))
+        let given = given.iter().map(|x| self.argument_of_library(x)).collect::<Made<_>>()?;
+        Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
     }
 
     pub(super) fn std(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
@@ -116,6 +119,7 @@ impl<'p> Maker<'p> {
             match group {
                 "int" | "float" | "char" | "range" => return self.number_step(name, given, e),
                 "items" | "steps" => return self.items_step(name, given, e),
+                "lazy" => return self.kept_chain(given, e),
                 _ => {}
             }
         }
@@ -125,6 +129,12 @@ impl<'p> Maker<'p> {
             "eprint" => (show::eprint, Needs::Form),
             "clone" => {
                 let form = self.form(given[0].ty.strip_one())?;
+
+                // A copy of the steps has copies of the items in them.
+                if matches!(given[0].ty.strip_one(), Ty::Lazy(_)) && self.a_type_has_its_own_clone() {
+                    return Err("a copy of a chain".into());
+                }
+
                 return self.library_step(Do { form, ..native(does::clone, []) }, given, e);
             }
             "drop" => (does::drop, Needs::Nothing),
@@ -148,6 +158,10 @@ impl<'p> Maker<'p> {
                 return Ok(Step::Copy(self.place(item)?));
             }
 
+            "function.store" => return self.step(&given[0]),
+            "option.map" | "option.unwrap_or_else" => return self.option_with(name, given, e),
+            "result.map" | "result.map_err" | "result.unwrap_or_else" => return self.result_with(name, given, e),
+
             "option.is_some" => (does::option_is_some, Needs::Nothing),
             "option.is_none" => (does::option_is_none, Needs::Nothing),
             "option.unwrap" => (does::option_unwrap, Needs::Nothing),
@@ -169,7 +183,9 @@ impl<'p> Maker<'p> {
             "vector.swap" | "part.swap" => (does::vector_swap, Needs::Nothing),
             "vector.split_off" => (does::vector_split_off, Needs::Nothing),
             "vector.last_held" => (does::vector_last_held, Needs::Nothing),
+            // A program that sorts on all cores was written to be fast, so it is built.
             "vector.sort" | "vector.sort_numbers" => (does::vector_sort, Needs::Item),
+            name if name.starts_with("vector.sort_") => return self.items_step(name, given, e),
             "vector.cut" | "vector.cut_from" => (does::vector_cut, Needs::Nothing),
             "vector.slice" | "vector.slice_from" => (does::vector_slice, Needs::Nothing),
             "vector.part" | "vector.part_from" => (does::vector_part, Needs::Nothing),
@@ -320,10 +336,26 @@ impl<'p> Maker<'p> {
 
     /// What goes through the items of something.
     fn items_step(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        let gives = match given.last().map(|x| x.ty.strip()) {
+            Some(Ty::Fn(_, gives)) => Some(&**gives),
+            _ => None,
+        };
+
+        if name == "steps.next" {
+            let is_bare = gives.is_some_and(|ty| self.is_bare(ty));
+            return self.library_step(Do { is_bare, ..native(does::steps_next, []) }, given, e);
+        }
+        if let ("steps.reversed", Some(ends)) = (name, inclusive_range(&given[0])) {
+            let from = self.width(&ends[0].ty)?;
+            let given = [self.step(ends[0])?, self.step(ends[1])?];
+            return Ok(Step::Do(Box::new(Do { from, ..native(does::steps_reversed_to, given) })));
+        }
+
         let item = item_of(&given[0].ty)?;
+        let is_small = self.is_small(item);
 
         let run: Native = match (name, item.strip()) {
-            ("items.owned", _) => return self.step(&given[0]),
+            ("items.owned" | "steps.of_lazy", _) => return self.step(&given[0]),
             ("items.copied", _) => does::items_copied,
             ("items.borrowed", _) => does::items_borrowed,
             ("items.range", _) => does::items_range,
@@ -344,15 +376,124 @@ impl<'p> Maker<'p> {
             ("items.is_empty", _) => does::items_is_empty,
             ("items.first", _) => does::items_first,
             ("items.last", _) => does::items_last,
-            ("steps.last", _) => does::steps_last,
             ("items.get", _) => does::items_get,
             ("items.contains", _) => does::items_contains,
+
+            ("items.any", _) => does::items_any,
+            ("items.all", _) => does::items_all,
+            ("items.find" | "items.find_copied", _) => does::items_find,
+            ("items.position" | "items.position_copied", _) => does::items_position,
+            ("items.partition" | "items.partition_copied", _) => does::items_partition,
+            ("items.fold", _) => does::items_fold,
+            ("items.reduce", _) => does::items_reduce,
+            ("items.max_by" | "items.max_by_copied", _) => does::items_max_by,
+            ("items.min_by" | "items.min_by_copied", _) => does::items_min_by,
+            ("items.top_by" | "items.top_by_copied", _) => does::items_top_by,
+            ("items.max_by_lent", _) => does::items_max_by_lent,
+            ("items.min_by_lent", _) => does::items_min_by_lent,
+            ("items.top_by_lent", _) => does::items_top_by_lent,
+            ("items.max_with" | "items.max_with_copied", _) => does::items_max_with,
+            ("items.min_with" | "items.min_with_copied", _) => does::items_min_with,
+            ("vector.sort_by" | "vector.sort_by_lent", _) => does::vector_sort_by,
+            ("vector.sort_with", _) => does::vector_sort_with,
+
+            ("steps.map", _) => does::steps_map,
+            ("steps.filter" | "steps.filter_copied", _) => does::steps_filter,
+            ("steps.filter_map", _) => does::steps_filter_map,
+            ("steps.flat_map", _) => does::steps_flat_map,
+            ("steps.flat_map_copied", _) => does::steps_flat_map_copied,
+            // A borrow of something small is a copy of it.
+            ("steps.flat_map_lent", _) if self.is_small(item_of(&e.ty)?.strip_one()) => does::steps_flat_map_copied,
+            ("steps.flat_map_lent", _) => does::steps_flat_map_lent,
+            ("steps.take_while" | "steps.take_while_copied", _) => does::steps_take_while,
+            ("steps.skip_while" | "steps.skip_while_copied", _) => does::steps_skip_while,
+            ("steps.inspect" | "steps.inspect_copied", _) => does::steps_inspect,
+            ("steps.scan", _) => does::steps_scan,
+            ("steps.enumerate", _) => does::steps_enumerate,
+            ("steps.reversed", _) => does::steps_reversed,
+            ("steps.reversed_later", _) => does::steps_reversed_later,
+            ("steps.take", _) => does::steps_take,
+            ("steps.skip", _) => does::steps_skip,
+            ("steps.step_by", _) => does::steps_step_by,
+            ("steps.zip" | "steps.zip_in_turn", _) => does::steps_zip,
+            ("steps.chain", _) => does::steps_chain,
+            ("steps.chunks", _) => does::steps_chunks,
+            ("steps.windows", _) => does::steps_windows,
+            ("steps.chunk_by", _) => does::steps_chunk_by,
+            ("steps.chunks_of", _) => does::steps_chunks_of,
+            ("steps.windows_of", _) => does::steps_windows_of,
+            ("steps.chunk_by_of", _) => does::steps_chunk_by_of,
+            ("steps.last", _) => does::steps_last,
             _ => return Err(format!("`{name}`")),
         };
         let form = self.form(item)?;
+        let made = gives.map_or(Ok(0), |ty| self.form(ty.strip()))?;
         let whole = if let Ty::Int(_) = item.strip() { self.width(item.strip())? } else { Width::I64 };
-        let is_bare = self.is_bare(if name == "items.all_some" { item } else { &e.ty });
-        self.library_step(Do { form, width: whole, from: whole, is_bare, ..native(run, []) }, given, e)
+        let option = match name {
+            "items.all_some" => item,
+            "steps.filter_map" => gives.unwrap_or(&e.ty),
+            _ => &e.ty,
+        };
+        let is_bare = self.is_bare(option);
+        let is_copied = is_small || name.ends_with("_copied");
+        self.library_step(Do { form, made, width: whole, from: whole, is_bare, is_copied, ..native(run, []) }, given, e)
+    }
+
+    /// The functions in it outlive the place where they are written.
+    fn kept_chain(&mut self, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        self.form(&e.ty)?;
+        let around = std::mem::replace(&mut self.is_kept, true);
+        let chain = self.library_step(native(does::lazy_kept, []), given, e);
+        self.is_kept = around;
+        chain
+    }
+
+    /// `option.map f`, and the like
+    fn option_with(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        let of = &given[0].ty;
+        self.form(&e.ty)?;
+        let mut steps = Vec::new();
+        let option = self.step(&given[0])?;
+        let spot = self.keep(option, &mut steps);
+        let (value, check) = match self.is_bare(of) {
+            true => (Step::Take(spot.place()), Check::Some),
+            false => (Step::Take(spot.further(0).place()), Check::Tag(SOME)),
+        };
+        let test = Step::Is(Box::new((spot.place(), check)));
+
+        let sides = if name == "option.map" {
+            let (before, call) = self.call_once(&given[1], Some(value))?;
+            steps.extend(before);
+
+            match self.is_bare(&e.ty) {
+                true => [test, call, Step::Empty],
+                false => [test, Step::Variant(SOME, [call].into()), Step::Tag(NONE)],
+            }
+        } else {
+            let (before, call) = self.call_once(&given[1], None)?;
+            steps.extend(before);
+            [test, value, call]
+        };
+
+        steps.push(Step::If(Box::new(sides)));
+        Ok(block(steps))
+    }
+    fn result_with(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        self.form(&e.ty)?;
+        let mut steps = Vec::new();
+        let result = self.step(&given[0])?;
+        let spot = self.keep(result, &mut steps);
+        let test = Step::Is(Box::new((spot.place(), Check::Tag(OK))));
+        let (before, call) = self.call_once(&given[1], Some(Step::Take(spot.further(0).place())))?;
+        steps.extend(before);
+
+        let sides = match name {
+            "result.map" => [test, Step::Variant(OK, [call].into()), Step::Take(spot.place())],
+            "result.map_err" => [test, Step::Take(spot.place()), Step::Variant(ERR, [call].into())],
+            _ => [test, Step::Take(spot.further(0).place()), call],
+        };
+        steps.push(Step::If(Box::new(sides)));
+        Ok(block(steps))
     }
 
     /// `T.default`
@@ -369,7 +510,7 @@ impl<'p> Maker<'p> {
             Ty::Str => Step::Text("".into()),
             Ty::Vector(_) => Step::Many([].into()),
             Ty::Option(_) if self.is_bare(ty) => Step::Empty,
-            Ty::Option(_) => Step::Tag(super::super::value::NONE),
+            Ty::Option(_) => Step::Tag(NONE),
             Ty::Tuple(parts) => Step::Many(parts.iter().map(|ty| self.default_of(ty)).collect::<Made<_>>()?),
             ty => return Err(format!("`{ty}.default`")),
         })
@@ -427,8 +568,18 @@ impl<'p> Maker<'p> {
 /// The type of what a Vector, a range or a chain gives.
 fn item_of(ty: &Ty) -> Made<&Ty> {
     match ty {
-        Ty::Ref(t) | Ty::RefMut(t) | Ty::Lazy(t) => item_of(t),
-        Ty::Vector(t) | Ty::Range(t) => Ok(t),
+        Ty::Ref(t) | Ty::RefMut(t) => item_of(t),
+        Ty::Vector(t) | Ty::Range(t) | Ty::Lazy(t) => Ok(t),
         ty => Err(format!("the items of a `{ty}`")),
+    }
+}
+
+/// Both ends of `(a..=b)`, if it is written right here.
+fn inclusive_range(items: &Expr) -> Option<[&Expr; 2]> {
+    let Is::Std("items.range", range) = &items.kind else { return None };
+
+    match &range[0].kind {
+        Is::Range(from, to, true) => Some([from, to]),
+        _ => None,
     }
 }

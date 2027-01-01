@@ -3,7 +3,9 @@
 //! `make` turns the functions that `main` needs into steps, and refuses a program with something
 //! that it doesn't know yet, which then runs in `eval` or is built. `run` goes through the steps.
 
+mod chain;
 mod compare;
+mod functions;
 mod library;
 mod make;
 mod numbers;

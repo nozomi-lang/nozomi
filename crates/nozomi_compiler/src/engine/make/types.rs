@@ -22,6 +22,7 @@ impl<'p> Maker<'p> {
     pub(super) fn is_small(&mut self, ty: &Ty) -> bool {
         match ty {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Ref(_) | Ty::RefMut(_) => true,
+            Ty::Fn(..) | Ty::Stored(_) => true,
             Ty::Option(t) => self.is_bare(ty) && self.is_small(t),
             Ty::Named(..) => match self.program.types.get(ty).map(|def| &def.kind) {
                 Some(TypeKind::Enum(variants)) => variants.iter().all(|v| v.fields.is_empty()),
@@ -79,6 +80,12 @@ impl<'p> Maker<'p> {
             Ty::Ref(_) | Ty::RefMut(_) | Ty::Ptr(..) | Ty::Fn(..) => {}
             ty => ty.inside().for_each(|t| self.each_named(t, f)),
         }
+    }
+
+    /// Has a type of the program an `impl Clone`?
+    pub(super) fn a_type_has_its_own_clone(&self) -> bool {
+        let is_own = |ty: &Ty| matches!(ty, Ty::Named(name, _) if !crate::link::is_of_library(name));
+        self.program.types.iter().any(|def| def.clone.is_some() && is_own(&def.ty))
     }
 
     /// The number of a field.
@@ -153,6 +160,8 @@ impl<'p> Maker<'p> {
                 Form::Enum(vec![case("Ok", Some(ok)), case("Err", Some(error))], Own::default())
             }
             Ty::Named(..) => self.named(ty)?,
+            Ty::Fn(..) | Ty::Stored(_) => Form::Fun,
+            Ty::Lazy(t) => self.form(t).map(|_| Form::Walk)?,
             ty => return Err(format!("the type `{}`", kind_of(ty))),
         };
 
@@ -248,7 +257,6 @@ fn case(name: &str, field: Option<FormId>) -> Case {
 fn kind_of(ty: &Ty) -> String {
     match ty {
         Ty::Map(..) => "Map".into(),
-        Ty::Fn(..) | Ty::Stored(_) => "fun".into(),
         ty => ty.to_string(),
     }
 }

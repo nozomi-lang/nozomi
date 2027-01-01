@@ -35,6 +35,53 @@ let main () =
     assert!(err.contains("main.nz:1:") && err.contains("in `third`, called at"), "{err}");
 }
 
+/// The `fun` has no name to show, but the place of its own error counts.
+#[test]
+fn an_error_in_a_fun_shows_its_place() {
+    let program = "\
+let half (x: u32) : u32 = 10 / x
+
+let apply (f: u32 -> u32) (x: u32) : u32 = f x
+
+let main () =
+  let xs: Vector<u32> = [2, 1, 0]
+  let g = fun x -> half x
+  print (apply g 5)
+  let halves = xs.lazy.map (fun x -> half x)
+  print \"#{halves.take 2 |> .collect:?}\"
+  print (apply (fun x -> half (x - 5)) 5)
+";
+    let (code, out, err) = both("engines-fun", program, &[]);
+    assert_eq!((code, out.as_str()), (1, "2\n[5, 10]\n"));
+    let places = ["main.nz:1:27", "in `half`, called at", "main.nz:11:26", "in `apply`, called at", "main.nz:11:9"];
+    assert!(places.iter().all(|place| err.contains(place)), "{err}");
+    let (_, out, err) = both("engines-step-by", "let main () =\n  print [1u8, 2].chunks(0).count\n", &[]);
+    assert!(out.is_empty() && err.contains("main.nz:2:"), "{err}");
+}
+
+/// `next` runs for a `for`, and stops in the middle of a chain.
+#[test]
+fn an_error_in_an_iterator_shows_its_place() {
+    let program = "\
+struct Down
+  left: u32
+
+impl Iterator for Down
+  type Item = u32
+
+  let next &mut self =
+    self.left -= 1
+    Some (self.left * 2)
+
+let main () =
+  for x in Down { left: 2 }.lazy.map (fun x -> x + 1)
+    print x
+";
+    let (code, out, err) = both("engines-iterator", program, &[]);
+    assert_eq!((code, out.as_str()), (1, "3\n1\n"));
+    assert!(err.contains("main.nz:8:5") && err.contains("main.nz:12:12"), "{err}");
+}
+
 #[test]
 fn a_recursion_without_an_end_stops() {
     let program = "let rec down (n: u64) : u64 = 1 + down (n + 1)\n\nlet main () = print (down 0)\n";

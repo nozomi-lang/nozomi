@@ -118,6 +118,12 @@ types to look up and no names:
   item 7" (`place.rs`). The check of the borrows has shown that the value stays there, so this
   needs neither `unsafe` nor a count of who uses it. In a type that contains itself such a way could
   get long, so each value of it is a `Node`, and a borrow starts at the nearest one.
+- A `fun` is made in one of two ways (`make/functions.rs`). In `xs.map fun x -> x + n`, the library
+  calls it right there, so its body is a part of the function around it and uses the same slots
+  (`Here`). One that a name or a field keeps is a function of its own (`Fun`), with what it took
+  along: a borrow of a variable, or the value. What it takes is what a closure of Rust takes.
+- The steps of a chain are a `Walk` around a `Walk` (`walk.rs`, `chain.rs`), and each is asked for
+  its next item. So a chain that stops early does no more than the built program.
 
 `NOZOMI_ENGINE=new` refuses what the engine doesn't know and says what that is, and
 `NOZOMI_ENGINE=old` uses only the interpreter. Both are for tests.

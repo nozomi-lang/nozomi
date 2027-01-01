@@ -23,6 +23,9 @@ pub enum Form {
     Range(FormId),
     Struct(Named),
     Enum(Vec<Case>, Own),
+    Fun,
+    /// A chain that a name keeps.
+    Walk,
     /// An Option that is `Empty` for `None`, and else what is in its `Some`.
     Bare(FormId),
 }

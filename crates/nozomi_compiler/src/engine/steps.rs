@@ -14,6 +14,10 @@ pub type At = u32;
 /// A whole program.
 pub struct Code {
     pub functions: Vec<Function>,
+    /// The functions inside others: those that are values of their own, and those that are only a
+    /// part of the one around them.
+    pub inside: Vec<Function>,
+    pub here: Vec<Here>,
     /// The constants and the texts of the program. They are at the bottom of the stack.
     pub fixed: Vec<Step>,
     /// How many slots they need while they are worked out.
@@ -33,9 +37,18 @@ pub struct Code {
 pub struct Function {
     /// Its name in the program, as an error shows it. A function of the library has none.
     pub name: Option<String>,
+    /// Is it a `fun` in another function? An error doesn't show its calls.
+    pub is_inside: bool,
     pub parameters: usize,
     /// How many values it has room for, with its parameters.
     pub slots: usize,
+    pub body: Step,
+}
+
+/// A function that is a part of the one around it, as `Value::Here` says.
+pub struct Here {
+    /// The slot of its first parameter. The others come after it.
+    pub first: u32,
     pub body: Step,
 }
 
@@ -97,6 +110,9 @@ pub enum Step {
     Inline(Box<Step>),
 
     Call(Box<Call>),
+    CallValue(Box<CallValue>),
+    Here(u32),
+    Fun(Box<NewFun>),
     /// The function calls itself as its last step, so it starts again.
     Again(Box<[Step]>),
     /// Something that the library does.
@@ -179,6 +195,19 @@ pub struct Call {
     pub at: At,
 }
 
+pub struct CallValue {
+    pub fun: Step,
+    pub given: Box<[Step]>,
+    pub at: At,
+}
+
+pub struct NewFun {
+    /// Its number in `Code::inside`.
+    pub function: u32,
+    /// What it takes along. `true` if it owns that, so that it needs a home.
+    pub captured: Box<[(Step, bool)]>,
+}
+
 pub type Native = fn(&mut Machine, &Do) -> Result<Value, Out>;
 
 pub struct Do {
@@ -186,8 +215,9 @@ pub struct Do {
     pub given: Box<[Step]>,
     pub at: At,
     // What else it has to know, and not all of them need all of it.
-    /// The form of what it works with.
+    /// The form of what it works with, and of what a function gives that it got.
     pub form: FormId,
+    pub made: FormId,
     /// The type of the whole number that it gives, and of the one that it gets.
     pub width: Width,
     pub from: Width,
@@ -195,6 +225,8 @@ pub struct Do {
     pub is_bare: bool,
     /// Nobody reads the text of the error that it gives.
     pub is_quiet: bool,
+    /// Does a function that looks at an item get a copy of it, and not a borrow?
+    pub is_copied: bool,
 }
 
 /// What a pattern asks of a place.
