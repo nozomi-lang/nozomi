@@ -606,6 +606,7 @@ pub struct TypeDef {
     /// It has the layout of C.
     pub is_c: bool,
     pub collection: Option<crate::link::Collection>,
+    pub of_library: bool,
     pub kind: TypeKind,
     /// The functions of its `impl Drop`, `impl Clone`, `impl Eq` and
     /// `impl Ord`.

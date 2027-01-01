@@ -81,8 +81,13 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str)
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
     let manifest = manifest(path, &head, &name, &out, &parts, nozomi).map_err(BuildError::Tool)?;
-    let nozomi = parts[1].replace(&format!("::{TOKIO}::"), "::tokio::");
-    let files = vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", nozomi)];
+    let own = |part: &str| part.replace(&format!("::{TOKIO}::"), "::tokio::");
+    let files = vec![
+        ("Cargo.toml", manifest),
+        ("src/lib.rs", parts[0].to_string()),
+        ("src/nozomi.rs", own(parts[1])),
+        ("src/runtime.rs", format!("// {head}\n\n{}", own(parts[2]))),
+    ];
     Ok(Made { files, warnings: t.warnings, sources: t.sources })
 }
 

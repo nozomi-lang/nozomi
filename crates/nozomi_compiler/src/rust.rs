@@ -238,6 +238,8 @@ struct Printer<'a> {
     items: Vec<Span>,
     /// Where the library's functions are, in a small program.
     library: Vec<Span>,
+    /// Where the part of the library starts, if what is the program's own comes first.
+    library_at: Option<usize>,
     /// The same for the types that each program gets.
     library_types: Vec<Span>,
     /// How another piece declares each function, if it can.
@@ -447,6 +449,7 @@ impl<'a> Printer<'a> {
             files: Vec::new(),
             items: Vec::new(),
             library: Vec::new(),
+            library_at: None,
             library_types: Vec::new(),
             heads: Vec::new(),
             below: Vec::new(),
@@ -497,7 +500,7 @@ impl<'a> Printer<'a> {
         if self.has_parts {
             self.divide(&functions);
         } else {
-            let of_library = |i: &usize| self.sources.locate(&self.program.fns[*i].span).0.starts_with("std/");
+            let of_library = |i: &usize| self.program.fns[*i].written.is_none();
             self.library = (0..functions.len()).filter(of_library).map(|i| functions[i].clone()).collect();
         }
 
@@ -508,8 +511,37 @@ impl<'a> Printer<'a> {
     fn types_and_functions(&mut self) -> (Vec<Span>, bool) {
         let p = self.program;
         self.lent_parts();
+        let mut has_lanes = false;
+        let mut functions = vec![0..0; p.fns.len()];
 
-        for t in p.types.iter() {
+        // People read what is the program's own in a crate, so it is in a file of its own.
+        if self.library_at.is_some() {
+            self.types(|t| !t.of_library);
+            has_lanes = self.functions(&mut functions, |f| f.written.is_some());
+            self.library_at = Some(self.out.len());
+            self.types(|t| t.of_library);
+        } else {
+            self.types(|_| true);
+        }
+
+        for d in &p.dyns {
+            self.item(|w| w.dyn_type(d));
+        }
+
+        let is_shown = |t: &&Ty| self.asked.as_ref().is_none_or(|asked| asked.is_rust_shown(t));
+        let shown: Vec<&Ty> = p.rust_types.iter().filter(is_shown).collect();
+
+        for t in shown {
+            self.show_rust(t);
+        }
+
+        has_lanes |= names_lanes(&self.out);
+        let is_in_parts = self.library_at.is_some();
+        has_lanes |= self.functions(&mut functions, |f| !is_in_parts || f.written.is_none());
+        (functions, has_lanes)
+    }
+    fn types(&mut self, which: impl Fn(&TypeDef) -> bool) {
+        for t in self.program.types.iter().filter(|t| which(t)) {
             let mut params = Vec::new();
             t.ty.params(&mut params);
             if !params.is_empty() && self.is_shown(&t.ty) {
@@ -527,32 +559,26 @@ impl<'a> Printer<'a> {
                 self.library_types.push(start..self.out.len());
             }
         }
+    }
+    /// Does one of them have lanes?
+    fn functions(&mut self, places: &mut [Span], which: impl Fn(&Function) -> bool) -> bool {
+        let mut has_lanes = false;
 
-        for d in &p.dyns {
-            self.item(|w| w.dyn_type(d));
-        }
+        for (f, place) in self.program.fns.iter().zip(places) {
+            if !which(f) {
+                continue;
+            }
 
-        let is_shown = |t: &&Ty| self.asked.as_ref().is_none_or(|asked| asked.is_rust_shown(t));
-        let shown: Vec<&Ty> = p.rust_types.iter().filter(is_shown).collect();
-
-        for t in shown {
-            self.show_rust(t);
-        }
-
-        let mut has_lanes = names_lanes(&self.out);
-        let mut functions = Vec::new();
-
-        for f in p.fns.iter() {
             let start = self.out.len();
             self.function(f);
-            functions.push(start..self.out.len());
+            *place = start..self.out.len();
 
             // Searches in text have a smaller part of the runtime.
             has_lanes =
                 has_lanes || names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz";
         }
 
-        (functions, has_lanes)
+        has_lanes
     }
     fn name_stored_types(&mut self) {
         for (_, _, definition) in self.stored_types.take() {
@@ -650,7 +676,9 @@ impl<'a> Printer<'a> {
         self.out.push_str(SIDES);
         self.out.push_str(BOXES);
 
-        if is_file || !parts.contains(&PROGRAM) {
+        if !parts.contains(&PROGRAM) {
+            put!(self, "mod decimals {{\n{DECIMALS}}}\n");
+        } else if is_file {
             put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
         } else {
             self.out.push_str("pub(crate) use crate::arguments;\nuse crate::decimals;\n");

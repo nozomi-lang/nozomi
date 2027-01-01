@@ -59,7 +59,7 @@ fn check(folder: &Path, name: &str) -> (bool, String) {
 
 /// The files of a crate that was made, with their text.
 fn files(folder: &Path, name: &str) -> Vec<String> {
-    ["Cargo.toml", "src/lib.rs", "src/nozomi.rs"]
+    ["Cargo.toml", "src/lib.rs", "src/nozomi.rs", "src/runtime.rs"]
         .map(|file| fs::read_to_string(folder.join(name).join(file)).unwrap())
         .into()
 }
@@ -229,7 +229,7 @@ fn check_finds_an_older_crate() {
 fn check_knows_a_crate_of_another_nozomi() {
     let folder = small("maker", "val twice : u32 -> u32\n", "let twice n = n * 2\n");
     make(&folder, "a");
-    let [manifest, _, code] = files(&folder, "a").try_into().unwrap();
+    let [manifest, _, code, _] = files(&folder, "a").try_into().unwrap();
     let version = concat!("[package.metadata.nozomi]\nversion = \"", env!("CARGO_PKG_VERSION"), "\"\n");
     assert!(manifest.contains(version), "{manifest}");
 
@@ -259,9 +259,9 @@ fn it_says_where_it_is_from_and_what_it_is() {
     );
     let args = ["build", "--crate", "src/a.nz", "-o", "../crates/ours"];
     assert_eq!(nozomi(&folder.join("prices"), &args), (true, String::new()));
-    let [manifest, lib, code] = files(&folder.join("crates"), "ours").try_into().unwrap();
+    let [manifest, lib, code, runtime] = files(&folder.join("crates"), "ours").try_into().unwrap();
 
-    for text in [&manifest, &lib, &code] {
+    for text in [&manifest, &lib, &code, &runtime] {
         assert!(text.lines().next().unwrap().contains("`nozomi build --crate ../../prices/src/a.nz`"), "{text}");
     }
 
@@ -1510,4 +1510,25 @@ fn calls_generic_methods() {
     );
     let (ok, said) = check(&big, "a");
     assert!(!ok && said.contains("not-for-rust") && said.contains("too many combinations"), "{said}");
+}
+
+/// A team reads what it commits. The program's own code is in `nozomi.rs`, and the rest has
+/// nothing that nobody uses.
+#[test]
+fn a_crate_is_small_enough_to_read() {
+    let lines = |texts: &[String]| -> Vec<usize> { texts.iter().map(|text| text.lines().count()).collect() };
+    let folder = small("small", "val twice : u32 -> u32\n", "let twice n = n * 2\n");
+    make(&folder, "a");
+    let files = files(&folder, "a");
+    assert!(lines(&files).iter().sum::<usize>() < 1000, "{:?}", lines(&files));
+    assert!(files[2].contains("fn twice_") && !files[3].contains("fn twice_"), "{}", files[2]);
+
+    let shop = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop/crates");
+    let [own, rest] =
+        ["nozomi.rs", "runtime.rs"].map(|n| fs::read_to_string(shop.join("pricing/src").join(n)).unwrap());
+    assert!(lines(&[own.clone()])[0] < 150, "{}", own.lines().count());
+
+    for function in ["fn bills_", "fn bill_", "fn euros_", "struct Bill_", "enum Shipping_"] {
+        assert!(own.contains(function) && !rest.contains(function), "{function}");
+    }
 }
