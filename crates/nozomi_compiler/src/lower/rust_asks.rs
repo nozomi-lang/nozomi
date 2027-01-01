@@ -81,11 +81,11 @@ impl<'a> Lowerer<'a> {
                     let other = kinds.iter().zip(has).find(|(_, has)| **has).map_or("", |(kind, _)| kind);
                     format!("Rust gets this text as a `{}`, and only a `{other}` implements `{tr}`", kinds[i])
                 }
-                Ask::Value(tr, names) => {
-                    let RustTy::Ref(_, of) = t else { continue };
+                Ask::Value(tr, names, is_for_changes) => {
+                    let RustTy::Ref(changes, of) = t else { continue };
                     let RustTy::Named(name, _) = &**of else { continue };
 
-                    if !names.contains(crate::link::short_name(name)) {
+                    if *changes && *is_for_changes || !names.contains(crate::link::short_name(name)) {
                         continue;
                     }
 

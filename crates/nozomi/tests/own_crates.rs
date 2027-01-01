@@ -1278,6 +1278,101 @@ pub mod doors {
     assert!(said.contains("+   print rooms.doors.unlocked"), "{said}");
 }
 
+/// A crate can give its types a trait of another crate, with more types in its brackets.
+#[test]
+fn a_bound_with_types_of_two_crates_is_known() {
+    let folder = for_test("own-crates-bounds").canonicalize().unwrap();
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n{more}")
+    };
+    write(&folder, "runs/Cargo.toml", &manifest("runs", ""));
+    write(
+        &folder,
+        "runs/src/lib.rs",
+        r#"pub trait Runs<Job> {
+    fn run(&mut self, job: Job) -> u32;
+}
+impl<R: Runs<Job>, Job> Runs<Job> for &mut R {
+    fn run(&mut self, job: Job) -> u32 { (**self).run(job) }
+}
+"#,
+    );
+    write(&folder, "hub/Cargo.toml", &manifest("hub", "[dependencies]\nruns = { path = \"../runs\" }\n"));
+    write(
+        &folder,
+        "hub/src/lib.rs",
+        r#"use runs::Runs;
+
+pub struct Work<T>(pub T);
+
+#[derive(Clone)]
+pub struct Engine(pub u32);
+impl<T> Runs<Work<T>> for Engine {
+    fn run(&mut self, _: Work<T>) -> u32 { self.0 }
+}
+impl Runs<Work<u8>> for u64 {
+    fn run(&mut self, job: Work<u8>) -> u32 { *self as u32 + job.0 as u32 }
+}
+
+/// Its borrow runs too.
+#[derive(Clone)]
+pub struct Belt(pub u32);
+impl Runs<Work<u8>> for Belt {
+    fn run(&mut self, _: Work<u8>) -> u32 { self.0 }
+}
+impl Runs<Work<u8>> for &Belt {
+    fn run(&mut self, _: Work<u8>) -> u32 { self.0 * 2 }
+}
+
+pub fn start<R: Runs<Work<u8>>>(mut runs: R) -> u32 { runs.run(Work(1)) }
+
+pub struct Filter(String);
+impl<S: AsRef<str>> From<S> for Filter {
+    fn from(text: S) -> Filter { Filter(text.as_ref().into()) }
+}
+pub fn shown(filter: impl Into<Filter>) -> String { filter.into().0 }
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nhub = { path = \"../hub\" }\n");
+    let does = |command: &str, call: &str| {
+        let main = format!(
+            "use Rust.hub.{{Belt, Engine, shown, start}}\n\nstruct Money\n  cents: u32\n\n\
+             let main () =\n  let mut engine = Engine 3u32\n  let belt = Belt 4u32\n  print ({call})\n  \
+             print \"#{{engine.0}} #{{belt.0}}\"\n"
+        );
+        write(&tool, "src/main.nz", &main);
+        nozomi(&tool, &[command])
+    };
+
+    let right = [
+        ("start engine.clone", "3"),
+        ("start (&mut engine)", "3"),
+        ("start belt.clone", "4"),
+        ("start &belt", "8"),
+        ("start 5u64", "6"),
+        ("shown \"one\"", "one"),
+    ];
+
+    for (call, printed) in right {
+        assert_eq!(does("run", call), ok(&format!("{printed}\n3 4\n")), "{call}");
+    }
+
+    let wrong = [
+        ("start &engine", "`&Rust.hub.Engine` doesn't implement `Runs`"),
+        ("start 5u32", "`u32` doesn't implement `Runs<Work>`"),
+        ("start \"one\"", "`String` doesn't implement `Runs<Work>`"),
+        ("start Money { cents: 1 }", "`Money` doesn't implement `Runs<Work>`"),
+        ("shown (1u8, 2u8)", "`(u8, u8)` doesn't implement `Into<hub::Filter>`"),
+        ("shown 5u32", "`u32` doesn't implement `Into<hub::Filter>`"),
+    ];
+
+    for (call, message) in wrong {
+        let (worked, said) = does("check", call);
+        assert!(!worked && said.contains(message), "{call}: {said}");
+    }
+}
+
 /// What a crate gives as an `impl Count` has only a `&mut dyn Count` as its type.
 #[test]
 fn a_trait_in_the_place_of_a_type_gets_its_dyn() {

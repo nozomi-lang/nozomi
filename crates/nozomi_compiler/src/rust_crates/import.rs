@@ -22,6 +22,7 @@ mod handlers;
 mod implement;
 mod near;
 mod walks;
+mod with_types;
 
 pub use implement::Implemented;
 
@@ -3455,6 +3456,8 @@ impl Importer {
             of.get("resolved_path").filter(|p| !has_types(p.has("args")))?.get("id").and_then(id)?
         } else if !is_std && !has_type_args(asked, own) {
             asked.id?
+        } else if !is_std && self.are_types_known(docs, asked) {
+            asked.id?
         } else {
             return None;
         };
@@ -3471,8 +3474,10 @@ impl Importer {
 
     /// `of` is the trait, or the type that is made with an `Into`.
     fn find_only_values(&mut self, docs: &Rc<Docs>, of: Id, asked: &Bounded, is_into: bool) -> Option<Ask> {
+        let asker = docs;
         let (docs, of) = self.origin(docs, of).ok()?;
         let mut names = HashSet::new();
+        let mut is_for_changes = false;
         let mut short = asked.trait_.clone();
 
         let all: Box<dyn Iterator<Item = &Json>> = if is_into {
@@ -3501,6 +3506,7 @@ impl Importer {
             match of.only()? {
                 // An `impl` for each `T` can be for any of them.
                 ("generic", _) => return None,
+                ("borrowed_ref", t) if t.get("is_mutable").is_some_and(Json::is_true) => is_for_changes = true,
                 ("borrowed_ref", t) => match t.get("type")? {
                     t if t.get("generic").is_some() => return None,
                     t => lent.extend(named(t)),
@@ -3509,8 +3515,15 @@ impl Importer {
             }
         }
 
+        // The crate of the function can give a trait of another one to its own types.
+        if !is_into && asker.name != docs.name {
+            let (has, has_lent) = self.types_with_far_trait(asker, docs.declared(of)?, asked.args)?;
+            names.extend(has);
+            lent.extend(has_lent);
+        }
+
         names.retain(|n| !lent.contains(n));
-        (!names.is_empty()).then_some(Ask::Value(short, names))
+        (!names.is_empty()).then_some(Ask::Value(short, names, is_for_changes))
     }
 
     /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
@@ -3566,7 +3579,11 @@ impl Importer {
         }
 
         // The impls of a `From<T>` can be in the crate of the `T`.
-        if !(declared.own || far) || has_type_args(asked, "") {
+        if has_type_args(asked, "") {
+            return self.asked_with_known_types(docs, asked).filter(|_| far);
+        }
+
+        if !(declared.own || far) {
             return None;
         }
 
@@ -3584,6 +3601,19 @@ impl Importer {
     /// `Into<Text>` and `AsRef<[u8]>`.
     fn asked_with_type(&mut self, docs: &Rc<Docs>, asked: &Bounded) -> Option<String> {
         let of = only_type_arg(asked.args)?;
+
+        if asked.trait_ == "AsRef" && of.get("slice").is_none() {
+            let declared = of.get("resolved_path").and_then(|p| docs.declared(p.get("id").and_then(id)?));
+            let declared = declared.filter(|d| STD.contains(&d.path[0].as_str())).and_then(|d| d.path.last());
+            let text = of.get("primitive").and_then(Json::str).or(declared.map(String::as_str))?;
+
+            if !["str", "Path", "OsStr"].contains(&text) {
+                return None;
+            }
+
+            let name = asked_name(&format!("std::convert::AsRef<{text}>"));
+            return Some(self.answered(name, |_| vec![Having::Type("String".into(), vec![])]));
+        }
 
         if asked.trait_ == "AsRef" {
             let item = of.get("slice")?.get("primitive")?.str()?;

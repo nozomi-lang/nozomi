@@ -288,6 +288,7 @@ impl Rustdoc {
             self.find_operators().into_iter().map(|(.., id, key, of)| format!("{id} {key} {of}")).collect(),
         );
         table("others", self.find_for_others().into_iter().map(|(of, id)| format!("{of} {id}")).collect());
+        table("traits", self.find_of_others());
         table("conversions", self.conversions().map(|id| id.to_string()).collect());
         table("aliases", self.aliases().map(|(alias, of)| format!("{alias} {of}")).collect());
         table("hiding", self.hiding().into_iter().map(|(alias, of)| format!("{alias} {of}")).collect());
@@ -570,6 +571,25 @@ impl Rustdoc {
         let mut out: Vec<_> = self.index.iter().filter_map(|(id, item)| Some((of(item)?, *id))).collect();
         out.sort();
         out
+    }
+    /// The impls for traits of other crates, without those of Rust's library: the trait, the impl, and
+    /// the types in the brackets of the trait.
+    fn find_of_others(&self) -> Vec<String> {
+        let of = |item: &Json| {
+            let (kind, imp) = inner(item);
+            let tr = imp.has("trait").filter(|_| kind == "impl" && imp.has("blanket_impl").is_none())?;
+            let (tr, args) = (tr.get("id").and_then(id)?, tr.has("args"));
+            let declared = self.declared(tr).filter(|d| !d.own)?;
+            let is_std = super::import::STD.contains(&declared.path[0].as_str());
+            (!is_std).then(|| (tr, super::docs::types_asked(args, &self.declared)))
+        };
+        let all = self.index.iter().filter_map(|(id, item)| of(item).map(|(tr, types)| (tr, *id, types)));
+        let mut all: Vec<_> = all.collect();
+        all.sort();
+        let line = |(tr, id, types): &(Id, Id, Vec<Id>)| {
+            types.iter().fold(format!("{tr} {id}"), |line, of| format!("{line} {of}"))
+        };
+        all.iter().map(line).collect()
     }
     /// The impls of `From` and `Into`.
     fn conversions(&self) -> impl Iterator<Item = Id> + '_ {

@@ -36,6 +36,9 @@ pub struct Docs {
     pub operators: Vec<(Id, &'static str, Id)>,
     /// The impls here for types of other crates, by the type.
     for_others: HashMap<Id, Vec<Id>>,
+    /// The impls here of traits of other crates, without those of Rust's library: the trait, the impl,
+    /// and the types in the brackets of the trait, as `types_asked` says them.
+    of_others: Vec<(Id, Id, Vec<Id>)>,
     conversions: Vec<Id>,
     aliases: Vec<(Id, Id)>,
     /// Those with a private type in their brackets, and the type behind all the names.
@@ -90,6 +93,19 @@ pub fn converts(tr: &[String]) -> Option<bool> {
         ("convert", "Into") => Some(false),
         _ => None,
     }
+}
+
+/// Stands for a type that isn't simply a struct or an enum.
+const ANY: Id = Id::MAX;
+
+/// The structs and enums in the brackets of a trait.
+pub fn types_asked(args: Option<&Json>, declared: &HashMap<Id, Declared>) -> Vec<Id> {
+    let all = args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
+    let known = |t: &Json| {
+        let of = t.get("type")?.get("resolved_path")?.get("id").and_then(id)?;
+        declared.get(&of).is_some_and(|d| matches!(d.kind.as_str(), "struct" | "enum" | "union")).then_some(of)
+    };
+    all.iter().map(|t| known(t).unwrap_or(ANY)).collect()
 }
 
 /// The lines of the text, and where the next one is.
@@ -160,7 +176,8 @@ impl Docs {
         })?;
 
         let (mut whole, mut operators, mut conversions) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut for_others, mut aliases, mut hiding) = (HashMap::new(), Vec::new(), Vec::new());
+        let (mut for_others, mut of_others) = (HashMap::new(), Vec::new());
+        let (mut aliases, mut hiding) = (Vec::new(), Vec::new());
 
         lines.table("whole", |module, path, _| {
             whole.push((path.to_string(), declared.get(&module)?.path.join("::")));
@@ -173,6 +190,11 @@ impl Docs {
         })?;
         lines.table("others", |of, id, _| {
             for_others.entry(of).or_insert_with(Vec::new).push(id.parse().ok()?);
+            Some(())
+        })?;
+        lines.table("traits", |tr, rest, _| {
+            let mut numbers = rest.split(' ').map_while(|n| n.parse().ok());
+            of_others.push((tr, numbers.next()?, numbers.collect()));
             Some(())
         })?;
         lines.table("conversions", |id, _, _| {
@@ -204,6 +226,7 @@ impl Docs {
             public,
             operators,
             for_others,
+            of_others,
             conversions,
             aliases,
             hiding,
@@ -302,6 +325,15 @@ impl Docs {
         let is_it = |id: &Id| self.item(*id).is_some_and(|item| name(item) == method);
         let all = self.declared.iter().filter(|(_, d)| d.own && d.kind == "trait").map(|(id, _)| *id);
         all.filter(|id| self.item(*id).is_some_and(|tr| ids(inner(tr).1.get("items")).iter().any(is_it))).collect()
+    }
+    /// The impls here for a trait of another crate, which has this number here, without those that
+    /// surely have other types in the brackets of the trait.
+    pub fn impls_of(&self, tr: Id, args: Option<&Json>) -> impl Iterator<Item = &Json> {
+        let asked = types_asked(args, &self.declared);
+        let is_other = |(a, b): (&Id, &Id)| *a != ANY && *b != ANY && self.declared[a].path != self.declared[b].path;
+        let all =
+            self.of_others.iter().filter(move |(of, _, types)| *of == tr && !types.iter().zip(&asked).any(is_other));
+        all.filter_map(|(_, id, _)| Some(inner(self.item(*id)?).1))
     }
     /// Does an impl for a type of another crate say this word?
     pub fn says_for_others(&self, word: &str) -> bool {

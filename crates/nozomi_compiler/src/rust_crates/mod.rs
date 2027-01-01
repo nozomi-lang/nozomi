@@ -498,8 +498,9 @@ pub enum Ask {
     Collect(RustTy),
     /// A trait of a crate. Do a `str`, a `&str` and a `String` have it?
     OfText(String, [bool; 3]),
-    /// A trait that these types of crates have, by their short names, and no borrow of one has.
-    Value(String, HashSet<String>),
+    /// A trait that these types of crates have, by their short names, and no `&` of one has. Can a
+    /// `&mut` have it?
+    Value(String, HashSet<String>, bool),
     /// A trait of `std::io`: a `Vec<u8>` has `Write`, and only a `&[u8]` has `Read` and `BufRead`.
     Io(&'static str),
     /// `DeserializeOwned`: a value that borrows nothing from what it is read from.
