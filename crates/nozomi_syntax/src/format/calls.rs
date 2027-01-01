@@ -76,12 +76,13 @@ pub(super) fn call_borrow_removal(source: &str) -> String {
             continue;
         };
 
-        // `&*x` is one spelling: only the types say whether `x` alone would do.
+        // `&*x` is one spelling: only the types say whether `x` alone would do. `&dyn x` is a
+        // mistake, and the error says more with the `&`.
         let operand_range = &tree.node(operand).range;
         let mut tokens = lexed.tokens.iter().skip_while(|t| t.range.start < operand_range.start);
         let first = tokens.find(|t| t.text(source) != "(");
 
-        if first.is_some_and(|t| matches!(t.text(source), "mut" | "*")) {
+        if first.is_some_and(|t| matches!(t.text(source), "mut" | "*" | "dyn")) {
             continue;
         }
 

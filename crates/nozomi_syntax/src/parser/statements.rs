@@ -117,11 +117,10 @@ impl Parser<'_> {
                         );
                     } else {
                         self.rest_of_line();
-                        let end = self.peek().span.start;
 
                         match &stmt {
                             Stmt::Let { value, .. } if let Some(closure) = value.open_closure() => {
-                                self.change_as_value(op, closure, end);
+                                self.change_as_value(op, closure);
                             }
                             Stmt::Fns { fns, .. } if self.default_of_python(fns) => {}
                             _ => {
@@ -130,7 +129,7 @@ impl Parser<'_> {
                                     Stmt::Fns { fns, .. } => fns.last().map(|f| &f.body),
                                     _ => None,
                                 };
-                                let edits = body.map_or(vec![], |body| self.on_own_line(body, end));
+                                let edits = body.map_or(vec![], |body| self.on_own_line(body));
                                 self.mistake(op, "a change can't be the value of something", help, edits);
                             }
                         }
@@ -196,16 +195,17 @@ impl Parser<'_> {
         true
     }
 
-    /// `fun x -> sum += x`, up to `end`
-    pub(super) fn change_as_value(&mut self, op: Span, closure: &Expr, end: usize) {
+    /// `fun x -> sum += x`
+    pub(super) fn change_as_value(&mut self, op: Span, closure: &Expr) {
         let ExprKind::Closure { body, .. } = &closure.kind else { return };
-        let edits = self.on_own_line(body, end);
+        let edits = self.on_own_line(body);
         self.mistake(op, "a change can't be the value of something", CHANGE_IN_CLOSURE, edits);
     }
 
-    /// The edit for a `body` that goes on up to `end`, if that is all on one line.
-    fn on_own_line(&self, body: &Expr, end: usize) -> Vec<(Span, String)> {
-        let is_one_line = !self.src[body.span.start..end].trim_end().contains('\n');
+    /// The edit for a `body` that goes on up to here, if that is all on one line.
+    fn on_own_line(&self, body: &Expr) -> Vec<(Span, String)> {
+        let end = self.toks[self.pos - 1].span.end;
+        let is_one_line = !self.src[body.span.start..end].contains('\n');
         if is_one_line {
             vec![own_line(self.src, body.span.start)]
         } else {

@@ -229,6 +229,7 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
             ("what may be missing is an Option, such as an `i32?`: `None`, or `Some x`", Some("None"))
         }
         "this" => ("it is called `self`", None),
+        "dyn" => ("write it in parentheses, and with the `&` after it: `f (dyn &x)`", None),
         "float" | "double" | "float64" => ("write `f64.from x`, which makes one of another number", None),
         "or" => ("write `||`", None),
         "input" | "readline" | "read_line" | "readLine" | "gets" => {

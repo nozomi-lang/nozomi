@@ -1,0 +1,2 @@
+error[type-mismatch]: this takes 1 argument, but 2 were given
+error[unknown-name]: `dyn` is not defined

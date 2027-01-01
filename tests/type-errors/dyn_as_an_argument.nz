@@ -1,0 +1,14 @@
+trait Shape
+  val area : &self -> u32
+
+struct Sq
+  n: u32
+
+impl Shape for Sq
+  let area &self = self.n
+
+let hear (s: &dyn Shape) = print s.area
+
+let main () =
+  let c = Sq { n: 3 }
+  hear &dyn c

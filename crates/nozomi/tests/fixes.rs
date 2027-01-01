@@ -2294,6 +2294,76 @@ fn words_with_no_use_are_left_out() {
 }
 
 #[test]
+fn the_borrow_goes_after_dyn() {
+    let wrong = "\
+trait Shape
+  val area : &self -> u32
+  val grow : &mut self -> ()
+
+struct Square
+  side: u32
+
+impl Shape for Square
+  let area &self = self.side * self.side
+
+  let grow &mut self =
+    self.side += 1
+
+let run (shape: &mut dyn Shape) = shape.grow
+let hear (shape: &dyn Shape) (times: u32) = print (shape.area * times)
+let total (shapes: &[&dyn Shape]) = (shapes.map (fun shape -> shape.area)).sum
+
+let main () =
+  let mut c = Square { side: 2 }
+  run (&mut dyn c)
+  hear (&dyn c) 2
+  hear (&dyn &c) 3
+  print (total [&dyn c, &dyn (Square { side: 4 })])
+";
+    let right = wrong
+        .replace("(&mut dyn c)", "(dyn &mut c)")
+        .replace("&dyn c", "dyn &c")
+        .replace("&dyn &c", "dyn &c")
+        .replace("&dyn (Square", "dyn &(Square");
+    assert_eq!(fixed("dyn", wrong), right);
+}
+
+#[test]
+fn a_comment_below_a_change_leaves_its_edit() {
+    let wrong = "\
+struct Count
+  n: u32
+
+impl Count
+  let up &mut self = self.n += 1
+
+  // What it is now.
+  let get &self = self.n
+
+let main () =
+  let mut count = Count { n: 1 }
+  count.up
+  print count.get
+";
+    let right = wrong.replace("&mut self = self.n", "&mut self =\n    self.n");
+    assert_eq!(fixed("change-above-a-comment", wrong), right);
+}
+
+#[test]
+fn the_interface_of_a_module_is_fixed_too() {
+    let main = file("interfaces", "mod Shop\n\nlet main () = print (Shop.count [1])\n");
+    let folder = main.parent().unwrap();
+    let (module, interface) = (folder.join("shop.nz"), folder.join("shop.nzi"));
+    std::fs::write(&module, "use Nozomi.Deque\n\nlet count (xs: &Vector<u32>) = xs.len\n").unwrap();
+    std::fs::write(&interface, "use Nozomi.Deque\n\nval count : &Vector<u32> -> usize\n").unwrap();
+    let (is_good, out, err) = nozomi(&["fix", main.to_str().unwrap()]);
+    assert!(is_good, "{err}");
+    assert_eq!(out.matches("fixed ").count(), 2, "{out}");
+    assert_eq!(std::fs::read_to_string(module).unwrap(), "let count (xs: &Vector<u32>) = xs.len\n");
+    assert_eq!(std::fs::read_to_string(interface).unwrap(), "val count : &Vector<u32> -> usize\n");
+}
+
+#[test]
 fn spellings_that_do_nothing_are_left_out() {
     let wrong = "\
 struct Pair

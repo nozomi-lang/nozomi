@@ -1,0 +1,13 @@
+struct Up
+  n: u32
+
+impl Up
+  let up &mut self = self.n += 1
+
+  // gives the number
+  let get &self = self.n
+
+let main () =
+  let mut u = Up { n: 1 }
+  u.up
+  print u.get

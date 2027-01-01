@@ -1380,7 +1380,7 @@ struct Linker {
     at: usize,
     uses: HashMap<String, Target>,
     /// Those that nothing has used yet, where they are, and what to remove.
-    unused: HashMap<String, (Span, Span)>,
+    unused: HashMap<String, Vec<(Span, Span)>>,
     stars: Vec<Star>,
     warnings: Vec<CheckError>,
     locals: Vec<HashSet<String>>,
@@ -3499,7 +3499,7 @@ impl Linker {
         let can_be_unused = path[0] != "Rust" || matches!(target, Target::RustModule(_));
 
         if can_be_unused && !is_shown {
-            self.unused.insert(last.clone(), (span.clone(), removed));
+            self.unused.entry(last.clone()).or_default().push((span.clone(), removed));
         }
 
         self.use_targets.push((span.clone(), self.use_target(&target)));
@@ -3584,6 +3584,8 @@ impl Linker {
         self.names.0.push((module.range.clone(), names));
 
         let unused = std::mem::take(&mut self.unused).into_iter();
+        // A module and its interface can both have the line.
+        let unused = unused.flat_map(|(name, lines)| lines.into_iter().map(move |line| (name.clone(), line)));
         let stars = std::mem::take(&mut self.stars).into_iter().filter(|s| !s.is_used);
         let stars = stars.map(|s| (format!("{}.*", s.path), (s.span.clone(), self.sources.line_of(&s.span))));
 

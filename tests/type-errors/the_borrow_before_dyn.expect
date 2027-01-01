@@ -1,0 +1,3 @@
+error[syntax]: the `&mut` goes after `dyn`
+error[syntax]: the `&` goes after `dyn`
+error[syntax]: the `&` goes after `dyn`

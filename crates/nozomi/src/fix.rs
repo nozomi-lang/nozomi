@@ -102,12 +102,13 @@ pub fn command(args: &[String]) -> ExitCode {
     }
 }
 
-/// The files of the modules, if this is the main file of a program.
+/// The files of the modules and their interfaces, if this is the main file of a program.
 fn modules(path: &str, source: &str) -> Vec<String> {
     let result = check(path, source);
     let Some((_, sources)) = problems(&result) else { return Vec::new() };
     let is_module = |file: &str| {
-        file.ends_with(".nz") && main_file(Path::new(file)).is_some_and(|main| same_file(&main.to_string_lossy(), path))
+        let is_ours = file.ends_with(".nz") || file.ends_with(".nzi");
+        is_ours && main_file(Path::new(file)).is_some_and(|main| same_file(&main.to_string_lossy(), path))
     };
     sources.files().map(|f| f.0.to_string()).filter(|file| is_module(file)).collect()
 }

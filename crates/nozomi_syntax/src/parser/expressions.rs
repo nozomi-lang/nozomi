@@ -445,6 +445,7 @@ impl Parser<'_> {
                     }
                 }
             }
+            K::P(Punct::Amp) if self.at_borrow_before_dyn() => return self.borrow_before_dyn(),
             K::P(Punct::Amp) => {
                 let e = self.reference()?;
                 self.after_reference(&e)?;
@@ -483,6 +484,46 @@ impl Parser<'_> {
         }
 
         Ok(e)
+    }
+
+    /// `&mut dyn c`, as Rust writes the type. Ours is `dyn &mut c`.
+    fn at_borrow_before_dyn(&self) -> bool {
+        let dyn_at = if self.peek_at(1).kind == K::Kw(Keyword::Mut) { 2 } else { 1 };
+        let after = self.peek_at(dyn_at + 1);
+        self.text_of(self.peek_at(dyn_at)) == "dyn"
+            && !after.touches
+            && matches!(after.kind, K::Ident | K::P(Punct::LParen | Punct::Amp))
+    }
+
+    #[inline(never)]
+    fn borrow_before_dyn(&mut self) -> PResult<Expr> {
+        let start = self.peek().span.start;
+        self.node(NodeKind::Path, |p| {
+            p.node(NodeKind::Type, |p| {
+                p.bump();
+                let mutable = p.eat_kw(Keyword::Mut);
+                let borrow = p.span_from(start);
+                p.bump(); // dyn
+                let value = p.peek().span.start;
+                let is_lent = p.at_p(Punct::Amp);
+                let lent = if is_lent {
+                    p.reference()?
+                } else {
+                    let expr = Box::new(p.chain()?);
+                    Expr { kind: ExprKind::Ref { mutable, expr }, span: p.span_from(value) }
+                };
+
+                let (sign, new) = match (is_lent, mutable) {
+                    (true, _) => ("&", "dyn "),
+                    (_, false) => ("&", "dyn &"),
+                    (_, true) => ("&mut", "dyn &mut "),
+                };
+                let help = format!("write `{new}{}`", &p.src[lent.span.clone()]);
+                let message = format!("the `{sign}` goes after `dyn`");
+                p.mistake(borrow, &message, &help, vec![(start..value, new.to_string())]);
+                Ok(Expr { kind: ExprKind::Dyn(Box::new(lent)), span: p.span_from(start) })
+            })
+        })
     }
 
     /// The `*x` in `&*x`.
@@ -2084,8 +2125,8 @@ impl Parser<'_> {
 
         if let Some(closure) = first.open_closure().filter(|_| self.assign_op().is_some()) {
             let op = self.peek().span.clone();
-            let end = self.assignment()?.span.end;
-            self.change_as_value(op, closure, end);
+            self.assignment()?;
+            self.change_as_value(op, closure);
         }
 
         self.type_after_value(None);
