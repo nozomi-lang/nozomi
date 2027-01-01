@@ -12,6 +12,7 @@
 //! What this can't compile yet is an `unsupported` error, never wrong code.
 
 mod again;
+use again::MOST_ROUNDS;
 pub(crate) use again::TAKES_AGAIN;
 mod borrows;
 mod futures;
@@ -444,10 +445,23 @@ enum What<'l> {
 
 fn lower_from<'a>(
     file: &'a ast::File,
-    mut typed: Typed<'a>,
+    typed: Typed<'a>,
     crates: &'a Crates,
     what: What<'_>,
 ) -> Result<Program, Vec<CheckError>> {
+    let takes_again = TAKES_AGAIN && matches!(what, What::All { anew: false, .. });
+    let anew = |typed: Box<_>| lower_once(file, *typed, crates, &what, false).ok().expect("only `again` gives up");
+    lower_once(file, typed, crates, &what, takes_again).unwrap_or_else(anew)
+}
+
+/// Gives `typed` back if it took functions from the last round and found no end: see `again`.
+fn lower_once<'a>(
+    file: &'a ast::File,
+    mut typed: Typed<'a>,
+    crates: &'a Crates,
+    what: &What<'_>,
+    takes_again: bool,
+) -> Result<Result<Program, Vec<CheckError>>, Box<Typed<'a>>> {
     let mut l = Lowerer {
         library: &file.library,
         main: None,
@@ -456,7 +470,7 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         lacks_core: false,
         leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
-        takes_again: TAKES_AGAIN && matches!(what, What::All { anew: false, .. }),
+        takes_again,
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
@@ -562,12 +576,12 @@ fn lower_from<'a>(
 
     if let Some(span) = top_level {
         l.unsupported(&span, "a statement outside a function");
-        return Err(l.notes.errors);
+        return Ok(Err(l.notes.errors));
     }
 
     if main.is_none() && matches!(what, What::Main) {
         l.error("no-main", &(0..0), "there is no `main` to build");
-        return Err(l.notes.errors);
+        return Ok(Err(l.notes.errors));
     }
 
     let roots = if let What::All { .. } = what { l.roots(file) } else { Default::default() };
@@ -580,7 +594,7 @@ fn lower_from<'a>(
         tests.clear();
     }
 
-    let listed = if let What::Listed(listed) = what { Some(listed) } else { None };
+    let listed = if let What::Listed(listed) = what { Some(*listed) } else { None };
     let own_main = main;
 
     if matches!(what, What::Tests | What::Listed(_)) {
@@ -590,11 +604,14 @@ fn lower_from<'a>(
     // As `file.tests` has them.
     tests.sort_by_key(|def| def.span.start);
 
-    let mut program = l.lowered(main, &tests, &roots, listed);
+    let Some(mut program) = l.lowered(main, &tests, &roots, listed) else {
+        l.t.exprs = Rc::unwrap_or_clone(l.types_of);
+        return Err(Box::new(l.t));
+    };
     l.say_open_types();
 
     if l.lacks_core {
-        return Err(vec![CheckError::new(LACKS_CORE, &(0..0), "a module of `std/core` is missing")]);
+        return Ok(Err(vec![CheckError::new(LACKS_CORE, &(0..0), "a module of `std/core` is missing")]));
     }
 
     program.warnings = l.warnings();
@@ -626,11 +643,7 @@ fn lower_from<'a>(
     l.notes.errors.dedup_by(|a, b| a.span == b.span && a.message == b.message);
     l.offer_the_whole();
 
-    if l.notes.errors.is_empty() {
-        Ok(program)
-    } else {
-        Err(l.notes.errors)
-    }
+    Ok(if l.notes.errors.is_empty() { Ok(program) } else { Err(l.notes.errors) })
 }
 
 fn stmt_span(s: &ast::Stmt) -> Span {
@@ -741,15 +754,23 @@ fn is_written(core: &str) -> bool {
 
 impl<'a> Lowerer<'a> {
     /// The program, once another round finds nothing new about its functions. Its errors are
-    /// in `self.notes.errors`.
+    /// in `self.notes.errors`. There is none if that takes too many rounds with functions from the
+    /// last one.
     fn lowered(
         &mut self,
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
         roots: &[Vec<functions::Root<'a>>; 2],
         listed: Option<&Listed>,
-    ) -> Program {
+    ) -> Option<Program> {
+        let mut rounds = 0;
+
         loop {
+            if self.takes_again && rounds == MOST_ROUNDS {
+                return None;
+            }
+
+            rounds += 1;
             self.changed = false;
             self.is_used = true;
             self.notes = Notes::default();
@@ -778,7 +799,7 @@ impl<'a> Lowerer<'a> {
             }
 
             self.add_notes(&mut program, notes);
-            return program;
+            return Some(program);
         }
     }
 
@@ -797,7 +818,7 @@ impl<'a> Lowerer<'a> {
 
         let main = main.filter(|def| !used.contains(&(*def as *const _)));
         let errors = std::mem::take(&mut self.notes.errors);
-        let unused = self.lowered(main, &[], &roots, None);
+        let unused = self.lowered(main, &[], &roots, None)?;
         // The program doesn't need these, so `build` doesn't have to know how to compile them.
         self.notes.errors.retain(|e| e.code != "unsupported");
         self.notes.errors.extend(errors);

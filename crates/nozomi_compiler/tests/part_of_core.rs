@@ -189,6 +189,21 @@ fn is_the_same_again(path: &str, source: &str) {
     assert!(all_of(again) == all_of(anew), "{path}\n{source}");
 }
 
+/// Each function here learns only from the next one, so that is more than `MOST_ROUNDS`.
+#[test]
+fn a_check_that_needs_many_rounds_is_the_same() {
+    let steps: String = (0..40).map(|i| format!("let step_{i} names = step_{} names\n\n", i + 1)).collect();
+    let last = "let step_40 names =\n  let kept = [names]\n  kept.len\n\n";
+    let main = "let main () =\n  let names = [\"a\"]\n  print \"#{step_0 names}\"\n";
+    let source = format!("{steps}{last}{main}");
+    assert!(check("main.nz", &source).is_ok());
+    is_the_same_again("main.nz", &source);
+
+    let wrong = source + "  print \"#{names.len}\"\n";
+    let Err(BuildError::Program(errors, _)) = check("main.nz", &wrong) else { panic!("it has a mistake") };
+    assert_eq!(errors.iter().map(|e| e.code).collect::<Vec<_>>(), ["use-after-move"]);
+}
+
 /// `more_2` is a name in two functions, and one of them puts a borrow there. The rounds of a check
 /// once had no end here.
 #[test]

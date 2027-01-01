@@ -7,10 +7,14 @@
 
 use super::*;
 
-/// Off: for some programs the rounds had no end, since a function can also find what an earlier one
-/// left in `Lowerer`, which no note says. With `false`, each round lowers every function, and the
-/// ownership check looks at all of them too, to find what they lend.
-pub(crate) const TAKES_AGAIN: bool = false;
+/// With `false`, each round lowers every function, and the ownership check looks at all of them to
+/// find what they lend.
+pub(crate) const TAKES_AGAIN: bool = true;
+
+/// Programs need up to four rounds, and a long chain of functions one for each. After so many, a
+/// check starts from nothing and lowers every function in each round: should the notes lack
+/// something, it has an end all the same.
+pub(super) const MOST_ROUNDS: usize = 30;
 
 /// A function that another one asks for, and what was known about it then.
 pub(super) struct Asked {

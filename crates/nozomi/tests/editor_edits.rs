@@ -2,6 +2,9 @@
 //! types them, and then it says the same as a server that opens the final text, and has the errors
 //! of `nozomi check`. At no point it stops, or leaves a question without an answer.
 //!
+//! A second test tries mistakes in programs of many small functions, and takes them back. It takes
+//! the seed, the rounds (default `10`) and the threads too.
+//!
 //! With one of these it searches, and writes the fewest edits that show each find:
 //! - `NOZOMI_EDITS_SEED`: other edits, of programs that it picks
 //! - `NOZOMI_EDITS_ROUNDS`: how many sessions (default `60`)
@@ -603,6 +606,125 @@ fn programs() -> Vec<PathBuf> {
     let all = all.into_iter().filter(is_alone);
     all.filter(|path| std::fs::read_to_string(path).is_ok_and(|text| text.len() < 6000 && !text.contains("Rust")))
         .collect()
+}
+
+/// Small functions, and how `main` calls each. They share the names of their variables, so what a
+/// check keeps of one must not get into another.
+const SMALL: [(&str, &str); 9] = [
+    ("let F (n: u32) (more: &mut Vector<String>) (name: &String) =\n  let n = n + 1\n  more.push name.clone\n  n", "F 1 &mut more &name"),
+    ("let F () =\n  let mut kept = []\n  let mut more = kept\n  more.push \"a\".upper\n  more", "F"),
+    ("let F (names: &Vector<String>) =\n  let mut more = []\n  for name in names\n    more.push name\n  more.len", "F &names"),
+    ("let F (names: Vector<String>) =\n  let mut kept = Map.new\n  for name in names\n    kept[name.clone] = name.len\n  kept.len", "F names.clone"),
+    ("let F names =\n  let kept = [names]\n  kept.len", "F names.clone"),
+    ("let F more name =\n  more.push name\n  more.len", "F &mut more name.clone"),
+    ("let F (name: String?) =\n  match name with\n    | Some text when text.len > 1 -> text.len\n    | Some text -> text.clone.len\n    | None -> 0", "F (Some name.clone)"),
+    ("let F (names: &Vector<String>) : Vector<&String> =\n  names.fold [] fun more name ->\n    let mut more = more\n    more.push name\n    more", "F &names"),
+    ("let F (text: &String) =\n  let mut more = Vector.new\n  for name in text.words\n    more.push name\n  let kept = more\n  kept.len", "F &name"),
+];
+
+/// A program of these, with some of them in a second file.
+fn small_functions(rng: &mut Rng, folder: &Path) -> Program {
+    let mut texts = ["mod Helpers\n\n".to_string(), String::new()];
+    let mut main =
+        "let main () =\n  let names = [\"ann\", \"bob\"]\n  let mut more = [\"x\"]\n  let name = \"z\".upper\n"
+            .to_string();
+
+    for i in 0..18 {
+        let (function, call) = rng.pick(&SMALL);
+        let (file, prefix) = if i < 13 { (0, "") } else { (1, "Helpers.") };
+        texts[file] += &format!("{}\n\n", function.replacen('F', &format!("f{i}"), 1));
+        main += &format!("  _ = {prefix}{}\n", call.replacen('F', &format!("f{i}"), 1));
+    }
+
+    texts[0] += &(main + "  print \"#{names:?} #{more:?} #{name}\"\n");
+    let files = ["main.nz", "helpers.nz"].map(|name| folder.join(name)).into_iter().zip(texts).collect();
+    Program { name: "small functions".into(), folder: folder.to_path_buf(), files }
+}
+
+/// Somebody tries something, sees what the editor says, and takes it back or goes on.
+fn tries(rng: &mut Rng, docs: &[String], count: usize) -> Vec<Step> {
+    let mut docs = docs.to_vec();
+    let mut steps = Vec::new();
+
+    for i in 0..count {
+        let doc = rng.below(4) / 3;
+        let text = &mut docs[doc];
+        let all = |sign: &str| text.match_indices(sign).map(|(at, sign)| at..at + sign.len()).collect::<Vec<_>>();
+        let (at, new) = match rng.below(8) {
+            // A line that isn't finished
+            0 => {
+                let line = rng.pick(&all("\n  ")).start;
+                let end = line + 1 + text[line + 1..].find('\n').unwrap();
+                let typed = text[line..line + 4 + rng.below(end - line - 3)].to_string();
+                (line..line, typed)
+            }
+            1 => (rng.pick(&all("name")).clone(), "nam".to_string()),
+            // Another name for a function, only where it is
+            2 => (rng.pick(&all("let f")).clone(), "let g".to_string()),
+            _ => {
+                let signs: Vec<_> = ["&mut ", "&", ".clone", "mut "].iter().flat_map(|sign| all(sign)).collect();
+                (rng.pick(&signs).clone(), String::new())
+            }
+        };
+        let (old, now) = (text[at.clone()].to_string(), at.start..at.start + new.len());
+        steps.extend([Step::Edit(doc, at, new), Step::Wait]);
+
+        if i % 3 == 0 {
+            let at = rng.below(text.len());
+            steps.extend([Step::Ask(doc, rng.below(QUESTIONS.len()), at), Step::Wait]);
+        }
+
+        steps.extend([Step::Edit(doc, now, old), Step::Wait]);
+
+        if rng.chance(1, 4) {
+            let (name, new) = (format!("f{} ", rng.below(13)), format!("h{i} "));
+            *text = text.replace(&name, &new);
+            steps.extend([Step::Whole(doc, text.clone()), Step::Wait]);
+        }
+    }
+
+    steps
+}
+
+#[test]
+fn a_mistake_in_one_of_many_functions_stays_there() {
+    install_panic_hook();
+    let work = for_test("editor-tries");
+    // These find that mistake in the compiler without the first program too.
+    let seed = setting("NOZOMI_EDITS_SEED").unwrap_or(3);
+    let rounds = setting("NOZOMI_EDITS_ROUNDS").unwrap_or(10);
+    let mut rng = Rng::from_seed(seed);
+
+    // Once, a check had no end after this edit, since one function saw what another one left.
+    let text = [SMALL[1].0.replace('F', "one"), SMALL[0].0.replacen('F', "two", 1)].join("\n\n")
+        + "\n\nlet main () =\n  let name = \"b\".upper\n  let mut all = [\"a\".upper]\n  let n = two 1 &mut all &name\n  \
+           print \"#{n} #{all.len} #{one.len}\"\n";
+    let clone = text.find(".clone").unwrap();
+    let steps = vec![Step::Edit(0, clone..clone + 6, String::new()), Step::Wait];
+    let folder = work.join("first");
+    let files = vec![(folder.join("main.nz"), text)];
+    let mut all = vec![(Program { name: "two functions".into(), folder, files }, steps)];
+
+    for round in 0..rounds {
+        let program = small_functions(&mut rng, &work.join(round.to_string()));
+        let texts: Vec<String> = program.files.iter().map(|file| file.1.clone()).collect();
+        all.push((program, tries(&mut rng, &texts, 15)));
+    }
+
+    let next = Mutex::new(all.into_iter().enumerate());
+    let std_cache = work.join("std");
+    std::thread::scope(|scope| {
+        for thread in 0..setting("NOZOMI_EDITS_THREADS").unwrap_or(3) {
+            let (next, std_cache) = (&next, std_cache.join(thread.to_string()));
+            scope.spawn(move || loop {
+                let Some((i, (program, steps))) = next.lock().unwrap().next() else { break };
+                let std_cache = std_cache.clone();
+                let name = format!("{} {i}", program.name);
+                let found = run_catching(name, LIMIT, move || session(&program, &steps, i as u64, false, &std_cache));
+                assert_eq!(found, Ok(Ok(None)), "{i}");
+            });
+        }
+    });
 }
 
 #[test]
