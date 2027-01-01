@@ -1,0 +1,36 @@
+// The same for a `&mut dyn` of values that have borrows themselves, which no method keeps.
+trait Visitor
+  val visit : &mut self -> u8 -> ()
+
+struct Printer
+  out: &mut String
+
+impl Visitor for Printer
+  let visit &mut self n = self.out.push_str "#{n} "
+
+struct Job
+  visitor: &mut dyn Visitor
+  size: u8
+
+struct Held<T>
+  it: T
+
+let show (held: &Held<&Job>) = print held.it.size
+
+let lent_and_back (job: Job) : Job =
+  let held = Held { it: &job }
+  show held
+  job
+
+let visit_twice (job: &mut Job) =
+  job.visitor.visit job.size
+  job.visitor.visit 9
+
+let main () =
+  let mut out = ""
+  let mut printer = Printer { out: &mut out }
+  let mut job = lent_and_back (Job { visitor: dyn &mut printer, size: 3 })
+  visit_twice &mut job
+  let mut again = Job { visitor: dyn &mut printer, size: 4 }
+  visit_twice &mut again
+  print out

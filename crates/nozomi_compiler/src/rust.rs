@@ -911,6 +911,9 @@ impl<'a> Printer<'a> {
             Ty::RefMut(t) if self.program.holds(t) => {
                 format!("{}mut {}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
             }
+            Ty::RefMut(t) if hides(self.program, t) => {
+                format!("{}mut ({} + {})", borrow(lifetimes.lent), ty(t), lifetimes.behind)
+            }
             Ty::RefMut(t) => format!("{}mut {}", borrow(here), self.ever(t, ty(t))),
             Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(params, ret) = &**of else { unreachable!() };

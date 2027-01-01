@@ -456,7 +456,7 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
     CORE_TYPE_STEPS.set(CORE_TYPE_STEPS.get() + 1);
 
     match t {
-        Ty::RefMut(t) => p.holds(t),
+        Ty::RefMut(t) => p.holds(t) || hides(p, t),
         Ty::Ref(t) if is_pinned(p, t) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) | Ty::Ptr(t, _) => has_behind_in(p, t, seen),
         Ty::Map(a, b) | Ty::Result(a, b) => has_behind_in(p, a, seen) || has_behind_in(p, b, seen),
@@ -472,6 +472,12 @@ fn has_behind_in(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         }
         _ => false,
     }
+}
+
+/// Is it a `dyn` of values with borrows, where no method keeps or gives one?
+pub fn hides(p: &Program, t: &Ty) -> bool {
+    let mut of_it = p.dyns.iter().filter(|d| d.ty == *t && !p.holds(t));
+    of_it.any(|d| d.impls.iter().any(|(t, _)| p.holds(t)))
 }
 
 /// Can a `&` of this change which borrows are in it, as the one of a `Channel<&String>`? Then
@@ -494,7 +500,7 @@ pub fn is_pinned(p: &Program, t: &Ty) -> bool {
 /// Is there a borrow in it that isn't such a `&mut`, or behind one?
 pub fn has_here(p: &Program, t: &Ty, seen: &mut Vec<Ty>) -> bool {
     match t {
-        Ty::RefMut(t) => !p.holds(t),
+        Ty::RefMut(t) => !p.holds(t) && !hides(p, t),
         Ty::Ref(t) if is_pinned(p, t) => false,
         Ty::Ref(_) | Ty::Fn(..) | Ty::Stored(_) | Ty::Future(_) | Ty::Tasks(_) | Ty::Lazy(_) => true,
         Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) => has_here(p, t, seen),
