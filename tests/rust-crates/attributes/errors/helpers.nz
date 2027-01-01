@@ -12,4 +12,11 @@ struct Data deriving Rust.serde.Serialize
   #[arg(long)]
   count: u32
 
+enum Format deriving Clone, Rust.clap.ValueEnum
+  | Text
+
+struct Args deriving Rust.clap.Parser
+  #[arg(long, default_value_t = Format.Text, help = "as in Format.Text")]
+  format: Format
+
 let main () = ()

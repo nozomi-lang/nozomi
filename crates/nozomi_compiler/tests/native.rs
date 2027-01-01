@@ -1150,6 +1150,7 @@ fn a_macro_says_what_to_write_instead() {
             "write the values into the text, as in `\"#{name}: #{count}\"`",
             "write the items in brackets, as in `[1, 2]`",
             "put it into a function of a crate of your own, and call that",
+            "write `fail \"…\"`: a text is enough for an `Error`",
         ]
     );
 }

@@ -6,3 +6,4 @@
 9: error[unknown-name]: no Rust derive of `Data` accepts `no_mangle`
 10: error[syntax]: this does nothing here
 12: error[unknown-name]: no Rust derive of `Data` accepts `arg`
+19: error[rust-crate]: Rust has no `.` in a path

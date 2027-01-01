@@ -2,5 +2,6 @@ use Rust.shapes.params
 use Rust.std.format
 use Rust.shapes.smallvec
 use Rust.shapes.nothing
+use Rust.shapes.bail
 
 let main () = print (params "tea" 2.5)

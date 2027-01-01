@@ -2788,6 +2788,18 @@ impl Linker {
                     continue;
                 }
 
+                if let Some(dot) = dot_in_path(text) {
+                    let at = a.span.start + dot;
+                    let help = "an attribute is code of Rust: write `::` between the type and the variant";
+                    self.error("rust-crate", &(at..at + 1), "Rust has no `.` in a path".into(), Some(help.into()));
+
+                    if let Some(e) = self.errors.last_mut() {
+                        e.fix = Fix::replace(Applies::Machine, at..at + 1, "::");
+                    }
+
+                    continue;
+                }
+
                 text.to_string()
             };
 
@@ -4427,6 +4439,27 @@ pub fn written_name(full: &str) -> &str {
     } else {
         full
     }
+}
+
+/// Where the `.` of a `Format.Text` is in an attribute, if it has one outside of its texts.
+fn dot_in_path(attribute: &str) -> Option<usize> {
+    let mut start = 0;
+
+    for (i, part) in attribute.split('"').enumerate() {
+        let is_path = |dot: usize| {
+            let first = part[..dot].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next();
+            first.is_some_and(|name| name.starts_with(char::is_uppercase))
+                && part[dot + 1..].starts_with(char::is_uppercase)
+        };
+
+        if let Some((dot, _)) = part.match_indices('.').find(|(dot, _)| i % 2 == 0 && is_path(*dot)) {
+            return Some(start + dot);
+        }
+
+        start += part.len() + 1;
+    }
+
+    None
 }
 
 /// `Order.Status` is shown as `Status` when a value is printed.

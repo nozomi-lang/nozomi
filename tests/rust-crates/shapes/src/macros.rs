@@ -14,3 +14,8 @@ macro_rules! smallvec {
 macro_rules! nothing {
     () => {};
 }
+
+#[macro_export]
+macro_rules! bail {
+    ($why:expr) => { return Err($why.into()) };
+}
