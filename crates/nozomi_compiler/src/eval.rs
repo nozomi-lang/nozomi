@@ -14,7 +14,7 @@ use crate::value::*;
 use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::{Cell, RefCell};
-use std::io::Cursor;
+use std::io::{Cursor, IsTerminal};
 use std::ops::Range;
 use std::rc::Rc;
 use std::vec::IntoIter;
@@ -170,6 +170,9 @@ pub struct World {
     /// The command line.
     pub args: Vec<String>,
     pub out: Output,
+    /// How many bytes for `Output::Stdout` wait until they go out together. A person at a terminal
+    /// sees each `print` at once, as from a built program.
+    pub kept_bytes: usize,
     /// What the program reads, if that isn't the input of this process.
     pub input: Option<Cursor<String>>,
     /// Nanoseconds since any moment, for `Time.now`.
@@ -207,6 +210,7 @@ impl World {
         World {
             program: "main".into(),
             args,
+            kept_bytes: if std::io::stdout().is_terminal() { 0 } else { 8192 },
             out,
             input: None,
             clock: builtins::nanos_since_start,
@@ -486,7 +490,7 @@ impl<'a> Interp<'a> {
             Output::Stdout => {
                 self.stdout_buf.extend(bytes);
 
-                if self.stdout_buf.len() > 8192 {
+                if self.stdout_buf.len() > self.world.kept_bytes {
                     self.flush();
                 }
             }

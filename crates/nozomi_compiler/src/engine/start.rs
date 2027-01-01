@@ -231,7 +231,7 @@ impl Machine<'_> {
     /// Gives the output away what was printed, if it is enough or if somebody waits for it.
     #[inline]
     pub fn pass_on(&mut self) {
-        if self.printed.len() > 8192 || !matches!(self.world.out, Output::Stdout) {
+        if self.printed.len() > self.world.kept_bytes || !matches!(self.world.out, Output::Stdout) {
             self.flush();
         }
     }

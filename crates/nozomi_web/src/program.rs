@@ -35,6 +35,7 @@ impl Page {
             program: "main".into(),
             args,
             out,
+            kept_bytes: 0,
             input: Some(Cursor::new(input)),
             clock: self.clock,
             unix_millis: self.unix_millis,
