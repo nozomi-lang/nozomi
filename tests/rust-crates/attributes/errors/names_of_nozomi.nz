@@ -1,0 +1,27 @@
+use Rust.clap.Parser
+use Rust.serde_json.from_str
+
+const PORT: u16 = 80
+
+let make () : u32 = 1
+let size_from (text: String) : Result<u32, String> = text.parse |> .map_err (fun _ -> "no size")
+
+/// The code of an attribute is Rust's, which has no function or constant of a program.
+struct Bad deriving Rust.serde.Deserialize
+  #[serde(default = "make")]
+  count: u32
+  /// This is only a name for the field.
+  #[serde(rename = "make")]
+  made: u32
+
+struct Args deriving Rust.clap.Parser
+  #[arg(long, value_parser = size_from)]
+  size: u32
+  #[arg(long, default_value_t = PORT)]
+  port: u16
+  #[arg(long, default_value_t = make(), help = "= make")]
+  made: u32
+
+let main () =
+  let value: Bad = try from_str "{}"
+  print "#{value.count} #{Args.parse.size}"

@@ -1553,6 +1553,31 @@ impl Linker {
         }
     }
 
+    /// Where an attribute names a function or a constant of this file, and for what: the `make` of
+    /// `#[serde(default = "make")]`.
+    fn own_value_in<'t>(&self, attribute: &'t str) -> Option<(&'t str, Span)> {
+        const TAKE_TEXTS: &[&str] = &["default", "serialize_with", "deserialize_with", "skip_serializing_if"];
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let is_outside = |at: usize| attribute[..at].matches('"').count() % 2 == 0;
+
+        attribute.match_indices('=').filter(|(at, _)| is_outside(*at)).find_map(|(at, _)| {
+            let key = attribute[..at].trim_end().rsplit(|c| !is_word(c)).next()?;
+            let after = attribute[at + 1..].trim_start();
+            let in_text = after.strip_prefix('"');
+            let value = in_text.unwrap_or(after);
+            let name = value.split(|c| !is_word(c)).next()?;
+            let rest = &value[name.len()..];
+
+            let is_named = match in_text {
+                Some(_) => TAKE_TEXTS.contains(&key) && rest.starts_with('"'),
+                None => !rest.starts_with("::"),
+            };
+            let is_own = self.modules[self.at].declared.get(name) == Some(&Item::Value);
+            let start = attribute.len() - value.len();
+            (is_named && is_own).then_some((key, start..start + name.len()))
+        })
+    }
+
     /// `struct Dog deriving Debug, Clone` for the `#[derive(Debug, Clone)]` above it
     fn as_deriving(&self, span: &Span) -> Option<Fix> {
         let text = self.sources.text(span).trim();
@@ -2801,6 +2826,18 @@ impl Linker {
                         e.fix = Fix::replace(Applies::Machine, at..at + 1, "::");
                     }
 
+                    continue;
+                }
+
+                if let Some((key, at)) = self.own_value_in(text) {
+                    let message = format!("Rust can't find `{}`: it is a name of Nozomi", &text[at.clone()]);
+                    let help = match key {
+                        "default" => "write `#[serde(default)]` above the struct, and the value in its `impl Default`",
+                        "default_value_t" => "write the value itself",
+                        _ => "do its work on the field later, or put it into a crate of your own in Rust",
+                    };
+                    let at = a.span.start + at.start..a.span.start + at.end;
+                    self.error("rust-crate", &at, message, Some(help.into()));
                     continue;
                 }
 

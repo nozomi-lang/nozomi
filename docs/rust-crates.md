@@ -1117,7 +1117,8 @@ your own `impl Default` gives. An attribute can also name a variant of the field
 A type can only have the attributes that its own derives know. `version`, `about` and
 `author` of `clap` come from `[package]` in `package.toml`. What an attribute names is
 Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and
-`#[serde(default = "make")]` can't find a Nozomi function `make`. A named field of a
+`#[serde(default = "make")]` can't find a Nozomi function `make`, so `nozomi check` refuses it.
+Write `#[serde(default)]` above the struct and the value in its `impl Default`. A named field of a
 variant with an attribute has a line of its own:
 
 ```fsharp
