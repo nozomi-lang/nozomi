@@ -1,0 +1,13 @@
+use Crate.Shapes
+
+/// The source has a `use` line for the names that are written out here.
+struct Walk
+
+val START : Shapes.Point
+
+val length : &Shapes.Path -> u32
+val last : &Shapes.Path -> Shapes.Point?
+
+impl Walk
+  val new : Shapes.Path -> Walk
+  val ends : &self -> Shapes.Point?

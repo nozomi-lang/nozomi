@@ -1,0 +1,5 @@
+struct Point deriving Clone, Debug
+  x: u32
+  y: u32
+
+type Path = Vector<Point>

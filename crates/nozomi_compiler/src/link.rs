@@ -1717,6 +1717,13 @@ impl Linker {
             }
         }
 
+        let mut used = UsedNames::new();
+
+        for item in moved.iter().chain(&*items) {
+            let Stmt::Use { names, .. } = item else { continue };
+            used.extend(names.iter().filter_map(|n| Some((n.path.last()?.clone(), n.path.join(".")))));
+        }
+
         for item in rest {
             match item {
                 Stmt::Val(v) => {
@@ -1735,7 +1742,8 @@ impl Linker {
                     });
 
                     if let Some((ty, const_span)) = constant {
-                        let is_same = ty.as_ref().is_none_or(|own| crate::print::ty(own) == crate::print::ty(&v.ret));
+                        let is_same =
+                            ty.as_ref().is_none_or(|own| meant(own, "Self", &used) == meant(&v.ret, "Self", &used));
 
                         if !is_same || !v.params.is_empty() {
                             let says = self.sources.text[v.span.clone()].trim().to_string();
@@ -1765,7 +1773,7 @@ impl Linker {
                     match def {
                         Some(def) => {
                             self.interface_spans.insert(def.span.clone(), v.span.clone());
-                            self.apply_val(&file, v, def, "Self");
+                            self.apply_val(&file, v, def, "Self", &used);
                         }
                         None => missing(self, &v.span, format!("`{}`", v.name)),
                     }
@@ -1790,7 +1798,7 @@ impl Linker {
                             });
 
                             match types.next() {
-                                Some(own) => self.same_type(&file, t, own),
+                                Some(own) => self.same_type(&file, t, own, &used),
                                 None => missing(self, &t.span, format!("`type {}` of `{of}`", t.name)),
                             }
 
@@ -1826,7 +1834,7 @@ impl Linker {
                         match def {
                             Some(def) => {
                                 self.interface_spans.insert(def.span.clone(), v.span.clone());
-                                self.apply_val(&file, v, def, &of);
+                                self.apply_val(&file, v, def, &of, &used);
                             }
                             None => missing(self, &v.span, format!("the method `{}` of `{of}`", v.name)),
                         }
@@ -1887,9 +1895,11 @@ impl Linker {
     }
 
     /// `type Item = u32` in the interface and in the `impl`.
-    fn same_type(&mut self, file: &str, listed: &TypeItem, own: &TypeItem) {
+    fn same_type(&mut self, file: &str, listed: &TypeItem, own: &TypeItem, used: &UsedNames) {
         // The length in `[u32; 3]` has a place, so the types themselves differ.
-        if listed.ty.as_ref().map(crate::print::ty) != own.ty.as_ref().map(crate::print::ty) {
+        let whole = |t: &TypeItem| t.ty.as_ref().map(|t| meant(t, "Self", used));
+
+        if whole(listed) != whole(own) {
             let says = self.sources.text[listed.span.clone()].trim().to_string();
             let message = format!("`{}` doesn't match its interface", own.name);
             self.error("interface-mismatch", &own.span, message, Some(format!("`{file}` says `{says}`")));
@@ -1916,7 +1926,7 @@ impl Linker {
 
     /// Give `def` the types of its `val` line, and compare what both write.
     /// `of` is what `Self` stands for.
-    fn apply_val(&mut self, file: &str, v: ValDef, def: &mut FnDef, of: &str) {
+    fn apply_val(&mut self, file: &str, v: ValDef, def: &mut FnDef, of: &str, used: &UsedNames) {
         let is_hole =
             |t: &Type| crate::print::ty(t).split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "_");
         if v.params.iter().map(|p| &p.ty).chain([&v.ret]).any(is_hole) {
@@ -1948,13 +1958,7 @@ impl Linker {
             && is_async == def.is_async
             && unit == (def.unit_param && def.params.is_empty())
             && params.iter().map(|p| &p.label).eq(def.params.iter().map(|p| &p.label));
-        let text = |t: &Type| {
-            let shown = crate::print::ty(t);
-            let words = shown.split_inclusive(|c: char| !c.is_alphanumeric() && c != '_');
-            let is_self = |word: &str| word.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_') == "Self";
-            words.map(|w| if is_self(w) { w.replace("Self", of) } else { w.to_string() }).collect::<String>()
-        };
-        let differs = |a: &Type, b: &Option<Type>| b.as_ref().is_some_and(|b| text(a) != text(b));
+        let differs = |a: &Type, b: &Option<Type>| b.as_ref().is_some_and(|b| meant(a, of, used) != meant(b, of, used));
 
         if !same || differs(&ret, &def.ret) || params.iter().zip(&def.params).any(|(p, d)| differs(&p.ty, &d.ty)) {
             let line = self.sources.text[v.span.clone()].trim().to_string();
@@ -4460,6 +4464,22 @@ fn dot_in_path(attribute: &str) -> Option<usize> {
     }
 
     None
+}
+
+/// What the `use` lines of a file name: `Duration` is `Rust.chrono.Duration`.
+type UsedNames = HashMap<String, String>;
+
+/// A type with whole names, for a file and its interface. `of` is what `Self` stands for.
+fn meant(t: &Type, of: &str, used: &UsedNames) -> String {
+    let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    let shown = crate::print::ty(t);
+
+    let with_whole_name = |word: &str| {
+        let first = word.split(|c| !is_name(c) || c == '.').next().unwrap_or_default();
+        let whole = if first == "Self" { of } else { used.get(first).map_or(first, |path| path) };
+        format!("{whole}{}", &word[first.len()..])
+    };
+    shown.split_inclusive(|c| !is_name(c)).map(with_whole_name).collect()
 }
 
 /// `Order.Status` is shown as `Status` when a value is printed.

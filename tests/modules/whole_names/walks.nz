@@ -1,0 +1,15 @@
+use Crate.Shapes.{Path, Point}
+
+const START: Point = Point { x: 0, y: 0 }
+
+struct Walk
+  path: Path
+
+let length (path: &Path) : u32 = path.map (fun p -> p.x + p.y) |> .sum
+
+let last (path: &Path) : Point? = path.last.map .clone
+
+impl Walk
+  let new (path: Path) : Self = Self { path }
+
+  let ends &self : Point? = last self.path

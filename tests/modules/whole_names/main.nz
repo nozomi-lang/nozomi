@@ -1,0 +1,11 @@
+mod Shapes
+mod Walks
+
+use Crate.Shapes.Point
+use Crate.Walks.Walk
+
+let main () =
+  let path = [Walks.START.clone, Point { x: 1, y: 2 }]
+  print "#{Walks.length path}"
+  print "#{Walks.last path:?}"
+  print "#{(Walk.new path).ends:?}"
