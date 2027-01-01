@@ -1794,7 +1794,10 @@ impl<'a> Interp<'a> {
 
                 // As in a built program, a range holds the first number past its end.
                 if *inclusive && Some(b) == largest {
-                    return err(&e.span, "this range ends past the largest value of its type");
+                    return err(
+                        &e.span,
+                        "this range ends past the largest value of its type: only a `for` loop can go that far",
+                    );
                 }
 
                 if *inclusive {

@@ -874,6 +874,8 @@ a borrow says so with `: &T`, and `let mut found = []` needs its type written wh
 - `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
   numbers, so there it is an error to change them: write `for i in 0..xs.len`.
   In `for mut x in &xs`, `x` is a borrow, so `x = &other` changes only what `x` stands for.
+- `for x in 0u8..=255` reaches the largest number of its type. A range with a step behind it, as
+  in `(0u8..=255).count`, can't, and stops the program.
 - What a function gives back from a variable is a borrow of all that the variable ever had.
   After `let mut best = one` and `best = &all[1]`, giving back `best` borrows `one` too. So a
   variable that had a borrow of something in the function can't be given back: use a new name.

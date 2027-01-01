@@ -511,7 +511,7 @@ impl<T: Int> Range<T> {
     pub fn new(start: T, end: T, inclusive: bool, at: &str) -> Self {
         let end = match if inclusive { end.next() } else { Some(end) } {
             Some(end) => end,
-            None => trap("this range ends past the largest value of its type", at),
+            None => trap("this range ends past the largest value of its type: only a `for` loop can go that far", at),
         };
 
         Range { start, end }
