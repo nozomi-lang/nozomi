@@ -506,6 +506,7 @@ impl<'a> Finder<'a> {
             | Resolved::Const { .. }
             | Resolved::TraitVal { .. }
             | Resolved::BuiltinMethod { .. }
+            | Resolved::TypeParam { .. }
             | Resolved::Language { .. } => {
                 let (line, doc, _) = describe(self.analysis, resolved)?;
                 let (head, parts) = split_arrows(&line)?;

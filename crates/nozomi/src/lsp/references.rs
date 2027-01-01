@@ -3,11 +3,12 @@
 
 use crate::lsp::definition::location_json;
 use crate::lsp::diagnostics::Places;
-use crate::lsp::nav::{find_name_span, find_source_file, resolve_at, word_at, Resolved, SymbolIndex};
+use crate::lsp::nav::{find_name_span, find_source_file, resolve_at, type_among, word_at, Resolved, SymbolIndex};
 use crate::lsp::position::{path_to_uri, LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
+use nozomi_compiler::eval::type_last_name;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::short_name;
 use nozomi_compiler::packages;
@@ -95,8 +96,21 @@ fn home(analysis: &Analysis, idx: &SymbolIndex, resolved: &Resolved) -> Option<S
             }
         }
         Resolved::Fn { def, .. } => Some(home_of_fn(analysis, idx, def)),
+        Resolved::TypeAlias { def, .. } => {
+            let of_trait = trait_of_type(analysis, def).and_then(|tr| idx.traits.get(tr.as_str()));
+            let declared = of_trait.and_then(|tr| type_among(&tr.items, &def.name)).unwrap_or(def);
+            Some(find_name_span(sources, &declared.span, &def.name))
+        }
         other => other.definition(analysis),
     }
+}
+
+/// The trait that asks for the `type Item = u32` of an `impl`.
+fn trait_of_type(analysis: &Analysis, def: &TypeItem) -> Option<String> {
+    analysis.file.items.iter().find_map(|item| match item {
+        Stmt::Impl(imp) if imp.span.contains(&def.span.start) => type_last_name(imp.trait_name.as_ref()?),
+        _ => None,
+    })
 }
 
 fn home_of_fn(analysis: &Analysis, idx: &SymbolIndex, def: &FnDef) -> Span {
@@ -270,6 +284,11 @@ fn keeps_its_name(analysis: &Analysis, path: &Path, offset: usize, std_cache: &S
 
     if resolved.name_in_crate().is_some() {
         return Some(format!("`{name}` belongs to a Rust crate"));
+    }
+
+    if let Resolved::TypeAlias { def, .. } = &resolved {
+        let of = trait_of_type(analysis, def).filter(|of| !idx.traits.contains_key(of.as_str()))?;
+        return Some(format!("`{name}` is a type of the trait `{}`, so it keeps that name", short_name(&of)));
     }
 
     let Resolved::Fn { def, .. } = &resolved else { return None };

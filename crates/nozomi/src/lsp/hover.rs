@@ -145,6 +145,11 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
             let label = if name.starts_with("use ") { name } else { format!("mod {name}") };
             (label, doc, at_span)
         }
+        Resolved::TypeParam { def_span, at_span } => {
+            let rest = &analysis.sources.whole()[def_span.start..];
+            let end = rest.find([',', '>', '\n']).unwrap_or(rest.len());
+            (rest[..end].trim().to_string(), None, at_span)
+        }
         Resolved::Language { code, doc, at_span } => (code, Some(doc), at_span),
         Resolved::InterfaceJump { target_span, at_span } => {
             let first = analysis.sources.text(&target_span).lines().next().unwrap_or("").trim().to_string();

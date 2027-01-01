@@ -1373,6 +1373,94 @@ let main () =
 }
 
 #[test]
+fn finds_the_types_that_a_trait_or_a_function_leaves_open() {
+    let dir = workspace("open-types");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let path = dir.join("main.nz");
+    let uri = path_to_uri(&path);
+    let source = "\
+trait Container
+  type Item
+  val first : &self -> Self.Item
+
+struct Pair<T>
+  left: T
+  right: T
+
+impl<T: Copy> Container for Pair<T>
+  type Item = T
+  let first &self : Self.Item = self.left
+
+let larger<T: Ord + Copy> (a: T) (b: T) : T = if a > b then a else b
+let start<C: Container<Item = u32>> (c: &C) : C.Item = larger c.first 3
+
+struct Down
+  left: u32
+
+impl Iterator for Down
+  type Item = u32
+  let next &mut self : Self.Item? = None
+
+let main () =
+  let pair: Pair<u32> = Pair { left: 1, right: 2 }
+  let mut down = Down { left: 1 }
+  print \"#{start &pair} #{pair.right} #{down.next:?}\"
+";
+    let function = "let larger<T: Ord + Copy> (a: T) (b: T) : T =";
+    let of_struct = "struct Pair<T>\n  left: T\n  right: T\n";
+    let of_impl = "impl<T: Copy> Container for Pair<T>\n  type Item = T\n";
+
+    for (place, part, hover) in [
+        ("let larger<‸T: Ord + Copy> (a: T) (b: T) : T =", function, "T: Ord + Copy"),
+        ("let larger<T: Ord + Copy> (a: T) (b: T) : ‸T =", function, "T: Ord + Copy"),
+        ("struct Pair<T>\n  left: ‸T\n  right: T\n", of_struct, "```nozomi\\nT\\n```"),
+        ("impl<T: Copy> Container for Pair<‸T>\n  type Item = T\n", of_impl, "T: Copy"),
+    ] {
+        let (_, line, column) = marked(&source.replace(part, place));
+        let after = rename(&mut c, &[(&path, &source.replace(part, place))], "Value").unwrap().remove(0);
+        let renamed = part.replace("T>", "Value>").replace("<T:", "<Value:").replace(" T", " Value");
+        assert_eq!(after, source.replace(part, &renamed), "{place}");
+
+        let shown = c.call("textDocument/hover", td_pos(&uri, line, column)).to_json_string();
+        assert!(shown.contains(hover), "{place}: {shown}");
+    }
+
+    // From the trait, from an `impl` and through a type parameter.
+    let of_down = source.find("struct Down").unwrap();
+    let renamed = source[..of_down].replace("Item", "Value") + &source[of_down..];
+
+    for (part, marked) in [
+        ("  type Item\n", "  type ‸Item\n"),
+        ("type Item = T", "type ‸Item = T"),
+        ("Self.Item = self", "Self.‸Item = self"),
+        ("C.Item", "C.‸Item"),
+        ("<Item = u32>", "<‸Item = u32>"),
+    ] {
+        let after = rename(&mut c, &[(&path, &source.replacen(part, marked, 1))], "Value").unwrap().remove(0);
+        assert_eq!(after, renamed, "{marked}");
+    }
+
+    let e = rename(&mut c, &[(&path, &source.replace("Self.Item?", "Self.‸Item?"))], "Value").unwrap_err();
+    assert_eq!(e, "`Item` is a type of the trait `Iterator`, so it keeps that name");
+
+    // In an interface too.
+    let paths = [dir.join("shop.nz"), dir.join("store.nz"), dir.join("store.nzi")];
+    let main =
+        "mod Store\n\nlet key<S: Store.Store> (s: &S) : S.K‸ey = s.key\n\nlet main () = print (key &(Store.one))\n";
+    let store = "struct One\n  n: u32\n\nimpl Store for One\n  type Key = u32\n  let key &self = self.n\n\nlet one () = One { n: 1 }\n";
+    let interface = "trait Store\n  type Key\n  val key : &self -> Self.Key\n\nstruct One\n\nimpl Store for One\n  type Key = u32\n  val key : &self -> u32\n\nval one : () -> One\n";
+    let files = [main, store, interface];
+    let files: Vec<(&Path, &str)> = paths.iter().map(PathBuf::as_path).zip(files).collect();
+    let renamed = rename(&mut c, &files, "Name").unwrap();
+    assert_eq!(
+        renamed,
+        files.iter().map(|(_, text)| text.replace("K‸ey", "Name").replace("Key", "Name")).collect::<Vec<_>>()
+    );
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
 fn renames_a_name_everywhere_or_says_why_not() {
     let dir = workspace("rename");
     let mut c = Client::start(&dir.join("std-cache"));
@@ -1534,8 +1622,8 @@ let main () =
     let exit = "let main ~(way: u8 = 0) =\n  if way > 9 then Process.exit w‸ay\n  Process.exit (way + 1)\n";
     assert_eq!(one(exit, "code").unwrap(), exit.replace('‸', "").replace("way", "code"));
 
-    let e = one("struct Pair<T>\n  left: ‸T\n", "Item").unwrap_err();
-    assert_eq!(e, "the editor doesn't know where `T` is defined, so change it by hand");
+    let e = one("let main () = print now‸here\n", "here").unwrap_err();
+    assert_eq!(e, "the editor doesn't know where `nowhere` is defined, so change it by hand");
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }

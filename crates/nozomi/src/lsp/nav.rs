@@ -92,6 +92,11 @@ pub enum Resolved<'a> {
         target_span: Span,
         at_span: Span,
     },
+    /// The `T` of `let largest<T: Ord>`.
+    TypeParam {
+        def_span: Span,
+        at_span: Span,
+    },
     /// A name of the language itself: `print`, `Ok`, `usize`, a Rust crate.
     /// It has no place in the program to jump to, only something to say.
     Language {
@@ -384,13 +389,18 @@ impl<'a> SymbolIndex<'a> {
         self.trait_methods(self.impls.get(of).cloned().unwrap_or_default())
     }
 
-    fn trait_methods(&self, mut names: Vec<String>) -> Vec<&'a ValDef> {
-        let mut methods = Vec::new();
+    fn trait_methods(&self, names: Vec<String>) -> Vec<&'a ValDef> {
+        let items = self.with_supers(names).into_iter().flat_map(|def| &def.items);
+        items.filter_map(|i| if let Stmt::Val(v) = i { Some(v) } else { None }).collect()
+    }
+
+    fn with_supers(&self, mut names: Vec<String>) -> Vec<&'a TraitDef> {
+        let mut traits = Vec::new();
         let mut at = 0;
 
         while let Some(name) = names.get(at) {
-            if let Some(def) = self.traits.get(name.as_str()) {
-                methods.extend(def.items.iter().filter_map(|i| if let Stmt::Val(v) = i { Some(v) } else { None }));
+            if let Some(&def) = self.traits.get(name.as_str()) {
+                traits.push(def);
                 let new: Vec<String> = def.supers.iter().filter(|s| !names.contains(s)).cloned().collect();
                 names.extend(new);
             }
@@ -398,7 +408,7 @@ impl<'a> SymbolIndex<'a> {
             at += 1;
         }
 
-        methods
+        traits
     }
 
     pub fn resolve_item(&self, full: &str, at_span: Span) -> Option<Resolved<'a>> {
@@ -693,7 +703,7 @@ impl Resolved<'_> {
 
         Some(match self {
             Resolved::Fn { def, .. } => named(&def.span, &def.name),
-            Resolved::Local { def_span, .. } => def_span.clone(),
+            Resolved::Local { def_span, .. } | Resolved::TypeParam { def_span, .. } => def_span.clone(),
             Resolved::Const { name, def_span, .. } => named(def_span, name),
             Resolved::Struct { def, .. } => named(&def.span, &def.name),
             Resolved::Enum { def, .. } => named(&def.span, &def.name),
@@ -1790,6 +1800,10 @@ fn traits_of(analysis: &Analysis, param: &str, at: usize) -> Vec<String> {
     let mut found = Vec::new();
 
     for item in &analysis.file.items {
+        if let (Stmt::Trait(t), "Self") = (item, param) {
+            found.extend(contains(&t.span, at).then(|| t.name.clone()));
+        }
+
         let (bounds, items) = match item {
             Stmt::Fns { .. } => (&[][..], std::slice::from_ref(item)),
             Stmt::Impl(imp) if contains(&imp.span, at) => (&imp.bounds[..], &imp.items[..]),
@@ -1969,6 +1983,118 @@ fn resolve_module_name<'a>(
     None
 }
 
+pub fn type_among<'a>(items: &'a [Stmt], name: &str) -> Option<&'a TypeItem> {
+    items.iter().find_map(|item| match item {
+        Stmt::Type(def) if def.name == name => Some(def),
+        _ => None,
+    })
+}
+
+/// The types that the traits of `Self` or of a type parameter leave open, as in `C.Item`.
+pub fn types_of<'a>(analysis: &'a Analysis, idx: &SymbolIndex<'a>, of: &str, at: usize) -> Vec<&'a TypeItem> {
+    let items = idx.with_supers(traits_of(analysis, of, at)).into_iter().flat_map(|def| &def.items);
+    items.filter_map(|item| if let Stmt::Type(def) = item { Some(def) } else { None }).collect()
+}
+
+/// The `Item` of `Self.Item`, of `C.Item`, of `Container<Item = u32>` and of `type Item = u32` in an `impl`.
+fn type_of_trait<'a>(
+    analysis: &'a Analysis,
+    idx: &SymbolIndex<'a>,
+    scope: Option<&ModuleScope>,
+    file_range: &Span,
+    file_text: &str,
+    word: &Span,
+) -> Option<&'a TypeItem> {
+    let name = &file_text[word.clone()];
+    let place = file_range.start + word.start;
+    let before = file_text[..word.start].trim_end();
+    let around = analysis.file.items.iter().find_map(|item| match item {
+        Stmt::Impl(ImplDef { items, span, .. }) | Stmt::Trait(TraitDef { items, span, .. })
+            if contains(span, place) =>
+        {
+            Some(items)
+        }
+        _ => None,
+    });
+
+    if before.ends_with("type") {
+        return match around {
+            Some(items) => type_among(items, name),
+            None => type_in_interface(analysis, idx, scope, file_range, file_text, word),
+        };
+    }
+
+    if let Some(before) = before.strip_suffix('.') {
+        let of = before.rsplit(|c: char| !is_ident_char(c) && c != '.').next()?;
+        let own = around.filter(|_| of == "Self").and_then(|items| type_among(items, name));
+        return own.or_else(|| types_of(analysis, idx, of, place).into_iter().find(|def| def.name == name));
+    }
+
+    if before.ends_with(['<', ',']) && file_text[word.end..].trim_start().starts_with("= ") {
+        let of = before.rfind('<').filter(|open| !before[*open..].contains('\n'))?;
+        let of = resolve_word_in_scope(analysis, idx, scope, file_range, file_text, of.checked_sub(1)?)?;
+        return if let Resolved::Trait { def, .. } = of { type_among(&def.items, name) } else { None };
+    }
+
+    None
+}
+
+/// The trait's `Key`, for `type Key = K` under `impl Store for Pairs<K>` in an interface.
+fn type_in_interface<'a>(
+    analysis: &'a Analysis,
+    idx: &SymbolIndex<'a>,
+    scope: Option<&ModuleScope>,
+    file_range: &Span,
+    file_text: &str,
+    word: &Span,
+) -> Option<&'a TypeItem> {
+    let head = file_text[..word.start].lines().rev().find(|line| !line.starts_with([' ', '\n']) && !line.is_empty())?;
+    let start = head.as_ptr() as usize - file_text.as_ptr() as usize;
+    let end = head.strip_prefix("impl")?.find(" for ")? + "impl".len();
+    let of = resolve_word_in_scope(analysis, idx, scope, file_range, file_text, start + end - 1)?;
+    if let Resolved::Trait { def, .. } = of {
+        type_among(&def.items, &file_text[word.clone()])
+    } else {
+        None
+    }
+}
+
+/// Where the function, the type or the `impl` around this place declares its `T`.
+fn type_param(sources: &Sources, item: &Stmt, name: &str, place: usize) -> Option<Span> {
+    let is_here = |span: &Span| contains(span, place);
+
+    let within = match item {
+        Stmt::Impl(ImplDef { items, span, .. }) | Stmt::Trait(TraitDef { items, span, .. }) if is_here(span) => {
+            items.iter().find_map(|item| type_param(sources, item, name, place))
+        }
+        _ => None,
+    };
+
+    let (span, is_it) = match item {
+        Stmt::Fns { fns, .. } => {
+            let f = fns.iter().find(|f| is_here(&f.span))?;
+            (&f.span, f.generics.iter().any(|g| g == name))
+        }
+        Stmt::Struct(def) => (&def.span, def.generics.iter().any(|g| g == name)),
+        Stmt::Enum(def) => (&def.span, def.generics.iter().any(|g| g == name)),
+        Stmt::Type(def) => (&def.span, def.generics.iter().any(|g| g == name)),
+        // `impl Pair<T>`
+        Stmt::Impl(def) => (&def.span, name.len() == 1 || def.bounds.iter().any(|b| b.param == name)),
+        _ => return within,
+    };
+
+    if within.is_some() || !is_it || !is_here(span) {
+        return within;
+    }
+
+    let head = head_line(sources, span);
+    let text = sources.text(&head);
+    let tokens = lex(text).tokens;
+    let words: Vec<&str> = tokens.iter().map(|t| &text[t.range.clone()]).collect();
+    let first = words.windows(2).position(|w| ["<", ","].contains(&w[0]) && w[1] == name)? + 1;
+    Some(head.start + tokens[first].range.start..head.start + tokens[first].range.end)
+}
+
 fn resolve_word_in_scope<'a>(
     analysis: &'a Analysis,
     idx: &SymbolIndex<'a>,
@@ -1989,6 +2115,19 @@ fn resolve_word_in_scope<'a>(
     }
 
     let gspan = file_range.start + word_span.start..file_range.start + word_span.end;
+
+    if word.starts_with(char::is_uppercase) {
+        if let Some(def) = type_of_trait(analysis, idx, scope, file_range, file_text, &word_span) {
+            return Some(Resolved::TypeAlias { def, at_span: gspan });
+        }
+
+        let mut items = analysis.file.items.iter().filter(|_| !file_text[..word_span.start].ends_with('.'));
+
+        if let Some(def_span) = items.find_map(|item| type_param(&analysis.sources, item, word, gspan.start)) {
+            return Some(Resolved::TypeParam { def_span, at_span: gspan });
+        }
+    }
+
     let after = file_text[word_span.end..].trim_start();
 
     // `to: …` names a field or a parameter.
