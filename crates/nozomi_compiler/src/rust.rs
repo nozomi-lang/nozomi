@@ -905,13 +905,26 @@ impl<'a> Printer<'a> {
             Ty::RefMut(t) if self.program.holds(t) => {
                 format!("{}mut {}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
             }
-            Ty::RefMut(t) => format!("{}mut {}", borrow(here), ty(t)),
+            Ty::RefMut(t) => format!("{}mut {}", borrow(here), self.ever(t, ty(t))),
             Ty::Ptr(of, _) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(params, ret) = &**of else { unreachable!() };
                 let params: Vec<String> = params.iter().map(&ty).collect();
                 format!("Option<unsafe extern \"C\" fn({}) -> {}>", params.join(", "), ty(ret))
             }
             Ty::Ptr(t, mutable) => format!("*{} {}", if *mutable { "mut" } else { "const" }, ty(t)),
+        }
+    }
+    /// A `&mut dyn Log`, if no value with a `Log` has borrows. Rust would have it that the `dyn`
+    /// lasts just as long as the `&mut`, and then a struct with one can't be lent for a while and
+    /// given away later.
+    fn ever(&self, of: &Ty, text: String) -> String {
+        let mut dyns = self.program.dyns.iter().filter(|d| d.ty == *of);
+
+        match dyns.next() {
+            Some(d) if !self.program.holds(of) && !d.impls.iter().any(|(t, _)| self.program.holds(t)) => {
+                format!("({text} + 'static)")
+            }
+            _ => text,
         }
     }
     /// The name of a type for stored functions that give borrows of what they captured, see

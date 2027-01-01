@@ -1,0 +1,33 @@
+// A value with a `&mut dyn` can be lent for a while, also in a struct, and given away after that.
+trait Log
+  val add : &mut self -> u8 -> ()
+
+struct List
+  all: Vector<u8>
+
+impl Log for List
+  let add &mut self n = self.all.push n
+
+struct Job
+  log: &mut dyn Log
+  size: u8
+
+struct Held<T>
+  it: T
+
+let lent_and_back (job: Job) : Job =
+  let held = Held { it: &job }
+  print held.it.size
+  job
+
+let in_a_chain (job: Job) : Job =
+  let sizes = [1u8, 2].lazy.map fun _ -> &job
+  for job in sizes
+    print job.size
+  job
+
+let main () =
+  let mut list = List { all: [] }
+  let job = in_a_chain (lent_and_back (Job { log: dyn &mut list, size: 3 }))
+  job.log.add job.size
+  print "#{list.all:?}"
