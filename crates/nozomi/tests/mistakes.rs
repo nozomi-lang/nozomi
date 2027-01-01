@@ -318,7 +318,7 @@ fn a_field_with_another_name() {
     let (errors, _) = errors_of(program).unwrap();
     let helps: Vec<_> = errors.iter().map(|e| (e.message.as_str(), e.help.as_deref())).collect();
     let expected = [
-        ("the field `name` of `Order` is missing", None),
+        ("the field `name` of `Order` is missing", Some("add `name: ???`, with a typed hole for its value")),
         ("`Order` has no field `title`", Some("its fields are `id` and `name`")),
     ];
     assert_eq!(helps, expected);

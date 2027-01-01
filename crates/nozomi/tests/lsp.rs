@@ -5128,3 +5128,65 @@ fn hover_shows_what_a_method_of_the_library_does() {
 
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+/// The code that the first fix for a problem leaves.
+fn repaired(c: &mut Client, dir: &Path, source: &str) -> String {
+    let uri = path_to_uri(&dir.join(format!("repair{}.nz", c.next_id)));
+    c.did_open(&uri, 1, source);
+    let params = vec![
+        ("textDocument".into(), Json::Object(vec![("uri".into(), Json::Str(uri))])),
+        ("range".into(), lsp_range(0, 0, source.lines().count() as i64, 0)),
+        ("context".into(), Json::Object(vec![("diagnostics".into(), Json::Array(vec![]))])),
+    ];
+    let answer = c.call("textDocument/codeAction", Json::Object(params));
+    let Some(action) = answer.get("result").and_then(|r| r.items().first().cloned()) else { return "no fix".into() };
+    let changes = action.get("edit").and_then(|e| e.get("changes")).cloned().unwrap();
+    let edits = match &changes {
+        Json::Object(files) => files[0].1.items(),
+        _ => panic!("no files"),
+    };
+    let mut text = source.to_string();
+    let lines: Vec<usize> = std::iter::once(0).chain(source.match_indices('\n').map(|(at, _)| at + 1)).collect();
+
+    for edit in edits.iter().rev() {
+        let place = |end: &str| {
+            let at = edit.get("range").and_then(|r| r.get(end)).unwrap();
+            let number = |key: &str| at.get(key).and_then(Json::i64).unwrap() as usize;
+            lines[number("line")] + number("character")
+        };
+        text.replace_range(place("start")..place("end"), edit.get("newText").and_then(Json::str).unwrap());
+    }
+
+    text
+}
+
+/// What is missing can be added at once, with a typed hole for what only the author knows.
+#[test]
+fn a_fix_adds_what_is_missing() {
+    let dir = workspace("adds");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+
+    let point = "struct Point\n  x: u32\n  y: u32\n  z: u32\n\nlet main () =\n  let x: u32 = 1\n  let p = ";
+    let end = "\n  print (p.x + p.y + p.z)\n";
+
+    for (value, after) in [
+        ("Point { y: 1 }", "Point { y: 1, x: ???, z: ??? }"),
+        ("Point { y: 1, z: 2, }", "Point { y: 1, z: 2, x: ??? }"),
+        ("Point { x, y: 1 }", "Point { x, y: 1, z: ??? }"),
+        ("Point {}", "Point { x: ???, y: ???, z: ??? }"),
+        ("Point {\n    x: 1, // one\n    y: 1\n  }", "Point {\n    x: 1, // one\n    y: 1,\n    z: ???,\n  }"),
+        ("Point {\n    x: 1,\n    y: 1, // two\n  }", "Point {\n    x: 1,\n    y: 1, // two\n    z: ???,\n  }"),
+    ] {
+        assert_eq!(repaired(&mut c, &dir, &format!("{point}{value}{end}")), format!("{point}{after}{end}"));
+    }
+
+    let named = "struct Cup\n  size: u32\n\ntrait Named\n  val name : &self -> String\n  val rename : &mut self -> String -> u32 -> ()\n  val twin : &self -> &Self -> bool\n  val zero : () -> Self\n\nimpl Named for Cup";
+    let end = "\n\nlet main () = print (Cup { size: 1 }).size\n";
+    let all =
+        "\n  let name &self = ???\n  let rename &mut self a b = ???\n  let twin &self other = ???\n  let zero () = ???";
+    assert_eq!(repaired(&mut c, &dir, &format!("{named}{end}")), format!("{named}{all}{end}"));
+    let written = "\n  let name &self = \"cup\"\n  let zero () = Cup { size: 0 }\n  let twin &self other = self.size == other.size";
+    let left = "\n  let rename &mut self a b = ???";
+    assert_eq!(repaired(&mut c, &dir, &format!("{named}{written}{end}")), format!("{named}{written}{left}{end}"));
+}

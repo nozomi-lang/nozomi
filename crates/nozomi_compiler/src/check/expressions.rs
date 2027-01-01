@@ -2645,9 +2645,18 @@ impl<'a> Checker<'a> {
         let misspelt = fields.iter().filter(|(f, _)| !declared.contains(f)).filter_map(|(f, _)| nearest(f, known()));
         let misspelt: Vec<&str> = misspelt.collect();
 
-        for d in &declared {
-            if !misspelt.contains(&d.as_str()) && !fields.iter().any(|(f, _)| f == d) {
-                self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));
+        let is_given = |d: &&str| misspelt.contains(d) || fields.iter().any(|(f, _)| f == d);
+        let missing: Vec<&str> = known().filter(|d| !is_given(d)).collect();
+
+        for (i, d) in missing.iter().enumerate() {
+            let e = self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));
+
+            if i == 0 {
+                e.help = Some(match missing.len() {
+                    1 => format!("add `{d}: ???`, with a typed hole for its value"),
+                    count => format!("add the {count} missing fields, with a typed hole for each value"),
+                });
+                e.fix = crate::fix::add_fields(&missing, fields.last().map(|(_, e)| e.span.clone()), span);
             }
         }
 

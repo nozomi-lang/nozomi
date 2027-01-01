@@ -508,6 +508,34 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `name &self a b`, for a function that an `impl` of the trait still has to have.
+    fn head(&self, tr: &str, name: &str, receiver: Option<Receiver>) -> String {
+        let vals = self.traits.get(tr).map(|t| &t.vals);
+        let params = vals.and_then(|vals| vals.iter().find(|v| v.name == name)).map(|v| &v.params[..]);
+        let params = params.unwrap_or_default();
+        let count = params.iter().filter(|p| p.label.is_none()).count();
+        let mut letters = 'a'..='z';
+        let mut words = vec![name.to_string()];
+        words.extend(receiver.map(|r| written(Some(r)).trim_matches('`').to_string()));
+        words.extend(params.iter().map(|p| {
+            let of = if let Type::Ref { inner, .. } = &p.ty { inner } else { &p.ty };
+            let is_other = count == 1 && matches!(of, Type::Path { segments, .. } if segments == &["Self"]);
+            match &p.label {
+                Some(label) => format!("~{label}"),
+                // `val zero : () -> Self` takes nothing.
+                None if matches!(&p.ty, Type::Tuple(parts) if parts.is_empty()) => "()".into(),
+                None if is_other => "other".into(),
+                None => letters.next().unwrap_or('z').into(),
+            }
+        }));
+
+        if words.len() == 1 {
+            words.push("()".into());
+        }
+
+        words.join(" ")
+    }
+
     /// `methods` are the trait's, with how they take `self` and whether an
     /// `impl` needs them.
     fn check_methods(
@@ -523,10 +551,22 @@ impl<'a> Checker<'a> {
         let in_rust: HashMap<&String, String> = methods.iter().filter_map(|m| Some((&m.0, in_rust(&m.0)?))).collect();
         let tr = if in_rust.is_empty() { tr } else { crate::link::short_name(tr) };
 
-        for (m, _, _) in methods.iter().filter(|m| m.2 && !given.iter().any(|f| f.name == m.0)) {
+        let missing = methods.iter().filter(|m| m.2 && !given.iter().any(|f| f.name == m.0));
+        let missing: Vec<&(String, Option<Receiver>, bool)> = missing.collect();
+        let heads: Vec<String> = missing.iter().map(|m| self.head(full, &m.0, m.1)).collect();
+
+        for (i, (m, _, _)) in missing.iter().enumerate() {
             let e = self.error("missing-method", &imp.span, format!("`impl {tr} for {tname}` is missing `{m}`"));
-            let help = || format!("`{tr}` requires `{m}`; add `let {m} …` to the impl");
+            let help = || match heads.len() {
+                1 => format!("add `let {} = ???`, with a typed hole for its body", heads[0]),
+                count if i == 0 => format!("add the {count} missing functions, with a typed hole for each body"),
+                _ => format!("`{tr}` requires `{m}`; add `let {m} …` to the impl"),
+            };
             e.help = Some(in_rust.get(m).cloned().unwrap_or_else(help));
+
+            if i == 0 && in_rust.is_empty() {
+                e.fix = crate::fix::add_functions(&heads, &imp.span);
+            }
         }
 
         for f in given {

@@ -2,6 +2,7 @@
 
 mod changeable;
 pub(crate) mod constants;
+mod missing;
 mod ours;
 mod results;
 mod slashes;
@@ -10,6 +11,8 @@ pub(crate) mod tried;
 mod values;
 
 pub use changeable::{Changed, GivenTo, Held};
+
+pub use missing::{add_fields, add_functions};
 
 use crate::ast::{Span, Stmt};
 use crate::check::CheckError;
@@ -181,6 +184,7 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
         error.fix.take_if(|f| f.edits.iter().any(is_long));
     }
 
+    missing::write(errors, text);
     ours::write(errors, text, &mut places);
     values::write(errors, text, &mut places);
 
