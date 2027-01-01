@@ -1344,10 +1344,11 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 - **Commit the crate** if others build the project. The files are the same each time, and
   have no path of your computer in them. Changes in them are lost, so change the `.nz`.
 - **In CI**, add `--check` to the same command. It writes nothing, and fails when the crate is
-  older than the `.nz`. A new version of Nozomi can write other files too: make the crate
-  again after an update.
-- **Its version** is that of the `package.toml`, or `0.1.0` without one. Crates under
-  `[rust]` that the code uses are in its `Cargo.toml` too.
+  older than the `.nz`. A new version of Nozomi can write other files too, and `--check` says
+  so if another one made the crate: make it again after an update.
+- **Its `Cargo.toml`** has the `version` of the `package.toml`, or `0.1.0` without one, and its
+  `description`, `license` and `repository`, which `cargo publish` asks for. Crates under
+  `[rust]` that the code uses are there too.
 - **To rebuild automatically in Cargo** when you edit Nozomi and Rust side by side, generate
   the crate once and put a `build.rs` in the crate's folder. `--depfile <path>` writes a
   Makefile-style list of every `.nz`, `.nzi` and `package.toml` that was read, and of the files

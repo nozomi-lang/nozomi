@@ -224,6 +224,54 @@ fn check_finds_an_older_crate() {
     assert_eq!(check(&folder, "a"), (true, String::new()));
 }
 
+/// After an update of Nozomi, nobody has to look for a change in the `.nz`.
+#[test]
+fn check_knows_a_crate_of_another_nozomi() {
+    let folder = small("maker", "val twice : u32 -> u32\n", "let twice n = n * 2\n");
+    make(&folder, "a");
+    let [manifest, _, code] = files(&folder, "a").try_into().unwrap();
+    let version = concat!("[package.metadata.nozomi]\nversion = \"", env!("CARGO_PKG_VERSION"), "\"\n");
+    assert!(manifest.contains(version), "{manifest}");
+
+    // The same crate is good, whoever made it.
+    write(&folder, "a/Cargo.toml", &manifest.replace(version, "[package.metadata.nozomi]\nversion = \"0.0.9\"\n"));
+    assert_eq!(check(&folder, "a"), (true, String::new()));
+
+    write(&folder, "a/src/nozomi.rs", &code.replace("nz", "nozomi"));
+    let (ok, said) = check(&folder, "a");
+    assert!(!ok && said.starts_with("error: `a` was made by another Nozomi, 0.0.9, and this one is "), "{said}");
+
+    write(&folder, "a/Cargo.toml", &manifest.replace(version, ""));
+    let (ok, said) = check(&folder, "a");
+    assert!(!ok && said.starts_with("error: `a` was made by an older Nozomi, and this one is "), "{said}");
+}
+
+#[test]
+fn it_says_where_it_is_from_and_what_it_is() {
+    let folder = for_test("crate-about");
+    write(&folder, "prices/src/a.nzi", "val one : () -> u32\n");
+    write(&folder, "prices/src/a.nz", "let one () = 1\n");
+    write(
+        &folder,
+        "prices/package.toml",
+        "[package]\nname = \"prices\"\nversion = \"1.2.3\"\ndescription = \"What \\\"we\\\" ask\"\nlicense = \"MIT\" # ours\n\
+         repository = \"https://example.com/prices\"\n",
+    );
+    let args = ["build", "--crate", "src/a.nz", "-o", "../crates/ours"];
+    assert_eq!(nozomi(&folder.join("prices"), &args), (true, String::new()));
+    let [manifest, lib, code] = files(&folder.join("crates"), "ours").try_into().unwrap();
+
+    for text in [&manifest, &lib, &code] {
+        assert!(text.lines().next().unwrap().contains("`nozomi build --crate ../../prices/src/a.nz`"), "{text}");
+    }
+
+    let about = "version = \"1.2.3\"\nedition = \"2024\"\ndescription = \"What \\\"we\\\" ask\"\nlicense = \"MIT\"\n\
+                 repository = \"https://example.com/prices\"\n";
+    assert!(manifest.contains(about), "{manifest}");
+    let (ok, said) = run("cargo", &folder.join("crates/ours"), &["check", "--offline"]);
+    assert!(ok && !said.contains("warning"), "{said}");
+}
+
 /// So they can be committed, and `--check` works on another computer.
 #[test]
 fn the_files_are_the_same_everywhere() {

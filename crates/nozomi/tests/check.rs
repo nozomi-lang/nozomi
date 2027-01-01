@@ -313,7 +313,10 @@ fn derive_attributes_are_errors() {
 #[test]
 fn it_says_its_version() {
     let (code, stdout, _) = check(&["--version"]);
-    assert_eq!((code, stdout), (Some(0), format!("nozomi {}\n", env!("CARGO_PKG_VERSION"))));
+    let version = concat!("nozomi ", env!("CARGO_PKG_VERSION"));
+    // A release build has the commit behind it.
+    let rest = stdout.trim_end().strip_prefix(version).unwrap_or_else(|| panic!("{stdout}"));
+    assert!(code == Some(0) && (rest.is_empty() || rest.starts_with(" (") && rest.ends_with(')')), "{stdout}");
 }
 
 #[test]

@@ -235,6 +235,9 @@ const COMMANDS: &[&str] = &[
     "help",
 ];
 
+/// With the commit, unless this is a release. `build.rs` knows it.
+const VERSION: &str = env!("NOZOMI_VERSION");
+
 /// The options that each command takes, for suggesting a typo fix.
 const BUILD_OPTIONS: &[&str] = &[
     "-o",
@@ -369,7 +372,7 @@ fn main() -> ExitCode {
     }
 
     if args.first().is_some_and(|a| a == "--version") {
-        println!("nozomi {}", env!("CARGO_PKG_VERSION"));
+        println!("nozomi {VERSION}");
         return ExitCode::SUCCESS;
     }
 
@@ -1212,7 +1215,7 @@ fn crate_command(args: &[String]) -> ExitCode {
     };
 
     let work = Work::new("crate");
-    let made = nozomi_compiler::export::to_crate(path, &source, out, &work.folder);
+    let made = nozomi_compiler::export::to_crate(path, &source, out, &work.folder, VERSION);
 
     let mut made = match made {
         Ok(made) => made,
@@ -1241,12 +1244,18 @@ fn crate_command(args: &[String]) -> ExitCode {
         return made.write(out).map_or_else(|why| refused(&why), |()| ExitCode::SUCCESS);
     }
 
+    let help = format!("run `nozomi build --crate {path} -o {folder}`");
+
     match made.first_difference(out) {
         None => ExitCode::SUCCESS,
-        Some(file) => refused(&format!(
-            "`{}` isn't what `{path}` makes now\n  = help: run `nozomi build --crate {path} -o {folder}`",
-            file.display()
-        )),
+        Some((file, None)) => refused(&format!("`{}` isn't what `{path}` makes now\n  = help: {help}", file.display())),
+        Some((_, Some(maker))) => {
+            let maker = maker.map_or("an older Nozomi".into(), |version| format!("another Nozomi, {version}"));
+            refused(&format!(
+                "`{folder}` was made by {maker}, and this one is {VERSION}\n  = help: {help}. That can change the \
+                 crate although `{path}` is as it was"
+            ))
+        }
     }
 }
 

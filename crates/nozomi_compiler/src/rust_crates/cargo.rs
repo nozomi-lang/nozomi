@@ -1869,12 +1869,17 @@ pub fn dependencies(
 
 /// The version of a package.
 pub fn version_in(manifest: &str) -> Option<String> {
-    in_package(manifest, "version")?.str().map(String::from)
+    text_in(manifest, "version")
+}
+
+/// A text in its `[package]`.
+pub fn text_in(manifest: &str, key: &str) -> Option<String> {
+    in_package(manifest, key)?.str().map(String::from)
 }
 
 /// Its name.
 pub fn name_in(manifest: &str) -> Option<String> {
-    in_package(manifest, "name")?.str().map(String::from)
+    text_in(manifest, "name")
 }
 
 /// What a `package.toml` says about one Rust crate.

@@ -1232,7 +1232,7 @@ fn fuzz_drop_and_unwind() {
     std::fs::write(&nz_path, DROP_LIB_NZ).unwrap();
     std::fs::write(&nzi_path, DROP_LIB_NZI).unwrap();
 
-    let made = to_crate(&nz_path.to_string_lossy(), DROP_LIB_NZ, &crate_dir, &work)
+    let made = to_crate(&nz_path.to_string_lossy(), DROP_LIB_NZ, &crate_dir, &work, "")
         .unwrap_or_else(|e| panic!("to_crate failed:\n{}", show_build_err(e)));
     for (rel, body) in &made.files {
         let p = crate_dir.join(rel);

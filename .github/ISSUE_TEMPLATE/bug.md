@@ -20,5 +20,4 @@ What happened, with the whole output:
 
 ```
 
-`nozomi --version`, the commit it was built from (`git rev-parse --short HEAD`),
-`rustc --version`, and your system:
+`nozomi --version`, `rustc --version`, and your system:

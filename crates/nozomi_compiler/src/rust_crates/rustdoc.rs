@@ -706,7 +706,9 @@ fn a_private_use_leads_nowhere() {
     };
     let above = |module: &str| {
         let visibility = format!(r#"{{"restricted":{{"parent":1,"path":"::{module}"}}}}"#);
-        format!(r#"{{"name":null,"visibility":{visibility},"inner":{{"use":{{"name":"super","id":0,"is_glob":true}}}}}}"#)
+        format!(
+            r#"{{"name":null,"visibility":{visibility},"inner":{{"use":{{"name":"super","id":0,"is_glob":true}}}}}}"#
+        )
     };
     let one = r#"{"name":"One","visibility":"public","inner":{"struct":{}}}"#;
     let shown = r#"{"name":null,"visibility":"public","inner":{"use":{"name":"One","id":5,"is_glob":false}}}"#;

@@ -9,17 +9,18 @@ use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
 use crate::core::{Program, Ty};
 use crate::eval::type_last_name;
+use crate::json::quoted;
 use crate::link::{embedded_std_files, short_name, Sources, WRITTEN_FOR_TYPES};
 use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
 use crate::rust_crates::{
-    dependencies, files_in_folders, find_manifest, version_in, Crates, CratesFor, Derives, RustTy, TOKIO,
+    dependencies, files_in_folders, find_manifest, text_in, version_in, Crates, CratesFor, Derives, RustTy, TOKIO,
 };
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub mod c;
 
@@ -35,8 +36,8 @@ pub struct Made {
 const MADE: &str = "Made by `nozomi build --crate";
 
 /// The crate for the file `path`, to be written to the folder `out`. `work` is a folder
-/// for what `rustc` needs to check it.
-pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Made, BuildError> {
+/// for what `rustc` needs to check it, and `nozomi` the version that makes it.
+pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str) -> Result<Made, BuildError> {
     let out = real(out);
     let name = crate_name(&out).map_err(BuildError::Tool)?;
     let nzi = Path::new(path).with_extension("nzi");
@@ -73,13 +74,12 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path) -> Result<Mad
     }
 
     let shown = t.sources.renamed(|file| shown_path(Path::new(path), file));
-    let file = Path::new(path).file_name().unwrap_or_default().to_string_lossy();
-    let head = format!("{MADE} {file}`. Changes here are lost.");
+    let head = format!("{MADE} {}`. Changes here are lost.", way_to_source(&out, Path::new(path)));
     let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
     let rust = checked_crate(&t, print, work)?;
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
-    let manifest = manifest(path, &head, &name, &out, &parts).map_err(BuildError::Tool)?;
+    let manifest = manifest(path, &head, &name, &out, &parts, nozomi).map_err(BuildError::Tool)?;
     let nozomi = parts[1].replace(&format!("::{TOKIO}::"), "::tokio::");
     let files = vec![("Cargo.toml", manifest), ("src/lib.rs", parts[0].to_string()), ("src/nozomi.rs", nozomi)];
     Ok(Made { files, warnings: t.warnings, sources: t.sources })
@@ -115,18 +115,34 @@ impl Made {
 
         Ok(())
     }
-    /// The first file in the folder that isn't as this crate has it. Git may have changed how
-    /// its lines end.
-    pub fn first_difference(&self, out: &Path) -> Option<PathBuf> {
-        let is_same = |path: &Path, text: &str| {
-            std::fs::read_to_string(path).is_ok_and(|there| there.replace("\r\n", "\n") == *text)
-        };
-        self.files
-            .iter()
-            .map(|(name, text)| (out.join(name), text))
-            .find(|(path, text)| !is_same(path, text))
-            .map(|f| f.0)
+
+    /// The first file in the folder that isn't as this crate has it, and who made that one if it was
+    /// another Nozomi. A crate that two of them make alike is the same.
+    pub fn first_difference(&self, out: &Path) -> Option<(PathBuf, Option<Maker>)> {
+        // Git may have changed how its lines end.
+        let read = |name: &str| std::fs::read_to_string(out.join(name)).ok().map(|text| text.replace("\r\n", "\n"));
+        let is_same =
+            |name: &str, text: &str| read(name).is_some_and(|there| without_maker(&there) == without_maker(text));
+        let (name, _) = self.files.iter().find(|(name, text)| !is_same(name, text))?;
+        let (own, _) = &self.files[0];
+        let maker = read(own).map(|there| maker(&there)).filter(|there| *there != maker(&self.files[0].1));
+        Some((out.join(name), maker))
     }
+}
+
+/// The version of the Nozomi that made a crate, unless that said nothing yet.
+pub type Maker = Option<String>;
+
+const MAKER: &str = "[package.metadata.nozomi]\nversion = ";
+
+fn maker(manifest: &str) -> Maker {
+    let (_, rest) = manifest.split_once(MAKER)?;
+    Some(rest.lines().next()?.trim_matches('"').to_string())
+}
+
+fn without_maker(text: &str) -> String {
+    let Some((before, rest)) = text.split_once(MAKER) else { return text.to_string() };
+    before.to_string() + rest.split_once('\n').map_or("", |(_, rest)| rest)
 }
 
 /// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read, and the files
@@ -666,6 +682,19 @@ pub fn way(from: &Path, to: &Path) -> String {
     up.chain(down).collect::<Vec<_>>().join("/")
 }
 
+/// The way from the crate to the file that it was made from. Without a folder that both are in, the way
+/// would say where they are on this computer.
+fn way_to_source(out: &Path, source: &Path) -> String {
+    let (file, name) = (real(source), source.file_name().unwrap_or_default().to_string_lossy());
+    let is_near =
+        out.components().zip(file.components()).filter(|(a, b)| a == b).any(|(a, _)| matches!(a, Component::Normal(_)));
+    if is_near {
+        way(out, &file)
+    } else {
+        name.into_owned()
+    }
+}
+
 /// What a panic says about a file: its place in its package, and not on this computer.
 fn shown_path(program: &Path, file: &str) -> String {
     if embedded_std_files().iter().any(|(path, _)| path == file) && !Path::new(file).starts_with(folder_of(program)) {
@@ -689,14 +718,20 @@ fn folder_of(file: &Path) -> PathBuf {
     }
 }
 
-fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Result<String, String> {
+fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str], nozomi: &str) -> Result<String, String> {
     let mut version = "0.1.0".to_string();
+    let mut about = String::new();
     let mut crates = String::new();
 
     if let Some(manifest) = find_manifest(Path::new(path)) {
         let text =
             std::fs::read_to_string(&manifest).map_err(|e| format!("cannot read `{}`: {e}", manifest.display()))?;
         version = version_in(&text).unwrap_or(version);
+        // `cargo publish` asks for them.
+        for (key, value) in ["description", "license", "repository"].map(|key| (key, text_in(&text, key))) {
+            about.extend(value.map(|value| format!("{key} = {}\n", quoted(&value))));
+        }
+
         let others = Packages::of(Path::new(path)).map_err(|((message, _), _)| message)?.others();
         let is_used = |name: &str| code.iter().any(|text| names_crate(text, name));
         crates = dependencies(&text, &folder_of(&manifest), &others, is_used, |folder| way(out, &real(folder)))?;
@@ -709,8 +744,9 @@ fn manifest(path: &str, head: &str, name: &str, out: &Path, code: &[&str]) -> Re
     // No `rust-version`: Cargo would hold back each crate of the workspace for it, and the edition needs
     // that Rust anyway. The empty `[lints]` keeps those of the workspace out.
     Ok(format!(
-        "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n\n\
-         [lib]\ntest = false\ndoctest = false\n\n[lints]\n{}{crates}",
+        "# {head}\n[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2024\"\n{about}\n\
+         {MAKER}{}\n\n[lib]\ntest = false\ndoctest = false\n\n[lints]\n{}{crates}",
+        quoted(nozomi),
         if crates.is_empty() { "" } else { "\n" }
     ))
 }
