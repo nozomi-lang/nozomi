@@ -1,0 +1,38 @@
+// These methods call a `fun` with items that they move, or that are gone after the call.
+let sorting () =
+  let mut lines = ["bb", "a"]
+  let mut kept: Vector<&String> = []
+  lines.sort_by fun line ->
+    kept.push line
+    line.len
+  print kept.len
+
+let best () =
+  let lines = ["bb", "a"]
+  let mut kept: Vector<&String> = []
+  let found = lines.iter |> .map .upper |> .max_by fun line ->
+    kept.push line
+    line.len
+  print "#{found:?} #{kept.len}"
+
+let filtered () =
+  let lines = ["bb", "a"]
+  let mut last = &lines[0]
+  let count = lines.iter |> .map .upper |> .filter (fun line ->
+    last = line
+    line.len > 1) |> .count
+  print "#{count} #{last}"
+
+let parts () =
+  let lines = ["bb", "a"]
+  let mut kept: Vector<&String> = []
+  let count = lines.chunk_by (fun a b ->
+    kept.push b
+    a == b) |> .count
+  print "#{count} #{kept.len}"
+
+let main () =
+  sorting
+  best
+  filtered
+  parts

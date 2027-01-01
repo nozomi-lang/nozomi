@@ -2058,20 +2058,22 @@ impl Builder<'_> {
             _ => self.not_functions(xs, values).into_iter().map(|(x, v)| self.items_of(x, v)).collect(),
         };
 
-        let mut is_brief = f.is_none();
-
         if let Some(f) = f {
             let given = f.lending.given.iter().flatten().filter(|g| g.0 == i);
             all.extend(given.filter_map(|&(_, from, inside)| lent(f, values, from, inside)));
+        }
 
-            if f.lending.brief.contains(&i) {
-                is_brief = true;
-                let brief = self.unnamed();
-                self.locals[brief].is_brief = true;
-                let act = Act::Borrow { to: brief, place: Place::of(brief), mutable: false, carries: false };
-                self.then(act, &xs[i].span);
-                all.push(From::Same(brief));
-            }
+        let ends_early = match f {
+            Some(f) => f.lending.brief.contains(&i),
+            None => lends_briefly(name, &xs[0].ty, &xs[i].ty),
+        };
+
+        if ends_early {
+            let brief = self.unnamed();
+            self.locals[brief].is_brief = true;
+            let act = Act::Borrow { to: brief, place: Place::of(brief), mutable: false, carries: false };
+            self.then(act, &xs[i].span);
+            all.push(From::Same(brief));
         }
 
         let with = match (name, values) {
@@ -2081,7 +2083,7 @@ impl Builder<'_> {
             _ => vec![all],
         };
 
-        Calls { with, is_brief }
+        Calls { with, is_brief: ends_early || f.is_none() }
     }
     /// The borrows in the items of `x`: each one of a `&Vector<&String>` can last
     /// longer than the Vector.
@@ -3577,6 +3579,19 @@ enum Threads<'a> {
     OfDyn,
     /// `par_sort_by`, and here it is the name of the method that uses only one thread.
     OfSort(&'a str),
+}
+
+/// Does a method of the runtime call this function with borrows that only last for the call? The items
+/// of a chain are gone after it, and `sort_by` moves its own.
+fn lends_briefly(name: &str, items: &Ty, function: &Ty) -> bool {
+    let items = match items {
+        Ty::Ref(of) if name == "steps.chunk_by_of" => of,
+        Ty::RefMut(of) => of,
+        _ => items,
+    };
+    let (Ty::Vector(item) | Ty::Lazy(item)) = items else { return false };
+    let Ty::Fn(params, _) = function.strip() else { return false };
+    params.iter().any(|t| matches!(t, Ty::Ref(of) if of == item))
 }
 
 /// The borrows that `Lending` means with `i` and `inside`, in a call of `f`.

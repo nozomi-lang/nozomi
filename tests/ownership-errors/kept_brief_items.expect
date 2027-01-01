@@ -1,0 +1,4 @@
+5: error[borrow-outlives-value]: this `fun` is called with a borrow that ends too early to be kept
+13: error[borrow-outlives-value]: this `fun` is called with a borrow that ends too early to be kept
+21: error[borrow-outlives-value]: this `fun` is called with a borrow that ends too early to be kept
+29: error[borrow-outlives-value]: this `fun` is called with a borrow that ends too early to be kept

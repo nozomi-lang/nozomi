@@ -1,0 +1,54 @@
+/// A method can call a `fun` with items of its own, which are gone after the call, and the `fun` can
+/// pass them on.
+let order (lines: &mut Vector<String>) (key: &String -> usize) =
+  lines.sort_by fun line -> key line
+
+let turn (lines: &mut Vector<String>) (compare: &String -> &String -> i32) =
+  lines.sort_with fun a b -> compare b a
+
+let longest (lines: &Vector<String>) (key: &String -> usize) =
+  lines.iter |> .map .upper |> .max_by (fun line -> key line)
+
+let shortest (lines: &mut Vector<String>) (key: &String -> usize) =
+  lines.iter |> .map .upper |> .min_by (fun line -> key line)
+
+let best (lines: &Vector<String>) (key: &String -> usize) =
+  lines.iter |> .map .upper |> .top_by 2 (fun line -> key line)
+
+let ends (lines: &Vector<String>) (compare: &String -> &String -> i32) =
+  let last = lines.iter |> .map .upper |> .max_with (fun a b -> compare a b)
+  let first = lines.iter |> .map .upper |> .min_with (fun a b -> compare a b)
+  (first, last)
+
+let look (lines: &Vector<String>) (test: &String -> bool) =
+  let found = lines.iter |> .map .upper |> .find (fun line -> test line)
+  let place = lines.iter |> .map .upper |> .position (fun line -> test line)
+  let (some, others) = lines.iter |> .map .upper |> .partition (fun line -> test line)
+  print "#{found:?} #{place:?} #{some:?} #{others:?}"
+  let all = lines.iter |> .map .upper |> .filter (fun line -> test line) |> .collect
+  let start = lines.iter |> .map .upper |> .take_while (fun line -> test line) |> .collect
+  let rest = lines.iter |> .map .upper |> .skip_while (fun line -> test line) |> .collect
+  print "#{all:?} #{start:?} #{rest:?}"
+
+/// What is behind an item lasts longer, so that can be kept.
+let noted (pairs: &Vector<(u32, &String)>) (note: &mut (&String -> usize)) =
+  pairs.iter |> .map (fun (n, word) -> (n + 1, word)) |> .max_by (fun pair -> note pair.1) |> .map fun (n, _) -> n
+
+let runs (lines: &Vector<String>) (key: &String -> usize) =
+  lines.chunk_by (fun a b -> key a == key b) |> .count
+
+let main () =
+  let mut lines = ["bb", "a", "ccc"]
+  order &mut lines .len
+  print "#{lines:?} #{shortest &mut lines .len:?}"
+  turn &mut lines fun a b -> a.cmp b
+  print "#{lines:?} #{longest lines .len:?} #{best lines .len:?} #{ends lines (fun a b -> a.cmp b):?}"
+  print (runs lines .len)
+  look lines fun line -> line.len > 1
+
+  let pairs = lines.map fun line -> (1, line)
+  let mut kept: Vector<&String> = []
+  let most = noted pairs fun word ->
+    kept.push word
+    word.len
+  print "#{kept:?} #{most:?}"

@@ -1,0 +1,6 @@
+["a", "bb", "ccc"] Some "A"
+["ccc", "bb", "a"] Some "CCC" ["CCC", "BB"] (Some "A", Some "CCC")
+3
+Some "CCC" Some 0 ["CCC", "BB"] ["A"]
+["CCC", "BB"] ["CCC", "BB"] ["A"]
+["ccc", "bb", "a"] Some 2
