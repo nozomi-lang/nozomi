@@ -718,7 +718,7 @@ pub const NOT_THERE: &str = "\0";
 pub fn link_with_open(path: &str, source: &str, open: &[(String, String)]) -> Linked {
     link_with(path, source, Core::All, false, open, CratesFor::Run, AlreadyRead::default())
 }
-fn link_with(
+pub(crate) fn link_with(
     path: &str,
     source: &str,
     core: Core,
@@ -3434,7 +3434,7 @@ impl Linker {
 
         let file = snake(short_name(&module.name));
         let message = format!("other packages can't use `{name}`: there is no `{file}.nzi` that lists it");
-        let help = format!("`nozomi interface` writes a draft of it from `{file}.nz`");
+        let help = format!("`nozomi interface --write` makes it from `{file}.nz`");
         self.error("private", span, message, Some(help));
     }
 

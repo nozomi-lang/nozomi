@@ -34,7 +34,7 @@
 //! `nozomi types <file.nz>` — print the file with the type of everything that
 //! has none in it (`nozomi_compiler::annotate`).
 //!
-//! `nozomi interface <file.nz>` — print a draft of the file's `.nzi`
+//! `nozomi interface <file.nz>` — print a draft of the file's `.nzi`, or write it with `--write`
 //! (`nozomi_compiler::interface`).
 //!
 //! `nozomi build <file.nz> [-o <program>] [--debug]` — compile a program to a
@@ -165,7 +165,8 @@ nozomi asm <function> <file.nz> show the instructions of a function, as `build`
                                 makes them, below the lines they are for
 nozomi types <file.nz>          show the file with every type written out
 nozomi interface <file.nz>      show a draft of its `.nzi`, with `_` for what
-                                the code doesn't say: --all, when it has one
+                                the code doesn't say: --write makes the file,
+                                and --all shows one when it has one
 nozomi fmt <file.nz>            format the file: --check lists files that would
                                 change and fails if any do, and --diff shows a
                                 unified diff without writing
@@ -615,11 +616,13 @@ fn exit_code(ok: bool) -> ExitCode {
     ExitCode::from(!ok as u8)
 }
 
-/// Print a draft of a module's `.nzi`. The one it has decides what is public,
-/// so `--all` must ask for the rest.
+/// Print a draft of a module's `.nzi`, or write it. The one it has decides what is public,
+/// so `--all` must ask for the rest, and nothing writes over it.
 fn interface_command(args: &[String]) -> ExitCode {
     let (flags, files): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| a.starts_with("--"));
-    let ([path], true) = (files.as_slice(), flags.iter().all(|f| *f == "--all")) else {
+    let writes = flags.iter().any(|f| *f == "--write");
+    let is_known = flags.iter().all(|f| *f == if writes { "--write" } else { "--all" });
+    let ([path], true) = (files.as_slice(), is_known) else {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
@@ -636,9 +639,13 @@ fn interface_command(args: &[String]) -> ExitCode {
     // The shell makes an empty one for `nozomi interface order.nz > order.nzi`.
     let has_own = std::fs::read_to_string(&own).is_ok_and(|text| !text.trim().is_empty());
 
-    if flags.is_empty() && has_own {
+    if (flags.is_empty() || writes) && has_own {
         eprintln!("`{}` is there already: `--all` shows a draft with everything in `{path}`", own.display());
         return ExitCode::FAILURE;
+    }
+
+    if writes {
+        return write_interface(path, &source, &own);
     }
 
     match nozomi_compiler::build::interface(path, &source) {
@@ -648,6 +655,46 @@ fn interface_command(args: &[String]) -> ExitCode {
         }
         Err(e) => build_failed(e),
     }
+}
+
+fn write_interface(path: &str, source: &str, own: &std::path::Path) -> ExitCode {
+    use nozomi_compiler::build::{with_interface, BuildError};
+    let own_path = own.display();
+    let new = match with_interface(path, source) {
+        Ok(new) => new,
+        Err(e) => {
+            if let BuildError::Program(..) = e {
+                eprintln!("nothing is changed, because of this:");
+            }
+
+            return build_failed(e);
+        }
+    };
+    let written = std::fs::write(own, &new.interface).map_err(|e| format!("{own_path}: {e}")).and_then(|()| {
+        std::fs::write(path, &new.source).map_err(|e| {
+            // Without the other half it doesn't fit.
+            let _ = std::fs::remove_file(own);
+            format!("{path}: {e}")
+        })
+    });
+
+    if let Err(e) = written {
+        eprintln!("error: {e}");
+        return ExitCode::FAILURE;
+    }
+
+    println!("wrote `{own_path}`: it lists all of `{path}`, so remove what is private");
+
+    if source != new.source {
+        println!("its enums and other whole types are only there now: to make one private, move it back");
+    }
+
+    if !new.open.is_empty() {
+        let names: Vec<String> = new.open.iter().map(|name| format!("`{name}`")).collect();
+        println!("other modules use the fields of {}, so they stay public", names.join(", "));
+    }
+
+    ExitCode::SUCCESS
 }
 
 /// Print every error in a file. With `canonical`, also one line for each

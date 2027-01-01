@@ -9,8 +9,8 @@ use crate::fix::tried::{self, Step};
 use crate::kept;
 use crate::last_build::LastBuild;
 use crate::link::{
-    link_edited, link_for_build, link_with_core, link_with_open, Core, ModuleScope, Names, Sources, UseTarget,
-    NOT_THERE,
+    link_edited, link_for_build, link_with, link_with_core, link_with_open, Core, Linked, ModuleScope, Names, Sources,
+    UseTarget, NOT_THERE,
 };
 use crate::must_build::{has_own_drop, must_build_without};
 use crate::packages::ForBuild;
@@ -91,8 +91,12 @@ fn types_and_fields(path: &str, source: &str, edited: (&str, &str)) -> Result<(S
 /// A draft of the `.nzi` for the file of a module, with `_` for each type that
 /// its code leaves open.
 pub fn interface(path: &str, source: &str) -> Result<String, BuildError> {
-    let is_open = |e: &CheckError| e.code == "annotation-needed";
+    let (typed, listed, fields) = typed_for_draft(path, source)?;
+    Ok(crate::interface::draft(&typed, &listed, fields, &HashSet::new()))
+}
 
+/// The text of a module with its types, the interface it has, and which fields its methods list.
+fn typed_for_draft(path: &str, source: &str) -> Result<(String, String, MethodFields), BuildError> {
     let own = Path::new(path).with_extension("nzi");
     let listed = std::fs::read_to_string(&own).unwrap_or_default();
     let own = own.to_string_lossy();
@@ -101,13 +105,166 @@ pub fn interface(path: &str, source: &str) -> Result<String, BuildError> {
 
     let (typed, fields) = match types_and_fields(path, source, edited) {
         Err(BuildError::Program(errors, _)) if errors.iter().all(is_open) => types_with_holes(path, source, edited)?,
+        Err(BuildError::Elsewhere(_)) => types_with_holes(path, source, edited)?,
         other => other?,
     };
 
-    Ok(crate::interface::draft(&typed, &listed, fields))
+    Ok((typed, listed, fields))
 }
 
-/// `types` for a file with functions that nothing says the types of.
+/// Does nothing say what the type is?
+fn is_open(e: &CheckError) -> bool {
+    e.code == "annotation-needed"
+}
+
+/// What `nozomi interface --write` makes of a module: both of its files.
+pub struct WithInterface {
+    pub source: String,
+    pub interface: String,
+    /// The structs whose fields other modules use, so they stay public.
+    pub open: Vec<String>,
+}
+
+/// Splits the file of a module that has no interface. The programs that have the module stay as
+/// they are, or it is an error.
+pub fn with_interface(path: &str, source: &str) -> Result<WithInterface, BuildError> {
+    let (typed, listed, fields) = typed_for_draft(path, source)?;
+    let own = Path::new(path).with_extension("nzi").to_string_lossy().into_owned();
+    let hidden = crate::interface::hidden(source);
+    let mut open = HashSet::new();
+    let mut programs = Vec::new();
+
+    for main in crate::program::main_files(Path::new(path)) {
+        let text = std::fs::read_to_string(&main).map_err(|e| BuildError::Tool(format!("{}: {e}", main.display())))?;
+        programs.push((main.to_string_lossy().into_owned(), text));
+    }
+
+    let all_seen = |new: &str, listed: &str| -> Vec<Seen> {
+        let edited = [(path.to_string(), new.to_string()), (own.clone(), listed.to_string())];
+        let alone = (path.to_string(), new.to_string());
+        let programs = if programs.is_empty() { std::slice::from_ref(&alone) } else { &programs[..] };
+        programs.iter().map(|(main, text)| see(main, text, &edited)).collect()
+    };
+    let before = all_seen(source, NOT_THERE);
+
+    loop {
+        let interface = crate::interface::draft(&typed, &listed, fields.clone(), &open);
+        let without_types = functions_with_holes(&interface);
+
+        if !without_types.is_empty() {
+            return Err(BuildError::Tool(format!(
+                "nothing says each type of {}: write them in `{path}`, and run this again",
+                without_types.join(", ")
+            )));
+        }
+
+        let new = crate::interface::without_listed(source, &open);
+        let after = all_seen(&new, &interface);
+
+        let new_errors = |(before, after): (&Seen, Seen)| after.without(before, path);
+        let mut errors = before.iter().zip(after).map(new_errors).filter(|(errors, _)| !errors.is_empty());
+        let Some((errors, sources)) = errors.next() else {
+            let mut open: Vec<String> = open.into_iter().collect();
+            open.sort();
+            let layout = nozomi_syntax::format::format;
+            let source = if layout(source) == source { layout(&new) } else { new };
+            return Ok(WithInterface { source, interface: layout(&interface), open });
+        };
+        let more: Vec<&String> = hidden
+            .iter()
+            .filter(|name| !open.contains(*name))
+            .filter(|name| errors.iter().any(|e| e.code == "private" && names_type(&e.message, name)))
+            .collect();
+
+        if more.is_empty() {
+            return Err(BuildError::Program(errors, sources));
+        }
+
+        open.extend(more.into_iter().cloned());
+    }
+}
+
+/// Does a message have `` `Order` `` or `` `Shop.Order` `` in it?
+fn names_type(message: &str, name: &str) -> bool {
+    message.split('`').skip(1).step_by(2).any(|shown| shown.rsplit('.').next() == Some(name))
+}
+
+/// The functions in a draft with a `_`, or a part of one, as they are shown to people.
+fn functions_with_holes(interface: &str) -> Vec<String> {
+    let has_hole = |line: &&str| {
+        let ty = line.split_once(" : ").map_or("", |(_, ty)| ty);
+        ty.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| word == "_")
+    };
+    let name = |line: &str| {
+        let rest = line.split_once("val ")?.1;
+        Some(format!("`{}`", rest.split([' ', '<']).next()?))
+    };
+    let lines = interface.lines().filter(|line| !line.trim_start().starts_with("//"));
+    lines.filter(has_hole).filter_map(name).collect()
+}
+
+/// Every error of a program, also those that `check` only looks for when it has none of the
+/// others.
+struct Seen {
+    errors: Vec<CheckError>,
+    sources: Sources,
+}
+
+impl Seen {
+    /// The errors that `before` doesn't have. If that has some, one of them can have hidden an
+    /// error in another file than `path`, which nobody has made now.
+    fn without(self, before: &Seen, path: &str) -> (Vec<CheckError>, Sources) {
+        let mut known: Vec<(&str, &str)> = before.errors.iter().map(|e| (e.code, &*e.message)).collect();
+        let was_good = known.is_empty();
+        let module = |file: &str| Path::new(file).with_extension("nz").to_string_lossy().into_owned();
+        let mut errors = self.errors;
+        errors.retain(|e| {
+            if let Some(at) = known.iter().position(|known| *known == (e.code, &*e.message)) {
+                known.swap_remove(at);
+                return false;
+            }
+
+            let is_here = || same_file(&module(self.sources.locate(&e.span).0), &module(path));
+            was_good || e.code == "private" || is_here()
+        });
+        (errors, self.sources)
+    }
+}
+
+/// The program, if it has no error about ownership either.
+fn lowered_right(l: &Linked, typed: Typed, lower: &Lower) -> Result<Program, Vec<CheckError>> {
+    let mut program = lower(&l.file, typed, &l.crates)?;
+    crate::ownership::find_lending(&mut program, &l.file.library);
+    let errors = crate::ownership::check(&mut program, &l.file.library);
+
+    if errors.is_empty() {
+        Ok(program)
+    } else {
+        Err(errors)
+    }
+}
+
+fn see(main: &str, text: &str, edited: &[(String, String)]) -> Seen {
+    let with = |core: Core| {
+        let mut l = link_with(main, text, core, false, edited, CratesFor::Run, AlreadyRead::default());
+        let mut errors = std::mem::take(&mut l.errors);
+        let (found, _, typed, _) = check_to_lower(&l.file);
+        errors.extend(found);
+
+        if errors.is_empty() {
+            errors = lowered_right(&l, typed, &crate::lower::lower_to_check).err().unwrap_or_default();
+        }
+
+        (errors, l.sources)
+    };
+    let (mut errors, sources) =
+        Some(with(Core::Guessed)).filter(|(e, _)| !lacks_core(e)).unwrap_or_else(|| with(Core::All));
+    errors.iter_mut().for_each(CheckError::with_written_names);
+    Seen { errors, sources }
+}
+
+/// `types` for a file with functions that nothing says the types of, or whose program has errors in
+/// other files.
 fn types_with_holes(path: &str, source: &str, edited: (&str, &str)) -> Result<(String, MethodFields), BuildError> {
     let (main, text) = program_of(path, source)?;
     let mut holes = Vec::new();
@@ -119,23 +276,27 @@ fn types_with_holes(path: &str, source: &str, edited: (&str, &str)) -> Result<(S
         let (mut errors, _, typed, _) = check_to_lower(&l.file);
 
         if errors.is_empty() {
-            match crate::lower::lower_all(&l.file, typed, &l.crates) {
-                Ok(mut program) => {
-                    crate::ownership::find_lending(&mut program, &l.file.library);
-                    errors = crate::ownership::check(&mut program, &l.file.library);
-
-                    if errors.is_empty() {
-                        break (program.borrows, program.own_fields);
-                    }
-                }
+            match lowered_right(&l, typed, &crate::lower::lower_all) {
+                Ok(program) => break (program.borrows, program.own_fields),
                 Err(e) => errors = e,
             }
+        }
+
+        let is_mistake = |e: &CheckError| !is_open(e) && same_file(l.sources.locate(&e.span).0, path);
+
+        if holes.is_empty() && l.errors.is_empty() && errors.iter().any(is_mistake) {
+            errors.retain(is_mistake);
+            errors.iter_mut().for_each(CheckError::with_written_names);
+            return Err(BuildError::Program(errors, l.sources));
         }
 
         let places: Vec<usize> = errors.iter().map(|e| e.span.start).collect();
         let more = crate::interface::around(&l.file.items, &places);
 
+        // It is about a type, so nothing is known of how the functions take their arguments.
         if more.is_empty() {
+            let own = l.sources.files().find(|(file, ..)| same_file(file, path));
+            holes = own.map(|(.., part)| crate::interface::functions_in(&l.file.items, &part)).unwrap_or_default();
             break Default::default();
         }
 

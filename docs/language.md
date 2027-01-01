@@ -1377,8 +1377,10 @@ one too.
 
 Everything in it is public, unless there is a `shapes.nzi` with the public
 types: `val double : u32 -> u32`, and `struct Square` to hide its fields.
-`nozomi interface shapes.nz` prints a draft of it: remove what is private, and
-write a type for each `_`. A listed method borrows all of `self`, unless its line
+`nozomi interface --write shapes.nz` makes one that lists everything: remove what is
+private. An enum, a struct with public fields and the lines of a trait are written only
+there, so they move. Without `--write` it only prints a draft, with a `_` for each type that
+the code doesn't say. A listed method borrows all of `self`, unless its line
 names the fields: `val note : &mut self { log } -> String -> ()`.
 
 `Set`, `Json`, `Math`, `Random`, `Time`, `Channel`, `CoreChannel`, `Mutex`, `Net`,

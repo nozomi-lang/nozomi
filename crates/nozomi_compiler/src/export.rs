@@ -224,7 +224,7 @@ fn no_interface(path: &str, nzi: &Path, e: &std::io::Error, who: &str) -> String
     let nzi = nzi.display();
     format!(
         "`{nzi}` has to list what {who} can use, and there is no such file\n  = help: \
-         `nozomi interface {path} > {nzi}` makes one: remove what isn't for {who}"
+         `nozomi interface --write {path}` makes one: remove what isn't for {who}"
     )
 }
 

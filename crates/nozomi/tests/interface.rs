@@ -1,8 +1,10 @@
-//! `nozomi interface` prints a draft of a module's `.nzi`.
+//! `nozomi interface` prints a draft of a module's `.nzi`, or writes it.
 
 use nozomi_compiler::disk::side_by_side;
+use nozomi_compiler::program::{main_file, source_files};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn nozomi(args: &[&str]) -> (bool, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().unwrap();
@@ -195,4 +197,257 @@ fn an_empty_interface_counts_as_none() {
     std::fs::write(&own, "val two : () -> u32\n").unwrap();
     let (is_good, text) = nozomi(&["interface", &file.to_string_lossy()]);
     assert!(!is_good && text.contains("is there already"), "{text}");
+}
+
+fn write(file: &Path) -> (bool, String) {
+    nozomi(&["interface", "--write", &file.to_string_lossy()])
+}
+
+/// What both files would have is only in one of them then.
+#[test]
+fn it_splits_a_module() {
+    let source = r##"use Nozomi.Deque
+use Nozomi.Heap
+
+// How far it is.
+/// Where an order is.
+#[expect(dead-code)]
+enum State deriving Eq // for now
+  // Nobody has it.
+  | Open
+  | Sent u32
+
+/// Something with a price.
+trait Priced
+  /// In cents.
+  val cents : &self -> u64
+  /// In whole numbers.
+  default val euros : &self -> u64
+  // Cents are lost.
+  let euros &self = self.cents / 100
+
+trait Named
+  // Short.
+  val name : &self -> String
+
+struct Waiting
+  all: Deque<u32>
+
+struct Secret
+  value: u32
+
+/// Adds tax to a price.
+///
+///     assert Order.add_tax 100 == 120
+let add_tax (price: u64) = price + price / 5
+
+/// Is it on its way?
+let is_sent state =
+  match state with
+    | Sent _ -> true
+    | Open -> false
+
+// Only for this file.
+let secret () = Secret { value: 3 }
+
+let count (heap: &Heap<u32>) = heap.len
+"##;
+    let file = module("split", source);
+    let main = file.with_file_name("main.nz");
+    let program = "mod Order\n\nuse Nozomi.Deque\n\nlet main () =\n  let w = Order.Waiting { all: Deque.new }\n  \
+                   print \"#{w.all.len} #{Order.is_sent (Order.State.Sent 1)}\"\n";
+    std::fs::write(&main, program).unwrap();
+    let (is_good, text) = write(&file);
+    assert!(is_good, "{text}");
+    assert!(text.contains("the fields of `Waiting`, so they stay public"), "{text}");
+
+    let interface = r##"use Nozomi.Deque
+use Nozomi.Heap
+
+// How far it is.
+/// Where an order is.
+enum State deriving Eq // for now
+  // Nobody has it.
+  | Open
+  | Sent u32
+
+/// Something with a price.
+trait Priced
+  /// In cents.
+  val cents : &self -> u64
+  /// In whole numbers.
+  default val euros : &self -> u64
+
+trait Named
+  // Short.
+  val name : &self -> String
+
+struct Waiting
+  all: Deque<u32>
+
+struct Secret
+
+/// Adds tax to a price.
+///
+///     assert Order.add_tax 100 == 120
+val add_tax : u64 -> u64
+
+/// Is it on its way?
+val is_sent : &State -> bool
+
+val secret : () -> Secret
+
+val count : &Heap<u32> -> usize
+"##;
+    assert_eq!(std::fs::read_to_string(file.with_extension("nzi")).unwrap(), interface);
+    let left = r##"use Nozomi.Heap
+
+/// Something with a price.
+trait Priced
+  // Cents are lost.
+  let euros &self = self.cents / 100
+
+struct Secret
+  value: u32
+
+let add_tax (price: u64) = price + price / 5
+
+/// Is it on its way?
+let is_sent state =
+  match state with
+    | Sent _ -> true
+    | Open -> false
+
+// Only for this file.
+let secret () = Secret { value: 3 }
+
+let count (heap: &Heap<u32>) = heap.len
+"##;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), left);
+    assert_eq!(nozomi(&["check", &main.to_string_lossy()]), (true, String::new()));
+}
+
+/// What a person wrote there stays: its order, its comments and what it leaves out.
+#[test]
+fn it_never_writes_over_an_interface() {
+    let source = "enum State\n  | Open\n\nlet two () : u32 = 2\n";
+    let file = module("written", source);
+    let own = file.with_extension("nzi");
+    std::fs::write(&own, "// Mine.\n").unwrap();
+    let (is_good, text) = write(&file);
+    assert!(!is_good && text.contains("is there already"), "{text}");
+    let now = [&own, &file].map(|file| std::fs::read_to_string(file).unwrap());
+    assert_eq!(now, ["// Mine.\n", source]);
+}
+
+#[test]
+fn it_writes_nothing_that_has_a_hole() {
+    let source = "enum State\n  | Open\n\nlet ship order = order.send\n";
+    let file = module("unknown", source);
+    let (is_good, text) = write(&file);
+    assert!(!is_good && text.contains("nothing says each type of `ship`"), "{text}");
+    assert!(!file.with_extension("nzi").exists());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
+}
+
+/// The error that says to run it is in another file, and goes when it has run.
+#[test]
+fn it_works_while_another_file_has_errors() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("interface/needed");
+    let _ = std::fs::remove_dir_all(&folder);
+    let put = |file: &str, text: &str| {
+        let path = folder.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    };
+    put("shop/package.toml", "[package]\nname = \"shop\"\n");
+    put("shop/src/lib.nz", "mod Table\n");
+    put("shop/src/lib.nzi", "use Crate.Table.Table\n");
+    let table = "struct Table\n  rows: Vector<String>\n\nimpl Table\n  let new rows = Table { rows }\n  \
+                 let count &self = self.rows.len\n";
+    let table = put("shop/src/table.nz", table);
+    put("app/package.toml", "[package]\nname = \"app\"\n\n[dependencies]\nshop = { path = \"../shop\" }\n");
+    let app = "use Shop.Table\n\nlet main () = print (Table.new [\"a\"]).count\n";
+    let app = put("app/src/main.nz", app).to_string_lossy().into_owned();
+    let (is_good, text) = nozomi(&["check", &app]);
+    assert!(!is_good && text.contains("there is no `table.nzi` that lists it"), "{text}");
+
+    let (is_good, text) = write(&table);
+    assert!(is_good, "{text}");
+    assert_eq!(nozomi(&["check", &app]), (true, String::new()));
+
+    // The same for an error that stays.
+    let file = module("beside_errors", "enum State\n  | Open\n\nlet show (all: &Vector<State>) = all.len\n");
+    let main = "mod Order\n\nlet main () =\n  let n: String = 3\n  print (Order.show &[Order.Open])\n";
+    std::fs::write(file.with_file_name("main.nz"), main).unwrap();
+    assert_eq!(draft(&file), "enum State\n  | Open\n\nval show : &Vector<State> -> usize\n");
+    let (is_good, text) = write(&file);
+    assert!(is_good, "{text}");
+}
+
+/// Each module of each program here that has no interface gets one, and `check` says what it said.
+#[test]
+fn every_program_stays_as_it_was() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join("interface/all");
+    let _ = std::fs::remove_dir_all(&to);
+    let mut programs = Vec::new();
+    // The packages that examples use don't change meanwhile.
+    copy(&root.join("packages"), &to.join("packages"));
+
+    for (folder, place) in [
+        ("examples", "examples"),
+        ("comparisons", "comparisons"),
+        ("tests/modules", "modules"),
+        ("packages", "written/packages"),
+    ] {
+        for entry in std::fs::read_dir(root.join(folder)).unwrap() {
+            let from = entry.unwrap().path();
+
+            if from.is_dir() {
+                let program = to.join(place).join(from.file_name().unwrap());
+                copy(&from, &program);
+                programs.push(program);
+            }
+        }
+    }
+
+    let written = AtomicUsize::new(0);
+    side_by_side(&programs, |program| {
+        let files: Vec<PathBuf> =
+            source_files(program).into_iter().filter(|f| f.extension().unwrap() == "nz").collect();
+        let is_main = |file: &&PathBuf| main_file(file).is_none();
+        let mains: Vec<&PathBuf> = files.iter().filter(is_main).collect();
+        // Without the numbers of the lines, which are others now.
+        let check = || -> Vec<String> {
+            let texts = mains.iter().map(|main| nozomi(&["check", &main.to_string_lossy()]).1);
+            texts.map(|text| text.chars().filter(|c| !c.is_ascii_digit() && !" \n".contains(*c)).collect()).collect()
+        };
+        let before = check();
+
+        for file in files.iter().filter(|f| !is_main(f) && !f.with_extension("nzi").exists()) {
+            let (is_good, text) = write(file);
+            assert!(is_good, "{}: {text}", file.display());
+            written.fetch_add(1, Ordering::Relaxed);
+        }
+
+        assert_eq!(check(), before, "{}", program.display());
+    });
+    assert!(written.into_inner() > 80);
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let to = to.join(path.file_name().unwrap());
+
+        if !path.is_dir() {
+            std::fs::copy(&path, &to).unwrap();
+        } else if !path.ends_with("target") {
+            copy(&path, &to);
+        }
+    }
 }

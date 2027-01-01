@@ -28,6 +28,23 @@ pub fn main_file_with(file: &Path, open: &HashMap<PathBuf, String>) -> Option<Pa
     })
 }
 
+/// The main files of all programs that `file` is a module of.
+pub fn main_files(file: &Path) -> Vec<PathBuf> {
+    let none = HashMap::new();
+    let open = Open::new(&none);
+    let mut file = file.to_path_buf();
+
+    loop {
+        match open.above(&file) {
+            Some(Above::Module(parent)) => file = parent,
+            Some(Above::Beside(files)) => {
+                return files.into_iter().filter(|m| open.find(m, &mut Vec::new()).is_none()).collect();
+            }
+            None => return Vec::new(),
+        }
+    }
+}
+
 /// The `.nz` and `.nzi` files in a folder, and in those inside it.
 pub fn source_files(folder: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
@@ -67,6 +84,14 @@ struct Open<'a> {
     files: Vec<(&'a PathBuf, PathBuf, &'a String)>,
 }
 
+/// Where the `mod` line for a file is.
+enum Above {
+    /// `order/pricing.nz` is a module of `order.nz`.
+    Module(PathBuf),
+    /// Main files, or other modules of a program.
+    Beside(Vec<PathBuf>),
+}
+
 impl<'a> Open<'a> {
     fn new(open: &'a HashMap<PathBuf, String>) -> Self {
         let files = open.iter().map(|(path, text)| (path, place(path).unwrap_or(path.clone()), text));
@@ -79,6 +104,15 @@ impl<'a> Open<'a> {
         }
 
         seen.push(file.to_path_buf());
+
+        match self.above(file)? {
+            Above::Module(parent) => self.find(&parent, seen),
+            Above::Beside(files) => files.into_iter().find(|m| self.find(m, seen).is_none()),
+        }
+    }
+
+    /// The files with the `mod` line for `file`.
+    fn above(&self, file: &Path) -> Option<Above> {
         let folder = file.parent()?;
         // `order/pricing.nz` is a module of `order.nz`.
         let folder = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
@@ -89,7 +123,7 @@ impl<'a> Open<'a> {
         let parent = around.with_extension("nz");
 
         if place(&parent).is_some_and(|real| self.has_mod(&real, file)) {
-            return self.find(&parent, seen);
+            return Some(Above::Module(parent));
         }
 
         // The files of a program's own modules are next to its main file.
@@ -118,11 +152,8 @@ impl<'a> Open<'a> {
 
         let own = place(file);
         mains.sort();
-        mains
-            .into_iter()
-            .filter(|(_, real)| Some(real) != own.as_ref() && self.has_mod(real, file))
-            .map(|(path, _)| path)
-            .find(|m| self.find(m, seen).is_none())
+        let has_it = |(_, real): &(PathBuf, PathBuf)| Some(real) != own.as_ref() && self.has_mod(real, file);
+        Some(Above::Beside(mains.into_iter().filter(has_it).map(|(path, _)| path).collect()))
     }
 
     /// Does the file at `real` have the `mod` line for `module`?

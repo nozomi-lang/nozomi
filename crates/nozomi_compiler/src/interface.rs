@@ -1,11 +1,13 @@
 //! `nozomi interface`: a draft of the `.nzi` file for a module.
 
-use crate::ast::{FnDef, ImplDef, ListedSelf, Receiver, Span, Stmt, TraitDef, Type, ValDef};
+use crate::ast::{
+    EnumDef, FnDef, ImplDef, ListedSelf, Receiver, Span, Stmt, StructDef, TraitDef, Type, TypeItem, UsedName, ValDef,
+};
 use crate::core::MethodFields;
 use crate::eval::type_last_name;
 use nozomi_syntax::lexer::{lex, Punct, TokenKind};
 use nozomi_syntax::parser::parse_file;
-use nozomi_syntax::table::{HashMap, New};
+use nozomi_syntax::table::{HashMap, HashSet, New};
 
 /// The functions and constants that have one of these places in them.
 pub(crate) fn around(items: &[Stmt], places: &[usize]) -> Vec<Span> {
@@ -16,6 +18,14 @@ pub(crate) fn around(items: &[Stmt], places: &[usize]) -> Vec<Span> {
         }
     };
     each(items, &mut |item| add(item));
+    found
+}
+
+/// The functions and constants in this part of the program.
+pub(crate) fn functions_in(items: &[Stmt], part: &Span) -> Vec<Span> {
+    let mut found = Vec::new();
+    each(items, &mut |item| found.push(item));
+    found.retain(|item| part.contains(&item.start));
     found
 }
 
@@ -49,11 +59,12 @@ fn each(items: &[Stmt], add: &mut impl FnMut(Span)) {
 
 /// The draft for a file that has all its types written out. `listed` is the
 /// text of the `.nzi` it has: some types and defaults are only there. `fields`
-/// are the ones that a method has to list, so that the module can call it.
-pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
+/// are the ones that a method has to list, so that the module can call it. The
+/// structs in `open` show their fields.
+pub fn draft(source: &str, listed: &str, mut fields: MethodFields, open: &HashSet<String>) -> String {
     let (file, _) = parse_file(source);
     fields.extend(listed_fields(listed));
-    let d = Draft { source, defaults: defaults(listed), fields };
+    let d = Draft { source, defaults: defaults(listed), fields, open };
     let (mut uses, mut out) = (Vec::new(), types_of(listed));
     let mut last_was_const = false;
     let is_listed = |name: &str| {
@@ -98,7 +109,8 @@ pub fn draft(source: &str, listed: &str, mut fields: MethodFields) -> String {
 
 /// The types that an interface shows, which its source doesn't have.
 fn types_of(listed: &str) -> String {
-    let d = Draft { source: listed, defaults: HashMap::new(), fields: HashMap::new() };
+    let open = HashSet::new();
+    let d = Draft { source: listed, defaults: HashMap::new(), fields: HashMap::new(), open: &open };
     let items = parse_file(listed).0.items;
     let is_here = |item: &&Stmt| match item {
         Stmt::Struct(s) => !s.fields.is_empty(),
@@ -110,6 +122,159 @@ fn types_of(listed: &str) -> String {
         item => d.item(item),
     });
     shown.collect::<Vec<_>>().join("\n")
+}
+
+/// The structs with fields that only the source shows.
+pub fn hidden(source: &str) -> HashSet<String> {
+    let of_item = |item| match item {
+        Stmt::Struct(s) if !s.is_distinct && !s.fields.is_empty() => Some(s.name),
+        _ => None,
+    };
+    parse_file(source).0.items.into_iter().filter_map(of_item).collect()
+}
+
+/// The source without what is only in its interface now: whole types, and the lines of traits.
+/// An example is a test, which would run twice, so its comment goes too. Nothing else changes, also
+/// not the layout.
+pub fn without_listed(source: &str, open: &HashSet<String>) -> String {
+    let (file, _) = parse_file(source);
+    let lines = Lines { source };
+    let mut gone: Vec<Span> = Vec::new();
+
+    for item in &file.items {
+        match item {
+            Stmt::Struct(StructDef { name, is_distinct, span, .. }) if *is_distinct || open.contains(name) => {
+                gone.push(lines.whole(span));
+            }
+            Stmt::Enum(EnumDef { span, .. }) | Stmt::Type(TypeItem { span, .. }) => gone.push(lines.whole(span)),
+            Stmt::Trait(t) if !has_bodies(t) => gone.push(lines.whole(&t.span)),
+            Stmt::Trait(t) => {
+                gone.extend(lines.examples(t.span.start));
+
+                for item in &t.items {
+                    match item {
+                        Stmt::Fns { fns, .. } => gone.extend(fns.iter().flat_map(|f| lines.examples(f.span.start))),
+                        Stmt::Val(ValDef { span, .. }) | Stmt::Type(TypeItem { span, .. }) => {
+                            gone.extend(lines.docs(span.start));
+                            gone.push(lines.of(span));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Stmt::Impl(i) => {
+                gone.extend(lines.examples(i.span.start));
+                let fns = i.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
+                let listed = fns.flatten().filter(|_| i.trait_name.is_none());
+                gone.extend(listed.flat_map(|f| lines.examples(f.span.start)));
+            }
+            Stmt::Fns { fns, .. } => {
+                let listed = fns.iter().filter(|f| lines.is_listed(f));
+                gone.extend(listed.flat_map(|f| lines.examples(f.span.start)));
+            }
+            Stmt::Struct(StructDef { span, .. }) | Stmt::Const { span, .. } => gone.extend(lines.examples(span.start)),
+            _ => {}
+        }
+    }
+
+    // The interface has the `use` of a name that only these types have.
+    let moved: String = gone.iter().map(|span| &source[span.clone()]).collect();
+    let rest = cut(source, &gone);
+    let times = |text: &str, name: &str| lex(text).tokens.iter().filter(|t| text[t.range.clone()] == *name).count();
+
+    for item in &file.items {
+        let Stmt::Use { names, span } = item else { continue };
+        let [UsedName { path, .. }] = &names[..] else { continue };
+
+        if path.last().is_some_and(|name| times(&moved, name) > 0 && times(&rest, name) == 1) {
+            gone.push(lines.of(span));
+        }
+    }
+
+    gone.sort_by_key(|span| span.start);
+    cut(source, &gone)
+}
+
+fn cut(source: &str, gone: &[Span]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+
+    for span in gone {
+        out.push_str(&source[at..span.start]);
+        at = span.end;
+        let is_after_gap = out.is_empty() || out.ends_with("\n\n");
+
+        while is_after_gap && source[at..].starts_with('\n') {
+            at += 1;
+        }
+    }
+
+    out.push_str(&source[at..]);
+    out
+}
+
+fn has_bodies(t: &TraitDef) -> bool {
+    t.items.iter().any(|item| matches!(item, Stmt::Fns { .. }))
+}
+
+struct Lines<'a> {
+    source: &'a str,
+}
+
+impl Lines<'_> {
+    /// An item with the comments and attributes above it, and the comment behind it.
+    fn whole(&self, span: &Span) -> Span {
+        let above = self.above(span.start, |line| line.starts_with("//") || line.starts_with("#["));
+        above.start..self.of(span).end
+    }
+
+    fn of(&self, span: &Span) -> Span {
+        let end = span.start + self.source[span.clone()].trim_end().len();
+        let end = self.source[end..].find('\n').map_or(self.source.len(), |at| end + at + 1);
+        self.above(span.start, |_| false).start..end
+    }
+
+    /// The `///` lines above an item.
+    fn docs(&self, start: usize) -> Vec<Span> {
+        let mut at = self.above(start, |line| line.starts_with("///") || line.starts_with("#["));
+        let mut docs = Vec::new();
+
+        for line in self.source[at.clone()].split_inclusive('\n') {
+            let end = at.start + line.len();
+
+            if line.trim_start().starts_with("///") {
+                docs.push(at.start..end);
+            }
+
+            at.start = end;
+        }
+
+        docs
+    }
+
+    fn examples(&self, start: usize) -> Vec<Span> {
+        let docs = self.docs(start);
+        let has_one = docs.iter().any(|line| crate::link::has_examples(&self.source[line.clone()]));
+        if has_one {
+            docs
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn above(&self, start: usize, is_part: impl Fn(&str) -> bool) -> Span {
+        let end = self.source[..start].rfind('\n').map_or(0, |at| at + 1);
+        let lines = self.source[..end].split_inclusive('\n').rev().take_while(|line| is_part(line.trim()));
+        end - lines.map(str::len).sum::<usize>()..end
+    }
+
+    /// Is this function in the draft?
+    fn is_listed(&self, f: &FnDef) -> bool {
+        let mut above = self.source[..f.span.start].lines().rev().map(str::trim).skip_while(|l| l.is_empty());
+        let is_test =
+            above.by_ref().take_while(|l| l.starts_with("///") || l.starts_with("#[")).any(|l| l == "#[test]");
+        f.name != "main" && !is_test
+    }
 }
 
 /// The defaults of labels in `val` lines, by the type, function and label.
@@ -159,6 +324,8 @@ struct Draft<'a> {
     source: &'a str,
     defaults: HashMap<[String; 3], &'a str>,
     fields: MethodFields,
+    /// The structs that show their fields.
+    open: &'a HashSet<String>,
 }
 
 impl Draft<'_> {
@@ -171,9 +338,11 @@ impl Draft<'_> {
         self.with_above(start, indent, item, |line| line.starts_with('/'))
     }
 
-    /// A type with all of its fields has the attributes for its Rust derives too.
+    /// A type with all of its fields has the attributes for its Rust derives too. It goes from
+    /// the source, so all comments go along.
     fn whole_type(&self, span: &Span) -> String {
-        self.with_above(span.start, "", self.text(span), |line| !line.starts_with("#[expect"))
+        let whole = self.source[Lines { source: self.source }.whole(span)].lines();
+        whole.filter(|line| !line.starts_with("#[expect")).map(|line| format!("{line}\n")).collect()
     }
 
     fn with_above(&self, start: usize, indent: &str, item: &str, is_shown: impl Fn(&str) -> bool) -> String {
@@ -186,24 +355,24 @@ impl Draft<'_> {
         lines.iter().map(|line| format!("{indent}{line}\n")).collect()
     }
 
-    fn is_test(&self, start: usize) -> bool {
-        let mut above = self.source[..start].lines().rev().map(str::trim).skip_while(|l| l.is_empty());
-        above.by_ref().take_while(|l| l.starts_with("///") || l.starts_with("#[")).any(|l| l == "#[test]")
-    }
-
     fn item(&self, item: &Stmt) -> String {
         match item {
             // Its fields stay private: they are only in the source.
-            Stmt::Struct(s) if !s.is_distinct => {
+            Stmt::Struct(s) if !s.is_distinct && !self.open.contains(&s.name) => {
                 self.documented(s.span.start, "", self.text(&s.span).lines().next().unwrap_or_default())
             }
-            Stmt::Struct(s) => self.documented(s.span.start, "", self.text(&s.span)),
+            Stmt::Struct(s) => self.whole_type(&s.span),
             Stmt::Enum(e) => self.whole_type(&e.span),
-            Stmt::Type(t) => self.documented(t.span.start, "", self.text(&t.span)),
+            Stmt::Type(t) => self.whole_type(&t.span),
+            Stmt::Trait(t) if !has_bodies(t) => self.whole_type(&t.span),
             Stmt::Mod { span, .. } => self.documented(span.start, "", self.text(span)),
             Stmt::Trait(t) => {
                 let head = self.documented(t.span.start, "", self.text(&t.span).lines().next().unwrap_or_default());
-                head + &t.items.iter().map(|i| self.member(i, "default ", None)).collect::<String>()
+                // With a line of its own, the body of a default method says nothing new.
+                let lines = |f: &FnDef| t.items.iter().any(|i| matches!(i, Stmt::Val(v) if v.name == f.name));
+                let is_told = |i: &&Stmt| matches!(i, Stmt::Fns { fns, .. } if fns.iter().all(lines));
+                let items = t.items.iter().filter(|i| !is_told(i));
+                head + &items.map(|i| self.member(i, "default ", None)).collect::<String>()
             }
             Stmt::Impl(i) => {
                 let lines = i.items.iter().filter(|m| i.trait_name.is_none() || matches!(m, Stmt::Type(_)));
@@ -211,7 +380,8 @@ impl Draft<'_> {
                 head + &lines.map(|m| self.member(m, "", Some(&i.ty))).collect::<String>()
             }
             Stmt::Fns { fns, .. } => {
-                let shown = fns.iter().filter(|f| f.name != "main" && !self.is_test(f.span.start));
+                let lines = Lines { source: self.source };
+                let shown = fns.iter().filter(|f| lines.is_listed(f));
                 shown.map(|f| self.documented(f.span.start, "", &self.val(f, None))).collect::<Vec<_>>().join("\n")
             }
             Stmt::Const { name, ty, span, .. } => {
@@ -323,7 +493,7 @@ mod tests {
         let hidden = "#[serde(untagged)]\nstruct Order deriving Rust.serde.Serialize\n  id: u64\n";
         let shown =
             "#[serde(untagged)]\nenum State deriving Rust.serde.Serialize\n  #[serde(rename = \"o\")]\n  | Open\n";
-        let draft = super::draft(&format!("{hidden}\n{shown}"), "", Default::default());
+        let draft = super::draft(&format!("{hidden}\n{shown}"), "", Default::default(), &Default::default());
         assert_eq!(draft, format!("struct Order deriving Rust.serde.Serialize\n\n{shown}"));
     }
 }

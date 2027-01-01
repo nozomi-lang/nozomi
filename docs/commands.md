@@ -28,7 +28,7 @@ need no file: they take `src/main.nz`.
 | `nozomi remove name` | Removes a package or a Rust crate |
 | `nozomi update` | Gets newer versions of all of them, or of the one that you name, and prints them |
 | `nozomi lint file.nz` | The same as `check`, but a warning fails too, for CI. `--pedantic` adds stricter ones |
-| `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type |
+| `nozomi interface file.nz` | Shows a draft of a module's `.nzi`, with `_` where the code doesn't say the type. `--write` makes the file, and takes out of `file.nz` what may only be in one of them, such as an enum. It never changes a `.nzi` that is there |
 | `nozomi toolchain` | Shows which Rust `build` uses. `install` downloads one for Nozomi only, and `remove` removes it |
 
 ## A Look Inside

@@ -133,7 +133,7 @@ impl Order
   package val audit : &self -> usize
 ```
 
-`nozomi interface src/order.nz` writes a draft of an interface. The tests of a package
+`nozomi interface --write src/order.nz` makes the interface of a module that has none. The tests of a package
 run there, and not in the programs that use it. The same goes for its warnings.
 
 ## Rust Crates
