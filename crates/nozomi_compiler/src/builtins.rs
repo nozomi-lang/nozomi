@@ -1304,19 +1304,19 @@ pub fn call<'a>(
             if name == "str.insert" {
                 let Value::Char(c) = a(1)? else { return err(span, "`insert` on a String takes a char") };
                 if at > s.len() {
-                    return err(span, "this isn't true: `at <= self.len`");
+                    return err(span, format!("insert index {at} is out of bounds for length {}", s.len()));
                 }
                 if !s.is_char_boundary(at) {
-                    return err(span, "this isn't true: `self.is_edge at`");
+                    return err(span, format!("index {at} is inside a character"));
                 }
                 s.insert(at, c);
                 Ok(Value::Unit)
             } else {
                 if at >= s.len() {
-                    return err(span, "this isn't true: `at < self.len`");
+                    return err(span, format!("index {at} is out of bounds for length {}", s.len()));
                 }
                 if !s.is_char_boundary(at) {
-                    return err(span, "this isn't true: `self.is_edge at`");
+                    return err(span, format!("index {at} is inside a character"));
                 }
                 Ok(Value::Char(s.remove(at)))
             }

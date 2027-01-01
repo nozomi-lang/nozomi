@@ -1,1 +1,1 @@
-this isn't true: `at <= self.len`
+insert index 3 is out of bounds for length 2

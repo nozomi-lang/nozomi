@@ -28,8 +28,8 @@ impl String
 
   /// Insert a character at a byte boundary.
   let insert &mut self (at: usize) (c: char) =
-    assert at <= self.len
-    assert self.is_edge at
+    if at > self.len then Intrinsics.refuse "insert index #{at} is out of bounds for length #{self.len}"
+    if !(self.is_edge at) then Intrinsics.refuse "index #{at} is inside a character"
     let old_len = self.len
     self.push c
     // Move the encoded bytes into place using the Vector's block shifts.
@@ -43,8 +43,8 @@ impl String
 
   /// Remove and return the character at a byte boundary.
   let remove &mut self (at: usize) : char =
-    assert at < self.len
-    assert self.is_edge at
+    if at >= self.len then Intrinsics.refuse "index #{at} is out of bounds for length #{self.len}"
+    if !(self.is_edge at) then Intrinsics.refuse "index #{at} is inside a character"
     let c = self.char_at at
     let width = self.width_at at
     // The bytes of a literal are a part of the program, so they can't move.

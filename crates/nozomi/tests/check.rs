@@ -542,6 +542,7 @@ let main (which: u32) =
   let mut rows = [Row { cells: [1], name: \"a\" }]
   let none: usize? = None
   let lanes = i32x4.all 1
+  let mut text = \"žć\"
   match which with
     | 0 -> m[at 5][at 0] = value 1
     | 1 -> m[at 1][at 7] += value 1
@@ -560,6 +561,10 @@ let main (which: u32) =
     | 14 -> print lanes[(none |> .unwrap_or 4)]
     | 15 -> print ((9u32.pow 99) / 2)
     | 16 -> print ((4u8.clamp 3 1) + 1)
+    | 17 -> text.insert 1 'x'
+    | 18 -> text.insert 9 'x'
+    | 19 -> print \"#{text.remove 3}\"
+    | 20 -> print \"#{(text.remove 4)}\"
     | _ -> m[at 0].swap (at 0) (at 1)
   print \"#{m:?} #{rows.len}\"
 ";
@@ -575,16 +580,16 @@ let main (which: u32) =
     assert_eq!(run(nozomi, &["build", "rows.nz", "-o", "rows"]), "");
     let built = folder.join("rows");
 
-    for which in 0..18 {
+    for which in 0..22 {
         let which = which.to_string();
         let expected = run(nozomi, &["run", "rows.nz", &which]);
         assert_eq!(run(built.to_str().unwrap(), &[&which]), expected, "case {which}");
     }
 
     let first = run(nozomi, &["run", "rows.nz", "4"]);
-    assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:23:17");
+    assert_eq!(first, "at 2\nerror: index 2 is out of bounds for length 1\n--> rows.nz:24:17");
     let piped = run(nozomi, &["run", "rows.nz", "8"]);
-    assert_eq!(piped, "error: index 2 is out of bounds for length 2\n--> rows.nz:27:20");
+    assert_eq!(piped, "error: index 2 is out of bounds for length 2\n--> rows.nz:28:20");
 }
 
 #[test]
