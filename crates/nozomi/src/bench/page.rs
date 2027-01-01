@@ -47,15 +47,16 @@ const ABOUT: &str = "`nozomi build` turns a program into Rust, and `rustc` compi
     column says what that is.\n\n\
     - **Plain Rust** uses only what Rust comes with.\n\
     - **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with \
-    this one to learn something about the language. Where a race has none, the last column says why.\n\
+    this one to learn something about the language. Where a race has none, the last column says why. \
+    The numbers below each table have the ratio to every rival, also to plain Rust.\n\
     - **C++**, **Go** and **Python** use only what they come with. A library in C or C++ has its name next to its \
     time.\n\n";
 const NOT_YET: &str =
     "This run is older than the column for tuned Rust. The column stays empty until the next one.\n\n";
 
-const TIMES: &str = "| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | \
+const TIMES: &str = "| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | \
                      Nozomi / tuned Rust | What makes the difference |\n\
-                     | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+                     | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
 const SIZES: &str = "| Program | Nozomi | Rust | C++ | Go | Nozomi / Rust | Nozomi / C++ |\n\
                      | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
 
@@ -210,12 +211,11 @@ fn row(entry: &Entry, times: &Times) -> String {
         (plain, Some(library)) => format!("{plain}<br>{library}"),
     };
     format!(
-        "| [`{name}`](#{name}) | {} | {} | {tuned_time} | {cpp} | {} | {} | {} | {tuned_ratio} | {why} |\n",
+        "| [`{name}`](#{name}) | {} | {} | {tuned_time} | {cpp} | {} | {} | {tuned_ratio} | {why} |\n",
         entry.unit.show(times.new.median()),
         cells.language("Rust"),
         cells.language("Go"),
         cells.language("Python"),
-        cells.against(cells.plain("Rust")),
     )
 }
 

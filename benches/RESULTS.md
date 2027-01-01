@@ -5,7 +5,7 @@ Nozomi 0.1.0 next to Rust, C++, Go and Python. The computer: Apple M4 Max with m
 `nozomi build` turns a program into Rust, and `rustc` compiles it. So a plain loop takes about as long in both languages. Where they are far apart, the reason is mostly in what each comes with, and the last column says what that is.
 
 - **Plain Rust** uses only what Rust comes with.
-- **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with this one to learn something about the language. Where a race has none, the last column says why.
+- **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with this one to learn something about the language. Where a race has none, the last column says why. The numbers below each table have the ratio to every rival, also to plain Rust.
 - **C++**, **Go** and **Python** use only what they come with. A library in C or C++ has its name next to its time.
 
 This run is older than the column for tuned Rust. The column stays empty until the next one.
@@ -16,12 +16,12 @@ All programs of a race get the same input and print exactly the same. Each one r
 
 ## Search
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`find_long`](#find_long) | 15.3 ms | 35.7 ms |  | - | - | - | 0.43x (0.43 to 0.43) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
-| [`find_short`](#find_short) | 12.5 ms | 33.6 ms |  | - | - | - | 0.37x (0.36 to 0.38) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
-| [`log_search`](#log_search) | 4.45 ms | 8.42 ms |  | 9.54 ms | 9.76 ms | 51.5 ms | 0.53x (0.52 to 0.53) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
-| [`search`](#search) | 31.1 ms | 56.6 ms |  | - | - | - | 0.55x (0.54 to 0.56) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`find_long`](#find_long) | 15.3 ms | 35.7 ms |  | - | - | - |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`find_short`](#find_short) | 12.5 ms | 33.6 ms |  | - | - | - |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`log_search`](#log_search) | 4.45 ms | 8.42 ms |  | 9.54 ms | 9.76 ms | 51.5 ms |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`search`](#search) | 31.1 ms | 56.6 ms |  | - | - | - |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
 
 ### find_long
 
@@ -112,13 +112,13 @@ Search, split and replace in a text of 4 MB.
 
 ## JSON
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`json_canada`](#json_canada) | 100.7 ms | - |  | - | 494.5 ms | 1011.4 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
-| [`json_citm`](#json_citm) | 87.8 ms | - |  | - | 482.1 ms | 409.7 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
-| [`json_filter`](#json_filter) | 13.2 ms | - |  | - | 27.2 ms | 70.3 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
-| [`json_gsoc`](#json_gsoc) | 119.3 ms | - |  | - | 574.3 ms | 683.9 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
-| [`json_twitter`](#json_twitter) | 153.3 ms | - |  | - | 827.2 ms | 580.8 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`json_canada`](#json_canada) | 100.7 ms | - |  | - | 494.5 ms | 1011.4 ms |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_citm`](#json_citm) | 87.8 ms | - |  | - | 482.1 ms | 409.7 ms |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_filter`](#json_filter) | 13.2 ms | - |  | - | 27.2 ms | 70.3 ms |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_gsoc`](#json_gsoc) | 119.3 ms | - |  | - | 574.3 ms | 683.9 ms |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_twitter`](#json_twitter) | 153.3 ms | - |  | - | 827.2 ms | 580.8 ms |  | Rust and C++ come without JSON, so only their libraries are here. |
 
 ### json_canada
 
@@ -227,10 +227,10 @@ Read and write 100 tweets, many in Japanese (`twitter.json`).
 
 ## Words
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`word_freq`](#word_freq) | 18.7 ms | 30.0 ms |  | 39.2 ms | 51.4 ms | 119.9 ms | 0.63x (0.62 to 0.64) |  | The hash, as in the maps. The file has only ASCII, and a tuned program may know that. Nozomi and plain Rust don't. |
-| [`wordcount`](#wordcount) | 22.8 ms | 61.1 ms |  | - | - | - | 0.37x (0.37 to 0.38) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`word_freq`](#word_freq) | 18.7 ms | 30.0 ms |  | 39.2 ms | 51.4 ms | 119.9 ms |  | The hash, as in the maps. The file has only ASCII, and a tuned program may know that. Nozomi and plain Rust don't. |
+| [`wordcount`](#wordcount) | 22.8 ms | 61.1 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. Where Nozomi is ahead of the tuned one too, we don't know yet why. |
 
 ### word_freq
 
@@ -279,9 +279,9 @@ Count the words of a text.
 
 ## Server
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`http_echo`](#http_echo) | 188.8 ms | 158.1 ms |  | 155.8 ms | 208.2 ms | 360.2 ms | 1.19x (1.18 to 1.20) |  | Light tasks: Nozomi has them. Rust comes without, so plain Rust has a thread for each connection, and tuned Rust has `tokio`. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`http_echo`](#http_echo) | 188.8 ms | 158.1 ms |  | 155.8 ms | 208.2 ms | 360.2 ms |  | Light tasks: Nozomi has them. Rust comes without, so plain Rust has a thread for each connection, and tuned Rust has `tokio`. |
 
 ### http_echo
 
@@ -309,23 +309,23 @@ Answer HTTP requests on all processors. The server and its clients are in one pr
 
 ## Numbers
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`binary_hash`](#binary_hash) | 200.2 ms | 192.9 ms | - | 197.2 ms | 203.7 ms | 10047.8 ms | 1.04x (1.03 to 1.04) | - | No tuned Rust: all work out the checksums by hand. A crate such as `sha2` uses instructions that the processor has for it, and would be another race. |
-| [`csv_stats`](#csv_stats) | 12.4 ms | 17.3 ms |  | 20.9 ms | 33.3 ms | 189.7 ms | 0.71x (0.71 to 0.72) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
-| [`dot`](#dot) | 15.6 ms | 15.3 ms | - | - | - | - | 1.01x (1.01 to 1.02) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`fannkuch`](#fannkuch) | 118.1 ms | 174.8 ms |  | - | - | - | 0.68x (0.67 to 0.68) |  | A copy of a short list in each round: plain Rust asks the system for its memory, Nozomi uses a small piece again, and the tuned one copies into the same list. |
-| [`format`](#format) | 263.5 ms | 379.5 ms |  | - | - | - | 0.69x (0.69 to 0.70) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
-| [`formula`](#formula) | 101.5 ms | 102.3 ms | - | - | - | - | 0.99x (0.96 to 1.04) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`life`](#life) | 18.3 ms | 17.6 ms | - | - | - | - | 1.04x (1.02 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`mandelbrot`](#mandelbrot) | 14.1 ms | 13.5 ms | - | 13.8 ms | 38.3 ms | 1597.2 ms | 1.04x (1.04 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`matrix`](#matrix) | 64.2 ms | 64.5 ms | - | - | - | - | 1.00x (0.99 to 1.00) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`nbody`](#nbody) | 24.7 ms | 24.5 ms | - | - | - | - | 1.01x (1.00 to 1.01) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`parts`](#parts) | 24.4 ms | 24.0 ms | - | - | - | - | 1.02x (1.00 to 1.03) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`read_floats`](#read_floats) | 17.5 ms | 20.1 ms |  | 30.4 ms | 45.6 ms | 256.0 ms | 0.87x (0.86 to 0.88) |  | Plain Rust first makes sure that the file is UTF-8, and the tuned one only reads numbers. |
-| [`sieve`](#sieve) | 54.5 ms | 54.5 ms | - | - | - | - | 1.00x (1.00 to 1.00) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`spectral_norm`](#spectral_norm) | 24.6 ms | 23.3 ms | - | 23.0 ms | 22.7 ms | 2908.0 ms | 1.05x (1.04 to 1.07) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`write_floats`](#write_floats) | 27.4 ms | 45.7 ms |  | 33.8 ms | 42.4 ms | 524.6 ms | 0.60x (0.60 to 0.60) |  | The digits of a decimal: `zmij` and Nozomi find the shortest text faster than plain Rust. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`binary_hash`](#binary_hash) | 200.2 ms | 192.9 ms | - | 197.2 ms | 203.7 ms | 10047.8 ms | - | No tuned Rust: all work out the checksums by hand. A crate such as `sha2` uses instructions that the processor has for it, and would be another race. |
+| [`csv_stats`](#csv_stats) | 12.4 ms | 17.3 ms |  | 20.9 ms | 33.3 ms | 189.7 ms |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. Where Nozomi is ahead of the tuned one too, we don't know yet why. |
+| [`dot`](#dot) | 15.6 ms | 15.3 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`fannkuch`](#fannkuch) | 118.1 ms | 174.8 ms |  | - | - | - |  | A copy of a short list in each round: plain Rust asks the system for its memory, Nozomi uses a small piece again, and the tuned one copies into the same list. |
+| [`format`](#format) | 263.5 ms | 379.5 ms |  | - | - | - |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
+| [`formula`](#formula) | 101.5 ms | 102.3 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`life`](#life) | 18.3 ms | 17.6 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`mandelbrot`](#mandelbrot) | 14.1 ms | 13.5 ms | - | 13.8 ms | 38.3 ms | 1597.2 ms | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`matrix`](#matrix) | 64.2 ms | 64.5 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`nbody`](#nbody) | 24.7 ms | 24.5 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`parts`](#parts) | 24.4 ms | 24.0 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`read_floats`](#read_floats) | 17.5 ms | 20.1 ms |  | 30.4 ms | 45.6 ms | 256.0 ms |  | Plain Rust first makes sure that the file is UTF-8, and the tuned one only reads numbers. |
+| [`sieve`](#sieve) | 54.5 ms | 54.5 ms | - | - | - | - | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`spectral_norm`](#spectral_norm) | 24.6 ms | 23.3 ms | - | 23.0 ms | 22.7 ms | 2908.0 ms | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`write_floats`](#write_floats) | 27.4 ms | 45.7 ms |  | 33.8 ms | 42.4 ms | 524.6 ms |  | The digits of a decimal: `zmij` and Nozomi find the shortest text faster than plain Rust. |
 
 ### binary_hash
 
@@ -663,14 +663,14 @@ Write a million decimals, each as short as it can be. The same numbers as in `re
 
 ## Text
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`characters`](#characters) | 14.5 ms | 16.9 ms |  | - | - | - | 0.86x (0.85 to 0.88) |  | Room for the new text: the tuned one makes it once. We don't know yet what else differs. |
-| [`fasta`](#fasta) | 80.6 ms | 77.7 ms | - | 81.6 ms | 99.9 ms | 701.3 ms | 1.04x (1.01 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
-| [`many_texts`](#many_texts) | 15.3 ms | 52.9 ms |  | - | - | - | 0.29x (0.29 to 0.29) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
-| [`reverse_complement`](#reverse_complement) | 21.2 ms | 19.0 ms | - | 24.1 ms | 26.0 ms | 83.1 ms | 1.11x (1.11 to 1.12) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
-| [`short_texts`](#short_texts) | 36.9 ms | 82.2 ms |  | - | - | - | 0.45x (0.44 to 0.45) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
-| [`texts`](#texts) | 14.3 ms | 23.4 ms |  | - | - | - | 0.61x (0.59 to 0.62) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`characters`](#characters) | 14.5 ms | 16.9 ms |  | - | - | - |  | Room for the new text: the tuned one makes it once. We don't know yet what else differs. |
+| [`fasta`](#fasta) | 80.6 ms | 77.7 ms | - | 81.6 ms | 99.9 ms | 701.3 ms | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`many_texts`](#many_texts) | 15.3 ms | 52.9 ms |  | - | - | - |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`reverse_complement`](#reverse_complement) | 21.2 ms | 19.0 ms | - | 24.1 ms | 26.0 ms | 83.1 ms | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`short_texts`](#short_texts) | 36.9 ms | 82.2 ms |  | - | - | - |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`texts`](#texts) | 14.3 ms | 23.4 ms |  | - | - | - |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
 
 ### characters
 
@@ -806,17 +806,17 @@ Keep 2 million short texts in one piece of memory.
 
 ## Lists
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`chains`](#chains) | 16.9 ms | 17.9 ms | - | - | - | - | 0.94x (0.93 to 0.95) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
-| [`heap`](#heap) | 78.3 ms | 75.9 ms | - | - | - | - | 1.03x (1.02 to 1.04) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
-| [`heap_text`](#heap_text) | 101.4 ms | 106.8 ms |  | - | - | - | 0.95x (0.94 to 0.95) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
-| [`list`](#list) | 26.0 ms | - | - | 33.2 ms | - | - | - | - | No tuned Rust: there is no plain Rust to tune. |
-| [`sort`](#sort) | 29.0 ms | 39.7 ms |  | - | - | - | 0.73x (0.73 to 0.74) |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
-| [`sort_numbers`](#sort_numbers) | 109.1 ms | 109.8 ms | - | - | - | - | 0.99x (0.99 to 1.00) | - | No tuned Rust: plain Rust has `sort_unstable`, and a tuned program would too. |
-| [`sort_texts`](#sort_texts) | 27.5 ms | 41.0 ms |  | - | - | - | 0.67x (0.67 to 0.68) |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
-| [`vector_push`](#vector_push) | 32.0 ms | 127.8 ms |  | - | - | - | 0.25x (0.25 to 0.25) |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
-| [`vectors`](#vectors) | 35.9 ms | 111.8 ms |  | - | - | - | 0.32x (0.31 to 0.33) |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`chains`](#chains) | 16.9 ms | 17.9 ms | - | - | - | - | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`heap`](#heap) | 78.3 ms | 75.9 ms | - | - | - | - | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`heap_text`](#heap_text) | 101.4 ms | 106.8 ms |  | - | - | - |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`list`](#list) | 26.0 ms | - | - | 33.2 ms | - | - | - | No tuned Rust: there is no plain Rust to tune. |
+| [`sort`](#sort) | 29.0 ms | 39.7 ms |  | - | - | - |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
+| [`sort_numbers`](#sort_numbers) | 109.1 ms | 109.8 ms | - | - | - | - | - | No tuned Rust: plain Rust has `sort_unstable`, and a tuned program would too. |
+| [`sort_texts`](#sort_texts) | 27.5 ms | 41.0 ms |  | - | - | - |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
+| [`vector_push`](#vector_push) | 32.0 ms | 127.8 ms |  | - | - | - |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
+| [`vectors`](#vectors) | 35.9 ms | 111.8 ms |  | - | - | - |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
 
 ### chains
 
@@ -1008,23 +1008,23 @@ Grow many small lists and a few large ones.
 
 ## Maps
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`k_nucleotide`](#k_nucleotide) | 37.7 ms | 30.5 ms | - | 88.4 ms | 130.0 ms | 1113.6 ms | 1.24x (1.23 to 1.24) | - | No tuned Rust: plain Rust has a fast hash of its own in the program, so a crate would change nothing. |
-| [`map_big`](#map_big) | 65.3 ms | 152.4 ms |  | - | - | - | 0.43x (0.43 to 0.43) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`map_get`](#map_get) | 17.3 ms | 36.7 ms |  | - | - | - | 0.47x (0.47 to 0.48) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`map_insert`](#map_insert) | 31.9 ms | 61.7 ms |  | - | - | - | 0.52x (0.51 to 0.52) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`map_loop`](#map_loop) | 17.5 ms | 124.1 ms |  | - | - | - | 0.14x (0.14 to 0.14) |  | How a map is kept: Nozomi and `indexmap` have the entries in one row. Those of plain Rust and `hashbrown` have gaps between them. |
-| [`map_missing`](#map_missing) | 10.7 ms | 52.2 ms |  | - | - | - | 0.20x (0.20 to 0.21) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`map_remove`](#map_remove) | 11.8 ms | 24.0 ms |  | - | - | - | 0.49x (0.48 to 0.49) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`map_small`](#map_small) | 15.2 ms | 79.3 ms |  | - | - | - | 0.19x (0.19 to 0.20) |  | The hash, as in the others, and the memory: each of the many maps needs small pieces. Nozomi uses them again, and so does `mimalloc`. The tuned one also makes room for the eight keys first. |
-| [`map_text`](#map_text) | 20.0 ms | 45.5 ms |  | - | - | - | 0.44x (0.44 to 0.44) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
-| [`sorted_get`](#sorted_get) | 184.9 ms | 217.4 ms | - | - | - | - | 0.85x (0.84 to 0.86) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
-| [`sorted_insert`](#sorted_insert) | 125.8 ms | 138.6 ms | - | - | - | - | 0.91x (0.90 to 0.91) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
-| [`sorted_loop`](#sorted_loop) | 23.9 ms | 31.9 ms | - | - | - | - | 0.75x (0.74 to 0.75) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
-| [`sorted_remove`](#sorted_remove) | 125.4 ms | 139.5 ms | - | - | - | - | 0.90x (0.90 to 0.90) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
-| [`sorted_text`](#sorted_text) | 136.9 ms | 133.5 ms | - | - | - | - | 1.03x (1.02 to 1.03) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
-| [`verify`](#verify) | 48.8 ms | 73.6 ms |  | - | - | - | 0.66x (0.66 to 0.67) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`k_nucleotide`](#k_nucleotide) | 37.7 ms | 30.5 ms | - | 88.4 ms | 130.0 ms | 1113.6 ms | - | No tuned Rust: plain Rust has a fast hash of its own in the program, so a crate would change nothing. |
+| [`map_big`](#map_big) | 65.3 ms | 152.4 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_get`](#map_get) | 17.3 ms | 36.7 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_insert`](#map_insert) | 31.9 ms | 61.7 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_loop`](#map_loop) | 17.5 ms | 124.1 ms |  | - | - | - |  | How a map is kept: Nozomi and `indexmap` have the entries in one row. Those of plain Rust and `hashbrown` have gaps between them. |
+| [`map_missing`](#map_missing) | 10.7 ms | 52.2 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_remove`](#map_remove) | 11.8 ms | 24.0 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_small`](#map_small) | 15.2 ms | 79.3 ms |  | - | - | - |  | The hash, as in the others, and the memory: each of the many maps needs small pieces. Nozomi uses them again, and so does `mimalloc`. The tuned one also makes room for the eight keys first. |
+| [`map_text`](#map_text) | 20.0 ms | 45.5 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`sorted_get`](#sorted_get) | 184.9 ms | 217.4 ms | - | - | - | - | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_insert`](#sorted_insert) | 125.8 ms | 138.6 ms | - | - | - | - | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_loop`](#sorted_loop) | 23.9 ms | 31.9 ms | - | - | - | - | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_remove`](#sorted_remove) | 125.4 ms | 139.5 ms | - | - | - | - | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_text`](#sorted_text) | 136.9 ms | 133.5 ms | - | - | - | - | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`verify`](#verify) | 48.8 ms | 73.6 ms |  | - | - | - |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
 
 ### k_nucleotide
 
@@ -1346,12 +1346,12 @@ Find all million states of a model.
 
 ## Trees
 
-| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`graph_arena`](#graph_arena) | 9.38 ms | 14.4 ms |  | 10.4 ms | 14.5 ms | 301.2 ms | 0.65x (0.64 to 0.66) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
-| [`pool`](#pool) | 13.2 ms | 13.4 ms | - | - | - | - | 0.99x (0.97 to 1.00) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
-| [`tree_in_vector`](#tree_in_vector) | 16.2 ms | 16.6 ms | - | - | - | - | 0.97x (0.96 to 0.98) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
-| [`trees`](#trees) | 6.61 ms | 26.5 ms |  | - | - | - | 0.25x (0.24 to 0.25) |  | The memory: plain Rust asks the system for every node. Nozomi uses small pieces again, and `bumpalo` has all nodes of a tree in a few large ones. |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`graph_arena`](#graph_arena) | 9.38 ms | 14.4 ms |  | 10.4 ms | 14.5 ms | 301.2 ms |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
+| [`pool`](#pool) | 13.2 ms | 13.4 ms | - | - | - | - | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`tree_in_vector`](#tree_in_vector) | 16.2 ms | 16.6 ms | - | - | - | - | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`trees`](#trees) | 6.61 ms | 26.5 ms |  | - | - | - |  | The memory: plain Rust asks the system for every node. Nozomi uses small pieces again, and `bumpalo` has all nodes of a tree in a few large ones. |
 
 ### graph_arena
 

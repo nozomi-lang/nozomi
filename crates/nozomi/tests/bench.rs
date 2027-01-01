@@ -391,9 +391,9 @@ fn the_page_is_written_from_the_result_file_alone() {
     assert!(text.contains("results/0.0.1/2026-01-02-0304.json"), "{text}");
     // The faster of the two ways to build the Rust, the fastest tuned one, and a library in C++.
     at("| [`word_freq`](#word_freq) | 35.0 ms | 45.0 ms | 36.0 ms (`hashbrown`) | 28.0 ms<br>30.0 ms (`unordered_dense`) \
-        | 70.0 ms | 200.0 ms | 0.78x (0.78 to 0.78) | 0.97x (0.97 to 0.97) | The hash, as in the maps.");
+        | 70.0 ms | 200.0 ms | 0.97x (0.97 to 0.97) | The hash, as in the maps.");
     // It has a tuned Rust that this run didn't time, so the cell is empty.
-    at("| [`json_filter`](#json_filter) | 40.0 ms | - |  | - | not installed | 30.0 ms | - |  | Rust and C++ come without");
+    at("| [`json_filter`](#json_filter) | 40.0 ms | - |  | - | not installed | 30.0 ms |  | Rust and C++ come without");
     at("| [`size_hello`](#size_hello) | 583 KB | 471 KB | - | 1.6 MB | 1.24x | - |");
     at("| slow crate | tuned Rust | 41.0 ms |");
     at("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |");
@@ -426,8 +426,7 @@ fn a_run_without_tuned_rust_leaves_its_column_empty() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let text = &page(&folder.join("benches"))[0].1;
     assert!(text.contains("This run is older than the column for tuned Rust."), "{text}");
-    let row =
-        "| [`word_freq`](#word_freq) | 35.0 ms | 45.0 ms |  | 28.0 ms | 70.0 ms | 200.0 ms | 0.78x (0.78 to 0.78) |  |";
+    let row = "| [`word_freq`](#word_freq) | 35.0 ms | 45.0 ms |  | 28.0 ms | 70.0 ms | 200.0 ms |  |";
     assert!(text.contains(row), "{text}");
 }
 

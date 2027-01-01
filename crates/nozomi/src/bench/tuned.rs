@@ -13,6 +13,9 @@ pub enum About {
 
 const HASH: &str = "The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a \
                     faster one that protects less against an attack.";
+const AHEAD: &str = "The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a \
+                     faster one that protects less against an attack. Where Nozomi is ahead of the tuned one too, we \
+                     don't know yet why.";
 const ROOM: &str = "The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a \
                     faster one that protects less against an attack. The tuned one also makes room for all keys first.";
 const SEARCH: &str = "How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer.";
@@ -31,7 +34,8 @@ const SORTED: &str = "we know no usual crate with a sorted map that would be fas
 const SAME: &str = "nothing that Rust comes with slows it down, so one would write nearly the same.";
 
 const ALL: &[(&[&str], About)] = &[
-    (&["csv_stats", "verify", "wordcount"], About::Differs(HASH)),
+    (&["csv_stats", "wordcount"], About::Differs(AHEAD)),
+    (&["verify"], About::Differs(HASH)),
     (&["map_big", "map_get", "map_insert", "map_missing", "map_remove", "map_text"], About::Differs(ROOM)),
     (
         &["word_freq"],
