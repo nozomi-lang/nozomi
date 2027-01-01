@@ -652,6 +652,8 @@ pub struct Analysis {
     /// See `Typed::numbers`.
     pub numbers: HashMap<u32, &'static str>,
     pub borrows: HashMap<usize, Type>,
+    /// An error has kept them from being found, so these are of an earlier check.
+    pub has_old_borrows: bool,
     /// See `Typed::led`.
     pub led: HashMap<Span, usize>,
     /// See `Typed::versions`.
@@ -674,6 +676,29 @@ impl Analysis {
             self.errors = again.with_tried_helps(found, &self.sources);
             crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
         }
+    }
+
+    /// With a wrong type somewhere, nobody finds out what is borrowed. Most of it is as it was
+    /// `before`, so that is taken from there for the text that hasn't changed.
+    pub fn keep_borrows(&mut self, before: &Analysis) {
+        if self.errors.is_empty() || !self.borrows.is_empty() {
+            return;
+        }
+
+        let (old, new) = (before.sources.whole().as_bytes(), self.sources.whole().as_bytes());
+        let start = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+        let most = old.len().min(new.len()) - start;
+        let end = old.iter().rev().zip(new.iter().rev()).take(most).take_while(|(a, b)| a == b).count();
+
+        let place = |at: usize| match at {
+            _ if at < start => Some(at),
+            _ if at >= old.len() - end => Some(at + new.len() - old.len()),
+            _ => None,
+        };
+        let kept = before.borrows.iter().filter_map(|(at, ty)| Some((place(*at)?, ty.clone())));
+        self.borrows = kept.collect();
+        self.own_fields = before.own_fields.clone();
+        self.has_old_borrows = true;
     }
 
     /// For someone who looks into a file of `std/core`. That takes as long as a check, so nobody else
@@ -961,6 +986,7 @@ fn analyze_with(
         params,
         numbers,
         borrows,
+        has_old_borrows: false,
         led,
         versions,
         own_fields,

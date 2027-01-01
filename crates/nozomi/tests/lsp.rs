@@ -4299,10 +4299,10 @@ fn signature_help_stays_while_a_line_is_typed() {
     let dir = workspace("signature-typed");
     let mut c = start_with_offsets(&dir);
     let uri = path_to_uri(&dir.join("main.nz"));
-    let source = "let add a ~(b = \"é😀\") = \"#{a}#{b}\"\n\nlet main () =\n  let xs = [\"a\"]\n  LINE\n  print \"x\"\n\nlet last a = a\n";
+    let source = "let add a ~(b: &String = \"é😀\") = \"#{a}#{b}\"\n\nlet main () =\n  let xs = [\"a\"]\n  LINE\n  print \"x\"\n\nlet last a = a\n";
     let map = "val map : &self -> [(T -> U)] -> Vector<U>";
-    let add = "val add<A> : [A] -> ~b:String = \"é😀\" -> String";
-    let label = "val add<A> : A -> [~b:String = \"é😀\"] -> String";
+    let add = "val add<A> : [A] -> ~b:&String = \"é😀\" -> String";
+    let label = "val add<A> : A -> [~b:&String = \"é😀\"] -> String";
 
     let shown = typed(&mut c, &uri, source, "[1, 2].map fun n -> add n ~b:\"x\"");
     assert_eq!(shown, ["nothing", map, add, label]);
@@ -5009,4 +5009,30 @@ fn a_method_called_main_gets_another_name() {
     assert_eq!(apply_utf16_edits(source, edits.items()), expected);
     assert!(rename(6, 5).to_json_string().contains("starts at `main`"));
     assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// What is borrowed is only known without errors. While there are some, it is what it was.
+#[test]
+fn hover_still_says_what_is_borrowed_while_there_is_an_error() {
+    let dir = workspace("hover-borrows");
+    let source = "let longest words =\n  let mut best = \"\"\n  for word in words\n    if word.len > best.len then best = word.clone\n  best\n\nlet main () =\n  let n = 1u32\n  let words = [\"a\", \"bc\"]\n  for w in &words\n    print w\n  print (longest &words)\n  print n\n";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    c.did_open(&uri, 1, source);
+    let all = |c: &mut Client, text: &str| {
+        [("for word in", "word"), ("for w in", "w in"), ("longest words", "longest"), ("let n", "n")]
+            .map(|(line, word)| hovered(c, &uri, text, line, word))
+    };
+    let before = all(&mut c, source);
+    assert_eq!(before[2], "val longest : &Vector<String> -> String");
+
+    for (i, line) in ["  let n = tru", "  let n = 1u32 + \"a\"", "  let n: String = 1", "  let n = 1u32\n  let m = nn"]
+        .iter()
+        .enumerate()
+    {
+        let broken = source.replace("  let n = 1u32", line);
+        c.did_change_full(&uri, 2 + i as i64, &broken);
+        assert_eq!(all(&mut c, &broken)[..3], before[..3], "{line}");
+    }
 }

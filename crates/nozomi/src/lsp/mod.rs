@@ -836,12 +836,17 @@ impl<W: Write> Server<W> {
     }
 
     /// Returns the open files that the program doesn't have any more.
-    fn store_and_publish(&mut self, analysis: Analysis) -> Vec<PathBuf> {
+    fn store_and_publish(&mut self, mut analysis: Analysis) -> Vec<PathBuf> {
         let prog_key = PathBuf::from(&analysis.main_path);
         let diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
         let new_uris: HashSet<String> = diags_by_uri.keys().cloned().collect();
 
         // Clear any URI that belonged to this program previously and disappeared.
+
+        if let Some(known) = self.programs.get(&prog_key) {
+            analysis.keep_borrows(&known.analysis);
+        }
+
         if let Some(prev) = self.programs.get(&prog_key) {
             let is_shown = |uri: &&String| self.programs.iter().any(|(k, p)| *k != prog_key && p.uris.contains(*uri));
             // A file without its `mod` line is a program of its own, which can be checked already.
