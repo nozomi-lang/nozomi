@@ -669,7 +669,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `t.name` for a trait of the library, also if the program has one with a `name` too.
-    fn library_member(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {
+    pub(super) fn library_member(&mut self, t: &Ty, name: &str, span: &Span) -> Ty {
         let shared = self.shared_names.take();
         let found = self.member(t, name, span);
         self.shared_names = shared;
@@ -1163,7 +1163,12 @@ impl<'a> Checker<'a> {
             match &items {
                 Ty::Var(_) => {
                     let elem = self.fresh(Kind::Any, span);
-                    self.deferred.push(Deferred::Iter { coll: items, elem: elem.clone(), span: span.clone() });
+                    self.deferred.push(Deferred::Iter {
+                        coll: items,
+                        elem: elem.clone(),
+                        is_moved: false,
+                        span: span.clone(),
+                    });
                     return elem;
                 }
                 Ty::Con(n, _) if !self.has_method(n, "next") && self.has_method(n, "iter") => {

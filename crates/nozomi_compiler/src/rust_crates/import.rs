@@ -4218,6 +4218,16 @@ impl Importer {
             out.push(def);
         }
 
+        let item = |key: &str| self.crates.fns.get(&format!("{}.{key}", p.name)).map(|f| &f[0].ret);
+
+        if let (Some(own), Some(lent)) = (item(ITEM), item(LENT_ITEM)) {
+            if !lent.is_as(own) {
+                let own = self.crates.fns.remove(&format!("{}.{ITEM}", p.name)).expect("it was just there");
+                self.crates.fns.insert(format!("{}.{MOVED_ITEM}", p.name), own);
+                out.iter_mut().filter(|def| def.name == ITEM).for_each(|def| def.name = MOVED_ITEM.into());
+            }
+        }
+
         out
     }
 

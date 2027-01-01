@@ -1,0 +1,25 @@
+use Rust.shapes.walks.{Labels, Sheet}
+
+struct Page
+  labels: Labels
+
+/// A loop borrows, and only `move` takes: then this type gives other items.
+let main () =
+  let mut labels = Labels.default
+  labels.add "tea" 1
+  labels.add "tea" 2
+  labels.add "milk" 3
+
+  for (name, value) in labels
+    print "#{name.len} #{value + 1}"
+
+  let page = Page { labels: labels.clone }
+  for (name, _) in page.labels
+    print name
+  for (name, value) in (Sheet.new page.labels.clone).labels
+    print "#{name} #{value}"
+  for (name, value) in labels.clone
+    print "#{name} #{value}"
+
+  for (name, value) in move labels
+    print "#{name.unwrap_or "-"} #{value}"

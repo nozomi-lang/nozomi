@@ -10,7 +10,7 @@ use super::*;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, trait_of_object, Ask, Called, Event, Generic, Handed, Like, Path, RustFn, Text,
-    TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, OUTPUT, SAID, TO_STRING,
+    TextAs, INDEX, INDEX_MUT, INTO_FUTURE, ITEM, LENT_ITEM, MOVED_ITEM, OUTPUT, SAID, TO_STRING,
 };
 
 pub(crate) fn is_rust(t: &Ty) -> bool {
@@ -2916,6 +2916,10 @@ impl<'a> Lowerer<'a> {
     /// a borrow of it, if it allows that.
     pub(super) fn rust_loop(&mut self, x: Expr, t: &Ty) -> Option<(Expr, RustTy)> {
         if let Some(item) = self.rust_item(t) {
+            return Some((self.own_as(x, t), item));
+        }
+
+        if let (Some(item), Kind::Move(_)) = (self.rust_returns(t, MOVED_ITEM), &x.kind) {
             return Some((self.own_as(x, t), item));
         }
 

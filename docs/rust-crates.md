@@ -235,6 +235,10 @@ let main () =
   `DoubleEndedIterator` or an iterator with `Clone`, and for a `Box<dyn Iterator>` or a `&mut`
   to an iterator.
 
+A loop borrows from a type of a crate too, and takes its items only with `move`. In a few types
+these are others: `for (name, value) in headers` gives each name of a `HeaderMap`, and after
+`move headers`, `name` is an Option that is `None` if the name is the same as before.
+
 An `impl Iterator` that a crate gives makes one item after the other in a `for` and in a chain.
 With a name, it is a Vector of all items. `.lazy` keeps the iterator itself, for one use, so it
 can have no end:

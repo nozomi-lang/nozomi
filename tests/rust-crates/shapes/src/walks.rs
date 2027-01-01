@@ -82,3 +82,59 @@ pub fn last_place<P: Places>(places: P) -> P::Place {
 
     place
 }
+
+/// As the `HeaderMap` of `http`: a name can have several values, and the loop that takes them
+/// gives the name only with the first.
+#[derive(Clone, Default)]
+pub struct Labels {
+    all: Vec<(String, Vec<u32>)>,
+}
+
+impl Labels {
+    pub fn add(&mut self, name: &str, value: u32) {
+        match self.all.iter_mut().find(|l| l.0 == name) {
+            Some(label) => label.1.push(value),
+            None => self.all.push((name.to_string(), vec![value])),
+        }
+    }
+}
+
+pub struct Sheet {
+    labels: Labels,
+}
+
+impl Sheet {
+    pub fn new(labels: Labels) -> Sheet {
+        Sheet { labels }
+    }
+
+    pub fn labels(&self) -> &Labels {
+        &self.labels
+    }
+}
+
+impl IntoIterator for Labels {
+    type Item = (Option<String>, u32);
+    type IntoIter = std::vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        let mut out = Vec::new();
+
+        for (name, values) in self.all {
+            let mut name = Some(name);
+            out.extend(values.into_iter().map(|v| (name.take(), v)));
+        }
+
+        out.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Labels {
+    type Item = (&'a String, &'a u32);
+    type IntoIter = std::vec::IntoIter<Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        let all = self.all.iter().flat_map(|(name, values)| values.iter().map(move |v| (name, v)));
+        all.collect::<Vec<_>>().into_iter()
+    }
+}

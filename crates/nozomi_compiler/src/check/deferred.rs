@@ -900,10 +900,15 @@ impl<'a> Checker<'a> {
                     None
                 }
             },
-            Deferred::Iter { coll, elem, span } => match self.resolve(&coll) {
-                Ty::Var(_) => Some(Deferred::Iter { coll, elem, span }),
+            Deferred::Iter { coll, elem, is_moved, span } => match self.resolve(&coll) {
+                Ty::Var(_) => Some(Deferred::Iter { coll, elem, is_moved, span }),
                 c => {
-                    let t = self.elem_type(&c, &span);
+                    let t = match &c {
+                        Ty::Con(n, _) if is_moved && self.has_method(n, MOVED_ITEM) => {
+                            self.library_member(&c, MOVED_ITEM, &span)
+                        }
+                        c => self.elem_type(c, &span),
+                    };
                     self.item_is(&elem, &t, &span);
                     None
                 }

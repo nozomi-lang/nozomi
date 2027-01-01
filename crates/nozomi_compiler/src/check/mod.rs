@@ -47,8 +47,8 @@ use crate::link::{written_name, Sources, STOPPED};
 use crate::lint::Found;
 use crate::rust_crates::{
     is_behind_own, is_by_use, is_family, is_foreign, is_version_of, operator_key, operator_trait, refused_key,
-    trait_method, trait_of_object, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM, LENT_ITEM, LIKE, NEG, NOT, OBJECT,
-    OUTPUT, PARTS, SAME,
+    trait_method, trait_of_object, ASKED, EQ, FROM, INDEX, INTO_FUTURE, ITEM, LENT_ITEM, LIKE, MOVED_ITEM, NEG, NOT,
+    OBJECT, OUTPUT, PARTS, SAME,
 };
 use crate::Whole;
 use exhaustive::*;
@@ -339,6 +339,7 @@ enum Deferred {
     Iter {
         coll: Ty,
         elem: Ty,
+        is_moved: bool,
         span: Span,
     },
     /// What `xs.zip`, `xs.extend` and some Rust functions take: a Vector, a Range or an iterator.

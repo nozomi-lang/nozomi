@@ -965,6 +965,9 @@ pub fn is_version_of(version: &str, name: &str) -> bool {
 /// collection itself, and from a borrow of it.
 pub const ITEM: &str = "(item)";
 pub const LENT_ITEM: &str = "(lent item)";
+/// What only a loop over `move headers` gives, where a borrow of them gives something else: in a
+/// `HeaderMap`, the next value of the same name comes as `(None, value)`.
+pub const MOVED_ITEM: &str = "(moved item)";
 /// The method of a Rust type that `await` calls.
 pub const INTO_FUTURE: &str = "into_future";
 
@@ -1230,6 +1233,18 @@ impl RustTy {
         };
 
         same && xs.len() == ys.len() && xs.into_iter().zip(ys).all(|(x, y)| x.fits(y, known))
+    }
+    /// Is it the same in Nozomi, where a borrow is as good as the value in many places?
+    pub fn is_as(&self, other: &RustTy) -> bool {
+        fn bare(t: &RustTy) -> RustTy {
+            match t {
+                RustTy::Ref(_, t) => bare(t),
+                RustTy::Slice(t) => RustTy::Vec(bare(t).boxed()),
+                t => t.map(&mut bare),
+            }
+        }
+
+        bare(self).covers(&bare(other))
     }
     /// What Rust does with it, if it is a function.
     pub fn called(&self) -> Option<Called> {
