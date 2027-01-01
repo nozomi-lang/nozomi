@@ -1506,7 +1506,7 @@ impl Parser<'_> {
 
     /// `fun x (y: u32) () -> body`
     pub(super) fn closure(&mut self) -> PResult<ExprKind> {
-        self.bump(); // fun
+        let fun = self.bump().span;
         let (mut params, mut types, mut units) = (Vec::new(), Vec::new(), Vec::new());
 
         while !self.at_p(Punct::Arrow) && !self.at_fat_arrow() {
@@ -1534,7 +1534,12 @@ impl Parser<'_> {
             }
         }
 
-        let unit = !units.is_empty();
+        if params.is_empty() && units.is_empty() {
+            let edits = vec![(fun.end..fun.end, " ()".to_string())];
+            self.mistake(fun, "this `fun` has no parameters", "write `fun () -> …`", edits);
+        }
+
+        let unit = params.is_empty() || !units.is_empty();
         self.one_unit(units);
         self.expect_p(Punct::Arrow)?;
         let is_condition = std::mem::replace(&mut self.in_condition, false);

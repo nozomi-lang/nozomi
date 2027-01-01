@@ -316,6 +316,8 @@ fn a_mistake_gets_the_help_that_fits() {
         ("let xs = [P { x: 1 }, { x: 2 }]\n", "a struct needs its name before the `{`", "`Point { x: 1 }`", 0),
         ("let f a b = a.cmp **b\n", "Nozomi has no `**`", "write `a.cmp (*(*b))` for a call", 0),
         ("let f a b = a ** b\n", "Nozomi has no `**`: write `x.pow n`", "write `a.pow b`", 1),
+        ("let f x = later (fun -> x + 1)\n", "this `fun` has no parameters", "write `fun () -> …`", 1),
+        ("let f x = later move fun ->\n  x + 1\n", "this `fun` has no parameters", "write `fun () -> …`", 1),
     ] {
         let (_, errors) = crate::parser::parse_file(source);
         let error = &errors[0];
