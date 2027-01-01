@@ -197,6 +197,56 @@ let main () = print (total &[1])
     assert_eq!(errors(source), ["4:13 type-mismatch: expected `u32`, found `()`"]);
 }
 
+/// It did nothing, and everything that its bracket opened was left out with it.
+#[test]
+fn a_val_line_in_a_function_is_an_error() {
+    let message = "syntax: a `val` line goes at the top level of the file";
+
+    for source in [
+        "let main () =\n  val n : u32\n  print 1\n",
+        "let main () =\n  val twice : u32 -> u32\n  let twice n = n * 2\n  print (twice 1)\n",
+        "let main () =\n  val n : u32 (( -> \n  print 1\n",
+    ] {
+        assert_eq!(errors(source), [format!("2:3 {message}")], "{source}");
+    }
+}
+
+/// It said nothing about `double`.
+#[test]
+fn a_val_line_needs_its_function() {
+    let source = "val doubel : u32 -> u32\nlet double (n: u32) = n * 2\nlet main () = print (double 1)\n";
+    let error = "1:1 unknown-name: there is no function `doubel` for this `val` line";
+    assert_eq!(errors(source), [error]);
+    let help = |source: &str| match check("broken.nz", source) {
+        Err(BuildError::Program(errors, _)) => errors[0].help.clone().unwrap(),
+        _ => panic!("no error: {source}"),
+    };
+    assert_eq!(help(source), "there is `double`: both need the same name");
+    let alone = "val twice : u32 -> u32\nlet main () = print \"1\"\n";
+    assert_eq!(help(alone), "write the function below it, `let twice … = …`, or remove the line");
+
+    let script = "val twice : u32 -> u32\nlet twice n = n * 2\nval LIMIT : u32\nconst LIMIT = 3\nprint (twice LIMIT)\n";
+    assert!(errors(script).is_empty());
+}
+
+/// Nothing compared the two.
+#[test]
+fn a_val_line_and_its_let_or_const_agree() {
+    let differs = "val LIMIT : String\nconst LIMIT: u32 = 3\nprint LIMIT\n";
+    assert_eq!(errors(differs), ["2:1 type-mismatch: `LIMIT` doesn't match its `val` line"]);
+    let alone = "val LIMIT : String\nconst LIMIT = 3u32\nprint LIMIT\n";
+    assert_eq!(errors(alone), ["2:15 type-mismatch: expected `String`, found `u32`"]);
+    let twice = "val f : u32 -> u32\nval f : u8 -> u8\nlet f n = n\nprint (f 1)\n";
+    assert_eq!(errors(twice), ["2:1 duplicate-name: `f` is declared twice in this file"]);
+    let one_is_unsafe = "unsafe val f : u32 -> u32\nlet f n = n\nprint (f 1)\n";
+    assert_eq!(errors(one_is_unsafe), ["2:1 type-mismatch: `f` doesn't match its `val` line"]);
+    let ignored = "ignorable val f : u32 -> u32\nlet f n = n\nprint (f 1)\n";
+    assert_eq!(errors(ignored), ["1:1 syntax: `ignorable val` stands only in an interface"]);
+    let function = "val LIMIT : u32 -> u32\nconst LIMIT = 3u32\nprint LIMIT\n";
+    assert_eq!(errors(function), ["1:1 unknown-name: there is no function `LIMIT` for this `val` line"]);
+    assert!(errors("val LIMIT : u8\nconst LIMIT = 3\nprint LIMIT\n").is_empty());
+}
+
 /// What is wrong inside the braces is found too, and nothing follows from them.
 #[test]
 fn a_block_in_braces_is_one_mistake() {

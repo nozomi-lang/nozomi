@@ -197,7 +197,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn once<'b>(&mut self, place: &str, names: impl Iterator<Item = (&'b String, &'b Span)>) {
+    pub(super) fn once<'b>(&mut self, place: &str, names: impl Iterator<Item = (&'b String, &'b Span)>) {
         let mut seen: HashMap<&String, &Span> = HashMap::new();
 
         for (name, span) in names {

@@ -4,6 +4,7 @@
 use super::*;
 use crate::fix::{Applies, Edit, Fix};
 use crate::lanes;
+use crate::link::short_name;
 use crate::rust_crates::{is_number, text_name};
 
 const FLOAT_ORDER: &str = "floats have no `Ord`, because of NaN: use the `_with` functions, \
@@ -526,7 +527,14 @@ impl<'a> Checker<'a> {
         for item in &file.items {
             if let Stmt::Const { name, ty, value, span } = item {
                 self.in_constant = Some(name);
-                let vt = self.constant(ty.as_ref(), value, span);
+                let val = self.vals.get(name).copied();
+                let vt = self.constant(ty.as_ref().or(val.map(|v| &v.ret)), value, span);
+
+                if let Some(v) = val.filter(|_| ty.is_some()) {
+                    let listed = self.conv_type(&v.ret, &HashMap::new(), &v.span);
+                    self.same_as_val(&listed, &vt, v, name, span);
+                }
+
                 self.note_written(name, value, false);
                 let constant = self.note_constant(name, value, span, false);
                 let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
@@ -538,6 +546,7 @@ impl<'a> Checker<'a> {
         self.check_impls();
         self.check_field_names(&file.items);
         self.check_endless(&file.items);
+        self.check_vals(&file.items);
 
         for n in 0..self.free_fns.len() {
             self.name_free_fn(n);
@@ -570,6 +579,56 @@ impl<'a> Checker<'a> {
         }
 
         self.finish_all();
+    }
+
+    /// A `val` line gives its types to a function or constant of the same file.
+    fn check_vals(&mut self, items: &[Stmt]) {
+        let vals: Vec<_> = items.iter().filter_map(|i| if let Stmt::Val(v) = i { Some(v) } else { None }).collect();
+
+        if vals.is_empty() {
+            return;
+        }
+
+        let constants = items.iter().filter_map(|i| if let Stmt::Const { name, .. } = i { Some(name) } else { None });
+        let names: Vec<&String> = self.free_fns.iter().map(|f| &f.name).chain(constants).collect();
+
+        // `val LIMIT : u32` is about a constant, and `val twice : u32 -> u32` isn't.
+        let is_there = |v: &ValDef| {
+            self.free_by_name.contains_key(v.name.as_str()) || v.params.is_empty() && names.contains(&&v.name)
+        };
+
+        let lonely: Vec<_> = vals.iter().filter(|v| !is_there(v)).collect();
+        self.once("in this file", vals.iter().map(|v| (&v.name, &v.span)));
+
+        for v in &vals {
+            if let Some(word) = ["ignorable", "package"].into_iter().zip([v.is_ignorable, v.in_package]).find(|w| w.1) {
+                let message = format!("`{} val` stands only in an interface", word.0);
+                self.error("syntax", &v.span, message).help = Some(format!("leave the `{}` out", word.0));
+            }
+
+            let def = self.free_by_name.get(v.name.as_str()).map(|i| self.free_fns[*i]);
+
+            if let Some(def) = def.filter(|def| def.is_unsafe != v.is_unsafe) {
+                let message = format!("`{}` doesn't match its `val` line", short_name(&v.name));
+                let e = self.error("type-mismatch", &def.span, message);
+                e.notes.push((v.span.clone(), "the `val` line".into()));
+                e.help = Some("both are `unsafe`, or none of them is".into());
+            }
+        }
+
+        for v in lonely {
+            let name = short_name(&v.name);
+            let module = v.name.strip_suffix(name).unwrap_or_default();
+            let others = names.iter().filter(|n| !vals.iter().any(|v| v.name == ***n));
+            let others = others.filter_map(|n| n.strip_prefix(module)).filter(|n| !n.contains('.'));
+
+            let help = match nearest(name, others) {
+                Some(near) => format!("there is `{near}`: both need the same name"),
+                None => format!("write the function below it, `let {name} … = …`, or remove the line"),
+            };
+            let message = format!("there is no function `{name}` for this `val` line");
+            self.error("unknown-name", &v.span, message).help = Some(help);
+        }
     }
 
     /// What is left once each function is checked.
@@ -780,16 +839,7 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        if let Err((a, b)) = self.unify(vt, t, &v.span) {
-            let (sa, sb) = (self.show(&a), self.show(&b));
-            let e = self.error("type-mismatch", &def.span, message());
-            e.label = Some(format!("this is `{sb}`"));
-            e.notes.push((v.span.clone(), format!("this says `{sa}`")));
-
-            if v.span == NOWHERE {
-                e.help = Some(format!("it should be `{sa}`"));
-            }
-        }
+        self.same_as_val(vt, t, v, &def.name, &def.span);
 
         for (own, listed) in def.params.iter().zip(&v.params) {
             let Some(ty) = &own.ty else { continue };
@@ -801,6 +851,19 @@ impl<'a> Checker<'a> {
                 let (is, needed) = (crate::print::ty(ty), crate::print::ty(&listed.ty));
                 e.help = Some(format!("it takes a `{is}` here, and {by} says `{needed}`"));
             }
+        }
+    }
+
+    fn same_as_val(&mut self, listed: &Ty, own: &Ty, v: &ValDef, name: &str, at: &Span) {
+        let Err((a, b)) = self.unify(listed, own, &v.span) else { return };
+        let (listed, own) = (self.show(&a), self.show(&b));
+        let by = if v.span == NOWHERE { "the trait" } else { "its `val` line" };
+        let e = self.error("type-mismatch", at, format!("`{name}` doesn't match {by}"));
+        e.label = Some(format!("this is `{own}`"));
+        e.notes.push((v.span.clone(), format!("this says `{listed}`")));
+
+        if v.span == NOWHERE {
+            e.help = Some(format!("it should be `{listed}`"));
         }
     }
 

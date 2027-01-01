@@ -4,6 +4,7 @@ struct Vault
 let price (n: u64) = n
 let named name = print name
 let secret () = 1
+const LIMIT: u32 = 3
 
 impl Vault
   let new () = Self { coins: 3 }

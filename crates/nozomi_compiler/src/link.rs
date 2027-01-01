@@ -1730,6 +1730,20 @@ impl Linker {
                     });
 
                     if let Some((ty, const_span)) = constant {
+                        let is_same = ty.as_ref().is_none_or(|own| crate::print::ty(own) == crate::print::ty(&v.ret));
+
+                        if !is_same || !v.params.is_empty() {
+                            let says = self.sources.text[v.span.clone()].trim().to_string();
+                            let message = format!("`{}` doesn't match its interface", v.name);
+                            self.error(
+                                "interface-mismatch",
+                                &const_span,
+                                message,
+                                Some(format!("`{file}` says `{says}`")),
+                            );
+                            continue;
+                        }
+
                         ty.get_or_insert(v.ret);
                         self.interface_spans.insert(const_span, v.span.clone());
                         continue;
@@ -3863,7 +3877,11 @@ impl Linker {
                 self.error("syntax", span, "a type or trait goes at the top level of the file".into(), help);
             }
             Stmt::Decl { kind: "attribute", span } => self.attribute(span, false),
-            Stmt::Decl { .. } | Stmt::Val(_) => {}
+            Stmt::Decl { kind: "val", span } | Stmt::Val(ValDef { span, .. }) => {
+                let help = "write the type at the name, as in `let n: u32 = 1` or `let twice (n: u32) : u32 = n * 2`";
+                self.error("syntax", span, "a `val` line goes at the top level of the file".into(), Some(help.into()));
+            }
+            Stmt::Decl { .. } => {}
             Stmt::Extern(ExternDef { span, .. }) => {
                 let help = Some("move it out of the function".into());
                 self.error("syntax", span, "an `extern` block goes at the top level of the file".into(), help);

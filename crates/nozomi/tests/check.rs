@@ -214,7 +214,7 @@ fn modules_are_checked_in_their_program() {
     }
 
     let (is_good, errors) = run("module-errors/mismatch", "vault.nz");
-    assert!(!is_good && errors.contains("5 errors") && !errors.contains("main.nz"), "{errors}");
+    assert!(!is_good && errors.contains("6 errors") && !errors.contains("main.nz"), "{errors}");
     let (is_good, errors) = run("module-errors/private", "vault.nz");
     assert!(!is_good && errors.contains("another file has errors"), "{errors}");
 }

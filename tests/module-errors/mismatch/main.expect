@@ -2,6 +2,7 @@ error[private]: `secret` is private to the module `Vault`
 error[private]: `secret` is private to the module `Vault`
 error[interface-mismatch]: `price` doesn't match its interface
 error[interface-mismatch]: `named` doesn't match its interface
+error[interface-mismatch]: `LIMIT` doesn't match its interface
 error[interface-mismatch]: `look` doesn't match its interface
 error[interface-mismatch]: `vault.nzi` lists the struct `Gone`, but `vault.nz` doesn't have it
 error[interface-mismatch]: `vault.nzi` lists `missing`, but `vault.nz` doesn't have it

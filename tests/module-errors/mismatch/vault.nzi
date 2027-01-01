@@ -4,6 +4,7 @@ struct Gone
 
 val price : u32 -> u32
 val missing : () -> u32
+val LIMIT : String
 val named : String -> ~loud:bool -> ()
 
 impl Vault
