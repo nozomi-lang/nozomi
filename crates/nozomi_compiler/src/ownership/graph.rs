@@ -2932,8 +2932,15 @@ impl Builder<'_> {
                 self.bind(pat, on.clone(), &value.ty, &value.span);
 
                 if let Pat::Bind(name, ..) = pat {
+                    let local = self.names[name];
+
+                    // Its end can use what it borrows, as the end of a `Box<dyn Fn() + '_>` does.
+                    if value.from_rust().is_some() && matches!(value.ty, Ty::Fn(..)) {
+                        self.locals[local].has_drop = true;
+                        self.locals[local].drop_uses = Uses::All;
+                    }
+
                     if let Some(&start) = self.program.named_values.get(&value.span.end) {
-                        let local = self.names[name];
                         self.locals[local].copy = self.copy_of(value, start);
                         self.locals[local].first = first;
                         let is_it = |n: &&mut Node| matches!(n.act, Act::Move(_)) && n.span == value.span;

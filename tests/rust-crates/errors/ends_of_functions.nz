@@ -1,0 +1,9 @@
+use Rust.shapes.lasting.counted
+
+/// Rust's own function can still use at its end what it has.
+let main () =
+  let mut text = "tea".upper
+  let count = counted &text
+  print (count ())
+  text.push '!'
+  print text
