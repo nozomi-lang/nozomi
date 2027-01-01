@@ -74,7 +74,8 @@ impl Ready {
 }
 
 const BY_HAND: &str = "`sum` is SHA-256 written by hand. The tools use instructions that the processor has just for \
-                       this. Without them, GNU's needs about four times as long.";
+                       this. Without them, GNU's needs about four times as long. With the Rust crate `sha2`, a \
+                       Nozomi program uses them too, and is about as fast as the tools.";
 const SPACES: &str = "GNU's `wc` puts other spaces between the numbers, so they don't count.";
 const CSV: &str = "`xan` knows quotes in CSV. `cut` and `columns` don't.";
 const TOTALS: &str = "`xan` gives the names in another order and calls the column something else, so that doesn't \
