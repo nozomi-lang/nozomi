@@ -1,0 +1,25 @@
+// A function that changes something can't be lent to a function value, but a struct with it can.
+struct Sum
+  total: u32
+
+impl Sum
+  let add &mut self (n: u32) =
+    self.total += n
+    self.total
+
+struct Step
+  name: String
+  run: u32 -> u32
+
+let adds (total: u32) : u32 -> u32 =
+  let mut sum = Sum { total }
+  move fun n -> sum.add n
+
+let is_first<T> (items: &Vector<T>) (test: &T -> bool) = test items[0]
+
+let main () =
+  let steps = [Step { name: "one", run: adds 1 }, Step { name: "two", run: adds 2 }]
+  print (is_first steps fun step -> step.name == "one")
+
+  let all = [adds 1, adds 2]
+  print (is_first all fun _ -> true)

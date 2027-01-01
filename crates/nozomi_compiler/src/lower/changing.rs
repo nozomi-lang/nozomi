@@ -338,9 +338,14 @@ impl Walk<'_, '_> {
                 for x in xs {
                     let given = self.value(x);
 
-                    if given.value.is_changing() {
+                    let is_lent = matches!(x.ty, Ty::Ref(_)) && self.is_changing_stored(x);
+
+                    if given.value.is_changing() || is_lent {
                         let what = "a function that changes something, given to a function value";
-                        let help = "give it to a function with a name, or count in an `Atomic`";
+                        let help = match is_lent {
+                            true => "keep it in a struct, and give that: `Step { run: fun x -> … }`",
+                            false => "give it to a function with a name, or count in an `Atomic`",
+                        };
                         self.l.unsupported_so(&x.span, what, help);
                     }
                 }
