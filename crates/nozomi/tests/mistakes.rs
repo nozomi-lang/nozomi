@@ -542,6 +542,22 @@ fn a_value_that_a_fun_gives_back_can_be_tried() {
     assert_eq!(help.unwrap(), "it may be an `Err`: write `try` where `m` gets its value");
 }
 
+/// Another value for a key that isn't there leaves no Option.
+#[test]
+fn a_try_needs_the_option_of_a_map() {
+    let known = "let one (ages: &Map<String, u32>) : u32? = Some (try ages.get \"a\" 3)\n\n";
+    let (help, edit) = first_help(known, "print \"#{one Map.new:?}\"");
+    let leave_out = "`try` needs the Option of `a.get b`: leave out the other value";
+    assert_eq!((help.unwrap().as_str(), edit), (leave_out, None));
+}
+
+#[test]
+fn a_try_of_a_function_says_what_it_waits_for() {
+    let known = "let half (n: u32) : Result<u32, String> = Ok (n / 2)\n\n";
+    let (help, _) = first_help(known, "\n  let n = try half |> .max 3\n  print n");
+    assert_eq!(help.unwrap(), "nothing calls this function: it needs a `u32`");
+}
+
 #[test]
 fn a_function_that_nothing_calls_is_named() {
     let help = |line: &str| first_help("let half (x: f64) = x / 2.0\n", line).0.unwrap();

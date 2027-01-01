@@ -563,7 +563,17 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Try { expr, label } => {
                 self.check_jump("try", span);
+                let before = self.errors.len();
                 let t = self.infer(expr);
+
+                // `try ages.get "a" 3` has its way out already.
+                for e in self.errors[before..].iter_mut().filter(|e| e.span == expr.span) {
+                    if e.help.as_ref().is_some_and(|help| help.ends_with("|> .unwrap_or c`")) {
+                        (e.help, e.fix) =
+                            (Some("`try` needs the Option of `a.get b`: leave out the other value".into()), None);
+                    }
+                }
+
                 self.try_type(&t, label.as_ref(), span)
             }
             ExprKind::Range { start, end, .. } => {
@@ -1682,7 +1692,12 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        if let Some(e) = self.errors.last_mut().filter(|e| e.span == value.span && e.message.starts_with(TRY_NEEDS)) {
+        let is_it = |e: &&mut CheckError| {
+            let is_uncalled = e.help.as_ref().is_some_and(|help| help.starts_with("nothing calls"));
+            e.span == value.span && e.message.starts_with(TRY_NEEDS) && !is_uncalled
+        };
+
+        if let Some(e) = self.errors.last_mut().filter(is_it) {
             e.help = Some("put the parentheses around all of it: `try (… |> …)`".into());
             e.fix = Fix::around(Applies::Maybe, expr.span.start..whole.end);
         }
