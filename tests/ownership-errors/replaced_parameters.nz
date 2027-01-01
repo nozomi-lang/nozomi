@@ -1,0 +1,37 @@
+// A parameter has one lifetime. What it gets later has to last as long as what was kept of it before.
+struct Sink
+  out: &mut Vector<&String>
+
+let keep (mut words: &Vector<String>) (found: &mut Vector<&String>) =
+  found.push &words[0]
+  words = words.clone
+  print words.len
+
+let keep_later (mut words: &Vector<String>) (sink: &mut Sink) =
+  let first = &words[0]
+  let others = ["c"]
+  words = &others
+  print words.len
+  sink.out.push first
+
+// The other one lasts as long.
+let replace (mut words: &Vector<String>) (others: &Vector<String>) (found: &mut Vector<&String>) =
+  found.push &words[0]
+  words = others
+  print words.len
+
+// Nothing of `words` is kept.
+let count (mut words: &Vector<String>) (one: &String) (found: &mut Vector<&String>) =
+  found.push one
+  words = words.clone
+  print words.len
+
+let main () =
+  let words = ["a", "b"]
+  let mut found = []
+  keep words &mut found
+  replace words words &mut found
+  count words words[1] &mut found
+  let mut sink = Sink { out: &mut found }
+  keep_later words &mut sink
+  print found.len

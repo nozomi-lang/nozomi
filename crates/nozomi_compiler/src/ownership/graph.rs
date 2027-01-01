@@ -597,7 +597,11 @@ fn build_as<'a>(
         has_mixed |= l.drop_uses == Uses::Part;
     }
 
-    let gives_outside = b.gives_outside && f.params.iter().any(|(_, t)| p.holds(t));
+    // `found.push &words[0]` and then `words = &other`: `found` has all that `words` ever was.
+    let can_store = f.params.iter().any(|(_, t)| param_has_behind(p, t) || matches!(t, Ty::RefMut(of) if p.holds(of)));
+    let is_replaced = |n: &Node| matches!(&n.act, Act::Write(to) if to.path.is_empty() && b.locals[to.local].is_param);
+    let gives_outside = b.gives_outside || can_store && b.bodies.iter().any(|body| body.nodes.iter().any(is_replaced));
+    let gives_outside = gives_outside && f.params.iter().any(|(_, t)| p.holds(t));
     let graph = Graph {
         has_mixed,
         has_lent_by_rust: b.has_lent_by_rust,

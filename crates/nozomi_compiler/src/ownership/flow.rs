@@ -1471,14 +1471,16 @@ impl<'a> Flow<'a> {
         let all = self.returned(states);
         let is_long = |b: &usize| self.borrowed(*b).0.is_behind_reference();
         let mut returned: Borrows = all.iter().copied().filter(is_long).collect();
-        let lends = self.nodes.iter().any(|n| matches!(n.act, Act::Return(value) if self.locals[value].holds));
+        let returns = self.nodes.iter().any(|n| matches!(n.act, Act::Return(value) if self.locals[value].holds));
+        let lends = returns || self.graph.origins.iter().any(|o| o.2 != Origin::Inside);
         let replaced = if lends { self.replaced(states) } else { BTreeSet::new() };
 
         if !replaced.is_empty() {
             self.keeps_ended = true;
             let in_closures = self.ever.clone();
+            let known = &all | &self.stored(states);
             let states = self.states_for_rust(&replaced);
-            let more = &self.returned(&states) - &all;
+            let more = &(&self.returned(&states) | &self.stored(&states)) - &known;
             let ever = std::mem::replace(&mut self.ever, in_closures);
             self.keeps_ended = false;
             let had_by = |b: &usize| ever.iter().find(|(_, held)| held.contains(b)).map(|(&l, _)| (*b, l));
@@ -1495,6 +1497,19 @@ impl<'a> Flow<'a> {
         }
 
         at
+    }
+    /// What is ever put behind a `&mut` parameter: `found.push word` gives it to the caller too.
+    fn stored(&self, states: &BlockStates) -> Borrows {
+        let of_params: Vec<usize> = self.graph.origins.iter().filter(|o| o.2 != Origin::Inside).map(|o| o.0).collect();
+        let mut stored = Borrows::new();
+
+        if !of_params.is_empty() {
+            self.for_each_state(states, |_, state| {
+                of_params.iter().for_each(|&l| stored.extend(state.held(l)));
+            });
+        }
+
+        stored
     }
     fn returned(&self, states: &BlockStates) -> Borrows {
         let mut returned = Borrows::new();

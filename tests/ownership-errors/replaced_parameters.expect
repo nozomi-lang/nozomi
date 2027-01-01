@@ -1,0 +1,2 @@
+7: error[borrow-outlives-value]: this copy is gone while a borrow of it is still in use
+13: error[borrow-outlives-value]: `others` doesn't live long enough for this borrow
