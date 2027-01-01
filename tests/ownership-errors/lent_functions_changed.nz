@@ -1,0 +1,8 @@
+let gone<T> (x: T) = ()
+
+let pick (f: &(u8 -> bool)) : &(u8 -> bool) =
+  let (k, _) = (&mut f, 1u8)
+  gone k
+  f
+
+let main () = print ((pick (fun n -> n > 1)) 3)

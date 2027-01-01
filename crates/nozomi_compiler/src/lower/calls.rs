@@ -1040,6 +1040,17 @@ impl<'a> Lowerer<'a> {
                             continue;
                         }
 
+                        // A function by its name, where one in a value is lent.
+                        let x = match &**inner {
+                            Ty::Stored(of) if matches!(&x.ty, Ty::Ref(f) if f == of) => match &**of {
+                                Ty::Fn(ps, ret) => self.calling(x, of, ps, ret),
+                                _ => x,
+                            },
+                            _ => x,
+                        };
+                        let is_plain = matches!(&**inner, Ty::Stored(of) if x.ty == **of);
+                        let x = if is_plain { self.own_as(x, inner) } else { x };
+
                         let mut x = self.borrow(x);
 
                         if matches!(x.ty.strip(), Ty::Stored(sig) if sig == inner) {

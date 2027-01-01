@@ -644,6 +644,10 @@ impl<'a> Lowerer<'a> {
                     _ if written.get(i).is_some_and(|w| is_given_mut((t, w))) => t.clone(),
                     // Its type doesn't say which, so the body does.
                     _ if matches!(t, Ty::Fn(..)) && inferred[i] == Mode::Own => t.clone().stored(),
+                    // `(f: &T) : &T`: what it gives is a borrow of one in a value, and so it gets one.
+                    _ if matches!(t, Ty::Fn(..)) && ret.has(&t.clone().stored().by_ref()) => {
+                        t.clone().stored().by_ref()
+                    }
                     _ if matches!(t, Ty::Fn(..)) => t.clone().by_ref(),
                     // Its steps run once, so nobody needs it afterwards.
                     _ if matches!(t, Ty::Lazy(_)) => t.clone(),
@@ -844,7 +848,7 @@ impl<'a> Lowerer<'a> {
 
             match &p.pat.kind {
                 PatKind::Bind { name, mutable } => {
-                    let is_function = matches!(ty.strip(), Ty::Fn(..) | Ty::Stored(_));
+                    let is_function = matches!(ty.strip(), Ty::Fn(..)) || matches!(ty, Ty::Stored(_));
                     let is_lent = matches!(ty, Ty::RefMut(_));
                     let inferred = (p.ty.is_none() && !is_lent || is_function)
                         && !is_promised

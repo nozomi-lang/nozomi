@@ -1,0 +1,23 @@
+// A function can lend one that is in a value, or one that it gets.
+struct Test
+  name: String
+  passes: u8 -> bool
+
+let same<T> (x: &T) : &T = x
+let pick (f: &(u8 -> bool)) : &(u8 -> bool) = f
+let either (f: &(u8 -> bool)) (test: &Test) : &(u8 -> bool) = if f 1 then &test.passes else f
+let below (limit: u8) : u8 -> bool = move fun n -> n < limit
+let big (n: u8) = n > 9
+
+let try_it (f: u8 -> bool) = print ((pick f) 200)
+
+let main () =
+  let small = Test { name: "small", passes: fun n -> n < 5 }
+  let all = [below 3, below 30]
+  let passes = same small.passes
+  let low = same all[0]
+  print "#{small.name} #{passes 4} #{low 4} #{(same all[1]) 4}"
+  print "#{(pick small.passes) 7} #{(pick big) 7} #{(pick (fun n -> n > 3)) 7}"
+  print "#{(either big small) 4} #{(either (fun n -> n > 0) small) 4}"
+  try_it big
+  try_it small.passes
