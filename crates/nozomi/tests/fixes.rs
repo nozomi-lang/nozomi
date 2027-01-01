@@ -646,6 +646,21 @@ let main () =
     assert_eq!(out, "1 [2, 3]\n[1, 2] 3\n[2, 3]\n6\n", "{err}");
 }
 
+/// A list of characters is no text, but it makes one.
+#[test]
+fn the_help_joins_characters() {
+    for given in ["letters.clone", "letters.map (fun c -> c) |> .collect", "['a', 'b']"] {
+        let text = format!("let all (letters: &Vector<char>) : String = {given}\n\nlet main () = print (all &['a'])\n");
+        let path = file("joined", &text);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains("= help: `.join \"\"` makes a text of its characters\n"), "{err}");
+        let step = if given.contains("|>") { " |> .join" } else { ".join" };
+        std::fs::write(&path, text.replace(given, &format!("{given}{step} \"\""))).unwrap();
+        let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(is_good, "{err}");
+    }
+}
+
 /// These have more than one fix, so the help shows the code to choose from.
 #[test]
 fn the_syntax_of_other_languages_gives_a_hint() {

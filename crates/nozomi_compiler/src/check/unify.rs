@@ -409,6 +409,8 @@ impl<'a> Checker<'a> {
             } else if wants_text {
                 err.help = Some("`\"#{x}\"` makes a text of it".into());
                 err.fix = Fix::as_text(span);
+            } else if (es.as_str(), fs.as_str()) == ("String", "Vector<char>") {
+                err.help = Some("`.join \"\"` makes a text of its characters".into());
             } else if wants_number {
                 err.help = Some("`.parse` reads a number from a text, and gives a Result".into());
                 err.fix = Fix::without_quotes(span);
