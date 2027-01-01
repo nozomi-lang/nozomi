@@ -38,8 +38,9 @@ impl<'a> Checker<'a> {
                 self.int_lits.push((span.clone(), *n, v.clone()));
                 v
             }
-            ExprKind::Float(_, _, ty) => {
+            ExprKind::Float(double, single, ty) => {
                 let t = ty.map_or_else(|| self.fresh(Kind::Float, span), con);
+                self.float_lits.push((span.clone(), *double, *single, t.clone()));
                 self.int_ops.push((span.clone(), t.clone()));
                 t
             }

@@ -1,0 +1,16 @@
+let half (x: f32) : f32 = x / 2.0
+
+let main () =
+  let a: f32 = 1e300
+  let b: f64 = 1e400
+  let c = -1e39f32
+  let d = half 3.5e38
+  let e = 1e300 % (f32.from 2.0)
+  let f = -1e400
+  // The largest ones, and a small one that is 0.
+  let g: f32 = 3.4028235e38
+  let h = -1.7976931348623157e308
+  let i: f32 = 1e-60
+  // The result of a calculation can be infinite.
+  let j = 1e300 * 1e300
+  print "#{a} #{b} #{c} #{d} #{e} #{f} #{g} #{h} #{i} #{j}"

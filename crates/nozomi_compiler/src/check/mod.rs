@@ -669,6 +669,8 @@ pub struct Checker<'a> {
     /// See `Facts::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
+    /// With what each number is as an `f64` and as an `f32`.
+    float_lits: Vec<(Span, f64, f32, Ty)>,
     /// The keys that a Map is asked for or gets, which need an `==` and a hash.
     /// With the name of the type, if the span is the line that it is in.
     map_keys: Vec<(Span, Ty, Option<String>)>,
@@ -1174,6 +1176,7 @@ impl<'a> Checker<'a> {
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
             int_lits: Vec::new(),
+            float_lits: Vec::new(),
             map_keys: Vec::new(),
             untyped: Vec::new(),
             left_open: Vec::new(),
@@ -1585,6 +1588,21 @@ impl<'a> Checker<'a> {
                         e.label = Some(format!("a `{name}` holds {lo} to {hi}"));
                     }
                 }
+            }
+        }
+
+        for (span, double, single, t) in std::mem::take(&mut self.float_lits) {
+            let (name, is_too_large, largest) = match self.resolve(&t) {
+                Ty::Con(name, _) if name == "f32" => ("f32", single.is_infinite(), format!("{:?}", f32::MAX)),
+                Ty::Con(..) | Ty::Var(_) => ("f64", double.is_infinite(), format!("{:?}", f64::MAX)),
+                _ => continue,
+            };
+
+            if is_too_large {
+                let minus = if double < 0.0 { "-" } else { "" };
+                let e = self.error("type-mismatch", &span, format!("this number doesn't fit in an `{name}`"));
+                e.label = Some(format!("an `{name}` goes up to {largest}"));
+                e.help = Some(format!("write `{minus}{name}.INFINITY` if this should be infinite"));
             }
         }
 

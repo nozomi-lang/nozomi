@@ -1,0 +1,6 @@
+error[type-mismatch]: this number doesn't fit in an `f32`
+error[type-mismatch]: this number doesn't fit in an `f64`
+error[type-mismatch]: this number doesn't fit in an `f32`
+error[type-mismatch]: this number doesn't fit in an `f32`
+error[type-mismatch]: this number doesn't fit in an `f32`
+error[type-mismatch]: this number doesn't fit in an `f64`
