@@ -251,6 +251,11 @@ fn field(t: &TypeDef, name: &str) -> Ty {
     fields.iter().find(|f| f.name == name).expect("a field of `std/core`").ty.clone()
 }
 
+/// The parameters whose function another thread may call: the name of a function and a number.
+pub(crate) fn called_in_threads(p: &Program) -> HashSet<(String, usize)> {
+    threads::functions(p).shared
+}
+
 /// Text and lists that Rust lends stay where they are, except in the places
 /// `copied`: `text.push_str m.as_str` needs a copy if `m` is a match in `text`.
 pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {

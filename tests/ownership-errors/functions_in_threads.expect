@@ -1,0 +1,6 @@
+28: error[data-race]: `first` can't be used in a function that other threads may call: a `Channel<u8>` stays on the thread that made it
+29: error[data-race]: `first` can't be used in a function that other threads may call: a `Channel<u8>` stays on the thread that made it
+30: error[data-race]: `first` can't be used in a function that other threads may call: a `Channel<u8>` stays on the thread that made it
+31: error[data-race]: `first` can't be used in a function that other threads may call: a `Channel<u8>` stays on the thread that made it
+34: error[data-race]: `first` can't be used in a `par for`: a `Channel<u8>` stays on the thread that made it
+36: error[data-race]: `first` can't be used in a function that is stored, which any thread can call: a `Channel<u8>` stays on the thread that made it

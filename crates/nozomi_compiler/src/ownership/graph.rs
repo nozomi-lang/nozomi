@@ -36,6 +36,8 @@ pub struct Local {
     pub is_out_of_rust: bool,
     /// Is it a function from Rust that two threads can't call at the same time?
     pub is_for_one_thread: bool,
+    /// What this function uses that threads can't share, and the type that says so.
+    pub stays: Option<Stays>,
     /// Is it a function from Rust that takes only one kind of borrow, which lasts as long as it does?
     pub keeps_arguments: bool,
     /// Does it have a `drop` that can still use what it holds?
@@ -148,6 +150,7 @@ impl Local {
             is_lent_briefly: false,
             is_out_of_rust: false,
             is_for_one_thread: false,
+            stays: None,
             keeps_arguments: false,
             has_drop: false,
             drop_uses: Uses::Part,
@@ -396,6 +399,8 @@ pub struct Graph {
     pub origins: Vec<(usize, usize, Origin)>,
     /// Errors that need no more than one step to see.
     pub errors: Vec<CheckError>,
+    /// Errors if that parameter of that function can be called by another thread.
+    pub errors_in_threads: Vec<(String, usize, CheckError)>,
     /// What `build_returned` is for.
     pub returned: Vec<Returned>,
     /// The name of a function that returns a borrow and gets none, and where it is. It can only
@@ -495,6 +500,7 @@ struct Builder<'a> {
     origins: Vec<(usize, usize, Origin)>,
     gives_outside: bool,
     errors: Vec<CheckError>,
+    errors_in_threads: Vec<(String, usize, CheckError)>,
     returned: Option<Vec<Returned>>,
     /// Is text or a list that Rust lends a borrow from there, and not one of a copy?
     stays_in_rust: bool,
@@ -571,6 +577,7 @@ fn build_as<'a>(
         origins: Vec::new(),
         gives_outside: false,
         errors: Vec::new(),
+        errors_in_threads: Vec::new(),
         returned: has_returned.then(Vec::new),
         stays_in_rust,
         has_lent_by_rust: false,
@@ -599,6 +606,7 @@ fn build_as<'a>(
         bodies: b.bodies,
         origins: b.origins,
         errors: b.errors,
+        errors_in_threads: b.errors_in_threads,
         returned: b.returned.unwrap_or_default(),
         gets_no_borrow: gets_no_borrow(p, f),
         gives_future: !f.is_async && matches!(f.ret, Ty::Future(_)),
@@ -687,6 +695,13 @@ pub fn early_for_rust(f: &RustFn, xs: &[Expr]) -> Vec<usize> {
             }
     };
     (1..xs.len()).filter(|i| changes && !is_simple(&xs[*i], &f.params[*i])).collect()
+}
+
+/// A variable that a function uses and that its thread has alone.
+#[derive(Clone)]
+pub struct Stays {
+    name: Option<String>,
+    ty: Ty,
 }
 
 /// The name, the value and the closure of a function that Rust gets and that a call gives, as in
@@ -806,6 +821,11 @@ fn is_closure(x: &Expr) -> bool {
         Kind::Ref(x) | Kind::RefMut(x) => is_closure(x),
         kind => matches!(kind, Kind::Closure { .. }),
     }
+}
+
+/// Is it the variable, or all that it leads to?
+fn is_whole(place: &Place) -> bool {
+    place.path.iter().all(|step| matches!(step, Step::Deref(_)))
 }
 
 impl Builder<'_> {
@@ -2162,6 +2182,7 @@ impl Builder<'_> {
 
             b.use_all(&values, &e.span);
             b.give_functions(name, xs, &values, &e.span);
+            b.called_in_threads(name, xs, &values);
 
             for &i in f.iter().flat_map(|f| &f.lending.together) {
                 if let (Ty::RefMut(_), Some(value)) = (&xs[i].ty, values[i]) {
@@ -2558,6 +2579,8 @@ impl Builder<'_> {
             self.then(Act::Borrow { to, place: Place::of(result), mutable: false, carries: true }, span);
         }
 
+        self.locals[to].stays = captures.iter().find_map(|c| self.stays(&c.place));
+
         let how = captures.iter().map(|c| c.how).fold(How::Look, |a, b| if b > a { b } else { a });
         // What it takes along when it is made is its own: it can still change that, or give it away.
         let how = match how {
@@ -2607,6 +2630,55 @@ impl Builder<'_> {
 
         self.bodies.push(Body { nodes: inner, locals, captures, is_closure: true, is_short });
         to
+    }
+
+    /// What can't threads share of this place, which a function uses?
+    fn stays(&self, place: &Place) -> Option<Stays> {
+        let ty = self.type_within(place);
+
+        if matches!(ty.strip(), Ty::Fn(..)) && is_whole(place) {
+            return self.stays_in(place.local);
+        }
+
+        let name = self.locals[place.local].name.clone();
+        threads::stays(self.program, &ty, Need::Sync).map(|_| Stays { name, ty })
+    }
+    /// The same for a function that this variable has, or a borrow of one.
+    fn stays_in(&self, function: usize) -> Option<Stays> {
+        let (mut seen, mut left) = (HashSet::new(), vec![function]);
+
+        while let Some(local) = left.pop() {
+            if let Some(stays) = &self.locals[local].stays {
+                return Some(stays.clone());
+            }
+            if !seen.insert(local) {
+                continue;
+            }
+
+            for node in &self.nodes {
+                match &node.act {
+                    Act::Hold { to, from } if *to == local => {
+                        left.extend(from.iter().filter_map(|f| if let From::Same(of) = f { Some(*of) } else { None }));
+                    }
+                    Act::Borrow { to, place, .. } | Act::Load { to, place } if *to == local => {
+                        left.extend(Some(place.local).filter(|_| is_whole(place)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        None
+    }
+    /// The function `name` may let other threads call those that it gets.
+    fn called_in_threads(&mut self, name: &str, xs: &[Expr], values: &[Option<usize>]) {
+        for (i, x) in xs.iter().enumerate().filter(|(_, x)| matches!(x.ty.strip(), Ty::Fn(..))) {
+            let Some(stays) = values[i].and_then(|value| self.stays_in(value)) else { continue };
+            let errors = self.errors.len();
+            self.goes_to_threads(stays.name.as_deref(), &stays.ty, Need::Sync, Threads::OfCalled, &x.span);
+            let found = self.errors.drain(errors..).map(|e| (name.to_string(), i, e));
+            self.errors_in_threads.extend(found);
+        }
     }
 
     /// How can a closure that only reads these take them along?
@@ -3006,6 +3078,10 @@ impl Builder<'_> {
                 if let Pat::Bind(name, ..) = pat {
                     let local = self.names[name];
 
+                    if matches!(value.ty.strip(), Ty::Fn(..)) {
+                        self.locals[local].stays = self.stays_in(on.local);
+                    }
+
                     // Its end can use what it borrows, as the end of a `Box<dyn Fn() + '_>` does.
                     if let (Some(function), Ty::Fn(..)) = (value.from_rust(), &value.ty) {
                         self.locals[local].has_drop = true;
@@ -3163,14 +3239,9 @@ impl Builder<'_> {
 
             if par {
                 for c in captures(&b.nodes[start..], first, false) {
-                    let name = b.locals[c.place.local].name.clone();
-                    b.goes_to_threads(
-                        name.as_deref(),
-                        &b.type_within(&c.place),
-                        Need::Sync,
-                        Threads::OfParFor,
-                        &c.span,
-                    );
+                    if let Some(Stays { name, ty }) = b.stays(&c.place) {
+                        b.goes_to_threads(name.as_deref(), &ty, Need::Sync, Threads::OfParFor, &c.span);
+                    }
                 }
             }
         });
@@ -3352,9 +3423,13 @@ impl Builder<'_> {
 
             for (place, span) in captures {
                 stays |= is_for_one(self, &place);
-                let name = self.locals[place.local].name.clone();
-                self.goes_to_threads(name.as_deref(), &self.type_within(&place), Need::Sync, Threads::OfStored, &span);
+
+                if let Some(Stays { name, ty }) = self.stays(&place) {
+                    self.goes_to_threads(name.as_deref(), &ty, Need::Sync, Threads::OfStored, &span);
+                }
             }
+        } else if let Some(Stays { name, ty }) = local.and_then(|local| self.stays_in(local)) {
+            self.goes_to_threads(name.as_deref(), &ty, Need::Sync, Threads::OfStored, &function.span);
         }
 
         if stays {
@@ -3379,6 +3454,7 @@ impl Builder<'_> {
                     "for tasks of yours, there are `Task.scope`, `race` and `within`".into()
                 }
                 Threads::OfRust => "make it on the thread that uses it".into(),
+                Threads::OfCalled => "work out what the function needs of it before this call".into(),
                 Threads::OfStored => "store what the function needs of it, such as a `.clone` of what is in it".into(),
                 Threads::OfSort(sort) => format!("use `{sort}`, which stays on this thread"),
             };
@@ -3399,6 +3475,7 @@ impl Builder<'_> {
             Threads::OfParFor => "used in a `par for`",
             Threads::OfRust => "given to another thread",
             Threads::OfSort(_) => "used by several threads",
+            Threads::OfCalled => "used in a function that other threads may call",
             Threads::OfStored => "used in a function that is stored, which any thread can call",
         };
         self.errors.push(CheckError {
@@ -3413,6 +3490,8 @@ impl Builder<'_> {
 enum Threads<'a> {
     OfParFor,
     OfRust,
+    /// The function goes to one with a `par for`.
+    OfCalled,
     /// The function is in a value.
     OfStored,
     /// `par_sort_by`, and here it is the name of the method that uses only one thread.

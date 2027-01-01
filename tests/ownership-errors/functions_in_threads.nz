@@ -1,0 +1,42 @@
+// A function that ends up in a `par for` can only use what threads can share, wherever it comes
+// from. One that stays on its thread can use everything.
+struct Held
+  it: () -> ()
+
+let all (f: () -> ()) =
+  par for _ in 0..2u8
+    f ()
+
+let on (f: () -> ()) =
+  let g = fun () -> f ()
+  all g
+
+let once (f: () -> ()) =
+  let g = f
+  g ()
+
+let both (f: () -> ()) (g: () -> ()) =
+  par for _ in 0..2u8
+    g ()
+  f ()
+
+let async main () =
+  let first: Channel<u8> = Channel.new 1
+  let close = fun () -> first.close
+  let again = fun () -> close ()
+
+  all fun () -> first.close
+  all again
+  on close
+  both close again
+
+  par for _ in 0..2u8
+    close ()
+
+  let held = Held { it: again }
+  (held.it) ()
+
+  let size = first.len
+  all fun () -> print size
+  once close
+  both close (fun () -> print size)

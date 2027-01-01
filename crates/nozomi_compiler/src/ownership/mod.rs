@@ -211,6 +211,7 @@ type Seen = (Vec<CheckError>, Closures);
 
 /// The errors in a function, and its closures.
 fn look_at(p: &Program, i: usize) -> Seen {
+    let errors_of = |g| errors_of(p, g);
     let seen = errors_of(graph::build(p, &p.fns[i]));
 
     // The copy of a text that Rust lends ends too early, so there can't be one.
@@ -225,9 +226,17 @@ fn look_at(p: &Program, i: usize) -> Seen {
     seen
 }
 
-fn errors_of(g: graph::Graph) -> Seen {
-    let (errors, closures) = flow::errors(&g);
-    ([errors, g.errors].concat(), closures)
+fn errors_of(p: &Program, g: graph::Graph) -> Seen {
+    let (mut errors, closures) = flow::errors(&g);
+    errors.extend(g.errors);
+
+    if !g.errors_in_threads.is_empty() {
+        let in_threads = crate::rust::called_in_threads(p);
+        let is_called = |(name, i, e)| in_threads.contains(&(name, i)).then_some(e);
+        errors.extend(g.errors_in_threads.into_iter().filter_map(is_called));
+    }
+
+    (errors, closures)
 }
 
 fn keep(p: &mut Program, i: usize, (errors, closures): Seen) -> Vec<CheckError> {
