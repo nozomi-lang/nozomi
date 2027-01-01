@@ -178,7 +178,11 @@ impl<'a> Checker<'a> {
                     let of = args.first().map(|t| self.resolve(t));
                     let is_object = matches!(of, Some(Ty::Con(n, _)) if n.contains(OBJECT));
 
-                    if is_told || is_object || args.iter().any(|t| self.holds_error(t)) {
+                    if args.iter().any(|t| self.holds_error(t)) {
+                        let _ = self.unify(&Ty::Error, &is, &span);
+                        continue;
+                    }
+                    if is_told || is_object {
                         continue;
                     }
 
@@ -197,7 +201,14 @@ impl<'a> Checker<'a> {
                         let _ = self.unify(&Ty::Error, &is, &span);
                     } else {
                         let of = args.iter().map(|t| format!("`{}`", self.show(t))).collect::<Vec<_>>().join(", ");
-                        self.error("missing-impl", &span, format!("Rust has no `{name}` for {of}"));
+
+                        match self.refused_part(&args[0], name) {
+                            Some(why) => {
+                                self.error("unsupported", &span, format!("this can't be used yet: {why}"));
+                                let _ = self.unify(&Ty::Error, &is, &span);
+                            }
+                            None => drop(self.error("missing-impl", &span, format!("Rust has no `{name}` for {of}"))),
+                        }
                     }
                 }
                 Deferred::Impl { ty, tr, span, .. } if tr.starts_with(ASKED) && self.has_open(&ty) => {

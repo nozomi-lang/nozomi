@@ -424,7 +424,32 @@ impl Rustdoc {
             let is_it = |t: &Json| t.get("generic").and_then(Json::str) == Some(p);
             types.iter().any(|t| t.any(&is_it))
         };
-        params.into_iter().filter(is_seen).map(|p| (of, p.to_string())).collect()
+        params.into_iter().filter(|p| is_seen(p) || self.is_open(of, data, p)).map(|p| (of, p.to_string())).collect()
+    }
+    /// Does Rust ask what this parameter is, as the `T = f64` of a `Polygon.new`? A method for
+    /// only the usual one settles it, as `IndexMap.new` does with the hasher.
+    fn is_open(&self, of: Id, data: &Json, param: &str) -> bool {
+        let params = data.get("generics").and_then(|g| g.get("params")).map(|p| p.items()).unwrap_or_default();
+        let is_type = |p: &&Json| p.get("kind").is_some_and(|k| k.get("lifetime").is_none());
+        let Some((at, p)) = params.iter().filter(is_type).enumerate().find(|(_, p)| name(p) == param) else {
+            return false;
+        };
+        let default = p.get("kind").and_then(|k| k.get("type")?.has("default"));
+
+        // Others are an own type of the crate that programs leave alone, and it can be private.
+        if !default.is_some_and(|t| t.get("primitive").is_some() || t.any(&|t| t.get("dyn_trait").is_some())) {
+            return false;
+        }
+
+        let own = ids(data.get("impls")).into_iter().filter_map(|i| Some(inner(self.index.get(&i)?).1));
+        let mut own = own.filter(|i| i.has("trait").is_none()).filter_map(|i| i.get("for")).peekable();
+        let is_for_all = |t: &Json| {
+            let path = t.get("resolved_path").filter(|p| p.get("id").and_then(id) == Some(of));
+            let args = path.and_then(|p| p.get("args")?.get("angle_bracketed")?.get("args")).map(|a| a.items());
+            let is = args.unwrap_or_default().iter().filter(|a| a.get("lifetime").is_none()).nth(at);
+            is.is_some_and(|t| t.any(&|t| t.get("generic").is_some()))
+        };
+        own.peek().is_some() && own.all(is_for_all)
     }
 
     fn find_paths(&mut self, root: Id, with_hidden: bool, all_shown: &mut HashSet<String>) {

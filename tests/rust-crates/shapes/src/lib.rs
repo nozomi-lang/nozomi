@@ -47,6 +47,7 @@ pub mod doors;
 pub mod edits;
 pub mod error_from;
 pub mod every;
+pub mod fields;
 pub mod filters;
 pub mod futures;
 pub mod grids;

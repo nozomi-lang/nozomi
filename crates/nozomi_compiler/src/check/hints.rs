@@ -723,6 +723,12 @@ impl<'a> Checker<'a> {
         of_method.or_else(|| Some(format!("the methods of `{tr}` can't be used yet: {}", refused.get(tr)?)))
     }
 
+    /// Why the associated type with this name that a type of a crate has can't be used.
+    pub(super) fn refused_part(&self, of: &Ty, name: &str) -> Option<&'a String> {
+        let Ty::Con(of, _) = self.resolve(of) else { return None };
+        self.refused?.get(&format!("{of}.{name}"))
+    }
+
     /// What a type parameter with these bounds doesn't have.
     pub(super) fn bounds_hint(&self, bounds: &[String], name: &str) -> Hint {
         let vals = bounds.iter().filter_map(|b| self.traits.get(b)).flat_map(|t| &t.vals);

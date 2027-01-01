@@ -1,0 +1,2 @@
+6: error[unsupported]: this can't be used yet: the type `Short` can't be named: it is private in the crate `shapes`
+8: error[type-mismatch]: expected `Rust.shapes.fields.Field<f64>`, found `Rust.shapes.fields.Field<f32>`

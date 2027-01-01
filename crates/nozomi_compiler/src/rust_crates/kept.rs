@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Goes up when `rustdoc.rs` writes something else, so that what older versions wrote isn't used.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 /// The text in this file, if it was made from this.
 pub fn read(file: &Path, made_from: &str) -> Option<String> {

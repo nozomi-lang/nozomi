@@ -675,9 +675,10 @@ This prints ``hello, then ` big world` ``. A function of yours can take such a `
 Some Rust values keep a borrow that they get through a `&`, such as the `Sender` of a channel.
 What they borrow has to stay as it is while they are used, too.
 
-A type parameter with a default is written only if a field or a variant has it: the
-`S` of `url`'s `Host<S = String>`, but not the hasher of an `IndexMap`. Even that can be left out
-where the default is meant, as in Rust: `Host` is a `Host<String>`. If a crate has a name
+A type parameter with a default is written only if a field or a variant has it, or if the default
+is a number or a box and every method is for any type there: the `S` of `url`'s `Host<S = String>`
+and the `T` of `geo`'s `Polygon<T = f64>`, but not the hasher of an `IndexMap`. Even that can be
+left out where the default is meant, as in Rust: `Host` is a `Host<String>`. If a crate has a name
 for the type with another default, that is a type too: `petgraph`'s `UnGraph<N, E>` is a
 `Graph<N, E>` without directions, and neither can be used as the other.
 
@@ -1450,6 +1451,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   A Map needs `.to_vector` first.
 - A type with another default than the usual one that isn't a type of a crate, a number or a text,
   as in `Table<K, V, Box<Quick>>`.
+- A function in the place of one that is the default, such as another writer for the
+  `fmt.with_writer` of `tracing-subscriber`, or what its `filter_fn` gives.
 - Functions that may take a task to another thread, as `spawn` of `tokio` does. For your own
   functions, there are `Task.scope`, `race` and `within`.
 - A type that is private in its crate, such as the `ServiceFn` that `service_fn` of `hyper` gives.

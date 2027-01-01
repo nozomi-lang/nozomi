@@ -1788,7 +1788,10 @@ impl Importer {
         for item in ids(imp.get("items")).into_iter().filter_map(|id| docs.item(id)) {
             let ("assoc_type", about) = inner(item) else { continue };
             let about_type = about.get("type").ok_or("a type is unknown")?;
+            // What a function gives needs a public name, whoever asks for it.
+            let may_hide = std::mem::take(&mut self.may_hide);
             let is = self.ty(about_type, &scope);
+            self.may_hide = may_hide;
 
             if name(item) != wanted {
                 scope.associated.extend(is.ok().map(|t| (name(item).to_string(), t)));
@@ -1799,6 +1802,10 @@ impl Importer {
             for (own, _) in type_params(about) {
                 args.push(RustTy::Param(own.clone()));
                 params.push(own);
+            }
+
+            if let (Err(why), RustTy::Named(of, _)) = (&is, &args[0]) {
+                self.refused.insert(format!("{of}.{wanted}"), why.clone());
             }
 
             return Ok(RustFamily { params, args, is: is? });

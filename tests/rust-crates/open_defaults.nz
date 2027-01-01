@@ -1,0 +1,28 @@
+use Rust.shapes.fields.{Chain, Field, Hull, Loud, Louder, Spaces, chain}
+
+/// `Field` is a `Field<f64>`, and a `Field<f32>` is another type.
+struct Farm
+  near: Field
+  far: Field<f32>
+
+let wide (field: &Field<f32>) : f32 = field.around * 2.0
+
+/// With nothing in its brackets it has a box, as in Rust.
+let start (is_loud: bool) : Chain =
+  if is_loud then ((chain Spaces).then Louder).boxed else (chain Spaces).boxed
+
+let main () =
+  let small: Field<f32> = Field.empty
+  print "#{small:?} #{Field.empty:?}"
+
+  let farm = Farm { near: [1.5, 2.0].hull, far: Field.new [1.5f32, 2.5] }
+  print "#{farm.near.around} #{wide &farm.far}"
+
+  let counts = [1u8, 2].hull
+  print "#{counts.around}"
+
+  let loud: Chain<Loud<Spaces>> = (chain Spaces).then Louder
+  print "#{loud.cut "green tea":?}"
+
+  for is_loud in [true, false]
+    print "#{(start is_loud).cut "black tea":?}"
