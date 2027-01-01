@@ -284,6 +284,10 @@ impl<'a> Checker<'a> {
                 return self.lacks_value(&e, &at, made);
             }
 
+            if self.lacks_points(&e, &f, span) {
+                return self.give_up(&e);
+            }
+
             if let Some(to) = self.not_parsed(&e, &f) {
                 self.give_up(&f);
                 return self.cant_parse(&to, span);
@@ -447,6 +451,33 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// In `(a + b) / 2`, where the `a` turns out to be an `f64`, the `2` has the mistake. Says so,
+    /// if written numbers alone make `wanted` a whole number.
+    fn lacks_points(&mut self, wanted: &Ty, found: &Ty, span: &Span) -> bool {
+        if !matches!(wanted, Ty::Var(_)) || !self.is_float(found) {
+            return false;
+        }
+
+        if self.counted.iter().any(|t| self.resolve(t) == *wanted) {
+            return false;
+        }
+
+        let written = self.int_lits.iter().filter(|(_, _, t)| self.resolve(t) == *wanted);
+        let mut written: Vec<Span> = written.map(|l| l.0.clone()).filter(|at| at != span).collect();
+        written.sort_by_key(|at| at.start);
+        let Some(first) = written.first().cloned() else { return false };
+
+        let (float, whole) = (self.show(found), self.show(wanted));
+        let help = self.as_number(&float, &whole, &first).map(|(help, _)| help);
+        let edits = written.iter().filter_map(Fix::with_point).flat_map(|fix| fix.edits).collect();
+        let e = self.error("type-mismatch", &first, format!("expected `{float}`, found `{whole}`"));
+        e.label = Some(format!("this is a `{whole}`"));
+        e.help = help;
+        e.fix = Some(Fix { applies: Applies::Maybe, edits });
+        e.notes.push((span.clone(), format!("this makes it a `{float}`")));
+        true
     }
 
     /// Is there a `wanted` behind this value of a crate, as a `Vec<u8>` behind a `Bytes`?

@@ -764,3 +764,20 @@ fn an_unknown_type_is_told_once() {
     assert_eq!(count("let main () =\n  let f = fun x -> x.size + x.other\n  print 1u8\n"), 1);
     assert_eq!(count("let main () =\n  let f = fun x -> x.size\n  let g = fun y -> y.size\n  print 1u8\n"), 2);
 }
+
+/// In `(a + b) / 2` the 2 is what needs a point, and not what stands before it.
+#[test]
+fn a_number_beside_floats_gets_its_point() {
+    let text = |line: &str| format!("let main () =\n  let (a, b) = (1.5, 2.5)\n  {line}\n");
+    let wrong = "print ((a + b) / 2)";
+    let (errors, sources) = errors_of(&text(wrong)).unwrap();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(
+        (&errors[0].message[..], sources.text(&errors[0].span)),
+        ("expected a number with a point, found a whole number", "2")
+    );
+    assert_eq!(repaired(&text(wrong)), text("print ((a + b) / 2.0)"));
+    // A range counts, and its number stays whole.
+    let (errors, _) = errors_of(&text("for i in 0..3\n    print (a * i)")).unwrap();
+    assert!(errors.iter().all(|e| e.fix.as_ref().is_none_or(|f| f.edits.iter().all(|e| !e.new.contains('.')))));
+}

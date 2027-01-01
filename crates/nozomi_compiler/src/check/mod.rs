@@ -686,6 +686,8 @@ pub struct Checker<'a> {
     /// See `Facts::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
+    /// What the ranges go over. It has to stay a whole number.
+    counted: Vec<Ty>,
     /// With what each number is as an `f64` and as an `f32`.
     float_lits: Vec<(Span, f64, f32, Ty)>,
     /// The keys that a Map is asked for or gets, which need an `==` and a hash.
@@ -1199,6 +1201,7 @@ impl<'a> Checker<'a> {
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
             int_lits: Vec::new(),
+            counted: Vec::new(),
             float_lits: Vec::new(),
             map_keys: Vec::new(),
             untyped: Vec::new(),

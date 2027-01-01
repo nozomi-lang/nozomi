@@ -580,6 +580,7 @@ impl<'a> Checker<'a> {
                 let a = self.infer(start);
                 let b = self.infer(end);
                 self.expect(&a, &b, &end.span);
+                self.counted.push(a.clone());
 
                 // A Rust function can take one of floats or texts, and only lowering knows which
                 // are from Rust.
