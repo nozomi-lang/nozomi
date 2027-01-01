@@ -919,3 +919,40 @@ let main () =
 ";
     assert_taken_out(program, &[("in move count", "in count")]);
 }
+
+/// The word that looks alike gives nothing, so it isn't what was meant.
+#[test]
+fn a_sorted_copy_is_made_first() {
+    let of = "let mut ages: Map<String, u32> = Map.new\n  ages[\"ann\"] = 3\n  let names = [\"bob\", \"ann\"]";
+    let main = |line: &str| format!("let main () =\n  {of}\n  {line}\n");
+    let first = |line: &str| {
+        let (mut errors, _) = errors_of(&main(line)).unwrap();
+        (errors[0].help.take().unwrap(), errors[0].fix.take())
+    };
+    let cases = [
+        (
+            "print (names.sorted_by .len |> .len)",
+            "sort a copy: `let mut sorted = xs.clone`, and then `sorted.sort_by f`",
+        ),
+        (
+            "print (ages.sorted_by .1 |> .len)",
+            "sort its pairs: `let mut pairs = map.to_vector`, and then `pairs.sort_by (fun pair -> pair.1)`",
+        ),
+        (
+            "print (ages.filter (fun (_, age) -> age > 2) |> .len)",
+            "`.to_vector` gives its pairs: `map.to_vector.filter (fun (key, value) -> …)`",
+        ),
+    ];
+
+    for (line, help) in cases {
+        let (said, fix) = first(line);
+        assert_eq!(said, help);
+        assert!(fix.is_none(), "{fix:?}");
+    }
+
+    let right = "let mut sorted = names.clone\n  sorted.sort_by .len\n  let mut pairs = ages.to_vector\n  \
+                 pairs.sort_by (fun pair -> pair.1)\n  let old = ages.to_vector.filter (fun (_, age) -> age > 2)\n  \
+                 print \"#{sorted:?} #{pairs:?} #{old:?}\"";
+    let wrong = errors_of(&main(right)).map(|(errors, _)| errors);
+    assert!(wrong.is_none(), "{wrong:?}");
+}

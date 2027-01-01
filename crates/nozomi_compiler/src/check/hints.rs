@@ -132,6 +132,16 @@ fn instead(kind: &str, name: &str) -> Option<String> {
         ("Vector", "tail" | "rest") => "`.skip 1` gives all but the first",
         ("Vector", "count_if") => "write `.filter f |> .len`",
         ("Vector", "product") => "write `.fold 1 (*)`",
+        ("Vector", "sorted_by" | "sorted_by_key" | "order_by" | "sort_on") => {
+            "sort a copy: `let mut sorted = xs.clone`, and then `sorted.sort_by f`"
+        }
+        ("Vector", "sorted_with") => "sort a copy: `let mut sorted = xs.clone`, and then `sorted.sort_with f`",
+        ("Map", "sort" | "sort_by" | "sort_by_key" | "sort_with" | "sorted" | "sorted_by" | "sorted_by_key") => {
+            "sort its pairs: `let mut pairs = map.to_vector`, and then `pairs.sort_by (fun pair -> pair.1)`"
+        }
+        ("Map", "map" | "filter" | "filter_map" | "flat_map" | "fold" | "any" | "all" | "find" | "sum") => {
+            return Some(format!("`.to_vector` gives its pairs: `map.to_vector.{name} (fun (key, value) -> …)`"));
+        }
         ("Map", "get_or" | "get_or_default" | "get_or_else") => "write `.get key |> .unwrap_or other`",
         ("Map", "entry" | "setdefault" | "set_default" | "get_or_insert" | "or_insert") => {
             "`map[key] += 1` starts at 0, and `map[key].push x` at an empty Vector"
