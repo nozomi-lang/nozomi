@@ -4217,6 +4217,11 @@ impl Linker {
             self.members.insert("from_str".into());
         }
 
+        // The help for an `.into` names it.
+        if member == "into" {
+            self.members.insert("from".into());
+        }
+
         // The help for a `.collect` where a list of a crate is wanted names it.
         if member == "collect" {
             self.members.insert("from_iter".into());

@@ -349,6 +349,8 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
 
+            self.mistaken.extend([e.clone(), f.clone()]);
+
             // Both are a `dyn Count`, but what a crate gives is the value itself.
             let of_dyn = |t: &Ty| if let Ty::Con(n, _) = t { trait_of_object(n) } else { None };
             let is_owned_dyn = needs_dyn.0 && of_dyn(&e).is_some() && of_dyn(&e) == of_dyn(&f);

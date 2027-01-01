@@ -306,6 +306,9 @@ impl Hint {
     }
 }
 
+/// What to write in place of an `.into`.
+pub(super) const INTO: &str = "`T.from x` makes a `T` of `x`";
+
 impl<'a> Checker<'a> {
     /// Is there a trait with this name? If not, it has told so. The name alone is at `span`
     /// if `is_name`.
@@ -501,7 +504,7 @@ impl<'a> Checker<'a> {
                 return words(format!("leave out `.{name}`"));
             }
             "each" | "for_each" => return words("write a `for` loop".into()),
-            "into" => return words("`T.from x` makes a `T` of `x`".into()),
+            "into" => return words(INTO.into()),
             _ => {}
         }
 

@@ -1,0 +1,4 @@
+6: error[type-mismatch]: a `(whole number, whole number)` has no field or method `into`
+7: error[type-mismatch]: a `(whole number, whole number)` has no field or method `into`
+8: error[type-mismatch]: a `(whole number, whole number)` has no field or method `into`
+9: error[type-mismatch]: expected `Rust.shapes.spots.Spot`, found `(whole number, whole number)`

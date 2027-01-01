@@ -1551,6 +1551,11 @@ impl<'a> Checker<'a> {
                 }
 
                 let errors = self.errors.len();
+
+                if matches!(lt, Ty::Error) {
+                    self.say_into(&rt, &a.span);
+                }
+
                 self.expect(&lt, &rt, &b.span);
 
                 // One mistake, one error.

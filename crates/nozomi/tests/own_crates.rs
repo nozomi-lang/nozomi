@@ -1562,6 +1562,21 @@ impl Error {
         Error(message.to_string())
     }
 }
+
+#[derive(Debug, PartialEq)]
+pub struct Half(pub u16, pub u16);
+
+impl From<(u16, u16)> for Half {
+    fn from((a, b): (u16, u16)) -> Half {
+        Half(a, b)
+    }
+}
+
+impl From<Error> for Half {
+    fn from(_: Error) -> Half {
+        Half(0, 0)
+    }
+}
 "#,
     );
     let tool = folder.join("tool");
@@ -1571,11 +1586,14 @@ impl Error {
         ("let half (n: u32) : Result<u32, Error> = fail \"odd\"", "make one with `Error.msg`"),
         ("let half (n: u32) : Result<u32, Error> = Err \"odd\"", "make one with `Error.msg`"),
         ("let order (a: u32) (b: u32) : Ordering = a.cmp b", order),
+        ("let add (a: u32) (b: u32) : Half = (1, 2).into", "make one with `Half.from`"),
+        ("let same (a: Half) = a == (3, 4).into", "make one with `Half.from`"),
+        ("let same (a: Half) = a == (3, 4)", "make one with `Half.from`"),
         ("let find (all: &VecDeque<u32>) = all.binary_search_by fun n -> n.cmp 4", order),
     ];
 
     for (program, help) in programs {
-        let uses = "use Rust.fails.Error\nuse Rust.std.cmp.Ordering\nuse Rust.std.collections.VecDeque\n";
+        let uses = "use Rust.fails.{Error, Half}\nuse Rust.std.cmp.Ordering\nuse Rust.std.collections.VecDeque\n";
         write(&tool, "src/main.nz", &format!("{uses}\n{program}\n\nlet main () = print \"\"\n"));
         let (_, said) = nozomi(&tool, &["check"]);
         let hints: Vec<&str> = said.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();

@@ -1,6 +1,6 @@
 //! `x.name`: fields and methods, and those of the built-in types.
 
-use super::hints::Hint;
+use super::hints::{Hint, INTO};
 use super::*;
 use crate::builtins::steps::is_of_chain;
 use crate::link::shared_names::methods_of_built_in;
@@ -214,7 +214,14 @@ impl<'a> Checker<'a> {
             }
 
             let s = self.show(&rt);
-            let help = self.uncalled(&rt);
+            let help = match name {
+                "into" => {
+                    self.intos.insert(span.clone(), rt.clone());
+                    Some(INTO.to_string())
+                }
+                _ => self.uncalled(&rt),
+            };
+            self.mistaken.push(rt);
             self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`")).help = help;
             return Ty::Error;
         };

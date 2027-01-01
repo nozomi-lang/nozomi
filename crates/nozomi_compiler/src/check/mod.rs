@@ -807,6 +807,8 @@ pub struct Checker<'a> {
     usual: Vec<(Ty, Ty, Span)>,
     /// What stands before each `.into`, which Nozomi doesn't have.
     intos: HashMap<Span, Ty>,
+    /// The types in errors. Nothing says what the numbers in them are, but that is no other mistake.
+    mistaken: Vec<Ty>,
     /// The associated types of Rust's traits: for these types, it is that one.
     families: HashMap<String, Vec<(Vec<Ty>, Ty)>>,
     /// A type is read that is for any `T`, so its associated types stay open.
@@ -1133,6 +1135,7 @@ impl<'a> Checker<'a> {
             aliased: None,
             usual: Vec::new(),
             intos: HashMap::new(),
+            mistaken: Vec::new(),
             families: HashMap::new(),
             is_scheme: false,
             asked: HashMap::new(),
@@ -1650,6 +1653,8 @@ impl<'a> Checker<'a> {
         // Numbers with no type, reported once each. Another error may be why nothing says it.
         let applies = if self.errors.is_empty() { Applies::Machine } else { Applies::Maybe };
         let mut seen = HashSet::new();
+        let mut mistaken = Vec::new();
+        self.mistaken.iter().for_each(|t| self.free_vars(t, &mut mistaken));
 
         for v in 0..self.vars.len() {
             if self.vars[v].link.is_some() {
@@ -1657,6 +1662,10 @@ impl<'a> Checker<'a> {
             }
 
             let kind = self.vars[v].kind;
+
+            if mistaken.contains(&(v as u32)) {
+                continue;
+            }
 
             if matches!(kind, Kind::Int | Kind::Num | Kind::Parsed) && seen.insert(v) {
                 let span = self.vars[v].born_at.clone();

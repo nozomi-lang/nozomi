@@ -1,0 +1,10 @@
+use Rust.shapes.spots.Spot
+
+/// One mistake, one error: the numbers don't need a type.
+let main () =
+  let spot = Spot.from (3, 4)
+  let other: Spot = (1, 2).into
+  let same = spot == (3, 4).into
+  let turned = (3, 4).into == spot
+  let plain = spot == (3, 4)
+  print "#{other:?} #{same} #{turned} #{plain}"
