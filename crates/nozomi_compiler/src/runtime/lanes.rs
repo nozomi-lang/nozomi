@@ -536,13 +536,13 @@ macro_rules! ints_from { ($($u:ident)*, $ts:tt) => { $( ints_from!(@ $u $ts); )*
                 resized(&x)
             }
         }
-    )* } }
+)* } }
 macro_rules! floats_from { ($($u:ident)*, $ts:tt) => { $( floats_from!(@ $u $ts); )* };
     (@ $u:ident ($($t:ident)*)) => { $(
         impl LanesFrom<$t> for $u {
             #[inline(always)] fn from<const N: usize>(x: Lanes<$t, N>, _: &str) -> Lanes<$u, N> where $t: Fills<N>, $u: Fills<N> { to_floats(&x, |x| x as $u) }
         }
-    )* } }
+)* } }
 
 impl<const N: usize> BitAnd for Flags<N> where Of: Count<N> {
     type Output = Self;

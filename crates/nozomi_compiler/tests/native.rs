@@ -1546,11 +1546,14 @@ fn function<'a>(rust: &'a str, name: &str) -> &'a str {
     named.next().unwrap_or_else(|| panic!("no `{name}` in\n{rust}"))
 }
 
+/// A program without this has no function for it either.
+const PUSH: &str = "let main () =\n  let mut text = \"\"\n  text.push 'é'\n  print text\n";
+
 /// A loop that adds to a text keeps the length in a register if no call gets a
 /// borrow of the text. `nz::vector_grow` gives none away.
 #[test]
 fn a_text_grows_inside_of_the_loop() {
-    let rust = nozomi_compiler::build::to_rust("push.nz", "let main () = print \"hi\"").map_err(show).unwrap().source;
+    let rust = nozomi_compiler::build::to_rust("push.nz", PUSH).map_err(show).unwrap().source;
 
     for name in ["string_push(", "string_push_wide("] {
         let part = function(&rust, name);
@@ -1562,7 +1565,7 @@ fn a_text_grows_inside_of_the_loop() {
 /// Where there is room for an item, its number can't overflow.
 #[test]
 fn filling_a_slot_needs_no_overflow_check() {
-    let rust = nozomi_compiler::build::to_rust("push.nz", "let main () = print \"hi\"").map_err(show).unwrap().source;
+    let rust = nozomi_compiler::build::to_rust("push.nz", PUSH).map_err(show).unwrap().source;
     let fill = function(&rust, "vector_fill_next<");
     assert!(fill.contains("nz::Fits::add(") && !fill.contains("nz::Num::add("), "{fill}");
 }

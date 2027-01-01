@@ -238,6 +238,8 @@ struct Printer<'a> {
     items: Vec<Span>,
     /// Where the library's functions are, in a small program.
     library: Vec<Span>,
+    /// The same for the types that each program gets.
+    library_types: Vec<Span>,
     /// How another piece declares each function, if it can.
     heads: Vec<Option<String>>,
     /// The crates that the pieces share.
@@ -301,7 +303,7 @@ fn small_blocks() -> String {
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 35] = [
+const RUNTIME_SOURCES: [&str; 38] = [
     RUNTIME,
     PROGRAM,
     OUTPUT,
@@ -338,6 +340,8 @@ const RUNTIME_SOURCES: [&str; 35] = [
     SIDES,
     TUPLES,
     BOXES,
+    SIGNALS,
+    SENT_SIGNALS,
 ];
 
 /// Before a function or a table that another crate declares.
@@ -443,6 +447,7 @@ impl<'a> Printer<'a> {
             files: Vec::new(),
             items: Vec::new(),
             library: Vec::new(),
+            library_types: Vec::new(),
             heads: Vec::new(),
             below: Vec::new(),
             parts: Vec::new(),
@@ -511,11 +516,16 @@ impl<'a> Printer<'a> {
                 continue;
             }
 
+            let start = self.out.len();
             self.item(|w| {
                 w.type_def(t);
                 w.twin(t);
                 w.rust_impls(t);
             });
+
+            if !self.has_parts && !self.is_apart && needed::is_core(&self.out[start..]) {
+                self.library_types.push(start..self.out.len());
+            }
         }
 
         for d in &p.dyns {
@@ -739,13 +749,12 @@ impl<'a> Printer<'a> {
 
         self.out.push_str(&lanes);
 
-        // Rust code can use all of a library.
-        if !is_file && parts.contains(&PROGRAM) {
+        if !is_file {
             let runtime = self.out.split_off(start);
-            let library = std::mem::take(&mut self.library);
-            let (stays, runtime) = needed::needed(&self.out, &library, &runtime);
-            let unneeded = library.into_iter().zip(stays).filter(|(_, stays)| !stays);
-            self.leave_out(unneeded.map(|(at, _)| at));
+            let functions = std::mem::take(&mut self.library);
+            let types = std::mem::take(&mut self.library_types);
+            let (unneeded, runtime) = needed::needed(&self.out, &types, &functions, &runtime);
+            self.leave_out(unneeded.into_iter());
             // A crate can give a program numbers whose type it doesn't name.
             let runtime = match self.program.crates.is_used() {
                 true => runtime,
