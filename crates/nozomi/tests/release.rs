@@ -300,7 +300,19 @@ fn is_profile(file: &Path) -> bool {
 }
 
 #[test]
-fn what_a_crash_shows_is_compiled_only_once() {
+fn a_small_program_is_more_than_one_unit() {
+    let place = Place::new("units");
+    place.write("small.nz", "let main () = print \"hi\"\n");
+    assert_eq!(place.nozomi(&["build", "small.nz"]), ok(""));
+    assert!(place.calls("nozomi_program")[0].contains("-Ccodegen-units=3"));
+
+    place.write("large.nz", include_str!("../../../comparisons/word_count/main.nz"));
+    assert_eq!(place.nozomi(&["build", "large.nz"]), ok(""));
+    assert!(!place.calls("nozomi_program")[0].contains("-Ccodegen-units"));
+}
+
+#[test]
+fn what_all_programs_share_is_compiled_only_once() {
     let place = Place::new("report");
     place.write("small.nz", "let small n =\n  assert n < 3\n  n\n\nlet main (n: u32) = print (small n)\n");
     let build = |options: &[&str]| place.nozomi(&[&["build", "small.nz", "-o", "small"], options].concat());
@@ -312,9 +324,10 @@ error: this isn't true: `n < 3`
   in `small`, called at small.nz:5:27
 ";
 
-    for (options, times) in [(&[][..], 1), (&["--lto=fat"], 0), (&["--target-cpu=native"], 0), (&["--debug"], 0)] {
+    // Code for another processor is another crate.
+    for (options, times) in [(&[][..], 1), (&["--lto=fat"], 0), (&["--target-cpu=native"], 1), (&["--debug"], 0)] {
         assert_eq!(build(options), ok(""));
-        assert_eq!(place.calls("nozomi_crash").len(), times, "{options:?}");
+        assert_eq!(place.calls("nozomi_runtime").len(), times, "{options:?}");
         assert_eq!(place.run("small", &["2"]), ok("2\n"));
         assert_eq!(place.run("small", &["5"]), (false, stopped.into()), "{options:?}");
     }

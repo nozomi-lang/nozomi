@@ -270,6 +270,7 @@ macro_rules! floats { ($($t:ident)*) => { $(
         #[inline(always)] fn one() -> Self { 1.0 }
     }
     impl Show for $t {
+        #[inline]
         fn debug(&self, out: &mut String) {
             if !self.is_finite() { return out.push_str(if self.is_nan() { "NaN" } else if *self > 0.0 { "inf" } else { "-inf" }) }
             if self.is_sign_negative() { out.push_str("-") }

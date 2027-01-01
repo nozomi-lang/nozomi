@@ -4,8 +4,11 @@
 
 use std::mem::MaybeUninit;
 
+// Programs get this from a crate, and LLVM knows nothing of what is in the `static` of another
+// crate. These two are in small loops, so they are constants.
+
 /// The digits of 0 to 99.
-static PAIRS: [[u8; 2]; 100] = {
+const PAIRS: &[[u8; 2]; 100] = &{
     let mut pairs = [[0; 2]; 100];
     let mut n = 0;
 
@@ -18,7 +21,7 @@ static PAIRS: [[u8; 2]; 100] = {
 };
 
 /// 10^0 to 10^19.
-static TENS: [u64; 20] = {
+const TENS: &[u64; 20] = &{
     let mut tens = [1; 20];
     let mut n = 1;
 

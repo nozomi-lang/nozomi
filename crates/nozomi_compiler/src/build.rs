@@ -3,7 +3,6 @@
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
 use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
-use crate::crash_report;
 use crate::fix::slip::one_slip;
 use crate::fix::tried;
 pub use crate::fix::tried::Step;
@@ -18,6 +17,7 @@ use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release, SPACE};
+use crate::runtime_crate;
 use crate::rust::{print, print_apart, translate_error, Division};
 use crate::rust_crates::{AlreadyRead, Crates, CratesFor, Libraries};
 use crate::steps::step;
@@ -1932,13 +1932,22 @@ pub(crate) fn write_rust(rust: &crate::rust::Output, extra: &str, work: &Path) -
     Ok(())
 }
 
-/// Lets the program use the compiled crash report, if there can be one: with this option.
-fn link_crash_report(rust: &crate::rust::Output, extra: &str, toolchain: &Rust, work: &Path) -> Option<String> {
+/// A program with less Rust code than this, in bytes, gets `UNITS`. Without the part of the runtime
+/// that is compiled already, `rustc` would make one unit of it. LLVM puts fewer functions into
+/// their callers there: on an M4, 5 of 50 programs in `benches` needed 5 to 9% more instructions.
+/// Larger ones have more units anyway.
+const SMALL: usize = 90_000;
+const UNITS: &str = "-Ccodegen-units=3";
+
+/// Lets the program use the compiled part of the runtime, if there can be one: with these options.
+fn link_runtime(rust: &crate::rust::Output, options: &Options, toolchain: &Rust, work: &Path) -> Option<Vec<String>> {
     let (name, main) = rust.files().swap_remove(0);
-    let main = crate::rust::Output::beside_crash_crate(&main)?;
-    let library = crash_report::compiled(toolchain, work)?;
-    std::fs::write(work.join(name), main + extra).ok()?;
-    Some(format!("--extern={}={}", crash_report::CRATE, library.display()))
+    let main = crate::rust::Output::beside_runtime_crate(&main)?;
+    let library = runtime_crate::compiled(toolchain, options, work)?;
+    let mut found = vec![format!("--extern={}={}", runtime_crate::CRATE, library.display())];
+    found.extend((main.len() < SMALL).then(|| UNITS.to_string()));
+    std::fs::write(work.join(name), main + &options.after()).ok()?;
+    Some(found)
 }
 
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
@@ -1972,7 +1981,7 @@ fn compile(
 
     // `asm` shows exactly what a program has.
     if let Goal::Program(..) | Goal::ToRead(..) = goal {
-        found.extend(link_crash_report(rust, &after, toolchain, work));
+        found.extend(link_runtime(rust, &options, toolchain, work).into_iter().flatten());
     }
 
     for (name, file) in &libraries.crates {

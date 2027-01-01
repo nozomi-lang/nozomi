@@ -612,7 +612,7 @@ impl<'a> Interp<'a> {
         let program = self.world.program.clone();
         let flags: Vec<Flag> =
             (parameters.iter().filter(|p| p.is_flag)).map(|p| Flag { name: p.name, is_switch: p.is_switch }).collect();
-        let given = arguments::read::<true>(&program, &texts, &flags, args.to_vec())?;
+        let given = arguments::read(&program, &texts, &flags, args.to_vec())?;
         let usage = || Stop::from(texts.usage(&program));
         let mut pos = given.positional.iter();
         let wrong = |m: String| Stop::from(format!("{m}\n{}", usage().text));

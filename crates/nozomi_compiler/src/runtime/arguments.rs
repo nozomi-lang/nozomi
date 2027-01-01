@@ -42,8 +42,17 @@ pub struct Given {
     pub flags: Vec<(String, Option<String>)>,
 }
 
-/// If the arguments don't fit, what to print. Without `HAS_FLAGS`, a program is smaller.
-pub fn read<const HAS_FLAGS: bool>(
+/// If the arguments don't fit, what to print.
+pub fn read(program: &str, texts: &Texts, flags: &[Flag], arguments: Vec<String>) -> Result<Given, Stop> {
+    read_any::<true>(program, texts, flags, arguments)
+}
+
+/// The same for a program without flags, which is smaller with it.
+pub fn read_without_flags(program: &str, texts: &Texts, arguments: Vec<String>) -> Result<Given, Stop> {
+    read_any::<false>(program, texts, &[], arguments)
+}
+
+fn read_any<const HAS_FLAGS: bool>(
     program: &str,
     texts: &Texts,
     flags: &[Flag],

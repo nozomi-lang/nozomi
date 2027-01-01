@@ -1,39 +1,5 @@
 // ---- What only a program has: its output, its end and its command line
 
-struct Out {
-    text: Vec<u8>,
-    terminal: Option<bool>,
-}
-/// Shared by all threads, so that lines stay whole.
-static OUT: Mutex<Out> = Mutex::new(Out { text: Vec::new(), terminal: None });
-fn flush_out(o: &mut Out) {
-    write_out(o, b"", b"");
-}
-/// Writes what waits, and then a text that is too large to copy it there first.
-fn write_out(o: &mut Out, text: &[u8], line_end: &[u8]) {
-    let mut parts = [&o.text, text, line_end].map(std::io::IoSlice::new);
-    let ok = write_parts(&mut parts).and_then(|_| std::io::stdout().flush());
-    o.text.clear();
-
-    if ok.is_err() {
-        std::process::exit(1);
-    }
-}
-/// All of them with one call of the system, if it takes that much at once.
-fn write_parts(mut parts: &mut [std::io::IoSlice]) -> std::io::Result<()> {
-    std::io::IoSlice::advance_slices(&mut parts, 0);
-
-    while !parts.is_empty() {
-        match std::io::stdout().write_vectored(parts) {
-            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
-            Ok(count) => std::io::IoSlice::advance_slices(&mut parts, count),
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
-        }
-    }
-
-    Ok(())
-}
 pub fn flush() {
     let o = &mut *OUT.lock().unwrap();
 
@@ -54,29 +20,6 @@ pub fn print_text(text: &str) {
 }
 pub fn print_bytes(bytes: &[u8]) {
     add_out(bytes, b"")
-}
-fn add_out(text: &[u8], line_end: &[u8]) {
-    // As much as a pipe holds. For a little more, a program would wait for the reader twice.
-    const FULL: usize = 1 << 16;
-    let o = &mut *OUT.lock().unwrap();
-    let length = text.len() + line_end.len();
-
-    // Another one as long would not fit, so this one goes out without a copy. What is kept goes out
-    // before it if only the two together are too long.
-    while o.text.len() + 2 * length > FULL {
-        if length > FULL || o.text.len() + length <= FULL {
-            return write_out(o, text, line_end);
-        }
-
-        flush_out(o);
-    }
-
-    o.text.extend_from_slice(text);
-    o.text.extend_from_slice(line_end);
-
-    if *o.terminal.get_or_insert_with(|| cfg!(miri) || std::io::IsTerminal::is_terminal(&std::io::stdout())) {
-        flush_out(o);
-    }
 }
 pub fn eprint(text: String) {
     flush();
@@ -249,7 +192,9 @@ impl Args {
         let program = std::path::Path::new(&program).file_name().unwrap_or_default().to_string_lossy();
         let program = program.strip_suffix(".exe").unwrap_or(&program);
 
-        let given = match arguments::read::<HAS_FLAGS>(program, texts, flags, arguments.collect()) {
+        let all = arguments.collect();
+        let given = if HAS_FLAGS { arguments::read(program, texts, flags, all) } else { arguments::read_without_flags(program, texts, all) };
+        let given = match given {
             Ok(given) => given,
             Err(stop) if stop.is_help => {
                 write_out(&mut OUT.lock().unwrap(), stop.text.as_bytes(), b"\n");

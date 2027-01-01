@@ -7,7 +7,7 @@
 //! and the runtime has a file of its own.
 
 use super::apart::named;
-use super::{crash, Output, Printer, CRASH_CRATE};
+use super::{runtime_crate, Output, Printer, BESIDE_RUNTIME};
 use crate::ast::Span;
 use crate::core::Program;
 use nozomi_syntax::table::{HashSet, New};
@@ -283,9 +283,9 @@ impl Output {
         let parts = self.parts.iter();
         files.chain(parts.map(|(n, part)| (file_name(*n), self.source[part.clone()].into()))).collect()
     }
-    /// The text of the main file for a program that is linked to the crate in `crash_report.rs`.
-    pub(crate) fn beside_crash_crate(main: &str) -> Option<String> {
-        Some(format!("{}{CRASH_CRATE}", main.strip_suffix(&crash())?))
+    /// The text of the main file for a program that is linked to the crate in `runtime_crate.rs`.
+    pub(crate) fn beside_runtime_crate(main: &str) -> Option<String> {
+        Some(format!("{}{BESIDE_RUNTIME}", main.strip_suffix(&runtime_crate())?))
     }
     pub(crate) fn is_divided(&self) -> bool {
         !self.parts.is_empty()

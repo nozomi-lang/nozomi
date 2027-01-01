@@ -96,8 +96,9 @@ const SORT_GROUPS: &str = include_str!("runtime/sort_groups.rs");
 const PAR_SORT: &str = include_str!("runtime/par_sort.rs");
 /// What a program shows when it stops with an error.
 pub(crate) const CRASH: &str = include_str!("runtime/crash.rs");
-/// What there is of it in a program that is linked to its crate.
-const CRASH_CRATE: &str = "extern crate nozomi_crash as crash;\n";
+const OUTPUT: &str = include_str!("runtime/output.rs");
+/// What there is of `runtime_crate` in a program that is linked to it.
+const BESIDE_RUNTIME: &str = "use nozomi_runtime::{arguments, crash, decimals, output, small_blocks};\n";
 const UTF8: &str = include_str!("runtime/utf8.rs");
 const SIDES: &str = include_str!("runtime/sides.rs");
 const TUPLES: &str = include_str!("runtime/tuples.rs");
@@ -282,18 +283,28 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
     w.out.push_str(MEMORY);
     w.runtime_of_program(has_lanes);
     w.table_of_calls();
-    w.out.push_str(&crash());
+    w.out.push_str(&runtime_crate());
     w.output(vec![("main.rs".into(), 0)])
 }
 
-fn crash() -> String {
-    format!("mod crash {{\n{CRASH}}}\n")
+/// The modules of the runtime that know nothing of the program. They are also a crate, see
+/// `runtime_crate.rs`.
+pub(crate) fn runtime_crate() -> String {
+    let modules = [("arguments", ARGUMENTS), ("crash", CRASH), ("decimals", DECIMALS), ("output", OUTPUT)];
+    let modules = modules.map(|(name, text)| format!("#[allow(warnings)]\npub mod {name} {{\n{text}}}\n"));
+    format!("{}{}", modules.concat(), small_blocks())
+}
+
+fn small_blocks() -> String {
+    let uses = "use std::sync::atomic::{AtomicBool, Ordering as Order};";
+    format!("#[allow(warnings)]\npub mod small_blocks {{\n{uses}\n{SMALL_BLOCKS}}}\n")
 }
 
 /// All that the runtime of a program can have.
 const RUNTIME_SOURCES: [&str; 35] = [
     RUNTIME,
     PROGRAM,
+    OUTPUT,
     LARGE_STACK,
     CRATES_END,
     ARGUMENTS,
@@ -595,9 +606,12 @@ impl<'a> Printer<'a> {
             false if self.starts_threads() => ("on_rust_thread", ""),
             false => ("on_own_thread", ""),
         };
-        let crash = if self.is_apart { crash() } else { "use crate::crash;\n".into() };
-        let start = format!("use {thread} as on_large_stack;\n{crash}");
-        self.runtime(&[PROGRAM, &start, LARGE_STACK, crates_end, SMALL_BLOCKS], has_lanes);
+        let modules = match self.is_apart {
+            true => format!("mod crash {{\n{CRASH}}}\nmod output {{\n{OUTPUT}}}\n{}", small_blocks()),
+            false => "use crate::{crash, output, small_blocks};\n".into(),
+        };
+        let start = format!("use {thread} as on_large_stack;\nuse output::*;\npub use small_blocks::*;\n{modules}");
+        self.runtime(&[PROGRAM, &start, LARGE_STACK, crates_end], has_lanes);
     }
     /// The module `nz`, with the `parts` that not every one has.
     fn runtime(&mut self, parts: &[&str], has_lanes: bool) {
@@ -625,7 +639,13 @@ impl<'a> Printer<'a> {
         self.out.push_str(UTF8);
         self.out.push_str(SIDES);
         self.out.push_str(BOXES);
-        put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
+
+        if is_file || !parts.contains(&PROGRAM) {
+            put!(self, "pub mod arguments {{\n{ARGUMENTS}}}\nmod decimals {{\n{DECIMALS}}}\n");
+        } else {
+            self.out.push_str("pub(crate) use crate::arguments;\nuse crate::decimals;\n");
+        }
+
         parts.iter().for_each(|part| self.out.push_str(part));
 
         let has_threads = has_threads || self.out.contains("nz::cores(");

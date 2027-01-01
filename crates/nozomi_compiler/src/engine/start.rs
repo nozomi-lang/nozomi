@@ -166,7 +166,7 @@ impl Ready {
         let usage = texts.usage(program);
         let flags = self.arguments.iter().filter(|a| a.is_flag);
         let flags: Vec<Flag> = flags.map(|a| Flag { name: &a.name, is_switch: is_switch(a) }).collect();
-        let given = arguments::read::<true>(program, &texts, &flags, given)?;
+        let given = arguments::read(program, &texts, &flags, given)?;
         let mut others = given.positional.iter();
         let read = |kind: &Kind, text: &str| {
             kind.read(text).map_err(|what| Stop::from(format!("`{text}` is not {what}\n{usage}")))

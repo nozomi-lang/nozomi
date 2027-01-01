@@ -1,7 +1,7 @@
 // ---- What a program shows when it stops with an error
 
 // Every program has this, and it is the same in all of them. So a build compiles it once, as a
-// crate: see `crash_report.rs`. Otherwise it is a module.
+// crate: see `runtime_crate.rs`. Otherwise it is a module.
 
 use std::io::Write;
 

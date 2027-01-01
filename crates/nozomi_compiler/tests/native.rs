@@ -820,11 +820,14 @@ fn small_blocks_are_found_without_a_call() {
     let source =
         "let main () =\n  let words: Vector<String> = [1u32, 2, 3].map (fun n -> \"word #{n}\")\n  print (words.join \" \")\n";
     build("main.nz", source, &work, &program, true).map_err(show).unwrap();
-    let out = Command::new("otool").arg("-tV").arg(&program).output().unwrap();
-    let code = String::from_utf8_lossy(&out.stdout);
-    assert!(code.contains("nz4MINE"), "the blocks have another name now");
+    let shown = |tool: &str, option: &str| {
+        let out = Command::new(tool).arg(option).arg(&program).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    assert!(shown("nm", "-a").contains("small_blocks4MINE"), "the blocks have another name now");
+    let code = shown("otool", "-tV");
     // The one is in `keep_blocks`, at the start of the program.
-    let calls = code.lines().filter(|line| line.contains("\tbl\t") && line.contains("nz4MINE")).count();
+    let calls = code.lines().filter(|line| line.contains("\tbl\t") && line.contains("small_blocks4MINE")).count();
     assert!(calls <= 1, "{calls} calls");
 }
 
