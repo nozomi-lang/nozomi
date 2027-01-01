@@ -1,0 +1,12 @@
+// A type that holds a borrow says something of what that leads to.
+use Rust.shapes.behind.{Line, twins, window}
+
+let main () =
+  let line = Line "a cup of tea"
+  let words = window &line 2 |> .words
+  print "#{words:?}"
+
+  // Two numbers lead to nothing, so the methods are those of the type itself.
+  let both = twins 1u32 "two"
+  let other = both.swapped
+  print "#{other.first} #{other.second}"

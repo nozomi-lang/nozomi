@@ -980,6 +980,8 @@ pub fn trait_method(name: &str) -> Option<&str> {
 }
 /// What an `await` of a future gives, where a crate says it of a type that isn't known yet.
 pub const OUTPUT: &str = "Rust.<std.future.Future>.Output";
+/// What a borrow leads to.
+pub const TARGET: &str = "Rust.<std.ops.Deref>.Target";
 
 /// Rust's `Duration` by its own name: the type is Nozomi's, and this one has the functions, as
 /// in `Duration.from_secs 5`.

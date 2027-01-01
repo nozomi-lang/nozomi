@@ -1556,6 +1556,18 @@ impl Importer {
                 }
                 // What `await` gives is the same for both.
                 ("IntoFuture", "IntoFuture") => Some(of),
+                // `SubImage<&RgbImage>` has the pixels of what its borrow leads to.
+                ("Deref", "Target") if matches!(of, RustTy::Param(_) | RustTy::Ref(..)) => {
+                    let inside = || RustTy::Param("T".into());
+                    let lent = |changes: bool| RustFamily {
+                        params: vec!["T".into()],
+                        args: vec![RustTy::Ref(changes, inside().boxed())],
+                        is: inside(),
+                    };
+                    let all = self.crates.families.entry(super::TARGET.into());
+                    all.or_insert_with(|| [false, true].map(lent).into());
+                    Some(RustTy::Assoc(super::TARGET.into(), vec![of]))
+                }
                 _ => None,
             });
         }
@@ -3142,6 +3154,13 @@ impl Importer {
         };
         self.keeps_in_impl = false;
         let ret = ret?;
+
+        // `Either<L, R>` leads to what its `L` does. Most have a part that leads to nothing.
+        let is_target = |t: &RustTy| matches!(t, RustTy::Assoc(family, _) if family == super::TARGET);
+
+        if matches!(name, "deref" | "deref_mut") && ret.any(&is_target) {
+            return Err("it leads to something only if its parts do".into());
+        }
 
         // `fn union<S2>(&self, other: &Set<T, S2>) -> Union<T, S2>`, where the `S2` of the
         // other set is left out.
