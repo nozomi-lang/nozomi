@@ -436,14 +436,16 @@ impl<'a> Lowerer<'a> {
         let is_nested = all.len() > 1;
         let mut indices = Seen::default();
         all.into_iter().for_each(|i| indices.add(seen_when_run(i)));
+        // They come before what the place is in, too.
+        let has_more = is_nested || is_from_call(place);
 
-        if !is_nested && self.is_known(value) {
+        if !has_more && self.is_known(value) {
             return;
         }
 
         let value = seen_when_run(value);
 
-        if value.acts || indices.acts || indices.stops && (value.stops || is_nested) {
+        if value.acts || indices.acts || indices.stops && (value.stops || has_more) {
             self.name_indices(place, out);
         }
     }
@@ -1150,6 +1152,16 @@ fn indices_of<'e>(place: &'e mut Expr, all: &mut Vec<&'e mut Expr>) {
             all.push(start_of(i));
         }
         _ => {}
+    }
+}
+
+/// Is this place in what a call gives, and not in a variable?
+pub fn is_from_call(place: &Expr) -> bool {
+    match &place.kind {
+        Kind::Field(of, _) | Kind::Index(of, _) | Kind::Deref(of) | Kind::Ref(of) | Kind::RefMut(of) => {
+            is_from_call(of)
+        }
+        kind => !matches!(kind, Kind::Local(_)),
     }
 }
 

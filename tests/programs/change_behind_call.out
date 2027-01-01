@@ -1,0 +1,41 @@
+-- changed in place
+all
+at 1
+all
+at 1
+say 5
+all
+at 1
+all
+at 0
+at 2
+same
+at 1
+say 6
+rows
+at 1
+at 0
+all
+at 0
+rows
+at 0
+3 [9, 1, 12] [[2, 4], [3, 4, 6]]
+-- given a value
+at 1
+all
+at 1
+all
+at 1
+say 7
+all
+at 1
+say 7
+all
+at 2
+same
+at 1
+at 0
+rows
+all
+all
+[9, 14, 17] [[2, 4], [8, 4, 6]]

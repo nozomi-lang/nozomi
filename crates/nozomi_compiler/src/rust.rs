@@ -9,7 +9,7 @@ use crate::ast::{BinOp, Span};
 use crate::core::*;
 use crate::dyn_traits::is_dyn;
 use crate::link::Collection;
-use crate::lower::{is_rust, parse_spec, source_name};
+use crate::lower::{is_from_call, is_rust, parse_spec, source_name};
 use crate::ranges::is_simple;
 use crate::rust_crates::{rust_word, RustTy};
 use crate::usage;
@@ -2625,23 +2625,8 @@ impl{args} Default for {name}{args} {{
             return self.indexed_place(e);
         }
 
-        // In a block, the guard of `all.write.unwrap[0]` would end too early.
-        if starts_with_a_call(e) && indices.iter().all(|(item, i)| is_as_before(i, item)) {
-            for (_, index) in &indices {
-                let (start, parts) = (self.out.len(), self.map.len());
-                self.expr(index);
-                let text = self.out.split_off(start);
-                self.map.truncate(parts);
-                self.made.insert(*index, text);
-            }
-
-            self.indexed_place(e);
-
-            for (_, index) in indices {
-                self.made.remove(&std::ptr::from_ref(index));
-            }
-
-            return;
+        if is_from_call(e) {
+            return self.place_from_call(e, &indices);
         }
 
         put!(self, "(*{{ ");
@@ -2655,7 +2640,42 @@ impl{args} Default for {name}{args} {{
         }
     }
 
+    /// The value of `all.lock.value[0]` is there until the end of the statement. In a block with names
+    /// for the indices, it would end with that, and it would come after them.
+    fn place_from_call(&mut self, e: &Expr, indices: &[(&Expr, &Expr)]) {
+        let Kind::Index(list, _) = &indices[0].0.kind else { unreachable!("an item") };
+        put!(self, "(*nz::place_in(&mut ");
+        self.indexed_place(list);
+        put!(self, ", (");
+
+        for (_, index) in indices {
+            self.expr(index);
+            put!(self, ", ");
+        }
+
+        put!(self, "), |list, i| &mut ");
+
+        for (i, (_, index)) in indices.iter().enumerate() {
+            self.made.insert(*index, format!("i.{i}"));
+        }
+
+        self.made.insert(&**list, "(*list)".into());
+        self.indexed_place(e);
+        put!(self, "))");
+
+        for (_, index) in indices {
+            self.made.remove(&std::ptr::from_ref(*index));
+        }
+
+        self.made.remove(&std::ptr::from_ref(&**list));
+    }
+
     fn indexed_place(&mut self, e: &Expr) {
+        if let Some(name) = self.made.get(&std::ptr::from_ref(e)) {
+            put!(self, "{name}");
+            return;
+        }
+
         let start = self.out.len();
 
         match &e.kind {
@@ -4532,34 +4552,6 @@ fn start_as_ptr(of: &Ty, field: &str) -> &'static str {
     }
 }
 /// How Rust names a field of this type, which isn't a tuple.
-/// Is this place in what a function of Rust gives, as the guard of a lock?
-fn starts_with_a_call(place: &Expr) -> bool {
-    match &place.kind {
-        Kind::Field(b, _) | Kind::Index(b, _) | Kind::Deref(b) | Kind::Ref(b) | Kind::RefMut(b) => {
-            starts_with_a_call(b)
-        }
-        kind => matches!(kind, Kind::Rust(..)),
-    }
-}
-/// Is the index of this item the same after its list is worked out?
-fn is_as_before(index: &Expr, item: &Expr) -> bool {
-    fn is_in(name: &str, e: &Expr) -> bool {
-        let mut found = matches!(&e.kind, Kind::Local(n) if n == name);
-        e.parts_ref(&mut |x| found |= is_in(name, x));
-        found
-    }
-
-    let Kind::Index(list, _) = &item.kind else { return false };
-
-    match &index.kind {
-        Kind::Int(_) => true,
-        Kind::Local(name) => !is_in(name, list),
-        Kind::Copy(x) | Kind::Field(x, _) => is_as_before(x, item),
-        Kind::Arith(_, a, b, _) => is_as_before(a, item) && is_as_before(b, item),
-        Kind::Std("index.inside", xs) => is_as_before(&xs[0], item),
-        _ => false,
-    }
-}
 fn field_name(of: &Ty, name: &str) -> String {
     match of.strip() {
         Ty::Named(n, _) if n.starts_with("Rust.") => rust_word(name),

@@ -1,0 +1,53 @@
+use Nozomi.Mutex
+
+/// The lock of `all.lock.value[i] = x` is free again after the statement, and not before it.
+struct Shelf
+  sizes: Vector<u32>
+  label: String
+
+let at (i: usize) =
+  print "at #{i}"
+  i
+
+let add (sizes: &mut Vector<u32>) n = sizes.push n
+
+let change_numbers (numbers: &Mutex<Vector<u32>>) (i: usize) =
+  numbers.lock.value[0] = 10
+  numbers.lock.value[i] += 5
+  numbers.lock.value[i + 1] = 7
+  numbers.lock.value[at 2] += 1
+  // The index is known before the lock is taken.
+  numbers.lock.value[numbers.lock.value.len - 1] = 9
+  let old = replace &mut numbers.lock.value[i] 50
+  numbers.lock.value[1..].reverse
+  print "#{old} #{numbers.lock.value:?}"
+
+let change_rows (rows: &Mutex<Vector<Vector<u32>>>) (i: usize) =
+  rows.lock.value[i][i + 1] = 20
+  rows.lock.value[at 1][at 0] += 30
+  rows.lock.value[i].push 3
+  add &mut rows.lock.value[i + 1] 4
+  let last = rows.lock.value[0].pop
+
+  for mut n in rows.lock.value[1]
+    n *= 2
+
+  rows.lock.value[1].sort_by fun n -> 100 - n
+  print "#{last:?} #{rows.lock.value:?}"
+
+let change_shelves (shelves: &Vector<Mutex<Vector<Shelf>>>) (i: usize) =
+  shelves[i].lock.value[i].label.push '!'
+  shelves[i].lock.value[i].sizes[i] += 1
+  shelves[at 0].lock.value[at 0].label = "new #{i}"
+  let all = shelves[i].lock
+  print "#{all.value[0].label} #{all.value[0].sizes:?}"
+
+let main () =
+  change_numbers (Mutex.new [1, 2, 3, 4]) 1
+  change_rows (Mutex.new [[1, 2], [3]]) 0
+  change_shelves [Mutex.new [Shelf { sizes: [1], label: "old" }]] 0
+
+  let counts = Mutex.new [0u32, 0, 0]
+  par for n in 0usize..300
+    counts.lock.value[n % 3] += 1
+  print "#{counts.lock.value:?}"

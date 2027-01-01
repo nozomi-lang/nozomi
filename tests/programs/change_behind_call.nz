@@ -1,0 +1,54 @@
+// What is written first happens first, also if the list of `all[i]` comes from a call. Only in
+// `all[i] = x` and `all[i] += x` the index and `x` come before the place.
+struct Shelf
+  sizes: Vector<u32>
+  rows: Vector<Vector<u32>>
+
+impl Shelf
+  let all &mut self : &mut Vector<u32> =
+    print "all"
+    &mut self.sizes
+
+  let same &mut self : &mut Shelf =
+    print "same"
+    self
+
+let rows (shelf: &mut Shelf) : &mut Vector<Vector<u32>> =
+  print "rows"
+  &mut shelf.rows
+
+let at (i: usize) =
+  print "at #{i}"
+  i
+
+let say (n: u32) =
+  print "say #{n}"
+  n
+
+let add (to: &mut u32) (n: u32) =
+  to += n
+
+let main () =
+  let mut shelf = Shelf { sizes: [1, 2, 3], rows: [[1, 2], [4, 3]] }
+
+  print "-- changed in place"
+  add &mut shelf.all[at 1] 5
+  add &mut shelf.all[at 1] (say 5)
+  shelf.all[at 1..].reverse
+  shelf.all[at 0..at 2].reverse
+  shelf.same.rows[at 1].push (say 6)
+  (rows &mut shelf)[at 1][at 0..].sort
+  let old = replace &mut shelf.all[at 0] 9
+  for mut n in (rows &mut shelf)[at 0]
+    n *= 2
+  print "#{old} #{shelf.sizes:?} #{shelf.rows:?}"
+
+  print "-- given a value"
+  shelf.all[at 1] = 5
+  shelf.all[at 1] += 5
+  shelf.all[at 1] = say 7
+  shelf.all[at 1] += say 7
+  shelf.same.sizes[at 2] += 1
+  (rows &mut shelf)[at 1][at 0] += 5
+  shelf.all[shelf.all.len - 1] += 4
+  print "#{shelf.sizes:?} #{shelf.rows:?}"

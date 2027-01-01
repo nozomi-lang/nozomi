@@ -21,26 +21,30 @@ impl<'a> Checker<'a> {
 
     /// Notes a `place += value` if someone could tell whether the indices of the place come first.
     fn note_order(&mut self, place: &Expr, value: &Expr) {
-        let (mut at, mut indices) = (place, Vec::new());
+        let (mut at, mut list, mut indices) = (place, None, Vec::new());
 
         while let ExprKind::Index(base, _) | ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } = &at.kind {
             if let ExprKind::Index(_, index) = &at.kind {
                 indices.push(&**index);
+                list = Some(&**base);
             }
 
             at = base;
         }
 
+        let Some(list) = list else { return };
         let is_written = self.is_plain(value) && !matches!(value.kind, ExprKind::Name(_));
+        // A Map comes before its key.
+        let is_behind_call = !self.is_plain_place(list) && !self.map_targets.contains(&place.span);
+        let has_more = indices.len() > 1 || is_behind_call;
 
-        if indices.is_empty() || indices.len() == 1 && is_written {
+        if is_written && !has_more {
             return;
         }
 
-        let is_nested = indices.len() > 1;
         let indices: Option<Vec<bool>> = indices.into_iter().map(|index| self.only_stops(index)).collect();
         let is_ordered = match (indices, self.only_stops(value)) {
-            (Some(indices), Some(value)) => indices.contains(&true) && (value || is_nested),
+            (Some(indices), Some(value)) => indices.contains(&true) && (value || has_more),
             _ => true,
         };
 

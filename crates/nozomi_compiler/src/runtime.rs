@@ -1503,6 +1503,10 @@ stops! { fn no_item(at: &str) { trap("this pool has no item with this id", at) }
 pub fn at<'a, T>(v: &'a [T], i: usize, at: &str) -> &'a T { &v[index(i, v.len(), at)] }
 #[inline(always)]
 pub fn at_mut<'a, T>(v: &'a mut Vector<T>, i: usize, at: &str) -> &'a mut T { let i = index(i, v.len(), at); &mut v[i] }
+/// A place in what a call gives. That comes before its indices, and lives until the end of the
+/// statement if it is a value, as the guard of a lock.
+#[inline(always)]
+pub fn place_in<'a, V: ?Sized, I, T: ?Sized>(value: &'a mut V, indices: I, place: impl FnOnce(&'a mut V, I) -> &'a mut T) -> &'a mut T { place(value, indices) }
 /// An index that is always inside, which `ranges.rs` finds. A build with
 /// `--debug` checks that, as `fits!` does.
 #[inline(always)]
