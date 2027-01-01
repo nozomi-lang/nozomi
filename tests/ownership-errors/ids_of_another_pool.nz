@@ -1,0 +1,11 @@
+/// A pool of borrows takes the ids of such a pool.
+use Nozomi.Pool
+
+let main () =
+  let text = "one"
+  let mut texts = Pool.new
+  let mut lent = Pool.new
+  let id = texts.add "two"
+  let same = lent.add &text
+  print lent[same]
+  print lent[id]

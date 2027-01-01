@@ -177,7 +177,8 @@ impl<'a> Lowerer<'a> {
                         self.t.methods.get(n).and_then(|ms| ms.iter().find(|m| m.0.name == "index_place"))
                     {
                         let actual = vec![b.ty.clone(), i.ty.clone()];
-                        let (name, _, _) = self.instance(def, Some(n.clone().into()), None, actual, None);
+                        let (name, params, _) = self.instance(def, Some(n.clone().into()), None, actual, None);
+                        let i = self.same_borrows(i, &params[1]);
                         self.notes.index_places.insert(b.ty.clone(), name);
                         return ex(Kind::Index(bx(b), bx(i)), self.type_of(e), span);
                     }
