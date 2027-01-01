@@ -117,6 +117,7 @@ pub mod services;
 pub mod spots;
 pub mod shared_objects;
 pub mod stacks;
+pub mod stages;
 pub mod states;
 pub mod steps;
 pub mod styles;

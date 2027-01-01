@@ -1,0 +1,16 @@
+// Work that borrows what is outside of its scope, as in `crossbeam`.
+use Rust.shapes.stages.stage
+
+let main () =
+  let people = ["Ana", "Ben"]
+  let greeting = &"Hello"
+
+  let started = stage (fun s ->
+    for person in people
+      _ = s.start move fun _ -> print "#{greeting}, #{person}!"
+
+    s.start fun inner ->
+      _ = inner.start fun _ -> print "#{people.len} people"
+  )
+
+  print "#{started:?}"

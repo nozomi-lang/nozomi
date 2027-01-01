@@ -195,6 +195,8 @@ struct Printer<'a> {
     current: &'a str,
     /// Does a Rust crate await what is being printed, on its own threads?
     is_sent: bool,
+    /// Is the next closure called right where it is?
+    is_called_here: bool,
     /// The closures of the current function, and its type parameters.
     closures: &'a Closures,
     generics: Vec<String>,
@@ -407,6 +409,7 @@ impl<'a> Printer<'a> {
             async_calls: p.fns.iter().filter(|f| f.is_async).map(|f| (f.name.as_str(), HashSet::new())).collect(),
             current: "",
             is_sent: false,
+            is_called_here: false,
             closures: &NO_CLOSURES,
             generics: Vec::new(),
             with_behind: HashMap::new(),
@@ -3197,6 +3200,12 @@ impl{args} Default for {name}{args} {{
                 let returned = params.iter().find_map(|(n, _)| closures.returned.get(n));
                 let is_kept = params.iter().any(|(n, _)| closures.kept.contains(n));
                 let lends = returned.filter(|_| !is_kept);
+                let is_called_here = std::mem::take(&mut self.is_called_here) && lends.is_none();
+                // Rust would take every borrow, and so let none stay.
+                let is_found = |s: &Self, (n, t): &(String, Ty)| {
+                    closures.kept.contains(n) || is_called_here && s.has_lifetime_in_rust(t)
+                };
+                let found: Vec<&(String, Ty)> = params.iter().filter(|p| is_found(self, p)).collect();
 
                 if let Some(&changes) = lends {
                     let is_lent = |i: usize| closures.returned.contains_key(&params[i].0);
@@ -3210,8 +3219,7 @@ impl{args} Default for {name}{args} {{
                 put!(self, "({}|", if *moves { "move " } else { "" });
 
                 for (n, t) in params {
-                    // Rust would take every borrow, and so let none stay.
-                    let ty = if closures.kept.contains(n) { "_".into() } else { self.ty(t) };
+                    let ty = if found.iter().any(|p| p.0 == *n) { "_".into() } else { self.ty(t) };
                     put!(self, "mut {n}: {ty}, ");
                 }
 
@@ -3219,7 +3227,7 @@ impl{args} Default for {name}{args} {{
                 let is_lending = closures.lending.contains(&e.span);
                 put!(self, "| -> {ret} {{ ");
 
-                for (n, t) in params.iter().filter(|p| closures.kept.contains(&p.0)) {
+                for (n, t) in found {
                     let ty = self.ty(t);
                     put!(self, "let mut {n}: {ty} = {n}; ");
                 }

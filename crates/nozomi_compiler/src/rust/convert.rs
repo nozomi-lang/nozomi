@@ -586,6 +586,12 @@ impl Printer<'_> {
         self.map.push((start..self.out.len(), span.clone()));
     }
 
+    /// Does this type of a crate have a lifetime in its brackets, as `&Scope<'env>` has?
+    pub(super) fn has_lifetime_in_rust(&self, t: &Ty) -> bool {
+        let Ty::Named(n, _) = t.strip() else { return false };
+        self.crates.types.get(n).is_some_and(|t| t.lifetimes > 0)
+    }
+
     /// Does the result lead to what Rust gets for this `&mut`, as the iterator of
     /// `names.par_iter_mut` does?
     fn is_held_by_result(&self, f: &RustFn, i: usize) -> bool {
@@ -767,8 +773,9 @@ impl Printer<'_> {
         if let RustTy::Fn(ps, ret, called) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             let (made, mut args) = self.all_handed(&names, ps);
+            let moves = matches!(x.kind, Kind::Closure { moves: true, .. });
             // Rust can call it often, and it keeps what it has for all of those calls.
-            let owns = matches!(x.kind, Kind::Closure { moves: true, .. }) && !called.is_plain;
+            let owns = moves && !called.is_plain && !called.once;
             let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
 
             if owns {
@@ -776,7 +783,9 @@ impl Printer<'_> {
                 self.expr(x);
                 put!(self, "; move |{}| {{ {made}let r = f", typed.join(", "));
             } else {
-                put!(self, "|{}| {{ {made}let r = (", typed.join(", "));
+                let moves = if moves && called.once { "move " } else { "" };
+                put!(self, "{moves}|{}| {{ {made}let r = (", typed.join(", "));
+                self.is_called_here = matches!(x.kind, Kind::Closure { .. });
                 self.expr(x);
                 put!(self, ")");
             }
