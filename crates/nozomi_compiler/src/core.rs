@@ -1106,6 +1106,10 @@ pub enum Kind {
     Each(RustTy, Box<Expr>),
 }
 
+/// The values that a `match` with only names looks at. They run in this order, and last as long as
+/// the statement around the `match`.
+pub const IN_ORDER: &str = "match.in_order";
+
 /// The format spec of an error of a crate whose `{:#}` has the causes too. Nobody can write it.
 pub const WITH_CAUSES: &str = "#";
 

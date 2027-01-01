@@ -3291,6 +3291,20 @@ impl{args} Default for {name}{args} {{
 
                 put!(self, ")");
             }
+            Kind::Match(subject, arms) if matches!(subject.kind, Kind::Std(IN_ORDER, _)) => {
+                let Kind::Std(_, xs) = &subject.kind else { unreachable!("just seen") };
+                put!(self, "(match (");
+                self.list(xs);
+                put!(self, ") {{ (");
+
+                for (name, _) in arms[0].pat.names() {
+                    put!(self, "mut {name}, ");
+                }
+
+                put!(self, ") => ");
+                self.expr(&arms[0].body);
+                put!(self, " }})");
+            }
             Kind::Match(subject, arms) => {
                 let label = self.fresh("'m");
                 let v = self.fresh("on_");

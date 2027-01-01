@@ -114,7 +114,8 @@ here has to outlast it: a value whose end can be seen (a file, a lock, a type wi
 the same `match` replaces.
 
 After a call, use `|>` to go on with its result: `text.split "," |> .len`. In a
-chain over several lines, each line starts with its `.method`.
+chain over several lines, each line starts with its `.method`. What stands on the left runs
+first: in `next_word () |> steps[i]`, `next_word` runs before the step is looked up.
 
 Short ways to write a function: `.name` is `fun x -> x.name`, `.1` gives a part
 of a tuple, `_ * 2` is `fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`,

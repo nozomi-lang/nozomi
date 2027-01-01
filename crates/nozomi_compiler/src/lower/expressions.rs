@@ -640,12 +640,17 @@ impl<'a> Lowerer<'a> {
             };
 
             args.insert(0, (None, Arg::Ast(a)));
+            let is_made = self.is_made(f);
 
             let mut r = match (awaits, label) {
                 (true, _) => self.apply(f, args, None, step, None),
                 (false, Some(_)) => self.apply(f, args, None, b, None),
                 (false, None) => self.apply(f, args, None, e, want),
             };
+
+            if is_made {
+                self.left_first(&mut r, &a.span);
+            }
 
             if awaits {
                 r = self.awaited(r, span);
@@ -976,6 +981,53 @@ impl<'a> Lowerer<'a> {
         types.into_iter().any(|t| t.is_none_or(|t| self.holds(&t) || !self.is_copy(&t)))
     }
 
+    /// `x |> steps[i]` and `x |> (rule 2).add`: `x` runs before what makes the function or the
+    /// rule, as it is written. In the call it is the other way around.
+    fn left_first(&mut self, e: &mut Expr, left: &Span) -> bool {
+        let is_left = |x: Option<&Expr>| x.is_some_and(|x| left.start <= x.span.start && x.span.end <= left.end);
+
+        let (f, x) = match &mut e.kind {
+            Kind::CallValue(f, xs) if is_left(xs.first()) => (&mut **f, &mut xs[0]),
+            Kind::Call(_, xs) | Kind::Std(_, xs) | Kind::Rust(_, xs) if is_left(xs.get(1)) => {
+                let [of, x, ..] = xs.as_mut_slice() else { return false };
+                (of, x)
+            }
+            _ => {
+                let mut is_found = false;
+                e.parts(&mut |part| is_found = is_found || self.left_first(part, left));
+                return is_found;
+            }
+        };
+
+        if runs_nothing(x) {
+            return true;
+        }
+
+        // A function in a list is only lent to the call.
+        let f = match &mut f.kind {
+            Kind::Deref(lent) => &mut **lent,
+            _ => f,
+        };
+        let is_lent = is_place(f);
+        let values = [x.clone(), if is_lent { self.borrow(f.clone()) } else { f.clone() }];
+        let [(x_name, x_there), (f_name, f_there)] = values.each_ref().map(|value| {
+            let (name, ty) = (self.fresh("first"), value.ty.clone());
+            self.cx.vars.insert(name.clone(), Var { ty: ty.clone(), mutable: true, param: None });
+            let there = bx(self.local(&name, &value.span));
+            let there = if self.is_copy(&ty) { Kind::Copy(there) } else { Kind::Move(there) };
+            (Pat::Bind(name, ty.clone(), false), ex(there, ty, &value.span))
+        });
+        *x = x_there;
+        *f = if is_lent { deref(f_there) } else { f_there };
+
+        let types = values.each_ref().map(|value| value.ty.clone()).to_vec();
+        let pat = Pat::Tuple(types.clone(), vec![x_name, f_name]);
+        let head = ex(Kind::Std(crate::core::IN_ORDER, values.to_vec()), Ty::Tuple(types), &e.span);
+        let arm = crate::core::Arm { pat, guard: None, body: e.clone() };
+        e.kind = Kind::Match(bx(head), vec![arm]);
+        true
+    }
+
     /// `f >> g` is `fun x -> g (f x)`. What makes one of them, as in `above 1 >> g`, runs once.
     fn joined(&mut self, a: E<'a>, b: E<'a>, e: E<'a>, want: Option<&Ty>) -> Expr {
         let Ty::Fn(_, mid) = self.type_of(a) else { return unit(&e.span) };
@@ -1101,6 +1153,15 @@ impl<'a> Lowerer<'a> {
         });
         self.value_of = around;
         value
+    }
+}
+
+/// Is it a name, a borrow of one, or written out?
+fn runs_nothing(x: &Expr) -> bool {
+    match &x.kind {
+        Kind::Local(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) | Kind::Bool(_) | Kind::Str(_) => true,
+        Kind::Field(x, _) | Kind::Deref(x) | Kind::Ref(x) | Kind::RefMut(x) | Kind::Move(x) => runs_nothing(x),
+        _ => false,
     }
 }
 

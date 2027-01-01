@@ -2813,7 +2813,13 @@ impl Builder<'_> {
     }
 
     fn arms(&mut self, subject: &Expr, arms: &[Arm], e: &Expr, lasts: Option<usize>) -> Option<usize> {
-        let on = self.subject(subject);
+        let on = match &subject.kind {
+            Kind::Std(IN_ORDER, xs) => {
+                let value = self.parts(xs.iter(), subject, lasts);
+                Place::of(self.temporary(value, &subject.ty, &subject.span, lasts))
+            }
+            _ => self.subject(subject),
+        };
         let result = self.result(&e.ty);
         let mut ends = Vec::new();
 

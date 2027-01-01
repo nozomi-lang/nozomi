@@ -1,0 +1,47 @@
+//! In `x |> steps[i]`, `x` runs first, as it is written.
+
+struct Rule
+  names: Vector<String>
+  run: u32 -> u32
+
+impl Rule
+  let add &self (x: u32) (y: u32) = (self.run) x + y
+  let name &self (n: usize) : &String = &self.names[n]
+
+let say (n: u32) =
+  print "say #{n}"
+  n
+
+let at (n: usize) =
+  print "at #{n}"
+  n
+
+let rule (n: u32) =
+  print "rule #{n}"
+  Rule { names: ["a", "b"], run: move fun x -> x + n }
+
+let text (word: &String) =
+  print "text #{word}"
+  " #{word} "
+
+let trimmed (word: &String) : &String = word.trim
+
+let raised (x: &mut u32) : usize =
+  x += 100
+  0
+
+let main () =
+  let steps = [(rule 1).run, (rule 2).run]
+  print (say 1 |> steps[at 1])
+  print (say 2 |> steps[at 0] |> steps[at 1])
+  print (say 3 |> (rule 3).run)
+  print (say 4 |> (rule 4).add (say 5))
+
+  // What it gives can be a part of either one.
+  print (at 1 |> (rule 5).name)
+  let trims: Vector<&String -> &String> = [trimmed]
+  print (text "c" |> trims[at 0])
+
+  let mut n = 5u32
+  print (n |> steps[raised &mut n])
+  print n
