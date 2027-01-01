@@ -5,11 +5,11 @@ fn main() {
     let mut sum = 0;
     for _ in 0..12 {
         sum += text.find("disk full").unwrap_or(0);
-        sum += text.lines().map(String::from).collect::<Vec<_>>().len();
+        sum += text.lines().count();
         sum += text.replace("served", "done").len();
         if text.contains("panicked") {
             sum += 1;
         }
     }
-    println!("{sum} {}", text.split(' ').map(String::from).collect::<Vec<_>>().len());
+    println!("{sum} {}", text.split(' ').count());
 }

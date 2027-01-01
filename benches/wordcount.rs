@@ -22,7 +22,10 @@ fn main() {
     for _ in 0..10 {
         counts = HashMap::new();
         for word in text.split_whitespace() {
-            *counts.entry(word.to_string()).or_default() += 1;
+            match counts.get_mut(word) {
+                Some(count) => *count += 1,
+                None => _ = counts.insert(word.to_string(), 1),
+            }
         }
         total += counts.len();
     }
