@@ -1,0 +1,54 @@
+/// A binary tree as most people write it: the place for the new node first, then what is in it.
+
+struct Node
+  value: u32
+  left: Node?
+  right: Node?
+
+let leaf (value: u32) : Node = Node { value, left: None, right: None }
+
+impl Node
+  let insert &mut self (value: u32) =
+    let slot = if value < self.value then &mut self.left else &mut self.right
+
+    match &mut slot with
+      | Some node -> node.insert value
+      | None -> slot = Some (leaf value)
+
+  let insert_or_count &mut self (value: u32) (count: &mut u32) =
+    count += 1
+    let slot = &mut (if value < self.value then &mut self.left else &mut self.right)
+
+    if let Some node = &mut slot then
+      node.insert_or_count value &mut count
+    else
+      slot = Some (leaf value)
+
+  /// Here nothing changes the place, so the last call can be a loop.
+  let add_to_all_left &mut self (more: u32) =
+    self.value += more
+    let slot = &mut self.left
+
+    match &mut slot with
+      | Some node -> node.add_to_all_left more
+      | None -> ()
+
+  let walk &self (out: &mut Vector<u32>) =
+    if let Some node = &self.left then node.walk &mut out
+    out.push self.value
+    if let Some node = &self.right then node.walk &mut out
+
+let main () =
+  let mut root = leaf 50
+  let mut count = 0
+
+  for value in [30, 80, 10, 40, 90, 70]
+    root.insert value
+
+  for value in [20, 60]
+    root.insert_or_count value &mut count
+
+  root.add_to_all_left 1
+  let mut all = []
+  root.walk &mut all
+  print "#{all:?} #{count}"

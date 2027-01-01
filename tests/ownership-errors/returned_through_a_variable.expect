@@ -1,0 +1,2 @@
+14: error[borrow-conflict]: `slot` is still borrowed, so it can't be changed or moved here
+23: error[borrow-conflict]: `slot.value` is still borrowed, so it can't be changed or moved here

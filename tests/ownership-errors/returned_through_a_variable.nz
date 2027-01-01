@@ -1,0 +1,48 @@
+/// What comes out of a variable that is a `&mut` is a borrow of what that leads to, also when the
+/// variable is over. To Rust it lasts on every way out of the function.
+struct Node
+  value: u32
+  left: Node?
+
+let leaf (value: u32) : Node = Node { value, left: None }
+
+let in_a_match (root: &mut Node) (spare: &mut Node) : &mut Node =
+  let slot = &mut root.left
+  match &mut slot with
+    | Some node -> &mut node
+    | None ->
+      slot = Some (leaf 3)
+      &mut spare
+
+let in_an_if (root: &mut Node) (spare: &mut Node) (is_first: bool) : &mut Node =
+  let slot = &mut root
+  let it = &mut slot
+  if is_first then
+    it
+  else
+    slot.value = 3
+    &mut spare
+
+let borrowed_later (root: &mut Node) (spare: &mut Node) (is_first: bool) : &mut Node =
+  let slot = &mut root
+  if is_first then
+    let it = &mut slot
+    it
+  else
+    slot.value = 3
+    &mut spare
+
+let given_back (root: &mut Node) : &mut Node =
+  let slot = &mut root
+  slot.value = 3
+  let it = &mut slot
+  it.value += 1
+  it
+
+let main () =
+  let mut root = leaf 1
+  let mut spare = leaf 2
+  (in_a_match &mut root &mut spare).value += 1
+  (in_an_if &mut root &mut spare true).value += 1
+  (borrowed_later &mut root &mut spare false).value += 1
+  print (given_back &mut root).value

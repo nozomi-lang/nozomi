@@ -1507,6 +1507,10 @@ impl<'a> Flow<'a> {
             returned.extend(more);
         }
 
+        if lends {
+            returned.extend(self.through_ended(&all));
+        }
+
         let mut at = vec![Borrows::new(); self.nodes.len()];
 
         for b in returned {
@@ -1516,6 +1520,27 @@ impl<'a> Flow<'a> {
         }
 
         at
+    }
+    /// The same for `&mut slot`, where `slot` is a `&mut` itself and over at the end. What it leads to is
+    /// still there, and borrowed.
+    fn through_ended(&mut self, known: &Borrows) -> Borrows {
+        let ends = |act: &Act| if let Act::End(local) = act { Some(*local) } else { None };
+        let ended: BTreeSet<usize> = self.nodes.iter().filter_map(|n| ends(&n.act)).collect();
+        let is_through = |b: &usize| match &self.nodes[*b].act {
+            Act::Borrow { place, .. } => place.is_behind_reference() && ended.contains(&place.local),
+            _ => false,
+        };
+        let through: Borrows = (0..self.nodes.len()).filter(|b| !known.contains(b) && is_through(b)).collect();
+
+        if through.is_empty() {
+            return through;
+        }
+
+        self.keeps_ended = true;
+        let states = self.states();
+        let kept = &self.returned(&states) | &self.stored(&states);
+        self.keeps_ended = false;
+        &kept & &through
     }
     /// What is ever put behind a `&mut` parameter: `found.push word` gives it to the caller too.
     fn stored(&self, states: &BlockStates) -> Borrows {
