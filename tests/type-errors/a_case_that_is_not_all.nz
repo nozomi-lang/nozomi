@@ -1,0 +1,12 @@
+enum Shape
+  | Line u32 u32
+  | Ring u32
+  | Dot
+
+// `.Line { .. }` is only a `.Line`, also if its values have no names.
+let size (shape: &Shape) : u32 =
+  match shape with
+    | .Line { .. } -> 1
+
+let main () =
+  print "#{size .Dot}"

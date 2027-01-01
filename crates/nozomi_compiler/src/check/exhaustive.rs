@@ -167,9 +167,11 @@ impl<'a> Checker<'a> {
 
                     // Record payloads: order the sub-patterns as declared.
                     let of = self.variant_enums.get(&p.span).and_then(|e| self.enums.get(e));
-                    let decl = of.and_then(|e| e.variants.iter().find(|v| &v.name == name)?.record.clone());
+                    let Some(v) = of.and_then(|e| e.variants.iter().find(|v| &v.name == name)) else {
+                        return SPat::Wild;
+                    };
 
-                    if let Some(decl) = decl {
+                    if let Some(decl) = &v.record {
                         let subs = decl
                             .iter()
                             .map(|d| {
@@ -179,7 +181,8 @@ impl<'a> Checker<'a> {
                         return SPat::Ctor(name.clone(), subs);
                     }
 
-                    return SPat::Wild;
+                    // `.Circle { .. }`, whose value has no name.
+                    return SPat::Ctor(name.clone(), vec![SPat::Wild; v.payload.len()]);
                 }
 
                 let subs = args.iter().map(|a| self.simplify(a));

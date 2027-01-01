@@ -1,0 +1,16 @@
+enum Shape
+  | Line u32 u32
+  | Ring u32
+  | Box { width: u32, height: u32 }
+  | Dot
+
+let name (shape: &Shape) =
+  match shape with
+    | .Line { .. } -> "a line"
+    | .Ring { .. } -> "a ring"
+    | .Box { .. } -> "a box"
+    | .Dot { .. } -> "a dot"
+
+let main () =
+  for shape in [.Line 1 2, .Ring 3, .Box { width: 4, height: 5 }, .Dot]
+    print (name shape)

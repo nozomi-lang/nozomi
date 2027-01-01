@@ -1,0 +1,1 @@
+error[non-exhaustive]: this `match` doesn't cover every `Shape`
