@@ -1106,6 +1106,9 @@ pub enum Kind {
     Each(RustTy, Box<Expr>),
 }
 
+/// The format spec of an error of a crate whose `{:#}` has the causes too. Nobody can write it.
+pub const WITH_CAUSES: &str = "#";
+
 #[derive(Debug, Clone)]
 pub enum Part {
     Text(String),

@@ -1255,6 +1255,10 @@ It takes what Rust takes as an error. An error of yours needs a derive for that,
 errors of Nozomi's library and of other packages, such as `Http.Error`, go over as their text if they
 have none of these. A `String` is no error.
 
+An `Error` of `anyhow` that ends the program is printed with its causes, on one line, as `{:#}` does
+in Rust. One that becomes an `Error` of Nozomi has them in its text too. `#{error}` has only the first
+part of that line.
+
 ## Calling Nozomi From Rust
 
 A Rust project can use code in Nozomi as a crate. Write a `.nzi` file next to the `.nz`,

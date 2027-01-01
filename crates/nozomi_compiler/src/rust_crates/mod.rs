@@ -321,6 +321,11 @@ impl Crates {
 
         kept(&self.inside(t))
     }
+    /// Does `{:#}` of this error write its causes too, as it does for those of `anyhow` and `eyre`?
+    pub fn has_causes(&self, error: &Ty) -> bool {
+        let Ty::Named(name, _) = error else { return false };
+        self.types.get(name).is_some_and(|t| t.from_any && t.display)
+    }
     /// How a type of the program is spelled inside a Rust type: the `String`
     /// of an `IndexMap<String, u32>` is Rust's.
     pub fn inside(&self, t: &Ty) -> RustTy {
@@ -617,6 +622,8 @@ pub struct RustType {
     /// Is it a future or a stream, or does it become one? `None` if nobody has looked.
     pub waits: Option<bool>,
     pub display: bool,
+    /// Is there an `impl<E: Error> From<E>`?
+    pub from_any: bool,
     pub debug: bool,
     /// Which of `Clone`, `Copy`, `Debug` and `Eq` it surely doesn't have.
     pub lacks: Vec<&'static str>,

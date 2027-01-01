@@ -3585,6 +3585,12 @@ impl{args} Default for {name}{args} {{
                         put!(self, " {{ v => nz::Show::display(v, text) }} ");
                         continue;
                     };
+
+                    if spec == WITH_CAUSES {
+                        put!(self, " {{ v => nz::by_rust(text, format_args!(\"{{v:#}}\")) }} ");
+                        continue;
+                    }
+
                     let s = parse_spec(spec).expect("checked while lowering");
                     let numeric = matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_));
                     let align = s.align.unwrap_or(if numeric { '>' } else { '<' });
@@ -4740,9 +4746,12 @@ fn start(p: &Program, name: &str, args: &str, gives_code: bool) -> String {
         call = format!("nz::{}({call})", p.crates.run());
     }
 
-    match (f.is_some_and(|f| matches!(f.ret, Ty::Result(..))), gives_code) {
-        (true, true) => format!("match {call} {{ Ok(code) => nz::exit(code), Err(e) => nz::fail(&e) }}"),
-        (true, false) => format!("if let Err(e) = {call} {{ nz::fail(&e) }}"),
+    let error = f.and_then(|f| if let Ty::Result(_, error) = &f.ret { Some(&**error) } else { None });
+    let fail = if error.is_some_and(|t| p.crates.has_causes(t)) { "fail_with_causes" } else { "fail" };
+
+    match (error.is_some(), gives_code) {
+        (true, true) => format!("match {call} {{ Ok(code) => nz::exit(code), Err(e) => nz::{fail}(&e) }}"),
+        (true, false) => format!("if let Err(e) = {call} {{ nz::{fail}(&e) }}"),
         (false, true) => format!("nz::exit({call})"),
         (false, false) => call,
     }

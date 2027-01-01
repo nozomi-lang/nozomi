@@ -795,8 +795,9 @@ impl<'a> Lowerer<'a> {
         }
 
         if *target == Ty::Error {
+            let causes = self.causes(&e.ty);
             let shown = self.displayed(e);
-            let m = ex(Kind::Format(vec![Part::Hole(shown, None)]), Ty::Str, span);
+            let m = ex(Kind::Format(vec![Part::Hole(shown, causes)]), Ty::Str, span);
             return ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
         }
 
@@ -813,6 +814,11 @@ impl<'a> Lowerer<'a> {
         self.unsupported(span, "this error conversion");
         e
     }
+    /// How the text of an error ends up in a place where nothing can ask for its causes any more.
+    pub(super) fn causes(&self, error: &Ty) -> Option<String> {
+        self.crates.has_causes(error).then(|| WITH_CAUSES.to_string())
+    }
+
     /// Is this an error of ours that Rust doesn't know as one? It gets the text of it.
     fn has_only_its_text(&self, t: &Ty) -> bool {
         let Ty::Named(name, _) = t else { return false };

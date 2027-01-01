@@ -182,10 +182,14 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
     std::process::exit(1)
 }
 pub fn fail(e: &impl Show) -> ! {
-    flush();
     let mut s = String::new();
     e.display(&mut s);
-    eprintln!("error: {}", &*s);
+    fail_with_causes(&&*s)
+}
+/// `{:#}` of an error of `anyhow` has the causes too.
+pub fn fail_with_causes(e: &impl std::fmt::Display) -> ! {
+    flush();
+    eprintln!("error: {e:#}");
     flush_records();
     std::process::exit(1)
 }

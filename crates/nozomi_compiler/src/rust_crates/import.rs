@@ -1140,6 +1140,7 @@ impl Importer {
             has_cell: false,
             waits: None,
             display: false,
+            from_any: false,
             debug: false,
             lacks: vec![],
             fields: HashMap::new(),
@@ -2177,6 +2178,7 @@ impl Importer {
                 has_cell: false,
                 waits: Some(is_waiting(short)),
                 display: false,
+                from_any: false,
                 debug: false,
                 lacks: vec![],
                 fields: HashMap::new(),
@@ -4398,9 +4400,7 @@ impl Importer {
             scope.types.insert(p.clone(), RustTy::Param(p.clone()));
         }
 
-        let from = imp.get("trait").and_then(|t| t.has("args")?.get("angle_bracketed")?.get("args"));
-        let from = from.and_then(|a| a.items().first()?.get("type"));
-        let takes_any = key == FROM && from.is_some_and(|from| is_from_any_error(docs, imp, from));
+        let takes_any = key == FROM && made_from(imp).is_some_and(|from| is_from_any_error(docs, imp, from));
 
         for (p, bounds) in &bounds {
             if let Some(t) = self.from_bounds(bounds, &scope)? {
@@ -4833,7 +4833,8 @@ impl Importer {
                     | "Ord"
                     | "Hash"
                     | "FromStr"
-            );
+            ) || short == "From"
+                && made_from(imp).is_some_and(|from| is_from_any_error(&p.docs, imp, from));
             if !is_known {
                 continue;
             }
@@ -4865,6 +4866,7 @@ impl Importer {
                 "Sync" if is_general => ty.sync = on_threads(imp),
                 "Freeze" => ty.has_cell = true,
                 "Display" => ty.display = true,
+                "From" => ty.from_any = for_args.is_empty(),
                 "Debug" => {
                     ty.debug = true;
                     ty.debug_if = if is_general { parameters_with(imp, "Debug") } else { vec![] };
@@ -5585,6 +5587,12 @@ fn is_one_of_several_forms(p: &Pending, imp: &Json) -> bool {
             let is_one = other.has("blanket_impl").is_none() && is_from(other) && is_for_the_type(other, p.id);
             is_one && other.get("for") != imp.get("for")
         })
+}
+
+/// The `T` of `impl From<T>`.
+fn made_from(imp: &Json) -> Option<&Json> {
+    let args = imp.get("trait")?.has("args")?.get("angle_bracketed")?.get("args")?;
+    args.items().first()?.get("type")
 }
 
 /// Is it `impl<E: Error> From<E>`, where `from` is that `E`?

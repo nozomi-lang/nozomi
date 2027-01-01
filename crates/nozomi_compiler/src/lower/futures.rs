@@ -75,10 +75,14 @@ impl<'a> Lowerer<'a> {
     fn failed_line(&mut self, e: &Ty, span: &Span) -> Expr {
         let name = self.fresh("e");
         self.cx.vars.insert(name.clone(), Var { ty: e.clone(), mutable: false, param: None });
+        let causes = self.causes(e);
         let shown = self.local(&name, span);
         let shown = self.displayed(shown);
-        let text =
-            ex(Kind::Format(vec![Part::Text("error: a task failed: ".into()), Part::Hole(shown, None)]), Ty::Str, span);
+        let text = ex(
+            Kind::Format(vec![Part::Text("error: a task failed: ".into()), Part::Hole(shown, causes)]),
+            Ty::Str,
+            span,
+        );
         let ty = Ty::Fn(vec![e.clone()], bx(Ty::Str));
         ex(Kind::Closure { params: vec![(name, e.clone())], body: bx(text), moves: false }, ty, span)
     }

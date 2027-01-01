@@ -1430,3 +1430,65 @@ fn a_trait_of_one_crate_is_for_all_types_of_another() {
     write(&folder, "tool/src/main.nz", "let main () = print \"#{Rust.flow.first (Rust.rows.rows [1u32, 2]):?}\"\n");
     assert_eq!(printed(&folder.join("tool")), "Some 2\n");
 }
+
+/// The errors of `anyhow` and `eyre` have their causes only in `{:#}`, and nothing can ask for them
+/// once the program is over.
+#[test]
+fn an_error_that_ends_the_program_says_what_caused_it() {
+    let folder = for_test("own-crates-causes").canonicalize().unwrap();
+    write(&folder, "faults/Cargo.toml", "[package]\nname = \"faults\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "faults/src/lib.rs",
+        r#"use std::fmt;
+
+/// An error and what was said about it.
+#[derive(Debug)]
+pub struct Fault(Vec<String>);
+
+impl<E: std::error::Error> From<E> for Fault {
+    fn from(e: E) -> Fault {
+        Fault(vec![e.to_string()])
+    }
+}
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let said = if f.alternate() { self.0.join(": ") } else { self.0[0].clone() };
+        f.write_str(&said)
+    }
+}
+
+pub fn open(name: &str) -> Result<u32, Fault> {
+    let mut fault = Fault::from(name.parse::<u32>().unwrap_err());
+    fault.0.insert(0, format!("can't open {name}"));
+    Err(fault)
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nfaults = { path = \"../faults\" }\n");
+    let whole = "error: can't open it: invalid digit found in string\n";
+
+    // Of a `main`, of a script, of a `main` that only has its text, and of a task.
+    let programs = [
+        ("let main () =\n  if let Err e = open \"it\" then print \"#{e}\"\n  print (try open \"it\")\n", whole),
+        ("print \"can't open it\"\nprint (try open \"it\")\n", whole),
+        ("let main () : Result<(), Error> =\n  print \"can't open it\"\n  print (try open \"it\")\n", whole),
+        (
+            "let async late () =\n  print (try open \"it\")\n\nlet async main () =\n  await Task.scope fun tasks ->\n    \
+             tasks.spawn_isolated late\n  print \"can't open it\"\n",
+            "error: a task failed: can't open it: invalid digit found in string\n",
+        ),
+    ];
+
+    for (program, error) in programs {
+        write(&tool, "src/main.nz", &format!("use Rust.faults.open\n\n{program}"));
+        assert_eq!(nozomi(&tool, &["build"]), ok("built target/release/tool\n"), "{program}");
+
+        for (of, args) in [(env!("CARGO_BIN_EXE_nozomi"), &["run"][..]), ("target/release/tool", &[])] {
+            let out = Command::new(of).args(args).current_dir(&tool).env_remove("RUSTUP_TOOLCHAIN").output().unwrap();
+            let (printed, said) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert_eq!((&*printed, &*said), ("can't open it\n", error), "{of} {program}");
+        }
+    }
+}
