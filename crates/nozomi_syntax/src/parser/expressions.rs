@@ -1246,6 +1246,7 @@ impl Parser<'_> {
                 }
             }
             K::Ident if self.text() == "lambda" && self.at_python_lambda() => self.python_lambda(),
+            K::P(Punct::Pipe) if self.text() == "||" && !self.peek().first_on_line => self.rust_closure(),
             K::P(Punct::Pipe) if self.at_rust_closure() => self.rust_closure(),
             K::Ident if matches!(self.text(), "return" | "break" | "fail") => {
                 let s = self.jump()?;
@@ -1417,19 +1418,21 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// `{"a": 1}`
+    pub(super) fn at_map_in_braces(&self) -> bool {
+        self.peek_at(1).kind == K::Lit && self.peek_at(2).kind == K::P(Punct::Colon)
+    }
+
+    pub(super) fn map_in_braces(&mut self) {
+        let help = "write `let mut m = Map.new` and `m[\"a\"] = 1`";
+        self.mistake(self.peek().span.clone(), "maps aren't written with `{ ... }`", help, Vec::new());
+        self.skip_braces();
+    }
+
     /// `{ order with status: … }`
     pub(super) fn record_update(&mut self) -> PResult<ExprKind> {
-        let start = self.peek().span.clone();
-        if self.peek_at(1).kind == K::P(Punct::RBrace)
-            || (self.peek_at(1).kind == K::Lit && self.peek_at(2).kind == K::P(Punct::Colon))
-        {
-            self.mistake(
-                start,
-                "maps aren't written with `{ ... }`",
-                "write `let mut m = Map.new` and `m[\"a\"] = 1`",
-                Vec::new(),
-            );
-            self.skip_braces();
+        if self.peek_at(1).kind == K::P(Punct::RBrace) || self.at_map_in_braces() {
+            self.map_in_braces();
             return Ok(ExprKind::Unit);
         }
 

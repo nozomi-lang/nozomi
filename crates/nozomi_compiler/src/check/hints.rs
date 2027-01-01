@@ -235,6 +235,9 @@ pub(super) fn word_of_others(name: &str) -> Option<(&'static str, Option<&'stati
             "`Env.get \"HOME\"` reads the environment, `Env.args` the arguments, and `Process.exit 1` ends the program",
             None,
         ),
+        "Box" => {
+            ("leave it out: a type can hold itself, as in `next: Node?`, and a new value needs no `Box.new`", None)
+        }
         "json" | "JSON" => ("`Json.parse text` reads it", None),
         "random" => ("`Random.below 6u32` gives a number from 0 to 5", None),
         "time" | "datetime" => {

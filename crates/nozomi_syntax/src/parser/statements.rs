@@ -150,7 +150,10 @@ impl Parser<'_> {
                 out.push(stmt);
 
                 if had_tail_error {
-                    if !self.type_after_value(out.last()) && !self.print_of_several(out.last()) {
+                    // `show {"a": 1}`
+                    if self.at_p(Punct::LBrace) && self.at_map_in_braces() {
+                        self.map_in_braces();
+                    } else if !self.type_after_value(out.last()) && !self.print_of_several(out.last()) {
                         let _ = self.error_here("expected the end of the line");
                     }
 

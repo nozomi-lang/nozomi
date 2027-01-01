@@ -695,7 +695,10 @@ impl Parser<'_> {
     pub(super) fn module_of_rust(&mut self, start: usize) -> PResult<Stmt> {
         let name = self.text_of(self.peek_at(1)).to_string();
         let span = start..self.peek_at(1).span.end;
-        let help = format!("put what is between the braces into the file `{name}.nz`, and write `mod {name}` here");
+        let help = match name.as_str() {
+            "test" | "tests" => "tests need no module: write each `#[test]` beside the code, without the braces".into(),
+            _ => format!("put what is between the braces into the file `{name}.nz`, and write `mod {name}` here"),
+        };
         self.mistake(span, "a module is a file of its own", &help, Vec::new());
         self.skip_foreign_block();
         Ok(Stmt::Decl { kind: "foreign", span: self.span_from(start) })

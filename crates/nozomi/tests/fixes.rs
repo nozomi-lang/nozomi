@@ -4617,3 +4617,34 @@ print \"#{(rng.pick &xs).is_some} #{xs.len} #{(Fs.read_dir \".\").is_ok} #{(Env.
     let (_, out, err) = nozomi(&["run", file("our_library", text).to_str().unwrap()]);
     assert_eq!(out, "true 3 true true true\n", "{err}");
 }
+
+/// What other languages write in the first hour, and what stands there in Nozomi.
+#[test]
+fn a_habit_of_another_language_gets_its_line() {
+    let cases = [
+        ("type Id = string | number\n", "write `enum Id`, and below it a line for each, such as `| Text String`"),
+        (
+            "let show (m: Map<String, i64>) = print m.len\n\nshow {\"a\": 1}\n",
+            "write `let mut m = Map.new` and `m[\"a\"] = 1`",
+        ),
+        ("let run f = f ()\n\nrun (move || 1i64)\n", "write `fun () -> …`"),
+        (
+            "print \"#{Box.new 1i64}\"\n",
+            "leave it out: a type can hold itself, as in `next: Node?`, and a new value needs no `Box.new`",
+        ),
+        (
+            "print 1\n\n#[cfg(test)]\nmod tests {\n  fn one() {}\n}\n",
+            "tests need no module: write each `#[test]` beside the code, without the braces",
+        ),
+    ];
+
+    for (i, (wrong, help)) in cases.iter().enumerate() {
+        let path = file(&format!("habit_{i}"), wrong);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("= help: {help}\n")), "{err}");
+    }
+
+    let first = "print 1\n\n#[cfg(test)]\nlet one () = ()\n";
+    let (_, _, err) = nozomi(&["check", file("habit_cfg", first).to_str().unwrap()]);
+    assert!(err.contains("leave it out: tests stand beside the code, and only `nozomi test` runs them"), "{err}");
+}

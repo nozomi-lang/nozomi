@@ -46,7 +46,16 @@ fn head(names: &str) -> String {
 impl Parser<'_> {
     #[inline(never)]
     pub(super) fn rust_closure(&mut self) -> ExprKind {
+        let is_empty = self.text() == "||";
         let bar = self.bump().span;
+
+        if is_empty {
+            let space = if self.peek().touches { " " } else { "" };
+            let edits = vec![(bar.clone(), format!("fun () ->{space}"))];
+            self.mistake(bar, "closures are written `fun () -> ...`, not `|| ...`", "write `fun () -> …`", edits);
+            let _ = self.expr();
+            return ExprKind::Unit;
+        }
 
         while !matches!(self.kind(), K::P(Punct::Pipe) | K::Newline | K::Dedent | K::Eof) {
             self.bump();

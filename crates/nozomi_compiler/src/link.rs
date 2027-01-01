@@ -1618,6 +1618,10 @@ impl Linker {
                     e.fix = fix;
                 }
             }
+            "cfg" if text.contains("test") => {
+                let help = "leave it out: tests stand beside the code, and only `nozomi test` runs them".to_string();
+                self.error("unknown-name", span, "there is no attribute `cfg`".into(), Some(help));
+            }
             _ => {
                 let help = "there are two: `#[test]` and `#[expect(…)]`".to_string();
                 self.error("unknown-name", span, format!("there is no attribute `{name}`"), Some(help));

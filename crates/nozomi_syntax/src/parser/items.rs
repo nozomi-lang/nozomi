@@ -192,6 +192,14 @@ impl Parser<'_> {
         }
 
         let ty = if has_type { Some(self.node(NodeKind::Type, |p| p.ty())?) } else { None };
+
+        // `type Id = string | number`
+        if ty.is_some() && self.at_p(Punct::Pipe) {
+            let help = format!("write `enum {name}`, and below it a line for each, such as `| Text String`");
+            self.mistake(self.peek().span.clone(), "one of several types is an `enum`", &help, Vec::new());
+            self.rest_of_line();
+        }
+
         Ok(Stmt::Type(TypeItem { name, generics, bounds, is_distinct, ty, span: self.span_from(start) }))
     }
 
