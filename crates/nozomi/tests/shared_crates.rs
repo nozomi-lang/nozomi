@@ -301,15 +301,17 @@ fn a_project_that_is_built_does_not_need_the_folder() {
     let mut check = computer.nozomi("new", PLAIN, &["check"]);
     let mut child = check.env("TERM", "xterm").stderr(terminal).stdout(Stdio::null()).spawn().unwrap();
     drop(check);
-    std::thread::sleep(Duration::from_secs(4));
+    let (mut seen, mut some) = (Vec::new(), [0; 1024]);
+    while !String::from_utf8_lossy(&seen).contains("waiting for another command that builds Rust crates") {
+        let read = person.read(&mut some).unwrap_or(0);
+        assert!(read > 0, "it didn't wait: {:?}", String::from_utf8_lossy(&seen));
+        seen.extend(&some[..read]);
+    }
     assert!(child.try_wait().unwrap().is_none());
     lock.unlock().unwrap();
-    let mut seen = Vec::new();
     // Linux ends it with an error.
     _ = person.read_to_end(&mut seen);
     assert!(child.wait().unwrap().success());
-    let seen = String::from_utf8(seen).unwrap();
-    assert!(seen.contains("waiting for another command that builds Rust crates"), "{seen:?}");
 
     fs::remove_dir_all(computer.shared()).unwrap();
     write(computer.0.join("shop/src/main.nz"), MAIN);
