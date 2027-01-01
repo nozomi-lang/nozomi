@@ -402,13 +402,15 @@ impl Parser<'_> {
         let mut attributes = Vec::new();
         self.docs(start, &mut attributes);
         self.bump(); // struct
+        let at = self.peek().span.start;
         let name = self.ident()?;
         let generics = self.generic_names()?;
+        let whole = self.src[at..self.toks[self.pos - 1].span.end].to_string();
         let deriving = self.deriving()?;
         self.no_equals("struct");
         let braces = self.no_braces("struct", "`name: String`");
         let mut fields = Vec::new();
-        self.lines("field", |p| {
+        self.lines(&whole, "field", |p| {
             let first = attributes.len();
             p.member_attributes(&mut attributes)?;
             p.node(NodeKind::Field, |p| {
@@ -444,13 +446,15 @@ impl Parser<'_> {
         let mut attributes = Vec::new();
         self.docs(start, &mut attributes);
         self.bump(); // enum
+        let at = self.peek().span.start;
         let name = self.ident()?;
         let generics = self.generic_names()?;
+        let whole = self.src[at..self.toks[self.pos - 1].span.end].to_string();
         let deriving = self.deriving()?;
         self.no_equals("enum");
         let braces = self.no_braces("enum", "`| Red`");
         let mut variants = Vec::new();
-        self.lines("variant", |p| {
+        self.lines(&whole, "variant", |p| {
             let first = attributes.len();
             p.member_attributes(&mut attributes)?;
             p.flat_node(NodeKind::EnumVariant, |p| {
@@ -580,13 +584,15 @@ impl Parser<'_> {
         true
     }
 
-    /// The lines of a `struct` or `enum`, when it has any.
-    pub(super) fn lines(&mut self, what: &str, mut line: impl FnMut(&mut Self) -> PResult<()>) {
+    /// The lines of a `struct` or `enum` with this name, when it has any.
+    pub(super) fn lines(&mut self, of: &str, what: &str, mut line: impl FnMut(&mut Self) -> PResult<()>) {
         if self.kind() != K::Indent {
             return;
         }
 
         self.bump();
+        let mut first_function = None;
+        let mut are_last = true;
         self.node(NodeKind::Block, |p| loop {
             p.skip_newlines();
 
@@ -596,7 +602,12 @@ impl Parser<'_> {
                     break;
                 }
                 K::Eof => break,
-                _ => {}
+                K::Kw(Keyword::Let) => {
+                    first_function.get_or_insert(p.peek().span.clone());
+                    p.skip_line();
+                    continue;
+                }
+                _ => are_last &= first_function.is_none(),
             }
 
             let r = line(p);
@@ -609,6 +620,16 @@ impl Parser<'_> {
                 p.skip_line();
             }
         });
+
+        if let Some(at) = first_function {
+            let mut docs = Vec::new();
+            self.docs(at.start, &mut docs);
+            let first = docs.first().map_or(at.start, |doc| doc.span.start);
+            let line = self.src[..first].rfind('\n').map_or(0, |i| i + 1);
+            let edits = if are_last { vec![(line..line, format!("impl {of}\n"))] } else { Vec::new() };
+            let help = format!("write `impl {of}` above them, at the start of a line");
+            self.mistake(at, &format!("the functions of `{of}` go in an `impl`"), &help, edits);
+        }
     }
 
     fn record_field_types(&mut self, variant: &str, attributes: &mut Vec<Attribute>) -> PResult<Vec<(String, Type)>> {

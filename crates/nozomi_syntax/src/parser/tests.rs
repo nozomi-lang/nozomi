@@ -366,6 +366,29 @@ fn a_mistake_gets_the_help_that_fits() {
     }
 }
 
+/// Other languages have them there.
+#[test]
+fn functions_in_a_struct_go_in_an_impl() {
+    for (source, message, edit) in [
+        (
+            "struct Box<T>\n  x: T\n\n  /// How much.\n  let len &self =\n    let n = 1\n    n\n\n  let one = 1\n\nlet a = 1\n",
+            "the functions of `Box<T>` go in an `impl`",
+            vec![(22..22, "impl Box<T>\n".to_string())],
+        ),
+        (
+            "enum Way\n  | Left\n  let turn &self = 1\n",
+            "the functions of `Way` go in an `impl`",
+            vec![(18..18, "impl Way\n".to_string())],
+        ),
+        // The fields below would be in the `impl` too.
+        ("struct P\n  let one = 1\n  x: u32\n", "the functions of `P` go in an `impl`", vec![]),
+    ] {
+        let (_, errors) = crate::parser::parse_file(source);
+        assert_eq!(errors.len(), 1, "{source:?}: {errors:?}");
+        assert_eq!((errors[0].message.as_str(), &errors[0].edits), (message, &edit), "{source:?}");
+    }
+}
+
 /// `distinct` is a word only right after `type Name =`.
 #[test]
 fn distinct_is_contextual() {

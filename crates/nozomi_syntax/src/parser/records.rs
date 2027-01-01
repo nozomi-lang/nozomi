@@ -111,17 +111,16 @@ impl Parser<'_> {
         let range = start..open.end;
         let at = self.errors.len();
         let mut fields = Vec::new();
+        let name = self.text_of(&name).to_string();
 
         if is_known {
             self.bump();
-            self.lines("field", |p| p.foreign_field(&mut fields, &mut edits));
+            self.lines(&name, "field", |p| p.foreign_field(&mut fields, &mut edits));
             self.end_of_braces(true);
         } else {
             self.skip_braces();
             edits.clear();
         }
-
-        let name = self.text_of(&name).to_string();
 
         // `type Shape = { … } | { … }`
         if self.at_p(Punct::Pipe) {
