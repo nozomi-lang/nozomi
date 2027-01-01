@@ -15,6 +15,11 @@ enum Home {
 
 impl Linker {
     fn home_of(&self, name: &str) -> Home {
+        // An `extern` block has types of C, and a `use` leads none of ours there.
+        if self.modules[self.at].is_c {
+            return Home::Nowhere;
+        }
+
         let own = self.modules[self.at].package;
         let has_it = |m: &usize| {
             let module = &self.modules[*m];

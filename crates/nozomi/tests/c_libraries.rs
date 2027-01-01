@@ -352,6 +352,8 @@ extern \"c\" as LibC
   val wide : i128 -> i32
   val next : *mut file -> *mut file?
   val fclose : *mut file -> i32
+  val take : Code -> i32
+  val give : () -> Code
 
 struct Code
   number: i32
@@ -396,6 +398,8 @@ fn some_types_are_not_the_same_in_c() {
             "C and Nozomi share numbers, `bool`, pointers, and the structs in an `extern` block",
         ),
         ("`next` can't give `*mut LibC.file?`", "write `*mut LibC.file`, and ask it `.is_null`"),
+        ("`take` can't take `Code`", "a struct for C is in an `extern` block"),
+        ("`give` can't give `Code`", "a struct for C is in an `extern` block"),
     ] {
         let at = out.find(&format!("error[c-library]: the C function {error}\n")).expect(error);
         assert!(out[at..].contains(help), "no {help}:\n{out}");
@@ -410,7 +414,7 @@ fn some_types_are_not_the_same_in_c() {
         assert!(out[at..].contains(help), "no {help}:\n{out}");
     }
 
-    assert_eq!(out.matches("error[").count(), 9, "{out}");
+    assert_eq!(out.matches("error[").count(), 11, "{out}");
 }
 
 #[test]
