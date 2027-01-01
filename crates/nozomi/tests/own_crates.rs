@@ -1546,3 +1546,39 @@ pub fn body() -> Body {
         assert!(hints.contains(&help), "{program}: {said}");
     }
 }
+
+#[test]
+fn the_help_says_how_to_make_what_a_crate_wants() {
+    let folder = for_test("own-crates-makes").canonicalize().unwrap();
+    write(&folder, "fails/Cargo.toml", "[package]\nname = \"fails\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    write(
+        &folder,
+        "fails/src/lib.rs",
+        r#"#[derive(Debug)]
+pub struct Error(String);
+
+impl Error {
+    pub fn msg<M: std::fmt::Display>(message: M) -> Error {
+        Error(message.to_string())
+    }
+}
+"#,
+    );
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nfails = { path = \"../fails\" }\n");
+    let order = "Nozomi's `cmp` gives a number. With `use Rust.std.cmp.Ord`, `Ord.cmp a b` gives an `Ordering`";
+    let programs = [
+        ("let half (n: u32) : Result<u32, Error> = fail \"odd\"", "make one with `Error.msg`"),
+        ("let half (n: u32) : Result<u32, Error> = Err \"odd\"", "make one with `Error.msg`"),
+        ("let order (a: u32) (b: u32) : Ordering = a.cmp b", order),
+        ("let find (all: &VecDeque<u32>) = all.binary_search_by fun n -> n.cmp 4", order),
+    ];
+
+    for (program, help) in programs {
+        let uses = "use Rust.fails.Error\nuse Rust.std.cmp.Ordering\nuse Rust.std.collections.VecDeque\n";
+        write(&tool, "src/main.nz", &format!("{uses}\n{program}\n\nlet main () = print \"\"\n"));
+        let (_, said) = nozomi(&tool, &["check"]);
+        let hints: Vec<&str> = said.lines().filter_map(|l| l.trim().strip_prefix("= help: ")).collect();
+        assert!(hints.contains(&help), "{program}: {said}");
+    }
+}

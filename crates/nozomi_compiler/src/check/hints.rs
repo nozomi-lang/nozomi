@@ -560,6 +560,10 @@ impl<'a> Checker<'a> {
         let (expected, found) = match (self.resolve(expected), self.resolve(found)) {
             // `names.sort_by fun a b -> a.cmp b`
             (Ty::Fn(_, e), Ty::Fn(_, f)) if is_order(&self.resolve(&e)) => (self.resolve(&e), self.resolve(&f)),
+            // `Err "odd"` and `fail "odd"`
+            (Ty::Con(n, e), Ty::Con(m, f)) if n == "Result" && n == m && self.show(&f[1]) == "String" => {
+                (self.resolve(&e[1]), self.resolve(&f[1]))
+            }
             types => types,
         };
         let Ty::Con(tn, _) = &expected else { return None };
@@ -574,6 +578,11 @@ impl<'a> Checker<'a> {
         // A `from` can want a list with a length that is known.
         if matches!(&found, Ty::Con(n, _) if n == "Vector") && !self.versions_here(tn, "from_iter", span).is_empty() {
             return Some(format!("make one with `{short}.from_iter`"));
+        }
+
+        // The errors of `anyhow` and `eyre` take a text only there.
+        if self.show(&found) == "String" && !self.versions_here(tn, "msg", span).is_empty() {
+            return Some(format!("make one with `{short}.msg`"));
         }
 
         if matches!(found, Ty::Var(_) | Ty::Error) || !self.is_made_from(tn, &expected, &found, span) {

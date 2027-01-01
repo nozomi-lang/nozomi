@@ -3986,6 +3986,7 @@ impl Linker {
             }
             Stmt::Continue { guard: g, .. } | Stmt::Break { guard: g, .. } => guard(self, g),
             Stmt::Fail { value, guard: g, .. } => {
+                self.members.insert("msg".into());
                 self.expr(value);
                 guard(self, g);
             }
@@ -4218,6 +4219,11 @@ impl Linker {
         // The help for a `.collect` where a list of a crate is wanted names it.
         if member == "collect" {
             self.members.insert("from_iter".into());
+        }
+
+        // So does the help for a text where the error of `anyhow` is wanted.
+        if matches!(&e.kind, ExprKind::Name(n) | ExprKind::Variant(n) if n == "Err") {
+            self.members.insert("msg".into());
         }
 
         if let Some(names) = self.dotted(e) {
