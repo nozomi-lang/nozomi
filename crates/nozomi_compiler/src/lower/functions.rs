@@ -857,17 +857,18 @@ impl<'a> Lowerer<'a> {
         if let Some(l) = &job.local {
             self.local_constants.extend(l.constants.clone());
 
+            // A parameter can have the name of a function: `let size (size: u32) = …`.
+            for (name, def) in &l.fns {
+                let f = LocalFn { def, ..l.clone() };
+                self.cx.scopes[0].entry(name.clone()).or_insert(Entry::Fn(f));
+            }
+
             for (source, core) in &l.captures {
                 let ty = tys.next().unwrap();
                 self.cx.vars.insert(core.clone(), Var { ty: ty.clone(), mutable: false, param: Some((i, true)) });
                 self.cx.scopes[0].entry(source.clone()).or_insert(Entry::Var(core.clone()));
                 params.push((core.clone(), ty));
                 i += 1;
-            }
-
-            for (name, def) in &l.fns {
-                let f = LocalFn { def, ..l.clone() };
-                self.cx.scopes[0].insert(name.clone(), Entry::Fn(f));
             }
         }
 

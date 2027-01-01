@@ -1,4 +1,5 @@
-/// A parameter, a pattern or a `let` can have the name of a variable outside.
+/// A parameter, a pattern or a `let` can have the name of a variable outside, and a parameter
+/// that of its own function or of one before it.
 let main () =
   let mut seed: u32 = 1
   let next_one (seed: &mut u32) : u32 =
@@ -21,3 +22,8 @@ let main () =
   let is_long = move fun names -> names > 2
   names.push "d"
   print "#{is_long names.len} #{names:?}"
+  let size (size: u32) = size * 10
+  let twice (n: u32) = size n * 2
+  let both (twice: u32) = size twice + twice
+  let down (left: u32) (down: &u32) : u32 = if left == 0 then *down else left + *down
+  print "#{size 1} #{twice 2} #{both 3} #{down 4 5}"
