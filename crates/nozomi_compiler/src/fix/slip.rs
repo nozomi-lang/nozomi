@@ -447,7 +447,7 @@ impl<'a> Text<'a> {
         let goes_on = |i: usize| {
             let (above, line) = (&self.lines[i - 1], &self.lines[i]);
             let first = &self.tokens[line.tokens.0];
-            let is_start = matches!(first.kind, TokenKind::Ident)
+            let is_start = matches!(first.kind, TokenKind::Ident | TokenKind::Punct(Punct::LParen))
                 || matches!(first.kind, TokenKind::Keyword(Keyword::Let | Keyword::If | Keyword::For | Keyword::Match));
             line.spaces > above.spaces && is_start
         };

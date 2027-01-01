@@ -3300,6 +3300,16 @@ fn a_chain_of_calls_with_nothing_is_fixed() {
     }
 }
 
+/// Also if the line starts with a `(`.
+#[test]
+fn a_line_too_far_right_is_told() {
+    let program = "struct Button\n  press: u32 -> ()\n\nlet main () =\n  \
+                   let b = Button { press: fun x -> print x }\n    (b.press) 3\n";
+    let path = file("far-right", program);
+    let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(!is_good && err.contains("this line starts with 4 spaces, and the one above it with 2 spaces"), "{err}");
+}
+
 /// The arms can be too far left, or the `match` too far right.
 #[test]
 fn arms_get_an_edit_only_where_there_is_one_place() {
