@@ -47,6 +47,9 @@ impl String
     assert self.is_edge at
     let c = self.char_at at
     let width = self.width_at at
+    // The bytes of a literal are a part of the program, so they can't move.
+    if self.utf8.capacity == 0 then self.utf8.grow 1
+
     for _ in 0..width
       // SAFETY: the complete character was present at the checked boundary.
       _ = unsafe self.utf8.remove at

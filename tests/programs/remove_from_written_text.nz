@@ -1,0 +1,19 @@
+// A written text is a part of the program, so a change of it starts with a copy.
+const NAME: String = "ábcd"
+
+let main () =
+  let mut short = "abcd"
+  print "#{short.remove 0:?} #{short}"
+  short.push 'x'
+  print short
+
+  let mut wide = "žć日x"
+  print "#{wide.remove 2:?} #{wide.remove 2:?} #{wide}"
+
+  let mut long = "abcdefghijklmnopqrstuvwxyz, abcdefghijklmnopqrstuvwxyz"
+  _ = long.remove 26
+  print long
+
+  for _ in 0i32..2
+    let mut name = NAME.clone
+    print "#{name.remove 0:?} #{name} #{NAME}"
