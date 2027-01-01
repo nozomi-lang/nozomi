@@ -13,9 +13,10 @@ The tests run each program here, and the text below it is what it prints.
 In it `run`, `build` and `check` take `src/main.nz` and need no file.
 
 1. Write the program.
-2. `nozomi check file.nz`: every error and warning. `--json` gives a line of
-   JSON for each.
-3. `nozomi fix file.nz`: makes the fixes that need no decision.
+2. `nozomi fix file.nz`: makes the fixes that need no decision, and shows the
+   errors that are left. Read only those.
+3. `nozomi check file.nz`: every error and warning, and it changes nothing.
+   `--json` gives a line of JSON for each.
 4. `nozomi explain code`: more about one error, such as `use-after-move`.
 5. `nozomi run file.nz`, or `nozomi build file.nz` for a fast program.
 6. `nozomi test`: runs the tests in this folder.

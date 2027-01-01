@@ -34,6 +34,9 @@ pub fn command(args: &[String]) -> ExitCode {
         }
     }
 
+    // Who names a file means that one.
+    let named = paths.len();
+
     if paths.is_empty() {
         match crate::project::main_file("fix") {
             Ok(path) => paths.push(path),
@@ -58,7 +61,7 @@ pub fn command(args: &[String]) -> ExitCode {
     files.extend(modules(path, &source));
 
     if !is_dirty_fine {
-        if let Some(path) = files.iter().find(|f| is_dirty(f)) {
+        if let Some(path) = files.iter().skip(named).find(|f| is_dirty(f)) {
             if has_commit(path) {
                 eprintln!("error: `{path}` has changes that aren't committed: commit them, or add `--allow-dirty`");
             } else {

@@ -9,4 +9,9 @@ Run `nozomi guide` and read all of it before you write any Nozomi: it is the who
 language, with programs and what they print. In a checkout of Nozomi it is
 `docs/language.md`. `nozomi guide Json` shows one module of the library.
 
-Then write the program, and run `nozomi check file.nz` until it finds nothing.
+Then:
+
+1. Write the program.
+2. Run `nozomi fix file.nz` before you read any error. It repairs what needs no decision, formats
+   the file, and shows what is left. It may change a file that you name, committed or not.
+3. Read what is left, change it, and go back to step 2, until `nozomi check file.nz` finds nothing.

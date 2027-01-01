@@ -1565,24 +1565,68 @@ fn fix_keeps_both_parentheses() {
     assert_eq!(fixed("compared", compared), compared.replace("(is_new == true)", "is_new"));
 }
 
+/// Runs `git` in a folder, as a person without settings.
+fn git(folder: &Path, args: &[&str]) {
+    let name = ["-c", "user.name=a", "-c", "user.email=a@example.org"];
+    assert!(Command::new("git").args(name).args(args).current_dir(folder).status().unwrap().success());
+}
+
+/// As the skill and the guide say it: write, `nozomi fix`, and then read what is left.
 #[test]
-fn fix_leaves_a_file_with_uncommitted_changes() {
-    let path = file("dirty", BROKEN);
+fn fix_changes_a_new_file_that_is_named() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+
+    for guide in ["skills/nozomi/SKILL.md", "docs/language.md"] {
+        let text = std::fs::read_to_string(root.join(guide)).unwrap();
+        let [fix, check] = ["`nozomi fix file.nz`", "`nozomi check file.nz`"].map(|step| text.find(step).unwrap());
+        assert!(fix < check, "{guide}");
+    }
+
+    let simple = "let main () =\n  return print 1i64\n";
+    let path = file("new", simple);
     let folder = path.parent().unwrap();
-    assert!(Command::new("git").args(["init", "-q"]).current_dir(folder).status().unwrap().success());
+    git(folder, &["init", "-q"]);
+
+    for _ in 0..2 {
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good && out.starts_with("fixed "), "{out}{err}");
+        assert!(nozomi(&["check", path.to_str().unwrap()]).0);
+
+        // Then a file that has a commit, and changes after it.
+        git(folder, &["add", "-A"]);
+        git(folder, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        std::fs::write(&path, simple).unwrap();
+    }
+
+    // What needs a decision is shown.
+    std::fs::write(&path, BROKEN).unwrap();
+    let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    assert!(!is_good && out.starts_with("fixed ") && err.starts_with("error[use-after-move]"), "{out}{err}");
+}
+
+/// Nobody named the other files.
+#[test]
+fn fix_leaves_other_files_with_uncommitted_changes() {
+    let path = file("dirty", "mod Way\n\nlet main () = print (Way.pick 2)\n");
+    let folder = path.parent().unwrap();
+    let module = folder.join("way.nz");
+    let way = "let pick (n: i32) : i32 =\n  return n\n";
+    std::fs::write(&module, way).unwrap();
+    git(folder, &["init", "-q"]);
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
     // There is no commit at all: it says what to type.
     assert!(!is_good && err.contains("`git add -A && git commit -m start`"), "{err}");
-    assert!(err.contains("--allow-dirty"), "{err}");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), BROKEN);
+    assert!(err.contains("way.nz` isn't committed yet") && err.contains("--allow-dirty"), "{err}");
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), way);
 
-    let git = |args: &[&str]| {
-        let name = ["-c", "user.name=a", "-c", "user.email=a@example.org"];
-        assert!(Command::new("git").args(name).args(args).current_dir(folder).status().unwrap().success());
-    };
-    git(&["commit", "-q", "--allow-empty", "-m", "start"]);
+    git(folder, &["commit", "-q", "--allow-empty", "-m", "start"]);
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
     assert!(!is_good && err.contains("has changes that aren't committed"), "{err}");
+
+    git(folder, &["add", "-A"]);
+    git(folder, &["commit", "-q", "-m", "all"]);
+    assert!(nozomi(&["fix", path.to_str().unwrap()]).0);
+    assert_eq!(std::fs::read_to_string(&module).unwrap(), way.replace("return ", ""));
 }
 
 /// The codes that need several files, a Rust crate, Miri or a mistake in the

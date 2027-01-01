@@ -214,6 +214,11 @@ fn fix_goes_through_the_project() {
     fs::write(shop.join("src/main.nz"), "mod Way\n\nlet main () = print (Way.pick 2)\n").unwrap();
     fs::write(shop.join("src/way.nz"), "let pick (n: i32) : i32 =\n  return if n > 1 then 1 else 2\n").unwrap();
 
+    // The whole project has to be clean.
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&shop).status().unwrap().success());
+    let (done, said) = nozomi(&shop, &["fix"]);
+    assert!(!done && said.contains("isn't committed yet"), "{said}");
+
     let (done, said) = nozomi(&shop.join("src"), &["fix", "--allow-dirty"]);
     assert!(done && said.starts_with("fixed "), "{said}");
     assert!(read(shop.join("src/way.nz")).ends_with("=\n  (if n > 1 then 1 else 2)\n"));
