@@ -15,6 +15,10 @@ impl Parser<'_> {
             return Err(()); // the lexer has said what is wrong
         }
 
+        if let Some(text) = self.quotes_inside(&t) {
+            return Ok(ExprKind::Str(vec![StrPart::Text(text)]));
+        }
+
         if first == b'"' {
             return Ok(ExprKind::Str(self.string_parts(t.span.start + 1, t.span.end - 1, true)?));
         }
@@ -52,6 +56,52 @@ impl Parser<'_> {
         }
 
         self.number(t.span.clone(), text)
+    }
+
+    /// `"{"a": 1}"` is a text, a name and another text to the lexer. If it is clear where all of it
+    /// ends, this takes it as the one text that was meant.
+    fn quotes_inside(&mut self, first: &Tok) -> Option<String> {
+        let goes_on = |next: &Tok| match next.kind {
+            K::P(p) => {
+                !matches!(p, Punct::RParen | Punct::RBracket | Punct::RBrace | Punct::Comma | Punct::Colon | Punct::Dot)
+            }
+            _ => true,
+        };
+        let is_text = |t: &Tok| {
+            let text = &self.src[t.span.clone()];
+            t.kind == K::Lit && text.starts_with('"') && !text.starts_with("\"\"\"")
+        };
+        let next = self.peek();
+        let is_word = self.text_of(next).starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '#');
+
+        if !is_text(first) || !is_word || matches!(next.kind, K::Kw(_)) {
+            return None;
+        }
+
+        let (mut last, mut at, mut quotes) = (first, self.pos, Vec::new());
+
+        while self.toks[at].token.is_some() && self.toks[at].span.start == last.span.end && goes_on(&self.toks[at]) {
+            at += self.toks[at..].iter().position(is_text)?;
+            let text = &self.toks[at];
+
+            if self.src[last.span.end..text.span.start].contains('\n') {
+                return None;
+            }
+
+            quotes.extend([last.span.end - 1, text.span.start]);
+            (last, at) = (text, at + 1);
+        }
+
+        let text = self.src[first.span.start + 1..last.span.end - 1].to_string();
+        let mark = *quotes.first()?..first.span.end;
+
+        while self.pos < at {
+            self.bump();
+        }
+
+        let edits = quotes.into_iter().map(|at| (at..at, "\\".to_string())).collect();
+        self.mistake(mark, "the text ends at this quote", "write `\\\"` for a quote inside a text", edits);
+        Some(text)
     }
 
     /// `1_000`, `0xff`, `1.5e-3`, `10u8`

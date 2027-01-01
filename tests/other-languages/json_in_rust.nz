@@ -1,0 +1,3 @@
+let main () =
+  let order = r#"{"name": "tea", "path": "C:\new"}"#
+  print order

@@ -494,6 +494,9 @@ impl<'a> Lexer<'a> {
                 self.bump();
                 self.lex_raw_string(start)
             }
+            Some(b'r') if self.source[start + 1..].trim_start_matches('#').starts_with('"') => {
+                self.lex_text_of_rust(start)
+            }
             Some(b'\'') => self.lex_quote(start),
             Some(b'`') => self.lex_backtick(start),
             Some(b'0') if matches!(self.peek_at(1), Some(b'x') | Some(b'X')) => self.lex_number(start),
@@ -592,6 +595,19 @@ impl<'a> Lexer<'a> {
             self.error(start, "this text never ends: write a `\"` where it ends");
         }
 
+        self.push_token(TokenKind::Literal, start);
+    }
+
+    /// `r#"…"#` of Rust, which can have quotes in it.
+    fn lex_text_of_rust(&mut self, start: usize) {
+        let text = start + self.source[start..].find('"').unwrap() + 1;
+        let close = format!("\"{}", &self.source[start + 1..text - 1]);
+        let end = self.source[text..].find(&close).map(|end| text + end);
+        self.skip_to(end.map_or(self.source.len(), |end| end + close.len()));
+        self.error(start, "Nozomi has no `r#\"…\"#`: write `\\\"` for a quote inside a text");
+        let inside = end.map(|end| &self.source[text..end]).filter(|inside| !inside.contains("#{"));
+        let written = inside.map(|inside| format!("\"{}\"", inside.replace('\\', "\\\\").replace('"', "\\\"")));
+        self.errors.last_mut().unwrap().instead = written;
         self.push_token(TokenKind::Literal, start);
     }
 

@@ -2912,6 +2912,37 @@ fn a_name_in_braces_gets_a_hash() {
     assert!(is_good && err.contains("+   print \"hello #{name}\"") && err.ends_with("1 warning\n"), "{err}");
 }
 
+#[test]
+fn a_quote_inside_a_text_gets_its_backslash() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/other-languages");
+
+    for (name, count, printed) in [
+        ("json_in_rust", 1, "{\"name\": \"tea\", \"path\": \"C:\\new\"}\n"),
+        ("json_in_quotes", 3, "{\"name\": \"tea\", \"n\": 1, \"note\": \"\"}\n14\na \"quoted\" word\nplain\n"),
+        (
+            "page_on_lines",
+            2,
+            "<a href=\"index.html\">\n  <b class=\"wide\">Tea</b>\n</a>\n{\n  \"n\": 1,\n  \"name\": \"tea\"\n}\n",
+        ),
+    ] {
+        let program = std::fs::read_to_string(folder.join(name).with_extension("nz")).unwrap();
+        let path = file(name, &program);
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert_eq!(err.matches("`\\\"` for a quote inside a text").count(), count, "{err}");
+        assert_eq!(err.matches("error[").count(), count, "{err}");
+        let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(is_good, "{out}{err}");
+        assert_eq!(nozomi(&["run", path.to_str().unwrap()]), (true, printed.into(), String::new()), "{name}");
+    }
+
+    // It isn't clear where these end.
+    for text in ["\"a \"b c", "\"a \"b\n  print c\" d\""] {
+        let path = file("open-text", &format!("let main () =\n  print {text}\n"));
+        let (is_good, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(!is_good && !err.contains("+   print"), "{err}");
+    }
+}
+
 /// The same small program, as someone writes it who comes from there. It runs after `nozomi fix`,
 /// or after the one thing that somebody has to decide.
 #[test]

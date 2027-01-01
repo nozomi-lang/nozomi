@@ -1,0 +1,8 @@
+let length (text: &String) = text.len
+
+let main () =
+  let order = "{"name": "tea", "n": 1, "note": ""}"
+  print order
+  print (length "{"n": [1, 2]}" + 1)
+  for text in ["a "quoted" word", "plain"]
+    print text

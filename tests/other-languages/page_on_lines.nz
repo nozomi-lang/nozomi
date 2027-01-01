@@ -1,0 +1,10 @@
+let main () =
+  let page = "
+    <a href="index.html">
+      <b class="wide">Tea</b>
+    </a>"
+  print page
+  print "{
+    "n": 1,
+    "name": "tea"
+  }"
