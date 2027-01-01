@@ -1452,7 +1452,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
 - A type with another default than the usual one that isn't a type of a crate, a number or a text,
   as in `Table<K, V, Box<Quick>>`.
 - A function in the place of one that is the default, such as another writer for the
-  `fmt.with_writer` of `tracing-subscriber`, or what its `filter_fn` gives.
+  `fmt.with_writer` of `tracing-subscriber`, or what its `filter_fn` gives. For logs to stderr,
+  [start them in a crate of your own](rust-crates-tried.md#tracing).
 - Functions that may take a task to another thread, as `spawn` of `tokio` does. For your own
   functions, there are `Task.scope`, `race` and `within`.
 - A type that is private in its crate, such as the `ServiceFn` that `service_fn` of `hyper` gives.

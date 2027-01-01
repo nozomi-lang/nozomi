@@ -372,6 +372,15 @@ let main () =
   sold "tea" 3
 ```
 
+The lines go to stdout. For stderr, give `say` this function too, and call `to_stderr` in place of
+`Rust.tracing_subscriber.fmt |> .init`:
+
+```rust
+pub fn to_stderr() {
+    tracing_subscriber::fmt().with_writer(std::io::stderr).init();
+}
+```
+
 ## These Don't Work
 
 | Crate | Why |
