@@ -982,6 +982,7 @@ impl Parser<'_> {
                 K::P(Punct::LParen) if self.peek_at(1).kind == K::P(Punct::Tilde) => {
                     self.flat_node(NodeKind::Params, |p| p.labelled_param(&mut def))?
                 }
+                K::P(Punct::LParen) if self.self_in_parens(&mut def) => {}
                 K::P(Punct::LParen) => match self.flat_node(NodeKind::Params, |p| p.pattern_group())? {
                     Some((pat, ty)) => def.params.push(Param { pat, label: None, default: None, ty }),
                     None => units.push(self.span_from(param)),
@@ -1111,6 +1112,35 @@ impl Parser<'_> {
         }
 
         Ok(())
+    }
+
+    /// `(&mut self)`, which is a `&mut self` in Nozomi.
+    fn self_in_parens(&mut self, def: &mut FnDef) -> bool {
+        let is_borrow = self.peek_at(1).kind == K::P(Punct::Amp);
+        let is_mut = self.peek_at(1 + usize::from(is_borrow)).kind == K::Kw(Keyword::Mut);
+        let at = 1 + usize::from(is_borrow) + usize::from(is_mut);
+        let (name, end) = (self.peek_at(at), self.peek_at(at + 1));
+
+        let is_self = name.kind == K::Ident && self.text_of(name) == "self" && end.kind == K::P(Punct::RParen);
+        let is_first = def.receiver.is_none() && def.params.is_empty();
+
+        if !is_self || !is_first || is_mut && !is_borrow {
+            return false;
+        }
+
+        let (open, end) = (self.peek().span.clone(), end.span.clone());
+        let text = self.src[open.end..end.start].trim();
+        let help = format!("write `{text}` on its own, without them");
+        let edits = vec![(open.clone(), String::new()), (end.clone(), String::new())];
+        self.mistake(open.start..end.end, "`self` has no parentheses", &help, edits);
+        (0..at + 2).for_each(|_| drop(self.bump()));
+
+        def.receiver = Some(match (is_borrow, is_mut) {
+            (true, true) => Receiver::RefMut,
+            (true, false) => Receiver::Ref,
+            _ => Receiver::Value,
+        });
+        true
     }
 
     /// `~name`, `~(top = 10)` or `(~top = 10)`.

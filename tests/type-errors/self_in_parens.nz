@@ -1,0 +1,16 @@
+struct Log
+  lines: u32
+
+impl Log
+  let show (&self) = print "#{self.lines}"
+  let add (&mut self) (n: u32) =
+    self.lines += n
+  let ended (self) = self.lines
+
+impl Drop for Log
+  let drop (&mut self) = print "end"
+
+let main () =
+  let mut log = Log { lines: 1 }
+  log.add 2
+  log.show
