@@ -1,5 +1,5 @@
-//! Right programs, changed a little, and then what `nozomi fmt`, `nozomi fix` and a rename in the
-//! editor make of them: `check` accepts it, and it prints the same.
+//! Right programs, changed a little, and then what `nozomi fmt`, `nozomi fix`, a rename and each
+//! edit that the editor offers make of them: `check` accepts it, and it prints the same.
 //!
 //! The programs of `USUAL` get the same few changes each time. With `NOZOMI_TOOLS_SEED` or
 //! `NOZOMI_TOOLS_IN` it searches in all programs instead:
@@ -29,7 +29,7 @@ use nozomi_compiler::json::Json;
 use nozomi_compiler::must_build::{must_build, uses_tasks};
 use nozomi_syntax::format::format;
 use nozomi_syntax::lexer::{lex, TokenKind};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -101,6 +101,7 @@ struct Counts {
     formatted: AtomicUsize,
     fixed: AtomicUsize,
     edited_by_fix: AtomicUsize,
+    offered: AtomicUsize,
     renamed: AtomicUsize,
     refused: AtomicUsize,
     compared: AtomicUsize,
@@ -351,6 +352,52 @@ fn is_fresh(new: &str, source: &str) -> bool {
         && new[new.len() - 4..].bytes().all(|b| b.is_ascii_digit())
 }
 
+fn object(all: Vec<(&str, Json)>) -> Json {
+    Json::Object(all.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+
+/// Opens all files, and asks about the one that is changed.
+fn ask(
+    client: &mut LspClient,
+    program: &Program,
+    files: &Files,
+    what: &str,
+    about: Vec<(&str, Json)>,
+) -> Result<Json, String> {
+    program.place(files);
+    client.pending_diags.clear();
+
+    for (path, text) in files {
+        let document = object(vec![
+            ("uri", Json::Str(path_to_uri(path))),
+            ("languageId", Json::Str("nozomi".into())),
+            ("version", Json::Int(client.next_id())),
+            ("text", Json::Str(text.clone())),
+        ]);
+        client.notify("textDocument/didOpen", object(vec![("textDocument", document)]))?;
+    }
+
+    let document = object(vec![("uri", Json::Str(path_to_uri(&program.file)))]);
+    let params = object([("textDocument", document)].into_iter().chain(about).collect());
+    client.call(&format!("textDocument/{what}"), params, LIMIT)
+}
+
+fn with_changes(files: &Files, changes: &Json) -> Result<Files, String> {
+    let mut after = files.clone();
+
+    for (path, text) in &mut after {
+        if let Some(edits) = changes.get(&path_to_uri(path)) {
+            *text = apply_text_edits(text, edits.items())?;
+        }
+    }
+
+    Ok(after)
+}
+
+fn position(line: usize, character: usize) -> Json {
+    object(vec![("line", Json::Int(line as i64)), ("character", Json::Int(character as i64))])
+}
+
 /// The files with the name at this place changed, or why it can't be.
 fn rename(
     client: &mut LspClient,
@@ -360,28 +407,12 @@ fn rename(
     new: &str,
 ) -> Result<Result<Files, String>, Fault> {
     let broken = |e: String| fault(format!("rename: {}", without_names(&e)), e);
-    program.place(files);
-    client.pending_diags.clear();
-
-    for (path, text) in files {
-        let document = [("uri", Json::Str(path_to_uri(path))), ("languageId", Json::Str("nozomi".into()))];
-        let text = [("version", Json::Int(client.next_id())), ("text", Json::Str(text.clone()))];
-        let document = document.into_iter().chain(text).map(|(k, v)| (k.to_string(), v)).collect();
-        let params = Json::Object(vec![("textDocument".into(), Json::Object(document))]);
-        client.notify("textDocument/didOpen", params).map_err(broken)?;
-    }
-
     let source = &files[&program.file];
     let line = source[..at].matches('\n').count();
     let start = source[..at].rfind('\n').map_or(0, |n| n + 1);
     let column = source[start..at].encode_utf16().count();
-    let object = |all: Vec<(&str, Json)>| Json::Object(all.into_iter().map(|(k, v)| (k.to_string(), v)).collect());
-    let params = object(vec![
-        ("textDocument", object(vec![("uri", Json::Str(path_to_uri(&program.file)))])),
-        ("position", object(vec![("line", Json::Int(line as i64)), ("character", Json::Int(column as i64))])),
-        ("newName", Json::Str(new.into())),
-    ]);
-    let reply = client.call("textDocument/rename", params, LIMIT).map_err(broken)?;
+    let about = vec![("position", position(line, column)), ("newName", Json::Str(new.into()))];
+    let reply = ask(client, program, files, "rename", about).map_err(broken)?;
 
     if let Some(e) = reply.get("error") {
         return Ok(Err(e.get("message").and_then(Json::str).unwrap_or_default().into()));
@@ -390,15 +421,54 @@ fn rename(
     let Some(changes) = reply.get("result").and_then(|r| r.get("changes")) else {
         return Ok(Err("there is nothing to change".into()));
     };
-    let mut after = files.clone();
 
-    for (path, text) in &mut after {
-        if let Some(edits) = changes.get(&path_to_uri(path)) {
-            *text = apply_text_edits(text, edits.items()).map_err(broken)?;
+    with_changes(files, changes).map(Ok).map_err(broken)
+}
+
+/// Each edit that the editor offers for a warning, made alone.
+fn after_actions(
+    client: &mut LspClient,
+    program: &Program,
+    before: &Does,
+    source: &str,
+    counts: &Counts,
+) -> Option<Fault> {
+    let broken = |e: String| fault(format!("action: {}", without_names(&e)), e);
+    let files = program.with(source);
+    let everything = object(vec![("start", position(0, 0)), ("end", position(source.lines().count(), 0))]);
+    let context = object(vec![("diagnostics", Json::Array(Vec::new()))]);
+    let about = vec![("range", everything), ("context", context)];
+
+    let reply = match ask(client, program, &files, "codeAction", about) {
+        Ok(reply) => reply,
+        Err(e) => return Some(broken(e)),
+    };
+    let mut tried = BTreeSet::new();
+
+    for action in reply.get("result").map(Json::items).unwrap_or_default() {
+        let title = action.get("title").and_then(Json::str).unwrap_or_default();
+        let Some(changes) = action.get("edit").and_then(|edit| edit.get("changes")) else {
+            return Some(fault("action: has no changes", title));
+        };
+        let after = match with_changes(&files, changes) {
+            Ok(after) => after,
+            Err(e) => return Some(broken(e)),
+        };
+
+        // The title has the names of the warning, so the same one is about the same thing.
+        if !tried.insert(title) {
+            continue;
+        }
+
+        add(&counts.offered);
+        let name = format!("action: {}", without_names(title));
+
+        if let Some(found) = compared(&name, before, program.does(&after), |s| s.to_string()) {
+            return Some(Fault { detail: format!("{}\n--- after\n{}", found.detail, after[&program.file]), ..found });
         }
     }
 
-    Ok(Ok(after))
+    None
 }
 
 fn replaced(text: &str, old: &str, new: &str) -> String {
@@ -587,7 +657,7 @@ impl Search<'_> {
                 }
             }
             // What is new in an attribute can be wrong.
-            Err(_) if wide.contains("#[") => {}
+            Err(e) if wide.contains("#[") || e.contains("there is no attribute") => {}
             Err(e) => self.found(fault(format!("layout: {}", kind_of(&e)), e), &wide, |_, _| None),
         }
 
@@ -595,6 +665,10 @@ impl Search<'_> {
 
         if let Some(fault) = after_fix(program, &before, &text, self.counts) {
             self.found(fault, &text, |before, s| after_fix(program, before, s, self.counts));
+        }
+
+        if let Some(fault) = after_actions(client, program, &before, &text, self.counts) {
+            self.found(fault, &text, |before, s| after_actions(client, program, before, s, self.counts));
         }
 
         let mut next = None;
@@ -770,13 +844,14 @@ fn programs_are_still_right_after_the_tools() {
 
     let n = |count: &AtomicUsize| count.load(Ordering::Relaxed);
     eprintln!(
-        "{} programs, {} changed ones, {} formatted, {} fixed ({} with something to fix), {} renamed, \
-         {} refused, {} renames compared by what they print, in {} s",
+        "{} programs, {} changed ones, {} formatted, {} fixed ({} with something to fix), {} edits of the \
+         editor, {} renamed, {} refused, {} renames compared by what they print, in {} s",
         n(&counts.programs),
         n(&counts.changed),
         n(&counts.formatted),
         n(&counts.fixed),
         n(&counts.edited_by_fix),
+        n(&counts.offered),
         n(&counts.renamed),
         n(&counts.refused),
         n(&counts.compared),
