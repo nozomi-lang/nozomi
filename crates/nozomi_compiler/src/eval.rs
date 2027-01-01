@@ -111,6 +111,8 @@ pub enum Stream {
 
 /// What is around a program that the interpreter runs.
 pub struct World {
+    /// What the program calls itself when it shows its usage.
+    pub program: String,
     /// The command line.
     pub args: Vec<String>,
     pub out: Output,
@@ -139,6 +141,7 @@ impl World {
     /// This process, as `nozomi run` has it.
     pub fn new(args: Vec<String>, out: Output) -> World {
         World {
+            program: "main".into(),
             args,
             out,
             input: None,
@@ -542,11 +545,13 @@ impl<'a> Interp<'a> {
                 is_switch: is_switch(p, ty),
             })
             .collect();
-        let (usage, help) = (usage::usage(&parameters), usage::help(&def.docs[0], &parameters));
+        let (usage, help) = (usage::usage(&parameters), usage::help(&parameters));
+        let texts = Texts { about: &def.docs[0], usage: &usage, help: &help };
+        let program = self.world.program.clone();
         let flags: Vec<Flag> =
             (parameters.iter().filter(|p| p.is_flag)).map(|p| Flag { name: p.name, is_switch: p.is_switch }).collect();
-        let given = arguments::read::<true>(&Texts { usage: &usage, help: &help }, &flags, args.to_vec())?;
-        let usage = || Stop::from(usage.clone());
+        let given = arguments::read::<true>(&program, &texts, &flags, args.to_vec())?;
+        let usage = || Stop::from(texts.usage(&program));
         let mut pos = given.positional.iter();
         let wrong = |m: String| Stop::from(format!("{m}\n{}", usage().text));
 

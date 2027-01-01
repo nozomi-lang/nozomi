@@ -9,7 +9,7 @@
 use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::{run_checked, run_in, Output, World};
 use nozomi_compiler::link::{link, Linked};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -181,7 +181,9 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
 
         for args in calls {
             let args_owned = args.iter().map(|a| a.to_string()).collect();
-            let (code, said) = run_checked(&file, args_owned, Output::Capture(String::new()), facts.clone());
+            // It calls itself as the built one does.
+            let world = World { program: "program".into(), ..World::new(args_owned, Output::Capture(String::new())) };
+            let (code, said) = run_in(world, &file, "main", facts.clone());
             let Output::Capture(said) = said else { unreachable!() };
             let built = run_new(Command::new(&program).args(*args)).unwrap();
             // What was asked for is output, and a wrong argument is an error.
@@ -788,7 +790,7 @@ fn a_program_has_only_what_its_arguments_need() {
         let program = work.join(name).join("program");
         build("main.nz", source, &work.join(name), &program, true).map_err(show).unwrap();
         let bytes = std::fs::read(&program).unwrap();
-        ["usage: main", "did you mean"].map(|text| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
+        ["usage: ", "did you mean"].map(|text| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
     };
     let none = has("none", "let main () = print \"hello\"\n");
     let word = has("word", "let main (name: String) = print name\n");

@@ -53,7 +53,9 @@ fn every_example_works() {
             _ => continue,
         };
 
-        let file = folder.join(format!("{i}.nz"));
+        // The usage has the name of the file.
+        let name = if args.contains(&"--help") { "greet.nz".to_string() } else { format!("{i}.nz") };
+        let file = folder.join(name);
         std::fs::write(&file, format!("{code}\n")).unwrap();
         let path = file.to_str().unwrap();
         assert_eq!(nozomi(&["lint", path]), (true, String::new()), "{code}");

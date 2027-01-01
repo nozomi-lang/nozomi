@@ -90,6 +90,7 @@ use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{to_run, BuildError, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
+use nozomi_compiler::eval::{run_in, Output, World};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::release::{Lto, Release};
@@ -968,13 +969,13 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
         Err(failure) => return failure,
     };
 
-    let program_args: Vec<String> = rest.to_vec();
+    let program = project::program_name(path).to_string_lossy().into_owned();
+    let world = World { program, ..World::new(rest.to_vec(), Output::Stdout) };
     // Deep recursion in the program is deep recursion in the interpreter:
     // run it on a thread with a large stack.
     let thread = std::thread::Builder::new().stack_size(nozomi_compiler::eval::STACK).spawn(move || {
         keep_blocks();
-        let (result, _) =
-            nozomi_compiler::eval::run_checked(&file, program_args, nozomi_compiler::eval::Output::Stdout, facts);
+        let (result, _) = run_in(world, &file, "main", facts);
         match result {
             Ok(code) => code,
             Err(e) => {

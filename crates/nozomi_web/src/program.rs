@@ -32,6 +32,7 @@ impl Page {
 
     fn world(&self, args: Vec<String>, input: String, out: Output) -> World {
         World {
+            program: "main".into(),
             args,
             out,
             input: Some(Cursor::new(input)),

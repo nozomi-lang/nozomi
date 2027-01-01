@@ -13,8 +13,9 @@ pub struct Parameter<'a> {
     pub is_switch: bool,
 }
 
+/// What comes after the name of the program.
 pub fn usage(parameters: &[Parameter]) -> String {
-    let mut text = String::from("usage: main");
+    let mut text = String::new();
 
     for p in parameters {
         text.push_str(&match p.may_be_missing {
@@ -34,13 +35,9 @@ fn written(p: &Parameter) -> String {
     }
 }
 
-/// What `--help` prints. `about` is what the docs of `main` say.
-pub fn help(about: &str, parameters: &[Parameter]) -> String {
-    let mut text = usage(parameters);
-
-    if !about.is_empty() {
-        text = format!("{about}\n\n{text}");
-    }
+/// What `--help` prints below the usage.
+pub fn help(parameters: &[Parameter]) -> String {
+    let mut text = String::new();
 
     if parameters.iter().all(|p| p.docs.is_empty()) {
         return text;

@@ -236,7 +236,7 @@ pub fn check_arguments() {
     crash::check_arguments()
 }
 pub struct Args {
-    usage: &'static str,
+    usage: std::string::String,
     positional: std::vec::IntoIter<std::string::String>,
     flags: Vec<(std::string::String, Option<std::string::String>)>,
 }
@@ -244,7 +244,12 @@ impl Args {
     pub fn read<const HAS_FLAGS: bool>(texts: &arguments::Texts<'static>, flags: &[arguments::Flag]) -> Args {
         check_arguments();
 
-        let given = match arguments::read::<HAS_FLAGS>(texts, flags, std::env::args().skip(1).collect()) {
+        let mut arguments = std::env::args();
+        let program = arguments.next().unwrap_or_default();
+        let program = std::path::Path::new(&program).file_name().unwrap_or_default().to_string_lossy();
+        let program = program.strip_suffix(".exe").unwrap_or(&program);
+
+        let given = match arguments::read::<HAS_FLAGS>(program, texts, flags, arguments.collect()) {
             Ok(given) => given,
             Err(stop) if stop.is_help => {
                 write_out(&mut OUT.lock().unwrap(), stop.text.as_bytes(), b"\n");
@@ -256,7 +261,7 @@ impl Args {
             }
         };
 
-        Args { usage: texts.usage, positional: given.positional.into_iter(), flags: given.flags }
+        Args { usage: texts.usage(program), positional: given.positional.into_iter(), flags: given.flags }
     }
     fn stop(&self, message: &str) -> ! {
         if !message.is_empty() {

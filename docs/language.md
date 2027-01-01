@@ -1245,7 +1245,8 @@ is `None`, and a `bool` with the default `false` is `false`. For a list, write
 file that starts with the line `#!/usr/bin/env nozomi` can be started by its name,
 after `chmod +x`. That name needs no `.nz`.
 
-`--help` shows the arguments, with the docs of `main` and of each parameter:
+`--help` shows the arguments, with the docs of `main` and of each parameter. For this program in
+`greet.nz`:
 
 ```fsharp --help
 /// Greets someone.
@@ -1261,7 +1262,7 @@ let main
 ```text
 Greets someone.
 
-usage: main NAME [--times VALUE]
+usage: greet NAME [--times VALUE]
 
   NAME           Who to greet.
   --times VALUE  How often. [default: 1]

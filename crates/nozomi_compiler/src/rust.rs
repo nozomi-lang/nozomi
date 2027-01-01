@@ -1726,12 +1726,12 @@ impl{args} Default for {name}{args} {{
         if parameters.is_empty() {
             put!(self, "        nz::check_arguments();\n");
         } else {
-            let (usage, help) = (usage::usage(&parameters), usage::help(&p.about, &parameters));
+            let (about, usage, help) = (&p.about, usage::usage(&parameters), usage::help(&parameters));
             let flags = p.args.iter().filter(|a| a.flag);
             let flags: Vec<String> = flags
                 .map(|a| format!("nz::arguments::Flag {{ name: {:?}, is_switch: {} }}", a.name, is_switch(a)))
                 .collect();
-            let texts = format!("nz::arguments::Texts {{ usage: {usage:?}, help: {help:?} }}");
+            let texts = format!("nz::arguments::Texts {{ about: {about:?}, usage: {usage:?}, help: {help:?} }}");
             put!(
                 self,
                 "        let mut args = nz::Args::read::<{}>(&{texts}, &[{}]);\n",

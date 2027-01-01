@@ -10,8 +10,18 @@ pub struct Flag<'a> {
 
 /// What a program says about its arguments. See `usage.rs`.
 pub struct Texts<'a> {
+    /// The docs of `main`.
+    pub about: &'a str,
+    /// The parameters, which come after the name of the program.
     pub usage: &'a str,
+    /// The docs of the parameters.
     pub help: &'a str,
+}
+
+impl Texts<'_> {
+    pub fn usage(&self, program: &str) -> String {
+        format!("usage: {program}{}", self.usage)
+    }
 }
 
 /// Why the program doesn't run: it was asked for help, or the arguments don't fit.
@@ -33,9 +43,16 @@ pub struct Given {
 }
 
 /// If the arguments don't fit, what to print. Without `HAS_FLAGS`, a program is smaller.
-pub fn read<const HAS_FLAGS: bool>(texts: &Texts, flags: &[Flag], arguments: Vec<String>) -> Result<Given, Stop> {
+pub fn read<const HAS_FLAGS: bool>(
+    program: &str,
+    texts: &Texts,
+    flags: &[Flag],
+    arguments: Vec<String>,
+) -> Result<Given, Stop> {
     if arguments.iter().take_while(|a| *a != "--").any(|a| a == "--help") {
-        return Err(Stop { text: texts.help.into(), is_help: true });
+        let about = if texts.about.is_empty() { "" } else { "\n\n" };
+        let text = format!("{}{about}{}{}", texts.about, texts.usage(program), texts.help);
+        return Err(Stop { text, is_help: true });
     }
 
     let mut given = Given { positional: Vec::new(), flags: Vec::new() };
@@ -51,7 +68,7 @@ pub fn read<const HAS_FLAGS: bool>(texts: &Texts, flags: &[Flag], arguments: Vec
             given.positional.push(argument);
             continue;
         };
-        let usage = texts.usage;
+        let usage = texts.usage(program);
 
         if !HAS_FLAGS {
             return Err(format!("there is no flag `{argument}`\n{usage}").into());

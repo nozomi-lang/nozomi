@@ -209,7 +209,7 @@ fn run_passes_arguments_after_the_file_or_dashes_to_the_program() {
 
     let (code, stdout, stderr) = run_in(&folder, &["run", "--", "--help"]);
     assert_eq!(code, Some(0), "stderr: {stderr}");
-    assert!(stdout.starts_with("usage: main "), "{stdout}");
+    assert!(stdout.starts_with("usage: args "), "{stdout}");
 
     let (code, stdout, stderr) = run_in(&folder, &["run", "--locked", "--offline", "--", "--anything"]);
     assert_eq!(code, Some(0), "stderr: {stderr}");
@@ -219,6 +219,35 @@ fn run_passes_arguments_after_the_file_or_dashes_to_the_program() {
     let (code, stdout, stderr) = run_in(&folder, &["run", "--relase"]);
     assert_eq!(code, Some(1), "stdout: {stdout} stderr: {stderr}");
     assert_eq!(stderr, "error: `nozomi run` has no `--relase`\n");
+}
+
+/// The usage has the name that somebody starts the program by, whichever way it runs.
+#[test]
+fn the_usage_has_the_name_of_the_program() {
+    let folder = for_test("commands-usage-name");
+    let main = "let main (name: String) = print name\n";
+    // The interpreter doesn't run this one.
+    let parallel = "let main (name: String) =\n  par for i in 0u32..2\n    assert (i < 2)\n  print name\n";
+    std::fs::write(folder.join("greet.nz"), main).unwrap();
+    std::fs::write(folder.join("fast_greet.nz"), parallel).unwrap();
+
+    for (args, name) in [
+        (&["run", "greet.nz", "--help"][..], "greet"),
+        (&["greet.nz", "--help"], "greet"),
+        (&["run", "fast_greet.nz", "--help"], "fast_greet"),
+    ] {
+        let (code, stdout, stderr) = run_in(&folder, args);
+        assert_eq!((code, stdout), (Some(0), format!("usage: {name} NAME\n")), "{stderr}");
+    }
+
+    let (code, _, stderr) = run_in(&folder, &["run", "greet.nz"]);
+    assert_eq!((code, stderr.as_str()), (Some(2), "usage: greet NAME\n"));
+
+    let (code, _, stderr) = run_in(&folder, &["build", "greet.nz", "-o", "hello"]);
+    assert_eq!(code, Some(0), "{stderr}");
+    let out = Command::new(folder.join("hello")).arg("--hlep").output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!((out.status.code(), &*said), (Some(2), "there is no flag `--hlep`\nusage: hello NAME\n"));
 }
 
 #[test]
