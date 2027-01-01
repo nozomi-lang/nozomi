@@ -186,6 +186,7 @@ pub struct Interp<'a> {
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
     ordered_updates: HashSet<Span>,
+    calls_in_places: HashSet<Span>,
     value_params: Rc<HashSet<Span>>,
     dropped_results: HashSet<Span>,
     last_calls: HashSet<Span>,
@@ -358,6 +359,7 @@ impl<'a> Interp<'a> {
         it.map_entries = facts.map_entries;
         it.map_targets = facts.map_targets;
         it.ordered_updates = facts.ordered_updates;
+        it.calls_in_places = facts.calls_in_places;
         it.value_params = facts.value_params.into();
         it.dropped_results = facts.dropped_results;
         it.dropped_closures = facts.dropped_closures;
@@ -392,6 +394,7 @@ impl<'a> Interp<'a> {
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
             ordered_updates: HashSet::new(),
+            calls_in_places: HashSet::new(),
             value_params: Rc::default(),
             dropped_results: HashSet::new(),
             last_calls: HashSet::new(),
@@ -1131,6 +1134,7 @@ impl<'a> Interp<'a> {
     /// The indices that `follow` passes on its way to a place, from left to right.
     fn indices(&mut self, place: &'a Expr, env: &Env<'a>, all: &mut Vec<Value<'a>>) -> R<'a, ()> {
         match &place.kind {
+            ExprKind::Field(..) if self.calls_in_places.contains(&place.span) => Ok(()),
             ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } | ExprKind::Unsafe(base) => {
                 self.indices(base, env, all)
             }
@@ -2465,6 +2469,10 @@ impl<'a> Interp<'a> {
                     self.locate(e, env)
                 }
             },
+            ExprKind::Field(..) if self.calls_in_places.contains(&e.span) => {
+                path.has_call = true;
+                self.locate(e, env)
+            }
             ExprKind::Field(base, name) => {
                 let (b, at) = self.follow(base, env, path)?;
 

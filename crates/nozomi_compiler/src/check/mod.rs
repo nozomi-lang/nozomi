@@ -540,6 +540,8 @@ pub struct Facts {
     pub map_targets: HashSet<Span>,
     /// The place of each `place += value` where someone could tell that its indices come first.
     pub ordered_updates: HashSet<Span>,
+    /// The `xs[i].name` in the place of an assignment that call the method `name`.
+    pub calls_in_places: HashSet<Span>,
     /// The parameters without a type that the method's trait takes as a value.
     pub value_params: HashSet<Span>,
     /// Bodies that can end with `ages.insert name 1` and still give nothing.
@@ -576,6 +578,7 @@ impl Facts {
             map_entries: map(&self.map_entries),
             map_targets: set(&self.map_targets),
             ordered_updates: set(&self.ordered_updates),
+            calls_in_places: set(&self.calls_in_places),
             value_params: set(&self.value_params),
             dropped_results: set(&self.dropped_results),
             dropped_closures: set(&self.dropped_closures),
@@ -887,6 +890,7 @@ pub struct Checker<'a> {
     map_entries: Vec<(Span, Ty)>,
     map_targets: HashSet<Span>,
     ordered_updates: HashSet<Span>,
+    calls_in_places: HashSet<Span>,
     /// Each `m[k]` that something changes, with the method that does if it's the whole of it.
     changed_entries: HashMap<Span, Option<String>>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
@@ -1032,6 +1036,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
 
     facts.map_targets = std::mem::take(&mut c.map_targets);
     facts.ordered_updates = std::mem::take(&mut c.ordered_updates);
+    facts.calls_in_places = std::mem::take(&mut c.calls_in_places);
     facts.value_params = std::mem::take(&mut c.value_params);
     facts.dropped_results = std::mem::take(&mut c.dropped_results);
 
@@ -1203,6 +1208,7 @@ impl<'a> Checker<'a> {
             map_entries: Vec::new(),
             map_targets: HashSet::new(),
             ordered_updates: HashSet::new(),
+            calls_in_places: HashSet::new(),
             changed_entries: HashMap::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),

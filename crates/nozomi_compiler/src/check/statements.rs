@@ -19,6 +19,36 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Notes the methods in this place that have an index before them. That belongs to the call, and
+    /// so it isn't worked out before it.
+    fn note_calls(&mut self, place: &Expr) {
+        let mut calls = Vec::new();
+        let mut at = place;
+
+        while let ExprKind::Index(base, _) | ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } = &at.kind {
+            if let ExprKind::Index(..) = &at.kind {
+                self.calls_in_places.extend(calls.drain(..));
+            }
+
+            if let ExprKind::Field(_, name) = &at.kind {
+                let of = self.expr_types.get(&std::ptr::from_ref(&**base)).cloned().map(|t| self.resolve(&t));
+                let is_field = match of {
+                    Some(Ty::Con(of, _)) => {
+                        self.structs.get(&of).is_some_and(|s| s.fields.iter().any(|f| f.0 == *name))
+                    }
+                    Some(Ty::Param(_)) => false,
+                    _ => true,
+                };
+
+                if !is_field {
+                    calls.push(at.span.clone());
+                }
+            }
+
+            at = base;
+        }
+    }
+
     /// Notes a `place += value` if someone could tell whether the indices of the place come first.
     fn note_order(&mut self, place: &Expr, value: &Expr) {
         let (mut at, mut list, mut indices) = (place, None, Vec::new());
@@ -177,6 +207,8 @@ impl<'a> Checker<'a> {
                     let errors = self.errors.len();
                     self.assign(target, *op, value, span);
                     self.change_in_closure(errors, target, value);
+
+                    self.note_calls(target);
 
                     if op.is_some() {
                         self.note_order(target, value);

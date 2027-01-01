@@ -3,6 +3,7 @@
 struct Shelf
   sizes: Vector<u32>
   rows: Vector<Vector<u32>>
+  others: Vector<Shelf>
 
 impl Shelf
   let all &mut self : &mut Vector<u32> =
@@ -29,7 +30,7 @@ let add (to: &mut u32) (n: u32) =
   to += n
 
 let main () =
-  let mut shelf = Shelf { sizes: [1, 2, 3], rows: [[1, 2], [4, 3]] }
+  let mut shelf = Shelf { sizes: [1, 2, 3], rows: [[1, 2], [4, 3]], others: [] }
 
   print "-- changed in place"
   add &mut shelf.all[at 1] 5
@@ -52,3 +53,12 @@ let main () =
   (rows &mut shelf)[at 1][at 0] += 5
   shelf.all[shelf.all.len - 1] += 4
   print "#{shelf.sizes:?} #{shelf.rows:?}"
+
+  print "-- one call in another"
+  shelf.others.push (Shelf { sizes: [1, 2, 3], rows: [[1]], others: [] })
+  shelf.same.others[at 0].same.sizes[at 1] = 5
+  shelf.same.others[at 0].same.sizes[at 1] += say 5
+  shelf.same.others[at 0].all[at 2] += 5
+  shelf.same.others[at 0].same.rows[at 0][at 0] = 5
+  shelf.same.others[at 0].same.rows[at 0].push (say 5)
+  print "#{shelf.others[0].sizes:?} #{shelf.others[0].rows:?}"

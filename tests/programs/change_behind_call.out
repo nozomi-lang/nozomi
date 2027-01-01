@@ -39,3 +39,28 @@ rows
 all
 all
 [9, 14, 17] [[2, 4], [8, 4, 6]]
+-- one call in another
+at 1
+same
+at 0
+same
+at 1
+say 5
+same
+at 0
+same
+at 2
+same
+at 0
+all
+at 0
+at 0
+same
+at 0
+same
+same
+at 0
+same
+at 0
+say 5
+[1, 10, 8] [[5, 5]]
