@@ -121,12 +121,14 @@ fn is_useful(item: &Json) -> bool {
     let is_left_out = matches!(kind, "struct_field" | "variant") && is_hidden(item);
     (level.and_then(Json::str) != Some("unstable") || is_own)
         && !is_left_out
-        && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_threads(data))
+        && !(kind == "impl" && (flag("is_synthetic") || flag("is_negative")) && !is_about_type(data))
 }
-/// `rustdoc` works out itself for which types these are.
-fn is_about_threads(imp: &Json) -> bool {
+/// `rustdoc` works out itself for which types these are. What isn't `Freeze` has a `Cell` in it.
+fn is_about_type(imp: &Json) -> bool {
     let path = imp.has("trait").and_then(|t| t.get("path")).and_then(Json::str).unwrap_or("");
-    matches!(path.rsplit("::").next(), Some("Send" | "Sync"))
+    let is_negative = imp.get("is_negative").is_some_and(Json::is_true);
+    let name = path.rsplit("::").next();
+    matches!(name, Some("Send" | "Sync")) || name == Some("Freeze") && is_negative
 }
 
 /// What `core` has for processors: one function for each instruction of every one, and their types.
@@ -338,7 +340,7 @@ impl Rustdoc {
 
             let is_its = |imp: &Json| {
                 let is_own = imp.has("trait").is_none() && imp.get("for") == Some(meant);
-                is_own || is_about_threads(imp)
+                is_own || is_about_type(imp)
             };
             let mut impls = impls_for.get(&alias).cloned().unwrap_or_default();
             let all = impls_for.get(&of).into_iter().flatten().map(|id| (*id, &self.index[id]));

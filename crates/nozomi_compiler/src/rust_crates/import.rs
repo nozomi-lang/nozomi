@@ -1126,6 +1126,7 @@ impl Importer {
             needs: HashMap::new(),
             send: OnThreads::default(),
             sync: OnThreads::default(),
+            has_cell: false,
             waits: None,
             display: false,
             debug: false,
@@ -2160,6 +2161,7 @@ impl Importer {
                 needs: HashMap::new(),
                 send: OnThreads::default(),
                 sync: OnThreads::default(),
+                has_cell: false,
                 waits: Some(is_waiting(short)),
                 display: false,
                 debug: false,
@@ -4781,7 +4783,17 @@ impl Importer {
                 .unwrap_or_else(|| tr.rsplit("::").next().unwrap_or(tr));
             let is_known = matches!(
                 short,
-                "Copy" | "Clone" | "Send" | "Sync" | "Display" | "Debug" | "PartialEq" | "Ord" | "Hash" | "FromStr"
+                "Copy"
+                    | "Clone"
+                    | "Send"
+                    | "Sync"
+                    | "Freeze"
+                    | "Display"
+                    | "Debug"
+                    | "PartialEq"
+                    | "Ord"
+                    | "Hash"
+                    | "FromStr"
             );
             if !is_known {
                 continue;
@@ -4812,6 +4824,7 @@ impl Importer {
                 "Clone" if is_general => (ty.clone, ty.clone_if) = (true, parameters_with(imp, "Clone")),
                 "Send" if is_general => ty.send = on_threads(imp),
                 "Sync" if is_general => ty.sync = on_threads(imp),
+                "Freeze" => ty.has_cell = true,
                 "Display" => ty.display = true,
                 "Debug" => {
                     ty.debug = true;

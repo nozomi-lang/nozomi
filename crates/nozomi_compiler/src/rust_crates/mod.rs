@@ -607,6 +607,8 @@ pub struct RustType {
     /// Can it go to another thread (`Send`), and can threads share it (`Sync`)?
     pub send: OnThreads,
     pub sync: OnThreads,
+    /// Can something in it change through a `&`, as in a `Cell`?
+    pub has_cell: bool,
     /// Is it a future or a stream, or does it become one? `None` if nobody has looked.
     pub waits: Option<bool>,
     pub display: bool,

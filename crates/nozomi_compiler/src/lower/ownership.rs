@@ -2,7 +2,7 @@
 
 use super::borrows::without_borrows;
 use super::*;
-use crate::rust_crates::{has_unnamed, has_unwritable, Path};
+use crate::rust_crates::{has_unnamed, has_unwritable, Path, RustFn};
 
 pub(super) const A_PART_OF_RUST: &str = "a change of this part of a Rust value";
 const A_NAME_IN_RUST: &str = "a name for the `&mut` of text or a list inside a Rust value";
@@ -1017,7 +1017,26 @@ impl<'a> Lowerer<'a> {
     pub(super) fn borrow(&mut self, e: Expr) -> Expr {
         let e = deref_all(e);
         let (ty, span) = (e.ty.clone().by_ref(), e.span.clone());
-        ex(Kind::Ref(bx(e)), ty, &span)
+
+        match self.lasting_constant(&e) {
+            Some(constant) => ex(constant, ty, &span),
+            None => ex(Kind::Ref(bx(e)), ty, &span),
+        }
+    }
+    /// The `&STANDARD` of a constant of a crate is there for as long as the program runs, if
+    /// nothing in it can change.
+    fn lasting_constant(&self, e: &Expr) -> Option<Kind> {
+        let Kind::Rust(f, xs) = &e.kind else { return None };
+        let (Path::Free(path), RustTy::Named(of, args)) = (&f.path, &f.ret) else { return None };
+        let about = self.crates.types.get(of)?;
+
+        if !f.is_value || !xs.is_empty() || !args.is_empty() || about.lifetimes > 0 || about.has_cell {
+            return None;
+        }
+
+        let path = Path::Free(format!("const {{ &{path} }}"));
+        let lent = RustFn { path, ret: RustTy::Ref(false, f.ret.clone().boxed()), ..(**f).clone() };
+        Some(Kind::Rust(lent.into(), vec![]))
     }
     /// The `&mut` of a value. One that a `&` leads to can't be changed.
     pub(super) fn borrow_mut(&mut self, e: Expr) -> Expr {

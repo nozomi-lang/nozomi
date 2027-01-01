@@ -1,0 +1,27 @@
+use Rust.shapes.engines.{COUNTED, Counted, Engine, PLAIN, Watch, Writer}
+
+let written (engine: &Engine) : String =
+  let mut writer = Writer.new engine
+  writer.add "a b"
+  writer.text.clone
+
+let usual () : &Engine = &PLAIN
+
+/// The `&` of a constant lasts for as long as it is needed.
+let main () =
+  let mut writer = Writer.new &PLAIN
+  writer.add "one two"
+  writer.add " three"
+  print writer.text
+
+  let engine = &PLAIN
+  let mut other = Writer.new engine
+  other.add "a b"
+  print "#{other.text} #{written &PLAIN} #{usual.join "x y"}"
+  print "#{PLAIN.join "c d"} #{COUNTED.count} #{COUNTED.count}"
+
+  let engine = PLAIN
+  print (engine.join "e f")
+  let counted = COUNTED
+  let watch = Watch.new &counted
+  print "#{watch.look} #{watch.look}"

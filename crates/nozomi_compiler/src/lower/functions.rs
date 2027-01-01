@@ -635,7 +635,9 @@ impl<'a> Lowerer<'a> {
             let e = no_borrow_to_return(&def.name, &def.span);
 
             // A text and a constant are there for ever. The ownership check knows it better.
-            let is_there = |name: &str| self.consts.contains_key(name) || self.t.free_fns.contains_key(name);
+            let is_of_rust = |name: &str| self.crates.fns.get(name).is_some_and(|f| f[0].is_value);
+            let is_own = |name: &str| self.consts.contains_key(name) || self.t.free_fns.contains_key(name);
+            let is_there = |name: &str| is_own(name) || is_of_rust(name);
 
             match &ret {
                 Ty::RefMut(_) => self.errors.push(e),

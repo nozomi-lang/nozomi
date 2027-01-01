@@ -532,6 +532,9 @@ let main () = print "#{HOME} #{PAUSE:?} #{TRIES}"
 `NonZeroU32.new 0`, `nozomi check` says so. They can get numbers, texts, lists of them and other
 values of Rust. Something that changes, such as a `Mutex`, can't be a constant.
 
+A constant of a crate lasts as long as the program if you lend it: a value can keep the `&STANDARD`
+of `base64`. If something in it can change, each use is a value of its own, which needs a name.
+
 Nothing that the whole program shares is made at its first use, as a `LazyLock` does in Rust. Make
 a `Regex` in `main` and pass it along:
 

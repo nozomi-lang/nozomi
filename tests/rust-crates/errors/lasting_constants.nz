@@ -1,0 +1,8 @@
+use Rust.shapes.engines.{COUNTED, Watch}
+
+/// Something in it can change, so each use of it is a value of its own.
+let main () =
+  let watch = Watch.new &COUNTED
+  print watch.look
+
+let counted () : &Rust.shapes.engines.Counted = &COUNTED

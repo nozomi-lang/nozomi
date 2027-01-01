@@ -45,6 +45,7 @@ pub mod defaults;
 pub mod derived;
 pub mod doors;
 pub mod edits;
+pub mod engines;
 pub mod error_from;
 pub mod every;
 pub mod fields;
