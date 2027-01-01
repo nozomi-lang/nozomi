@@ -144,6 +144,16 @@ impl Order
   package val audit : &self -> usize
 ```
 
+An [example](language.md#tests) in the docs can use the package by its name, as the
+programs of others do. `nozomi test` runs this one in the package itself:
+
+```text
+/// The number in a text.
+///
+///     assert (Shop.parse "12").is_ok
+val parse : &String -> Result<u64, String>
+```
+
 `nozomi interface --write src/order.nz` makes the interface of a module that has none. The tests of a package
 run there, and not in the programs that use it. The same goes for its warnings.
 

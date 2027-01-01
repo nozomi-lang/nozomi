@@ -206,6 +206,78 @@ fn a_whole_package_can_be_used() {
     );
 }
 
+/// An example in the docs of a package can stand in the program of a user as it is.
+#[test]
+fn an_example_uses_its_package_as_others_do() {
+    let here = folder("examples");
+    let in_lib = "assert (MyShop.parse \"12\").is_ok";
+    let in_order = "assert (MyShop.Order.new 3).total == MyShop.twice 3 - 3";
+    let lib = "mod Order\n\nimpl MyShop\n  let new rate = MyShop { rate }\n\n\
+               let parse (text: &String) : Result<u64, String> = text.parse\n\n\
+               let twice (n: u64) = n * 2\n\nlet secret () = 1u64\n";
+    let listed = |example: &str| {
+        format!(
+            "use Crate.Order.Order\n\nstruct MyShop\n  rate: u64\n\nimpl MyShop\n  val new : u64 -> Self\n\n\
+             /// The number in a text.\n///\n///     {example}\nval parse : &String -> Result<u64, String>\n\n\
+             /// Both ways.\n///\n///     assert twice 2 == MyShop.twice 2\n\
+             ///     let shop: MyShop = MyShop.new 2\n///     assert shop.rate == 2\nval twice : u64 -> u64\n"
+        )
+    };
+    let order = format!(
+        "struct Order\n\nimpl Order\n  /// A new one.\n  ///\n  ///     {in_order}\n  \
+         ///     assert (Order.new 3).total == 3\n  val new : u64 -> Self\n  val total : &self -> u64\n"
+    );
+    write(
+        &here,
+        &[
+            ("my-shop/package.toml", "[package]\nname = \"my-shop\"\n"),
+            ("my-shop/src/lib.nz", lib),
+            ("my-shop/src/lib.nzi", &listed(in_lib)),
+            (
+                "my-shop/src/order.nz",
+                "struct Order\n  n: u64\n\nimpl Order\n  let new n = Order { n }\n  let total &self = self.n\n",
+            ),
+            ("my-shop/src/order.nzi", &order),
+            ("app/package.toml", "[dependencies]\nmy-shop = { path = \"../my-shop\" }\n"),
+            ("app/src/main.nz", &format!("use MyShop\n\nlet main () =\n  {in_lib}\n  {in_order}\n")),
+        ],
+    );
+    let shop = here.join("my-shop");
+    assert_eq!(nozomi(&shop, &["test"]), ok("3 tests passed\n"));
+    assert_eq!(nozomi(&here.join("app"), &["run"]), ok(""));
+
+    for (wrong, message) in [
+        ("print MyShop.secret", "error[private]: `secret` is private to the package `MyShop`"),
+        ("print MyShop.twise", "error[unknown-name]: `MyShop.twise` isn't defined"),
+    ] {
+        write(&shop, &[("src/lib.nzi", &listed(wrong))]);
+        assert_eq!(messages(&shop, &["test"])[0], message);
+    }
+
+    // Only an example is written for others.
+    write(&shop, &[("src/lib.nzi", &listed(in_lib))]);
+    write(&shop, &[("src/lib.nz", &format!("{lib}\n#[test]\nlet parses () = {in_lib}\n"))]);
+    let (is_good, out) = nozomi(&shop, &["test"]);
+    assert!(!is_good && out.contains("`MyShop.parse` isn't defined"), "{out}");
+}
+
+/// The package `time` has its own `Time.zone`, and its examples can still use the library's.
+#[test]
+fn a_package_can_have_a_name_of_the_library() {
+    let here = folder("library-name");
+    let listed =
+        "/// A zone.\n///\n///     assert Time.zone == 1\n///     assert Time.now <= Time.now\nval zone : () -> u64\n";
+    write(
+        &here,
+        &[
+            ("package.toml", "[package]\nname = \"time\"\n"),
+            ("src/lib.nz", "let zone () = 1u64\n"),
+            ("src/lib.nzi", listed),
+        ],
+    );
+    assert_eq!(nozomi(&here, &["test"]), ok("1 test passed\n"));
+}
+
 /// Each problem of a package is said once.
 #[test]
 fn a_wrong_package_is_an_error() {

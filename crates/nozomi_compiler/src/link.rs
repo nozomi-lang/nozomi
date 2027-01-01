@@ -1381,8 +1381,15 @@ struct Linker {
     c_libraries: Vec<CLibrary>,
     /// The type parameters of the function being resolved, and of what is around it.
     type_params: Vec<String>,
+    /// Where the examples in docs start.
+    examples: HashSet<usize>,
     // The module being resolved:
     at: usize,
+    is_in_example: bool,
+    /// The path being looked up starts with the package's own name, as its users write it.
+    as_user: bool,
+    /// The name of the package itself, in code. Only an example asks for it.
+    own_name: Option<String>,
     uses: HashMap<String, Target>,
     /// Those that nothing has used yet, where they are, and what to remove.
     unused: HashMap<String, Vec<(Span, Span)>>,
@@ -1598,6 +1605,7 @@ impl Linker {
                 whole[at + t.range.start..at + t.range.end] == *"await"
             });
             tests.push(Test { name: name.clone(), span: body.span.clone() });
+            self.examples.insert(body.span.start);
             items.push(Stmt::Fns { rec: false, fns: vec![FnDef { is_async, ..function(&name, body) }] });
         }
     }
@@ -2155,7 +2163,8 @@ impl Linker {
     /// Can the module being resolved use `name` from module `m`?
     fn is_visible(&self, m: usize, name: &str) -> bool {
         let is_listed = |l: &Listing| l.names.contains(name) && !(self.is_outside(m) && l.in_package.contains(name));
-        self.within(self.at, m) || self.modules[m].interface.as_ref().map_or(!self.is_outside(m), is_listed)
+        (!self.as_user && self.within(self.at, m))
+            || self.modules[m].interface.as_ref().map_or(!self.is_outside(m), is_listed)
     }
 
     /// An error if it can't.
@@ -2165,7 +2174,7 @@ impl Linker {
         }
 
         let module = &self.modules[m];
-        let short = short_name(&module.name);
+        let short = self.name_of(m);
 
         let (message, help) = match &module.interface {
             Some(l) if l.names.contains(name) => {
@@ -2192,7 +2201,7 @@ impl Linker {
     /// Is module `m` in another package than the one being resolved?
     fn is_outside(&self, m: usize) -> bool {
         let package = self.modules[m].package;
-        package.is_some() && package != self.modules[self.at].package
+        package.is_some() && (self.as_user || package != self.modules[self.at].package)
     }
 
     /// What the checker needs to know about private fields and methods.
@@ -2391,9 +2400,9 @@ impl Linker {
 
         // `use Crate.Order.Order` in `lib.nzi` is `Shop.Order` outside.
         if let Some((path, line)) = shown.filter(|_| self.is_outside(m) && self.is_root(m)) {
-            let at = std::mem::replace(&mut self.at, m);
+            let (at, as_user) = (std::mem::replace(&mut self.at, m), std::mem::take(&mut self.as_user));
             let found = self.used(&path, &line);
-            self.at = at;
+            (self.at, self.as_user) = (at, as_user);
             return found;
         }
 
@@ -2446,7 +2455,7 @@ impl Linker {
     /// the module has a `new` too.
     fn main_type(&self, m: usize) -> Option<Target> {
         let module = &self.modules[m];
-        let name = short_name(&module.name);
+        let name = self.name_of(m);
 
         let Some(item) = module.declared.get(name) else { return self.shown_type(m, name) };
         (*item != Item::Value).then(|| Target::Item(module.full(name), *item))
@@ -2786,7 +2795,7 @@ impl Linker {
             return Some((t, used + 1));
         }
 
-        let Some(mut t) = self.global(names[0], span) else {
+        let Some(first) = self.start(names, span) else {
             // A word of the language needs no `use`, also if a module has the same name.
             // Only a trait has nothing after a dot: `Copy.twice` is from a module.
             let is_own = is_built_in(names[0]);
@@ -2799,6 +2808,51 @@ impl Linker {
 
             return None;
         };
+        let found = self.follow(first, names, span);
+        self.as_user = false;
+        found
+    }
+
+    /// What a path starts with. In an example, `Pricing.parse` is the `parse` of the package
+    /// `pricing` itself, as in the programs that use it.
+    fn start(&mut self, names: &[&str], span: &Span) -> Option<Target> {
+        if !self.is_own_package(names[0]) {
+            return self.global(names[0], span);
+        }
+
+        let root = self.root();
+        let shows = |name: &&str| self.modules[root].interface.as_ref().is_some_and(|l| l.shown.contains_key(*name));
+        let has = names.get(1).is_some_and(|name| self.inside(root, name).is_some() || shows(name));
+
+        // The package `time` can still use the library's `Time` in an example.
+        let other = if has { None } else { self.global(names[0], span) };
+        self.as_user = other.is_none();
+        other.or(Some(Target::Module(root)))
+    }
+
+    /// Is this the name of the package being tested, in an example of its docs?
+    fn is_own_package(&mut self, name: &str) -> bool {
+        if !self.is_in_example || !Path::new(&self.program).ends_with("lib.nz") {
+            return false;
+        }
+
+        if self.own_name.is_none() {
+            self.own_name = self.packages().all.first().and_then(packages::Package::name_in_code);
+        }
+
+        self.own_name.as_deref() == Some(name)
+    }
+
+    /// The name of a module without the one around it. A program has none, and a package has its own.
+    fn name_of(&self, m: usize) -> &str {
+        match self.modules[m].name.as_str() {
+            "" => self.own_name.as_deref().unwrap_or_default(),
+            name => short_name(name),
+        }
+    }
+
+    /// What a path means that starts with this.
+    fn follow(&mut self, mut t: Target, names: &[&str], span: &Span) -> Option<(Target, usize)> {
         let mut used = 1;
 
         if let Target::RustModule(module) = &t {
@@ -2818,7 +2872,7 @@ impl Linker {
 
                 let module = &self.modules[m].name;
                 let module = match self.is_root(m) {
-                    true => format!("package `{}`", short_name(module)),
+                    true => format!("package `{}`", self.name_of(m)),
                     false => format!("module `{module}`"),
                 };
                 let listed = |d: &String| self.modules[m].interface.as_ref().is_none_or(|l| l.names.contains(d));
@@ -2882,7 +2936,7 @@ impl Linker {
 
         if let Target::Module(m) = t {
             if let Some(main) = self.main_type(m) {
-                let name = short_name(&self.modules[m].name).to_string();
+                let name = self.name_of(m).to_string();
 
                 if self.modules[m].declared.contains_key(&name) {
                     self.visible(m, &name, span);
@@ -3653,7 +3707,9 @@ impl Linker {
         match s {
             Stmt::Fns { fns, .. } => {
                 for f in fns {
+                    self.is_in_example = self.examples.contains(&f.span.start);
                     self.function(f, &[]);
+                    self.is_in_example = false;
                     f.name = self.modules[at].full(&f.name);
                 }
             }

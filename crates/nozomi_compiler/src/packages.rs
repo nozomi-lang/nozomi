@@ -59,6 +59,13 @@ pub struct Package {
     pub uses: Vec<(String, usize)>,
 }
 
+impl Package {
+    /// The `Shop` of `use Shop.Order`, if it is called `shop`.
+    pub fn name_in_code(&self) -> Option<String> {
+        name_in(&self.manifest).map(|name| in_code(&name))
+    }
+}
+
 /// The program's own package, and then every other.
 #[derive(Default)]
 pub struct Packages {
@@ -273,8 +280,11 @@ pub fn folders(program: &Path) -> Vec<PathBuf> {
 
 /// `my-shop` is `MyShop` in a `use` line.
 fn in_code(name: &str) -> String {
-    let word = |w: &str| w[..1].to_uppercase() + &w[1..];
-    name.split(['-', '_']).filter(|w| !w.is_empty()).map(word).collect()
+    let word = |w: &str| {
+        let mut rest = w.chars();
+        rest.next().into_iter().flat_map(char::to_uppercase).chain(rest).collect::<String>()
+    };
+    name.split(['-', '_']).map(word).collect()
 }
 
 /// The path without `..` in the middle of it.
