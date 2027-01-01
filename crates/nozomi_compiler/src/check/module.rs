@@ -244,11 +244,21 @@ impl<'a> Checker<'a> {
             }
 
             let uses_crates = self.uses_crates;
+            let of_serde = |tr: &str| matches!(tr, "Serialize" | "Deserialize").then(|| format!("Rust.serde.{tr}"));
 
             for tr in others.into_iter().filter(|_| !is_rust) {
                 let e = self.error("unsupported", span, format!("`{tr}` can't be derived"));
                 let near = nearest(tr, DERIVABLE.into_iter());
                 e.fix = near.and_then(|near| Fix::rename_first(span, tr, near));
+
+                if let Some(path) = of_serde(tr) {
+                    e.help = Some(format!(
+                        "the crate `serde` has it: `nozomi add serde --features derive`, and then `deriving {path}`"
+                    ));
+                    e.fix = Fix::rename_first(span, tr, &path);
+                    continue;
+                }
+
                 e.help = Some(match near {
                     Some(near) => format!("did you mean `{near}`?"),
                     None if uses_crates => format!(

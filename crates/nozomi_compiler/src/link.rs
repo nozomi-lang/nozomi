@@ -1612,7 +1612,7 @@ impl Linker {
             "derive" => {
                 let help = "write `struct Order deriving Eq`, as `nozomi fmt` does".to_string();
                 let fix = self.as_deriving(span);
-                self.error("syntax", span, "this does nothing here".into(), Some(help));
+                self.error("syntax", span, "Nozomi has no `#[derive]`".into(), Some(help));
 
                 if let Some(e) = self.errors.last_mut() {
                     e.fix = fix;

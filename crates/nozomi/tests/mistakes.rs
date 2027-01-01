@@ -990,3 +990,12 @@ let main () = print (try read \"3\")
     let help = errors_of(text).unwrap().0[0].help.clone().unwrap();
     assert!(help.contains("`: Result<u32, Error>`"), "{help}");
 }
+
+#[test]
+fn a_derive_of_serde_says_what_it_needs() {
+    let (errors, _) = errors_of("struct Cup deriving Serialize\n  size: u32\n\nlet main () = ()\n").unwrap();
+    let help =
+        "the crate `serde` has it: `nozomi add serde --features derive`, and then `deriving Rust.serde.Serialize`";
+    assert_eq!(errors[0].help.as_deref(), Some(help));
+    assert!(errors[0].fix.is_some());
+}
