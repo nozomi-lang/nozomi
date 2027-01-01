@@ -1598,6 +1598,57 @@ let main () =
     let expected = labels.replace("let by", "let more").replace("~by}", "~by:more}");
     assert_eq!(one(&marked, "more").unwrap(), expected);
 
+    // A variable in each part of a pattern, and a variant with the name of a struct.
+    let parts = "\
+struct Named
+  name: String
+
+enum Part
+  | Line String
+  | Named { name: String }
+
+let name_of (.Line name | .Named { name }) : String = name
+
+let main () = print (name_of (Part.Named { name: \"a\" }))
+";
+    let pattern = "(.Line name | .Named { name }) : String = name";
+    let expected = parts.replace(pattern, "(.Line text | .Named { name: text }) : String = text");
+
+    for marked in ["(.Line na‸me |", "{ na‸me }) :"] {
+        let marked = parts.replace(&marked.replace('‸', ""), marked);
+        assert_eq!(one(&marked, "text").unwrap(), expected);
+    }
+
+    let expected = parts.replace("| Named", "| Titled").replace("| .Named", "| .Titled").replace(".Named", ".Titled");
+    assert_eq!(one(&parts.replace("| .Named", "| .Nam‸ed"), "Titled").unwrap(), expected);
+
+    // `distinct` is a word of the language only after `type Id =`.
+    let distinct = "type Id = distinct u32\n\nlet distinct (n: u32) = n * 2\n\nlet main () = print (distinct 1)\n";
+    let expected = distinct.replace("let distinct", "let twice").replace("(distinct", "(twice");
+    assert_eq!(one(&distinct.replace("(distinct", "(dis‸tinct"), "twice").unwrap(), expected);
+
+    // A type's own method, beside the one of a trait.
+    let doors = "\
+struct Door
+  n: u32
+
+impl Drop for Door
+  let drop &mut self = print \"gone\"
+
+impl Door
+  let drop &mut self = print \"closed\"
+
+let main () =
+  let mut door = Door { n: 2 }
+  door.drop
+  Door.drop &mut door
+";
+    let expected = doors.replace("drop &mut self = print \"closed\"", "close &mut self = print \"closed\"");
+    let expected = expected.replace("oor.drop", "oor.close");
+    for (from, to) in [("door.drop", "door.dr‸op"), ("Door.drop", "Door.dr‸op")] {
+        assert_eq!(one(&doors.replace(from, to), "close").unwrap(), expected);
+    }
+
     for (from, to, new, why) in [
         ("Rc.new", "R‸c.new", "Shared", "`Rc` belongs to a Rust crate"),
         ("Rc.new", "Rc.ne‸w", "of", "`new` belongs to a Rust crate"),

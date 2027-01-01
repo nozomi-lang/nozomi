@@ -331,8 +331,12 @@ impl<'a> SymbolIndex<'a> {
     /// Look up a method `name` on type `ty_name`, falling back to `std/core/*`
     /// for built-in `Vector`, `String`, and `Map`.
     pub fn find_method(&self, ty_name: &str, name: &str) -> Option<(&'a FnDef, &'a str)> {
-        let check =
-            |key: &str| self.methods.get(key).and_then(|ms| ms.iter().find(|(f, _)| f.name == name).map(|(f, _)| *f));
+        // A method of the type itself comes before one that it has for a trait.
+        let check = |key: &str| {
+            let named = self.methods.get(key)?.iter().filter(|(f, _)| f.name == name);
+            named.min_by_key(|(_, tr)| tr.is_some()).map(|(f, _)| *f)
+        };
+
         if let Some(f) = check(ty_name) {
             return Some((f, self.owner_key(ty_name)));
         }
@@ -2114,6 +2118,13 @@ fn resolve_word_in_scope<'a>(
         return None;
     }
 
+    let before = file_text[..word_span.start].trim_end();
+
+    // `type Id = distinct u64`: a word of the language only there.
+    if word == "distinct" && before.ends_with('=') && before.lines().last().is_some_and(|l| l.starts_with("type ")) {
+        return None;
+    }
+
     let gspan = file_range.start + word_span.start..file_range.start + word_span.end;
 
     if word.starts_with(char::is_uppercase) {
@@ -2478,11 +2489,11 @@ fn resolve_pat_at<'a>(
                 return None;
             }
 
-            if let Some(def) = idx.find_struct(name) {
-                return Some(Resolved::Struct { def, at_span });
-            }
+            let Some(of) = analysis.variants.get(&p.span) else {
+                return idx.find_struct(name).map(|def| Resolved::Struct { def, at_span });
+            };
 
-            let enum_def = *idx.enums.get(analysis.variants.get(&p.span)?.as_str())?;
+            let enum_def = *idx.enums.get(of.as_str())?;
             let variant = enum_def.variants.iter().find(|v| v.name == word)?;
             Some(Resolved::Variant { enum_def, variant, at_span })
         }
@@ -2505,7 +2516,9 @@ fn resolve_pat_at<'a>(
             let mut found = alts.iter().find_map(|sub| resolve_pat_at(analysis, idx, sub, written.clone(), global))?;
 
             // `| .Left x | .Right x`: both are the same variable.
-            if let Resolved::Local { name, def_span, .. } = &mut found {
+            let variable = if let Resolved::Both { local, .. } = &mut found { local } else { &mut found };
+
+            if let Resolved::Local { name, def_span, .. } = variable {
                 let mut first = Vec::new();
                 bind_pat(analysis, p, None, &mut first);
 
