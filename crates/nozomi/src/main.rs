@@ -574,6 +574,8 @@ fn file_like(path: &str) -> String {
 }
 
 fn checked(path: &str, canonical: bool, json: bool, lint: Option<bool>) -> ExitCode {
+    nozomi_compiler::rust_crates::leave_docs();
+
     match read(path) {
         Ok(source) => exit_code(check(path, &source, canonical, json, lint)),
         Err(failure) => failure,

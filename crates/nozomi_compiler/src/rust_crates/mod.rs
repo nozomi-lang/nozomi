@@ -33,7 +33,7 @@ pub use cargo::{
 pub use events::Event;
 pub use import::AlreadyRead;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
-pub use same_docs::{keep_docs, with_all_methods_of};
+pub use same_docs::{keep_docs, leave_docs, with_all_methods_of};
 
 use crate::ast::{Expr, ExprKind, FnDef, TraitMethod};
 use crate::c_libraries::CLibrary;

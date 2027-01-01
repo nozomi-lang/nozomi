@@ -7,6 +7,7 @@ use nozomi_syntax::table::{HashMap, New, Quick};
 use std::cell::RefCell;
 use std::hash::Hasher;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 struct Same {
     docs: Rc<Docs>,
@@ -26,6 +27,8 @@ struct All {
 /// A program that isn't checked again in so many checks was closed, or has other versions now.
 const UNUSED: usize = 200;
 
+static STAYS: AtomicBool = AtomicBool::new(false);
+
 thread_local! {
     static ALL: RefCell<Option<All>> = const { RefCell::new(None) };
     static SHOWN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -42,6 +45,11 @@ pub fn with_all_methods_of<T>(types: Vec<String>, check: impl FnOnce() -> T) -> 
 
 pub(super) fn has_all_methods(name: &str) -> bool {
     SHOWN.with_borrow(|types| types.iter().any(|t| t == name))
+}
+
+/// This command ends after one check. To give back what it read about crates takes a tenth of that.
+pub fn leave_docs() {
+    STAYS.store(true, Ordering::Relaxed);
 }
 
 /// From now on this thread keeps what it reads about crates.
@@ -72,7 +80,9 @@ pub(super) fn std_docs_of(name: &str) -> Option<Rc<Docs>> {
 /// `Docs::read`, or what it gave for the same text before.
 pub(super) fn docs_of(name: &str, text: String, called: &dyn Fn(&str) -> Option<String>) -> Option<Rc<Docs>> {
     if ALL.with_borrow(|all| all.is_none()) {
-        return Docs::read(name, text, called).map(Rc::new);
+        let docs = Docs::read(name, text, called).map(Rc::new);
+        docs.iter().filter(|_| STAYS.load(Ordering::Relaxed)).for_each(|docs| std::mem::forget(docs.clone()));
+        return docs;
     }
 
     let mut hasher = Quick::default();
