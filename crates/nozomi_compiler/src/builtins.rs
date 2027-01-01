@@ -1342,7 +1342,21 @@ pub fn call<'a>(
         "str.replace" => {
             Ok(Value::str(as_str(&r, span)?.replace(as_str(&a(0)?, span)?.as_str(), as_str(&a(1)?, span)?.as_str())))
         }
-        "str.repeat" => Ok(Value::str(as_str(&r, span)?.repeat(size(as_int(&a(0)?, span)?.max(0))))),
+        "str.repeat" => {
+            let text = as_str(&r, span)?;
+            let count = usize::try_from(as_whole(&a(0)?, span)?).unwrap_or(0);
+            let Some(size) = text.len().checked_mul(count) else {
+                return err(span, "integer overflow in `*` on `usize` (it traps, always; `*%` wraps)".to_string());
+            };
+            let mut all = String::new();
+
+            if all.try_reserve_exact(size).is_err() {
+                return err(span, "this is too much memory".to_string());
+            }
+
+            (0..size.checked_div(text.len()).unwrap_or(0)).for_each(|_| all.push_str(&text));
+            Ok(Value::str(all))
+        }
         "str.find" => {
             Ok(Value::option(as_str(&r, span)?.find(as_str(&a(0)?, span)?.as_str()).map(|i| Value::Int(i as i64))))
         }

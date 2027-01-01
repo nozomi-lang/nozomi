@@ -1,0 +1,6 @@
+let main () =
+  for count in [0usize, usize.MAX]
+    print "#{("".repeat count).len}"
+
+  let text = "abc"
+  print "#{text.repeat (usize.MAX / 2)}"

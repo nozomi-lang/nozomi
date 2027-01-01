@@ -2461,7 +2461,7 @@ pub fn alloc<T>(count: usize) -> *mut T {
     let layout = std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| trap("this is too much memory", "alloc"));
     if layout.size() == 0 { return std::ptr::dangling_mut() }
     let p = unsafe { std::alloc::alloc(layout) };
-    if p.is_null() { std::alloc::handle_alloc_error(layout) }
+    if p.is_null() { trap("this is too much memory", "alloc") }
     p.cast()
 }
 /// Do so many of an item fill a page of memory, without anything to drop? Then `alloc_filled`
@@ -2503,7 +2503,7 @@ pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
 
     // SAFETY: the caller got `p` from `alloc` with `old`, and neither size is 0.
     let p = unsafe { std::alloc::realloc(p.cast(), before, after.size()) };
-    if p.is_null() { std::alloc::handle_alloc_error(after) }
+    if p.is_null() { trap("this is too much memory", "resize") }
     p.cast()
 }
 pub trait Pointer: Copy { type To; fn at(self) -> *const Self::To; fn add(self, n: usize) -> Self; }

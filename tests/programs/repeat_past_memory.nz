@@ -1,0 +1,4 @@
+// The system doesn't have as much.
+let main () =
+  let text = "abc"
+  print "#{text.repeat 2_000_000_000_000_000}"
