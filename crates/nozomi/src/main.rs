@@ -51,7 +51,7 @@
 //! `nozomi bench [name…] [--against <git revision>] [--places]` — time the programs in
 //! `benches/` (`bench/`). `--compile` times the compiler itself (`bench/compile.rs`).
 //!
-//! `nozomi toolchain [install | remove]` — the Rust that `build` uses, and one of
+//! `nozomi toolchain [install | remove | use own | use path]` — the Rust that `build` uses, and one of
 //! Nozomi's own (`nozomi_compiler::toolchain`).
 //!
 //! `nozomi lint <file.nz>` — like `check`, but a warning fails too, as CI wants
@@ -173,8 +173,9 @@ nozomi fmt <file.nz>            format the file: --check lists files that would
                                 unified diff without writing
 nozomi lsp                      run the language server over stdio
 nozomi toolchain                show the Rust that `build` uses: `install`
-                                downloads one for Nozomi only, and `remove`
-                                removes it
+                                downloads one for Nozomi only, `remove` removes
+                                it, and `use own` takes it even if yours is new
+                                enough, until `use path`
 nozomi bench [name…]            time the benchmarks: --against <commit>
                                 compares with an older version, --places shows
                                 how much the place of the code matters,
@@ -914,7 +915,7 @@ fn unified_diff(path: &str, before: &str, after: &str) -> String {
     out
 }
 
-/// `toolchain`, `toolchain install` and `toolchain remove`.
+/// `toolchain`, and what comes after it: `install`, `remove`, `use own` or `use path`.
 fn toolchain_command(args: &[String]) -> ExitCode {
     use nozomi_compiler::toolchain;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -926,8 +927,10 @@ fn toolchain_command(args: &[String]) -> ExitCode {
             [] => "there is nothing to remove: Nozomi has no Rust of its own".into(),
             _ => folders.iter().map(|f| format!("removed {}", f.display())).collect::<Vec<_>>().join("\n"),
         }),
+        ["use", "own"] => toolchain::choose(true),
+        ["use", "path"] => toolchain::choose(false),
         _ => {
-            eprintln!("usage: nozomi toolchain [install | remove]");
+            eprintln!("usage: nozomi toolchain [install | remove | use own | use path]");
             return ExitCode::FAILURE;
         }
     };

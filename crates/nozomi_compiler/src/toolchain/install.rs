@@ -315,13 +315,15 @@ impl System {
             delete(&part)?;
         }
 
+        // There is none to use any more.
+        self.choice().map_or(Ok(()), |file| forget(&file))?;
         // Only if nothing else is in it.
         let _ = std::fs::remove_dir(folder);
         Ok(ours)
     }
 }
 
-const NO_HOME: &str = "there is no folder for Rust: `HOME` isn't set";
+pub(super) const NO_HOME: &str = "there is no folder for Rust: `HOME` isn't set";
 const STOPPED: &str = "stopped, and nothing was installed";
 
 /// Removes a folder, if it is there. A link in it is removed too, but not what
@@ -329,6 +331,14 @@ const STOPPED: &str = "stopped, and nothing was installed";
 fn delete(folder: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(folder) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove `{}`: {e}", folder.display())),
+        _ => Ok(()),
+    }
+}
+
+/// Removes a file, if it is there.
+pub(super) fn forget(file: &Path) -> Result<(), String> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("cannot remove `{}`: {e}", file.display())),
         _ => Ok(()),
     }
 }

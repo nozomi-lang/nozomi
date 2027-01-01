@@ -2017,7 +2017,7 @@ fn compile(
         return Ok((vec![], vec![]));
     }
 
-    mistakes(rust, &String::from_utf8_lossy(&result.stderr), work)
+    mistakes(rust, &String::from_utf8_lossy(&result.stderr), work, toolchain)
 }
 
 /// The same as `compile`, for a program in pieces. `None` if the last build can't help.
@@ -2035,7 +2035,7 @@ fn compile_pieces(
 
     let found = match step("rustc", || pieces.build(&made)) {
         Ok(pieces) => kept::rename(&made, out).is_ok().then(|| ((vec![], vec![]), pieces)),
-        Err(Failed::Rustc(text)) => mistakes(rust, &text, &last.code()).ok().map(|found| (found, vec![])),
+        Err(Failed::Rustc(text)) => mistakes(rust, &text, &last.code(), toolchain).ok().map(|found| (found, vec![])),
         Err(Failed::Kept) => None,
     };
     // Rust code that doesn't compile may only be wrong in pieces.
@@ -2050,7 +2050,7 @@ fn compile_pieces(
 
 /// What `rustc` says about the code in the folder `work`, as mistakes in the program, and the
 /// parts of the Rust source where something is borrowed for too long.
-fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<Found, BuildError> {
+fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path, toolchain: &Rust) -> Result<Found, BuildError> {
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
     // `extern location for serde does not exist`
     let mut without_place = String::new();
@@ -2103,9 +2103,15 @@ fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<Found
         }
     }
 
+    let untested = toolchain.untested();
+    let failed = |why: &str| {
+        let line = untested.as_ref().map(|line| format!("\n{line}")).unwrap_or_default();
+        BuildError::Tool(format!("`rustc` failed:\n{}{line}", why.trim_matches('\n')))
+    };
+
     // The others may only be there because of this one.
     if !errors.is_empty() && !without_place.is_empty() {
-        return Err(BuildError::Tool(format!("`rustc` failed:{without_place}")));
+        return Err(failed(&without_place));
     }
 
     // Without the derive of a wrong attribute, everything that needs it is wrong too.
@@ -2116,8 +2122,13 @@ fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<Found
     }
 
     if errors.is_empty() {
-        let linker = toolchain::missing_linker();
-        return Err(BuildError::Tool(linker.unwrap_or_else(|| format!("`rustc` failed:\n{text}"))));
+        return Err(toolchain::missing_linker().map_or_else(|| failed(text), BuildError::Tool));
+    }
+
+    // The code is ours, so the program may be right.
+    for e in errors.iter_mut().filter(|e| matches!(e.code, "backend" | "rust-crate")) {
+        let helps: Vec<String> = e.help.take().into_iter().chain(untested.clone()).collect();
+        e.help = (!helps.is_empty()).then(|| helps.join(". "));
     }
 
     Ok((errors, borrowed))
@@ -2128,6 +2139,9 @@ pub(crate) const OLDEST: u32 = 85;
 /// The oldest one for Rust crates. They need an unstable part of `rustdoc`, which is different in
 /// older versions.
 pub(crate) const OLDEST_WITH_CRATES: u32 = 95;
+
+/// The newest one that the tests passed with. `tests/with_rust.sh` tries another one.
+pub(crate) const NEWEST_TESTED: u32 = 102;
 
 /// The `1.95.0` that `rustc --version` says, and the 95 in it.
 pub(crate) fn rustc_number(version: &str) -> Option<(&str, u32)> {

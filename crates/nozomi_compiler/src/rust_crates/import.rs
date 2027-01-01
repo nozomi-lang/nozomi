@@ -553,7 +553,7 @@ impl Importer {
         let docs = self.docs(krate).map_err(|e| {
             // This error says more than the warning.
             self.unread.retain(|(name, _)| name != krate);
-            (format!("`rustdoc` can't read the crate `{krate}`:\n{e}"), None)
+            (format!("`rustdoc` can't read the crate `{krate}`:\n{e}"), rust().ok().and_then(|rust| rust.untested()))
         })?;
 
         if let Some(cfg) = self.package.as_ref().filter(|_| docs.is_empty()).and_then(|p| p.only_for(krate)) {
@@ -988,8 +988,8 @@ impl Importer {
 
         if let Some(format) = docs.newer_format {
             let known = "Nozomi doesn't know this version of `rustdoc` yet";
-            self.newer_docs =
-                Some(format!("{known} (its JSON has format {format}), which may be why: try an older Rust"));
+            let try_older = || format!("{known} (its JSON has format {format}), which may be why: try an older Rust");
+            self.newer_docs = rust().ok().and_then(|rust| rust.untested()).or_else(|| Some(try_older()));
         }
 
         Ok(docs)

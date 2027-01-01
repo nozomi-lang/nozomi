@@ -37,5 +37,11 @@ Download Rust 1.100.1 for Nozomi only? (97 MB, and 540 MB on the disk) [Y/n]
 
 It goes in `~/.local/share/nozomi`, and a Rust that you have stays as it is. In a
 script, `nozomi toolchain install` does the same without a question, and `nozomi
-toolchain remove` removes it. A linker is needed too: `xcode-select --install` on
-macOS, or `gcc` from the package manager on Linux.
+toolchain remove` removes it.
+
+If yours is newer than any that Nozomi was tested with, an error that can come from that says so.
+Then `nozomi toolchain use own` takes Nozomi's own, for all projects on this computer, until
+`nozomi toolchain use path`.
+
+A linker is needed too: `xcode-select --install` on macOS, or `gcc` from the package manager on
+Linux.

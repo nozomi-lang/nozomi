@@ -391,6 +391,79 @@ fn status_says_which_rust_is_used() {
     assert_eq!(place.system.status(), own);
 }
 
+#[test]
+#[cfg(unix)]
+fn a_person_can_choose_the_own_one() {
+    let place = Place::new("choose");
+    place.program("rustc", "echo 'rustc 1.100.0 (yours)'");
+    place.program("cargo", "");
+    place.program("rustdoc", "");
+    let yours = format!("rustc 1.100.0 (yours), in {}", place.root.join("bin/rustc").display());
+    let error = place.system.choose(true).unwrap_err();
+    assert_eq!(error, "Nozomi has no Rust of its own yet: `nozomi toolchain install` downloads it");
+
+    let said = place.system.install_now(&mut Vec::new()).unwrap();
+    assert!(said.ends_with("new enough for everything: `nozomi toolchain use own` changes that"), "{said}");
+    let own = format!("Nozomi's own Rust 1.100.1, in {}", place.folder().join(folder_name()).display());
+    let is_own = |needs: Needs| place.find(needs, None).0.unwrap().own.is_some();
+    assert_eq!(place.system.status(), format!("{yours}\nnot used: {own}"));
+    assert!(!is_own(Needs::Rustc) && !is_own(Needs::Crates));
+
+    // A second time changes nothing.
+    for _ in 0..2 {
+        place.system.choose(true).unwrap();
+        assert_eq!(place.system.status(), format!("{own}\nnot used: {yours}"));
+        assert!(is_own(Needs::Rustc) && is_own(Needs::Crates));
+    }
+
+    for _ in 0..2 {
+        place.system.choose(false).unwrap();
+        assert!(!is_own(Needs::Rustc) && !is_own(Needs::Crates));
+    }
+
+    place.system.choose(true).unwrap();
+    place.system.remove(&mut Vec::new()).unwrap();
+    assert!(place.is_empty() && place.find(Needs::Rustc, None).0.is_ok());
+}
+
+/// A newer Nozomi has a newer one, which isn't there yet.
+#[test]
+#[cfg(unix)]
+fn a_chosen_one_that_is_gone_is_an_error() {
+    let place = Place::new("gone");
+    place.program("rustc", "echo 'rustc 1.100.0 (yours)'");
+    place.install().unwrap();
+    place.system.choose(true).unwrap();
+    fs::rename(place.folder().join(folder_name()), place.folder().join("rust-1.99.0")).unwrap();
+    let problem = "building needs the Rust that `nozomi toolchain use own` chose, which isn't installed";
+    let error = format!(
+        "{problem}: `nozomi toolchain install` downloads Rust for Nozomi only (1 MB), \
+         and `nozomi toolchain use path` goes back to the one on `PATH`"
+    );
+    assert_eq!(place.find(Needs::Rustc, None).0.unwrap_err(), error);
+    assert!(place.system.status().starts_with(problem), "{}", place.system.status());
+    assert!(place.find(Needs::Rustc, Some("y\n")).0.unwrap().own.is_some());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_rust_that_nobody_tested_is_named() {
+    let place = Place::new("newer");
+    let untested = |version: &str| {
+        place.program("rustc", &format!("echo 'rustc {version} (a)'"));
+        place.find(Needs::Rustc, None).0.unwrap().untested()
+    };
+    let line = format!(
+        "Nozomi was tested with Rust up to 1.{NEWEST_TESTED}, and this is 1.999: \
+         `nozomi toolchain use own` takes one that was tested"
+    );
+    assert_eq!(untested("1.999.0-nightly"), Some(line.clone()));
+    assert!(place.system.status().contains(&line), "{}", place.system.status());
+    assert_eq!(untested(&format!("1.{NEWEST_TESTED}.3")), None);
+    assert!(!place.system.status().contains("was tested"));
+    assert!(rustc_number(&format!("rustc {VERSION}")).unwrap().1 <= NEWEST_TESTED);
+}
+
 /// The real list, without downloading it.
 #[test]
 fn the_list_of_files_is_complete() {

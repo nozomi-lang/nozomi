@@ -176,6 +176,68 @@ fn a_changed_download_is_refused() {
     assert!(!place.installed());
 }
 
+/// A `rustc` from the future that refuses everything, and a `rustdoc` that can't read its library.
+#[test]
+fn an_error_says_that_the_rust_is_newer_than_any_we_tried() {
+    let place = Place::new("newer");
+    let about = "echo 'rustc 1.999.0 (new)'; echo 'host: aarch64-apple-darwin'; echo 'LLVM version: 99.1'";
+    let refuses = |spans: &str| {
+        let says = format!("{{\"level\":\"error\",\"message\":\"no such thing\",\"spans\":[{spans}]}}");
+        let find = "for file; do :; done; at=$(/usr/bin/grep -bo fetch_add \"$file\" | /usr/bin/head -1)";
+        let print = format!("{find}; at=${{at%%:*}}; /bin/cat >&2 <<END\n{says}\nEND\nexit 1");
+        script(place.0.join("bin/rustc"), &format!("if [ \"$1\" = -vV ]; then {about}; exit; fi\n{print}"));
+    };
+    let is_said = |err: &str| {
+        assert!(err.contains("Nozomi was tested with Rust up to 1."), "{err}");
+        assert!(err.contains(", and this is 1.999: `nozomi toolchain use own` takes one that was tested"), "{err}");
+    };
+
+    refuses("");
+    let (code, _, err) = place.run(&["build", "loop.nz"]);
+    assert!(code == Some(1) && err.starts_with("error: `rustc` failed:\n"), "{err}");
+    is_said(&err);
+
+    refuses("{\"is_primary\":true,\"file_name\":\"$file\",\"byte_start\":$at,\"byte_end\":$((at + 9))}");
+    let (code, _, err) = place.run(&["build", "loop.nz"]);
+    assert!(code == Some(1) && err.contains("error[backend]: `nozomi build` made Rust code"), "{err}");
+    is_said(&err);
+
+    for name in ["cargo", "rustdoc"] {
+        script(place.0.join("bin").join(name), "echo 'no such flag' >&2; exit 1");
+    }
+
+    fs::write(place.0.join("crate.nz"), "use Rust.std.thread.spawn\n\nlet main () = print \"x\"\n").unwrap();
+    let (code, _, err) = place.run(&["check", "crate.nz"]);
+    assert!(code == Some(1) && err.contains("`rustdoc` can't read the crate `std`"), "{err}");
+    is_said(&err);
+
+    // While all goes well, only the command for it says so.
+    fs::write(place.0.join("hello.nz"), "let main () = print \"hello\"\n").unwrap();
+    assert_eq!(place.run(&["run", "hello.nz"]), (Some(0), "hello\n".into(), "".into()));
+    is_said(&place.run(&["toolchain"]).1);
+}
+
+#[test]
+fn the_choice_is_kept() {
+    let place = Place::new("choice");
+    script(place.0.join("bin/rustc"), "echo 'rustc 1.100.0 (yours)'");
+    let (code, _, err) = place.run(&["toolchain", "use", "own"]);
+    assert_eq!((code, err.contains("`nozomi toolchain install` downloads it")), (Some(1), true), "{err}");
+    let offer = place.run(&["toolchain"]).1;
+    let number = offer.split("downloads Rust ").nth(1).unwrap().split(' ').next().unwrap();
+    let own = place.0.join("home/.local/share/nozomi").join(format!("rust-{number}/bin"));
+    fs::create_dir_all(&own).unwrap();
+    script(own.join("rustc"), &format!("echo 'rustc {number} (ours)'"));
+
+    let (code, out, _) = place.run(&["toolchain", "use", "own"]);
+    assert!(code == Some(0) && out.starts_with("Nozomi's own Rust "), "{out}");
+    assert_eq!(place.run(&["toolchain"]).1, out);
+    let (code, out, _) = place.run(&["toolchain", "use", "path"]);
+    assert!(code == Some(0) && out.starts_with("rustc 1.100.0 (yours)"), "{out}");
+    let (code, _, err) = place.run(&["toolchain", "use"]);
+    assert_eq!((code, err.starts_with("usage: nozomi toolchain [install | remove | use own")), (Some(1), true));
+}
+
 /// The one of Nozomi builds what the old one on `PATH` can't, and the program
 /// runs.
 #[test]

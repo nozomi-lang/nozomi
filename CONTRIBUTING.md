@@ -130,7 +130,8 @@ has changed in Rust before, or will:
   ([rust#153512](https://github.com/rust-lang/rust/issues/153512)).
 - Every program is built with `-generate-arange-section=false`, a flag of LLVM that can go away.
 
-Then write the version in [docs/install.md](docs/install.md), and open an issue for what fails.
+Then write the version in [docs/install.md](docs/install.md) and in `NEWEST_TESTED` in
+`crates/nozomi_compiler/src/build.rs`, and open an issue for what fails.
 
 ## Looking After a Part
 

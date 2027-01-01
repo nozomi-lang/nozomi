@@ -6,7 +6,7 @@ mod sha256;
 #[cfg(test)]
 mod tests;
 
-use crate::build::{rustc_number, OLDEST, OLDEST_WITH_CRATES};
+use crate::build::{rustc_number, NEWEST_TESTED, OLDEST, OLDEST_WITH_CRATES};
 use install::{Release, VERSION};
 use std::ffi::OsString;
 use std::io::{BufRead, IsTerminal, Write};
@@ -70,6 +70,13 @@ impl Rust {
     }
     pub fn cargo(&self) -> Command {
         self.command("cargo")
+    }
+
+    /// A line for an error that can come from a Rust that is newer than any we know.
+    pub fn untested(&self) -> Option<String> {
+        let (_, minor) = rustc_number(&self.version).filter(|n| n.1 > NEWEST_TESTED)?;
+        let tested = format!("Nozomi was tested with Rust up to 1.{NEWEST_TESTED}, and this is 1.{minor}");
+        Some(format!("{tested}: `nozomi toolchain use own` takes one that was tested"))
     }
 
     /// `cargo` for a folder where a `rust-toolchain.toml` may ask `rustup` for another
@@ -242,6 +249,13 @@ pub fn remove() -> Result<Vec<PathBuf>, String> {
     System::here().remove(&mut std::io::stderr())
 }
 
+/// `nozomi toolchain use own` and `use path`: what Nozomi uses from now on.
+pub fn choose(own: bool) -> Result<String, String> {
+    let system = System::here();
+    system.choose(own)?;
+    Ok(system.status())
+}
+
 /// What a build says when there is no linker, and how to get one.
 pub fn missing_linker() -> Option<String> {
     System::here().missing_linker()
@@ -305,9 +319,36 @@ impl System {
         Rust::new(Command::new(folder.join("bin/rustc")).arg("-vV").output(), Some(folder))
     }
 
+    /// The file that is there after `nozomi toolchain use own`.
+    fn choice(&self) -> Option<PathBuf> {
+        Some(self.folder.as_ref()?.join("use-own"))
+    }
+
+    fn uses_own(&self) -> bool {
+        self.choice().is_some_and(|file| file.is_file())
+    }
+
+    fn choose(&self, own: bool) -> Result<(), String> {
+        let file = self.choice().ok_or(install::NO_HOME)?;
+
+        if !own {
+            return install::forget(&file);
+        }
+
+        if self.own_folder().is_none() {
+            return Err("Nozomi has no Rust of its own yet: `nozomi toolchain install` downloads it".into());
+        }
+
+        std::fs::write(&file, "").map_err(|e| format!("cannot write `{}`: {e}", file.display()))
+    }
+
     /// Why the Rust on `PATH` can't be used for this.
     fn problem(&self, on_path: &OnPath, needs: Needs) -> Option<String> {
         let who = needs.who();
+
+        if self.uses_own() {
+            return Some(format!("{who} the Rust that `nozomi toolchain use own` chose, which isn't installed"));
+        }
 
         let version = match on_path {
             OnPath::Missing => return Some(format!("{who} the Rust compiler, which isn't installed")),
@@ -349,6 +390,10 @@ impl System {
         let Some(release) = &self.release else { return Err(format!("{problem}: see https://rustup.rs")) };
         let size = release.size();
         let mut error = format!("{problem}: `nozomi toolchain install` downloads Rust for Nozomi only ({size})");
+
+        if self.uses_own() {
+            error += ", and `nozomi toolchain use path` goes back to the one on `PATH`";
+        }
 
         if let Some(linker) = self.missing_linker() {
             error = format!("{error}\n{linker}");
@@ -395,7 +440,8 @@ impl System {
         };
 
         if self.problem(&self.on_path(), Needs::Crates).is_none() {
-            done += "\nNozomi still uses the `rustc` on `PATH`, which is new enough for everything";
+            done += "\nNozomi still uses the `rustc` on `PATH`, which is new enough for everything: \
+                     `nozomi toolchain use own` changes that";
         }
 
         if let Some(linker) = self.missing_linker() {
@@ -409,21 +455,26 @@ impl System {
         let on_path = self.on_path();
         let own = self.own_folder().map(|f| format!("Nozomi's own Rust {VERSION}, in {}", f.display()));
         let place = self.which("rustc").unwrap_or_default();
+        let seen = match &on_path {
+            OnPath::Works(rust) => Some(format!("{}, in {}", rust.version, place.display())),
+            _ => None,
+        };
+        let untested = match &on_path {
+            OnPath::Works(rust) if !self.uses_own() => rust.untested(),
+            _ => None,
+        };
 
-        let lines = match (self.problem(&on_path, Needs::Rustc), self.problem(&on_path, Needs::Crates), on_path, own) {
-            (None, None, OnPath::Works(rust), own) => {
-                let unused = own.map(|own| format!("not used: {own}"));
-                [Some(format!("{}, in {}", rust.version, place.display())), unused]
-            }
-            (None, Some(problem), OnPath::Works(rust), own) => {
+        let lines = match (self.problem(&on_path, Needs::Rustc), self.problem(&on_path, Needs::Crates), own) {
+            (None, None, own) => [seen, own.map(|own| format!("not used: {own}"))],
+            (None, Some(problem), own) => {
                 let rest = own.map_or(problem, |own| format!("for Rust crates: {own}"));
-                [Some(format!("{}, in {}", rust.version, place.display())), Some(rest)]
+                [seen, Some(rest)]
             }
-            (_, _, _, Some(own)) => [Some(own), None],
+            (_, _, Some(own)) => [Some(own), seen.filter(|_| self.uses_own()).map(|seen| format!("not used: {seen}"))],
             (problem, ..) => [problem, None],
         };
 
-        let mut lines: Vec<String> = lines.into_iter().flatten().collect();
+        let mut lines: Vec<String> = lines.into_iter().flatten().chain(untested).collect();
 
         if let (None, Some(release)) = (self.own_folder(), &self.release) {
             let size = release.size();
