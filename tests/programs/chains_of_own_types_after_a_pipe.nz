@@ -1,0 +1,35 @@
+//! A chain can start at a type with an `iter` after a `|>` too: each item goes through all steps
+//! before the next one starts.
+
+use Nozomi.Deque
+use Nozomi.SortedMap
+
+struct Bag
+  inside: Vector<u32>
+
+impl Bag
+  let iter &self = self.inside.map fun n -> n
+  let largest &self = self.inside.max.unwrap_or 0
+
+let say (word: &String) (n: u32) =
+  print "#{word} #{n}"
+  n
+
+let main () =
+  let bag = Bag { inside: [8, 3] }
+  print "#{bag |> .map (fun n -> say "one" n) |> .map (fun n -> say "two" n) |> .collect:?}"
+  print "#{bag |> .filter (fun n -> say "odd" n % 2 == 1) |> .first:?} #{bag |> .largest}"
+  print "#{&bag |> .map (fun n -> say "first" n) |> .first.unwrap}"
+  for n in bag |> .map (fun n -> say "loop" n)
+    print "in #{n}"
+
+  let set = [4u32, 2].to_set
+  print "#{set |> .map (fun n -> say "set" n) |> .first:?}"
+  let mut queue = Deque.new
+  queue.push_back 5u32
+  queue.push_back 6
+  print "#{queue |> .map (fun n -> say "queue" n) |> .first:?}"
+  let mut ages = SortedMap.new
+  ages["bo"] = 5u32
+  ages["ann"] = 7
+  print "#{ages |> .map (fun (_, age) -> say "age" age) |> .first:?}"

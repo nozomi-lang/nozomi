@@ -638,7 +638,8 @@ impl<'a> Lowerer<'a> {
 
                     // `x |> .a.b` is `x.a.b`: a name for `x` would end the borrows in it, too.
                     // The items of a list go one by one through what follows, name or not.
-                    let has_steps = matches!(x.ty.strip(), Ty::Vector(_) | Ty::Range(_));
+                    let has_steps =
+                        matches!(x.ty.strip(), Ty::Vector(_) | Ty::Range(_)) || self.is_own_chain(&x, params, body);
 
                     if (is_new || has_steps) && is_method_step(params) {
                         return self.scoped(|l| {
@@ -696,6 +697,17 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+    }
+
+    /// Is this `bag |> .map f`, for a type with an `iter` and no `map` of its own?
+    fn is_own_chain(&self, x: &Expr, params: &[APat], body: &ast::Expr) -> bool {
+        let (Ty::Named(of, _), [APat { kind: PatKind::Bind { name: it, .. }, .. }]) = (x.ty.strip(), params) else {
+            return false;
+        };
+
+        !is_rust(x.ty.strip())
+            && self.method_of(of, "iter").is_some()
+            && first_method(body, it).is_some_and(|name| self.method_of(of, name).is_none())
     }
 
     /// The body of a closure that is called at once, which gives a `t`. It is
