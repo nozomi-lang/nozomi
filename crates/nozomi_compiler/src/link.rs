@@ -2395,8 +2395,7 @@ impl Linker {
     fn script(&mut self, items: &mut Vec<Stmt>) {
         let is_item = |s: &mut Stmt| !matches!(s, Stmt::Const { .. }) && !crate::eval::is_item(s);
         let statements: Vec<Stmt> = items.extract_if(.., is_item).collect();
-        let (Some(first), Some(last)) = (statements.first(), statements.last()) else { return };
-        let (first, last) = (stmt_span(first), stmt_span(last));
+        let Some(last) = statements.last().map(stmt_span) else { return };
         let has_main = items.iter().any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "main")));
 
         if has_main {
@@ -2458,7 +2457,11 @@ impl Linker {
             return;
         }
 
-        let span = first.start..last.end;
+        // Those of a module come first, and have an error already.
+        let file = self.sources.file(last.start);
+        let mut starts = statements.iter().map(|s| stmt_span(s).start);
+        let start = starts.find(|at| (file.start..=file.end).contains(at)).unwrap_or(last.start);
+        let span = start..last.end;
         let main = function("main", Expr { kind: ExprKind::Block(statements), span });
         items.push(Stmt::Fns { rec: false, fns: vec![main] });
     }
