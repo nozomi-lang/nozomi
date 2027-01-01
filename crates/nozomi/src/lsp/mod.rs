@@ -611,7 +611,10 @@ impl<W: Write> Server<W> {
             ("renameProvider".into(), Json::Object(vec![("prepareProvider".into(), Json::Bool(true))])),
             (
                 "completionProvider".into(),
-                Json::Object(vec![("triggerCharacters".into(), Json::Array(vec![Json::Str(".".into())]))]),
+                Json::Object(vec![(
+                    "triggerCharacters".into(),
+                    Json::Array([".", "~"].map(|c| Json::Str(c.into())).into()),
+                )]),
             ),
             ("inlayHintProvider".into(), Json::Bool(true)),
             ("documentSymbolProvider".into(), Json::Bool(true)),
