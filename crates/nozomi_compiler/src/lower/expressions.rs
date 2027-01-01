@@ -1,6 +1,7 @@
 //! Expressions, operators and closures.
 
 use super::rust_calls::{opened, with_own_iterator};
+use super::walks::locals;
 use super::*;
 use crate::rust_crates::{has_unnamed, is_error_trait, why_private};
 use nozomi_syntax::parser::{as_operator, spec_help};
@@ -657,13 +658,7 @@ impl<'a> Lowerer<'a> {
         }
 
         if matches!(op, BinOp::Shr | BinOp::Compose) && matches!(self.type_of(e), Ty::Fn(..)) {
-            // `f >> g` is `fun x -> g (f x)`.
-            let Ty::Fn(_, mid) = self.type_of(a) else { return unit(span) };
-            return self.closure(e, want, |l, mut ps, ret| {
-                let m = l.apply(a, vec![(None, Arg::Core(ps.remove(0)))], Some((*mid).clone()), a, None);
-                let r = l.apply(b, vec![(None, Arg::Core(m))], Some(ret.clone()), b, None);
-                l.own_as(r, ret)
-            });
+            return self.joined(a, b, e, want);
         }
 
         if matches!(op, BinOp::Eq | BinOp::Ne) {
@@ -981,6 +976,99 @@ impl<'a> Lowerer<'a> {
         types.into_iter().any(|t| t.is_none_or(|t| self.holds(&t) || !self.is_copy(&t)))
     }
 
+    /// `f >> g` is `fun x -> g (f x)`. What makes one of them, as in `above 1 >> g`, runs once.
+    fn joined(&mut self, a: E<'a>, b: E<'a>, e: E<'a>, want: Option<&Ty>) -> Expr {
+        let Ty::Fn(_, mid) = self.type_of(a) else { return unit(&e.span) };
+        let mut first = Vec::new();
+        let is_made = self.is_made(a) || self.is_made(b);
+        let [f, g] = [a, b].map(|side| if is_made { self.made_first(side, &mut first) } else { None });
+
+        let closure = self.closure(e, want, |l, mut ps, ret| {
+            let mut call = |side: E<'a>, made: Option<Expr>, x: Expr, ret: Ty| {
+                let args = vec![(None, Arg::Core(x))];
+
+                match made {
+                    Some(made) => l.call_value(made, args, &side.span),
+                    None => l.apply(side, args, Some(ret), side, None),
+                }
+            };
+
+            let m = call(a, f, ps.remove(0), *mid);
+            let r = call(b, g, m, ret.clone());
+            l.own_as(r, ret)
+        });
+        keeping(first, closure)
+    }
+
+    /// The name for a function that is made before the closure which calls it. A function that
+    /// needs nothing from around it stays where it is.
+    fn made_first(&mut self, f: E<'a>, first: &mut Vec<Stmt>) -> Option<Expr> {
+        let before = number(&self.fresh("made"));
+        let is_alone = self.tried(|l| {
+            let x = l.expr(f, None);
+            let is_own = matches!(x.kind, Kind::Closure { .. }) && locals(&x).iter().all(|name| number(name) > before);
+            is_own.then_some(Ty::Unit)
+        });
+
+        if is_alone.is_some() {
+            return None;
+        }
+
+        let x = self.expr(f, None);
+        Some(self.named_first(x, first))
+    }
+
+    /// A name for a value that is there before the closure which uses it.
+    fn named_first(&mut self, x: Expr, first: &mut Vec<Stmt>) -> Expr {
+        let (name, span) = (self.fresh("made"), x.span.clone());
+        let x = self.borrow_place(x);
+        first.push(self.let_name(&name, x));
+        self.local(&name, &span)
+    }
+
+    /// Does something run to get this function or value, and not only when it is called?
+    fn is_made(&mut self, e: E<'a>) -> bool {
+        match &e.kind {
+            ExprKind::Variant(_) | ExprKind::Closure { .. } | ExprKind::Function(_) => false,
+            ExprKind::Int(..) | ExprKind::Float(..) | ExprKind::Char(_) | ExprKind::Bool(_) => false,
+            ExprKind::Str(parts) => parts.iter().any(|part| !matches!(part, StrPart::Text(_))),
+            ExprKind::Move(x) | ExprKind::Unsafe(x) | ExprKind::Ref { expr: x, .. } => self.is_made(x),
+            ExprKind::Binary(BinOp::Shr | BinOp::Compose, a, b) => self.is_made(a) || self.is_made(b),
+            ExprKind::Name(n) => {
+                let def = match self.lookup(n) {
+                    Some(Entry::Var(_)) => None,
+                    Some(Entry::Fn(f)) => Some(f.def),
+                    None => self.t.free_fns.get(n).copied(),
+                };
+                def.is_some_and(|def| def.params.is_empty())
+            }
+            ExprKind::Field(of, name) => self.is_made(of) || self.is_call(e, of, name),
+            _ => true,
+        }
+    }
+
+    /// `list.first.unwrap` and `Rule.standard` are calls, and `rule.add` isn't.
+    fn is_call(&mut self, e: E<'a>, of: E<'a>, name: &str) -> bool {
+        let needs_nothing = |def: &FnDef| def.params.is_empty();
+
+        if let ExprKind::Name(n) = &of.kind {
+            if self.lookup(n).is_none() && !self.consts.contains_key(n) {
+                return self.method_of(n, name).is_some_and(|def| def.receiver.is_none() && needs_nothing(def));
+            }
+        }
+
+        if let Ty::Named(n, _) = self.type_of(of).strip() {
+            return self.method_of(n, name).is_some_and(needs_nothing);
+        }
+
+        let found = self.tried(|l| {
+            let x = l.expr(e, None);
+            let is_there = is_place(&x) || matches!(x.kind, Kind::Closure { .. });
+            (!is_there).then_some(Ty::Unit)
+        });
+        found.is_some()
+    }
+
     /// A named function used as a value.
     pub(super) fn function_value(&mut self, f: E<'a>, want: Option<&Ty>) -> Expr {
         // `let show = print`, which nothing calls: what it takes isn't known.
@@ -998,6 +1086,15 @@ impl<'a> Lowerer<'a> {
         self.value_of = around;
         value
     }
+}
+
+/// A closure that takes what was made before it along.
+fn keeping(first: Vec<Stmt>, mut closure: Expr) -> Expr {
+    if let (false, Kind::Closure { moves, .. }) = (first.is_empty(), &mut closure.kind) {
+        *moves = true;
+    }
+
+    after(first, closure)
 }
 
 /// Does this function value have one parameter, by how it is written?

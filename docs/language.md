@@ -118,7 +118,8 @@ chain over several lines, each line starts with its `.method`.
 
 Short ways to write a function: `.name` is `fun x -> x.name`, `.1` gives a part
 of a tuple, `_ * 2` is `fun x -> x * 2`, `(+)` adds, and `f >> g` is first `f`,
-then `g`.
+then `g`. If a call gives one of them, as in `above 3 >> g`, it runs once, when the
+new function is made.
 
 ```fsharp
 let main () =

@@ -1,0 +1,57 @@
+//! `f >> g` works each side out once, from left to right, and not again for every call.
+
+struct Rule
+  run: u32 -> u32
+
+let above (n: u32) : u32 -> u32 =
+  print "above #{n}"
+  move fun x -> x + n
+
+let named (n: u32) : &String -> String =
+  print "named #{n}"
+  move fun x -> "#{x}#{n}"
+
+let standard () : u32 -> u32 =
+  print "standard"
+  fun x -> x + 7
+
+let twice (x: u32) = x * 2
+
+let chosen (is_large: bool) : u32 -> u32 =
+  if is_large then above 10 >> above 20 else twice >> above 1
+
+let main () =
+  let xs = [1u32, 2]
+
+  let f = above 1 >> above 2
+  print "#{f 1} #{f 2}"
+  print "#{xs.map (above 3 >> twice >> above 4) |> .collect:?}"
+  print "#{xs.map (standard >> twice) |> .collect:?}"
+
+  let rule = Rule { run: twice >> above 5 }
+  print "#{rule.run 1} #{rule.run 2}"
+  print "#{(chosen true) 1} #{xs.map (chosen false) |> .collect:?}"
+
+  // What is there already is only used.
+  let g = above 6
+  let h = above 7 >> g
+  print "#{h 1} #{g 1} #{h 2}"
+
+  let fs = [above 8, above 9]
+  let both = fs[1] >> fs.first.unwrap
+  print "#{both 1} #{both 2}"
+
+  let words = ["a", "b"]
+  print "#{words.map (named 1 >> String.upper) |> .collect:?}"
+
+  // The function keeps what it was made from, so `k` can change.
+  let mut k = 100u32
+  let later = above k >> twice
+  k += 1
+  print "#{later 1} #{k}"
+
+  let mut count = 0u32
+  let counted = xs.map (above 1 >> (fun x ->
+    count += 1
+    x + count)) |> .collect
+  print "#{counted:?} #{count}"
