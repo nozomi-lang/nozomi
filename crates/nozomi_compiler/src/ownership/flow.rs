@@ -3203,7 +3203,8 @@ fn uses(act: &Act) -> Vec<usize> {
         }
         // A new value for a part needs the rest to be right.
         Act::Write(p) if !p.path.is_empty() => vec![p.local],
-        Act::Hold { from, .. } => from.iter().map(of).collect(),
+        // What it had before only counts if something uses it later.
+        Act::Hold { to, from } => from.iter().map(of).filter(|from| from != to).collect(),
         Act::Store { into: to, from, .. } | Act::Give { to, from, .. } => from.iter().map(of).chain([*to]).collect(),
         Act::StoreAt { into, from } if into.is_behind_reference() => vec![*from, into.local],
         Act::StoreAt { from, .. }

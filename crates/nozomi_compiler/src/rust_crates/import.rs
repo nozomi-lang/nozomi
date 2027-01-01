@@ -2621,6 +2621,7 @@ impl Importer {
                 keeps: vec![],
                 to_threads: vec![],
                 walks: vec![],
+                lends_inside: vec![],
                 is_static: false,
                 keeps_thread: false,
                 asks: vec![],
@@ -2705,6 +2706,7 @@ impl Importer {
                     keeps: vec![],
                     to_threads: vec![],
                     walks: vec![],
+                    lends_inside: vec![],
                     is_static: false,
                     keeps_thread: false,
                     asks: vec![],
@@ -3288,8 +3290,9 @@ impl Importer {
         let to = sig.has("output");
         let of_self = asked_where(data, "Self");
         with_items.extend(longer_lifetimes(data));
-        let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
-        lends.extend(of_impl);
+        let all = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
+        let lends_inside = all.iter().filter(|l| l.1).map(|l| l.0).collect();
+        let mut lends: Vec<_> = all.into_iter().map(|l| l.0).chain(of_impl).collect();
         lends.sort_unstable();
         lends.dedup();
 
@@ -3323,6 +3326,7 @@ impl Importer {
             is_value,
             is_constant: false,
             lends,
+            lends_inside,
             keeps,
             to_threads,
             walks: vec![],
@@ -5824,14 +5828,15 @@ fn is_brief(inputs: &[Json], gives: Option<&Json>) -> bool {
 }
 
 /// The arguments that a result borrows from, as the signature says it. A
-/// lifetime that is left out is the one of `self`, or the only one there is.
+/// lifetime that is left out is the one of `self`, or the only one there is. With `true`, the
+/// result only leads to that borrow, as a `&View<'a>` does.
 fn lends(
     inputs: &[Json],
     to: &Json,
     of_self: &[String],
     generics: &[(String, Vec<&Json>)],
     asked_of_self: &[&Json],
-) -> Vec<(usize, bool)> {
+) -> Vec<((usize, bool), bool)> {
     let args: Vec<_> = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?))).collect();
     let with_place =
         |i: usize, all: Vec<(Option<String>, bool)>| all.into_iter().map(move |(n, inside)| (i, n, inside));
@@ -5844,7 +5849,8 @@ fn lends(
     // `C: FromIterator<Self::Item>` is made of what `self` has.
     let of_bounds = |name: &String| lifetimes_of_bounds(name, of_self, generics);
     let named = borrows(to, of_self);
-    let of_bounds: Vec<_> = named.iter().filter_map(|b| b.0.as_ref()).flat_map(of_bounds).collect();
+    let of_bounds = named.iter().filter_map(|b| b.0.as_ref()).flat_map(of_bounds).map(|b| (b.0, false));
+    let of_bounds: Vec<_> = of_bounds.collect();
     // `collect_tuple<T>(self) -> Option<T> where Self: Iterator<Item = T::Item>`
     let is_in_self = asked_of_self.iter().flat_map(|b| borrows(b, &[])).any(|b| b.0.is_some() && named.contains(&b));
     let of_items = of_self.iter().filter(|_| is_in_self).map(|n| (Some(n.clone()), false));
@@ -5867,7 +5873,7 @@ fn lends(
     let is_lent = |i: usize| args.iter().any(|(n, t)| *n == i && t.get("borrowed_ref").is_some());
     let inside = |i: usize| written.iter().filter(move |g| g.0 == i && g.2).filter_map(|g| g.1.clone());
 
-    for (name, _) in named.iter().cloned().chain(of_bounds).chain(of_items) {
+    for (name, is_inside) in named.iter().cloned().chain(of_bounds).chain(of_items) {
         let name = name.or_else(|| left_out?.1.clone());
         let mut names: Vec<String> = match &name {
             Some(name) => vec![name.clone()],
@@ -5884,8 +5890,8 @@ fn lends(
         }
 
         let has_name = |g: &&(usize, Option<String>, bool)| g.1.as_ref().is_some_and(|n| names.contains(n));
-        out.extend(all.iter().filter(has_name).map(|g| (g.0, g.2)));
-        out.extend(left_out.filter(|_| name.is_none()).map(|g| (g.0, g.2)));
+        out.extend(all.iter().filter(has_name).map(|g| ((g.0, g.2), is_inside)));
+        out.extend(left_out.filter(|_| name.is_none()).map(|g| ((g.0, g.2), is_inside)));
     }
 
     out.sort_unstable();

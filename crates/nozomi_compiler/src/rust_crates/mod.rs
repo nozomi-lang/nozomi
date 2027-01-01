@@ -434,6 +434,8 @@ pub struct RustFn {
     /// The arguments whose borrows the result holds. `true`: not the borrow
     /// itself, but those inside what it points to.
     pub lends: Vec<(usize, bool)>,
+    /// Those of them that are in what the result leads to: the `'a` of a `&View<'a>`.
+    pub lends_inside: Vec<(usize, bool)>,
     /// The arguments that a `&mut` argument, the first number, can keep: `sink.put text`.
     pub keeps: Vec<(usize, usize, bool)>,
     /// The arguments that another thread may get, which have to be `Send`. `true`: that

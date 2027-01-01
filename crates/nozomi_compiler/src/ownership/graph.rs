@@ -1643,7 +1643,23 @@ impl Builder<'_> {
                     from => from,
                 });
                 let from = from.collect();
-                is_held.then(|| self.held(from, span))
+                let inside: Vec<From> = f.lends_inside.iter().filter_map(|&(i, inside)| lent(i, inside)).collect();
+                is_held.then(|| {
+                    let result = self.held(from, span);
+
+                    // What a `&View<'a>` leads to has a borrow too, which a copy of the `View` keeps.
+                    if !inside.is_empty() {
+                        let of = self.unnamed();
+                        let all = inside.into_iter().chain([From::Same(of)]).collect();
+                        self.then(Act::Hold { to: of, from: all }, span);
+                        self.then(
+                            Act::Borrow { to: result, place: Place::of(of), mutable: false, carries: true },
+                            span,
+                        );
+                    }
+
+                    result
+                })
             }
             Kind::FromRust(_, x) => {
                 let is_held = self.is_lent_by_rust || self.holds(&e.ty);

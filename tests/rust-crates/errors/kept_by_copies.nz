@@ -1,0 +1,10 @@
+use Rust.shapes.lasting.Quote
+
+/// The copy of what a `&Quote<'a>` leads to has the borrow for `'a`.
+let main () =
+  let text = "tea".upper
+  let mut other = "coffee".upper
+  let quote = Quote.new &text
+  let same = *quote.beside &other
+  other.push '!'
+  print same.text
