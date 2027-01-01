@@ -3,7 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use nozomi_syntax::format::format;
+use nozomi_compiler::ast::{FnDef, Stmt};
+use nozomi_compiler::check::builtin_members;
+use nozomi_compiler::lanes;
+use nozomi_syntax::format::{format, WITH_ARGUMENT};
+use nozomi_syntax::parser::parse_file;
+use std::collections::BTreeSet;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -176,4 +181,84 @@ fn next_distinct_and_continue_are_formatted() {
     // The old spelling is left for `nozomi fix`.
     let old = "let main () =\n  for n in 0..3\n    next if n == 1\n    next\n";
     assert_eq!(format(old), old);
+}
+
+/// Does a function with this signature need an argument, beside its `self`?
+fn needs_argument(sig: &str) -> bool {
+    let mut depth = 0;
+    let mut params = vec![String::new()];
+
+    for c in sig.replace("->", "→").chars() {
+        depth += ['(', '<'].contains(&c) as i32 - [')', '>'].contains(&c) as i32;
+
+        if c == '→' && depth == 0 {
+            params.push(String::new());
+        } else {
+            params.last_mut().unwrap().push(c);
+        }
+    }
+
+    params.pop();
+    params.iter().any(|p| !["()", "self", "&self", "&mut self"].contains(&p.trim()) && !p.contains(" = "))
+}
+
+/// `text.split()` is an error, and without its `()` it would be a function that nothing calls.
+#[test]
+fn what_needs_an_argument_keeps_its_parens() {
+    // The names with an argument, and those without one.
+    let (mut with, mut without) = (BTreeSet::new(), BTreeSet::new());
+    let mut add = |name: &str, needs: bool| if needs { &mut with } else { &mut without }.insert(name.to_string());
+    let types = ["String", "Vector", "Map", "Option", "Result", "u32", "i32", "f64", "char", "f32x4"];
+
+    for of in types.into_iter().chain(["Atomic", "Tasks", "Task", "Io", "Ptr"]) {
+        for (name, sig) in builtin_members(of, true) {
+            add(name, needs_argument(sig));
+        }
+
+        for (name, sig) in builtin_members(of, false) {
+            add(name, sig.split_once(" -> ").is_some_and(|(_, rest)| needs_argument(rest)));
+        }
+    }
+
+    for name in ["store", "equal", "less", "greater", "mul_add"] {
+        add(name, needs_argument(lanes::method("f32x4", name).unwrap().split_once(" -> ").unwrap().1));
+    }
+
+    let mut files = Vec::new();
+    files_in("std", &mut files);
+
+    for path in files {
+        match std::fs::read_to_string(path.with_extension("nzi")) {
+            Ok(interface) => {
+                for line in interface.lines().filter_map(|line| line.trim_start().strip_prefix("val ")) {
+                    let (name, sig) = line.split_once(" : ").unwrap();
+                    add(name.split('<').next().unwrap(), needs_argument(sig));
+                }
+            }
+            Err(_) => each_function(&parse_file(&std::fs::read_to_string(path).unwrap()).0.items, &mut |f| {
+                add(f.name.rsplit('.').next().unwrap(), f.params.iter().any(|p| p.default.is_none()));
+            }),
+        }
+    }
+
+    let listed: Vec<&str> = WITH_ARGUMENT.split_whitespace().collect();
+    let wrong: Vec<_> = listed.iter().filter(|name| !with.contains(name.rsplit('.').next().unwrap())).collect();
+    assert!(wrong.is_empty(), "nothing with this name needs an argument: {wrong:?}");
+    let missing: Vec<_> = with.difference(&without).filter(|name| !listed.contains(&name.as_str())).collect();
+    assert!(missing.is_empty(), "`WITH_ARGUMENT` doesn't have them: {missing:?}");
+
+    assert_eq!(format("let n = names.get()\n"), "let n = names.get ()\n");
+    assert_eq!(format("let n = Json.parse()\n"), "let n = Json.parse ()\n");
+    assert_eq!(format("let n = names.len()\n"), "let n = names.len\n");
+    assert_eq!(format("let n = text.parse()\n"), "let n = text.parse\n");
+}
+
+fn each_function(items: &[Stmt], f: &mut impl FnMut(&FnDef)) {
+    for item in items {
+        match item {
+            Stmt::Fns { fns, .. } => fns.iter().for_each(&mut *f),
+            Stmt::Impl(imp) => each_function(&imp.items, f),
+            _ => {}
+        }
+    }
 }

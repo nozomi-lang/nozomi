@@ -1,5 +1,6 @@
 //! `"#{f(x)}"` is `"#{f x}"`: the code in a text has the same form as elsewhere.
 
+use super::calls_with_parens::{call_parens_with, Known};
 use super::view::View;
 use super::*;
 use crate::lexer::hole_end;
@@ -7,6 +8,7 @@ use crate::parser::split_spec;
 
 pub(super) fn holes(source: &str) -> String {
     let view = View::new(source);
+    let mut known = None;
     let mut edits = Vec::new();
 
     for token in view.all(NodeKind::Token) {
@@ -20,7 +22,7 @@ pub(super) fn holes(source: &str) -> String {
         for hole in holes_of(source, range) {
             let (code, _) = split_spec(&source[hole.clone()]);
 
-            if let Some(new) = formatted(code) {
+            if let Some(new) = formatted(code, || known.get_or_insert_with(|| Known::of(source))) {
                 edits.push((hole.start, hole.start + code.len(), new));
             }
         }
@@ -55,7 +57,7 @@ fn holes_of(source: &str, text: std::ops::Range<usize>) -> Vec<std::ops::Range<u
 }
 
 /// The code of a hole in its one form, if it has another one now.
-fn formatted(code: &str) -> Option<String> {
+fn formatted<'a>(code: &str, known: impl FnOnce() -> &'a mut Known) -> Option<String> {
     let is_simple = code.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
 
     if is_simple || code.contains('\n') {
@@ -69,7 +71,7 @@ fn formatted(code: &str) -> Option<String> {
         return None;
     }
 
-    let new = format(&alone);
+    let new = format(&call_parens_with(&alone, known()));
     let new = new.strip_prefix(before)?.strip_suffix('\n')?;
     let is_one_hole = !new.contains(['\n']) && split_spec(new).1.is_none() && hole_end(new.as_bytes(), 0) == new.len();
     (is_one_hole && new != code).then(|| new.to_string())

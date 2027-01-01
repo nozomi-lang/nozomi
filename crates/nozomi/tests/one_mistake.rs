@@ -2,7 +2,8 @@
 //! errors are there, and does `nozomi fix` give the program back?
 //!
 //! What `nozomi fix` gives may still be wrong or be written differently, but it never prints
-//! something else. Some programs of the repository get one mistake of each kind. To search in more:
+//! something else. And `nozomi fmt` leaves the mistake where it is: the program has the same errors.
+//! Some programs of the repository get one mistake of each kind. To search in more:
 //! - `NOZOMI_MISTAKE_SEED`: other places for the mistakes, in programs that it picks
 //! - `NOZOMI_MISTAKE_PROGRAMS`: how many programs (default `20`)
 //! - `NOZOMI_MISTAKE_KIND`: only the kinds with this in their name
@@ -18,7 +19,7 @@ use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::disk::for_test;
 use nozomi_compiler::eval::{run_checked, Output};
 use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_syntax::format::format;
+use nozomi_syntax::format::{format, WITH_ARGUMENT};
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::parse_file;
 use std::collections::BTreeMap;
@@ -54,7 +55,7 @@ const KINDS: [&str; 19] = [
     "a whole number for a float",
     "an Option as its value",
 ];
-const MORE: [&str; 2] = ["a missing try", "a wrong field"];
+const MORE: [&str; 3] = ["a missing try", "a wrong field", "a () for the arguments"];
 
 type Edit = (Range<usize>, String);
 
@@ -142,6 +143,20 @@ impl<'a> Program<'a> {
                 // One with a name mostly has a default, so the program is right without it.
                 let needed = last.filter(|at| !self.text[at.clone()].trim_start().starts_with('~'));
                 needed.map(|at| (at, String::new())).collect()
+            }
+            "a () for the arguments" => {
+                // `xs.max` and `a.unwrap` mostly need nothing, and the formatter can't know that
+                // `Shape.width` is a method that is used as a function.
+                let keeps = |f: &Range<usize>| {
+                    let (of, name) = self.text[f.clone()].rsplit_once('.').unwrap_or(("", &self.text[f.clone()]));
+                    let is_type = of.starts_with(char::is_uppercase) && !of.contains(['.', ' ']);
+                    let is_known = || WITH_ARGUMENT.split_whitespace().any(|known| known == name);
+                    // The name of `let made () = fun n -> n` is a call already.
+                    let is_called = self.text.contains(&format!("let {name} ()"));
+                    !["print", "max", "min", "unwrap"].contains(&name) && !is_called && (!is_type || is_known())
+                };
+                let calls = self.calls_in_a_line().filter(|(f, _)| keeps(f));
+                calls.map(|(f, args)| (f.end..args[args.len() - 1].end, "()".into())).collect()
             }
             "two swapped arguments" => {
                 let two = self.calls_in_a_line().flat_map(|(_, args)| args.windows(2));
@@ -386,6 +401,8 @@ struct Shown {
     /// The program with the edit of the first error.
     edited: Option<String>,
     said: String,
+    /// The same without the lines and the helps.
+    messages: Vec<String>,
 }
 
 /// The errors of a program, `None` if it has none.
@@ -399,6 +416,8 @@ fn errors_of(path: &Path, text: &str) -> Option<Shown> {
             let (_, _, at) = sources.locate(&errors[0].span);
             let line = lines_of(&text, &(at.start..at.start)).start;
             let mut said = String::new();
+            let mut messages: Vec<String> = errors.iter().map(|e| format!("{}: {}", e.code, e.message)).collect();
+            messages.sort();
             let mut edited = errors[0].fix.as_ref().map(|_| text.clone());
 
             for error in &errors {
@@ -416,7 +435,7 @@ fn errors_of(path: &Path, text: &str) -> Option<Shown> {
                 }
             }
 
-            Some(Shown { line, count: errors.len(), edited, said })
+            Some(Shown { line, count: errors.len(), edited, said, messages })
         }
         Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => panic!("{e}"),
     });
@@ -443,6 +462,19 @@ struct Tried {
     kind: &'static str,
     row: Row,
     report: String,
+    /// What `nozomi fmt` changed about the errors.
+    hidden: Option<String>,
+}
+
+/// The errors before and after `nozomi fmt`, if they aren't the same. One in the syntax can be about the layout.
+fn hidden_by_fmt(path: &Path, wrong: &str, shown: &Shown) -> Option<String> {
+    let formatted = format(wrong);
+    let after = errors_of(path, &formatted).map(|shown| shown.messages);
+    let is_syntax = shown.messages.iter().any(|m| m.starts_with("syntax"));
+    let is_same = if is_syntax { after.is_some() } else { after.as_ref() == Some(&shown.messages) };
+    let lines = |all: &[String]| all.iter().map(|m| format!("  {m}\n")).collect::<String>();
+    let (before, after) = (lines(&shown.messages), lines(&after.unwrap_or_default()));
+    (!is_same).then(|| format!("before:\n{before}after:\n{after}--- wrong\n{wrong}--- formatted\n{formatted}"))
 }
 
 /// One mistake of this kind in the program.
@@ -471,6 +503,7 @@ fn try_kind(program: &Program, said: &str, kind: &'static str, path: &Path, rng:
             continue;
         };
 
+        let hidden = hidden_by_fmt(path, &wrong, &shown);
         let on_line = own.contains(&shown.line);
         let caused = on_line || is_caused(kind, program.text, &wrong, &edit, shown.line);
         let is_shown = shown.edited.is_some_and(|text| text == program.text || format(&text) == program.text);
@@ -521,10 +554,11 @@ fn try_kind(program: &Program, said: &str, kind: &'static str, path: &Path, rng:
         }
 
         report += &format!("--- wrong\n{wrong}\n");
-        return Some(Tried { kind, row, report: accepted + &report });
+        let hidden = hidden.map(|h| format!("## {kind}\n- {right}\n+ {}\n{h}", line(own.start, &wrong)));
+        return Some(Tried { kind, row, report: accepted + &report, hidden });
     }
 
-    (row.accepted > 0).then_some(Tried { kind, row, report: accepted })
+    (row.accepted > 0).then_some(Tried { kind, row, report: accepted, hidden: None })
 }
 
 #[test]
@@ -543,11 +577,13 @@ fn a_mistake_is_found_where_it_is_and_taken_out() {
     let (next, used) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let rows: Mutex<BTreeMap<&str, Row>> = Mutex::default();
     let reports: Mutex<Vec<String>> = Mutex::default();
+    let hidden: Mutex<Vec<String>> = Mutex::default();
 
     std::thread::scope(|s| {
         for thread in 0..4 {
             let path = work.join(format!("program{thread}.nz"));
-            let (all, kinds, next, used, rows, reports) = (&all, &kinds, &next, &used, &rows, &reports);
+            let (all, kinds, next, used) = (&all, &kinds, &next, &used);
+            let (rows, reports, hidden) = (&rows, &reports, &hidden);
 
             s.spawn(move || {
                 while let Some(file) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -570,6 +606,7 @@ fn a_mistake_is_found_where_it_is_and_taken_out() {
                     for (n, kind) in kinds.iter().enumerate() {
                         let mut rng = Rng::for_program(seed, &name, n);
                         let Some(tried) = try_kind(&program, &said, kind, &path, &mut rng) else { continue };
+                        hidden.lock().unwrap().extend(tried.hidden.map(|h| format!("// {name}\n{h}")));
                         let mut rows = rows.lock().unwrap();
                         let row = rows.entry(tried.kind).or_default();
                         row.count += tried.row.count;
@@ -642,6 +679,13 @@ fn a_mistake_is_found_where_it_is_and_taken_out() {
         std::fs::write(Path::new(&to).join(format!("{seed}.txt")), reports.join("\n")).unwrap();
     }
 
+    let hidden = hidden.into_inner().unwrap();
+
+    if let Ok(to) = std::env::var("NOZOMI_MISTAKE_TO") {
+        std::fs::write(Path::new(&to).join(format!("{seed}.fmt.txt")), hidden.join("\n")).unwrap();
+    }
+
+    assert!(hidden.is_empty(), "`nozomi fmt` changed the errors of {} programs:\n{}", hidden.len(), hidden[0]);
     let others: Vec<&String> = reports.iter().filter(|r| r.contains("| OTHER\n")).collect();
     assert!(others.is_empty(), "`nozomi fix` changed what a program does:\n{}", others[0]);
     assert!(is_search || sum.count > 100, "only {} mistakes", sum.count);

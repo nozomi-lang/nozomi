@@ -1814,6 +1814,29 @@ fn assert_becomes(cases: &[(&str, &str)]) {
     }
 }
 
+/// Without it, they are functions that nothing calls.
+#[test]
+fn what_needs_its_parens_keeps_them() {
+    assert_becomes(&[
+        ("let a = text.split()\n", "let a = text.split ()\n"),
+        ("let a = f(ages.get()).b\n", "let a = (f (ages.get ())).b\n"),
+        ("let a = .Text()\n", "let a = .Text ()\n"),
+        (
+            "struct Clock\n  now: () -> u32\n\nlet a = clock.now()\n",
+            "struct Clock\n  now: () -> u32\n\nlet a = clock.now ()\n",
+        ),
+        (
+            "impl A\n  let add &self (a: u32) (b: u32) = a\n\nlet a = one.add()\n",
+            "impl A\n  let add &self (a: u32) (b: u32) = a\n\nlet a = one.add ()\n",
+        ),
+        (
+            "impl A\n  let add &self (a: u32) (b: u32) = a\n\nprint \"#{one.add()} #{ages.len()}\"\n",
+            "impl A\n  let add &self (a: u32) (b: u32) = a\n\nprint \"#{one.add ()} #{ages.len}\"\n",
+        ),
+        ("impl A\n  let get &self = 1\n\nlet a = one.get()\n", "impl A\n  let get &self = 1\n\nlet a = one.get\n"),
+    ]);
+}
+
 #[test]
 fn old_calls_keep_their_meaning() {
     assert_becomes(&[
