@@ -799,6 +799,10 @@ pub fn text_name(name: &str) -> Option<&str> {
 fn exact(name: &str, args: Vec<Ty>) -> Ty {
     Ty::Named(format!("Rust.({name})"), args)
 }
+/// A type that only Rust knows.
+pub fn unnamed() -> Ty {
+    exact(UNNAMED, vec![])
+}
 /// The `Box` of `Rust.(Box)`, and what is in its own brackets.
 fn exact_name(t: &Ty) -> Option<(&str, &[Ty])> {
     let Ty::Named(name, args) = t else { return None };
@@ -860,6 +864,11 @@ pub fn why_private(t: &Ty) -> Option<String> {
     let path = text.split_once(PRIVATE)?.0.rsplit(['<', ' ', '(', '&', '[']).next()?;
     let (krate, short) = (path.split('.').nth(1)?, crate::link::short_name(path));
     Some(format!("the crate `{krate}` keeps the type `{short}` private"))
+}
+/// Is a type in its brackets one that only Rust knows, as in `Layer<_>`?
+pub fn is_open_inside(t: &Ty) -> bool {
+    let text = t.to_string();
+    ["<_>", "<_,", ", _,", ", _>"].iter().any(|open| text.contains(open))
 }
 fn vector_item(t: &Ty) -> &Ty {
     let Ty::Vector(t) = t else { unreachable!("it is a Vector") };

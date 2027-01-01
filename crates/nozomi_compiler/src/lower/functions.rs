@@ -6,7 +6,7 @@ use super::generic::params_in;
 use super::*;
 use crate::check::{open_types::borrows_of_closure, FLOATS};
 use crate::core::{DynType, RustImpl};
-use crate::rust_crates::{has_unnamed, why_private};
+use crate::rust_crates::{has_unnamed, is_open_inside, why_private};
 use std::collections::BTreeSet;
 
 /// A function, and the type it is a method of.
@@ -649,8 +649,10 @@ impl<'a> Lowerer<'a> {
         if let Some((how, t)) = parts.into_iter().find(|(_, t)| has_unnamed(t)) {
             let why = why_private(t).unwrap_or("a part of that type has no name".into());
             let message = format!("`{}` {how} a `{}`, and {why}", def.name, t.strip());
+            let can_say = how == "gives" && is_open_inside(t);
+            let more = if can_say { ", or write its type if all of it has a name" } else { "" };
             self.error("unsupported", &def.span, message).help =
-                Some("use such a value in the function that makes it".into());
+                Some(format!("use such a value in the function that makes it{more}"));
         }
 
         let generics = self.generics(&key.1, &key.2, &subst);

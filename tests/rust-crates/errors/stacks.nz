@@ -1,0 +1,7 @@
+use Rust.shapes.stacks.lines
+
+let loud () = lines.loud true
+
+let main () =
+  _ = loud
+  print "done"

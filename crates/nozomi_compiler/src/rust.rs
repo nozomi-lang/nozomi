@@ -4649,6 +4649,12 @@ pub fn translate_error(
             vec![],
             Some("let it go before the `await`".to_string()),
         ),
+        "E0282" | "E0283" | "E0284" if out.uses_crates => (
+            "annotation-needed",
+            "nothing says which type this is, or what is in its brackets".to_string(),
+            vec![],
+            Some("give it a name with its whole type, as in `let all: Stack<u32> = …`".to_string()),
+        ),
         // The checker doesn't know every bound of a Rust function.
         "E0277" if out.uses_crates => {
             let help = out.first_as_usual(message).map(|name| {

@@ -98,6 +98,7 @@ pub mod rules;
 pub mod same_names;
 pub mod services;
 pub mod shared_objects;
+pub mod stacks;
 pub mod states;
 pub mod steps;
 pub mod styles;

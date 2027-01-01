@@ -487,6 +487,11 @@ impl Rustdoc {
                     (child, name(item))
                 };
 
+                // `pub use util::InitExt as _` in a prelude lends the methods, and no name.
+                if short == "_" {
+                    continue;
+                }
+
                 let full = format!("{path}::{short}");
 
                 if self.index.get(&target).is_some_and(|t| inner(t).0 == "module") {

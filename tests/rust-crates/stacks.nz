@@ -1,0 +1,14 @@
+use Rust.shapes.stacks.{Ground, Lines, Pile, ground, lines}
+use Rust.shapes.stacks.start.Start
+
+/// With its type, such a value can leave the function.
+let loud () : Lines<Ground> = lines.loud true
+
+/// What `lines` lies on is only known from the place where it goes.
+let main () =
+  print (ground.with lines |> .start)
+  print (ground.with (lines.loud true) |> .with lines |> .start)
+
+  let quiet = lines.loud false
+  print (ground.with quiet |> .start)
+  print (ground.with loud |> .start)

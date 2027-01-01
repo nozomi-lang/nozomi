@@ -1,7 +1,7 @@
 //! What the checker's types are in the core, and which type arguments a call uses.
 
 use super::*;
-use crate::rust_crates::{copied_items, is_family, text_name};
+use crate::rust_crates::{copied_items, is_family, text_name, unnamed};
 
 impl<'a> Lowerer<'a> {
     pub(super) fn is_copy(&self, t: &Ty) -> bool {
@@ -78,7 +78,11 @@ impl<'a> Lowerer<'a> {
                 function(ps, self.ty_with(r, s))
             }
             check::Ty::Con(n, args) => {
-                let args: Vec<Ty> = args.iter().map(|a| stored(self.ty_with(a, s))).collect();
+                // Nothing here says what the `S` of a `fmt::Layer<S>` is, but Rust can know it.
+                let is_open =
+                    |a: &check::Ty| n.starts_with("Rust.") && matches!(a, check::Ty::Var(v) if !s.vars.contains_key(v));
+                let args: Vec<Ty> =
+                    args.iter().map(|a| if is_open(a) { unnamed() } else { stored(self.ty_with(a, s)) }).collect();
                 self.named(n, args)
             }
         }
