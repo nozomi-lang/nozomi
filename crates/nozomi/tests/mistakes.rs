@@ -898,3 +898,24 @@ let main () =
         assert!(e.help.as_ref().is_some_and(|help| help.starts_with(says)) && e.fix.is_none(), "{e:?}");
     }
 }
+
+#[test]
+fn a_loop_uses_up_what_has_a_next() {
+    let program = "\
+struct Count
+  left: u32
+
+impl Iterator for Count
+  type Item = u32
+  let next &mut self =
+    return None if self.left == 0
+    self.left -= 1
+    Some self.left
+
+let main () =
+  let count = Count { left: 3 }
+  for x in move count
+    print x
+";
+    assert_taken_out(program, &[("in move count", "in count")]);
+}

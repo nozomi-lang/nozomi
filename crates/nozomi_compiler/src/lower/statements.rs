@@ -789,12 +789,22 @@ impl<'a> Lowerer<'a> {
                 };
 
                 // `for mut item in walk` goes on where the last loop stopped.
+                let errors = self.notes.errors.len();
                 let x = if matches!(x.ty, Ty::RefMut(_)) {
                     self.notes.changed_names.insert(pat.span.start);
                     x
                 } else {
                     self.own_as(x, t)
                 };
+
+                let is_moved = matches!(iter.kind, ExprKind::Move(_));
+
+                if let Some(e) =
+                    self.notes.errors.get_mut(errors).filter(|e| !is_moved && e.code == "move-out-of-borrow")
+                {
+                    e.help = Some("the loop uses it up: write `move` before it, as in `for x in move xs`".into());
+                    e.fix = Fix::insert(Applies::Maybe, span.start, "move ");
+                }
 
                 let (name, _, ret) = self.instance(def, Some(n.clone().into()), None, vec![t.clone()], None);
                 let Ty::Option(item) = ret else { return };
