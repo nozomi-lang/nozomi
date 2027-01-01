@@ -4,8 +4,10 @@
 //! `ownership/` and `link.rs` add what only they know, and `settle` puts it
 //! all together.
 
+mod slashes;
 mod walk;
 
+pub(crate) use slashes::find as short_comments;
 pub(crate) use walk::{leaves, span_of, walk};
 
 use crate::ast::{File, Span, Type};

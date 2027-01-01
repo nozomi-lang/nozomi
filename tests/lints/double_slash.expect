@@ -1,0 +1,7 @@
+double_slash.nz:3:24: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:7:16: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:12:24: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:13:15: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:14:20: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:15:29: warning[double-slash]: `//` starts a comment, so nothing is divided here
+double_slash.nz:16:21: warning[double-slash]: `//` starts a comment, so nothing is divided here

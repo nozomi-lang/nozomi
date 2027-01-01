@@ -769,6 +769,10 @@ fn link_once(
         l.modules.iter().filter(|m| m.std()).flat_map(Module::ranges).chain(l.written_for_types.clone()).collect();
     let other_packages =
         l.modules.iter().filter(|m| m.package.is_some_and(|p| p > 0)).flat_map(Module::ranges).collect();
+    let own = l.modules.iter().filter(|m| !m.std() && m.package.is_none_or(|p| p == 0)).flat_map(Module::ranges);
+    let mut short_comments: Vec<_> =
+        own.flat_map(|file| crate::lint::short_comments(l.sources.whole(), &file)).collect();
+    short_comments.sort_by_key(|c| c.start);
     type_names::order_includes_equality(&mut items);
     type_names::take_over_traits(&mut items);
     l.script(&mut items);
@@ -847,6 +851,7 @@ fn link_once(
         trait_methods,
         rust_signatures,
         families,
+        short_comments,
         tests,
         is_eval: shown.is_some(),
         shared_names,

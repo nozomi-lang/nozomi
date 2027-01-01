@@ -91,6 +91,16 @@ pub struct File {
     /// For a name in the code that nothing outside its function has, the nearest one that
     /// something has: `print` for `pirnt`.
     pub near_names: HashMap<String, String>,
+    /// The comments that are only a number or a name, as in `total // 2`.
+    pub short_comments: Vec<Comment>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Comment {
+    /// Where the code before it ends: with the `)` that close there, and without.
+    pub after: Span,
+    pub start: usize,
+    pub word: String,
 }
 
 /// A method that a type has from a Rust trait.

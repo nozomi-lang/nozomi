@@ -3,7 +3,7 @@
 
 use super::Found;
 use crate::ast::*;
-use crate::check::{CheckError, Typed};
+use crate::check::{CheckError, Typed, INTS};
 use crate::fix::{Applies, Fix};
 use crate::link::short_name;
 use nozomi_syntax::parser::is_made_up;
@@ -46,6 +46,10 @@ struct Walker<'a, S> {
     printed: Option<usize>,
     /// The functions and constants that the current one uses.
     uses: HashSet<String>,
+    /// The comments that are only a number or a name, in order.
+    comments: &'a [Comment],
+    /// Where those start that have the value in front of them already.
+    valued: HashSet<usize>,
     out: Found,
 }
 
@@ -71,6 +75,8 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         whole: HashSet::new(),
         printed: None,
         uses: HashSet::new(),
+        comments: &file.short_comments,
+        valued: HashSet::new(),
         out: Found::default(),
     };
     w.attributes(&file.items);
@@ -491,6 +497,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
     // ------------------------------------------------------------- expressions
 
     fn expr(&mut self, e: &Expr) {
+        if !self.comments.is_empty() {
+            self.check_slashes(e);
+        }
+
         match &e.kind {
             ExprKind::Name(name) => self.use_name(name),
             ExprKind::Block(statements) => self.scope(|w| w.block(statements)),
@@ -668,6 +678,47 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         let w = self.warn("wildcard-match", &last.pat.span, format!("this also takes variants that don't exist yet"));
         w.help = Some("name what it is for, so that a new variant shows up here".into());
         w.fix = Fix::replace(Applies::Maybe, last.pat.span.clone(), left.join(" | "));
+    }
+
+    /// `total // 2` in front of the end of a line: the whole value, so not for `print total // 2`.
+    fn check_slashes(&mut self, e: &Expr) {
+        let next = self.comments.partition_point(|c| c.after.end < e.span.end);
+        let Some(comment) = self.comments.get(next).filter(|c| c.after.start <= e.span.end) else { return };
+
+        // The value is the last one in these.
+        if matches!(e.kind, ExprKind::Block(_) | ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. })
+        {
+            return;
+        }
+
+        if !self.valued.insert(comment.start) {
+            return;
+        }
+
+        let is_whole = |ty: &crate::check::Ty| ty_name(ty).is_some_and(|n| INTS.contains(&n));
+        let value = match &e.kind {
+            ExprKind::Range { end, .. } => end,
+            _ => e,
+        };
+
+        if !self.typed.exprs.get(&(value as *const Expr)).is_some_and(is_whole) {
+            return;
+        }
+
+        let by = comment.word.as_str();
+        let is_number = by.bytes().all(|b| b.is_ascii_digit() || b == b'_');
+        let is_known = match self.find(by) {
+            Some(local) => local.ty.as_ref().is_none_or(|t| INTS.contains(&t.trim_start_matches('&'))),
+            None => self.constants.contains(by),
+        };
+
+        if is_number || is_known {
+            // It was meant to be used.
+            self.use_name(by);
+            let message = "`//` starts a comment, so nothing is divided here";
+            let w = self.warn("double-slash", &(comment.start..comment.start + 2), message);
+            w.help = Some("`/` divides whole numbers, and gives a whole number: 3 for `7 / 2`".into());
+        }
     }
 
     /// `done == true` is `done`.

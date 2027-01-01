@@ -8,6 +8,7 @@ const PAGES: &[(&str, &str)] = &[
     ("wrong-test", include_str!("../explain/wrong-test.md")),
     ("annotation-needed", include_str!("../explain/annotation-needed.md")),
     ("atomic-ordering", include_str!("../explain/atomic-ordering.md")),
+    ("double-slash", include_str!("../explain/double-slash.md")),
     ("lock-while-waiting", include_str!("../explain/lock-while-waiting.md")),
     ("atomic-type", include_str!("../explain/atomic-type.md")),
     ("await-outside-async", include_str!("../explain/await-outside-async.md")),
