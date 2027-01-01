@@ -331,7 +331,11 @@ macro_rules! float_numbers { ($($t:ident)*) => { $(
         }
         fn to_f32(self) -> f32 { self as f32 }
         fn to_f64(self) -> f64 { self as f64 }
-        fn text(self) -> std::string::String { self.to_string() }
+        fn text(self) -> std::string::String {
+            let mut out = String::new();
+            self.debug(&mut out);
+            out.to_string()
+        }
     }
 )* } }
 float_numbers!(f32 f64);

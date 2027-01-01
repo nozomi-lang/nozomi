@@ -1,0 +1,4 @@
+/// The error shows the number as `print` does.
+let main () =
+  let large = 123456789.0f32
+  print (u8.truncate_from large)
