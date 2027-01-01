@@ -2,6 +2,7 @@
 //! files that keep them, and the page that is written from the newest one.
 
 use super::again::Reason;
+use super::groups::{self, Kind};
 use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
 use super::page;
@@ -48,10 +49,12 @@ pub fn problems(report: &Report) -> Vec<String> {
             continue;
         }
 
-        let mut rivals = times.rivals.iter().map(|r| &r.0).chain(&times.missing_rivals);
+        let libraries = || times.rivals.iter().map(|r| &r.0).chain(&times.missing_rivals).filter(|r| !is_plain(r));
 
-        if let Some(rival) = rivals.find(|rival| !is_plain(rival)) {
-            all.push(format!("`{name}` was raced against `{rival}`, and only plain languages are published."));
+        if let Some(tool) = libraries().find(|rival| groups::kind(name, rival) == Kind::Tool) {
+            all.push(format!("`{name}` was raced against `{tool}`, a whole tool that does far more."));
+        } else if let Some(library) = libraries().next().filter(|_| report.hardware.libraries.is_empty()) {
+            all.push(format!("`{name}` was raced against `{library}`, and nothing says which version it was."));
         }
     }
 

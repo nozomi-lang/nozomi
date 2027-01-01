@@ -10,24 +10,34 @@ default-run = "rivals"
 name = "our_allocator"
 path = "src/our_allocator.rs"
 
+[[bin]]
+name = "with_mimalloc"
+path = "src/with_mimalloc.rs"
+
 [workspace]
 
 [dependencies]
+bumpalo = "3"
 bytes = "1"
 compact_str = "0.10"
 csv = "1"
+fast-float2 = "0.2"
 fastrand = "2"
 hashbrown = "0.17"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+indexmap = "2"
+itoa = "1"
 memchr = "2.8"
+mimalloc = { version = "0.1", default-features = false }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 # Without `float_roundtrip`, it reads some decimals of `canada.json` slightly wrong.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 simd-json = "0.19"
 tokio = { version = "1.55", features = ["net", "rt", "rt-multi-thread", "time", "io-util", "macros", "sync"] }
+zmij = "1"
 
 [build-dependencies]
 cc = "1"

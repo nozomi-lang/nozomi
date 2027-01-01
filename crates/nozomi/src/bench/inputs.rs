@@ -23,7 +23,7 @@ pub struct Flagship {
     pub input_file: Option<&'static str>,
     /// What a reader has to know to judge the numbers.
     pub caveats: &'static str,
-    /// The same about the libraries and tools, which aren't published.
+    /// The same about the libraries.
     pub libraries: &'static str,
 }
 
@@ -32,13 +32,13 @@ pub const FLAGSHIP: &[Flagship] = &[
         name: "log_search",
         input_file: Some("log_search.log"),
         caveats: "All read the whole file, go through its lines, and print those with the text. All use one thread.",
-        libraries: "`ripgrep` is a whole tool that can do much more.",
+        libraries: "`memchr` and `regex` look for the text in the whole file, and only then for the line around it.",
     },
     Flagship {
         name: "json_filter",
         input_file: Some("json_filter.ndjson"),
-        caveats: "Go and Python come with JSON. Rust and C++ don't, so they aren't here. Go reads only the four fields that count. Nozomi and Python read all of them.",
-        libraries: "`jq` is a whole tool with a language of its own. `serde_json` and `simdjson` read only the four fields that count.",
+        caveats: "Go and Python come with JSON. Rust and C++ don't. Go reads only the four fields that count. Nozomi and Python read all of them.",
+        libraries: "`serde_json` and `simdjson` read only the four fields that count.",
     },
     Flagship {
         name: "word_freq",
@@ -68,7 +68,7 @@ pub const FLAGSHIP: &[Flagship] = &[
         name: "http_echo",
         input_file: None,
         caveats: "The server and its clients are in one program, and understand only as much HTTP as this test needs. All have the same connections and requests. Nozomi and Go have light tasks on all processors. Rust and C++ come without them, so they have a thread for each connection. Such a thread waits for its own connection, while light tasks ask the system which of many has something new, and that takes more of the system's time. Python has tasks on one processor.",
-        libraries: "`hyper` is a whole HTTP server.",
+        libraries: "`hyper` understands all of HTTP, and the others only what this test needs.",
     },
     Flagship {
         name: "graph_arena",

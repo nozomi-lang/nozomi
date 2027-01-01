@@ -2,34 +2,36 @@
 //! and C++. `rivals` lists what there is, `rivals map_get hashbrown` runs one, and
 //! `rivals versions` lists the libraries.
 
+mod common;
 mod flagship;
 mod flagship_http;
+mod graph_arena;
 mod json;
 mod json_files;
 mod maps;
 mod same_crates;
 mod tasks;
 mod texts;
+mod tuned;
 mod vectors;
 mod verify;
 
-type Race = (&'static str, &'static str, fn());
-pub type ArgRace = (&'static str, &'static str, fn(&[String]));
-
-/// The random numbers that the Nozomi programs use.
-pub struct Random(pub u64);
-impl Random {
-    pub fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        self.0
-    }
-}
+pub use common::{ArgRace, Race, Random};
 
 fn main() {
-    let all: Vec<Race> =
-        [json::races(), maps::races(), tasks::races(), texts::races(), vectors::races(), verify::races()].concat();
+    let all: Vec<Race> = [
+        json::races(),
+        maps::races(),
+        tasks::races(),
+        texts::races(),
+        tuned::races(),
+        vectors::races(),
+        verify::races(),
+    ]
+    .concat();
     let same = same_crates::races("same crates");
-    let arg_all: Vec<ArgRace> = [flagship::races(), flagship_http::races(), json_files::races(), same].concat();
+    let arg_all: Vec<ArgRace> =
+        [flagship::races(), flagship_http::races(), json_files::races(), tuned::arg_races(), same].concat();
     let args: Vec<String> = std::env::args().skip(1).collect();
 
     if let [bench, library, rest @ ..] = args.as_slice() {

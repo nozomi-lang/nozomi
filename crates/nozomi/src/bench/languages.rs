@@ -1,4 +1,4 @@
-//! The rivals that are published: plain languages, each with only what it comes with.
+//! The plain languages among the rivals, each with only what it comes with.
 //! `benches/x.rs`, `x.cpp`, `x.go` and `x.py` do the job of `benches/x.nz`.
 
 use super::inputs::program;
@@ -65,7 +65,7 @@ impl Target {
     }
 
     /// How each of them is built, for the report.
-    pub fn built_with(&self, with_libraries: bool) -> Vec<(&'static str, String)> {
+    pub fn built_with(&self) -> Vec<(&'static str, String)> {
         let with_env = |env: &[(&str, &str)], command: &str| {
             let prefix: String = env.iter().map(|(key, value)| format!("{key}={value} ")).collect();
             prefix + command
@@ -76,8 +76,9 @@ impl Target {
             ("Go", with_env(self.go, "go build")),
             ("Python", format!("python3 {}", PYTHON_FLAGS.join(" "))),
         ];
-        let libraries = with_libraries.then(|| ("Rust libraries", with_env(self.libraries, "cargo build --release")));
-        rust.chain(others).chain(libraries).collect()
+        // The same flags as those of `Rust (LTO)`, in the `Cargo.toml` of the package.
+        let tuned = ("Tuned Rust", with_env(self.libraries, "cargo build --release"));
+        rust.chain(others).chain([tuned]).collect()
     }
 }
 
@@ -178,7 +179,7 @@ mod tests {
     }
 
     #[test]
-    fn a_published_rival_needs_nothing_that_its_language_lacks() {
+    fn a_plain_rival_needs_nothing_that_its_language_lacks() {
         let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches");
         let mut seen = 0;
 

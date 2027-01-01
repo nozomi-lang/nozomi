@@ -6,7 +6,7 @@ pub fn races() -> Vec<Race> {
     vec![
         ("find_long", "memchr", || find_long(finder)),
         ("find_short", "memchr", || find_short(finder)),
-        ("sort_texts", "Rust-unstable", || sort_texts(|names| names.sort_unstable())),
+        ("sort_texts", "sort_unstable", || sort_texts(|names| names.sort_unstable())),
         ("short_texts", "compact_str", || short_texts::<CompactString>()),
     ]
 }
@@ -71,7 +71,7 @@ fn find_short<F: Fn(&str) -> Option<usize>>(find: impl Fn(&'static str) -> F) {
     println!("{sum}");
 }
 
-fn sort_texts(sort: impl Fn(&mut Vec<String>)) {
+pub fn sort_texts(sort: impl Fn(&mut Vec<String>)) {
     let mut random = Random(42);
     let mut names: Vec<String> = (0..300_000).map(|_| format!("name {}", (random.next() >> 20) % 1_000_000)).collect();
     sort(&mut names);

@@ -3,9 +3,11 @@
 use super::again::Reason;
 use super::chart::{self, escape, Bar, Section};
 use super::groups::{self, Kind};
+use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict, SMALL};
 use super::real_tools;
 use super::report::{Commands, Entry, Report, Unit};
+use super::tuned::{self, About};
 use std::fmt::Write as _;
 
 pub struct Page {
@@ -18,19 +20,7 @@ pub struct Page {
 struct Shown<'a> {
     kind: Kind,
     name: &'a str,
-    column: usize,
     runs: &'a Runs,
-}
-
-const COLUMNS: [&str; 4] = ["Rust", "C++", "Go", "Python"];
-
-fn column(rival: &str) -> usize {
-    match rival {
-        "C++" => 1,
-        "Go" => 2,
-        "Python" => 3,
-        _ => 0,
-    }
 }
 
 /// The rivals, the fastest of each kind first. `benches/x.rs` is built in two
@@ -44,13 +34,30 @@ fn shown<'a>(name: &str, times: &'a Times) -> Vec<Shown<'a>> {
         let plain = if rival == "Rust (LTO)" { "Rust" } else { rival };
 
         if !all.iter().any(|s| s.name == plain) {
-            all.push(Shown { kind: groups::kind(name, rival), name: plain, column: column(rival), runs });
+            all.push(Shown { kind: groups::kind(name, rival), name: plain, runs });
         }
     }
 
     all.sort_by_key(|s| s.kind);
     all
 }
+
+const ABOUT: &str = "`nozomi build` turns a program into Rust, and `rustc` compiles it. So a plain loop takes about \
+    as long in both languages. Where they are far apart, the reason is mostly in what each comes with, and the last \
+    column says what that is.\n\n\
+    - **Plain Rust** uses only what Rust comes with.\n\
+    - **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with \
+    this one to learn something about the language. Where a race has none, the last column says why.\n\
+    - **C++**, **Go** and **Python** use only what they come with. A library in C or C++ has its name next to its \
+    time.\n\n";
+const NOT_YET: &str =
+    "This run is older than the column for tuned Rust. The column stays empty until the next one.\n\n";
+
+const TIMES: &str = "| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | \
+                     Nozomi / tuned Rust | What makes the difference |\n\
+                     | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+const SIZES: &str = "| Program | Nozomi | Rust | C++ | Go | Nozomi / Rust | Nozomi / C++ |\n\
+                     | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
 
 /// `file` is the result file as a link from the page.
 pub fn write(report: &Report, file: &str) -> Page {
@@ -60,7 +67,6 @@ pub fn write(report: &Report, file: &str) -> Page {
 
     let mut races = String::new();
     let mut charts = Vec::new();
-    let (mut speeds, mut sizes) = (Vec::new(), Vec::new());
 
     for group in entries.chunk_by(|a, b| a.0.group == b.0.group) {
         let _ = writeln!(races, "## {}\n", group[0].0.group);
@@ -71,17 +77,11 @@ pub fn write(report: &Report, file: &str) -> Page {
             continue;
         }
 
-        let _ =
-            writeln!(races, "| Program | Race | Nozomi | {} | Nozomi / best rival | Nozomi is |", COLUMNS.join(" | "));
-        let _ = writeln!(races, "| --- | --- | ---: |{} ---: | --- |", " ---: |".repeat(COLUMNS.len()));
+        let sizes = group[0].0.unit == Unit::Size;
+        races.push_str(if sizes { SIZES } else { TIMES });
 
         for (entry, times) in group {
-            for (row, verdict) in rows(entry, times) {
-                races.push_str(&row);
-
-                let about = if entry.unit == Unit::Size { &mut sizes } else { &mut speeds };
-                about.extend(verdict);
-            }
+            races.push_str(&if sizes { size_row(entry, times) } else { row(entry, times) });
         }
 
         races.push('\n');
@@ -93,45 +93,27 @@ pub fn write(report: &Report, file: &str) -> Page {
 
     let mut md = String::from("# How Fast Nozomi Is\n\n");
     let hardware = &report.hardware;
-    let (won, lost, open) = count(&speeds);
     let runs = entries.iter().filter(|e| e.0.unit == Unit::Time).map(|e| e.1.new.seconds.len()).min().unwrap_or(0);
     let _ = writeln!(
         md,
-        "Nozomi {} against Rust, C++, Go and Python, each with only what it comes with. The computer: {} with {}.\n",
+        "Nozomi {} next to Rust, C++, Go and Python. The computer: {} with {}.\n",
         report.nozomi_version,
         hardware.cpu,
         system(report)
     );
-    let _ = writeln!(
-        md,
-        "**Of {} races, Nozomi wins {won} and loses {lost}. In {open} there is no clear difference.**\n",
-        speeds.len()
-    );
+    md.push_str(ABOUT);
 
-    if !sizes.is_empty() {
-        let (smaller, larger, same) = count(&sizes);
-        let _ = writeln!(
-            md,
-            "Those are about time. In {} more, about the size of the finished program, Nozomi's is smaller in \
-             {smaller} and larger in {larger}. In {same} there is no clear difference.\n",
-            sizes.len()
-        );
+    if !entries.iter().any(|(entry, times)| shown(&entry.name, times).iter().any(|s| s.kind == Kind::Tuned)) {
+        md.push_str(NOT_YET);
     }
 
     let _ = writeln!(
         md,
         "All programs of a race get the same input and print exactly the same. Each one ran at least {runs} times, or 4 \
-         times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. `2.00x (1.95 to 2.04)` means: Nozomi takes \
-         twice as long as the best rival, and we are 95% sure that the real number is between 1.95 and 2.04. If that \
-         could as well be 1, or is less than {:.0}% away from it, there is no clear difference.\n",
+         times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. \
+         `1.20x (1.15 to 1.24)` means: Nozomi takes 1.20 times as long, and we are 95% sure that the real number is \
+         between 1.15 and 1.24. Below 1, Nozomi takes less time. A difference of less than {:.0}% says nothing.\n",
         SMALL * 100.0
-    );
-    md.push_str(
-        "There are three kinds of race, and each has a row of its own:\n\n\
-         - **same steps**: the rival does the same work in the same order.\n\
-         - **own style**: each program is written the way its own people write it.\n\
-         - **unsafe**: the rival is C++, where nothing checks for wrong memory or for numbers that got too large. \
-         Nozomi always checks.\n\n",
     );
     let _ = writeln!(
         md,
@@ -141,13 +123,6 @@ pub fn write(report: &Report, file: &str) -> Page {
     md.push_str(&races);
     md.push_str(&computer(report, &entries));
     Page { markdown: md, charts }
-}
-
-/// How many were better, worse and the same.
-fn count(all: &[Verdict]) -> (usize, usize, usize) {
-    let [better, worse, same] =
-        [Verdict::Better, Verdict::Worse, Verdict::Same].map(|verdict| all.iter().filter(|v| **v == verdict).count());
-    (better, worse, same)
 }
 
 fn system(report: &Report) -> String {
@@ -180,70 +155,107 @@ fn ratio(nozomi: &Runs, rival: &Runs) -> String {
     format!("{ratio:.2}x ({low:.2} to {high:.2})")
 }
 
-/// One row for each kind of race that a benchmark has.
-fn rows(entry: &Entry, times: &Times) -> Vec<(String, Option<Verdict>)> {
-    let shown = shown(&entry.name, times);
-    let unit = entry.unit;
-    let start = |kind: &str| {
-        let name = &entry.name;
-        format!("| [`{name}`](#{name}) | {kind} | {} |", unit.show(times.new.median()))
+/// The numbers of one benchmark, as cells of its row.
+struct Cells<'a> {
+    unit: Unit,
+    times: &'a Times,
+    shown: Vec<Shown<'a>>,
+}
+
+impl<'a> Cells<'a> {
+    fn of(entry: &'a Entry, times: &'a Times) -> Cells<'a> {
+        Cells { unit: entry.unit, times, shown: shown(&entry.name, times) }
+    }
+
+    fn plain(&self, language: &str) -> Option<&Shown<'a>> {
+        self.shown.iter().find(|s| s.name == language)
+    }
+
+    /// The fastest of a kind.
+    fn best(&self, kind: Kind) -> Option<&Shown<'a>> {
+        self.shown.iter().find(|s| s.kind == kind)
+    }
+
+    /// A library has its name next to the number.
+    fn number(&self, rival: &Shown) -> String {
+        let number = self.unit.show(rival.runs.median());
+        if is_plain(rival.name) {
+            number
+        } else {
+            format!("{number} (`{}`)", rival.name)
+        }
+    }
+
+    fn language(&self, language: &str) -> String {
+        let missing = || self.times.missing_rivals.iter().any(|m| m == language);
+        match self.plain(language) {
+            Some(rival) => self.number(rival),
+            None if missing() => "not installed".into(),
+            None => "-".into(),
+        }
+    }
+
+    fn against(&self, rival: Option<&Shown>) -> String {
+        rival.map_or("-".into(), |rival| ratio(&self.times.new, rival.runs))
+    }
+}
+
+/// The row of a benchmark. A tuned Rust that wasn't timed leaves an empty cell, and one that
+/// doesn't exist a `-`.
+fn row(entry: &Entry, times: &Times) -> String {
+    let (name, cells) = (&entry.name, Cells::of(entry, times));
+    let (tuned, library) = (cells.best(Kind::Tuned), cells.best(Kind::Library));
+    let (why, none) = match tuned::about(name) {
+        Some(About::Differs(why)) => (why.to_string(), ""),
+        Some(About::None(why)) => (format!("No tuned Rust: {why}"), "-"),
+        None => (String::new(), "-"),
     };
-    let mut rows = Vec::new();
+    let tuned_time = tuned.map_or(none.into(), |tuned| cells.number(tuned));
+    let tuned_ratio = tuned.map_or(none.into(), |tuned| cells.against(Some(tuned)));
+    let cpp = match (cells.language("C++"), library.map(|library| cells.number(library))) {
+        (plain, None) => plain,
+        (plain, Some(library)) if plain == "-" => library,
+        (plain, Some(library)) => format!("{plain}<br>{library}"),
+    };
+    format!(
+        "| [`{name}`](#{name}) | {} | {} | {tuned_time} | {cpp} | {} | {} | {} | {tuned_ratio} | {why} |\n",
+        entry.unit.show(times.new.median()),
+        cells.language("Rust"),
+        cells.language("Go"),
+        cells.language("Python"),
+        cells.against(cells.plain("Rust")),
+    )
+}
 
-    for kind in Kind::ALL {
-        let mut cells: [Vec<String>; COLUMNS.len()] = Default::default();
-
-        for rival in shown.iter().filter(|s| s.kind == kind) {
-            cells[rival.column].push(unit.show(rival.runs.median()));
-        }
-
-        for missing in times.missing_rivals.iter().filter(|m| groups::kind(&entry.name, m) == kind) {
-            cells[column(missing)].push(format!("{missing}: not installed"));
-        }
-
-        if cells.iter().all(Vec::is_empty) {
-            continue;
-        }
-
-        let best = shown.iter().find(|s| s.kind == kind).map(|s| s.runs);
-        let won = best.map(|best| times.new.verdict(best));
-        let end = best.zip(won).map_or("- | no rival".into(), |(best, won)| {
-            let how_much = times.new.median() / best.median();
-            format!("{} | {}", ratio(&times.new, best), verdict(unit, how_much, won))
-        });
-        let cells = cells.map(|c| if c.is_empty() { "-".into() } else { c.join("<br>") });
-        rows.push((format!("{} {} | {end} |\n", start(kind.name()), cells.join(" | ")), won));
-    }
-
-    if rows.is_empty() {
-        rows.push((format!("{}{} - | no rival |\n", start("-"), " - |".repeat(COLUMNS.len())), None));
-    }
-
-    rows
+fn size_row(entry: &Entry, times: &Times) -> String {
+    let (name, cells) = (&entry.name, Cells::of(entry, times));
+    format!(
+        "| [`{name}`](#{name}) | {} | {} | {} | {} | {} | {} |\n",
+        entry.unit.show(times.new.median()),
+        cells.language("Rust"),
+        cells.language("C++"),
+        cells.language("Go"),
+        cells.against(cells.plain("Rust")),
+        cells.against(cells.plain("C++")),
+    )
 }
 
 /// The races against real tools. Each tool has a row, because even one that is far
-/// behind the fastest can be the one that everybody uses. Only the fastest of each race
-/// counts above the table.
+/// behind the fastest can be the one that everybody uses.
 fn against_tools(group: &[(&Entry, &Times)]) -> String {
     let mut table = String::from(
         "| Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |\n| --- | --- | ---: | ---: | ---: | --- |\n",
     );
-    let mut against_fastest = Vec::new();
 
     for (entry, times) in group {
         let (name, unit) = (&entry.name, entry.unit);
         let start = |tool: &str| format!("| [`{name}`](#{name}) | {tool} | {} |", unit.show(times.new.median()));
 
-        for (place, tool) in shown(name, times).iter().enumerate() {
+        for tool in shown(name, times) {
             let won = times.new.verdict(tool.runs);
             let how_much = times.new.median() / tool.runs.median();
             let (time, word) = (unit.show(tool.runs.median()), verdict(unit, how_much, won));
             let _ = writeln!(table, "{} {time} | {} | {word} |", start(tool.name), ratio(&times.new, tool.runs));
-
-            if place == 0 {
-                against_fastest.push(won);
-            }
         }
 
         for tool in &times.missing_rivals {
@@ -251,12 +263,7 @@ fn against_tools(group: &[(&Entry, &Times)]) -> String {
         }
     }
 
-    let (won, lost, open) = count(&against_fastest);
-    format!(
-        "{}\n\n**Against the fastest tool of each race, Nozomi wins {won} and loses {lost}. In {open} there is no clear \
-         difference.**\n\n{table}\n",
-        real_tools::ABOUT
-    )
+    format!("{}\n\n{table}\n", real_tools::ABOUT)
 }
 
 /// What was run, and which version of each tool.

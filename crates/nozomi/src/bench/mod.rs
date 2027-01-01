@@ -6,10 +6,10 @@
 //! Each `benches/x.nz` is an ordinary program that prints something. It is
 //! compared with the program the previous run built, or with the one from
 //! another git revision, and with its rivals: the same job in plain languages,
-//! `benches/x.rs`, `x.cpp`, `x.go` and `x.py`, and, for our own work, the Rust and
-//! C++ libraries of the Cargo package `benches/rivals` and tools (`rg`, `jq`). Of
-//! these, only plain languages are published. Every rival must produce the exact same
-//! output, verified by SHA-256 before timing.
+//! `benches/x.rs`, `x.cpp`, `x.go` and `x.py`, and the tuned Rust and the C++ libraries of
+//! the Cargo package `benches/rivals`. For our own work, there are also whole tools (`rg`,
+//! `jq`), which aren't published there. Every rival must produce the exact same output,
+//! verified by SHA-256 before timing.
 //!
 //! The tools in `comparisons` race against the real ones, such as `sort`. They are a
 //! group of their own, and `real_tools` has them.
@@ -36,7 +36,9 @@ mod real_tools;
 mod report;
 mod sha256;
 mod sizes;
+mod tuned;
 
+use groups::Kind;
 use inputs::Input;
 use languages::Target;
 use measure::{measure, Program, Programs, Rival, Times, GOAL};
@@ -126,7 +128,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
     if publish {
         publish::check_first()?;
-        names.retain(|name| languages::has_rival(name));
+        names.retain(|name| languages::has_rival(name) || tuned::has_tuned(name));
 
         if names.is_empty() {
             return Err(
@@ -163,16 +165,23 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let inputs: Vec<Result<Input, String>> = names.iter().map(|name| Input::of(name, &inputs_dir)).collect();
 
     eprintln!("building {} programs…", names.len() + races.len());
-    // Only plain languages are published.
-    let libraries = if publish || names.is_empty() {
+    let libraries = if names.is_empty() {
         Ok(Libraries::default())
     } else {
         Libraries::build(&work.join("rivals"), &rust, &target)
     };
-    let libraries = libraries.unwrap_or_else(|e| {
-        eprintln!("cannot compare with the libraries in `benches/rivals`:\n{e}");
-        Libraries::default()
-    });
+    let libraries = match libraries {
+        Ok(libraries) => libraries,
+        Err(e) if publish => return Err(format!("there is no tuned Rust without `benches/rivals`:\n{e}")),
+        Err(e) => {
+            eprintln!("cannot compare with the libraries in `benches/rivals`:\n{e}");
+            Libraries::default()
+        }
+    };
+
+    if publish {
+        libraries.check(&names)?;
+    }
 
     let pairs: Vec<(&String, &Result<Input, String>)> = names.iter().zip(&inputs).collect();
     let built = in_parallel(&pairs, |(name, input)| -> Result<Programs, String> {
@@ -209,9 +218,11 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
         let (mut rivals, mut missing_rivals) = languages::rivals(&target, name, &extra_args, &work)?;
 
+        rivals.extend(libraries.rivals(name, &extra_args));
+
         if !publish {
             let (tools, missing) = tools(name, input.path.as_deref());
-            rivals.extend(libraries.rivals(name, &extra_args).into_iter().chain(tools));
+            rivals.extend(tools);
             missing_rivals.extend(missing);
         }
 
@@ -317,14 +328,10 @@ fn bench(args: &[String]) -> Result<bool, String> {
             measured: publish::now(),
             commit,
             uncommitted_changes,
-            built_with: built_with(&target, !publish),
+            built_with: built_with(&target),
             tuned_flags: TUNED_FLAGS.iter().map(|f| f.to_string()).collect(),
             tuned_available,
-            hardware: Hardware::collect(
-                &format!("nozomi {version}"),
-                &rust.version,
-                if publish { vec![] } else { libraries.versions() },
-            ),
+            hardware: Hardware::collect(&format!("nozomi {version}"), &rust.version, libraries.versions(!publish)),
             entries,
         };
         let (json_path, md_path) = report::write_reports(&out_dir, &report)?;
@@ -552,7 +559,7 @@ fn probe_tuned(compiler: &Path, work: &Path) -> bool {
 }
 
 /// The finished tools that do the same as a benchmark, and those that aren't installed.
-/// They are for our own work, and never published.
+/// They can do far more, so they are only for our own work here.
 fn tools(name: &str, input: Option<&Path>) -> (Vec<Rival>, Vec<String>) {
     let Some(input) = input else { return (Vec::new(), Vec::new()) };
     let (tool, program, args): (_, _, &[&str]) = match name {
@@ -585,6 +592,9 @@ struct Library {
     name: String,
 }
 
+/// The programs of the package `benches/rivals`. An allocator is for a whole program, so each has its own.
+const PROGRAMS: [&str; 3] = ["rivals", "our_allocator", "with_mimalloc"];
+
 /// What the package `benches/rivals` has.
 #[derive(Default)]
 struct Libraries {
@@ -606,7 +616,7 @@ impl Libraries {
         run(cargo.arg("--target-dir").arg(target))?;
         let mut all = Vec::new();
 
-        for program in ["rivals", "our_allocator"].map(|name| target.join("release").join(name)) {
+        for program in PROGRAMS.map(|name| target.join("release").join(name)) {
             let out = Command::new(&program).output().map_err(text)?;
             let library = |l: &str| {
                 let (benchmark, name) = l.split_once(' ')?;
@@ -627,13 +637,26 @@ impl Libraries {
         self.all.iter().filter(|l| l.benchmark == name).map(rival).collect()
     }
 
-    /// The libraries that the package uses and the tools, each with its version.
-    fn versions(&self) -> Vec<(String, String)> {
+    /// The page says which race has a tuned Rust, and that has to be true.
+    fn check(&self, names: &[String]) -> Result<(), String> {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let has =
+            |name: &str| self.all.iter().any(|l| l.benchmark == name && groups::kind(name, &l.name) == Kind::Tuned);
+
+        match tuned::mismatches(&names, has).as_slice() {
+            [] => Ok(()),
+            wrong => Err(format!("`tuned.rs` and `benches/rivals` don't agree about {}", wrong.join(", "))),
+        }
+    }
+
+    /// The libraries that the package uses, each with its version, and the whole tools.
+    fn versions(&self, with_tools: bool) -> Vec<(String, String)> {
         let out = Command::new(&self.program).arg("versions").output();
         let text = out.map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
         let libraries =
             text.lines().filter_map(|l| l.split_once(' ')).map(|(name, version)| (name.into(), version.into()));
-        let tools = ["rg", "jq"].map(|tool| (tool.into(), report::tool_version(tool, &["--version"])));
+        let tools = ["rg", "jq"].iter().filter(|_| with_tools);
+        let tools = tools.map(|tool| (tool.to_string(), report::tool_version(tool, &["--version"])));
         libraries.chain(tools).collect()
     }
 }
@@ -715,12 +738,12 @@ fn build(compiler: &Path, source: &Path, out: &Path, extra_flags: &[&str]) -> Re
 }
 
 /// For the report: how the programs were built.
-fn built_with(target: &Target, with_libraries: bool) -> Vec<(String, String)> {
+fn built_with(target: &Target) -> Vec<(String, String)> {
     let nozomi = [
         ("Nozomi", [&["nozomi build"][..], target.nozomi].concat().join(" ")),
         ("Nozomi, tuned", format!("nozomi build {}", TUNED_FLAGS.join(" "))),
     ];
-    let all = nozomi.into_iter().chain(target.built_with(with_libraries));
+    let all = nozomi.into_iter().chain(target.built_with());
     all.map(|(name, how)| (name.to_string(), how)).collect()
 }
 
@@ -746,18 +769,31 @@ fn in_parallel<I: Sync, T: Send>(items: &[I], work: impl Fn(&I) -> T + Sync) -> 
 
 #[test]
 fn the_rivals_use_the_same_x86_instructions() {
-    let arm = built_with(&Target::for_arch("aarch64").unwrap(), false);
+    let arm = built_with(&Target::for_arch("aarch64").unwrap());
     assert!(arm.iter().all(|(_, command)| !command.contains("v3")));
-    let commands = built_with(&Target::for_arch("x86_64").unwrap(), true);
+    let commands = built_with(&Target::for_arch("x86_64").unwrap());
     for (name, flag) in [
         ("Nozomi", "--target-cpu=x86-64-v3"),
         ("Rust", "-Ctarget-cpu=x86-64-v3"),
         ("Rust (LTO)", "-Ctarget-cpu=x86-64-v3"),
-        ("Rust libraries", "-Ctarget-cpu=x86-64-v3"),
+        ("Tuned Rust", "-Ctarget-cpu=x86-64-v3"),
         ("C++", "-march=x86-64-v3"),
         ("Go", "GOAMD64=v3"),
     ] {
         let command = &commands.iter().find(|c| c.0 == name).unwrap().1;
         assert!(command.contains(flag), "{name}: {command}");
     }
+}
+
+/// A program that isn't in the list would never race, and nobody would see it.
+#[test]
+fn every_program_with_rivals_is_asked_for_them() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../benches/rivals/Cargo.toml");
+    let text = std::fs::read_to_string(manifest).unwrap();
+    let names = text.lines().filter_map(|line| line.strip_prefix("name = ")).map(|name| name.trim_matches('"'));
+    let mut names: Vec<&str> = names.collect();
+    names.sort();
+    let mut listed = PROGRAMS;
+    listed.sort();
+    assert_eq!(names, listed);
 }

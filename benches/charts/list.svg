@@ -4,7 +4,7 @@
     <text x="0" y="15" fill="#0F172A" font-weight="600">Nozomi</text>
     <path d="M140 0h411.9a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-411.9z" fill="#2E5A94"/>
     <text x="563.9" y="15" fill="#0F172A" font-weight="600">26.0 ms</text>
-    <text x="0" y="46" fill="#52617A" font-size="12">unsafe</text>
+    <text x="0" y="46" fill="#52617A" font-size="12">without checks</text>
     <text x="0" y="71" fill="#52617A">C++</text>
     <path d="M140 56h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
     <text x="678.0" y="71" fill="#52617A">33.2 ms</text>

@@ -1,30 +1,27 @@
 # How Fast Nozomi Is
 
-Nozomi 0.1.0 against Rust, C++, Go and Python, each with only what it comes with. The computer: Apple M4 Max with macOS 27.2.1.
+Nozomi 0.1.0 next to Rust, C++, Go and Python. The computer: Apple M4 Max with macOS 27.2.1.
 
-**Of 75 races, Nozomi wins 51 and loses 11. In 13 there is no clear difference.**
+`nozomi build` turns a program into Rust, and `rustc` compiles it. So a plain loop takes about as long in both languages. Where they are far apart, the reason is mostly in what each comes with, and the last column says what that is.
 
-Those are about time. In 29 more, about the size of the finished program, Nozomi's is smaller in 1 and larger in 28. In 0 there is no clear difference.
+- **Plain Rust** uses only what Rust comes with.
+- **Tuned Rust** is what you would write if speed matters, with crates such as `hashbrown`. Compare Nozomi with this one to learn something about the language. Where a race has none, the last column says why.
+- **C++**, **Go** and **Python** use only what they come with. A library in C or C++ has its name next to its time.
 
-All programs of a race get the same input and print exactly the same. Each one ran at least 20 times, or 4 times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. `2.00x (1.95 to 2.04)` means: Nozomi takes twice as long as the best rival, and we are 95% sure that the real number is between 1.95 and 2.04. If that could as well be 1, or is less than 3% away from it, there is no clear difference.
+This run is older than the column for tuned Rust. The column stays empty until the next one.
 
-There are three kinds of race, and each has a row of its own:
-
-- **same steps**: the rival does the same work in the same order.
-- **own style**: each program is written the way its own people write it.
-- **unsafe**: the rival is C++, where nothing checks for wrong memory or for numbers that got too large. Nozomi always checks.
+All programs of a race get the same input and print exactly the same. Each one ran at least 20 times, or 4 times if it needs more than two seconds, in turns with the others, and its time is the one in the middle. `1.20x (1.15 to 1.24)` means: Nozomi takes 1.20 times as long, and we are 95% sure that the real number is between 1.15 and 1.24. Below 1, Nozomi takes less time. A difference of less than 3% says nothing.
 
 [How we measure](METHOD.md) says more, and [the result file](results/0.1.0/2026-12-27-0734.json) has every single time. This page is written from that file by `nozomi bench --page`.
 
 ## Search
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`find_long`](#find_long) | same steps | 15.3 ms | 35.7 ms | - | - | - | 0.43x (0.43 to 0.43) | 2.33x faster |
-| [`find_short`](#find_short) | same steps | 12.5 ms | 33.6 ms | - | - | - | 0.37x (0.36 to 0.38) | 2.68x faster |
-| [`log_search`](#log_search) | same steps | 4.45 ms | 8.42 ms | - | 9.76 ms | 51.5 ms | 0.53x (0.52 to 0.53) | 1.89x faster |
-| [`log_search`](#log_search) | unsafe | 4.45 ms | - | 9.54 ms | - | - | 0.47x (0.46 to 0.47) | 2.14x faster |
-| [`search`](#search) | same steps | 31.1 ms | 56.6 ms | - | - | - | 0.55x (0.54 to 0.56) | 1.82x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`find_long`](#find_long) | 15.3 ms | 35.7 ms |  | - | - | - | 0.43x (0.43 to 0.43) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`find_short`](#find_short) | 12.5 ms | 33.6 ms |  | - | - | - | 0.37x (0.36 to 0.38) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`log_search`](#log_search) | 4.45 ms | 8.42 ms |  | 9.54 ms | 9.76 ms | 51.5 ms | 0.53x (0.52 to 0.53) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
+| [`search`](#search) | 31.1 ms | 56.6 ms |  | - | - | - | 0.55x (0.54 to 0.56) |  | How a text is found: `memchr` and Nozomi compare many bytes at once, and plain Rust fewer. |
 
 ### find_long
 
@@ -88,7 +85,7 @@ Find the errors in the log of a server. All read the whole file, go through its 
 | Rust | same steps | 8.65 ms | 8.76 ms | 0.51x (0.51 to 0.52) | 30.9 MB | 492 KB |
 | Go | same steps | 9.76 ms | 10.0 ms | 0.46x (0.45 to 0.46) | 63.4 MB | 2.2 MB |
 | Python | same steps | 51.5 ms | 53.2 ms | 0.09x (0.08 to 0.09) | 120.1 MB | - |
-| C++ | unsafe | 9.54 ms | 9.66 ms | 0.47x (0.46 to 0.47) | 30.8 MB | 37 KB |
+| C++ | without checks | 9.54 ms | 9.66 ms | 0.47x (0.46 to 0.47) | 30.8 MB | 37 KB |
 
 </details>
 
@@ -118,8 +115,6 @@ Search, split and replace in a text of 4 MB.
 Tools written in Nozomi against the real ones for the same job: the one that everybody knows, and the fastest that we know. **These races aren't equal.** The real tools can do much more, and those in Nozomi have only some of their options. `sha256sum` uses instructions that the processor has for SHA-256, and in Nozomi it is written by hand. The search tool uses the crates `regex` and `memchr`, as `ripgrep` does. `find_files` only knows a part of a name and an ending, and `fd` knows patterns.
 
 All run with `LC_ALL=C`, so letters are bytes, and with one thread. A name with `_threads` at its end is the same race again for a tool that can use more, with as many threads as it takes by itself. Each tool has a row of its own, and these races don't count in the numbers at the top.
-
-**Against the fastest tool of each race, Nozomi wins 21 and loses 11. In 1 there is no clear difference.**
 
 | Race | Against | Nozomi | The tool | Nozomi / the tool | Nozomi is |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -1098,13 +1093,13 @@ The program in Nozomi is [sort_lines](../comparisons/tools/sort_lines.nz), with 
 
 ## JSON
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`json_canada`](#json_canada) | same steps | 100.7 ms | - | - | 494.5 ms | 1011.4 ms | 0.20x (0.20 to 0.20) | 4.91x faster |
-| [`json_citm`](#json_citm) | same steps | 87.8 ms | - | - | 482.1 ms | 409.7 ms | 0.21x (0.21 to 0.22) | 4.67x faster |
-| [`json_filter`](#json_filter) | own style | 13.2 ms | - | - | 27.2 ms | 70.3 ms | 0.48x (0.48 to 0.49) | 2.06x faster |
-| [`json_gsoc`](#json_gsoc) | same steps | 119.3 ms | - | - | 574.3 ms | 683.9 ms | 0.21x (0.21 to 0.21) | 4.81x faster |
-| [`json_twitter`](#json_twitter) | same steps | 153.3 ms | - | - | 827.2 ms | 580.8 ms | 0.26x (0.26 to 0.27) | 3.79x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`json_canada`](#json_canada) | 100.7 ms | - |  | - | 494.5 ms | 1011.4 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_citm`](#json_citm) | 87.8 ms | - |  | - | 482.1 ms | 409.7 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_filter`](#json_filter) | 13.2 ms | - |  | - | 27.2 ms | 70.3 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_gsoc`](#json_gsoc) | 119.3 ms | - |  | - | 574.3 ms | 683.9 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
+| [`json_twitter`](#json_twitter) | 153.3 ms | - |  | - | 827.2 ms | 580.8 ms | - |  | Rust and C++ come without JSON, so only their libraries are here. |
 
 ### json_canada
 
@@ -1213,11 +1208,10 @@ Read and write 100 tweets, many in Japanese (`twitter.json`).
 
 ## Words
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`word_freq`](#word_freq) | own style | 18.7 ms | 30.0 ms | - | 51.4 ms | 119.9 ms | 0.63x (0.62 to 0.64) | 1.60x faster |
-| [`word_freq`](#word_freq) | unsafe | 18.7 ms | - | 39.2 ms | - | - | 0.48x (0.47 to 0.48) | 2.09x faster |
-| [`wordcount`](#wordcount) | same steps | 22.8 ms | 61.1 ms | - | - | - | 0.37x (0.37 to 0.38) | 2.68x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`word_freq`](#word_freq) | 18.7 ms | 30.0 ms |  | 39.2 ms | 51.4 ms | 119.9 ms | 0.63x (0.62 to 0.64) |  | The hash, as in the maps. The file has only ASCII, and a tuned program may know that. Nozomi and plain Rust don't. |
+| [`wordcount`](#wordcount) | 22.8 ms | 61.1 ms |  | - | - | - | 0.37x (0.37 to 0.38) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
 
 ### word_freq
 
@@ -1239,7 +1233,7 @@ Find the 20 most common words of a file. All read the file, make it lower case, 
 | Rust | own style | 32.7 ms | 33.0 ms | 0.57x (0.57 to 0.58) | 25.7 MB | 515 KB |
 | Go | own style | 51.4 ms | 52.0 ms | 0.36x (0.36 to 0.37) | 53.9 MB | 2.5 MB |
 | Python | own style | 119.9 ms | 121.0 ms | 0.16x (0.15 to 0.16) | 131.3 MB | - |
-| C++ | unsafe | 39.2 ms | 39.5 ms | 0.48x (0.47 to 0.48) | 14.6 MB | 39 KB |
+| C++ | without checks | 39.2 ms | 39.5 ms | 0.48x (0.47 to 0.48) | 14.6 MB | 39 KB |
 
 </details>
 
@@ -1266,10 +1260,9 @@ Count the words of a text.
 
 ## Server
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`http_echo`](#http_echo) | own style | 188.8 ms | 158.1 ms | - | 208.2 ms | 360.2 ms | 1.19x (1.18 to 1.20) | 1.19x slower |
-| [`http_echo`](#http_echo) | unsafe | 188.8 ms | - | 155.8 ms | - | - | 1.21x (1.20 to 1.22) | 1.21x slower |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`http_echo`](#http_echo) | 188.8 ms | 158.1 ms |  | 155.8 ms | 208.2 ms | 360.2 ms | 1.19x (1.18 to 1.20) |  | Light tasks: Nozomi has them. Rust comes without, so plain Rust has a thread for each connection, and tuned Rust has `tokio`. |
 
 ### http_echo
 
@@ -1291,36 +1284,29 @@ Answer HTTP requests on all processors. The server and its clients are in one pr
 | Rust | own style | 158.3 ms | 162.8 ms | 1.19x (1.18 to 1.20) | 4.3 MB | 544 KB |
 | Go | own style | 208.2 ms | 209.3 ms | 0.91x (0.90 to 0.91) | 9.7 MB | 3.4 MB |
 | Python | own style | 360.2 ms | 363.8 ms | 0.52x (0.52 to 0.53) | 24.9 MB | - |
-| C++ | unsafe | 155.8 ms | 157.8 ms | 1.21x (1.20 to 1.22) | 4.0 MB | 40 KB |
+| C++ | without checks | 155.8 ms | 157.8 ms | 1.21x (1.20 to 1.22) | 4.0 MB | 40 KB |
 
 </details>
 
 ## Numbers
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`binary_hash`](#binary_hash) | same steps | 200.2 ms | 192.9 ms | - | 203.7 ms | 10047.8 ms | 1.04x (1.03 to 1.04) | 1.04x slower |
-| [`binary_hash`](#binary_hash) | unsafe | 200.2 ms | - | 197.2 ms | - | - | 1.01x (1.01 to 1.02) | no clear difference |
-| [`csv_stats`](#csv_stats) | own style | 12.4 ms | 17.3 ms | - | 33.3 ms | 189.7 ms | 0.71x (0.71 to 0.72) | 1.40x faster |
-| [`csv_stats`](#csv_stats) | unsafe | 12.4 ms | - | 20.9 ms | - | - | 0.59x (0.59 to 0.60) | 1.69x faster |
-| [`dot`](#dot) | same steps | 15.6 ms | 15.3 ms | - | - | - | 1.01x (1.01 to 1.02) | no clear difference |
-| [`fannkuch`](#fannkuch) | same steps | 118.1 ms | 174.8 ms | - | - | - | 0.68x (0.67 to 0.68) | 1.48x faster |
-| [`format`](#format) | same steps | 263.5 ms | 379.5 ms | - | - | - | 0.69x (0.69 to 0.70) | 1.44x faster |
-| [`formula`](#formula) | same steps | 101.5 ms | 102.3 ms | - | - | - | 0.99x (0.96 to 1.04) | no clear difference |
-| [`life`](#life) | same steps | 18.3 ms | 17.6 ms | - | - | - | 1.04x (1.02 to 1.05) | 1.04x slower |
-| [`mandelbrot`](#mandelbrot) | same steps | 14.1 ms | 13.5 ms | - | 38.3 ms | - | 1.04x (1.04 to 1.05) | 1.04x slower |
-| [`mandelbrot`](#mandelbrot) | own style | 14.1 ms | - | - | - | 1597.2 ms | 0.01x (0.01 to 0.01) | 113.68x faster |
-| [`mandelbrot`](#mandelbrot) | unsafe | 14.1 ms | - | 13.8 ms | - | - | 1.02x (1.01 to 1.02) | no clear difference |
-| [`matrix`](#matrix) | same steps | 64.2 ms | 64.5 ms | - | - | - | 1.00x (0.99 to 1.00) | no clear difference |
-| [`nbody`](#nbody) | same steps | 24.7 ms | 24.5 ms | - | - | - | 1.01x (1.00 to 1.01) | no clear difference |
-| [`parts`](#parts) | same steps | 24.4 ms | 24.0 ms | - | - | - | 1.02x (1.00 to 1.03) | no clear difference |
-| [`read_floats`](#read_floats) | same steps | 17.5 ms | 20.1 ms | - | 45.6 ms | 256.0 ms | 0.87x (0.86 to 0.88) | 1.15x faster |
-| [`read_floats`](#read_floats) | unsafe | 17.5 ms | - | 30.4 ms | - | - | 0.58x (0.57 to 0.58) | 1.73x faster |
-| [`sieve`](#sieve) | same steps | 54.5 ms | 54.5 ms | - | - | - | 1.00x (1.00 to 1.00) | no clear difference |
-| [`spectral_norm`](#spectral_norm) | same steps | 24.6 ms | 23.3 ms | - | 22.7 ms | 2908.0 ms | 1.08x (1.06 to 1.10) | 1.08x slower |
-| [`spectral_norm`](#spectral_norm) | unsafe | 24.6 ms | - | 23.0 ms | - | - | 1.07x (1.05 to 1.09) | 1.07x slower |
-| [`write_floats`](#write_floats) | same steps | 27.4 ms | 45.7 ms | - | 42.4 ms | 524.6 ms | 0.65x (0.64 to 0.65) | 1.55x faster |
-| [`write_floats`](#write_floats) | unsafe | 27.4 ms | - | 33.8 ms | - | - | 0.81x (0.81 to 0.82) | 1.23x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`binary_hash`](#binary_hash) | 200.2 ms | 192.9 ms | - | 197.2 ms | 203.7 ms | 10047.8 ms | 1.04x (1.03 to 1.04) | - | No tuned Rust: all work out the checksums by hand. A crate such as `sha2` uses instructions that the processor has for it, and would be another race. |
+| [`csv_stats`](#csv_stats) | 12.4 ms | 17.3 ms |  | 20.9 ms | 33.3 ms | 189.7 ms | 0.71x (0.71 to 0.72) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
+| [`dot`](#dot) | 15.6 ms | 15.3 ms | - | - | - | - | 1.01x (1.01 to 1.02) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`fannkuch`](#fannkuch) | 118.1 ms | 174.8 ms |  | - | - | - | 0.68x (0.67 to 0.68) |  | A copy of a short list in each round: plain Rust asks the system for its memory, Nozomi uses a small piece again, and the tuned one copies into the same list. |
+| [`format`](#format) | 263.5 ms | 379.5 ms |  | - | - | - | 0.69x (0.69 to 0.70) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
+| [`formula`](#formula) | 101.5 ms | 102.3 ms | - | - | - | - | 0.99x (0.96 to 1.04) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`life`](#life) | 18.3 ms | 17.6 ms | - | - | - | - | 1.04x (1.02 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`mandelbrot`](#mandelbrot) | 14.1 ms | 13.5 ms | - | 13.8 ms | 38.3 ms | 1597.2 ms | 1.04x (1.04 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`matrix`](#matrix) | 64.2 ms | 64.5 ms | - | - | - | - | 1.00x (0.99 to 1.00) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`nbody`](#nbody) | 24.7 ms | 24.5 ms | - | - | - | - | 1.01x (1.00 to 1.01) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`parts`](#parts) | 24.4 ms | 24.0 ms | - | - | - | - | 1.02x (1.00 to 1.03) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`read_floats`](#read_floats) | 17.5 ms | 20.1 ms |  | 30.4 ms | 45.6 ms | 256.0 ms | 0.87x (0.86 to 0.88) |  | Plain Rust first makes sure that the file is UTF-8, and the tuned one only reads numbers. |
+| [`sieve`](#sieve) | 54.5 ms | 54.5 ms | - | - | - | - | 1.00x (1.00 to 1.00) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`spectral_norm`](#spectral_norm) | 24.6 ms | 23.3 ms | - | 23.0 ms | 22.7 ms | 2908.0 ms | 1.05x (1.04 to 1.07) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`write_floats`](#write_floats) | 27.4 ms | 45.7 ms |  | 33.8 ms | 42.4 ms | 524.6 ms | 0.60x (0.60 to 0.60) |  | The digits of a decimal: `zmij` and Nozomi find the shortest text faster than plain Rust. |
 
 ### binary_hash
 
@@ -1343,7 +1329,7 @@ Work out checksums of a file, and make it smaller. Nozomi checks every sum for o
 | Rust | same steps | 193.7 ms | 199.6 ms | 1.03x (1.03 to 1.04) | 32.5 MB | 491 KB |
 | Go | same steps | 203.7 ms | 212.0 ms | 0.98x (0.98 to 0.99) | 68.2 MB | 2.4 MB |
 | Python | same steps | 10047.8 ms | 11287.5 ms | 0.02x (0.02 to 0.02) | 44.6 MB | - |
-| C++ | unsafe | 197.2 ms | 202.7 ms | 1.01x (1.01 to 1.02) | 47.0 MB | 37 KB |
+| C++ | without checks | 197.2 ms | 202.7 ms | 1.01x (1.01 to 1.02) | 47.0 MB | 37 KB |
 
 </details>
 
@@ -1367,7 +1353,7 @@ Add up the sales in a CSV file. All read the same file, and add up whole cents f
 | Rust | own style | 21.2 ms | 21.6 ms | 0.58x (0.58 to 0.59) | 12.1 MB | 514 KB |
 | Go | own style | 33.3 ms | 33.9 ms | 0.37x (0.37 to 0.37) | 27.0 MB | 2.5 MB |
 | Python | own style | 189.7 ms | 193.1 ms | 0.07x (0.06 to 0.07) | 59.9 MB | - |
-| C++ | unsafe | 20.9 ms | 21.1 ms | 0.59x (0.59 to 0.60) | 11.9 MB | 40 KB |
+| C++ | without checks | 20.9 ms | 21.1 ms | 0.59x (0.59 to 0.60) | 11.9 MB | 40 KB |
 
 </details>
 
@@ -1496,7 +1482,7 @@ Draw the Mandelbrot set, on all processors. From the Benchmarks Game, with a sma
 | Rust | same steps | 13.5 ms | 13.7 ms | 1.04x (1.04 to 1.05) | 4.5 MB | 501 KB |
 | Go | same steps | 38.3 ms | 39.1 ms | 0.37x (0.36 to 0.37) | 7.7 MB | 2.4 MB |
 | Python | own style | 1597.2 ms | 1641.3 ms | 0.01x (0.01 to 0.01) | 24.6 MB | - |
-| C++ | unsafe | 13.8 ms | 14.0 ms | 1.02x (1.01 to 1.02) | 4.3 MB | 35 KB |
+| C++ | without checks | 13.8 ms | 14.0 ms | 1.02x (1.01 to 1.02) | 4.3 MB | 35 KB |
 
 </details>
 
@@ -1583,7 +1569,7 @@ Read a million decimals. Half of the numbers are places on a map, such as `-122.
 | Rust | same steps | 21.5 ms | 21.8 ms | 0.82x (0.81 to 0.82) | 28.0 MB | 510 KB |
 | Go | same steps | 45.6 ms | 46.6 ms | 0.38x (0.38 to 0.39) | 56.4 MB | 2.4 MB |
 | Python | same steps | 256.0 ms | 262.6 ms | 0.07x (0.07 to 0.07) | 160.3 MB | - |
-| C++ | unsafe | 30.4 ms | 30.9 ms | 0.58x (0.57 to 0.58) | 34.1 MB | 37 KB |
+| C++ | without checks | 30.4 ms | 30.9 ms | 0.58x (0.57 to 0.58) | 34.1 MB | 37 KB |
 
 </details>
 
@@ -1628,7 +1614,7 @@ Work with a matrix without an end. From the Benchmarks Game, with a smaller size
 | Rust (LTO) | same steps | 23.3 ms | 23.8 ms | 1.05x (1.04 to 1.07) | 2.0 MB | 429 KB |
 | Rust | same steps | 23.7 ms | 24.0 ms | 1.04x (1.02 to 1.05) | 2.1 MB | 492 KB |
 | Python | same steps | 2908.0 ms | 2941.5 ms | 0.01x (0.01 to 0.01) | 13.1 MB | - |
-| C++ | unsafe | 23.0 ms | 23.4 ms | 1.07x (1.05 to 1.09) | 1.9 MB | 35 KB |
+| C++ | without checks | 23.0 ms | 23.4 ms | 1.07x (1.05 to 1.09) | 1.9 MB | 35 KB |
 
 </details>
 
@@ -1652,22 +1638,20 @@ Write a million decimals, each as short as it can be. The same numbers as in `re
 | Rust (LTO) | same steps | 45.7 ms | 46.9 ms | 0.60x (0.60 to 0.60) | 27.6 MB | 431 KB |
 | Rust | same steps | 50.3 ms | 50.8 ms | 0.55x (0.54 to 0.55) | 27.7 MB | 510 KB |
 | Python | same steps | 524.6 ms | 532.1 ms | 0.05x (0.05 to 0.05) | 144.9 MB | - |
-| C++ | unsafe | 33.8 ms | 34.4 ms | 0.81x (0.81 to 0.82) | 52.7 MB | 36 KB |
+| C++ | without checks | 33.8 ms | 34.4 ms | 0.81x (0.81 to 0.82) | 52.7 MB | 36 KB |
 
 </details>
 
 ## Text
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`characters`](#characters) | same steps | 14.5 ms | 16.9 ms | - | - | - | 0.86x (0.85 to 0.88) | 1.17x faster |
-| [`fasta`](#fasta) | same steps | 80.6 ms | 77.7 ms | - | 99.9 ms | 701.3 ms | 1.04x (1.01 to 1.05) | 1.04x slower |
-| [`fasta`](#fasta) | unsafe | 80.6 ms | - | 81.6 ms | - | - | 0.99x (0.98 to 1.00) | no clear difference |
-| [`many_texts`](#many_texts) | same steps | 15.3 ms | 52.9 ms | - | - | - | 0.29x (0.29 to 0.29) | 3.45x faster |
-| [`reverse_complement`](#reverse_complement) | same steps | 21.2 ms | 19.0 ms | - | 26.0 ms | 83.1 ms | 1.11x (1.11 to 1.12) | 1.11x slower |
-| [`reverse_complement`](#reverse_complement) | unsafe | 21.2 ms | - | 24.1 ms | - | - | 0.88x (0.87 to 0.88) | 1.14x faster |
-| [`short_texts`](#short_texts) | same steps | 36.9 ms | 82.2 ms | - | - | - | 0.45x (0.44 to 0.45) | 2.22x faster |
-| [`texts`](#texts) | same steps | 14.3 ms | 23.4 ms | - | - | - | 0.61x (0.59 to 0.62) | 1.64x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`characters`](#characters) | 14.5 ms | 16.9 ms |  | - | - | - | 0.86x (0.85 to 0.88) |  | Room for the new text: the tuned one makes it once. We don't know yet what else differs. |
+| [`fasta`](#fasta) | 80.6 ms | 77.7 ms | - | 81.6 ms | 99.9 ms | 701.3 ms | 1.04x (1.01 to 1.05) | - | No tuned Rust: it is a plain loop, and nothing that Rust comes with plays a part. |
+| [`many_texts`](#many_texts) | 15.3 ms | 52.9 ms |  | - | - | - | 0.29x (0.29 to 0.29) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`reverse_complement`](#reverse_complement) | 21.2 ms | 19.0 ms | - | 24.1 ms | 26.0 ms | 83.1 ms | 1.11x (1.11 to 1.12) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`short_texts`](#short_texts) | 36.9 ms | 82.2 ms |  | - | - | - | 0.45x (0.44 to 0.45) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`texts`](#texts) | 14.3 ms | 23.4 ms |  | - | - | - | 0.61x (0.59 to 0.62) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
 
 ### characters
 
@@ -1710,7 +1694,7 @@ Make up a DNA, and write its 10 million letters. From the Benchmarks Game, with 
 | Rust (LTO) | same steps | 78.4 ms | 80.5 ms | 1.03x (1.02 to 1.04) | 2.0 MB | 409 KB |
 | Go | same steps | 99.9 ms | 100.6 ms | 0.81x (0.80 to 0.81) | 4.6 MB | 2.1 MB |
 | Python | same steps | 701.3 ms | 707.3 ms | 0.11x (0.11 to 0.12) | 13.0 MB | - |
-| C++ | unsafe | 81.6 ms | 82.4 ms | 0.99x (0.98 to 1.00) | 1.9 MB | 35 KB |
+| C++ | without checks | 81.6 ms | 82.4 ms | 0.99x (0.98 to 1.00) | 1.9 MB | 35 KB |
 
 </details>
 
@@ -1755,7 +1739,7 @@ Turn a DNA of 25 million letters round. From the Benchmarks Game, with a smaller
 | Rust | same steps | 19.3 ms | 19.7 ms | 1.10x (1.09 to 1.11) | 67.6 MB | 490 KB |
 | Go | same steps | 26.0 ms | 26.6 ms | 0.81x (0.81 to 0.83) | 142.6 MB | 2.1 MB |
 | Python | same steps | 83.1 ms | 83.9 ms | 0.25x (0.25 to 0.26) | 198.7 MB | - |
-| C++ | unsafe | 24.1 ms | 24.2 ms | 0.88x (0.87 to 0.88) | 122.6 MB | 37 KB |
+| C++ | without checks | 24.1 ms | 24.2 ms | 0.88x (0.87 to 0.88) | 122.6 MB | 37 KB |
 
 </details>
 
@@ -1803,17 +1787,17 @@ Keep 2 million short texts in one piece of memory.
 
 ## Lists
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`chains`](#chains) | same steps | 16.9 ms | 17.9 ms | - | - | - | 0.94x (0.93 to 0.95) | 1.06x faster |
-| [`heap`](#heap) | same steps | 78.3 ms | 75.9 ms | - | - | - | 1.03x (1.02 to 1.04) | 1.03x slower |
-| [`heap_text`](#heap_text) | same steps | 101.4 ms | 106.8 ms | - | - | - | 0.95x (0.94 to 0.95) | 1.05x faster |
-| [`list`](#list) | unsafe | 26.0 ms | - | 33.2 ms | - | - | 0.78x (0.77 to 0.79) | 1.27x faster |
-| [`sort`](#sort) | same steps | 29.0 ms | 39.7 ms | - | - | - | 0.73x (0.73 to 0.74) | 1.37x faster |
-| [`sort_numbers`](#sort_numbers) | same steps | 109.1 ms | 109.8 ms | - | - | - | 0.99x (0.99 to 1.00) | no clear difference |
-| [`sort_texts`](#sort_texts) | same steps | 27.5 ms | 41.0 ms | - | - | - | 0.67x (0.67 to 0.68) | 1.49x faster |
-| [`vector_push`](#vector_push) | same steps | 32.0 ms | 127.8 ms | - | - | - | 0.25x (0.25 to 0.25) | 4.00x faster |
-| [`vectors`](#vectors) | same steps | 35.9 ms | 111.8 ms | - | - | - | 0.32x (0.31 to 0.33) | 3.12x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`chains`](#chains) | 16.9 ms | 17.9 ms | - | - | - | - | 0.94x (0.93 to 0.95) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`heap`](#heap) | 78.3 ms | 75.9 ms | - | - | - | - | 1.03x (1.02 to 1.04) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`heap_text`](#heap_text) | 101.4 ms | 106.8 ms |  | - | - | - | 0.95x (0.94 to 0.95) |  | The memory: plain Rust asks the system for every text. Nozomi uses small pieces again, and `compact_str` needs none for a short text. |
+| [`list`](#list) | 26.0 ms | - | - | 33.2 ms | - | - | - | - | No tuned Rust: there is no plain Rust to tune. |
+| [`sort`](#sort) | 29.0 ms | 39.7 ms |  | - | - | - | 0.73x (0.73 to 0.74) |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
+| [`sort_numbers`](#sort_numbers) | 109.1 ms | 109.8 ms | - | - | - | - | 0.99x (0.99 to 1.00) | - | No tuned Rust: plain Rust has `sort_unstable`, and a tuned program would too. |
+| [`sort_texts`](#sort_texts) | 27.5 ms | 41.0 ms |  | - | - | - | 0.67x (0.67 to 0.68) |  | The memory: plain Rust asks the system for every small piece. Nozomi uses them again, and so does `mimalloc`. |
+| [`vector_push`](#vector_push) | 32.0 ms | 127.8 ms |  | - | - | - | 0.25x (0.25 to 0.25) |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
+| [`vectors`](#vectors) | 35.9 ms | 111.8 ms |  | - | - | - | 0.32x (0.31 to 0.33) |  | Room for a list: Nozomi makes it before the loop, and keeps the memory for the next list. In Rust you write that yourself, as the tuned one does. |
 
 ### chains
 
@@ -1894,7 +1878,7 @@ Add and remove in the middle of a linked list.
 | Nozomi | - | 26.0 ms | 26.5 ms | - | 36.3 MB | 557 KB |
 | Nozomi, the same program again | - | 26.1 ms | 26.5 ms | 1.00x (0.99 to 1.00) | 36.3 MB | 557 KB |
 | Nozomi, tuned for this processor | - | 26.5 ms | 26.9 ms | 0.98x (0.98 to 0.99) | 36.2 MB | 485 KB |
-| C++ | unsafe | 33.2 ms | 35.0 ms | 0.78x (0.77 to 0.79) | 40.1 MB | 34 KB |
+| C++ | without checks | 33.2 ms | 35.0 ms | 0.78x (0.77 to 0.79) | 40.1 MB | 34 KB |
 
 </details>
 
@@ -2005,24 +1989,23 @@ Grow many small lists and a few large ones.
 
 ## Maps
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`k_nucleotide`](#k_nucleotide) | same steps | 37.7 ms | 30.5 ms | - | 130.0 ms | 1113.6 ms | 1.24x (1.23 to 1.24) | 1.24x slower |
-| [`k_nucleotide`](#k_nucleotide) | unsafe | 37.7 ms | - | 88.4 ms | - | - | 0.43x (0.42 to 0.43) | 2.34x faster |
-| [`map_big`](#map_big) | same steps | 65.3 ms | 152.4 ms | - | - | - | 0.43x (0.43 to 0.43) | 2.33x faster |
-| [`map_get`](#map_get) | same steps | 17.3 ms | 36.7 ms | - | - | - | 0.47x (0.47 to 0.48) | 2.11x faster |
-| [`map_insert`](#map_insert) | same steps | 31.9 ms | 61.7 ms | - | - | - | 0.52x (0.51 to 0.52) | 1.94x faster |
-| [`map_loop`](#map_loop) | same steps | 17.5 ms | 124.1 ms | - | - | - | 0.14x (0.14 to 0.14) | 7.08x faster |
-| [`map_missing`](#map_missing) | same steps | 10.7 ms | 52.2 ms | - | - | - | 0.20x (0.20 to 0.21) | 4.90x faster |
-| [`map_remove`](#map_remove) | same steps | 11.8 ms | 24.0 ms | - | - | - | 0.49x (0.48 to 0.49) | 2.03x faster |
-| [`map_small`](#map_small) | same steps | 15.2 ms | 79.3 ms | - | - | - | 0.19x (0.19 to 0.20) | 5.21x faster |
-| [`map_text`](#map_text) | same steps | 20.0 ms | 45.5 ms | - | - | - | 0.44x (0.44 to 0.44) | 2.28x faster |
-| [`sorted_get`](#sorted_get) | same steps | 184.9 ms | 217.4 ms | - | - | - | 0.85x (0.84 to 0.86) | 1.18x faster |
-| [`sorted_insert`](#sorted_insert) | same steps | 125.8 ms | 138.6 ms | - | - | - | 0.91x (0.90 to 0.91) | 1.10x faster |
-| [`sorted_loop`](#sorted_loop) | same steps | 23.9 ms | 31.9 ms | - | - | - | 0.75x (0.74 to 0.75) | 1.33x faster |
-| [`sorted_remove`](#sorted_remove) | same steps | 125.4 ms | 139.5 ms | - | - | - | 0.90x (0.90 to 0.90) | 1.11x faster |
-| [`sorted_text`](#sorted_text) | same steps | 136.9 ms | 133.5 ms | - | - | - | 1.03x (1.02 to 1.03) | no clear difference |
-| [`verify`](#verify) | same steps | 48.8 ms | 73.6 ms | - | - | - | 0.66x (0.66 to 0.67) | 1.51x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`k_nucleotide`](#k_nucleotide) | 37.7 ms | 30.5 ms | - | 88.4 ms | 130.0 ms | 1113.6 ms | 1.24x (1.23 to 1.24) | - | No tuned Rust: plain Rust has a fast hash of its own in the program, so a crate would change nothing. |
+| [`map_big`](#map_big) | 65.3 ms | 152.4 ms |  | - | - | - | 0.43x (0.43 to 0.43) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_get`](#map_get) | 17.3 ms | 36.7 ms |  | - | - | - | 0.47x (0.47 to 0.48) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_insert`](#map_insert) | 31.9 ms | 61.7 ms |  | - | - | - | 0.52x (0.51 to 0.52) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_loop`](#map_loop) | 17.5 ms | 124.1 ms |  | - | - | - | 0.14x (0.14 to 0.14) |  | How a map is kept: Nozomi and `indexmap` have the entries in one row. Those of plain Rust and `hashbrown` have gaps between them. |
+| [`map_missing`](#map_missing) | 10.7 ms | 52.2 ms |  | - | - | - | 0.20x (0.20 to 0.21) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_remove`](#map_remove) | 11.8 ms | 24.0 ms |  | - | - | - | 0.49x (0.48 to 0.49) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`map_small`](#map_small) | 15.2 ms | 79.3 ms |  | - | - | - | 0.19x (0.19 to 0.20) |  | The hash, as in the others, and the memory: each of the many maps needs small pieces. Nozomi uses them again, and so does `mimalloc`. The tuned one also makes room for the eight keys first. |
+| [`map_text`](#map_text) | 20.0 ms | 45.5 ms |  | - | - | - | 0.44x (0.44 to 0.44) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. The tuned one also makes room for all keys first. |
+| [`sorted_get`](#sorted_get) | 184.9 ms | 217.4 ms | - | - | - | - | 0.85x (0.84 to 0.86) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_insert`](#sorted_insert) | 125.8 ms | 138.6 ms | - | - | - | - | 0.91x (0.90 to 0.91) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_loop`](#sorted_loop) | 23.9 ms | 31.9 ms | - | - | - | - | 0.75x (0.74 to 0.75) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_remove`](#sorted_remove) | 125.4 ms | 139.5 ms | - | - | - | - | 0.90x (0.90 to 0.90) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`sorted_text`](#sorted_text) | 136.9 ms | 133.5 ms | - | - | - | - | 1.03x (1.02 to 1.03) | - | No tuned Rust: we know no usual crate with a sorted map that would be faster than Rust's own. |
+| [`verify`](#verify) | 48.8 ms | 73.6 ms |  | - | - | - | 0.66x (0.66 to 0.67) |  | The hash: plain Rust has SipHash, which is slow for short keys. `hashbrown` and Nozomi have a faster one that protects less against an attack. |
 
 ### k_nucleotide
 
@@ -2044,7 +2027,7 @@ Count the short parts of a DNA. From the Benchmarks Game, with a smaller input. 
 | Rust (LTO) | same steps | 30.7 ms | 31.0 ms | 1.23x (1.22 to 1.24) | 18.8 MB | 450 KB |
 | Go | same steps | 130.0 ms | 134.6 ms | 0.29x (0.29 to 0.29) | 21.7 MB | 2.5 MB |
 | Python | same steps | 1113.6 ms | 1127.2 ms | 0.03x (0.03 to 0.03) | 39.3 MB | - |
-| C++ | unsafe | 88.4 ms | 89.1 ms | 0.43x (0.42 to 0.43) | 18.1 MB | 56 KB |
+| C++ | without checks | 88.4 ms | 89.1 ms | 0.43x (0.42 to 0.43) | 18.1 MB | 56 KB |
 
 </details>
 
@@ -2344,13 +2327,12 @@ Find all million states of a model.
 
 ## Trees
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`graph_arena`](#graph_arena) | same steps | 9.38 ms | 14.4 ms | - | 14.5 ms | 301.2 ms | 0.65x (0.64 to 0.66) | 1.54x faster |
-| [`graph_arena`](#graph_arena) | unsafe | 9.38 ms | - | 10.4 ms | - | - | 0.90x (0.89 to 0.92) | 1.11x faster |
-| [`pool`](#pool) | same steps | 13.2 ms | 13.4 ms | - | - | - | 0.99x (0.97 to 1.00) | no clear difference |
-| [`tree_in_vector`](#tree_in_vector) | same steps | 16.2 ms | 16.6 ms | - | - | - | 0.97x (0.96 to 0.98) | no clear difference |
-| [`trees`](#trees) | same steps | 6.61 ms | 26.5 ms | - | - | - | 0.25x (0.24 to 0.25) | 4.01x faster |
+| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | Nozomi / plain Rust | Nozomi / tuned Rust | What makes the difference |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| [`graph_arena`](#graph_arena) | 9.38 ms | 14.4 ms |  | 10.4 ms | 14.5 ms | 301.2 ms | 0.65x (0.64 to 0.66) |  | Numbers in a text: `itoa` and Nozomi write the digits directly, and plain Rust has `format!`, which can do more and is slower. |
+| [`pool`](#pool) | 13.2 ms | 13.4 ms | - | - | - | - | 0.99x (0.97 to 1.00) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`tree_in_vector`](#tree_in_vector) | 16.2 ms | 16.6 ms | - | - | - | - | 0.97x (0.96 to 0.98) | - | No tuned Rust: nothing that Rust comes with slows it down, so one would write nearly the same. |
+| [`trees`](#trees) | 6.61 ms | 26.5 ms |  | - | - | - | 0.25x (0.24 to 0.25) |  | The memory: plain Rust asks the system for every node. Nozomi uses small pieces again, and `bumpalo` has all nodes of a tree in a few large ones. |
 
 ### graph_arena
 
@@ -2373,7 +2355,7 @@ Walk through 300,000 things that depend on each other. All keep the 300,000 thin
 | Rust (LTO) | same steps | 14.5 ms | 14.8 ms | 0.65x (0.64 to 0.66) | 24.2 MB | 410 KB |
 | Go | same steps | 14.5 ms | 15.6 ms | 0.65x (0.63 to 0.66) | 58.5 MB | 2.4 MB |
 | Python | same steps | 301.2 ms | 303.4 ms | 0.03x (0.03 to 0.03) | 152.4 MB | - |
-| C++ | unsafe | 10.4 ms | 10.7 ms | 0.90x (0.89 to 0.92) | 23.3 MB | 36 KB |
+| C++ | without checks | 10.4 ms | 10.7 ms | 0.90x (0.89 to 0.92) | 23.3 MB | 36 KB |
 
 </details>
 
@@ -2442,37 +2424,23 @@ Build and drop many trees.
 
 ## Size
 
-| Program | Race | Nozomi | Rust | C++ | Go | Python | Nozomi / best rival | Nozomi is |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [`size_binary_hash`](#size_binary_hash) | same steps | 603 KB | 410 KB | - | 2.4 MB | - | 1.47x | 1.47x larger |
-| [`size_binary_hash`](#size_binary_hash) | unsafe | 603 KB | - | 37 KB | - | - | 16.24x | 16.24x larger |
-| [`size_csv_stats`](#size_csv_stats) | own style | 670 KB | 433 KB | - | 2.5 MB | - | 1.55x | 1.55x larger |
-| [`size_csv_stats`](#size_csv_stats) | unsafe | 670 KB | - | 40 KB | - | - | 16.76x | 16.76x larger |
-| [`size_fasta`](#size_fasta) | same steps | 559 KB | 409 KB | - | 2.1 MB | - | 1.37x | 1.37x larger |
-| [`size_fasta`](#size_fasta) | unsafe | 559 KB | - | 35 KB | - | - | 15.75x | 15.75x larger |
-| [`size_graph_arena`](#size_graph_arena) | same steps | 576 KB | 410 KB | - | 2.4 MB | - | 1.41x | 1.41x larger |
-| [`size_graph_arena`](#size_graph_arena) | unsafe | 576 KB | - | 36 KB | - | - | 15.93x | 15.93x larger |
-| [`size_hello`](#size_hello) | same steps | 555 KB | 408 KB | - | 2.4 MB | - | 1.36x | 1.36x larger |
-| [`size_hello`](#size_hello) | unsafe | 555 KB | - | 36 KB | - | - | 15.46x | 15.46x larger |
-| [`size_http_echo`](#size_http_echo) | own style | 736 KB | 457 KB | - | 3.4 MB | - | 1.61x | 1.61x larger |
-| [`size_http_echo`](#size_http_echo) | unsafe | 736 KB | - | 40 KB | - | - | 18.38x | 18.38x larger |
-| [`size_json_filter`](#size_json_filter) | own style | 681 KB | - | - | 3.8 MB | - | 0.18x | 5.58x smaller |
-| [`size_k_nucleotide`](#size_k_nucleotide) | same steps | 694 KB | 450 KB | - | 2.5 MB | - | 1.54x | 1.54x larger |
-| [`size_k_nucleotide`](#size_k_nucleotide) | unsafe | 694 KB | - | 56 KB | - | - | 12.33x | 12.33x larger |
-| [`size_log_search`](#size_log_search) | same steps | 603 KB | 411 KB | - | 2.2 MB | - | 1.47x | 1.47x larger |
-| [`size_log_search`](#size_log_search) | unsafe | 603 KB | - | 37 KB | - | - | 16.45x | 16.45x larger |
-| [`size_mandelbrot`](#size_mandelbrot) | same steps | 608 KB | 435 KB | - | 2.4 MB | - | 1.40x | 1.40x larger |
-| [`size_mandelbrot`](#size_mandelbrot) | unsafe | 608 KB | - | 35 KB | - | - | 17.22x | 17.22x larger |
-| [`size_read_floats`](#size_read_floats) | same steps | 646 KB | 428 KB | - | 2.4 MB | - | 1.51x | 1.51x larger |
-| [`size_read_floats`](#size_read_floats) | unsafe | 646 KB | - | 37 KB | - | - | 17.30x | 17.30x larger |
-| [`size_reverse_complement`](#size_reverse_complement) | same steps | 603 KB | 409 KB | - | 2.1 MB | - | 1.48x | 1.48x larger |
-| [`size_reverse_complement`](#size_reverse_complement) | unsafe | 603 KB | - | 37 KB | - | - | 16.44x | 16.44x larger |
-| [`size_spectral_norm`](#size_spectral_norm) | same steps | 596 KB | 429 KB | - | 2.4 MB | - | 1.39x | 1.39x larger |
-| [`size_spectral_norm`](#size_spectral_norm) | unsafe | 596 KB | - | 35 KB | - | - | 17.21x | 17.21x larger |
-| [`size_word_freq`](#size_word_freq) | own style | 674 KB | 433 KB | - | 2.5 MB | - | 1.56x | 1.56x larger |
-| [`size_word_freq`](#size_word_freq) | unsafe | 674 KB | - | 39 KB | - | - | 17.11x | 17.11x larger |
-| [`size_write_floats`](#size_write_floats) | same steps | 560 KB | 431 KB | - | 2.1 MB | - | 1.30x | 1.30x larger |
-| [`size_write_floats`](#size_write_floats) | unsafe | 560 KB | - | 36 KB | - | - | 15.70x | 15.70x larger |
+| Program | Nozomi | Rust | C++ | Go | Nozomi / Rust | Nozomi / C++ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [`size_binary_hash`](#size_binary_hash) | 603 KB | 410 KB | 37 KB | 2.4 MB | 1.47x | 16.24x |
+| [`size_csv_stats`](#size_csv_stats) | 670 KB | 433 KB | 40 KB | 2.5 MB | 1.55x | 16.76x |
+| [`size_fasta`](#size_fasta) | 559 KB | 409 KB | 35 KB | 2.1 MB | 1.37x | 15.75x |
+| [`size_graph_arena`](#size_graph_arena) | 576 KB | 410 KB | 36 KB | 2.4 MB | 1.41x | 15.93x |
+| [`size_hello`](#size_hello) | 555 KB | 408 KB | 36 KB | 2.4 MB | 1.36x | 15.46x |
+| [`size_http_echo`](#size_http_echo) | 736 KB | 457 KB | 40 KB | 3.4 MB | 1.61x | 18.38x |
+| [`size_json_filter`](#size_json_filter) | 681 KB | - | - | 3.8 MB | - | - |
+| [`size_k_nucleotide`](#size_k_nucleotide) | 694 KB | 450 KB | 56 KB | 2.5 MB | 1.54x | 12.33x |
+| [`size_log_search`](#size_log_search) | 603 KB | 411 KB | 37 KB | 2.2 MB | 1.47x | 16.45x |
+| [`size_mandelbrot`](#size_mandelbrot) | 608 KB | 435 KB | 35 KB | 2.4 MB | 1.40x | 17.22x |
+| [`size_read_floats`](#size_read_floats) | 646 KB | 428 KB | 37 KB | 2.4 MB | 1.51x | 17.30x |
+| [`size_reverse_complement`](#size_reverse_complement) | 603 KB | 409 KB | 37 KB | 2.1 MB | 1.48x | 16.44x |
+| [`size_spectral_norm`](#size_spectral_norm) | 596 KB | 429 KB | 35 KB | 2.4 MB | 1.39x | 17.21x |
+| [`size_word_freq`](#size_word_freq) | 674 KB | 433 KB | 39 KB | 2.5 MB | 1.56x | 17.11x |
+| [`size_write_floats`](#size_write_floats) | 560 KB | 431 KB | 36 KB | 2.1 MB | 1.30x | 15.70x |
 
 ### size_binary_hash
 
@@ -2491,7 +2459,7 @@ How big the program `binary_hash` is. This is the file as it is built, with the 
 | Rust (LTO) | same steps | 410 KB | 303 KB | 141 KB | 1.47x |
 | Rust | same steps | 491 KB | 360 KB | 157 KB | 1.23x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
-| C++ | unsafe | 37 KB | 36 KB | 4 KB | 16.24x |
+| C++ | without checks | 37 KB | 36 KB | 4 KB | 16.24x |
 
 </details>
 
@@ -2512,7 +2480,7 @@ How big the program `csv_stats` is. This is the file as it is built, with the co
 | Rust (LTO) | own style | 433 KB | 319 KB | 151 KB | 1.55x |
 | Rust | own style | 514 KB | 377 KB | 167 KB | 1.30x |
 | Go | own style | 2.5 MB | 2.4 MB | 1.4 MB | 0.27x |
-| C++ | unsafe | 40 KB | 37 KB | 9 KB | 16.76x |
+| C++ | without checks | 40 KB | 37 KB | 9 KB | 16.76x |
 
 </details>
 
@@ -2533,7 +2501,7 @@ How big the program `fasta` is. This is the file as it is built, with the comman
 | Rust (LTO) | same steps | 409 KB | 303 KB | 141 KB | 1.37x |
 | Rust | same steps | 489 KB | 359 KB | 156 KB | 1.14x |
 | Go | same steps | 2.1 MB | 2.1 MB | 1.2 MB | 0.26x |
-| C++ | unsafe | 35 KB | 35 KB | 4 KB | 15.75x |
+| C++ | without checks | 35 KB | 35 KB | 4 KB | 15.75x |
 
 </details>
 
@@ -2554,7 +2522,7 @@ How big the program `graph_arena` is. This is the file as it is built, with the 
 | Rust (LTO) | same steps | 410 KB | 303 KB | 140 KB | 1.41x |
 | Rust | same steps | 472 KB | 343 KB | 155 KB | 1.22x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.24x |
-| C++ | unsafe | 36 KB | 35 KB | 5 KB | 15.93x |
+| C++ | without checks | 36 KB | 35 KB | 5 KB | 15.93x |
 
 </details>
 
@@ -2575,7 +2543,7 @@ How big the program `hello` is. This is the file as it is built, with the comman
 | Rust (LTO) | same steps | 408 KB | 303 KB | 138 KB | 1.36x |
 | Rust | same steps | 471 KB | 343 KB | 153 KB | 1.18x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.23x |
-| C++ | unsafe | 36 KB | 35 KB | 2 KB | 15.46x |
+| C++ | without checks | 36 KB | 35 KB | 2 KB | 15.46x |
 
 </details>
 
@@ -2596,7 +2564,7 @@ How big the program `http_echo` is. This is the file as it is built, with the co
 | Rust (LTO) | own style | 457 KB | 337 KB | 154 KB | 1.61x |
 | Rust | own style | 544 KB | 396 KB | 173 KB | 1.35x |
 | Go | own style | 3.4 MB | 3.2 MB | 1.9 MB | 0.22x |
-| C++ | unsafe | 40 KB | 37 KB | 7 KB | 18.38x |
+| C++ | without checks | 40 KB | 37 KB | 7 KB | 18.38x |
 
 </details>
 
@@ -2635,7 +2603,7 @@ How big the program `k_nucleotide` is. This is the file as it is built, with the
 | Rust (LTO) | same steps | 450 KB | 336 KB | 158 KB | 1.54x |
 | Rust | same steps | 516 KB | 377 KB | 175 KB | 1.34x |
 | Go | same steps | 2.5 MB | 2.4 MB | 1.4 MB | 0.28x |
-| C++ | unsafe | 56 KB | 53 KB | 11 KB | 12.33x |
+| C++ | without checks | 56 KB | 53 KB | 11 KB | 12.33x |
 
 </details>
 
@@ -2656,7 +2624,7 @@ How big the program `log_search` is. This is the file as it is built, with the c
 | Rust (LTO) | same steps | 411 KB | 303 KB | 142 KB | 1.47x |
 | Rust | same steps | 492 KB | 360 KB | 158 KB | 1.23x |
 | Go | same steps | 2.2 MB | 2.1 MB | 1.2 MB | 0.28x |
-| C++ | unsafe | 37 KB | 36 KB | 3 KB | 16.45x |
+| C++ | without checks | 37 KB | 36 KB | 3 KB | 16.45x |
 
 </details>
 
@@ -2677,7 +2645,7 @@ How big the program `mandelbrot` is. This is the file as it is built, with the c
 | Rust (LTO) | same steps | 435 KB | 319 KB | 147 KB | 1.40x |
 | Rust | same steps | 501 KB | 361 KB | 163 KB | 1.21x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
-| C++ | unsafe | 35 KB | 35 KB | 3 KB | 17.22x |
+| C++ | without checks | 35 KB | 35 KB | 3 KB | 17.22x |
 
 </details>
 
@@ -2698,7 +2666,7 @@ How big the program `read_floats` is. This is the file as it is built, with the 
 | Rust (LTO) | same steps | 428 KB | 319 KB | 158 KB | 1.51x |
 | Rust | same steps | 510 KB | 377 KB | 173 KB | 1.27x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.26x |
-| C++ | unsafe | 37 KB | 37 KB | 3 KB | 17.30x |
+| C++ | without checks | 37 KB | 37 KB | 3 KB | 17.30x |
 
 </details>
 
@@ -2719,7 +2687,7 @@ How big the program `reverse_complement` is. This is the file as it is built, wi
 | Rust (LTO) | same steps | 409 KB | 303 KB | 142 KB | 1.48x |
 | Rust | same steps | 490 KB | 360 KB | 157 KB | 1.23x |
 | Go | same steps | 2.1 MB | 2.1 MB | 1.2 MB | 0.28x |
-| C++ | unsafe | 37 KB | 36 KB | 5 KB | 16.44x |
+| C++ | without checks | 37 KB | 36 KB | 5 KB | 16.44x |
 
 </details>
 
@@ -2740,7 +2708,7 @@ How big the program `spectral_norm` is. This is the file as it is built, with th
 | Rust (LTO) | same steps | 429 KB | 319 KB | 150 KB | 1.39x |
 | Rust | same steps | 492 KB | 360 KB | 165 KB | 1.21x |
 | Go | same steps | 2.4 MB | 2.3 MB | 1.4 MB | 0.25x |
-| C++ | unsafe | 35 KB | 34 KB | 2 KB | 17.21x |
+| C++ | without checks | 35 KB | 34 KB | 2 KB | 17.21x |
 
 </details>
 
@@ -2761,7 +2729,7 @@ How big the program `word_freq` is. This is the file as it is built, with the co
 | Rust (LTO) | own style | 433 KB | 319 KB | 152 KB | 1.56x |
 | Rust | own style | 515 KB | 377 KB | 168 KB | 1.31x |
 | Go | own style | 2.5 MB | 2.4 MB | 1.4 MB | 0.27x |
-| C++ | unsafe | 39 KB | 37 KB | 9 KB | 17.11x |
+| C++ | without checks | 39 KB | 37 KB | 9 KB | 17.11x |
 
 </details>
 
@@ -2782,7 +2750,7 @@ How big the program `write_floats` is. This is the file as it is built, with the
 | Rust (LTO) | same steps | 431 KB | 319 KB | 150 KB | 1.30x |
 | Rust | same steps | 510 KB | 376 KB | 166 KB | 1.10x |
 | Go | same steps | 2.1 MB | 2.0 MB | 1.2 MB | 0.26x |
-| C++ | unsafe | 36 KB | 35 KB | 3 KB | 15.70x |
+| C++ | without checks | 36 KB | 35 KB | 3 KB | 15.70x |
 
 </details>
 

@@ -1,6 +1,8 @@
 //! What each benchmark is about, and what each rival is.
 
 use super::languages::is_plain;
+#[cfg(test)]
+use super::tuned;
 
 /// The headings of a report, in this order. One without a benchmark isn't shown.
 const GROUPS: &[&str] = &[
@@ -96,27 +98,28 @@ pub fn place(group: &str) -> usize {
     GROUPS.iter().position(|g| *g == group).unwrap_or(GROUPS.len())
 }
 
-/// The kinds of race, which a table never mixes in one row. The last one is for our own
-/// work, and never published. `Tool` has a table of its own (`real_tools`).
+/// The kinds of race. `Tool` has a table of its own (`real_tools`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Kind {
     SameSteps,
     OwnStyle,
+    /// With crates, in `benches/rivals`.
+    Tuned,
     Unsafe,
-    Tool,
+    /// A library in C or C++.
     Library,
+    Tool,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [Kind::SameSteps, Kind::OwnStyle, Kind::Unsafe, Kind::Tool, Kind::Library];
-
     pub fn name(self) -> &'static str {
         match self {
             Kind::SameSteps => "same steps",
             Kind::OwnStyle => "own style",
-            Kind::Unsafe => "unsafe",
+            Kind::Tuned => "tuned Rust",
+            Kind::Unsafe => "without checks",
+            Kind::Library => "library in C or C++",
             Kind::Tool => "real tool",
-            Kind::Library => "library or tool",
         }
     }
 }
@@ -134,7 +137,8 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
     let benchmark = benchmark.strip_prefix(SIZE).unwrap_or(benchmark);
 
     match rival {
-        _ if !is_plain(rival) && benchmark.starts_with(TOOL) => Kind::Tool,
+        _ if !is_plain(rival) && (benchmark.starts_with(TOOL) || WHOLE_TOOLS.contains(&rival)) => Kind::Tool,
+        _ if !is_plain(rival) && language(rival) == "Rust" => Kind::Tuned,
         _ if !is_plain(rival) => Kind::Library,
         "C++" => Kind::Unsafe,
         // It has nothing that works on several numbers at once.
@@ -143,6 +147,10 @@ pub fn kind(benchmark: &str, rival: &str) -> Kind {
         _ => Kind::SameSteps,
     }
 }
+
+/// Finished tools, which can do far more than a program in `benches`. They race only in our own
+/// runs there.
+const WHOLE_TOOLS: [&str; 2] = ["ripgrep", "jq"];
 
 /// What a rival is written in.
 pub fn language(rival: &str) -> &'static str {
@@ -182,7 +190,18 @@ mod tests {
         assert_eq!(kind("mandelbrot", "Go"), Kind::SameSteps);
         assert_eq!(kind("mandelbrot", "Python"), Kind::OwnStyle);
         assert_eq!(kind("word_freq", "C++"), Kind::Unsafe);
-        assert_eq!(kind("json_filter", "serde_json"), Kind::Library);
+        assert_eq!(kind("json_filter", "serde_json"), Kind::Tuned);
         assert_eq!(kind("json_filter", "simdjson"), Kind::Library);
+        assert_eq!(kind("json_filter", "jq"), Kind::Tool);
+        assert_eq!(kind("log_search", "ripgrep"), Kind::Tool);
+        assert_eq!(kind("tool_json_names", "jaq"), Kind::Tool);
+    }
+
+    /// A race without a tuned Rust doesn't leave it out silently.
+    #[test]
+    fn every_benchmark_says_something_about_its_tuned_rust() {
+        for (name, _, _) in BENCHMARKS {
+            assert!(tuned::about(name).is_some(), "`{name}` needs a line in `tuned.rs`");
+        }
     }
 }

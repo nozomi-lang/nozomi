@@ -15,7 +15,7 @@
     <text x="0" y="155" fill="#9FB0C6">Python</text>
     <path d="M140 140h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#5F708C"/>
     <text x="678.0" y="155" fill="#9FB0C6">1597.2 ms</text>
-    <text x="0" y="186" fill="#9FB0C6" font-size="12">unsafe</text>
+    <text x="0" y="186" fill="#9FB0C6" font-size="12">without checks</text>
     <text x="0" y="211" fill="#9FB0C6">C++</text>
     <path d="M140 196h0.6a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-0.6z" fill="#5F708C"/>
     <text x="152.6" y="211" fill="#9FB0C6">13.8 ms</text>

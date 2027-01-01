@@ -18,7 +18,10 @@ pub fn races() -> Vec<ArgRace> {
         ("log_search", "regex", log_search_regex),
         ("json_filter", "serde_json", json_filter_serde),
         ("json_filter", "simdjson", json_filter_simdjson),
-        ("word_freq", "hashbrown", word_freq_hashbrown),
+        ("word_freq", "hashbrown", |args| word_freq(&read(args).to_lowercase(), |text| text.split_whitespace())),
+        ("word_freq", "hashbrown, only ASCII", |args| {
+            word_freq(&read(args).to_ascii_lowercase(), |text| text.split_ascii_whitespace())
+        }),
         ("csv_stats", "hashbrown", csv_stats_hashbrown),
     ]
 }
@@ -75,10 +78,13 @@ fn json_filter_simdjson(args: &[String]) {
     unsafe { flagship_json_filter_simdjson(c_path.as_ptr()) };
 }
 
-fn word_freq_hashbrown(args: &[String]) {
-    let text = std::fs::read_to_string(&args[0]).expect("failed to read input").to_lowercase();
+fn read(args: &[String]) -> String {
+    std::fs::read_to_string(&args[0]).expect("failed to read input")
+}
+
+fn word_freq<'a, W: Iterator<Item = &'a str>>(text: &'a str, words: impl Fn(&'a str) -> W) {
     let mut counts: hashbrown::HashMap<&str, u32> = hashbrown::HashMap::new();
-    for word in text.split_whitespace() {
+    for word in words(text) {
         *counts.entry(word).or_insert(0) += 1;
     }
     let mut pairs: Vec<(&str, u32)> = counts.into_iter().collect();

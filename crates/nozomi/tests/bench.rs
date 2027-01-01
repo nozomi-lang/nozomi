@@ -388,21 +388,50 @@ fn the_page_is_written_from_the_result_file_alone() {
     ];
     assert!(order.windows(2).all(|two| at(two[0]) < at(two[1])), "{text}");
     assert!(!text.contains("## Search"), "a group without a benchmark: {text}");
-    assert!(text.contains("Of 5 races, Nozomi wins 2 and loses 2. In 1 there is no clear difference."), "{text}");
-    assert!(
-        text.contains("In 1 more, about the size of the finished program, Nozomi's is smaller in 0 and larger in 1."),
-        "{text}"
-    );
-    assert!(text.contains("results/0.0.1/2026-01-02-0304.json") && text.contains("Go: not installed"), "{text}");
-    // The faster of the two ways to build the Rust, and a size.
-    at("| [`word_freq`](#word_freq) | own style | 35.0 ms | 45.0 ms | - | 70.0 ms | 200.0 ms | 0.78x");
-    at("| [`word_freq`](#word_freq) | unsafe | 35.0 ms | - | 28.0 ms | - | - | 1.25x");
-    at("| [`size_hello`](#size_hello) | same steps | 583 KB | 471 KB | - | 1.6 MB | - | 1.24x | 1.24x larger |");
+    assert!(text.contains("results/0.0.1/2026-01-02-0304.json"), "{text}");
+    // The faster of the two ways to build the Rust, the fastest tuned one, and a library in C++.
+    at("| [`word_freq`](#word_freq) | 35.0 ms | 45.0 ms | 36.0 ms (`hashbrown`) | 28.0 ms<br>30.0 ms (`unordered_dense`) \
+        | 70.0 ms | 200.0 ms | 0.78x (0.78 to 0.78) | 0.97x (0.97 to 0.97) | The hash, as in the maps.");
+    // It has a tuned Rust that this run didn't time, so the cell is empty.
+    at("| [`json_filter`](#json_filter) | 40.0 ms | - |  | - | not installed | 30.0 ms | - |  | Rust and C++ come without");
+    at("| [`size_hello`](#size_hello) | 583 KB | 471 KB | - | 1.6 MB | 1.24x | - |");
+    at("| slow crate | tuned Rust | 41.0 ms |");
     at("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |");
     at("| Go | same steps | 1.6 MB | - | - | 0.36x |");
 }
 
-/// They have a table of their own, with a row for each tool, and don't count at the top.
+/// The races are our own choice, so their number says nothing.
+#[test]
+fn the_page_counts_no_wins() {
+    let folder = results("no-wins", |text| text);
+    assert!(bench(&folder, &["--page"]).status.success());
+    let text = page(&folder.join("benches"))[0].1.to_lowercase();
+    let (languages, _) = text.split_once("## the computer").unwrap();
+    assert!(!languages.contains("older than the column for tuned rust"), "{text}");
+
+    for word in [" wins ", " loses ", "best rival", "unsafe"] {
+        assert!(!languages.contains(word), "{word} in {text}");
+    }
+}
+
+/// An old run has no number for it, and nobody invents one.
+#[test]
+fn a_run_without_tuned_rust_leaves_its_column_empty() {
+    let folder = results("no-tuned", |text| {
+        let (before, rest) = text.split_once("    \"hashbrown\": {\n").unwrap();
+        let (_, after) = rest.split_once("    \"C++\": {\n").unwrap();
+        format!("{before}    \"C++\": {{\n{after}")
+    });
+    let out = bench(&folder, &["--page"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let text = &page(&folder.join("benches"))[0].1;
+    assert!(text.contains("This run is older than the column for tuned Rust."), "{text}");
+    let row =
+        "| [`word_freq`](#word_freq) | 35.0 ms | 45.0 ms |  | 28.0 ms | 70.0 ms | 200.0 ms | 0.78x (0.78 to 0.78) |  |";
+    assert!(text.contains(row), "{text}");
+}
+
+/// They have a table of their own, with a row for each tool.
 #[test]
 fn real_tools_are_apart_from_the_languages() {
     let folder = results("tools", |text| text);
@@ -412,7 +441,6 @@ fn real_tools_are_apart_from_the_languages() {
     let (tools, _) = tools.split_once("## JSON\n").unwrap();
 
     for part in [
-        "**Against the fastest tool of each race, Nozomi wins 0 and loses 1. In 0 there is no clear difference.**",
         "| [`tool_find_name`](#tool_find_name) | GNU find | 35.0 ms | 28.0 ms | 1.25x (1.25 to 1.25) | 1.25x slower |",
         "| [`tool_find_name`](#tool_find_name) | find of macOS | 35.0 ms | 70.0 ms | 0.50x (0.50 to 0.50) | 2.00x faster |",
         "| [`tool_find_name`](#tool_find_name) | fd | 35.0 ms | not installed | - | - |",
@@ -422,8 +450,6 @@ fn real_tools_are_apart_from_the_languages() {
     ] {
         assert!(tools.contains(part), "no {part} in {tools}");
     }
-
-    assert!(text.contains("Of 5 races, Nozomi wins 2 and loses 2."), "{text}");
 }
 
 /// With an input of one small file, instead of the large ones.
@@ -470,7 +496,7 @@ fn twice_as_slow_as_itself(text: String) -> String {
 #[test]
 fn a_bad_run_never_becomes_a_page() {
     type Change = fn(String) -> String;
-    let bad: [(&str, Change, &str); 6] = [
+    let bad: [(&str, Change, &str); 7] = [
         ("busy", |t| t.replace("\"others_busy_pct\": 1.5", "\"others_busy_pct\": 41.5"), "used 42% of the processors"),
         (
             "unknown",
@@ -480,7 +506,8 @@ fn a_bad_run_never_becomes_a_page() {
         ("dirty", |t| t.replace("changes\": false", "changes\": true"), "aren't committed"),
         ("itself", twice_as_slow_as_itself, "against itself"),
         ("tool", |t| t.replace("\"version\": \"says no version\",", ""), "doesn't say how"),
-        ("library", |t| t.replace("\"C++\": {", "\"hashbrown\": {"), "only plain languages are published"),
+        ("whole-tool", |t| t.replace("\"slow crate\": {", "\"ripgrep\": {"), "a whole tool that does far more"),
+        ("library", |t| t.replace("\"hashbrown\": \"0.17.2\"", ""), "nothing says which version"),
     ];
 
     for (tag, change, reason) in bad {

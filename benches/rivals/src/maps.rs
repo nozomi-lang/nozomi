@@ -1,8 +1,10 @@
 use crate::{Race, Random};
+use hashbrown::HashMap;
 use std::hash::Hash;
 
 /// What the benchmarks need of a map.
-trait Table<K, V>: Default {
+trait Table<K, V> {
+    fn with_room(size: usize) -> Self;
     fn insert(&mut self, k: K, v: V);
     fn get(&self, k: &K) -> Option<&V>;
     fn remove(&mut self, k: &K) -> Option<V>;
@@ -10,18 +12,36 @@ trait Table<K, V>: Default {
     fn each(&self, f: impl FnMut(&K, &V));
 }
 macro_rules! table {
-    ($($map:ident)::*) => {
-        impl<K: Hash + Eq, V> Table<K, V> for $($map)::*<K, V> {
-            fn insert(&mut self, k: K, v: V) { self.insert(k, v); }
-            fn get(&self, k: &K) -> Option<&V> { self.get(k) }
-            fn remove(&mut self, k: &K) -> Option<V> { self.remove(k) }
-            fn len(&self) -> usize { self.len() }
-            fn each(&self, mut f: impl FnMut(&K, &V)) { for (k, v) in self { f(k, v) } }
+    ($map:ident, $remove:ident) => {
+        impl<K: Hash + Eq, V> Table<K, V> for $map<K, V> {
+            fn with_room(size: usize) -> Self {
+                Self::with_capacity_and_hasher(size, Default::default())
+            }
+            fn insert(&mut self, k: K, v: V) {
+                self.insert(k, v);
+            }
+            fn get(&self, k: &K) -> Option<&V> {
+                self.get(k)
+            }
+            fn remove(&mut self, k: &K) -> Option<V> {
+                self.$remove(k)
+            }
+            fn len(&self) -> usize {
+                self.len()
+            }
+            fn each(&self, mut f: impl FnMut(&K, &V)) {
+                for (k, v) in self {
+                    f(k, v)
+                }
+            }
         }
     };
 }
 // Its hash function is foldhash.
-table!(hashbrown::HashMap);
+table!(HashMap, remove);
+/// It keeps its entries in one row, as Nozomi's `Map` does.
+type IndexMap<K, V> = indexmap::IndexMap<K, V, hashbrown::DefaultHashBuilder>;
+table!(IndexMap, swap_remove);
 
 macro_rules! cpp {
     ($($name:ident)*) => { unsafe extern "C" { $(safe fn $name();)* } };
@@ -29,11 +49,10 @@ macro_rules! cpp {
 cpp!(map_insert map_get map_missing map_remove map_loop map_small map_big map_text wordcount);
 
 pub fn races() -> Vec<Race> {
-    use hashbrown::HashMap as Fast;
     const DENSE: &str = "unordered_dense";
     macro_rules! all {
         ($($name:ident $k:ty, $v:ty;)*) => { vec![$(
-            (stringify!($name), "hashbrown", rust::$name::<Fast<$k, $v>>),
+            (stringify!($name), "hashbrown", rust::$name::<HashMap<$k, $v>>),
             (stringify!($name), DENSE, || $name()),
         )*] };
     }
@@ -47,9 +66,19 @@ pub fn races() -> Vec<Race> {
         map_big u64, u64;
         map_text String, u32;
     };
+    races.push(("map_loop", "indexmap", rust::map_loop::<IndexMap<u64, u64>>));
     races.push(("wordcount", "hashbrown", rust::wordcount));
     races.push(("wordcount", DENSE, || wordcount()));
     races
+}
+
+/// Those that make many small pieces of memory, for `with_mimalloc`.
+#[allow(dead_code)]
+pub fn with_memory() -> Vec<Race> {
+    vec![
+        ("map_small", "hashbrown, mimalloc", rust::map_small::<HashMap<u64, u64>>),
+        ("map_text", "hashbrown, mimalloc", rust::map_text::<HashMap<String, u32>>),
+    ]
 }
 
 mod rust {
@@ -59,7 +88,7 @@ mod rust {
         let mut random = Random(42);
         let mut total = 0;
         for _ in 0..40 {
-            let mut map = M::default();
+            let mut map = M::with_room(100_000);
             for i in 0..100_000 {
                 map.insert(random.next() >> 20, i);
             }
@@ -71,7 +100,7 @@ mod rust {
     pub fn map_get<M: Table<u64, u64>>() {
         let mut random = Random(42);
         let mut keys = Vec::new();
-        let mut map = M::default();
+        let mut map = M::with_room(100_000);
         for i in 0..100_000 {
             let key = random.next() >> 20;
             keys.push(key);
@@ -92,7 +121,7 @@ mod rust {
     pub fn map_missing<M: Table<u64, u64>>() {
         let mut random = Random(42);
         let mut keys = Vec::new();
-        let mut map = M::default();
+        let mut map = M::with_room(100_000);
         for i in 0..100_000 {
             let key = (random.next() >> 20) * 2;
             keys.push(key + 1);
@@ -114,7 +143,7 @@ mod rust {
         let (steps, size) = (1_000_000, 1000);
         let mut random = Random(42);
         let keys: Vec<u64> = (0..steps).map(|_| random.next() >> 20).collect();
-        let mut map = M::default();
+        let mut map = M::with_room(size + 1);
         let mut sum = 0;
         for i in 0..steps {
             map.insert(keys[i], i);
@@ -127,7 +156,7 @@ mod rust {
 
     pub fn map_loop<M: Table<u64, u64>>() {
         let mut random = Random(42);
-        let mut map = M::default();
+        let mut map = M::with_room(100_000);
         for i in 0..100_000 {
             map.insert(random.next() >> 20, i);
         }
@@ -141,7 +170,7 @@ mod rust {
     pub fn map_small<M: Table<u64, u64>>() {
         let mut sum = 0;
         for round in 0..400_000 {
-            let mut map = M::default();
+            let mut map = M::with_room(8);
             for i in 0..8 {
                 map.insert(round + i * 977, i);
             }
@@ -154,7 +183,7 @@ mod rust {
 
     pub fn map_big<M: Table<u64, u64>>() {
         let size = 3_000_000;
-        let mut map = M::default();
+        let mut map = M::with_room(size as usize);
         let mut random = Random(42);
         for i in 0..size {
             map.insert(random.next() >> 20, i);
@@ -180,7 +209,7 @@ mod rust {
             keys.push(format!("user-{n}"));
             others.push(format!("guest-{n}"));
         }
-        let mut map = M::default();
+        let mut map = M::with_room(50_000);
         for i in 0..50_000 {
             map.insert(keys[i as usize].clone(), i);
         }

@@ -5,20 +5,29 @@ the run behind it, and this page says how that run was made.
 
 ## Who Races
 
-Nozomi races against Rust, C++, Go and Python, each with only what the language comes with: no
-crates, no other libraries, modules or packages. Finished tools such as `ripgrep` and `jq` have a
-[group of their own](#real-tools).
-Nozomi's programs use no crate either. So each program is short, and you can read it: `x.rs`,
-`x.cpp`, `x.go` and `x.py` in `benches` do the job of `x.nz`.
+`nozomi build` turns a program into Rust, and `rustc` compiles it. So the question that counts is how
+Nozomi does next to good Rust. Each race has up to three kinds of rival:
 
-A library can be faster than what a language comes with. A Rust program that needs the fastest
-JSON takes a crate for it, and our numbers don't show that. Where a language doesn't come with
-what a job needs, it isn't in that race, and the page says so.
+- **Plain languages.** `x.rs`, `x.cpp`, `x.go` and `x.py` in `benches` do the job of `x.nz` with only
+  what the language comes with: no crates, no other libraries, modules or packages. Nozomi's programs
+  use none either.
+- **Tuned Rust.** The package `benches/rivals` has what a good Rust developer would write if the speed
+  of the program matters. It uses crates, such as `hashbrown` for a map and `itoa` for writing numbers,
+  and `mimalloc` in place of the system's allocator where a program asks for many small pieces of
+  memory. If there are several, the page shows the fastest in the table, and all of them below it.
+- **Libraries in C and C++**, such as `simdjson` and `yyjson`.
 
-For our own work, `nozomi bench` also races against some of the best libraries and tools. It
-calls them `library or tool`, and a run with one of them is never published.
+Plain Rust says what you get without thinking about it. Tuned Rust says how fast the language is. **If
+Nozomi is faster than plain Rust and not than tuned Rust, the difference comes from a default of
+Rust's library**, and the last column of the table names that default. A race without a tuned Rust says why it
+has none.
 
-The same goes for the group "Crates": `sales`, `talk` and `tiny_pi` in `benches/crates` spend most
+If you know a faster way to write one of them, please send it. Nobody here gains from a weak rival.
+
+For our own work, two of these races also have a whole tool, `ripgrep` or `jq`. A run with one of them
+there is never published, because a tool does far more than these programs.
+
+The group "Crates" isn't published either: `sales`, `talk` and `tiny_pi` in `benches/crates` spend most
 of their time in Rust crates. They race against Rust with the same versions of the same crates,
 written as its own people would. That Rust program is there twice: as `same crates`, and as
 `our allocator` with the one part of Nozomi that it can have as well, which keeps small blocks of
@@ -89,7 +98,7 @@ It refuses the run, and changes nothing, if
 - a benchmark still wasn't good enough after the fifth repeat;
 - the computer wasn't quiet after ten minutes of waiting;
 - a program failed;
-- a rival wasn't a plain language, or a real tool in the group "Tools";
+- a whole tool was among the rivals outside of the group "Tools";
 - something in the folder wasn't committed, because then nobody else could run the same.
 
 A refused run may be repeated. A good run may not be thrown away because we don't like its
@@ -110,26 +119,34 @@ race: half of the races had less, and half had more. We go on until a run has at
 This rule came after the run of 1 January 2027, which had 4%, and before the next one was started. So
 we knew who had won in that run. The two that were published until then had 1.6% and 0.6%.
 
-## Three Kinds of Race
+## What a Row Says
 
-They never share a row, because they answer different questions.
+The table of a group has one row for each program, with the time in every language, and how long Nozomi
+takes next to plain and next to tuned Rust. An empty cell means that a run didn't time this rival. Below
+the table, each program has all its numbers, with one of these words for each rival:
 
-| Race | The question |
+| Word | What it means |
 | --- | --- |
-| same steps | Both programs do the same work in the same order. How fast is the language? |
-| own style | Each is written the way its own people write it. How fast is what I would really write? |
-| unsafe | The rival is C++. How much do we pay for checking memory and numbers? |
+| same steps | Both programs do the same work in the same order. |
+| own style | Each is written the way its own people write it. |
+| tuned Rust | Rust with crates, written to be fast. |
+| without checks | C++, which doesn't check memory or whether a number got too large. |
+| library in C or C++ | The name says which one. |
 
 Rust's standard library has `unsafe` code inside, and so has Nozomi's. What counts is
 the program that uses them. Rust doesn't check whether a number got too large in a finished
 program. Nozomi does, in every race.
 
-A plain Rust program is built in two ways, and we count the faster one.
+A plain Rust program is built in two ways, and we show the faster one. Tuned Rust is always built with
+`lto = true` and `codegen-units = 1`. Nozomi is built with `nozomi build` and no options.
+
+We don't count how many races somebody wins. We chose the races ourselves, and eight of them are about
+maps, so such a number would say more about our choice than about a language.
 
 ## Why Some Races Are Far Apart
 
-Nozomi's programs become Rust code, so a plain loop takes about as long in both. A large
-difference comes from the library, and mostly from two choices:
+Nozomi's programs become Rust code, so a plain loop takes about as long in both. Where Nozomi and plain
+Rust are far apart, it is mostly because of one of these:
 
 - **Maps.** Rust's `HashMap` uses a hash function (SipHash) that was made to resist somebody who
   sends keys that all land in the same place. It is slow for short keys. Nozomi's `Map` uses a
@@ -140,8 +157,13 @@ difference comes from the library, and mostly from two choices:
   again. Plain Rust and C++ ask the system each time, and on macOS that takes a while. The memory
   that Nozomi keeps doesn't go back to the system before the program ends.
 
-A Rust program can have both with a crate, and is then about as fast. That is why the
-`Maps` say little about the two languages, and more about what each comes with.
+- **Numbers in a text.** Rust's `format!` can do a lot, and is slow for a plain number. Nozomi writes
+  one directly, as the crates `itoa` and `zmij` do.
+- **Searching.** Nozomi's library compares many bytes at once, as the crate `memchr` does.
+- **Room for a list.** If a loop says how often it runs, Nozomi makes room for all items before it. In
+  Rust you write `with_capacity`.
+
+A Rust program can have all of them, with a crate or a few more words. That is what tuned Rust is for.
 
 ## Luck
 
@@ -195,9 +217,6 @@ is how much smaller they get without each piece:
 
 A program that starts threads, with `par for` for example, has 27 KB more, and in Rust 16 KB. On
 Linux every program has these, because the large stack comes from a thread of Rust's library there.
-
-Races about size have a sentence of their own at the top of the page. The number of races that
-Nozomi wins is only about time.
 
 ## What Else Is in the File
 
@@ -296,7 +315,7 @@ and the numbers of a program are
 | Field | What it is |
 | --- | --- |
 | `status` | For a rival: `ok`, or `not installed`, and then there is nothing else |
-| `language`, `kind` | For a rival: such as `Go`, and one of the three kinds above, `real tool` in the group "Tools", or `library or tool` in a run that isn't published |
+| `language`, `kind` | For a rival: such as `Go`, and one of the kinds above, or `real tool` in the group "Tools" |
 | `command`, `version` | Only in the group "Tools": what was run, and for a rival the version of the tool |
 | `median`, `unit` | The number to show, in `ms` for a time or `bytes` for a size |
 | `ratio` | Nozomi's number divided by this one: `2` is twice as slow, and `0.5` twice as fast |

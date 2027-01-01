@@ -11,7 +11,7 @@
     <text x="0" y="99" fill="#52617A">Go</text>
     <path d="M140 84h526.0a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-526.0z" fill="#8594A8"/>
     <text x="678.0" y="99" fill="#52617A">2.4 MB</text>
-    <text x="0" y="130" fill="#52617A" font-size="12">unsafe</text>
+    <text x="0" y="130" fill="#52617A" font-size="12">without checks</text>
     <text x="0" y="155" fill="#52617A">C++</text>
     <path d="M140 140h3.8a4.0 4.0 0 0 1 4.0 4.0v12.0a4.0 4.0 0 0 1 -4.0 4.0h-3.8z" fill="#8594A8"/>
     <text x="155.8" y="155" fill="#52617A">36 KB</text>
