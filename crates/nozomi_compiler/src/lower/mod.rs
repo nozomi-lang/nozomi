@@ -12,6 +12,7 @@
 //! What this can't compile yet is an `unsupported` error, never wrong code.
 
 mod again;
+pub(crate) use again::TAKES_AGAIN;
 mod borrows;
 mod futures;
 pub(crate) use borrows::{has_borrow, lends_text_only};
@@ -455,7 +456,7 @@ fn lower_from<'a>(
         structs: HashMap::new(),
         lacks_core: false,
         leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
-        takes_again: matches!(what, What::All { anew: false, .. }),
+        takes_again: TAKES_AGAIN && matches!(what, What::All { anew: false, .. }),
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),

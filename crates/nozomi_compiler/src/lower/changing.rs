@@ -732,7 +732,7 @@ impl Lowerer<'_> {
         self.is_used = true;
 
         // The next round takes these functions again, so they stay as they are.
-        if self.changed {
+        if self.changed && self.takes_again {
             return;
         }
 

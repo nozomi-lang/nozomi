@@ -7,6 +7,11 @@
 
 use super::*;
 
+/// Off: for some programs the rounds had no end, since a function can also find what an earlier one
+/// left in `Lowerer`, which no note says. With `false`, each round lowers every function, and the
+/// ownership check looks at all of them too, to find what they lend.
+pub(crate) const TAKES_AGAIN: bool = false;
+
 /// A function that another one asks for, and what was known about it then.
 pub(super) struct Asked {
     pub key: Key,

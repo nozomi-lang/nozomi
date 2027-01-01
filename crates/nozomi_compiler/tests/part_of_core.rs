@@ -159,6 +159,37 @@ fn is_the_same_again(path: &str, source: &str) {
     assert!(all_of(again) == all_of(anew), "{path}\n{source}");
 }
 
+/// `more_2` is a name in two functions, and one of them puts a borrow there. The rounds of a check
+/// once had no end here.
+#[test]
+fn a_check_ends() {
+    let source = "\
+let one () =
+  let mut kept = []
+  let mut more = kept
+  more.push \"a\".upper
+  more
+
+let two (n: u32) (more: &mut Vector<String>) (name: &String) =
+  let n = n + 1
+  more.push name
+  n
+
+let main () =
+  let name = \"b\".upper
+  let mut all = [\"a\".upper]
+  let n = two 1 &mut all &name
+  print \"#{n} #{all.len} #{one.len}\"
+";
+    let (say, hear) = std::sync::mpsc::channel();
+    std::thread::spawn(move || say.send(check("main.nz", source).map(drop)));
+    let found = hear.recv_timeout(std::time::Duration::from_secs(60)).expect("the check has no end");
+    let Err(BuildError::Program(errors, _)) = found else { panic!("it has a mistake") };
+    let [e] = &errors[..] else { panic!("{errors:?}") };
+    let line = source[..e.span.start].lines().count();
+    assert_eq!((e.code, line), ("move-out-of-borrow", 9));
+}
+
 /// The functions and what is known about the program, or its mistakes. The number in `count_012` is
 /// left out: it depends on the functions that lowering only tried before it.
 fn all_of(lowered: Result<Program, Vec<CheckError>>) -> String {

@@ -8,7 +8,7 @@ use super::{flow, graph};
 use crate::ast::Span;
 use crate::core::*;
 use crate::link::{CORE_MAP, MUTEX};
-use crate::lower::source_name;
+use crate::lower::{source_name, TAKES_AGAIN};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::BTreeSet;
 
@@ -160,7 +160,7 @@ fn find_in_all(p: &mut Program, library: &[Span]) {
         for &i in &open {
             let is_needed = again.remove(&i);
 
-            if !is_needed && !cfg!(debug_assertions) {
+            if !is_needed && TAKES_AGAIN && !cfg!(debug_assertions) {
                 continue;
             }
 
