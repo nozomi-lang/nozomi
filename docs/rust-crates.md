@@ -1,5 +1,11 @@
 # Using Rust Crates
 
+This page starts with what most programs need: a crate, [JSON and the command
+line](#json-the-command-line-and-errors), and [crates of your own](#your-own-crates). The rest is
+for looking up: [async crates](#async-crates), [what to write instead of a
+macro](#instead-of-a-macro), [a crate in Nozomi for a Rust project](#calling-nozomi-from-rust), and
+[what is missing](#what-is-missing).
+
 List a crate in `package.toml`, next to your program:
 
 ```toml
@@ -10,7 +16,8 @@ name = "ids"
 regex = "1"
 ```
 
-`nozomi add regex` does that too, with the newest version.
+`nozomi add regex` does that too, with the newest version, and `nozomi add clap --features derive`
+chooses features.
 
 Then use it as if it were written in Nozomi:
 
@@ -46,6 +53,71 @@ After a dot, a word of the language is a name as any other: `Ordering.Equal.then
 What goes under `[rust]` is what Cargo has under `[dependencies]`. A
 `package.lock` keeps the versions. Types, borrows and errors are checked as in
 the rest of the program.
+
+## JSON, the Command Line and Errors
+
+A struct or an enum gets a Rust derive by its path. Here is JSON, after
+`nozomi add serde --features derive` and `nozomi add serde_json`:
+
+```fsharp
+use Rust.serde_json.{from_str, to_string}
+
+struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  name: String
+  tags: Vector<String>
+  boss: User?
+
+let main () =
+  let ada = User { name: "ada", tags: ["math"], boss: None }
+  let bob = User { name: "bob", tags: [], boss: Some ada }
+  let text = try to_string bob
+  print text
+  let back: User = try from_str text
+  print back.boss.unwrap.name
+```
+
+This prints:
+
+```text
+{"name":"bob","tags":[],"boss":{"name":"ada","tags":["math"],"boss":null}}
+ada
+```
+
+The attributes of a derive go above the type, a field or a variant, one to a line.
+Rust gets them as they are, and the `///` comments too, which `clap` shows for `--help`.
+This reads the command line, after `nozomi add clap --features derive`:
+
+```fsharp
+use Rust.clap.Parser
+
+/// Copies files.
+#[command(version)]
+struct Args deriving Rust.clap.Parser
+  /// Show each file.
+  #[arg(short, long)]
+  verbose: bool
+  /// How many to copy at once.
+  #[arg(long, default_value_t = 4)]
+  jobs: u32
+  files: Vector<String>
+
+let main () =
+  let args = Args.parse
+  print "#{args.jobs} #{args.files:?}"
+```
+
+A derive can also write the text of a value. With `thiserror = "2"`, `print` and `#{…}` show
+what the attribute says:
+
+```fsharp
+enum StoreError deriving Rust.thiserror.Error, Debug
+  #[error("no key `{0}`")]
+  | Missing String
+
+let main () = print (StoreError.Missing "tea")
+```
+
+[More about derives](#more-about-derives) has the rest.
 
 ## Your Own Crates
 
@@ -136,7 +208,7 @@ it, and no struct can keep it. Each `fun` has a type of its own in Rust, so the 
 Where a crate wants a `fn(&str) -> bool`, also as the default of a type, a `fun` can use only its
 parameters, functions and each `const`, and `nozomi check` says so:
 
-```rust
+```fsharp
 use Rust.zip.read.ExtractOptions
 
 const INSIDE = "release"
@@ -179,7 +251,7 @@ impl System for Physics
 
 let main () =
   let mut world = World.new
-  world.add (Physics { speed: 0, height: 20 })
+  world.add (Physics { speed: 0.0, height: 20.0 })
   world.tick 0.1
 ```
 
@@ -964,31 +1036,10 @@ the signal of `kill` ends the service in the same way.
 [`examples/teas`](../examples/teas) is a small service with JSON that ends like this, and
 [`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
 
-## Derives
+## More About Derives
 
-A struct or an enum gets a Rust derive by its path. Here is JSON, with
-`serde = { version = "1", features = ["derive"] }` and `serde_json = "1"`:
-
-```fsharp
-use Rust.serde_json.{from_str, to_string}
-
-struct User deriving Rust.serde.Serialize, Rust.serde.Deserialize
-  name: String
-  tags: Vector<String>
-  boss: User?
-
-let main () =
-  let ada = User { name: "ada", tags: ["math"], boss: None }
-  let bob = User { name: "bob", tags: [], boss: Some ada }
-  let text = try to_string bob
-  print text
-  let back: User = try from_str text
-  print back.boss.unwrap.name
-```
-
-It works with Nozomi's own String, Vector and Map: Rust gets a twin of the type,
-with its own ones in it. The derived trait's functions are there too, so a struct
-that derives `Rust.clap.Parser` can read the command line with `Args.parse`.
+A derive works with Nozomi's own String, Vector and Map: Rust gets a twin of the type, with its own
+ones in it. The derived trait's functions are there too, as `Args.parse` is.
 
 The twin also has what the type itself has: how it is shown, its `Eq`, `Ord`, `Hash` and `Default`.
 An `impl Eq` or an `impl Ord` of your own gets a copy of both values for each comparison, and an
@@ -1031,44 +1082,11 @@ A function of your own can ask for such a trait too, as in
 `let save<T: Rust.serde.Serialize> (x: &T) = …`. It takes all that has the trait in
 Rust: `User` here, but also a `u32` or a `Vector<User>`.
 
-The attributes of a derive go above the type, a field or a variant, one to a line.
-Rust gets them as they are, and the `///` comments too, which `clap` shows for `--help`:
-
-```fsharp
-use Rust.clap.Parser
-
-/// Copies files.
-#[command(version)]
-struct Args deriving Rust.clap.Parser
-  /// Show each file.
-  #[arg(short, long)]
-  verbose: bool
-  /// How many to copy at once.
-  #[arg(long, default_value_t = 4)]
-  jobs: u32
-  files: Vector<String>
-
-let main () =
-  let args = Args.parse
-  print "#{args.jobs} #{args.files:?}"
-```
-
 A field can have a type of yours too, as `amount: Money`. It needs a `Clone` and an
 `impl Rust.std.str.FromStr`, whose error is a `String` or has an `impl Rust.std.error.Error`. An enum
 can derive `Rust.clap.ValueEnum` instead: [both in one program](../tests/rust-crates/attributes/own_types.nz).
 
-A derive can also write the text of a value. With `thiserror = "2"`, `print` and `#{…}` show
-what the attribute says:
-
-```fsharp
-enum StoreError deriving Rust.thiserror.Error, Debug
-  #[error("no key `{0}`")]
-  | Missing String
-
-let main () = print (StoreError.Missing "tea")
-```
-
-`{0:?}` in that text, and a crate that reports the error, show it as Nozomi prints it:
+In the text of an [`#[error]`](#json-the-command-line-and-errors), `{0:?}` shows a value, and a crate that reports the error shows it as Nozomi prints it:
 `Missing "tea"`. Only an Option that is a field of its own, as in `{name:?}`, is a `Some("tea")`.
 
 The `from` of a variant also tells Rust what the error comes from: with

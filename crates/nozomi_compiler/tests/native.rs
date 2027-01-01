@@ -1200,6 +1200,46 @@ fn first_examples_of_crates_have_no_errors() {
     });
 }
 
+/// The examples in `docs/rust-crates.md`, except those with a crate that no other test has.
+#[test]
+fn the_page_about_rust_crates_is_right() {
+    let folder = root().join("target/rust-crates-page");
+    let _ = std::fs::remove_dir_all(&folder);
+    copy_folder(&root().join("tests/rust-crates/page"), &folder);
+    let listed = std::fs::read_to_string(folder.join("package.toml")).unwrap();
+    let has = |name: &str| name == "std" || listed.lines().any(|line| line.split(' ').next() == Some(name));
+
+    let page = std::fs::read_to_string(root().join("docs/rust-crates.md")).unwrap();
+    let blocks: Vec<&str> = page.split("\n```").skip(1).collect();
+    let mut checked = 0;
+
+    for (i, block) in blocks.iter().enumerate().step_by(2) {
+        let Some((_, code)) = block.split_once('\n').filter(|(kind, _)| matches!(*kind, "fsharp" | "nozomi")) else {
+            continue;
+        };
+        let names = code.split("Rust.").skip(1).map(|rest| rest.split(['.', ',', ' ']).next().unwrap());
+
+        // A part of a program names no crate.
+        if !code.contains("Rust.") || !names.into_iter().all(has) {
+            continue;
+        }
+
+        let main = if code.contains(" main () ") { "" } else { "\nlet main () = ()\n" };
+        let (path, source) = (folder.join(format!("{i}.nz")), format!("{code}\n{main}"));
+        std::fs::write(&path, &source).unwrap();
+        checked += 1;
+
+        if let Some(text) = blocks.get(i + 2).and_then(|next| next.strip_prefix("text\n")) {
+            std::fs::write(path.with_extension("out"), format!("{text}\n")).unwrap();
+            assert_eq!(prints_what_it_should(&path, &for_test("rust-crates-page")), Ok(()), "{code}");
+        } else if let Err(e) = check(&path.to_string_lossy(), &source) {
+            panic!("{}\n{code}", show(e));
+        }
+    }
+
+    assert!(checked >= 24, "only {checked}");
+}
+
 /// A package's crates are built in its own `target/`, so this works on a copy
 /// in ours.
 #[test]
