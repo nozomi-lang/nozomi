@@ -4193,3 +4193,22 @@ fn a_file_closed_right_after_an_edit_shows_nothing() {
     assert_eq!(shown_by_now(&mut c, &uri).unwrap_or_default(), []);
     assert_eq!(c.shutdown_and_exit(), 0);
 }
+
+#[test]
+fn errors_that_wait_are_shown_after_an_edit_in_another_program() {
+    let dir = workspace("errors-wait-in-two");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let (first, other) = (path_to_uri(&dir.join("first.nz")), path_to_uri(&dir.join("other.nz")));
+    c.did_open(&first, 1, "let n: u32 = 3\nlet m: u32 = n\nprint m\n");
+    assert!(c.next_diagnostics_for(&first).is_empty());
+    c.did_open(&other, 1, "print 1u8\n");
+    assert!(c.next_diagnostics_for(&other).is_empty());
+
+    c.did_change_full(&first, 2, "let n: u64 = 3\nlet m: u32 = n\nprint m\n");
+    assert!(c.next_diagnostics_for(&first).is_empty());
+    c.did_change_full(&other, 2, "print 12u8\n");
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    assert_eq!(shown_by_now(&mut c, &first).map(|all| all.len()), Some(1), "after a pause");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

@@ -469,7 +469,11 @@ impl<W: Write> Server<W> {
 
         if is_doc_sync_method(&method) {
             let mut dirty = std::mem::take(&mut self.unchecked);
-            self.after_pause = None;
+
+            if let Some(after) = &mut self.after_pause {
+                after.until = Instant::now() + PAUSE;
+            }
+
             self.apply_doc_sync(&method, &params, &mut dirty);
             let is_typing = method == "textDocument/didChange";
             let until = Instant::now() + if is_typing { COMPLETION_COMES } else { Duration::ZERO };
@@ -789,7 +793,8 @@ impl<W: Write> Server<W> {
                         panic_message(panic_val)
                     );
                     // What is known about it is about an older text.
-                    self.programs.remove(&main_hint);
+                    let uris = self.programs.remove(&main_hint).map(|p| p.uris).unwrap_or_default();
+                    self.forget_held_back(&main_hint, &uris);
                 }
             }
         }
@@ -808,6 +813,8 @@ impl<W: Write> Server<W> {
                 self.clear_diagnostics(&uri);
             }
         }
+
+        self.forget_held_back(&prog_key, &new_uris);
 
         // Publish diagnostics for every file in the program (empty list clears old ones).
         let mut to_publish: Vec<(String, Vec<Json>)> = diags_by_uri.into_iter().collect();
@@ -873,9 +880,20 @@ impl<W: Write> Server<W> {
     }
 
     fn clear_diagnostics(&mut self, uri: &str) {
+        if let Some(after) = &mut self.after_pause {
+            after.held_back.retain(|(held, _)| held != uri);
+        }
+
         if self.published.contains_key(uri) {
             self.publish_diagnostics(uri.to_string(), Vec::new());
         }
+    }
+
+    /// What a program had to show after the pause is old once it is checked again.
+    fn forget_held_back(&mut self, program: &Path, uris: &HashSet<String>) {
+        let Some(after) = &mut self.after_pause else { return };
+        after.held_back.retain(|(uri, _)| !uris.contains(uri));
+        after.programs.retain(|key| key != program);
     }
 
     /// While a line is typed: its own problems, and those of other lines that are shown already.
