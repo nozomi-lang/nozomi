@@ -1,0 +1,8 @@
+use Rust.shapes.mishaps.{Mishap, kept, told}
+
+let read (name: &String) : Result<String, Io.Error> = Fs.read name
+
+let main () =
+  print (told (Mishap 3))
+  print (told (kept (Mishap 4)))
+  if let Err why = read "no/such/file" then print ((told why).len > 10)

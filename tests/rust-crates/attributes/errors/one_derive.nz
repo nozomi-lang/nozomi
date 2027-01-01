@@ -1,0 +1,16 @@
+use Rust.serde_json.{from_str, to_string}
+
+/// Each derive of `serde` gives a type only the one trait.
+struct Read deriving Rust.serde.Deserialize
+  name: String
+
+struct Written deriving Rust.serde.Serialize, Clone
+  name: String
+
+let main () =
+  let read: Result<Read, _> = from_str "{}"
+  let written: Result<Written, _> = from_str "{}"
+  let all: Result<Vector<Written>, _> = from_str "[]"
+  print (to_string Written { name: "a" } |> .is_ok)
+  print (to_string Read { name: "a" } |> .is_ok)
+  print "#{read.is_ok} #{written.is_ok} #{all.is_ok}"

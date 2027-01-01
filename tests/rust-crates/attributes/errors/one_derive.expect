@@ -1,0 +1,3 @@
+12: error[missing-impl]: `Written` doesn't implement `Deserialize`, which this Rust function needs
+13: error[missing-impl]: `Vector<Written>` doesn't implement `Deserialize`, which this Rust function needs
+15: error[missing-impl]: `Read` doesn't implement `Serialize`, which this Rust function needs

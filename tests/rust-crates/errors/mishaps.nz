@@ -1,0 +1,17 @@
+use Rust.shapes.mishaps.{Plan, kept, told}
+
+struct Money
+  cents: u32
+
+enum Lost deriving Debug
+  | Key
+
+let main () =
+  print (told [1u32, 2])
+  print (told "a text")
+  print (told (Some 5u32))
+  print (told Money { cents: 1 })
+  print (told Lost.Key)
+  print (told (kept 2.5f64))
+  print (told (1u8, 2u8))
+  print (told (Plan 1))

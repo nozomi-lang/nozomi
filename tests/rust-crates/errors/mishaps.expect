@@ -1,0 +1,8 @@
+10: error[missing-impl]: `Vector<u32>` doesn't implement `Error`, which this Rust function needs
+11: error[missing-impl]: `String` doesn't implement `Error`, which this Rust function needs
+12: error[missing-impl]: `u32?` doesn't implement `Error`, which this Rust function needs
+13: error[missing-impl]: `Money` doesn't implement `Error`, which this Rust function needs
+14: error[missing-impl]: `Lost` doesn't implement `Error`, which this Rust function needs
+15: error[missing-impl]: `f64` doesn't implement `Error`, which this Rust function needs
+16: error[missing-impl]: `(u8, u8)` doesn't implement `Error`, which this Rust function needs
+17: error[missing-impl]: `Rust.shapes.mishaps.Plan` doesn't implement `Error`, which this Rust function needs

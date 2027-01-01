@@ -378,6 +378,7 @@ const ASKED_OF_STD: &[&str] = &[
     "Default",
     "Display",
     "Eq",
+    "Error",
     "Fn",
     "FnMut",
     "FnOnce",
@@ -3569,7 +3570,8 @@ impl Importer {
 
             // `T: PartialEq<Q>` compares with another type.
             let is_other = asked.trait_.starts_with("Partial") && has_type_args(asked, own);
-            let is_known = ASKED_OF_STD.contains(&asked.trait_.as_str()) && !is_other;
+            // A crate can write `StdError` for it.
+            let is_known = declared.path.last().is_some_and(|n| ASKED_OF_STD.contains(&n.as_str())) && !is_other;
 
             if !is_known {
                 return self.asked_with_type(docs, asked);

@@ -65,6 +65,10 @@ impl<'a> Checker<'a> {
             return self.lacks_for_handler(&t, tr).is_none();
         }
 
+        if let Some(has) = self.has_from_serde(&t, tr) {
+            return has;
+        }
+
         let Some(all) = self.rust_traits.and_then(|traits| traits.get(tr)) else {
             return !is_of_std(tr) || self.may_have_of_std(&t, crate::link::short_name(tr));
         };
@@ -94,6 +98,25 @@ impl<'a> Checker<'a> {
         let has_any = is_listed(&|name| name.starts_with('(') && !["()", "(0)"].contains(&name));
         let may_hide = |n: usize| has_any && !is_listed(&|name| name == format!("({n})"));
         has || matches!(&question.0, Ty::Tuple(ts) if !ts.is_empty() && may_hide(ts.len()))
+    }
+
+    /// Has a type of the program this trait of `serde`, if all its Rust derives are from there? Each of
+    /// them gives it just one, where a derive of another crate could give it anything.
+    fn has_from_serde(&self, t: &Ty, tr: &str) -> Option<bool> {
+        let needs = match crate::link::short_name(tr) {
+            "Serialize" => "Serialize",
+            "Deserialize" | "DeserializeOwned" => "Deserialize",
+            _ => return None,
+        };
+        let Ty::Con(name, _) = t else { return None };
+        let mut derives = self.rust_derives(name).peekable();
+        let is_from_serde = |tr: &String| tr.starts_with("Rust.serde.");
+
+        if derives.peek().is_none() || !derives.all(is_from_serde) {
+            return None;
+        }
+
+        Some(self.impls[name].iter().any(|tr| crate::link::short_name(tr) == needs))
     }
 
     /// The impl of a trait for this type of a crate can need something of what is in its brackets, as
@@ -255,6 +278,11 @@ impl<'a> Checker<'a> {
             Having::With(traits) => return traits.iter().all(|tr| self.may_have(&t, tr, asked)),
             Having::Type(name, needs) => (name, needs),
         };
+
+        // Whatever a derive gives it, it is none of the types of Rust.
+        if self.is_derived(&t) {
+            return false;
+        }
 
         if !self.is_our_own(&t) && !self.is_of_rust(&t) {
             return self.impls_of_crate_type(&t).is_none_or(|(own, _)| own == name);
@@ -514,7 +542,12 @@ impl<'a> Checker<'a> {
             let here = own_name(tr);
             let is_same = matches!(here, "Eq" | "Ord" | "Hash" | "Default") && self.is_our_own(&t)
                 || here == "Default" && self.derives_no_default(name);
-            return !is_same || self.implements(&t, here) != Some(false);
+            let is_no_error = tr == "Error"
+                && match self.impls_of_crate_type(&t) {
+                    Some((_, all)) => !all.iter().any(|own| own == tr),
+                    None => self.is_our_own(&t) && !self.is_error_for_rust(&t),
+                };
+            return !is_no_error && (!is_same || self.implements(&t, here) != Some(false));
         }
 
         let all = || parts.iter().all(|t| self.may_have_of_std(t, tr));
@@ -536,7 +569,7 @@ impl<'a> Checker<'a> {
             "PartialOrd" => (name == "Vector" || !is_list) && name != "Range" && all(),
             "Hash" => !is_float && (name == "Vector" || !is_list) && all(),
             "Ord" => !is_float && (name == "Vector" || !is_list) && name != "Range" && all(),
-            "Fn" | "FnMut" | "FnOnce" | "Future" => false,
+            "Error" | "Fn" | "FnMut" | "FnOnce" | "Future" => false,
             "Iterator" => name == "Range",
             "IntoIterator" => is_list || matches!(name, "Option" | "Result" | "Range"),
             _ => true,
@@ -651,9 +684,13 @@ impl<'a> Checker<'a> {
             Some(name) if here == "Default" && is_enum => {
                 Some(format!("write an `impl Default for {name}`, with a `default` that says which one"))
             }
-            Some(name) if !is_of_std(tr) => Some(format!(
-                "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
-            )),
+            Some(name) if !is_of_std(tr) => {
+                // That one is no derive: a `Deserialize` that borrows nothing gives it.
+                let short = if short == "DeserializeOwned" { "Deserialize" } else { short };
+                Some(format!(
+                    "if a crate has a derive for `{short}`, add it to `{name}`: `deriving Rust.<crate>.{short}`"
+                ))
+            }
             Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
             None if !takes.is_empty() => Some(format!("it takes {}", few(&takes))),
             None if is_for_serde => self.feature_for_serde(t),
@@ -683,7 +720,9 @@ impl<'a> Checker<'a> {
                     && !matches!(n.as_str(), "Option" | "Result")
                     && (self.structs.contains_key(n) || self.enums.contains_key(n)) =>
             {
-                let is_known = !self.has_rust_derive(n) || tr == "Default" && self.derives_no_default(n);
+                let is_known = !self.has_rust_derive(n)
+                    || tr == "Default" && self.derives_no_default(n)
+                    || self.has_from_serde(&t, tr) == Some(false);
                 is_known.then(|| n.clone())
             }
             _ => parts.iter().find_map(|t| self.first_without_derive(t, tr)),
