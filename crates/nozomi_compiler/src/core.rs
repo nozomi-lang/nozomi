@@ -39,6 +39,15 @@ impl Names {
         self.0.insert(name.clone());
         name
     }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains(name)
+    }
+
+    /// The same name as in another round.
+    pub fn take(&mut self, name: &str) {
+        self.0.insert(name.into());
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -190,6 +199,9 @@ impl<K: Eq + Hash, T> Table<K, T> {
     pub fn push(&mut self, key: K, item: T) {
         self.places.insert(key, self.items.len());
         self.items.push(item);
+    }
+    pub fn into_items(self) -> Vec<T> {
+        self.items
     }
     pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
         self.items.iter_mut()

@@ -730,6 +730,12 @@ impl Lowerer<'_> {
         }
 
         self.is_used = true;
+
+        // The next round takes these functions again, so they stay as they are.
+        if self.changed {
+            return;
+        }
+
         self.copy_chains(p, &chains_of);
         self.check_endless_chains(p);
 

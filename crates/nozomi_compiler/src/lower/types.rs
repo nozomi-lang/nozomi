@@ -129,22 +129,35 @@ impl<'a> Lowerer<'a> {
 
                 let t = Ty::Named(n.to_string(), args);
 
-                if !self.known_types.contains(&t) && !crate::rust_crates::is_number(n) {
-                    self.known_types.insert(t.clone());
-                    self.types.push(t.clone());
-                    // Find the types its fields use.
-                    self.variants(&t);
-
-                    if let Ty::Named(n, args) = &t {
-                        if n.starts_with("Rust.") {
-                            self.need_twins_in(args);
-                        }
-                    }
+                if !crate::rust_crates::is_number(n) && self.notes.types.add(&t, self.is_exact) {
+                    self.note_type(&t, self.is_exact);
                 }
 
                 t
             }
         }
+    }
+    /// The program has this type, and those of its fields.
+    pub(super) fn note_type(&mut self, t: &Ty, is_exact: bool) {
+        if !self.known_types.insert(t.clone()) {
+            return;
+        }
+
+        self.types.push(t.clone());
+        // What is said about it here doesn't depend on the function that has it first.
+        let of_function = std::mem::take(&mut self.notes);
+        let before = std::mem::replace(&mut self.is_exact, is_exact);
+        self.variants(t);
+        self.is_exact = before;
+
+        if let Ty::Named(n, args) = t {
+            if n.starts_with("Rust.") {
+                self.need_twins_in(args);
+            }
+        }
+
+        let of_type = std::mem::replace(&mut self.notes, of_function);
+        self.of_types.add(of_type);
     }
     /// What the `impl` for the type `of` says its `Item` is.
     pub(super) fn item_of(&mut self, of: &Ty, name: &str) -> Ty {

@@ -11,6 +11,7 @@
 //!
 //! What this can't compile yet is an `unsupported` error, never wrong code.
 
+mod again;
 mod borrows;
 mod futures;
 pub(crate) use borrows::{has_borrow, lends_text_only};
@@ -60,6 +61,7 @@ use crate::fix::{Applies, Changed, Fix, GivenTo, Held};
 use crate::lanes::lanes;
 use crate::rust::is_duration;
 use crate::rust_crates::{is_foreign, Crates, RustTy, EQ, FROM, NEG, NOT};
+use again::{Asked, Lowered, Noted};
 use borrows::Inside;
 use futures::number;
 pub(crate) use generic::trait_name;
@@ -254,6 +256,8 @@ struct Lowerer<'a> {
     lacks_core: bool,
     /// See `needs_no_body`.
     leaves_core_empty: bool,
+    /// Can a round take what the last one made of a function? See `again`.
+    takes_again: bool,
     enums: HashMap<String, &'a EnumDef>,
     /// With the type that is written there.
     consts: HashMap<String, (Option<&'a Type>, E<'a>)>,
@@ -279,14 +283,18 @@ struct Lowerer<'a> {
     is_used: bool,
     /// What the function being lowered says. Between two functions, what is said there.
     notes: Notes,
+    /// What the types of the program say.
+    of_types: Notes,
     /// The functions that have an error in their types, for each one that calls them.
     refused: HashMap<Key, Vec<CheckError>>,
     /// What the ownership check would say, for a program that doesn't get there.
     if_others: Vec<CheckError>,
     names: HashMap<Key, String>,
     /// See `generic`.
-    generic_names: HashMap<*const FnDef, String>,
-    jobs: Vec<Job<'a>>,
+    generic_names: HashMap<*const FnDef, (String, Rc<Notes>)>,
+    jobs: Vec<Rc<Job<'a>>>,
+    /// What the last round made of each function, if this one only looks for mistakes.
+    last: HashMap<*const FnDef, Vec<Lowered<'a>>>,
     types: Vec<Ty>,
     known_types: HashSet<Ty>,
     variants_cache: HashMap<(Ty, bool), Vec<Variant>>,
@@ -391,7 +399,7 @@ pub const LACKS_CORE: &str = "lacks-core";
 /// With every function of the program, also those that `main` doesn't use. It
 /// needs no `main`.
 pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All { whole_core: true })
+    lower_from(file, typed, crates, What::All { whole_core: true, anew: true })
 }
 
 /// The same, only to look for mistakes in: the functions of `std/core` have no body where nobody
@@ -401,7 +409,17 @@ pub fn lower_to_check<'a>(
     typed: Typed<'a>,
     crates: &'a Crates,
 ) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All { whole_core: false })
+    lower_from(file, typed, crates, What::All { whole_core: false, anew: false })
+}
+
+/// The same with every function lowered anew in each round, for the test that this finds nothing
+/// else.
+pub fn lower_to_check_anew<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+) -> Result<Program, Vec<CheckError>> {
+    lower_from(file, typed, crates, What::All { whole_core: false, anew: true })
 }
 
 /// What a crate for Rust code has in it.
@@ -417,7 +435,7 @@ pub fn lower_listed<'a>(
 enum What<'l> {
     Main,
     Tests,
-    All { whole_core: bool },
+    All { whole_core: bool, anew: bool },
     Listed(&'l Listed),
 }
 
@@ -434,7 +452,8 @@ fn lower_from<'a>(
         t: typed,
         structs: HashMap::new(),
         lacks_core: false,
-        leaves_core_empty: matches!(what, What::All { whole_core: false }),
+        leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
+        takes_again: matches!(what, What::All { anew: false, .. }),
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
@@ -452,11 +471,13 @@ fn lower_from<'a>(
         changed: false,
         is_used: true,
         notes: Notes::default(),
+        of_types: Notes::default(),
         refused: HashMap::new(),
         if_others: Vec::new(),
         names: HashMap::new(),
         generic_names: HashMap::new(),
         jobs: Vec::new(),
+        last: HashMap::new(),
         types: Vec::new(),
         known_types: HashSet::new(),
         variants_cache: HashMap::new(),
@@ -737,12 +758,13 @@ impl<'a> Lowerer<'a> {
             self.holds_cache.clear();
             self.functions = Names::default();
             self.start_names();
-            let Some((mut program, used)) = self.program(main, tests, roots, listed) else { continue };
+            let Some((mut program, used, notes)) = self.program(main, tests, roots, listed) else { continue };
 
-            if self.notes.errors.is_empty() {
+            if self.notes.errors.is_empty() && notes.iter().all(|(_, notes)| notes.errors.is_empty()) {
                 self.find_changing(&mut program, used);
 
                 if self.changed {
+                    self.keep_all(program, notes);
                     continue;
                 }
 
@@ -752,6 +774,7 @@ impl<'a> Lowerer<'a> {
                 program.refusing = self.refusing.clone();
             }
 
+            self.add_notes(&mut program, notes);
             return program;
         }
     }

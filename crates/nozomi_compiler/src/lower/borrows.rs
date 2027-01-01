@@ -585,18 +585,20 @@ impl<'a> Lowerer<'a> {
         found
     }
 
-    /// How many errors, warnings and jobs there are.
-    fn so_far(&self) -> (usize, usize, usize) {
-        (self.notes.errors.len(), self.notes.warnings.len(), self.jobs.len())
+    /// How many errors, warnings, jobs and asked functions there are.
+    fn so_far(&self) -> (usize, usize, usize, usize) {
+        (self.notes.errors.len(), self.notes.warnings.len(), self.jobs.len(), self.notes.asked.len())
     }
 
-    fn forget(&mut self, (errors, warnings, jobs): (usize, usize, usize)) {
+    fn forget(&mut self, (errors, warnings, jobs, asked): (usize, usize, usize, usize)) {
         self.notes.errors.truncate(errors);
         self.notes.warnings.truncate(warnings);
+        self.notes.asked[asked..].iter_mut().for_each(|(_, is_needed)| *is_needed = false);
 
         for job in self.jobs.split_off(jobs) {
             self.names.remove(&job.key);
             self.notes.filled.retain(|_, insert| *insert != job.name);
+            self.generic_names.retain(|_, (name, _)| *name != job.name);
         }
     }
 

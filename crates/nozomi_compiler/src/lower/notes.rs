@@ -1,14 +1,48 @@
 //! What lowering finds beside the functions themselves. Each function has notes of its own, which
 //! don't depend on the functions before it. At the end of a round they become one.
 
+use super::again::Asked;
 use super::borrows::borrow_count;
 use super::*;
 
 /// The start of an error that the program gets once, however often it needs what is missing.
 pub(super) const CANT_COMPILE: &str = "Nozomi can't compile ";
 
-#[derive(Default)]
+#[derive(Debug, Default)]
+pub(super) struct Types {
+    known: HashSet<Ty>,
+    all: Vec<(Ty, bool)>,
+}
+
+impl Types {
+    /// Is it a new one?
+    pub fn add(&mut self, t: &Ty, is_exact: bool) -> bool {
+        if self.known.contains(t) {
+            return false;
+        }
+
+        self.known.insert(t.clone());
+        self.all.push((t.clone(), is_exact));
+        true
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &(Ty, bool)> {
+        self.all.iter()
+    }
+}
+
+#[derive(Debug, Default)]
 pub(super) struct Notes {
+    /// Has it found something that the next round has to know?
+    pub is_new: bool,
+    /// See `Lowerer::is_used`.
+    pub is_used: bool,
+    /// The functions it asks for, and whether it still needs them. It only tried the others.
+    pub asked: Vec<(Rc<Asked>, bool)>,
+    /// The function values it calls, and whether those change something.
+    pub stored: Vec<(Ty, bool)>,
+    /// The types it has, and whether they were in the brackets of a Rust one.
+    pub types: Types,
     pub errors: Vec<CheckError>,
     pub warnings: Vec<CheckError>,
     /// See `borrows`: the place of a name, its type, and whether that comes from a `T` that is a

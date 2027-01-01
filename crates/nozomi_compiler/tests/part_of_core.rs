@@ -1,10 +1,10 @@
 //! `nozomi run` and `nozomi check` read and check only the parts of `std/core` that a program needs.
 
 use nozomi_compiler::build::{check, to_rust, BuildError};
-use nozomi_compiler::check::{check_file_typed, check_to_lower};
-use nozomi_compiler::core::{Function, Kind, Ty};
+use nozomi_compiler::check::{check_file_typed, check_to_lower, CheckError};
+use nozomi_compiler::core::{Function, Kind, Program, Ty};
 use nozomi_compiler::link::{link_with_core, Core, Linked, CORE_MAP};
-use nozomi_compiler::lower::{lower_all, lower_to_check, LACKS_CORE};
+use nozomi_compiler::lower::{lower_all, lower_to_check, lower_to_check_anew, LACKS_CORE};
 use nozomi_compiler::rust_crates::CratesFor;
 
 fn linked(path: &str, source: &str, core: Core) -> Linked {
@@ -68,6 +68,39 @@ fn lowering_says_that_a_file_is_missing() {
     }
 
     assert!(missing > 0);
+}
+
+/// A check lowers only the functions again that the last round found something new about. Here it
+/// lowers all of them, and the result is the same. A debug build also compares each function.
+#[test]
+fn a_function_that_is_taken_again_is_the_same() {
+    for folder in ["programs", "ownership-errors"] {
+        let folder = format!("{}/../../tests/{folder}", env!("CARGO_MANIFEST_DIR"));
+        let entries = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
+
+        for path in entries.filter(|p| p.extension().is_some_and(|e| e == "nz")) {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let all = linked(&path.to_string_lossy(), &source, Core::All);
+            let typed = || check_to_lower(&all.file).2;
+            let again = lower_to_check(&all.file, typed(), &all.crates);
+            let anew = lower_to_check_anew(&all.file, typed(), &all.crates);
+            assert!(all_of(again) == all_of(anew), "{}", path.display());
+        }
+    }
+}
+
+/// The functions and what is known about the program, or its mistakes. The number in `count_012` is
+/// left out: it depends on the functions that lowering only tried before it.
+fn all_of(lowered: Result<Program, Vec<CheckError>>) -> String {
+    let text = lowered.map_or_else(
+        |errors| format!("{errors:?}"),
+        |p| {
+            let notes = (&p.borrows, &p.typed_borrows, &p.named_values, &p.own_names, &p.warnings);
+            let types = (&p.types[..], &p.dyns, &p.rust_types, &p.twins, &p.changing_stored);
+            format!("{:?} {notes:?} {types:?} {:?}", &p.fns[..], p.piped_indexes)
+        },
+    );
+    text.split("_0").map(|part| part.trim_start_matches(|c: char| c.is_ascii_digit())).collect()
 }
 
 /// How many functions of a Map have a body, of all that a program needs.

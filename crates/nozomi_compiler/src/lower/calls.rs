@@ -177,7 +177,7 @@ impl<'a> Lowerer<'a> {
 
         let is_stored = matches!(f.ty.strip(), Ty::Stored(signature) if **signature == *want);
 
-        if is_stored && !self.changing_stored.contains(f.ty.strip()) {
+        if is_stored && !self.is_changing_stored(f.ty.strip()) {
             return Expr { ty: want.clone().by_ref(), ..self.borrow(f) };
         }
 
@@ -698,7 +698,7 @@ impl<'a> Lowerer<'a> {
     }
 
     pub(super) fn call_value(&mut self, f: Expr, args: Args<'a>, span: &Span) -> Expr {
-        let f = if self.changing_stored.contains(f.ty.strip()) { self.borrow_mut(f) } else { f };
+        let f = if self.is_changing_stored(f.ty.strip()) { self.borrow_mut(f) } else { f };
 
         let signature = match f.ty.strip() {
             Ty::Stored(t) => &**t,

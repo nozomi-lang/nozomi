@@ -59,14 +59,14 @@ fn takes_borrow(t: &check::Ty, known: &Subst) -> bool {
 
 impl<'a> Lowerer<'a> {
     /// The program, unless this round finds something new about its functions. With it, how many of
-    /// them `main` needs.
+    /// them `main` needs, and the notes of each, from the last one to the first.
     pub(super) fn program(
         &mut self,
         main: Option<&'a FnDef>,
         tests: &[&'a FnDef],
         [roots, generic]: &[Vec<Root<'a>>; 2],
         listed: Option<&Listed>,
-    ) -> Option<(Program, usize)> {
+    ) -> Option<(Program, usize, Vec<Noted<'a>>)> {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
 
@@ -111,9 +111,8 @@ impl<'a> Lowerer<'a> {
 
         loop {
             while let Some(job) = self.jobs.pop() {
-                let others = std::mem::take(&mut self.notes);
-                let f = self.function(job);
-                fns.push((f, std::mem::replace(&mut self.notes, others)));
+                let lowered = self.again(&job).unwrap_or_else(|| self.anew(job));
+                fns.push(lowered);
             }
 
             // After everything `main` needs.
@@ -154,13 +153,16 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        self.last.clear();
+
         if self.changed {
+            self.keep(fns);
+            self.of_types = Notes::default();
             return None;
         }
 
         let used = used.unwrap_or(fns.len());
-        let (fns, notes): (Vec<_>, Vec<_>) = fns.into_iter().unzip();
-        notes.into_iter().for_each(|notes| self.notes.add(notes));
+        let (fns, notes): (Vec<_>, Vec<_>) = fns.into_iter().map(|f| (f.function, (f.job, f.notes))).unzip();
         fns.into_iter().rev().for_each(|f| p.fns.push(f.name.clone(), f));
         let mut i = 0;
 
@@ -224,6 +226,15 @@ impl<'a> Lowerer<'a> {
             p.types.push(def.ty.clone(), def);
         }
 
+        p.lent_types = self.crates.lent_types();
+        p.types_using_borrows = self.crates.types_using_borrows();
+        drop_unlent(&mut p);
+        self.notes.add(std::mem::take(&mut self.of_types));
+        Some((p, used, notes))
+    }
+
+    pub(super) fn add_notes(&mut self, p: &mut Program, all: Vec<Noted>) {
+        all.into_iter().for_each(|(_, notes)| self.notes.add(notes));
         p.index_places = std::mem::take(&mut self.notes.index_places);
         p.piped_indexes = std::mem::take(&mut self.notes.piped_indexes);
         p.filled_maps = std::mem::take(&mut self.notes.filled);
@@ -232,10 +243,6 @@ impl<'a> Lowerer<'a> {
         p.typed_borrows = std::mem::take(&mut self.notes.typed_borrows);
         p.named_values = std::mem::take(&mut self.notes.named_values);
         p.own_names = std::mem::take(&mut self.notes.own_names);
-        p.lent_types = self.crates.lent_types();
-        p.types_using_borrows = self.crates.types_using_borrows();
-        drop_unlent(&mut p);
-        Some((p, used))
     }
 
     fn main(&mut self, main: &'a FnDef) -> (String, Vec<MainArg>) {
@@ -391,18 +398,25 @@ impl<'a> Lowerer<'a> {
     }
     /// The one instance of a method that works for every type: its name.
     pub(super) fn generic(&mut self, tn: String, def: &'a FnDef) -> String {
-        if let Some(name) = self.generic_names.get(&(def as *const _)) {
-            return name.clone();
+        let id = def as *const _;
+
+        if !self.generic_names.contains_key(&id) {
+            let params = self.t.params.iter().enumerate();
+            let params = params.map(|(i, (name, _))| (i as u32, Ty::Param(name.clone()))).collect();
+            let any = Subst { params, ..Subst::default() };
+            let check::Ty::Fn(ps, r) = self.signature(def) else { unreachable!() };
+            let of_caller = std::mem::take(&mut self.notes);
+            let actual = ps.iter().map(|p| self.ty_with(&p.ty, &any)).collect();
+            let ret = self.ty_with(&r, &any);
+            let name = self.instance(def, Some(tn.into()), None, actual, Some(&ret)).0;
+            let notes = std::mem::replace(&mut self.notes, of_caller);
+            self.generic_names.insert(id, (name, Rc::new(notes)));
         }
 
-        let params = self.t.params.iter().enumerate();
-        let params = params.map(|(i, (name, _))| (i as u32, Ty::Param(name.clone()))).collect();
-        let any = Subst { params, ..Subst::default() };
-        let check::Ty::Fn(ps, r) = self.signature(def) else { unreachable!() };
-        let actual = ps.iter().map(|p| self.ty_with(&p.ty, &any)).collect();
-        let ret = self.ty_with(&r, &any);
-        let name = self.instance(def, Some(tn.into()), None, actual, Some(&ret)).0;
-        self.generic_names.insert(def, name.clone());
+        // Each function that calls it says the same, whoever is the first one.
+        let (name, said) = self.generic_names[&id].clone();
+        self.notes.asked.extend(said.asked.iter().cloned());
+        said.types.iter().for_each(|(t, is_exact)| _ = self.notes.types.add(t, *is_exact));
         name
     }
     /// The type parameters of an instance, with their bounds.
@@ -634,8 +648,10 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         if let Some(name) = self.names.get(&key) {
+            let name = name.clone();
             self.notes.errors.extend(self.refused.get(&key).into_iter().flatten().cloned());
-            return (name.clone(), params, given(ret));
+            self.notes.asked.push((Rc::new(Asked { key, modes: inferred, name: name.clone() }), true));
+            return (name, params, given(ret));
         }
 
         let errors = self.notes.errors.len();
@@ -692,7 +708,8 @@ impl<'a> Lowerer<'a> {
         };
 
         self.names.insert(key.clone(), name.clone());
-        self.jobs.push(Job {
+        self.notes.asked.push((Rc::new(Asked { key: key.clone(), modes: inferred, name: name.clone() }), true));
+        self.jobs.push(Rc::new(Job {
             key,
             name: name.clone(),
             def,
@@ -702,7 +719,7 @@ impl<'a> Lowerer<'a> {
             generics,
             self_name,
             local: local.cloned(),
-        });
+        }));
         (name, params, given(ret))
     }
 
@@ -760,7 +777,7 @@ impl<'a> Lowerer<'a> {
         through
     }
 
-    pub(super) fn function(&mut self, job: Job<'a>) -> Function {
+    pub(super) fn function(&mut self, job: &Job<'a>) -> Function {
         let def = job.def;
         let is_library = self.library.iter().any(|part| part.contains(&def.span.start));
         let written = (!is_library).then(|| match &job.self_name {
@@ -768,14 +785,15 @@ impl<'a> Lowerer<'a> {
             None => crate::link::short_name(&def.name).to_string(),
         });
         self.start_names();
+        self.at = def.span.clone();
         self.notes.errors.extend(self.refused.get(&job.key).into_iter().flatten().cloned());
         self.cx = Ctx {
-            key: Some(job.key),
+            key: Some(job.key.clone()),
             scopes: vec![HashMap::new()],
-            subst: job.subst,
+            subst: job.subst.clone(),
             ret: vec![job.ret.clone()],
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
-            self_name: job.self_name,
+            self_name: job.self_name.clone(),
             body: Some(&def.body),
             start: def.span.start,
             ..Ctx::default()
@@ -893,7 +911,7 @@ impl<'a> Lowerer<'a> {
             stmts.extend(self.late_constants());
         }
 
-        let ret = job.ret;
+        let ret = job.ret.clone();
         let implicit_ok = matches!(&ret, Ty::Result(ok, _) if **ok == Ty::Unit)
             && crate::eval::fn_is_fallible(def)
             && self.type_of(&def.body) == Ty::Unit;
@@ -933,9 +951,9 @@ impl<'a> Lowerer<'a> {
         self.settle_futures(&mut body, false);
         self.refuse_borrowed_constants(&body);
         Function {
-            name: job.name,
+            name: job.name.clone(),
             written,
-            generics: job.generics,
+            generics: job.generics.clone(),
             params,
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
             ret,

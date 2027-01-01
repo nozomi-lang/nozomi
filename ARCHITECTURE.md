@@ -113,7 +113,8 @@ section about those is below.
 
 **How a parameter is passed is inferred.** Without a type, it starts as a borrow. If the
 body changes it, it becomes a `&mut`, and if the body keeps it, it is moved in.
-`lower/` runs again until nothing changes.
+`lower/` runs again until nothing changes. A check then lowers only the functions that a change
+concerns (`lower/again.rs`), so what one reads about another goes into its `Notes`.
 
 A callback parameter is passed as a borrow: a `&dyn Fn`, which several places and threads
 can share. If a call anywhere gives a parameter a closure that changes something,
