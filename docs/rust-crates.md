@@ -147,7 +147,8 @@ let options () : ExtractOptions =
 
 The threads of a `par for`, and a Rust function that starts threads, can share a value of a
 Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its thread, and a
-`Cell` needs a `Mutex` around it: `nozomi check` says so.
+`Cell` needs a `Mutex` around it: `nozomi check` says so. Any thread can call a function that a
+struct or a Vector of yours keeps, so it can't use an `Rc` either.
 
 ## Rust Traits for Your Types
 

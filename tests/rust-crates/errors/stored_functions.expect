@@ -1,0 +1,2 @@
+9: error[data-race]: this function of Rust can't be stored: its type doesn't say that threads can share it
+15: error[data-race]: `name` can't be used in a function that is stored, which any thread can call: a `Rust.std.rc.Rc<String>` stays on the thread that made it

@@ -710,6 +710,8 @@ pub struct Called {
     pub is_brief: bool,
     /// A `fn(I) -> R`: Rust takes no function that uses something from around it.
     pub is_plain: bool,
+    /// It comes from Rust as a `dyn Fn()` without `Sync`, so only one thread at a time can call it.
+    pub is_for_one_thread: bool,
 }
 
 impl Called {
@@ -1306,6 +1308,14 @@ impl RustTy {
             Vec(_) | Slice(_) | Array(..) | Option(_) | Result(..) | Tuple(_) | Map(..) | Set(..) | SortedMap(..) => {
                 self.parts().into_iter().all(|t| t.can_go_back())
             }
+            _ => false,
+        }
+    }
+    /// Is it a function that two threads can't call at the same time?
+    pub fn is_for_one_thread(&self) -> bool {
+        match self {
+            RustTy::Fn(_, _, called) => called.is_for_one_thread,
+            RustTy::Box(t) => t.is_for_one_thread(),
             _ => false,
         }
     }

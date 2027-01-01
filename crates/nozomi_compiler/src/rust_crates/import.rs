@@ -1940,7 +1940,8 @@ impl Importer {
                             .and_then(|d| d.has("lifetime"))
                             .is_some_and(|l| l.str() != Some("'static"));
                         let is_kept = !scope.is_result && !is_lent;
-                        RustTy::Box(RustTy::Fn(ps, r, Called { is_kept, ..called }).boxed())
+                        let is_for_one_thread = scope.is_result && !dyn_inside(path).is_some_and(is_sync);
+                        RustTy::Box(RustTy::Fn(ps, r, Called { is_kept, is_for_one_thread, ..called }).boxed())
                     }
                     t => RustTy::Box(t.boxed()),
                 },
@@ -2491,6 +2492,7 @@ impl Importer {
                         // The future of an `AsyncFn` has the borrow.
                         is_brief: !b.trait_.starts_with("Async") && is_brief(inputs, shape.has("output")),
                         is_plain: false,
+                        is_for_one_thread: false,
                     };
                     return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
                 }
@@ -6137,6 +6139,11 @@ fn dyn_traits(t: &Json) -> impl Iterator<Item = &Json> {
 /// The `dyn Trait` that is the first type in the brackets of a path.
 fn dyn_inside(path: &Json) -> Option<&Json> {
     path.has("args")?.get("angle_bracketed")?.get("args")?.items().first()?.get("type")?.get("dyn_trait")
+}
+/// Can threads share a `dyn` with these traits?
+fn is_sync(inside: &Json) -> bool {
+    let traits = inside.get("traits").map(|t| t.items()).unwrap_or_default();
+    traits.iter().filter_map(bound).any(|t| t.trait_ == "Sync")
 }
 
 /// Can Rust use a value with these bounds on another thread, or later?

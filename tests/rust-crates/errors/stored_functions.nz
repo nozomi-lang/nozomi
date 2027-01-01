@@ -1,0 +1,20 @@
+use Rust.shapes.lasting.greeter
+use Rust.std.rc.Rc
+
+struct Bell
+  ring: () -> String
+
+/// Any thread can call what a struct has, but only one at a time can call this.
+let of_rust () =
+  let bell = Bell { ring: greeter }
+  print (bell.ring ())
+
+/// An `Rc` stays on its own thread.
+let of_an_rc () =
+  let name = Rc.new "tea"
+  let bell = Bell { ring: fun () -> "#{name}!" }
+  print (bell.ring ())
+
+let main () =
+  of_rust
+  of_an_rc

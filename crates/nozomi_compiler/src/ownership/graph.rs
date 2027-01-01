@@ -34,6 +34,8 @@ pub struct Local {
     pub is_lent_briefly: bool,
     /// It is out of its place in a Rust value while that changes.
     pub is_out_of_rust: bool,
+    /// Is it a function from Rust that two threads can't call at the same time?
+    pub is_for_one_thread: bool,
     /// Does it have a `drop` that can still use what it holds?
     pub has_drop: bool,
     /// What those use of the borrows that it holds.
@@ -143,6 +145,7 @@ impl Local {
             is_rust_lent: false,
             is_lent_briefly: false,
             is_out_of_rust: false,
+            is_for_one_thread: false,
             has_drop: false,
             drop_uses: Uses::Part,
             has_end: false,
@@ -1351,7 +1354,13 @@ impl Builder<'_> {
             Kind::CallValue(f, xs) => self.scope(false, |b| b.call_value(f, xs, e)),
             Kind::Std("function.store", xs) => {
                 let first = self.nodes.len();
-                let value = self.parts(xs.iter(), e, lasts)?;
+                let value = self.parts(xs.iter(), e, lasts);
+
+                if !self.program.changing_stored.contains(&e.ty) {
+                    self.can_be_shared(&xs[0]);
+                }
+
+                let value = value?;
 
                 let lends = match xs[0].ty.strip() {
                     Ty::Fn(params, _) => params.iter().map(|t| lends(self.program, t)).collect(),
@@ -2935,9 +2944,10 @@ impl Builder<'_> {
                     let local = self.names[name];
 
                     // Its end can use what it borrows, as the end of a `Box<dyn Fn() + '_>` does.
-                    if value.from_rust().is_some() && matches!(value.ty, Ty::Fn(..)) {
+                    if let (Some(function), Ty::Fn(..)) = (value.from_rust(), &value.ty) {
                         self.locals[local].has_drop = true;
                         self.locals[local].drop_uses = Uses::All;
+                        self.locals[local].is_for_one_thread = function.is_for_one_thread();
                     }
 
                     if let Some(&start) = self.program.named_values.get(&value.span.end) {
@@ -3234,6 +3244,36 @@ impl Builder<'_> {
         }
     }
 
+    /// Any thread can call a function that is stored, so all that it uses has to be shared.
+    fn can_be_shared(&mut self, function: &Expr) {
+        let is_for_one = |b: &Self, place: &Place| place.path.is_empty() && b.locals[place.local].is_for_one_thread;
+        let mut stays = function.from_rust().is_some_and(RustTy::is_for_one_thread);
+
+        if let Kind::Copy(x) | Kind::Move(x) = &function.kind {
+            let local = if let Kind::Local(name) = &x.kind { self.names.get(name).copied() } else { None };
+            stays |= local.is_some_and(|local| is_for_one(self, &Place::of(local)));
+        }
+
+        if is_closure(function) {
+            let captures = self.bodies.last().map(|b| b.captures.as_slice()).unwrap_or_default();
+            let captures: Vec<_> = captures.iter().map(|c| (c.place.clone(), c.span.clone())).collect();
+
+            for (place, span) in captures {
+                stays |= is_for_one(self, &place);
+                let name = self.locals[place.local].name.clone();
+                self.goes_to_threads(name.as_deref(), &self.type_within(&place), Need::Sync, Threads::OfStored, &span);
+            }
+        }
+
+        if stays {
+            let message = "this function of Rust can't be stored: its type doesn't say that threads can share it";
+            self.errors.push(CheckError {
+                help: Some("call it where it was made, and store what it gives".into()),
+                ..CheckError::new("data-race", &function.span, message)
+            });
+        }
+    }
+
     /// Another thread gets the variable `name`, or a value if there is no name.
     fn goes_to_threads(&mut self, name: Option<&str>, ty: &Ty, need: Need, of: Threads, span: &Span) {
         let Some(stays) = threads::stays(self.program, ty, need) else { return };
@@ -3247,6 +3287,7 @@ impl Builder<'_> {
                     "for tasks of yours, there are `Task.scope`, `race` and `within`".into()
                 }
                 Threads::OfRust => "make it on the thread that uses it".into(),
+                Threads::OfStored => "store what the function needs of it, such as a `.clone` of what is in it".into(),
                 Threads::OfSort(sort) => format!("use `{sort}`, which stays on this thread"),
             };
             (format!("a `{stays}` stays on the thread that made it"), help)
@@ -3266,6 +3307,7 @@ impl Builder<'_> {
             Threads::OfParFor => "used in a `par for`",
             Threads::OfRust => "given to another thread",
             Threads::OfSort(_) => "used by several threads",
+            Threads::OfStored => "used in a function that is stored, which any thread can call",
         };
         self.errors.push(CheckError {
             help: Some(help),
@@ -3279,6 +3321,8 @@ impl Builder<'_> {
 enum Threads<'a> {
     OfParFor,
     OfRust,
+    /// The function is in a value.
+    OfStored,
     /// `par_sort_by`, and here it is the name of the method that uses only one thread.
     OfSort(&'a str),
 }
