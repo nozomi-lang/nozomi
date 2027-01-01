@@ -75,9 +75,9 @@ The rest:
   `toolchain::find`, which takes the one on `PATH` or Nozomi's own. `install.rs` has
   the files that it downloads, their sums, and how to take a newer Rust.
 - **The command**, `crates/nozomi/src`: `main.rs` has the commands, `report.rs`
-  prints what the compiler's `report.rs` draws, `lsp/` is the language server, and `../explain` has the
-  pages of `nozomi explain`. It calls `analyze` in `build.rs`, which runs the same steps and
-  keeps what they found.
+  prints what the compiler's `report.rs` draws, `crash.rs` says that Nozomi itself crashed, `lsp/` is
+  the language server, and `../explain` has the pages of `nozomi explain`. It calls `analyze` in
+  `build.rs`, which runs the same steps and keeps what they found.
 - **The web page**, `crates/nozomi_web`: the checks, the formatter and the interpreter as
   one WebAssembly file, for a page that runs Nozomi in a browser. `exports.rs` is what the
   page sees. The interpreter asks its `World` for all that a browser does in another way.

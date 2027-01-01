@@ -405,3 +405,12 @@ compiles those that use it.
   ones, also for a program that Cargo built. So after a change, `run` and `test` take that much
   longer than `build --debug`.
 - You can always delete this folder too. On a Mac, the line numbers of the program are in there.
+
+## When Nozomi Itself Crashes
+
+An error about your program has a line of it. When a command says "Nozomi itself crashed" instead,
+the mistake is in Nozomi. It shows the command, the versions and the place, and where to
+[report it](https://github.com/nozomi-lang/nozomi/issues/new/choose). It sends nothing by itself. An
+editor shows the same text once, and the language server goes on.
+
+With `RUST_BACKTRACE=1` in the environment, it also shows the calls that led there.

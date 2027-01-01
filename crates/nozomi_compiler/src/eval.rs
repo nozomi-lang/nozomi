@@ -186,6 +186,16 @@ pub struct World {
     pub max_stack: usize,
 }
 
+/// Prints for a program. If nobody reads it any more, the program ends, as a built one does.
+pub(crate) fn print_all(text: &[u8]) {
+    use std::io::Write;
+    let mut stdout = std::io::stdout().lock();
+
+    if stdout.write_all(text).and_then(|_| stdout.flush()).is_err() {
+        std::process::exit(1);
+    }
+}
+
 /// The stack of a thread that runs a program.
 pub const STACK: usize = 1 << 30;
 /// What is left of it for the last call, and to free what the program had.
@@ -495,12 +505,8 @@ impl<'a> Interp<'a> {
     }
 
     pub fn flush(&mut self) {
-        use std::io::Write;
-
         if !self.stdout_buf.is_empty() {
-            let mut stdout = std::io::stdout().lock();
-            let _ = stdout.write_all(&self.stdout_buf);
-            let _ = stdout.flush();
+            print_all(&self.stdout_buf);
             self.stdout_buf.clear();
         }
     }

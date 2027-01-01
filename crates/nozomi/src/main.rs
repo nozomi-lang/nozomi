@@ -71,6 +71,7 @@
 
 mod asm;
 mod bench;
+mod crash;
 mod explain;
 mod fix;
 mod guide;
@@ -293,8 +294,22 @@ fn usage_of(command: &str) -> Option<String> {
 #[global_allocator]
 static MEMORY: SmallBlocks = SmallBlocks;
 
+/// A deep program needs a large stack, whatever is done with it.
 fn main() -> ExitCode {
+    crash::explain();
+    let thread = std::thread::Builder::new().name("main".into()).stack_size(nozomi_compiler::eval::STACK);
+
+    match thread.spawn(command) {
+        Ok(thread) => thread.join().unwrap_or(ExitCode::from(101)),
+        // Without so much room, most programs work too.
+        Err(_) => command(),
+    }
+}
+
+fn command() -> ExitCode {
     keep_blocks();
+    crash::on_request("panic");
+    crash::on_request("stack");
     let args: Result<Vec<String>, _> = std::env::args_os().skip(1).map(|arg| arg.into_string()).collect();
 
     let mut args = match args {

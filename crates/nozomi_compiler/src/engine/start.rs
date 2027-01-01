@@ -9,7 +9,7 @@ use super::value::Value;
 use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::Span;
 use crate::core::Program;
-use crate::eval::{Output, RtError, Stream, World};
+use crate::eval::{print_all, Output, RtError, Stream, World};
 use crate::link::Sources;
 use crate::usage::{help, usage, Parameter};
 
@@ -237,18 +237,12 @@ impl Machine<'_> {
     }
 
     pub fn flush(&mut self) {
-        use std::io::Write;
-
         if self.printed.is_empty() {
             return;
         }
 
         match &mut self.world.out {
-            Output::Stdout => {
-                let mut stdout = std::io::stdout().lock();
-                _ = stdout.write_all(&self.printed);
-                _ = stdout.flush();
-            }
+            Output::Stdout => print_all(&self.printed),
             Output::Capture(text) => text.push_str(&String::from_utf8_lossy(&self.printed)),
             Output::Live(write) => write(Stream::Out, &String::from_utf8_lossy(&self.printed)),
         }

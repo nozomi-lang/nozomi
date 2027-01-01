@@ -15,8 +15,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 const FEW: usize = 100;
 /// A thread takes so many at a time.
 const SHARE: usize = 16;
-/// As much as the main thread has. Only what is used takes memory.
-const STACK: usize = 8 << 20;
+/// For a deep function. Only what is used takes memory.
+const STACK: usize = 1 << 28;
 
 type Job = Box<dyn FnOnce() + Send>;
 

@@ -17,6 +17,7 @@ mod std_cache;
 mod symbols;
 mod usual;
 
+use crate::crash;
 use crate::lsp::position::{uri_to_path, LineIndex, LspRange, Position, PositionEncoding};
 use crate::lsp::protocol::{notification, read_message, request, response_err, response_ok, write_message};
 use crate::lsp::std_cache::StdCache;
@@ -342,6 +343,8 @@ impl<W: Write> Server<W> {
         loop {
             let until = self.after_pause.as_ref().map(|after| after.until);
 
+            self.tell_of_a_crash();
+
             let Some(message) = self.inbox.pop(until) else {
                 self.show_all_after_pause();
                 continue;
@@ -361,6 +364,14 @@ impl<W: Write> Server<W> {
                 }
             }
         }
+    }
+
+    /// The server goes on after one, so somebody has to say it. Once is enough.
+    fn tell_of_a_crash(&mut self) {
+        const ERROR: i64 = 1;
+        let Some(text) = crash::for_editor() else { return };
+        let params = Json::Object(vec![("type".into(), Json::Int(ERROR)), ("message".into(), Json::Str(text))]);
+        self.send(&notification("window/showMessage", params));
     }
 
     /// Any message stops the search. It starts again when that is answered, unless it is an edit.
@@ -798,7 +809,10 @@ impl<W: Write> Server<W> {
             let gen_before = self.inbox.generation();
             let path_str = path.to_string_lossy().into_owned();
             let is_newest = || self.inbox.generation() == gen_before;
-            let check = || build::analyze_while(&path_str, &source, &open_map, is_newest);
+            let check = || {
+                crash::on_request("editor");
+                build::analyze_while(&path_str, &source, &open_map, is_newest)
+            };
             let result = catch_unwind(AssertUnwindSafe(check));
 
             // If a newer document edit arrived while checking, discard stale results. That one can

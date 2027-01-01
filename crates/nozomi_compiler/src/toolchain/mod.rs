@@ -222,6 +222,16 @@ pub fn status() -> String {
     System::here().status()
 }
 
+/// What the `rustc` in use says it is. It takes no lock, as a crash asks for it.
+pub fn version() -> Option<String> {
+    let system = System::here();
+
+    match system.on_path() {
+        OnPath::Works(rust) => Some(rust.version),
+        _ => system.own().map(|rust| rust.version),
+    }
+}
+
 /// `nozomi toolchain install`
 pub fn install() -> Result<String, String> {
     System::here().install_now(&mut std::io::stderr())

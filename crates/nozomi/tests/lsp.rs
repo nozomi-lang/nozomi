@@ -102,9 +102,11 @@ struct Client {
 
 impl Client {
     fn start(std_cache: &Path) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_nozomi"))
-            .arg("lsp")
-            .env("NOZOMI_STD_CACHE", std_cache)
+        Self::of(Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("lsp").env("NOZOMI_STD_CACHE", std_cache))
+    }
+
+    fn of(server: &mut Command) -> Self {
+        let mut child = server
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -5245,4 +5247,55 @@ fn a_fix_adds_what_is_missing() {
     let written = "\n  let name &self = \"cup\"\n  let zero () = Cup { size: 0 }\n  let twin &self other = self.size == other.size";
     let left = "\n  let rename &mut self a b = ???";
     assert_eq!(repaired(&mut c, &dir, &format!("{named}{written}{end}")), format!("{named}{written}{left}{end}"));
+}
+
+/// Only generated code is as long.
+#[test]
+fn a_very_long_expression_leaves_the_server_running() {
+    let dir = workspace("long-expression");
+    let uri = path_to_uri(&dir.join("a.nz"));
+    let mut c = Client::start(&dir.join("std"));
+    c.initialize(false, false);
+
+    let long = format!("let all (a: bool): bool =\n  {}\n\nprint (all true)\n", vec!["a"; 3200].join(" && "));
+    c.did_open(&uri, 1, &long);
+    let said = lines_and_messages(&c.next_diagnostics_for(&uri));
+    assert!(said.iter().any(|line| line.contains("this is nested too deeply")), "{said:?}");
+
+    // As long as it may be.
+    c.did_change_full(&uri, 2, &long.replacen(&"a && ".repeat(1300), "", 1));
+    assert_eq!(lines_and_messages(&c.next_diagnostics_for(&uri)), [""; 0]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn a_crash_is_told_once() {
+    let dir = workspace("crash");
+    let uri = path_to_uri(&dir.join("a.nz"));
+    let mut server = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    let mut c = Client::of(server.arg("lsp").env("NOZOMI_STD_CACHE", dir.join("std")).env("NOZOMI_CRASH", "editor"));
+    c.initialize(false, false);
+    c.did_open(&uri, 1, "print 1i64\n");
+    c.did_change_full(&uri, 2, "print 2i64\n");
+    let id = c.request("textDocument/hover", td_pos(&uri, 0, 0));
+    let mut told = Vec::new();
+
+    loop {
+        let msg = read_msg(&mut c.stdout);
+
+        if msg.get("method").and_then(Json::str) == Some("window/showMessage") {
+            let params = msg.get("params").unwrap();
+            assert_eq!(params.get("type"), Some(&Json::Int(1)));
+            told.push(params.get("message").and_then(Json::str).unwrap().to_string());
+        }
+
+        if msg.get("id").and_then(Json::i64) == Some(id) {
+            break;
+        }
+    }
+
+    let [told] = &told[..] else { panic!("{told:?}") };
+    assert!(told.starts_with("Nozomi itself crashed. This is not a mistake in your program."), "{told}");
+    assert!(told.contains("https://github.com/nozomi-lang/nozomi/issues/new/choose"), "{told}");
+    assert_eq!(c.shutdown_and_exit(), 0);
 }

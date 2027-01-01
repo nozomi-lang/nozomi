@@ -4694,6 +4694,9 @@ pub fn translate_error(
             .collect()
     };
 
+    let own_bug =
+        format!("this is a bug in the compiler, not in your program: please report it at {}", crate::report::BUG_FORM);
+
     let (code, message, notes, help) = match code {
         "E0382" | "E0381" => (
             "use-after-move",
@@ -4761,16 +4764,13 @@ pub fn translate_error(
             "backend",
             "`nozomi build` can't tell Rust how long this borrow lasts".to_string(),
             vec![],
-            Some(
-                "this is a bug in the compiler, not in your program; a copy made with `.clone` needs no borrow"
-                    .to_string(),
-            ),
+            Some(format!("{own_bug}; a copy made with `.clone` needs no borrow")),
         ),
         _ => (
             "backend",
             format!("`nozomi build` made Rust code that doesn't compile: {message}"),
             vec![],
-            Some("this is a bug in the compiler, not in your program; `nozomi run` can still run it".to_string()),
+            Some(format!("{own_bug}; `nozomi run` can still run it")),
         ),
     };
 

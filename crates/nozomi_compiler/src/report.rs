@@ -6,6 +6,9 @@ use crate::fix::{Applies, Fix};
 use crate::link::Sources;
 use std::ops::Range;
 
+/// Where to report a bug of Nozomi.
+pub const BUG_FORM: &str = "https://github.com/nozomi-lang/nozomi/issues/new/choose";
+
 /// Turn a byte offset into a 1-based line and 1-based column (by characters,
 /// not bytes).
 pub fn line_and_column(source: &str, offset: usize) -> (usize, usize) {
