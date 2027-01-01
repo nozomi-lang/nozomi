@@ -2,6 +2,29 @@
 
 Each part is short and can be read alone. The programs are in [`examples/`](../examples).
 
+## Ask, and read the answer
+
+A file can be a program as it stands. This one asks for a name and for a number:
+
+```fsharp
+print "What is your name?"
+let name = Io.read_line.unwrap_or ""
+
+print "How old are you?"
+let line = Io.read_line.unwrap_or ""
+let age: u32 = try line.parse
+
+print "Hi #{name}, next year you are #{age + 1}"
+```
+
+`Io.read_line` gives an Option, since the input can be at its end: then `unwrap_or ""`
+takes an empty text. `line.parse` makes a number of the text, and `: u32` says which kind.
+If the text is no number, `try` ends the program and says so:
+
+```text
+error: `abc` is not a number
+```
+
 ## Loops and functions are equals
 
 Write a loop when a loop is clearer, and a chain when a chain is. Neither is

@@ -10,11 +10,15 @@ use std::process::{Command, Stdio};
 const INPUT: &str = "tea 3\nlamp 5\ntea 4\n";
 
 fn nozomi(args: &[&str]) -> (bool, String) {
+    nozomi_reads(INPUT, args)
+}
+
+fn nozomi_reads(input: &str, args: &[&str]) -> (bool, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
     command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
     // Most commands end without reading it.
-    let _ = child.stdin.take().unwrap().write_all(INPUT.as_bytes());
+    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
     let out = child.wait_with_output().unwrap();
     (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
 }
@@ -88,6 +92,25 @@ fn the_page_about_ownership_is_right() {
     }
 
     assert_eq!(programs, 10);
+}
+
+/// The program of the tour that asks for a name and a number.
+#[test]
+fn the_tour_asks_and_reads() {
+    let tour = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/tour.md")).unwrap();
+    let all = blocks(&tour);
+    let i = all.iter().position(|(_, code)| code.contains("Io.read_line")).unwrap();
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("asks.nz");
+    std::fs::write(&file, format!("{}\n", all[i].1)).unwrap();
+    let path = file.to_str().unwrap();
+    assert_eq!(nozomi(&["check", "--canonical", path]), (true, String::new()));
+    assert_eq!(nozomi(&["lint", path]), (true, String::new()));
+
+    let asked = "What is your name?\nHow old are you?\n";
+    let (is_good, out) = nozomi_reads("Ana\n30\n", &["run", path]);
+    assert_eq!((is_good, out), (true, format!("{asked}Hi Ana, next year you are 31\n")));
+    let (is_good, out) = nozomi_reads("Ana\nabc\n", &["run", path]);
+    assert_eq!((is_good, out), (false, format!("{asked}{}\n", all[i + 1].1)));
 }
 
 #[test]

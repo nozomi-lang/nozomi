@@ -654,6 +654,10 @@ let main () : Result<(), String> =
     // It has no Option to give back.
     let by_hand = "it may be `None`: take the value out with `if let Some v = x then …` or `x.unwrap_or other`";
     assert_eq!(help("print (some + 1)"), by_hand);
+    // The next line of the input is a text, or nothing.
+    let text = "\n  let name = Io.read_line\n  print \"Hi #{name}\"";
+    assert!(help(text).contains("or `x.unwrap_or \"\"`, or ask for debug output"), "{}", help(text));
+    assert!(help("print \"#{some}\"").contains("or `x.unwrap_or other`, or ask for debug output"));
     // The function that `try` would leave is the `fun`.
     let of_fun = "it may be an `Err`: take the value out with `match x with …` or `x.unwrap_or other`";
     assert_eq!(help("print ([1u8].map (fun _ -> list.len)).len"), of_fun);
