@@ -198,3 +198,28 @@ fn a_trait_has_nothing_in_it() {
         ),
     ]);
 }
+
+#[test]
+fn the_length_of_a_list() {
+    let wrong = "this can't be the length of a list";
+    say(&[
+        ("let f (x: [u32; nope]) : u32 = 1", "`nope` is not defined", "nope"),
+        ("struct Cup\n  sizes: [u32; nope]", "`nope` is not defined", "nope"),
+        ("type Sizes = [u32; nope]", "`nope` is not defined", "nope"),
+        ("let f (x: [u32; \"a\"]) : u32 = 1", wrong, "\"a\""),
+        ("let f (x: [u32; -1]) : u32 = 1", wrong, "-1"),
+        ("let size () : u32 = 3\n\nlet f (x: [u32; size]) : u32 = 1", wrong, "size"),
+        ("const NAME: String = \"a\"\n\nlet f (x: [u32; NAME]) : u32 = 1", wrong, "NAME"),
+        ("let f (n: u32) =\n  let xs: [u32; n] = [1, 2]\n  print xs.len", wrong, "n"),
+        ("const SIGNS: [&String; 3] = [\"a\", \"b\"]", "this list has 2 values, and not 3", "[\"a\", \"b\"]"),
+        ("const N: u32 = 3\n\nconst NS: [u32; N] = [1]", "this list has one value, and not 3", "[1]"),
+        ("const GRID: [[u32; 2]; 2] = [[1, 2], [3]]", "this list has one value, and not 2", "[3]"),
+        ("val SIGNS : [u32; 3]\nconst SIGNS = [1, 2]", "this list has 2 values, and not 3", "[1, 2]"),
+        ("let f () =\n  const NS: [u32; 1] = [1, 2]\n  print NS.len", "this list has 2 values, and not 1", "[1, 2]"),
+    ]);
+    are_right(&[
+        "const SIGNS: [&String; N] = [\"a\", \"b\"]\n\nconst N: u32 = 2\n\nstruct Row\n  xs: [[u32; 2]; N]",
+        "let f (x: [u32; 2]) : u32 =\n  const M: usize = 2\n  let xs: [u32; M] = [1, 2]\n  xs[0]",
+        "const NONE: [u32; 0] = []\n\nconst MADE: [u32; 3] = [1, 2, 3].clone",
+    ]);
+}

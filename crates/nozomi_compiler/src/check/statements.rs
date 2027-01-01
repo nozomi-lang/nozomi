@@ -107,6 +107,11 @@ impl<'a> Checker<'a> {
             Stmt::Const { name, ty, value, span } => {
                 let vt = self.constant(ty.as_ref(), value, span);
                 self.note_written(name, value, true);
+
+                if let Some(ty) = ty {
+                    self.check_count(ty, value);
+                }
+
                 let constant = self.note_constant(name, value, span, true);
                 let binding = Binding { scheme: Scheme::mono(vt), auto_call: false, constant };
                 self.scopes.last_mut().unwrap().insert(name.clone(), binding);

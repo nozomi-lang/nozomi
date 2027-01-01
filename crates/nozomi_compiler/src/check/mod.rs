@@ -21,6 +21,7 @@ mod habits;
 mod hints;
 mod lanes;
 mod lazy;
+mod lengths;
 mod members;
 mod module;
 mod names;
@@ -767,6 +768,8 @@ pub struct Checker<'a> {
     unnamed: Option<&'a HashSet<String>>,
     /// See `File::lengths`.
     lengths: Option<&'a HashMap<String, String>>,
+    /// The constants that are the length of a list, until the constants have their types.
+    early_lengths: Option<Vec<(String, Span)>>,
     uses_crates: bool,
     versions: HashMap<Span, String>,
     led: HashMap<Span, usize>,
@@ -1172,6 +1175,7 @@ impl<'a> Checker<'a> {
             now: Vec::new(),
             given: waiting::Given::default(),
             in_constant: None,
+            early_lengths: Some(Vec::new()),
             constants: Vec::new(),
             written_constants: Vec::new(),
             uses: Vec::new(),

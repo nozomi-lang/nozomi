@@ -44,9 +44,14 @@ impl<'a> Checker<'a> {
                 Ty::Con(if *mutable { "MutPtr" } else { "ConstPtr" }.into(), vec![self.conv_type(inner, params, span)])
             }
             Type::Tuple(items) => Ty::Tuple(items.iter().map(|a| self.conv_type(a, params, span)).collect()),
-            Type::Array { elem, .. } | Type::Slice(elem) => {
+            Type::Array { elem, len } => {
+                if let Some(len) = len {
+                    self.check_length(len);
+                }
+
                 Ty::Con("Vector".into(), vec![self.conv_type(elem, params, span)])
             }
+            Type::Slice(elem) => Ty::Con("Vector".into(), vec![self.conv_type(elem, params, span)]),
             Type::Option(inner) => Ty::Con("Option".into(), vec![self.conv_type(inner, params, span)]),
             Type::Fn { params: ps, ret } => {
                 let ps: Vec<Ty> = ps.iter().map(|p| self.conv_type(p, params, span)).collect();
@@ -524,11 +529,15 @@ impl<'a> Checker<'a> {
             }
         }
 
+        let mut written = Vec::new();
+
         for item in &file.items {
             if let Stmt::Const { name, ty, value, span } = item {
                 self.in_constant = Some(name);
                 let val = self.vals.get(name).copied();
-                let vt = self.constant(ty.as_ref().or(val.map(|v| &v.ret)), value, span);
+                let listed = ty.as_ref().or(val.map(|v| &v.ret));
+                let vt = self.constant(listed, value, span);
+                written.extend(listed.map(|ty| (ty, value)));
 
                 if let Some(v) = val.filter(|_| ty.is_some()) {
                     let listed = self.conv_type(&v.ret, &HashMap::new(), &v.span);
@@ -542,6 +551,7 @@ impl<'a> Checker<'a> {
             }
         }
 
+        written.into_iter().for_each(|(ty, value)| self.check_count(ty, value));
         self.in_constant = None;
         self.check_impls();
         self.check_field_names(&file.items);
@@ -553,6 +563,7 @@ impl<'a> Checker<'a> {
             self.name_free_fn(n);
         }
 
+        self.check_early_lengths();
         let nodes = self.without_waiting(nodes);
         self.check_all(nodes);
 

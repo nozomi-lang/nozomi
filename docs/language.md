@@ -183,6 +183,9 @@ let main () = print "#{sign_in "1 + 2":?} #{first_sign}"
 Some "+" ==
 ```
 
+The `3` in such a type says how many values the constant has, so the list beside it needs as many.
+It is a whole number, or the name of a `const` that is one.
+
 `nozomi check` works out each constant, also one that nothing uses: `const FREE = SEATS - 6` is an
 error if `SEATS` is a `u32` and 5. What only the program itself can work out, such as
 `"-".repeat 80`, is made when it starts.
