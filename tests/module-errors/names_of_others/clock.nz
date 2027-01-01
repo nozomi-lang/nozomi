@@ -1,0 +1,10 @@
+struct TestClock
+  n: u32
+
+struct Timer
+  n: u32
+
+struct Seat
+  n: u32
+
+let tick () = 1u32

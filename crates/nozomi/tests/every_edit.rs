@@ -146,10 +146,16 @@ fn changed_lines(before: &str, after: &str) -> String {
 
 fn programs() -> Vec<PathBuf> {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
-    let files = FOLDERS.iter().flat_map(|folder| std::fs::read_dir(tests.join(folder)).unwrap());
+    let read = |folder: &Path| std::fs::read_dir(folder).unwrap().map(|file| file.unwrap().path()).collect::<Vec<_>>();
     let is_program = |path: &PathBuf| path.extension().is_some_and(|e| e != "expect" && e != "nzi");
-    let mut all: Vec<PathBuf> =
-        files.map(|file| file.unwrap().path()).filter(|path| path.is_file() && is_program(path)).collect();
+    let mut all = Vec::new();
+
+    for path in FOLDERS.iter().flat_map(|folder| read(&tests.join(folder))) {
+        // A program of several modules has a folder of its own.
+        all.extend(if path.is_dir() { read(&path) } else { vec![path] });
+    }
+
+    all.retain(|path| path.is_file() && is_program(path));
     all.sort();
     all
 }

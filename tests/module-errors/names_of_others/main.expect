@@ -1,0 +1,11 @@
+error[unknown-name]: the module `Stock` has no `Seat`
+error[unknown-name]: `describe` is not defined
+error[unknown-name]: `State` is not defined
+error[unknown-name]: `App` is not defined
+error[unknown-name]: `Timer` is not defined
+error[unknown-name]: `Secret` is not defined
+error[unknown-name]: the module `Stock` has no `TestClock`
+error[unknown-name]: the module `Stock` has no `TestClock`
+error[unknown-name]: `LIMIT` is not defined
+error[unknown-name]: `tick` is not defined
+error[unknown-name]: `describe` is not defined

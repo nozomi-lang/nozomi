@@ -585,6 +585,43 @@ use Rust.std.time.Duration // both
     assert_eq!(fixed, format!("{wanted}{rest}"));
 }
 
+/// Three types have moved from `domain.nz` to `people.nz`, and one `nozomi fix` finds them again.
+#[test]
+fn fix_finds_what_moved_to_another_module() {
+    let main = file("moved", "mod Domain\nmod People\nmod View\n\nlet main () = print View.show\n");
+    let folder = main.parent().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    write("domain.nz", "const SEATS: u32 = 4\n\nstruct State\n  guest: Guest\n\nlet describe (s: &State) = \"#{s.guest.name} #{SEATS}\"\n");
+    write(
+        "people.nz",
+        "struct Guest\n  name: String\n\nstruct Waiter\n  name: String\n\nstruct Cook\n  name: String\n",
+    );
+    write(
+        "view.nz",
+        "\
+use Crate.Domain
+use Crate.Domain.{Guest, State}
+use Crate.Domain.Waiter
+
+let of_waiter (waiter: &Waiter) (cook: &Domain.Cook) = \"#{waiter.name} #{cook.name}\"
+
+let show () =
+  let state = State { guest: Guest { name: \"Ana\" } }
+  let cook = Domain.Cook { name: \"Cem\" }
+  let both = of_waiter (Waiter { name: \"Ben\" }) cook
+  \"#{describe state} #{both} #{SEATS}\"
+",
+    );
+    let (is_good, out, err) = nozomi(&["fix", main.to_str().unwrap()]);
+    assert!(is_good, "{out}{err}");
+    let (is_good, out, err) = nozomi(&["run", main.to_str().unwrap()]);
+    assert!(is_good && err.is_empty(), "{err}");
+    assert_eq!(out, "Ana 4 Ben Cem 4\n");
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+    assert!(read("domain.nz").starts_with("use Crate.People.Guest\n\nconst SEATS"), "{}", read("domain.nz"));
+    assert_eq!(read("view.nz").matches("use Crate.").count(), 6, "{}", read("view.nz"));
+}
+
 /// `loop`, `elif`, `=>`, `;`, `[0; n]` and the types in a `let`.
 #[test]
 fn fix_translates_the_syntax_of_other_languages() {

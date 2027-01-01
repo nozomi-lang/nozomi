@@ -21,6 +21,7 @@
 
 pub(crate) mod each_expr;
 mod examples;
+mod moved_names;
 mod near_names;
 pub mod shared_names;
 pub(crate) mod type_names;
@@ -2817,8 +2818,13 @@ impl Linker {
                 let is_io = *next == "Error" && matches!(self.modules[m].name.as_str(), "Fs" | "Env" | "Path");
                 let others = function_of_others(&self.modules[m].name, next).filter(|_| self.modules[m].std());
 
+                let is_whole = self.in_type.is_some() || self.sources.text(span) == names.join(".");
+                let moved = self.in_another_module(names, used, span).filter(|_| !self.modules[m].std());
+                let is_moved = moved.is_some();
+
                 let (help, fix) =
                     match near {
+                        _ if let Some((help, fix)) = moved => (Some(help), fix),
                         _ if let Some((words, own)) = others => {
                             let right = |own| [&names[..used], &[own], &names[used + 1..]].concat().join(".");
                             let fix = own.and_then(|own| Fix::replace(Applies::Maybe, span.clone(), right(own)));
@@ -2849,12 +2855,11 @@ impl Linker {
                             (Some(help).filter(|_| !all.is_empty()), None)
                         }
                     };
-                let is_whole = self.in_type.is_some() || self.sources.text(span) == names.join(".");
                 let before = self.errors.len();
                 self.error("unknown-name", span, format!("the {module} has no `{next}`"), help);
 
                 if let Some(e) = self.errors.get_mut(before) {
-                    e.fix = fix.filter(|_| is_whole);
+                    e.fix = fix.filter(|_| is_whole || is_moved);
                 }
 
                 return None;
@@ -3159,6 +3164,11 @@ impl Linker {
             let (path, short) = upper.map_or((names, *last), |at| (&names[..=at], names[at]));
             let help = format!("add `use {}`, and write `{short}` here", path.join("."));
             self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+            return;
+        }
+
+        // A module of the library can have the name too, and then the error names that one.
+        if module.is_none() && !STD.iter().any(|s| s.0 == name) && self.is_elsewhere(name, span) {
             return;
         }
 
@@ -3482,7 +3492,14 @@ impl Linker {
             }
         }
 
-        let Some(target) = self.used(path, span) else { return self.leave_out(path) };
+        let errors = self.errors.len();
+        let Some(target) = self.used(path, span) else {
+            if self.errors.get(errors).is_some_and(|e| e.code == "unknown-name") {
+                self.moved_use(path, span, removed);
+            }
+
+            return self.leave_out(path);
+        };
         let last = path.last().expect("a name");
         let interface = self.modules[self.at].interface.as_ref();
         let is_shown = self.is_root(self.at) && interface.is_some_and(|l| l.range.contains(&span.start));

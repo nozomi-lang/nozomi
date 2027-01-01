@@ -1,0 +1,7 @@
+struct Item
+  n: u32
+
+struct Timer
+  n: u32
+
+val count : () -> u32

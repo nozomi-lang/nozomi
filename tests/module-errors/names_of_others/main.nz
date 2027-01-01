@@ -1,0 +1,15 @@
+mod Clock
+mod Domain
+mod Stock
+mod View
+use Crate.Domain.State
+use Crate.Stock.{Item, Seat}
+
+const LIMIT: u32 = 3
+
+struct App
+  n: u32
+
+let main () =
+  let s = State { n: 1 }
+  print "#{View.show} #{s.n} #{describe 1}"

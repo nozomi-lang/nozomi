@@ -1,0 +1,12 @@
+use Crate.Stock
+
+let of_state (s: &State) = s.n
+let of_app (a: &App) = a.n
+let of_two (t: &Timer) = t.n
+let of_hidden (s: &Secret) = s.n
+let of_moved (c: &Stock.TestClock) = c.n
+
+let show () =
+  let clock = Stock.TestClock { n: LIMIT }
+  let n = tick + clock.n
+  describe n

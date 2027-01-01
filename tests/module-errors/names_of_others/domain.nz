@@ -1,0 +1,4 @@
+struct State
+  n: u32
+
+let describe (n: u32) = "#{n}"

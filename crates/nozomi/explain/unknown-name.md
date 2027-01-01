@@ -17,3 +17,6 @@ let main () =
 
 A name of another module is written with its path, `Order.total`, and the file
 that has the module in its folder needs `mod Order`.
+
+If the name has moved to another module of the package, the error says which one,
+and `nozomi fix` writes the `use` line.
