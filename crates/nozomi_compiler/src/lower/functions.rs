@@ -995,6 +995,7 @@ impl<'a> Lowerer<'a> {
 
         self.settle_futures(&mut body, false);
         self.refuse_borrowed_constants(&body);
+        self.keep_new_values_whole(&body, true);
         Function {
             name: job.name.clone(),
             written,

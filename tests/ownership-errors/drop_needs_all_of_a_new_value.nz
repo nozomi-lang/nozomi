@@ -1,0 +1,43 @@
+// The same for a value that has no name: a loop, a `match` and the steps of a Vector take
+// the part out of it.
+struct Job
+  name: String
+  sizes: Vector<u32>
+  next: String?
+  ends: (String, u32)
+
+impl Drop for Job
+  let drop &mut self = print "drop #{self.name}"
+
+let make (name: &str) =
+  Job { name: name.clone, sizes: [3, 1], next: Some "b", ends: ("c", 4) }
+
+let main () =
+  for size in (make "a").sizes
+    print size
+
+  match (make "b").next with
+    | Some next -> print next
+    | None -> print "none"
+
+  if let Some next = (make "c").next then
+    print next
+
+  let Some next = (make "d").next else return
+  let (end, far) = (make "e").ends
+  let sum = (make "f").sizes.iter.sum
+  let sorted = (make "g").sizes.sorted
+  let rest = (make "h").sizes[1..]
+  print "#{next} #{end} #{far} #{sum} #{sorted:?} #{rest:?}"
+
+  // These only read, or copy.
+  for size in &(make "i").sizes
+    print size
+
+  for size in (make "j").sizes.clone
+    print size
+
+  match (make "k").ends.1 with
+    | 4 -> print "four"
+    | _ -> print "another"
+  print "#{(make "l").sizes:?} #{(make "m").sizes.len} #{(make "n").sizes[0]} #{(make "o").ends.1}"

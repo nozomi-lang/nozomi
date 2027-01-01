@@ -99,6 +99,25 @@ impl<'a> Lowerer<'a> {
             e = of;
         }
     }
+
+    /// `for size in (make ()).sizes` moves a part out of a value that has no name, and so do
+    /// `match` and the steps of a Vector: what `take` hasn't seen.
+    pub(super) fn keep_new_values_whole(&mut self, e: &Expr, is_moved: bool) {
+        if is_moved && matches!(e.kind, Kind::Field(..)) && !is_place(e) && !self.is_copy(&e.ty) {
+            let is_known = self.notes.errors.iter().any(|known| known.span == e.span);
+
+            if !is_known {
+                self.need_no_drop(e);
+            }
+        }
+
+        let only_looks = matches!(
+            e.kind,
+            Kind::Ref(_) | Kind::RefMut(_) | Kind::Copy(_) | Kind::Field(..) | Kind::Index(..) | Kind::Deref(_)
+        );
+        e.parts_ref(&mut |x| self.keep_new_values_whole(x, !only_looks));
+    }
+
     pub(super) fn has_drop(&mut self, ty: &Ty) -> bool {
         matches!(ty, Ty::Named(..)) && self.trait_fn(ty, "Drop").is_some()
     }
