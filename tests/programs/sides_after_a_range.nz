@@ -1,0 +1,19 @@
+// What follows the end of a range is the next side, and no Rust closure `|None| …`.
+let size (pair: (i32?, u32)) =
+  match pair with
+    | (Some 1..=5 | None | Some 9, 0) -> "small"
+    | (Some -9..=-5 | None | Some -1, _) -> "below"
+    | (Some -4..=-2 | Some 20, n) when n > 1 -> "#{n}"
+    | _ -> "other"
+
+let kind (c: char) =
+  match c with
+    | ('a'..='z' | '_' | '0'..='9') -> "word"
+    | _ -> "other"
+
+let main () =
+  for first in [Some 3, None, Some 9, Some (-7), Some (-1), Some (-3), Some 7, Some 20]
+    print (size (first, 0))
+    print (size (first, 3))
+  for c in "a_5-".chars
+    print (kind c)

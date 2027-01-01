@@ -52,6 +52,31 @@ impl Parser<'_> {
         Ok(pat)
     }
 
+    /// `9`, `-9` or `'z'`. Nothing that follows it is an argument: `| 1..=9 | None | …`.
+    fn lone_number(&mut self) -> PResult<Expr> {
+        if !self.at_p(Punct::Minus) {
+            return self.atom();
+        }
+
+        if self.peek_at(1).kind != K::Lit {
+            return self.unary();
+        }
+
+        let start = self.peek().span.start;
+        let e = self.node(NodeKind::Prefix, |p| {
+            p.bump();
+            p.atom()
+        })?;
+        let span = self.span_from(start);
+
+        let kind = match e.kind {
+            ExprKind::Int(n, ty) => ExprKind::Int(-n, ty),
+            ExprKind::Float(double, single, ty) => ExprKind::Float(-double, -single, ty),
+            _ => ExprKind::Unary(UnOp::Neg, Box::new(e)),
+        };
+        Ok(Expr { kind, span })
+    }
+
     /// `1..=9`, whose first value `from` has been read.
     fn range_pattern(&mut self, from: Option<Expr>) -> PResult<PatKind> {
         let start = from.as_ref().map_or(self.peek().span.start, |e| e.span.start);
@@ -64,7 +89,7 @@ impl Parser<'_> {
         }
 
         let has_end = self.kind() == K::Lit || self.at_p(Punct::Minus);
-        let end = if has_end { Some(self.unary()?) } else { None };
+        let end = if has_end { Some(self.lone_number()?) } else { None };
 
         if let (Some(start), Some(end)) = (&from, &end) {
             return Ok(PatKind::Range { start: Box::new(start.clone()), end: Box::new(end.clone()), inclusive });
@@ -466,7 +491,7 @@ impl Parser<'_> {
                 }
             }
             K::P(Punct::Minus) => {
-                let e = self.unary()?;
+                let e = self.lone_number()?;
 
                 if self.at_two_dots() {
                     self.range_pattern(Some(e))?
