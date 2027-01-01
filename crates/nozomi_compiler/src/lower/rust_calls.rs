@@ -2643,6 +2643,12 @@ impl<'a> Lowerer<'a> {
     /// `place = value`, if `place` is such a copy.
     pub(super) fn set_in_rust(&mut self, place: &Expr, value: E<'a>, span: &Span, out: &mut Vec<Stmt>) -> Option<Expr> {
         let (mut place, t) = self.rust_place(place)?;
+
+        if matches!(t, RustTy::Slice(_) | RustTy::Text(Text::Str | Text::Path | Text::OsStr)) {
+            let message = "Rust lends only what is in this, so it can't get a new value";
+            self.error("not-mutable", &place.span, message).help = Some("give the new value a name of its own".into());
+        }
+
         let mut x = self.given(&Arg::Ast(value), &t, span);
         self.indices_first(&mut place, &mut x, out);
         self.indices_in_call(&mut place, out);

@@ -1,0 +1,13 @@
+use Rust.shapes.changes.Book
+use Rust.shapes.mut_str.Holder
+
+/// A `&mut str` and a `&mut [String]` lead to letters and items. There can't be others in their place.
+let main () =
+  let mut holder = Holder.new
+  let text = holder.alloc_str "hello"
+  text = "other"
+  print text
+  let mut book = Book.new
+  let lines = book.some_lines
+  lines = ["one"]
+  print lines.len

@@ -1,0 +1,2 @@
+8: error[not-mutable]: Rust lends only what is in this, so it can't get a new value
+12: error[not-mutable]: Rust lends only what is in this, so it can't get a new value
