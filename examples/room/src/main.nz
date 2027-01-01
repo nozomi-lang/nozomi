@@ -154,8 +154,7 @@ let router (board: Arc<Board>) : Router =
 /// Prints now and then how much is going on, as long as the program runs.
 let async report (board: Arc<Board>) (every: Duration) =
   let mut before = 0u64
-  while true
-    _ = await Time.sleep every
+  while (await Time.sleep every).is_ok
     let now = board.requests.load .Relaxed
     print "#{now - before} requests, #{board.sensors.lock.value.len} sensors, #{board.news.receiver_count} watching"
     before = now

@@ -82,3 +82,22 @@ fn fix_makes_a_program_simpler() {
 
     assert!(before.0 && nozomi(&["run", path]) == before);
 }
+
+/// Each of these loops went on for ever once its task had to stop, and the program with it.
+#[test]
+fn fix_ends_an_endless_loop() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lints");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("endless.nz");
+    let first = "let async first () =\n  while true\n    _ = await Time.sleep (secs 600)\n    print \"tick\"\n";
+    let last = "let async last () =\n  while true\n    print \"tock\"\n    _ = await Time.sleep (secs 600)\n";
+    let main = "let async main () =\n  _ = await within (millis 30) first\n  _ = await within (millis 30) last\n";
+    std::fs::write(&file, format!("{first}\n{last}\n{main}")).unwrap();
+    let path = file.to_str().unwrap();
+    let (is_good, out) = nozomi(&["fix", "--allow-dirty", path]);
+    assert!(is_good && !out.contains("\nwarning["), "{out}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("  while (await Time.sleep (secs 600)).is_ok\n    print \"tick\"\n"), "{text}");
+    assert!(text.contains("    print \"tock\"\n    break if (await Time.sleep (secs 600)).is_err\n"), "{text}");
+    assert_eq!(nozomi(&["run", path]), (true, "tock\n".into()));
+}

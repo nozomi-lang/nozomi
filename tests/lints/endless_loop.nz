@@ -1,0 +1,65 @@
+let async first (every: Duration) =
+  let mut n = 0u32
+  while true
+    _ = await Time.sleep every
+    n += 1
+    print "#{n}"
+
+let async last (every: Duration) =
+  while true
+    print "tick"
+    _ = await Time.sleep every
+
+let async between (every: Duration) =
+  while true
+    print "tick"
+    _ = await Time.sleep every
+    print "tock"
+
+let async only (every: Duration) =
+  while true
+    _ = await Time.sleep every
+
+/// A number has to come from somewhere, so no edit ends this loop.
+let async number (every: Duration) : u32 =
+  while true
+    _ = await Time.sleep every
+    print "tick"
+
+let async of_a_channel (numbers: &Channel<u32>) =
+  while true
+    for n in 0..3u32
+      _ = await numbers.send n
+    await between (millis 1)
+
+/// None of these goes on for ever.
+let async good (every: Duration) : Result<(), Stopped> =
+  while (await Time.sleep every).is_ok
+    print "tick"
+  let mut n = 0u32
+  while true
+    _ = await Time.sleep every
+    n += 1
+    break if n > 3
+  while n < 9
+    _ = await Time.sleep every
+    n += 1
+  while true
+    _ = await Time.sleep every
+    try await Time.sleep every
+
+let async main () =
+  _ = await within (millis 5) (good (millis 1))
+  let numbers = Channel.new 1
+  await race (first (millis 1)) (last (millis 1))
+  await race (between (millis 1)) (only (millis 1))
+  _ = await join (number (millis 1)) (of_a_channel numbers)
+  await Task.scope fun tasks ->
+    tasks.spawn (first (millis 1))
+    while true
+      _ = await Time.sleep (millis 1)
+      print "tick"
+  // Nothing stops this one.
+  while true
+    _ = await Time.sleep (millis 1)
+    print "tick"

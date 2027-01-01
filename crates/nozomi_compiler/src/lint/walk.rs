@@ -1,11 +1,11 @@
 //! What the text of a program shows: names that nothing uses, names that
 //! change their type, and code that can't run.
 
-use super::Found;
+use super::{Endless, Found, Place};
 use crate::ast::*;
 use crate::check::{CheckError, Typed, INTS};
 use crate::fix::{Applies, Fix};
-use crate::link::short_name;
+use crate::link::{short_name, STOPPED};
 use nozomi_syntax::parser::is_made_up;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 
@@ -50,7 +50,33 @@ struct Walker<'a, S> {
     comments: &'a [Comment],
     /// Where those start that have the value in front of them already.
     valued: HashSet<usize>,
+    /// The loops around this, in the same function.
+    loops: Vec<Loop>,
+    /// What the function around this is, for a loop in it.
+    around: Around,
+    /// The enums of the library that say why a task has to stop.
+    stoppable: HashSet<&'a str>,
+    uses_crates: bool,
     out: Found,
+}
+
+#[derive(Default)]
+struct Loop {
+    /// Is it `while true`?
+    is_open: bool,
+    /// Something in it can leave it, or looks at what an `await` gives.
+    can_end: bool,
+    /// The first `_ = await Time.sleep every` in it, and the `await`.
+    thrown: Option<(Span, Span)>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Around {
+    /// Nothing stops the program's own task.
+    Main,
+    /// It can give `()`, so a loop at its end can end.
+    Unit,
+    Other,
 }
 
 /// `show` writes a type.
@@ -77,6 +103,10 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         uses: HashSet::new(),
         comments: &file.short_comments,
         valued: HashSet::new(),
+        loops: Vec::new(),
+        around: Around::Other,
+        stoppable: file.items.iter().filter_map(|s| stoppable(s).filter(|_| !is_own(&span_of(s)))).collect(),
+        uses_crates: file.items.iter().any(is_of_crate),
         out: Found::default(),
     };
     w.attributes(&file.items);
@@ -383,9 +413,20 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             _ => Vec::new(),
         };
 
+        // `_`: a function that never ends could give anything.
+        let gives = match ty {
+            crate::check::Ty::Fn(_, t) => (self.show)(t),
+            _ => String::new(),
+        };
+        let around = match gives.trim_start_matches("async ") {
+            _ if f.name == "main" => Around::Main,
+            "()" | "_" => Around::Unit,
+            _ => Around::Other,
+        };
+
         let mut types = types.into_iter().skip(f.receiver.is_some() as usize);
         self.has_self = f.receiver.is_some();
-        self.scope(|w| {
+        self.apart(around, |w| {
             for p in &f.params {
                 let what = if in_trait || p.label.is_some() { What::Fixed } else { What::Variable(false) };
                 w.pat(&p.pat, what, types.next());
@@ -394,6 +435,61 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
             w.expr(&f.body);
         });
+    }
+
+    /// The body of a function, whose `return` leaves no loop around it.
+    fn apart(&mut self, around: Around, f: impl FnOnce(&mut Self)) {
+        let loops = std::mem::take(&mut self.loops);
+        let before = std::mem::replace(&mut self.around, around);
+        self.scope(f);
+        (self.loops, self.around) = (loops, before);
+    }
+
+    // ------------------------------------------------------------- loops
+
+    fn in_loop(&mut self, is_open: bool, f: impl FnOnce(&mut Self)) -> Loop {
+        self.loops.push(Loop { is_open, ..Loop::default() });
+        f(self);
+        self.loops.pop().expect("it was just pushed")
+    }
+
+    /// A `while` whose condition and body are these.
+    fn while_loop(&mut self, cond: &Expr, body: &Expr) {
+        let is_open = matches!(cond.kind, ExprKind::Bool(true));
+        let found = self.in_loop(is_open, |w| {
+            w.expr(cond);
+            w.expr(body);
+        });
+        let Some((statement, waits)) = found.thrown.filter(|_| !found.can_end && self.around != Around::Main) else {
+            return;
+        };
+
+        let all = if let ExprKind::Block(all) = &body.kind { all.as_slice() } else { &[] };
+        let is_it = |s: Option<&Stmt>| s.is_some_and(|s| span_of(s) == statement);
+
+        let place = match () {
+            _ if is_it(all.first()) => Place::First,
+            _ if is_it(all.last()) => Place::Last,
+            _ if all.iter().any(|s| is_it(Some(s))) => Place::Between,
+            _ => Place::Deeper,
+        };
+        let can_edit = all.len() > 1 && self.around == Around::Unit;
+        self.out.endless.push(Endless { cond: cond.span.clone(), statement, waits, place, can_edit });
+    }
+
+    /// Something that leaves the function, or that can look at why the task has to stop.
+    fn can_end(&mut self) {
+        self.loops.iter_mut().for_each(|l| l.can_end = true);
+    }
+
+    /// `_ = await Time.sleep every`: what it waits for.
+    fn thrown<'e>(&self, pat: &Pat, value: &'e Expr) -> Option<&'e Expr> {
+        let ExprKind::Await(of) = &value.kind else { return None };
+        let t = self.typed.exprs.get(&(value as *const Expr))?;
+        let crate::check::Ty::Con(result, args) = t else { return None };
+        let Some(crate::check::Ty::Con(error, _)) = args.get(1).filter(|_| result == "Result") else { return None };
+        let is_it = matches!(pat.kind, PatKind::Wild) && self.stoppable.contains(error.as_str());
+        is_it.then_some(of)
     }
 
     // ------------------------------------------------------------- statements
@@ -417,7 +513,17 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
     fn stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::Let { pat, value, else_, .. } => {
-                self.expr(value);
+                match self.thrown(pat, value) {
+                    Some(of) => {
+                        self.expr(of);
+
+                        if let Some(around) = self.loops.iter_mut().rfind(|l| l.is_open) {
+                            around.thrown.get_or_insert((span_of(s), value.span.clone()));
+                        }
+                    }
+                    None => self.expr(value),
+                }
+
                 else_.iter().for_each(|e| self.expr(e));
                 let known = self.typed.exprs.get(&(value as *const Expr));
                 let ty = known.map(|t| (self.show)(t));
@@ -475,17 +581,22 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                         w.own_variables(pat);
                     }
 
-                    w.expr(body);
+                    w.in_loop(false, |w| w.expr(body));
                 });
                 self.changed_copies(before, pat, iter);
             }
-            Stmt::While { cond, body, .. } => {
-                self.expr(cond);
-                self.expr(body);
+            Stmt::While { cond, body, .. } => self.while_loop(cond, body),
+            Stmt::Return { value, guard, .. } => {
+                self.can_end();
+                value.iter().chain(guard).for_each(|e| self.expr(e));
             }
-            Stmt::Return { value, guard, .. } => value.iter().chain(guard).for_each(|e| self.expr(e)),
-            Stmt::Continue { guard, .. } | Stmt::Break { guard, .. } => guard.iter().for_each(|e| self.expr(e)),
+            Stmt::Break { guard, .. } => {
+                self.loops.iter_mut().last().into_iter().for_each(|l| l.can_end = true);
+                guard.iter().for_each(|e| self.expr(e));
+            }
+            Stmt::Continue { guard, .. } => guard.iter().for_each(|e| self.expr(e)),
             Stmt::Fail { value, guard, .. } => {
+                self.can_end();
                 self.expr(value);
                 guard.iter().for_each(|e| self.expr(e));
             }
@@ -504,7 +615,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
         match &e.kind {
             ExprKind::Name(name) => self.use_name(name),
             ExprKind::Block(statements) => self.scope(|w| w.block(statements)),
-            ExprKind::Closure { params, body, .. } => self.scope(|w| {
+            ExprKind::Closure { params, body, .. } => self.apart(Around::Other, |w| {
                 params.iter().for_each(|p| w.pat(p, What::Variable(false), None));
                 w.expr(body);
             }),
@@ -546,8 +657,17 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::Dyn(a)
             | ExprKind::Move(a)
             | ExprKind::Unsafe(a)
-            | ExprKind::Await(a)
             | ExprKind::Ref { expr: a, .. } => self.expr(a),
+            ExprKind::Await(a) => {
+                let gives = self.typed.exprs.get(&(e as *const Expr)).map(&self.show);
+
+                // The future of a crate ends the function too.
+                if self.uses_crates || gives.is_none_or(|t| t != "()") {
+                    self.can_end();
+                }
+
+                self.expr(a);
+            }
             ExprKind::Call(f, args) => {
                 self.expr(f);
 
@@ -562,6 +682,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 }
             }
             ExprKind::Try { expr, label } => {
+                self.can_end();
                 self.expr(expr);
 
                 match label {
@@ -594,7 +715,10 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
             | ExprKind::Variant(_)
             | ExprKind::End
             | ExprKind::Todo => {}
-            ExprKind::Exit(code) => self.expr(code),
+            ExprKind::Exit(code) => {
+                self.can_end();
+                self.expr(code);
+            }
         }
     }
 
@@ -870,6 +994,23 @@ pub(crate) fn span_of(s: &Stmt) -> Span {
         Stmt::Struct(d) => d.span.clone(),
         Stmt::Enum(d) => d.span.clone(),
         s => crate::link::stmt_span(s),
+    }
+}
+
+/// An enum with `| Stopped Stopped from`, or the `Stopped` itself.
+fn stoppable(s: &Stmt) -> Option<&str> {
+    let Stmt::Enum(e) = s else { return None };
+    let is_stopped = |t: &Type| matches!(t, Type::Path { segments, .. } if segments.join(".") == STOPPED);
+    let has_it = |v: &VariantDef| matches!(&v.payload, VariantPayload::Tuple(all) if all.iter().any(is_stopped));
+    (e.name == STOPPED || e.variants.iter().any(has_it)).then_some(&e.name)
+}
+
+fn is_of_crate(s: &Stmt) -> bool {
+    match s {
+        Stmt::Struct(d) => d.name.starts_with("Rust."),
+        Stmt::Enum(d) => d.name.starts_with("Rust."),
+        Stmt::Fns { fns, .. } => fns.iter().any(|f| f.name.starts_with("Rust.")),
+        _ => false,
     }
 }
 

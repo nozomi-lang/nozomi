@@ -1024,7 +1024,8 @@ task 2
   fails stops the others, and the scope gives its error.
   `tasks.spawn_isolated` only writes its error to `stderr`.
 - Being stopped is an ordinary `Err Stopped.Cancelled` or `Err Stopped.TimedOut` of
-  what is waiting, such as `Time.sleep`, so `try` cleans up. There is one exception: a
+  what is waiting, such as `Time.sleep`, so `try` cleans up. From then on every wait gives one at
+  once, so a loop has to look at it: `while (await Time.sleep d).is_ok`. There is one exception: a
   [future of a Rust crate](rust-crates.md#stopping-them) has no place for that error. It is
   dropped, and the functions that wait for it end right there.
 - `within d f` gives back the same type as `f` and `Stopped` becomes one of its errors, so

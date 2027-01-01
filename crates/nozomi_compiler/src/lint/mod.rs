@@ -28,13 +28,38 @@ pub struct Found {
     pub braces: Vec<(Span, String)>,
     /// Each attribute, and the statement it is about.
     pub attributes: Vec<(Span, Span)>,
+    /// Loops that go on when their task has to stop.
+    pub endless: Vec<Endless>,
+}
+
+/// `while true`, where `_ = await Time.sleep every` throws away that the task has to stop.
+pub struct Endless {
+    /// The `true`.
+    cond: Span,
+    statement: Span,
+    /// `await Time.sleep every`
+    waits: Span,
+    place: Place,
+    /// The function can give `()`, so the loop can end.
+    can_edit: bool,
+}
+
+/// Where the statement is in its loop. An edit changes nothing else only if that is clear.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Place {
+    First,
+    Last,
+    Between,
+    /// Not a line of the loop itself, but of a block in it.
+    Deeper,
 }
 
 /// The warnings to show, in order, without those that the program expects
 /// with `#[expect(unused-variable)]`. `borrows` has the names that stand for a borrow.
 pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, sources: &Sources) -> Vec<CheckError> {
-    let Found { mut warnings, unread, braces, attributes } = found;
+    let Found { mut warnings, unread, braces, attributes, endless } = found;
     warnings.extend(braces.into_iter().flat_map(|(text, name)| plain_braces(&text, &name, sources)));
+    warnings.extend(endless.iter().map(|found| endless_loop(found, sources)));
     let is_mut = |w: &CheckError| matches!(borrows.get(&w.span.start), Some(Type::Ref { mutable: true, .. }));
     warnings.extend(unread.into_iter().filter(|w| !is_mut(w)));
     let is_own = |span: &Span| !file.library.iter().chain(&file.other_packages).any(|l| l.contains(&span.start));
@@ -72,6 +97,38 @@ pub(crate) fn settle(found: Found, borrows: &HashMap<usize, Type>, file: &File, 
 
     crate::fix::leave_out_broken(&mut warnings, sources);
     warnings
+}
+
+fn endless_loop(found: &Endless, sources: &Sources) -> CheckError {
+    let Endless { cond, statement, waits, place, .. } = found;
+    let waits = sources.text(waits);
+    let message = "this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time";
+    let mut w = CheckError::new("endless-loop", statement, message);
+    let in_cond = format!("({waits}).is_ok");
+
+    w.help = Some(match place {
+        _ if waits.contains('\n') => "end the loop when it does".into(),
+        Place::Deeper => "end the loop when it does".into(),
+        Place::First => format!("end the loop with it: `while {in_cond}`"),
+        Place::Last | Place::Between => format!("end the loop with it: `break if ({waits}).is_err`"),
+    });
+
+    // The line has nothing else on it, and the loop starts on another one.
+    let text = sources.whole();
+    let line = text[..statement.start].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[statement.end..].find('\n').map_or(text.len(), |i| statement.end + i + 1);
+    let is_alone = cond.end < line && text[line..end].trim() == sources.text(statement);
+
+    w.fix = match place {
+        _ if !found.can_edit || !is_alone || waits.contains('\n') => None,
+        Place::First => Fix::replace(Applies::Machine, cond.clone(), in_cond).map(|mut fix| {
+            fix.edits.extend(Fix::replace(Applies::Machine, line..end, "").into_iter().flat_map(|f| f.edits));
+            fix
+        }),
+        Place::Last => Fix::replace(Applies::Machine, statement.clone(), format!("break if ({waits}).is_err")),
+        Place::Between | Place::Deeper => None,
+    };
+    w
 }
 
 /// A warning for each `{name}` in this text that isn't `#{name}`.

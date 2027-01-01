@@ -1,0 +1,7 @@
+endless_loop.nz:4:5: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:11:5: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:16:5: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:21:5: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:26:5: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:32:7: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
+endless_loop.nz:60:7: warning[endless-loop]: this loop never ends: once its task has to stop, this `await` gives an `Err` at once, each time
