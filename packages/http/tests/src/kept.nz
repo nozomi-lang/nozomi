@@ -255,7 +255,8 @@ let async three (client: &Client) (bad: &Bad) (url: &String) =
   let all = await join_all [client.read url, client.read url, client.read url]
   assert all.all fun text -> text == Ok "good"
   let mut numbers = bad.asked.split ", " |> .map fun one -> (one.split " ")[0].clone
-  numbers.sort
+  // By length first, so that 9 comes before 10.
+  numbers.sort_by fun number -> (number.len, number.clone)
   numbers.join " "
 
 #[test]
@@ -268,7 +269,7 @@ let async many_can_use_one_client_and_it_keeps_only_some () =
     let few = Client.with_limits ~per_server:2
     assert await three few bad url == "4 5 6" && (await three few bad url).ends_with " 7"
     let fewer = Client.with_limits ~in_all:1
-    assert await three fewer bad url == "10 8 9" && (await three fewer bad url).ends_with " 12"
+    assert await three fewer bad url == "8 9 10" && (await three fewer bad url).ends_with " 12"
     let none = Client.with_limits ~per_server:0
     assert await three none bad url == "13 14 15" && await three none bad url == "16 17 18"
     await until (fun () -> bad.open.load .Relaxed <= 6)
