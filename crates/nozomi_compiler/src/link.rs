@@ -296,6 +296,10 @@ pub fn library_types(module: &str) -> Option<&'static str> {
     STD.iter().find(|m| m.0.eq_ignore_ascii_case(module)).map(|m| m.3)
 }
 
+/// What the compiler writes for the types of a file, such as the `Default` of a `deriving`. There is
+/// no such file.
+pub const WRITTEN_FOR_TYPES: &str = "std/written_for_types.nz";
+
 /// Every embedded standard library source file as `(relative_path, content)`.
 pub fn embedded_std_files() -> Vec<(String, &'static str)> {
     let mut out = Vec::new();

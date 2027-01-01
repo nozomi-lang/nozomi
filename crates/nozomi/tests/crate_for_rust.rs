@@ -657,9 +657,38 @@ fn depfile_lists_all_inputs_escapes_paths_and_writes_on_error() {
 #[test]
 fn cargo_build_rs_rebuilds_only_when_nozomi_inputs_change() {
     let folder = for_test("crate-cargo-build-rs");
-    write(&folder, "nz/pricing.nzi", "val price : u32 -> u32\n");
-    write(&folder, "nz/pricing.nz", "mod Rates\n\nlet price (n: u32) : u32 = Rates.total n\n");
+    // A `Duration` and a `Set` bring code of the library that is in no file, and `tariffs` is Rust.
+    write(
+        &folder,
+        "nz/pricing.nzi",
+        "val price : u32 -> u32\nval pause : u64 -> Duration\nval kinds : () -> Set<u32>\n",
+    );
+    let pricing = |mods: &str, price: &str| {
+        format!(
+            "{mods}\nuse Rust.tariffs.Tariff\n\nlet price (n: u32) : u32 = {price}\n\nlet pause n = secs n\n\n\
+             let kinds () = [(Tariff.new 7).percent].to_set\n"
+        )
+    };
+    write(&folder, "nz/pricing.nz", &pricing("mod Rates", "Rates.total n"));
     write(&folder, "nz/rates.nz", "mod Tax\n\nlet total (n: u32) : u32 = n + Tax.vat n\n");
+    write(
+        &folder,
+        "nz/package.toml",
+        "[package]\nname = \"pricing\"\nversion = \"0.1.0\"\n\n[rust]\ntariffs = { path = \"../crates/tariffs\" }\n",
+    );
+    write(&folder, "Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n");
+    write(
+        &folder,
+        "crates/tariffs/Cargo.toml",
+        "[package]\nname = \"tariffs\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    );
+    let tariffs = |field: &str| {
+        format!(
+            "pub struct Tariff {{\n    pub {field}: u32,\n}}\n\nimpl Tariff {{\n    pub fn new({field}: u32) -> Self {{\n        \
+             Tariff {{ {field} }}\n    }}\n}}\n"
+        )
+    };
+    write(&folder, "crates/tariffs/src/lib.rs", &tariffs("percent"));
     write(&folder, "nz/rates/tax.nz", "let vat (n: u32) : u32 = n / 10\n");
 
     // Initial crate generation (as documented).
@@ -726,8 +755,6 @@ fn emit_deps(deps: &str) {
 }
 "#;
     write(&folder, "crates/pricing/build.rs", build_rs);
-
-    write(&folder, "Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n");
     write(
         &folder,
         "crates/app/Cargo.toml",
@@ -762,7 +789,7 @@ fn emit_deps(deps: &str) {
     // 4. Adding a new module is noticed, and later edits to that new module are noticed too.
     std::thread::sleep(std::time::Duration::from_millis(50));
     write(&folder, "nz/extra.nz", "let fee () : u32 = 3\n");
-    write(&folder, "nz/pricing.nz", "mod Rates\nmod Extra\n\nlet price (n: u32) : u32 = Rates.total n + Extra.fee\n");
+    write(&folder, "nz/pricing.nz", &pricing("mod Rates\nmod Extra", "Rates.total n + Extra.fee"));
     let (ok, said) = cargo_test("123", bin);
     assert!(ok && said.contains("Compiling pricing"), "{said}");
 
@@ -782,7 +809,20 @@ fn emit_deps(deps: &str) {
     let (ok, said) = cargo_test("129", bin);
     assert!(ok && said.contains("Compiling pricing"), "{said}");
 
-    // 6. Missing `nozomi` binary gives a clear install message.
+    // 6. A change in a Rust crate that the Nozomi file uses is an error at the line of that file.
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "crates/tariffs/src/lib.rs", &tariffs("rate"));
+    let (ok, said) = cargo_test("129", bin);
+    assert!(!ok && said.contains("pricing.nz:9:") && !said.contains("src/nozomi.rs"), "{said}");
+
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    write(&folder, "crates/tariffs/src/lib.rs", &tariffs("percent"));
+    let (ok, said) = cargo_test("129", bin);
+    assert!(ok, "{said}");
+    let (ok, said) = cargo_test("129", bin);
+    assert!(ok && !said.contains("Compiling"), "{said}");
+
+    // 7. Missing `nozomi` binary gives a clear install message.
     let (ok, said) = cargo_test("129", "/no/such/nozomi-binary");
     assert!(!ok && said.contains("install Nozomi"), "{said}");
 }

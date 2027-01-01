@@ -9,11 +9,13 @@ use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
 use crate::core::{Program, Ty};
 use crate::eval::type_last_name;
-use crate::link::{embedded_std_files, short_name, Sources};
+use crate::link::{embedded_std_files, short_name, Sources, WRITTEN_FOR_TYPES};
 use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
-use crate::rust_crates::{dependencies, find_manifest, version_in, Crates, CratesFor, Derives, RustTy, TOKIO};
+use crate::rust_crates::{
+    dependencies, files_in_folders, find_manifest, version_in, Crates, CratesFor, Derives, RustTy, TOKIO,
+};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -127,7 +129,8 @@ impl Made {
     }
 }
 
-/// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read.
+/// Writes a Makefile-style depfile listing every `.nz`, `.nzi` and `package.toml` read, and the files
+/// of the Rust crates that are in folders. Cargo takes one that doesn't exist as changed each time.
 pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<&Sources>) -> Result<(), String> {
     let mut deps = BTreeSet::new();
     let main_path = Path::new(path);
@@ -143,7 +146,9 @@ pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<
         let own_folder = folder_of(main_path);
 
         for (file, _, _) in sources.files() {
-            if embedded.contains(file) && !Path::new(file).starts_with(&own_folder) {
+            let is_embedded = embedded.contains(file) && !Path::new(file).starts_with(&own_folder);
+
+            if is_embedded || file == WRITTEN_FOR_TYPES {
                 continue;
             }
             deps.insert(real(Path::new(file)));
@@ -152,6 +157,8 @@ pub fn write_depfile(depfile: &Path, target: &Path, path: &str, sources: Option<
 
     match Packages::of(main_path) {
         Ok(pkgs) => {
+            deps.extend(files_in_folders(main_path, &pkgs.others()).iter().map(|file| real(file)));
+
             for pkg in pkgs.all {
                 deps.insert(real(&pkg.folder.join("package.toml")));
             }

@@ -5,6 +5,7 @@
 use super::cargo::{cargo_home, variables};
 use crate::json::{parse, Json};
 use nozomi_syntax::table::{HashMap, HashSet, New};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -63,6 +64,44 @@ pub fn seen(metadata: &str, build: &str, own: &Path, start: SystemTime) -> Optio
 
     let lines: String = files.iter().chain(&libraries).map(|file| about(file) + "\n").collect();
     Some(format!("{}\n{lines}", variables()))
+}
+
+/// What `seen` wrote to this file, or each file of the crates if that says nothing. `folders` are
+/// those that `package.toml` names. What Cargo said about the project in `own` has those that they use.
+pub fn files(seen: &Path, own: &Path, folders: Vec<PathBuf>) -> BTreeSet<PathBuf> {
+    let text = fs::read_to_string(seen).unwrap_or_default();
+    let known = text.lines().skip(1).filter_map(|line| line.splitn(3, ' ').nth(2)).map(PathBuf::from);
+    let is_library = |file: &Path| file.extension().is_some_and(|end| LIBRARIES.iter().any(|l| *l == end));
+    let known: BTreeSet<PathBuf> = known.filter(|file| file.is_file() && !is_library(file)).collect();
+
+    if !known.is_empty() {
+        return known;
+    }
+
+    let own = own.canonicalize().unwrap_or_default();
+    let metadata = fs::read_to_string(own.join("metadata.json")).ok().and_then(|text| parse(&text));
+    let packages = metadata.as_ref().and_then(|all| all.get("packages")).map(Json::items).unwrap_or_default();
+    let local = packages.iter().filter(|package| package.has("source").is_none());
+    let local = local.filter_map(|p| Some(Path::new(p.get("manifest_path")?.str()?).parent()?.to_path_buf()));
+    let mut all = BTreeSet::new();
+    folders.into_iter().chain(local.filter(|folder| !folder.starts_with(&own))).for_each(|f| add_files(&f, &mut all));
+    all
+}
+
+const LIBRARIES: [&str; 6] = ["rlib", "rmeta", "a", "so", "dylib", "dll"];
+
+/// Not what Cargo or Git keep there.
+fn add_files(folder: &Path, all: &mut BTreeSet<PathBuf>) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let (name, path) = (entry.file_name(), entry.path());
+        let is_kept = name == "target" || name.to_string_lossy().starts_with('.');
+
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() && !is_kept => add_files(&path, all),
+            Ok(kind) if kind.is_file() && !is_kept => _ = all.insert(path),
+            _ => {}
+        }
+    }
 }
 
 /// The files that `rustc` read for a library. It lists them beside it.

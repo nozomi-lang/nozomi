@@ -246,7 +246,7 @@ impl Linker {
         }
 
         if !text.is_empty() {
-            let start = self.sources.add("std/written_for_types.nz".into(), &text);
+            let start = self.sources.add(WRITTEN_FOR_TYPES.into(), &text);
             let part = start..start + text.len();
             items.extend(self.parse(part.clone()));
             self.written_for_types.push(part);

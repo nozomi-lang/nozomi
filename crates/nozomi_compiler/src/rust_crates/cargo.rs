@@ -18,7 +18,7 @@ use crate::packages::{lock_of_cargo, not_here, shown, with_cargo, without_commen
 use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
-use std::collections::{hash_map::Entry, BTreeMap};
+use std::collections::{hash_map::Entry, BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::panic::resume_unwind;
@@ -28,6 +28,24 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The files of the crates of a program that are in folders: those that Cargo read, or all of them if
+/// only Cargo knows that. Another build can depend on them.
+pub fn files_in_folders(program: &Path, others: &[(PathBuf, String)]) -> BTreeSet<PathBuf> {
+    let Some(manifest) = find_manifest(program) else { return BTreeSet::new() };
+    let root = manifest.parent().unwrap_or(Path::new(""));
+    let text = std::fs::read_to_string(&manifest).unwrap_or_default();
+    let crates = all_crates(&text, root, others).unwrap_or_default();
+    let folders: Vec<PathBuf> = crates.into_iter().filter_map(|c| Some(c.folder?.1)).collect();
+
+    if folders.is_empty() {
+        return BTreeSet::new();
+    }
+
+    let dir = root.join("target/nozomi");
+    let seen = dir.join(CratesFor::Run.files()[0]).with_extension("files");
+    in_folders::files(&seen, &dir, folders)
+}
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
 #[derive(Debug, Clone, Default, PartialEq)]
