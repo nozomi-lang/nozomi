@@ -1,5 +1,5 @@
 //! `nozomi guide`: the whole language, for an AI that hasn't seen it before.
-//! `nozomi guide Json` shows a library module.
+//! `nozomi guide Json` shows a library module, and `nozomi guide Map` what a type has.
 
 use nozomi_compiler::link;
 use std::process::ExitCode;
@@ -13,19 +13,23 @@ pub fn command(args: &[String]) -> ExitCode {
             println!("{}", GUIDE.trim().replace("```fsharp", "```nozomi"));
             ExitCode::SUCCESS
         }
-        [module] => match link::library_types(module) {
-            Some(text) => {
-                println!("{}", text.trim_end());
-                ExitCode::SUCCESS
+        [name] => {
+            let library = link::library();
+
+            if let Some(found) = library.iter().find(|m| m.name.eq_ignore_ascii_case(name)) {
+                println!("{}", found.interface.trim_end());
+                return ExitCode::SUCCESS;
             }
-            None => {
-                let all: Vec<&str> = link::library_modules().collect();
-                eprintln!("there is no library module `{module}`: there are {}", all.join(", "));
-                ExitCode::FAILURE
-            }
-        },
+
+            let (types, modules): (Vec<_>, Vec<_>) = library.iter().partition(|m| m.path.starts_with("std/types/"));
+            let names = |all: Vec<&link::LibraryModule>| all.iter().map(|m| m.name).collect::<Vec<_>>().join(", ");
+            eprintln!("the library has no module or type `{name}`");
+            eprintln!("modules: {}", names(modules));
+            eprintln!("types: {}", names(types));
+            ExitCode::FAILURE
+        }
         _ => {
-            eprintln!("usage: nozomi guide [module]");
+            eprintln!("usage: nozomi guide [name]");
             ExitCode::FAILURE
         }
     }
