@@ -16,8 +16,8 @@ pub(crate) struct Found {
     pub step: Step,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Step {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
     /// Names and types, which had no errors before the edit.
     Types,
     Lowering,

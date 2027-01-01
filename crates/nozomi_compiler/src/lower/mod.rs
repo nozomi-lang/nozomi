@@ -12,6 +12,8 @@
 //! What this can't compile yet is an `unsupported` error, never wrong code.
 
 mod again;
+mod beside;
+pub use beside::Beside;
 use again::MOST_ROUNDS;
 pub(crate) use again::TAKES_AGAIN;
 mod borrows;
@@ -624,7 +626,8 @@ fn lower_once<'a>(
         return Ok(Err(l.notes.errors));
     }
 
-    if main.is_none() && matches!(what, What::Main) {
+    // Beside wrong types, `build` shows what `check` shows.
+    if main.is_none() && matches!(what, What::Main) && l.t.left_out.is_empty() {
         l.error("no-main", &(0..0), "there is no `main` to build");
         return Ok(Err(l.notes.errors));
     }
@@ -682,6 +685,12 @@ fn lower_once<'a>(
     if !l.notes.errors.is_empty() {
         crate::ownership::find_readers(&program, &mut l.notes.errors);
         l.notes.errors.append(&mut l.if_others);
+    }
+
+    if !l.t.left_out.is_empty() {
+        let beside = l.beside();
+        l.notes.errors.retain(|e| beside.is_sure(e));
+        program.beside = Some(beside);
     }
 
     l.notes.errors.sort_by_key(|e| e.span.start);

@@ -2894,6 +2894,83 @@ fn errors_that_the_next_lines_can_take_away_wait_longer() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// While the line that somebody types isn't right, nobody knows who owns what. What was wrong with
+/// that before is so still, in all lines that have nothing to do with it.
+#[test]
+fn errors_about_moves_stand_still_while_somebody_types() {
+    let dir = workspace("moves-stand-still");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let moved = "let moved (names: Vector<String>) =\n  let all = names\n  print \"#{all.len} #{names.len}\"\n\n";
+    let above = "let twice (n: u32) =\n  ";
+    let below = "\n\nlet main () =\n  moved [\"a\"]\n  print (twice 2u32)\n";
+    let mut version = 1;
+    c.did_open(&uri, 1, &format!("{above}n{below}\n{moved}"));
+    let at = |text: &str| text[..text.find("  print \"#{all").unwrap()].matches('\n').count() as i64;
+    let shown = lines_and_messages(&c.next_diagnostics_for(&uri));
+    assert!(shown.len() == 1 && shown[0].contains("`names`"), "{shown:?}");
+    let error = |line: i64| shown[0].replacen(shown[0].split(':').next().unwrap(), &line.to_string(), 1);
+
+    let whole = format!("{above}n{below}\n{moved}");
+
+    // In a function above it, which has a second line then, and in a new one below.
+    for (before, typed, after) in [
+        (above, "let m = n * 2\n  let text: String = \"#{m}\"\n  text", format!("\n{below}\n{moved}")),
+        (&whole, "struct P\n  x: u32\n\nimpl P\n  let y &self = self.x\n", String::new()),
+    ] {
+        let mut text = before.to_string();
+        version += 1;
+        c.did_change_full(&uri, version, &format!("{before}{}{after}", if after.is_empty() { "" } else { "n" }));
+        shown_by_now(&mut c, &uri);
+
+        for letter in typed.chars() {
+            text.push(letter);
+            version += 1;
+            let now = format!("{text}{after}");
+            c.did_change_full(&uri, version, &now);
+            let shown = lines_and_messages(&shown_by_now(&mut c, &uri).unwrap());
+            assert_eq!(shown, [error(at(&now))], "{now}");
+        }
+    }
+
+    // Somebody writes the line that repairs it.
+    c.did_change_full(&uri, version + 1, &whole);
+    shown_by_now(&mut c, &uri);
+    c.did_change_full(&uri, version + 2, &whole.replace("= names", "= names."));
+    let now = lines_and_messages(&shown_by_now(&mut c, &uri).unwrap());
+    assert!(!now.contains(&error(at(&whole))), "{now:?}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// `nozomi check` shows both too.
+#[test]
+fn a_wrong_type_and_a_wrong_borrow_are_shown_together() {
+    let dir = workspace("type-and-borrow");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let path = dir.join("main.nz");
+    let uri = path_to_uri(&path);
+    let program = "let typed (n: u32) =\n  let text: String = n\n  print text\n\n\
+        let moved (names: Vector<String>) =\n  let all = names\n  print \"#{all.len} #{names.len}\"\n\n\
+        let main () =\n  typed 1\n  moved [\"a\"]\n";
+    std::fs::write(&path, program).unwrap();
+    let checked = nozomi_compiler::build::check(&path.to_string_lossy(), program);
+    let Err(nozomi_compiler::build::BuildError::Program(errors, _)) = checked else { panic!("it is wrong") };
+    let codes: Vec<&str> = errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["type-mismatch", "use-after-move"]);
+
+    let codes_of = |diags: Vec<Json>| -> Vec<String> {
+        diags.iter().map(|d| d.get("code").and_then(Json::str).unwrap().to_string()).collect()
+    };
+    c.did_open(&uri, 1, program);
+    assert_eq!(codes_of(c.next_diagnostics_for(&uri)), codes);
+    // Once the type is right, the other one is still there.
+    c.did_change_full(&uri, 2, &program.replace("= n\n", "= \"#{n}\"\n"));
+    assert_eq!(codes_of(c.next_diagnostics_for(&uri)), ["use-after-move"]);
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// It shows what `check` shows then. While somebody types in another line it stays where it is.
 #[test]
 fn the_one_missing_sign_is_found_when_nobody_types() {

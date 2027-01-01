@@ -119,7 +119,9 @@ impl<'a> Typed<'a> {
                 let nodes = c.in_order(c.with_their_calls(vec![n]));
                 c.check_all(nodes);
                 c.finish_all();
-                debug_assert!(c.errors.is_empty(), "{:?}", c.errors);
+                let errors = std::mem::take(&mut c.errors);
+                // The functions that are left out can say them again.
+                debug_assert!(errors.is_empty() || !self.left_out.is_empty(), "{errors:?}");
                 c.give_types(self);
                 let now = std::mem::take(&mut c.now);
                 c.give_signatures(&now, self);

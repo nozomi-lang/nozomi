@@ -27,7 +27,7 @@ mod lengths;
 mod lets;
 mod members;
 mod module;
-mod names;
+pub(crate) mod names;
 mod null;
 pub mod open_types;
 mod other_languages;
@@ -667,6 +667,9 @@ pub struct Typed<'a> {
     pub open_calls: Vec<(Span, String)>,
     /// In a program with Rust crates: the type parameters for which nothing says all.
     pub open_params: Vec<OpenParam>,
+    /// The functions with an error in them, if the rest is looked at all the same: see
+    /// `lower/beside.rs`. And whether the error is only in the body.
+    pub(crate) left_out: HashMap<*const FnDef, bool>,
     /// The checker, if functions of `std/core` still wait for it.
     waiting: Option<Box<Checker<'a>>>,
 }
@@ -786,6 +789,8 @@ pub struct Checker<'a> {
     checked: HashSet<NodeId>,
     /// See `waiting.rs`: do the functions of `std/core` wait, and which ones?
     core_waits: bool,
+    /// Are there warnings beside errors?
+    always_warns: bool,
     waiting: HashMap<*const FnDef, NodeId>,
     waiting_by_name: HashMap<&'a str, Vec<NodeId>>,
     /// Those that are checked now.
@@ -991,6 +996,11 @@ pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     check_with(Checker::new(), file)
 }
 
+/// The same with the warnings about the text also if there are errors.
+pub fn check_for_editor(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
+    check_with(Checker { always_warns: true, ..Checker::new() }, file)
+}
+
 /// The same for a program that is lowered next, which has the functions of `std/core` checked that
 /// it needs.
 pub fn check_to_lower(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
@@ -1011,7 +1021,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
 
     let mut found = Found::default();
 
-    if c.errors.is_empty() {
+    if c.errors.is_empty() || c.always_warns {
         found = crate::lint::walk(file, &typed, |t| c.show(t));
     }
 
@@ -1286,6 +1296,7 @@ impl<'a> Checker<'a> {
             node_ty: HashMap::new(),
             checked: HashSet::new(),
             core_waits: false,
+            always_warns: false,
             waiting: HashMap::new(),
             waiting_by_name: HashMap::new(),
             now: Vec::new(),

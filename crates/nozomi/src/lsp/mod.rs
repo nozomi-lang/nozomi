@@ -8,6 +8,7 @@ mod folding;
 mod hints;
 mod hover;
 mod implementation;
+mod late;
 mod nav;
 mod position;
 mod protocol;
@@ -21,7 +22,7 @@ use crate::crash;
 use crate::lsp::position::{uri_to_path, LineIndex, LspRange, Position, PositionEncoding};
 use crate::lsp::protocol::{notification, read_message, request, response_err, response_ok, write_message};
 use crate::lsp::std_cache::StdCache;
-use nozomi_compiler::build::{self, Analysis};
+use nozomi_compiler::build::{self, Analysis, Step};
 use nozomi_compiler::json::{self, Json};
 use nozomi_compiler::program::same_file;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -201,21 +202,23 @@ fn is_built(path: &Path) -> bool {
 /// Where somebody types, if what they wrote is the difference between these texts and in one line.
 /// With Enter it is the new line.
 fn typed_at(before: &str, after: &str) -> Option<usize> {
-    let same = |a: (char, char)| (a.0 == a.1).then_some(a.0.len_utf8());
-    let start: usize = before.chars().zip(after.chars()).map_while(same).sum();
-    let (old, new) = (&before[start..], &after[start..]);
-    let end: usize = old.chars().rev().zip(new.chars().rev()).map_while(same).sum();
-    let (old, new) = (&old[..old.len() - end], &new[..new.len() - end]);
+    let (old, new) = late::changed(before, after);
+    let end = new.end;
+    let (old, new) = (&before[old], &after[new]);
 
     let is_enter = new.matches('\n').count() == 1 && new.trim_start().is_empty();
     let is_typed = !old.contains('\n') && (is_enter || !new.contains('\n')) && old != new;
-    is_typed.then_some(start + new.len())
+    is_typed.then_some(end)
 }
 
 struct OpenDoc {
     uri: String,
     version: Option<i64>,
     text: String,
+}
+
+fn of_step<'a>(step: Step, diags: impl IntoIterator<Item = &'a Json>) -> Vec<(Step, Json)> {
+    diags.into_iter().map(|d| (step, d.clone())).collect()
 }
 
 fn has_broken_syntax(analysis: &Analysis) -> bool {
@@ -261,6 +264,11 @@ struct Server<W: Write> {
     /// What is shown for the one sign that is missing or too many in a file. It stays there while
     /// somebody types in another line.
     slips: HashMap<String, Json>,
+    /// What the last check of its program has found for each URI, and in which step.
+    found: HashMap<String, Vec<(Step, Json)>>,
+    /// Those that are shown and come from a later step than the types, where the text has them now.
+    /// While somebody types something that an earlier step finds wrong, they stay.
+    late: HashMap<String, Vec<(Step, Json)>>,
     after_pause: Option<AfterPause>,
 }
 
@@ -327,6 +335,8 @@ pub fn command(_args: &[String]) -> ExitCode {
         published: HashMap::new(),
         typed_in: None,
         slips: HashMap::new(),
+        found: HashMap::new(),
+        late: HashMap::new(),
         after_pause: None,
     };
     server.run()
@@ -387,24 +397,33 @@ impl<W: Write> Server<W> {
                 eprintln!("nozomi lsp: compiler panicked while looking for one sign: {}", panic_message(panic_val));
                 false
             });
+            let key = key.clone();
 
             if !is_found && !self.inbox.is_empty() {
                 self.after_pause = Some(after);
                 return;
             }
 
-            if let Some(program) = self.programs.get(key) {
+            if let Some(mut program) = self.programs.remove(&key) {
+                let found = if is_found { None } else { self.look_beside(&mut program.analysis) };
                 self.slips.retain(|uri, _| !program.uris.contains(uri));
 
                 if is_found {
                     let all = diagnostics::collect(&program.analysis, &self.std_cache, self.encoding);
                     let slip = all.iter().find_map(|(uri, diags)| Some((uri.clone(), diags.first()?.clone())));
                     self.slips.extend(slip);
+                    let of_slip = |(uri, diags): (&String, &Vec<Json>)| (uri.clone(), of_step(Step::Types, diags));
+                    self.found.extend(all.iter().map(of_slip));
                     after.held_back.retain(|(uri, _)| !program.uris.contains(uri));
                     after.held_back.extend(all.into_iter().filter(|(uri, diags)| {
                         self.published.get(uri).map(Vec::as_slice).unwrap_or_default() != &diags[..]
                     }));
+                } else if let Some(found) = found {
+                    after.held_back.retain(|(uri, _)| !program.uris.contains(uri));
+                    after.held_back.extend(found);
                 }
+
+                self.programs.insert(key, program);
             }
 
             after.programs.pop();
@@ -419,6 +438,7 @@ impl<W: Write> Server<W> {
 
         for (uri, diags) in after.held_back {
             let now = if after.is_long { diags.clone() } else { self.without_what_may_settle(&uri, &diags) };
+            let now = if after.is_long { now } else { self.with_late(&uri, now) };
 
             if now != diags {
                 held_back.push((uri.clone(), diags));
@@ -433,6 +453,33 @@ impl<W: Write> Server<W> {
             let until = Instant::now() + LONG_PAUSE - PAUSE;
             self.after_pause = Some(AfterPause { until, is_long: true, held_back, programs: Vec::new() });
         }
+    }
+
+    /// Looks at the rest of a program with a wrong type too. Gives all that there is to show for it, or
+    /// nothing if there was no time for that.
+    fn look_beside(&mut self, analysis: &mut Analysis) -> Option<HashMap<String, Vec<Json>>> {
+        if analysis.step != Step::Types || !analysis.are_names_right || analysis.has_looked_beside {
+            return None;
+        }
+
+        let (open, generation, inbox) = (self.open_texts(), self.inbox.generation(), Arc::clone(&self.inbox));
+        let main = Path::new(&analysis.main_path);
+        let text = open.get(main).cloned().or_else(|| std::fs::read_to_string(main).ok())?;
+        let look = || analysis.look_beside(&text, &open, &|| inbox.generation() == generation);
+        let step = catch_unwind(AssertUnwindSafe(look)).unwrap_or_else(|panic_val| {
+            eprintln!("nozomi lsp: compiler panicked while looking beside wrong types: {}", panic_message(panic_val));
+            None
+        })?;
+        let all = diagnostics::collect(analysis, &self.std_cache, self.encoding);
+
+        for (uri, diags) in &all {
+            let found = self.found.entry(uri.clone()).or_default();
+            let more = diags.iter().filter(|d| !found.iter().any(|(_, known)| known == *d));
+            let more = of_step(step, more);
+            found.extend(more);
+        }
+
+        Some(all)
     }
 
     /// Returns `Some(ExitCode)` on `exit`.
@@ -717,6 +764,12 @@ impl<W: Write> Server<W> {
                 let place = |at| LineIndex::new(&doc.text).offset_to_position(at, self.encoding);
                 self.typed_in = typed_at(&before, &doc.text).map(|at| (uri.to_string(), place(at)));
                 let is_enter = doc.text.matches('\n').count() > before.matches('\n').count();
+
+                if !self.late.is_empty() {
+                    let edit = late::Edit::new(&before, &doc.text);
+                    self.late.iter_mut().for_each(|(of, late)| late.retain_mut(|(_, d)| edit.keeps(d, of == uri, uri)));
+                }
+
                 self.move_slip(uri, is_enter);
                 push_unique(dirty, path);
             }
@@ -861,7 +914,13 @@ impl<W: Write> Server<W> {
             analysis.keep_borrows(&known.analysis);
         }
 
-        let diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
+        let mut diags_by_uri = diagnostics::collect(&analysis, &self.std_cache, self.encoding);
+        self.found.extend(diags_by_uri.iter().map(|(uri, diags)| (uri.clone(), of_step(analysis.step, diags))));
+
+        if self.typed_in.is_none() {
+            diags_by_uri = self.look_beside(&mut analysis).unwrap_or(diags_by_uri);
+        }
+
         let new_uris: HashSet<String> = diags_by_uri.keys().cloned().collect();
 
         // Clear any URI that belonged to this program previously and disappeared.
@@ -898,6 +957,11 @@ impl<W: Write> Server<W> {
             if let Some(slip) = self.slips.get(&uri).filter(|_| may_have_slip) {
                 now.retain(|d| place(d) != place(slip));
                 now.push(slip.clone());
+            }
+
+            if self.typed_in.is_some() {
+                let late = self.late.get(&uri).into_iter().flatten().filter(|(step, _)| *step > analysis.step);
+                now.extend(late.map(|(_, d)| d.clone()));
             }
 
             if now != diags {
@@ -938,6 +1002,15 @@ impl<W: Write> Server<W> {
         left
     }
 
+    /// Nobody can look for these while a name is wrong, or something can't be read.
+    fn with_late(&self, uri: &str, mut diags: Vec<Json>) -> Vec<Json> {
+        if self.programs.values().any(|p| !p.analysis.are_names_right && p.uris.contains(uri)) {
+            diags.extend(self.late.get(uri).into_iter().flatten().map(|(_, d)| d.clone()));
+        }
+
+        diags
+    }
+
     fn is_open_uri(&self, uri: &str) -> bool {
         self.open_docs.values().any(|d| d.uri == uri)
     }
@@ -945,6 +1018,15 @@ impl<W: Write> Server<W> {
     fn publish_diagnostics(&mut self, uri: String, diags: Vec<Json>) {
         let params = vec![("uri".into(), Json::Str(uri.clone())), ("diagnostics".into(), Json::Array(diags.clone()))];
         self.send(&notification("textDocument/publishDiagnostics", Json::Object(params)));
+        let (found, late) = (self.found.get(&uri), self.late.remove(&uri).unwrap_or_default());
+        let of = |known: &[(Step, Json)], d: &Json| known.iter().find(|(_, known)| known == d).map(|(step, _)| *step);
+        let step = |d: &Json| found.and_then(|found| of(found, d)).or_else(|| of(&late, d));
+        let late: Vec<_> =
+            diags.iter().filter_map(|d| Some((step(d).filter(|s| *s > Step::Types)?, d.clone()))).collect();
+
+        if !late.is_empty() {
+            self.late.insert(uri.clone(), late);
+        }
 
         match diags.is_empty() {
             true => self.published.remove(&uri),
@@ -953,6 +1035,8 @@ impl<W: Write> Server<W> {
     }
 
     fn clear_diagnostics(&mut self, uri: &str) {
+        self.found.remove(uri);
+
         if let Some(after) = &mut self.after_pause {
             after.held_back.retain(|(held, _)| held != uri);
         }

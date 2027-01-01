@@ -62,7 +62,10 @@ impl<'a> Lowerer<'a> {
                 }
                 (None, None) => Ty::Unit,
             },
-            check::Ty::Error => Ty::Unit,
+            check::Ty::Error => {
+                self.notes.is_wrong = true;
+                Ty::Unit
+            }
             check::Ty::Tuple(ts) if ts.is_empty() => Ty::Unit,
             check::Ty::Tuple(ts) => {
                 let ts: Vec<Ty> = ts.iter().map(|t| stored(self.ty_with(t, s))).collect();

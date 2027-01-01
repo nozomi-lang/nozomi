@@ -146,6 +146,13 @@ body changes it, it becomes a `&mut`, and if the body keeps it, it is moved in.
 `lower/` runs again until nothing changes. A check then lowers only the functions that a change
 concerns (`lower/again.rs`), so what one reads about another goes into its `Notes`.
 
+**Wrong borrows are shown beside wrong types.** The functions with a wrong type get no body, and
+neither do those that need to know more of them than their written types say
+(`lower/beside.rs`). Everything that is left has to be there too once the types are right:
+`tests/beside_wrong_types.rs` breaks one function after another to see that. While
+somebody types, the editor looks for these only after a pause. Until then, what it has shown stays
+in the lines that the edit didn't touch (`lsp/late.rs`).
+
 A callback parameter is passed as a borrow: a `&dyn Fn`, which several places and threads
 can share. If a call anywhere gives a parameter a closure that changes something,
 `lower/changing.rs` makes that parameter a `&mut dyn FnMut`. A function that can't have

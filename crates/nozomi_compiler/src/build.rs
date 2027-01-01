@@ -1,11 +1,12 @@
 //! `nozomi build`: Nozomi source to a native program, through Rust.
 
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
-use crate::check::{check_file_typed, check_to_lower, CheckError, Facts, Ty, Typed};
+use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::crash_report;
 use crate::fix::slip::one_slip;
-use crate::fix::tried::{self, Step};
+use crate::fix::tried;
+pub use crate::fix::tried::Step;
 use crate::kept;
 use crate::last_build::LastBuild;
 use crate::link::{
@@ -472,9 +473,11 @@ fn check_to_run_with(
                 Err(found) => errors = again.with_tried_helps(found, &sources),
             }
         } else {
-            again.read.borrow_mut().name_what_is_near(&mut errors);
-            crate::fix::write_fixes(&mut errors, &sources);
-            errors = again.with_one_slip(errors, &sources);
+            errors = again.with_those_beside(errors, (&file, typed, &crates), (&sources, &names));
+
+            if lacks_core(&errors) {
+                return Err(BuildError::Program(errors, sources));
+            }
         }
     }
 
@@ -625,9 +628,8 @@ fn translate_program(
     let (mut errors, _, typed, mut found) = step("check", || check_to_lower(&file));
 
     if !errors.is_empty() {
-        again.read.borrow_mut().name_what_is_near(&mut errors);
-        crate::fix::write_fixes(&mut errors, &sources);
-        return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
+        errors = again.with_those_beside(errors, (&file, typed, &crates), (&sources, &names));
+        return Err(BuildError::Program(errors, sources));
     }
 
     let mut program = match lowered(&file, typed, &crates, (&sources, &names), lower) {
@@ -660,10 +662,40 @@ struct Again<'a> {
 }
 
 impl Again<'_> {
-    fn with_tried_helps(&self, mut found: tried::Found, sources: &Sources) -> Vec<CheckError> {
+    fn with_tried_helps(&self, found: tried::Found, sources: &Sources) -> Vec<CheckError> {
+        self.with_helps_beside(found, sources, 0)
+    }
+
+    /// The same for the errors beside so many wrong types.
+    fn with_helps_beside(&self, mut found: tried::Found, sources: &Sources, wrong_types: usize) -> Vec<CheckError> {
         found.errors.iter_mut().for_each(CheckError::with_written_names);
-        tried::keep_what_helps(&mut found, sources, &|edited| self.check_beside(edited, sources));
+        tried::keep_what_helps(&mut found, sources, &|edited| self.check_moved(edited, sources, wrong_types));
         found.errors
+    }
+
+    /// The wrong types, or the one sign that all of them come from. And what is wrong with who owns
+    /// what in the functions that have nothing to do with them.
+    fn with_those_beside<'a>(
+        &self,
+        mut errors: Vec<CheckError>,
+        (file, typed, crates): (&'a File, Typed<'a>, &'a Crates),
+        (sources, names): (&Sources, &Names),
+    ) -> Vec<CheckError> {
+        self.read.borrow_mut().name_what_is_near(&mut errors);
+        crate::fix::write_fixes(&mut errors, sources);
+
+        if let Some(slip) = one_slip(&errors, sources, &|edited| Some(self.check(edited))) {
+            return vec![slip];
+        }
+
+        match beside(&errors, file, typed, crates, (sources, names), self.lower) {
+            Some(Err(found)) if lacks_core(&found.errors) => found.errors,
+            Some(Err(found)) => {
+                let found = self.with_helps_beside(found, sources, errors.len());
+                in_order(errors, found)
+            }
+            _ => errors,
+        }
     }
 
     fn with_one_slip(&self, errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
@@ -677,8 +709,9 @@ impl Again<'_> {
 
     /// The same, with the places that the errors have if the files stay in the order of `sources`.
     /// The first check can have left out a part of the library, which comes before the modules.
-    fn check_beside(&self, edited: tried::Edited, sources: &Sources) -> tried::Found {
-        let (mut found, after) = self.check_with_sources(edited.clone(), &|| true).expect("nobody stops it");
+    fn check_moved(&self, edited: tried::Edited, sources: &Sources, wrong_types: usize) -> tried::Found {
+        let checked = self.check_with_sources(edited.clone(), &|| true, wrong_types);
+        let (mut found, after) = checked.expect("nobody stops it");
         let of_file = |path: &str| sources.files().find(|f| same_file(f.0, path));
         let grown = |before: usize| -> isize {
             let all = edited.iter().filter_map(|(path, new)| Some((of_file(path)?, new)));
@@ -709,13 +742,16 @@ impl Again<'_> {
 
     /// `None` once `goes_on` says no.
     fn check_while(&self, edited: tried::Edited, goes_on: &dyn Fn() -> bool) -> Option<tried::Found> {
-        self.check_with_sources(edited, goes_on).map(|checked| checked.0)
+        self.check_with_sources(edited, goes_on, 0).map(|checked| checked.0)
     }
 
+    /// With `wrong_types` the program had so many before the edit, and the errors beside them are
+    /// wanted.
     fn check_with_sources(
         &self,
         mut edited: tried::Edited,
         goes_on: &dyn Fn() -> bool,
+        wrong_types: usize,
     ) -> Option<(tried::Found, Sources)> {
         let main = edited.iter().find(|(file, _)| same_file(file, &self.path));
         let source = main.map_or(&self.source, |(_, text)| text).to_string();
@@ -741,15 +777,18 @@ impl Again<'_> {
             }
 
             let (errors, _, typed, _) = check_to_lower(&linked.file);
-            found.errors = errors;
+            let texts = (&linked.sources, &linked.names);
 
-            if found.errors.is_empty() {
+            if errors.is_empty() {
                 if !goes_on() {
                     return None;
                 }
 
-                let texts = (&linked.sources, &linked.names);
                 let done = lowered(&linked.file, typed, &linked.crates, texts, self.lower);
+                found = done.err().unwrap_or(found);
+            } else if errors.len() > wrong_types {
+                found.errors = errors;
+            } else if let Some(done) = beside(&errors, &linked.file, typed, &linked.crates, texts, self.lower) {
                 found = done.err().unwrap_or(found);
             }
         }
@@ -757,6 +796,28 @@ impl Again<'_> {
         found.errors.iter_mut().for_each(CheckError::with_written_names);
         Some((found, linked.sources))
     }
+}
+
+/// The same for a program with these wrong types. The functions that have to do with them are left
+/// out, and there is nothing if nobody knows which ones those are.
+fn beside<'a>(
+    wrong_types: &[CheckError],
+    file: &'a File,
+    mut typed: Typed<'a>,
+    crates: &'a Crates,
+    texts: (&Sources, &Names),
+    lower: &Lower,
+) -> Option<Result<Program, tried::Found>> {
+    typed.leave_out(wrong_types, &file.library).then(|| lowered(file, typed, crates, texts, lower))
+}
+
+/// A later step can find a mistake of the first one again.
+fn in_order(mut errors: Vec<CheckError>, mut more: Vec<CheckError>) -> Vec<CheckError> {
+    let overlap = |a: &CheckError, b: &CheckError| a.span.start < b.span.end && b.span.start < a.span.end;
+    more.retain(|e| !errors.iter().any(|known| overlap(known, e) && known.message == e.message));
+    errors.extend(more);
+    errors.sort_by_key(|e| e.span.start);
+    errors
 }
 
 /// The core of a program that the type checker found nothing wrong in, or what is wrong
@@ -789,6 +850,7 @@ fn lowered<'a>(
         }
 
         program.unused = unused;
+        errors.retain(|e| program.beside.as_ref().is_none_or(|beside| beside.is_sure(e)));
         errors.sort_by_key(|e| (e.span.start, e.span.end));
         errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
         errors
@@ -828,11 +890,20 @@ pub struct Analysis {
     pub sources: Sources,
     pub names: Names,
     pub errors: Vec<CheckError>,
+    /// Could the program be read, and are all names there?
+    pub are_names_right: bool,
     /// All `errors` are about ownership then.
     pub are_types_right: bool,
+    /// The one that has found the errors. Nobody has looked for those of a later one.
+    pub step: Step,
     /// All errors of the step that found them, if nothing was tried yet: their edits, or for
     /// `Step::Types` what may be missing around the first one.
     untried: Option<(Again<'static>, tried::Found)>,
+    /// The errors beside wrong types, if nothing was tried yet: their edits.
+    untried_beside: Option<tried::Found>,
+    has_looked_for_slip: bool,
+    /// See `look_beside`.
+    pub has_looked_beside: bool,
     pub warnings: Vec<CheckError>,
     /// Do `borrows` and `own_fields` also have what is inside the functions of `std/core`?
     knows_core: bool,
@@ -865,6 +936,12 @@ impl Analysis {
     /// Leaves the edits that `nozomi check` shows for the errors. That takes as long as a check, so
     /// it is only for someone who asks for them.
     pub fn try_edits(&mut self) {
+        if let (Some((again, types)), Some(found)) = (&self.untried, self.untried_beside.take()) {
+            let found = again.with_helps_beside(found, &self.sources, types.errors.len());
+            self.errors = in_order(types.errors.clone(), found);
+            crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
+        }
+
         if let Some((again, found)) = self.untried.take_if(|(_, found)| found.step != Step::Types) {
             self.errors = again.with_tried_helps(found, &self.sources);
             crate::fix::one_error_for_each_edit(&mut self.errors, &self.sources);
@@ -898,14 +975,34 @@ impl Analysis {
     /// waits for it.
     pub fn look_into_core(&mut self, source: &str, open: &HashMap<PathBuf, String>) {
         if !self.knows_core {
-            let whole = analyze_with(&self.main_path, source, open, || true, true);
+            let whole = analyze_with(&self.main_path, source, open, || true, true, true);
             (self.borrows, self.own_fields, self.knows_core) = (whole.borrows, whole.own_fields, true);
         }
     }
 
+    /// Beside wrong types, also finds the errors and warnings about ownership. That takes as long as a
+    /// check, so it waits until nobody types. Gives the step that has found those, or nothing once
+    /// `goes_on` says no.
+    pub fn look_beside(
+        &mut self,
+        source: &str,
+        open: &HashMap<PathBuf, String>,
+        goes_on: &dyn Fn() -> bool,
+    ) -> Option<Step> {
+        let whole = analyze_with(&self.main_path, source, open, goes_on, self.knows_core, true);
+
+        if !goes_on() {
+            return None;
+        }
+
+        (self.errors, self.warnings, self.untried_beside) = (whole.errors, whole.warnings, whole.untried_beside);
+        self.has_looked_beside = true;
+        Some(self.untried_beside.as_ref().map_or(Step::Ownership, |found| found.step))
+    }
+
     /// Can all errors come from one sign or space, and nobody has looked?
     pub fn may_have_one_slip(&self) -> bool {
-        self.untried.as_ref().is_some_and(|(_, found)| found.step == Step::Types)
+        !self.has_looked_for_slip && self.untried.is_some() && self.step == Step::Types
     }
 
     /// Leaves only the error that `nozomi check` shows for one sign or space, if there is one. It
@@ -922,11 +1019,12 @@ impl Analysis {
             return false;
         }
 
-        self.untried = None;
+        self.has_looked_for_slip = true;
         let is_found = slip.is_some();
 
         if let Some(slip) = slip {
             self.errors = vec![slip];
+            self.untried = None;
         }
 
         is_found
@@ -980,18 +1078,19 @@ pub fn expr_kind_tag(kind: &ExprKind) -> u8 {
 /// `open`. Runs type checking even after syntax/link errors (catching panics) so
 /// hover and go-to-definition still work on the valid parts of a broken file.
 pub fn analyze(path: &str, source: &str, open: &HashMap<PathBuf, String>) -> Analysis {
-    analyze_while(path, source, open, || true)
+    analyze_with(path, source, open, || true, false, true)
 }
 
 /// The same, but once `goes_on` says no, it stops after the names and types: then there are no
-/// warnings, and no errors about ownership. Those take most of the time.
+/// warnings, and no errors about ownership. Those take most of the time. Beside wrong types
+/// it also leaves them to `look_beside`.
 pub fn analyze_while(
     path: &str,
     source: &str,
     open: &HashMap<PathBuf, String>,
     goes_on: impl Fn() -> bool,
 ) -> Analysis {
-    analyze_with(path, source, open, goes_on, false)
+    analyze_with(path, source, open, goes_on, false, false)
 }
 
 fn analyze_with(
@@ -1000,6 +1099,7 @@ fn analyze_with(
     open: &HashMap<PathBuf, String>,
     goes_on: impl Fn() -> bool,
     knows_core: bool,
+    looks_beside: bool,
 ) -> Analysis {
     let lower = if knows_core { crate::lower::lower_all } else { crate::lower::lower_to_check };
     let (main_path, main_source) = match main_file_with(Path::new(path), open) {
@@ -1052,8 +1152,10 @@ fn analyze_with(
     let mut variants = HashMap::new();
     let mut made_errors = HashMap::new();
     let mut untried = Some(Step::Types);
+    let mut untried_beside: Option<tried::Found> = None;
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    let are_names_right = link_errors.is_empty();
     let mut are_types_right = false;
 
     if !link_errors.is_empty() {
@@ -1087,7 +1189,8 @@ fn analyze_with(
 
         errors.append(&mut link_errors);
     } else {
-        let (mut type_errors, facts, typed, mut found) = check_file_typed(&file);
+        let check = if looks_beside { check_for_editor } else { check_file_typed };
+        let (mut type_errors, facts, typed, mut found) = check(&file);
         read.name_what_is_near(&mut type_errors);
         crate::fix::write_fixes(&mut type_errors, &sources);
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
@@ -1101,7 +1204,23 @@ fn analyze_with(
 
         are_types_right = type_errors.is_empty();
 
-        if !are_types_right || !goes_on() {
+        if !goes_on() || !are_types_right && !looks_beside {
+            errors = type_errors;
+        } else if !are_types_right {
+            match beside(&type_errors, &file, typed, &crates, (&sources, &names), &lower) {
+                Some(Ok(mut program)) => {
+                    found.warnings.append(&mut program.warnings);
+                    found.warnings.extend(crate::ownership::warnings(&mut program, &file.library));
+                    warnings = crate::lint::settle(found, &program.borrows, &file, &sources);
+                    let beside = program.beside.unwrap_or_default();
+                    // What it expects can be in a function that nobody looked at.
+                    warnings.retain(|w| beside.is_sure(w) && w.code != "unmet-expect");
+                    warnings.retain(|w| !crate::lint::PEDANTIC.contains(&w.code));
+                }
+                Some(Err(found)) => untried_beside = Some(found),
+                None => {}
+            }
+
             errors = type_errors;
         } else {
             let writes_length = typed.writes_length;
@@ -1165,17 +1284,29 @@ fn analyze_with(
         read: read.into(),
     };
     let untried = untried.filter(|_| !errors.is_empty());
+    let step = untried.unwrap_or(Step::Ownership);
     let untried = untried.map(|step| (again, tried::Found { errors: errors.clone(), step }));
+
+    if let Some(found) = &mut untried_beside {
+        found.errors.iter_mut().for_each(CheckError::with_written_names);
+        errors = in_order(errors, found.errors.clone());
+    }
+
     crate::fix::one_error_for_each_edit(&mut errors, &sources);
 
     Analysis {
         untried,
+        untried_beside,
+        has_looked_for_slip: false,
+        has_looked_beside: looks_beside,
         main_path,
         file,
         sources,
         names,
         errors,
+        are_names_right,
         are_types_right,
+        step,
         warnings,
         knows_core,
         expr_types,

@@ -69,6 +69,7 @@ impl<'a> Lowerer<'a> {
     ) -> Option<(Program, usize, Vec<Noted<'a>>)> {
         let mut p = Program { crates: self.crates.clone(), ..Program::default() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
+        let main = main.filter(|def| !self.is_left_out(def));
 
         self.starts = main.iter().chain(tests).map(|def| *def as *const _).collect();
 
@@ -122,7 +123,7 @@ impl<'a> Lowerer<'a> {
             // After everything `main` needs.
             if let Some((self_name, def)) = roots.next() {
                 // Its calls say more than its types.
-                if self.given_mut.contains(&(*def as *const _)) {
+                if self.given_mut.contains(&(*def as *const _)) || self.is_left_out(def) {
                     continue;
                 }
 
@@ -158,6 +159,11 @@ impl<'a> Lowerer<'a> {
         }
 
         self.last.clear();
+
+        if self.leave_out_more(&fns) {
+            self.start_over();
+            return None;
+        }
 
         if self.changed {
             self.keep(fns);
@@ -316,7 +322,8 @@ impl<'a> Lowerer<'a> {
     /// The ones that have no instance yet.
     fn unused(&self, generic: &[Root<'a>]) -> std::vec::IntoIter<Root<'a>> {
         let used: HashSet<*const FnDef> = self.names.keys().map(|key| key.0).collect();
-        let unused = generic.iter().filter(|(_, def)| !used.contains(&(*def as *const _)));
+        let is_unused = |def: &FnDef| !used.contains(&(def as *const _)) && !self.is_left_out(def);
+        let unused = generic.iter().filter(|(_, def)| is_unused(def));
         unused.cloned().collect::<Vec<_>>().into_iter()
     }
 
@@ -856,7 +863,8 @@ impl<'a> Lowerer<'a> {
         let is_promised = promised.is_some();
         let sig = self.signature(def);
         let check::Ty::Fn(schemes, gives) = &sig else { unreachable!() };
-        let is_empty = self.needs_no_body(def, &job.generics, &job.params, &job.ret);
+        let is_left_out = self.is_left_out(def);
+        let is_empty = is_left_out || self.needs_no_body(def, &job.generics, &job.params, &job.ret);
 
         if !is_empty {
             self.check_if_waiting(def);
@@ -1003,6 +1011,13 @@ impl<'a> Lowerer<'a> {
                 ex(Kind::Block(stmts, Some(bx(b))), ret.clone(), &def.span)
             }
         };
+
+        self.notes.is_wrong |= !self.t.left_out.is_empty() && super::beside::has_error(&sig);
+
+        if is_left_out {
+            (self.notes.errors, self.notes.warnings) = Default::default();
+            self.notes.mutable.clear();
+        }
 
         self.settle_futures(&mut body, false);
         self.refuse_borrowed_constants(&body);

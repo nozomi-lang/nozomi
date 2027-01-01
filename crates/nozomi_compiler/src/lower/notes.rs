@@ -37,6 +37,8 @@ pub(super) struct Notes {
     pub is_new: bool,
     /// See `Lowerer::is_used`.
     pub is_used: bool,
+    /// Does it have something without a right type?
+    pub is_wrong: bool,
     /// The functions it asks for, and whether it still needs them. It only tried the others.
     pub asked: Vec<(Rc<Asked>, bool)>,
     /// The function values it calls, and whether those change something.

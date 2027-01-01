@@ -316,6 +316,8 @@ pub struct Program {
     pub warnings: Vec<CheckError>,
     /// The functions that nothing in this program calls. They are only here to be checked.
     pub unused: Option<Box<Program>>,
+    /// If the program has wrong types, this is what it has beside them.
+    pub beside: Option<crate::lower::Beside>,
     /// For `nozomi why`: `ranges.rs` fills it in for each function, if it is there.
     pub notes: Option<HashMap<String, crate::ranges::Notes>>,
     pub(crate) holds_cache: Answers<Ty>,
