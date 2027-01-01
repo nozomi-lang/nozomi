@@ -761,6 +761,12 @@ impl<'a> Lowerer<'a> {
                     }
                     _ => items,
                 };
+                // The items know which borrows are in them.
+                let ty = match elem.strip() {
+                    Ty::Result(t, e) => Ty::Result(bx(vector((**t).clone())), e.clone()),
+                    Ty::Option(t) => option(vector((**t).clone())),
+                    _ => ty,
+                };
                 std(if name == "all_ok" { "items.all_ok" } else { "items.all_some" }, vec![items], ty)
             }
             "len" | "count" => std("items.count", vec![items], ty),

@@ -1,0 +1,19 @@
+/// `all_ok` and `all_some` keep the borrows that the values hold.
+let same (row: &Vector<&String>) : Result<Vector<&String>, String> =
+  fail "an empty row" if row.is_empty
+  Ok row.clone
+
+let full (row: &Vector<&String>) : Vector<&String>? = if row.is_empty then None else Some row.clone
+
+let run (words: &Vector<String>) : Result<(), String> =
+  let mut rows: Vector<Vector<&String>> = [[&words[0]], [&words[1], &words[0]]]
+  let copies = try (rows.map same |> .all_ok)
+  rows = try (rows.map (fun row -> same row) |> .all_ok)
+  let some = rows.map full |> .all_some
+  print "#{copies:?} #{rows:?} #{some:?}"
+
+  rows.push []
+  print "#{rows.map full |> .all_some:?}"
+  rows = try (rows.map same |> .all_ok)
+
+let main () = print "#{run ["a", "bc"]:?}"
