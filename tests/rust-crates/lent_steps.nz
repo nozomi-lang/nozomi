@@ -1,0 +1,8 @@
+// What the first step makes lends itself to the next ones, and ends with the statement.
+use Rust.shapes.plugins.Form
+
+let main () =
+  let mut form = Form.new
+  _ = form.pairs_mut |> .add "page" "1"
+  _ = form.pairs_mut |> .add "sort" "name" |> .add "way" "up"
+  print form.text

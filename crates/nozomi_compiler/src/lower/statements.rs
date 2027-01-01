@@ -178,9 +178,13 @@ impl<'a> Lowerer<'a> {
                     }
                 };
 
+                // What `url.query_pairs_mut |> .append_pair "page" "1"` lends ends with the statement, as
+                // what it is lent from does.
+                let is_lent_by_call = matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_))
+                    && matches!(value.kind, Kind::Rust(..) | Kind::Call(..));
                 let is_borrow = matches!(value.ty, Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(..) | Ty::Future(_));
 
-                if matches!(pat.kind, PatKind::Wild) && else_.is_none() && !is_borrow {
+                if matches!(pat.kind, PatKind::Wild) && else_.is_none() && (!is_borrow || is_lent_by_call) {
                     let span = value.span.clone();
                     return out.push(Stmt::Expr(ex(Kind::Std("drop", vec![value]), Ty::Unit, &span)));
                 }
