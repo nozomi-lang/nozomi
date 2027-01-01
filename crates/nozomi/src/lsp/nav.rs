@@ -10,7 +10,8 @@ use nozomi_compiler::check::open_types::{borrows_of_closure, type_of_fun};
 use nozomi_compiler::check::{builtin_signature, Ty, INTS};
 use nozomi_compiler::link::shared_names::without_traits;
 use nozomi_compiler::link::{
-    short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING, CORE_VECTOR,
+    built_in_type, doc_above_line, short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING,
+    CORE_VECTOR,
 };
 use nozomi_compiler::program::same_file;
 use nozomi_compiler::rust_crates::{is_foreign, trait_method, ASKED};
@@ -2360,6 +2361,10 @@ fn language_name<'a>(words: &Lexed, word_span: &Span, word: &str, at_span: Span)
         "f32" => ("f32", "A number with a point, held in 32 bits."),
         "f64" => ("f64", "A number with a point, held in 64 bits."),
         _ => {
+            if let Some((line, doc)) = built_in_type(word) {
+                return language(line.to_string(), &doc);
+            }
+
             // `u32` and `i64`: the letter says the sign, the number the bits.
             let Some((sign, bits)) = word.split_at_checked(1) else { return None };
             if !matches!(bits, "8" | "16" | "32" | "64" | "128") {
@@ -2850,20 +2855,7 @@ pub fn doc_comment(analysis: &Analysis, span: &Span) -> Option<String> {
 
 pub fn doc_above(sources: &Sources, span: &Span) -> Option<String> {
     let (_, text, at) = sources.locate(span);
-    let start = at.start.min(text.len());
-    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    let above = text[..line_start].lines().rev().map(str::trim);
-    let mut lines: Vec<&str> = above
-        .take_while(|l| l.starts_with("///") || l.starts_with("#["))
-        .filter(|l| l.starts_with("///"))
-        .map(|l| l.strip_prefix("/// ").unwrap_or_else(|| l.strip_prefix("///").unwrap_or(l)))
-        .collect();
-    if lines.is_empty() {
-        return None;
-    }
-
-    lines.reverse();
-    Some(lines.join("\n"))
+    doc_above_line(text, at.start.min(text.len()))
 }
 
 // ------------------------------------------------------------- type formatting

@@ -10,7 +10,7 @@ use nozomi_compiler::ast::*;
 use nozomi_compiler::build::Analysis;
 use nozomi_compiler::check::Ty;
 use nozomi_compiler::json::Json;
-use nozomi_compiler::link::short_name;
+use nozomi_compiler::link::{built_in_doc, short_name};
 use std::path::Path;
 
 pub fn hover(
@@ -135,9 +135,9 @@ pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Opti
             let doc = doc_above(&analysis.sources, &val.span);
             (sig, doc, at_span)
         }
-        Resolved::BuiltinMethod { name, sig, is_static, std_def, at_span, .. } => {
+        Resolved::BuiltinMethod { name, sig, is_static, std_def, of, at_span } => {
             let rendered = format_builtin_val(&name, sig, is_static, std_def.map(|(d, _)| d));
-            let doc = std_def.and_then(|(d, _)| doc_comment(analysis, &d.span));
+            let doc = built_in_doc(&of, &name).or_else(|| doc_comment(analysis, &std_def?.0.span));
             (rendered, doc, at_span)
         }
         Resolved::Module { name, target_span, at_span } => {

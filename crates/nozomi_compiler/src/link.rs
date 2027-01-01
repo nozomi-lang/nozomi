@@ -338,14 +338,46 @@ pub fn built_in_line(of: &str, method: &str) -> Option<(String, &'static str, Sp
     let files = [of, if of == "Range" { "Vector" } else { of }];
     files.into_iter().find_map(|of| {
         let (name, text) = BUILT_IN.iter().find(|file| file.0 == of)?;
-        let start = "  val ";
-        let mut places = text.match_indices(start).map(|(at, _)| at + start.len());
+        let mut places = text.match_indices("val ").map(|(at, start)| at + start.len());
         let at = places.find(|at| {
             let rest = text[*at..].strip_prefix(method);
-            text[..*at - start.len()].ends_with('\n') && rest.is_some_and(|rest| rest.starts_with([' ', '<']))
+            let line = text[..*at].rfind('\n').map_or(0, |i| i + 1);
+            ["  val ", "  ignorable val "].contains(&&text[line..*at])
+                && rest.is_some_and(|rest| rest.starts_with([' ', '<']))
         })?;
         Some((built_in_path(name), *text, at..at + method.len()))
     })
+}
+
+/// What the library says about a method that the compiler has itself.
+pub fn built_in_doc(of: &str, method: &str) -> Option<String> {
+    let (_, text, at) = built_in_line(of, method)?;
+    doc_above_line(text, at.start)
+}
+
+/// The first line of a type or trait that the compiler has itself, and what the library says about it.
+pub fn built_in_type(name: &str) -> Option<(&'static str, String)> {
+    BUILT_IN.iter().find_map(|(_, text)| {
+        let mut places = text.match_indices(name).map(|(at, _)| at);
+        let at = places.find(|at| {
+            let line = text[..*at].rfind('\n').map_or(0, |i| i + 1);
+            ["struct ", "enum ", "trait "].contains(&&text[line..*at])
+                && !text[at + name.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })?;
+        let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        Some((text[line..].lines().next()?, doc_above_line(text, at)?))
+    })
+}
+
+/// The `///` lines above the line that `at` is in.
+pub fn doc_above_line(text: &str, at: usize) -> Option<String> {
+    let line = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let above = text[..line].lines().rev().map(str::trim);
+    let lines = above.take_while(|l| l.starts_with("///") || l.starts_with("#["));
+    let mut lines: Vec<&str> = lines.filter_map(|l| l.strip_prefix("///")).collect();
+    lines.iter_mut().for_each(|l| *l = l.strip_prefix(' ').unwrap_or(l));
+    lines.reverse();
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 #[derive(Clone)]

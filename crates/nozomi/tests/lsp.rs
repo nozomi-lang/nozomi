@@ -5100,3 +5100,31 @@ fn completes_the_variants_that_have_no_arm() {
     // One that takes only a part leaves the rest.
     assert_eq!(at("    | .Waiting when false -> print 1\n    | .‸\n"), ["Waiting", "Left"]);
 }
+
+/// The library writes down what its methods do, also of those that the compiler has itself.
+#[test]
+fn hover_shows_what_a_method_of_the_library_does() {
+    let dir = workspace("hover-library");
+    let source = "struct Id deriving Clone\n  n: u32\n\nlet main () =\n  let mut xs = [Id { n: 1 }]\n  xs.push (Id { n: 2 })\n  print (xs.map .n).len\n  for part in \" a b \".trim.split \" \"\n    print part\n  let mut ages: Map<String, u32> = Map.new\n  ages.insert \"a\" 1\n  print 5u32.to_string\n";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    c.did_open(&uri, 1, source);
+
+    for (line, word) in [
+        ("xs.push (Id", "push"),
+        ("(xs.map .n)", "map"),
+        (".n).len", "len"),
+        (".trim.split", "trim"),
+        (".trim.split", "split"),
+        ("ages.insert", "insert"),
+        ("deriving Clone", "Clone"),
+        ("ages: Map", "Map"),
+    ] {
+        let hover = hover_text(&mut c, &uri, source, line, word);
+        let (code, doc) = hover.split_once("\n```\n\n").unwrap_or((&hover, ""));
+        assert!(code.contains(word) && doc.len() > 10, "{word}: {hover}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}

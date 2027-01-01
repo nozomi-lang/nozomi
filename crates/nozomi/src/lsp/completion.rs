@@ -1175,7 +1175,7 @@ impl<'a> Finder<'a> {
     /// A method of a built-in type, with the types that `sig` has here.
     fn built_in(&self, of: &str, name: &str, sig: &str) -> Item {
         let core = self.idx.find_method(of, name).map(|m| m.0);
-        let doc = core.and_then(|f| doc_comment(self.analysis, &f.span));
+        let doc = link::built_in_doc(of, name).or_else(|| doc_comment(self.analysis, &core?.span));
         Item { detail: Some(format_builtin_val(name, sig, false, core)), doc, ..self.simple(name, METHOD, 2) }
     }
 
@@ -1211,6 +1211,7 @@ impl<'a> Finder<'a> {
         });
         let item = |(name, detail): (&str, String)| Item {
             detail: Some(detail),
+            doc: link::built_in_doc(of, name),
             ..self.simple(name, METHOD, 2)
         };
         methods.map(item).collect()
