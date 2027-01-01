@@ -574,12 +574,11 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         let is_closure = self.ret.last().is_some_and(|r| matches!(r.awaits, super::Awaits::Closure));
-        let gives_it = self.ret.last().is_some_and(|r| match self.resolve(&r.ret) {
+        let can_try = self.ret.last().is_some_and(|r| match self.resolve(&r.ret) {
             Ty::Con(ret, _) => ret == of,
-            Ty::Var(_) => of == "Result",
+            Ty::Var(_) => of == "Result" && !is_closure,
             _ => false,
         });
-        let can_try = gives_it && !is_closure;
         let help = match can_try {
             true => format!("it may be {may_be}: `try` takes the value out, or returns {back}"),
             false => format!("it may be {may_be}: take the value out with {other} or `x.unwrap_or other`"),

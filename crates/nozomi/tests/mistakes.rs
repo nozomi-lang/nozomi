@@ -535,6 +535,14 @@ fn a_result_inside_an_option_is_named() {
 }
 
 #[test]
+fn a_value_that_a_fun_gives_back_can_be_tried() {
+    let known = "let two (read: u32 -> Result<u32, String>) = print \"#{read 2:?}\"\n\
+                 let half (n: u32) : Result<u32, String> = Ok (n / 2)\n\n";
+    let (help, _) = first_help(known, "\n  two fun n ->\n    let m = half n\n    Ok (m + 1)");
+    assert_eq!(help.unwrap(), "it may be an `Err`: write `try` where `m` gets its value");
+}
+
+#[test]
 fn a_function_that_nothing_calls_is_named() {
     let help = |line: &str| first_help("let half (x: f64) = x / 2.0\n", line).0.unwrap();
     let uncalled = "nothing calls this function: it needs a `f64`";
