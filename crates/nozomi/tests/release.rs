@@ -141,9 +141,8 @@ fn a_release_build_joins_the_crates_only_when_asked() {
     assert_eq!(place.run("main", &["1"]), ok("2\n"));
     let calls = place.all_calls();
     assert!(!calls.contains("lto"), "{calls}");
-    // On x86-64, the crates of `build` are for newer processors than those of `run`.
-    let is_again = calls.contains("--crate-name shapes ");
-    assert_eq!(is_again, cfg!(target_arch = "x86_64"), "{calls}");
+    // A computer that can run this program has the same crates for `run`, also on x86-64.
+    assert!(!calls.contains("--crate-name shapes "), "{calls}");
 
     // The crate is compiled once, in a way that can be joined.
     assert_eq!(place.nozomi(&["build", "main.nz", "--lto=thin", "-o", "main"]), ok(""));
