@@ -1,0 +1,14 @@
+// Only a whole number has hexadecimal digits.
+struct Money
+  cents: u32
+
+impl Display for Money
+  let fmt &self : String = "#{self.cents}"
+
+let show<T: Display> (x: T) : String = "#{x:04x}"
+
+let main () =
+  print "#{true:x} #{1.5:>6X} #{"a":x} #{'a':<4x}"
+  print "#{Money { cents: 3 }:x}"
+  print "#{show 255u8} #{show "text"}"
+  print "#{300u16:x} #{&7i64:X}"

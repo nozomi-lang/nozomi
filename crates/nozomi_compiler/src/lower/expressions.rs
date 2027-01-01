@@ -495,6 +495,16 @@ impl<'a> Lowerer<'a> {
                 StrPart::Hole { expr, spec } => {
                     let x = self.expr(expr, None);
 
+                    if let Some(s) = spec.as_deref().filter(|s| s.ends_with(['x', 'X'])) {
+                        let t = x.ty.strip();
+
+                        // For a type of a crate, it is up to Rust.
+                        if !matches!(t, Ty::Int(_) | Ty::Error) && !is_rust(t) {
+                            let message = format!("`{s}` in a format spec needs an integer, found `{t}`");
+                            self.error("type-mismatch", &expr.span, message);
+                        }
+                    }
+
                     let x = if spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                         self.showable(&x);
                         self.borrow(x)

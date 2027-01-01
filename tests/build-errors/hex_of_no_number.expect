@@ -1,0 +1,6 @@
+8: error[type-mismatch]: `04x` in a format spec needs an integer, found `String`
+11: error[type-mismatch]: `x` in a format spec needs an integer, found `bool`
+11: error[type-mismatch]: `>6X` in a format spec needs an integer, found `f64`
+11: error[type-mismatch]: `x` in a format spec needs an integer, found `String`
+11: error[type-mismatch]: `<4x` in a format spec needs an integer, found `char`
+12: error[type-mismatch]: `x` in a format spec needs an integer, found `Money`
