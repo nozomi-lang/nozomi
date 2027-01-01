@@ -220,7 +220,14 @@ pub struct ToRun {
 /// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
 /// `nozomi run` refuses what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
-    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core))
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, false))
+        .map(|run| run.expect("only `to_run` stops early"))
+}
+
+/// The same, but `None` for a program that has to be built. Then the build checks it, and nothing
+/// is done twice.
+pub fn to_run(path: &str, source: &str, with_examples: bool) -> Result<Option<ToRun>, BuildError> {
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, true))
 }
 
 /// Tries it with the modules of `std/core` that the program seems to need, and then with all.
@@ -235,11 +242,22 @@ fn lacks_core(errors: &[CheckError]) -> bool {
     errors.iter().any(|e| e.code == crate::lower::LACKS_CORE)
 }
 
-fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) -> Result<ToRun, BuildError> {
+fn check_to_run_with(
+    path: &str,
+    source: &str,
+    with_examples: bool,
+    core: Core,
+    stops_early: bool,
+) -> Result<Option<ToRun>, BuildError> {
     let crate::link::Linked { mut file, sources, mut errors, names, crates, only_built, read, .. } =
         step("link", || link_with_core(path, source, with_examples, None, CratesFor::Run, core));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
+
+    if stops_early && errors.is_empty() && (uses_rust || crate::must_build::must_build_without(&file, &only_built)) {
+        return Ok(None);
+    }
+
     let again = Again {
         path: path.into(),
         source: source.into(),
@@ -282,7 +300,7 @@ fn check_to_run_with(path: &str, source: &str, with_examples: bool, core: Core) 
 
     let is_needed = |item: &Stmt| !only_built.iter().any(|part| part.contains(&crate::link::stmt_span(item).start));
     file.items.retain(is_needed);
-    Ok(ToRun { file, sources, facts, uses_rust, changes_copy })
+    Ok(Some(ToRun { file, sources, facts, uses_rust, changes_copy }))
 }
 
 pub(crate) struct Translated {

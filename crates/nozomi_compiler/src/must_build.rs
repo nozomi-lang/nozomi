@@ -11,12 +11,22 @@ const ONLY_BUILT: &[&str] =
     &["from_mut", "from_ref", "hash", "part_of", "trailing_zeros", "c_start", "c_start_mut", "c_list"];
 
 pub fn must_build(file: &File) -> bool {
+    must_build_without(file, &[])
+}
+
+/// The same without the items in these parts of the library, which the interpreter leaves out.
+pub(crate) fn must_build_without(file: &File, left_out: &[Span]) -> bool {
+    let is_there = |item: &&Stmt| {
+        let start = crate::link::stmt_span(item).start;
+        !left_out.iter().any(|part| part.contains(&start))
+    };
+    let items: Vec<&Stmt> = file.items.iter().filter(is_there).collect();
     let is_library = |span: &Span| file.library.iter().any(|r| r.contains(&span.start));
     // The types whose values the interpreter shares instead of copying.
     let mut lends: HashSet<&str> = HashSet::new();
     let mut shared: HashSet<&str> = ["Vector", "Map", "String"].into_iter().collect();
 
-    for item in &file.items {
+    for item in &items {
         if let Stmt::Struct(s) = item {
             if !s.deriving.iter().any(|d| d == "Copy") {
                 shared.insert(&s.name);
@@ -26,7 +36,7 @@ pub fn must_build(file: &File) -> bool {
 
     // A method of the library that gives a `&mut` to a value of the program. The
     // interpreter has the place that `get_mut` and `last_mut` give.
-    let library_fns = file.items.iter().filter_map(|item| match item {
+    let library_fns = items.iter().copied().filter_map(|item| match item {
         Stmt::Impl(d) if is_library(&d.span) => Some(&d.items),
         _ => None,
     });
@@ -49,25 +59,28 @@ pub fn must_build(file: &File) -> bool {
         members.iter().any(|m| lends.contains(m.as_str()))
     };
 
-    if file.items.iter().filter(|i| !is_library(&crate::link::stmt_span(i))).any(uses_one) {
+    if items.iter().copied().filter(|i| !is_library(&crate::link::stmt_span(i))).any(uses_one) {
         return true;
     }
 
-    if file.items.iter().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.is_c))) {
+    if items.iter().copied().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.is_c))) {
         return true;
     }
 
-    if file.items.iter().any(asks_type_parameter) {
+    if items.iter().copied().any(asks_type_parameter) {
         return true;
     }
 
     // `nozomi test` starts it once for each input that it tries.
-    if file.items.iter().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "Test.check")))
+    if items
+        .iter()
+        .copied()
+        .any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "Test.check")))
     {
         return true;
     }
 
-    file.items.iter().any(|item| match item {
+    items.iter().copied().any(|item| match item {
         Stmt::Impl(d) if !is_library(&d.span) => {
             // The interpreter doesn't call these when it copies, compares or
             // drops a value that holds one of this type.

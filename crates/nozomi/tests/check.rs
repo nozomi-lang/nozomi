@@ -504,8 +504,12 @@ fn a_crash_in_a_big_program_shows_the_calls() {
 
 /// What `let main () = print "hi"` gives, and the steps of the compiler for it.
 fn steps(test: &str, args: &[&str]) -> (String, Vec<String>) {
+    steps_of(test, "let main () = print \"hi\"\n", args)
+}
+
+fn steps_of(test: &str, text: &str, args: &[&str]) -> (String, Vec<String>) {
     let folder = for_test(test);
-    std::fs::write(folder.join("main.nz"), "let main () = print \"hi\"\n").unwrap();
+    std::fs::write(folder.join("main.nz"), text).unwrap();
     let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
     let out = nozomi.args(args).current_dir(&folder).env("NOZOMI_STEPS", folder.join("steps")).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -519,6 +523,17 @@ fn run_checks_a_program_once() {
     let (printed, steps) = steps("checks-once", &["run", "main.nz"]);
     assert_eq!(printed, "hi\n");
     assert_eq!(steps, ["link", "check", "lower", "ownership"]);
+}
+
+/// The interpreter can't run this one, and the build checks it anyway.
+#[test]
+fn run_checks_a_program_that_it_builds_once() {
+    let text = "struct Held\n  n: u32\n\nimpl Drop for Held\n  let drop &mut self = print \"end\"\n\n\
+                let main () =\n  let held = Held { n: 1 }\n  print held.n\n";
+    let (printed, steps) = steps_of("builds-once", text, &["run", "main.nz"]);
+    assert_eq!(printed, "1\nend\n");
+    let count = |step: &str| steps.iter().filter(|name| *name == step).count();
+    assert_eq!((count("check"), count("lower"), count("ownership")), (1, 1, 1), "{steps:?}");
 }
 
 /// Nobody reads the ranges of numbers there, and they take long.

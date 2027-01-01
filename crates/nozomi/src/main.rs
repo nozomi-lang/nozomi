@@ -87,12 +87,11 @@ mod watch;
 mod why;
 
 use nozomi_compiler::ast::File;
-use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
+use nozomi_compiler::build::{to_run, BuildError, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
-use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
@@ -1008,10 +1007,13 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
         return Ok(Ready::Build);
     }
 
-    let ToRun { file, sources, facts, uses_rust, changes_copy } =
-        check_to_run(path, source, with_examples).map_err(build_failed)?;
+    let Some(ToRun { file, sources, facts, changes_copy, .. }) =
+        to_run(path, source, with_examples).map_err(build_failed)?
+    else {
+        return Ok(Ready::Build);
+    };
 
-    if uses_rust || facts.is_parallel || facts.is_async || changes_copy || must_build(&file) {
+    if facts.is_parallel || facts.is_async || changes_copy {
         return Ok(Ready::Build);
     }
 
