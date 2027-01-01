@@ -83,12 +83,24 @@ impl Lowerer<'_> {
 /// The arguments of the only call in it, or the number in `counts[0] += n`.
 fn read_in(body: &mut Expr) -> Vec<&mut Expr> {
     match &mut body.kind {
+        // `card.title.push_str "#{n + 1}"` writes the number there without a text in between.
+        Kind::Std("string.write", xs) => holes_in(&mut xs[1]),
         Kind::Call(_, xs) | Kind::Std(_, xs) | Kind::Rust(_, xs) => xs.iter_mut().collect(),
         Kind::Block(stmts, None) => match &mut stmts[..] {
             [Stmt::Expr(x)] => read_in(x),
             [Stmt::Update(_, _, value, ..)] => vec![value],
             _ => vec![],
         },
+        _ => vec![],
+    }
+}
+
+fn holes_in(text: &mut Expr) -> Vec<&mut Expr> {
+    match &mut text.kind {
+        Kind::Ref(x) => holes_in(x),
+        Kind::Format(parts) => {
+            parts.iter_mut().filter_map(|p| if let Part::Hole(x, _) = p { Some(x) } else { None }).collect()
+        }
         _ => vec![],
     }
 }

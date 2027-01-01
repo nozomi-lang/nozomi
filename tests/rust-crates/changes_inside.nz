@@ -76,3 +76,9 @@ let main () =
     word = "B"
     word.push_str "?"
   print "#{table.borrow:?}"
+
+  // Numbers in a text are written straight into the place, and the place can be in them.
+  let mut card = Card.default
+  card.title.push_str "#{card.title.len + 1}"
+  card.title.push_str "#{card.title.len:>3} #{card.votes.is_empty}"
+  print card.title
