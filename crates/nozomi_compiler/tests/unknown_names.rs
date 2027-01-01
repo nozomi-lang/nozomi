@@ -17,6 +17,8 @@ use std::path::Path;
 const UNUSED: &str = include_str!("unknown_names.nz");
 
 const SHOW: &str = "trait Show\n  val show : &self -> String\n\n";
+const PAIR: &str = "struct Pair<A, B>\n  a: A\n  b: B\n\nstruct Cup deriving Debug\n  size: f64\n\n";
+
 /// The names of a program, and those in the holes of its texts.
 fn names(source: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
@@ -156,14 +158,14 @@ fn said(lines: &str) -> (String, String) {
 
 fn say(cases: &[(&str, &str, &str)]) {
     for (lines, message, place) in cases {
-        let lines = lines.replace("SHOW", SHOW);
+        let lines = lines.replace("PAIR", PAIR).replace("SHOW", SHOW);
         assert_eq!(said(&lines), (message.to_string(), place.to_string()), "{lines}");
     }
 }
 
 fn are_right(all: &[&str]) {
     for lines in all {
-        let lines = lines.replace("SHOW", SHOW);
+        let lines = lines.replace("PAIR", PAIR).replace("SHOW", SHOW);
         assert_eq!(said(&lines).0, "", "{lines}");
     }
 }
@@ -221,5 +223,23 @@ fn the_length_of_a_list() {
         "const SIGNS: [&String; N] = [\"a\", \"b\"]\n\nconst N: u32 = 2\n\nstruct Row\n  xs: [[u32; 2]; N]",
         "let f (x: [u32; 2]) : u32 =\n  const M: usize = 2\n  let xs: [u32; M] = [1, 2]\n  xs[0]",
         "const NONE: [u32; 0] = []\n\nconst MADE: [u32; 3] = [1, 2, 3].clone",
+    ]);
+}
+
+#[test]
+fn how_many_types_a_type_takes() {
+    say(&[
+        ("type Z = String<u32>", "`String` takes no type, but has 1", "String"),
+        ("let f (x: u32<u8>) : u32 = 1", "`u32` takes no type, but has 1", "u32"),
+        ("let f (x: Vector<u32, u8>) : u32 = 1", "`Vector` takes one type, but has 2", "Vector"),
+        ("let f<T> (x: T<u32>) : u32 = 1", "`T` takes no type, but has 1", "T"),
+        ("PAIRlet f (x: Cup<u32>) : u32 = 1", "`Cup` takes no type, but has 1", "Cup"),
+        ("PAIRlet f (x: Pair<u8, u8, u8>) : u32 = 1", "`Pair` takes 2 types, but has 3", "Pair"),
+        ("PAIRimpl Cup<u32>\n  let show &self : u32 = 1", "`Cup` takes no type, but has 1", "Cup"),
+        ("trait Twin\n  val twin : &self -> Self<u32>", "`Self` takes no type, but has 1", "Self"),
+    ]);
+    are_right(&[
+        "let f (a: &Atomic<u32>) (b: Range<u32>) (c: *const u32) (d: async u32) : u32 = 1",
+        "PAIRlet f (x: Pair) (y: Pair<u32>) : u32 = y.a\n\nconst BOTH: Pair = Pair { a: 1u32, b: 2u8 }\n\ntype Both = Pair",
     ]);
 }

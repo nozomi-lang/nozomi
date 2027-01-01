@@ -9,6 +9,7 @@
 //!
 //! Ownership isn't checked here: `rustc` does that for `nozomi build`.
 
+mod brackets;
 mod constants;
 pub use constants::Constant;
 mod counted;

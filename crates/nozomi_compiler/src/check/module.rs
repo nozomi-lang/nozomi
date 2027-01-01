@@ -67,7 +67,13 @@ impl<'a> Checker<'a> {
         let name = segments.join(".");
 
         if let Some(p) = params.get(&name).or_else(|| self.generics.iter().rev().find_map(|g| g.get(&name))) {
-            return p.clone();
+            let p = p.clone();
+
+            if !args.is_empty() {
+                self.wrong_count(&name, args.len(), 0, span);
+            }
+
+            return p;
         }
 
         // `T.Item`
@@ -80,7 +86,8 @@ impl<'a> Checker<'a> {
             }
         }
 
-        let args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
+        let mut args: Vec<Ty> = args.iter().map(|a| self.conv_arg(&name, a, params, span)).collect();
+        args.truncate(self.most_types(&name, args.len(), span));
 
         match name.as_str() {
             "Self" => self.self_ty.last().cloned().unwrap_or(Ty::Error),
@@ -145,11 +152,8 @@ impl<'a> Checker<'a> {
 
     /// Is there a type called this, that the program doesn't declare?
     pub(super) fn known_type(&mut self, name: &str, span: &Span) -> bool {
-        let known = crate::builtins::is_builtin_type(name)
-            // What is missing in a crate has been told where the crate was read.
-            || name.starts_with("Rust.")
-            || is_dyn(name)
-            || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC | LAZY);
+        // What is missing in a crate has been told where the crate was read.
+        let known = is_of_language(name) || name.starts_with("Rust.") || is_dyn(name);
         let message = format!("there is no type `{name}`");
 
         if !known && !self.errors.iter().any(|e| e.message == message) {
@@ -1745,6 +1749,11 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
     }
 
     s.out
+}
+
+pub(super) fn is_of_language(name: &str) -> bool {
+    crate::builtins::is_builtin_type(name)
+        || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC | LAZY)
 }
 
 /// How many types a built-in type holds.

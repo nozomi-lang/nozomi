@@ -59,6 +59,8 @@ impl<'a> Checker<'a> {
             self.known_type(&name, &imp.span);
         }
 
+        self.most_types(&name, args.len(), &imp.span);
+
         for arg in args {
             self.conv_arg(&name, arg, &params, &imp.span);
         }
