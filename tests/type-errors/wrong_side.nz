@@ -1,0 +1,21 @@
+/// One side with another error is one mistake.
+enum Problem
+  | Empty
+  | At usize
+
+let first (n: u32) : Result<u32, Problem> =
+  match n with
+    | 0 -> Err .Empty
+    | 1 -> Ok 1
+    | 2 -> Ok 2
+    | _ -> Err "too large"
+
+let second (n: u32) : Result<u32, Problem> =
+  if n == 0 then
+    Ok 1
+  else if n == 1 then
+    Ok 2
+  else
+    Err "too large"
+
+let third (n: u32) : Result<u8, Problem> = Ok (try u8.try_from n else .Empty)

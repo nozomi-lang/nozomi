@@ -798,7 +798,15 @@ impl<'a> Checker<'a> {
 
     /// `if n > 0 then n else None`: the side that comes first is the wrong one.
     fn lacks_wrapper(&self, first: &Ty, second: &Ty) -> bool {
-        self.wrapper(second, first).is_some() && !self.could_be(first, second)
+        // Beside `Ok 1`, it is the error of `Err "no"` that doesn't fit, whatever could be in an `Ok`.
+        let is_same = match (self.resolve(first), self.resolve(second)) {
+            (Ty::Con(a, _), Ty::Con(b, inside)) if a == b => {
+                matches!(inside.first(), Some(t) if matches!(self.resolve(t), Ty::Var(_)))
+            }
+            _ => false,
+        };
+
+        !is_same && self.wrapper(second, first).is_some() && !self.could_be(first, second)
     }
 
     /// `count * 1.5`, or `small + large`: the left side is the one to convert.
@@ -1182,11 +1190,14 @@ impl<'a> Checker<'a> {
                     };
 
                     if ps.len() != given.len() {
-                        self.error(
-                            "type-mismatch",
-                            span,
-                            format!("`.{name}` holds {} value(s), but `try` gives it {}", ps.len(), given.len()),
-                        );
+                        let message =
+                            format!("`.{name}` holds {} value(s), but `try` gives it {}", ps.len(), given.len());
+                        let whole = format!("{}.{name}", self.show(&fe));
+                        let e = self.error("type-mismatch", span, message);
+
+                        if ps.is_empty() && payload.is_none() {
+                            e.help = Some(format!("write `try … else {whole}` to leave out the error that was there"));
+                        }
                     } else {
                         for (p, g) in ps.iter().zip(given) {
                             self.expect(p, &g, span);

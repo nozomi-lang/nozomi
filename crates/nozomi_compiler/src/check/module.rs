@@ -1671,9 +1671,12 @@ impl<'a> Checker<'a> {
             let span = last_expr_span(&def.body);
             let lacks_ok = self.wrapper(ret, &body) == Some("Ok");
             let known = self.errors.len();
+            let wrong_error = self.wrong_error(ret, &body, &def.body);
             self.give(ret, &body, &span);
 
             if let Some(e) = self.errors.get_mut(known) {
+                e.notes.extend(wrong_error);
+
                 if lacks_ok {
                     let mut edits = Vec::new();
                     put_in_ok(&def.body, &mut edits);
@@ -1719,6 +1722,34 @@ impl<'a> Checker<'a> {
         self.generics.pop();
         self.ret.pop();
         self.scopes.pop();
+    }
+
+    /// Which side of an `if` or a `match` gives it another error than the function has.
+    fn wrong_error(&self, wanted: &Ty, found: &Ty, body: &Expr) -> Option<(Span, String)> {
+        let (Ty::Con(a, wanted), Ty::Con(b, inside)) = (self.resolve(wanted), self.resolve(found)) else { return None };
+
+        if (a.as_str(), b.as_str()) != ("Result", "Result") || self.could_be(&wanted[1], &inside[1]) {
+            return None;
+        }
+
+        let side = err_of_a_side(body, false)?;
+        Some((side.clone(), format!("this has a `{}` in it", self.show(&inside[1]))))
+    }
+}
+
+/// The first `Err …` that a side of an `if` or a `match` ends with.
+fn err_of_a_side(e: &Expr, is_side: bool) -> Option<&Span> {
+    match &e.kind {
+        ExprKind::Block(stmts) => match stmts.last() {
+            Some(Stmt::Expr(last)) => err_of_a_side(last, is_side),
+            _ => None,
+        },
+        ExprKind::If { then, else_: Some(or), .. } | ExprKind::IfLet { then, else_: Some(or), .. } => {
+            err_of_a_side(then, true).or_else(|| err_of_a_side(or, true))
+        }
+        ExprKind::Match { arms, .. } => arms.iter().find_map(|arm| err_of_a_side(&arm.body, true)),
+        ExprKind::Call(f, _) if is_side && matches!(&f.kind, ExprKind::Name(name) if name == "Err") => Some(&e.span),
+        _ => None,
     }
 }
 

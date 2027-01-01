@@ -1,0 +1,3 @@
+error[type-mismatch]: expected `Result<whole number, Problem>`, found `Result<whole number, String>`
+error[type-mismatch]: expected `Result<u32, Problem>`, found `Result<u32, String>`
+error[type-mismatch]: `.Empty` holds 0 value(s), but `try` gives it 1

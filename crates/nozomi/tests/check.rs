@@ -290,6 +290,16 @@ fn run_keeps_what_it_built() {
     assert_eq!(run(true), format!("x a-b {two}\nbye\n"));
 }
 
+/// The error is about all of a `match`, and the mistake is in one line of it.
+#[test]
+fn the_side_with_another_error_is_marked() {
+    let (_, _, stderr) = check(&["check", &fixture("../../../../tests/type-errors/wrong_side.nz")]);
+    assert!(
+        stderr.contains("19 |     Err \"too large\"\n   |     --------------- this has a `String` in it\n"),
+        "{stderr}"
+    );
+}
+
 /// `nozomi fmt` turns it into `deriving Eq`, but until then it does nothing.
 #[test]
 fn derive_attributes_are_errors() {
