@@ -3,6 +3,7 @@
 Site { hits: 2, tags: ["a", "b"] }
 abb
 ["a", "b", "grown"] ["a"]
+["a", "b", "moved"]
 (["a", "z"], 1) 1
 [1, 9, 3]
 (Some 2, Some "new")

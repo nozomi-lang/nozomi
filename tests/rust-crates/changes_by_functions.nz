@@ -49,6 +49,7 @@ let async main () =
   print "#{site:?}"
   print (edit_text (fun text -> text.push 'b'))
   print "#{edit_words (fun words -> grow &mut words):?} #{edit_words (fun words -> shorten &mut words):?}"
+  print "#{edit_words (move fun words -> words.push "moved"):?}"
 
   let mut calls = 0u32
   let some = edit_some fun words ->

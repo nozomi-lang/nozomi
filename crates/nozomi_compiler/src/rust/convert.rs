@@ -727,11 +727,11 @@ impl Printer<'_> {
             }
         }
 
-        if let RustTy::Fn(ps, ret, _) = t {
+        if let RustTy::Fn(ps, ret, called) = t {
             let names: Vec<String> = ps.iter().map(|_| self.fresh("a")).collect();
             let (made, mut args) = self.all_handed(&names, ps);
             // Rust can call it often, and it keeps what it has for all of those calls.
-            let owns = matches!(x.kind, Kind::Closure { moves: true, .. });
+            let owns = matches!(x.kind, Kind::Closure { moves: true, .. }) && !called.is_plain;
             let typed: Vec<String> = names.iter().zip(ps).map(|(n, t)| format!("{n}: {}", self.rust_ty(t))).collect();
 
             if owns {
