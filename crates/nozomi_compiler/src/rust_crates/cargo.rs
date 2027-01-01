@@ -1504,21 +1504,33 @@ fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
         .arg(&libraries)
         .env("RUSTC_BOOTSTRAP", "1")
         .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
+
     if name == "std" {
-        // The crates it is made of.
+        let manifest = Path::new(rust.sysroot()?).join("lib/rustlib/src/rust/library/std/Cargo.toml");
+        let parts = parts_of_std(&std::fs::read_to_string(manifest).unwrap_or_default());
+
         for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
             let file_name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let Some(krate) = file_name.strip_prefix("lib").and_then(|n| n.split_once('-')).map(|n| n.0) else {
                 continue;
             };
 
-            if file_name.ends_with(".rmeta") && !matches!(krate, "std" | "test") {
+            if file_name.ends_with(".rmeta") && parts.contains(krate) {
                 rustdoc.arg("--extern").arg(format!("{krate}={}", file.display()));
             }
         }
     }
 
     Ok(rustdoc)
+}
+
+/// The crates that `std` is made of, as its `Cargo.toml` lists them. The others beside it, such as
+/// `test` and `proc_macro`, use a `std` themselves, and since Rust 1.102 `rustdoc` refuses to read
+/// another one then.
+fn parts_of_std(manifest: &str) -> HashSet<String> {
+    let keys = manifest.lines().filter_map(|line| line.split(['.', '=']).next());
+    // Under `[lib]` stands `test = false`.
+    keys.map(|key| key.trim().replace('-', "_")).filter(|key| key != "test").collect()
 }
 
 /// A folder that goes away with this.
@@ -2296,6 +2308,16 @@ mod tests {
         assert!(table("tokio = \"1\"", ""));
         // The crate that used it is gone, and only ours still does.
         assert!(!table("regex = \"1\"", &lock("nozomi_tokio")));
+    }
+
+    #[test]
+    fn std_is_read_with_only_what_it_is_made_of() {
+        let manifest = "[package]\nname = \"std\"\n\n[lib]\ntest = false\n\n[dependencies]\n\
+                        core = { path = \"../core\", public = true }\ncfg-if = \"1.0\"\nlibc.workspace = true\n\n\
+                        [target.'cfg(unix)'.dependencies]\nobject = { version = \"0.39\", features = [\n    'elf',\n] }";
+        let parts = parts_of_std(manifest);
+        assert!(["core", "cfg_if", "libc", "object"].iter().all(|name| parts.contains(*name)));
+        assert!(["test", "proc_macro", "std", "sysroot"].iter().all(|name| !parts.contains(*name)));
     }
 
     #[test]
