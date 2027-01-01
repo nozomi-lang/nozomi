@@ -30,6 +30,7 @@ mod other_languages;
 mod outside;
 mod par_for;
 mod patterns;
+mod points;
 mod rust_types;
 mod statements;
 mod unify;

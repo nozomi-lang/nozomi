@@ -2,6 +2,7 @@
 
 use super::habits::WHOLE;
 use super::hints::word_of_others;
+use super::points::divides_numbers;
 use super::*;
 use crate::fix::{Edit, APART};
 use crate::link::{is_duration, is_method_of_numbers};
@@ -1340,6 +1341,11 @@ impl<'a> Checker<'a> {
             self.divides_theirs(a, b, [&lt, &rt], errors);
         }
 
+        let (lt, rt) = match self.point_beside(op, (a, &lt), (b, &rt)) {
+            Some(float) => (float.clone(), float),
+            None => (lt, rt),
+        };
+
         if op.is_comparison() {
             if matches!(a.kind, ExprKind::Char(_)) && matches!(self.resolve(&rt), Ty::Var(..)) {
                 self.solve(false);
@@ -1418,6 +1424,7 @@ impl<'a> Checker<'a> {
                 }
 
                 let errors = self.errors.len();
+                let mixes = self.mixes_numbers(&self.resolve(&lt), &self.resolve(&rt));
                 self.expect_beside(&lt, &rt, &b.span);
 
                 if self.errors.len() > errors {
@@ -1425,9 +1432,10 @@ impl<'a> Checker<'a> {
 
                     if let (Ty::Con(ln, _), Ty::Con(rn, _)) = (&l, &r) {
                         self.convert_a_side(ln, rn, &a.span);
-                    } else if self.mixes_numbers(&l, &r) {
+                    } else if mixes {
                         let help = "integers and floats aren't mixed: write `3.0`, or convert one with `f64.from x`";
-                        self.last_help(help, None);
+                        let divided = divides_numbers(a).or_else(|| divides_numbers(b));
+                        self.last_help(divided.as_deref().unwrap_or(help), None);
                     }
                 }
 

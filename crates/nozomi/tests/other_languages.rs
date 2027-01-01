@@ -254,3 +254,32 @@ fn what_would_print_something_else_is_only_told() {
         assert_eq!(printed_after_fix(name, &format!("  {body}\n")), printed);
     }
 }
+
+/// Beside a float, a number without a point can only be a float. Each prints what it does in C.
+#[test]
+fn whole_numbers_beside_a_float_get_their_point() {
+    for (i, (body, printed)) in [
+        ("print (c * 9 / 5 + 32)", "68.0 "),
+        ("print (2 * c + 3 * c - 1)", "99.0 "),
+        ("print (1 - c / 8)", "-1.5 "),
+        ("let mut total: f64 = 0\n  total += 3\n  total = total * 2\n  print total", "6.0 "),
+        ("double total = 0;\n  total += 3;\n  print total", "3.0 "),
+        ("let mut low = c\n  while low > 0\n    low -= 15\n  print low", "-10.0 "),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(
+            printed_after_fix(&format!("point-{i}"), &format!("  let c = 20.0\n  {body}\n")),
+            *printed,
+            "{body}"
+        );
+    }
+
+    // That is `1 * c` in C and Go, and `1.8 * c` in Python and JavaScript.
+    for body in ["print (9 / 5 * c + 32)", "print (c * (9 / 5))"] {
+        let path = file("no-point", &format!("let main () =\n  let c = 20.0\n  {body}\n"));
+        let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert!(!is_good && err.contains("`9 / 5` is a whole number here, as in C and Go"), "{body}: {err}");
+    }
+}

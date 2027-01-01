@@ -32,6 +32,7 @@ impl<'a> Checker<'a> {
                     let at = self.whole_type(t, &HashMap::new(), &pat.span);
                     let errors = self.errors.len();
                     self.give(&at, &vt, &value.span);
+                    self.needs_point(errors, value);
 
                     // What comes after it was written for the type that it says.
                     if self.errors.len() > errors {
@@ -372,7 +373,9 @@ impl<'a> Checker<'a> {
             self.int_ops.push((span.clone(), tt.clone()));
         }
 
+        let errors = self.errors.len();
         self.give(&tt, &vt, &value.span);
+        self.needs_point(errors, value);
     }
 
     fn is_place(mut e: &Expr) -> bool {

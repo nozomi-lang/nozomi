@@ -2,7 +2,7 @@
 //! a new name.
 
 use super::hints::{nearest, own_word, word_of_others};
-use super::{con, Checker, Kind, Ty, FLOATS, INTS};
+use super::{con, Checker, Kind, Ty, INTS};
 use crate::arguments::distance;
 use crate::ast::{Arg, BinOp, Expr, ExprKind, Span};
 use crate::fix::{Applies, Edit, Fix};
@@ -106,13 +106,7 @@ impl<'a> Checker<'a> {
     /// `len(grades) / 2`: a half in Python, and a whole number in Go.
     #[inline(never)]
     pub(super) fn divides_theirs(&mut self, a: &Expr, b: &Expr, types: [&Ty; 2], errors: usize) {
-        let is_float = |t: &Ty| match self.resolve(t) {
-            Ty::Var(v) => self.vars[v as usize].kind == Kind::Float,
-            Ty::Con(name, _) => FLOATS.contains(&&*name),
-            _ => false,
-        };
-
-        if types.into_iter().any(is_float) {
+        if types.into_iter().any(|t| self.is_float(t)) {
             return;
         }
 
