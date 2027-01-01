@@ -114,7 +114,7 @@ impl Running {
             if let Some(size) = end.or((is_over && !bytes.is_empty()).then_some(bytes.len())) {
                 let found = self.text(bytes[..size].to_vec());
                 self.output[0].start += size;
-                *line = found?.trim_end_matches(['\n', '\r']).to_string().into();
+                *line = without_end(&found?).to_string().into();
                 return Ok(true);
             }
 

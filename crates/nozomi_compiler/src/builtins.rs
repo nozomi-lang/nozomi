@@ -2237,7 +2237,7 @@ pub fn call<'a>(
 
             Ok(match read {
                 Ok(0) => Value::none(),
-                Ok(_) => Value::some(Value::str(line.trim_end_matches(['\n', '\r']))),
+                Ok(_) => Value::some(Value::str(line.lines().next().unwrap_or(""))),
                 Err(e) => return err(span, e.to_string()),
             })
         }

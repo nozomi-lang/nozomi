@@ -2576,6 +2576,11 @@ pub fn io_read_all() -> String {
     flush();
     std::io::read_to_string(std::io::stdin()).unwrap_or_else(|e| trap(&e.to_string(), "standard input")).into()
 }
+/// A line without `\n` or `\r\n` at its end, as in `lines`.
+pub fn without_end(line: &str) -> &str {
+    let Some(text) = line.strip_suffix('\n') else { return line };
+    text.strip_suffix('\r').unwrap_or(text)
+}
 pub fn io_read_line() -> Option<String> {
     flush();
     let mut line = std::string::String::new();
@@ -2583,7 +2588,7 @@ pub fn io_read_line() -> Option<String> {
     match std::io::stdin().read_line(&mut line) {
         Ok(0) => None,
         Ok(_) => {
-            line.truncate(line.trim_end_matches(['\n', '\r']).len());
+            line.truncate(without_end(&line).len());
             Some(line.into())
         }
         Err(e) => trap(&e.to_string(), "standard input"),

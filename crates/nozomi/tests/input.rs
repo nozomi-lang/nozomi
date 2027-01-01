@@ -11,6 +11,13 @@ let main () =
   print \"#{first} #{rest.lines:?} #{Io.read_line:?}\"
 ";
 
+const READS_ALL: &str = "\
+let main () =
+  while true
+    let Some line = Io.read_line else break
+    print \"#{line:?}\"
+";
+
 /// The bytes in the middle aren't UTF-8.
 const WRITES: &str = "\
 let main () =
@@ -39,6 +46,17 @@ fn reads_a_line_and_then_the_rest() {
         child.stdin.take().unwrap().write_all(b"one\ntwo\n\nthree").unwrap();
         let out = child.wait_with_output().unwrap().stdout;
         assert_eq!(String::from_utf8_lossy(&out), "one [\"two\", \"\", \"three\"] None\n");
+    }
+}
+
+/// As for `lines`, only one `\r` belongs to the end, and only before a `\n`.
+#[test]
+fn a_line_keeps_a_carriage_return_that_ends_nothing() {
+    for mut program in both("returns", READS_ALL) {
+        let mut child = program.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"a\r\r\nb\r\n\n\r\nc\r").unwrap();
+        let out = child.wait_with_output().unwrap().stdout;
+        assert_eq!(String::from_utf8_lossy(&out), "\"a\\r\"\n\"b\"\n\"\"\n\"\"\n\"c\\r\"\n");
     }
 }
 

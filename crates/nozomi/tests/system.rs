@@ -1043,7 +1043,7 @@ let async side_by_side () : Result<(), Error> =
     Ok ()
 
 let async main () : Result<(), Error> =
-  let mut lines = try shell "echo one; echo why >&2; echo; printf 'é two\\r\\n'; printf three; exit 3"
+  let mut lines = try shell "echo one; echo why >&2; echo; printf 'é two\\r\\r\\n'; printf three; exit 3"
   print "#{try await lines.read_line:?} #{try await lines.read_line:?}"
   print "#{try await lines.read_line:?} #{try await lines.read_line:?} #{try await lines.read_line:?}"
   print "#{try await lines.wait:?}"
@@ -1110,7 +1110,7 @@ let async main () : Result<(), Error> =
 fn programs_that_run_next_to_the_tasks() {
     let out = both("running", RUNNING, |_| {}, |command| command.output().unwrap());
     let expected = r#"Some "one" Some ""
-Some "é two" Some "three" None
+Some "é two\r" Some "three" None
 Output { code: Some 3, signal: None, stdout: "", stderr: "why\n" }
 Some "one" "two\nthree\n" Output { code: Some 0, signal: None, stdout: "", stderr: "" }
 go
