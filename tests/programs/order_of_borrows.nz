@@ -1,0 +1,17 @@
+// `<` compares a value with a borrow too, also deep inside, as `==` does.
+let main () =
+  let t = "b c "
+  let words = ["b", "c"]
+  print "#{words < t.words} #{words <= t.words} #{["b"] < t.words} #{t.words > ["a", "z", "z"]}"
+
+  let first = ("b", 1i32)
+  let second = (t.trim, 2)
+  print "#{first < second} #{first >= second} #{("b c", 2) <= second} #{("b c", 3) <= second}"
+
+  let some: (String, u8)? = Some ("b c", 1)
+  let lent: (&String, u8)? = Some (t.trim, 2)
+  let none: (&String, u8)? = None
+  print "#{some < lent} #{some > lent} #{some > none} #{lent < some}"
+
+  print (([(1u8, "x")], 2u8) < ([(1, t.trim)], 1))
+  assert ("b", 2u8) < (t.trim, 1)

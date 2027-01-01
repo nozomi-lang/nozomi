@@ -3492,6 +3492,17 @@ impl{args} Default for {name}{args} {{
             return (format!("({not}nz::alike("), ", ".into(), format!(", |a, b| {}))", self.alike(of, with)));
         }
 
+        if of.strip() != with.strip() {
+            let test = match op {
+                BinOp::Lt => "is_lt",
+                BinOp::Le => "is_le",
+                BinOp::Gt => "is_gt",
+                _ => "is_ge",
+            };
+            let end = format!(", |a, b| {}.is_some_and(|order| order.{test}())))", self.in_order(of, with));
+            return ("(nz::alike(".into(), ", ".into(), end);
+        }
+
         let is_float = matches!(of.strip(), Ty::Float(_));
 
         let test = match op {
@@ -3510,15 +3521,7 @@ impl{args} Default for {name}{args} {{
     /// Are `a` and `b` the same? They are borrows, and one of them has borrows in it where the
     /// other one has values: `["a", "b"] == text.words`.
     fn alike(&self, of: &Ty, with: &Ty) -> String {
-        // From a borrow of what is inside to a borrow of the value itself.
-        let part = |name: &str, t: &Ty| match t {
-            Ty::Ref(_) | Ty::RefMut(_) if !lends_wide(t.strip()) => format!("&**{name}"),
-            _ if lends_wide(t.strip()) => format!("nz::lend({name})"),
-            _ => name.to_string(),
-        };
-        let inside = |s: &Self, a: &Ty, b: &Ty| {
-            format!("{{ let (a, b) = ({}, {}); {} }}", part("a", a), part("b", b), s.alike(a, b))
-        };
+        let inside = |s: &Self, a: &Ty, b: &Ty| s.inside(a, b, s.alike(a, b));
 
         match (of.strip(), with.strip()) {
             (a, b) if a == b => "a == b".to_string(),
@@ -3540,6 +3543,43 @@ impl{args} Default for {name}{args} {{
             }
             _ => "a == b".to_string(),
         }
+    }
+
+    /// Which of `a` and `b` comes first? It is for the same borrows as `alike`.
+    fn in_order(&self, of: &Ty, with: &Ty) -> String {
+        let inside = |s: &Self, a: &Ty, b: &Ty| s.inside(a, b, s.in_order(a, b));
+        let same = "Some(::std::cmp::Ordering::Equal)";
+
+        match (of.strip(), with.strip()) {
+            (Ty::Vector(a), Ty::Vector(b)) if a != b => format!(
+                "a.iter().zip(b.iter()).map(|(a, b)| {}).find(|order| *order != {same})\
+                 .unwrap_or(a.len().partial_cmp(&b.len()))",
+                inside(self, a, b)
+            ),
+            (Ty::Option(a), Ty::Option(b)) if a != b => format!(
+                "match (a, b) {{ (Some(a), Some(b)) => {}, (a, b) => a.is_some().partial_cmp(&b.is_some()) }}",
+                inside(self, a, b)
+            ),
+            (Ty::Tuple(xs), Ty::Tuple(ys)) if xs != ys => {
+                let part = |i: usize| {
+                    let [x, y] = [of, with].map(|t| self.field_path(t, &i.to_string()));
+                    format!("{{ let (a, b) = (&a.{x}, &b.{y}); {} }}", inside(self, &xs[i], &ys[i]))
+                };
+                let count = xs.len().min(ys.len());
+                let first = part(0);
+                (1..count).fold(first, |all, i| format!("match {all} {{ {same} => {}, order => order }}", part(i)))
+            }
+            _ => "PartialOrd::partial_cmp(&a, &b)".to_string(),
+        }
+    }
+    /// From borrows of what is inside to borrows of the values themselves, for `test`.
+    fn inside(&self, of: &Ty, with: &Ty, test: String) -> String {
+        let part = |name: &str, t: &Ty| match t {
+            Ty::Ref(_) | Ty::RefMut(_) if !lends_wide(t.strip()) => format!("&**{name}"),
+            _ if lends_wide(t.strip()) => format!("nz::lend({name})"),
+            _ => name.to_string(),
+        };
+        format!("{{ let (a, b) = ({}, {}); {test} }}", part("a", of), part("b", with))
     }
 
     fn assert(&mut self, what: &Expr) {
