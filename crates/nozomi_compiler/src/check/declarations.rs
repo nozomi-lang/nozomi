@@ -230,11 +230,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Point { x: 1, x: 2 }`
-    pub(super) fn given_once(&mut self, fields: &[(String, Expr)]) {
-        for (i, (name, value)) in fields.iter().enumerate() {
+    /// `Point { x: 1, x: 2 }`, as a value or as a pattern.
+    pub(super) fn given_once<T>(&mut self, fields: &[(String, T)], span: fn(&T) -> &Span) {
+        for (i, (name, given)) in fields.iter().enumerate() {
             if fields[..i].iter().any(|f| f.0 == *name) {
-                self.error("duplicate-name", &value.span, format!("the field `{name}` is given twice"));
+                self.error("duplicate-name", span(given), format!("the field `{name}` is given twice"));
             }
         }
     }

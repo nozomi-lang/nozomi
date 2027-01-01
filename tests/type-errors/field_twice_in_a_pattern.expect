@@ -1,0 +1,4 @@
+error[duplicate-name]: the field `x` is given twice
+error[duplicate-name]: the field `width` is given twice
+error[duplicate-name]: the field `x` is given twice
+error[duplicate-name]: the field `x` is given twice

@@ -88,6 +88,8 @@ impl<'a> Checker<'a> {
                     self.expect(t, &st, &p.span);
 
                     if let Some((fields, _)) = record {
+                        self.given_once(fields, |p| &p.span);
+
                         for (f, fp) in fields {
                             let ft = self.field_type(&st, f, &fp.span);
                             self.pat(fp, &ft, binds);
@@ -104,6 +106,7 @@ impl<'a> Checker<'a> {
 
                 if let Some((fields, _)) = record {
                     let names = names.unwrap_or_default();
+                    self.given_once(fields, |p| &p.span);
 
                     for (f, fp) in fields {
                         match names.iter().position(|n| n == f) {
@@ -141,6 +144,8 @@ impl<'a> Checker<'a> {
             }
             PatKind::Struct { fields, .. } => match self.resolve(t) {
                 Ty::Con(n, _) if self.structs.contains_key(&n) => {
+                    self.given_once(fields, |p| &p.span);
+
                     for (f, fp) in fields {
                         let ft = self.field_type(t, f, &fp.span);
                         self.pat(fp, &ft, binds);

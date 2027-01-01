@@ -1,0 +1,20 @@
+struct Point
+  x: u32
+  y: u32
+
+enum Shape
+  | Dot Point
+  | Box { width: u32, height: u32 }
+
+let across ({ x, x: y, .. }: Point) = x + y
+
+let wide (shape: &Shape) =
+  match shape with
+    | .Box { width: 1, width: w, .. } -> w
+    | .Box { width, height } -> width + height
+    | .Dot (Point { x, y, x: z }) -> x + y + z
+
+let main () =
+  let Point { x, x: z, .. } = Point { x: 1, y: 2 }
+  let Point { x: 0..=9, y } = Point { x: 1, y: 2 } else return
+  print "#{x} #{y} #{z} #{across (Point { x, y })} #{wide &(Shape.Box { width: 1, height: 2 })}"

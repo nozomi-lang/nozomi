@@ -382,7 +382,7 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Struct { name, fields } => self.struct_lit(name, fields, span),
             ExprKind::RecordUpdate { base, fields } => {
-                self.given_once(fields);
+                self.given_once(fields, |x| &x.span);
                 let bt = self.infer(base);
 
                 for (f, fe) in fields {
@@ -2577,7 +2577,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn struct_lit(&mut self, name: &'a [String], fields: &'a [(String, Expr)], span: &Span) -> Ty {
-        self.given_once(fields);
+        self.given_once(fields, |x| &x.span);
 
         if let Some(vname) = name[0].strip_prefix('.') {
             let t = match name.get(1).map(String::as_str) {
