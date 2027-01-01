@@ -386,12 +386,27 @@ fn it_works_while_another_file_has_errors() {
     assert!(is_good, "{text}");
 }
 
-/// Each module of each program here that has no interface gets one, and `check` says what it said.
+/// They have traits, type parameters, types with borrows, and derives of Rust crates.
 #[test]
+fn a_program_stays_as_it_was() {
+    let wanted = ["tests/modules/", "/ray_tracer", "/markdown", "/logs"];
+    assert!(written("some", &wanted) > 40);
+}
+
+/// The same for all programs here, which takes minutes, so it only has to pass before a release.
+#[test]
+#[ignore]
 fn every_program_stays_as_it_was() {
+    assert!(written("all", &[""]) > 80);
+}
+
+/// Each module of these programs that has no interface gets one, and `check` says what it said. Gives
+/// how many they are.
+fn written(name: &str, wanted: &[&str]) -> usize {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join("interface/all");
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join("interface").join(name);
     let _ = std::fs::remove_dir_all(&to);
+    let is_wanted = |path: &Path| wanted.iter().any(|part| path.to_string_lossy().contains(part));
     let mut programs = Vec::new();
     // The packages that examples use don't change meanwhile.
     copy(&root.join("packages"), &to.join("packages"));
@@ -405,7 +420,7 @@ fn every_program_stays_as_it_was() {
         for entry in std::fs::read_dir(root.join(folder)).unwrap() {
             let from = entry.unwrap().path();
 
-            if from.is_dir() {
+            if from.is_dir() && is_wanted(&from) {
                 let program = to.join(place).join(from.file_name().unwrap());
                 copy(&from, &program);
                 programs.push(program);
@@ -434,7 +449,7 @@ fn every_program_stays_as_it_was() {
 
         assert_eq!(check(), before, "{}", program.display());
     });
-    assert!(written.into_inner() > 80);
+    written.into_inner()
 }
 
 fn copy(from: &Path, to: &Path) {
