@@ -6,6 +6,7 @@ use super::directly::Built;
 use super::docs::Docs;
 use super::ends::add_ends;
 use super::import::STD;
+use super::in_folders;
 use super::one_processor;
 use super::private_types::add_private_types;
 use super::progress::{output_of, Line, WAITING};
@@ -18,6 +19,7 @@ use crate::release;
 use crate::toolchain::{find, missing_linker, Needs, Rust};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::{hash_map::Entry, BTreeMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Read;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -25,7 +27,7 @@ use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What a program needs its crates for, which decides how Cargo compiles them.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -65,7 +67,7 @@ enum Place {
 }
 
 impl Place {
-    /// `has_own`: some crates are in folders, and may have changed. Then each command asks Cargo, and
+    /// `has_own`: some crates are in folders. Then Cargo is asked after each change in them, and
     /// would wait for the builds of all other projects.
     fn of(has_own: bool) -> Place {
         let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
@@ -85,7 +87,7 @@ impl Place {
     }
 }
 
-fn cargo_home() -> Option<PathBuf> {
+pub(super) fn cargo_home() -> Option<PathBuf> {
     let home = std::env::var_os("CARGO_HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
     home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))
 }
@@ -307,14 +309,17 @@ impl Package {
         let built = package.dir.join(files[1]);
         let metadata = package.dir.join("metadata.json");
         let is = |name: &str, text: &str| std::fs::read_to_string(package.dir.join(name)).is_ok_and(|s| s == text);
-        // A crate in a folder may have changed: only Cargo can tell.
-        let fresh = !local
+        let in_folders = package.dir.join(files[0]).with_extension("files");
+        let fresh = (!local || in_folders::are_same(&in_folders))
             && is(files[0], &(stamp(locked) + &how.stamp()))
             && is("Cargo.toml", &cargo(locked))
             && is("Cargo.lock", locked);
         package.stamp = stamp(locked);
 
-        if !fresh {
+        if fresh {
+            warn_of(&unpatched(locked));
+        } else {
+            let start = SystemTime::now();
             let line = Line::new("building the Rust crates");
             // Almost every crate needs it, and Cargo has parts where it uses only one processor.
             package.std.start(&rust);
@@ -359,7 +364,8 @@ impl Package {
             }
 
             write("metadata.json", &said)?;
-            write(files[1], &package.build_crates(&how, &line)?)?;
+            let built = package.build_crates(&how, &line)?;
+            write(files[1], &built)?;
             remove_unused(&package.dir.join("crates"), &BUILDS.map(|file| package.dir.join(file)));
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
@@ -367,6 +373,11 @@ impl Package {
             if lock_of_cargo(&whole) != locked {
                 let both = with_cargo(&whole, &locked);
                 std::fs::write(&lock, both).map_err(|e| format!("cannot write `{}`: {e}", lock.display()))?;
+            }
+
+            if local {
+                let seen = in_folders::seen(&said, &built, &package.dir, start);
+                seen.map_or_else(|| std::fs::remove_file(&in_folders), |seen| std::fs::write(&in_folders, seen)).ok();
             }
 
             write(files[0], &(stamp(&locked) + &how.stamp()))?;
@@ -1097,6 +1108,17 @@ fn has_target(folder: &Path) -> bool {
         })
     };
     std::env::var_os("CARGO_BUILD_TARGET").is_some_and(|target| !target.is_empty()) || settings(folder).any(in_text)
+}
+
+/// All that somebody tells Cargo and `rustc` in variables, as a hash: a password may be in one.
+pub(super) fn variables() -> String {
+    let is_for_them =
+        |name: &str| ["CARGO", "RUSTC", "RUSTFLAGS", "RUSTUP"].iter().any(|start| name.starts_with(start));
+    let mut all: Vec<_> = std::env::vars_os().filter(|(name, _)| is_for_them(&name.to_string_lossy())).collect();
+    all.sort();
+    let mut hasher = DefaultHasher::new();
+    all.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
 }
 
 /// All settings that Cargo reads in this folder: of the folders above it, and of the user.

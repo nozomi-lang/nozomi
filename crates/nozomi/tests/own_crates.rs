@@ -1600,3 +1600,80 @@ impl From<Error> for Half {
         assert!(hints.contains(&help), "{program}: {said}");
     }
 }
+
+/// Cargo takes longer than all the rest of a check, and can only say that nothing changed.
+#[test]
+fn cargo_is_asked_when_something_changed_in_a_folder() {
+    let team = team("asked");
+    let tool = team.join("tool");
+    let asked = team.join("asked");
+    let listed = TEAM[10].1.replace("numbers = { path = \"../crates/numbers\" }\n", "");
+    write(&tool, "package.toml", &listed);
+    write(&team, "crates/money/src/more.rs", "pub fn more() -> u32 { 1 }\n");
+    write(&team, "crates/money/src/text", "one");
+    let money = format!("pub mod more;\npub const TEXT: &str = include_str!(\"text\");\n{}", TEAM[2].1);
+    write(&team, "crates/money/src/lib.rs", &money);
+    let main = TEAM[11].1.replace("#{Rust.numbers.next}", "#{Rust.money.more.more} #{Rust.money.TEXT}");
+    write(&tool, "src/main.nz", &main);
+
+    let said_by = |command: &str, variables: &[(&str, &str)]| {
+        let late = "[ ! -f \"$TEAM/late\" ] || touch \"$TEAM/crates/money/src/more.rs\"";
+        let cargo = format!("echo \"$@\" >> \"$TEAM/asked\"\n\"$REAL\" \"$@\" || exit\n{late}");
+        let mut nozomi = with_tools(&team, &[("cargo", &cargo)]);
+        // The crates of Rust's library are read already. In a folder for all projects, Cargo is always asked.
+        nozomi.env_remove("NOZOMI_CACHE").env_remove("CARGO_TARGET_DIR").envs(variables.iter().copied());
+        let out = nozomi.arg(command).output().unwrap();
+        let has_asked = asked.exists();
+        _ = fs::remove_file(&asked);
+        (has_asked, String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    };
+    let check = || said_by("check", &[]);
+    let (yes, no) = ((true, String::new()), (false, String::new()));
+    assert_eq!(check(), yes);
+    assert_eq!(check(), no);
+
+    write(&tool, "src/main.nz", &format!("{main}  print \"more\"\n"));
+    assert_eq!(check(), no);
+
+    // A file of a crate, one of its modules, and what it has in it as a text.
+    write(&team, "crates/money/src/more.rs", "pub fn most() -> u32 { 1 }\n");
+    let (has_asked, said) = check();
+    assert!(has_asked && said.contains("more"), "{said}");
+    write(&team, "crates/money/src/more.rs", "pub fn more() -> u32 { 2 }\n");
+    write(&team, "crates/money/src/text", "two");
+    assert_eq!(check(), yes);
+    assert_eq!(said_by("run", &[]).1, "30 EUR 2 two 1.4.0\nmore\n");
+    assert_eq!(check(), no);
+
+    // The crate of a crate, the workspace, and settings of Cargo in a folder above.
+    for (path, text) in [
+        ("crates/store/src/lib.rs", TEAM[4].1.to_string() + "pub fn other() {}\n"),
+        ("crates/store/Cargo.toml", TEAM[3].1.to_string() + "\n[features]\nfast = []\n"),
+        ("Cargo.toml", TEAM[0].1.replace("1.4.0", "1.5.0")),
+        (".cargo/config.toml", "[net]\nretry = 1\n".into()),
+    ] {
+        write(&team, path, &text);
+        assert_eq!(check(), yes, "{path}");
+        assert_eq!(check(), no, "{path}");
+    }
+
+    assert_eq!(said_by("check", &[("CARGO_PROFILE_RELEASE_DEBUG", "1")]), yes);
+    assert_eq!(check(), yes);
+    assert_eq!(check(), no);
+    assert_eq!(said_by("run", &[]).1, "30 EUR 2 two 1.5.0\nmore\n");
+
+    // Cargo may not have seen what was written while it worked.
+    write(&team, "late", "");
+    write(&team, "crates/money/src/text", "three");
+    assert_eq!(check(), yes);
+    fs::remove_file(team.join("late")).unwrap();
+    assert_eq!([check(), check()], [yes.clone(), no.clone()]);
+
+    // Only Cargo knows what a variable or a build script does.
+    write(&team, "crates/store/src/lib.rs", &format!("{}pub const A: Option<&str> = option_env!(\"A\");\n", TEAM[4].1));
+    assert_eq!([check(), check()], [yes.clone(), yes.clone()]);
+    write(&team, "crates/store/src/lib.rs", TEAM[4].1);
+    assert_eq!([check(), check()], [yes.clone(), no]);
+    write(&team, "crates/store/build.rs", "fn main() {}\n");
+    assert_eq!([check(), check()], [yes.clone(), yes]);
+}

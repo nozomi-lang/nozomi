@@ -2,7 +2,8 @@
 //!
 //! `package.toml` lists the crates. `cargo.rs` builds them and asks `rustdoc` what is in them.
 //! `private_types.rs` finds what that leaves out, and `aliases.rs` and `ends.rs` ask `rustc` for the
-//! rest. `one_processor.rs` makes that short for Rust's own `core`. `rustdoc.rs` writes what matters
+//! rest. `in_folders.rs` knows when Cargo has to be asked again about a team's own crates.
+//! `one_processor.rs` makes that short for Rust's own `core`. `rustdoc.rs` writes what matters
 //! of it, `kept.rs` keeps that, `docs.rs` reads it, and `import.rs` turns what the program uses into
 //! Nozomi declarations without bodies. The checker treats those like any others. `events.rs` lists
 //! what a `select` can wait for.
@@ -16,6 +17,7 @@ mod docs;
 mod ends;
 mod events;
 mod import;
+mod in_folders;
 pub(crate) mod kept;
 mod one_processor;
 mod private_types;

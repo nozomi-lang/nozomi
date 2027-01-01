@@ -336,7 +336,8 @@ build of their own.
   anything in it. That is `CARGO_TARGET_DIR` or `CARGO_BUILD_BUILD_DIR` in the environment, or
   `build-dir` in the `config.toml` of your `~/.cargo`.
 - A project with [crates in folders](rust-crates.md#your-own-crates) of its own, `{ path = "../shop" }`, builds all
-  its crates in its own `target/nozomi`. It asks Cargo each time, and would often wait for others.
+  its crates in its own `target/nozomi`. It asks Cargo after each change in
+  them, or each time if one has a build script, and would often wait for others.
   So does everything with a Cargo older than 1.91.
 
 ### What a Debug Build Keeps
