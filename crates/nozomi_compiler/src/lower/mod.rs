@@ -835,9 +835,25 @@ impl<'a> Lowerer<'a> {
         format!("{}_", self.fresh_for(base))
     }
     /// The numbers of the names start again in each function, so that a change of one doesn't
-    /// change the Rust code of the others. What was known by those names is gone.
+    /// change the Rust code of the others. What was known by those names is gone, and what was
+    /// known by place too: that can be from an earlier round, or from another instance.
     fn start_names(&mut self) {
         self.counter = 0;
+        self.copied_parts.clear();
+        self.stored_borrows.clear();
+        self.lent_from.clear();
+        self.found_in.clear();
+        self.and_signs.clear();
+        self.rust_ranges.clear();
+        self.last_steps.clear();
+        self.taken_apart = None;
+        self.annotated.clear();
+        self.asked_results.clear();
+        self.texts.clear();
+        self.made.clear();
+        self.beside_borrows.clear();
+        self.fun_results.clear();
+        self.empty.start_function();
         self.bound.clear();
         self.local_constants.clear();
         self.piped.clear();

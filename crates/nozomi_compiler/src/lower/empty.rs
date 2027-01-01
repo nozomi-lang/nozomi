@@ -23,6 +23,10 @@ pub(super) struct Empty {
 }
 
 impl Empty {
+    pub(super) fn start_function(&mut self) {
+        self.types.clear();
+        self.same.clear();
+    }
     /// A function that is lowered again gives its names again.
     pub(super) fn forget(&mut self, name: &str) {
         self.same.remove(name);

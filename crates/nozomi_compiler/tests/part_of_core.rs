@@ -151,6 +151,36 @@ let main () =
     }
 }
 
+/// The pattern owns `task` in the arm, and only looks at it in the guard. `eat` needs a round more,
+/// and there the guard must not find what the arm left.
+#[test]
+fn a_function_finds_nothing_of_an_earlier_round() {
+    let source = "\
+struct Task
+  name: String
+
+let find (name: &String) : Task? = Some Task { name: name.clone }
+
+let is_first (task: Task) = task.name == \"a\"
+
+let eat names = count names
+
+let count names =
+  let kept = [names]
+  kept.len
+
+let main () =
+  let found = match find \"a\" with
+    | Some task when is_first task -> 1u32
+    | _ -> 0
+  print \"#{found} #{eat [\"a\", \"b\"]}\"
+";
+    let Err(BuildError::Program(errors, _)) = check("main.nz", source) else { panic!("it has a mistake") };
+    let [e] = &errors[..] else { panic!("{errors:?}") };
+    assert_eq!((e.code, e.notes.len()), ("move-out-of-borrow", 0), "{e:?}");
+    is_the_same_again("main.nz", source);
+}
+
 fn is_the_same_again(path: &str, source: &str) {
     let all = linked(path, source, Core::All);
     let typed = || check_to_lower(&all.file).2;
@@ -187,7 +217,8 @@ let main () =
     let Err(BuildError::Program(errors, _)) = found else { panic!("it has a mistake") };
     let [e] = &errors[..] else { panic!("{errors:?}") };
     let line = source[..e.span.start].lines().count();
-    assert_eq!((e.code, line), ("move-out-of-borrow", 9));
+    // Nothing in the other function is the reason.
+    assert_eq!((e.code, line, e.notes.len()), ("move-out-of-borrow", 9, 0));
 }
 
 /// The functions and what is known about the program, or its mistakes. The number in `count_012` is
