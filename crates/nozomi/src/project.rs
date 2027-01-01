@@ -20,9 +20,27 @@ let greets_by_name () = assert greeting \"Ada\" == \"Hello, Ada!\"
 let main () = print (greeting \"world\")
 ";
 
+const LIB: &str = "\
+// What `src/lib.nzi` lists is what other packages can use. `nozomi guide` says more.
+
+let greeting name = \"Hello, #{name}!\"
+
+#[test]
+let greets_by_name () = assert greeting \"Ada\" == \"Hello, Ada!\"
+";
+
+const LIB_INTERFACE: &str = "val greeting : String -> String\n";
+
+/// Whether `--lib` is among the arguments, and the arguments without it.
+fn split_lib(args: &[String]) -> (bool, Vec<String>) {
+    let lib = args.iter().any(|arg| arg == "--lib");
+    (lib, args.iter().filter(|arg| *arg != "--lib").cloned().collect())
+}
+
 pub fn new_command(args: &[String]) -> ExitCode {
-    let [name] = args else {
-        eprintln!("usage: nozomi new <name>");
+    let (lib, args) = split_lib(args);
+    let [name] = args.as_slice() else {
+        eprintln!("usage: nozomi new [--lib] <name>");
         return ExitCode::FAILURE;
     };
 
@@ -42,18 +60,23 @@ pub fn new_command(args: &[String]) -> ExitCode {
         return ExitCode::FAILURE;
     }
 
-    let code = fill(folder, name);
+    let code = fill(folder, name, lib);
 
     if code == ExitCode::SUCCESS {
-        println!("run it with `cd {name}` and `nozomi run`");
+        if lib {
+            println!("test it with `cd {name}` and `nozomi test`");
+        } else {
+            println!("run it with `cd {name}` and `nozomi run`");
+        }
     }
 
     code
 }
 
 pub fn init_command(args: &[String]) -> ExitCode {
+    let (lib, args) = split_lib(args);
     if !args.is_empty() {
-        eprintln!("usage: nozomi init");
+        eprintln!("usage: nozomi init [--lib]");
         return ExitCode::FAILURE;
     }
 
@@ -68,7 +91,7 @@ pub fn init_command(args: &[String]) -> ExitCode {
     }
 
     let around = here.as_deref().and_then(Path::parent).and_then(|up| up.ancestors().find(|f| is_project(f)));
-    let code = fill(Path::new(""), &name);
+    let code = fill(Path::new(""), &name, lib);
 
     if let (true, Some(around)) = (code == ExitCode::SUCCESS, around) {
         println!("it is inside the project in `{}`, which doesn't use it by itself", around.display());
@@ -103,9 +126,15 @@ fn check_name(name: &str, instead: &str) -> Result<(), ExitCode> {
 }
 
 /// Write the files of a project that aren't there yet.
-fn fill(folder: &Path, name: &str) -> ExitCode {
+fn fill(folder: &Path, name: &str, lib: bool) -> ExitCode {
     let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2026\"\n");
-    let files = [("package.toml", manifest.as_str()), ("src/main.nz", MAIN), (".gitignore", "/target\n")];
+    let mut files = vec![("package.toml", manifest.as_str())];
+    files.extend(if lib {
+        vec![("src/lib.nz", LIB), ("src/lib.nzi", LIB_INTERFACE)]
+    } else {
+        vec![("src/main.nz", MAIN)]
+    });
+    files.push((".gitignore", "/target\n"));
     let (mut made, mut there) = (false, Vec::new());
 
     for (file, text) in files {

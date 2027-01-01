@@ -105,8 +105,9 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 usage:
-nozomi new <name>               start a project in a new folder
-nozomi init                     make a project of this folder
+nozomi new <name>               start a project in a new folder: --lib makes a
+                                library package, with `src/lib.nz` and `src/lib.nzi`
+nozomi init                     make a project of this folder, --lib as for `new`
 nozomi add <crate>              add a Rust crate to `package.toml`, such as `regex`
                                 or `regex@1.10`: --path <folder> adds a package
                                 in a folder, and --git <address> one in a Git

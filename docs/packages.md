@@ -99,6 +99,10 @@ For `nozomi run`, they go before the file: what follows it is for the program.
 
 ## Writing a Package
 
+`nozomi new --lib pricing` makes one, with a small function, a `#[test]` and the
+`src/lib.nzi` that lists it. `nozomi init --lib` does the same in the current folder,
+and overwrites nothing. `nozomi check` and `nozomi test` work in it.
+
 A package has a `package.toml` and starts at `src/lib.nz`. Next to it,
 `src/lib.nzi` lists what others can use, and nothing else of the package is
 public:

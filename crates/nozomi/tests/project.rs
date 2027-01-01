@@ -68,6 +68,38 @@ fn a_new_project_runs_and_is_clean() {
 }
 
 #[test]
+fn a_new_library_checks_and_tests() {
+    let here = folder("new-lib");
+    assert_eq!(
+        nozomi(&here, &["new", "--lib", "pricing"]),
+        ok("made the project `pricing`\ntest it with `cd pricing` and `nozomi test`\n")
+    );
+    let pricing = here.join("pricing");
+    let manifest = "[package]\nname = \"pricing\"\nversion = \"0.1.0\"\nedition = \"2026\"\n";
+    assert_eq!(read(pricing.join("package.toml")), manifest);
+    assert!(read(pricing.join("src/lib.nzi")).contains("val greeting : String -> String"));
+    assert!(!pricing.join("src/main.nz").exists());
+    assert_eq!(nozomi(&pricing, &["check"]), ok(""));
+    assert_eq!(nozomi(&pricing, &["test"]), ok("1 test passed\n"));
+    assert!(!nozomi(&pricing, &["run"]).0);
+}
+
+#[test]
+fn init_lib_overwrites_nothing() {
+    let here = folder("init-lib");
+    let old = here.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    let mine = "let greeting name = \"Hi #{name}\"\n";
+    fs::write(old.join("src/lib.nz"), mine).unwrap();
+    let (done, said) = nozomi(&old, &["init", "--lib"]);
+    assert!(done && said.contains("`src/lib.nz` was there already"), "{said}");
+    assert_eq!(read(old.join("src/lib.nz")), mine);
+    assert!(old.join("src/lib.nzi").is_file());
+    assert!(!old.join("src/main.nz").exists());
+    assert_eq!(nozomi(&old, &["check"]), ok(""));
+}
+
+#[test]
 fn a_project_with_modules_and_arguments() {
     let here = folder("modules");
     nozomi(&here, &["new", "tool"]);
