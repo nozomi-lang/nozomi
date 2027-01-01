@@ -1,0 +1,3 @@
+use Rust.shapes.screens.all_any
+
+let main () = print (all_any &[fun x -> x > 4] 3)

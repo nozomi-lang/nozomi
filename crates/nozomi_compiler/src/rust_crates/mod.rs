@@ -704,6 +704,8 @@ pub struct Called {
     /// What the `&`s of an `impl Fn(&T) -> R` lead to can be gone after the call, and an `R` can't
     /// have a borrow of it.
     pub is_brief: bool,
+    /// A `fn(I) -> R`: Rust takes no function that uses something from around it.
+    pub is_plain: bool,
 }
 
 impl Called {

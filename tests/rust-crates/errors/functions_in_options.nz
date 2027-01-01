@@ -1,0 +1,5 @@
+use Rust.shapes.screens.{maybe, maybe_boxed}
+
+let main () =
+  print (maybe (Some (fun x -> x > 4)) 3)
+  print (maybe_boxed (Some (move fun x -> x > 4)) 3)

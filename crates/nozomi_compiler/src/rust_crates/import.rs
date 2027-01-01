@@ -178,6 +178,9 @@ pub struct Importer {
     /// What the parameters stand for that a type here leaves out: the `S` of an
     /// `IndexSet<T, S>`.
     usual: HashMap<String, RustTy>,
+    /// The functions that stand where a type has a `fn(&str) -> bool` as its default: the `G` of
+    /// `fn with_test<G: Fn(&str) -> bool>(self, test: G) -> Screen<G>`.
+    usual_functions: Vec<RustTy>,
     /// The kinds of each type, by where it was declared.
     kinds: HashMap<Vec<String>, Vec<Kind>>,
     /// The one that an impl is read for.
@@ -436,6 +439,7 @@ impl Importer {
             shapes: HashMap::new(),
             asked: HashMap::new(),
             usual: HashMap::new(),
+            usual_functions: vec![],
             kinds: HashMap::new(),
             kind: None,
             refused: HashMap::new(),
@@ -1311,6 +1315,7 @@ impl Importer {
                 (RustTy::Param(p), Ok(default)) => drop(self.usual.insert(p.clone(), default)),
                 (RustTy::Param(_), _) => {}
                 (t, Ok(default)) if *t == default => {}
+                (t, Ok(default)) if is_as_plain(t, &default) => self.usual_functions.push(default),
                 (t, _) => changed.push((i, t.clone())),
             }
         }
@@ -1452,7 +1457,7 @@ impl Importer {
                 let inputs = inputs.iter().filter_map(|i| i.items().get(1));
                 let ps = inputs.map(|t| self.ty(t, scope)).collect::<Result<_, _>>()?;
                 let ret = sig.has("output").map_or(Ok(RustTy::Unit), |t| self.ty(t, scope))?;
-                RustTy::Fn(ps, ret.boxed(), Called::default())
+                RustTy::Fn(ps, ret.boxed(), Called { is_plain: true, ..Called::default() })
             }
             other => return Err(format!("it uses a type Nozomi doesn't have ({other})")),
         })
@@ -2474,6 +2479,7 @@ impl Importer {
                         is_for_one: false,
                         // The future of an `AsyncFn` has the borrow.
                         is_brief: !b.trait_.starts_with("Async") && is_brief(inputs, shape.has("output")),
+                        is_plain: false,
                     };
                     return Ok(Some(RustTy::Fn(ps, ret.boxed(), called)));
                 }
@@ -2981,6 +2987,7 @@ impl Importer {
         // The trait of each `&dyn Trait`.
         let mut objects = Vec::new();
         self.usual.clear();
+        self.usual_functions.clear();
 
         for (i, input) in inputs.iter().enumerate() {
             let [pname, t] = input.items() else { return Err("its signature is unknown".into()) };
@@ -3062,6 +3069,10 @@ impl Importer {
         let usual = std::mem::take(&mut self.usual);
         let ret = ret.with(&usual);
         params.iter_mut().for_each(|(_, t)| *t = t.with(&usual));
+
+        for usual in std::mem::take(&mut self.usual_functions) {
+            params.iter_mut().filter(|p| is_as_plain(&p.1, &usual)).for_each(|p| p.1 = usual.clone());
+        }
 
         for (own, bounds) in &open {
             if bounds.iter().filter_map(|b| bound(b)).any(|b| self.takes_no_str(&scope.docs, &b, false)) {
@@ -5532,6 +5543,13 @@ fn on_threads(imp: &Json) -> OnThreads {
     }
 }
 
+/// Is this a function for which the default `fn(I) -> R` of a type can stand?
+fn is_as_plain(t: &RustTy, default: &RustTy) -> bool {
+    match (t, default) {
+        (RustTy::Fn(ps, ret, _), RustTy::Fn(own, gives, called)) => called.is_plain && ps == own && ret == gives,
+        _ => false,
+    }
+}
 fn uses_part(name: &str) -> Refused {
     format!("it uses the associated type `{name}`")
 }

@@ -782,6 +782,10 @@ impl<'a> Lowerer<'a> {
                 }
                 a => self.arg(a, None),
             },
+            t if holds_functions(t) => {
+                self.unsupported(span, "a Rust function that takes functions in an `Option` or a list");
+                unit(span)
+            }
             t if t.lends_copies() && t.copies_to_lend().is_none() => {
                 self.unsupported(span, "a Rust function that takes borrows of texts or lists in a list");
                 unit(span)
@@ -3103,6 +3107,16 @@ fn lent_text() -> RustTy {
 }
 fn is_function(t: &RustTy) -> bool {
     matches!(t, RustTy::Fn(..))
+}
+/// An `Option` or a list with functions in it.
+fn holds_functions(t: &RustTy) -> bool {
+    match t {
+        RustTy::Ref(_, t) | RustTy::Box(t) => holds_functions(t),
+        RustTy::Option(t) | RustTy::Vec(t) | RustTy::Slice(t) | RustTy::Array(t, _) => {
+            t.called().is_some() || holds_functions(t)
+        }
+        _ => false,
+    }
 }
 /// What the parts of a tuple have to be for this type parameter.
 fn parts_like(g: Option<&Generic>) -> Option<&Like> {

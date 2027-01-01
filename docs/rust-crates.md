@@ -133,6 +133,18 @@ it: it holds the type of a `fun`, which has no name. So no function of yours can
 it, and no struct can keep it. Each `fun` has a type of its own in Rust, so the two sides of an
 `if` can't give different steps. Put the `if` into the `fun`.
 
+Where a crate wants a `fn(&str) -> bool`, also as the default of a type, a `fun` can use only its
+parameters, functions and each `const`, and `nozomi check` says so:
+
+```rust
+use Rust.zip.read.ExtractOptions
+
+const INSIDE = "release"
+
+let options () : ExtractOptions =
+  ExtractOptions.default.with_root_dir_filter (fun path -> path.ends_with INSIDE)
+```
+
 The threads of a `par for`, and a Rust function that starts threads, can share a value of a
 Rust crate if Rust allows it, also in a `Mutex` or a Map. An `Rc` stays on its thread, and a
 `Cell` needs a `Mutex` around it: `nozomi check` says so.
@@ -1443,7 +1455,8 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   `Source` of a `logos` token.
 - A [parser](#parsers) of `winnow` whose parts are a tuple that is itself a parser, and a choice
   between a text and a function that gives text.
-- A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`.
+- A function that takes an `Option` with a `&mut str`, a `&mut String` or a `&mut Vec`, or
+  functions in an `Option` or a list.
 - [Some things in the functions that an async crate calls](#handlers).
 - Some associated types of Rust's own traits, such as the `Target` of the pointer in a
   `SubImage` of `image`, or the `Owned` in `into_owned` of `winnow`. `J::Item` and
@@ -1451,8 +1464,7 @@ Nothing is lost if a crate ends the program with `std::process::exit`. Only
   A Map needs `.to_vector` first.
 - A type with another default than the usual one that isn't a type of a crate, a number or a text,
   as in `Table<K, V, Box<Quick>>`.
-- A function in the place of one that is the default, such as another writer for the
-  `fmt.with_writer` of `tracing-subscriber`, or what its `filter_fn` gives. For logs to stderr,
+- Another writer for the `fmt.with_writer` of `tracing-subscriber`. For logs to stderr,
   [start them in a crate of your own](rust-crates-tried.md#tracing).
 - Functions that may take a task to another thread, as `spawn` of `tokio` does. For your own
   functions, there are `Task.scope`, `race` and `within`.

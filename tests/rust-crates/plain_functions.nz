@@ -1,0 +1,26 @@
+use Rust.shapes.screens.{Rule, Screen, count_if}
+
+const LONG: usize = 4
+
+let is_long (text: &str) = text.len > LONG
+
+/// A type that has a `fn(&str) -> bool` as its default can leave the function.
+let long_ones () : Screen = Screen.open.with_keeps (fun text -> text.len > LONG)
+
+/// Rust takes only functions here that use nothing from around them.
+let main () =
+  print (count_if &["a", "abcdef"] (fun text -> text.len > 4))
+  print (count_if &["a", "abcdef"] is_long)
+
+  let mut rule = Rule.new "big" (fun x -> x > 4)
+  print (rule.holds 5)
+  rule.set_test (fun x -> x > 5)
+  print (rule.holds 5)
+  rule.test = fun x -> x > 6
+  let test = rule.test
+  print (test 6)
+
+  print (long_ones.lets "abc")
+  let long = Screen.open.with_test is_long
+  print (long.lets "abcdef")
+  print (Screen.open.lets "")

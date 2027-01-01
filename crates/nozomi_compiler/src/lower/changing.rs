@@ -16,8 +16,8 @@ type Param = (String, usize);
 #[derive(Clone, Default)]
 struct Found {
     value: FnValue,
-    /// Does it use anything around it?
-    captures: bool,
+    /// Where it uses something from around it.
+    captures: Option<Span>,
     captures_function: bool,
 }
 
@@ -225,7 +225,7 @@ impl Walk<'_, '_> {
 
     /// The branches of an `if` or a `match` whose value is a function.
     fn chosen(&mut self, branches: Vec<Found>, ty: &Ty, span: &Span) -> Found {
-        let is_own = |f: &Found| f.captures && matches!(ty, Ty::Fn(..)) || f.value.is_changing();
+        let is_own = |f: &Found| f.captures.is_some() && matches!(ty, Ty::Fn(..)) || f.value.is_changing();
 
         if branches.len() > 1 && branches.iter().any(is_own) {
             self.l.unsupported(span, "a choice between functions that use the variables around them");
@@ -315,7 +315,7 @@ impl Walk<'_, '_> {
 
                 self.value(body);
                 let Frame { mut found, used, .. } = self.frames.pop().expect("the one from above");
-                found.captures = !used.is_empty();
+                found.captures = used.first().map(|u| u.2.clone());
                 found.captures_function = used.iter().any(|(_, t, _)| is_fn(t));
 
                 for (name, ty, at) in used.iter().filter(|_| *moves) {
@@ -417,8 +417,12 @@ impl Walk<'_, '_> {
                 let can_change = |t: &RustTy| t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.changes));
 
                 for (x, t) in xs.iter_mut().zip(&f.params) {
-                    let value = self.value(x).value;
+                    let Found { value, captures, .. } = self.value(x);
                     self.lend(x, &value, &x.span);
+
+                    if matches!(t, RustTy::Fn(_, _, called) if called.is_plain) {
+                        self.need_plain(x, captures);
+                    }
 
                     if !t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.once)) {
                         self.need_again(x, &value);
@@ -506,12 +510,26 @@ impl Walk<'_, '_> {
 
         found
     }
+    /// Rust wants a `fn(I) -> R`, which is only the place of some code.
+    fn need_plain(&mut self, x: &Expr, captures: Option<Span>) {
+        if !matches!(x.kind, Kind::Closure { .. }) {
+            let message = "Rust needs a function that is written here, and this is a value with one";
+            self.l.error("type-mismatch", &x.span, message).help =
+                Some("write the `fun` into the call, or the name of a function".into());
+        } else if let Some(at) = captures {
+            let message = "Rust needs a function that uses nothing from around it here";
+            let e = self.l.error("type-mismatch", &x.span, message);
+            e.notes = vec![(at, "it uses this".into())];
+            e.help = Some("write the value into it, or make it a `const` outside of all functions".into());
+        }
+    }
     /// A function that Rust made has things of its own.
     fn from_rust(&self, e: &Expr) -> Found {
         let Some(t) = e.from_rust().filter(|_| is_fn(&e.ty)) else { return Found::default() };
         let can_change = t.any(&|t| matches!(t, RustTy::Fn(_, _, called) if called.changes));
         let changes = can_change.then(|| ("what it keeps".to_string(), e.span.clone()));
-        Found { value: FnValue { changes, owns: true, ..FnValue::default() }, captures: true, captures_function: false }
+        let value = FnValue { changes, owns: true, ..FnValue::default() };
+        Found { value, captures: Some(e.span.clone()), captures_function: false }
     }
 
     fn bind(&mut self, name: &str, ty: &Ty, found: Found) {
@@ -675,11 +693,8 @@ impl Lowerer<'_> {
             for (number, (name, ty)) in f.params.iter().enumerate() {
                 let is_changing = is_fn(ty) && walk.calls.given.contains_key(&(f.name.clone(), number));
                 let calls = is_changing.then_some(number).into_iter().collect();
-                walk.bind(
-                    name,
-                    ty,
-                    Found { value: FnValue { calls, ..FnValue::default() }, captures: true, captures_function: false },
-                );
+                let value = FnValue { calls, ..FnValue::default() };
+                walk.bind(name, ty, Found { value, captures: Some(f.body.span.clone()), captures_function: false });
             }
 
             walk.value(&mut f.body);

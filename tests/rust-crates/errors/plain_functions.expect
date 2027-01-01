@@ -1,0 +1,5 @@
+3: error[type-mismatch]: Rust needs a function that uses nothing from around it here
+5: error[type-mismatch]: Rust needs a function that is written here, and this is a value with one
+9: error[type-mismatch]: Rust needs a function that uses nothing from around it here
+13: error[type-mismatch]: Rust needs a function that uses nothing from around it here
+18: error[type-mismatch]: Rust needs a function that is written here, and this is a value with one

@@ -1,0 +1,19 @@
+use Rust.shapes.screens.{Rule, Screen, count_if}
+
+let longer (least: usize) = Screen.open.with_keeps (fun text -> text.len > least)
+
+let named (test: (i32) -> bool) = Rule.new "big" test
+
+let main () =
+  let least: usize = 4
+  print (count_if &["a", "abcdef"] (fun text -> text.len > least))
+  print ((longer least).lets "abc")
+
+  let is_long (text: &str) = text.len > least
+  let long = Screen.open.with_test is_long
+  print (long.lets "abc")
+
+  print ((named (fun x -> x > 4)).holds 5)
+  let test = fun (x: i32) -> x > 4
+  let rule = Rule.new "big" test
+  print (rule.holds 5)

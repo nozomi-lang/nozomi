@@ -1,0 +1,1 @@
+4: error[unsupported]: Nozomi can't compile a Rust function that takes functions in an `Option` or a list yet
