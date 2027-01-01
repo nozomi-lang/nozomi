@@ -12,7 +12,16 @@ cargo install --path crates/nozomi
 ```
 
 That puts `nozomi` in `~/.cargo/bin`, which has to be on your `PATH`. `cargo
-uninstall nozomi` removes it.
+uninstall nozomi` removes it. Now make a first project:
+
+```sh
+nozomi new hello
+cd hello
+nozomi run
+```
+
+[The tour](tour.md) goes on from there, and there are extensions for
+[editors](../README.md#editors).
 
 ## The Rust That Builds Your Programs
 

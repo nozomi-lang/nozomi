@@ -1,12 +1,11 @@
 # The Nozomi Language
 
-Nozomi reads like OCaml and Ruby, and works like Rust: one owner for each
-value, borrows with `&` and `&mut`, traits, generics, `Option` and `Result`, no
-garbage collector and no exceptions. If you don't know how something works, it
-most likely works as in Rust, with the spelling below.
+This page has all of Nozomi, in the order in which you need it. [The tour](tour.md) is shorter.
+If you come from another language, look at [habits that give errors](#habits-that-give-errors)
+first. If you know Rust, most things work as there, with the spelling below: one owner
+for each value, traits, `Option` and `Result`, no garbage collector and no exceptions.
 
 The tests run each program here, and the text below it is what it prints.
-[Memory safety without lifetimes](ownership.md) says more about how ownership works.
 
 ## How to Work
 
@@ -84,6 +83,7 @@ lamp for 250
   one it is, write `5u32`. Floats are `f64`, or `2.5f32`. Numbers can be `1_000`, `0xff`,
   `0o17`, `0b1010` or `1e-5`, and a character `'\u{41}'`.
 - `~name` is a named argument, `~(name = 3)` has a default.
+- `const LIMIT = 3` at the top of a file is [a constant](#constants).
 
 ```fsharp
 let area width height : u32 = width * height
@@ -140,66 +140,6 @@ let main () =
 0the 1cat 2and 3the 4bird
 HEY
 ```
-
-### Constants
-
-`const` gives a name to a value that is known before the program runs, at the top of a file or
-in a function. It can hold a number, text, a Vector, a tuple, a struct, a variant or a `fun`,
-and can be worked out from other constants, with operators, `if` and the methods of numbers and
-text. It never changes. The type can be written, as in `const NAMES: Vector<String> = []`.
-
-```fsharp
-struct Size deriving Debug
-  width: u32
-  height: u32
-
-const SECONDS = 60u32 * 60
-const COLORS = ["red", "green"]
-const SMALL = Size { width: 10, height: SECONDS / 600 }
-const TITLE = "#{COLORS.len} colors"
-
-let main () = print "#{SMALL:?} #{TITLE}: #{COLORS.join ", "}"
-```
-
-```text
-Size { width: 10, height: 6 } 2 colors: red, green
-```
-
-A constant is there for ever, and so are its parts: a borrow of one can be kept in a struct or
-returned, also by a function that borrows nothing. With `&String` in the written type, what
-`find`, `get` or `first` give is a borrow too, not a copy. To change a copy of it, give that a
-name first, as in `let mut names = NAMES`. A constant with an `Atomic` needs `let count = COUNT`
-also to be read.
-
-```fsharp
-const SIGNS: [&String; 3] = ["==", "+", "-"]
-
-let sign_in (text: &String) : &String? = SIGNS.find fun sign -> text.contains sign
-
-let first_sign () : &String = SIGNS[0]
-
-let main () = print "#{sign_in "1 + 2":?} #{first_sign}"
-```
-
-```text
-Some "+" ==
-```
-
-The `3` in such a type says how many values the constant has, so the list beside it needs as many.
-It is a whole number, or the name of a `const` that is one.
-
-`nozomi check` works out each constant, also one that nothing uses: `const FREE = SEATS - 6` is an
-error if `SEATS` is a `u32` and 5. What only the program itself can work out, such as
-`"-".repeat 80`, is made when it starts, and in a function where the `const` stands.
-
-What makes a constant can't reach outside the program: it can't print, read input or files, or
-ask for the time, a random number or the environment, also not in a function that it calls. Do
-that in `main` and pass the value along.
-
-A constant can't call a function that is written in Nozomi, yours or one of the library such as
-`Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
-In a function, a `const` can't use the variables around it either: that is a `let`, and `nozomi fix` writes it.
-It can call [some functions of Rust crates](rust-crates.md#constants).
 
 ## Text
 
@@ -435,6 +375,66 @@ let main () =
 rest
 ```
 
+## Constants
+
+`const` gives a name to a value that is known before the program runs, at the top of a file or
+in a function. It can hold a number, text, a Vector, a tuple, a struct, a variant or a `fun`,
+and can be worked out from other constants, with operators, `if` and the methods of numbers and
+text. It never changes. The type can be written, as in `const NAMES: Vector<String> = []`.
+
+```fsharp
+struct Size deriving Debug
+  width: u32
+  height: u32
+
+const SECONDS = 60u32 * 60
+const COLORS = ["red", "green"]
+const SMALL = Size { width: 10, height: SECONDS / 600 }
+const TITLE = "#{COLORS.len} colors"
+
+let main () = print "#{SMALL:?} #{TITLE}: #{COLORS.join ", "}"
+```
+
+```text
+Size { width: 10, height: 6 } 2 colors: red, green
+```
+
+A constant is there for ever, and so are its parts: a borrow of one can be kept in a struct or
+returned, also by a function that borrows nothing. With `&String` in the written type, what
+`find`, `get` or `first` give is a borrow too, not a copy. To change a copy of it, give that a
+name first, as in `let mut names = NAMES`. A constant with an `Atomic` needs `let count = COUNT`
+also to be read.
+
+```fsharp
+const SIGNS: [&String; 3] = ["==", "+", "-"]
+
+let sign_in (text: &String) : &String? = SIGNS.find fun sign -> text.contains sign
+
+let first_sign () : &String = SIGNS[0]
+
+let main () = print "#{sign_in "1 + 2":?} #{first_sign}"
+```
+
+```text
+Some "+" ==
+```
+
+The `3` in such a type says how many values the constant has, so the list beside it needs as many.
+It is a whole number, or the name of a `const` that is one.
+
+`nozomi check` works out each constant, also one that nothing uses: `const FREE = SEATS - 6` is an
+error if `SEATS` is a `u32` and 5. What only the program itself can work out, such as
+`"-".repeat 80`, is made when it starts, and in a function where the `const` stands.
+
+What makes a constant can't reach outside the program: it can't print, read input or files, or
+ask for the time, a random number or the environment, also not in a function that it calls. Do
+that in `main` and pass the value along.
+
+A constant can't call a function that is written in Nozomi, yours or one of the library such as
+`Set.new`, except the `from` of a `distinct` type. Write a function in its place: `let seen () : Set<u32> = Set.new`.
+In a function, a `const` can't use the variables around it either: that is a `let`, and `nozomi fix` writes it.
+It can call [some functions of Rust crates](rust-crates.md#constants).
+
 ## Ownership
 
 As in Rust, a value moves when it is passed on, and `&` or `&mut` borrows it. The
@@ -443,8 +443,6 @@ differences:
 - `text.len` and `sum xs` borrow by themselves when the parameter is a `&`. You
   write only `&mut`: `fill &mut xs`. A value that keeps a `&mut` needs it too, with and
   without a written type: `Log { lines: &mut lines }` and `(&mut line, 1)`.
-- `&*x` lends what `x` leads to, such as the text in a type of a Rust crate. Like `&x`, it is one
-  argument: `f &*x y` gives two to `f`. To lend what a call gives, write `f &*(g y)`.
 - A parameter `(item: T)`, or one without a type, is a `&mut` when the call writes one: with
   `add &mut n`, an `x += 5` in `let add x` changes `n`, and what a function gives can still
   change it too. The same goes for `let f = fun x -> …` and `f &mut n`. Where a call can't
@@ -452,9 +450,6 @@ differences:
 - There are no lifetimes to write, no `*` to read a borrow, and no `ref`. A name
   bound through `&mut` is the place itself: `x += 1` changes it. In a new value, as in
   `seen.push x` or `Some x`, such a name for a number is a copy.
-- Nothing in a call can change what the call already borrows: for `f &mut n (g &mut n)`,
-  work out `g &mut n` first, in a `let`. The same goes for an index and its Vector. Reading
-  is fine: `xs.push xs.len`.
 - A method borrows only the fields of `self` that it uses: in
   `for order in self.orders`, `self.note "…"` can change `self.log`.
 - `for x in xs` borrows. `for x in move xs` takes the items out.
@@ -462,55 +457,6 @@ differences:
 - A part of something is always lent, and a copy is always written `.clone`. See
   [Parts](#parts).
 - `xs[i]` stops the program when `i` doesn't exist; `xs.get i` gives an Option.
-- The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
-  through all steps before the next one starts, and no Vector is made in between, also
-  not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
-  Only `sorted`, `top`, `group_by`, `to_set` and `clone` collect all items of
-  the steps before them first, and so does `reversed` after a step. Right after
-  a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
-  a step, `let ys = xs.map f`, makes it a Vector.
-- `xs.lazy` starts a chain that a name can keep: after `let big = xs.lazy.filter f`, no step
-  has run yet. `for x in big`, `big.sum` or `big.collect` runs them, and more steps can
-  follow first, as in `big.map g |> .sum`. No Vector is made in between. That uses `big`
-  up. To run it twice, start with `big.clone.sum`. That works for a chain that starts at a
-  range, or at a Vector or a Map that stays, if no step changes or owns something. What the
-  steps borrow can't change until they are done.
-  A function can take such a chain and give one. Its type is `Lazy<T>`, or `Lazy<&T>` for items
-  that are borrowed: see [Chains between functions](#chains-between-functions).
-- A pattern only looks at the value that it is for. To change a number through a `&mut`
-  in that value, write `if let Some n = move last` or `&mut last`. Without it, `n` is a
-  copy, and it is an error to change it. In a pattern for a `&` to an enum of a Rust crate,
-  a name with `mut` is a copy that can change, and the enum stays as it is.
-- A parameter with a pattern is passed as one with a name: `let first (a, _) = a` takes the
-  pair, since it gives a part of it away, and `let grow (a, _) = a.push '!'` changes it.
-- `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
-  numbers, so there it is an error to change them: write `for i in 0..xs.len`.
-  In `for mut x in &xs`, `x` is a borrow, so `x = &other` changes only what `x` stands for.
-- A closure captures by borrow, and `move fun` takes what it uses. Of a struct or a tuple
-  that is only the fields it names: a number that it reads is copied when the `move fun` is
-  made, and one that it changes can't be used elsewhere after that. After
-  `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
-  `age` stays with the old one. If the closure gives back `last` itself, that is an error.
-- What a function gives back from a variable is a borrow of all that the variable ever had.
-  After `let mut best = one` and `best = &all[1]`, giving back `best` borrows `one` too. So a
-  variable that had a borrow of something in the function can't be given back: use a new name.
-- A closure can lend what it is called with, and what is around it:
-  `let find = fun name -> people.get name`, or `people.map fun p -> &p.name`. It can't lend
-  what it owns or changes, so not after `move`, and no `&mut xs[i]` of an `xs` around it. If
-  it can give either, as in `if ok then p else &nobody`, what it is called with has to last
-  as long as the closure is used. One that is kept in a value, or given back by a function,
-  needs a type that says so: `look: usize -> &Person`.
-- A closure can change a variable around it, also when it is passed to a function. It can
-  then be in only one place at a time, and a `par for` can't call it.
-- A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or
-  `[fun x -> x + 1, fun x -> x * 2]`. Call a field as `h.run &request`.
-  It can give back a borrow of what it is called with, as in `pick: &Person -> &String`,
-  but can't keep one: use `.clone`. For the same reason an `edit: &mut Vector<&String> -> ()`
-  can sort the Vector or leave out words, but can't put others in.
-- A function that keeps one it was given takes it: `let listen &mut self (f: u32 -> ()) =
-  self.on_click.push f`. To use it in another function that is kept, write `move fun`:
-  `let compose (f: u32 -> u32) (g: u32 -> u32) : u32 -> u32 = move fun x -> g (f x)`.
-  A call can make the function that a method gets: `xs.filter (above 1)`.
 
 ```fsharp
 struct Counter
@@ -718,6 +664,24 @@ Vector of its own. A list pattern has one `..` at most. `match move xs` and `mat
 can't name it: take the end off with `xs.split_off 1`, or change it with `xs[1..].sort`. The
 items can change there: `if let [first, .., last] = &mut xs then` has two places in `xs`.
 
+### Chains
+
+- The steps of a chain are lazy: in `xs.map f |> .filter g |> .first`, each item goes
+  through all steps before the next one starts, and no Vector is made in between, also
+  not in `ys.extend (xs.map f)`. When the answer is known, no more items are asked for.
+  Only `sorted`, `top`, `group_by`, `to_set` and `clone` collect all items of
+  the steps before them first, and so does `reversed` after a step. Right after
+  a Vector or a range, as in `for i in (0..n).reversed`, it starts at the end. A name for
+  a step, `let ys = xs.map f`, makes it a Vector.
+- `xs.lazy` starts a chain that a name can keep: after `let big = xs.lazy.filter f`, no step
+  has run yet. `for x in big`, `big.sum` or `big.collect` runs them, and more steps can
+  follow first, as in `big.map g |> .sum`. No Vector is made in between. That uses `big`
+  up. To run it twice, start with `big.clone.sum`. That works for a chain that starts at a
+  range, or at a Vector or a Map that stays, if no step changes or owns something. What the
+  steps borrow can't change until they are done.
+  A function can take such a chain and give one. Its type is `Lazy<T>`, or `Lazy<&T>` for items
+  that are borrowed: see [Chains between functions](#chains-between-functions).
+
 ### A chain with a state
 
 `fold` and `reduce` make one value of all items, and `reduce` starts with the first of them, so
@@ -867,6 +831,51 @@ Inside a value the `&` is written: `[&a, &b]`, `Some &a`,
 does a `(x: T)` that gets `&a`, if nothing else says that `T` is the value: with
 `let wrap<T> (x: T) : T? = Some x`, `wrap &word` is a `&String?`. A function that returns
 a borrow says so with `: &T`, and `let mut found = []` needs its type written when it gets borrows.
+
+### Closures
+
+- A closure captures by borrow, and `move fun` takes what it uses. Of a struct or a tuple
+  that is only the fields it names: a number that it reads is copied when the `move fun` is
+  made, and one that it changes can't be used elsewhere after that. After
+  `let age = fun () -> last.age` for a `last` that is a borrow, `last` can get another one, and
+  `age` stays with the old one. If the closure gives back `last` itself, that is an error.
+- A closure can lend what it is called with, and what is around it:
+  `let find = fun name -> people.get name`, or `people.map fun p -> &p.name`. It can't lend
+  what it owns or changes, so not after `move`, and no `&mut xs[i]` of an `xs` around it. If
+  it can give either, as in `if ok then p else &nobody`, what it is called with has to last
+  as long as the closure is used. One that is kept in a value, or given back by a function,
+  needs a type that says so: `look: usize -> &Person`.
+- A closure can change a variable around it, also when it is passed to a function. It can
+  then be in only one place at a time, and a `par for` can't call it.
+- A function can be kept in a struct, a Vector or a Map: `run: &Request -> Response`, or
+  `[fun x -> x + 1, fun x -> x * 2]`. Call a field as `h.run &request`.
+  It can give back a borrow of what it is called with, as in `pick: &Person -> &String`,
+  but can't keep one: use `.clone`. For the same reason an `edit: &mut Vector<&String> -> ()`
+  can sort the Vector or leave out words, but can't put others in.
+- A function that keeps one it was given takes it: `let listen &mut self (f: u32 -> ()) =
+  self.on_click.push f`. To use it in another function that is kept, write `move fun`:
+  `let compose (f: u32 -> u32) (g: u32 -> u32) : u32 -> u32 = move fun x -> g (f x)`.
+  A call can make the function that a method gets: `xs.filter (above 1)`.
+
+### Borrows in Rare Places
+
+- Nothing in a call can change what the call already borrows: for `f &mut n (g &mut n)`,
+  work out `g &mut n` first, in a `let`. The same goes for an index and its Vector. Reading
+  is fine: `xs.push xs.len`.
+- A pattern only looks at the value that it is for. To change a number through a `&mut`
+  in that value, write `if let Some n = move last` or `&mut last`. Without it, `n` is a
+  copy, and it is an error to change it. In a pattern for a `&` to an enum of a Rust crate,
+  a name with `mut` is a copy that can change, and the enum stays as it is.
+- A parameter with a pattern is passed as one with a name: `let first (a, _) = a` takes the
+  pair, since it gives a part of it away, and `let grow (a, _) = a.push '!'` changes it.
+- `for mut x in xs` changes the items of `xs`. A chain such as `xs.zip ys` gives copies of
+  numbers, so there it is an error to change them: write `for i in 0..xs.len`.
+  In `for mut x in &xs`, `x` is a borrow, so `x = &other` changes only what `x` stands for.
+- What a function gives back from a variable is a borrow of all that the variable ever had.
+  After `let mut best = one` and `best = &all[1]`, giving back `best` borrows `one` too. So a
+  variable that had a borrow of something in the function can't be given back: use a new name.
+- `&*x` lends what `x` leads to, such as the text in a type of a Rust crate. Like `&x`, it is one
+  argument: `f &*x y` gives two to `f`. To lend what a call gives, write `f &*(g y)`.
 
 ## Errors
 
@@ -1602,14 +1611,18 @@ value is marked with `!`, which isn't part of its name.
 | `Io` | `Io.read_all`, `Io.read_line` (an Option), `Io.write_bytes bytes` |
 | `Fs` | `read path`, `write path text`, `read_bytes path`, `write_bytes path bytes`, `append path text`, `append_bytes path bytes`, `open path` (a File, for `file.read text`! and `file.read_bytes bytes`! in parts, [below](#large-files)), `create path` (a Writer, for `file.write text`!, `file.write_bytes bytes`! and `file.flush`!), `metadata path` (`size`, `is_file`, `is_dir`, `is_link` and `modified`), `read_dir path` (a sorted Vector of entries with `name`, `path`, `is_file`, `is_dir` and `is_link`), `mkdir_all path`, `remove path` (never a full folder), `remove_all path` (a folder with everything in it), `rename from to`, `copy from to`: all give a Result. `exists path`, `is_file path` and `is_dir path` give a bool |
 | `Path` | A path is a String. `is_absolute path`, `components path`, `join folder name`, `parent path`, `file_name path`, `stem path`, `extension path` (Options), `canonicalize path` (a Result) |
+| `Json` | `try Json.parse text` gives a `Json.Value`, which is a `.Null`, `.Bool`, `.Number`, `.Text`, `.List` or `.Object`. `value.get "name"` is what an object has there, as an Option, and `value.to_text` writes it. For types of your own, use [`serde_json`](rust-crates.md#json-the-command-line-and-errors) |
+| `Random` | `Random.below 6` (from 0 to 5), `Random.float` (from 0 to 1), and `let mut rng = Random.rng`, or `Random.Rng.seeded 7` for the same numbers each time, with `below n`!, `float`!, `pick xs`! (an Option) and `shuffle &mut xs`! |
+| `Math` | `gcd a b`, `lcm a b` and `lerp from to part` |
 | `Env` | `get name` (an Option), `vars` (a Map), `args`, `current_dir` and `set_current_dir path` (Results) |
 | `Process` | `try Process.read "git" ["log", "-1"]` is the text it prints, and an error if it fails. `Process.run` takes the same, and gives `code`, `is_ok`, `stdout` and `stderr`. Both can take `~dir:folder`, `~env:[("LANG", "C")]` and `~input:text`, in this order. `Process.run_bytes` has bytes in place of the texts. `Process.start` takes the same as `run` and doesn't wait: `try await server.read_line` is an Option of the next line, `server.wait` gives what `run` gives, and `server.kill` ends it, as the end of its scope does. There is no shell. `Process.exit 2` ends this program with a code, [anywhere](#files-modules-and-crates). `await Process.asked_to_stop` waits for Ctrl-C or the signal of `kill`, so that a program can finish something first |
 
-`nozomi guide Json` shows the types and the docs of a library module: `Block`,
-`Channel`, `CoreChannel`, `Deque`, `Env`, `Fs`, `Heap`, `Json`, `List`, `Math`, `Mutex`, `Net`, `Path`, `Pool`, `Process`,
-`Random`, `Set`, `SortedMap`, `Test`, `Texts`, `Time` or `Verify`.
+`nozomi guide Map` shows all of this for one type or module, with its docs.
 
 ## Habits That Give Errors
+
+What you may know from another language, and what it is here. `nozomi fix` makes many of these
+edits for you.
 
 | Not | But |
 | --- | --- |
@@ -1682,4 +1695,3 @@ value is marked with `!`, which isn't part of its name.
 | `with open(path) as file` | `try Fs.read path` |
 | `x.iter().map(f).collect()` | `x.map f` |
 
-There is no `panic`, macro, `unsafe impl` or garbage collection.
