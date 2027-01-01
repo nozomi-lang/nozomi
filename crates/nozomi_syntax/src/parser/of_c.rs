@@ -580,7 +580,16 @@ impl Parser<'_> {
             edits.sort_by_key(|(at, _)| at.start);
             let whole = super::functions::with_edits(&self.src[self.span_from(start)], start, &edits);
             let is_short = !whole.contains(['\n', '{', ';']) && whole.len() < 60;
-            let help = if is_short { format!("write `{whole}`") } else { format!("write `let {name} = …`") };
+            let mut help = if is_short { format!("write `{whole}`") } else { format!("write `let {name} = …`") };
+
+            // `int mode = 010;`
+            let digits = whole.split_once("= 0").map_or("", |(_, rest)| rest);
+
+            if digits.starts_with(|c: char| c.is_ascii_digit()) {
+                help = "a number that starts with a 0 is octal in C, and here it isn't: `0o10` is 8".into();
+                edits.clear();
+            }
+
             self.mistake(word, "a value starts with `let`, not with its type", &help, edits);
         }
 

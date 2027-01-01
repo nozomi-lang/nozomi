@@ -232,6 +232,7 @@ fn what_would_print_something_else_is_only_told() {
         ("def half(n: int) -> int:\n    return n // 2\n\nprint(half(7))\n", "`//` starts a comment"),
         ("name = \"čaša\"\nprint(len(name))\n", "`a.len` counts bytes, and `a.chars.len` characters"),
         ("let half (n: u32) = n / 2\n\nprint half\n", "nothing calls this function"),
+        ("int main() {\n  int mode = 010;\n  printf(\"%d\\n\", mode);\n}\n", "`0o10` is 8"),
         ("int main() {\n  char c = 'a';\n  printf(\"%d\\n\", c);\n}\n", "print \"#{name} is #{age}\""),
     ];
 
