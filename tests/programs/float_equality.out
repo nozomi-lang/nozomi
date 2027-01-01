@@ -1,0 +1,6 @@
+same true false true
+sum false true false
+nan false true false
+zero true false true
+infinity true false true
+true false true true true true

@@ -944,8 +944,17 @@ impl<'a> Checker<'a> {
 
     /// Whether `ty` implements trait `tr`: None while the type is unknown.
     pub(super) fn implements(&self, ty: &Ty, tr: &str) -> Option<bool> {
-        // `<` on its own: an order, maybe partial. Floats have one (only
-        // `==` is missing); `sort` and `max` need `Ord`, which they don't.
+        if tr == EQUALS {
+            let is_float = match self.resolve(ty) {
+                Ty::Con(n, _) => FLOATS.contains(&n.as_str()),
+                Ty::Var(v) => self.vars[v as usize].kind == Kind::Float,
+                _ => false,
+            };
+            return if is_float { Some(true) } else { self.implements(ty, "Eq") };
+        }
+
+        // `<` on its own: an order, maybe partial. Floats have one; `sort`
+        // and `max` need `Ord`, which they don't.
         if tr == "Compare" {
             // `cup 1.5 < cup 2.5` is fine in Rust, and only `Ord` is missing.
             if self.is_rust(ty) && self.implements(ty, "Ord") == Some(false) {
@@ -1159,6 +1168,7 @@ impl<'a> Checker<'a> {
 
     pub(super) fn impl_error(&mut self, ty: &Ty, tr: &str, span: &Span, param: Option<u32>) {
         let t = self.show(ty);
+        let tr = if tr == EQUALS { "Eq" } else { tr };
 
         if tr == ATOMIC {
             let message = format!("an `Atomic` can't hold a `{t}`");
@@ -1232,13 +1242,13 @@ impl<'a> Checker<'a> {
 
         let (message, help) = match tr {
             "Eq" if is_float => {
-                ("floats have no `==`".to_string(), Some("use `.ieee_eq` or compare with a tolerance".to_string()))
+                let help = "a NaN isn't equal to itself. `==` compares two floats, as in `xs.any (_ == x)`";
+                ("floats have no `Eq`".to_string(), Some(help.to_string()))
             }
             "Eq" if self.has_float(&rt) => (
                 format!("`{t}` has no `==`"),
                 Some(
-                    "floats have none, so nothing that holds one has it: take the numbers out, and use `.ieee_eq` or \
-                     compare with a tolerance"
+                    "a float in it can be a NaN, which isn't equal to itself: take the numbers out, and compare those"
                         .to_string(),
                 ),
             ),

@@ -407,9 +407,8 @@ pub fn values_eq<'a>(it: &mut Interp<'a>, a: &Value<'a>, b: &Value<'a>, span: &S
         (Value::Int(_) | Value::Large(_), Value::Int(_) | Value::Large(_)) => a.as_whole() == b.as_whole(),
         (Value::Char(x), Value::Char(y)) => x == y,
         (Value::Str(x), Value::Str(y)) => *x.borrow() == *y.borrow(),
-        (Value::Float(_), Value::Float(_)) | (Value::Single(_), Value::Single(_)) => {
-            return err(span, "floats have no `==`: use `.ieee_eq` or compare with a tolerance")
-        }
+        (Value::Float(x), Value::Float(y)) => x == y,
+        (Value::Single(x), Value::Single(y)) => x == y,
         (Value::Tuple(x), Value::Tuple(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
 

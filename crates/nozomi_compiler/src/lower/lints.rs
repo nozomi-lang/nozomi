@@ -87,6 +87,15 @@ impl<'a> Lowerer<'a> {
         self.notes.warnings.push(w);
     }
 
+    /// `total == 0.3`. An `.ieee_eq` says that this is meant.
+    pub(super) fn equal_floats(&mut self, span: &Span) {
+        let mut w = CheckError::new("float-equality", span, "floats are rarely exactly equal after a calculation");
+        w.help = Some(
+            "`(a - b).abs < 0.001` allows a small difference, and `a.ieee_eq b` says that it has to be exact".into(),
+        );
+        self.notes.warnings.push(w);
+    }
+
     /// `f &*x`, where `x` is a pointer of Rust that a call looks inside of.
     fn needless_stars(&mut self, e: E<'a>) {
         let mut pointer = e;

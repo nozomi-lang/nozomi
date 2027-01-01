@@ -1,0 +1,3 @@
+float_equality.nz:4:37: warning[float-equality]: floats are rarely exactly equal after a calculation
+float_equality.nz:6:29: warning[float-equality]: floats are rarely exactly equal after a calculation
+float_equality.nz:20:25: warning[float-equality]: floats are rarely exactly equal after a calculation

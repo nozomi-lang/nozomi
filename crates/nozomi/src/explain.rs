@@ -25,6 +25,7 @@ const PAGES: &[(&str, &str)] = &[
     ("drop-by-hand", include_str!("../explain/drop-by-hand.md")),
     ("duplicate-name", include_str!("../explain/duplicate-name.md")),
     ("field-method-clash", include_str!("../explain/field-method-clash.md")),
+    ("float-equality", include_str!("../explain/float-equality.md")),
     ("foreign-impl", include_str!("../explain/foreign-impl.md")),
     ("endless-loop", include_str!("../explain/endless-loop.md")),
     ("endless-type", include_str!("../explain/endless-type.md")),

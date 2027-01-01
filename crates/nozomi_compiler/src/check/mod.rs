@@ -179,6 +179,9 @@ struct TraitInfo<'a> {
     types: Vec<&'a TypeItem>,
 }
 
+/// What `==` needs: an `Eq`, or a float, which has none because of NaN.
+const EQUALS: &str = "==";
+
 /// The traits that the compiler can write for a type.
 pub const DERIVABLE: [&str; 7] = ["Eq", "Ord", "Hash", "Copy", "Clone", "Debug", "Default"];
 

@@ -1,0 +1,22 @@
+// `==` on floats means what it means in Rust. The warning is silenced here.
+#[expect(float-equality)]
+let show (name: String) (a: f64) (b: f64) =
+  print "#{name} #{a == b} #{a != b} #{a.ieee_eq b}"
+
+#[expect(float-equality)]
+let small (a: f32) (b: f32) = a == b
+
+#[expect(float-equality)]
+const HALF: bool = 0.5 == 1.0 / 2.0
+
+#[expect(float-equality)]
+let main () =
+  let nan = 0.0 / 0.0
+  show "same" 1.5 1.5
+  show "sum" (0.1 + 0.2) 0.3
+  show "nan" nan nan
+  show "zero" (-0.0) 0.0
+  show "infinity" f64.INFINITY f64.INFINITY
+  let same: f64 -> f64 -> bool = (==)
+  let point = (1.5, 2u32)
+  print "#{small 0.5 0.5} #{small 0.1 0.2} #{HALF} #{same 2.0 2.0} #{[1.0, 2.0].any (_ == 2.0)} #{point.0 == 1.5}"

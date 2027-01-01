@@ -1598,7 +1598,7 @@ impl<'a> Checker<'a> {
 
                 // One mistake, one error.
                 if self.errors.len() == errors {
-                    self.need(&lt, "Eq", span);
+                    self.need(&lt, EQUALS, span);
                 }
 
                 con("bool")

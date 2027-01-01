@@ -1,1 +1,4 @@
-error[missing-impl]: floats have no `==`
+error[missing-impl]: a number with a point doesn't implement `Eq`, which this call needs (`T: Eq`)
+error[missing-impl]: floats have no `Eq`
+error[missing-impl]: `number with a point?` has no `==`
+error[missing-impl]: a `f64` can't be the key of a Map, which needs `Eq` and `Hash`

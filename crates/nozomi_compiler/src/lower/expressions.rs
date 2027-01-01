@@ -702,6 +702,10 @@ impl<'a> Lowerer<'a> {
                 (x, y)
             };
 
+            if matches!((x.ty.strip(), y.ty.strip()), (Ty::Float(_), Ty::Float(_))) {
+                self.equal_floats(span);
+            }
+
             return self.operate(op, x, y, span);
         }
 

@@ -419,8 +419,7 @@ fn a_type_that_needs_a_use_gets_it_once() {
 
 #[test]
 fn a_float_inside_another_value_has_no_equality_either() {
-    let help = "floats have none, so nothing that holds one has it: take the numbers out, and use `.ieee_eq` or \
-                compare with a tolerance";
+    let help = "a float in it can be a NaN, which isn't equal to itself: take the numbers out, and compare those";
     assert_eq!(hints_for("type-errors/floats_inside.nz"), [help; 3]);
 }
 
