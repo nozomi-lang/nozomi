@@ -96,6 +96,18 @@ impl<'a> Lowerer<'a> {
                     self.error("missing-impl", span, message).help = Some(help);
                     continue;
                 }
+                Ask::Io("Write") if is_lent_list(t) => {
+                    let t = self.shown(t, span);
+                    let message =
+                        format!("Rust writes into this, and a `&{}` can't be changed", t.trim_start_matches('&'));
+
+                    // Each call of what writes there has the same type.
+                    if self.notes.errors.iter().all(|e| e.message != message) {
+                        self.error("missing-impl", span, message).help = Some("lend it with `&mut`".into());
+                    }
+
+                    continue;
+                }
                 // `call_rust` knows if a list is lent.
                 Ask::Io(_) => continue,
                 Ask::Owned => {
@@ -332,6 +344,11 @@ fn owns_what_is_lent(t: &RustTy, item: &RustTy) -> bool {
         }
         _ => false,
     }
+}
+
+/// Only lent with a `&`.
+fn is_lent_list(t: &RustTy) -> bool {
+    matches!(t, RustTy::Ref(false, of) if matches!(**of, RustTy::Vec(_) | RustTy::Slice(_)))
 }
 
 /// The place of this kind of text in `Ask::OfText`.

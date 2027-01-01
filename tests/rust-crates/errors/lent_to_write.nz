@@ -1,0 +1,11 @@
+// What Rust writes into a list changes it.
+use Rust.std.io.BufWriter
+
+let main () =
+  let mut out: Vector<u8> = []
+  let mut w = BufWriter.new &out
+  _ = w.flush
+
+  let mut more: Vector<u8> = []
+  let mut w = BufWriter.new &mut more
+  _ = w.flush

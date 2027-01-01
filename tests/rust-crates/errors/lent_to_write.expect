@@ -1,0 +1,1 @@
+6: error[missing-impl]: Rust writes into this, and a `&Vector<u8>` can't be changed
