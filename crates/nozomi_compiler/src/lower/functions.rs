@@ -117,6 +117,13 @@ impl<'a> Lowerer<'a> {
         loop {
             while let Some(job) = self.jobs.pop() {
                 let lowered = self.again(&job).unwrap_or_else(|| self.anew(job));
+
+                for pair in &lowered.notes.dyns {
+                    if !self.dyns.contains(pair) {
+                        self.dyns.push(pair.clone());
+                    }
+                }
+
                 fns.push(lowered);
             }
 

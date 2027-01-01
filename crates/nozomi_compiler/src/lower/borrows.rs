@@ -6,13 +6,14 @@
 use super::*;
 use crate::rust_crates::{near, text_name};
 
-/// What a function has said before something is only tried: how many errors, warnings, jobs and asked
-/// functions, and what goes with having asked for a function.
+/// What a function has said before something is only tried: how many errors, warnings, jobs, asked
+/// functions and `dyn`s, and what goes with having asked for a function.
 struct SoFar {
     errors: usize,
     warnings: usize,
     jobs: usize,
     asked: usize,
+    dyns: usize,
     index_places: HashMap<Ty, String>,
     filled: HashMap<Ty, String>,
     twins: HashSet<Ty>,
@@ -603,6 +604,7 @@ impl<'a> Lowerer<'a> {
             warnings: self.notes.warnings.len(),
             jobs: self.jobs.len(),
             asked: self.notes.asked.len(),
+            dyns: self.notes.dyns.len(),
             index_places: self.notes.index_places.clone(),
             filled: self.notes.filled.clone(),
             twins: self.notes.twins.clone(),
@@ -613,6 +615,7 @@ impl<'a> Lowerer<'a> {
         self.notes.errors.truncate(before.errors);
         self.notes.warnings.truncate(before.warnings);
         self.notes.asked[before.asked..].iter_mut().for_each(|(_, is_needed)| *is_needed = false);
+        self.notes.dyns.truncate(before.dyns);
         self.notes.index_places = before.index_places;
         self.notes.filled = before.filled;
         self.notes.twins = before.twins;

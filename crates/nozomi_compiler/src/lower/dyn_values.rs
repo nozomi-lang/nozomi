@@ -20,8 +20,8 @@ impl<'a> Lowerer<'a> {
 
         let pair = (of, to.clone());
 
-        if !self.dyns.contains(&pair) {
-            self.dyns.push(pair);
+        if !self.notes.dyns.contains(&pair) {
+            self.notes.dyns.push(pair);
         }
 
         let ty = if matches!(x.ty, Ty::RefMut(_)) { Ty::RefMut(bx(to)) } else { to.by_ref() };

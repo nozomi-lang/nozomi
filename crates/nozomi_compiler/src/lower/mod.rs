@@ -349,7 +349,7 @@ struct Lowerer<'a> {
     inline_sccs: Option<(HashMap<String, usize>, HashMap<String, usize>)>,
     cloneable_cache: HashMap<Ty, bool>,
     holds_cache: HashMap<Ty, bool>,
-    /// The types that become a `dyn`, and which.
+    /// What the functions of this round say in `Notes::dyns`.
     dyns: Vec<(Ty, Ty)>,
     counter: usize,
     /// The names of the functions.
@@ -833,6 +833,7 @@ impl<'a> Lowerer<'a> {
             self.names.clear();
             self.generic_names.clear();
             self.types.clear();
+            self.dyns.clear();
             self.known_types.clear();
             self.variants_cache.clear();
             self.holds_cache.clear();

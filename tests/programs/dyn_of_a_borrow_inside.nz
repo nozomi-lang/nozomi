@@ -1,0 +1,22 @@
+trait Names
+  val name : &self -> &u8
+
+struct Named<T>
+  it: T
+  n: u8
+
+impl<T> Names for Named<T>
+  let name &self : &u8 = &self.n
+
+// What `T` is changes what becomes a `dyn`: here it is a function.
+let same<T> (x: T) : T =
+  let held = Named { it: &x, n: 1 }
+  let d: &dyn Names = dyn &held
+  print d.name
+  x
+
+let main () =
+  let f: &String -> usize = fun w -> w.len
+  let g = same f
+  print (g "ab")
+  print (same 3u8)

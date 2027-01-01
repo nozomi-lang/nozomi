@@ -67,6 +67,8 @@ pub(super) struct Notes {
     pub same_names: Vec<(usize, usize)>,
     /// Checked access to an item by key, supplied by the library.
     pub index_places: HashMap<Ty, String>,
+    /// The types that become a `dyn`, and which.
+    pub dyns: Vec<(Ty, Ty)>,
     /// The Maps that a `HashMap` turns into, and the `insert` of each.
     pub filled: HashMap<Ty, String>,
     /// The types with a Rust derive that Rust sees values of.
