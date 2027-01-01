@@ -1,0 +1,39 @@
+use Rust.shapes.lasting.{Named, Quote, again, boxed, longer}
+
+/// `'b: 'a`: the result can be the other one.
+let of_the_longer () =
+  let text = "tea".upper
+  let mut other = "coffee".upper
+  let long = longer (Quote.new &text) (Quote.new &other)
+  other.push '!'
+  print long.text
+
+/// `T: 'a`
+let in_a_box () =
+  let mut text = "tea".upper
+  let item = boxed &text
+  text.push '!'
+  print item.name
+
+/// `&'a Quote<'a>` has one lifetime, so a `Quote<'_>` for it needs no name.
+let of_the_only_one () =
+  let mut text = "tea".upper
+  let quote = Quote.new &text
+  let same = again &quote
+  text.push '!'
+  print same.text
+
+/// The other text is there at least as long as the quote.
+let beside_itself () =
+  let text = "tea".upper
+  let mut other = "coffee".upper
+  let quote = Quote.new &text
+  let one = quote.or &other
+  other.push '!'
+  print one.text
+
+let main () =
+  of_the_longer
+  in_a_box
+  of_the_only_one
+  beside_itself

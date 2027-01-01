@@ -3287,6 +3287,7 @@ impl Importer {
         with_items.iter_mut().for_each(|(own, bounds)| bounds.extend(bounds_of_items(own, data)));
         let to = sig.has("output");
         let of_self = asked_where(data, "Self");
+        with_items.extend(longer_lifetimes(data));
         let mut lends = to.map(|to| lends(&inputs, to, &scope.lifetimes, &with_items, &of_self)).unwrap_or_default();
         lends.extend(of_impl);
         lends.sort_unstable();
@@ -5831,11 +5832,11 @@ fn lends(
     generics: &[(String, Vec<&Json>)],
     asked_of_self: &[&Json],
 ) -> Vec<(usize, bool)> {
-    let args = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?)));
-    let all: Vec<(usize, Option<String>, bool)> = args
-        .flat_map(|(i, t)| given(t, of_self, generics).into_iter().map(move |(n, inside)| (i, n, inside)))
-        .collect();
-    let has_self = inputs.first().is_some_and(|x| x.items().first().and_then(Json::str) == Some("self"));
+    let args: Vec<_> = inputs.iter().enumerate().filter_map(|(i, x)| Some((i, x.items().get(1)?))).collect();
+    let with_place =
+        |i: usize, all: Vec<(Option<String>, bool)>| all.into_iter().map(move |(n, inside)| (i, n, inside));
+    let all: Vec<_> = args.iter().flat_map(|(i, t)| with_place(*i, given(t, of_self, generics))).collect();
+    let written: Vec<_> = args.iter().flat_map(|(i, t)| with_place(*i, borrows(t, of_self))).collect();
     let is_lifetime = |n: &Option<String>| n.as_ref().is_none_or(|n| n.starts_with('\''));
     let mut out = Vec::new();
 
@@ -5848,17 +5849,43 @@ fn lends(
     let is_in_self = asked_of_self.iter().flat_map(|b| borrows(b, &[])).any(|b| b.0.is_some() && named.contains(&b));
     let of_items = of_self.iter().filter(|_| is_in_self).map(|n| (Some(n.clone()), false));
 
-    for (name, _) in named.iter().cloned().chain(of_bounds).chain(of_items) {
-        let is_from = |g: &&(usize, Option<String>, bool)| match &name {
-            Some(n) => g.1.as_ref() == Some(n),
-            None if has_self => g.0 == 0 && !g.2,
-            None => is_lifetime(&g.1),
-        };
-        let from: Vec<_> = all.iter().filter(is_from).collect();
+    // The lifetime that is meant if none is written: the one of `&self`, or the only one there is.
+    let has_self = inputs.first().is_some_and(|x| x.items().first().and_then(Json::str) == Some("self"));
+    let is_of_self = has_self && args.first().is_some_and(|(_, t)| t.any(&|t| t.get("borrowed_ref").is_some()));
+    let left_out = {
+        let is_first = |g: &&(usize, _, bool)| if is_of_self { g.0 == 0 && !g.2 } else { !has_self || g.0 > 0 };
+        let mut lifetimes = written.iter().filter(|g| is_lifetime(&g.1)).filter(is_first);
+        let first = lifetimes.next();
+        // `&'a View<'a>` has only one.
+        let is_same = |g: &(usize, Option<String>, bool)| g.1.is_some() && first.is_some_and(|f| f.1 == g.1);
+        first.filter(|_| is_of_self || lifetimes.all(is_same))
+    };
 
-        if name.is_some() || has_self || from.len() == 1 {
-            out.extend(from.iter().map(|g| (g.0, g.2)));
+    // What is in a `&'a Sink<'b>` lasts at least as long as the `'a`. So a `'a` in the result needs
+    // all that is for `'b`, also in other arguments.
+    let outer = |i: usize| written.iter().find(|g| g.0 == i && !g.2 && is_lifetime(&g.1));
+    let is_lent = |i: usize| args.iter().any(|(n, t)| *n == i && t.get("borrowed_ref").is_some());
+    let inside = |i: usize| written.iter().filter(move |g| g.0 == i && g.2).filter_map(|g| g.1.clone());
+
+    for (name, _) in named.iter().cloned().chain(of_bounds).chain(of_items) {
+        let name = name.or_else(|| left_out?.1.clone());
+        let mut names: Vec<String> = match &name {
+            Some(name) => vec![name.clone()],
+            None => left_out.iter().filter(|g| is_lent(g.0)).flat_map(|g| inside(g.0)).collect(),
+        };
+        let mut next = 0;
+
+        while let Some(own) = names.get(next).cloned() {
+            next += 1;
+            let lent =
+                (0..inputs.len()).filter(|&i| is_lent(i) && outer(i).is_some_and(|g| g.1.as_ref() == Some(&own)));
+            let new: Vec<String> = lent.flat_map(inside).filter(|n| !names.contains(n)).collect();
+            names.extend(new);
         }
+
+        let has_name = |g: &&(usize, Option<String>, bool)| g.1.as_ref().is_some_and(|n| names.contains(n));
+        out.extend(all.iter().filter(has_name).map(|g| (g.0, g.2)));
+        out.extend(left_out.filter(|_| name.is_none()).map(|g| (g.0, g.2)));
     }
 
     out.sort_unstable();
@@ -5890,10 +5917,42 @@ fn kept_in_impl(inputs: &[Json], to: &Json, of_self: &[String], takes_lifetimes:
     .collect()
 }
 
+/// `'b: 'a`: the lifetimes, each with those that it is at least as long as.
+fn longer_lifetimes(data: &Json) -> Vec<(String, Vec<&Json>)> {
+    let list = |key: &str| data.get("generics").and_then(|g| g.get(key)).map(|p| p.items()).unwrap_or_default();
+    let params = list("params").iter().filter_map(|p| Some((name(p).to_string(), p.get("kind")?.get("lifetime")?)));
+    let asked = list("where_predicates").iter().filter_map(|w| w.get("lifetime_predicate"));
+    let asked = asked.filter_map(|w| Some((w.get("lifetime")?.str()?.to_string(), w)));
+    params.chain(asked).map(|(own, about)| (own, vec![about])).collect()
+}
+
+/// This lifetime or type parameter, and the lifetimes that it is at least as long as.
+fn with_shorter(name: Option<String>, generics: &[(String, Vec<&Json>)]) -> Vec<Option<String>> {
+    let mut all = vec![name];
+    let mut next = 0;
+
+    while let Some(own) = all.get(next).cloned() {
+        next += 1;
+        let bounds = generics.iter().filter(|g| Some(&g.0) == own.as_ref()).flat_map(|g| &g.1);
+
+        for shorter in bounds.filter_map(|b| b.get("outlives")) {
+            // A lifetime has a list of them.
+            let names = shorter.items().iter().chain([shorter]).filter_map(Json::str);
+            let names = names.filter(|n| *n != "'static").map(|n| Some(n.to_string()));
+            let new: Vec<_> = names.filter(|n| !all.contains(n)).collect();
+            all.extend(new);
+        }
+    }
+
+    all
+}
+
 /// What an argument of this type can borrow. An `Old: IntoDiffInput<'old>` can be a borrow
-/// for `'old`.
+/// for `'old`, and so can an `Old: 'old`.
 fn given(t: &Json, of_self: &[String], generics: &[(String, Vec<&Json>)]) -> Vec<(Option<String>, bool)> {
-    let mut all = borrows(t, of_self);
+    let own = borrows(t, of_self).into_iter();
+    let mut all: Vec<_> =
+        own.flat_map(|(name, inside)| with_shorter(name, generics).into_iter().map(move |n| (n, inside))).collect();
     all.extend(
         t.get("generic").and_then(Json::str).into_iter().flat_map(|own| lifetimes_of_bounds(own, &[], generics)),
     );
