@@ -213,6 +213,14 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
+        let is_whole = |e: &Expr| matches!(&e.kind, Kind::Deref(b) if matches!(b.kind, Kind::Local(_)));
+
+        if let (false, true, Some(value)) = (has_clone, is_whole(place), &piped) {
+            err.help = Some("it can't be copied: write `move` before the value to give it away".into());
+            err.fix = Fix::insert(Applies::Maybe, value.start, "move ");
+            return;
+        }
+
         if !has_clone {
             let owned = match lent_from {
                 Some(from) => format!(", or take it with `move` in the {} that borrows it", from.by),

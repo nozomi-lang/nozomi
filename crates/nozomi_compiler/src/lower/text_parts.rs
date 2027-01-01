@@ -451,7 +451,7 @@ fn takes_items(list: &Expr) -> bool {
 
 /// A `&T`, with nothing else that is borrowed in the `T`.
 fn is_one_borrow(t: &Ty) -> bool {
-    matches!(t, Ty::Ref(t) if !has_borrow_in(t))
+    matches!(t, Ty::Ref(t) | Ty::RefMut(t) if !has_borrow_in(t))
 }
 pub(super) fn has_borrow_in(t: &Ty) -> bool {
     let mut lent = Vec::new();

@@ -308,6 +308,15 @@ pub(crate) fn behind_borrow(inner: String) -> String {
     }
 }
 
+/// A `&` or `&mut` of the type `inner`. `& &mut u32` can be read again, and `&&mut u32` can't.
+pub(crate) fn borrow_of(mutable: bool, inner: String) -> String {
+    match behind_borrow(inner) {
+        inner if mutable => format!("&mut {inner}"),
+        inner if inner.starts_with('&') => format!("& {inner}"),
+        inner => format!("&{inner}"),
+    }
+}
+
 /// A type as the program would write it.
 pub fn ty(t: &Type) -> String {
     let all = |ts: &[Type]| ts.iter().map(ty).collect::<Vec<_>>();
@@ -316,7 +325,7 @@ pub fn ty(t: &Type) -> String {
         Type::Path { segments, args } if args.is_empty() => segments.join("."),
         Type::Path { args, .. } if t.is_async() => format!("async {}", ty(&args[0])),
         Type::Path { segments, args } => format!("{}<{}>", segments.join("."), all(args).join(", ")),
-        Type::Ref { mutable, inner } => format!("&{}{}", if *mutable { "mut " } else { "" }, behind_borrow(ty(inner))),
+        Type::Ref { mutable, inner } => borrow_of(*mutable, ty(inner)),
         Type::Ptr { mutable, inner } => {
             format!("*{} {}", if *mutable { "mut" } else { "const" }, behind_borrow(ty(inner)))
         }

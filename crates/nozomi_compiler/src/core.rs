@@ -167,6 +167,8 @@ impl std::fmt::Display for Ty {
             Ty::Stored(t) => write!(f, "{t}"),
             Ty::Fn(ps, r) => write!(f, "({}) -> {r}", list(ps)),
             Ty::Ref(t) if matches!(**t, Ty::Option(_)) => write!(f, "&({t})"),
+            // As it has to be written: a `&&` is no type.
+            Ty::Ref(t) if matches!(**t, Ty::Ref(_) | Ty::RefMut(_)) => write!(f, "& {t}"),
             Ty::Ref(t) => write!(f, "&{t}"),
             Ty::RefMut(t) if matches!(**t, Ty::Option(_)) => write!(f, "&mut ({t})"),
             Ty::RefMut(t) => write!(f, "&mut {t}"),

@@ -219,15 +219,14 @@ impl Checker<'_> {
 
         match (ty, written) {
             (ty, Type::Ref { mutable, inner }) => {
-                let borrow = if *mutable { "&mut " } else { "&" };
                 let ty = self.with_borrows(ty, inner);
 
                 let inner = match ty {
                     Ty::Fn(..) => format!("({})", self.show(&ty)),
-                    _ => crate::print::behind_borrow(self.show(&ty)),
+                    _ => self.show(&ty),
                 };
 
-                con(&format!("{borrow}{inner}"))
+                con(&crate::print::borrow_of(*mutable, inner))
             }
             (Ty::Con(n, items), Type::Path { args, .. }) if items.len() == args.len() => Ty::Con(n, all(items, args)),
             (Ty::Con(n, items), Type::Option(t)) if n == "Option" => Ty::Con(n, all(items, std::slice::from_ref(t))),

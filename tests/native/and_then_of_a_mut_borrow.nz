@@ -1,0 +1,46 @@
+//! `.and_then` with a method or a `fun` that gives a `&mut`: the change reaches the value itself.
+
+struct Node
+  name: String
+  size: u32
+  next: Vector<Node>
+
+impl Node
+  let first &mut self : (&mut Node)? = self.next.last_mut
+
+  let label &mut self : (&mut String)? = Some &mut self.name
+
+  let named &mut self : Result<&mut Node, String> =
+    if self.name.is_empty then Err "no name" else Ok &mut self
+
+let node (name: &String) (next: Vector<Node>) : Node = Node { name: name.clone, size: 0, next }
+
+let second (node: &mut Node) : (&mut Node)? = node.first |> .and_then .first
+
+let last_size (node: &mut Node) : (&mut u32)? =
+  node.first |> .and_then (fun n -> n.first) |> .map (fun n -> &mut n.size)
+
+let then_in<T, U> (x: T) (f: T -> U?) : U? = f x
+
+let main () =
+  let mut root = node "root" [node "middle" [node "leaf" []]]
+
+  if let Some found = second &mut root then found.name.push '!'
+  if let Some size = last_size &mut root then size += 7
+  if let Some name = move root.first |> .and_then .label then name.push_str " one"
+
+  let found: (&mut Node)? = root.next.last_mut |> .and_then (fun n -> n.next.last_mut)
+  if let Some found = move found then found.size += 1
+
+  let found = then_in &mut root .first
+  if let Some found = move found then found.size = 3
+
+  let kept = root.first |> .ok_or "nothing"
+  let named = move kept |> .and_then .named
+  if let Ok found = move named then found.size += 1
+
+  let none = second &mut root |> .and_then .first |> .and_then .first
+  print none.is_some
+
+  let middle = &root.next[0]
+  print "#{middle.name} #{middle.size}, #{middle.next[0].name} #{middle.next[0].size}"

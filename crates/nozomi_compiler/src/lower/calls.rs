@@ -339,6 +339,22 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// What a `fun` takes, with the borrows that the value of its method has: the `T` of an
+    /// `and_then` is a `&mut Node` if this is a `(&mut Node)?`.
+    fn with_held(&mut self, mut given: Vec<Ty>, scheme: &check::Ty, held: &Subst) -> Vec<Ty> {
+        let check::Ty::Fn(takes, _) = scheme else { return given };
+
+        for (t, takes) in given.iter_mut().zip(takes) {
+            let found = self.ty_with(&takes.ty, held);
+
+            if *t == borrows::without_borrows(&found) {
+                *t = found;
+            }
+        }
+
+        given
+    }
+
     /// `larger numbers.pop.unwrap 3`: beside a value, a `&mut` that isn't written is read.
     fn read_beside_values(&self, given: &[Option<Arg<'a>>], ps: &[check::FnParam], actual: &mut [Ty]) {
         let is_value = |t: &Ty| !matches!(t, Ty::Ref(_) | Ty::RefMut(_) | Ty::Error);
@@ -827,9 +843,11 @@ impl<'a> Lowerer<'a> {
         }
 
         let mut actual = Vec::new();
+        let mut held = Subst::default();
 
         if let Some(r) = &recv {
             actual.push(r.ty.strip().clone());
+            self.learn(&ps[0].ty, &r.ty, &mut held);
         }
 
         let first = actual.len();
@@ -838,13 +856,16 @@ impl<'a> Lowerer<'a> {
         for (i, g) in given.iter().enumerate() {
             let is_chain = matches!(&ps[first + i].ty, check::Ty::Con(n, _) if n == ast::LAZY);
 
-            actual.push(match g {
+            let ty = match g {
                 Some(a) if is_chain => self.chain_type(a),
                 Some(a) => match (self.arg_type(a), &def.params[i].ty) {
-                    (Ty::Fn(ps, ret), Some(Type::Fn { params, ret: written })) if mentions(written, &def.generics) => {
-                        let ps: Vec<Ty> = params.iter().zip(ps).map(|(t, p)| self.with_borrows(t, p)).collect();
-                        let ret = self.held_result(a, &ps, &ret);
-                        Ty::Fn(ps, bx(ret))
+                    (Ty::Fn(takes, ret), Some(Type::Fn { params, ret: written }))
+                        if mentions(written, &def.generics) =>
+                    {
+                        let takes = self.with_held(takes, &ps[first + i].ty, &held);
+                        let takes: Vec<Ty> = params.iter().zip(takes).map(|(t, p)| self.with_borrows(t, p)).collect();
+                        let ret = self.held_result(a, &takes, &ret);
+                        Ty::Fn(takes, bx(ret))
                     }
                     // Used as a value, `let add mut x` would change only a copy.
                     (t @ Ty::RefMut(_), None) if matches!(a, Arg::Core(_)) && is_mut_name(&def.params[i].pat) => t,
@@ -862,7 +883,16 @@ impl<'a> Lowerer<'a> {
                     // A default: its type is the parameter's.
                     self.ty_with(&ps[first + i].ty, &Subst::default())
                 }
-            });
+            };
+
+            // Another argument says it too: `then_in (&mut root) .first`.
+            match &ty {
+                Ty::Ref(_) | Ty::Fn(..) => {}
+                Ty::RefMut(_) if !can_hold(i) => {}
+                ty => self.learn_inside(&ps[first + i].ty, ty, &mut held),
+            }
+
+            actual.push(ty);
         }
 
         if let ([list, function], Some(Some(key))) = (actual.as_slice(), given.first()) {

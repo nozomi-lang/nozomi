@@ -253,6 +253,18 @@ fn a_copy_is_only_offered_where_it_is_enough() {
     }
 }
 
+/// An Option with a `&mut` in it has no copy. What it lends can have one.
+#[test]
+fn a_mut_borrow_is_given_away_or_what_it_lends_is_copied() {
+    let node = "struct Node\n  name: String\n  next: Vector<Node>\n\nimpl Node\n  let first &mut self : (&mut Node)? = self.next.last_mut\n\n";
+    let main = "let main () =\n  let mut root = Node { name: \"root\", next: [] }";
+    let programs = [
+        format!("{node}{main}\n  let found = root.first\n  let found = found |> .and_then .first => let found = move found |> .and_then .first\n  print found.is_some"),
+        format!("{node}{main}\n  let found: Node? = root.first => let found: Node? = root.first |> .map .clone\n  print found.is_some"),
+    ];
+    assert_followed(&programs.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
 /// Nobody needs a copy for a function that only looks at what it gets.
 #[test]
 fn a_function_that_only_reads_a_value_borrows_it() {
