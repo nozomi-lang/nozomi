@@ -3197,6 +3197,34 @@ let main () =
     assert_eq!(std::fs::read_to_string(&path).unwrap(), program);
 }
 
+/// `func (a) (B { … })` has the `(…)` and the `{` of a function of Go.
+#[test]
+fn a_call_of_an_own_func_is_no_function_of_go() {
+    for call in [
+        "func (Square { side: 2 }) (Square { side: 5 })",
+        "func (two) (Square { side: 5 })",
+        "func (two) Square { side: 5 }",
+    ] {
+        let program = format!(
+            "struct Square\n  side: i64\n\nlet func (a: Square) (b: Square) = a.side + b.side\n\n\
+             let main () =\n  let two = Square {{ side: 2 }}\n  print ({call})\n"
+        );
+        let path = file("own-func", &program);
+        let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert!(is_good && out == "7\n", "{call}: {out}{err}");
+    }
+
+    for word in ["func", "fn", "def"] {
+        let program = format!(
+            "let {word} (a: i64) (b: i64) (c: i64) = print (a + b + c)\n\n\
+             let main () =\n  let one = 1i64\n  {word} one (one + 1) (one + 2)\n"
+        );
+        let path = file("own-func-line", &program);
+        let (is_good, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+        assert!(is_good && out == "6\n", "{word}: {out}{err}");
+    }
+}
+
 /// Where someone has to decide, there are only words.
 #[test]
 fn what_needs_a_decision_has_no_edit() {

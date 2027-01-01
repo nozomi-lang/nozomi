@@ -96,19 +96,14 @@ impl Parser<'_> {
             }
 
             let is_bound = matches!(self.toks.get(i + 1).map(|t| t.kind), Some(K::P(Punct::Colon | Punct::Arrow)));
-            let before = i.checked_sub(1).map(|i| &self.toks[i]);
+            // `let async wait`, but not the `async fn wait` of Rust
+            let before = self.toks[..i].iter().rfind(|t| t.kind != K::Kw(Keyword::Async));
 
             is_bound
                 || before.is_some_and(|before| match before.kind {
-                    K::Kw(
-                        Keyword::Let
-                        | Keyword::Rec
-                        | Keyword::Async
-                        | Keyword::Mut
-                        | Keyword::Fun
-                        | Keyword::And
-                        | Keyword::For,
-                    ) => true,
+                    K::Kw(Keyword::Let | Keyword::Rec | Keyword::Mut | Keyword::Fun | Keyword::And | Keyword::For) => {
+                        true
+                    }
                     // `let (double, n) = …` and `use Numbers.{double, half}`
                     K::P(Punct::LParen | Punct::LBrace | Punct::Comma) => self.is_in_pattern(i),
                     K::P(Punct::Dot) => true,

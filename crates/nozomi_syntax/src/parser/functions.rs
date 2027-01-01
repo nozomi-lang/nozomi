@@ -63,6 +63,7 @@ impl Parser<'_> {
         }
 
         match self.text_of(word) {
+            own @ ("fn" | "def" | "func") if self.has_name(own) => None,
             "fn" | "def" | "function" | "fun" => Some((n + 1, Style::Colon)),
             "func" => Some((n + 1, Style::Behind)),
             ty if C_TYPES.contains(&ty) && self.peek_at(n + 2).touches => Some((n + 1, Style::Before)),
@@ -403,7 +404,7 @@ impl Parser<'_> {
     /// Is this the `func(n int) int { … }` of Go or the `function (n) { … }` of JavaScript, which
     /// have no name?
     pub(super) fn at_nameless_function(&self) -> bool {
-        let is_word = self.at_kw(Keyword::Function) || self.text() == "func";
+        let is_word = self.at_kw(Keyword::Function) || self.text() == "func" && !self.has_name("func");
 
         if !is_word || self.peek_at(1).kind != K::P(Punct::LParen) || self.keeps_tokens {
             return false;
