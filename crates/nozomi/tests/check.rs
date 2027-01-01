@@ -539,6 +539,16 @@ fn run_checks_a_program_that_it_builds_once() {
     assert_eq!((count("check"), count("lower"), count("ownership")), (1, 1, 1), "{steps:?}");
 }
 
+/// Only the new engine calls an own `==` for the items of a list.
+#[test]
+fn run_builds_nothing_that_the_new_engine_can_run() {
+    let text = "struct Word\n  text: String\n\nimpl Eq for Word\n  let eq &self (other: &Word) = self.text.len == other.text.len\n\n\
+                let main () = print ([Word { text: \"ab\" }] == [Word { text: \"cd\" }])\n";
+    let (printed, steps) = steps_of("builds-nothing", text, &["run", "main.nz"]);
+    assert_eq!(printed, "true\n");
+    assert_eq!(steps, ["link", "check", "late check", "lower", "ownership", "engine"]);
+}
+
 /// Nobody reads the ranges of numbers there, and they take long.
 #[test]
 fn only_a_build_looks_for_ranges() {

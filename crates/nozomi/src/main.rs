@@ -87,13 +87,14 @@ mod watch;
 mod why;
 
 use nozomi_compiler::ast::File;
-use nozomi_compiler::build::{to_run, BuildError, ToRun};
+use nozomi_compiler::build::{to_run, BuildError, Engines, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
 use nozomi_compiler::engine::{self, Choice};
 use nozomi_compiler::eval::{run_in, Output, World};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
+use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
@@ -1019,28 +1020,31 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
         return Ok(Ready::Build);
     }
 
-    let checked = to_run(path, source, with_examples).map_err(build_failed)?;
+    let checked = to_run(path, source, with_examples, Engines::Old).map_err(build_failed)?;
     Ok(checked.map_or(Ready::Build, ready_for_eval))
 }
 
-/// Check a program for `nozomi run`.
+/// Check a program for `nozomi run`. The new engine runs what it can.
 fn ready_to_run(path: &str, source: &str) -> Result<Ready, ExitCode> {
-    if uses_crate(source) {
-        return Ok(Ready::Build);
-    }
+    let chosen = engine::chosen();
+    let engines = if chosen == Choice::Old { Engines::Old } else { Engines::Both };
 
-    let Some(checked) = to_run(path, source, false).map_err(build_failed)? else {
-        return Ok(Ready::Build);
+    let checked = match uses_crate(source) {
+        true => None,
+        false => to_run(path, source, false, engines).map_err(build_failed)?,
     };
 
-    match (engine::chosen(), checked.engine) {
-        (Choice::New, Ok(engine)) => Ok(Ready::Run(engine, checked.sources)),
-        (Choice::New, Err(missing)) => {
+    let ready = match checked {
+        Some(ToRun { engine: Ok(engine), sources, .. }) => Ready::Run(engine, sources),
+        Some(checked) if chosen != Choice::New => ready_for_eval(checked),
+        None if chosen != Choice::New => Ready::Build,
+        other => {
+            let missing = other.and_then(|checked| checked.engine.err()).unwrap_or("what this needs".into());
             eprintln!("the new engine doesn't have {missing} yet");
-            Err(ExitCode::from(NOT_YET))
+            return Err(ExitCode::from(NOT_YET));
         }
-        (_, engine) => Ok(ready_for_eval(ToRun { engine, ..checked })),
-    }
+    };
+    Ok(ready)
 }
 
 /// What `NOZOMI_ENGINE=new` ends with for a program that needs something else.
@@ -1051,7 +1055,7 @@ fn uses_crate(source: &str) -> bool {
 }
 
 fn ready_for_eval(ToRun { file, sources, facts, changes_copy, .. }: ToRun) -> Ready {
-    if facts.is_parallel || facts.is_async || changes_copy {
+    if facts.is_parallel || facts.is_async || changes_copy || must_build(&file) {
         return Ready::Build;
     }
 

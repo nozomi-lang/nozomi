@@ -12,6 +12,7 @@ use crate::link::{
     link_edited, link_for_build, link_with_core, link_with_open, Core, ModuleScope, Names, Sources, UseTarget,
     NOT_THERE,
 };
+use crate::must_build::{has_own_drop, must_build_without};
 use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
@@ -219,17 +220,25 @@ pub struct ToRun {
     pub engine: Result<std::sync::Arc<crate::engine::Ready>, String>,
 }
 
+/// What is there to run a program without a build.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Engines {
+    /// Only the interpreter.
+    Old,
+    Both,
+}
+
 /// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
 /// `nozomi run` refuses what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
-    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, false))
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, None))
         .map(|run| run.expect("only `to_run` stops early"))
 }
 
-/// The same, but `None` for a program that has to be built. Then the build checks it, and nothing
-/// is done twice.
-pub fn to_run(path: &str, source: &str, with_examples: bool) -> Result<Option<ToRun>, BuildError> {
-    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, true))
+/// The same, but `None` for a program that surely has to be built. Then the build checks it, and
+/// nothing is done twice.
+pub fn to_run(path: &str, source: &str, with_examples: bool, engines: Engines) -> Result<Option<ToRun>, BuildError> {
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, Some(engines)))
 }
 
 /// Tries it with the modules of `std/core` that the program seems to need, and then with all.
@@ -249,18 +258,24 @@ fn check_to_run_with(
     source: &str,
     with_examples: bool,
     core: Core,
-    stops_early: bool,
+    stops_early_for: Option<Engines>,
 ) -> Result<Option<ToRun>, BuildError> {
     let crate::link::Linked { mut file, sources, mut errors, names, crates, only_built, read, .. } =
         step("link", || link_with_core(path, source, with_examples, None, CratesFor::Run, core));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
     let (mut facts, mut changes_copy) = (Facts::default(), false);
 
-    if stops_early && errors.is_empty() && (uses_rust || crate::must_build::must_build_without(&file, &only_built)) {
+    let is_surely_built = |engines| match engines {
+        _ if uses_rust => true,
+        Engines::Old => must_build_without(&file, &only_built),
+        Engines::Both => has_own_drop(&file),
+    };
+
+    if errors.is_empty() && stops_early_for.is_some_and(is_surely_built) {
         return Ok(None);
     }
 
-    let mut engine = Err("a crate".into());
+    let mut engine = Err("what this needs".into());
     let again = Again {
         path: path.into(),
         source: source.into(),
@@ -283,7 +298,7 @@ fn check_to_run_with(
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
 
-                    if !uses_rust {
+                    if !uses_rust && stops_early_for != Some(Engines::Old) {
                         engine = step("engine", || {
                             crate::engine::Ready::new(&program, &sources, &file.library).map(Into::into)
                         });

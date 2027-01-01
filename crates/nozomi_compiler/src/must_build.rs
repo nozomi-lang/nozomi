@@ -98,6 +98,16 @@ pub(crate) fn must_build_without(file: &File, left_out: &[Span]) -> bool {
     })
 }
 
+/// Neither of the two engines can run an own `drop` yet.
+pub(crate) fn has_own_drop(file: &File) -> bool {
+    let is_library = |span: &Span| file.library.iter().any(|r| r.contains(&span.start));
+    let is_drop = |tr: &Type| type_last_name(tr).is_some_and(|name| name == "Drop");
+    file.items.iter().any(|item| match item {
+        Stmt::Impl(d) => !is_library(&d.span) && d.trait_name.as_ref().is_some_and(is_drop),
+        _ => false,
+    })
+}
+
 fn methods(items: &[Stmt]) -> impl Iterator<Item = (&FnDef, bool)> {
     items
         .iter()
