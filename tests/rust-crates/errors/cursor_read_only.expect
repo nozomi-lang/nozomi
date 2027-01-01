@@ -1,0 +1,1 @@
+7: error[not-mutable]: `write_all` changes the list, and this `Cursor` only has a `&` of it

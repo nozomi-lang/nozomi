@@ -1,0 +1,8 @@
+use Rust.std.io.{Cursor, Write}
+
+/// A `Cursor` of a `&` can only be read.
+let main () =
+  let data: Vector<u8> = [1, 2]
+  let mut to = Cursor.new &data
+  try to.write_all &[3]
+  print to.position

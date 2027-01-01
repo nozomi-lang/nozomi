@@ -1122,6 +1122,29 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// What a method of a trait is called on. The docs of Rust's library have `Write` for a
+    /// `Cursor<&mut [u8]>` and leave out the hidden impl for a `Cursor<Vec<u8>>`.
+    fn called_on(&mut self, of: RustTy, is: &RustTy, name: &str, span: &Span) -> RustTy {
+        let (RustTy::Named(n, lent), RustTy::Named(_, kept)) = (&of, is) else { return of };
+        let ([RustTy::Ref(true, _)], [kept]) = (&lent[..], &kept[..]) else { return of };
+
+        if self.crates.types.get(n).is_none_or(|t| t.path != "::std::io::Cursor") {
+            return of;
+        }
+
+        if let RustTy::Ref(false, _) = kept {
+            let why = format!("`{name}` changes the list, and this `Cursor` only has a `&` of it");
+            let e = self.error("not-mutable", span, why);
+            e.help = Some("give the list to the `Cursor`, and get it back with `.into_inner`".into());
+        }
+
+        if let RustTy::Vec(_) = kept {
+            is.clone()
+        } else {
+            of
+        }
+    }
+
     /// `hint` is the type that the checker found, and `want` one that is needed here.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn call_rust(
@@ -1150,6 +1173,7 @@ impl<'a> Lowerer<'a> {
         // What the type parameters are.
         let check::Ty::Fn(ps, r) = self.signature(def) else { unreachable!() };
         let mut actual: Vec<Ty> = recv.iter().map(|r| r.ty.strip().clone()).collect();
+        let receiver = recv.as_ref().map(|r| self.crates.inside(r.ty.strip()));
 
         let takes_parts = matches!(all.as_slice(), [f] if f.generics.iter().any(|g| parts_like(Some(g)).is_some()));
 
@@ -1534,7 +1558,12 @@ impl<'a> Lowerer<'a> {
         let path = match &f.path {
             Path::Method(of, tr, name) => {
                 let tr = tr.as_ref().map(|(p, ts)| (p.clone(), ts.iter().map(|t| filled(self, t)).collect()));
-                Path::Method(filled(self, of), tr, name.clone())
+                let of = filled(self, of);
+                let of = match receiver.as_ref().filter(|_| tr.is_some()) {
+                    Some(is) => self.called_on(of, is, name, span),
+                    None => of,
+                };
+                Path::Method(of, tr, name.clone())
             }
             p => p.clone(),
         };

@@ -1,0 +1,13 @@
+use Rust.std.io.{Cursor, Seek, SeekFrom, Write}
+
+/// A `Cursor` that owns its list is written to, and gives the list back.
+let main () =
+  let out: Vector<u8> = []
+  let mut to = Cursor.new out
+  try to.write_all "green tea".bytes
+  _ = try to.seek (SeekFrom.Start 0)
+  let n = try to.write "G".bytes
+  try to.flush
+
+  let out = to.into_inner
+  print "#{n}: #{String.from_utf8 out:?}"
