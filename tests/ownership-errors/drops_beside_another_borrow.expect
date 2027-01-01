@@ -1,0 +1,4 @@
+13: error[borrow-outlives-value]: `other` doesn't live long enough for this borrow
+18: error[borrow-outlives-value]: this copy is gone while a borrow of it is still in use
+26: error[borrow-outlives-value]: `other` doesn't live long enough for this borrow
+34: error[borrow-outlives-value]: `other` doesn't live long enough for this borrow

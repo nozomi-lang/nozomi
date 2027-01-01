@@ -384,6 +384,8 @@ struct Flow<'a> {
     had_by: BTreeMap<usize, usize>,
     /// The variables that never had a borrow, but got others from where that one was.
     takers: BTreeMap<usize, BTreeSet<usize>>,
+    /// The variables whose `drop` uses each borrow that several have, to Rust.
+    ended: BTreeMap<usize, BTreeSet<usize>>,
     /// See `Closures::lending` and `Lending::together`.
     lending: HashSet<Span>,
     together: BTreeSet<usize>,
@@ -491,6 +493,7 @@ impl<'a> Flow<'a> {
             keeps_ended: false,
             had_by: BTreeMap::new(),
             takers: BTreeMap::new(),
+            ended: BTreeMap::new(),
             lending,
             together,
             lending_outside: HashSet::new(),
@@ -558,7 +561,7 @@ impl<'a> Flow<'a> {
 
                 for idx in 0..self.blocks[b].len() {
                     let i = self.blocks[b][idx];
-                    self.check_unwound(&state);
+                    self.check_unwound(&state, &there[i]);
 
                     if idx + 1 < self.blocks[b].len() {
                         self.step(i, &mut state);
@@ -684,7 +687,7 @@ impl<'a> Flow<'a> {
         });
         self.dropped_after = self.after(|act| {
             let gone = starts_over(act).into_iter();
-            gone.filter(|&l| !matches!(act, Act::Hold { .. }) && self.locals[l].has_drop).collect()
+            gone.filter(|&l| !matches!(act, Act::Hold { .. } | Act::Start(_)) && self.locals[l].has_drop).collect()
         });
     }
     /// The variables that these steps use, before each has a new value.
@@ -1580,10 +1583,11 @@ impl<'a> Flow<'a> {
 
         // For shared borrows, also track unnamed locals that hold them at each step.
         let mut unnamed_has: BTreeMap<usize, Vec<BitSet>> = BTreeMap::new();
-        // Those with something in them that their end uses.
+        // Those whose end uses what they have. They can have nothing that is known here: a parameter
+        // is a borrow too.
         let mut ends = vec![BitSet::default(); self.nodes.len()];
         self.for_each_state(states, |i, state| {
-            let uses_all = |l: &usize| self.locals[*l].drop_uses == Uses::All && !state.held(*l).is_empty();
+            let uses_all = |l: &usize| self.locals[*l].drop_uses == Uses::All && !self.is_gone(*l, state);
             self.drop_locals.iter().filter(|l| uses_all(l)).for_each(|&l| _ = ends[i].insert(l));
 
             for (&local, held) in &state.holds {
@@ -1599,6 +1603,11 @@ impl<'a> Flow<'a> {
                 }
             }
         });
+
+        let uses_all = |l: &usize| self.locals[*l].drop_uses == Uses::All;
+        let ended =
+            |by: &BTreeSet<usize>| self.drop_locals.iter().copied().filter(|l| uses_all(l) && by.contains(l)).collect();
+        self.ended = holders.iter().map(|(&b, by)| (b, ended(by))).collect();
 
         for (&b, by) in &holders {
             let unnamed = unnamed_has.get(&b);
@@ -2358,15 +2367,16 @@ impl<'a> Flow<'a> {
 
     /// A panic runs each `drop` too, the last variable first. So one that uses
     /// a borrow can't hold it for a while either.
-    fn check_unwound(&mut self, state: &State) {
+    fn check_unwound(&mut self, state: &State, there: &Borrows) {
         for user in self.drop_locals.clone() {
-            let is_there = state.holds.contains_key(&user) || state.dropped.contains_key(&user);
-
-            if !is_there || self.outside.contains(&user) || self.is_moved(user, state) {
+            if self.outside.contains(&user) || self.is_moved(user, state) {
                 continue;
             }
 
-            for b in self.used_by_drop(user, state, Borrows::new()) {
+            let is_shared = |b: &&usize| self.ended.get(b).is_some_and(|by| by.contains(&user));
+            let shared: Borrows = there.iter().filter(is_shared).copied().collect();
+
+            for b in self.used_by_drop(user, state, shared) {
                 let (place, _) = self.borrowed(b);
                 let is_later = place.local > user && self.locals[place.local].has_end;
 

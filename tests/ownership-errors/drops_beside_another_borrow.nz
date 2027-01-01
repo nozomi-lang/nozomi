@@ -1,0 +1,57 @@
+// What got a borrow from a variable has to Rust all that the variable ever has, and its `drop`
+// uses that.
+struct Loud<T>
+  it: T
+
+impl<T> Drop for Loud<T>
+  let drop &mut self = print "bye"
+
+let at_the_end (first: &Vector<u32>) =
+  let mut it = first
+  let _loud = Loud { it }
+  let other: Vector<u32> = [1]
+  it = &other
+  print it.len
+
+let of_a_copy (mut it: &Vector<u32>) =
+  let _loud = Loud { it: &it }
+  it = it.clone
+  print it.len
+
+// A panic in `print` would end `other` before `loud`.
+let in_a_panic (first: &Vector<u32>) =
+  let mut it = first
+  let loud = Loud { it }
+  let other: Vector<u32> = [1]
+  it = &other
+  print it.len
+  drop loud
+
+let in_a_list (first: &Vector<u32>) =
+  let mut all = [first]
+  let _loud = Some (Loud { it: all[0] })
+  let other: Vector<u32> = [1]
+  all.push &other
+  print all.len
+
+// This `other` is there for longer, and a borrow that has no `drop` is done.
+let fine (first: &Vector<u32>) =
+  let other: Vector<u32> = [1]
+  let mut it = first
+  let loud = Loud { it }
+  it = &other
+  print it.len
+  drop loud
+  let before = it
+  let last: Vector<u32> = [1, 2]
+  print before.len
+  it = &last
+  print it.len
+
+let main () =
+  let all = [4]
+  at_the_end all
+  of_a_copy all
+  in_a_panic all
+  in_a_list all
+  fine all
