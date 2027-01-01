@@ -1647,9 +1647,12 @@ fn fix_leaves_other_files_with_uncommitted_changes() {
 fn nothing_runs_that_a_repository_names() {
     use std::os::unix::fs::PermissionsExt;
 
-    let source = "let main () =\n  let mut a = 1i64\n  print a\n";
-    let path = file("named", source);
-    let folder = path.parent().unwrap();
+    // It asks about the files that nobody named: here a module.
+    let source = "let go () =\n  let mut a = 1i64\n  print a\n";
+    let main = file("named", "mod Way\n\nlet main () = Way.go\n");
+    let folder = main.parent().unwrap();
+    let path = folder.join("way.nz");
+    std::fs::write(&path, source).unwrap();
     let marks = for_test("fixes-named-marks");
     let program = |name: &str, rest: &str| {
         let place = marks.join(format!("{name}.sh"));
@@ -1687,16 +1690,17 @@ fn nothing_runs_that_a_repository_names() {
     assert_eq!(marked(), ["filter", "hook", "monitor"]);
 
     std::fs::write(&path, source).unwrap();
-    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (is_good, _, err) = nozomi(&["fix", main.to_str().unwrap()]);
     assert!(is_good, "{err}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source.replace("mut ", ""));
-    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (is_good, _, err) = nozomi(&["fix", main.to_str().unwrap()]);
     assert!(!is_good && err.contains("has changes that aren't committed"), "{err}");
 
     // An ignored file has no commit to go back to, and isn't meant to have one.
-    let ignored = folder.join("ignored.nz");
-    std::fs::write(&ignored, source).unwrap();
-    let (is_good, _, err) = nozomi(&["fix", ignored.to_str().unwrap()]);
+    let other = folder.join("other.nz");
+    std::fs::write(&other, "mod Ignored\n\nlet main () = Ignored.go\n").unwrap();
+    std::fs::write(folder.join("ignored.nz"), source).unwrap();
+    let (is_good, _, err) = nozomi(&["fix", other.to_str().unwrap()]);
     assert!(is_good, "{err}");
 
     let new = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["new", "shop"]).current_dir(folder).output().unwrap();
@@ -1704,7 +1708,7 @@ fn nothing_runs_that_a_repository_names() {
     assert_eq!(marked(), [""; 0]);
 
     // A file that only another repository has is fetched with a program of that one's choice.
-    let text = git(&["rev-parse", "HEAD:main.nz"]);
+    let text = git(&["rev-parse", "HEAD:way.nz"]);
     std::fs::remove_file(folder.join(".git/objects").join(&text[..2]).join(&text[2..])).unwrap();
     git(&["config", "remote.origin.url", folder.to_str().unwrap()]);
     git(&["config", "remote.origin.uploadpack", &program("fetch", "")]);
@@ -1714,7 +1718,7 @@ fn nothing_runs_that_a_repository_names() {
     let asked = Command::new("git").args(["cat-file", "blob", &text]).current_dir(folder).output().unwrap();
     assert!(!asked.status.success());
     assert!(marked().contains(&"fetch".to_string()));
-    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let (is_good, _, err) = nozomi(&["fix", main.to_str().unwrap()]);
     assert!(!is_good, "{err}");
     assert_eq!(marked(), [""; 0]);
 }
