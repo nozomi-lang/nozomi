@@ -295,7 +295,7 @@ fn run_keeps_what_it_built() {
 fn the_side_with_another_error_is_marked() {
     let (_, _, stderr) = check(&["check", &fixture("../../../../tests/type-errors/wrong_side.nz")]);
     assert!(
-        stderr.contains("19 |     Err \"too large\"\n   |     --------------- this has a `String` in it\n"),
+        stderr.contains("20 |     Err \"too large\"\n   |     --------------- this has a `String` in it\n"),
         "{stderr}"
     );
 }
