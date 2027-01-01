@@ -100,7 +100,8 @@ pub(super) fn separate(
         }
     }
 
-    let mut shared = same_names(items, &traits);
+    let of_rust = rust_impls(items);
+    let mut shared = same_names(items, &traits, &of_rust);
 
     if !of_crates.is_empty() {
         add_crates(items, of_crates, &mut traits);
@@ -116,7 +117,7 @@ pub(super) fn separate(
     for item in items.iter_mut() {
         let (of, items) = match item {
             Stmt::Trait(t) => (Some(t.name.clone()), &mut t.items),
-            Stmt::Impl(i) => (i.trait_name.as_ref().and_then(type_last_name), &mut i.items),
+            Stmt::Impl(i) => (trait_of(i, &of_rust), &mut i.items),
             _ => continue,
         };
         let Some(of) = of.filter(|of| traits.contains_key(of)) else { continue };
@@ -153,8 +154,25 @@ pub(super) fn choose(file: &mut File) {
     });
 }
 
+/// The `impl`s of a crate's traits, by where they start. The default methods that the trait gives
+/// the type stand in another `impl` at the same place, which doesn't name the trait.
+fn rust_impls(items: &[Stmt]) -> HashMap<usize, String> {
+    let of = |item: &Stmt| match item {
+        Stmt::Impl(i) => Some((i.span.start, type_last_name(i.trait_name.as_ref()?)?)),
+        _ => None,
+    };
+    items.iter().filter_map(of).filter(|(_, tr)| tr.starts_with("Rust.")).collect()
+}
+
+fn trait_of(i: &ImplDef, of_rust: &HashMap<usize, String>) -> Option<String> {
+    match &i.trait_name {
+        Some(tr) => type_last_name(tr),
+        None => of_rust.get(&i.span.start).cloned(),
+    }
+}
+
 /// The methods whose name something has twice: a type, or a type parameter by its bounds.
-fn same_names(items: &[Stmt], traits: &Traits) -> HashSet<String> {
+fn same_names(items: &[Stmt], traits: &Traits, of_rust: &HashMap<usize, String>) -> HashSet<String> {
     let mut supers: HashMap<&str, &[String]> = HashMap::default();
     // What gives a type its methods: a trait, or nothing for its own ones.
     let mut of_types: HashMap<String, Vec<(Option<String>, Vec<&str>)>> = HashMap::default();
@@ -168,7 +186,7 @@ fn same_names(items: &[Stmt], traits: &Traits) -> HashSet<String> {
             }
             Stmt::Impl(i) => {
                 let Some(ty) = type_last_name(&i.ty) else { continue };
-                let of = i.trait_name.as_ref().and_then(type_last_name);
+                let of = trait_of(i, of_rust);
                 let fns = i.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
                 let names = fns.flatten().map(|f| f.name.as_str()).collect();
                 of_types.entry(ty).or_default().push((of, names));

@@ -1,0 +1,1 @@
+6: error[rust-crate]: `Read` can't be implemented yet: its method `read` has no Nozomi type: it changes a part of a list

@@ -9,7 +9,10 @@ const ASKED: [&str; 5] = ["IntoIterator", "Iterator", "Send", "Sized", "Sync"];
 pub fn walks(f: &RustFn, inputs: &[Json], sig: &Json, data: &Json) -> Vec<Walk> {
     let generics = bounds_of(data);
     let inputs = inputs.iter().filter_map(|x| x.items().get(1)).enumerate();
-    let walks = inputs.filter(|(arg, _)| matches!(&f.params[*arg], RustTy::Iter(t) if !t.holds_borrow()));
+    // A `&Entry` is the same in both languages, and a `&u32` is a `u32` here.
+    let is_plain =
+        |t: &RustTy| !t.holds_borrow() || matches!(t, RustTy::Ref(false, t) if t.is_same() && !t.is_scalar());
+    let walks = inputs.filter(|(arg, _)| matches!(&f.params[*arg], RustTy::Iter(t) if is_plain(t)));
 
     let walk = |(arg, t): (usize, &Json)| {
         let bounds: Vec<&Json> = match t.get("generic").and_then(Json::str) {

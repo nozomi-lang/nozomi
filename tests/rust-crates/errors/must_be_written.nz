@@ -1,0 +1,9 @@
+use Rust.std.io.Read
+
+/// Rust has bodies for `read` and `read_buf`, but each of them calls the other one.
+struct Zeros
+  left: usize
+
+impl Read for Zeros
+
+let main () = print (Zeros { left: 3 }).left

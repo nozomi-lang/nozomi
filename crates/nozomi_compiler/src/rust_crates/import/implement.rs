@@ -247,6 +247,16 @@ impl Importer {
             tr.shown.insert(name(i).into(), shown);
         }
 
+        let needed = needs_one_of(docs.item(id).ok_or("rustdoc doesn't describe it")?);
+
+        if !is_bound && !needed.iter().any(|n| tr.fns.contains_key(n)) {
+            let refused = |n: &String| Some((n.clone(), self.refused.get(&format!("{full}.{n}"))?.clone()));
+
+            if let Some((n, why)) = needed.iter().find_map(refused) {
+                return Err(format!("its method `{n}` has no Nozomi type: {why}"));
+            }
+        }
+
         self.items.push(Stmt::Trait(TraitDef { name: full.into(), supers, items, span: self.span.clone() }));
         self.crates.traits.insert(full.into(), tr);
         Ok(())
@@ -400,7 +410,7 @@ impl Importer {
             let full = format!("{}.{n}", imp.of);
             let is_wanted = inner(item).0 == "function" && members.contains(&n) && !imp.given.contains(&n);
 
-            if !is_wanted || own.methods.contains(&full) || self.crates.fns.contains_key(&full) {
+            if !is_wanted {
                 continue;
             }
 
@@ -421,7 +431,9 @@ impl Importer {
                     self.refused.insert(full, why.into());
                 }
                 Ok((def, f)) => {
-                    self.crates.fns.insert(full, vec![f]);
+                    // Its name if the type has another `loud`: see `shared_names`.
+                    self.crates.fns.insert(format!("{full}#{}", imp.tr), vec![f.clone()]);
+                    self.crates.fns.entry(full).or_insert(vec![f]);
                     fns.push(def);
                 }
                 Err(why) => drop(self.refused.insert(full, why)),
@@ -438,6 +450,16 @@ impl Importer {
             }));
         }
     }
+}
+
+/// The methods of which an `impl` has to have one, although Rust has a body for each: that of `read`
+/// calls `read_buf`, and the other way round. `rustdoc` says it as
+/// `#[attr = RustcMustImplementOneOf {fn_names: [read_buf#0, read#0]}]`.
+fn needs_one_of(about: &Json) -> Vec<String> {
+    let attributes = about.get("attrs").map(|a| a.items()).unwrap_or_default();
+    let names = attributes.iter().filter_map(|a| a.get("other")?.str()?.split_once("MustImplementOneOf {fn_names: ["));
+    let names = names.filter_map(|(_, names)| names.split(']').next());
+    names.flat_map(|names| names.split(", ")).filter_map(|n| n.split('#').next()).map(String::from).collect()
 }
 
 /// Nozomi's own `Iterator`, which is Rust's too for the types that have it.

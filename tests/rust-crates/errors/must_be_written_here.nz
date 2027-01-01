@@ -1,0 +1,9 @@
+use Rust.std.io.Read
+
+struct Ones
+  left: usize
+
+impl Read for Ones
+  let read &mut self (into: &mut Vector<u8>) : Result<usize> = Ok into.len
+
+let main () = print (Ones { left: 3 }).left

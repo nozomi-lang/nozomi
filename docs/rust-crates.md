@@ -263,6 +263,8 @@ let main () =
 - A method can return a `Result` with `Error` where Rust has a `Box<dyn Error>` or an
   `io::Result`.
 - If a method doesn't fit, the error shows the one of the trait, and the first line to write.
+- `Rust.std.io.Read` can't be implemented yet: its `read` changes a part of a list. Give Rust a
+  `Cursor` with the bytes instead.
 - Rust lends an argument only for the call. If a method keeps it, `nozomi check` says so, and
   a copy made with `.clone` helps.
 - For a trait that needs `'static`, a type can't have a borrow in it. For one that needs `Send`

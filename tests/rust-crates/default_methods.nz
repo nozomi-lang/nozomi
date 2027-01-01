@@ -1,0 +1,51 @@
+use Rust.shapes.teams.{Named, Tagged}
+
+struct Tea
+  kind: String
+
+impl Named for Tea
+  let name &self = self.kind.clone
+
+/// This one writes `loud` itself.
+struct Cup
+  size: u32
+
+impl Named for Cup
+  let name &self = "cup #{self.size}"
+  let loud &self = "CUP!"
+
+/// Rust has a body for `short` in both traits.
+struct Box
+  number: u32
+
+impl Named for Box
+  let name &self = "box #{self.number}"
+
+impl Tagged for Box
+  let tag &self = self.number
+
+/// It has a `loud` of its own, which isn't the one of the trait.
+struct Horn
+  length: u32
+
+impl Horn
+  let loud &self = "toot"
+
+impl Named for Horn
+  let name &self = "horn #{self.length}"
+
+let show<T: Named> (x: &T) : String = "#{x.name} #{x.loud}"
+let shorter<T: Named> (x: &T) : String = x.short
+let tagged<T: Tagged> (x: &T) : String = x.short
+
+let main () =
+  let tea = Tea { kind: "sencha" }
+  print "#{tea.loud} #{show &tea} #{shorter &tea}"
+  print (show (Cup { size: 2 }))
+
+  let box_ = Box { number: 7 }
+  print "#{show &box_} #{shorter &box_} #{tagged &box_}"
+  print "#{Named.short box_} #{Tagged.short box_}"
+
+  let horn = Horn { length: 40 }
+  print "#{horn.loud} #{show &horn}"

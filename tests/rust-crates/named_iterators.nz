@@ -1,0 +1,20 @@
+use Rust.shapes.teams
+use Rust.shapes.teams.{Entry, Shelf}
+
+/// Iterators over borrowed items, for functions that take an `IntoIterator<Item = &Entry>`.
+let main () =
+  let shelf = Shelf.of ["salt", "pepper", "oil"]
+
+  // `Entries` is a struct of the crate, and `iter` gives an `impl Iterator`.
+  print (teams.names shelf.entries)
+  print (teams.names shelf.iter)
+  print "#{teams.first_long shelf.entries 5} #{teams.first_long shelf.entries 50:?}"
+  print (teams.names (shelf.entries.filter fun e -> e.size > 3))
+
+  match teams.largest shelf.entries with
+    | Some entry -> print entry.name
+    | None -> print "nothing"
+
+  let own = [Entry { name: "tea", size: 3 }, Entry { name: "cocoa", size: 5 }]
+  print (teams.names own.iter)
+  print (teams.names (own.iter.filter fun e -> e.size > 3))
