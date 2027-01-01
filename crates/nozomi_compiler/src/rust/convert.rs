@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::lower::{is_steps, INTS};
-use crate::ownership::graph::{early_for_rust, lent_in_some};
+use crate::ownership::graph::{early_for_rust, lent_function, lent_in_some};
 use crate::rust_crates::{has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text};
 
 /// The Nozomi type of a Rust value that is taken whole.
@@ -698,16 +698,13 @@ impl Printer<'_> {
 
         // The function that a call gives has a name before it: see `made_fn`.
         if let (RustTy::Fn(..), Kind::Block(first, Some(closure))) = (t, &x.kind) {
-            if let [Stmt::Let { pat: Pat::Bind(name, ..), value, .. }] = &first[..] {
-                // Rust can want it on other threads, where only a borrow of it can go. What a
-                // `match` is about lives as long as the call.
-                if !self.program.changing_stored.contains(&value.ty) {
-                    put!(self, "match &(");
-                    self.expr(value);
-                    put!(self, ") {{ {name} => ");
-                    self.argument(closure, t);
-                    return put!(self, " }}");
-                }
+            // What a `match` is about lives as long as the statement.
+            if let Some((name, value, closure)) = lent_function(self.program, x) {
+                put!(self, "match &(");
+                self.expr(value);
+                put!(self, ") {{ {name} => ");
+                self.argument(closure, t);
+                return put!(self, " }}");
             }
 
             put!(self, "{{ ");

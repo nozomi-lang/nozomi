@@ -689,6 +689,15 @@ pub fn early_for_rust(f: &RustFn, xs: &[Expr]) -> Vec<usize> {
     (1..xs.len()).filter(|i| changes && !is_simple(&xs[*i], &f.params[*i])).collect()
 }
 
+/// The name, the value and the closure of a function that Rust gets and that a call gives, as in
+/// `steps.map found.unwrap`. Rust can want it on other threads, where only a borrow of it can go. So
+/// it lives as long as the statement. See `made_fn`.
+pub fn lent_function<'a>(p: &Program, x: &'a Expr) -> Option<(&'a str, &'a Expr, &'a Expr)> {
+    let Kind::Block(first, Some(closure)) = &x.kind else { return None };
+    let [Stmt::Let { pat: Pat::Bind(name, ..), value, .. }] = &first[..] else { return None };
+    (!p.changing_stored.contains(&value.ty)).then_some((name, value, closure))
+}
+
 /// What is in a `Some &name` or a `Some "tea"` that Rust gets as an `Option<&str>`. It can keep
 /// that borrow for longer than the `Some`.
 pub fn lent_in_some<'a>(x: &'a Expr, t: &RustTy) -> Option<&'a Expr> {
@@ -3233,6 +3242,14 @@ impl Builder<'_> {
                 let name = self.locals[place.local].name.clone();
                 self.goes_to_threads(name.as_deref(), &self.type_within(&place), need, Threads::OfRust, &span);
             }
+        }
+
+        if let (RustTy::Fn(..), Some((_, made, _))) = (&f.params[i], lent_function(self.program, x)) {
+            let local = self.temporary(value, &made.ty, &x.span, None);
+            let lent = self.borrow_local(local, &x.span);
+            // Rust keeps the function itself, and not only a future that it gave.
+            self.nodes[self.at].is_for_later = true;
+            return Some(lent);
         }
 
         value

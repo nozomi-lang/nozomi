@@ -1,0 +1,15 @@
+use Rust.rayon.prelude.*
+use Rust.shapes.services.{NameLayer, ServiceBuilder}
+
+let async double (n: u32) : Result<u32, String> = Ok (n * 2)
+
+/// Rust gets a borrow of a function that is taken out of something, and that ends with the line.
+let main () =
+  let next = Some (fun (n: usize) -> n + 1)
+  let later = [1usize, 2].par_iter.copied.map next.unwrap
+  let all: Vector<usize> = later.collect
+  print "#{all:?}"
+
+  let builder = ServiceBuilder.new |> .layer (NameLayer.new "outer")
+  let service = builder.service_fn [double][0]
+  print service.name
