@@ -119,12 +119,20 @@ impl<'a> Lowerer<'a> {
                         }
 
                         let found = self.type_of(value);
+                        // `let g: () -> () = f` is only another name for `f`, as `let g = f` is.
+                        let is_name = matches!(value.kind, ExprKind::Name(_))
+                            && matches!(pat.kind, PatKind::Bind { .. })
+                            && matches!(found, Ty::Fn(..) | Ty::Stored(_));
                         let want =
                             self.starts_with(pat, Some(ty), value).unwrap_or_else(|| self.with_borrows(ty, found));
                         // Here a `&u32` isn't a `u32`.
                         let exact = self.in_brackets("Rust.", |l| l.with_borrows(ty, want.clone()));
                         self.annotate(value, &exact);
-                        self.tail(value, &want)
+
+                        match is_name {
+                            true => self.expr(value, None),
+                            false => self.tail(value, &want),
+                        }
                     }
                     None => match self.starts_with(pat, None, value) {
                         Some(ty) => self.tail(value, &ty),

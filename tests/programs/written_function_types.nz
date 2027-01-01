@@ -1,0 +1,35 @@
+// A written type of a name for a function changes nothing: `g` is `f`, and no copy of it.
+type Step = u8 -> u8
+
+struct Held
+  it: u8 -> u8
+
+let add (n: u8) : u8 -> u8 = move fun x -> x + n
+
+let twice (f: u8 -> u8) : u8 =
+  let g: u8 -> u8 = f
+  let h: Step = f
+  let also = f
+  g (h (also (f 1)))
+
+let main () =
+  let n = 3u8
+  print (twice fun x -> x + n)
+
+  let more: u8 -> u8 = fun x -> x + n
+  let held = Held { it: more }
+  print ((held.it) 1 + more 1)
+
+  let chosen: u8 -> u8 = if n > 2 then add 1 else add 2
+  let all: Vector<u8 -> u8> = [chosen, add 5]
+  print (all[0] 1 + all[1] 2)
+
+  let mut count = 0u8
+  let up: () -> () = fun () ->
+    count += 1
+  up ()
+  up ()
+  print count
+
+  let longer: &String -> &String -> &String = fun a b -> if a.len > b.len then a else b
+  print (longer "ab" "a")
