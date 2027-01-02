@@ -86,7 +86,7 @@ fn version(f: &Function, versions: &Versions) -> Option<(String, Function)> {
     // What it gave back is what the value has later.
     let given = std::mem::take(&mut new.lending.returned);
     let kept = given.into_iter().filter(|(from, _)| *from != 0);
-    new.lending.kept.extend(kept.map(|(from, inside)| Kept { into: 0, behind: false, from, inside }));
+    new.lending.kept.extend(kept.map(|(from, inside)| Kept { into: 0, behind: false, from, inside, through: true }));
     Some((f.name.clone(), new))
 }
 

@@ -226,6 +226,8 @@ pub enum Act {
     Load {
         to: usize,
         place: Place,
+        /// What the `&mut` in a parameter leads to, if this value isn't that `&mut`: `pair.text`.
+        beside: Option<usize>,
     },
     Hold {
         to: usize,
@@ -504,6 +506,8 @@ struct Builder<'a> {
     /// Does it matter where borrows come from that the caller has?
     is_open: bool,
     origins: Vec<(usize, usize, Origin)>,
+    /// What the `&mut` in a parameter leads to.
+    behind: HashMap<usize, usize>,
     gives_outside: bool,
     errors: Vec<CheckError>,
     errors_in_threads: Vec<(String, usize, CheckError)>,
@@ -581,6 +585,7 @@ fn build_as<'a>(
         made: HashSet::new(),
         is_open,
         origins: Vec::new(),
+        behind: HashMap::new(),
         gives_outside: false,
         errors: Vec::new(),
         errors_in_threads: Vec::new(),
@@ -1310,6 +1315,11 @@ impl Builder<'_> {
         };
         let (value, inside) = (outside(Origin::Value), outside(Origin::Inside));
         let behind = has_behind.then(|| outside(Origin::Behind));
+
+        if let Some(behind) = behind.filter(|_| leads_on) {
+            self.behind.insert(param, behind);
+        }
+
         self.locals[inside].result_of = matches!(ty.strip(), Ty::Fn(..)).then_some(0);
 
         if let Some(behind) = behind.filter(|_| has_channel) {
@@ -1420,7 +1430,7 @@ impl Builder<'_> {
             Kind::Copy(p) if !matches!(p.ty, Ty::Fn(..)) => self.value(p),
             Kind::Copy(p) | Kind::Move(p) => {
                 let place = self.place(p);
-                let value = self.holds(&p.ty).then(|| self.load(place.clone(), span));
+                let value = self.holds(&p.ty).then(|| self.load(place.clone(), span, Some(&p.ty)));
                 self.then(Act::Move(place), span);
                 self.nodes[self.at].can_copy = self.can_copy(&p.ty);
                 value
@@ -1810,15 +1820,17 @@ impl Builder<'_> {
     /// Read a place that stays as it is.
     fn read(&mut self, place: Place, ty: &Ty, span: &Span) -> Option<usize> {
         self.then(Act::Read(place.clone()), span);
-        self.holds(ty).then(|| self.load(place, span))
+        self.holds(ty).then(|| self.load(place, span, Some(ty)))
     }
     /// Is it a variable with a function that can't be copied?
     fn is_moved_function(&self, e: &Expr) -> bool {
         matches!(&e.kind, Kind::Local(name) if self.names.get(name).is_some_and(|&l| self.locals[l].moves))
     }
-    fn load(&mut self, place: Place, span: &Span) -> usize {
+    fn load(&mut self, place: Place, span: &Span, ty: Option<&Ty>) -> usize {
         let to = self.held(vec![], span);
-        self.then(Act::Load { to, place }, span);
+        let is_beside = ty.is_some_and(|t| !has_behind(self.program, t));
+        let beside = self.behind.get(&place.local).copied().filter(|_| is_beside);
+        self.then(Act::Load { to, place, beside }, span);
         to
     }
 
@@ -2728,14 +2740,14 @@ impl Builder<'_> {
             let place = c.place.clone();
 
             if self.locals[place.local].holds {
-                self.then(Act::Load { to, place: place.clone() }, &c.span);
+                self.then(Act::Load { to, place: place.clone(), beside: None }, &c.span);
             }
 
             if c.how != How::Take {
                 self.then(Act::Read(place), &c.span);
             } else if self.lasting.contains(&place.local) {
                 // The caller still has what the parameter leads to.
-                let from = self.load(place.clone(), &c.span);
+                let from = self.load(place.clone(), &c.span, None);
                 self.then(Act::Move(place.clone()), &c.span);
                 self.then(Act::StoreAt { into: place, from }, &c.span);
             } else {
@@ -2776,7 +2788,7 @@ impl Builder<'_> {
                     Act::Hold { to, from } if *to == local => {
                         left.extend(from.iter().filter_map(|f| if let From::Same(of) = f { Some(*of) } else { None }));
                     }
-                    Act::Borrow { to, place, .. } | Act::Load { to, place } if *to == local => {
+                    Act::Borrow { to, place, .. } | Act::Load { to, place, .. } if *to == local => {
                         left.extend(Some(place.local).filter(|_| is_whole(place)));
                     }
                     _ => {}
@@ -3079,7 +3091,7 @@ impl Builder<'_> {
                         self.then(Act::Borrow { to, place, mutable, carries }, span);
                         Some(to)
                     }
-                    _ => self.holds(ty).then(|| self.load(place, span)),
+                    _ => self.holds(ty).then(|| self.load(place, span, Some(ty))),
                 };
 
                 let local = match self.in_all.get(name) {
@@ -3147,7 +3159,7 @@ impl Builder<'_> {
     fn part_of_rust(&mut self, t: &RustTy, place: Place, is_lent: bool, span: &Span) -> usize {
         let mutable = match t {
             RustTy::Ref(mutable, of) if is_lent && !of.holds_borrow() => *mutable,
-            _ => return self.load(place, span),
+            _ => return self.load(place, span, None),
         };
 
         let to = self.held(vec![], span);
@@ -3715,7 +3727,7 @@ fn captured_borrow(to: usize, place: &Place, mutable: bool, captures: &[Capture]
     if c.is_own {
         // The closure's own value can't be lent for longer, but what it leads to can.
         // A write can keep a parameter inside the closure itself.
-        return (!mutable).then(|| Act::Load { to, place: c.place.clone() });
+        return (!mutable).then(|| Act::Load { to, place: c.place.clone(), beside: None });
     }
 
     let rest = &place.path[c.place.path.len()..];

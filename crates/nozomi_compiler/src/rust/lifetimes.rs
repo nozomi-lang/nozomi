@@ -107,11 +107,18 @@ impl Printer<'_> {
         before.find(|&i| self.exact(&f.params[i].1, &mut none).is_some())
     }
 
+    /// Does only what is beside a `&mut`, or what one leads to, go into the other value, as in
+    /// `holder.text = pair.first.text`?
+    fn is_beside(&self, f: &Function, k: &Kept) -> bool {
+        let from = &f.params[k.from].1;
+        k.inside && !k.through && !matches!(from, Ty::Ref(_)) && param_has_behind(self.program, from)
+    }
     /// Whose name for what a `&mut` leads to does this parameter have, if it goes into that one?
     fn joined(&self, f: &Function, i: usize, inside: bool) -> Option<usize> {
         let into = |i: usize, inside| {
             let mut kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, inside, false));
-            kept.find(|k| param_has_behind(self.program, &f.params[k.into].1)).map(|k| k.into)
+            let is_in = |k: &&Kept| param_has_behind(self.program, &f.params[k.into].1) && !self.is_beside(f, k);
+            kept.find(is_in).map(|k| k.into)
         };
         let mut all = vec![into(i, inside)?];
 
@@ -192,9 +199,10 @@ impl Printer<'_> {
         for i in 0..f.params.len() {
             let names = self.names(f, i);
             let has_behind = param_has_behind(self.program, &f.params[i].1);
+            let has_own_behind = names.behind == format!("'at{i}");
 
             for inside in [false, true].into_iter().filter(|&inside| self.is_named(f, i, inside)) {
-                let (mut here, mut lent) = (BTreeSet::new(), BTreeSet::new());
+                let (mut here, mut lent, mut behind) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
 
                 for g in lending.given.iter().flatten() {
                     if g.0 != i && self.is_given(f, *g, i, inside) && self.is_named(f, g.0, true) {
@@ -205,19 +213,21 @@ impl Printer<'_> {
                 for k in lending.kept.iter().filter(|k| (k.from, k.inside) == (i, inside)) {
                     let into = self.names(f, k.into);
 
-                    if k.behind {
-                        let has_behind = param_has_behind(self.program, &f.params[k.into].1);
-                        here.insert(if has_behind { into.behind } else { into.here });
-                    } else {
-                        here.insert(into.here);
+                    let into_behind = param_has_behind(self.program, &f.params[k.into].1);
+                    let is_beside = self.is_beside(f, k) && has_own_behind;
 
-                        if param_has_behind(self.program, &f.params[k.into].1) {
-                            here.insert(into.lent);
-                        }
-                    }
+                    let into = match (k.behind, into_behind && !is_beside) {
+                        (true, _) => vec![if into_behind { into.behind } else { into.here }],
+                        (false, true) => vec![into.here, into.lent],
+                        (false, false) => vec![into.here],
+                    };
 
-                    if !k.behind {
-                        lent.extend(here.iter().cloned());
+                    here.extend(into.iter().cloned());
+
+                    if is_beside {
+                        behind.extend(into);
+                    } else if k.through || !k.behind {
+                        lent.extend(into);
                     }
                 }
 
@@ -277,8 +287,9 @@ impl Printer<'_> {
                 if inside && has_behind {
                     all.push(format!("{}: {}", names.lent, list(&lent)));
 
-                    if names.behind == format!("'at{i}") {
-                        all.push(format!("{}: {}", names.behind, if is_returned { "'r" } else { "" }));
+                    if has_own_behind {
+                        behind.extend(is_returned.then(|| "'r".into()));
+                        all.push(format!("{}: {}", names.behind, list(&behind)));
                     }
                 }
             }
