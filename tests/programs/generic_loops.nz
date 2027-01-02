@@ -1,0 +1,27 @@
+/// Loops and chains over what a generic `iter` or `next` gives, without a written type.
+let main () =
+  let shelf = Shelf { items: ["a", "b", "c"] }
+  for x in shelf
+    print x
+  print "#{shelf.map (fun x -> x.len) |> .sum} #{shelf.count} #{(every_second [1i64, 2, 3]).sum}"
+  for n in every_second [5i64, 6, 7]
+    print n
+
+struct Shelf<T>
+  items: Vector<T>
+
+impl Shelf<T>
+  let iter &self = Each { items: &self.items, at: 0, step: 1 }
+
+let every_second<T> (items: &Vector<T>) = Each { items, at: 0, step: 2 }
+
+struct Each<T>
+  items: &Vector<T>
+  at: usize
+  step: usize
+
+impl Iterator for Each<T>
+  type Item = &T
+  let next &mut self =
+    self.at += self.step
+    self.items.get (self.at - self.step)

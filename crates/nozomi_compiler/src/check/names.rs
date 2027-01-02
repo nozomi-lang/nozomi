@@ -1,6 +1,7 @@
 //! The names an expression uses.
 
 use super::*;
+use crate::builtins::steps::is_of_chain;
 
 /// The names an expression mentions, for finding what a local function
 /// captures.
@@ -131,6 +132,11 @@ pub(crate) fn refs_expr(e: &Expr, names: &mut Vec<String>, members: &mut Vec<Str
         ExprKind::Field(a, m) => {
             members.push(m.clone());
             refs_expr(a, names, members);
+
+            // `team.map` goes over what `team.iter` gives.
+            if is_of_chain(m) {
+                members.push("iter".into());
+            }
         }
         ExprKind::Call(f, args) => {
             refs_expr(f, names, members);
@@ -213,7 +219,7 @@ pub(crate) fn refs_stmt(s: &Stmt, names: &mut Vec<String>, members: &mut Vec<Str
         Stmt::For { pat, iter, body, .. } => {
             refs_expr(iter, names, members);
             without([pat], names, |names| refs_expr(body, names, members));
-            members.push("next".into());
+            members.extend(["iter".into(), "next".into()]);
         }
         Stmt::While { cond, body, .. } => {
             refs_expr(cond, names, members);
