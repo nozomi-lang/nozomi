@@ -153,6 +153,20 @@ fn bench(args: &[String]) -> Result<bool, String> {
     let this = std::env::current_exe().map_err(text)?;
     let old = against.map(|revision| Old::at(revision, &work, &this, &rust)).transpose()?;
 
+    // The first, so that what is wrong with it shows before the long wait.
+    let mut builds = Vec::new();
+
+    for (lines, rounds) in compile::PUBLISHED.into_iter().filter(|_| publish) {
+        let name = format!("--compile {lines}");
+        eprintln!("building {} lines…", compile::thousands(lines));
+        let measure = || compile::builds(lines, rounds, &rust, &work);
+        let (built, measured_again) =
+            again::until_good(&name, again::wait_until_quiet, measure, publish::spoiled_builds)?;
+        let built = compile::Builds { measured_again, ..built? };
+        built.print();
+        builds.push(built);
+    }
+
     // Measure tuned flags for `--flagship` and `--report` (not ordinary `nozomi bench`,
     // which stays fast for inner-loop compiler work).
     let want_tuned = flagship_only || report_dir.is_some();
@@ -248,7 +262,10 @@ fn bench(args: &[String]) -> Result<bool, String> {
 
     for (name, programs, tool) in benchmarks.chain(races) {
         let (row, measured_again) = match programs {
-            Ok(p) if publish => again::until_good(name, again::wait_until_quiet, || measure(p, careful))?,
+            Ok(p) if publish => {
+                let spoiled = |times: &Times| publish::spoiled(name, times);
+                again::until_good(name, again::wait_until_quiet, || measure(p, careful), spoiled)?
+            }
             Ok(p) => (measure(p, careful), Vec::new()),
             Err(message) => (Err(message.clone()), Vec::new()),
         };
@@ -334,6 +351,7 @@ fn bench(args: &[String]) -> Result<bool, String> {
             tuned_available,
             hardware: Hardware::collect(&format!("nozomi {version}"), &rust.version, libraries.versions(!publish)),
             entries,
+            builds,
         };
         let (json_path, md_path) = report::write_reports(&out_dir, &report)?;
         println!("\nwrote report:\n  {}\n  {}", json_path.display(), md_path.display());

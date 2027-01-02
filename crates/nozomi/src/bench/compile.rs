@@ -6,7 +6,9 @@
 //! which is `part` with other names in it, and all of them use `shared`. They are the same
 //! program in each language, so they have to print the same.
 
-use super::measure::{megabytes, wait};
+use super::again::Reason;
+use super::busy::Moment;
+use super::measure::{megabytes, wait, Runs};
 use super::{text, which};
 use nozomi_compiler::steps::STEPS;
 use nozomi_compiler::toolchain::Rust;
@@ -21,6 +23,8 @@ use std::time::{Duration, Instant};
 pub const LINES: [usize; 4] = [1_000, 10_000, 100_000, 1_000_000];
 /// A program of up to this size is measured three times, on new copies of its files.
 const SMALL: usize = 1_000;
+/// What is published: how many lines a program has, and how often each command is measured.
+pub const PUBLISHED: [(usize, usize); 2] = [(1_000, 5), (10_000, 3)];
 const LINES_OF_PART: usize = 100;
 /// So many files are one package in Go.
 const PARTS_OF_PACKAGE: usize = 10;
@@ -97,6 +101,65 @@ struct Measured {
     steps: HashMap<String, f64>,
 }
 
+/// How long the commands took with one program.
+pub struct Builds {
+    pub lines: usize,
+    /// How much of the processors other programs used meanwhile.
+    pub busy: Option<f64>,
+    pub measured_again: Vec<Reason>,
+    pub commands: Vec<Built>,
+}
+
+pub struct Built {
+    /// Such as `nozomi build`.
+    pub command: String,
+    pub language: String,
+    /// From nothing, and after one number in one function has changed.
+    pub first: Runs,
+    pub again: Runs,
+}
+
+impl Builds {
+    pub fn print(&self) {
+        println!("{} lines, from nothing and after a change", thousands(self.lines));
+
+        for b in &self.commands {
+            println!("  {:<22} {:>9} {:>9}", b.command, seconds(b.first.median()), seconds(b.again.median()));
+        }
+    }
+}
+
+/// What the page says about building. `nozomi check` isn't there, since it builds nothing.
+pub fn builds(lines: usize, rounds: usize, rust: &Rust, work: &Path) -> Result<Builds, String> {
+    let this = std::env::current_exe().map_err(text)?;
+    let tools = tools(&this, None, rust);
+    let of = |job| tools.iter().filter(move |t| t.job == job);
+    let tools: Vec<&Tool> = [Job::Build, Job::BuildDebug, Job::Run].into_iter().flat_map(of).collect();
+    let work = work.join("compile");
+    let start = Moment::now();
+    let result = measure(lines, rounds, &tools, &Templates::read()?, &work);
+    let busy = start.and_then(|start| start.used_by_others());
+
+    if work.exists() {
+        std::fs::remove_dir_all(&work).map_err(text)?;
+    }
+
+    let (measured, _) = result?;
+    let commands = tools.iter().zip(measured).map(|(tool, m)| {
+        let runs = |all: &[Outcome]| {
+            let seconds = all.iter().map(|outcome| match outcome {
+                Outcome::Done(used) => Ok(used.seconds),
+                Outcome::Stopped(why) | Outcome::Failed(why) => Err(format!("`{}`: {why}", tool.name)),
+            });
+            Ok::<_, String>(Runs { seconds: seconds.collect::<Result<_, _>>()?, ..Runs::default() })
+        };
+        let language = format!("{:?}", tool.language);
+        Ok(Built { command: tool.name.clone(), language, first: runs(&m.first)?, again: runs(&m.again)? })
+    });
+    let commands = commands.collect::<Result<_, String>>()?;
+    Ok(Builds { lines, busy, measured_again: Vec::new(), commands })
+}
+
 /// `before` is the compiler of an older revision, and what that is called.
 pub fn command(lines: &[usize], before: Option<(&str, &Path)>, rust: &Rust, work: &Path) -> Result<bool, String> {
     let this = std::env::current_exe().map_err(text)?;
@@ -115,7 +178,8 @@ pub fn command(lines: &[usize], before: Option<(&str, &Path)>, rust: &Rust, work
     for &lines in lines {
         let left: Vec<&Tool> = tools.iter().filter(|t| !too_big.contains(&t.name.as_str())).collect();
         eprintln!("measuring {} lines…", thousands(lines));
-        let result = measure(lines, &left, &templates, &work);
+        let rounds = if lines <= SMALL { 3 } else { 1 };
+        let result = measure(lines, rounds, &left, &templates, &work);
         // A program of a million lines isn't left behind, also when something failed.
         let removed = if work.exists() { std::fs::remove_dir_all(&work).map_err(text) } else { Ok(()) };
         let (measured, written) = result?;
@@ -149,14 +213,16 @@ fn tools(this: &Path, before: Option<(&str, &Path)>, rust: &Rust) -> Vec<Tool> {
             Job::Run => &["run"],
         };
         let written = format!("nozomi {}", nozomi.join(" "));
-        add(&written, Language::Nozomi, this, if job == Job::BuildDebug { "yes" } else { "no" }, nozomi);
+        // Both builds find the compiled part of the runtime again, and a debug build also its pieces.
+        let builds = matches!(job, Job::BuildDebug | Job::Build);
+        add(&written, Language::Nozomi, this, if builds { "yes" } else { "no" }, nozomi);
 
         if let Some((revision, compiler)) = before {
             add(
                 &format!("{written} ({revision})"),
                 Language::Nozomi,
                 compiler,
-                if job == Job::BuildDebug { "?" } else { "no" },
+                if builds { "?" } else { "no" },
                 nozomi,
             );
         }
@@ -327,6 +393,7 @@ type Written = Vec<(Language, usize)>;
 /// What each tool did, and how many lines the program has in each language.
 fn measure(
     lines: usize,
+    rounds: usize,
     tools: &[&Tool],
     templates: &Templates,
     work: &Path,
@@ -336,7 +403,7 @@ fn measure(
     let mut written = Vec::new();
     let mut printed: Option<(&str, String)> = None;
 
-    for round in 0..if lines <= SMALL { 3 } else { 1 } {
+    for round in 0..rounds {
         for language in LANGUAGES {
             let own = || tools.iter().enumerate().filter(move |(_, t)| t.language == language);
 
@@ -613,7 +680,7 @@ fn print_steps(width: usize, tools: &[&Tool], measured: &[Measured]) {
     }
 }
 
-fn seconds(s: f64) -> String {
+pub fn seconds(s: f64) -> String {
     if s < 1.0 {
         format!("{:.0} ms", s * 1e3)
     } else {
@@ -622,7 +689,7 @@ fn seconds(s: f64) -> String {
 }
 
 /// `1,000,000`
-fn thousands(n: usize) -> String {
+pub fn thousands(n: usize) -> String {
     let digits = n.to_string();
     let groups: Vec<&str> =
         digits.as_bytes().rchunks(3).rev().map(|g| std::str::from_utf8(g).unwrap_or_default()).collect();

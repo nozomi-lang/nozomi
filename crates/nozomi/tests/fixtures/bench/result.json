@@ -28,6 +28,47 @@
    "hashbrown": "0.17.2"
   }
  },
+ "builds": [
+  {
+   "lines": 1000,
+   "others_busy_pct": 2.5,
+   "measured_again": ["busy"],
+   "commands": {
+    "nozomi build": {
+     "language": "Nozomi",
+     "first": {"unit": "ms", "samples": [900.0, 880.0, 910.0]},
+     "change": {"unit": "ms", "samples": [600.0, 610.0, 590.0]}
+    },
+    "cargo build --release": {
+     "language": "Rust",
+     "first": {"unit": "ms", "samples": [800.0, 790.0, 820.0]},
+     "change": {"unit": "ms", "samples": [500.0, 520.0, 480.0]}
+    },
+    "nozomi run": {
+     "language": "Nozomi",
+     "first": {"unit": "ms", "samples": [20.0, 21.0, 19.0]},
+     "change": {"unit": "ms", "samples": [18.0, 19.0, 17.0]}
+    }
+   }
+  },
+  {
+   "lines": 10000,
+   "others_busy_pct": 1.0,
+   "measured_again": [],
+   "commands": {
+    "nozomi build": {
+     "language": "Nozomi",
+     "first": {"unit": "ms", "samples": [4100.0]},
+     "change": {"unit": "ms", "samples": [4000.0]}
+    },
+    "nozomi run": {
+     "language": "Nozomi",
+     "first": {"unit": "ms", "samples": [90.0]},
+     "change": {"unit": "ms", "samples": [91.0]}
+    }
+   }
+  }
+ ],
  "benchmarks": [
   {
    "name": "word_freq",

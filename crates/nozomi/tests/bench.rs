@@ -400,6 +400,38 @@ fn the_page_is_written_from_the_result_file_alone() {
     at("| Go | same steps | 1.6 MB | - | - | 0.36x |");
 }
 
+/// A page about speed has to say what a build costs. A command without a number has an empty cell.
+#[test]
+fn the_page_says_how_long_building_takes() {
+    let folder = results("builds", |text| text);
+    assert!(bench(&folder, &["--page"]).status.success());
+    let text = &page(&folder.join("benches"))[0].1;
+    let (_, building) = text.split_once("## Building\n").unwrap();
+    let (building, _) = building.split_once("## JSON\n").unwrap();
+
+    for part in [
+        "| Command | 1,000 lines, from nothing | 1,000 lines, after a change | 10,000 lines, from nothing |",
+        "| `nozomi build` | 900 ms | 600 ms | 4.10 s | 4.00 s |",
+        "| `cargo build --release` | 800 ms | 500 ms | | |",
+        "| `nozomi run`, until its first line | 20 ms | 18 ms | 90 ms | 91 ms |",
+        "never compiles faster than `rustc`",
+    ] {
+        assert!(building.contains(part), "no {part} in {building}");
+    }
+}
+
+/// An older run didn't measure it, so there is nothing to show.
+#[test]
+fn a_run_without_build_times_has_no_table_of_them() {
+    let folder = results("no-builds", |text| {
+        let (before, rest) = text.split_once(" \"builds\": [").unwrap();
+        let (_, after) = rest.split_once(" \"benchmarks\": [").unwrap();
+        format!("{before} \"benchmarks\": [{after}")
+    });
+    assert!(bench(&folder, &["--page"]).status.success());
+    assert!(!page(&folder.join("benches"))[0].1.contains("## Building"));
+}
+
 /// The races are our own choice, so their number says nothing.
 #[test]
 fn the_page_counts_no_wins() {

@@ -269,10 +269,12 @@ There is the same program in Rust and in Go, and all three have to print the sam
 - **First** is a build from nothing. **Change** is the next one, after one number in one
   function became another.
 - Every command has a cache of its own, which starts empty, and the table says which have one at
-  all. For Nozomi, only `build --debug` has one: `rustc` compiles [only the pieces that
-  changed](../docs/commands.md#what-a-debug-build-keeps). `run` starts this program without
-  building it. Nozomi itself reads and checks the whole program each time. Go gets its library
-  compiled before, since Rust's comes compiled too.
+  all. Both builds of Nozomi keep a compiled part of its library, which every program uses. So the
+  first build of all compiles that too, and the next one doesn't, also if it is of another program.
+  `build --debug` also keeps the pieces of the program, and `rustc` compiles [only those that
+  changed](../docs/commands.md#what-a-debug-build-keeps). `build` compiles the whole program again.
+  `run` starts this program without building it. Nozomi itself reads and checks the whole program
+  each time. Go gets its library compiled before, since Rust's comes compiled too.
 - **A line** is the time of the first build, divided by how many lines were asked for. If it
   grows from one size to the next, something in the compiler does too much.
 - `run` counts until the first line is there, which `main` prints before it does anything.
@@ -282,6 +284,10 @@ There is the same program in Rust and in Go, and all three have to print the sam
   differences mean nothing.
 - A command that takes more than 5 minutes or 12 GB is stopped, and not tried with a bigger
   program.
+
+`nozomi bench --publish` measures 1,000 and 10,000 lines before all the races, five and three times,
+and [the results](RESULTS.md) have them in front of the races. It waits for a quiet computer, and
+measures again if the computer was busy, as it does for a race. A command that fails stops it.
 
 The second table says where Nozomi's time goes. The environment variable `NOZOMI_STEPS` makes
 any `nozomi check`, `build` or `run` add these numbers to a file.
@@ -296,7 +302,11 @@ command yourself, remove that folder: a million lines take about 40 MB, and thei
 
 It is JSON. At the top are `schema_version`, the version and the commit of Nozomi, the day
 (`measured`, in UTC), `publishable`, the computer (`hardware`), and how the programs were built.
-It never has the name of the computer, of its user or of a folder. Each of the `benchmarks` has
+It never has the name of the computer, of its user or of a folder.
+
+`builds` has [how long building took](#how-long-the-compiler-takes): for each number of `lines`, the
+`commands` with their `language`, and the `samples` of the `first` build and of the one after a
+`change`, in `ms`. Results from before 2027 don't have it. Each of the `benchmarks` has
 
 | Field | What it is |
 | --- | --- |

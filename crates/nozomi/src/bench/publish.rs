@@ -2,6 +2,7 @@
 //! files that keep them, and the page that is written from the newest one.
 
 use super::again::Reason;
+use super::compile::{Builds, Built};
 use super::groups::{self, Kind};
 use super::languages::is_plain;
 use super::measure::{Runs, Times, Verdict};
@@ -70,7 +71,8 @@ pub fn problems(report: &Report) -> Vec<String> {
 
     // One line is enough: the worst.
     let worst = timed().max_by(|a, b| a.1.busy.partial_cmp(&b.1.busy).unwrap());
-    all.extend(worst.and_then(|(name, times)| too_busy(name, times)));
+    all.extend(worst.and_then(|(name, times)| too_busy(name, times.busy)));
+    all.extend(report.builds.iter().find_map(|builds| Some(spoiled_builds(builds)?.1)));
 
     for (name, times) in timed() {
         match &times.itself {
@@ -84,17 +86,22 @@ pub fn problems(report: &Report) -> Vec<String> {
 
 /// Why these times can't be published. The rivals have no say in it.
 pub fn spoiled(name: &str, times: &Times) -> Option<(Reason, String)> {
-    let busy = || Some((Reason::Busy, too_busy(name, times)?));
+    let busy = || Some((Reason::Busy, too_busy(name, times.busy)?));
     let noisy = || Some((Reason::AgainstItself, too_noisy(name, times, times.itself.as_ref()?)?));
     busy().or_else(noisy)
+}
+
+/// The same for how long it took to build a program.
+pub fn spoiled_builds(builds: &Builds) -> Option<(Reason, String)> {
+    Some((Reason::Busy, too_busy(&format!("--compile {}", builds.lines), builds.busy)?))
 }
 
 pub fn percent(part: f64) -> String {
     format!("{:.0}% of the processors", part * 100.0)
 }
 
-fn too_busy(name: &str, times: &Times) -> Option<String> {
-    let busy = times.busy.filter(|busy| *busy > BUSY)?;
+fn too_busy(name: &str, busy: Option<f64>) -> Option<String> {
+    let busy = busy.filter(|busy| *busy > BUSY)?;
     Some(format!(
         "The computer was busy: other programs used {} while `{name}` was timed, and {:.0}% is the most that is allowed.",
         percent(busy),
@@ -266,12 +273,36 @@ pub fn read(json: &Json) -> Option<Report> {
             libraries: texts(hardware.get("libraries")?)?,
         },
         entries: json.get("benchmarks")?.items().iter().map(read_entry).collect::<Option<_>>()?,
+        // Older runs have none.
+        builds: json.get("builds").map_or(&[][..], Json::items).iter().map(read_builds).collect::<Option<_>>()?,
+    })
+}
+
+fn read_reasons(json: &Json) -> Option<Vec<Reason>> {
+    let all = json.get("measured_again").map_or(&[][..], Json::items);
+    all.iter().map(|reason| Reason::named(reason.str()?)).collect()
+}
+
+fn read_builds(json: &Json) -> Option<Builds> {
+    let read = |(command, json): (String, Json)| {
+        let runs = |key: &str| read_runs(json.get(key)?, Unit::Time);
+        Some(Built {
+            command,
+            language: json.get("language")?.str()?.into(),
+            first: runs("first")?,
+            again: runs("change")?,
+        })
+    };
+    Some(Builds {
+        lines: json.get("lines")?.usize()?,
+        busy: json.get("others_busy_pct").and_then(Json::number).map(|pct| pct / 100.0),
+        measured_again: read_reasons(json)?,
+        commands: json.get("commands")?.clone().fields().into_iter().map(read).collect::<Option<_>>()?,
     })
 }
 
 fn read_entry(json: &Json) -> Option<Entry> {
     let text = |key: &str| json.get(key).and_then(Json::str).map(String::from);
-    let again = json.get("measured_again").map_or(&[][..], Json::items);
     let mut entry = Entry {
         name: text("name")?,
         group: text("group")?,
@@ -280,7 +311,7 @@ fn read_entry(json: &Json) -> Option<Entry> {
         flagship: json.get("flagship")?.is_true(),
         unit: Unit::Time,
         times: Err(text("error").unwrap_or_default()),
-        measured_again: again.iter().map(|reason| Reason::named(reason.str()?)).collect::<Option<_>>()?,
+        measured_again: read_reasons(json)?,
         commands: read_commands(json),
     };
 
@@ -364,15 +395,19 @@ mod tests {
         assert!(matches!(spoiled("x", times), Some((Reason::AgainstItself, _))));
         times.busy = Some(0.2);
         assert!(matches!(spoiled("x", times), Some((Reason::Busy, _))));
+        assert_eq!(spoiled_builds(&report.builds[0]), None);
+        report.builds[0].busy = Some(0.2);
+        assert!(matches!(spoiled_builds(&report.builds[0]), Some((Reason::Busy, _))));
     }
 
     #[test]
     fn the_page_says_how_often_a_benchmark_was_measured_again() {
         let text = include_str!("../../tests/fixtures/bench/result.json");
         let mut report = read(&json::parse(text).unwrap()).unwrap();
-        let row = "| Measured again | 3 times: 2 because the computer was busy, 1 because Nozomi against itself \
+        let row = "| Measured again | 4 times: 3 because the computer was busy, 1 because Nozomi against itself \
                    showed a difference |";
         assert!(page::write(&report, "x.json").markdown.contains(row));
+        report.builds.clear();
         report.entries[0].measured_again.truncate(1);
         let row = "| Measured again | once, because the computer was busy |";
         assert!(page::write(&report, "x.json").markdown.contains(row));
