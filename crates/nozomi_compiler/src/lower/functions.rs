@@ -801,6 +801,11 @@ impl<'a> Lowerer<'a> {
             self.guessed.insert(key.clone());
         }
 
+        if !(subst.vars.is_empty() && subst.params.is_empty()) && self.is_endless(&key, def) {
+            self.notes.asked.push((Rc::new(Asked { key, modes: inferred, name: name.clone() }), false));
+            return (name, params, given(ret));
+        }
+
         self.names.insert(key.clone(), name.clone());
         self.notes.asked.push((Rc::new(Asked { key: key.clone(), modes: inferred, name: name.clone() }), true));
         self.jobs.push(Rc::new(Job {
@@ -815,6 +820,60 @@ impl<'a> Lowerer<'a> {
             local: local.cloned(),
         }));
         (name, params, given(ret))
+    }
+
+    /// Does `f` call `f (Some x)`? Each type makes its own function, and there would be no end to
+    /// them. A few that grow can still end, where a trait has another method for each type.
+    fn is_endless(&mut self, key: &Key, def: &FnDef) -> bool {
+        const MANY: usize = 2_000;
+        const IN_A_ROW: usize = 5;
+        const IS_KNOWN: usize = usize::MAX;
+
+        if let Some(caller) = &self.cx.key {
+            self.asked_by.insert(key.clone(), caller.clone());
+        }
+
+        let size = |key: &Key| key.1.iter().chain([&key.2]).chain(&key.3).map(Ty::size).sum::<usize>();
+        let all = self.asked_sizes.entry(key.0).or_default();
+
+        if *all == IS_KNOWN {
+            return true;
+        }
+
+        *all += size(key);
+
+        if *all < MANY {
+            return false;
+        }
+
+        let mut growing = vec![key];
+        let mut at = key;
+
+        while let Some(caller) = self.asked_by.get(at) {
+            if caller.0 == key.0 && size(caller) < size(growing[growing.len() - 1]) {
+                growing.push(caller);
+            }
+
+            at = caller;
+        }
+
+        let [.., third, second, first] = &growing[..] else { return false };
+
+        if growing.len() < IN_A_ROW {
+            return false;
+        }
+
+        let i = (0..first.1.len()).find(|&i| first.1[i] != second.1[i]);
+        let types = i.map(|i| [first, second, third].map(|key| key.1[i].strip()));
+        self.asked_sizes.insert(key.0, IS_KNOWN);
+        let calls = match types {
+            Some([a, b, c]) => format!("with a `{a}` it needs itself with a `{b}`, then with a `{c}`, and so on"),
+            None => "each call of it needs another one with a larger type".into(),
+        };
+        let help = "each type makes a function of its own: call it with the same type each time";
+        self.error("endless-type", &def.span, format!("there is no end to `{}`: {calls}", def.name)).help =
+            Some(help.into());
+        true
     }
 
     /// A `(x: T)` that gets `&a` or `&mut a` holds the borrow, unless something else says

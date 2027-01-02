@@ -86,6 +86,7 @@ impl<'a> Lowerer<'a> {
                 self.jobs.push(job.job.clone());
                 self.functions.take(&asked.name);
                 self.names.insert(asked.key.clone(), asked.name.clone());
+                self.asked_by.insert(asked.key.clone(), last.job.key.clone());
             }
         }
 

@@ -1,0 +1,2 @@
+error[endless-type]: there is no end to `Nested`: it holds a `Nested<(T, T)>`, which holds a larger one, and so on
+error[endless-type]: there is no end to `Right`: it holds a `Left<A, B?>`, which holds a larger one, and so on

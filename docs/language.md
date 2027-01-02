@@ -285,6 +285,8 @@ Field { side: 3.0, name: "north" } 15.0
 - A type can contain itself, as a tree does. Each such value then has its fields in memory of
   their own, and `match move` uses that again for a new value of the same variant:
   `| .Add a b -> .Add (simplify a) (simplify b)` asks for no memory.
+- Each type makes its own types and functions. So `enum Tree<T>` can hold a `Tree<T>` but not a
+  `Tree<(T, T)>`, and `grow (x: T)` can't call `grow (Some x)`: there would be no end to them.
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
 - `dyn &field` lasts as long as `field` does. So does the `dyn &order.name` of a text or a list, but
