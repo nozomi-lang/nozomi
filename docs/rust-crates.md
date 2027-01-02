@@ -1054,7 +1054,7 @@ let async main () : Result<(), Error> =
 the requests off. Tokio runs this function too, so the same goes for it as for a handler: what it
 gets has to be its own, and nothing in it can stay on one thread. Other functions of crates that take
 a future, such as `tokio.spawn` and the `spawn` of a `JoinSet`, take none of yours: for tasks, there
-is `Task.scope`.
+is `Task.scope`. Its `spawn` takes a server that ends like this if a function of your own awaits it.
 
 [`examples/teas`](../examples/teas) is a small service with JSON that ends like this, and
 [`examples/room`](../examples/room) one with a WebSocket, middleware and a background task.
