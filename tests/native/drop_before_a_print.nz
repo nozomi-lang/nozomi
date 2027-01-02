@@ -1,0 +1,18 @@
+/// The text of a `print` is there, and the values that it was made with are gone, before it is shown.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "end of #{self.name}"
+
+let size (of: &Loud) : usize = of.name.len
+
+let name (of: &Loud) : &String = of.name
+
+let main () =
+  print (size (Loud { name: "one" }))
+  print "#{size (Loud { name: "two" })} #{size (Loud { name: "three" })}"
+  print (name (Loud { name: "four" }))
+  print (Some (size (Loud { name: "five" })) |> .unwrap_or 0)
+  let n = size (Loud { name: "six" })
+  print n

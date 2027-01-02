@@ -610,20 +610,31 @@ impl<'p> Maker<'p> {
                 }
                 Part::Hole(x, spec) => {
                     room += 10;
-                    let form = self.form(&x.ty)?;
-                    let unnamed = self.unnamed.len();
-                    let step = self.step(x)?;
-                    let spec = spec.as_ref().map(|spec| self.spec(spec, &x.ty)).transpose()?;
-                    pieces.push(Piece::Hole(step, form, spec));
-
-                    if self.sees_drops {
-                        pieces.push(Piece::End(self.unnamed.drain(unnamed..).rev().collect()));
-                    }
+                    self.hole(x, spec.as_deref(), &mut pieces)?;
                 }
             }
         }
 
         Ok(Format { pieces: pieces.into(), room })
+    }
+    fn hole(&mut self, x: &'p Expr, spec: Option<&str>, pieces: &mut Vec<Piece>) -> Made<()> {
+        let form = self.form(&x.ty)?;
+        let unnamed = self.unnamed.len();
+        let step = self.step(x)?;
+        let spec = spec.map(|spec| self.spec(spec, &x.ty)).transpose()?;
+        pieces.push(Piece::Hole(step, form, spec));
+
+        if self.sees_drops {
+            pieces.push(Piece::End(self.unnamed.drain(unnamed..).rev().collect()));
+        }
+
+        Ok(())
+    }
+    /// The text of a value, which is there before the values end that it was made with.
+    fn text_of(&mut self, x: &'p Expr) -> Made<Format> {
+        let mut pieces = Vec::new();
+        self.hole(x, None, &mut pieces)?;
+        Ok(Format { pieces: pieces.into(), room: 10 })
     }
     fn spec(&self, spec: &str, ty: &Ty) -> Made<Box<Spec>> {
         let spec = crate::lower::parse_spec(spec).ok_or("this format")?;
