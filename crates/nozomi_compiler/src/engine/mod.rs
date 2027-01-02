@@ -17,6 +17,7 @@ mod run;
 mod show;
 mod start;
 mod steps;
+mod times;
 mod types;
 mod value;
 mod walk;

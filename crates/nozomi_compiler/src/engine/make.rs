@@ -22,6 +22,7 @@ use super::wide;
 use crate::ast::{BinOp, Span};
 use crate::core::{Arm, Expr, Iter, Kind as Is, Part, Pat, Program, Stmt, Ty};
 use crate::link::Sources;
+use crate::rust::is_duration;
 use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use patterns::Held;
@@ -369,6 +370,14 @@ impl<'p> Maker<'p> {
             ty => Err(format!("a number as `{ty}`")),
         }
     }
+    /// The type of the number that a Duration is multiplied with. In `time + other` there is none.
+    fn factor(&self, ty: &Ty) -> Made<Width> {
+        if is_duration(ty) {
+            Ok(Width::U64)
+        } else {
+            self.width(ty)
+        }
+    }
     fn number(&self, n: Whole, ty: &Ty) -> Made<Step> {
         let width = self.width(ty)?;
         let n = wide::of_whole(if width.is_wide() { width } else { Width::I128 }, n);
@@ -419,6 +428,10 @@ impl<'p> Maker<'p> {
             Ty::Float("f32") => Step::Real32(math, self.two(a, b)?),
             Ty::Float(_) => Step::Real(math, self.two(a, b)?),
             Ty::Bool if math == Math::Xor => Step::Compare(Test::Differ, Kind::Other, self.two(a, b)?, 0),
+            ty if is_duration(ty) => {
+                let number = if is_duration(&a.ty) { &b.ty } else { &a.ty };
+                Step::Time(math, self.factor(number)?, self.two(a, b)?, self.at(&e.span))
+            }
             ty => {
                 let width = self.width(ty)?;
                 whole(math, width, self.two(a, b)?, self.at(&e.span))
@@ -664,11 +677,13 @@ impl<'p> Maker<'p> {
                     return Ok(());
                 }
 
+                let by = &value.ty;
                 let value = self.step(value)?;
                 let of = Box::new((self.place(place)?, value));
 
                 steps.push(match &place.ty {
                     Ty::Float(_) => Step::ChangeReal(math, of),
+                    ty if is_duration(ty) => Step::ChangeTime(math, self.factor(by)?, of, self.at(span)),
                     ty => match self.width(ty)? {
                         width if width.is_wide() => Step::ChangeWide(math, width, of, self.at(span)),
                         width => Step::Change(math, width, of, self.at(span)),

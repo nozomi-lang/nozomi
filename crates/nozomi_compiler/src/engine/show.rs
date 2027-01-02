@@ -3,8 +3,10 @@
 use super::place::length;
 use super::run::{Machine, Out};
 use super::steps::{Do, Step, Width};
+use super::times::nanos;
 use super::types::{Form, FormId, Named};
 use super::value::{another_type, Value, SOME};
+use crate::builtins::duration;
 use crate::link::Collection;
 use std::fmt::Write;
 
@@ -93,6 +95,7 @@ impl Machine<'_> {
 
                 out.push('}');
             }
+            (Form::Struct(Named { is_duration: true, .. }), time) => out.push_str(&duration(nanos(time))),
             (Form::Struct(Named { collection: Some(what), fields, .. }), Value::Many(parts)) => {
                 self.show_collection(*what, fields, parts, out);
             }

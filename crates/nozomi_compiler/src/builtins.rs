@@ -300,7 +300,7 @@ fn collection(of: Collection, names: &[String], values: &[Value]) -> Option<Stri
 }
 
 /// The text of the `Display` of a Duration, as in `runtime.rs`.
-fn duration(nanos: u64) -> String {
+pub fn duration(nanos: u64) -> String {
     let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
     let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
 

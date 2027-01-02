@@ -369,3 +369,40 @@ let main (which: u32) =
         assert!(code == 1 && out.is_empty() && err.contains(&format!("main.nz:{}:", which + 6)), "{which} {out}{err}");
     }
 }
+
+/// A Duration that would be too long or below zero, in both forms of each operator. A program that
+/// changes one is built where the old engine would run it.
+#[test]
+fn durations_stop_at_their_ends() {
+    let program = "\
+let main (which: u32) =
+  let (most, mut time, zero, below) = (nanos u64.MAX, nanos 3, which - which, -1i8)
+  match which with
+    | 0 -> print (most + time)
+    | 1 -> print (time - most)
+    | 2 -> print (most * 2)
+    | 3 -> print (u128.MAX * most)
+    | 4 -> print (time * below)
+    | 5 -> print (time / below)
+    | 6 -> print (time / zero)
+    | 7 -> time += most
+    | 8 -> time -= most
+    | 9 -> time *= i128.MAX
+    | 10 -> time *= below
+    | 11 -> time /= zero
+    | _ -> print time
+";
+    let long = "a Duration can't be longer than 584 years";
+    let (below, zero) = ("a Duration can't be below zero", "division by zero");
+    let errors = [long, below, long, long, below, below, zero, long, below, long, below, zero];
+    let source = for_test("engines-durations").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+
+    for (which, error) in errors.into_iter().enumerate() {
+        let ran = run(&source, "new", &[&which.to_string()]);
+        let text = String::from_utf8(ran.stderr).unwrap();
+        let is_there =
+            text.starts_with(&format!("error: {error}\n")) && text.contains(&format!("main.nz:{}:", which + 4));
+        assert!(ran.status.code() == Some(1) && ran.stdout.is_empty() && is_there, "{which} {text}");
+    }
+}

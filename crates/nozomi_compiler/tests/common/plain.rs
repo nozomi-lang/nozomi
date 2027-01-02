@@ -145,6 +145,7 @@ enum Type {
     Pair,
     List(Box<Type>),
     Tree,
+    Time,
 }
 
 const WHOLE: [&str; 12] = ["i32", "u8", "i8", "u16", "i16", "u32", "u64", "i64", "usize", "isize", "i128", "u128"];
@@ -187,10 +188,11 @@ impl Type {
             Type::Pair => "(i32, String)".into(),
             Type::List(of) => format!("Vector<{}>", of.name()),
             Type::Tree => "Tree".into(),
+            Type::Time => "Duration".into(),
         }
     }
     fn is_copied(&self) -> bool {
-        matches!(self, Type::Int(_) | Type::Float | Type::Bool | Type::Char | Type::Maybe)
+        matches!(self, Type::Int(_) | Type::Float | Type::Bool | Type::Char | Type::Maybe | Type::Time)
     }
 }
 
@@ -259,7 +261,8 @@ impl Function<'_> {
     }
 
     fn any_type(&mut self) -> Type {
-        match self.rng.below(16) {
+        match self.rng.below(17) {
+            14 => Type::Time,
             0..=3 => Type::Int(self.rng.pick(&WHOLE)),
             4 => Type::Float,
             5 => Type::Bool,
@@ -274,7 +277,8 @@ impl Function<'_> {
         }
     }
     fn item_type(&mut self) -> Type {
-        match self.rng.below(8) {
+        match self.rng.below(9) {
+            7 => Type::Time,
             0..=2 => I32,
             3 => Type::Text,
             4 => Type::Point,
@@ -362,6 +366,20 @@ impl Function<'_> {
             Type::Pair => format!("({}, {})", self.value(&I32, depth - 1), self.value(&Type::Text, depth - 1)),
             Type::Tree => format!("(insert {} {})", self.value(ty, depth - 1), self.value(&I32, 0)),
             Type::List(of) => self.list(ty, of, depth),
+            Type::Time => {
+                let (a, b) = (self.value(ty, depth - 1), self.value(ty, 0));
+                let n = Type::Int(self.rng.pick(&WHOLE));
+                let n = self.value(&n, depth - 1);
+
+                match self.rng.below(7) {
+                    0 | 1 => format!("({a} + {b})"),
+                    2 => format!("({a} - {b})"),
+                    3 => format!("({a} * {n})"),
+                    4 => format!("({n} * {a})"),
+                    5 => format!("({a} / {n})"),
+                    _ => format!("(if {a} < {b} then {b} - {a} else {a} - {b})"),
+                }
+            }
         }
     }
 
@@ -393,6 +411,10 @@ impl Function<'_> {
             Type::Maybe => self.rng.pick(&["(maybe 0)", "(Some 4i32)"]).to_string(),
             Type::Pair => "(1, \"one\")".into(),
             Type::Tree => "Tree.Leaf".into(),
+            Type::Time => {
+                let all = ["(secs 2)", "(millis 1500)", "(micros 999)", "(nanos 1001)", "(nanos 0)", "(nanos u64.MAX)"];
+                self.rng.pick(&all).to_string()
+            }
             Type::List(of) => match self.rng.below(4) {
                 0 => format!("(Vector.filled 0 {})", self.small(of)),
                 n => format!("[{}]", (0..n).map(|_| self.small(of)).collect::<Vec<_>>().join(", ")),
@@ -503,7 +525,7 @@ impl Function<'_> {
             ),
             _ => {
                 let any = Type::Int(self.rng.pick(&WHOLE));
-                let of = [I32, I32, any, Type::Text, Type::Shape, Type::Point, Type::Maybe, Type::Char];
+                let of = [I32, I32, any, Type::Text, Type::Shape, Type::Point, Type::Maybe, Type::Char, Type::Time];
                 let ty = self.rng.pick(&of).clone();
                 let (a, b) = (self.value(&ty, depth.saturating_sub(1)), self.value(&ty, 0));
                 format!("({a} {} {b})", self.rng.pick(&order))
@@ -648,6 +670,17 @@ impl Function<'_> {
                 let value = self.value(&ty, 1);
                 let op = *self.rng.pick(&["+=", "-=", "*=", "/="]);
                 self.line(&format!("{name} {op} {value}"));
+            }
+            Type::Time if self.rng.chance(2, 3) => {
+                let (time, n) = (self.value(&ty, 1), Type::Int(self.rng.pick(&WHOLE)));
+                let n = self.value(&n, 1);
+                let line = match self.rng.below(4) {
+                    0 => format!("{name} += {time}"),
+                    1 => format!("{name} -= {time}"),
+                    2 => format!("{name} *= {n}"),
+                    _ => format!("{name} /= {n}"),
+                };
+                self.line(&line);
             }
             Type::Point => {
                 let value = self.value(&I32, 1);
@@ -823,6 +856,7 @@ impl Function<'_> {
                 Type::Text => format!("{it}.push '.'"),
                 Type::Point => format!("{it}.moved 1"),
                 Type::List(_) => format!("{it}.push 1"),
+                Type::Time => format!("{it} /= 2"),
                 _ => format!("{it} = .Dot"),
             };
             return self.loop_block(&format!("for mut {it} in {list}"), |f| f.line(&line));

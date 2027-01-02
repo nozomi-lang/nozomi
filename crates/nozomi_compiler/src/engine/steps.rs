@@ -107,6 +107,9 @@ pub enum Step {
     Change(Math, Width, Box<(Place, Step)>, At),
     ChangeWide(Math, Width, Box<(Place, Step)>, At),
     ChangeReal(Math, Box<(Place, Step)>),
+    /// An operator of a Duration, and the type of the number if one side is one.
+    Time(Math, Width, Box<[Step; 2]>, At),
+    ChangeTime(Math, Width, Box<(Place, Step)>, At),
 
     Count(Box<Count>),
     Each(Box<Each>),

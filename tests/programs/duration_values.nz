@@ -1,0 +1,120 @@
+// What a program can do with a Duration, and with a moment.
+let pause () = micros 1500
+let waits () = [pause, nanos 7]
+
+struct Job deriving Debug, Clone, Eq, Ord, Hash, Default
+  wait: Duration
+  rest: (Duration, Duration?)
+
+enum Stage deriving Debug, Clone, Eq, Ord
+  | Ready
+  | Waits Duration
+  | Runs { for_long: Duration, name: String }
+
+/// Equal if they have the same whole seconds.
+struct Rough deriving Copy, Debug
+  time: Duration
+
+impl Eq for Rough
+  let eq &self other = self.time.as_millis / 1000 == other.time.as_millis / 1000
+
+let said (time: Duration) : Duration =
+  print "said #{time}"
+  time
+
+let at (i: usize) : usize =
+  print "at #{i}"
+  i
+
+let number (n: i8) : i8 =
+  print "number #{n}"
+  n
+
+let raise (time: &mut Duration) (by: &Duration) =
+  time += by
+  time *= 2u128
+
+let twice<T> (x: T) : (T, T) = (x, x)
+
+let maths () =
+  let time = secs 90
+  print "#{time + pause} #{time - pause} #{time * 2u8} #{3i128 * time} #{time / 7u16} #{time / u128.MAX} #{time * 0}"
+  print "#{said (secs 1) + said (millis 5)} #{number 3 * said (secs 2)} #{said (secs 2) / number 4}"
+  let mut all = [secs 1, secs 2, millis 30]
+  all[at 1] += said (secs 5)
+  all[at 0] *= number 9
+  all[at 2] -= said (nanos 1)
+  all[at 1] /= number 2
+  let first = all[0]
+  raise &mut all[2] first
+  print "#{all:?}"
+  for mut time in all
+    time /= 3
+  print "#{all.fold (nanos 0) (_ + _)} #{all.max:?} #{all.min:?} #{all.sorted:?} #{all.contains (secs 3)}"
+  let mut job = Job.default
+  job.wait += secs 2
+  job.rest.0 += job.wait
+  job.rest.1 = Some (job.wait / 4)
+  if let Some time = &mut job.rest.1 then time *= 3
+  print "#{job:?} #{job == Job.default} #{job > Job.default} #{job.wait.as_secs} #{Duration.default}"
+
+let shown () =
+  let times = [secs 0, nanos 999, nanos 1000, nanos 1001, micros 12, pause, millis 999, secs 1, millis 1_999, nanos u64.MAX]
+  for time in times
+    print "#{time} #{time:?} |#{time:9}|#{time:<9}|#{time:^9}|#{time:>9?}| #{&time}"
+  print "#{Some pause:?} #{(pause, 1u8):?} #{waits:?}"
+  let stages = [Stage.Waits (secs 1), .Ready, .Runs { for_long: pause, name: "a" }, .Waits pause]
+  print "#{stages.sorted:?} #{stages.contains (.Waits pause)}"
+  for stage in stages
+    match stage with
+      | .Ready -> print "ready"
+      | .Waits time when time > millis 2 -> print "long #{time}"
+      | .Waits time -> print "short #{time}"
+      | .Runs { for_long, name } -> print "#{name} #{for_long * 2}"
+
+let compared () =
+  let (a, b) = (secs 1, millis 1000)
+  print "#{a == b} #{a != b} #{a < pause} #{a >= pause} #{a.cmp pause} #{&a == &b}"
+  print "#{Rough { time: a } == Rough { time: millis 1999 }} #{Some a == Some b} #{Some a > None} #{[a, b] == [b, a]}"
+  let (x, y) = twice a
+  print "#{x + y} #{(a, 2u8) < (b, 3)}"
+
+let kept () =
+  let mut counts: Map<Duration, Duration> = Map.new
+  for n in 0..30u64
+    counts[secs (n % 4)] += millis n
+  counts[pause] = pause
+  counts[pause] *= 2u8
+  print "#{counts:?} #{counts.get (secs 3):?} #{counts.contains_key (secs 4)} #{counts.remove (secs 0):?} #{counts.keys.sorted:?}"
+  let jobs: Set<Job> = Set.from [Job.default, Job.default, Job { wait: pause, rest: (pause, None) }]
+  print "#{jobs.len} #{jobs:?}"
+  let mut total = nanos 0
+  let add = fun (time: Duration) ->
+    total += time * 2
+    total
+  print "#{add pause} #{add (secs 1)}"
+  print "#{total} #{replace &mut total (secs 9)} #{total}"
+  let by: Duration -> Duration = move fun time -> time + total
+  print "#{by pause} #{[pause, a_day].map by:?}"
+  let wait: Duration? = Some pause
+  print "#{wait.map (fun time -> time * 4):?} #{wait.unwrap_or (secs 1)} #{wait.filter (fun time -> time > secs 1):?}"
+
+let a_day () = secs 86400
+
+let moments () =
+  let start = Time.now
+  let mut last = start
+  for _ in 0..3
+    let now = Time.now
+    assert now >= last
+    assert now - last < secs 60
+    last = now
+  print "#{start <= last} #{last.cmp start >= 0} #{start.elapsed >= last - start}"
+  print "#{Time.unix_millis / 1000 - Time.unix_secs <= 1} #{[start, last].max == Some last}"
+
+let main () =
+  maths
+  shown
+  compared
+  kept
+  moments

@@ -188,10 +188,7 @@ impl<'p> Maker<'p> {
         if def.drop.is_some() {
             return Err(format!("the end of a `{ty}`"));
         }
-        if crate::link::is_duration(name) {
-            return Err(format!("the type `{ty}`"));
-        }
-
+        let is_duration = crate::link::is_duration(name);
         let name = crate::link::short_name(name).to_string();
         let own = |maker: &mut Self, f: &'p Option<String>| f.as_ref().map(|f| maker.function(f));
         let own =
@@ -201,7 +198,7 @@ impl<'p> Maker<'p> {
             TypeKind::Struct(fields) => {
                 let fields = fields.iter().map(|f| Ok((f.name.clone(), self.form(&f.ty)?)));
                 let fields = fields.collect::<Made<_>>()?;
-                Form::Struct(Named { name, fields, own, collection: def.collection })
+                Form::Struct(Named { name, fields, own, collection: def.collection, is_duration })
             }
             TypeKind::Enum(variants) => {
                 let mut cases = Vec::new();

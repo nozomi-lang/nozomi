@@ -273,6 +273,7 @@ impl Step {
             }
             Step::Change(..) | Step::ChangeReal(..) => self.change(m),
             Step::ChangeWide(..) => self.change_wide(m),
+            Step::ChangeTime(..) => self.change_time(m),
             Step::If(parts) => {
                 let [test, then, other] = &**parts;
 
@@ -405,6 +406,7 @@ impl Step {
             }
             Step::Here(n) => Value::Here(*n),
             Step::Fun(of) => of.make(m)?,
+            Step::Time(..) => self.time(m)?,
             Step::Big(_) | Step::Wide(..) | Step::Widen(_) => Value::of_wide(self.wide(m)?),
             Step::Single(x) => Value::Single(*x),
             Step::Char(c) => Value::Char(*c),

@@ -1,0 +1,46 @@
+90.00s 90.00s 180s 270s 12.86s 0ns 0ns
+said 1s
+said 5ms
+number 3
+said 2s
+said 2s
+number 4
+1.00s 6s 500ms
+at 1
+said 5s
+at 0
+number 9
+at 2
+said 1ns
+at 1
+number 2
+[9s, 3.50s, 18.06s]
+10.19s Some 6.02s Some 1.17s [1.17s, 3s, 6.02s] true
+Job { wait: 2s, rest: (2s, Some 1.50s) } false true 2.0 0ns
+0ns 0ns |0ns      |0ns      |   0ns   |      0ns| 0ns
+999ns 999ns |999ns    |999ns    |  999ns  |    999ns| 999ns
+1us 1us |1us      |1us      |   1us   |      1us| 1us
+1.00us 1.00us |1.00us   |1.00us   | 1.00us  |   1.00us| 1.00us
+12us 12us |12us     |12us     |  12us   |     12us| 12us
+1.50ms 1.50ms |1.50ms   |1.50ms   | 1.50ms  |   1.50ms| 1.50ms
+999ms 999ms |999ms    |999ms    |  999ms  |    999ms| 999ms
+1s 1s |1s       |1s       |   1s    |       1s| 1s
+2.00s 2.00s |2.00s    |2.00s    |  2.00s  |    2.00s| 2.00s
+18446744073.71s 18446744073.71s |18446744073.71s|18446744073.71s|18446744073.71s|18446744073.71s| 18446744073.71s
+Some 1.50ms (1.50ms, 1) [1.50ms, 7ns]
+[Ready, Waits 1.50ms, Waits 1s, Runs { for_long: 1.50ms, name: "a" }] true
+long 1s
+ready
+a 3ms
+short 1.50ms
+true false false true 1 true
+true true true true
+2s true
+{0ns: 112ms, 1s: 120ms, 2s: 98ms, 3s: 105ms, 1.50ms: 3ms} Some 105ms false Some 112ms [1.50ms, 1s, 2s, 3s]
+2 {Job { wait: 0ns, rest: (0ns, None) }, Job { wait: 1.50ms, rest: (1.50ms, None) }}
+3ms 2.00s
+2.00s 2.00s 9s
+9.00s [9.00s, 86409s]
+Some 6ms 1.50ms None
+true true true
+true true

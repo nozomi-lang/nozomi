@@ -40,6 +40,8 @@ pub struct Named {
     pub own: Own,
     /// It is shown as what is in it.
     pub collection: Option<Collection>,
+    /// It is shown as its `Display` shows it.
+    pub is_duration: bool,
 }
 
 pub struct Case {
