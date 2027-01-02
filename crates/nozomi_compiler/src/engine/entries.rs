@@ -161,6 +161,7 @@ impl Machine<'_> {
             Want::Copy => self.item(map, i),
             Want::Borrow => self.lent_item(map, i),
         };
-        [part(key_at(place), wants[0]), part(value_at(place), wants[1])].map(|part| part.unwrap_or_else(|| another_type()))
+        [part(key_at(place), wants[0]), part(value_at(place), wants[1])]
+            .map(|part| part.unwrap_or_else(|| another_type()))
     }
 }
