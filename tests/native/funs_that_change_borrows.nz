@@ -1,0 +1,45 @@
+struct Holder
+  text: &String
+
+struct Pair
+  first: &mut Holder
+
+struct Best
+  word: &mut &String
+
+// The `fun` changes the borrow that it reads, so it reads what it changed the last time.
+let in_field (pair: &mut Pair) (other: &String) =
+  let change = fun () ->
+    print pair.first.text
+    pair.first.text = other
+    print pair.first.text
+  change ()
+  change ()
+  print pair.first.text
+
+let behind_field (best: &mut Best) (other: &String) =
+  let change = fun () ->
+    print best.word
+    best.word = other
+    print best.word
+  change ()
+  change ()
+  print best.word
+
+let behind_name (word: &mut &String) (other: &String) =
+  let change = fun () ->
+    print word
+    word = other
+    print word
+  change ()
+  change ()
+  print word
+
+let main () =
+  let (old, new) = ("old", "new")
+  let mut holder = Holder { text: &old }
+  in_field &mut Pair { first: &mut holder } new
+  let mut word = &old
+  behind_field &mut Best { word: &mut word } new
+  word = &old
+  behind_name &mut word new

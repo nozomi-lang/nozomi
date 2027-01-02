@@ -204,7 +204,10 @@ impl<'m, 'p> Finder<'m, 'p> {
                 self.look(index);
             }
             // What a borrow leads to can change, and the borrow stays the same.
-            Is::Deref(of) if is_place(of) => self.behind(of),
+            Is::Deref(of) if is_place(of) => {
+                self.behind(of);
+                self.changes_in(e, changes, false, false);
+            }
             _ => e.parts_ref(&mut |x| self.look(x)),
         }
     }
@@ -217,10 +220,13 @@ impl<'m, 'p> Finder<'m, 'p> {
     }
     fn changes_in(&mut self, e: &Expr, changes: Vec<String>, takes_end: bool, is_moved: bool) {
         let Some(way) = way_to(e) else { return };
-        let is_it = |used: &&mut Used| used.borrow.is_none() && way.split('.').next() == Some(used.name);
+        let name = way.split('.').next();
 
-        for used in self.used.iter_mut().filter(is_it) {
-            used.changes.extend(changes.iter().cloned());
+        if let Some(used) = self.used.iter_mut().find(|used| Some(used.name) == name) {
+            used.changes.extend(changes);
+        }
+
+        for used in self.used.iter_mut().filter(|used| used.borrow.is_none() && Some(used.name) == name) {
             used.takes_end |= takes_end;
             used.is_moved |= is_moved;
         }
