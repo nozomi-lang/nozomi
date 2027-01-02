@@ -493,13 +493,20 @@ impl<'a> Checker<'a> {
 
         if let Some(op) = op.filter(|op| !self.adds_durations(*op, &tt, &vt)) {
             if op == BinOp::Add && self.resolve(&tt) == con("String") {
-                let is_text = self.resolve(&vt) == con("String");
+                let method = match self.resolve(&vt) {
+                    Ty::Con(n, _) if n == "String" => Some("push_str"),
+                    Ty::Con(n, _) if n == "char" => Some("push"),
+                    _ => None,
+                };
                 let e = self.error("type-mismatch", span, "`+=` doesn't join strings");
-                e.help = Some("write `s.push_str \"!\"` or `s = \"#{s}!\"`".into());
-
-                if is_text {
-                    e.fix = Fix::as_line(Applies::Machine, span, &target.span, &value.span, "$a.push_str $b");
-                }
+                e.help = Some(match method {
+                    Some("push") => "write `s.push c`, which adds a character".into(),
+                    _ => "write `s.push_str \"!\"` or `s = \"#{s}!\"`".into(),
+                });
+                e.fix = method.and_then(|name| {
+                    let line = format!("$a.{name} $b");
+                    Fix::as_line(Applies::Machine, span, &target.span, &value.span, &line)
+                });
 
                 return;
             }

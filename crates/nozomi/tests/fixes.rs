@@ -5865,6 +5865,14 @@ fn the_fmt_of_another_language_shows_what_it_gives_here() {
     assert!(err.contains("= help: it gives the text, as in `let fmt &self = \"#{self.name}\"`\n"), "{err}");
 }
 
+#[test]
+fn a_character_is_pushed_onto_a_text() {
+    let program = |line: &str| {
+        format!("let main () =\n  let mut all = \"\"\n  for c in \"abc\".chars\n    {line}\n  print all\n")
+    };
+    assert_eq!(fixed("push-character", &program("all += c")), program("all.push c"));
+}
+
 /// What `text` is comes later than the call.
 #[test]
 fn a_method_after_a_late_call_gets_its_parentheses() {
