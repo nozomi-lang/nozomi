@@ -6,7 +6,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The Rust that Nozomi downloads.
@@ -238,6 +238,7 @@ impl System {
         let status = status.map_err(|e| format!("cannot run `curl`: {e}"))?;
 
         if !status.success() {
+            notice_interrupt(status);
             // `curl` has printed its own words, and `man curl` has the numbers. On a
             // full disk it often says that the server is the problem.
             let is_full = std::fs::write(file.with_extension("test"), vec![0; 1 << 20]).is_err();
@@ -278,6 +279,7 @@ impl System {
         let out = tar.stdin(Stdio::null()).output().map_err(|e| format!("cannot run `tar`: {e}"))?;
 
         if !out.status.success() {
+            notice_interrupt(out.status);
             // A full disk is an error for each of the thousands of files.
             let said = text(&out.stderr);
             let said: Vec<&str> = said.lines().take(3).collect();
@@ -415,6 +417,22 @@ impl Interrupt {
             Ok(())
         }
     }
+}
+
+/// Ctrl-C goes to `curl` and to Nozomi, and `curl` can be gone before Nozomi has noticed it.
+fn notice_interrupt(ended: ExitStatus) {
+    #[cfg(unix)]
+    for _ in 0..100 {
+        if std::os::unix::process::ExitStatusExt::signal(&ended) != Some(SIGINT) || INTERRUPTED.load(Ordering::Relaxed)
+        {
+            break;
+        }
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+
+    #[cfg(not(unix))]
+    let _ = ended;
 }
 
 impl Drop for Interrupt {

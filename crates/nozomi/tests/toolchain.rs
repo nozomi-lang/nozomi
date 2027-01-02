@@ -158,11 +158,13 @@ fn nothing_asks_where_nobody_may_answer() {
 fn ctrl_c_cleans_up() {
     let place = Place::new("ctrl-c");
     // The terminal sends it to both.
-    script(place.0.join("bin/curl"), "kill -INT $PPID\nkill -INT $$");
-    let (code, _, err) = place.run(&["toolchain", "install"]);
-    assert_eq!(code, Some(1));
-    assert!(err.ends_with("\nerror: stopped, and nothing was installed\n"), "{err}");
-    assert!(!place.installed());
+    for both in ["kill -INT $PPID\nkill -INT $$", "nozomi=$PPID\n(/bin/sleep 0.3; kill -INT $nozomi) &\nkill -INT $$"] {
+        script(place.0.join("bin/curl"), both);
+        let (code, _, err) = place.run(&["toolchain", "install"]);
+        assert_eq!(code, Some(1), "{both}");
+        assert!(err.ends_with("\nerror: stopped, and nothing was installed\n"), "{err}");
+        assert!(!place.installed());
+    }
 }
 
 #[test]
