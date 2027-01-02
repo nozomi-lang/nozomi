@@ -42,8 +42,8 @@
 //! Rust, so it needs `rustc`. `--rust` prints the Rust instead.
 //! `--crate <file.nz> -o <folder>` writes a crate that Rust code can use instead,
 //! and `--check` compares the one that is there (`nozomi_compiler::export`).
-//! `--target-cpu=<cpu>`, `--lto=thin`, `--lto=fat` and `--pgo [-- args…]` are for release builds
-//! (`nozomi_compiler::release`).
+//! `--target-cpu=<cpu>`, `--lto=thin`, `--lto=fat`, `--pgo [-- args…]` and `--target=<system>` are
+//! for release builds (`nozomi_compiler::release`).
 //!
 //! `nozomi test [file or folder…] [name…]` — run the functions with `#[test]`
 //! (`testing.rs`).
@@ -135,8 +135,11 @@ nozomi build <file.nz>          make a program: -o <path> names it, --debug
                                 checks memory, --rust prints the Rust code,
                                 --target-cpu=native is for this computer only,
                                 --lto=thin or --lto=fat takes longer to join it
-                                with its Rust crates, and --pgo learns from a
-                                run: `--` and its arguments
+                                with its Rust crates, --pgo learns from a run
+                                with `--` and its arguments, and --target builds
+                                a static program for Linux:
+                                x86_64-unknown-linux-musl or
+                                aarch64-unknown-linux-musl
 nozomi build --crate <file.nz> -o <folder>
                                 make a crate that Rust code can use, with what
                                 the file's `.nzi` lists: --check only looks
@@ -253,6 +256,7 @@ const BUILD_OPTIONS: &[&str] = &[
     "--lto=thin",
     "--lto=fat",
     "--target-cpu",
+    "--target",
     "--crate",
     "--c",
     "--locked",
@@ -1232,9 +1236,10 @@ pub(crate) fn unknown_option(command: &str, flag: &str, options: &[&str]) -> Exi
 
 /// Whether `flag` is an option of `nozomi build` for a program, not `--crate`.
 fn is_program_build_flag(flag: &str) -> bool {
-    matches!(flag, "--debug" | "--rust" | "--pgo" | "--lto" | "--target-cpu")
+    matches!(flag, "--debug" | "--rust" | "--pgo" | "--lto" | "--target-cpu" | "--target")
         || flag.starts_with("--lto=")
         || flag.starts_with("--target-cpu=")
+        || flag.starts_with("--target=")
 }
 
 /// A word that is not a command, and not a file: say which command it may be.
@@ -1429,6 +1434,11 @@ fn build_command(args: &[String]) -> ExitCode {
             "--target-cpu=" | "--target-cpu" => {
                 return refused("`--target-cpu=` needs the name of a processor, as in `--target-cpu=native`");
             }
+            "--target" => match it.next().filter(|t| !t.starts_with('-')) {
+                Some(t) => release.target = Some(t.clone()),
+                None => return refused("`--target` needs a system, as in `--target x86_64-unknown-linux-musl`"),
+            },
+            "--target=" => return refused("`--target=` needs a system, as in `--target x86_64-unknown-linux-musl`"),
             "--check" => return refused("`--check` is for `--crate`: `nozomi check` looks for errors in a program"),
             "--depfile" => return refused("`--depfile` is for `--crate`"),
             a if a.starts_with("--depfile=") => return refused("`--depfile` is for `--crate`"),
@@ -1436,11 +1446,12 @@ fn build_command(args: &[String]) -> ExitCode {
                 return refused("`--lto` can only be `--lto=thin` or `--lto=fat`");
             }
             a if a.starts_with("--target-cpu=") => release.cpu = a.split_once('=').map(|(_, cpu)| cpu.to_string()),
+            a if a.starts_with("--target=") => release.target = a.split_once('=').map(|(_, t)| t.to_string()),
             a if a.starts_with('-') => return unknown_option("build", a, BUILD_OPTIONS),
             _ => path = Some(a),
         }
 
-        if ["--pgo", "--lto", "--target-cpu"].iter().any(|flag| a.starts_with(flag)) {
+        if ["--pgo", "--lto", "--target-cpu", "--target"].iter().any(|flag| a.starts_with(flag)) {
             only_release = a.split('=').next();
         }
     }

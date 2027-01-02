@@ -13,13 +13,18 @@ use std::path::{Path, PathBuf};
 pub const CRATE: &str = "nozomi_crash";
 
 /// The compiled crate. `None` if it can't be made: a program has it as a module then.
-pub fn compiled(toolchain: &Rust, work: &Path) -> Option<PathBuf> {
+pub fn compiled(toolchain: &Rust, work: &Path, target: Option<&str>) -> Option<PathBuf> {
     let mut rustc = toolchain.rustc();
     rustc.args(["--edition=2024", "--crate-type=rlib", "--crate-name", CRATE]);
     // It is for every processor. The calls of the program are found from inside of it.
     rustc.args(["-Copt-level=3", "-Cpanic=abort", "-Cforce-unwind-tables=yes"]);
 
-    let made_from = (&toolchain.version, std::env::consts::ARCH, format!("{rustc:?}"), environment(), CRASH);
+    if let Some(target) = target {
+        rustc.args(["--target", target]);
+    }
+
+    let arch = target.map_or(std::env::consts::ARCH, crate::release::arch_of);
+    let made_from = (&toolchain.version, arch, format!("{rustc:?}"), environment(), CRASH);
     let folder = LastBuild::runtimes().join(named("crash", &made_from));
     let name = format!("lib{CRATE}.rlib");
     let file = folder.join(&name);

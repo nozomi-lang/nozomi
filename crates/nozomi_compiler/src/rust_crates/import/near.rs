@@ -206,7 +206,7 @@ impl Importer {
         }
 
         let path = match is_of_std {
-            true => self.trait_path(docs, tr).filter(|path| !is_of_another_system(path))?,
+            true => self.trait_path(docs, tr).filter(|path| !is_of_another_system(path, self.crates_for.target()))?,
             false => self.known_path(docs, tr, &declared.path)?,
         };
         Some(Some(format!("Rust.{}", path.replace("::", "."))))

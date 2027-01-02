@@ -62,6 +62,13 @@ impl Rust {
         Some(Rust { version, about, own, sysroot: Arc::default() })
     }
 
+    /// A Rust with this host and version, for tests that never run it.
+    #[cfg(test)]
+    pub fn fake(host: &str) -> Rust {
+        let about = format!("rustc 1.100.1 (a)\nhost: {host}\nLLVM version: 23.1.5");
+        Rust { version: "rustc 1.100.1 (a)".into(), about, own: None, sysroot: Arc::default() }
+    }
+
     pub fn rustc(&self) -> Command {
         self.command("rustc")
     }
@@ -124,14 +131,37 @@ impl Rust {
     }
 
     /// `rustc` itself takes a wrong name, and then makes a slow program.
-    pub fn check_cpu(&self, name: &str) -> Result<(), String> {
-        let known = self.says(&["--print", "target-cpus"])?;
+    pub fn check_cpu(&self, name: &str, target: Option<&str>) -> Result<(), String> {
+        let mut args = vec!["--print", "target-cpus"];
+        if let Some(target) = target {
+            args.extend(["--target", target]);
+        }
+        let known = self.says(&args)?;
 
         if known.lines().any(|line| line.starts_with(' ') && line.split_whitespace().next() == Some(name)) {
             return Ok(());
         }
 
         Err(format!("`rustc` doesn't know the processor `{name}`: `rustc --print target-cpus` shows those it knows"))
+    }
+
+    /// Where this `rustc` keeps Rust's library for `target`.
+    pub fn target_libdir(&self, target: &str) -> Result<PathBuf, String> {
+        self.says(&["--print", "target-libdir", "--target", target]).map(PathBuf::from)
+    }
+
+    /// Does this `rustc` have Rust's library for `target`?
+    pub fn has_target(&self, target: &str) -> bool {
+        let std_here = |folder: &PathBuf| {
+            std::fs::read_dir(folder).is_ok_and(|files| {
+                files.flatten().any(|f| {
+                    let name = f.file_name();
+                    let name = name.to_string_lossy();
+                    name.starts_with("libstd-") && name.ends_with(".rlib")
+                })
+            })
+        };
+        self.target_libdir(target).is_ok_and(|folder| std_here(&folder))
     }
 
     /// The `llvm-profdata` for what the programs of this `rustc` write: the one of
@@ -196,6 +226,32 @@ pub fn look_ahead() {
 
 /// The Rust for a program, or why there is none and what to do.
 pub fn find(needs: Needs) -> Result<Rust, String> {
+    find_for(needs, None)
+}
+
+/// The same, with Rust's library for `target` too if that is another system.
+pub fn find_for(needs: Needs, target: Option<&str>) -> Result<Rust, String> {
+    let rust = find_rust(needs)?;
+    let Some(target) = target.filter(|t| !rust.has_target(t)) else { return Ok(rust) };
+
+    let system = System::here();
+
+    if let Some(folder) = &rust.own {
+        system.install_target(folder, target, &mut std::io::stderr())?;
+        return Ok(rust);
+    }
+
+    if let Some(own) = system.own().filter(|own| own.has_target(target)) {
+        return Ok(own);
+    }
+
+    Err(format!(
+        "building for `{target}` needs Rust's library for it, which isn't installed\n  \
+         help: `rustup target add {target}` installs it, or `nozomi toolchain install` downloads one for Nozomi only"
+    ))
+}
+
+fn find_rust(needs: Needs) -> Result<Rust, String> {
     static FOUND: Mutex<Vec<(Needs, Rust)>> = Mutex::new(Vec::new());
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -243,7 +299,12 @@ pub fn remove() -> Result<Vec<PathBuf>, String> {
 }
 
 /// What a build says when there is no linker, and how to get one.
-pub fn missing_linker() -> Option<String> {
+pub fn missing_linker(target: Option<&str>) -> Option<String> {
+    if target.is_some_and(|t| t.ends_with("-musl")) {
+        // `rust-lld` comes with Rust, and a static program for Linux needs no system linker.
+        return None;
+    }
+
     System::here().missing_linker()
 }
 

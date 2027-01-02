@@ -255,6 +255,15 @@ fn what_makes_no_sense_is_refused() {
     };
     refused(&["--target-cpu=pentium-9"], "error: `rustc` doesn't know the processor `pentium-9`");
     refused(&["--target-cpu="], "error: `--target-cpu=` needs the name of a processor");
+    refused(
+        &["--target=x86_64-unknown-linux-gnu"],
+        "`x86_64-unknown-linux-gnu` isn't a target that `nozomi build` makes programs for",
+    );
+    refused(&["--target="], "error: `--target=` needs a system, as in `--target x86_64-unknown-linux-musl`");
+    refused(
+        &["--target", "x86_64-unknown-linux-musl", "--debug"],
+        "`--target` makes a program fast, and `--debug` doesn't: leave one of them out",
+    );
     refused(&["--lto=big"], "error: `--lto` can only be `--lto=thin` or `--lto=fat`");
     refused(
         &["--lto=thin", "--debug"],
@@ -298,6 +307,38 @@ fn a_run_of_the_program_teaches_the_next_build() {
 
 fn is_profile(file: &Path) -> bool {
     file.extension().is_some_and(|e| e == "profraw" || e == "profdata")
+}
+
+/// `rustc` for another system is asked for `--target` and `rust-lld`, and the real one builds
+/// the program here so that the test needs no other system's library.
+#[test]
+fn a_program_for_linux_passes_the_target_to_rustc() {
+    let place = Place::new("cross");
+    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("rustc"))
+        .find(|p| p.is_file())
+        .unwrap();
+    let libdir = place.0.join("musl-lib");
+    fs::create_dir_all(&libdir).unwrap();
+    fs::write(libdir.join("libstd-fake.rlib"), "").unwrap();
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$*\" in *'--print target-libdir'*) echo '{}'; exit 0;; esac\n\
+         echo \"$@\" >> '{}/calls'\n\
+         set -- $(echo \"$@\" | sed 's/--target [^ ]*//g; s/-Clinker=rust-lld//g')\n\
+         exec '{}' \"$@\"\n",
+        libdir.display(),
+        place.0.display(),
+        real.display(),
+    );
+    fs::write(place.0.join("bin/rustc"), script).unwrap();
+    fs::set_permissions(place.0.join("bin/rustc"), fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert_eq!(place.nozomi(&["build", "count.nz", "--target", "x86_64-unknown-linux-musl", "-o", "count"]), ok(""));
+    let calls = place.calls("nozomi_program");
+    assert!(calls[0].contains("--target x86_64-unknown-linux-musl"), "{calls:?}");
+    assert!(calls[0].contains("-Clinker=rust-lld"), "{calls:?}");
+    assert_eq!(place.run("count", &[]), ok("10\n"));
 }
 
 #[test]

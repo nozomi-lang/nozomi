@@ -55,24 +55,72 @@ pub enum CratesFor {
     Run,
     /// A build that isn't for speed: a debug build, or a library for C. It may go to another computer.
     Elsewhere,
-    /// A release build, for this processor. `joined`: `rustc` optimizes them together with
-    /// the program.
-    Release { cpu: Option<String>, joined: bool },
+    /// A release build, for this processor or `target`. `joined`: `rustc` optimizes them
+    /// together with the program.
+    Release { cpu: Option<String>, joined: bool, target: Option<String> },
 }
 
 impl CratesFor {
-    /// They take turns in one folder, so each has its own files: what was built, and what Cargo said.
-    fn files(&self) -> [&'static str; 2] {
+    /// The system that the program is for, when it isn't this one.
+    pub fn target(&self) -> Option<&str> {
         match self {
-            CratesFor::Run | CratesFor::Elsewhere => ["built.txt", "build.json"],
-            CratesFor::Release { joined: false, .. } => ["release.txt", "release.json"],
-            CratesFor::Release { joined: true, .. } => ["joined.txt", "joined.json"],
+            CratesFor::Release { target: Some(target), .. } => Some(target),
+            _ => None,
         }
+    }
+
+    /// They take turns in one folder, so each has its own files: what was built, and what Cargo said.
+    fn files(&self) -> [String; 2] {
+        let tag = self.target().map(|t| format!("-{t}")).unwrap_or_default();
+        let kind = match self {
+            CratesFor::Run | CratesFor::Elsewhere => "built",
+            CratesFor::Release { joined: false, .. } => "release",
+            CratesFor::Release { joined: true, .. } => "joined",
+        };
+        let json = match self {
+            CratesFor::Run | CratesFor::Elsewhere => "build",
+            CratesFor::Release { joined: false, .. } => "release",
+            CratesFor::Release { joined: true, .. } => "joined",
+        };
+        [format!("{kind}{tag}.txt"), format!("{json}{tag}.json")]
     }
 }
 
-/// What Cargo said about each of them.
-const BUILDS: [&str; 3] = ["build.json", "release.json", "joined.json"];
+/// A crate with C code, which `--target` can't build: its build script compiles C or links a
+/// native library, and this computer has no C compiler for the other system.
+fn check_no_c(metadata: &str, built: &str, target: Option<&str>) -> Result<(), String> {
+    let Some(target) = target else { return Ok(()) };
+    let data = match parse(metadata) {
+        Some(data) => data,
+        None => return Ok(()),
+    };
+    let packages = data.get("packages").map(Json::items).unwrap_or_default();
+    let name_of = |p: &Json| p.get("name").and_then(Json::str).unwrap_or_default().to_string();
+    let by_id = |id: &str| packages.iter().find(|p| p.get("id").and_then(Json::str) == Some(id)).map(name_of);
+    let has_c = |p: &Json| {
+        if p.get("links").and_then(Json::str).is_some() {
+            return true;
+        }
+        let deps = p.get("dependencies").map(Json::items).unwrap_or_default();
+        let uses_cc = |d: &Json| {
+            let build = d.get("kind").and_then(Json::str) == Some("build");
+            build && d.get("name").and_then(Json::str) == Some("cc")
+        };
+        deps.iter().any(uses_cc)
+    };
+    let linked = built.lines().filter_map(parse).find_map(|message| {
+        let reason = message.get("reason").and_then(Json::str);
+        let libs = message.get("linked_libs").map(Json::items).unwrap_or_default();
+        (reason == Some("build-script-executed") && !libs.is_empty())
+            .then(|| message.get("package_id").and_then(Json::str).and_then(by_id).unwrap_or_default())
+    });
+    let name = packages.iter().find(|p| has_c(p)).map(name_of).or(linked);
+    let Some(name) = name else { return Ok(()) };
+    Err(format!(
+        "`{name}` has C code, and `--target {target}` builds for another system: \
+         a crate with C code needs a C compiler for that system"
+    ))
+}
 
 /// Where Cargo builds the crates of a project.
 enum Place {
@@ -127,6 +175,8 @@ pub struct Package {
     local: bool,
     /// This computer, if Cargo's settings ask for another target.
     host: Option<String>,
+    /// The system that the crates are built for, when it isn't this one.
+    target: Option<String>,
     /// Only known once Cargo or the docs of others are needed.
     place: OnceLock<Place>,
     pub libraries: Libraries,
@@ -208,7 +258,7 @@ impl Package {
     /// Is this program in a package whose crates were never built for this?
     pub fn is_new(program: &Path, crates_for: &CratesFor) -> bool {
         let is_built =
-            |manifest: PathBuf| manifest.with_file_name("target/nozomi").join(crates_for.files()[0]).exists();
+            |manifest: PathBuf| manifest.with_file_name("target/nozomi").join(&crates_for.files()[0]).exists();
         find_manifest(program).is_some_and(|manifest| !is_built(manifest))
     }
 
@@ -259,6 +309,7 @@ impl Package {
             dir,
             local: false,
             host: None,
+            target: None,
             place: OnceLock::new(),
             libraries: Libraries { package: about, ..Libraries::default() },
             built: PathBuf::new(),
@@ -280,7 +331,8 @@ impl Package {
     }
 
     fn build_listed(text: &str, root: &Path, crates: &[Listed], crates_for: &CratesFor) -> Result<Package, String> {
-        let rust = rust()?;
+        let target = crates_for.target();
+        let rust = crate::toolchain::find_for(Needs::Crates, target)?;
         let (version, host) = (&rust.version, rust.host()?);
         let dir = root.join("target/nozomi");
         let local = crates.iter().any(|c| c.folder.is_some());
@@ -306,30 +358,35 @@ impl Package {
             let cargo = cargo(locked);
             // Another version of Nozomi can have made it otherwise.
             let tokio = if cargo.contains(TOKIO) { TOKIO_PACKAGE.map(|f| f.1).concat() } else { String::new() };
-            format!("{version}\n{host}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
+            format!("{version}\n{host}\n{target:?}\n{}\n{cargo}\n{tokio}{locked}", package.dir.display())
         };
         let mut how = match crates_for {
             CratesFor::Elsewhere => How::plain(),
             // As for a release build if it can, so that both have the same crates.
             CratesFor::Run => How::plain().on(&rust, release::cpu_here(&release::arch(&rust)?))?,
-            CratesFor::Release { cpu, joined } => {
+            CratesFor::Release { cpu, joined, target } => {
                 let how = if *joined { How::with_profile(JOINED) } else { How::plain() };
-                how.on(&rust, release::cpu(&release::arch(&rust)?, cpu.as_deref()))?
+                let arch = match target {
+                    Some(t) => release::arch_of(t).to_string(),
+                    None => release::arch(&rust)?,
+                };
+                how.for_target(&rust, release::cpu(&arch, cpu.as_deref()), target.as_deref())?
             }
         };
-        package.host = has_target(&package.dir).then(|| host.clone());
+        package.host = target.map(String::from).or_else(|| has_target(&package.dir).then(|| host.clone()));
 
         if !how.args.iter().any(|arg| arg == "--target") {
             how.args.extend(package.for_host());
         }
 
         let files = crates_for.files();
-        let built = package.dir.join(files[1]);
+        let (stamp_file, built_file) = (&files[0], &files[1]);
+        let built = package.dir.join(built_file);
         let metadata = package.dir.join("metadata.json");
         let is = |name: &str, text: &str| std::fs::read_to_string(package.dir.join(name)).is_ok_and(|s| s == text);
-        let in_folders = package.dir.join(files[0]).with_extension("files");
+        let in_folders = package.dir.join(stamp_file).with_extension("files");
         let fresh = (!local || in_folders::are_same(&in_folders))
-            && is(files[0], &(stamp(locked) + &how.stamp()))
+            && is(stamp_file, &(stamp(locked) + &how.stamp()))
             && is("Cargo.toml", &cargo(locked))
             && is("Cargo.lock", locked);
         package.stamp = stamp(locked);
@@ -340,7 +397,7 @@ impl Package {
             let start = SystemTime::now();
             let line = Line::new("building the Rust crates");
             // Almost every crate needs it, and Cargo has parts where it uses only one processor.
-            package.std.start(&rust);
+            package.std.start(&rust, target);
             let write = |name: &str, text: &str| {
                 std::fs::write(package.dir.join(name), text)
                     .map_err(|e| format!("cannot write to `{}`: {e}", package.dir.display()))
@@ -377,14 +434,21 @@ impl Package {
 
             // What it says is not true any more if this is stopped from here on. It stays there: for
             // others who look now, this project is not a new one.
-            if package.dir.join(files[0]).exists() {
-                write(files[0], "")?;
+            if package.dir.join(stamp_file).exists() {
+                write(stamp_file, "")?;
             }
 
             write("metadata.json", &said)?;
-            let built = package.build_crates(&how, &line)?;
-            write(files[1], &built)?;
-            remove_unused(&package.dir.join("crates"), &BUILDS.map(|file| package.dir.join(file)));
+            let built_text = package.build_crates(&how, &line)?;
+            check_no_c(&said, &built_text, target)?;
+            write(built_file, &built_text)?;
+            let kept_builds: Vec<PathBuf> = crate::disk::files_in(&package.dir)
+                .into_iter()
+                .filter(|f| {
+                    f.extension().is_some_and(|e| e == "json") && f.file_name().is_some_and(|n| n != "metadata.json")
+                })
+                .collect();
+            remove_unused(&package.dir.join("crates"), &kept_builds);
             let locked = lock_now();
             let whole = std::fs::read_to_string(&lock).unwrap_or_default();
 
@@ -394,11 +458,11 @@ impl Package {
             }
 
             if local {
-                let seen = in_folders::seen(&said, &built, &package.dir, start);
+                let seen = in_folders::seen(&said, &built_text, &package.dir, start);
                 seen.map_or_else(|| std::fs::remove_file(&in_folders), |seen| std::fs::write(&in_folders, seen)).ok();
             }
 
-            write(files[0], &(stamp(&locked) + &how.stamp()))?;
+            write(stamp_file, &(stamp(&locked) + &how.stamp()))?;
             package.stamp = stamp(&locked);
             drop(line);
             warn_of(&unpatched(&locked));
@@ -485,7 +549,7 @@ impl Package {
             cargo.env("RUSTFLAGS", flags);
         }
 
-        output(output_of(&mut cargo, line)).map_err(|e| missing_linker().unwrap_or(e))
+        output(output_of(&mut cargo, line)).map_err(|e| missing_linker(self.target.as_deref()).unwrap_or(e))
     }
 
     /// The Cargo that writes to this folder of ours only. It also reads the settings in
@@ -765,7 +829,7 @@ impl Package {
 
     /// What is in `core`, `alloc` or `std`.
     pub fn std_docs(&self, name: &str) -> Result<String, String> {
-        self.std.read(name)
+        self.std.read_for(name, self.host.as_deref())
     }
 
     /// Others can work in its folder now.
@@ -916,7 +980,7 @@ impl Package {
             let mut rustdoc = rust.rustdoc();
             rustdoc.env("RUSTC_BOOTSTRAP", "1").env("RUSTUP_TOOLCHAIN", rust.sysroot().ok()?);
             let mut rustdoc = built.rustdoc(rustdoc, self.id(name)?, out)?;
-            rustdoc.args(AS_JSON).args(flags);
+            rustdoc.args(self.for_host()).args(AS_JSON).args(flags);
             Some(rustdoc)
         };
         let is_done = |name: &String| command(name).is_some_and(|mut rustdoc| output(rustdoc.output()).is_ok());
@@ -1051,6 +1115,7 @@ impl Package {
     /// The `rustc` of the crates, for a file that uses this one.
     fn rustc_with(&self, name: &str, file: &Path) -> Command {
         let mut rustc = rust().map(|r| r.rustc()).unwrap_or_else(|_| Command::new("rustc"));
+        rustc.args(self.for_host());
         rustc.arg(format!("--extern={name}={}", file.display()));
         rustc.args(self.libraries.folders.iter().map(|f| format!("-Ldependency={}", f.display())));
         rustc
@@ -1281,26 +1346,42 @@ impl How {
         How::with_profile("release")
     }
 
-    fn on(mut self, rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
+    fn on(self, rust: &Rust, cpu: Option<&str>) -> Result<How, String> {
+        self.for_target(rust, cpu, None)
+    }
+
+    /// With a target, Cargo gives the flags to the crates only. Build scripts and
+    /// macros run on this computer, which may be older than that processor.
+    fn for_target(mut self, rust: &Rust, cpu: Option<&str>, target: Option<&str>) -> Result<How, String> {
+        let host = rust.host()?;
+        let system = target.unwrap_or(&host);
+
+        if target.is_some() || cpu.is_some() {
+            self.args.extend(["--target".into(), system.into()]);
+
+            if target.is_some_and(|t| t.ends_with("-musl")) {
+                // `rust-lld` comes with Rust, and a static program for Linux needs no C linker.
+                self.linker();
+            }
+        }
+
         if let Some(cpu) = cpu {
-            self.for_cpu(&rust.host()?, cpu, std::env::var("RUSTFLAGS").ok());
+            let flag = format!("-Ctarget-cpu={cpu}");
+            // Cargo reads the flags of only one place, and the user may have some there.
+            match std::env::var("RUSTFLAGS").ok().filter(|flags| !flags.trim().is_empty()) {
+                Some(flags) => self.flags = Some(format!("{flags} {flag}")),
+                // Before `build`: after it, Cargo would forget all that we say before it, such as our folders.
+                None => _ = self.args.splice(0..0, ["--config".into(), format!("build.rustflags = ['{flag}']")]),
+            }
         }
 
         Ok(self)
     }
 
-    /// With a target, Cargo gives the flags to the crates only. Build scripts and
-    /// macros run on this computer, which may be older than that processor.
-    fn for_cpu(&mut self, host: &str, cpu: &str, flags: Option<String>) {
-        let flag = format!("-Ctarget-cpu={cpu}");
-        self.args.extend(["--target".into(), host.into()]);
-
-        // Cargo reads the flags of only one place, and the user may have some there.
-        match flags.filter(|flags| !flags.trim().is_empty()) {
-            Some(flags) => self.flags = Some(format!("{flags} {flag}")),
-            // Before `build`: after it, Cargo would forget all that we say before it, such as our folders.
-            None => _ = self.args.splice(0..0, ["--config".into(), format!("build.rustflags = ['{flag}']")]),
-        }
+    /// Tells Cargo and `rustc` to use `rust-lld` for a program for Linux that is static.
+    fn linker(&mut self) {
+        // A config for the target asks the linker, and doesn't touch the one of this computer.
+        self.args.extend(["--config".into(), "target.'cfg(target_env = \"musl\")'.linker = 'rust-lld'".into()]);
     }
 
     fn stamp(&self) -> String {
@@ -1322,19 +1403,24 @@ pub struct StdDocs(Mutex<HashMap<&'static str, Reading>>);
 impl StdDocs {
     /// Do all programs have the answer already? Without Rust there is nothing to wait for.
     pub fn are_kept() -> bool {
-        rust().map_or(true, |rust| STD.iter().all(|name| kept_std_docs(&rust, name).exists()))
+        StdDocs::are_kept_for(None)
+    }
+
+    /// The same, for another system that the program is built for.
+    pub fn are_kept_for(target: Option<&str>) -> bool {
+        rust().map_or(true, |rust| STD.iter().all(|name| kept_std_docs(&rust, name, target).exists()))
     }
 
     /// Reads those that no program has yet, side by side.
-    fn start(&self, rust: &Rust) {
-        for name in STD.iter().copied().filter(|name| !kept_std_docs(rust, name).exists()) {
-            _ = self.start_one(rust, name);
+    fn start(&self, rust: &Rust, target: Option<&str>) {
+        for name in STD.iter().copied().filter(|name| !kept_std_docs(rust, name, target).exists()) {
+            _ = self.start_one(rust, name, target);
         }
     }
 
-    fn start_one(&self, rust: &Rust, name: &'static str) -> Result<(), String> {
+    fn start_one(&self, rust: &Rust, name: &'static str, target: Option<&str>) -> Result<(), String> {
         if let Entry::Vacant(free) = self.0.lock().unwrap().entry(name) {
-            free.insert(Reading::start(rust, name)?);
+            free.insert(Reading::start(rust, name, target)?);
         }
 
         Ok(())
@@ -1342,10 +1428,16 @@ impl StdDocs {
 
     /// What is in one of them, as text for `Docs::read`.
     pub fn read(&self, name: &str) -> Result<String, String> {
+        self.read_for(name, None)
+    }
+
+    /// The same, for another system that the program is built for.
+    pub fn read_for(&self, name: &str, target: Option<&str>) -> Result<String, String> {
         let rust = rust()?;
         let name = STD.iter().copied().find(|std| *std == name).ok_or("that isn't a part of Rust's library")?;
-        let kept = kept_std_docs(&rust, name);
-        let read = || Source::all_for(name).iter().find_map(|of| super::kept::read(&kept, &of.stamp(&rust)));
+        let kept = kept_std_docs(&rust, name, target);
+        let read =
+            || Source::all_for(name, target).iter().find_map(|of| super::kept::read(&kept, &of.stamp(&rust, target)));
 
         if let Some(text) = read() {
             crate::disk::use_now(kept.parent().unwrap());
@@ -1364,8 +1456,8 @@ impl StdDocs {
             }
 
             // The file may be there, and damaged.
-            self.start_one(&rust, name)?;
-            self.start(&rust);
+            self.start_one(&rust, name, target)?;
+            self.start(&rust, target);
         }
 
         let reading = self.0.lock().unwrap().remove(name).ok_or("nothing reads it")?;
@@ -1374,16 +1466,17 @@ impl StdDocs {
 
         // Our folder may not fit a newer Rust.
         if text.is_err() && source == Source::OneProcessor {
-            return Reading::start_with(&rust, name, Source::Toolchain)?.wait();
+            return Reading::start_with(&rust, name, Source::Toolchain, target)?.wait();
         }
 
         text
     }
 }
 
-fn kept_std_docs(rust: &Rust, name: &str) -> PathBuf {
+fn kept_std_docs(rust: &Rust, name: &str, target: Option<&str>) -> PathBuf {
     let version: String = rust.version.chars().map(|c| if c.is_alphanumeric() || c == '.' { c } else { '-' }).collect();
-    cache().join(version).join(format!("{name}-{}.docs", super::kept::VERSION))
+    let target = target.map(|t| format!("-{t}")).unwrap_or_default();
+    cache().join(version).join(format!("{name}{target}-{}.docs", super::kept::VERSION))
 }
 
 /// What `rustdoc` reads.
@@ -1397,18 +1490,19 @@ enum Source {
 
 impl Source {
     /// Those to try for this part of the library, the fastest one first.
-    fn all_for(name: &str) -> &'static [Source] {
-        if name == "core" {
+    fn all_for(name: &str, target: Option<&str>) -> &'static [Source] {
+        if name == "core" && target.is_none() {
             &[Source::OneProcessor, Source::Toolchain]
         } else {
             &[Source::Toolchain]
         }
     }
     /// What the docs that are kept say about what they are made from.
-    fn stamp(self, rust: &Rust) -> String {
+    fn stamp(self, rust: &Rust, target: Option<&str>) -> String {
+        let tag = target.map(|t| format!("\n{t}")).unwrap_or_default();
         match self {
             Source::OneProcessor => format!("{}\none processor", rust.version),
-            Source::Toolchain => rust.version.clone(),
+            Source::Toolchain => format!("{}{tag}", rust.version),
         }
     }
 }
@@ -1422,11 +1516,16 @@ struct Reading {
 }
 
 impl Reading {
-    fn start(rust: &Rust, name: &'static str) -> Result<Reading, String> {
-        Reading::start_with(rust, name, Source::all_for(name)[0])
+    fn start(rust: &Rust, name: &'static str, target: Option<&str>) -> Result<Reading, String> {
+        Reading::start_with(rust, name, Source::all_for(name, target)[0], target)
     }
 
-    fn start_with(rust: &Rust, name: &'static str, mut source: Source) -> Result<Reading, String> {
+    fn start_with(
+        rust: &Rust,
+        name: &'static str,
+        mut source: Source,
+        target: Option<&str>,
+    ) -> Result<Reading, String> {
         let sysroot = PathBuf::from(rust.sysroot()?);
         let library = sysroot.join("lib/rustlib/src/rust/library");
         let mut file = library.join(name).join("src/lib.rs");
@@ -1437,7 +1536,7 @@ impl Reading {
 
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Relaxed);
-        let kept = kept_std_docs(rust, name);
+        let kept = kept_std_docs(rust, name, target);
         let folder = kept.parent().unwrap();
         std::fs::create_dir_all(folder).map_err(|e| format!("cannot make `{}`: {e}", folder.display()))?;
         let work = Work(folder.join(format!("{name}-{}-{number}", std::process::id())));
@@ -1449,14 +1548,14 @@ impl Reading {
             }
         }
 
-        let mut rustdoc = rustdoc_for(rust, name, &work.0)?;
+        let mut rustdoc = rustdoc_for(rust, name, &work.0, target)?;
         rustdoc.arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
 
         let mut rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
         let says = rustdoc.stderr.take();
         let rustdoc = Arc::new(Mutex::new(rustdoc));
-        let (rust, child) = (rust.clone(), rustdoc.clone());
-        let read = move || Reading::finish(&rust, name, source, &child, says, &work.0);
+        let (rust, child, target) = (rust.clone(), rustdoc.clone(), target.map(String::from));
+        let read = move || Reading::finish(&rust, name, source, &child, says, &work.0, target.as_deref());
         // The types there are deep.
         let thread = std::thread::Builder::new().stack_size(STACK).spawn(read);
         let mut reading = Reading { source, rustdoc, thread: None };
@@ -1472,6 +1571,7 @@ impl Reading {
         rustdoc: &Mutex<Child>,
         says: Option<ChildStderr>,
         work: &Path,
+        target: Option<&str>,
     ) -> Result<String, String> {
         let mut stderr = Vec::new();
         // It ends when `rustdoc` does.
@@ -1479,14 +1579,23 @@ impl Reading {
         let status = rustdoc.lock().unwrap().wait();
         output(status.map(|status| Output { status, stdout: vec![], stderr }))?;
 
-        let kept = kept_std_docs(rust, name);
+        let kept = kept_std_docs(rust, name, target);
         let file = work.join(format!("{name}.json"));
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
-        add_ends(&mut docs, &|| rust.rustc(), work);
+        let target_args: Vec<String> = target.map(|t| vec!["--target".to_string(), t.to_string()]).unwrap_or_default();
+        add_ends(
+            &mut docs,
+            &|| {
+                let mut rustc = rust.rustc();
+                rustc.args(&target_args);
+                rustc
+            },
+            work,
+        );
         let text = docs.write();
         // Another program may be doing the same: the last one wins.
-        let done = super::kept::write(&kept, &text, &source.stamp(rust));
+        let done = super::kept::write(&kept, &text, &source.stamp(rust, target));
         done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
         remove_older(kept.parent().unwrap(), name);
         crate::disk::Store::shared().tidy();
@@ -1509,9 +1618,10 @@ impl Drop for Reading {
 }
 
 /// A `rustdoc` for this part of the library, which writes to `out`. The file isn't there yet.
-fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
+fn rustdoc_for(rust: &Rust, name: &str, out: &Path, target: Option<&str>) -> Result<Command, String> {
     let host = rust.host()?;
-    let libraries = Path::new(rust.sysroot()?).join("lib/rustlib").join(&host).join("lib");
+    let system = target.unwrap_or(&host);
+    let libraries = Path::new(rust.sysroot()?).join("lib/rustlib").join(system).join("lib");
     let mut rustdoc = rust.rustdoc();
     rustdoc
         .args(["--crate-name", name, "--edition", "2024", "--cap-lints", "allow", "-Zunstable-options"])
@@ -1521,7 +1631,10 @@ fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
         .arg("-L")
         .arg(&libraries)
         .env("RUSTC_BOOTSTRAP", "1")
-        .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
+        .env("STD_ENV_ARCH", system.split('-').next().unwrap_or(""));
+    if let Some(target) = target {
+        rustdoc.args(["--target", target]);
+    }
 
     if name == "std" {
         let manifest = Path::new(rust.sysroot()?).join("lib/rustlib/src/rust/library/std/Cargo.toml");
@@ -1630,7 +1743,7 @@ fn all_crates(text: &str, root: &Path, others: &[(PathBuf, String)]) -> Result<V
                         shown(other),
                         shown(folder),
                         c.name
-                    ))
+                    ));
                 }
                 None => all.push((c, Some(folder))),
             }
@@ -1683,7 +1796,7 @@ fn patches(crates: &[Listed]) -> Result<String, String> {
                         shown(other),
                         shown(&root),
                         patch.name
-                    ))
+                    ));
                 }
                 None => known.push((patch, root.clone())),
             }
@@ -2018,6 +2131,56 @@ mod tests {
         Ok((cargo_table(&crates), crates.iter().any(|c| c.folder.is_some())))
     }
 
+    #[test]
+    fn crates_for_another_system_keep_their_own_files() {
+        let plain = |target: Option<&str>| CratesFor::Release {
+            cpu: None,
+            joined: false,
+            target: target.map(String::from),
+        };
+        assert_eq!(plain(None).files(), ["release.txt".to_string(), "release.json".to_string()]);
+        let cross = plain(Some("x86_64-unknown-linux-musl"));
+        assert_eq!(cross.files()[0], "release-x86_64-unknown-linux-musl.txt");
+        assert_eq!(cross.files()[1], "release-x86_64-unknown-linux-musl.json");
+        assert_eq!(cross.target(), Some("x86_64-unknown-linux-musl"));
+        assert_eq!(CratesFor::Run.target(), None);
+        let other = plain(Some("aarch64-unknown-linux-musl"));
+        assert_ne!(cross.files(), other.files());
+    }
+
+    #[test]
+    fn only_a_processor_of_this_system_is_for_the_crates() {
+        let rust = Rust::fake("x86_64-unknown-linux-gnu");
+        let how = How::new(&["build"]).for_target(&rust, None, None).unwrap();
+        assert_eq!(how.args, ["build"]);
+        assert!(how.flags.is_none(), "{:?}", how.flags);
+        let how = How::new(&["build"]).for_target(&rust, None, Some("aarch64-unknown-linux-musl")).unwrap();
+        let args = how.args.join(" ");
+        assert!(args.contains("--target aarch64-unknown-linux-musl"), "{args}");
+        assert!(args.contains("linker = 'rust-lld'"), "{args}");
+        // On ARM nothing asks for a newer processor, so no target flag is needed.
+        let how = How::new(&["build"]).for_target(&rust, release::cpu("aarch64", None), None).unwrap();
+        assert_eq!(how.args, ["build"]);
+        assert!(how.flags.is_none(), "{:?}", how.flags);
+    }
+
+    #[test]
+    fn a_crate_with_c_code_is_refused_for_another_system() {
+        let metadata = r#"{"packages":[{"name":"shapes","id":"path#shapes","links":null,
+            "dependencies":[]},{"name":"level","id":"path#level",
+            "dependencies":[{"name":"cc","kind":"build"}]}]}"#;
+        let refused = check_no_c(metadata, "", Some("x86_64-unknown-linux-musl")).unwrap_err();
+        assert!(refused.contains("`level` has C code") && refused.contains("x86_64-unknown-linux-musl"), "{refused}");
+        assert_eq!(check_no_c(metadata, "", None), Ok(()));
+        let pure = r#"{"packages":[{"name":"regex","id":"registry#regex","links":null,
+            "dependencies":[{"name":"memchr","kind":null}]}]}"#;
+        assert_eq!(check_no_c(pure, "", Some("x86_64-unknown-linux-musl")), Ok(()));
+        let built = "{\"reason\":\"build-script-executed\",\"package_id\":\"registry#ring\",\"linked_libs\":[\"static=ring\"]}\n";
+        let ring = r#"{"packages":[{"name":"ring","id":"registry#ring","links":null,"dependencies":[]}]}"#;
+        let refused = check_no_c(ring, built, Some("x86_64-unknown-linux-musl")).unwrap_err();
+        assert!(refused.contains("`ring` has C code"), "{refused}");
+    }
+
     /// Of the crates that programs list, and all that those use.
     #[test]
     fn rustdoc_says_the_same_with_and_without_cargo() {
@@ -2069,8 +2232,8 @@ mod tests {
         for system in ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"] {
             let read = |(name, file): &(&str, PathBuf)| {
                 let out = folder.join(format!("{name}-{system}"));
-                let mut rustdoc = rustdoc_for(&rust, "core", &out).unwrap();
-                output(rustdoc.args(["--target", system]).arg(file).output()).unwrap();
+                let mut rustdoc = rustdoc_for(&rust, "core", &out, Some(system)).unwrap();
+                output(rustdoc.arg(file).output()).unwrap();
                 let text = std::fs::read_to_string(out.join("core.json")).unwrap();
                 // The types there are deep.
                 let read = move || without_numbers(&Rustdoc::read("core", &text).unwrap().write());
@@ -2292,8 +2455,22 @@ mod tests {
     #[test]
     fn a_processor_is_for_the_crates_and_not_for_their_build_scripts() {
         let how = |flags: Option<&str>| {
-            let mut how = How::new(&["build"]);
-            how.for_cpu("x86_64-unknown-linux-gnu", "x86-64-v3", flags.map(String::from));
+            let how = {
+                let old = std::env::var_os("RUSTFLAGS");
+                if let Some(flags) = flags {
+                    std::env::set_var("RUSTFLAGS", flags);
+                } else {
+                    std::env::remove_var("RUSTFLAGS");
+                }
+                let how = How::new(&["build"])
+                    .for_target(&Rust::fake("x86_64-unknown-linux-gnu"), Some("x86-64-v3"), None)
+                    .unwrap();
+                match old {
+                    Some(v) => std::env::set_var("RUSTFLAGS", v),
+                    None => std::env::remove_var("RUSTFLAGS"),
+                }
+                how
+            };
             (how.args.join(" "), how.flags)
         };
         let target = "build --target x86_64-unknown-linux-gnu";
