@@ -8,6 +8,7 @@ use super::ends::add_ends;
 use super::import::STD;
 use super::in_folders;
 use super::one_processor;
+use super::places::PLACES;
 use super::private_types::add_private_types;
 use super::progress::{output_of, Line, WAITING};
 use super::rustdoc::Rustdoc;
@@ -750,6 +751,11 @@ impl Package {
 
         if let Some((file, made)) = self.shared_docs(name, id) {
             if let Some(text) = super::kept::read(&file, &made) {
+                // The editor looks only here. A second name for the file needs no space.
+                let (shared, own) = (file.with_extension(PLACES), self.kept(name).with_extension(PLACES));
+                let _ = std::fs::create_dir_all(self.dir.join("docs"));
+                let _ = std::fs::remove_file(&own);
+                let _ = std::fs::hard_link(&shared, &own).or_else(|_| std::fs::copy(&shared, &own).map(|_| ()));
                 self.keep_docs(name, id, &text);
                 return Ok(text);
             }
@@ -995,11 +1001,13 @@ impl Package {
             add_ends(&mut docs, &rustc, &work.0);
         }
 
-        let text = docs.write();
+        let (text, places) = (docs.write(), super::places::write(&docs, |_| None));
+        let _ = super::kept::write(&self.kept(name).with_extension(PLACES), &places, "");
         self.keep_docs(name, id, &text);
 
         if let Some((file, made)) = self.shared_docs(name, id) {
             let _ = file.parent().map(std::fs::create_dir_all);
+            let _ = super::kept::write(&file.with_extension(PLACES), &places, "");
             let _ = super::kept::write(&file, &text, &made);
         }
 
@@ -1386,6 +1394,11 @@ fn kept_std_docs(rust: &Rust, name: &str) -> PathBuf {
     cache().join(version).join(format!("{name}-{}.docs", super::kept::VERSION))
 }
 
+/// The same for the places in it, if Rust's own library was read.
+pub(super) fn kept_std_places(name: &str) -> Option<PathBuf> {
+    Some(kept_std_docs(&rust().ok()?, name).with_extension(PLACES))
+}
+
 /// What `rustdoc` reads.
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
@@ -1428,7 +1441,7 @@ impl Reading {
 
     fn start_with(rust: &Rust, name: &'static str, mut source: Source) -> Result<Reading, String> {
         let sysroot = PathBuf::from(rust.sysroot()?);
-        let library = sysroot.join("lib/rustlib/src/rust/library");
+        let library = sysroot.join(LIBRARY);
         let mut file = library.join(name).join("src/lib.rs");
 
         if !file.is_file() {
@@ -1479,10 +1492,13 @@ impl Reading {
         let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
         let mut docs = Rustdoc::read(name, &text).ok_or_else(super::docs::unknown_format)?;
         add_ends(&mut docs, &|| rust.rustc(), work);
+        let library = PathBuf::from(rust.sysroot()?).join(LIBRARY);
+        let places = super::places::write(&docs, |file| Some(in_toolchain(file, &library)?.display().to_string()));
         let text = docs.write();
         // Another program may be doing the same: the last one wins.
         let folder = kept.parent().unwrap();
         let made = std::fs::create_dir_all(folder);
+        let _ = super::kept::write(&kept.with_extension(PLACES), &places, "");
         let done = made.and_then(|_| super::kept::write(&kept, &text, &source.stamp(rust)));
         done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
         remove_older(folder, name);
@@ -1505,6 +1521,16 @@ impl Drop for Reading {
     }
 }
 
+/// Where a toolchain has the source of Rust's own library, if it is installed.
+const LIBRARY: &str = "lib/rustlib/src/rust/library";
+
+/// The file of the toolchain for one that `rustdoc` names: `core` is read in a folder that is gone
+/// then, and what comes from a macro has the path of whoever built Rust, `/rustc/…/library/core/…`.
+fn in_toolchain(file: &str, library: &Path) -> Option<PathBuf> {
+    let inside = file.rsplit_once("/library/").map(|(_, inside)| inside)?;
+    Some(library.join(inside))
+}
+
 /// A `rustdoc` for this part of the library, which writes to `out`. The file isn't there yet.
 fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
     let host = rust.host()?;
@@ -1521,7 +1547,7 @@ fn rustdoc_for(rust: &Rust, name: &str, out: &Path) -> Result<Command, String> {
         .env("STD_ENV_ARCH", host.split('-').next().unwrap_or(""));
 
     if name == "std" {
-        let manifest = Path::new(rust.sysroot()?).join("lib/rustlib/src/rust/library/std/Cargo.toml");
+        let manifest = Path::new(rust.sysroot()?).join(LIBRARY).join("std/Cargo.toml");
         let parts = parts_of_std(&std::fs::read_to_string(manifest).unwrap_or_default());
 
         for file in std::fs::read_dir(&libraries).into_iter().flatten().flatten().map(|f| f.path()) {
@@ -1564,7 +1590,11 @@ const STACK: usize = 1 << 28;
 fn remove_older(dir: &Path, name: &str) {
     for file in crate::disk::files_in(dir) {
         let named = file.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix(name)?.strip_prefix('-'));
-        let version = named.and_then(|n| n.strip_suffix(".json").or(n.strip_suffix(".docs"))?.parse::<u32>().ok());
+        let number = |n: &str| {
+            let number = [".json", ".docs", ".places"].iter().find_map(|end| n.strip_suffix(end));
+            number?.parse::<u32>().ok()
+        };
+        let version = named.and_then(number);
 
         if version.is_some_and(|version| version < super::kept::VERSION) {
             let _ = std::fs::remove_file(file);
