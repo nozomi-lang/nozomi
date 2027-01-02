@@ -1,0 +1,10 @@
+// Each of these made the compiler call itself without end.
+let same<T> (x: T) : T = x.clone
+
+let length (text: &String) : usize = text.len
+
+let main () =
+  let mut names = ["Ada"]
+  let _first = names.pop.ok_or
+  let _length = same length
+  print "#{names:?}"

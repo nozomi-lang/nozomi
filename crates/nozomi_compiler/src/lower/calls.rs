@@ -2004,7 +2004,7 @@ impl<'a> Lowerer<'a> {
             return self.call_given(recv, name, f, args, span);
         }
 
-        if args.is_empty() && matches!(t, Ty::Fn(..)) && name != "unwrap" {
+        if args.is_empty() && matches!(t, Ty::Fn(..)) && !matches!(name, "unwrap" | "clone" | "share") {
             return self.function_value(f, want);
         }
 

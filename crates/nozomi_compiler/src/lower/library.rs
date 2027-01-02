@@ -121,9 +121,9 @@ impl<'a> Lowerer<'a> {
             if matches!(&base, Ty::Named(n, _) if is_dyn(n)) {
                 let e = self.error("missing-impl", span, format!("a `{base}` can't be copied"));
                 e.help = Some("it can be a value of any type: borrow it with `&`".into());
-            } else if !self.cloneable(&base, &mut HashSet::new()) {
+            } else if matches!(base, Ty::Fn(..)) || !self.cloneable(&base, &mut HashSet::new()) {
                 let e = self.error("missing-impl", span, "this can't be copied");
-                e.help = Some("it holds a `&mut`, a future, a stored function, or a Rust value without `Clone`".into());
+                e.help = Some("it holds a `&mut`, a future, a function, or a Rust value without `Clone`".into());
             } else if let Some(single) = single {
                 let message = format!("a `{single}` can't be copied: it has an `impl Drop` and no `impl Clone`");
                 let e = self.error("missing-impl", span, message);
