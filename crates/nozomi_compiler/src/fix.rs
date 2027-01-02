@@ -12,7 +12,7 @@ mod values;
 
 pub use changeable::{Changed, GivenTo, Held};
 
-pub use missing::{add_fields, add_functions, add_rest};
+pub use missing::{add_derive, add_fields, add_functions, add_rest};
 
 use crate::ast::{Span, Stmt};
 use crate::check::CheckError;

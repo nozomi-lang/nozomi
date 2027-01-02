@@ -5330,6 +5330,25 @@ fn a_method_of_what_a_call_gives_needs_parentheses() {
     assert!(err.ends_with("1 error\n"), "{err}");
 }
 
+/// One edit for a type, however often its `==` is missing in a function.
+#[test]
+fn what_a_type_can_derive_is_written_for_it() {
+    for (head, right) in [
+        ("enum Cell", "enum Cell deriving Eq"),
+        ("enum Cell // of a board", "enum Cell deriving Eq // of a board"),
+        ("enum Cell deriving Clone", "enum Cell deriving Clone, Eq"),
+    ] {
+        let err = shown(
+            "derive",
+            &format!(
+                "/// A place.\n{head}\n  | Empty\n  | Full\n\nlet main () =\n  let cells: Vector<Cell> = [.Empty, .Full]\n  \
+                 print (cells[0] == cells[1])\n  print (cells[0] == .Full)\n"
+            ),
+        );
+        assert!(err.contains(&format!("2 - {head}\n2 + {right}\n")) && err.ends_with("1 error\n"), "{err}");
+    }
+}
+
 #[test]
 fn each_statement_gets_a_line_of_its_own() {
     let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";

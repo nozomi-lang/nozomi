@@ -817,7 +817,7 @@ impl<'a> Checker<'a> {
             || is_from_outside && self.implements(t, "Display") == Some(true)
             || self.impls.get(&name).is_some_and(|all| all.iter().any(is_error_trait))
     }
-    fn is_declared_in(&self, name: &str, parts: &[Span]) -> bool {
+    pub(super) fn is_declared_in(&self, name: &str, parts: &[Span]) -> bool {
         let at = self.enums.get(name).map(|e| e.at).or_else(|| self.structs.get(name).map(|s| s.at));
         at.is_some_and(|at| parts.iter().any(|part| part.contains(&at)))
     }

@@ -1311,7 +1311,12 @@ impl<'a> Checker<'a> {
             (None, true) => Some(format!("add the bound to the type parameter: `<{t}: {tr}>`")),
             _ => self.derive_inside(&rt, tr),
         });
+        let derives = help.as_ref().is_some_and(|help| help.starts_with("derive it: "));
         let help = self.uncalled(&rt).or(help);
+        let declared = user.as_ref().filter(|_| derives).and_then(|(_, n)| {
+            let at = self.structs.get(n).map(|s| s.at).or_else(|| self.enums.get(n).map(|e| e.at))?;
+            (!self.is_declared_in(n, self.other_packages)).then_some(at)
+        });
         let asks = self.asks_for_none(span).filter(|_| tr == "Eq");
         // `print xs` shows a list in most languages. An Option may have lost its `.unwrap`.
         let is_option = matches!(&rt, Ty::Con(n, _) if n == "Option");
@@ -1322,7 +1327,8 @@ impl<'a> Checker<'a> {
         let printed = printed.filter(|_| self.implements(&rt, "Debug") == Some(true));
         let e = self.error("missing-impl", span, message);
         e.help = if asks.is_some() { Some(super::null::IS_THERE.into()) } else { help };
-        e.fix = asks.or_else(|| Fix::as_debug_text(&printed?, !is_option));
+        let derive = declared.and_then(|at| crate::fix::add_derive(tr, at));
+        e.fix = asks.or_else(|| Fix::as_debug_text(&printed?, !is_option)).or(derive);
     }
 
     /// A `Result<Point, E>` has an `==` if the program gives its `Point` one.

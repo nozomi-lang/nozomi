@@ -13,10 +13,21 @@ const FUNCTIONS: &str = "(=)=";
 /// In the place of the `..` of a pattern.
 const REST: &str = "(..)";
 
+/// Before a trait for the `deriving` of the type that is declared here.
+const DERIVE: &str = "(deriving)";
+
+/// Lets the type that is declared at `at` derive a trait.
+pub fn add_derive(tr: &str, at: usize) -> Option<Fix> {
+    Fix::insert(Applies::Maybe, at, format!("{DERIVE}{tr}"))
+}
+
 /// Adds `..` to the pattern at `whole`, which ends with a `}`.
 pub fn add_rest(whole: &Span) -> Option<Fix> {
     Fix::replace(Applies::Machine, whole.clone(), REST)
 }
+
+/// Above the first line of a type.
+const MOST_ATTRIBUTES: usize = 8;
 
 /// Adds the fields to the value at `whole`, in which `last` is the last value.
 pub fn add_fields(names: &[&str], last: Option<Span>, whole: &Span) -> Option<Fix> {
@@ -43,6 +54,8 @@ pub(super) fn write(errors: &mut [CheckError], text: &str) {
             error.fix = edits.map(|edits| Fix { applies: Applies::Maybe, edits });
         } else if let Some(heads) = edit.new.strip_prefix(FUNCTIONS) {
             (edit.span, edit.new) = functions(heads, &edit.span, text);
+        } else if let Some(tr) = edit.new.strip_prefix(DERIVE) {
+            error.fix = derive(tr, edit.span.start, text);
         }
     }
 }
@@ -102,6 +115,18 @@ fn rest(whole: &Span, text: &str) -> Option<Vec<Edit>> {
     }
 
     Some(vec![insert(end, if has_comma { " .." } else { ", .." }.into())])
+}
+
+/// Behind the first line of `struct Point` or `enum Suit deriving Clone`.
+fn derive(tr: &str, at: usize, text: &str) -> Option<Fix> {
+    let is_head = |line: &str| line.starts_with("struct ") || line.starts_with("enum ");
+    let starts = std::iter::once(at).chain(text[at..].match_indices('\n').map(|(i, _)| at + i + 1));
+    let start = starts.take(MOST_ATTRIBUTES).find(|&i| is_head(&text[i..]))?;
+    let line = text[start..].lines().next()?;
+    let head = line.find("//").map_or(line, |comment| &line[..comment]).trim_end();
+    let word = if head.contains(" deriving ") { "," } else { " deriving" };
+    let is_plain = !head.contains(['=', '{']);
+    is_plain.then(|| Fix::insert(Applies::Maybe, start + head.len(), format!("{word} {tr}"))).flatten()
 }
 
 fn functions(heads: &str, whole: &Span, text: &str) -> (Span, String) {
