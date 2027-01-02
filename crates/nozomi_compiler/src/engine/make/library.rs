@@ -235,7 +235,12 @@ impl<'p> Maker<'p> {
                 let is_quiet = name.ends_with("_quiet");
                 return self.library_step(Do { width, is_quiet, ..native(run, []) }, given, e);
             }
-            _ => return Err(format!("`{name}`")),
+            "env.args" => (does::env_args, Needs::Nothing),
+            "io.error" => (does::io_error, Needs::Nothing),
+            name => match does::asks_system(name) {
+                Some(run) => (run, Needs::Nothing),
+                None => return Err(format!("`{name}`")),
+            },
         };
         self.with_types(native(run, []), needs, given, e)
     }

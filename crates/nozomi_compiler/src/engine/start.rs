@@ -100,7 +100,7 @@ impl Ready {
         }
 
         m.stack.truncate(m.base);
-        let given = std::mem::take(&mut m.world.args);
+        let given = m.world.args.clone();
 
         match self.read(&m.world.program, given) {
             Err(stop) if stop.is_help => {

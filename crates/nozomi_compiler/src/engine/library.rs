@@ -8,6 +8,7 @@ mod maps;
 mod numbers;
 mod options;
 mod steps;
+mod system;
 mod texts;
 
 pub use functions::*;
@@ -17,6 +18,7 @@ pub use maps::*;
 pub use numbers::*;
 pub use options::*;
 pub use steps::*;
+pub use system::*;
 pub use texts::*;
 
 use super::run::{Machine, Out};

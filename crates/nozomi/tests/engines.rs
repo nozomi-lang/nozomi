@@ -234,3 +234,79 @@ let main () =
     assert_eq!(new.status.code(), Some(99));
     assert!(String::from_utf8(new.stderr).unwrap().starts_with("the new engine doesn't have "));
 }
+
+/// Files that are read or written as a whole, and everything else that `Fs`, `Env` and `Process`
+/// ask, with an error of each.
+#[test]
+fn what_the_system_says() {
+    let program = "\
+use Nozomi.{Env, Fs, Path, Process}
+
+let show<T: Debug> (what: &String) (answer: &Result<T, Io.Error>) =
+  match answer with
+    | Ok x -> print \"#{what}: #{x:?}\"
+    | Err why -> print \"#{what}: #{why}\"
+
+let files (dir: &String) : Result<(), Io.Error> =
+  let at = \"#{dir}/a.txt\"
+  try (Fs.write at \"one\\n\")
+  try (Fs.append at 2u8)
+  show \"read\" (Fs.read at)
+  try (Fs.write_bytes at [104, 105, 255])
+  try (Fs.append_bytes at [10])
+  show \"bytes\" (Fs.read_bytes at)
+  show \"no text\" (Fs.read at)
+  try (Fs.copy at \"#{dir}/b.txt\")
+  try (Fs.rename at \"#{dir}/c.txt\")
+  try (Fs.mkdir_all \"#{dir}/d/e\")
+  print \"#{Fs.exists at} #{Fs.is_file \"#{dir}/c.txt\"} #{Fs.is_dir \"#{dir}/d\"}\"
+  let about = try (Fs.metadata \"#{dir}/b.txt\")
+  print \"#{about.size} #{about.is_file} #{about.is_dir} #{about.is_link} #{about.modified > 0}\"
+
+  for entry in (try (Fs.read_dir dir))
+    print \"#{entry.name} #{entry.is_dir}\"
+
+  try (Fs.remove \"#{dir}/b.txt\")
+  Fs.remove_all dir
+
+let errors () =
+  let no = \"not/here\"
+  show \"read\" (Fs.read no)
+  show \"read_bytes\" (Fs.read_bytes no)
+  show \"write\" (Fs.write no \"x\")
+  show \"write_bytes\" (Fs.write_bytes no [1])
+  show \"append\" (Fs.append no \"x\")
+  show \"append_bytes\" (Fs.append_bytes no [1])
+  show \"metadata\" (Fs.metadata no)
+  show \"read_dir\" (Fs.read_dir no)
+  show \"remove\" (Fs.remove no)
+  show \"remove_all\" (Fs.remove_all no)
+  show \"rename\" (Fs.rename no \"there\")
+  show \"copy\" (Fs.copy no \"there\")
+  show \"canonicalize\" (Path.canonicalize no)
+  show \"set_current_dir\" (Env.set_current_dir no)
+  show \"run\" (Process.run no [])
+
+let main () =
+  let dir = Env.args.first.unwrap
+  show \"files\" (files \"#{dir}/files\")
+  (Fs.mkdir_all \"#{dir}/files\").unwrap
+  show \"files\" (files \"#{dir}/files\")
+  errors
+  print \"#{Env.get \"NOZOMI_NOT_SET\":?} #{Env.vars.len > 0} #{Env.current_dir.is_ok}\"
+  print \"before\"
+  let said = Process.run \"sh\" [\"-c\", \"cat; echo $LEVEL >&2; exit 3\"] ~env:[(\"LEVEL\", \"7\")] ~input:\"hi\"
+  show \"run\" said
+  show \"run_bytes\" (Process.run_bytes \"printf\" [\"ab\"])
+";
+    let folder = for_test("engines-system-files");
+    let (code, out, err) = both("engines-system", program, &[folder.to_str().unwrap()]);
+    assert_eq!((code, err.as_str()), (0, ""), "{out}");
+    let some = [
+        "bytes: [104, 105, 255, 10]\n",
+        "4 true false false true\nb.txt false\nc.txt false\nd true\nfiles: ()\n",
+        "rename: not/here to there: No such file",
+        "before\nrun: Output { code: Some 3, signal: None, stdout: \"hi\", stderr: \"7\\n\" }\n",
+    ];
+    assert!(some.iter().all(|part| out.contains(part)), "{out}");
+}
