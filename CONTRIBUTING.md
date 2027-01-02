@@ -28,7 +28,8 @@ work, run the files that belong to your change, and all of them once before you 
 
 The first full run needs the network, because some tests use Rust crates. The tests of
 `--check-unsafe` pass without checking anything if
-[Miri](https://github.com/rust-lang/miri) isn't installed.
+[Miri](https://github.com/rust-lang/miri) isn't installed. The one that compiles the
+compiler for a web page needs `rustup target add wasm32-unknown-unknown`.
 
 `cargo run guide` shows the whole language on one page.
 
