@@ -2708,6 +2708,7 @@ impl Importer {
                 is_static: false,
                 keeps_thread: false,
                 asks: vec![],
+                same: vec![],
                 told: Told::default(),
             },
         )
@@ -2796,6 +2797,7 @@ impl Importer {
                     is_static: false,
                     keeps_thread: false,
                     asks: vec![],
+                    same: vec![],
                     told: Told::default(),
                 };
                 (def, f)
@@ -3279,6 +3281,7 @@ impl Importer {
 
         let generics = shaped;
         let mut bounds = Vec::new();
+        let mut same = Vec::new();
 
         for g in &generics {
             let asked = open.iter().filter(|o| o.0 == g.name).flat_map(|o| o.1.iter().copied());
@@ -3348,7 +3351,10 @@ impl Importer {
                 traits.extend(said.map(|b| format!("{SAID}{}", b.trait_)));
             }
 
+            let own_same = self.same_types(&g.name, &asked, data, &scope);
             let mut items = self.related(&g.name, &asked, data, &scope);
+            items.extend(own_same.iter().map(same_as));
+            same.extend(own_same);
 
             if g.is_awaited {
                 items.extend(asked.iter().filter_map(|b| self.state_of_handler(&bound(b)?, &scope)));
@@ -3465,6 +3471,7 @@ impl Importer {
             is_static: inputs.last().is_some_and(is_static_text),
             keeps_thread: false,
             asks,
+            same,
             told: told(data),
         };
 
@@ -3862,6 +3869,20 @@ impl Importer {
 
         let mut related = Vec::new();
 
+        for (name, t) in found {
+            if let Ok(t) = self.ty(t, scope) {
+                related.push((format!("{ASKED}{name}"), written_type(&t)));
+            }
+        }
+
+        related
+    }
+
+    /// What is the same type where a function asks for `own`, as the `Item` of an `I` and `T` are for an
+    /// `I: Iterator<Item = T>`.
+    fn same_types(&mut self, own: &str, bounds: &[&Json], data: &Json, scope: &Scope) -> Vec<(RustTy, RustTy)> {
+        let mut same = Vec::new();
+
         // `Old: IntoDiffInput<Output = T>`
         let mut said: Vec<_> = bounds.iter().map(|b| (RustTy::Param(own.into()), *b)).collect();
 
@@ -3884,18 +3905,12 @@ impl Importer {
                 let what = self.associated_in(tr, vec![], of.clone(), name(c), scope);
 
                 if let (Ok(Some(what)), Ok(is)) = (what, self.ty(is, scope)) {
-                    related.push((SAME.into(), written_type(&RustTy::Tuple(vec![what, is]))));
+                    same.push((what, is));
                 }
             }
         }
 
-        for (name, t) in found {
-            if let Ok(t) = self.ty(t, scope) {
-                related.push((format!("{ASKED}{name}"), written_type(&t)));
-            }
-        }
-
-        related
+        same
     }
 
     /// What the `where` of a method asks of the type parameters around it, as in
@@ -6967,6 +6982,10 @@ fn has_type_args(asked: &Bounded, own: &str) -> bool {
     let args = asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
     let is_own = |a: &Json| a.get("type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own);
     args.iter().any(|a| a.get("lifetime").is_none() && !is_own(a))
+}
+
+fn same_as((part, is): &(RustTy, RustTy)) -> (String, Type) {
+    (SAME.into(), written_type(&RustTy::Tuple(vec![part.clone(), is.clone()])))
 }
 
 /// Where the type of a crate or of Rust's library is declared.

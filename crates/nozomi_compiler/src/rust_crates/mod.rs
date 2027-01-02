@@ -481,6 +481,8 @@ pub struct RustFn {
     pub keeps_thread: bool,
     /// What it asks of its type parameters, where that depends on how Rust gets a value.
     pub asks: Vec<(String, Ask)>,
+    /// Types that have to be the same: the `Item` of `F`, and `T`, for an `F: Future<Output = T>`.
+    pub same: Vec<(RustTy, RustTy)>,
     pub told: Told,
 }
 

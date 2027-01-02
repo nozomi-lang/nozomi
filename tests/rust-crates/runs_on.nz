@@ -1,0 +1,9 @@
+// What `&pool` is says which database it is for, and so what the call gives.
+use Rust.shapes.runs_on.{Raw, SmallPool}
+
+let async main () : Result<(), Error> =
+  let pool = SmallPool.new 2
+  let made = try await (Raw "drop tea" |> .run &pool)
+  print "#{made.rows}"
+  _ = try await (Raw "" |> .run &pool)
+  Ok ()
