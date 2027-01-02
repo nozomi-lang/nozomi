@@ -421,6 +421,35 @@ impl Checker<'_> {
             Some((row, values))
         })
     }
+
+    /// `"-" * 20` and `[0] * 9`. A text and a list have functions for that.
+    pub(super) fn repeats(&mut self, of: &Expr, count: &Expr, of_type: &Ty, times: &Ty, span: &Span) -> bool {
+        let Ty::Con(name, args) = self.resolve(of_type) else { return false };
+
+        if !matches!(name.as_str(), "String" | "Vector") || !self.is_number(times) {
+            return false;
+        }
+
+        // The type of a number that is only written here.
+        if matches!(self.resolve(times), Ty::Var(_)) {
+            let _ = self.unify(times, &Ty::Con("usize".into(), Vec::new()), &count.span);
+        }
+
+        args.iter().for_each(|item| self.give_up(item));
+
+        let (what, help, first, call) = match &of.kind {
+            _ if name == "String" => ("a text", "write `text.repeat n`", Some(&of.span), "$a.repeat $b"),
+            ExprKind::Array(items) => {
+                let item = if let [item] = &items[..] { Some(&item.span) } else { None };
+                ("a list", "`Vector.filled n item` makes a list of `n` equal items", item, "Vector.filled $b $a")
+            }
+            _ => ("a list", "`Vector.filled n item` makes a list of `n` equal items", None, ""),
+        };
+        let e = self.error("type-mismatch", span, format!("`*` doesn't repeat {what}"));
+        e.help = Some(help.into());
+        e.fix = first.and_then(|first| Fix::as_call(Applies::Maybe, &of.span, first, &count.span, call));
+        true
+    }
 }
 
 #[cfg(test)]

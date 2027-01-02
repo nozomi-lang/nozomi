@@ -28,7 +28,27 @@ const IF_THERE: &str = "(?=)";
 const NOT: &str = "(!)";
 const NOT_ALL: &str = "(!()";
 
+/// Before a call with `$a` and `$b`. The value at `from` is the first one, and the second one goes
+/// from `after` to the end of the place.
+const AS_CALL: &str = "($)";
+/// The same for a line of its own, which never needs parentheses.
+const AS_LINE: &str = "($;)";
+
 impl Fix {
+    /// `a.push_str b` for all of the line `a += b`, and what else `call` says with `$a` and `$b`.
+    pub fn as_line(applies: Applies, whole: &Span, a: &Span, b: &Span, call: &str) -> Option<Fix> {
+        let mut fix = Fix::as_call(applies, whole, a, b, call)?;
+        fix.edits[0].new = format!("{AS_LINE}{call}");
+        Some(fix)
+    }
+
+    /// The same for a value.
+    pub fn as_call(applies: Applies, whole: &Span, a: &Span, b: &Span, call: &str) -> Option<Fix> {
+        let mut fix = Fix::replace(applies, whole.start..b.end, format!("{AS_CALL}{call}"))?;
+        (fix.edits[0].from, fix.edits[0].after) = (Some(a.clone()), Some(b.start));
+        Some(fix)
+    }
+
     /// `x.is_none` for all of `x === null`.
     pub fn asks(question: &Span, of: &Span, method: &str) -> Option<Fix> {
         let mut fix = Fix::replace(Applies::Machine, question.clone(), format!("{ASKS}{method}"))?;
@@ -93,6 +113,17 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
 
         if let Some(new) = question(edit, text) {
             (edit.new, edit.from) = (new, None);
+            continue;
+        }
+
+        let line = edit.new.strip_prefix(AS_LINE);
+
+        if let Some(call) = line.or(edit.new.strip_prefix(AS_CALL)) {
+            let (Some(a), Some(b)) = (edit.from.take(), edit.after.take()) else { continue };
+            let (a, b) = (argument(&text[a]), argument(&text[b..edit.span.end]));
+            let new = call.replace("$b", &b).replace("$a", &a);
+            let is_argument_itself = line.is_none() && places.is_inside(edit.span.start, edit.span.end);
+            edit.new = if is_argument_itself { format!("({new})") } else { new };
             continue;
         }
 
@@ -216,6 +247,16 @@ fn question(edit: &Edit, text: &str) -> Option<String> {
 
     let method = edit.new.strip_prefix(ASKS)?;
     Some(if is_argument(of) { format!("{of}.{method}") } else { format!("({of}).{method}") })
+}
+
+/// In parentheses if it needs them.
+fn argument(value: &str) -> String {
+    let is_one = is_argument(value) || lex(value).tokens.len() == 1;
+    if is_one {
+        value.to_string()
+    } else {
+        format!("({value})")
+    }
 }
 
 fn inside(word: &str, value: &str, is_argument_itself: bool) -> String {

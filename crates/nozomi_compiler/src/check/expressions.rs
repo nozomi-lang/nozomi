@@ -1566,6 +1566,10 @@ impl<'a> Checker<'a> {
                     return con("String");
                 }
 
+                if op == Mul && self.repeats(a, b, &lt, &rt, span) {
+                    return lt;
+                }
+
                 // What it holds or gives is what the other side belongs to.
                 let holds = match self.resolve(&lt) {
                     Ty::Con(of, _) => of == "Option" || of == "Result",

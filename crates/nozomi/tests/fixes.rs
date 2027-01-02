@@ -5280,6 +5280,44 @@ fn the_bits_of_other_languages_get_our_signs() {
     }
 }
 
+/// `"-" * 20` of Python isn't `"-" * "20"`.
+#[test]
+fn a_text_and_a_list_are_repeated_by_functions() {
+    for (wrong, right) in [
+        ("let line = \"-\" * 20", "let line = \"-\".repeat 20"),
+        ("print (\"-\" * 20)", "print (\"-\".repeat 20)"),
+        ("let line = name * (n + 1)", "let line = name.repeat (n + 1)"),
+        ("let list = [0u8] * 9", "let list = Vector.filled 9 0u8"),
+        ("let list = [name.len + 1] * n", "let list = Vector.filled n (name.len + 1)"),
+    ] {
+        let err = shown("repeated", &format!("let main () =\n  let name = \"ab\"\n  let n = 2usize\n  {wrong}\n"));
+        let has_edit = err.contains(&format!("+   {right}\n"));
+        assert!(has_edit && err.contains("`*` doesn't repeat a "), "{wrong}: {err}");
+        assert!(err.ends_with("1 error\n"), "{wrong}: {err}");
+    }
+
+    let err = shown("repeated", "let main () =\n  let all = [1u8, 2] * 9\n  print all.len\n");
+    assert!(err.contains("`Vector.filled n item` makes a list of `n` equal items") && !err.contains("\n2 +"), "{err}");
+}
+
+#[test]
+fn a_text_grows_with_push_str() {
+    let program = |lines: [&str; 4]| {
+        format!(
+            "let main () =\n  let mut out = \"\"\n  for name in [\"a\", \"b\"]\n    {}\n  print out\n",
+            lines.join("\n    ")
+        )
+    };
+    let wrong = ["out += name", "out += \"#{name}, \"", "out += name.repeat 2", "if name == \"a\" then out += \"!\""];
+    let right = [
+        "out.push_str name",
+        "out.push_str \"#{name}, \"",
+        "out.push_str (name.repeat 2)",
+        "if name == \"a\" then out.push_str \"!\"",
+    ];
+    assert_eq!(fixed("grows", &program(wrong)), program(right));
+}
+
 #[test]
 fn each_statement_gets_a_line_of_its_own() {
     let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";
