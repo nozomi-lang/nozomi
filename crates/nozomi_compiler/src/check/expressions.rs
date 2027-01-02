@@ -2387,7 +2387,15 @@ impl<'a> Checker<'a> {
             }
 
             let message = format!("`{name}` takes no arguments, and gives a `{}`", self.show(&given));
+            let is_function = matches!(last.value.kind, ExprKind::Closure { .. } | ExprKind::Function(_));
+            let order = instead("Vector", "sorted_by").filter(|_| name == "sorted" && is_function);
             let e = self.error("type-mismatch", span, message);
+
+            if order.is_some() {
+                e.help = order;
+                return true;
+            }
+
             e.fix = Fix::replace(Applies::Maybe, f.span.end..last.value.span.end, "");
             return true;
         };

@@ -5391,3 +5391,19 @@ fn each_statement_gets_a_line_of_its_own() {
         "{err}"
     );
 }
+
+/// `sorted(key=f)` and a `try` block of Python.
+#[test]
+fn the_named_arguments_and_blocks_of_python_have_help() {
+    let err = shown("key", "let main () =\n  let xs = [2u32, 1].sorted(key=fun x -> x)\n  print xs.len\n");
+    assert!(err.contains("an argument with a name is `~name:value`, and the others need none"), "{err}");
+
+    let err = shown("sorted", "let main () =\n  let xs = [2u32, 1].sorted(fun x -> x)\n  print xs.len\n");
+    assert!(err.contains("and then `sorted.sort_by f`") && !err.contains("\n2 +"), "{err}");
+
+    let err = shown(
+        "try",
+        "let main () =\n  try\n    print \"a\"\n    print \"a\"\n  except\n    print \"b\"\n  print \"c\"\n",
+    );
+    assert!(err.contains("Nozomi has no `try / except` blocks") && err.ends_with("1 error\n"), "{err}");
+}

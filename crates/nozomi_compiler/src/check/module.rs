@@ -8,7 +8,7 @@ use crate::link::short_name;
 use crate::rust_crates::{is_number, text_name};
 
 const FLOAT_ORDER: &str = "floats have no `Ord`, because of NaN: use the `_with` functions, \
-     such as `xs.sort_with f64.total_cmp` or `xs.max_with f64.total_cmp`";
+     such as `xs.sort_with f64.total_cmp`, or `xs.sort_with fun a b -> a.price.total_cmp b.price` for a field";
 
 impl<'a> Checker<'a> {
     pub(super) fn conv_type(&mut self, t: &Type, params: &HashMap<String, Ty>, span: &Span) -> Ty {
