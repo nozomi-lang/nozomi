@@ -1,0 +1,44 @@
+// Names that get another borrow after something took the one before. Both last long enough.
+let both (out: &mut Vector<&String>) (text: &String) (other: &String) =
+  let mut it = text
+  out.push it
+  it = other
+  print it
+
+let first (text: &String) (other: &String) : &String =
+  let mut it: &String? = None
+  let before = it
+  it = Some other
+  print "#{it:?}"
+  before.unwrap_or text
+
+let early (text: &String) (other: &String) : &String =
+  let mut it = text
+  if it.len == 2 then return it
+  it = other
+  it
+
+let own (out: &mut Vector<&String>) (text: &String) =
+  let word = "x".upper
+  let mut it = text
+  print it
+  it = &word
+  print it
+  out.push text
+
+let longest (words: &Vector<String>) : &String =
+  let mut found = &words[0]
+  for word in words
+    if word.len > found.len then found = word
+  found
+
+let main () =
+  let (ada, bob) = ("Ada", "Bob")
+  let mut out = []
+  both &mut out ada bob
+  own &mut out bob
+  print "#{out:?}"
+  print (first ada bob)
+  print (early ada bob)
+  print (early "ab" bob)
+  print (longest ["a", "ccc", "bb"])

@@ -1,0 +1,5 @@
+7: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+13: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+23: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+30: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow
+38: error[borrow-outlives-value]: `own` doesn't live long enough for this borrow

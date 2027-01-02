@@ -831,14 +831,13 @@ impl<'a> Flow<'a> {
         };
         (place.path.is_empty() && self.locals[place.local].holds).then_some(place.local)
     }
-    /// The variables that get another value while they hold a borrow.
+    /// The variables that can hold a borrow, and get another value. What they had before can be the borrow
+    /// of a parameter, which isn't always known here.
     fn replaced(&self, states: &BlockStates) -> BTreeSet<usize> {
         let mut all = BTreeSet::new();
 
         if (0..self.nodes.len()).any(|i| self.gets_new_value(i).is_some()) {
-            self.for_each_state(states, |i, state| {
-                all.extend(self.gets_new_value(i).filter(|&l| !state.held(l).is_empty()));
-            });
+            self.for_each_state(states, |i, _| all.extend(self.gets_new_value(i)));
         }
 
         &all - &self.outside
