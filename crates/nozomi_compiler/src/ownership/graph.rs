@@ -206,6 +206,8 @@ pub enum From {
     Items { of: usize, texts: bool },
     /// The borrows inside what it points to: `pop` of a `&mut Vector<&T>`.
     Inside(usize),
+    /// The same one `&mut` further: `pair.first.text` of a `&mut Pair` with a `&mut` in `first`.
+    Behind(usize),
     /// The borrows that this function gives when it is called.
     Result(usize),
     /// This argument of a call of `function`, if that gives it back.
@@ -2368,7 +2370,12 @@ impl Builder<'_> {
             }
 
             for k in f.iter().flat_map(|f| &f.lending.kept) {
-                if let (Some(into), Some(from)) = (values[k.into], lent(&(k.from, k.inside))) {
+                let from = match values[k.from].filter(|_| k.from == k.into && !k.behind) {
+                    Some(value) => Some(vec![From::Behind(value)]),
+                    None => lent(&(k.from, k.inside)),
+                };
+
+                if let (Some(into), Some(from)) = (values[k.into], from) {
                     let is_borrowed = matches!(xs[k.into].ty, Ty::RefMut(_));
                     let has_channel = has_channel(b.program, &xs[k.into].ty);
                     let (mutable, behind) = (is_borrowed || k.behind && !has_channel, is_borrowed && k.behind);

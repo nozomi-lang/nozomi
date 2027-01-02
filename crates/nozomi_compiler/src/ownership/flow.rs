@@ -258,10 +258,13 @@ pub fn lending(graph: &Graph) -> Lending {
 
             for b in flow.held_through(state, value) {
                 let Some(&(_, from, of)) = origin(&b) else { continue };
+                let through = of == Origin::Behind && flow.borrowed(b).1;
 
-                // `self.out.push self.text` is new, and the rest was there.
-                if from != into || behind && of == Origin::Inside {
-                    let through = of == Origin::Behind && flow.borrowed(b).1;
+                // `self.out.push self.text` and `self.text = self.out.text` are new, and the rest
+                // was there.
+                let is_new = if behind { of == Origin::Inside } else { of == Origin::Behind && !through };
+
+                if from != into || is_new {
                     lending.kept.insert(Kept { into, behind, from, inside: of != Origin::Value, through });
                 }
             }
@@ -1157,6 +1160,7 @@ impl<'a> Flow<'a> {
             }
             From::Argument { .. } => Borrows::new(),
             From::Inside(l) => self.dropped_behind(state, &state.held(*l), 0),
+            From::Behind(l) => self.dropped_behind(state, &self.inside(state, state.held(*l), 0), 0),
             From::Result(l) => {
                 let of = self.reached(*l, state, Borrows::new()).into_iter().map(|b| self.borrowed(b).0.local);
                 of.filter(|&l| self.locals[l].result_of.is_some()).flat_map(|l| self.dropped(state, l)).collect()
@@ -1247,6 +1251,7 @@ impl<'a> Flow<'a> {
             }
             From::Argument { .. } => Borrows::new(),
             From::Inside(l) => &*self.inside(state, state.held(*l), 0) | &self.to_lending(state, *l),
+            From::Behind(l) => self.inside(state, &self.inside(state, state.held(*l), 0), 0).into_owned(),
             From::Result(l) => &self.results(state, *l) | &self.to_lending(state, *l),
         });
         each.collect()
@@ -1856,6 +1861,7 @@ impl<'a> Flow<'a> {
             }
             From::Argument { .. } => BTreeSet::new(),
             From::Inside(l) => self.givers_behind(state, state.held(*l), 0),
+            From::Behind(l) => self.givers_behind(state, &self.inside(state, state.held(*l), 0), 0),
             From::Result(l) => self.results_of(state, *l),
         });
         each.collect()
@@ -3413,6 +3419,7 @@ fn uses(act: &Act) -> Vec<usize> {
         From::Same(l)
         | From::Items { of: l, .. }
         | From::Inside(l)
+        | From::Behind(l)
         | From::Result(l)
         | From::Argument { value: l, .. } => *l,
     };
