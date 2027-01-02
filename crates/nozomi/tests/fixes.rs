@@ -442,6 +442,21 @@ fn a_kept_closure_that_lends_needs_a_type() {
 }
 
 #[test]
+fn an_attribute_behind_the_bar_moves_above_it() {
+    let program = |late: &str| {
+        format!(
+            "enum Problem deriving Debug, Rust.serde.Serialize\n{late} {{ id: u32 }}\n  | Lost\n\nlet main () =\n  \
+             let all = [Problem.Late {{ id: 1 }}, Problem.Lost]\n  print \"#{{all:?}}\"\n"
+        )
+    };
+    let wrong = program("  | #[serde(rename = \"a | b\")] #[serde(alias = \"c\")] Late");
+    let path = file("attribute-behind", &wrong);
+    nozomi(&["fix", path.to_str().unwrap()]);
+    let right = program("  #[serde(rename = \"a | b\")]\n  #[serde(alias = \"c\")]\n  | Late");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), right);
+}
+
+#[test]
 fn a_closure_that_is_kept_cant_lend_its_captures() {
     let copy = "a `fun` can't lend this after it is gone: give a copy, made with `.clone`";
     let expected = ["store or give a copy, made with `.clone`", copy, copy, copy];
