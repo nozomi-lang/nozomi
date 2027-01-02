@@ -7,7 +7,7 @@ use super::types::builtin_name;
 use super::*;
 use crate::builtins::steps::takes_steps;
 use crate::link::shared_names::without_traits;
-use crate::rust_crates::is_version_of;
+use crate::rust_crates::{is_version_of, twice_name};
 
 /// The `.name args` of `x |> .name args`, which the parser writes as a
 /// function.
@@ -686,6 +686,12 @@ impl<'a> Lowerer<'a> {
                 self.called_at_once(&t, true, span, |l| l.arms(x, false, arms, &t, span))
             }
             _ => {
+                if let Some((def, first)) = self.gives_rust_function(f, &args) {
+                    let t = result(self);
+                    let all = first.iter().map(|a| (a.label.clone(), Arg::Ast(&a.value))).chain(args).collect();
+                    return self.call_rust(def, None, None, all, Some(t), None, span);
+                }
+
                 let x = self.expr(f, None);
 
                 if args.is_empty() {
@@ -695,6 +701,19 @@ impl<'a> Lowerer<'a> {
                 }
             }
         }
+    }
+
+    /// The `tag " x "` of `(tag " x ") text`, as the function that gets both, and its own arguments.
+    fn gives_rust_function(&self, f: E<'a>, args: &Args<'a>) -> Option<(&'a FnDef, &'a [ast::Arg])> {
+        let ExprKind::Call(called, first) = &f.kind else { return None };
+        let ExprKind::Name(name) = &called.kind else { return None };
+
+        if self.lookup(name).is_some() {
+            return None;
+        }
+
+        let def = *self.t.free_fns.get(&twice_name(&self.t.free_fns.get(name)?.name))?;
+        (first.len() + args.len() == def.params.len()).then_some((def, first))
     }
 
     /// Is this `bag |> .map f`, for a type with an `iter` and no `map` of its own?

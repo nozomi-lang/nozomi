@@ -563,6 +563,9 @@ impl RustFn {
 #[derive(Debug, Clone)]
 pub enum Path {
     Free(String),
+    /// A function that gives a function, called with so many arguments, and what it gives with the
+    /// others: `tag(" x ")(text)`.
+    Twice(String, usize),
     /// A method: the type, the trait it comes from, and its name.
     Method(RustTy, Option<(String, Vec<RustTy>)>, String),
     /// A variant of this enum. It is only called when it holds something.
@@ -579,11 +582,16 @@ impl Path {
     /// Is it in Rust's own library?
     pub fn is_of_std(&self) -> bool {
         match self {
-            Path::Free(path) => path.starts_with("::std::"),
+            Path::Free(path) | Path::Twice(path, _) => path.starts_with("::std::"),
             Path::Method(RustTy::Named(of, _), ..) => of.starts_with("Rust.std."),
             _ => false,
         }
     }
+}
+
+/// What a call of this function and then of the function that it gives is called: see `Path::Twice`.
+pub fn twice_name(full: &str) -> String {
+    format!("{full}()")
 }
 
 /// What a trait with types in its brackets says about them: see `LIKE`.

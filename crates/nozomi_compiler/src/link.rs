@@ -4309,7 +4309,8 @@ impl Linker {
                     return;
                 }
 
-                if let Some((names, mut meant)) = self.meaning(&full) {
+                // `IResult<&str, u32, Error<&str>>`, whose last type is there if nobody writes one.
+                if let Some((names, mut meant)) = self.open_meaning(&full, args.len()).or_else(|| self.meaning(&full)) {
                     if names.len() == args.len() {
                         type_names::fill_in(&mut meant, &names, args);
                     } else {

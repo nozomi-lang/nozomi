@@ -82,7 +82,9 @@ fn called(x: &Expr) -> &str {
         Kind::Rust(f, xs) => match &f.path {
             // An `unwrap` or `expect`.
             Path::Method(RustTy::Option(_), ..) => called(&xs[0]),
-            Path::Free(name) | Path::Method(.., name) | Path::Variant(_, name) => name.rsplit("::").next().unwrap(),
+            Path::Free(name) | Path::Twice(name, _) | Path::Method(.., name) | Path::Variant(_, name) => {
+                name.rsplit("::").next().unwrap()
+            }
             _ => "this",
         },
         _ => "this",

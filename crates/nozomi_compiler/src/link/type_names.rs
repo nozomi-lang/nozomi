@@ -278,6 +278,11 @@ impl Linker {
         self.aliases.entry(full).or_insert(Alias { generics, ty, span: span.clone(), module: None, open });
     }
 
+    /// The same for an alias whose types are all written, also those that have a default.
+    pub(super) fn open_meaning(&self, full: &str, types: usize) -> Option<(Vec<String>, Type)> {
+        self.aliases.get(full)?.open.clone().filter(|(names, _)| names.len() == types)
+    }
+
     /// The type that `full` stands for, if it is another name for one.
     pub(super) fn meaning(&mut self, full: &str) -> Option<(Vec<String>, Type)> {
         let Alias { generics, mut ty, span, module, .. } = self.aliases.get(full)?.clone();
