@@ -1531,7 +1531,7 @@ impl Importer {
         })
     }
 
-    /// The type behind a `&` or in an `Arc`, which can be a `dyn Shape`.
+    /// The type behind a `&` or in an `Arc`, or the `Target` of a `Deref`, which can be a `dyn Shape`.
     fn ty_behind(&mut self, t: &Json, scope: &Scope) -> Result<RustTy, Refused> {
         match (self.ty(t, scope), t.get("dyn_trait")) {
             (Err(_), Some(object)) => {
@@ -5044,7 +5044,7 @@ impl Importer {
                 ("assoc_type", t) => t.get("type"),
                 _ => None,
             })?;
-            return Some(self.ty(target, scope).ok()?.with(&known));
+            return Some(self.ty_behind(target, scope).ok()?.with(&known));
         }
 
         None
@@ -5467,7 +5467,7 @@ impl Importer {
         for item in own {
             let ("assoc_type", t) = inner(item) else { continue };
 
-            match t.has("type").map(|t| self.ty(t, &scope)) {
+            match t.has("type").map(|t| self.ty_behind(t, &scope)) {
                 Some(Ok(t)) => drop(scope.associated.insert(name(item).into(), t)),
                 Some(Err(why)) => drop(unknown_parts.insert(uses_part(name(item)), why)),
                 None => {}

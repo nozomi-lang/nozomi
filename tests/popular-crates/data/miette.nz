@@ -14,6 +14,7 @@ let unknown () : UnknownTea =
 let show () : Result<(), Error> =
   print "#{unknown.help |> .map (fun help -> "#{help}"):?}"
   let report = Report.new unknown
+  print "#{report.code |> .map (fun code -> "#{code}"):?} #{report.help.is_some}"
   let shown = "#{report:?}"
   print "#{report} #{shown.contains "2 blue"}"
   Ok ()

@@ -1,0 +1,21 @@
+use Rust.shapes.leads_to_any.{Problem, Report, Spill}
+
+/// Nobody but Rust knows what this one is.
+struct Draught
+  strength: u8
+
+impl Problem for Draught
+  let level &self = self.strength
+  let raise &mut self by =
+    self.strength += by
+
+let show (report: &Report) =
+  let code = report.code |> .map (fun code -> "#{code}") |> .unwrap_or "none"
+  print "#{code} #{report.help:?} #{report.level}"
+
+let main () =
+  let mut report = Report.new (Spill { level: 2 })
+  show report
+  report.raise 3
+  show report
+  show (Report.new (Draught { strength: 1 }))
