@@ -1,0 +1,52 @@
+struct Kept<T>
+  it: T
+
+let made (f: () -> &Vector<String>) : &Vector<String> = f ()
+let twice (f: () -> &Vector<String>) : &Vector<String> = made f
+let inner (f: () -> &Vector<&String>) : &Vector<&String> = f ()
+let asked (f: &String -> &String) (word: &String) : &String = f word
+
+let keep (out: &mut Vector<&String>) (f: () -> &Vector<String>) =
+  let all = f ()
+  out.push &all[0]
+
+// A `move fun` has taken the borrow along.
+let moved (xs: &Vector<String>) : &Vector<String> =
+  let kept = Kept { it: move fun () -> xs }
+  twice kept.it
+
+let in_list (xs: &Vector<String>) : &Vector<String> =
+  let all = [move fun () -> xs]
+  let f = &all[0]
+  made f
+
+let texts (xs: &Vector<&String>) : &String =
+  let kept = Kept { it: move fun () -> xs }
+  (inner kept.it)[0]
+
+let pushed (out: &mut Vector<&String>) (xs: &Vector<String>) =
+  let kept = Kept { it: move fun () -> xs }
+  keep &mut out kept.it
+
+// In a variable it is the function itself.
+let variable (xs: &Vector<String>) : &Vector<String> =
+  let f = fun () -> xs
+  twice f
+
+// What takes a borrow gives one of that.
+let given (xs: &Vector<String>) (word: &String) : &String =
+  let kept = Kept { it: fun (x: &String) -> if xs.is_empty then x else x }
+  asked kept.it word
+
+let main () =
+  let all = ["a", "b"]
+  let mut out = []
+  pushed &mut out all
+  print "#{(moved all).len} #{(in_list all).len} #{(variable all).len} #{texts [&all[1]]} #{out:?} #{given all "c"}"
+
+  // Here the borrow lasts as long as the `fun`.
+  let kept = Kept { it: fun () -> &all }
+  let found = made kept.it
+  print "#{found:?}"
+  keep &mut out kept.it
+  print "#{out:?}"

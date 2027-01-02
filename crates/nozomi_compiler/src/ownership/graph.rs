@@ -2158,11 +2158,16 @@ impl Builder<'_> {
             let lent = |(x, v): (&Expr, &Option<usize>)| v.filter(|_| lends(self.program, &x.ty)).map(From::Same);
             let mut from: Vec<From> = xs.iter().zip(&values).filter_map(lent).collect();
 
-            if !xs.iter().any(|x| lends(self.program, &x.ty)) {
+            let is_own = !xs.iter().any(|x| lends(self.program, &x.ty));
+
+            if is_own {
                 from.extend(f.map(From::Inside));
             }
 
-            return self.holds(&e.ty).then(|| self.made(from, &e.ty, span));
+            return self.holds(&e.ty).then(|| {
+                let value = self.made(from, &e.ty, span);
+                self.as_stored(value, is_own, &e.ty, span)
+            });
         }
 
         for (param, value) in values.iter().enumerate() {
@@ -2192,6 +2197,37 @@ impl Builder<'_> {
 
         same.extend(f.map(From::Result));
         self.holds(&e.ty).then(|| self.made(same, &e.ty, span))
+    }
+    /// Its type has one lifetime for what it captures and for all borrows in what it gives, so a text
+    /// of a `&Vector<&String>` lasts no longer than the others.
+    fn as_stored(&mut self, value: usize, is_own: bool, ty: &Ty, span: &Span) -> usize {
+        if is_own && self.leads_on(ty) {
+            self.as_one(value, span);
+        }
+
+        value
+    }
+    /// Is there a borrow in it that leads to more borrows?
+    fn leads_on(&self, ty: &Ty) -> bool {
+        let is_it = matches!(ty, Ty::Ref(of) | Ty::RefMut(of) if self.holds(of));
+        is_it || ty.inside().any(|of| self.leads_on(of))
+    }
+    /// What a stored function gives holds borrows of what it is called with, or, if there are none, of
+    /// what it captures. So it also does where it is given to a function that calls it.
+    fn of_stored(&self, f: &Expr, value: Option<usize>) -> Option<From> {
+        // Whoever calls it gets a borrow of it as of any function.
+        let mut stored = f;
+
+        while let (Ty::Fn(..), Kind::Ref(of) | Kind::RefMut(of) | Kind::Deref(of) | Kind::Copy(of)) =
+            (stored.ty.strip(), &stored.kind)
+        {
+            stored = of;
+        }
+
+        let Ty::Stored(of) = stored.ty.strip() else { return None };
+        let Ty::Fn(params, ret) = &**of else { return None };
+        let has_own = self.holds(ret) && !params.iter().any(|t| lends(self.program, t));
+        value.filter(|_| has_own).map(From::Inside)
     }
     fn variable_in(&self, mut e: &Expr) -> Option<usize> {
         while let Kind::Copy(x) | Kind::Move(x) | Kind::Ref(x) = &e.kind {
@@ -2271,7 +2307,11 @@ impl Builder<'_> {
                 b.changed.extend(changed.cloned());
             }
 
-            let lent = |&(i, inside): &(usize, bool)| lent(f?, &values, i, inside);
+            let stored: Vec<Option<From>> = xs.iter().zip(&values).map(|(x, v)| b.of_stored(x, *v)).collect();
+            let lent = |&(i, inside): &(usize, bool)| -> Option<Vec<From>> {
+                let lent = lent(f?, &values, i, inside)?;
+                Some([lent].into_iter().chain(stored[i].clone()).collect())
+            };
 
             if let Some(f) = f.filter(|_| is_generic) {
                 // `extend &mut more` keeps what is inside.
@@ -2292,7 +2332,7 @@ impl Builder<'_> {
                     let is_borrowed = matches!(xs[k.into].ty, Ty::RefMut(_));
                     let has_channel = has_channel(b.program, &xs[k.into].ty);
                     let (mutable, behind) = (is_borrowed || k.behind && !has_channel, is_borrowed && k.behind);
-                    b.then(Act::Store { into, mutable, behind, from: vec![from] }, &e.span);
+                    b.then(Act::Store { into, mutable, behind, from }, &e.span);
                 }
             }
 
@@ -2306,7 +2346,7 @@ impl Builder<'_> {
                 }
                 // A function that calls itself is asked before it is known.
                 Some(returned) if !returned.is_empty() || f.is_some_and(|f| f.lending.given.is_some()) => {
-                    returned.iter().filter_map(lent).collect()
+                    returned.iter().filter_map(lent).flatten().collect()
                 }
                 _ if is_generic => given.iter().map(|(x, v)| inside(x, *v)).collect(),
                 _ => given.iter().map(|(_, v)| From::Same(*v)).collect(),
@@ -2318,7 +2358,9 @@ impl Builder<'_> {
 
             b.mark_parts(first, name, xs, e);
 
-            Some(if is_generic { b.held(from, &e.span) } else { b.made(from, &e.ty, &e.span) })
+            let is_of_stored = stored.iter().flatten().any(|of| from.contains(of));
+            let value = if is_generic { b.held(from, &e.span) } else { b.made(from, &e.ty, &e.span) };
+            Some(b.as_stored(value, is_of_stored, &e.ty, &e.span))
         })
     }
 

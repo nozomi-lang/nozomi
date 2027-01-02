@@ -1,0 +1,5 @@
+16: error[borrow-outlives-value]: `xs` doesn't live long enough for this borrow
+21: error[borrow-outlives-value]: `xs` doesn't live long enough for this borrow
+25: error[borrow-outlives-value]: `xs` doesn't live long enough for this borrow
+31: error[borrow-outlives-value]: `xs` doesn't live long enough for this borrow
+34: error[borrow-outlives-value]: `xs` doesn't live long enough for this borrow

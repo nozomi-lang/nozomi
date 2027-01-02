@@ -1,0 +1,41 @@
+struct Kept<T>
+  it: T
+
+let made (f: () -> &Vector<String>) : &Vector<String> = f ()
+let twice (f: () -> &Vector<String>) : &Vector<String> = made f
+let inner (f: () -> &Vector<&String>) : &Vector<&String> = f ()
+
+let keep (out: &mut Vector<&String>) (f: () -> &Vector<String>) =
+  let all = f ()
+  out.push &all[0]
+
+// What a stored `fun` gives lasts no longer than what it has borrowed, and so it does where
+// another function calls it.
+let in_struct (xs: &Vector<String>) : &Vector<String> =
+  let kept = Kept { it: fun () -> xs }
+  twice kept.it
+
+let in_list (xs: &Vector<String>) : &Vector<String> =
+  let all = [fun () -> xs]
+  let f = &all[0]
+  made f
+
+let in_option (xs: &Vector<String>) : &Vector<String> =
+  let kept = Some (fun () -> xs)
+  match kept with
+    | Some f -> made f
+    | None -> xs
+
+let texts (xs: &Vector<&String>) : &String =
+  let kept = Kept { it: fun () -> xs }
+  (inner kept.it)[0]
+
+let pushed (out: &mut Vector<&String>) (xs: &Vector<String>) =
+  let kept = Kept { it: fun () -> xs }
+  keep &mut out kept.it
+
+let main () =
+  let all = ["a"]
+  let mut out = []
+  pushed &mut out all
+  print "#{(in_struct all).len} #{(in_list all).len} #{(in_option all).len} #{texts [&all[0]]} #{out:?}"
