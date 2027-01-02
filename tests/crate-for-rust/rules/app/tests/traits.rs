@@ -53,3 +53,10 @@ fn nozomi_gives_it_too() {
     assert_eq!(ledger.add("tea", 1), Err("careful: tea is there, with 1 in all".into()));
     assert_eq!(ledger.add("milk", 3), Err("a rule: milk is 1 over 5".into()));
 }
+
+#[test]
+fn an_error_that_nozomi_gives_to_rust() {
+    let limit = |most| -> Result<Limit, Box<dyn std::error::Error>> { Ok(rules::limit_of(most)?) };
+    assert_eq!(limit(5).unwrap().most, 5);
+    assert_eq!(limit(0).unwrap_err().to_string(), "a limit of 0 lets nothing in");
+}

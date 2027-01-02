@@ -39,5 +39,14 @@ struct Dots
 
 impl Report for Dots
 
+/// What is wrong with a limit.
+struct Unfit
+  most: i64
+
+impl Display for Unfit
+impl Rust.std.error.Error for Unfit
+
+val limit_of : i64 -> Result<Limit, Unfit>
+
 /// A ledger with two rules.
 val careful : i64 -> Ledger

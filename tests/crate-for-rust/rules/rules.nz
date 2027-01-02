@@ -43,6 +43,13 @@ impl Report for Dots
     let dots = ".".repeat (self.width - entry.name.len)
     Row { name: "#{entry.name}#{dots}", amount: entry.amount }
 
+impl Display for Unfit
+  let fmt &self = "a limit of #{self.most} lets nothing in"
+
+impl Rust.std.error.Error for Unfit
+
+let limit_of most = if most < 1 then Err (Unfit { most }) else Ok (Limit.new most)
+
 let careful most =
   let mut ledger = Ledger.new
   ledger.add_rule (Limit.new most)

@@ -852,7 +852,11 @@ impl Printer<'_> {
         let text = text.replace("{name}", &name).replace("{method}", &method);
         self.out.push_str(&text.replace("{self}", own).replace("{other}", other));
 
-        if tr == "Display" && self.is_error(&Ty::Named(of.into(), vec![])) {
+        let ty = Ty::Named(of.into(), vec![]);
+        // The program may have written it.
+        let is_there = self.types.get(&ty).is_some_and(|t| t.rust_impls.iter().any(|i| i.tr == "Rust.std.error.Error"));
+
+        if tr == "Display" && !is_there && self.is_error(&ty) {
             put!(self, "\nimpl std::error::Error for {name} {{}}\n");
         }
     }
