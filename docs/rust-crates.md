@@ -489,6 +489,18 @@ a `String?`, leads to something that is made for Rust and is gone at the end of 
 be returned or put into a list that has a name. The `dyn` of a number, of your own type or of a
 Rust type lasts as long as the value itself. A `&mut dyn` of a text or a list isn't supported.
 
+A struct or a list can keep a `Box<dyn Rule>` that a crate gives. Only Rust can put a value in one, so a
+crate of yours needs a function for your types, such as
+`pub fn boxed(rule: impl Rule + 'static) -> Box<dyn Rule> { Box::new(rule) }`:
+
+```fsharp
+struct Desk
+  rules: Vector<Box<dyn Rule>>
+
+impl Desk
+  let add &mut self (limit: Limit) = self.rules.push (boxed limit)
+```
+
 ## Paths and Other Texts
 
 Rust has many types for text. A `PathBuf`, an `OsString` and a `Cow<str>` are each a `String`
@@ -1511,6 +1523,8 @@ Rust program and the `package.toml` have to name the same `tally_core`.
   borrow, such as a `&String`.
 - If the trait needs another one, such as `Display`, list that `impl` too.
 - A type with type parameters can't be listed with a trait yet.
+- A function can take a `Box<dyn Rule>`, so that Rust can [give you rules of its own](#values-of-different-types):
+  `val add_rule : &mut self -> Box<dyn Rule> -> ()`.
 - Rust has the `impl` also if the `.nzi` lists only the type.
 
 ### Errors That Stop
