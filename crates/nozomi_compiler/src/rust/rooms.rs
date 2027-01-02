@@ -92,13 +92,26 @@ pub(super) fn is_counted(steps: &Expr) -> bool {
             | "steps.enumerate"
             | "steps.reversed"
             | "steps.take"
-            | "steps.skip"
             | "steps.scan"
             | "steps.inspect"
             | "steps.inspect_copied",
             xs,
         ) => is_counted(&xs[0]),
+        Kind::Std("steps.skip", xs) => is_counted(&xs[0]) && !can_be_too_long(&xs[0]),
         Kind::Std("steps.zip" | "steps.zip_in_turn" | "steps.chain", xs) => xs.iter().all(is_counted),
+        _ => false,
+    }
+}
+
+/// Can these steps give more items than a `usize` counts? They say that they give as many as that,
+/// so after a `skip` they would say too few, and the others had no room.
+fn can_be_too_long(steps: &Expr) -> bool {
+    match &steps.kind {
+        Kind::Std("items.range", xs) => {
+            matches!(xs[0].ty.strip(), Ty::Range(of) if matches!(**of, Ty::Int("i128" | "u128")))
+        }
+        Kind::Std("steps.chain", _) => true,
+        Kind::Std(_, xs) => xs.iter().any(can_be_too_long),
         _ => false,
     }
 }

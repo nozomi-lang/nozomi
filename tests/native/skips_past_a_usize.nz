@@ -1,0 +1,14 @@
+// Each of these chains has more items than a `usize` can count, until the `skip`.
+let main () =
+  let end: u64 = u64.MAX
+  let all = (0..end).chain (0..1000) |> .skip 18446744073709551615 |> .collect
+  print "#{all.len} #{all.sum}"
+  let wide = (0..u128.MAX).skip 18446744073709551615 |> .take 1000 |> .map (fun n -> n + 1) |> .collect
+  print "#{wide.len} #{wide[0]} #{wide[999]}"
+  let (ones, twos) = (0..i128.MAX).skip 18446744073709551615 |> .take 3 |> .map (fun n -> (n, n * 2)) |> .unzip
+  print "#{ones:?} #{twos:?}"
+  let mut more: Vector<u64> = [7]
+  more.extend ((1..end).chain (5..9) |> .skip 18446744073709551615 |> .map (fun n -> n + 1))
+  print "#{more:?}"
+  // And one that is short enough.
+  print "#{[1, 2].chain [3u8] |> .skip 1 |> .collect:?}"
