@@ -525,7 +525,7 @@ impl<'a> Lowerer<'a> {
                         return self.call_fn(lf.def, None, Some(&lf), None, args, Some(t), span);
                     }
                     Some(Entry::Const(c)) => {
-                        let x = self.used_constant(n, c.ty, c.value, c.around.clone(), &f.span);
+                        let x = self.used_local_constant(n, &c, &f.span);
                         return if args.is_empty() { x } else { self.call_value(x, args, span) };
                     }
                     None => {}
@@ -546,7 +546,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 if let Some((ty, value)) = self.consts.get(n).copied() {
-                    let x = self.used_constant(n, ty, value, HashMap::new(), &f.span);
+                    let x = self.used_constant(n, ty, value, &f.span);
                     return if args.is_empty() { x } else { self.call_value(x, args, span) };
                 }
 

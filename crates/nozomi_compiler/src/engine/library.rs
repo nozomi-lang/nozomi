@@ -2,6 +2,7 @@
 //! which of these.
 
 mod atomics;
+mod constants;
 mod functions;
 mod input;
 mod items;
@@ -16,6 +17,7 @@ mod texts;
 mod wide;
 
 pub use atomics::*;
+pub use constants::*;
 pub use functions::*;
 pub use input::*;
 pub use items::*;

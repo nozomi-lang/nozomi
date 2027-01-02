@@ -3,6 +3,7 @@
 use super::super::library::place_of_item;
 use super::super::place::{From, Item, Place, Turn, Way, LONGEST};
 use super::super::steps::{Call, Do, Step};
+use super::constants::is_of_constant;
 use super::library::native;
 use super::{is_place, Made, Maker};
 use crate::core::{is_part, Expr, Kind as Is, Ty};
@@ -73,7 +74,17 @@ impl<'p> Maker<'p> {
             }
             Is::Deref(borrow) => self.path_behind(borrow)?,
             _ if is_part(e) => Path::of(From::Borrow(self.step(e)?)),
+            Is::Std("vector.remove", xs) if is_of_constant(e) => {
+                let Is::RefMut(list) = &xs[0].kind else { unreachable!("just seen") };
+                let (path, at, index) = (self.path_into(list)?, self.at(&e.span), self.step(&xs[1])?);
+                path.further(Turn::Item(Item { index, at, is_checked_before: false }))
+            }
             _ => {
+                // A borrow of a small one would be a copy, and that gets a slot below.
+                if let Some(constant) = self.kept(e)?.filter(|_| !self.is_small(&e.ty)) {
+                    return Ok(Path::of(From::Borrow(constant)));
+                }
+
                 self.form(&e.ty)?;
                 let step = self.step(e)?;
                 Path::of(From::Value(step, self.unnamed_slot(e)))
@@ -140,6 +151,9 @@ impl<'p> Maker<'p> {
         }
         if let Some(part) = self.part(x)? {
             return Ok(part);
+        }
+        if let Some(constant) = self.kept(x)? {
+            return Ok(constant);
         }
 
         Ok(match self.is_small(&x.ty) {

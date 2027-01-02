@@ -1,1 +1,4 @@
 const SMALL: u32 = 5
+const STEPS = (1u32..4).map (fun n -> n * SMALL) |> .collect
+
+let step (i: usize) : u32 = STEPS[i] + 1

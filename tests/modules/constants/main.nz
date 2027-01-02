@@ -4,5 +4,12 @@ mod Sizes
 /// Constants can be in any order, in one file or in several.
 const ALL: u32 = HALF * 2
 const HALF: u32 = Limits.MOST + 1
+const DOUBLED = Sizes.STEPS.map (fun n -> n * 2) |> .collect
 
-let main () = print "#{ALL} #{HALF}"
+let main () =
+  print "#{ALL} #{HALF}"
+  for i in 0usize..3
+    print "#{Sizes.STEPS[i]} #{DOUBLED[i]} #{Sizes.step i}"
+  let mut mine = Sizes.STEPS
+  mine.push 9
+  print "#{mine:?} #{Sizes.STEPS:?}"

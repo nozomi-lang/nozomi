@@ -7,6 +7,10 @@ impl Drop for Loud
 
 const LOUD: Vector<Loud> = [Loud { name: "first" }, Loud { name: "second" }]
 
+const MORE = ["third", "fourth"].map (fun name -> Loud { name }) |> .collect
+const SIZES = MORE.iter |> .map .name.len |> .collect
+const QUIET = (1u32..5).map (fun n -> n * n) |> .collect
+
 let names (all: &Vector<Loud>) = all.iter.map (_.name.clone) |> .join " "
 
 let main () =
@@ -14,3 +18,10 @@ let main () =
   print (names LOUD)
   for loud in LOUD
     print "in the loop: #{loud.name}"
+
+  print "#{SIZES[1]} #{QUIET[3]} #{MORE[0].name}"
+  // No use needs all of them here, so the second one is never made.
+  for loud in MORE
+    let mine = Loud { name: "mine #{QUIET.len}" }
+    print "#{loud.name} and #{mine.name}"
+    break

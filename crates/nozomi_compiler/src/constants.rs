@@ -22,6 +22,10 @@ pub const VALUE: &str = "constant.value";
 /// An item of one, for someone who keeps it. Its texts still point into the program.
 pub const COPIED: &str = "constant.item";
 
+/// The value of a constant that only the running program can work out, and which one that is. The
+/// engine of `nozomi run` makes it once. `nozomi build` has none of these yet.
+pub const KEPT: &str = "constant.kept";
+
 pub fn lend(program: &mut Program) {
     let mut fns = std::mem::take(&mut program.fns);
     fns.iter_mut().for_each(|f| in_code(&mut f.body, program));

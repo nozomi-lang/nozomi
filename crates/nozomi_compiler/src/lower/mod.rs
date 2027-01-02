@@ -159,6 +159,8 @@ struct LocalConst<'a> {
     value: E<'a>,
     /// The constants of the function that its value can use.
     around: HashMap<String, Entry<'a>>,
+    /// Two uses with the same one have the same value.
+    identity: String,
 }
 
 #[derive(Clone)]
@@ -304,6 +306,8 @@ struct Lowerer<'a> {
     lacks_core: bool,
     /// See `needs_no_body`.
     leaves_core_empty: bool,
+    /// Does it say which constants the engine of `nozomi run` can make once?
+    keeps_constants: bool,
     /// Can a round take what the last one made of a function? See `again`.
     takes_again: bool,
     enums: HashMap<String, &'a EnumDef>,
@@ -514,7 +518,7 @@ pub(crate) fn lower_constants<'a>(
     wanted: &[usize],
 ) -> (Option<Program>, Typed<'a>) {
     let worked_out = constants::each_with_what_it_sees(all, wanted);
-    let mut l = Lowerer { leaves_core_empty: true, worked_out, ..lowerer(file, typed, crates) };
+    let mut l = Lowerer { leaves_core_empty: true, keeps_constants: true, worked_out, ..lowerer(file, typed, crates) };
     let mut program = l.lowered(None, &[], &Default::default(), None).expect("only `again` gives up");
     crate::constants::lend(&mut program);
 
@@ -553,6 +557,7 @@ fn lowerer<'a>(file: &'a ast::File, mut typed: Typed<'a>, crates: &'a Crates) ->
         t: typed,
         structs: HashMap::new(),
         leaves_core_empty: false,
+        keeps_constants: false,
         takes_again: false,
         enums: HashMap::new(),
         consts: HashMap::new(),
@@ -670,6 +675,7 @@ fn lower_once<'a>(
 ) -> Result<Result<Program, Vec<CheckError>>, Box<Typed<'a>>> {
     let mut l = Lowerer {
         leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
+        keeps_constants: matches!(what, What::All { whole_core: false, .. }) && !crates.is_used(),
         takes_again,
         ..lowerer(file, typed, crates)
     };

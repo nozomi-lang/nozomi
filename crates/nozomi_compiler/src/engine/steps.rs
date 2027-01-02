@@ -27,6 +27,10 @@ pub struct Code {
     pub fixed: Vec<Step>,
     /// How many slots they need while they are worked out.
     pub fixed_slots: usize,
+    /// The constants that have to be worked out. Their slots are above those, and the value of each
+    /// is in its first one from its first use on.
+    pub kept: Vec<Kept>,
+    pub kept_slots: usize,
     pub places: Vec<Span>,
     /// Where the library is in the text of the program.
     pub library: Vec<Span>,
@@ -54,6 +58,19 @@ pub struct Function {
     /// How many values it has room for, with its parameters.
     pub slots: usize,
     pub body: Step,
+}
+
+/// A constant that is worked out when the program uses it the first time.
+pub struct Kept {
+    pub value: Step,
+    /// The use that its steps were made for.
+    pub at: At,
+    pub first: u32,
+    pub slots: u32,
+    /// Is a borrow of it the value itself?
+    pub is_small: bool,
+    /// Can it have a borrow of something in its other slots?
+    pub needs_slots: bool,
 }
 
 /// A function that is a part of the one around it, as `Value::Here` says.

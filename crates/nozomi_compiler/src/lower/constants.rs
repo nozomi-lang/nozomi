@@ -5,6 +5,7 @@
 use super::*;
 use crate::builtins::{int_neg, int_op};
 use crate::check::int_range;
+use crate::constants::KEPT;
 use crate::rust_crates::{Path, Text};
 use crate::Whole;
 
@@ -16,7 +17,8 @@ pub(super) fn each_with_what_it_sees<'a>(all: &[Constant<'a>], wanted: &[usize])
     for c in all {
         let uses = c.uses.iter().filter(|n| all[**n].is_local);
         let around = uses.map(|n| (all[*n].name.to_string(), Entry::Const(made[*n].clone()))).collect();
-        made.push(Rc::new(LocalConst { ty: c.ty, value: c.value.on_its_own_line(), around }));
+        let identity = format!("{}", made.len());
+        made.push(Rc::new(LocalConst { ty: c.ty, value: c.value.on_its_own_line(), around, identity }));
     }
 
     wanted.iter().map(|n| made[*n].clone()).collect()
@@ -60,7 +62,7 @@ impl<'a> Lowerer<'a> {
             let x = self.global_constant(&name, ty, value);
 
             if !matches!(&x.kind, Kind::Rust(f, _) if f.is_constant) {
-                all.push(Stmt::Expr(x));
+                all.push(Stmt::Expr(self.made_once(x, &name)));
             }
         }
 
@@ -126,24 +128,24 @@ impl<'a> Lowerer<'a> {
             self.typed_constants.push((ty.clone(), x.clone()));
         }
 
-        let constant = Entry::Const(Rc::new(LocalConst { ty, value, around }));
+        // A generic function has one for each set of types.
+        let identity = format!("{:?} {:?}", value.span, self.cx.key);
+        let constant = Entry::Const(Rc::new(LocalConst { ty, value, around, identity: identity.clone() }));
         self.cx.scopes.last_mut().unwrap().insert(name.into(), constant);
         let is_late = self.t.late_in_functions.contains(&(value as *const _));
         let is_of_rust = matches!(&x.kind, Kind::Rust(f, _) if f.is_constant);
-        (is_late && !is_of_rust).then_some(Stmt::Expr(x))
+        (is_late && !is_of_rust).then(|| Stmt::Expr(self.made_once(x, &identity)))
     }
 
-    /// The use at `at` of a constant that sees only the ones in `around`.
-    pub(super) fn used_constant(
-        &mut self,
-        name: &str,
-        ty: Option<&Type>,
-        value: E<'a>,
-        around: HashMap<String, Entry<'a>>,
-        at: &Span,
-    ) -> Expr {
+    /// The use at `at` of a constant of the whole program.
+    pub(super) fn used_constant(&mut self, name: &str, ty: Option<&'a Type>, value: E<'a>, at: &Span) -> Expr {
+        let all = LocalConst { ty, value, around: HashMap::new(), identity: name.into() };
+        self.used_local_constant(name, &all, at)
+    }
+    /// The same of one that sees only the constants around it.
+    pub(super) fn used_local_constant(&mut self, name: &str, c: &LocalConst<'a>, at: &Span) -> Expr {
         let before = self.atomics;
-        let mut x = self.in_scope(around, |l| l.global_constant(name, ty, value));
+        let mut x = self.in_scope(c.around.clone(), |l| l.global_constant(name, c.ty, c.value));
 
         // An error about it is one about this use. What stops in it stops there.
         if !matches!(x.kind, Kind::Arith(..) | Kind::Neg(..) | Kind::Index(..)) {
@@ -153,7 +155,61 @@ impl<'a> Lowerer<'a> {
         let name = crate::link::written_name(name).to_string();
         let used = UsedConstant { name, at: at.clone(), has_atomic: self.atomics > before };
         self.constants.insert(x.span.clone(), used);
-        x
+        self.made_once(x, &c.identity)
+    }
+
+    /// Marks the value of a constant that takes some work, so that `nozomi run` makes it once.
+    fn made_once(&mut self, x: Expr, identity: &str) -> Expr {
+        let is_marked = matches!(x.kind, Kind::Std(KEPT, _));
+
+        if !self.keeps_constants || is_marked || self.is_written(&x) || !self.can_be_shared(&x) {
+            return x;
+        }
+
+        let (ty, span) = (x.ty.clone(), x.span.clone());
+        let identity = ex(Kind::Str(identity.into()), Ty::Str, &span);
+        ex(Kind::Std(KEPT, vec![x, identity]), ty, &span)
+    }
+
+    /// Is there nothing to work out in it but numbers? Such a list is a part of the program itself:
+    /// see `constants::lend`.
+    fn is_written(&mut self, x: &Expr) -> bool {
+        match &x.kind {
+            Kind::Closure { .. } => true,
+            Kind::Vector(_) | Kind::Tuple(_) | Kind::Struct(_) | Kind::Variant(..) => {
+                let mut is_written = !self.has_box(&x.ty);
+                x.parts_ref(&mut |part| {
+                    is_written &= !matches!(part.kind, Kind::Closure { .. }) && self.is_written(part);
+                });
+                is_written
+            }
+            Kind::Arith(..) | Kind::Neg(_) | Kind::Not(_) | Kind::Ref(_) | Kind::Range(..) => {
+                let mut is_written = true;
+                x.parts_ref(&mut |part| is_written &= self.is_written(part));
+                is_written
+            }
+            Kind::Unit | Kind::Bool(_) | Kind::Int(_) | Kind::Float(_) | Kind::Char(_) => true,
+            Kind::Str(_) | Kind::Limit(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Can all uses share this value? Each use of an `Atomic` has its own, and a program can count
+    /// the values that end with a `drop`.
+    fn can_be_shared(&mut self, x: &Expr) -> bool {
+        let is_open = |_: &mut Self, t: &Ty| match t {
+            Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Str | Ty::Lanes(..) => false,
+            Ty::Fn(..) | Ty::Stored(_) | Ty::Vector(_) | Ty::Option(_) | Ty::Ref(_) | Ty::Tuple(_) => false,
+            Ty::Map(..) | Ty::Result(..) => false,
+            Ty::Named(name, _) => is_rust(t) || is_dyn(name),
+            _ => true,
+        };
+        !self.has_part(&x.ty, &is_open, &mut HashSet::new()) && !self.ends_something(x)
+    }
+    fn ends_something(&mut self, x: &Expr) -> bool {
+        let mut ends = self.has_part(&x.ty, &|l, t| l.has_drop(t), &mut HashSet::new());
+        x.parts_ref(&mut |part| ends = ends || self.ends_something(part));
+        ends
     }
 
     fn in_scope<T>(&mut self, scope: HashMap<String, Entry<'a>>, f: impl FnOnce(&mut Self) -> T) -> T {

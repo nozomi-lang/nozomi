@@ -143,6 +143,7 @@ impl Ready {
         }
 
         m.stack.truncate(m.base);
+        m.stack.resize_with(m.base + self.code.kept_slots, Value::default);
         let given = m.world.args.clone();
 
         match self.read(&m.world.program, given) {

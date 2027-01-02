@@ -3,7 +3,7 @@
 use super::threads::{self, Need};
 use super::CheckError;
 use crate::ast::Span;
-use crate::constants::{LENT, VALUE};
+use crate::constants::{KEPT, LENT, VALUE};
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
@@ -1453,6 +1453,7 @@ impl Builder<'_> {
             }
             Kind::Ref(p) if is_always_there(p) => Some(self.held(vec![], span)),
             Kind::Std(LENT | VALUE, _) => Some(self.held(vec![], span)),
+            Kind::Std(KEPT, xs) => self.value(&xs[0]),
             // It is a borrow of what the part is in, and needs nothing that ends here.
             Kind::Ref(p) if is_part(p) => self.value(p),
             Kind::Ref(p) if self.stays_in_rust && p.from_rust().is_some_and(RustTy::is_lent_as_it_is) => {

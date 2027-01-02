@@ -608,7 +608,7 @@ impl<'a> Lowerer<'a> {
         for place in read {
             let Some(UsedConstant { name, at, has_atomic: true }) = self.constant_at(place) else { continue };
 
-            if !self.has_atomic(&place.ty, &mut HashSet::new()) {
+            if !self.has_part(&place.ty, &|_, t| matches!(t, Ty::Atomic(_)), &mut HashSet::new()) {
                 continue;
             }
 
@@ -620,15 +620,19 @@ impl<'a> Lowerer<'a> {
         }
     }
 
-    fn has_atomic(&mut self, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+    /// Is a value of this type such a one, or can it have one in it?
+    pub(super) fn has_part(&mut self, t: &Ty, is_it: &dyn Fn(&mut Self, &Ty) -> bool, seen: &mut HashSet<Ty>) -> bool {
+        if is_it(self, t) {
+            return true;
+        }
+
         match t {
-            Ty::Atomic(_) => true,
-            Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => self.has_atomic(t, seen),
-            Ty::Map(a, b) | Ty::Result(a, b) => self.has_atomic(a, seen) || self.has_atomic(b, seen),
-            Ty::Tuple(ts) => ts.iter().any(|t| self.has_atomic(t, seen)),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ref(t) => self.has_part(t, is_it, seen),
+            Ty::Map(a, b) | Ty::Result(a, b) => self.has_part(a, is_it, seen) || self.has_part(b, is_it, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| self.has_part(t, is_it, seen)),
             Ty::Named(n, _) if !is_rust(t) && !is_dyn(n) && seen.insert(t.clone()) => {
                 let fields: Vec<Field> = self.variants(t).into_iter().flat_map(|v| v.fields).collect();
-                fields.iter().any(|f| self.has_atomic(&f.ty, seen))
+                fields.iter().any(|f| self.has_part(&f.ty, is_it, seen))
             }
             _ => false,
         }
