@@ -276,7 +276,7 @@ impl Printer<'_> {
         let mut names_of: &[String] = &[];
 
         let path = match &f.path {
-            Path::Free(p) => p.clone(),
+            Path::Free(p) | Path::Twice(p, _) => p.clone(),
             // The one of `ahash` has a hasher of its own.
             Path::Method(RustTy::Map(k, v), None, name) => {
                 format!(
@@ -566,7 +566,8 @@ impl Printer<'_> {
                 put!(self, ", || {{ nz::trap({message:?}, {}) }})", self.at(span));
             }
 
-            put!(self, ", ");
+            let is_last = matches!(f.path, Path::Twice(_, first) if first == i + 1);
+            put!(self, "{}", if is_last { ")(" } else { ", " });
         }
 
         put!(self, "{close}{}", if f.is_unsafe { " }" } else { "" });

@@ -2632,8 +2632,20 @@ impl Importer {
             asked: vec![],
         };
         let (def, f) = self.signature(item, full, Path::Free(rust_path(&path)), &scope)?;
-        self.crates.fns.insert(full.into(), vec![f]);
-        self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
+        let first = f.params.len();
+        let mut all = vec![(def, f)];
+
+        // For `(tag " x ") text`, where the result says what the `I` of `tag` is.
+        if let Some(item) = called_twice(item) {
+            let path = Path::Twice(rust_path(&path), first);
+            all.extend(self.signature(&item, &twice_name(full), path, &scope).ok());
+        }
+
+        for (def, f) in all {
+            self.crates.fns.insert(def.name.clone(), vec![f]);
+            self.items.push(Stmt::Fns { rec: false, fns: vec![def] });
+        }
+
         Ok(())
     }
 
@@ -6977,6 +6989,24 @@ fn function_in(b: &Json) -> Option<(String, &Json)> {
     let b = bound(b)?;
     Some((b.trait_, b.args?.get("parenthesized")?))
 }
+/// `fn tag<T, I>(tag: T) -> impl Fn(I) -> Found<I>` as a `fn tag<T, I>(tag: T, input: I) -> Found<I>`.
+fn called_twice(item: &Json) -> Option<Json> {
+    let (kind, about) = inner(item);
+    let [gives] = about.get("sig")?.has("output")?.get("impl_trait")?.items() else { return None };
+    let inputs = function_in(gives)?.1.get("inputs")?.items().iter();
+    let output = function_in(gives)?.1.get("output")?.clone();
+
+    let mut item = item.clone();
+    let sig = item.at_mut(&["inner", kind, "sig"])?;
+
+    if let Json::Array(all) = sig.at_mut(&["inputs"])? {
+        all.extend(inputs.map(|t| Json::Array(vec![Json::Str("input".into()), t.clone()])));
+    }
+
+    *sig.at_mut(&["output"])? = output;
+    Some(item)
+}
+
 /// Is there a type in the brackets of this trait, as in `From<T>`? Not if it is `own`.
 fn has_type_args(asked: &Bounded, own: &str) -> bool {
     let args = asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();

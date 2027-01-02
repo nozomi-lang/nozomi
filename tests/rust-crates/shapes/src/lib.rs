@@ -21,6 +21,7 @@ pub mod books;
 pub mod both_ends;
 pub mod briefly;
 pub mod buffers;
+pub mod called_twice;
 pub mod calls;
 pub mod carried;
 pub mod cased;

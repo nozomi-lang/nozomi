@@ -1,0 +1,15 @@
+// `mark " x "` gives a function for any input. Only a call of that says which one it is for.
+use Rust.shapes.lent_input.digits
+use Rust.shapes.called_twice.{Found, letter, mark}
+
+let order (text: &str) : Found<&str, &str> =
+  let (rest, _): (&str, &str) = try (mark "- ") text
+  let (rest, _): (&str, char) = try (letter '*') rest
+  (mark "tea") rest
+
+let main () =
+  print "#{order "- **tea, hot":?}"
+  print "#{order "- tea":?}"
+
+  let found: Found<&str, &str, ()> = (mark "green") "green tea"
+  print "#{found:?}"
