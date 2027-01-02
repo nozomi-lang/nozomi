@@ -40,6 +40,8 @@ struct Walker<'a, S> {
     show: S,
     scopes: Vec<Vec<Local>>,
     constants: HashSet<&'a str>,
+    /// The functions of the main file.
+    functions: HashSet<&'a str>,
     /// Is this in a method?
     has_self: bool,
     /// Texts that are only `{name}`: often what a `replace` looks for.
@@ -89,6 +91,7 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         _ => None,
     };
     let enums = file.items.iter().filter_map(own_enum).collect();
+    let functions_of = |s: &'a Stmt| if let Stmt::Fns { fns, .. } = s { fns.as_slice() } else { &[] };
     let constant = |s: &'a Stmt| match s {
         Stmt::Const { name, .. } => Some(name.as_str()),
         _ => None,
@@ -99,6 +102,7 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         show,
         scopes: Vec::new(),
         constants: file.items.iter().filter_map(constant).collect(),
+        functions: file.items.iter().flat_map(functions_of).map(|f| f.name.as_str()).collect(),
         has_self: false,
         whole: HashSet::new(),
         printed: None,
@@ -778,36 +782,66 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
             for piece in text.split('{').skip(1) {
                 let Some((inside, _)) = piece.split_once('}') else { continue };
-                let (path, format) = inside.split_once(':').unwrap_or((inside, "?"));
-                let mut names = path.split('.');
-                let is_name = |n: &str| {
-                    n.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                        && n.chars().all(|c| c.is_alphanumeric() || c == '_')
-                };
+                let (value, format) = inside.split_once(':').unwrap_or((inside, "?"));
 
-                if format.is_empty() || format.contains(char::is_whitespace) || !names.clone().all(is_name) {
+                if format.is_empty() || format.contains(char::is_whitespace) {
                     continue;
                 }
 
-                let first = names.next().unwrap_or_default();
-
-                let is_there = match first {
-                    "self" => self.has_self,
-                    _ => self.find(first).is_some() || self.constants.contains(first),
-                };
-
-                if is_there {
+                if let Some(names) = self.names_in_braces(value) {
                     let found = (e.span.clone(), inside.to_string());
 
                     if text.len() == inside.len() + 2 && parts.len() == 1 && self.printed != Some(e.span.start) {
                         self.whole.insert(found.1);
                     } else if !self.out.braces.contains(&found) {
-                        self.use_name(first);
+                        names.into_iter().for_each(|name| self.use_name(name));
                         self.out.braces.push(found);
                     }
                 }
             }
         }
+    }
+
+    /// The names in `price`, `i + 1` or `mask word tried`, if all of them are there and the program
+    /// could mean a value with it.
+    fn names_in_braces<'t>(&mut self, value: &'t str) -> Option<Vec<&'t str>> {
+        let words: Vec<&str> = value.split(' ').collect();
+        let is_sign = |w: &str| matches!(w, "+" | "-" | "*" | "/" | "%");
+        let is_number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit()) && w.parse::<f64>().is_ok();
+        let is_name = |n: &str| {
+            n.starts_with(|c: char| c.is_alphabetic() || c == '_') && n.chars().all(|c| c.is_alphanumeric() || c == '_')
+        };
+        let mut names = Vec::new();
+
+        for (i, word) in words.iter().enumerate() {
+            let is_last = i + 1 == words.len();
+
+            if is_sign(word) && i > 0 && !is_last && !is_sign(words[i - 1]) || is_number(word) && i > 0 {
+                continue;
+            }
+
+            if !word.split('.').all(is_name) {
+                return None;
+            }
+
+            let first = word.split('.').next().unwrap_or_default();
+            // Only a function has an argument behind it.
+            let is_called = words.get(i + 1).is_some_and(|next| !is_sign(next));
+            let is_first = i == 0 || is_sign(words[i - 1]);
+            let is_function = self.find(first).is_none() && self.functions.contains(first);
+            let is_there = match first {
+                "self" => self.has_self,
+                _ => self.find(first).is_some() || self.constants.contains(first),
+            };
+
+            if !(if is_first && is_called { is_function } else { is_there }) {
+                return None;
+            }
+
+            names.push(first);
+        }
+
+        Some(names)
     }
 
     fn parts(&mut self, parts: &[StrPart]) {

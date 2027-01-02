@@ -15,6 +15,7 @@ use crate::check::CheckError;
 use crate::fix::{Applies, Fix};
 use crate::link::Sources;
 use nozomi_syntax::table::{HashMap, HashSet};
+use nozomi_syntax::templates::spec_of_braces;
 
 /// These fire on good code too, so only `nozomi lint --pedantic` shows them.
 pub const PEDANTIC: &[&str] = &["wildcard-match"];
@@ -151,8 +152,16 @@ fn plain_braces(text: &Span, inside: &str, sources: &Sources) -> Vec<CheckError>
             let start = text.start + at;
             let message = format!("this text has `{braces}` in it, and not the value of `{name}`");
             let mut w = CheckError::new("plain-braces", &(start..start + braces.len()), message);
-            w.help = Some(format!("write `#{braces}`"));
-            w.fix = Fix::insert(Applies::Maybe, start, "#");
+            let hole = match inside.split_once(':').map(|(value, spec)| (value, spec_of_braces(spec))) {
+                // `.2f` of Python is `.2` here.
+                Some((value, Some(spec))) => format!("#{{{value}:{spec}}}"),
+                _ => format!("#{braces}"),
+            };
+            w.help = Some(format!("write `{hole}`"));
+            w.fix = match hole.ends_with(&braces) {
+                true => Fix::insert(Applies::Maybe, start, "#"),
+                false => Fix::replace(Applies::Maybe, start..start + braces.len(), hole),
+            };
             w
         })
         .collect()

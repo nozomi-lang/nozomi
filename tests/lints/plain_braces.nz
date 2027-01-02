@@ -6,6 +6,8 @@ impl Dog
 
 const limit = 3u32
 
+let twice (n: u32) = n * 2
+
 let main () =
   let name = "Ada"
   let price = 2.5
@@ -14,9 +16,12 @@ let main () =
   print "{name} pays {price:.2}, and #{name} has {name:?}"
   print "at most {limit}"
   Dog { name: "Rex" }.greet
+  let n = 4u32
+  print "{n + 1}. {twice n} of {price:.2f}"
 
   // None of these is a hole that somebody forgot.
   print "{other} { name } {} {name: 1} {2}"
+  print "{n price} {name and n} {n - } {1 + n} {n, name} {other + n}"
   print r"{name}"
   let count = 2u32
   print ("{count} items".replace "{count}" "#{count}")

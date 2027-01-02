@@ -199,7 +199,7 @@ fn value_of(code: &str) -> Of {
 }
 
 /// `>8.2` for the `>8.2f` of Python. In Rust it is the same as here.
-fn spec_of_braces(spec: &str) -> Option<String> {
+pub fn spec_of_braces(spec: &str) -> Option<String> {
     let (size, kind) = match spec.chars().last() {
         Some(c) if c.is_ascii_alphabetic() || c == '?' => spec.split_at(spec.len() - 1),
         _ => (spec, ""),
