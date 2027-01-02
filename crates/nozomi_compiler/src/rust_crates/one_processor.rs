@@ -50,6 +50,12 @@ fn link(from: &Path, to: &Path) -> std::io::Result<()> {
     }
 }
 
+/// A web page has no files.
+#[cfg(not(any(unix, windows)))]
+fn link(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// The file with `#[cfg(any(target_arch = "x86"))]` for `#[cfg(any(target_arch = "x86", doc))]`.
 /// If it asks for `doc` in any other way, this doesn't know what it means.
 fn with_one(text: &str) -> Option<String> {
