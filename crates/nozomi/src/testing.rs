@@ -10,7 +10,7 @@ use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
-use nozomi_compiler::eval::RtError;
+use nozomi_compiler::eval::{Output, RtError, World};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
@@ -299,7 +299,10 @@ impl Runner {
         until: Option<Instant>,
     ) -> Result<String, Failed> {
         match self {
-            Runner::Engine(engine) => ended(engine.run_test(number), sources),
+            Runner::Engine(engine) => {
+                let world = World::new(vec![], Output::Capture(String::new()));
+                ended(engine.run_test(number, world), sources)
+            }
             Runner::Interpreter(file, facts) => ended(eval::run_test(file, &test.name, facts.clone()), sources),
             Runner::Program(program) => {
                 let (file, out) = output(work, number).map_err(Failed::Itself)?;

@@ -35,7 +35,7 @@ pub use program::{run, test, Page};
 pub use tokens::tokens;
 
 use diagnostics::{diagnostic, Places};
-use nozomi_compiler::build::{check_main, BuildError};
+use nozomi_compiler::build::{check_main, BuildError, Checked};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::{syntax_error, Sources};
@@ -52,10 +52,10 @@ pub fn check(source: &str) -> String {
         return object([("diagnostics", errors), ("needs_build", text("crates"))]);
     }
 
-    let (sources, problems, level, needs) = match check_main(MAIN, source, false) {
-        Ok((mut warnings, sources, changes_copy)) => {
+    let (sources, problems, level, needs) = match check_main(MAIN, source) {
+        Ok(Checked { file, sources, mut warnings, runs }) => {
             warnings.retain(|w| !PEDANTIC.contains(&w.code));
-            let needs = program::needs_build(source, changes_copy);
+            let needs = (!runs).then(|| program::needs_build(&file));
             (sources, warnings, "warning", needs)
         }
         Err(e) => {
