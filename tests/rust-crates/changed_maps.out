@@ -1,0 +1,6 @@
+None Some "Ana"
+Some ["green", "black"] 1
+Some ["white"] None true
+Some 11 Some 15
+Some 11 1 Some 71
+Some Price { cents: 5, name: "tea" }

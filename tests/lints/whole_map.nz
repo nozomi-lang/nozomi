@@ -1,0 +1,18 @@
+use Rust.std.sync.Mutex
+
+let main () =
+  let counts: Mutex<Map<String, u32>> = Mutex.new Map.new
+  let mut all = counts.lock |> .unwrap
+
+  // These find their place in the Map of Rust.
+  all["a"] = 3
+  _ = all.insert "b" 4
+  _ = all.remove "b"
+  if let Some n = all.get_mut "a" then n += 1
+
+  // All items leave it for these.
+  all["a"] += 1
+  all.retain fun _ n -> *n > 1
+
+  print "#{all.get "a":?} #{all.len}"
+  all.clear

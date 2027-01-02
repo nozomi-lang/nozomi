@@ -1,6 +1,7 @@
 //! What a change of a Rust value reads: `card.lines.push card.title.clone`. Nozomi takes the list
 //! out of the value while it changes it, so the title has to be read before that.
 
+use super::rust_calls::guard_of;
 use super::statements::seen_when_run;
 use super::*;
 
@@ -25,6 +26,30 @@ impl Lowerer<'_> {
         }
 
         indices.extend(args);
+        indices
+    }
+
+    /// The same for the arguments of a method of Rust that changes the `place` itself: they can look
+    /// at what the place is in, as in `all.insert name all.len`.
+    pub(super) fn args_first(&mut self, place: &mut Expr, args: &mut [Expr]) -> Vec<Stmt> {
+        let (mut indices, mut named) = (Vec::new(), Vec::new());
+        let guard = guard_of(place).map(String::from);
+
+        if !is_only_a_place(place) && !guard.is_some_and(|guard| args.iter().any(|x| names(x, &guard))) {
+            return named;
+        }
+
+        for x in args {
+            if !self.name_value(x, "", &mut named) {
+                break;
+            }
+        }
+
+        if !named.is_empty() {
+            self.name_indices(place, &mut indices);
+        }
+
+        indices.extend(named);
         indices
     }
 

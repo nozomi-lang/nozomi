@@ -1,0 +1,2 @@
+whole_map.nz:14:3: warning[whole-map]: this takes the whole Map out of Rust and puts it back, item by item
+whole_map.nz:15:3: warning[whole-map]: this takes the whole Map out of Rust and puts it back, item by item

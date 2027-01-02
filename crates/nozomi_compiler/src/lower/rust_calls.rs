@@ -308,7 +308,7 @@ fn there_in_rust(x: &Expr) -> Option<(Expr, RustTy)> {
     Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &x.span), *of))
 }
 /// The variable that leads to this place by itself, such as the guard of a lock.
-fn guard_of(place: &Expr) -> Option<&str> {
+pub(super) fn guard_of(place: &Expr) -> Option<&str> {
     let Kind::Rust(f, xs) = &place.kind else { return None };
     let Kind::RefMut(guard) = &xs.first()?.kind else { return None };
     let Kind::Local(name) = &guard.kind else { return None };
@@ -2616,6 +2616,45 @@ impl<'a> Lowerer<'a> {
         Some(made(path, params, vec![found], RustTy::Option(v.clone()), option(value), span))
     }
 
+    /// A change of a Map that Rust lends, right where it is. In any other, the whole Map goes out of
+    /// Rust, and back into it.
+    pub(super) fn changed_there(&mut self, map: &Expr, name: &str, args: &Args<'a>, span: &Span) -> Option<Expr> {
+        let (mut there, of) = self.rust_place(map)?;
+        let RustTy::Map(k, v) = &of else { return None };
+        let is_text = matches!(**k, RustTy::Text(Text::String));
+        let key = if is_text { lent_text() } else { RustTy::Ref(false, k.clone()) };
+
+        let (params, ret) = match (name, args.len()) {
+            ("insert", 2) => (vec![(**k).clone(), (**v).clone()], RustTy::Option(v.clone())),
+            ("remove", 1) if is_text || k.is_same() => (vec![key], RustTy::Option(v.clone())),
+            ("get_mut", 1) if (is_text || k.is_same()) && v.is_same() => {
+                (vec![key], RustTy::Option(RustTy::Ref(true, v.clone()).boxed()))
+            }
+            ("clear", 0) => (vec![], RustTy::Unit),
+            _ => return None,
+        };
+
+        let key_ty = self.plain(k, span).by_ref();
+        let mut xs = Vec::new();
+
+        for ((_, arg), t) in args.iter().zip(&params) {
+            xs.push(if name == "insert" { self.given(arg, t, span) } else { self.lent_arg(arg, &key_ty) });
+        }
+
+        let first = self.args_first(&mut there, &mut xs);
+        let of_map = RustTy::Core(Ty::RefMut(bx(Ty::hidden())));
+        let params = [vec![of_map], params].concat();
+        let ty = self.taken(&ret, span);
+        let xs = [vec![there], xs].concat();
+        let mut call = made(Path::Method(of.clone(), None, name.into()), params, xs, ret, ty.clone(), span);
+
+        if let Kind::Rust(f, _) = &mut call.kind {
+            f.lends.truncate(1);
+        }
+
+        Some(if first.is_empty() { call } else { ex(Kind::Block(first, Some(bx(call))), ty, span) })
+    }
+
     pub(super) fn rust_variant(&mut self, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let Ty::Named(n, _) = &ty else { return unit(span) };
         let path = Path::Variant(self.crates.inside(&ty), name.to_string());
@@ -2892,6 +2931,10 @@ impl<'a> Lowerer<'a> {
         if t.holds_borrow() || !fits {
             self.unsupported(&span, "a change of this part of a Rust value");
             return Ok(unit(&span));
+        }
+
+        if matches!(t, RustTy::Map(..)) {
+            self.check_whole_map(&span);
         }
 
         let name = self.fresh("inside");

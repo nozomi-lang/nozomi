@@ -278,6 +278,14 @@ impl<'a> Lowerer<'a> {
                     m = self.rust_target(&m, true, span).unwrap_or(m);
                 }
 
+                if let (None, ExprKind::Index(_, key)) = (op, &target.kind) {
+                    let args = vec![(None, Arg::Ast(key)), (None, Arg::Ast(value))];
+
+                    if let Some(done) = self.changed_there(&m, "insert", &args, span) {
+                        return out.push(Stmt::Expr(done));
+                    }
+                }
+
                 let done = self.in_rust(m, None, |l, m| {
                     let mut out = Vec::new();
                     l.assign_entry(m, target, op, value, span, &mut out);

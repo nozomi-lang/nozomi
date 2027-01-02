@@ -79,6 +79,7 @@ const PAGES: &[(&str, &str)] = &[
     ("unused-variable", include_str!("../explain/unused-variable.md")),
     ("use-after-move", include_str!("../explain/use-after-move.md")),
     ("wait-in-handler", include_str!("../explain/wait-in-handler.md")),
+    ("whole-map", include_str!("../explain/whole-map.md")),
     ("wildcard-match", include_str!("../explain/wildcard-match.md")),
 ];
 

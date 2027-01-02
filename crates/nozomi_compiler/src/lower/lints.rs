@@ -41,6 +41,16 @@ impl<'a> Lowerer<'a> {
         all
     }
 
+    /// A change that Nozomi makes only in a Map of its own: all items leave the one of Rust, and go
+    /// back.
+    pub(super) fn check_whole_map(&mut self, span: &Span) {
+        let says = "this takes the whole Map out of Rust and puts it back, item by item";
+        let mut w = CheckError::new("whole-map", span, says);
+        let help = "`get`, `insert`, `remove` and `clear` don't, and nothing does in Nozomi's own `Mutex` with a Map";
+        w.help = Some(help.into());
+        self.notes.warnings.push(w);
+    }
+
     /// `n.clone` of a number, which is copied anyway.
     pub(super) fn check_clone(&mut self, value: &Expr, span: &Span) {
         let is_generic = !self.cx.subst.vars.is_empty() || !self.cx.subst.params.is_empty();

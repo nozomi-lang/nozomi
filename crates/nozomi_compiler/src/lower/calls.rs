@@ -1800,6 +1800,10 @@ impl<'a> Lowerer<'a> {
         let mut recv = if is_rust_iterator { self.as_items(recv) } else { recv };
 
         if self.crates.is_used() && self.changes_outside(&base, name) {
+            if let Some(done) = self.changed_there(&recv, name, &args, span) {
+                return done;
+            }
+
             let (args, hint) = (args.clone(), hint.clone());
 
             match self.in_rust(recv, Some(name), |l, there| l.member(there, name, f, args, hint, site, want)) {

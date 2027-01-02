@@ -1,0 +1,51 @@
+// `insert`, `remove`, `clear` and `map[key] = value` change a Map behind a lock of Rust where it is.
+use Rust.std.sync.{Arc, Mutex, RwLock}
+
+struct Price deriving Debug
+  cents: u32
+  name: String
+
+struct Shop
+  words: RwLock<Map<String, Vector<String>>>
+  names: Arc<Mutex<Map<String, String>>>
+  counts: Mutex<Map<u32, u32>>
+  prices: Mutex<Map<u32, Price>>
+
+let add (shop: &Shop) (name: String) (to: String) : String? =
+  let mut all = shop.names.lock |> .unwrap
+  all.insert name to
+
+let main () =
+  let shop = Shop {
+    words: RwLock.new Map.new,
+    names: Arc.new (Mutex.new Map.new),
+    counts: Mutex.new Map.new,
+    prices: Mutex.new Map.new,
+  }
+
+  let first = add shop "a" "Ana"
+  let second = add shop "a" "Ada"
+  print "#{first:?} #{second:?}"
+
+  let mut words = shop.words.write |> .unwrap
+  _ = words.insert "tea" ["green", "black"]
+  let old = words.insert "tea" ["white"]
+  print "#{old:?} #{words.len}"
+  let gone = words.remove "tea"
+  print "#{gone:?} #{words.remove "oak":?} #{words.is_empty}"
+
+  // What is inserted can look at the same Map.
+  let mut counts = shop.counts.lock |> .unwrap
+  _ = counts.insert 1 10
+  _ = counts.insert (u32.truncate_from counts.len + 1) ((counts.get 1 |> .unwrap_or 0) +% 5)
+  if let Some n = counts.get_mut 1 then n += 1
+  print "#{counts.get 1:?} #{counts.get 2:?}"
+  let found = counts.remove 1
+  counts.clear
+  counts[7] = 70
+  counts[7] = (counts.get 7 |> .unwrap_or 0) +% 1
+  print "#{found:?} #{counts.len} #{counts.get 7:?}"
+
+  _ = shop.prices.lock |> .unwrap |> .insert 3 (Price { cents: 5, name: "tea" })
+  let price = shop.prices.lock |> .unwrap |> .remove 3
+  print "#{price:?}"
