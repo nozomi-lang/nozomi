@@ -18,12 +18,13 @@ struct Found {
 /// Looks for the second argument in the first one.
 fn find(m: &mut Machine, of: &Do) -> Result<Found, Out> {
     let (map, key) = (of.given[0].value(m)?, of.given[1].value(m)?);
-    Ok(look_for(m, of, map, key))
+    look_for(m, of, map, key)
 }
-fn look_for(m: &Machine, of: &Do, map: Value, key: Value) -> Found {
+fn look_for(m: &mut Machine, of: &Do, map: Value, key: Value) -> Result<Found, Out> {
     let hash = m.hash_of(&key, of.form);
     let place = m.place_in(&map, &key, hash, of.form);
-    Found { map, key, hash, place }
+    m.was_room(of.at)?;
+    Ok(Found { map, key, hash, place })
 }
 
 pub fn map_new(_: &mut Machine, _: &Do) -> Gives {
@@ -55,7 +56,7 @@ pub fn map_get(m: &mut Machine, of: &Do) -> Gives {
 /// Gives the value that the key had before.
 pub fn map_insert(m: &mut Machine, of: &Do) -> Gives {
     let (map, key, value) = (of.given[0].value(m)?, of.given[1].value(m)?, of.given[2].value(m)?);
-    let found = look_for(m, of, map, key);
+    let found = look_for(m, of, map, key)?;
     let old = m.change_behind(&found.map, |map| {
         let map = map.map_mut();
 
@@ -78,7 +79,7 @@ pub fn map_remove(m: &mut Machine, of: &Do) -> Gives {
 /// A borrow of the value, which starts as the third argument if the key is new.
 pub fn map_entry(m: &mut Machine, of: &Do) -> Gives {
     let (map, key, start) = (of.given[0].value(m)?, of.given[1].value(m)?, of.given[2].value(m)?);
-    let found = look_for(m, of, map, key);
+    let found = look_for(m, of, map, key)?;
 
     let place = match found.place {
         Some(place) => place,

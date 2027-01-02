@@ -6,6 +6,7 @@
 use super::ends::Owner;
 use super::numbers::{self, NOT_IN_ORDER};
 use super::place::Place;
+use super::room::{self, CALL_COST, STEP_COST};
 use super::steps::*;
 use super::value::{another_type, Lent, Value, Variant};
 use super::walk::Walk;
@@ -26,10 +27,6 @@ pub enum Out {
     Stop,
 }
 
-/// How much of the stack each of these takes, compared to the others. See `World::max_nested`.
-const STEP_COST: usize = 1;
-const CALL_COST: usize = 2;
-
 pub struct Machine<'c> {
     pub code: &'c Code,
     pub stack: Vec<Value>,
@@ -42,8 +39,6 @@ pub struct Machine<'c> {
     pub stopped: Option<Box<RtError>>,
     /// How many calls are inside each other.
     pub calls: usize,
-    /// How much of the stack they take, if the world has a limit for that.
-    nested: usize,
     /// An address in the stack where the program starts.
     stack_start: usize,
     /// Where the hash of each key starts.
@@ -58,6 +53,8 @@ pub struct Machine<'c> {
 
 impl<'c> Machine<'c> {
     pub fn new(code: &'c Code, world: World) -> Machine<'c> {
+        room::start(world.max_nested);
+
         Machine {
             code,
             stack: Vec::new(),
@@ -67,7 +64,6 @@ impl<'c> Machine<'c> {
             again: Vec::new(),
             stopped: None,
             calls: 0,
-            nested: 0,
             stack_start: stack_place(),
             seed: crate::builtins::entropy((world.clock)()).into(),
             world,
@@ -126,10 +122,13 @@ impl<'c> Machine<'c> {
             return Err(self.stop(at, message));
         }
 
-        let nested = self.nested;
+        let is_counted = self.world.max_nested != usize::MAX;
 
-        if self.world.max_nested != usize::MAX {
+        let mut depth = 0;
+
+        if is_counted {
             self.goes_in(at)?;
+            depth = room::runs(f.depth);
         }
 
         self.calls += 1;
@@ -156,21 +155,27 @@ impl<'c> Machine<'c> {
         self.stack.truncate(base);
         self.base = before;
         self.calls -= 1;
-        self.nested = nested;
+
+        if is_counted {
+            room::give_back(self.cost_of(at));
+            room::runs(depth);
+        }
+
         result
     }
 
     /// Counts how much of the stack is in use, and stops before its end.
     #[inline(never)]
     fn goes_in(&mut self, at: At) -> Result<(), Out> {
-        self.nested += CALL_COST + STEP_COST * usize::from(self.code.depths[at as usize]);
-
-        if self.nested > self.world.max_nested {
-            let message = stack_is_full(self.calls);
-            return Err(self.stop(at, message));
+        if room::take(self.cost_of(at)) {
+            return Ok(());
         }
 
-        Ok(())
+        let message = stack_is_full(self.calls);
+        Err(self.stop(at, message))
+    }
+    fn cost_of(&self, at: At) -> usize {
+        CALL_COST + STEP_COST * usize::from(self.code.depths[at as usize])
     }
 
     /// The error shows which calls led to it.
@@ -408,9 +413,15 @@ impl Step {
             | Step::Order(_) => Value::Bool(self.test(m)?),
             Step::Copy(place) => place.read(m, Value::copy)?,
             Step::Take(place) => place.change(m, |at| std::mem::replace(at, Value::Empty))?,
-            Step::Glance(place) => {
+            Step::Glance(place, at) => {
                 let mut copy = place.read(m, Value::copy)?;
-                copy.hush();
+                m.was_room(*at)?;
+
+                if m.code.sees_drops {
+                    copy.hush();
+                    m.was_room(*at)?;
+                }
+
                 copy
             }
             Step::Lend(place) => place.lend(m)?,
@@ -587,6 +598,7 @@ impl Assert {
                 m.debug(m.local(slot), form, &mut shown);
                 shown
             });
+            m.was_room(self.at)?;
             why += &crate::both_sides(&left, &right);
         }
 

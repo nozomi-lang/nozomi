@@ -2,6 +2,7 @@
 
 use super::ends::Owner;
 use super::map::{key_at, value_at, Map, GAP};
+use super::room;
 use super::run::{Machine, Out};
 use super::steps::At;
 use super::types::{Form, FormId, Named, Own, BYTE};
@@ -14,7 +15,9 @@ impl Machine<'_> {
     /// other one has values.
     pub fn same(&mut self, a: &Value, b: &Value, [of, with]: [FormId; 2], at: At) -> Result<bool, Out> {
         if !self.code.has_own[of as usize] {
-            return Ok(self.order_of(a, b, [of, with]) == Some(Ordering::Equal));
+            let order = self.order_of(a, b, [of, with]);
+            self.was_room(at)?;
+            return Ok(order == Some(Ordering::Equal));
         }
 
         // An `impl Ord` alone says nothing about `==`.
@@ -22,21 +25,26 @@ impl Machine<'_> {
 
         match own.eq {
             Some(eq) => Ok(self.call_own(eq, own, a, b, at)?.bool()),
-            None => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
+            None => {
+                let order = self.inside(at, |m| m.parts_in_order(a, b, of, at, true))?;
+                Ok(order == Some(Ordering::Equal))
+            }
         }
     }
 
     /// Which one comes first? `None` if there is a NaN in them.
     pub fn order(&mut self, a: &Value, b: &Value, [of, with]: [FormId; 2], at: At) -> Result<Option<Ordering>, Out> {
         if !self.code.has_own[of as usize] {
-            return Ok(self.order_of(a, b, [of, with]));
+            let order = self.order_of(a, b, [of, with]);
+            self.was_room(at)?;
+            return Ok(order);
         }
 
         let own = self.own_of(of);
 
         match own.cmp {
             Some(cmp) => Ok(Some(self.call_own(cmp, own, a, b, at)?.int().cmp(&0))),
-            None => self.parts_in_order(a, b, of, at, false),
+            None => self.inside(at, |m| m.parts_in_order(a, b, of, at, false)),
         }
     }
     fn own_of(&self, form: FormId) -> Own {
@@ -186,7 +194,7 @@ impl Machine<'_> {
             }
             (Value::Lent(_), _) => return self.behind(a, |a| self.order_of(a, b, [self.behind_form(of), with])),
             (_, Value::Lent(_)) => return self.behind(b, |b| self.order_of(a, b, [of, self.behind_form(with)])),
-            (Value::Node(a), _) => return self.order_of(&a.borrow(), b, [of, with]),
+            (Value::Node(a), _) => return room::inside(|| self.order_of(&a.borrow(), b, [of, with])).flatten(),
             (_, Value::Node(b)) => return self.order_of(a, &b.borrow(), [of, with]),
             _ => {}
         }
@@ -301,7 +309,10 @@ impl Machine<'_> {
             return Ok(borrow.copy());
         }
         if !self.code.has_own[form as usize] {
-            return Ok(match (&self.code.forms[form as usize], self.behind(borrow, Value::copy)) {
+            let copy = self.behind(borrow, Value::copy);
+            self.was_room(at)?;
+
+            return Ok(match (&self.code.forms[form as usize], copy) {
                 // The borrowed bytes of a text are the text itself.
                 (Form::List(_), Value::Text(text)) => {
                     Value::many(text.bytes().map(|byte| Value::Int(byte.into())).collect())
@@ -310,6 +321,10 @@ impl Machine<'_> {
             });
         }
 
+        self.inside(at, |m| m.clone_by_parts(borrow, form, at))
+    }
+    /// Somewhere in it is a type with its own function for that.
+    fn clone_by_parts(&mut self, borrow: &Value, form: FormId, at: At) -> Result<Value, Out> {
         let code = self.code;
 
         let (tag, forms): (Option<u32>, Vec<FormId>) = match &code.forms[form as usize] {

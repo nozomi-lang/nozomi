@@ -59,6 +59,8 @@ pub struct Function {
     pub parameters: usize,
     /// How many values it has room for, with its parameters.
     pub slots: usize,
+    /// How many steps are inside each other at most.
+    pub depth: u16,
     pub body: Step,
 }
 
@@ -96,7 +98,7 @@ pub enum Step {
     /// Nothing is left there.
     Take(Place),
     /// A copy whose end nobody sees.
-    Glance(Place),
+    Glance(Place, At),
     /// A borrow.
     Lend(Place),
 
