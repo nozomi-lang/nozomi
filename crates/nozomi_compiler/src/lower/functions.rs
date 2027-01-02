@@ -912,7 +912,8 @@ impl<'a> Lowerer<'a> {
         }
 
         for (n, p) in def.params.iter().enumerate() {
-            let ty = tys.next().unwrap();
+            // `let fmt &self f`, which has one too many for `Display`. That is an error already.
+            let Some(ty) = tys.next() else { break };
             let in_trait = promised.and_then(|v| v.params.get(n)).map(|p| &p.ty);
             // A `Copy` value is passed as itself, also where the trait says `&Self`.
             let is_copy_of_lent = matches!(in_trait, Some(Type::Ref { mutable: false, .. })) && self.is_copy(&ty);
