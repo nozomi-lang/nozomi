@@ -127,15 +127,21 @@ impl<'a> Checker<'a> {
         }
 
         for (e, t) in made {
-            // A chain that nothing uses gets another error.
-            let is_ignored = self.ignored.iter().any(|(span, ..)| *span == e.span);
             let has_place = match self.resolve(&t) {
                 _ if self.is_chain(&t) => taken.contains(&(e as *const _)),
                 t @ Ty::Fn(..) => called.contains(&(e as *const _)) || !self.has_chain(&t),
                 _ => true,
             };
 
-            if !has_place && !is_ignored && !self.errors.iter().any(|other| other.span == e.span) {
+            // Looking through all that nothing uses for each chain would take long in a large program.
+            if has_place {
+                continue;
+            }
+
+            // A chain that nothing uses gets another error.
+            let is_ignored = self.ignored.iter().any(|(span, ..)| *span == e.span);
+
+            if !is_ignored && !self.errors.iter().any(|other| other.span == e.span) {
                 self.no_chain_here(&e.span);
             }
         }
