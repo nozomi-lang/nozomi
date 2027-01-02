@@ -51,10 +51,10 @@ pub fn items_collect(m: &mut Machine, of: &Do) -> Gives {
 pub fn items_count(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
     let count = match walk.size() {
-        Some(count) => count,
-        None => usize::MAX - walk.skip(m, usize::MAX)?,
+        Some(count) => count as u64,
+        None => u64::MAX - walk.skip(m, u64::MAX)?,
     };
-    Ok(Value::size(count))
+    Ok(Value::Int(count as i64))
 }
 pub fn items_sum(m: &mut Machine, of: &Do) -> Gives {
     all_together(m, of, Math::Add, 0)
@@ -227,7 +227,7 @@ pub fn items_get(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
     let i = of.given[1].int(m)? as u64;
 
-    let is_there = walk.skip(m, i as usize)? == 0;
+    let is_there = walk.skip(m, i)? == 0;
     let item = if is_there { walk.next(m)? } else { None };
     Ok(Value::option(item, of.is_bare))
 }

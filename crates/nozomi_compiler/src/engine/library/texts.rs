@@ -6,7 +6,7 @@ use super::super::run::{Machine, Out};
 use super::super::steps::{Do, Math, Width};
 use super::super::value::{another_type, Value};
 use super::super::walk::{next_line, next_word, Walk};
-use super::{read_int, read_int_of, room_for, Gives};
+use super::{capped, read_int, read_int_of, room_for, Gives};
 
 impl Machine<'_> {
     /// Changes the text that this borrow leads to.
@@ -177,7 +177,7 @@ pub fn string_trim_end(m: &mut Machine, of: &Do) -> Gives {
 pub fn string_get(m: &mut Machine, of: &Do) -> Gives {
     let (text, range) = (of.given[0].value(m)?, of.given[1].value(m)?);
     let (start, end) = m.ends(&range);
-    let (start, end) = (start as usize, end as usize);
+    let (start, end) = (capped(start), capped(end));
     let is_there = m.with_text(&text, |text| text.get(start..end).is_some());
     Ok(Value::option(is_there.then(|| m.lent_part(&text, start, end)), of.is_bare))
 }
@@ -221,7 +221,7 @@ pub fn string_find(m: &mut Machine, of: &Do) -> Gives {
 /// From a place on, which can be inside a character.
 pub fn string_search_from(m: &mut Machine, of: &Do) -> Gives {
     let text = of.given[0].value(m)?;
-    let from = of.given[1].int(m)? as u64 as usize;
+    let from = capped(of.given[1].int(m)?);
     let part = of.given[2].value(m)?;
     let found = m.with_text(&text, |text| {
         m.with_text(&part, |part| {
