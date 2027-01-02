@@ -261,6 +261,11 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     }
 
     leave_out_broken(errors, sources);
+
+    // All that is wrong with a function in an attribute comes from one line of help.
+    let is_named = |span: &Span| sources.in_attributes().any(|at| at == span);
+    errors.dedup_by(|b, a| a.span == b.span && a.code == b.code && is_named(&a.span));
+    crate::link::in_attributes::explain(errors, sources);
 }
 
 /// A fix must leave a program that can be read. One that doesn't, because of how the program is
@@ -537,6 +542,8 @@ pub fn write_copies(errors: &mut [CheckError], sources: &Sources, names: &Names)
     }
 
     leave_out_broken(errors, sources);
+
+    crate::link::in_attributes::explain(errors, sources);
 }
 
 /// A copy in `let words: Vector<&String> = text.words` needs a type without the `&`.

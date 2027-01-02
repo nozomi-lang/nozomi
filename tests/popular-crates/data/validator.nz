@@ -1,0 +1,44 @@
+use Rust.validator.{Validate, ValidationError}
+
+#[validate(schema(function = "fits"))]
+struct Booking deriving Clone, Debug, Rust.validator.Validate
+  #[validate(length(min = 1), custom(function = "no_root"))]
+  name: String
+  #[validate(custom(function = even))]
+  seats: u16
+  #[validate(custom(function = "no_root"))]
+  guest: String?
+  #[validate(custom(function = "Rules::few"))]
+  wishes: Vector<String>
+
+struct Rules
+
+impl Rules
+  let few (wishes: &Vector<String>) : Result<(), ValidationError> =
+    if wishes.len < 3 then Ok () else Err (ValidationError.new "too_many")
+
+let no_root (name: &String) : Result<(), ValidationError> =
+  if name == "root" then Err (ValidationError.new "taken") else Ok ()
+
+let even (seats: u16) : Result<(), ValidationError> =
+  if seats % 2 == 0 then Ok () else Err (ValidationError.new "odd")
+
+let fits (booking: &Booking) : Result<(), ValidationError> =
+  if booking.wishes.len > usize.from booking.seats then Err (ValidationError.new "more wishes than seats") else Ok ()
+
+let show () : Result<(), Error> =
+  let good = Booking { name: "Ada", seats: 2, guest: None, wishes: ["tea"] }
+  print "#{good.validate.is_ok}"
+  let bad = Booking { name: "root", seats: 3, guest: Some "root", wishes: ["a", "b", "c"] }
+
+  match bad.validate with
+    | Ok _ -> print "fine"
+    | Err e ->
+      let said = "#{e}"
+      let mut lines = said.lines
+      lines.sort
+      print (lines.join "\n")
+
+  let over = Booking { name: "Ada", seats: 0, guest: None, wishes: ["a"] }
+  print "#{over.validate.is_err}"
+  Ok ()

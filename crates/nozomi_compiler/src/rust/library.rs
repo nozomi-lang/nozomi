@@ -282,7 +282,7 @@ impl Printer<'_> {
         let derives = &self.crates.derives[n];
         let start = self.out.len();
         let is_doc = |text: &str| text.starts_with("///");
-        self.attributes_of(derives, "", "", is_doc);
+        self.attributes_of(t, derives, "", "", is_doc);
         let own = OWN_TRAITS.iter().filter(|tr| !derives.is_hidden || **tr != "Debug");
         let own = own
             .filter(|tr| !self.has_impl(n, tr) && self.has_trait(&t.ty, tr, &mut Vec::new()))
@@ -294,7 +294,7 @@ impl Printer<'_> {
         }
 
         // They belong to a derive, which has to come first.
-        self.attributes_of(derives, "", "", |text| !is_doc(text));
+        self.attributes_of(t, derives, "", "", |text| !is_doc(text));
         let name = rust_word(crate::link::short_name(n));
         let Ty::Named(_, type_args) = &t.ty else { return };
         let generic_params: Vec<String> = type_args
@@ -321,7 +321,7 @@ impl Printer<'_> {
                 put!(self, "pub struct {name}{params_angled} {{\n");
 
                 for f in fields {
-                    self.attributes_of(derives, &f.name, "    ", |_| true);
+                    self.attributes_of(t, derives, &f.name, "    ", |_| true);
                     put!(self, "    pub {}: {},\n", rust_word(&f.name), self.shown_field(f));
                 }
 
@@ -331,14 +331,14 @@ impl Printer<'_> {
                 put!(self, "pub enum {name}{params_angled} {{\n");
 
                 for v in variants {
-                    self.attributes_of(derives, &v.name, "    ", |_| true);
+                    self.attributes_of(t, derives, &v.name, "    ", |_| true);
                     put!(self, "    {}", rust_word(&v.name));
 
                     if v.record {
                         put!(self, " {{\n");
 
                         for f in &v.fields {
-                            self.attributes_of(derives, &format!("{}.{}", v.name, f.name), "        ", |_| true);
+                            self.attributes_of(t, derives, &format!("{}.{}", v.name, f.name), "        ", |_| true);
                             put!(self, "        {}: {},\n", rust_word(&f.name), self.shown_field(f));
                         }
 
@@ -470,8 +470,16 @@ impl Printer<'_> {
         }
     }
     /// The comments and attributes above a type, or above a `member` of it.
-    fn attributes_of(&mut self, derives: &Derives, member: &str, indent: &str, wanted: impl Fn(&str) -> bool) {
-        for (text, span) in derives.attributes.get(member).into_iter().flatten().filter(|a| wanted(&a.0)) {
+    fn attributes_of(
+        &mut self,
+        t: &TypeDef,
+        derives: &Derives,
+        member: &str,
+        indent: &str,
+        wanted: impl Fn(&str) -> bool,
+    ) {
+        for written in derives.attributes.get(member).into_iter().flatten().filter(|a| wanted(&a.0)) {
+            let (text, span) = (self.attribute_for_rust(&t.ty, derives, written), &written.1);
             let start = self.out.len();
             put!(self, "{indent}{text}\n");
             self.map.push((start..self.out.len(), span.clone()));

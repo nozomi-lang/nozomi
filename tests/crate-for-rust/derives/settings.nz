@@ -1,5 +1,8 @@
 use Rust.serde_json.from_str
 
+let usual_lines () = ["tea"]
+let has_usual (lines: &Vector<String>) = lines == ["tea"]
+
 let read text = (from_str text).map_err fun e -> "#{e}"
 
 let load text = Ok (try from_str text)

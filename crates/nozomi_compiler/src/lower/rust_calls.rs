@@ -1809,7 +1809,7 @@ impl<'a> Lowerer<'a> {
         // The error for an own `impl` that needs a copy says it already.
         let is_said = self.notes.errors.last().is_some_and(|e| e.span == *span);
 
-        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, &path)).filter(|_| !is_said) {
+        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, Some(&path))).filter(|_| !is_said) {
             let e = self.error("missing-impl", span, format!("Rust gets a copy of a `{t}`, which can't be copied"));
             e.help = Some("it holds a Rust value without `Clone`".into());
         }
@@ -3400,10 +3400,10 @@ impl<'a> Lowerer<'a> {
 
     /// The type of the program in this parameter that can't be lent to Rust: a twin is made
     /// from a copy. Only for its text it can borrow the parts without `Clone`.
-    fn not_lent(&mut self, param: &RustTy, path: &Path) -> Option<Ty> {
+    pub(super) fn not_lent(&mut self, param: &RustTy, path: Option<&Path>) -> Option<Ty> {
         let RustTy::Ref(false, lent) = param else { return None };
         let is_text =
-            matches!((&**lent, path), (RustTy::Twin(_), Path::Method(_, Some((tr, _)), _)) if tr == TO_STRING);
+            matches!((&**lent, path), (RustTy::Twin(_), Some(Path::Method(_, Some((tr, _)), _))) if tr == TO_STRING);
         let mut left = vec![&**lent];
 
         while let Some(t) = left.pop() {

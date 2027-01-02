@@ -1,0 +1,14 @@
+use Rust.clap.Parser
+use Rust.serde.{Deserialize, Serialize}
+
+/// What an attribute names is a use as any other, with the types that Rust asks for.
+struct Settings deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default = "usual_prot")]
+  port: u16
+  #[serde(default = "no_names")]
+  names: Vector<String>
+
+let usual_port () : u16 = 8080
+let no_names () : Vector<String> = []
+
+let main () = print "#{Settings { port: 1, names: [] }.port}"

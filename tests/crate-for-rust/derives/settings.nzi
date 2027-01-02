@@ -6,6 +6,8 @@ struct Settings deriving Eq, Rust.serde.Serialize, Rust.serde.Deserialize
   user_name: String
   #[serde(default)]
   max_size: u32
+  #[serde(default = "usual_lines", skip_serializing_if = "has_usual")]
+  lines: Vector<String>
   next: Settings?
 
 val read : &String -> Result<Settings, String>

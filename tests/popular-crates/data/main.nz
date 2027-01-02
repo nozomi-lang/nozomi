@@ -8,6 +8,7 @@ mod SerdeUrlencoded
 mod Thiserror
 mod Toml
 mod TomlEdit
+mod Validator
 
 let main () =
   print "- anyhow"
@@ -30,3 +31,5 @@ let main () =
   try Toml.show
   print "- toml_edit"
   try TomlEdit.show
+  print "- validator"
+  try Validator.show

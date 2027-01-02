@@ -2,8 +2,9 @@
 //! itself has the `impl`, so nothing goes around a value. Text and lists are converted.
 
 use super::*;
+use crate::ast::Span;
 use crate::core::{RustImpl, RustMethod};
-use crate::rust_crates::{rust_word, Text};
+use crate::rust_crates::{rust_word, Asks, Derives, Text};
 
 /// A parameter: what makes the value that Nozomi has, how a call names it, and whether that
 /// is a borrow.
@@ -74,13 +75,42 @@ impl Printer<'_> {
         }
 
         for m in &i.methods {
-            self.rust_method(m);
+            self.rust_method(m, &format!("fn {}", rust_word(&m.name)));
         }
 
         put!(self, "}}\n\n");
     }
 
-    fn rust_method(&mut self, m: &RustMethod) {
+    /// The functions that the attributes of a type name. `attribute_for_rust` writes their names.
+    pub(super) fn attribute_fns(&mut self, t: &TypeDef) {
+        // In a crate for Rust, the type is in another module.
+        let open = if self.open.is_empty() { "pub(crate) " } else { self.open };
+
+        for (i, m) in t.attribute_fns.iter().enumerate() {
+            let head = format!("{open}fn attribute_{i}_of_{}", self.names[&t.ty]);
+            let start = self.out.len();
+            self.rust_method(m, &head);
+            self.map.push((start..self.out.len(), m.span.clone()));
+        }
+    }
+
+    /// An attribute, with what Rust calls the functions of the program in it.
+    pub(super) fn attribute_for_rust(&self, of: &Ty, derives: &Derives, (text, span): &(String, Span)) -> String {
+        let mut text = text.clone();
+
+        for (i, f) in derives.functions.iter().enumerate().rev().filter(|(_, f)| span.contains(&f.span.start)) {
+            // In a text it is only the name.
+            let is_called = f.asks == Asks::Value && !text[..f.span.start - span.start].ends_with('"');
+            let call = if is_called { "()" } else { "" };
+            let name = format!("{}::attribute_{i}_of_{}{call}", self.root, self.names[of]);
+            text.replace_range(f.span.start - span.start..f.span.end - span.start, &name);
+        }
+
+        text
+    }
+
+    /// `head` is what comes before the parameters.
+    fn rust_method(&mut self, m: &RustMethod, head: &str) {
         let is_lent = |i: usize| m.gives.holds_borrow() && m.lends.contains(&i);
         let mut typed = Vec::new();
         let mut made = String::new();
@@ -119,7 +149,7 @@ impl Printer<'_> {
             (t, _) => self.rust_ty(t),
         };
         let lifetime = if m.gives.holds_borrow() { "<'r>" } else { "" };
-        put!(self, "    #[inline]\n    fn {}{lifetime}({}) -> {ret} {{\n{made}", rust_word(&m.name), typed.join(", "));
+        put!(self, "    #[inline]\n    {head}{lifetime}({}) -> {ret} {{\n{made}", typed.join(", "));
         put!(self, "        let r = ");
         self.note_picked(&m.core);
         put!(self, "{}({});\n", m.core, args.join(", "));

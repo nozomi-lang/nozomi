@@ -4,12 +4,15 @@ use settings::Settings;
 
 #[test]
 fn json() {
-    let text = r#"{"userName":"ada","next":{"userName":"bob","maxSize":3}}"#;
+    let text = r#"{"userName":"ada","next":{"userName":"bob","maxSize":3,"lines":["a"]}}"#;
     let settings = settings::read(text).unwrap();
-    let bob = Settings { user_name: "bob".into(), max_size: 3, next: None };
-    assert_eq!(settings, Settings { user_name: "ada".into(), max_size: 0, next: Some(Box::new(bob)) });
+    let bob = Settings { user_name: "bob".into(), max_size: 3, lines: vec!["a".into()], next: None };
+    // `usual_lines` is a function of the program.
+    let lines = vec!["tea".to_string()];
+    assert_eq!(settings, Settings { user_name: "ada".into(), max_size: 0, lines, next: Some(Box::new(bob)) });
+    assert!(!serde_json::to_string(&settings).unwrap().contains("tea"));
     let bob = settings.next.unwrap();
-    assert_eq!(serde_json::to_string(&bob).unwrap(), r#"{"userName":"bob","maxSize":3,"next":null}"#);
+    assert_eq!(serde_json::to_string(&bob).unwrap(), r#"{"userName":"bob","maxSize":3,"lines":["a"],"next":null}"#);
     assert_eq!(settings::read("{").unwrap_err(), "EOF while parsing an object at line 1 column 1");
 }
 

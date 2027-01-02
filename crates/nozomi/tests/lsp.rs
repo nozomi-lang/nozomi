@@ -1486,6 +1486,47 @@ fn the_rest_of_a_vector_is_a_name_like_others() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// `#[serde(default = "usual_port")]` uses the function of the program as any other place does.
+#[test]
+fn a_name_in_an_attribute_is_a_use() {
+    let dir = workspace("a_name_in_an_attribute_is_a_use");
+    std::fs::write(dir.join("package.toml"), "[rust]\nserde = { version = \"1\", features = [\"derive\"] }\n").unwrap();
+    let source = r##"struct Settings deriving Rust.serde.Deserialize
+  #[serde(default = "usual_port")]
+  port: u16
+  #[serde(default = "Names::usual_name")]
+  name: String
+
+struct Names
+
+impl Names
+  let usual_name () = "tea"
+
+let usual_port () : u16 = 8080
+
+let main () = ()
+"##;
+    let path = dir.join("main.nz");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize_in(&dir);
+    let uri = path_to_uri(&path);
+    c.did_open(&uri, 1, source);
+    // Without that use, nothing would use them.
+    assert_eq!(c.next_diagnostics_for(&uri), [], "{source}");
+
+    for name in ["usual_port", "usual_name"] {
+        let new = name.replace("usual", "common");
+
+        for (at, _) in source.match_indices(name) {
+            let marked = format!("{}‸{}", &source[..at + 2], &source[at + 2..]);
+            let renamed = rename(&mut c, &[(&path, &marked)], &new).unwrap();
+            assert_eq!(renamed, [source.replace(name, &new)], "{at}");
+        }
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// Rename what is at the mark. The answer has the files as they are then.
 fn rename(c: &mut Client, files: &[(&Path, &str)], new: &str) -> Result<Vec<String>, String> {
     let (at, source) = files.iter().find(|f| f.1.contains('‸')).unwrap();

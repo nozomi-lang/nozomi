@@ -1,0 +1,9 @@
+use Rust.serde.Serialize
+
+struct Names deriving Rust.serde.Serialize
+  #[serde(skip_serializing_if = "is_short")]
+  names: Vector<String>
+
+let is_short (names: Vector<String>) = names.len < 2
+
+let main () = print (try Rust.serde_json.to_string (Names { names: [] }))

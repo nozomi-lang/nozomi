@@ -5,7 +5,7 @@ use super::calls::mentions;
 use super::generic::params_in;
 use super::*;
 use crate::check::{open_types::borrows_of_closure, FLOATS};
-use crate::core::{DynType, RustImpl};
+use crate::core::{DynType, RustImpl, RustMethod};
 use crate::rust_crates::{has_unnamed, is_open_inside, why_private};
 use std::collections::BTreeSet;
 
@@ -111,7 +111,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        let mut glue: HashMap<Ty, ([Option<String>; 6], Vec<RustImpl>)> = HashMap::new();
+        let mut glue: HashMap<Ty, ([Option<String>; 6], Vec<RustImpl>, Vec<RustMethod>)> = HashMap::new();
         let mut as_dyn = Vec::new();
         let mut roots = roots.iter();
         // The generic functions that nothing calls, once the others are done.
@@ -158,7 +158,8 @@ impl<'a> Lowerer<'a> {
                 let made = if self.is_made_in_rust(&ty) { "Default" } else { "" };
                 let of = ["Drop", "Clone", "Eq", "Ord", shown, made].map(|tr| self.trait_fn(&ty, tr));
                 let rust_impls = self.rust_impls(&ty);
-                glue.insert(ty, (of, rust_impls));
+                let attribute_fns = self.attribute_fns(&ty);
+                glue.insert(ty, (of, rust_impls, attribute_fns));
             }
 
             while let Some((of, to)) = self.dyns.get(as_dyn.len()).cloned() {
@@ -228,7 +229,8 @@ impl<'a> Lowerer<'a> {
             let copy = self.is_copy(&ty);
             let mut deriving = self.deriving(n).to_vec();
             deriving.retain(|tr| !matches!(tr.as_str(), "Eq" | "Ord" | "Hash") || self.compares(&ty, tr));
-            let ([drop, clone, eq, cmp, display, default], rust_impls) = glue.remove(&ty).unwrap_or_default();
+            let ([drop, clone, eq, cmp, display, default], rust_impls, attribute_fns) =
+                glue.remove(&ty).unwrap_or_default();
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
             let def = TypeDef {
@@ -248,6 +250,7 @@ impl<'a> Lowerer<'a> {
                 display,
                 default,
                 rust_impls,
+                attribute_fns,
             };
             p.types.push(def.ty.clone(), def);
         }

@@ -1,4 +1,2 @@
-11: error[rust-crate]: Rust can't find `make`: it is a name of Nozomi
-18: error[rust-crate]: Rust can't find `size_from`: it is a name of Nozomi
-20: error[rust-crate]: Rust can't find `PORT`: it is a name of Nozomi
-22: error[rust-crate]: Rust can't find `make`: it is a name of Nozomi
+10: error[rust-crate]: Rust can't find `make`: it is a name of Nozomi
+17: error[rust-crate]: Rust can't find `PORT`: it is a name of Nozomi

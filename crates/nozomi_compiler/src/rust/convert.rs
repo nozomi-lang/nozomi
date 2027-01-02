@@ -1525,6 +1525,8 @@ impl Printer<'_> {
         put!(self, "{open}fn to_rust_{name}{lifetime}(x: {own}) -> {twin} {{ {there} }}\n");
         put!(self, "{open}fn from_rust_{name}{lifetime}(x: {twin}) -> {own} {{ {back} }}\n\n");
 
+        self.attribute_fns(t);
+
         if self.is_lent_for_text(&t.ty) {
             let (there, _) = self.twin_type(t, derives, true);
             let lent = self.lent_path(&t.ty);
@@ -1749,7 +1751,8 @@ impl Printer<'_> {
         let own = if is_lent || self.is_shown(&t.ty) { vec![] } else { self.derived_by_twin(t, derives) };
         let paths: Vec<&str> = paths.chain(t.cloneable.then_some("Clone")).chain(debug).chain(own).collect();
         let attributes = |s: &mut Self, member: &str| {
-            for (text, span) in derives.attributes.get(member).into_iter().flatten() {
+            for written in derives.attributes.get(member).into_iter().flatten() {
+                let (text, span) = (s.attribute_for_rust(&t.ty, derives, written), &written.1);
                 let key = text.trim_start_matches("#[").split(['(', ']', '=', ' ']).next().unwrap_or_default();
 
                 if is_lent && !derives.for_text.1.contains(key) {
@@ -1757,7 +1760,7 @@ impl Printer<'_> {
                 }
 
                 // It is written where it is needed.
-                let Some(text) = without_borrow(text) else { continue };
+                let Some(text) = without_borrow(&text) else { continue };
                 let start = s.out.len();
                 put!(s, "\n{text}\n");
                 s.map.push((start..s.out.len(), span.clone()));

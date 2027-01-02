@@ -1,0 +1,27 @@
+use Rust.clap.Parser
+use Rust.serde.{Deserialize, Serialize}
+
+struct Settings deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default = "small")]
+  port: u16
+  #[serde(default = "wide", skip_serializing_if = "later")]
+  size: u32
+  #[serde(skip_serializing_if = "count")]
+  names: Vector<String>
+
+let small (port: &u16) = *port < 1024
+let wide () : u64 = 1
+let async later (size: u32) = size == 0
+let count (names: &Vector<String>) = names.len
+
+struct NoText deriving Debug
+
+struct Args deriving Rust.clap.Parser
+  #[arg(long, value_parser = small)]
+  port: u16
+  #[arg(long, value_parser = untold)]
+  size: u32
+
+let untold (text: &String) : Result<u32, NoText> = Err NoText { }
+
+let main () = print "#{Settings { port: 1, size: 2, names: [] }.port} #{Args.parse.size}"

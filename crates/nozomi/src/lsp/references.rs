@@ -55,7 +55,16 @@ fn find(analysis: &Analysis, path: &Path, offset: usize, std_cache: &StdCache) -
             continue;
         }
 
-        for word in words(text, name) {
+        let in_attributes = analysis.sources.in_attributes().filter(|at| range.contains(&at.start));
+        let in_attributes = in_attributes.map(|at| at.start - range.start..at.end - range.start);
+        let mut all = words(text, name);
+        all.extend(
+            in_attributes.flat_map(|at| words(&text[at.clone()], name).into_iter().map(move |w| moved(&w, at.start))),
+        );
+        all.sort_by_key(|word| word.start);
+        all.dedup();
+
+        for word in all {
             // The first one in `Money.Money` is the module.
             let next = text[word.end..].strip_prefix('.').and_then(|next| word_at(next, 0));
 
@@ -127,6 +136,10 @@ fn home_of_fn(analysis: &Analysis, idx: &SymbolIndex, def: &FnDef) -> Span {
         _ => None,
     });
     find_name_span(&analysis.sources, declared.unwrap_or(&def.span), &def.name)
+}
+
+fn moved(span: &Span, by: usize) -> Span {
+    span.start + by..span.end + by
 }
 
 /// Where a word is in the code of a file: not in comments, and in a text only

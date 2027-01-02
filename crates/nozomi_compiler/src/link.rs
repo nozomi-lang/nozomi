@@ -21,11 +21,13 @@
 
 pub(crate) mod each_expr;
 mod examples;
+pub(crate) mod in_attributes;
 mod moved_names;
 mod near_names;
 pub mod shared_names;
 pub(crate) mod type_names;
 
+use self::in_attributes::Derived;
 use self::shared_names::Area;
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
@@ -417,6 +419,8 @@ pub struct Sources {
     files: Vec<Source>,
     /// Where each line of `text` starts.
     lines: Vec<usize>,
+    /// Where an attribute names a function of the program, and what Rust wants from it.
+    in_attributes: Vec<(Span, String)>,
 }
 
 /// For each file, the short names it has for types.
@@ -471,6 +475,10 @@ impl Sources {
     /// All files, one after another, as spans count.
     pub fn whole(&self) -> &str {
         &self.text
+    }
+    /// Where an attribute names a function of the program: see `link/in_attributes.rs`.
+    pub fn in_attributes(&self) -> impl Iterator<Item = &Span> {
+        self.in_attributes.iter().map(|(at, _)| at)
     }
     /// Every file in `Sources` with its path, text and range in `whole()`.
     pub fn files(&self) -> impl Iterator<Item = (&str, &str, Span)> {
@@ -1201,15 +1209,7 @@ fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
 
     while let Some(name) = left.pop() {
         let Some((parts, span)) = types.get(&name).filter(|_| !derives.contains_key(&name)) else { continue };
-        let none = Derives {
-            paths: Vec::new(),
-            attributes: HashMap::new(),
-            for_text: (Vec::new(), HashSet::new()),
-            causes: HashSet::new(),
-            span: span.clone(),
-            is_hidden: false,
-        };
-        derives.insert(name, none);
+        derives.insert(name, Derives { span: span.clone(), ..Derives::default() });
         left.extend(parts.iter().cloned());
     }
 }
@@ -1435,6 +1435,8 @@ enum Place {
 struct Linker {
     sources: Sources,
     modules: Vec<Module>,
+    /// The functions that Rust calls for the attributes of the module being resolved.
+    for_attributes: Vec<Stmt>,
     /// The first module of each name, without those of the library.
     own_modules: HashMap<String, usize>,
     errors: Vec<CheckError>,
@@ -1795,9 +1797,9 @@ impl Linker {
         }
     }
 
-    /// Where an attribute names a function or a constant of this file, and for what: the `make` of
-    /// `#[serde(default = "make")]`.
-    fn own_value_in<'t>(&self, attribute: &'t str) -> Option<(&'t str, Span)> {
+    /// Where an attribute names a function or a constant of this file that Rust can't use: the `make`
+    /// of `#[serde(serialize_with = "make")]`. It can use the `known` ones.
+    fn own_value_in(&self, attribute: &str, known: &[Span]) -> Option<Span> {
         const TAKE_TEXTS: &[&str] = &["default", "serialize_with", "deserialize_with", "skip_serializing_if"];
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let is_outside = |at: usize| attribute[..at].matches('"').count() % 2 == 0;
@@ -1816,7 +1818,8 @@ impl Linker {
             };
             let is_own = self.modules[self.at].declared.get(name) == Some(&Item::Value);
             let start = attribute.len() - value.len();
-            (is_named && is_own).then_some((key, start..start + name.len()))
+            let is_new = known.iter().all(|at| at.start != start);
+            (is_named && is_own && is_new).then_some(start..start + name.len())
         })
     }
 
@@ -3119,7 +3122,9 @@ impl Linker {
     }
 
     /// `deriving Rust.serde.Serialize`
-    fn rust_derives(&mut self, name: &str, deriving: &[String], is_generic: bool, span: &Span, attrs: &[Attribute]) {
+    fn rust_derives(&mut self, of: Derived) {
+        let Derived { name, deriving, span, .. } = of;
+        let is_generic = !of.generics.is_empty();
         let (short, mut helpers) = (short_name(name), HashSet::new());
         let mut paths = Vec::new();
         let mut for_text = (Vec::new(), HashSet::new());
@@ -3157,8 +3162,9 @@ impl Linker {
         }
 
         let mut attributes = HashMap::<_, Vec<_>>::new();
+        let mut functions = Vec::new();
 
-        for a in attrs {
+        for a in of.attributes {
             let text = self.sources.text(&a.span).trim_end();
 
             let rust = if let Some(doc) = text.strip_prefix("///") {
@@ -3205,29 +3211,36 @@ impl Linker {
                     continue;
                 }
 
-                if let Some((key, at)) = self.own_value_in(text) {
-                    let message = format!("Rust can't find `{}`: it is a name of Nozomi", &text[at.clone()]);
-                    let help = match key {
-                        "default" => "write `#[serde(default)]` above the struct, and the value in its `impl Default`",
-                        "default_value_t" => "write the value itself",
-                        _ => "do its work on the field later, or put it into a crate of your own in Rust",
+                let text = text.to_string();
+                let found = self.functions_in(&of, a);
+                let known: Vec<Span> = found.iter().map(|(f, _)| f.span.start - a.span.start..0).collect();
+
+                for (f, def) in found {
+                    functions.push(f);
+                    self.for_attributes.push(Stmt::Fns { rec: false, fns: vec![def] });
+                }
+
+                if let Some(at) = self.own_value_in(&text, &known) {
+                    let named = &text[at.clone()];
+                    let message = format!("Rust can't find `{named}`: it is a name of Nozomi");
+                    let help = match named.starts_with(char::is_uppercase) {
+                        true => "write the value itself",
+                        false => "do its work on the field later, or put it into a crate of your own in Rust",
                     };
                     let at = a.span.start + at.start..a.span.start + at.end;
                     self.error("rust-crate", &at, message, Some(help.into()));
                     continue;
                 }
 
-                text.to_string()
+                text
             };
 
             attributes.entry(a.member.clone()).or_default().push((rust, a.span.clone()));
         }
 
         if !paths.is_empty() {
-            self.derives.insert(
-                name.to_string(),
-                Derives { paths, attributes, for_text, causes: HashSet::new(), span: span.clone(), is_hidden: false },
-            );
+            let derives = Derives { paths, attributes, functions, for_text, span: span.clone(), ..Derives::default() };
+            self.derives.insert(name.to_string(), derives);
         }
     }
     /// The full name of Nozomi's own `Duration`.
@@ -3851,6 +3864,8 @@ impl Linker {
             self.item(item);
         }
 
+        items.append(&mut self.for_attributes);
+
         // With those that a `*` gave, which are known now.
         let scope_uses = self.uses.iter().map(|(name, target)| (name.clone(), self.use_target(target))).collect();
         let scope_mods = self.modules[at]
@@ -3951,7 +3966,14 @@ impl Linker {
                 d.fields.iter_mut().for_each(|f| self.ty(&mut f.1, &d.generics, &d.span));
                 d.name = self.modules[at].full(&d.name);
                 self.whole_derives(&mut d.deriving, &d.span);
-                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
+                self.rust_derives(Derived {
+                    name: &d.name,
+                    generics: &d.generics,
+                    deriving: &d.deriving,
+                    attributes: &d.attributes,
+                    members: d.fields.iter().map(|(name, t)| (name.clone(), t)).collect(),
+                    span: &d.span,
+                });
             }
             Stmt::Enum(d) => {
                 for v in &mut d.variants {
@@ -3966,7 +3988,18 @@ impl Linker {
 
                 d.name = self.modules[at].full(&d.name);
                 self.whole_derives(&mut d.deriving, &d.span);
-                self.rust_derives(&d.name, &d.deriving, !d.generics.is_empty(), &d.span, &d.attributes);
+                let fields = d.variants.iter().filter_map(|v| match &v.payload {
+                    VariantPayload::Record(fields) => Some(fields.iter().map(|(f, t)| (format!("{}.{f}", v.name), t))),
+                    _ => None,
+                });
+                self.rust_derives(Derived {
+                    name: &d.name,
+                    generics: &d.generics,
+                    deriving: &d.deriving,
+                    attributes: &d.attributes,
+                    members: fields.flatten().collect(),
+                    span: &d.span,
+                });
             }
             Stmt::Trait(d) => {
                 let span = d.span.clone();

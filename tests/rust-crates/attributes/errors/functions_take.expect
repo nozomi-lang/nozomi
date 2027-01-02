@@ -1,0 +1,1 @@
+4: error[move-out-of-borrow]: `is_short` takes the value, and Rust only lends it

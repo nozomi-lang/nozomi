@@ -30,3 +30,10 @@ tables = 4
 name = 'Yuzu' # new
 tables = 4
 
+- validator
+true
+guest: Validation error: taken [{"value": String("root")}]
+name: Validation error: taken [{"value": String("root")}]
+seats: Validation error: odd [{"value": Number(3)}]
+wishes: Validation error: too_many [{"value": Array [String("a"), String("b"), String("c")]}]
+true

@@ -1,0 +1,116 @@
+use Rust.clap.Parser
+use Rust.serde.{Deserialize, Serialize}
+
+const MOST: u32 = 12
+
+enum Level deriving Clone, Debug, Eq, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Low
+  | High
+
+/// A name in an attribute can be a function of the program: Rust calls it.
+struct Settings deriving Debug, Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default = "usual_port")]
+  port: u16
+  #[serde(default = "no_names", skip_serializing_if = "has_none")]
+  names: Vector<String>
+  #[serde(default = "Limits::usual", skip_serializing_if = "is_low")]
+  level: Level
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  note: String?
+  #[serde(default = "first_note", skip_serializing_if = "is_short")]
+  title: String?
+
+struct Limits
+
+impl Limits
+  let usual () = Level.Low
+
+let usual_port () : u16 = 8080
+let no_names () : Vector<String> = []
+let has_none (names: &Vector<String>) = names.is_empty
+let is_low (level: &Level) = *level == .Low
+let first_note () = Some "first"
+let is_short (note: &String?) =
+  match note with
+    | Some text -> text.len < 3
+    | None -> true
+
+#[serde(default = "origin")]
+struct Point deriving Debug, Rust.serde.Deserialize
+  x: i32
+  y: i32
+
+let origin () = Point { x: 1, y: 2 }
+
+enum Shape deriving Debug, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Circle {
+      #[serde(default = "one", skip_serializing_if = "is_usual")]
+      size: f64,
+    }
+
+let one () = 1.0
+let is_usual (size: f64) = size < 2.0
+
+struct Page<T> deriving Debug, Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default = "nothing", skip_serializing_if = "is_nothing")]
+  items: Vector<T>
+
+let nothing<T> () : Vector<T> = []
+let is_nothing<T> (items: &Vector<T>) = items.is_empty
+
+enum TooMuch deriving Debug
+  | NoNumber
+  | Above u16
+
+impl Display for TooMuch
+  let fmt &self =
+    match self with
+      | .NoNumber -> "this is no number"
+      | .Above most -> "#{most} is the most"
+
+struct Args deriving Debug, Rust.clap.Parser
+  #[arg(long, value_parser = small)]
+  size: u16
+  #[arg(long, value_parser = level_of)]
+  level: Level?
+  #[arg(long, value_parser = small)]
+  sizes: Vector<u16>
+  #[arg(long, default_value_t = MOST)]
+  most: u32
+  #[arg(long, default_value_t = usual_port(), help = "= the port")]
+  port: u16
+
+let small (text: &String) =
+  let size: Result<u16, _> = text.parse
+
+  match size with
+    | Ok n when n <= 100 -> Ok n
+    | Ok _ -> Err (TooMuch.Above 100)
+    | Err _ -> Err .NoNumber
+
+let level_of (text: &String) : Result<Level, String> =
+  match text with
+    | "low" -> Ok .Low
+    | "high" -> Ok .High
+    | other -> Err "no level `#{other}`"
+
+let main () =
+  let settings: Settings = try Rust.serde_json.from_str "{}"
+  print "#{settings:?}"
+  print (try Rust.serde_json.to_string &settings)
+  let settings: Settings = try Rust.serde_json.from_str "{\"names\":[\"a\"],\"level\":\"High\",\"title\":\"ab\"}"
+  print (try Rust.serde_json.to_string &settings)
+  let point: Point = try Rust.serde_json.from_str "{\"y\":5}"
+  print "#{point:?}"
+  let shape: Shape = try Rust.serde_json.from_str "{\"Circle\":{}}"
+  print "#{shape:?} #{try Rust.serde_json.to_string &shape}"
+  let page: Page<u32> = try Rust.serde_json.from_str "{}"
+  let words: Page<String> = try Rust.serde_json.from_str "{\"items\":[\"tea\"]}"
+  print "#{page:?} #{try Rust.serde_json.to_string &page} #{try Rust.serde_json.to_string &words}"
+  let args = try Args.try_parse_from ["x", "--size", "5", "--level", "high", "--sizes", "1", "--sizes", "2"]
+  print "#{args:?}"
+
+  for wrong in ["500", "five"]
+    match Args.try_parse_from ["x", "--size", wrong] with
+      | Ok _ -> print "fine"
+      | Err e -> print ("#{e}".lines |> .first.unwrap_or "")

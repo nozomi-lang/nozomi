@@ -627,6 +627,15 @@ pub struct TypeDef {
     pub default: Option<String>,
     /// `impl Rust.my_engine.System for Physics`
     pub rust_impls: Vec<RustImpl>,
+    /// The functions that the attributes of its Rust derive name, in their order.
+    pub attribute_fns: Vec<RustMethod>,
+}
+
+impl TypeDef {
+    /// The functions of the program that only Rust calls.
+    pub fn called_by_rust(&self) -> impl Iterator<Item = &RustMethod> {
+        self.rust_impls.iter().flat_map(|i| &i.methods).chain(&self.attribute_fns)
+    }
 }
 
 /// An `impl` of a trait of a crate.

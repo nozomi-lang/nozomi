@@ -154,6 +154,9 @@ pub(crate) fn walk<'a>(file: &'a File, typed: &'a Typed<'a>, show: impl Fn(&crat
         used.push("main".into());
         used.extend(typed.named_lengths.iter().cloned());
         used.extend(file.tests.iter().map(|t| t.name.clone()));
+        used.extend(
+            items.keys().filter(|name| crate::link::in_attributes::is_for_rust(name)).map(|name| name.to_string()),
+        );
         used.extend(file.interfaces.iter().flat_map(|i| i.functions.iter().cloned()));
         let mut reached = HashSet::new();
 

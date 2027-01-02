@@ -620,8 +620,8 @@ fn with_items(
             return Err(vec![refused(&format!("impl {tr} for {short}"), &span, &why, &format!("{help} `{file}`"))]);
         }
 
-        let known = crates.derives.remove(&name).map(|d| (d.paths, d.for_text, d.causes));
-        let (paths, for_text, causes) = known.unwrap_or_default();
+        let known = crates.derives.remove(&name).map(|d| (d.paths, d.for_text, d.causes, d.functions));
+        let (paths, for_text, causes, functions) = known.unwrap_or_default();
         let is_hidden = item.what == What::Hidden;
 
         if is_hidden && !paths.is_empty() {
@@ -635,7 +635,7 @@ fn with_items(
             attributes.entry(member.clone()).or_default().push((text.clone(), there(span)));
         }
 
-        let derives = Derives { paths, attributes, for_text, causes, span: span.clone(), is_hidden };
+        let derives = Derives { paths, attributes, functions, for_text, causes, span: span.clone(), is_hidden };
         crates.derives.insert(name.clone(), derives);
         exports.push(Export::Type {
             name: name.clone(),

@@ -183,7 +183,7 @@ impl Others {
 
         for t in program.types.iter() {
             named.extend([&t.drop, &t.clone, &t.eq, &t.cmp, &t.display, &t.default].into_iter().flatten().cloned());
-            named.extend(t.rust_impls.iter().flat_map(|i| &i.methods).map(|m| m.core.clone()));
+            named.extend(t.called_by_rust().map(|m| m.core.clone()));
         }
 
         for d in &program.dyns {

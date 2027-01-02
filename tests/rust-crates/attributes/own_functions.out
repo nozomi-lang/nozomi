@@ -1,0 +1,9 @@
+Settings { port: 8080, names: [], level: Low, note: None, title: Some "first" }
+{"port":8080,"title":"first"}
+{"port":8080,"names":["a"],"level":"High"}
+Point { x: 1, y: 5 }
+Circle { size: 1.0 } {"Circle":{}}
+Page { items: [] } {} {"items":["tea"]}
+Args { size: 5, level: Some High, sizes: [1, 2], most: 12, port: 8080 }
+error: invalid value '500' for '--size <SIZE>': 100 is the most
+error: invalid value 'five' for '--size <SIZE>': this is no number

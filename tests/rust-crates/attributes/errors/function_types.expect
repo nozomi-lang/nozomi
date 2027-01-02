@@ -1,0 +1,6 @@
+5: error[type-mismatch]: expected `u16`, found `u16 -> bool`
+7: error[type-mismatch]: expected `u32`, found `u64`
+7: error[type-mismatch]: expected `bool`, found `async bool`
+9: error[type-mismatch]: expected `bool`, found `usize`
+20: error[type-mismatch]: expected `u16`, found `String`
+22: error[missing-impl]: `NoText` has no `Display`, so `#{…}` can't show it

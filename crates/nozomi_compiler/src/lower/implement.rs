@@ -4,7 +4,7 @@
 use super::*;
 use crate::core::{RustImpl, RustMethod};
 use crate::link::shared_names::without_traits;
-use crate::rust_crates::ITERATOR;
+use crate::rust_crates::{Asks, AttributeFn, Text, ITERATOR};
 
 impl<'a> Lowerer<'a> {
     /// What this type has an `impl` for, of the traits of crates.
@@ -101,6 +101,67 @@ impl<'a> Lowerer<'a> {
         });
         let methods = made.collect();
         RustImpl { tr: tr.into(), itself, types, methods, span: about.of[n].clone() }
+    }
+
+    /// The functions of the program that the attributes of this type name: see
+    /// `link/in_attributes.rs`.
+    pub(super) fn attribute_fns(&mut self, ty: &Ty) -> Vec<RustMethod> {
+        let Ty::Named(n, _) = ty else { return vec![] };
+        let Some(derives) = self.crates.derives.get(n) else { return vec![] };
+        derives.functions.iter().map(|f| self.attribute_fn(ty, f)).collect()
+    }
+
+    fn attribute_fn(&mut self, ty: &Ty, f: &AttributeFn) -> RustMethod {
+        let def = self.t.free_fns[&f.name];
+        let variants = self.variants(ty);
+        let (variant, field) = f.member.split_once('.').unwrap_or(("", &f.member));
+        let fields = variants.iter().filter(|v| variant.is_empty() || v.name == variant).flat_map(|v| &v.fields);
+        let field = fields.into_iter().find(|f| f.name == field);
+
+        if field.is_some_and(Field::has_box_in_rust) {
+            self.unsupported(&f.span, "a function in an attribute of a field that holds its own type");
+        }
+
+        let mut about = field.map_or(ty, |field| &field.ty);
+
+        for _ in 0..f.layers {
+            if let Ty::Option(inside) | Ty::Vector(inside) = about {
+                about = inside;
+            }
+        }
+
+        let lent = match f.asks {
+            Asks::Value => None,
+            Asks::Parser => Some(RustTy::Text(Text::Str)),
+            Asks::Test | Asks::Check => Some(self.crates.in_field(about)),
+        };
+        // `validator` gives a number itself.
+        let is_given = f.asks == Asks::Check && matches!(about, Ty::Int(_) | Ty::Float(_));
+        let params: Vec<RustTy> =
+            lent.into_iter().map(|t| if is_given { t } else { RustTy::Ref(false, t.boxed()) }).collect();
+
+        if let Some(t) = params.iter().find_map(|t| self.not_lent(t, None)) {
+            let message = format!("Rust gets a copy of a `{t}`, which can't be copied");
+            self.error("missing-impl", &f.span, message);
+        }
+
+        let given = params.iter().map(|t| self.given_by_rust(t, &f.span)).collect();
+        let want = (f.asks == Asks::Value).then_some(about);
+        let (core, needs, ret) = self.instance(def, None, None, given, want);
+        let gives = self.crates.in_field(&ret);
+        self.plain(&gives, &f.span);
+        RustMethod {
+            name: f.name.clone(),
+            has_self: false,
+            core,
+            params,
+            needs,
+            gives,
+            ret,
+            lends: vec![],
+            error: None,
+            span: f.span.clone(),
+        }
     }
 
     /// The type with what its associated types are, also those that the program's own impls say.

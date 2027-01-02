@@ -157,11 +157,13 @@ pub struct RustFamily {
 }
 
 /// `deriving Rust.serde.Serialize`
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Derives {
     /// `::serde::Serialize`. A type that only a crate for Rust shows has none.
     pub paths: Vec<String>,
     pub attributes: HashMap<String, Vec<(String, crate::ast::Span)>>,
+    /// The functions of the program that those name.
+    pub functions: Vec<AttributeFn>,
     /// Those that write a text, as `::thiserror::Error` does, and what their attributes start with.
     pub for_text: (Vec<String>, HashSet<String>),
     /// The variants whose `from` is an error for Rust. `thiserror` calls that the source.
@@ -170,6 +172,34 @@ pub struct Derives {
     pub span: crate::ast::Span,
     /// A crate for Rust shows it without its fields.
     pub is_hidden: bool,
+}
+
+/// The `usual_port` of `#[serde(default = "usual_port")]`.
+#[derive(Debug, Clone)]
+pub struct AttributeFn {
+    /// Empty for the type itself, otherwise a field, or Variant.field.
+    pub member: String,
+    pub asks: Asks,
+    /// It is about what is inside so many Options and lists of the member's type.
+    pub layers: usize,
+    /// What Rust's name for it replaces.
+    pub span: crate::ast::Span,
+    /// The function that the linker wrote, which has the types that Rust asks for and calls the
+    /// one of the program.
+    pub name: String,
+}
+
+/// What Rust wants a function in an attribute for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Asks {
+    /// `() -> T`
+    Value,
+    /// `&T -> bool`
+    Test,
+    /// `&String -> Result<T, String>`
+    Parser,
+    /// `&T -> Result<(), ValidationError>`
+    Check,
 }
 
 impl Derives {

@@ -1186,10 +1186,32 @@ your own `impl Default` gives. An attribute can also name a variant of the field
 `#[arg(long, value_enum, default_value_t = Format::Text)]`.
 
 A type can only have the attributes that its own derives know. `version`, `about` and
-`author` of `clap` come from `[package]` in `package.toml`. What an attribute names is
-Rust's: `#[serde(skip_serializing_if = "Option::is_none")]` works, and
-`#[serde(default = "make")]` can't find a Nozomi function `make`, so `nozomi check` refuses it.
-Write `#[serde(default)]` above the struct and the value in its `impl Default`. A named field of a
+`author` of `clap` come from `[package]` in `package.toml`.
+
+An attribute can name a function of the program, and Rust calls it:
+
+```fsharp
+struct Settings deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(default = "usual_port")]
+  port: u16
+  #[serde(default, skip_serializing_if = "has_none")]
+  names: Vector<String>
+
+let usual_port () : u16 = 8080
+let has_none (names: &Vector<String>) = names.is_empty
+```
+
+| Attribute | The function |
+| --- | --- |
+| `#[serde(default = "f")]`, `#[arg(default_value_t = f())]` | `()` to the value |
+| `#[serde(skip_serializing_if = "f")]` | `&T` to `bool` |
+| `#[arg(value_parser = f)]` | `&String` to `Result<T, E>`, where the error has a `Display` |
+| `#[validate(custom(function = "f"))]` | `&T` to `Result<(), ValidationError>` |
+
+The function of a type is `"Settings::usual_port"`, as Rust writes it. Rust lends `f` a copy of a
+list of texts or of a type with a Rust derive, so for a long list prefer Rust's own
+`"Vec::is_empty"`. Anything else that an attribute names is Rust's, such as `"Option::is_none"`.
+`serialize_with` and `deserialize_with` can't have a function of the program. A named field of a
 variant with an attribute has a line of its own:
 
 ```fsharp
