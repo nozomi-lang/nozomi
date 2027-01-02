@@ -102,7 +102,8 @@ built-in function often exists twice, in `builtins.rs` and in `runtime.rs` or
 
 So that it starts at once, `run` and `check` read a file of `std/core` only if the names
 in the program suggest it (`Core::Guessed` in `link.rs`), and check a function of it
-only when lowering comes to it (`check/waiting.rs`). If the guess was too small, lowering
+only when lowering comes to it (`check/waiting.rs`). The other functions of the library are
+checked if something names them. If the guess was too small, lowering
 says so, and the program is linked again with all of `std/core`. A function of it gets no
 body there (`needs_no_body`), since its types say what it lends, unless there is a borrow or
 a `fun` in what it is given. So write all types of a new one.

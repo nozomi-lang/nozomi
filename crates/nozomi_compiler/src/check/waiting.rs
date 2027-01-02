@@ -1,7 +1,7 @@
-//! `std/core` is a part of each program, and most programs use little of it. So its functions
-//! wait, and lowering has the ones checked that it comes to.
+//! Most programs use little of each file of the library. So the library's functions wait until
+//! something names them, and those of `std/core` until lowering comes to them.
 
-use super::names::refs_fn;
+use super::names::{refs_fn, refs_stmt};
 use super::*;
 use crate::link::{core_file_of, core_files_used_by};
 use crate::steps::step;
@@ -22,13 +22,24 @@ impl<'a> Checker<'a> {
         })
     }
 
+    /// What a program can call without its name, such as `drop`, is checked at once.
+    fn can_wait(&self, n: NodeId) -> bool {
+        let is_named = match n {
+            NodeId::Free(_) => true,
+            NodeId::Method(i) => self.method_defs[i].2.is_none(),
+            NodeId::Default(_) => false,
+        };
+        let is_of_library = || is_named && !self.only_wraps(n) && self.is_library(&self.node_def(n).span);
+        self.file_in_core(n).is_some() || is_of_library()
+    }
+
     /// The functions to check now. The others wait.
-    pub(super) fn without_waiting(&mut self, nodes: Vec<NodeId>) -> Vec<NodeId> {
-        if !self.core_waits {
+    pub(super) fn without_waiting(&mut self, nodes: Vec<NodeId>, items: &[Stmt]) -> Vec<NodeId> {
+        if !self.library_waits {
             return nodes;
         }
 
-        let (waiting, now): (Vec<_>, Vec<_>) = nodes.into_iter().partition(|n| self.file_in_core(*n).is_some());
+        let (waiting, now): (Vec<_>, Vec<_>) = nodes.into_iter().partition(|n| self.can_wait(*n));
         let mut names = Vec::new();
         let mut members = Vec::new();
 
@@ -38,22 +49,27 @@ impl<'a> Checker<'a> {
             self.waiting_by_name.entry(&def.name).or_default().push(n);
         }
 
-        // Json and Pool use a part of it themselves.
         for &n in &now {
             refs_fn(self.node_def(n), &mut names, &mut members);
         }
 
+        // Constants, and the statements of a script.
+        for item in items.iter().filter(|item| !matches!(item, Stmt::Fns { .. })) {
+            refs_stmt(item, &mut names, &mut members);
+        }
+
         let files: HashSet<&str> = names.iter().filter_map(|name| core_file_of(name)).collect();
-        let used = self.waiting_ones(&names, if files.is_empty() { &[] } else { &members }, &files);
+        let used = self.waiting_ones(&names, &members, &files);
         self.in_order(self.with_their_calls(used).into_iter().chain(now).collect())
     }
 
-    /// The functions with these names, and the methods with these in one of the files.
+    /// The functions with these names, and the methods with these. Of `std/core` only those in one of
+    /// the files.
     fn waiting_ones(&self, names: &[String], members: &[String], files: &HashSet<&str>) -> Vec<NodeId> {
         let with_name = |name: &String| self.waiting_by_name.get(name.as_str()).into_iter().flatten().copied();
         let functions = names.iter().flat_map(with_name).filter(|n| matches!(n, NodeId::Free(_)));
         let is_member = |n: &NodeId| {
-            matches!(n, NodeId::Method(_)) && self.file_in_core(*n).is_some_and(|file| files.contains(file))
+            matches!(n, NodeId::Method(_)) && self.file_in_core(*n).is_none_or(|file| files.contains(file))
         };
         let methods = members.iter().flat_map(with_name).filter(is_member);
         functions.chain(methods).filter(|n| !self.checked.contains(n)).collect()
@@ -67,7 +83,10 @@ impl<'a> Checker<'a> {
         while let Some(&n) = found.get(i) {
             let (mut names, mut members) = (Vec::new(), Vec::new());
             refs_fn(self.node_def(n), &mut names, &mut members);
-            let files = core_files_used_by(self.file_in_core(n).expect("it waits"));
+            let files = match self.file_in_core(n) {
+                Some(file) => core_files_used_by(file),
+                None => names.iter().filter_map(|name| core_file_of(name)).collect(),
+            };
             let called = self.waiting_ones(&names, &members, &files);
             found.extend(called.into_iter().filter(|n| seen.insert(*n)));
             i += 1;
@@ -103,14 +122,14 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Typed<'a> {
-    /// The type of a function of `std/core` that still waits, if all of it is written.
+    /// The type of a function that still waits, if all of it is written.
     pub(crate) fn give_if_written(&mut self, def: *const FnDef) {
         let Some(c) = &self.waiting else { return };
         let Some(ty) = c.waiting.get(&def).map(|n| &c.node_ty[n].ty).filter(|t| !c.has_open(t)) else { return };
         self.fns.insert(def, c.zonk(ty));
     }
 
-    /// Has a function of `std/core` checked, unless it is already.
+    /// Has a function of the library checked, unless it is already.
     pub(crate) fn check_if_waiting(&mut self, def: *const FnDef) {
         let Some(mut c) = self.waiting.take() else { return };
 

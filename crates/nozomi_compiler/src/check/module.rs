@@ -601,7 +601,7 @@ impl<'a> Checker<'a> {
         }
 
         self.check_early_lengths();
-        let nodes = self.without_waiting(nodes);
+        let nodes = self.without_waiting(nodes, &file.items);
         self.check_all(nodes);
 
         // Top-level statements, in order.

@@ -786,8 +786,8 @@ pub struct Checker<'a> {
     impl_params: HashMap<*const ImplDef, HashMap<String, Ty>>,
     node_ty: HashMap<NodeId, Scheme>,
     checked: HashSet<NodeId>,
-    /// See `waiting.rs`: do the functions of `std/core` wait, and which ones?
-    core_waits: bool,
+    /// See `waiting.rs`: do the functions of the library wait, and which ones?
+    library_waits: bool,
     /// Are there warnings beside errors?
     always_warns: bool,
     waiting: HashMap<*const FnDef, NodeId>,
@@ -1012,10 +1012,10 @@ pub fn check_for_editor(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Foun
     check_with(Checker { always_warns: true, ..Checker::new() }, file)
 }
 
-/// The same for a program that is lowered next, which has the functions of `std/core` checked that
-/// it needs.
+/// The same for a program that is lowered next, which has the functions of the library checked
+/// that it needs.
 pub fn check_to_lower(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
-    check_with(Checker { core_waits: true, ..Checker::new() }, file)
+    check_with(Checker { library_waits: true, ..Checker::new() }, file)
 }
 
 fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts, Typed<'a>, Found) {
@@ -1119,7 +1119,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
 
     errors.sort_by_key(|e| e.span.start);
     let constants = std::mem::take(&mut c.constants);
-    typed.waiting = Some(Box::new(c)).filter(|c| c.core_waits);
+    typed.waiting = Some(Box::new(c)).filter(|c| c.library_waits);
 
     if errors.is_empty() {
         errors = constants::that_stop(file, constants, &mut typed);
@@ -1327,7 +1327,7 @@ impl<'a> Checker<'a> {
             impl_params: HashMap::new(),
             node_ty: HashMap::new(),
             checked: HashSet::new(),
-            core_waits: false,
+            library_waits: false,
             always_warns: false,
             waiting: HashMap::new(),
             waiting_by_name: HashMap::new(),

@@ -1,4 +1,5 @@
-//! `nozomi run` and `nozomi check` read and check only the parts of `std/core` that a program needs.
+//! `nozomi run` and `nozomi check` read only the files of `std/core` that a program needs, and check
+//! only the functions of the library that it needs.
 
 use nozomi_compiler::build::{check, to_rust, BuildError};
 use nozomi_compiler::check::{check_file_typed, check_to_lower, CheckError};
@@ -42,6 +43,123 @@ fn only_what_lowering_asks_for_is_checked() {
 
     assert!(some.exprs.len() * 10 < all.exprs.len(), "{} of {}", some.exprs.len(), all.exprs.len());
     assert!(lower_all(&linked.file, some, &linked.crates).is_ok());
+}
+
+#[test]
+fn a_function_of_the_library_waits_until_something_calls_it() {
+    let checked = |source: &str| {
+        let linked = linked("main.nz", source, Core::Guessed);
+        let (errors, _, all, _) = check_file_typed(&linked.file);
+        assert!(errors.is_empty(), "{errors:?}");
+        let (errors, _, some, _) = check_to_lower(&linked.file);
+        assert!(errors.is_empty(), "{errors:?}");
+        let counts = (some.exprs.len(), all.exprs.len());
+        assert!(lower_all(&linked.file, some, &linked.crates).is_ok());
+        counts
+    };
+
+    let (some, all) = checked("let main () = print \"#{Fs.exists \"a\"}\"\n");
+    assert!(some * 10 < all, "{some} of {all}");
+
+    let (some, all) = checked("let main () = print (Path.join \"a\" \"b\")\n");
+    assert!(some * 3 < all, "{some} of {all}");
+}
+
+/// The code and the line of each mistake in a program.
+fn mistakes(source: &str) -> Vec<(&'static str, usize)> {
+    let Err(BuildError::Program(errors, _)) = check("main.nz", source) else { panic!("it has a mistake:\n{source}") };
+    errors.iter().map(|e| (e.code, source[..e.span.start].matches('\n').count() + 1)).collect()
+}
+
+/// `Path.join` and the others are checked late or never, and the program around them is not.
+#[test]
+fn a_mistake_around_a_function_that_waits_is_found() {
+    let of_trait = |trait_rest: &str, method: &str| {
+        format!(
+            "\
+trait Place
+  val path : &self -> String
+{trait_rest}
+struct Home
+  at: String
+
+impl Place for Home
+  let path &self = {method}
+
+let show (place: &dyn Place) = print place.path
+
+let main () = show (dyn &Home {{ at: \"a\" }})
+"
+        )
+    };
+
+    // Called by `main`.
+    assert_eq!(mistakes("let main () = print (Path.join \"a\" 5)\n"), [("type-mismatch", 1)]);
+
+    // Behind a `dyn`.
+    assert_eq!(mistakes(&of_trait("", "Path.parent &self.at")), [("type-mismatch", 8)]);
+
+    // In the trait's own method, which nothing calls.
+    let inside = "
+  default val inside : &self -> &String -> String
+  let inside &self name = Path.join self.path 5
+";
+    assert_eq!(mistakes(&of_trait(inside, "self.at.clone")), [("type-mismatch", 5)]);
+
+    // What a function lends is known without its body: `components` calls others of the library.
+    let lent = "\
+let eat (path: String) = path.len
+
+let main () =
+  let path = \"a/b\".upper
+  let parts = Path.components &path
+  let n = eat path
+  print \"#{parts.len} #{n}\"
+";
+    assert_eq!(mistakes(lent), [("borrow-conflict", 6)]);
+
+    let moved = "\
+use Nozomi.Deque
+
+trait Queue
+  val add : &mut self -> String -> ()
+
+struct Line
+  all: Deque<String>
+
+impl Queue for Line
+  let add &mut self item =
+    self.all.push_back item
+    print item
+
+let fill (queue: &mut dyn Queue) = queue.add \"a\".upper
+
+let main () =
+  let mut line = Line { all: Deque.new }
+  fill (dyn &mut line)
+  print line.all.len
+";
+    assert_eq!(mistakes(moved), [("use-after-move", 12)]);
+
+    let changed = "\
+use Nozomi.Deque
+
+let main () =
+  let mut line = Deque.new
+  line.push_back \"a\".upper
+  let first = line.iter.next
+  _ = line.pop_front
+  print \"#{first:?}\"
+";
+    assert_eq!(mistakes(changed), [("borrow-conflict", 7)]);
+}
+
+/// A constant may not reach outside of the program, also not through a function that waits.
+#[test]
+fn a_constant_that_calls_a_function_that_waits_is_found() {
+    assert_eq!(mistakes("const THERE = Fs.exists \"a\"\n\nlet main () = print THERE\n"), [("const-call", 1)]);
+    let inside = "let main () =\n  const AT = Time.unix_secs\n  print AT\n";
+    assert_eq!(mistakes(inside), [("const-call", 2)]);
 }
 
 /// The guess can be too small, so without any file of `std/core` lowering has to say so.

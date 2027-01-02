@@ -1,0 +1,7 @@
+made: src/made/notes.txt
+no name: txt/notes.txt
+ada: txt/notes.txt
+/ 1
+a/b 1
+c 1
+["/", "a", "b", "c"]

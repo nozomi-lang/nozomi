@@ -1,0 +1,49 @@
+// Nothing here calls a function of `Path` or `Texts` at once: a trait's own method, a method behind
+// a `dyn`, a stored function or another function of the library does.
+trait Place
+  val path : &self -> String
+
+  default val name : &self -> String
+  let name &self =
+    let path = self.path
+    match Path.stem path with
+      | Some name -> name.clone
+      | None -> "no name"
+
+  default val inside : &self -> &String -> String
+  let inside &self name = Path.join self.path name
+
+struct Folder
+  at: String
+
+struct Home
+  is_new: bool
+
+impl Place for Folder
+  let path &self = self.at.clone
+
+impl Place for Home
+  let path &self = if self.is_new then "/" else "/home/ada.old/"
+  let inside &self name = match Path.extension name with
+    | Some kind -> Path.join kind name
+    | None -> name.clone
+
+let describe (place: &dyn Place) =
+  print "#{place.name}: #{place.inside "notes.txt"}"
+
+struct Rule
+  takes: &String -> bool
+
+let main () =
+  let (made, root, home) = (Folder { at: "src/made" }, Home { is_new: true }, Home { is_new: false })
+  let places: Vector<&dyn Place> = [dyn &made, dyn &root, dyn &home]
+  for place in places
+    describe place
+
+  let rules = [Rule { takes: Path.is_absolute }, Rule { takes: fun path -> (Path.parent path).is_some }]
+  for path in ["/", "a/b", "c"]
+    let taken = rules.iter.filter (fun rule -> (rule.takes) path) |> .count
+    print "#{path} #{taken}"
+
+  // `components` asks for the methods of a Vector.
+  print "#{Path.components "/a/./b//c":?}"
