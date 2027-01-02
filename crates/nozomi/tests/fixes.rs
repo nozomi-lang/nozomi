@@ -353,7 +353,7 @@ fn a_function_of_another_language_gives_a_hint() {
 fn a_first_try_gives_a_hint() {
     let expected = [
         "`print text` writes a line, and `Io.write_bytes text.bytes` writes text without a line break",
-        "a function is needed here: write `(fun () -> …)`",
+        "a function is needed here: write `(fun () -> 4)`",
         "a function is needed here: write `(fun a b -> …)`",
         "write `.bytes.all (fun b -> b < 128)`",
         "write `u32.from c < 128`",
@@ -6136,4 +6136,43 @@ fn a_method_after_a_late_call_gets_its_parentheses() {
     let help = "put parentheses around the call to use a method of what it gives: `(f x).method`";
     let right = "let plain text = (text.replace \".\" \"\").replace \",\" \".\"";
     assert_shown("late-call", program, &[(help, right)]);
+}
+
+/// The function is called for the value, so what makes the value goes into one.
+#[test]
+fn a_value_where_a_function_is_wanted_goes_into_one() {
+    let program = |given: &str| {
+        format!(
+            "let start (make: () -> Vector<u32>) = make ()\n\n\
+             let main () =\n  let mut xs = start {given}\n  xs.push 1\n  print xs.len\n"
+        )
+    };
+    let help = "a function is needed here: write `(fun () -> Vector.new)`";
+    assert_shown("as-fun", &program("Vector.new"), &[(help, "  let mut xs = start (fun () -> Vector.new)")]);
+    let help = "a function is needed here: write `(fun () -> Vector.with_capacity 3)`";
+    let right = "  let mut xs = start (fun () -> Vector.with_capacity 3)";
+    assert_shown("as-fun-call", &program("(Vector.with_capacity 3)"), &[(help, right)]);
+}
+
+#[test]
+fn a_result_with_another_error_is_tried() {
+    let program = |error: &str, wanted: &str| {
+        format!(
+            "enum DbError deriving Debug\n  | Lost\n\n\
+             impl Display for DbError\n  let fmt &self = \"lost\"\n\n\
+             enum Problem\n  | Db DbError from\n  | Empty\n\n\
+             let all (n: u32) : Result<Vector<u32>, {error}> =\n  fail .Lost if n == 0\n  Ok [n]\n\n\
+             let find (n: u32) : Result<Vector<u32>, {wanted}> = all n\n\n\
+             let main () = print (find 1).is_ok\n"
+        )
+    };
+    let right = |wanted: &str| format!("let find (n: u32) : Result<Vector<u32>, {wanted}> = Ok (try all n)");
+
+    for (wanted, help) in [
+        ("Problem", "`try` turns its error into the right one: write `Ok (try …)`"),
+        ("Error", "`try` makes an `Error` of it: `Ok (try …)`"),
+    ] {
+        let name = format!("tried-{wanted}");
+        assert_shown(&name, &program("DbError", wanted), &[(help, &right(wanted))]);
+    }
 }

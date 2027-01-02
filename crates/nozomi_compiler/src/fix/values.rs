@@ -16,9 +16,16 @@ const AS_DEBUG_TEXT: &str = "(\":?)";
 const WITH_POINT: &str = "(.0)";
 /// `5` for `"5"`
 const WITHOUT_QUOTES: &str = "(1)";
+/// `(fun () -> x)` for `x`
+const AS_FUN: &str = "(->)";
+/// `Ok (try x)` for `x`
+const AS_TRIED: &str = "(Ok)";
 
 /// Where a text starts that holds what stands between the edits.
 const JOINED: &str = "(\"+)";
+
+/// A longer value isn't repeated in a help.
+const MOST_IN_HELP: usize = 40;
 
 /// Before the method that asks for the value at `from`.
 const ASKS: &str = "(?)";
@@ -63,6 +70,14 @@ impl Fix {
     }
     pub fn inside(value: &Span, word: &str) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), format!("{INSIDE}{word}"))
+    }
+    /// `(fun () -> Vector.new)`, where a function makes the value.
+    pub fn as_fun(value: &Span) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), AS_FUN)
+    }
+    /// `Ok (try rows.all_ok)`, which turns the error into the one that is wanted.
+    pub fn as_tried(value: &Span) -> Option<Fix> {
+        Fix::replace(Applies::Maybe, value.clone(), AS_TRIED)
     }
     pub fn as_text(value: &Span) -> Option<Fix> {
         Fix::replace(Applies::Maybe, value.clone(), AS_TEXT)
@@ -127,11 +142,15 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
             continue;
         }
 
-        if ![INSIDE, AS_TEXT, AS_DEBUG_TEXT, WITH_POINT, WITHOUT_QUOTES].iter().any(|mark| edit.new.starts_with(mark)) {
+        let marks = [INSIDE, AS_TEXT, AS_DEBUG_TEXT, WITH_POINT, WITHOUT_QUOTES, AS_FUN, AS_TRIED];
+
+        if !marks.iter().any(|mark| edit.new.starts_with(mark)) {
             continue;
         }
 
-        if has_parentheses(&text[edit.span.clone()]) {
+        let has_own = has_parentheses(&text[edit.span.clone()]);
+
+        if has_own {
             edit.span = edit.span.start + 1..edit.span.end - 1;
         }
 
@@ -143,6 +162,16 @@ pub(super) fn write(errors: &mut [CheckError], text: &str, places: &mut Places) 
                 word.ends_with("try") && ["Some ", "Ok ", "Err "].iter().any(|case| value.starts_with(case));
             let is_lent = word != "dyn" || value.starts_with('&');
             (is_lent && !is_made_here).then(|| inside(word, value, places.is_inside(edit.span.start, edit.span.end)))
+        } else if edit.new == AS_TRIED {
+            Some(format!("Ok ({})", inside("try", value, false)))
+        } else if edit.new == AS_FUN {
+            let new = format!("fun () -> {value}");
+
+            if value.len() < MOST_IN_HELP {
+                error.help = error.help.take().map(|help| help.replace("fun () -> …", &new));
+            }
+
+            Some(if has_own { new } else { format!("({new})") })
         } else if edit.new == AS_TEXT {
             // The sides of an `if` can be a number and a text.
             (!value.starts_with("if ")).then(|| as_text(value))

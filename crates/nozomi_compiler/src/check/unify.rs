@@ -342,6 +342,7 @@ impl<'a> Checker<'a> {
                 _ => Vec::new(),
             };
             // `make KeyspaceOptions.default`, where `make` calls what it gets.
+            let is_made = matches!(&e, Ty::Fn(_, made) if self.could_be(made, &f));
             let needs_fun = match &e {
                 Ty::Fn(params, _) if !matches!(&f, Ty::Fn(..)) => Some(match params.len() {
                     1 if self.resolve(&params[0].ty) == unit() => "()".to_string(),
@@ -350,7 +351,7 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
             let variant = self.variant_with(&e, &f, span).filter(|_| wrapper.is_none());
-            let as_error = self.as_error(&e, &f);
+            let as_error = self.as_error(&e, &f, span);
             let held = match &f {
                 Ty::Con(n, args) if (n == "Option" || n == "Result") && self.could_be(&args[0], &e) => {
                     self.taken_out(&f).map(|(help, can_try)| (help, can_try, args[0].clone()))
@@ -462,6 +463,7 @@ impl<'a> Checker<'a> {
                 err.help = Some("`await` it first".into());
             } else if let Some(params) = needs_fun {
                 err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
+                err.fix = Fix::as_fun(span).filter(|_| is_made && params == "()");
             } else if let Some((start, Some(end))) = tried {
                 err.help = Some("the `try` comes before the `|>`: put parentheses around all of it".into());
                 err.fix = Fix::around(Applies::Maybe, start..end);
@@ -480,8 +482,9 @@ impl<'a> Checker<'a> {
             } else if let Some(variant) = variant {
                 err.help = Some(format!("make one with `{variant} (…)`"));
                 err.fix = Fix::inside(span, &variant);
-            } else if as_error.is_some() {
-                err.help = as_error;
+            } else if let Some((help, can_try)) = as_error {
+                err.help = Some(help);
+                err.fix = Fix::as_tried(span).filter(|_| can_try);
             } else if es == fs {
                 let help = "each function has type parameters of its own, also with the same name: write the types \
                             of the parameters that lead here";
@@ -686,23 +689,53 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// What to write if there is another error where an `Error` is expected.
-    fn as_error(&self, expected: &Ty, found: &Ty) -> Option<String> {
-        let is_error = |t: &Ty| matches!(self.resolve(t), Ty::Con(n, _) if n == "Error");
-        let is_other = |t: &Ty| matches!(self.resolve(t), Ty::Con(n, _) if n != "Error" && n.ends_with("Error"));
+    /// What to write if there is another error than the one that is expected, and whether that is a
+    /// `try` around all of it.
+    fn as_error(&mut self, expected: &Ty, found: &Ty, span: &Span) -> Option<(String, bool)> {
+        let is_error = |t: &Ty| matches!(t, Ty::Con(n, _) if n == "Error");
+        let (expected, found) = (self.resolve(expected), self.resolve(found));
 
-        if is_error(expected) && is_other(found) {
+        if is_error(&expected) && matches!(&found, Ty::Con(n, _) if n != "Error" && n.ends_with("Error")) {
             let help = "`try` makes an `Error` of it, in a function that returns a `Result<…, Error>`. \
                         Or keep its message, with `\"#{…}\"`";
-            return Some(help.into());
+            return Some((help.into(), false));
         }
 
-        match (self.resolve(expected), self.resolve(found)) {
-            (Ty::Con(e, es), Ty::Con(f, fs)) if e == "Result" && f == "Result" => {
-                (is_error(&es[1]) && is_other(&fs[1])).then(|| "`try` makes an `Error` of it: `Ok (try …)`".into())
-            }
-            _ => None,
+        let (Ty::Con(e, es), Ty::Con(f, fs)) = (&expected, &found) else { return None };
+
+        if e != "Result" || f != "Result" || !self.could_be(&es[0], &fs[0]) {
+            return None;
         }
+
+        let (wanted, error) = (self.resolve(&es[1]), self.resolve(&fs[1]));
+        let Ty::Con(name, _) = &error else { return None };
+
+        if self.could_be(&wanted, &error) || name == "String" {
+            return None;
+        }
+
+        let turns = is_error(&wanted) || self.takes_any_error(&wanted) || self.has_from(&wanted, &error, span);
+        let ret = self.ret.last().map(|r| r.ret.clone())?;
+        let is_result =
+            matches!(self.resolve(&ret), Ty::Con(n, ret) if n == "Result" && self.resolve(&ret[1]) == wanted);
+        let help = match is_error(&wanted) {
+            true => "`try` makes an `Error` of it: `Ok (try …)`",
+            false => "`try` turns its error into the right one: write `Ok (try …)`",
+        };
+        turns.then(|| (help.into(), is_result))
+    }
+
+    /// Does this enum have a variant `| Db DbError from` for the error?
+    fn has_from(&mut self, to: &Ty, error: &Ty, span: &Span) -> bool {
+        let Ty::Con(name, args) = to else { return false };
+        let Some(info) = self.enums.get(name) else { return false };
+        let params: HashMap<String, Ty> = info.params.iter().cloned().zip(args.iter().cloned()).collect();
+        let froms: Vec<Type> =
+            info.variants.iter().filter(|v| v.from).filter_map(|v| v.payload.first().cloned()).collect();
+        froms.iter().any(|held| {
+            let held = self.conv_type(held, &params, span);
+            self.could_be(&held, error)
+        })
     }
 
     fn is_err_of_text(&self, expected: &Ty, found: &Ty) -> bool {
