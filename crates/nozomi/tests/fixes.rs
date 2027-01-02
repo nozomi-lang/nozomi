@@ -5424,6 +5424,16 @@ fn the_only_missing_field_is_offered_for_an_unknown_one() {
 }
 
 #[test]
+fn all_missing_fields_are_one_error() {
+    let program = "struct Post\n  id: u32\n  title: String\n  stars: u32\n  by: String\n\nlet main () =\n  \
+                   let p = Post { title: \"x\" }\n  print \"#{p.id} #{p.title} #{p.stars} #{p.by}\"\n";
+    let err = shown("missing-fields", program);
+    let message = "error[type-mismatch]: the fields `id`, `stars` and `by` of `Post` are missing\n";
+    assert!(err.contains(message) && err.contains("\n1 error\n"), "{err}");
+    assert!(err.contains("+   let p = Post { title: \"x\", id: ???, stars: ???, by: ??? }\n"), "{err}");
+}
+
+#[test]
 fn a_mix_of_whole_numbers_and_floats_is_one_error() {
     let program = "let main () =\n  let count: u32 = 3\n  let price = 2.5\n  let mut sum: f64 = 0.0\n  \
                    sum += count * price\n  let all = count * price\n  print \"#{all:.2} #{sum:.2}\"\n";

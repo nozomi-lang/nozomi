@@ -331,8 +331,7 @@ fn a_field_with_another_name() {
     assert_eq!(
         helps(&given("id: 1, title: \"a\"")),
         [
-            and("the field `name` of `Order` is missing", "add the 2 missing fields, with a typed hole for each value"),
-            ("the field `town` of `Order` is missing".to_string(), None),
+            and("the fields `name` and `town` of `Order` are missing", "add them, with a typed hole for each value"),
             and("`Order` has no field `title`", "its fields are `id`, `name` and `town`"),
         ]
     );

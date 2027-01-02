@@ -7,6 +7,7 @@
 use super::calls::{is_made_here, is_method_step, written_fn};
 use super::types::builtin_name;
 use super::*;
+use crate::check::missing_fields;
 use crate::ownership::stopping::name_of;
 use crate::rust_crates::{
     has_unnamed, is_version_of, near, trait_of_object, Ask, Called, Event, Generic, Handed, Like, Path, RustFn, Text,
@@ -2817,11 +2818,13 @@ impl<'a> Lowerer<'a> {
 
         let all = self.variants(&ty).into_iter().find(|v| variant.is_none_or(|n| v.name == n));
 
-        for f in all.map(|v| v.fields).unwrap_or_default() {
-            if !fields.iter().any(|(n, _)| *n == f.name) {
-                self.error("type-mismatch", span, format!("the field `{}` is missing", f.name));
-                return unit(span);
-            }
+        let all = all.map(|v| v.fields).unwrap_or_default();
+        let names = all.iter().map(|f| f.name.as_str());
+        let missing: Vec<&str> = names.filter(|f| !fields.iter().any(|(n, _)| n == f)).collect();
+
+        if !missing.is_empty() {
+            self.error("type-mismatch", span, missing_fields(&missing, None));
+            return unit(span);
         }
 
         let names = fields.iter().map(|f| f.0.clone()).collect();

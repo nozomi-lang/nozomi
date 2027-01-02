@@ -3,6 +3,7 @@
 use super::rust_calls::{opened, with_own_iterator};
 use super::walks::locals;
 use super::*;
+use crate::check::missing_fields;
 use crate::rust_crates::{has_future, has_unnamed, is_error_trait, why_private};
 use nozomi_syntax::parser::{as_operator, spec_help};
 
@@ -296,13 +297,18 @@ impl<'a> Lowerer<'a> {
                     names.insert(f, n);
                 }
 
+                let declared = def.fields.iter().map(|f| f.name.as_str());
+                let missing: Vec<&str> = declared.filter(|f| !names.contains_key(*f)).collect();
+
+                if !missing.is_empty() {
+                    self.error("type-mismatch", span, missing_fields(&missing, None));
+                    return unit(span);
+                }
+
                 let mut payload = Vec::new();
 
                 for f in &def.fields {
-                    let Some(n) = names.get(&f.name) else {
-                        self.error("type-mismatch", span, format!("the field `{}` is missing", f.name));
-                        return unit(span);
-                    };
+                    let Some(n) = names.get(&f.name) else { continue };
                     let p = self.local(n, span);
                     payload.push(self.own_as(p, &f.ty));
                 }

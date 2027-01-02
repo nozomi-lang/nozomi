@@ -2,7 +2,7 @@
 
 use super::habits::WHOLE;
 use super::hints::{instead, word_of_others};
-use super::module::values;
+use super::module::{missing_fields, values};
 use super::other_languages::path;
 use super::points::divides_numbers;
 use super::*;
@@ -2940,16 +2940,14 @@ impl<'a> Checker<'a> {
             }
         }
 
-        for (i, d) in missing.iter().enumerate() {
-            let e = self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));
+        if !missing.is_empty() {
+            let e = self.error("type-mismatch", span, missing_fields(&missing, Some(&sn)));
 
-            if i == 0 {
-                e.help = Some(match missing.len() {
-                    1 => format!("add `{d}: ???`, with a typed hole for its value"),
-                    count => format!("add the {count} missing fields, with a typed hole for each value"),
-                });
-                e.fix = crate::fix::add_fields(&missing, fields.last().map(|(_, e)| e.span.clone()), span);
-            }
+            e.help = Some(match &missing[..] {
+                [d] => format!("add `{d}: ???`, with a typed hole for its value"),
+                _ => "add them, with a typed hole for each value".into(),
+            });
+            e.fix = crate::fix::add_fields(&missing, fields.last().map(|(_, e)| e.span.clone()), span);
         }
 
         st
