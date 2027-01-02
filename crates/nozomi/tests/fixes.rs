@@ -6218,3 +6218,11 @@ fn a_try_in_a_loop_for_all_cores_comes_before_it() {
                 `for`";
     assert_shown("try-in-par", program, &[(help, "")]);
 }
+
+#[test]
+fn a_field_with_the_sign_of_another_language_gets_its_colon() {
+    let program = "struct Quote\n  n: u32\n  of: String\n\nlet main () =\n  \
+                   let q = Quote { n = 1, of= \"tea\" }\n  print \"#{q.n} #{q.of}\"\n";
+    let right = "let q = Quote { n: 1, of: \"tea\" }";
+    assert_eq!(fixed("field-equals", program), program.replace("let q = Quote { n = 1, of= \"tea\" }", right));
+}

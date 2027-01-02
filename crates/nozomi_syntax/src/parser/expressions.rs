@@ -1799,7 +1799,15 @@ impl Parser<'_> {
         let value = if self.at_p(Punct::Comma) || self.at_p(Punct::RBrace) {
             Expr { kind: ExprKind::Name(name.clone()), span }
         } else {
-            self.expect_p(Punct::Colon)?;
+            if self.at_p(Punct::Assign) {
+                let sign = self.bump().span.clone();
+                let edits = vec![(span.end..sign.end, ":".to_string())];
+                let help = format!("write `{name}: …`");
+                self.mistake(sign, "a field has a `:` before its value, and no `=`", &help, edits);
+            } else {
+                self.expect_p(Punct::Colon)?;
+            }
+
             self.expr()?
         };
 
