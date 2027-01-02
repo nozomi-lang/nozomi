@@ -1,0 +1,33 @@
+struct Rule
+  same: &Vector<&String> -> &Vector<&String>
+  first: &Vector<&String> -> &String
+  longer: &Vector<&String> -> &Vector<&String> -> &Vector<&String>
+  maybe: &Vector<&String> -> (&Vector<&String>)?
+
+let some f = Some f
+
+let found (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> = f xs
+
+// The function was in an Option, a struct or a list, and the texts it gives last as long as before.
+let given_on (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> =
+  found xs (some f).unwrap
+let called (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> = (some f).unwrap xs
+let of_field (xs: &Vector<&String>) (rule: &Rule) : &String = (rule.same xs)[0]
+let on_field (xs: &Vector<&String>) (rule: &Rule) : &Vector<&String> = found xs rule.same
+let of_two (xs: &Vector<&String>) (ys: &Vector<&String>) (rule: &Rule) : &String = (rule.longer xs ys)[0]
+let of_option (xs: &Vector<&String>) (rule: &Rule) : &String = (rule.maybe xs).unwrap[0]
+let of_list (xs: &Vector<&String>) (all: &Vector<&Vector<&String> -> &Vector<&String>>) : &String = (all[0] xs)[0]
+
+let main () =
+  let (x, y) = ("x", "y")
+  let (some, more) = ([&x, &y], [&y])
+  let rule =
+    Rule {
+      same: fun xs -> xs,
+      first: fun xs -> xs[0],
+      longer: fun xs ys -> if xs.len > ys.len then xs else ys,
+      maybe: fun xs -> Some xs,
+    }
+  print "#{given_on some (fun it -> it):?} #{called more (fun it -> it):?} #{on_field some rule:?}"
+  print "#{of_field some rule} #{of_two more some rule} #{of_option more rule} #{of_list more [fun it -> it]}"
+  print (rule.first more)
