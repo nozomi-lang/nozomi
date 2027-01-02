@@ -82,19 +82,16 @@ impl Options {
         Options { flags: vec!["-Copt-level=0".into(), "-Cdebuginfo=2".into()], extra: "", place: 0 }
     }
 
-    /// All the Rust code that comes after the program.
-    pub fn after(&self) -> String {
-        let mut all = self.extra.to_string();
-
-        if self.place > 0 {
-            all.push_str(&format!(
-                "\ncore::arch::global_asm!(\".globl {SPACE}\", \".no_dead_strip {SPACE}\", \".p2align 2\", \
-                 \"{SPACE}:\", \".rept {}\", \"nop\", \".endr\");\n",
+    /// What `rustc` makes the instructions of `PLACE` from. They aren't in the program's own code:
+    /// there they would change how `rustc` divides it, and so the order of its functions.
+    pub fn space(&self) -> Option<String> {
+        (self.place > 0).then(|| {
+            format!(
+                "#![no_std]\ncore::arch::global_asm!(\".globl {SPACE}\", \".no_dead_strip {SPACE}\", \
+                 \".p2align 2\", \"{SPACE}:\", \".rept {}\", \"nop\", \".endr\");\n",
                 self.place
-            ));
-        }
-
-        all
+            )
+        })
     }
 
     fn with(&self, flag: &str, file: &Path) -> Options {

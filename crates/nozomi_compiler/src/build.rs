@@ -1971,8 +1971,26 @@ fn link_runtime(rust: &crate::rust::Output, options: &Options, toolchain: &Rust,
     let library = runtime_crate::compiled(toolchain, options, work)?;
     let mut found = vec![format!("--extern={}={}", runtime_crate::CRATE, library.display())];
     found.extend((main.len() + others < SMALL).then(|| UNITS.to_string()));
-    std::fs::write(work.join(name), main + &options.after()).ok()?;
+    std::fs::write(work.join(name), main + options.extra).ok()?;
     Some(found)
+}
+
+/// Instructions that do nothing in an object of their own, which the linker of a Mac puts first.
+fn space_before(space: &str, toolchain: &Rust, work: &Path) -> Result<Vec<String>, String> {
+    let [source, object, order] = ["space.rs", "space.o", "order"].map(|name| work.join(name));
+    let written = std::fs::write(&source, space).and_then(|()| std::fs::write(&order, SPACE));
+    written.map_err(|e| format!("cannot write what comes first in the program: {e}"))?;
+    let mut rustc = toolchain.rustc();
+    rustc.args(["--edition=2024", "--crate-type=lib", "--crate-name=nozomi_space", "--emit=obj", "-Cpanic=abort"]);
+    let made = rustc.arg("-o").arg(&object).arg(&source).output();
+    let made = made.map_err(|e| format!("cannot run `rustc`, which `nozomi build` needs: {e}"))?;
+
+    if !made.status.success() {
+        return Err(format!("`rustc` failed for what comes first:\n{}", String::from_utf8_lossy(&made.stderr)));
+    }
+
+    let order = format!("-Clink-arg=-Wl,-order_file,{}", order.display());
+    Ok(vec![format!("-Clink-arg={}", object.display()), order])
 }
 
 /// Run `rustc`. Its errors come back as Nozomi's, with the parts of the Rust
@@ -1994,15 +2012,11 @@ fn compile(
             Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "", place: 0 }
         }
     };
-    let after = options.after();
-    write_rust(rust, &after, work)?;
-    let mut found = Vec::new();
-
-    if options.place > 0 {
-        let order = work.join("order");
-        std::fs::write(&order, SPACE).map_err(|e| tool("cannot write what comes first in the program", e))?;
-        found.push(format!("-Clink-arg=-Wl,-order_file,{}", order.display()));
-    }
+    write_rust(rust, options.extra, work)?;
+    let mut found = match options.space() {
+        Some(space) => space_before(&space, toolchain, work).map_err(BuildError::Tool)?,
+        None => Vec::new(),
+    };
 
     // `asm` shows exactly what a program has.
     if let Goal::Program(..) | Goal::ToRead(..) = goal {
