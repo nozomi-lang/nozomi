@@ -104,6 +104,12 @@ async fn a_panic_leaves_no_deadline() {
     assert_eq!(longest.await.unwrap().as_deref(), Some("mint"));
 }
 
+#[tokio::test]
+async fn a_pause_can_have_an_error() {
+    let paused: Result<(), teas::Stopped> = teas::pause(Duration::from_millis(1)).await;
+    assert!(paused.is_ok());
+}
+
 /// Without a Tokio that runs, nothing would wake it.
 #[test]
 fn it_says_that_it_needs_tokio() {

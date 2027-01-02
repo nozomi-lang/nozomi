@@ -23,6 +23,7 @@ val in_time : Duration -> Duration -> async String
 val while_busy : Duration -> async String
 /// Stops for more than one cup.
 val spill : u32 -> Duration -> async u32
+val pause : Duration -> async Result<(), Time.Stopped>
 val greet : () -> async String
 /// Goes on with the next cup after each `done`.
 val tidy : &mut Vector<Cup> -> &Notify -> async ()

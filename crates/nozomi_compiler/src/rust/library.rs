@@ -444,7 +444,8 @@ impl Printer<'_> {
             "\n    #[inline]\n    pub fn display_{rust_name}(x: &crate::{rust_name}) -> ::std::string::String {{\n"
         );
         if let Some(fmt_fn) = self.filled_maps.get(&ty) {
-            put!(self, "        nz::rust_text(super::{fmt_fn}(&x.0))\n");
+            let borrow = if self.types.get(&ty).is_some_and(|t| t.copy) { "" } else { "&" };
+            put!(self, "        nz::rust_text(super::{fmt_fn}({borrow}x.0))\n");
         } else {
             put!(self, "        let mut out = nz::line();\n");
             put!(self, "        nz::Show::debug(&x.0, &mut out);\n");

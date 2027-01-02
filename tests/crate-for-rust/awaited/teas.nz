@@ -58,6 +58,8 @@ let async spilled cups : Result<u32, Error> =
   _ = await Time.sleep (millis 1)
   Ok (1 - cups)
 
+let async pause wait = await Time.sleep wait
+
 let async greet () = "hello"
 
 let async tidy cups done =
