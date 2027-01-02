@@ -2795,6 +2795,22 @@ let main () = ()
     assert_eq!(marked, types, "{errors:?}");
 }
 
+/// What somebody who knows Rust writes out of habit.
+#[test]
+fn a_function_of_a_type_in_rust_has_its_own_way_here() {
+    let program = "let main () =\n  print \"#{(u32.parse \"4\"):?}\"\n";
+    let help = "`text.parse` reads a number, and the type goes where the value does: \
+                `let n: Result<u32, _> = text.parse`";
+    assert_shown("parse-of-a-number", program, &[(help, "")]);
+
+    let program =
+        "use Nozomi.Time.Duration\n\nlet main () =\n  let wait: Duration = Duration.from_millis 20\n  print wait\n";
+    assert_shown("duration-of-rust", program, &[("`Time.millis 5` makes one, after `use Nozomi.Time`", "")]);
+
+    let program = "let main () =\n  let x = Some 3u32\n  print (x.map_or 0 (fun n -> n + 1))\n";
+    assert_shown("map-or", program, &[("write `x.map f |> .unwrap_or other`", "")]);
+}
+
 #[test]
 fn the_error_of_files_is_written_by_fix() {
     let program = "let read (path: &String) : Result<String, Fs.Error> = Fs.read path\n\nlet main () = print (read \"x\" |> .is_ok)\n";

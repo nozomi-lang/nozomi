@@ -154,6 +154,8 @@ pub(super) fn instead(kind: &str, name: &str) -> Option<String> {
         }
         ("Option", "get" | "value") => "`.unwrap` takes it out, and stops if there is none",
         ("Option", "is_some_and") => "write `x.map f |> .unwrap_or false`",
+        ("Option" | "Result", "map_or") => "write `x.map f |> .unwrap_or other`",
+        ("Option" | "Result", "map_or_else") => "write `x.map f |> .unwrap_or_else other`",
         ("Option", "replace" | "insert" | "get_or_insert") => {
             "`replace &mut x (Some value)` puts a value there, and gives the old one"
         }
@@ -753,6 +755,15 @@ impl<'a> Checker<'a> {
             }
             ("String", "from_utf8_lossy" | "from_utf8_unchecked") => {
                 words("`String.from_utf8 bytes` gives an Option, which is `None` if the bytes aren't text")
+            }
+            ("Time.Duration", "from_secs" | "from_millis" | "from_micros" | "from_nanos") => {
+                let unit = name.trim_start_matches("from_");
+                Some(Hint::words(format!("`Time.{unit} 5` makes one, after `use Nozomi.Time`")))
+            }
+            (_, "parse" | "from_str") if matches!(builtin_key(of), "int" | "uint" | "float") => {
+                Some(Hint::words(format!(
+                    "`text.parse` reads a number, and the type goes where the value does: `let n: Result<{of}, _> = text.parse`"
+                )))
             }
             ("Map" | "SortedMap", "from" | "from_iter" | "of" | "from_entries") => {
                 words("start with `.new`, and write `for (k, v) in pairs`, and in it `m[k] = v`")
