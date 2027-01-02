@@ -120,7 +120,7 @@ fn check_says_what_only_a_build_can_run() {
     assert_eq!(needs("let main () =\n  let c: Channel<u32> = Channel.new 3\n  print \"#{c.len}\""), word("async"));
     assert_eq!(needs("let main () =\n  let l = try Net.listen \"127.0.0.1:0\"\n  print l.address"), word("async"));
     assert_eq!(needs("let main () = print \"#{Time.now.elapsed} #{millis 2}\""), Json::Null);
-    assert_eq!(needs("let main () = print \"#{Task.cores}\""), word("async"));
+    assert_eq!(needs("let main () = print \"#{Task.cores > 0}\""), Json::Null);
     let own_names = "\
 struct Task
   net_total: u32
@@ -237,6 +237,26 @@ fn too_many_calls_are_an_error() {
     let calls = |n: usize| run_with(&nested, &format!("[\"{n}\"]"), "", 160).0;
     assert_eq!(calls(10), json(r#"{"exit": 0}"#));
     assert!(calls(50).get("stopped").is_some());
+
+    // So does each through a function that the library calls.
+    let inside = "\
+let down (n: u32) : u32 =
+  if n == 0 then return 0
+  let one = [n - 1]
+  one.lazy.filter (fun x -> x < 1000) |> .map (fun x -> down x + 1) |> .sum
+
+let main (n: u32) = print \"#{down n}\"
+";
+    let calls = |n: usize| run_with(inside, &format!("[\"{n}\"]"), "", 160).0;
+    assert_eq!(calls(50), json(r#"{"exit": 0}"#));
+    assert!(calls(150).get("stopped").is_some());
+}
+
+#[test]
+fn constants_are_worked_out() {
+    let source = "const A = [1u32, 2].sum\nconst MOST: u32 = A + 1\n\nlet main () = print MOST\n";
+    assert_eq!(check(source).get("diagnostics").unwrap().items(), &[]);
+    assert_eq!(run(source).1, "4\n");
 }
 
 /// A browser has none of these, so this system isn't asked either.

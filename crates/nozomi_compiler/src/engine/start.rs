@@ -102,10 +102,9 @@ impl Ready {
     }
 
     /// Runs the test with this number, and gives what it prints.
-    pub fn run_test(&self, number: usize) -> (Result<i32, RtError>, String) {
-        let world = World::new(vec![], Output::Capture(String::new()));
+    pub fn run_test(&self, number: usize, world: World) -> (Result<i32, RtError>, String) {
         let (result, out) = self.run_from(&self.starts[number], world);
-        let Output::Capture(said) = out else { unreachable!() };
+        let said = if let Output::Capture(said) = out { said } else { String::new() };
         (result.map_err(RtError::in_test), said)
     }
 

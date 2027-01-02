@@ -1,16 +1,17 @@
-//! Running a program and its tests in the interpreter.
+//! Running a program and its tests.
 
 use crate::diagnostics::Places;
 use crate::{diagnostics, errors_of, fields, object, text, tokens, MAIN};
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{check_to_run, ToRun};
-use nozomi_compiler::check::Facts;
-use nozomi_compiler::eval::{run_in, Output, RtError, Stream, World, USUAL_COST};
+use nozomi_compiler::engine;
+use nozomi_compiler::eval::{Output, RtError, Stream, World, USUAL_COST};
 use nozomi_compiler::json::{parse, Json};
-use nozomi_compiler::link::{link, Sources};
-use nozomi_compiler::must_build::{must_build, uses_tasks};
+use nozomi_compiler::link::Sources;
+use nozomi_compiler::must_build::uses_tasks;
 use nozomi_compiler::report;
 use std::io::Cursor;
+use std::sync::Arc;
 
 /// What the page supplies.
 pub struct Page {
@@ -48,15 +49,16 @@ impl Page {
 }
 
 struct Ready {
-    file: File,
+    engine: Arc<engine::Ready>,
     sources: Sources,
-    facts: Facts,
+    /// The name of each test.
+    tests: Vec<String>,
 }
 
 /// Why a program doesn't run.
 enum Not {
     Right(Json),
-    Interpreted(&'static str),
+    Built(&'static str),
 }
 
 /// Runs the program of a request, which is `{"source": "…", "args": ["…"], "input": "…"}`.
@@ -66,7 +68,7 @@ pub fn run(request: &str, page: &Page) -> String {
     let args = request.get("args").map(Json::items).unwrap_or_default();
     let args = args.iter().filter_map(Json::str).map(String::from).collect();
 
-    let Ready { file, sources, facts } = match ready(field("source"), false) {
+    let Ready { engine, sources, .. } = match ready(field("source"), false) {
         Ok(ready) => ready,
         Err(not) => return refused(not),
     };
@@ -74,7 +76,7 @@ pub fn run(request: &str, page: &Page) -> String {
     let write = page.write;
     let world = page.world(args, field("input").to_string(), Output::Live(Box::new(write)));
 
-    match run_in(world, &file, "main", facts).0 {
+    match engine.run(world).0 {
         Ok(code) => object([("exit", Json::Int(code.into()))]),
         Err(e) => object([("stopped", stopped(&sources, &e))]),
     }
@@ -82,17 +84,16 @@ pub fn run(request: &str, page: &Page) -> String {
 
 /// Runs each test, and each example of the docs.
 pub fn test(source: &str, page: &Page) -> String {
-    let Ready { file, sources, facts } = match ready(source, true) {
+    let Ready { engine, sources, tests } = match ready(source, true) {
         Ok(ready) => ready,
         Err(not) => return refused(not),
     };
 
-    let tests = file.tests.iter().map(|test| {
+    let tests = tests.iter().enumerate().map(|(number, name)| {
         let world = page.world(vec![], String::new(), Output::Capture(String::new()));
-        let (result, out) = run_in(world, &file, &test.name, facts.clone());
-        let output = if let Output::Capture(output) = out { output } else { String::new() };
+        let (result, output) = engine.run_test(number, world);
         fields([
-            ("name", text(&test.name)),
+            ("name", text(name)),
             ("ok", Json::Bool(matches!(result, Ok(0)))),
             ("output", text(&output)),
             ("stopped", result.err().map_or(Json::Null, |e| stopped(&sources, &e))),
@@ -112,39 +113,35 @@ fn stopped(sources: &Sources, e: &RtError) -> Json {
 fn refused(not: Not) -> String {
     match not {
         Not::Right(diagnostics) => object([("diagnostics", diagnostics)]),
-        Not::Interpreted(why) => object([("needs_build", text(why))]),
+        Not::Built(why) => object([("needs_build", text(why))]),
     }
 }
 
 /// Checks a program as `nozomi run` does.
 fn ready(source: &str, with_examples: bool) -> Result<Ready, Not> {
     if tokens::uses_crates(source) {
-        return Err(Not::Interpreted("crates"));
+        return Err(Not::Built("crates"));
     }
 
-    let ToRun { file, sources, facts, changes_copy, .. } = check_to_run(MAIN, source, with_examples).map_err(|e| {
+    let ToRun { file, sources, engine, .. } = check_to_run(MAIN, source, with_examples).map_err(|e| {
         let (errors, sources) = errors_of(e);
         Not::Right(diagnostics(&sources, &errors, "error"))
     })?;
 
-    match only_built(&file, changes_copy) {
-        Some(why) => Err(Not::Interpreted(why)),
-        None => Ok(Ready { file, sources, facts }),
+    match engine {
+        Ok(engine) => {
+            let tests = file.tests.into_iter().map(|test| test.name).collect();
+            Ok(Ready { engine, sources, tests })
+        }
+        Err(_) => Err(Not::Built(needs_build(&file))),
     }
 }
 
-/// Without an answer for a program that has errors.
-pub fn needs_build(source: &str, changes_copy: bool) -> Option<&'static str> {
-    only_built(&link(MAIN, source).file, changes_copy)
-}
-
-/// A `par for` runs one item after another, so it needs no build.
-fn only_built(file: &File, changes_copy: bool) -> Option<&'static str> {
+/// Why a program that the engine can't run needs a build.
+pub fn needs_build(file: &File) -> &'static str {
     if uses_tasks(file) {
-        Some("async")
-    } else if changes_copy || must_build(file) {
-        Some("other")
+        "async"
     } else {
-        None
+        "other"
     }
 }
