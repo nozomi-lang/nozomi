@@ -4,8 +4,10 @@ use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::link::Sources;
 use std::collections::BTreeSet;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub fn format_build_error(e: BuildError) -> String {
@@ -23,33 +25,35 @@ pub fn format_build_error(e: BuildError) -> String {
 pub fn run_binary(bin: &Path, args: &[String], timeout: Duration) -> Result<(Option<i32>, String, String), String> {
     let mut child = Command::new(bin)
         .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("failed to spawn binary: {e}"))?;
-
+    // A program that prints more than a pipe holds waits until somebody reads it.
+    let (out, err) = (read(child.stdout.take()), read(child.stderr.take()));
     let start = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => {
-                let out = child.wait_with_output().map_err(|e| e.to_string())?;
-                return Ok((
-                    out.status.code(),
-                    String::from_utf8_lossy(&out.stdout).into_owned(),
-                    String::from_utf8_lossy(&out.stderr).into_owned(),
-                ));
+
+    let status = loop {
+        match child.try_wait().map_err(|e| e.to_string())? {
+            Some(status) => break status,
+            None if start.elapsed() >= timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("binary timed out after {}s", timeout.as_secs()));
             }
-            Ok(None) => {
-                if start.elapsed() >= timeout {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!("binary timed out after {}s", timeout.as_secs()));
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            Err(e) => return Err(e.to_string()),
+            None => std::thread::sleep(Duration::from_millis(10)),
         }
-    }
+    };
+
+    Ok((status.code(), out.join().unwrap(), err.join().unwrap()))
+}
+fn read(from: Option<impl Read + Send + 'static>) -> JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = from.map(|mut from| from.read_to_end(&mut bytes));
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
 }
 
 /// The numbers of the functions that these errors are in.
