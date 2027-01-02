@@ -7,6 +7,7 @@ use super::ends::{Ends, Node, Owner};
 use super::functions::Fun;
 use super::map::Map;
 use super::place::Joined;
+use super::room;
 use super::walk::Walk;
 use std::rc::Rc;
 
@@ -230,7 +231,10 @@ impl Value {
                 first: of.first.copy(),
                 others: of.others.iter().map(Value::copy).collect(),
             })),
-            Value::Node(node) => Value::Node(Owner::new(node.borrow().copy(), node.ends)),
+            Value::Node(node) => {
+                let copy = room::inside(|| node.borrow().copy()).unwrap_or_default();
+                Value::Node(Owner::new(copy, node.ends))
+            }
             Value::Lent(lent) => Value::Lent(lent.clone()),
             Value::Walk(walk) => Value::Walk(Box::new(walk.copy())),
             Value::Here(n) => Value::Here(*n),

@@ -86,7 +86,8 @@ The rest:
 - **The web page**, `crates/nozomi_web`: the checks, the formatter and the engine as
   one WebAssembly file, for a page that runs Nozomi in a browser. `exports.rs` is what the
   page sees. The engine asks its `World` for all that a browser does in another way, such as how
-  deep calls can go: a page can't see how much of its stack is left (`World::max_nested`).
+  deep calls can go: a page can't see how much of its stack is left, so `engine/room.rs` counts
+  it, up to `World::max_nested`.
 
 ## Ideas That Explain the Rest
 

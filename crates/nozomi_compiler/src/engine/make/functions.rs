@@ -122,7 +122,7 @@ impl<'p> Maker<'p> {
         }
 
         for used in self.used_by(fun) {
-            let value = self.value_of(&used)?;
+            let value = self.value_of(&used, fun.1)?;
 
             match used.borrow {
                 Some(e) => self.take_borrow(e),
@@ -135,7 +135,7 @@ impl<'p> Maker<'p> {
 
         Ok(steps)
     }
-    fn value_of(&mut self, used: &Used<'p>) -> Made<Step> {
+    fn value_of(&mut self, used: &Used<'p>, body: &Expr) -> Made<Step> {
         if let Some(e) = used.borrow {
             self.form(&e.ty)?;
             return Ok(Step::Copy(self.place(e)?));
@@ -156,8 +156,7 @@ impl<'p> Maker<'p> {
         // The others stay, so what the `fun` doesn't look at ends there.
         match self.runs_code(used.ty) {
             true if used.is_moved && used.takes_end => Err("a `fun` that takes a part with an own `drop`".into()),
-            true => Ok(Step::Glance(place)),
-            false => Ok(Step::Copy(place)),
+            _ => Ok(Step::Glance(place, self.at(&body.span))),
         }
     }
 
@@ -183,7 +182,7 @@ impl<'p> Maker<'p> {
 
         for used in self.used_by(fun) {
             if used.borrow.is_some() {
-                captured.push((self.value_of(&used)?, false));
+                captured.push((self.value_of(&used, fun.1)?, false));
                 names.push((used.name, used.borrow, false));
                 continue;
             }
@@ -192,7 +191,7 @@ impl<'p> Maker<'p> {
             let is_own = (moves || used.is_taken) && (!is_small || used.is_changed);
 
             let value = if moves || used.is_taken {
-                self.value_of(&used)?
+                self.value_of(&used, fun.1)?
             } else {
                 self.form(used.ty)?;
                 let place = self.place_of(used.name)?;
@@ -216,6 +215,7 @@ impl<'p> Maker<'p> {
             std::mem::take(&mut self.slots),
             std::mem::take(&mut self.is_kept),
             std::mem::take(&mut self.depth),
+            std::mem::take(&mut self.deepest),
         );
         let parameters = names.len();
 
@@ -233,7 +233,7 @@ impl<'p> Maker<'p> {
         }
 
         let body = self.scope_from(0, |maker| maker.body_inside(body))?;
-        let slots = self.slots as usize;
+        let (slots, depth) = (self.slots as usize, self.deepest);
         (
             self.names,
             self.lent_names,
@@ -243,9 +243,19 @@ impl<'p> Maker<'p> {
             self.slots,
             self.is_kept,
             self.depth,
+            self.deepest,
         ) = around;
 
-        self.inside.push(Function { name: None, of_library: false, is_inside: true, at: 0, parameters, slots, body });
+        self.inside.push(Function {
+            name: None,
+            of_library: false,
+            is_inside: true,
+            at: 0,
+            parameters,
+            slots,
+            depth,
+            body,
+        });
         let function = self.inside.len() as u32 - 1;
         Ok(Step::Fun(Box::new(NewFun { function, captured: captured.into() })))
     }
