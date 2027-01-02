@@ -16,9 +16,17 @@ const REST: &str = "(..)";
 /// Before a trait for the `deriving` of the type that is declared here.
 const DERIVE: &str = "(deriving)";
 
+/// Before a variant for the enum that is declared here.
+const VARIANT: &str = "(|)";
+
 /// Lets the type that is declared at `at` derive a trait.
 pub fn add_derive(tr: &str, at: usize) -> Option<Fix> {
     Fix::insert(Applies::Maybe, at, format!("{DERIVE}{tr}"))
+}
+
+/// Adds a variant to the enum that is declared at `at`.
+pub fn add_variant(variant: &str, at: usize) -> Option<Fix> {
+    Fix::insert(Applies::Maybe, at, format!("{VARIANT}{variant}"))
 }
 
 /// Adds `..` to the pattern at `whole`, which ends with a `}`.
@@ -56,6 +64,8 @@ pub(super) fn write(errors: &mut [CheckError], text: &str) {
             (edit.span, edit.new) = functions(heads, &edit.span, text);
         } else if let Some(tr) = edit.new.strip_prefix(DERIVE) {
             error.fix = derive(tr, edit.span.start, text);
+        } else if let Some(new) = edit.new.strip_prefix(VARIANT) {
+            error.fix = variant(new, edit.span.start, text);
         }
     }
 }
@@ -127,6 +137,24 @@ fn derive(tr: &str, at: usize, text: &str) -> Option<Fix> {
     let word = if head.contains(" deriving ") { "," } else { " deriving" };
     let is_plain = !head.contains(['=', '{']);
     is_plain.then(|| Fix::insert(Applies::Maybe, start + head.len(), format!("{word} {tr}"))).flatten()
+}
+
+/// Below the last variant, which is the last thing of an enum.
+fn variant(new: &str, at: usize, text: &str) -> Option<Fix> {
+    let is_next = |line: &str| !line.starts_with([' ', '\n', '\r', '|']);
+    let starts = text[at..].match_indices('\n').map(|(i, _)| at + i + 1);
+    let head = text[at..].lines().take(MOST_ATTRIBUTES).position(|line| line.starts_with("enum "))?;
+    let end = starts.skip(head).find(|&i| is_next(&text[i..])).unwrap_or(text.len());
+
+    // With `thiserror`, each variant also has a text.
+    if text[at..end].contains("#[error(") {
+        return None;
+    }
+
+    let last = at + lex(&text[at..end]).tokens.last()?.range.end;
+    let line = text[at..last].match_indices('\n').map(|(i, _)| at + i + 1);
+    let line = line.filter(|&i| text[i..].trim_start_matches(' ').starts_with('|')).next_back()?;
+    Fix::insert(Applies::Maybe, after_comment(text, last), format!("\n{}| {new}", indent(&text[line..])))
 }
 
 fn functions(heads: &str, whole: &Span, text: &str) -> (Span, String) {

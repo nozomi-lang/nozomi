@@ -1103,6 +1103,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     c.say_both_results(file);
     c.lead_to_lets(&typed);
     c.join_used_whole();
+    c.join_missing_variants();
     c.lead_to_bodies(&file.library, &typed);
     let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.

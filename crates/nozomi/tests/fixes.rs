@@ -6176,3 +6176,16 @@ fn a_result_with_another_error_is_tried() {
         assert_shown(&name, &program("DbError", wanted), &[(help, &right(wanted))]);
     }
 }
+
+/// Each `try` needs the same variant, so there is one error.
+#[test]
+fn a_variant_for_another_error_is_written_once() {
+    let program = "enum StoreError\n  | Lost\n\nenum ApiError\n  | NotFound\n  // For a client.\n  | Bad String\n\n\
+                   let load (n: u32) : Result<u32, StoreError> = if n == 0 then Err .Lost else Ok n\n\n\
+                   let one (n: u32) : Result<u32, ApiError> =\n  let a = try load n\n  let b = try load (n + 1)\n  \
+                   Ok (a + b)\n\nlet two (n: u32) : Result<u32, ApiError> = Ok (try load n)\n\n\
+                   let main () = print ((one 1).is_ok && (two 1).is_ok)\n";
+    let help = "add a variant `| Store StoreError from` to `ApiError`, or name one here: `try … else .Variant`; \
+                2 other places need this too";
+    assert_shown("store-variant", program, &[(help, "")]);
+}

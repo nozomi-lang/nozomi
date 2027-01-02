@@ -5780,6 +5780,12 @@ fn a_fix_adds_what_is_missing() {
     let written = "\n  let name &self = \"cup\"\n  let zero () = Cup { size: 0 }\n  let twin &self other = self.size == other.size";
     let left = "\n  let rename &mut self a b = ???";
     assert_eq!(repaired(&mut c, &dir, &format!("{named}{written}{end}")), format!("{named}{written}{left}{end}"));
+
+    let errors = "enum StoreError\n  | Lost\n\nenum ApiError\n  | NotFound\n  | Bad String // For a client.";
+    let end = "\n\nlet load (n: u32) : Result<u32, StoreError> = if n == 0 then Err .Lost else Ok n\n\n\
+               let one (n: u32) : Result<u32, ApiError> = Ok (try load n)\n\nlet main () = print (one 1).is_ok\n";
+    let variant = "\n  | Store StoreError from";
+    assert_eq!(repaired(&mut c, &dir, &format!("{errors}{end}")), format!("{errors}{variant}{end}"));
 }
 
 /// Only generated code is as long.

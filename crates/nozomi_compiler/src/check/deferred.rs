@@ -8,6 +8,9 @@ use crate::link::shared_names::methods_of_built_in;
 use crate::rust_crates::{trait_of_box, trait_of_dyn, IMPLS, SAID};
 use std::collections::BTreeSet;
 
+/// The start of a help that is for each `try` with these two errors.
+const ADD_VARIANT: &str = "add a variant `";
+
 impl<'a> Checker<'a> {
     /// The types of the program with this field or method, if they are few and no other type has it.
     fn owners_of(&self, name: &str) -> Vec<String> {
@@ -1207,6 +1210,7 @@ impl<'a> Checker<'a> {
                     good => self.show(&good),
                 };
                 let help = self.takes_any_error(&t).then(|| self.help_for_any_error(&f, &t, is_written));
+                let (variant, at) = self.variant_for(&t, &fs);
                 let e = self.error("type-mismatch", &span, format!("`try` can't turn a `{fs}` error into `{ts}`"));
                 e.help = Some(if let Some(help) = help {
                     help
@@ -1224,10 +1228,47 @@ impl<'a> Checker<'a> {
                          `| Name {ts} from` and a variant `| Name {fs} from`"
                     )
                 } else {
-                    format!("add a variant `| Name {fs} from` to `{ts}`, or name one here: `try … else .Variant`")
+                    e.fix = at.and_then(|at| crate::fix::add_variant(&format!("{variant} {fs} from"), at));
+                    format!("{ADD_VARIANT}| {variant} {fs} from` to `{ts}`, or name one here: `try … else .Variant`")
                 });
                 None
             }
+        }
+    }
+
+    /// A name for the variant that holds an `of`, such as `Store` for a `StoreError`, and where the
+    /// enum is.
+    fn variant_for(&self, t: &Ty, of: &str) -> (String, Option<usize>) {
+        let Ty::Con(name, _) = t else { return ("Name".into(), None) };
+        let Some(info) = self.enums.get(name) else { return ("Name".into(), None) };
+        let path = of.split('<').next().unwrap_or(of);
+        let mut words = path.rsplit('.').map(|word| word.strip_suffix("Error").unwrap_or(word));
+        let word = words.find(|word| !word.is_empty()).unwrap_or("Name");
+        let mut variant = word.to_string();
+        variant[..1].make_ascii_uppercase();
+
+        if info.variants.iter().any(|v| v.name == variant) {
+            variant += "Error";
+        }
+
+        let is_free = info.variants.iter().all(|v| v.name != variant);
+        (variant, Some(info.at).filter(|_| is_free))
+    }
+
+    /// One variant is enough for each `try` with the same two errors.
+    pub(super) fn join_missing_variants(&mut self) {
+        let is_one = |e: &CheckError| e.help.as_ref().is_some_and(|help| help.starts_with(ADD_VARIANT));
+        let mut places: HashMap<String, Vec<usize>> = HashMap::new();
+
+        for e in self.errors.iter().filter(|e| is_one(e)) {
+            places.entry(e.message.clone()).or_default().push(e.span.start);
+        }
+
+        places.values_mut().for_each(|all| all.sort());
+        self.errors.retain(|e| !is_one(e) || places[&e.message][0] == e.span.start);
+
+        for e in self.errors.iter_mut().filter(|e| is_one(e)) {
+            e.count_others(places[&e.message].len() - 1);
         }
     }
 }
