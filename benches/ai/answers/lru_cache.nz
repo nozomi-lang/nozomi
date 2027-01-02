@@ -1,0 +1,61 @@
+use Nozomi.Heap
+
+struct Entry
+  value: String
+  stamp: i64
+
+let main () =
+  let lines = Io.read_all.lines
+  let header = lines[0]
+  let (_, cap_text) = header.split_once " " |> .unwrap_or (header, "0")
+  let cap: usize = cap_text.parse |> .unwrap
+
+  let mut cache: Map<String, Entry> = Map.new
+  let mut lru: Heap<(i64, String)> = Heap.new
+  let mut clock: i64 = 0
+
+  for i in 1..lines.len
+    let line = lines[i]
+    continue if line.trim.is_empty
+
+    let (cmd, rest) = line.split_once " " |> .unwrap_or (line, "")
+    if cmd == "put" then
+      let (key, value) = rest.split_once " " |> .unwrap_or (rest, "")
+      clock += 1
+
+      if let Some entry = cache.get_mut key then
+        entry.value = value.clone
+        entry.stamp = clock
+      else
+        while cache.len >= cap
+          let Some (neg_stamp, old_key) = lru.pop else break
+          let old_stamp = 0i64 - neg_stamp
+          let is_current = match cache.get old_key with
+            | Some entry -> entry.stamp == old_stamp
+            | None -> false
+          if is_current then
+            _ = cache.remove old_key
+            break
+
+        cache.insert key.clone Entry { value: value.clone, stamp: clock }
+
+      lru.push (0i64 - clock, key.clone)
+
+    else if cmd == "get" then
+      let key = rest.trim
+      if let Some entry = cache.get_mut key then
+        clock += 1
+        entry.stamp = clock
+        print entry.value
+        lru.push (0i64 - clock, key.clone)
+      else
+        print "-"
+
+  let mut entries = (move cache).to_vector
+  entries.sort_with fun a b -> b.1.stamp.cmp a.1.stamp
+
+  let mut keys: Vector<String> = []
+  for (key, _) in move entries
+    keys.push key
+
+  print (keys.join " ")

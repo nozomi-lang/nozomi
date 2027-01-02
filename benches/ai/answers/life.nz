@@ -1,0 +1,74 @@
+let make_row (width: usize) : Vector<bool> =
+  let mut row: Vector<bool> = []
+  for _ in 0..width
+    row.push false
+  row
+
+let step (board: &Vector<Vector<bool>>) : Vector<Vector<bool>> =
+  let height = board.len
+  let width = if height == 0 then 0 else board[0].len
+  let rows = if height >= 2 then height - 2 else 0
+  let cols = if width >= 2 then width - 2 else 0
+
+  let mut next: Vector<Vector<bool>> = []
+  for _ in 0..height
+    next.push (make_row width)
+
+  for i in 0..rows
+    for j in 0..cols
+      let mut neighbours: u32 = 0
+      for dr in 0..3
+        for dc in 0..3
+          if dr != 1 || dc != 1 then
+            if board[i + dr][j + dc] then neighbours += 1
+
+      let alive = board[i + 1][j + 1]
+      let will_live =
+        if alive then neighbours == 2 || neighbours == 3 else neighbours == 3
+      next[i + 1][j + 1] = will_live
+
+  next
+
+let alive_count (board: &Vector<Vector<bool>>) : u32 =
+  let mut total: u32 = 0
+  for r in 0..board.len
+    for c in 0..board[r].len
+      if board[r][c] then total += 1
+  total
+
+let main () =
+  let input = Io.read_all
+  let lines = input.lines
+  let mut rounds: u32 = lines[0].trim.parse |> .unwrap_or 0u32
+  let board_rows = lines[1..].clone
+
+  let mut width: usize = 0
+  for line in board_rows
+    let n = line.trim.len
+    if n > width then width = n
+
+  let mut board: Vector<Vector<bool>> = []
+  for _ in 0..(board_rows.len + 2)
+    board.push (make_row (width + 2))
+
+  for (r, line) in board_rows.enumerate
+    let text = line.trim
+    let bytes = text.bytes
+    for c in 0..bytes.len
+      if bytes[c] == '#' then
+        board[r + 1][c + 1] = true
+
+  let mut current = board
+  while rounds > 0
+    let next_board = step current
+    current = next_board
+    rounds -= 1
+
+  let height = current.len - 2
+  for r in 1..(height + 1)
+    let mut line = ""
+    for c in 1..(width + 1)
+      if current[r][c] then line.push '#' else line.push '.'
+    print line
+
+  print "#{alive_count current} alive"

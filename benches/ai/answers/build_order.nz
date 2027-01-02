@@ -1,0 +1,34 @@
+use Nozomi.SortedMap
+
+let main () =
+  let mut indeg: Map<String, u32> = Map.new
+  let mut children: Map<String, Vector<String>> = Map.new
+
+  for line in Io.read_all.lines
+    continue if line.trim.is_empty
+    let Some (left, right) = line.split_once ":" else continue
+    let target = left.trim
+    indeg[target] += 0
+    for dep in right.words
+      indeg[dep] += 0
+      indeg[target] += 1
+      children[dep].push target.clone
+
+  let mut ready: SortedMap<String, bool> = SortedMap.new
+  for name in indeg.keys
+    if indeg[name] == 0 then ready.insert name.clone true
+
+  let mut order: Vector<String> = []
+  while true
+    let Some (name, _) = ready.pop_first else break
+    order.push name.clone
+    if let Some kids = children.get name then
+      for child in kids
+        indeg[child] -= 1
+        if indeg[child] == 0 then ready.insert child.clone true
+
+  if order.len != indeg.len then
+    print "cycle"
+  else
+    for name in order
+      print name

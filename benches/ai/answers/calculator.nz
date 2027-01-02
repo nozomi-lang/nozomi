@@ -1,0 +1,143 @@
+struct Parser
+  bytes: Vector<u8>
+  pos: usize
+
+enum Expr
+  | Number i64
+  | Neg Expr
+  | Add Expr Expr
+  | Sub Expr Expr
+  | Mul Expr Expr
+  | Div Expr Expr
+
+impl Parser
+  let new (line: &String) = Parser { bytes: line.bytes.clone, pos: 0 }
+
+  let skip_spaces &mut self =
+    while true
+      break if self.pos >= self.bytes.len
+      let b = self.bytes[self.pos]
+      break if !(b == ' ' || b == '\t' || b == '\r')
+      self.pos += 1
+
+  let parse_number &mut self (negative: bool) : Expr? =
+    let mut value: i64 = 0
+    let mut digits: u32 = 0
+    while self.pos < self.bytes.len
+      let b = self.bytes[self.pos]
+      break if b < '0' || b > '9'
+      let d = i64.from (b - 48u8)
+      if negative then
+        value = value * 10 - d
+      else
+        value = value * 10 + d
+      self.pos += 1
+      digits += 1
+    if digits == 0 then None else Some (.Number value)
+
+  let parse_factor &mut self : Expr? =
+    self.skip_spaces
+    if self.pos >= self.bytes.len then
+      None
+    else
+      let b = self.bytes[self.pos]
+      if b == '-' then
+        self.pos += 1
+        self.skip_spaces
+        if self.pos < self.bytes.len && self.bytes[self.pos] >= '0' && self.bytes[self.pos] <= '9' then
+          self.parse_number true
+        else
+          let inner = try self.parse_factor
+          Some (.Neg inner)
+      else if b == '(' then
+        self.pos += 1
+        let inner = try self.parse_expr
+        self.skip_spaces
+        if self.pos < self.bytes.len && self.bytes[self.pos] == ')' then
+          self.pos += 1
+          Some inner
+        else
+          None
+      else if b >= '0' && b <= '9' then
+        self.parse_number false
+      else
+        None
+
+  let parse_term &mut self : Expr? =
+    let mut left = try self.parse_factor
+    while true
+      self.skip_spaces
+      break if self.pos >= self.bytes.len
+      let b = self.bytes[self.pos]
+      break if b != '*' && b != '/'
+      if b == '*' then
+        self.pos += 1
+        let right = try self.parse_factor
+        left = .Mul left right
+      else
+        self.pos += 1
+        let right = try self.parse_factor
+        left = .Div left right
+    Some left
+
+  let parse_expr &mut self : Expr? =
+    let mut left = try self.parse_term
+    while true
+      self.skip_spaces
+      break if self.pos >= self.bytes.len
+      let b = self.bytes[self.pos]
+      break if b != '+' && b != '-'
+      if b == '+' then
+        self.pos += 1
+        let right = try self.parse_term
+        left = .Add left right
+      else
+        self.pos += 1
+        let right = try self.parse_term
+        left = .Sub left right
+    Some left
+
+  let parse_all &mut self : Expr? =
+    self.skip_spaces
+    if self.pos >= self.bytes.len then
+      None
+    else
+      let expr = try self.parse_expr
+      self.skip_spaces
+      if self.pos < self.bytes.len then None else Some expr
+
+let parse_line (line: &String) : Expr? =
+  let mut parser = Parser.new line
+  parser.parse_all
+
+let eval (expr: Expr) : i64? =
+  match expr with
+    | .Number n -> Some n
+    | .Neg inner ->
+      let n = try eval inner
+      Some (-n)
+    | .Add a b ->
+      let x = try eval a
+      let y = try eval b
+      Some (x + y)
+    | .Sub a b ->
+      let x = try eval a
+      let y = try eval b
+      Some (x - y)
+    | .Mul a b ->
+      let x = try eval a
+      let y = try eval b
+      Some (x * y)
+    | .Div a b ->
+      let x = try eval a
+      let y = try eval b
+      if y == 0 then None else Some (x / y)
+
+let main () =
+  for line in Io.read_all.lines
+    match parse_line line with
+      | None -> print "error: syntax"
+      | Some expr ->
+        match eval expr with
+          | Some value -> print value
+          | None -> print "error: zero"

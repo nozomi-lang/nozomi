@@ -1,0 +1,64 @@
+let main () =
+  let mut songs: Vector<String> = Vector.new
+  let mut playing: usize = 0
+
+  let input = Io.read_all
+  for line in input.lines
+    let parts = line.words
+    if parts.is_empty then continue
+    let cmd = parts[0]
+
+    if cmd == "add" && parts.len == 2 then
+      let name = parts[1]
+      if songs.contains name then
+        print "error: #{name}"
+      else
+        songs.push name.clone
+        if songs.len == 1 then playing = 0
+
+    else if cmd == "after" && parts.len == 3 then
+      let old = parts[1]
+      let new = parts[2]
+      if !songs.contains old then
+        print "error: #{old}"
+      else if songs.contains new then
+        print "error: #{new}"
+      else
+        let old_idx = songs.position (fun s -> s == old) |> .unwrap
+        let insert_at = old_idx + 1
+        songs.insert insert_at new.clone
+        if playing >= insert_at then playing += 1
+
+    else if cmd == "remove" && parts.len == 2 then
+      let name = parts[1]
+      if !songs.contains name then
+        print "error: #{name}"
+      else
+        let idx = songs.position (fun s -> s == name) |> .unwrap
+        let was_playing = playing == idx
+        _ = songs.remove idx
+        if songs.is_empty then
+          playing = 0
+        else if was_playing then
+          if idx == songs.len then playing = 0 else playing = idx
+        else if idx < playing then
+          playing -= 1
+
+    else if cmd == "next" then
+      if !songs.is_empty then
+        playing = (playing + 1) % songs.len
+
+    else if cmd == "back" then
+      if !songs.is_empty then
+        playing = if playing == 0 then songs.len - 1 else playing - 1
+
+    else if cmd == "show" then
+      if songs.is_empty then
+        print "empty"
+      else
+        let mut text = ""
+        for (i, song) in songs.enumerate
+          if i > 0 then text.push_str " "
+          if i == playing then text.push_str "*"
+          text.push_str song
+        print text

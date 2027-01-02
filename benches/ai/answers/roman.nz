@@ -1,0 +1,53 @@
+let roman_value (c: char) : u32 =
+  match c with
+    | 'I' -> 1
+    | 'V' -> 5
+    | 'X' -> 10
+    | 'L' -> 50
+    | 'C' -> 100
+    | 'D' -> 500
+    | 'M' -> 1000
+    | _ -> 0
+
+let roman_to_int (line: &String) : u32 =
+  let chars = line.chars.collect
+  let mut total: u32 = 0
+  for (i, c) in chars.enumerate
+    let value = roman_value c
+    if i + 1 < chars.len && value < roman_value chars[i + 1] then
+      total -= value
+    else
+      total += value
+  total
+
+let int_to_roman (n: u32) : String =
+  let table = [
+    (1000u32, "M"),
+    (900, "CM"),
+    (500, "D"),
+    (400, "CD"),
+    (100, "C"),
+    (90, "XC"),
+    (50, "L"),
+    (40, "XL"),
+    (10, "X"),
+    (9, "IX"),
+    (5, "V"),
+    (4, "IV"),
+    (1, "I"),
+  ]
+  let mut remaining = n
+  let mut result = String.new
+  for (value, symbol) in table
+    while remaining >= value
+      result.push_str symbol
+      remaining -= value
+  result
+
+let main () =
+  for raw in Io.read_all.lines
+    let line = raw.trim
+    let parsed: Result<u32, _> = line.parse
+    match parsed with
+      | Ok n -> print (int_to_roman n)
+      | Err _ -> print (roman_to_int line)

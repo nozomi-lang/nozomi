@@ -1,0 +1,87 @@
+let rank_value (b: u8) : u32 =
+  if b == '2' then 2
+  else if b == '3' then 3
+  else if b == '4' then 4
+  else if b == '5' then 5
+  else if b == '6' then 6
+  else if b == '7' then 7
+  else if b == '8' then 8
+  else if b == '9' then 9
+  else if b == 'T' then 10
+  else if b == 'J' then 11
+  else if b == 'Q' then 12
+  else if b == 'K' then 13
+  else 14
+
+let rank_name (r: u32) : String =
+  match r with
+    | 2 -> "2"
+    | 3 -> "3"
+    | 4 -> "4"
+    | 5 -> "5"
+    | 6 -> "6"
+    | 7 -> "7"
+    | 8 -> "8"
+    | 9 -> "9"
+    | 10 -> "T"
+    | 11 -> "J"
+    | 12 -> "Q"
+    | 13 -> "K"
+    | _ -> "A"
+
+let classify (ranks: Vector<u32>) (flush: bool) : (String, u32) =
+  let is_ace_low = ranks[0] == 2 && ranks[1] == 3 && ranks[2] == 4 && ranks[3] == 5 && ranks[4] == 14
+  let is_regular_straight = ranks[0] + 1 == ranks[1] && ranks[1] + 1 == ranks[2] && ranks[2] + 1 == ranks[3] && ranks[3] + 1 == ranks[4]
+  let is_straight = is_regular_straight || is_ace_low
+  let straight_rank = if is_ace_low then 5u32 else ranks[4]
+
+  if flush && is_straight then
+    ("straight flush", straight_rank)
+  else if ranks[0] == ranks[3] then
+    ("four of a kind", ranks[0])
+  else if ranks[1] == ranks[4] then
+    ("four of a kind", ranks[1])
+  else if ranks[0] == ranks[2] && ranks[3] == ranks[4] && ranks[2] != ranks[3] then
+    ("full house", ranks[0])
+  else if ranks[0] == ranks[1] && ranks[2] == ranks[4] && ranks[1] != ranks[2] then
+    ("full house", ranks[2])
+  else if flush then
+    ("flush", ranks[4])
+  else if is_straight then
+    ("straight", straight_rank)
+  else if ranks[0] == ranks[2] then
+    ("three of a kind", ranks[0])
+  else if ranks[1] == ranks[3] then
+    ("three of a kind", ranks[1])
+  else if ranks[2] == ranks[4] then
+    ("three of a kind", ranks[2])
+  else
+    let mut pairs: Vector<u32> = []
+    for i in 0..4
+      if ranks[i] == ranks[i + 1] then
+        pairs.push ranks[i]
+    if pairs.len == 2 then
+      ("two pairs", pairs[1])
+    else if pairs.len == 1 then
+      ("pair", pairs[0])
+    else
+      ("high card", ranks[4])
+
+let main () =
+  for line in Io.read_all.lines
+    let hand = line.words
+    continue if hand.len != 5
+
+    let mut ranks: Vector<u32> = []
+    let mut suits: Vector<u8> = []
+
+    for card in hand
+      let bytes = card.bytes
+      ranks.push (rank_value bytes[0])
+      suits.push bytes[1]
+
+    ranks.sort
+
+    let flush = suits[0] == suits[1] && suits[0] == suits[2] && suits[0] == suits[3] && suits[0] == suits[4]
+    let (kind, rank) = classify ranks flush
+    print "#{kind} #{rank_name rank}"

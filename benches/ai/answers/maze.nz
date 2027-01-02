@@ -1,0 +1,72 @@
+let shortest (grid: &Vector<String>) : u32? =
+  let rows = grid.len
+  if rows == 0 then return None
+  let cols = grid[0].len
+
+  let mut start: (usize, usize)? = None
+  let mut goal: (usize, usize)? = None
+  for r in 0..rows
+    for c in 0..cols
+      let b = grid[r].bytes[c]
+      if b == 'S' then start = Some (r, c)
+      if b == 'E' then goal = Some (r, c)
+
+  let Some (sr, sc) = start else return None
+  let Some (gr, gc) = goal else return None
+
+  let mut dist: Vector<u32> = []
+  for _ in 0..(rows * cols)
+    dist.push u32.MAX
+
+  let mut queue: Vector<(usize, usize)> = []
+  dist[sr * cols + sc] = 0
+  queue.push (sr, sc)
+
+  let mut head = 0
+  let mut answer: u32? = None
+
+  while head < queue.len
+    let (r, c) = queue[head].clone
+    head += 1
+    let d = dist[r * cols + c]
+
+    if r == gr && c == gc then
+      answer = Some d
+      break
+
+    if r > 0 then
+      let nr = r - 1
+      let ni = nr * cols + c
+      if grid[nr].bytes[c] != '#' && dist[ni] == u32.MAX then
+        dist[ni] = d + 1
+        queue.push (nr, c)
+
+    if r + 1 < rows then
+      let nr = r + 1
+      let ni = nr * cols + c
+      if grid[nr].bytes[c] != '#' && dist[ni] == u32.MAX then
+        dist[ni] = d + 1
+        queue.push (nr, c)
+
+    if c > 0 then
+      let nc = c - 1
+      let ni = r * cols + nc
+      if grid[r].bytes[nc] != '#' && dist[ni] == u32.MAX then
+        dist[ni] = d + 1
+        queue.push (r, nc)
+
+    if c + 1 < cols then
+      let nc = c + 1
+      let ni = r * cols + nc
+      if grid[r].bytes[nc] != '#' && dist[ni] == u32.MAX then
+        dist[ni] = d + 1
+        queue.push (r, nc)
+
+  answer
+
+let main () =
+  let text = Io.read_all
+  let grid = text.lines.map .clone
+  match shortest grid with
+    | Some steps -> print steps
+    | None -> print "no way"

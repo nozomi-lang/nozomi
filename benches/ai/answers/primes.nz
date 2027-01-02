@@ -1,0 +1,59 @@
+let main () =
+  let input = Io.read_all
+  let mut queries: Vector<u32> = []
+
+  for line in input.lines
+    let text = line.trim
+    continue if text.is_empty
+    let Ok n: Result<u32, _> = text.parse else continue
+    queries.push n
+
+  let mut max_n: u32 = 0
+  for i in 0..queries.len
+    let n = queries[i]
+    if n > max_n then max_n = n
+
+  let mut sieve: Vector<u8> = []
+  for _ in 0..=max_n
+    sieve.push 1u8
+
+  sieve[0] = 0
+  if max_n >= 1 then
+    sieve[1] = 0
+
+  let mut p: u32 = 2
+  while p * p <= max_n
+    if sieve[p] == 1 then
+      let mut j = p * p
+      while j <= max_n
+        sieve[j] = 0
+        j += p
+    p += 1
+
+  let mut ordered: Vector<(u32, usize)> = []
+  for i in 0..queries.len
+    ordered.push (queries[i], i)
+  ordered.sort_with fun a b -> a.0.cmp b.0
+
+  let mut results: Vector<(u32, u32)> = []
+  for _ in 0..queries.len
+    results.push (0u32, 0u32)
+
+  let mut count: u32 = 0
+  let mut last: u32 = 0
+  let mut current: u32 = 2
+
+  for (target, idx) in ordered
+    while current <= target
+      if sieve[current] == 1 then
+        count += 1
+        last = current
+      current += 1
+    results[idx] = (count, last)
+
+  for i in 0..results.len
+    let (c, l) = results[i]
+    if c == 0 then
+      print "none"
+    else
+      print "#{c} #{l}"

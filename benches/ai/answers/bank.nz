@@ -1,0 +1,60 @@
+use Nozomi.SortedMap
+
+let main () =
+  let mut accounts: SortedMap<String, u64> = SortedMap.new
+  let input = Io.read_all
+
+  for (index, line) in input.lines.enumerate
+    let parts = line.words
+    if parts.is_empty then continue
+    let number = index + 1
+
+    if parts[0] == "open" then
+      let name = parts[1]
+      if accounts.contains_key name then
+        print "line #{number}: #{name} exists"
+      else
+        accounts[name.clone] = 0
+
+    else if parts[0] == "deposit" then
+      let name = parts[1]
+      let Ok amount: Result<u64, _> = parts[2].parse else continue
+      if !accounts.contains_key name then
+        print "line #{number}: no account #{name}"
+      else
+        let balance: u64 = accounts.get name.unwrap.clone
+        accounts[name.clone] = balance + amount
+
+    else if parts[0] == "withdraw" then
+      let name = parts[1]
+      let Ok amount: Result<u64, _> = parts[2].parse else continue
+      if !accounts.contains_key name then
+        print "line #{number}: no account #{name}"
+      else
+        let balance: u64 = accounts.get name.unwrap.clone
+        if balance < amount then
+          print "line #{number}: #{name} has only #{balance}"
+        else
+          accounts[name.clone] = balance - amount
+
+    else if parts[0] == "transfer" then
+      let from = parts[1]
+      let to = parts[2]
+      let Ok amount: Result<u64, _> = parts[3].parse else continue
+      if !accounts.contains_key from then
+        print "line #{number}: no account #{from}"
+      else if !accounts.contains_key to then
+        print "line #{number}: no account #{to}"
+      else if from == to then
+        print "line #{number}: same account"
+      else
+        let from_balance: u64 = accounts.get from.unwrap.clone
+        if from_balance < amount then
+          print "line #{number}: #{from} has only #{from_balance}"
+        else
+          let to_balance: u64 = accounts.get to.unwrap.clone
+          accounts[from.clone] = from_balance - amount
+          accounts[to.clone] = to_balance + amount
+
+  for (name, balance) in accounts
+    print "#{name} #{balance}"

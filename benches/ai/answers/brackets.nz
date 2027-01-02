@@ -1,0 +1,22 @@
+let check (line: &String) : String =
+  let mut stack: Vector<(char, usize)> = []
+  for (index, c) in line.chars.enumerate
+    let place = index + 1
+    if c == '(' || c == '[' || c == '{' then
+      stack.push (c, place)
+    else if c == ')' || c == ']' || c == '}' then
+      let expected =
+        match c with
+          | ')' -> '('
+          | ']' -> '['
+          | _ -> '{'
+      match stack.pop with
+        | Some (opened, _) ->
+          if opened != expected then return "wrong #{place}"
+        | None -> return "wrong #{place}"
+  if let Some (_, place) = stack.pop then return "open #{place}"
+  "ok"
+
+let main () =
+  for line in Io.read_all.lines
+    print (check line)

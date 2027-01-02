@@ -1,0 +1,48 @@
+use Nozomi.SortedMap
+
+let main () =
+  let text = Io.read_all
+  let lines = text.lines
+  let mut town: String = ""
+  let mut graph: Map<String, Vector<(String, u64)>> = Map.new
+  let mut is_first = true
+
+  for line in lines
+    if is_first then
+      town = line.trim.clone
+      is_first = false
+      continue
+    let parts = line.words
+    continue if parts.len != 3
+    let Ok length: Result<u64, _> = parts[2].parse else continue
+    let a = parts[0].clone
+    let b = parts[1].clone
+    graph[a.clone].push (b.clone, length)
+    graph[b].push (a, length)
+
+  let mut distance: Map<String, u64> = Map.new
+  let mut visited: Set<String> = Set.new
+  let mut queue: SortedMap<(u64, String), ()> = SortedMap.new
+
+  distance[town.clone] = 0u64
+  _ = queue.insert (0u64, town) ()
+
+  while true
+    let Some ((d, current), _) = queue.pop_first else break
+    continue if visited.contains current
+    _ = visited.insert current.clone
+    print "#{current} #{d}"
+
+    let Some roads = graph.get current else continue
+    for (next, length) in roads
+      let next = next.clone
+      let length: u64 = length.clone
+      continue if visited.contains next
+      let nd = d + length
+      let old = distance.get next |> .map .clone
+      let better = match old with
+        | None -> true
+        | Some old -> nd < old
+      if better then
+        distance[next.clone] = nd
+        _ = queue.insert (nd, next) ()

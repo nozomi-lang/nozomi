@@ -1,0 +1,51 @@
+enum Kind
+  | Circle
+  | Rect
+  | Triangle
+  | Nothing
+
+let main () =
+  let mut best_kind = Kind.Nothing
+  let mut best_area = 0.0
+
+  for line in Io.read_all.lines
+    let parts = line.words
+    continue if parts.is_empty
+
+    if parts[0] == "circle" then
+      let Ok r: Result<f64, _> = parts[1].parse else continue
+      let area = f64.PI * r * r
+      let around = 2.0 * f64.PI * r
+      print "circle #{area:.2} #{around:.2}"
+      if area > best_area then
+        best_area = area
+        best_kind = Kind.Circle
+    else if parts[0] == "rect" then
+      let Ok w: Result<f64, _> = parts[1].parse else continue
+      let Ok h: Result<f64, _> = parts[2].parse else continue
+      let area = w * h
+      let around = 2.0 * (w + h)
+      print "rect #{area:.2} #{around:.2}"
+      if area > best_area then
+        best_area = area
+        best_kind = Kind.Rect
+    else if parts[0] == "triangle" then
+      let Ok a: Result<f64, _> = parts[1].parse else continue
+      let Ok b: Result<f64, _> = parts[2].parse else continue
+      let Ok c: Result<f64, _> = parts[3].parse else continue
+      if a + b <= c || a + c <= b || b + c <= a then
+        print "triangle impossible"
+      else
+        let s = (a + b + c) / 2.0
+        let area = (s * (s - a) * (s - b) * (s - c)).sqrt
+        let around = a + b + c
+        print "triangle #{area:.2} #{around:.2}"
+        if area > best_area then
+          best_area = area
+          best_kind = Kind.Triangle
+
+  match best_kind with
+    | Kind.Circle -> print "largest circle #{best_area:.2}"
+    | Kind.Rect -> print "largest rect #{best_area:.2}"
+    | Kind.Triangle -> print "largest triangle #{best_area:.2}"
+    | Kind.Nothing -> print "largest none"

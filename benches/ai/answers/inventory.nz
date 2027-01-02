@@ -1,0 +1,47 @@
+struct Item
+  count: u64
+  price: u64
+
+let euros (cents: u64) : String =
+  let whole = cents / 100
+  let frac = cents % 100
+  "#{whole}.#{frac:02}"
+
+let main () =
+  let mut stock: Map<String, Item> = Map.new
+
+  for line in Io.read_all.lines
+    let parts = line.words
+    continue if parts.is_empty
+
+    match parts[0] with
+      | "add" when parts.len >= 4 ->
+        let Ok count: Result<u64, _> = parts[2].parse else continue
+        let Ok price: Result<u64, _> = parts[3].parse else continue
+        let name = parts[1]
+        if let Some item = stock.get_mut name then
+          item.count += count
+          item.price = price
+        else
+          stock.insert name.clone Item { count, price }
+
+      | "sell" when parts.len >= 3 ->
+        let Ok count: Result<u64, _> = parts[2].parse else continue
+        let name = parts[1]
+        if let Some item = stock.get_mut name then
+          if count > item.count then
+            print "only #{item.count} #{name}"
+          else
+            item.count -= count
+            print "sold #{name} for #{euros (count * item.price)}"
+        else
+          print "no #{name}"
+
+      | "list" ->
+        let mut total: u64 = 0
+        for (name, item) in stock
+          print "#{name} #{item.count} #{euros item.price}"
+          total += item.count * item.price
+        print "total #{euros total}"
+
+      | _ -> ()

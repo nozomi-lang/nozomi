@@ -1,0 +1,18 @@
+let main () =
+  let text = Io.read_all.lower
+  let mut counts: Map<String, u32> = Map.new
+
+  for word in text.split_where fun c -> !(c >= 'a' && c <= 'z')
+    if !word.is_empty then
+      counts[word.clone] += 1
+
+  let mut words: Vector<(String, u32)> = []
+  for (word, count) in move counts
+    words.push (word, count)
+
+  words.sort_with fun a b ->
+    let by_count = b.1.cmp a.1
+    if by_count == 0 then a.0.cmp b.0 else by_count
+
+  for (word, count) in words
+    print "#{word} #{count}"

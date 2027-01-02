@@ -1,0 +1,43 @@
+let main () =
+  let mut history: Vector<String> = [""]
+  let mut current: usize = 0
+
+  for line in Io.read_all.lines
+    if line == "show" then
+      print "[#{history[current]}]"
+    else if line == "undo" then
+      if current == 0 then
+        print "nothing to undo"
+      else
+        current -= 1
+    else if line == "redo" then
+      if current + 1 == history.len then
+        print "nothing to redo"
+      else
+        current += 1
+    else if line == "type" then
+      let mut next = history[current].clone
+      history.truncate (current + 1)
+      history.push next
+      current += 1
+    else if let Some rest = line.strip_prefix "type " then
+      let mut next = history[current].clone
+      next.push_str rest
+      history.truncate (current + 1)
+      history.push next
+      current += 1
+    else if let Some rest = line.strip_prefix "delete " then
+      let Ok n: Result<usize, _> = rest.parse else continue
+      let mut next = history[current].clone
+      for _ in 0..n
+        if next.is_empty then break
+        _ = next.pop
+      history.truncate (current + 1)
+      history.push next
+      current += 1
+    else if let Some rest = line.strip_prefix "replace " then
+      let Some (a, b) = rest.split_once " " else continue
+      let next = history[current].replace a b
+      history.truncate (current + 1)
+      history.push next
+      current += 1

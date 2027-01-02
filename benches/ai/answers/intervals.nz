@@ -1,0 +1,39 @@
+struct Span
+  start: i64
+  end: i64
+
+let main () =
+  let mut spans: Vector<Span> = []
+  let mut skipped: u32 = 0
+
+  for line in Io.read_all.lines
+    let parts = line.words
+    continue if parts.len != 2
+    let Ok start: Result<i64, _> = parts[0].parse else continue
+    let Ok end: Result<i64, _> = parts[1].parse else continue
+    if start > end then
+      skipped += 1
+    else
+      spans.push Span { start, end }
+
+  spans.sort_by .start
+
+  let mut merged: Vector<Span> = []
+  for span in move spans
+    if let Some last = merged.last_mut then
+      if span.start <= last.end then
+        if span.end > last.end then last.end = span.end
+      else
+        merged.push span
+    else
+      merged.push span
+
+  let mut total: i64 = 0
+  for span in &merged
+    print "#{span.start} #{span.end}"
+    total += span.end - span.start
+
+  print "total #{total}"
+
+  if skipped > 0 then
+    print "skipped #{skipped}"

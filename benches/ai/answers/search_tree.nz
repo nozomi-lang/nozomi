@@ -1,0 +1,70 @@
+enum Tree
+  | Empty
+  | Node Tree i64 Tree
+
+let insert (tree: Tree) (n: i64) : Tree =
+  match move tree with
+    | .Empty -> .Node .Empty n .Empty
+    | .Node left value right ->
+      if n < value then
+        .Node (insert left n) value right
+      else if n > value then
+        .Node left value (insert right n)
+      else
+        .Node left value right
+
+let take_min (tree: Tree) : (i64, Tree) =
+  match move tree with
+    | .Empty -> (0, .Empty)
+    | .Node .Empty value right -> (value, right)
+    | .Node left value right ->
+      let (min, new_left) = take_min left
+      (min, .Node new_left value right)
+
+let remove (tree: Tree) (n: i64) : Tree =
+  match move tree with
+    | .Empty -> .Empty
+    | .Node left value right ->
+      if n < value then
+        .Node (remove left n) value right
+      else if n > value then
+        .Node left value (remove right n)
+      else
+        match move left with
+          | .Empty -> right
+          | l ->
+            match move right with
+              | .Empty -> l
+              | r ->
+                let (min, new_right) = take_min r
+                .Node l min new_right
+
+let show_tree (tree: &Tree) : String =
+  match tree with
+    | .Empty -> "-"
+    | .Node left value right ->
+      "(#{show_tree left} #{value} #{show_tree right})"
+
+let height (tree: &Tree) : u32 =
+  match tree with
+    | .Empty -> 0
+    | .Node left _ right ->
+      let left_height = height left
+      let right_height = height right
+      if left_height > right_height then left_height + 1 else right_height + 1
+
+let main () =
+  let mut tree: Tree = .Empty
+  for line in Io.read_all.lines
+    let parts = line.words
+    continue if parts.is_empty
+    if parts[0] == "add" then
+      let Ok n: Result<i64, _> = parts[1].parse else continue
+      tree = insert tree n
+    else if parts[0] == "remove" then
+      let Ok n: Result<i64, _> = parts[1].parse else continue
+      tree = remove tree n
+    else if parts[0] == "show" then
+      print (show_tree tree)
+    else if parts[0] == "height" then
+      print (height tree)

@@ -1,0 +1,68 @@
+let digits (text: &String) : Vector<u32> =
+  let bytes = text.bytes
+  let mut result: Vector<u32> = []
+  let mut i = bytes.len
+  while i > 0
+    i -= 1
+    let digit = bytes[i] - 48
+    result.push (u32.from digit)
+  result
+
+let add (a: &Vector<u32>) (b: &Vector<u32>) : Vector<u32> =
+  let mut result: Vector<u32> = []
+  let mut carry: u32 = 0
+  let max_len = if a.len > b.len then a.len else b.len
+  let mut i = 0
+  while i < max_len || carry > 0
+    let mut sum = carry
+    if i < a.len then sum += a[i]
+    if i < b.len then sum += b[i]
+    result.push (sum % 10)
+    carry = sum / 10
+    i += 1
+  while result.len > 1 && result[result.len - 1] == 0
+    _ = result.pop
+  result
+
+let multiply (a: &Vector<u32>) (b: &Vector<u32>) : Vector<u32> =
+  let total = a.len + b.len + 2
+  let mut result: Vector<u32> = []
+  for _ in 0..total
+    result.push 0u32
+  let mut i = 0
+  while i < a.len
+    let mut carry: u32 = 0
+    let mut j = 0
+    while j < b.len
+      let idx = i + j
+      let current = result[idx] + a[i] * b[j] + carry
+      result[idx] = current % 10
+      carry = current / 10
+      j += 1
+    let mut idx = i + b.len
+    while carry > 0
+      let current = result[idx] + carry
+      result[idx] = current % 10
+      carry = current / 10
+      idx += 1
+    i += 1
+  while result.len > 1 && result[result.len - 1] == 0
+    _ = result.pop
+  result
+
+let render (value: &Vector<u32>) : String =
+  let mut out = ""
+  let mut i = value.len
+  while i > 0
+    i -= 1
+    out.push_str "#{value[i]}"
+  out
+
+let main () =
+  for line in Io.read_all.lines
+    let parts = line.words.map .clone
+    continue if parts.len != 3
+    let a = digits parts[0]
+    let b = digits parts[2]
+    let result = if parts[1] == "+" then add a b else multiply a b
+    print (render result)

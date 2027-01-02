@@ -1,0 +1,107 @@
+enum Operand
+  | Reg usize
+  | Num i64
+
+enum Instruction
+  | Set usize Operand
+  | Add usize Operand
+  | Mul usize Operand
+  | Print Operand
+  | Jump i64
+  | JumpIf Operand i64
+
+let parse_number (word: String) : Result<i64, String> =
+  let parsed: Result<i64, _> = word.parse
+  match parsed with
+    | Ok n -> Ok n
+    | Err _ -> fail "bad number"
+
+let register (name: String) : Result<usize, String> =
+  if name == "a" then Ok 0
+  else if name == "b" then Ok 1
+  else if name == "c" then Ok 2
+  else if name == "d" then Ok 3
+  else fail "bad register"
+
+let parse_operand (word: String) : Result<Operand, String> =
+  if word == "a" then Ok (.Reg 0)
+  else if word == "b" then Ok (.Reg 1)
+  else if word == "c" then Ok (.Reg 2)
+  else if word == "d" then Ok (.Reg 3)
+  else
+    let n = try parse_number word
+    Ok (.Num n)
+
+let parse_instruction (line: &String) : Result<Instruction, String> =
+  let parts = line.words
+  let op: String = parts[0].clone
+  if op == "print" then
+    let value = try parse_operand (parts[1].clone)
+    Ok (.Print value)
+  else if op == "jump" then
+    let amount = try parse_number (parts[1].clone)
+    Ok (.Jump amount)
+  else if op == "jumpif" then
+    let value = try parse_operand (parts[1].clone)
+    let amount = try parse_number (parts[2].clone)
+    Ok (.JumpIf value amount)
+  else if op == "set" || op == "add" || op == "mul" then
+    let target = try register (parts[1].clone)
+    let value = try parse_operand (parts[2].clone)
+    if op == "set" then Ok (.Set target value)
+    else if op == "add" then Ok (.Add target value)
+    else Ok (.Mul target value)
+  else
+    fail "unknown instruction"
+
+let operand_value (registers: &Vector<i64>) (operand: &Operand) : i64 =
+  match operand with
+    | .Reg index -> registers[index]
+    | .Num value -> value
+
+let run (program: &Map<i64, Instruction>) (line_count: i64) =
+  let mut registers: Vector<i64> = [0, 0, 0, 0]
+  let mut pc: i64 = 0
+  let mut steps: u64 = 0
+  while true
+    if pc < 0 || pc >= line_count then break
+    if steps > 1_000_000 then
+      print "too long"
+      break
+    steps += 1
+    let Some instruction = program.get pc else break
+    match instruction with
+      | .Set target value ->
+        registers[target] = operand_value registers value
+      | .Add target value ->
+        let current = registers[target]
+        let other = operand_value registers value
+        let Some result = current.checked_add other else
+          print "overflow at line #{pc + 1}"
+          break
+        registers[target] = result
+      | .Mul target value ->
+        let current = registers[target]
+        let other = operand_value registers value
+        let Some result = current.checked_mul other else
+          print "overflow at line #{pc + 1}"
+          break
+        registers[target] = result
+      | .Print value ->
+        print (operand_value registers value)
+      | .Jump amount ->
+        pc = pc.saturating_add amount
+        continue
+      | .JumpIf value amount ->
+        if (operand_value registers value) != 0 then
+          pc = pc.saturating_add amount
+          continue
+    pc += 1
+
+let main () =
+  let mut program: Map<i64, Instruction> = Map.new
+  let mut line_count: i64 = 0
+  for line in Io.read_all.lines
+    program.insert line_count ((parse_instruction line).unwrap)
+    line_count += 1
+  run program line_count

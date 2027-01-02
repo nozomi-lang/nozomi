@@ -1,0 +1,28 @@
+let evaluate (line: &String) : Result<i64, String> =
+  let mut stack: Vector<i64> = []
+  for token in line.words
+    if token == "+" || token == "-" || token == "*" || token == "/" then
+      let Some b = stack.pop else fail "error: stack"
+      let Some a = stack.pop else fail "error: stack"
+
+      if token == "+" then
+        stack.push (a + b)
+      else if token == "-" then
+        stack.push (a - b)
+      else if token == "*" then
+        stack.push (a * b)
+      else
+        if b == 0 then fail "error: zero"
+        stack.push (a / b)
+    else
+      let Ok n: Result<i64, _> = token.parse else fail "error: token #{token}"
+      stack.push n
+
+  if stack.len != 1 then fail "error: stack"
+  Ok stack[0]
+
+let main () =
+  for line in Io.read_all.lines
+    match evaluate line with
+      | Ok value -> print value
+      | Err message -> print message

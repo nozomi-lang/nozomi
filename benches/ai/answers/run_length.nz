@@ -1,0 +1,66 @@
+let pack (text: &String) : String =
+  let mut out = ""
+  let mut last: char? = None
+  let mut count: u32 = 0
+
+  for ch in text.chars
+    match last with
+      | Some prev when prev == ch -> count += 1
+      | Some prev ->
+        out.push_str "#{count}"
+        out.push prev
+        last = Some ch
+        count = 1
+      | None ->
+        last = Some ch
+        count = 1
+
+  if let Some prev = last then
+    out.push_str "#{count}"
+    out.push prev
+
+  out
+
+let unpack (text: &String) : String? =
+  let mut out = ""
+  let mut count: u32 = 0
+  let mut has_count = false
+
+  for ch in text.chars
+    match ch with
+      | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' ->
+        let digit = match ch with
+          | '0' -> 0u32
+          | '1' -> 1u32
+          | '2' -> 2u32
+          | '3' -> 3u32
+          | '4' -> 4u32
+          | '5' -> 5u32
+          | '6' -> 6u32
+          | '7' -> 7u32
+          | '8' -> 8u32
+          | _ -> 9u32
+        count = count * 10 + digit
+        has_count = true
+      | _ ->
+        if !has_count then
+          return None
+        for _ in 0..count
+          out.push ch
+        count = 0
+        has_count = false
+
+  if has_count then None else Some out
+
+let main () =
+  for line in Io.read_all.lines
+    let Some (op, text) = line.split_once " " else continue
+
+    if op == "pack" then
+      print (pack text)
+    else if op == "unpack" then
+      match unpack text with
+        | Some result -> print result
+        | None -> print "error"
+    else
+      ()

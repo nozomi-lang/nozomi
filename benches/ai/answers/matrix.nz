@@ -1,0 +1,42 @@
+let parse_row (line: &String) : Vector<i64> =
+  let mut row: Vector<i64> = []
+  for token in line.split " "
+    let n: Result<i64, _> = token.parse
+    row.push (n.expect "not a number")
+  row
+
+let main () =
+  let mut first: Vector<Vector<i64>> = []
+  let mut second: Vector<Vector<i64>> = []
+  let mut in_second = false
+
+  for line in Io.read_all.lines
+    if line.trim.is_empty then
+      in_second = true
+    else
+      let row = parse_row line
+      if in_second then
+        second.push row
+      else
+        first.push row
+
+  let a_rows = first.len
+  let a_cols = first.first.map .len |> .unwrap_or 0
+  let b_rows = second.len
+  let b_cols = second.first.map .len |> .unwrap_or 0
+
+  if a_cols != b_rows then
+    print "error: #{a_rows}x#{a_cols} and #{b_rows}x#{b_cols}"
+  else
+    let mut product: Vector<Vector<i64>> = []
+    for row in first
+      let mut out: Vector<i64> = []
+      for _ in 0..b_cols
+        out.push 0
+      for k in 0..a_cols
+        for j in 0..b_cols
+          out[j] += row[k] * second[k][j]
+      product.push out
+
+    for row in product
+      print (row.map (fun x -> "#{x}") |> .join " ")

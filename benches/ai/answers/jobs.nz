@@ -1,0 +1,57 @@
+struct Job
+  name: String
+  start: i64
+  duration: i64
+  priority: i64
+
+let parse_job (line: &String) : Option<Job> =
+  let parts = line.words
+  if parts.len != 4 then None
+  else
+    let Ok start: Result<i64, _> = parts[1].parse else return None
+    let Ok duration: Result<i64, _> = parts[2].parse else return None
+    let Ok priority: Result<i64, _> = parts[3].parse else return None
+    Some Job {
+      name: parts[0].clone
+      start
+      duration
+      priority
+    }
+
+let main () =
+  let input = Io.read_all
+  let mut jobs: Vector<Job> = []
+
+  for line in input.lines
+    if let Some job = parse_job line then
+      jobs.push job
+
+  let mut now: i64 = 0
+  let mut waited: i64 = 0
+
+  while jobs.len > 0
+    let mut best: Option<usize> = None
+
+    for i in 0..jobs.len
+      if jobs[i].start <= now then
+        match best with
+          | None -> best = Some i
+          | Some b ->
+            if jobs[i].priority > jobs[b].priority
+              || (jobs[i].priority == jobs[b].priority && jobs[i].start < jobs[b].start) then
+              best = Some i
+
+    match best with
+      | Some i ->
+        let job = jobs.remove i
+        let finish = now + job.duration
+        print "#{now}-#{finish} #{job.name}"
+        now = finish
+      | None ->
+        let mut next_start = jobs[0].start
+        for job in jobs
+          if job.start < next_start then next_start = job.start
+        waited += next_start - now
+        now = next_start
+
+  print "waited #{waited}"

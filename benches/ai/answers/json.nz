@@ -1,0 +1,230 @@
+enum Json
+  | Null
+  | Bool bool
+  | Number String
+  | Text String
+  | Array Vector<Json>
+  | Object Vector<(String, Json)>
+
+struct Parser
+  bytes: Vector<u8>
+  pos: usize
+
+impl Parser
+  let skip_ws &mut self =
+    while self.pos < self.bytes.len
+      let b = self.bytes[self.pos]
+      if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 then
+        self.pos += 1
+      else
+        break
+
+  let parse_string &mut self : Result<String, String> =
+    self.pos += 1
+    let mut bytes: Vector<u8> = []
+    while self.pos < self.bytes.len
+      let b = self.bytes[self.pos]
+      if b == 34u8 then
+        self.pos += 1
+        let Some text = String.from_utf8 bytes else fail "error"
+        return Ok text
+      else if b == 92u8 then
+        self.pos += 1
+        if self.pos >= self.bytes.len then fail "error"
+        let escaped = self.bytes[self.pos]
+        if escaped == 34u8 || escaped == 92u8 then
+          bytes.push escaped
+          self.pos += 1
+        else
+          fail "error"
+      else if b < 32u8 then
+        fail "error"
+      else
+        bytes.push b
+        self.pos += 1
+    fail "error"
+
+  let parse_true &mut self : Result<Json, String> =
+    if self.pos + 4 <= self.bytes.len && self.bytes[self.pos] == 116u8 && self.bytes[self.pos + 1] == 114u8 && self.bytes[self.pos + 2] == 117u8 && self.bytes[self.pos + 3] == 101u8 then
+      self.pos += 4
+      Ok (.Bool true)
+    else
+      fail "error"
+
+  let parse_false &mut self : Result<Json, String> =
+    if self.pos + 5 <= self.bytes.len && self.bytes[self.pos] == 102u8 && self.bytes[self.pos + 1] == 97u8 && self.bytes[self.pos + 2] == 108u8 && self.bytes[self.pos + 3] == 115u8 && self.bytes[self.pos + 4] == 101u8 then
+      self.pos += 5
+      Ok (.Bool false)
+    else
+      fail "error"
+
+  let parse_null &mut self : Result<Json, String> =
+    if self.pos + 4 <= self.bytes.len && self.bytes[self.pos] == 110u8 && self.bytes[self.pos + 1] == 117u8 && self.bytes[self.pos + 2] == 108u8 && self.bytes[self.pos + 3] == 108u8 then
+      self.pos += 4
+      Ok .Null
+    else
+      fail "error"
+
+  let parse_number &mut self : Result<Json, String> =
+    let mut digits: Vector<u8> = []
+    if self.bytes[self.pos] == 45u8 then
+      digits.push 45u8
+      self.pos += 1
+    if self.pos >= self.bytes.len then fail "error"
+    let first = self.bytes[self.pos]
+    if first == 48u8 then
+      digits.push first
+      self.pos += 1
+    else if first >= 49u8 && first <= 57u8 then
+      digits.push first
+      self.pos += 1
+      while self.pos < self.bytes.len
+        let b = self.bytes[self.pos]
+        if b >= 48u8 && b <= 57u8 then
+          digits.push b
+          self.pos += 1
+        else
+          break
+    else
+      fail "error"
+    let Some text = String.from_utf8 digits else fail "error"
+    Ok (.Number text)
+
+  let parse_array &mut self : Result<Json, String> =
+    self.pos += 1
+    self.skip_ws
+    let mut items: Vector<Json> = []
+    if self.pos < self.bytes.len && self.bytes[self.pos] == 93u8 then
+      self.pos += 1
+      return Ok (.Array items)
+    let mut more = true
+    while more
+      let item = try self.parse_value
+      items.push item
+      self.skip_ws
+      if self.pos >= self.bytes.len then fail "error"
+      let b = self.bytes[self.pos]
+      if b == 44u8 then
+        self.pos += 1
+      else if b == 93u8 then
+        self.pos += 1
+        more = false
+      else
+        fail "error"
+    Ok (.Array items)
+
+  let parse_object &mut self : Result<Json, String> =
+    self.pos += 1
+    self.skip_ws
+    let mut entries: Vector<(String, Json)> = []
+    if self.pos < self.bytes.len && self.bytes[self.pos] == 125u8 then
+      self.pos += 1
+      return Ok (.Object entries)
+    let mut more = true
+    while more
+      self.skip_ws
+      if self.pos >= self.bytes.len || self.bytes[self.pos] != 34u8 then fail "error"
+      let key = try self.parse_string
+      self.skip_ws
+      if self.pos >= self.bytes.len || self.bytes[self.pos] != 58u8 then fail "error"
+      self.pos += 1
+      let value = try self.parse_value
+      entries.push (key, value)
+      self.skip_ws
+      if self.pos >= self.bytes.len then fail "error"
+      let b = self.bytes[self.pos]
+      if b == 44u8 then
+        self.pos += 1
+      else if b == 125u8 then
+        self.pos += 1
+        more = false
+      else
+        fail "error"
+    entries.sort_by .0
+    let mut i: usize = 1
+    while i < entries.len
+      if entries[i - 1].0 == entries[i].0 then fail "error"
+      i += 1
+    Ok (.Object entries)
+
+  let parse_value &mut self : Result<Json, String> =
+    self.skip_ws
+    if self.pos >= self.bytes.len then fail "error"
+    let b = self.bytes[self.pos]
+    if b == 34u8 then
+      let text = try self.parse_string
+      Ok (.Text text)
+    else if b == 123u8 then
+      self.parse_object
+    else if b == 91u8 then
+      self.parse_array
+    else if b == 116u8 then
+      self.parse_true
+    else if b == 102u8 then
+      self.parse_false
+    else if b == 110u8 then
+      self.parse_null
+    else if b == 45u8 || (b >= 48u8 && b <= 57u8) then
+      self.parse_number
+    else
+      fail "error"
+
+let parse_json (input: &String) : Result<Json, String> =
+  let mut parser = Parser { bytes: input.bytes.clone, pos: 0 }
+  let value = try parser.parse_value
+  parser.skip_ws
+  if parser.pos == parser.bytes.len then Ok value else fail "error"
+
+struct Output
+  text: String
+
+impl Output
+  let new () = Self { text: "" }
+
+  let write_text &mut self (text: &String) =
+    self.text.push '"'
+    for c in text.chars
+      if c == '"' then
+        self.text.push '\\'
+        self.text.push '"'
+      else if c == '\\' then
+        self.text.push '\\'
+        self.text.push '\\'
+      else
+        self.text.push c
+    self.text.push '"'
+
+  let write_json &mut self (value: &Json) =
+    match value with
+      | .Null -> self.text.push_str "null"
+      | .Bool b ->
+        if b then self.text.push_str "true" else self.text.push_str "false"
+      | .Number number -> self.text.push_str number
+      | .Text text -> self.write_text text
+      | .Array items ->
+        self.text.push '['
+        let mut first = true
+        for item in items
+          if !first then self.text.push ','
+          self.write_json item
+          first = false
+        self.text.push ']'
+      | .Object entries ->
+        self.text.push '{'
+        let mut first = true
+        for (key, item) in entries
+          if !first then self.text.push ','
+          self.write_text key
+          self.text.push ':'
+          self.write_json item
+          first = false
+        self.text.push '}'
+
+let main () =
+  let input = Io.read_all
+  match parse_json input with
+    | Ok value ->
+      let mut output = Output.new
+      output.write_json value
+      print output.text
+    | Err _ -> print "error"

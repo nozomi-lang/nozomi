@@ -7,6 +7,7 @@
     benches/ai/run.py haiku --runs=3        everything three times: one run says little
     benches/ai/run.py haiku nozomi --guide=old.md
                                             with another text than `nozomi guide`
+    benches/ai/run.py --replay              the saved first answers, without a model
 
 The model gets a task and one example. When its program doesn't compile or
 prints the wrong thing, it sees why and tries again, up to four times. For
@@ -14,17 +15,23 @@ Nozomi it also gets `nozomi guide`, because it has never seen the language.
 
 Needs `claude` (logged in), `rustc`, `go`, `python3` and `target/release/nozomi`.
 Every answer is kept in `target/ai`, and a second run only asks for what isn't
-there yet.
+there yet. The folder also names the guide and the commit, so a changed compiler
+or guide never reuses an old answer.
 
 `written` is what the model writes for a task, with its thoughts and every try.
 `read` is what it reads: for Nozomi, that is mostly the guide.
+
+`--replay` reads the first answers in `benches/ai/answers` and prints how many
+pass as written, how many after `nozomi fix`, and the errors left that have no
+edit, by message. It asks no model.
 """
 
-import collections, concurrent.futures, json, os, pathlib, re, subprocess, sys
+import collections, concurrent.futures, hashlib, json, os, pathlib, re, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 WORK = ROOT / "target/ai"
+ANSWERS = HERE / "answers"
 NOZOMI = os.environ.get("NOZOMI", str(ROOT / "target/release/nozomi"))
 ATTEMPTS = 4
 SECONDS = 10
@@ -66,6 +73,20 @@ Write the whole program again, without the mistake."""
 def read_task(name):
     text, *cases = (HERE / f"tasks/{name}.txt").read_text().split("\n--- in\n")
     return text, [case.removesuffix("\n").split("\n--- out\n") for case in cases]
+
+
+def commit():
+    out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
+    return out.stdout.strip() or "nocommit"
+
+
+def short_hash(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def label(language, guide):
+    """The folder of a language's answers, apart by guide and by commit."""
+    return f"{language}-{short_hash(guide)}-{commit()}"
 
 
 def ask_model(model, language, prompt, guide):
@@ -128,6 +149,21 @@ def problem_with(language, folder, program, cases):
     return None
 
 
+def after_fix(program, folder, cases):
+    """Does the program pass once `nozomi fix` has made its edits?"""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "main.nz").write_text(program)
+    subprocess.run([NOZOMI, "fix", "--allow-dirty", "main.nz"], cwd=folder, capture_output=True, text=True)
+    return problem_with("nozomi", folder, (folder / "main.nz").read_text(), cases) is None
+
+
+def errors_without_edit(folder):
+    """The messages of the errors left that no fix edits away."""
+    out = subprocess.run([NOZOMI, "check", "--json", "main.nz"], cwd=folder, capture_output=True, text=True)
+    found = [json.loads(line) for line in out.stdout.splitlines() if line.strip().startswith("{")]
+    return [e["message"] for e in found if e.get("level") == "error" and not e.get("fix")]
+
+
 def solve(model, language, name, run, guide, label):
     folder = WORK / model / label / name / f"run{run}"
     kept = folder / "result.json"
@@ -146,6 +182,8 @@ def solve(model, language, name, run, guide, label):
         program = code_in(answer)
         (folder / f"try{attempt}.txt").write_text(program)
         problem = problem_with(language, folder, program, cases)
+        if attempt == 1 and language == "nozomi":
+            result["fixed"] = after_fix(program, folder / "fixed", cases)
         if problem is None:
             result["solved"] = True
             result["characters"] = len(program)
@@ -158,8 +196,9 @@ def solve(model, language, name, run, guide, label):
     return result
 
 
-def report(results):
-    print(f"{'':10}{'first try':>10}{'solved':>8}{'tries':>7}{'written':>9}{'read':>8}{'length':>8}{'dollars':>9}   what went wrong")
+def report(results, guide):
+    print(f"guide {short_hash(guide) if guide else '-'}, commit {commit()}")
+    print(f"{'':10}{'first try':>10}{'after `fix`':>12}{'solved':>8}{'tries':>7}{'written':>9}{'read':>8}{'length':>8}{'dollars':>9}   what went wrong")
     for language in LANGUAGES:
         rows = [r for r in results if r["language"] == language]
         if not rows:
@@ -167,6 +206,7 @@ def report(results):
         count = len(rows)
         solved = sum(r["solved"] for r in rows)
         first = sum(not r["problems"] for r in rows)
+        known_fixed = [r["fixed"] for r in rows if "fixed" in r]
         tries = sum(len(r["problems"]) + r["solved"] for r in rows) / count
         written, read = (sum(r[key] for r in rows) / count for key in ("written", "read"))
         length = sum(r["characters"] for r in rows) / max(solved, 1)
@@ -174,34 +214,67 @@ def report(results):
         kinds = collections.Counter(p for r in rows for p in r["problems"])
         wrong = ", ".join(f"{n} {kind}" for kind, n in kinds.most_common())
         ratio = lambda n: f"{n}/{count}"
-        print(f"{language:10}{ratio(first):>10}{ratio(solved):>8}{tries:7.2f}{written:9.0f}{read:8.0f}{length:8.0f}{dollars:9.2f}   {wrong}")
+        after = ratio(sum(known_fixed)) if len(known_fixed) == count else ""
+        print(f"{language:10}{ratio(first):>10}{after:>12}{ratio(solved):>8}{tries:7.2f}{written:9.0f}{read:8.0f}{length:8.0f}{dollars:9.2f}   {wrong}")
     left = sorted((r["language"], r["task"]) for r in results if not r["solved"])
     for language, task in left:
         print(f"not solved: {task} in {language}")
 
 
+def replay(names):
+    """Runs the saved first answers with this compiler, asking no model."""
+    def one(name):
+        program = (ANSWERS / f"{name}.nz").read_text()
+        folder = WORK / "replay" / name
+        folder.mkdir(parents=True, exist_ok=True)
+        _, cases = read_task(name)
+        as_written = problem_with("nozomi", folder, program, cases) is None
+        fixed = after_fix(program, folder / "fixed", cases)
+        left = errors_without_edit(folder / "fixed")
+        return name, as_written, fixed, left
+
+    print(f"commit {commit()}")
+    count = len(names)
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        rows = list(pool.map(one, names))
+    written = sum(as_written for _, as_written, _, _ in rows)
+    fixed = sum(fixed for _, _, fixed, _ in rows)
+    print(f"answers as written: {written}/{count}")
+    print(f"after `fix`:        {fixed}/{count}")
+    left = collections.Counter(message for _, _, _, messages in rows for message in messages)
+    print("errors left without an edit:")
+    for message, n in left.most_common():
+        print(f"  {n:4}  {message}")
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    model, *rest = sys.argv[1:]
-    options = dict(a[2:].split("=", 1) for a in rest if a.startswith("--"))
-    rest = [a for a in rest if not a.startswith("--")]
+    args = sys.argv[1:]
+    options = dict((a[2:].split("=", 1) + [True])[:2] for a in args if a.startswith("--"))
+    rest = [a for a in args if not a.startswith("--")]
+    all_tasks = sorted(p.stem for p in (HERE / "tasks").glob("*.txt"))
+    if options.get("replay"):
+        tasks = [a for a in rest if a in all_tasks] or all_tasks
+        found = sorted(p.stem for p in ANSWERS.glob("*.nz"))
+        missing = [t for t in tasks if t not in found]
+        if missing:
+            sys.exit(f"no saved answer in {ANSWERS} for: {' '.join(missing)}")
+        return replay(tasks)
+    model, *rest = rest
     runs = int(options.get("runs", 1))
     other_guide = options.get("guide")
     languages = [a for a in rest if a in LANGUAGES] or list(LANGUAGES)
-    all_tasks = sorted(p.stem for p in (HERE / "tasks").glob("*.txt"))
     tasks = [a for a in rest if a not in LANGUAGES] or all_tasks
     guide = ""
     if other_guide:
         guide = pathlib.Path(other_guide).read_text()
     elif "nozomi" in languages:
         guide = subprocess.run([NOZOMI, "guide"], capture_output=True, text=True, check=True).stdout
-    # Answers for another guide are kept apart.
-    label = lambda l: f"{l}-{pathlib.Path(other_guide).stem}" if other_guide and l == "nozomi" else l
     results = []
     with concurrent.futures.ThreadPoolExecutor(16) as pool:
         jobs = {
-            pool.submit(solve, model, l, t, run, guide, label(l)): (l, t)
+            pool.submit(solve, model, l, t, run, guide, label(l, guide)): (l, t)
             for run in range(1, runs + 1)
             for t in tasks
             for l in languages
@@ -215,7 +288,7 @@ def main():
                 continue
             r = results[-1]
             print(f"{language:8}{task:14}{'ok' if r['solved'] else 'FAILED':7}{' '.join(r['problems'])}", file=sys.stderr)
-    report(results)
+    report(results, guide)
 
 
 if __name__ == "__main__":

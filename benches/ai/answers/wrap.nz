@@ -1,0 +1,42 @@
+let wrap (words: &Vector<String>) (width: usize) =
+  let mut current = ""
+  let mut length: usize = 0
+
+  for word in words
+    let size = word.chars.collect.len
+    if length == 0 then
+      current.push_str word
+      length = size
+    else if length + 1 + size <= width then
+      current.push ' '
+      current.push_str word
+      length += 1 + size
+    else
+      print "#{current}"
+      current.clear
+      current.push_str word
+      length = size
+
+  if length > 0 then print current
+
+let main () =
+  let input = Io.read_all
+  let lines = input.lines
+  let width: usize = lines[0].trim.parse.expect "width"
+  let mut paragraph: Vector<String> = []
+  let mut printed_any = false
+
+  for line in lines.skip 1
+    if line.trim.is_empty then
+      if !paragraph.is_empty then
+        if printed_any then print ""
+        wrap paragraph width
+        printed_any = true
+        paragraph.clear
+    else
+      for word in line.words
+        paragraph.push word.clone
+
+  if !paragraph.is_empty then
+    if printed_any then print ""
+    wrap paragraph width
