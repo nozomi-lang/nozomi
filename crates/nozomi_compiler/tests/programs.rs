@@ -81,8 +81,11 @@ fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<St
         (Err(e), Err(_)) => {
             Err(format!("run-time error: {} at {}\noutput so far:\n{out}", e.msg, sources.place(&e.span)))
         }
-        // `main` gave the error back.
-        (Ok(1), Ok(expected)) if out.lines().last() == Some(&format!("error: {}", expected.trim())) => {
+        // `main` gave the error back, and there can be a help for its type.
+        (Ok(1), Ok(expected))
+            if out.lines().rev().find(|line| !line.starts_with("  = help: "))
+                == Some(&format!("error: {}", expected.trim())) =>
+        {
             Ok(String::new())
         }
         (Ok(_), Ok(expected)) => {

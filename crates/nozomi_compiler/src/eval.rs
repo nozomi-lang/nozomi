@@ -271,6 +271,9 @@ pub struct Interp<'a> {
     durations: HashSet<Span>,
     variant_enums: HashMap<Span, String>,
     wrapped_errors: HashMap<Span, (String, String)>,
+    /// See `Typed::plain_errors` and `Typed::main_error`.
+    plain_errors: HashMap<Span, String>,
+    main_error: Option<String>,
     map_entries: HashMap<Span, String>,
     map_targets: HashSet<Span>,
     ordered_updates: HashSet<Span>,
@@ -406,6 +409,8 @@ impl<'a> Interp<'a> {
         it.gives_code = facts.gives_code;
         it.variant_enums = facts.variants;
         it.wrapped_errors = facts.wrapped_errors;
+        it.plain_errors = facts.plain_errors;
+        it.main_error = facts.main_error;
         it.map_entries = facts.map_entries;
         it.map_targets = facts.map_targets;
         it.ordered_updates = facts.ordered_updates;
@@ -441,6 +446,8 @@ impl<'a> Interp<'a> {
             durations: HashSet::new(),
             variant_enums: HashMap::new(),
             wrapped_errors: HashMap::new(),
+            plain_errors: HashMap::new(),
+            main_error: None,
             map_entries: HashMap::new(),
             map_targets: HashSet::new(),
             ordered_updates: HashSet::new(),
@@ -546,7 +553,12 @@ impl<'a> Interp<'a> {
         let result = self.apply(&Value::Func(f.clone()), argv, &span).and_then(|v| match &v {
             Value::Variant(var) if var.name == "Err" => {
                 let e = var.fields.borrow()[0].clone();
-                Ok(Value::variant("Err", vec![self.displayed(e, &span)?]))
+
+                let e = match &self.main_error {
+                    Some(name) if start == "main" => Value::str(builtins::debug(&e) + &builtins::no_display(name)),
+                    _ => self.displayed(e, &span)?,
+                };
+                Ok(Value::variant("Err", vec![e]))
             }
             _ => Ok(v),
         });
@@ -892,13 +904,13 @@ impl<'a> Interp<'a> {
                     Ok(())
                 }
             }
-            Stmt::Fail { value, guard, .. } => {
+            Stmt::Fail { value, guard, span } => {
                 if !self.guard(guard, env)? {
                     return Ok(());
                 }
 
                 let v = self.eval(value, env)?;
-                Err(Ctrl::Return(Value::err(v)))
+                Err(Ctrl::Return(Value::err(self.convert_error(v, span))))
             }
             Stmt::Expr(e) => {
                 self.eval(e, env)?;
@@ -1956,7 +1968,10 @@ impl<'a> Interp<'a> {
         };
 
         let returned = match (label, failure) {
-            (Some(TryLabel::Error(e)), _) => Value::err(self.eval(e, env)?),
+            (Some(TryLabel::Error(e)), _) => {
+                let e = self.eval(e, env)?;
+                Value::err(self.convert_error(e, span))
+            }
             (None, Some(e)) => Value::err(self.convert_error(e, span)),
             (None, None) => Value::none(),
             (Some(TryLabel::Context(c)), failure) => {
@@ -1994,6 +2009,10 @@ impl<'a> Interp<'a> {
 
     /// `try` wraps an error if the function returns an enum with a `from` variant for it.
     fn convert_error(&self, e: Value<'a>, span: &Span) -> Value<'a> {
+        if let Some(name) = self.plain_errors.get(span) {
+            return Value::str(builtins::debug(&e) + &builtins::no_display(name));
+        }
+
         let Some((of, variant)) = self.wrapped_errors.get(span) else { return e };
 
         Value::Variant(Rc::new(VariantVal {

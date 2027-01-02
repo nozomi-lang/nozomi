@@ -819,8 +819,9 @@ impl<'a> Lowerer<'a> {
 
         if *target == Ty::Error {
             let causes = self.causes(&e.ty);
-            let shown = self.displayed(e);
-            let m = ex(Kind::Format(vec![Part::Hole(shown, causes)]), Ty::Str, span);
+            let help = self.t.plain_errors.get(span).map(|name| Part::Text(crate::builtins::no_display(name)));
+            let shown = Part::Hole(self.displayed(e), causes);
+            let m = ex(Kind::Format([shown].into_iter().chain(help).collect()), Ty::Str, span);
             return ex(Kind::Std("error.new", vec![m]), Ty::Error, span);
         }
 

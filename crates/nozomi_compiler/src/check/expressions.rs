@@ -499,7 +499,7 @@ impl<'a> Checker<'a> {
                 self.bind_all(binds, span);
                 let r = self.fresh(Kind::Any, &body.span);
                 let awaits = if is_scope { Awaits::Yes } else { Awaits::Closure };
-                self.ret.push(RetCtx { ret: r.clone(), is_written: false, is_open_main: false, awaits });
+                self.ret.push(RetCtx { ret: r.clone(), is_written: false, is_open_main: false, is_main: false, awaits });
                 let jumps = std::mem::replace(&mut self.jumps, Jumps::OutsideLoops);
                 let bt = self.infer(body);
                 self.no_last_return(body);
@@ -1160,14 +1160,14 @@ impl<'a> Checker<'a> {
 
     /// A `main` without a written type ends with an error of any kind. So what it fails with isn't
     /// the one type of its errors, and waits for the end of `main`.
-    pub(super) fn error_of_main(&mut self, made: Ty, span: &Span) -> Ty {
+    pub(super) fn error_of_main(&mut self, made: Ty, span: &Span, fails: &Span) -> Ty {
         let is_known = !matches!(self.resolve(&made), Ty::Var(_) | Ty::Error);
 
         if !is_known || !self.ret.last().is_some_and(|r| r.is_open_main) {
             return made;
         }
 
-        self.main_errors.push((made, span.clone()));
+        self.main_errors.push((made, span.clone(), fails.clone()));
         self.fresh(Kind::Any, span)
     }
 
@@ -1253,6 +1253,11 @@ impl<'a> Checker<'a> {
                 } else {
                     let is_written = self.ret.last().is_some_and(|r| r.is_written);
                     let span = span.clone();
+
+                    if self.ret.last().is_some_and(|r| r.is_main) {
+                        self.tries_in_main.insert(span.clone());
+                    }
+
                     self.deferred.push(Deferred::Convert { from: err, to: fe, good: ok, is_written, span });
                 }
             }
@@ -1272,7 +1277,7 @@ impl<'a> Checker<'a> {
                 let error = self.fresh(Kind::Any, span);
                 self.expect(&ret, &Ty::Con("Result".into(), vec![ok, error.clone()]), span);
                 let made = self.made_error(e, &error);
-                let t = self.error_of_main(made, &e.span);
+                let t = self.error_of_main(made, &e.span, span);
 
                 if self.unify(&error, &t, &e.span).is_err() {
                     let (error, t) = (self.show(&error), self.show(&t));

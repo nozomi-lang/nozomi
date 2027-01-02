@@ -331,8 +331,12 @@ fn a_program_ends_with_its_own_code() {
     let of_main = "let main ~(way: u8 = 0) : Result<u8, String> =\n  fail \"one\" if way == 1\n  Ok (way + 1)\n";
     // Nothing says that this is a code.
     let unwritten = "let main ~(way: u8 = 0) = way + 1\n";
-    let any_error: &[(u8, i32, &str)] =
-        &[(0, 0, "12\n"), (1, 1, "error: too small\n"), (2, 1, "error: Empty\n"), (3, 1, "error: Long 7\n")];
+    let any_error: &[(u8, i32, &str)] = &[
+        (0, 0, "12\n"),
+        (1, 1, "error: too small\n"),
+        (2, 1, "error: Empty\n  = help: an `impl Display for Bad` says it in your words\n"),
+        (3, 1, "error: Long 7\n  = help: an `impl Display for Bad` says it in your words\n"),
+    ];
     let programs = [
         (file("programs/exit_anywhere"), "start\n", anywhere),
         (file("programs/main_any_error"), "", any_error),
