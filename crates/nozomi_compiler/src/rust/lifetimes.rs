@@ -384,13 +384,19 @@ impl Printer<'_> {
         let outer = if let Ty::Option(_) = t { &here } else { &itself };
         let far = self.far(f, i);
         let inside = Lifetimes { here: &here, lent: &lent, behind: &behind, inner: far.as_deref() };
-        let text = if far.is_some() { self.ty_with(t, inside) } else { self.lasting(t, outer, inside) };
+        let is_apart = far.is_some() || self.is_mut_option(t);
+        let text = if is_apart { self.ty_with(t, inside) } else { self.lasting(t, outer, inside) };
         let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
         if is_copied {
             text + " + Clone"
         } else {
             text
         }
+    }
+
+    /// An Option of a `&mut Vector<&String>`? The `&mut` in it has a name of its own, as in a struct.
+    fn is_mut_option(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Option(of) if matches!(&**of, Ty::RefMut(of) if self.program.holds(of)))
     }
 
     pub(super) fn returned(&self, f: &Function) -> String {
@@ -432,7 +438,8 @@ impl Printer<'_> {
                 }
 
                 let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
-                let here = self.given_back(f, i).unwrap_or(names.here);
+                let here = if self.is_mut_option(&f.params[i].1) { names.behind } else { names.here };
+                let here = self.given_back(f, i).unwrap_or(here);
                 self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind, inner: None })
             }
             None => self.ty_with(&f.ret, Lifetimes { here: "'r", lent: "'r", behind: &behind, inner }),
