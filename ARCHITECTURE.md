@@ -29,7 +29,7 @@ source ─ lexer ─ layout ─ parser ─┬─ tree ─ format            nozo
 | Parser | `crates/nozomi_syntax/src/parser/` | One reading, two results: `ast.rs` has the meaning, for the compiler, and `tree.rs` every byte, for the formatter |
 | Formatter | `crates/nozomi_syntax/src/format/` | A list of small passes over the text, each for one spelling |
 | Link | `link.rs` | Joins the files of a program and the library into one, and gives each item its full name. A `.nzi` file says what is public |
-| Check | `check/` | Gives everything a type, and finds missing cases in a `match` |
+| Check | `check/` | Gives everything a type, and finds missing cases in a `match`. The engine works out the constants for it (`check/constants.rs`), so one that stops is an error here |
 | Lower | `lower/` | Writes the program again in a small language, `core.rs`: each generic function once for each type, and every copy, move and borrow written out |
 | Ownership | `ownership/` | Finds uses after a move, and borrows that clash or last too long. `last_calls.rs` finds the calls that a function makes of itself as its last step and that can be a loop |
 | Ranges | `ranges.rs` | Finds the arithmetic that can't overflow, so that it needs no check |

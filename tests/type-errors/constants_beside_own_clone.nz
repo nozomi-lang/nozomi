@@ -1,0 +1,15 @@
+/// A constant that stops is an error also in a program whose types copy themselves in their own way.
+struct Cup
+  size: u32
+
+impl Clone for Cup
+  let clone &self = Cup { size: self.size + 1 }
+
+const SEATS: u32 = 5
+const FREE = SEATS - 6
+
+let main () =
+  const N = 3u8
+  const M = N - 4
+  let cup = Cup { size: FREE }
+  print "#{cup.clone.size} #{M}"

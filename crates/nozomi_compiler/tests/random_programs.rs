@@ -18,6 +18,7 @@
 mod common;
 
 use common::gen::{shrink_source, Batch};
+use common::plain::constants_as_variables;
 use common::programs::{format_build_error, refused, run_binary};
 use common::{install_panic_hook, run_catching, setting};
 use nozomi_compiler::build::{build, check, check_to_run, to_rust, BuildError, ToRun};
@@ -147,6 +148,34 @@ fn compare_runs(checked: &ToRun, args: &[String], built: &Built, stats: &mut Sta
     }
 }
 
+/// `check` says of a constant that it can't be made if the same value in a variable stops the
+/// program, and only then.
+fn constants_differ(batch: &Batch, i: usize, stats: &mut Stats) -> Option<(String, String, String)> {
+    let variables = constants_as_variables(&batch.funs[i])?;
+    let engine = check_to_run("main.nz", &variables, false).ok()?.engine.ok()?;
+    let why = |message: &str| message.split(" (").next().unwrap_or_default().to_string();
+    let run = move || engine.run(World::new(vec![], Output::Capture(String::new())));
+
+    let stopped = match caught("constant", run) {
+        Ok((result, _)) => result.err().map(|e| why(&e.msg)),
+        Err((kind, detail)) => return Some((kind, detail, variables)),
+    };
+    let source = batch.assemble(&[i]);
+    let said: Vec<String> = match check("main.nz", &source) {
+        Err(BuildError::Program(errors, _)) if errors.iter().all(|e| e.code == "const-stops") => {
+            errors.iter().filter_map(|e| e.message.strip_prefix("this constant can't be made: ").map(why)).collect()
+        }
+        // Something else is wrong with it.
+        Err(_) => return None,
+        Ok(_) => Vec::new(),
+    };
+    stats.constants += 1;
+    stats.stopped += !said.is_empty() as usize;
+    let is_same = stopped.as_ref().map_or(said.is_empty(), |why| said.contains(why));
+    let detail = format!("check: {said:?}\na variable: {stopped:?}\n{variables}");
+    (!is_same).then(|| ("constant-diff".into(), detail, source))
+}
+
 type Ran = (Result<i32, RtError>, Output);
 
 fn caught(engine: &str, run: impl FnOnce() -> Ran + Send + 'static) -> Result<Ran, (String, String)> {
@@ -240,6 +269,12 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
     if std::env::var("NOZOMI_FUZZ_SHOW").is_ok_and(|how| how == "only") {
         stats.checked_ok += all.len();
         return None;
+    }
+
+    for &i in &all {
+        if let Some((kind, detail, source)) = constants_differ(&batch, i, stats) {
+            return Some(Bug { kind, detail, source });
+        }
     }
 
     let (mut clean_indices, mut clean_source) = (all, source);
@@ -384,6 +419,9 @@ struct Stats {
     batches_built: usize,
     interpreted: usize,
     in_engine: usize,
+    /// The functions with constants, and how many of them have one that stops.
+    constants: usize,
+    stopped: usize,
 }
 
 #[test]
@@ -436,11 +474,13 @@ fn random_programs_agree_across_check_run_and_build() {
     let _ = std::panic::take_hook();
     let generated = done_batches * FUNS_PER_BATCH;
     eprintln!(
-        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted, {} in the new engine) in {:.1}s, {} finding(s)",
+        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted, {} in the new engine, {} with constants, {} of them stop) in {:.1}s, {} finding(s)",
         stats.checked_ok,
         stats.batches_built,
         stats.interpreted,
         stats.in_engine,
+        stats.constants,
+        stats.stopped,
         started.elapsed().as_secs_f64(),
         findings.len()
     );

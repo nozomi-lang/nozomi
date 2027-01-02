@@ -95,8 +95,14 @@ impl<'a> Lowerer<'a> {
             made.into_iter().for_each(|f| p.fns.push(f.name.clone(), f));
         }
 
+        for (number, c) in self.worked_out.clone().iter().enumerate() {
+            let f = self.worked_out(number, c);
+            p.tests.push(f.name.clone());
+            p.fns.push(f.name.clone(), f);
+        }
+
         // With roots, this is only to look for mistakes in.
-        let is_built = roots.is_empty() && generic.is_empty();
+        let is_built = roots.is_empty() && generic.is_empty() && self.worked_out.is_empty();
 
         // All of the core Vector and String, since the runtime uses them too.
         if is_built {
