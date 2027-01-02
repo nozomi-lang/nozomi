@@ -155,7 +155,7 @@ fn numbers_change_up_to_the_one_that_stops() {
         expected[..place].fill(4);
 
         let said = caught(|| stops::triple(&mut numbers));
-        assert!(said.starts_with("integer overflow in `*`"), "{said}");
+        assert!(said.starts_with("the result of `*` doesn't fit"), "{said}");
         assert_eq!(numbers, expected, "{place}");
 
         numbers[place] = 715_827_882;

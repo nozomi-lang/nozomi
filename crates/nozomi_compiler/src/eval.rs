@@ -2034,7 +2034,7 @@ impl<'a> Interp<'a> {
 
                 match r {
                     Some(n) => Ok(Value::whole(n)),
-                    None => err(span, builtins::negation_overflow(ty)),
+                    None => err(span, builtins::overflow("-", ty)),
                 }
             }
             (UnOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),

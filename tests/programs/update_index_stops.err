@@ -1,1 +1,1 @@
-integer overflow in `-` on `usize` (it traps, always; `-%` wraps)
+the result of `-` is below 0, and `usize` has no such numbers (`-%` goes on at the largest one)

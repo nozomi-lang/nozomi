@@ -174,22 +174,22 @@ fn shr(width: Width, a: i64, b: i64) -> i64 {
 }
 
 pub fn negate(width: Width, a: i64) -> Result<i64, String> {
-    width.fit(-width.whole(a)).ok_or_else(|| crate::builtins::negation_overflow(width.name()))
+    width.fit(-width.whole(a)).ok_or_else(|| crate::builtins::overflow("-", width.name()))
 }
 
 #[cold]
 pub fn overflow(math: Math, width: Width) -> String {
-    let (sign, wraps) = match math {
-        Math::Add => ("+", "; `+%` wraps"),
-        Math::Sub => ("-", "; `-%` wraps"),
-        Math::Mul => ("*", "; `*%` wraps"),
-        Math::Div => ("/", ""),
-        Math::Rem => ("%", ""),
-        Math::Shl => ("<<", "; `<<%` lets bits fall out"),
-        Math::WrapShl => ("<<%", ""),
-        _ => (">>", ""),
+    let sign = match math {
+        Math::Add => "+",
+        Math::Sub => "-",
+        Math::Mul => "*",
+        Math::Div => "/",
+        Math::Rem => "%",
+        Math::Shl => "<<",
+        Math::WrapShl => "<<%",
+        _ => ">>",
     };
-    format!("integer overflow in `{sign}` on `{}` (it traps, always{wraps})", width.name())
+    crate::builtins::overflow(sign, width.name())
 }
 
 #[inline(always)]

@@ -1,1 +1,1 @@
-integer overflow in `<<%` on `u8` (it traps, always)
+`<<%` can't move the bits of `u8` this far

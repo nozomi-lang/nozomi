@@ -1,1 +1,1 @@
-integer overflow in `next_power_of_two`
+the result of `next_power_of_two` doesn't fit in `u8`

@@ -1,9 +1,9 @@
-error[const-stops]: this constant can't be made: integer overflow in `-` on `u32`
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u32` has no such numbers
 error[const-stops]: this constant can't be made: index 3 is out of bounds for length 3
 error[const-stops]: this constant can't be made: the range 1..5 is out of bounds for length 3
 error[const-stops]: this constant can't be made: division by zero
-error[const-stops]: this constant can't be made: integer overflow in `+` on `u8`
-error[const-stops]: this constant can't be made: integer overflow in `-` on `u32`
-error[const-stops]: this constant can't be made: integer overflow in `-` on `u32`
+error[const-stops]: this constant can't be made: the result of `+` doesn't fit in `u8`
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u32` has no such numbers
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u32` has no such numbers
 error[const-stops]: this constant can't be made: index 9 is out of bounds for length 3
-error[const-stops]: this constant can't be made: integer overflow in `-` on `u8`
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u8` has no such numbers

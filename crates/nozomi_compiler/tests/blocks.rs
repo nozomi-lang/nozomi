@@ -39,7 +39,7 @@ let said (x: i64) =
   x
 ";
 
-const OVERFLOW: &str = "integer overflow in `+`";
+const OVERFLOW: &str = "the result of `+` doesn't fit";
 
 /// A sum that goes in blocks, and what it prints or the start of its error. `one` is 1, which the
 /// compiler doesn't know. Ones from 0 up always have room, so that sum would need no blocks.
@@ -493,7 +493,7 @@ let mut sum: i64 = 0
 for x in xs
   sum += x * 2 - x
 print sum",
-        "integer overflow in `*`",
+        "the result of `*` doesn't fit",
     ),
     (
         "an index that isn't inside",
@@ -713,7 +713,7 @@ xs[300] = i32.MAX
 for mut x in xs
   if x * 2 > 5 then x += 1
 print xs[300]",
-        "integer overflow in `*`",
+        "the result of `*` doesn't fit",
     ),
     (
         "a step in the middle that gets too large",
@@ -840,7 +840,7 @@ xs[600] = 0
 for mut x in xs
   x -= 1
 print xs[0]",
-        "integer overflow in `-`",
+        "the result of `-` is below 0",
     ),
     (
         "a character, which can be large",
@@ -849,7 +849,7 @@ let more = if one == 1 then '\u{10FFFF}' else 'a'
 for mut x in xs
   x = x * 3000 + u32.from more * 4000
 print xs[0]",
-        "integer overflow in `*`",
+        "the result of `*` doesn't fit",
     ),
     (
         "a division by a number that can be 0 for each item",
@@ -905,7 +905,7 @@ fn at_the_limits() -> Vec<Case> {
                 let fits = |x: i128| (least..=most).contains(&x);
                 let new = x * 3 + 1;
                 let expected = match (fits(x * 3), fits(new)) {
-                    (false, _) => "integer overflow in `*`".to_string(),
+                    (false, _) => "the result of `*` doesn't fit".to_string(),
                     (_, false) => OVERFLOW.to_string(),
                     _ => format!("4 {new} 4"),
                 };

@@ -1255,7 +1255,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
         }
         fn abs(self, at: &str) -> Self { if self < Self::zero() { Num::neg(self, at) } else { self } }
         fn pow(self, e: u32, at: &str) -> Self {
-            match self.checked_pow(e) { Some(x) => x, None => trap("integer overflow in `pow`", at) }
+            match self.checked_pow(e) { Some(x) => x, None => overflow("pow", stringify!($t), at) }
         }
         fn bytes(self, is_little: bool) -> Vector<u8> {
             (if is_little { self.to_le_bytes() } else { self.to_be_bytes() }).into_iter().collect()
@@ -1976,11 +1976,14 @@ pub fn debug_check(ok: bool, at: &str) {
     if !ok { trap("an unsafe operation was used outside its rules", at) }
 }
 
+/// The place of an error about memory. `crash.rs` shows the call that led there instead.
+const MEMORY: &str = "std/core";
+
 pub fn alloc<T>(count: usize) -> *mut T {
-    let layout = std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| trap("this is too much memory", "alloc"));
+    let layout = std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| trap("this is too much memory", MEMORY));
     if layout.size() == 0 { return std::ptr::dangling_mut() }
     let p = unsafe { std::alloc::alloc(layout) };
-    if p.is_null() { trap("this is too much memory", "alloc") }
+    if p.is_null() { trap("this is too much memory", MEMORY) }
     p.cast()
 }
 /// For the start of a `Block`: `alloc` never gives a null pointer. So Rust can
@@ -1997,7 +2000,7 @@ pub fn free<T>(p: *mut T, count: usize) {
 /// Moves the first items to memory for `count` of them, or gives the same memory
 /// another size.
 pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
-    let layout = |n| std::alloc::Layout::array::<T>(n).unwrap_or_else(|_| trap("this is too much memory", "resize"));
+    let layout = |n| std::alloc::Layout::array::<T>(n).unwrap_or_else(|_| trap("this is too much memory", MEMORY));
     let (before, after) = (layout(old), layout(count));
     if before.size() == 0 { return alloc(count) }
 
@@ -2008,7 +2011,7 @@ pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
 
     // SAFETY: the caller got `p` from `alloc` with `old`, and neither size is 0.
     let p = unsafe { std::alloc::realloc(p.cast(), before, after.size()) };
-    if p.is_null() { trap("this is too much memory", "resize") }
+    if p.is_null() { trap("this is too much memory", MEMORY) }
     p.cast()
 }
 pub trait Pointer: Copy { type To; fn at(self) -> *const Self::To; fn add(self, n: usize) -> Self; }
@@ -2481,12 +2484,18 @@ mod reasons {
 // Why a program stops: the texts that are the same in every program.
 
 pub fn overflow(op: &str, ty: &str) -> String {
-    let wraps = match op {
-        "+" | "-" | "*" => format!("; `{op}%` wraps"),
-        "<<" => format!("; `<<%` lets bits fall out"),
-        _ => String::new(),
-    };
-    format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})")
+    match op {
+        "-" if ty.starts_with('u') => {
+            format!("the result of `-` is below 0, and `{ty}` has no such numbers (`-%` goes on at the largest one)")
+        }
+        "+" | "-" | "*" => {
+            format!("the result of `{op}` doesn't fit in `{ty}` (`{op}%` goes on at the other end of its numbers)")
+        }
+        "<<" => format!("the result of `<<` doesn't fit in `{ty}` (`<<%` lets bits fall out)"),
+        "<<%" | ">>" => format!("`{op}` can't move the bits of `{ty}` this far"),
+        "%" => format!("`%` can't divide the lowest `{ty}` by -1"),
+        _ => format!("the result of `{op}` doesn't fit in `{ty}`"),
+    }
 }
 pub fn no_fit(number: &str, name: &str) -> String {
     format!("{number} doesn't fit in {name}")

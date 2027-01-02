@@ -8,6 +8,7 @@ use super::super::steps::{Do, Math, Width};
 use super::super::value::{another_type, Value};
 use super::super::wide;
 use super::Gives;
+use crate::builtins::overflow;
 use crate::check::by_int_type;
 
 // ---- from one type to another
@@ -129,7 +130,7 @@ pub(super) fn wrong_ends(least: &str, most: &str) -> String {
 pub fn int_pow(m: &mut Machine, of: &Do) -> Gives {
     let (n, by) = (of.given[0].int(m)?, of.given[1].int(m)?);
     let power = of.width.whole(n).checked_pow(by as u32).and_then(|n| of.width.fit(n));
-    power.map(Value::Int).ok_or_else(|| m.stop(of.at, "integer overflow in `pow`"))
+    power.map(Value::Int).ok_or_else(|| m.stop(of.at, overflow("pow", of.width.name())))
 }
 pub fn int_isqrt(m: &mut Machine, of: &Do) -> Gives {
     let n = of.given[0].int(m)?;
@@ -207,7 +208,7 @@ pub fn int_next_power_of_two(m: &mut Machine, of: &Do) -> Gives {
     // For a signed type, the largest one of these is its sign.
     match n.checked_next_power_of_two().filter(|n| *n <= bits(of.width, -1)) {
         Some(n) => Ok(Value::Int(of.width.cut(n as i64))),
-        None => Err(m.stop(of.at, "integer overflow in `next_power_of_two`")),
+        None => Err(m.stop(of.at, overflow("next_power_of_two", of.width.name()))),
     }
 }
 fn turned(width: Width, n: i64, left: u32) -> Value {

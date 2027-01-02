@@ -1,1 +1,1 @@
-integer overflow in `*` on `usize` (it traps, always; `*%` wraps)
+the result of `*` doesn't fit in `usize` (`*%` goes on at the other end of its numbers)

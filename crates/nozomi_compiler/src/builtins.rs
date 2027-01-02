@@ -127,8 +127,20 @@ pub fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
         .map(Whole::from)
     })
 }
-pub fn negation_overflow(ty: &str) -> String {
-    format!("integer overflow in `-` on `{ty}` (it traps, always; `-%` wraps)")
+/// What is wrong with the result of `op` on two numbers of this type. `reasons.rs` has the same.
+pub fn overflow(op: &str, ty: &str) -> String {
+    match op {
+        "-" if ty.starts_with('u') => {
+            format!("the result of `-` is below 0, and `{ty}` has no such numbers (`-%` goes on at the largest one)")
+        }
+        "+" | "-" | "*" => {
+            format!("the result of `{op}` doesn't fit in `{ty}` (`{op}%` goes on at the other end of its numbers)")
+        }
+        "<<" => format!("the result of `<<` doesn't fit in `{ty}` (`<<%` lets bits fall out)"),
+        "<<%" | ">>" => format!("`{op}` can't move the bits of `{ty}` this far"),
+        "%" => format!("`%` can't divide the lowest `{ty}` by -1"),
+        _ => format!("the result of `{op}` doesn't fit in `{ty}`"),
+    }
 }
 /// `-a` on a number of this type.
 pub fn int_neg(a: Whole, ty: &str) -> Option<Whole> {
@@ -690,14 +702,8 @@ pub fn binop<'a>(it: &mut Interp<'a>, op: BinOp, a: Value<'a>, b: Value<'a>, spa
             match int_op(op, x, y, of.map_or_else(|| some_int_type(&[x, y]), |t| t.name)) {
                 Some(n) => Ok(Value::whole(n)),
                 None => {
-                    let t = of.map(|t| format!(" on `{}`", t.name)).unwrap_or_default();
-                    let op = op.text();
-                    let wraps = match op {
-                        "+" | "-" | "*" => format!("; `{op}%` wraps"),
-                        "<<" => "; `<<%` lets bits fall out".into(),
-                        _ => String::new(),
-                    };
-                    err(span, format!("integer overflow in `{op}`{t} (it traps, always{wraps})"))
+                    let ty = of.map_or_else(|| some_int_type(&[x, y]), |t| t.name);
+                    err(span, overflow(op.text(), ty))
                 }
             }
         }
@@ -1364,7 +1370,7 @@ pub fn call<'a>(
         "str.repeat" => {
             let (text, count) = (as_str(&r, span)?, as_count(&a(0)?, span)?);
             let Some(size) = text.len().checked_mul(count) else {
-                return err(span, "integer overflow in `*` on `usize` (it traps, always; `*%` wraps)".to_string());
+                return err(span, overflow("*", "usize"));
             };
             room_for::<u8>(size, span)?;
             Ok(Value::str(text.repeat(if text.is_empty() { 0 } else { count })))
@@ -1891,8 +1897,8 @@ pub fn call<'a>(
             };
 
             let what = || match name {
-                "int.abs" => negation_overflow(ty),
-                _ => "integer overflow in `pow`".into(),
+                "int.abs" => overflow("-", ty),
+                _ => overflow("pow", ty),
             };
             of.map(Value::whole).ok_or(()).or_else(|_| err(span, what()))
         }
@@ -1945,7 +1951,7 @@ pub fn call<'a>(
 
                         match made {
                             Some(n) => Ok(Value::whole(Whole::from(n))),
-                            None => err(span, "integer overflow in `next_power_of_two`"),
+                            None => err(span, overflow("next_power_of_two", ty)),
                         }
                     }
                     "int.rotate_left" => Ok(Value::whole(Whole::from(x.rotate_left(times()?)))),

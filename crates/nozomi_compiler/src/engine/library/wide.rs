@@ -5,6 +5,7 @@ use super::super::steps::{Do, Width};
 use super::super::value::Value;
 use super::super::wide::{by_sign, Numbers};
 use super::Gives;
+use crate::builtins::overflow;
 
 macro_rules! wide {
     ($($name:ident($m:ident, $of:ident, $n:ident: $t:ident) $body:block)*) => { $(
@@ -65,7 +66,7 @@ wide! {
     }
     wide_pow(m, of, n: T) {
         let power = n.checked_pow(of.given[1].int(m)? as u32);
-        power.map(|n| Value::of_wide(n as i128)).ok_or_else(|| m.stop(of.at, "integer overflow in `pow`"))
+        power.map(|n| Value::of_wide(n as i128)).ok_or_else(|| m.stop(of.at, overflow("pow", of.width.name())))
     }
     wide_rotate_left(m, of, n: T) {
         let by = of.given[1].int(m)? as u32;
@@ -85,7 +86,7 @@ pub fn wide_abs(m: &mut Machine, of: &Do) -> Gives {
         return Ok(Value::of_wide(n));
     }
 
-    let why = || crate::builtins::negation_overflow(of.from.name());
+    let why = || overflow("-", of.from.name());
     n.checked_abs().map(Value::of_wide).ok_or_else(|| m.stop(of.at, why()))
 }
 

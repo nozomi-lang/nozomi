@@ -87,7 +87,7 @@ async fn it_ends_where_it_waits() {
 async fn a_panic_is_one_of_the_task() {
     let failed = tokio::spawn(async { Pot { cups: 1 }.pour(2).await }).await.unwrap_err();
     let said = failed.into_panic().downcast::<String>().unwrap();
-    assert!(said.starts_with("integer overflow in `-`"), "{said}");
+    assert!(said.starts_with("the result of `-` is below 0"), "{said}");
 }
 
 /// The time that the failed one had doesn't count for what runs on its thread after it.

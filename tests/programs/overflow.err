@@ -1,1 +1,1 @@
-integer overflow in `+` on `i64` (it traps, always; `+%` wraps)
+the result of `+` doesn't fit in `i64` (`+%` goes on at the other end of its numbers)

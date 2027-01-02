@@ -1,12 +1,18 @@
 // Why a program stops: the texts that are the same in every program.
 
 pub fn overflow(op: &str, ty: &str) -> String {
-    let wraps = match op {
-        "+" | "-" | "*" => format!("; `{op}%` wraps"),
-        "<<" => format!("; `<<%` lets bits fall out"),
-        _ => String::new(),
-    };
-    format!("integer overflow in `{op}` on `{ty}` (it traps, always{wraps})")
+    match op {
+        "-" if ty.starts_with('u') => {
+            format!("the result of `-` is below 0, and `{ty}` has no such numbers (`-%` goes on at the largest one)")
+        }
+        "+" | "-" | "*" => {
+            format!("the result of `{op}` doesn't fit in `{ty}` (`{op}%` goes on at the other end of its numbers)")
+        }
+        "<<" => format!("the result of `<<` doesn't fit in `{ty}` (`<<%` lets bits fall out)"),
+        "<<%" | ">>" => format!("`{op}` can't move the bits of `{ty}` this far"),
+        "%" => format!("`%` can't divide the lowest `{ty}` by -1"),
+        _ => format!("the result of `{op}` doesn't fit in `{ty}`"),
+    }
 }
 pub fn no_fit(number: &str, name: &str) -> String {
     format!("{number} doesn't fit in {name}")

@@ -485,7 +485,8 @@ fn nothing_is_missed_between_functions() {
         let (result, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
         let Output::Capture(said) = said else { unreachable!() };
         let error = result.map_or_else(|e| e.msg, |_| format!("it ends well, with {said:?}"));
-        let is_right = ["out of bounds", "overflow"].iter().any(|m| error.contains(m));
+        let is_right =
+            ["out of bounds", "the result of `", "can't move the bits of `"].iter().any(|m| error.contains(m));
         assert!(is_right, "{name}: {error}");
 
         let out = run_new(Command::new(&built).args(&args)).unwrap();

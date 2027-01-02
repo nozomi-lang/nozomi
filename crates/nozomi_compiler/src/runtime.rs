@@ -200,7 +200,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
         }
         fn abs(self, at: &str) -> Self { if self < Self::zero() { Num::neg(self, at) } else { self } }
         fn pow(self, e: u32, at: &str) -> Self {
-            match self.checked_pow(e) { Some(x) => x, None => trap("integer overflow in `pow`", at) }
+            match self.checked_pow(e) { Some(x) => x, None => overflow("pow", stringify!($t), at) }
         }
         #[inline(always)] fn root(self, at: &str) -> Self {
             if self < Self::zero() { trap("`isqrt` of a negative number", at) }
@@ -215,7 +215,7 @@ macro_rules! ints { ($($t:ident)*) => { $(
         fn next_power_of_two(self, at: &str) -> Self {
             let one: $t = 1;
             let made = if self <= one { Some(one) } else { one.checked_shl($t::BITS - (self - one).leading_zeros()) };
-            match made { Some(n) => n, None => trap("integer overflow in `next_power_of_two`", at) }
+            match made { Some(n) => n, None => overflow("next_power_of_two", stringify!($t), at) }
         }
         /// Before the first bit that is set, and after the last one.
         #[inline(always)] fn zeros(self) -> [u32; 2] { [self.leading_zeros(), self.trailing_zeros()] }

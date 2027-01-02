@@ -1082,7 +1082,7 @@ fn a_proof_ends_in_time() {
 
 #[test]
 fn a_comparison_ends_in_time() {
-    stops(SMALLER, "test-smaller", "overflow");
+    stops(SMALLER, "test-smaller", "the result of `");
 }
 
 /// Every program stops with this error, built as in the interpreter.
@@ -1425,7 +1425,7 @@ const SMALL_SHIFTS: &[(&str, &str)] = &[
 
 #[test]
 fn a_shift_loses_no_bits_unseen() {
-    stops(TOO_FAR, "test-shifts", "overflow");
+    stops(TOO_FAR, "test-shifts", "bits");
 }
 
 #[test]
@@ -1481,7 +1481,7 @@ const COUNTED: &[(&str, &str)] = &[
 
 #[test]
 fn a_counter_ends_in_time() {
-    stops(ONE_TOO_MANY, "test-counters", "overflow");
+    stops(ONE_TOO_MANY, "test-counters", "the result of `");
 }
 
 #[test]
@@ -1545,5 +1545,5 @@ fn a_range_can_be_longer_than_any_list() {
 
     let out = run_new(&mut Command::new(&built)).unwrap();
     let (out, err) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    assert!(out.is_empty() && err.contains("integer overflow in `+` on `usize`"), "{out}{err}");
+    assert!(out.is_empty() && err.contains("the result of `+` doesn't fit in `usize`"), "{out}{err}");
 }

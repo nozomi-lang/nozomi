@@ -1,1 +1,1 @@
-integer overflow in `+` on `u128` (it traps, always; `+%` wraps)
+the result of `+` doesn't fit in `u128` (`+%` goes on at the other end of its numbers)
