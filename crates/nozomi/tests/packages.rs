@@ -992,6 +992,45 @@ fn a_use_of_an_own_module_gets_its_crate() {
     assert_eq!(nozomi(&app, &["run"]), ok("other true\n"));
 }
 
+/// What the interface of a package hides isn't offered to who uses the package.
+#[test]
+fn a_renamed_method_of_a_package_shows_what_there_is() {
+    let app = folder("renamed");
+    let money = "struct Money\n  cents: i64\n\nimpl Money\n  let new (cents: i64) = Money { cents }\n\n  \
+                 let share_of &self (n: i64) = self.cents / n\n\n  let half &self = self.cents / 2\n";
+    let listed = "struct Money\n\nimpl Money\n  val new : i64 -> Self\n  val percent_of : &self -> i64 -> i64\n";
+    write(
+        &app,
+        &[
+            ("package.toml", "[dependencies]\nmoney = { path = \"money\" }\n"),
+            ("money/package.toml", "[package]\nname = \"money\"\n"),
+            ("money/src/lib.nz", money),
+            ("money/src/lib.nzi", listed),
+            ("src/main.nz", "use Money\n\nlet main () = print ((Money.new 8).percent_of 2)\n"),
+        ],
+    );
+    assert_eq!(
+        messages(&app, &["check"]),
+        [
+            "error[interface-mismatch]: `lib.nzi` lists the method `percent_of` of `Money`, but `lib.nz` doesn't have it",
+            "= help: take the line out, or write the name that it has there now",
+        ]
+    );
+    let twice = listed.replace("struct Money\n", "struct Money\n  cents: i64\n");
+    let derived = money.replace("struct Money\n", "struct Money deriving Clone, Eq\n");
+    write(&app, &[("money/src/lib.nz", &derived), ("money/src/lib.nzi", &twice)]);
+    assert!(messages(&app, &["check"]).contains(
+        &"= help: a type the interface shows is written only there: remove it from `lib.nz`, and write its `deriving \
+          Clone, Eq` in `lib.nzi`"
+            .to_string()
+    ));
+    write(&app, &[("money/src/lib.nz", money), ("money/src/lib.nzi", &listed.replace("percent_of", "share_of"))]);
+    assert_eq!(
+        messages(&app, &["check"]),
+        ["error[type-mismatch]: a `Money.Money` has no field or method `percent_of`", "= help: it has `share_of`"]
+    );
+}
+
 #[test]
 fn a_let_in_a_module_can_be_a_const() {
     let app = folder("let-in-module");

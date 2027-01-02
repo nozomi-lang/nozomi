@@ -1805,7 +1805,9 @@ impl Linker {
         let source = file.trim_end_matches('i').to_string();
         let mut out = Listing { file: file.clone(), ..Listing::default() };
         let missing = |l: &mut Self, span: &Span, what: String| {
-            l.error("interface-mismatch", span, format!("`{file}` lists {what}, but `{source}` doesn't have it"), None);
+            let help = "take the line out, or write the name that it has there now".to_string();
+            let message = format!("`{file}` lists {what}, but `{source}` doesn't have it");
+            l.error("interface-mismatch", span, message, Some(help));
         };
         // The types come first: an `impl` may stand above its type.
         let mut moved = Vec::new();
@@ -1842,19 +1844,25 @@ impl Linker {
                 Stmt::Struct(StructDef { ref name, ref deriving, ref span, .. })
                 | Stmt::Enum(EnumDef { ref name, ref deriving, ref span, .. }) => {
                     let has_rust_derive = has_rust_derive(deriving);
-                    let twice = items.iter().any(|i| match i {
-                        Stmt::Struct(d) => d.name == *name,
-                        Stmt::Enum(d) => d.name == *name,
-                        _ => false,
+                    let twice = items.iter().find_map(|i| match i {
+                        Stmt::Struct(d) => (d.name == *name).then_some(&d.deriving),
+                        Stmt::Enum(d) => (d.name == *name).then_some(&d.deriving),
+                        _ => None,
                     });
 
-                    if twice {
+                    if let Some(own) = twice {
+                        let lost: Vec<&str> =
+                            own.iter().filter(|d| !deriving.contains(d)).map(String::as_str).collect();
+                        let and = match lost.is_empty() {
+                            true => String::new(),
+                            false => format!(", and write its `deriving {}` in `{file}`", lost.join(", ")),
+                        };
                         self.error(
                             "duplicate-name",
                             span,
                             format!("`{name}` is written in `{file}` and in `{source}`"),
                             Some(format!(
-                                "a type the interface shows is written only there: remove it from `{source}`"
+                                "a type the interface shows is written only there: remove it from `{source}`{and}"
                             )),
                         );
                     }
