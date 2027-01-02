@@ -6189,3 +6189,12 @@ fn a_variant_for_another_error_is_written_once() {
                 2 other places need this too";
     assert_shown("store-variant", program, &[(help, "")]);
 }
+
+/// The lock is a borrow of what the `Mutex` holds.
+#[test]
+fn a_method_of_what_a_lock_holds_goes_through_its_value() {
+    let program = "struct Store\n  names: Vector<String>\n\nimpl Store\n  let count &self = self.names.len\n\n\
+                   let main () =\n  let store = Mutex.new Store { names: [] }\n  let held = store.lock\n  \
+                   print held.count\n";
+    assert_eq!(fixed("lock-value", program), program.replace("held.count", "held.value.count"));
+}

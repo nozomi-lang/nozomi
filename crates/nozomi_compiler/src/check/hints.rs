@@ -297,6 +297,9 @@ impl super::CheckError {
         self.fix = match hint.name {
             Some(right) => Fix::rename_last(&self.span, wrong, &right),
             None if hint.help.starts_with(AS_TEXT) => Fix::text_of(&self.span, wrong),
+            None if hint.help.starts_with("write `.value.") => {
+                Fix::rename_last(&self.span, wrong, &format!("value.{wrong}"))
+            }
             None => None,
         };
 
@@ -533,7 +536,8 @@ impl<'a> Checker<'a> {
 
         // Like a Mutex.Guard.
         if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
-            return words(format!("write `.value.{name}`: `value` is what it holds"));
+            let help = format!("write `.value.{name}`: `value` is what it holds");
+            return Some(Hint { help, name: None, is_sure: true });
         }
 
         // How many times each item is there.
