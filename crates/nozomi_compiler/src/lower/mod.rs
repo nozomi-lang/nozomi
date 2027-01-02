@@ -13,9 +13,9 @@
 
 mod again;
 mod beside;
-pub use beside::Beside;
 use again::MOST_ROUNDS;
 pub(crate) use again::TAKES_AGAIN;
+pub use beside::Beside;
 mod borrows;
 mod futures;
 pub(crate) use borrows::{has_borrow, lends_text_only};
