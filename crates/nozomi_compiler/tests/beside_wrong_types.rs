@@ -19,7 +19,9 @@ type Shown = (String, String, String, usize);
 fn shown<'a>(errors: impl IntoIterator<Item = &'a CheckError>, sources: &Sources) -> BTreeSet<Shown> {
     let one = |e: &CheckError| {
         let (path, _, at) = sources.locate(&e.span);
-        (e.code.to_string(), e.message.clone(), path.to_string(), at.start)
+        // The type in it is from whoever calls the function, and that can be the one that is wrong.
+        let message = if e.code == "endless-type" { e.message.split(':').next().unwrap() } else { &e.message };
+        (e.code.to_string(), message.to_string(), path.to_string(), at.start)
     };
     errors.into_iter().map(one).collect()
 }
