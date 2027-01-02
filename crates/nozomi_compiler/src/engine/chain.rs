@@ -117,14 +117,14 @@ impl Walk {
             }
             Walk::Skip(of, count) => {
                 let count = std::mem::take(count);
-                if of.skip(m, count)? {
+                if of.skip(m, count)? == 0 {
                     of.next(m)
                 } else {
                     Ok(None)
                 }
             }
             Walk::StepBy { of, step, is_first } => {
-                let is_there = std::mem::take(is_first) || of.skip(m, *step - 1)?;
+                let is_there = std::mem::take(is_first) || of.skip(m, *step - 1)? == 0;
                 if is_there {
                     of.next(m)
                 } else {
@@ -311,29 +311,39 @@ impl Walk {
         }
     }
 
-    /// Goes past so many items. `false` if there are fewer.
-    pub fn skip(&mut self, m: &mut Machine, count: usize) -> Result<bool, Out> {
+    /// Goes past so many items, and gives how many are missing for that.
+    pub fn skip(&mut self, m: &mut Machine, count: usize) -> Result<usize, Out> {
         match self {
             // Nobody sees the ones between.
             Walk::Items { at, end, .. } => {
-                let is_there = count <= (*end - *at) as usize;
-                *at = if is_there { *at + count as u32 } else { *end };
-                Ok(is_there)
+                let gone = count.min((*end - *at) as usize);
+                *at += gone as u32;
+                Ok(count - gone)
             }
             Walk::Count { at, end, is_unsigned } => {
-                let left = if goes(*at, *end, *is_unsigned) { end.wrapping_sub(*at) as u64 } else { 0 };
-                let is_there = count as u64 <= left;
-                *at = if is_there { at.wrapping_add(count as i64) } else { *end };
-                Ok(is_there)
+                let left = if goes(*at, *end, *is_unsigned) { end.wrapping_sub(*at) as usize } else { 0 };
+                let gone = count.min(left);
+                *at = at.wrapping_add(gone as i64);
+                Ok(count - gone)
+            }
+            Walk::CountWide(numbers) => Ok(numbers.skip(count)),
+            Walk::Chain(Some(first), second) => {
+                let missing = first.skip(m, count)?;
+
+                if missing > 0 {
+                    second.skip(m, missing)
+                } else {
+                    Ok(0)
+                }
             }
             _ => {
-                for _ in 0..count {
+                for gone in 0..count {
                     if self.next(m)?.is_none() {
-                        return Ok(false);
+                        return Ok(count - gone);
                     }
                 }
 
-                Ok(true)
+                Ok(0)
             }
         }
     }
@@ -344,6 +354,7 @@ impl Walk {
 
         match self {
             Walk::Count { at, end, is_unsigned } => Walk::Count { at: *at, end: *end, is_unsigned: *is_unsigned },
+            Walk::CountWide(numbers) => Walk::CountWide(numbers.clone()),
             Walk::Items { list, at, end, is_copied } => {
                 Walk::Items { list: list.copy(), at: *at, end: *end, is_copied: *is_copied }
             }

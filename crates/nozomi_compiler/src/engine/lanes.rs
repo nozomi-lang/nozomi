@@ -204,9 +204,7 @@ impl Lanes {
         let from = if let Lane::Whole(width) = self.of { width } else { Width::I64 };
 
         match to {
-            Lane::Whole(to) => {
-                numbers::to_whole(x, from, to).map(Value::Int).ok_or_else(|| numbers::no_room(x, from, to))
-            }
+            Lane::Whole(to) => numbers::to_whole(x, from, to).ok_or_else(|| numbers::no_room(x, from, to)),
             Lane::Single => Ok(Value::Single(numbers::to_single(x, from))),
             _ => Ok(Value::Float(numbers::to_float(x, from))),
         }

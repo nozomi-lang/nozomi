@@ -5,6 +5,7 @@ use super::super::run::{Machine, Out};
 use super::super::steps::{Do, Math};
 use super::super::value::{another_type, Value};
 use super::super::walk::Walk;
+use super::super::wide::{self, Numbers};
 use super::Gives;
 use std::cmp::Ordering;
 
@@ -25,6 +26,12 @@ pub fn items_borrowed(m: &mut Machine, of: &Do) -> Gives {
 }
 pub fn items_range(m: &mut Machine, of: &Do) -> Gives {
     let range = of.given[0].value(m)?;
+
+    if of.from.is_wide() {
+        let (at, end) = m.wide_ends(&range);
+        return Ok(Value::Walk(Box::new(Walk::CountWide(Box::new(Numbers { at, end, width: of.from })))));
+    }
+
     let (at, end) = m.ends(&range);
     Ok(Value::Walk(Box::new(Walk::Count { at, end, is_unsigned: of.from.is_unsigned() })))
 }
@@ -61,6 +68,17 @@ pub fn items_product(m: &mut Machine, of: &Do) -> Gives {
 }
 fn all_together(m: &mut Machine, of: &Do, math: Math, start: i64) -> Gives {
     let mut walk = walk(m, of)?;
+
+    if of.width.is_wide() {
+        let mut n = i128::from(start);
+
+        while let Some(item) = walk.next(m)? {
+            n = wide::whole(math, of.width, n, item.wide()).map_err(|why| m.stop(of.at, why))?;
+        }
+
+        return Ok(Value::of_wide(n));
+    }
+
     let mut n = start;
 
     while let Some(item) = walk.next(m)? {
@@ -213,7 +231,7 @@ pub fn items_get(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
     let i = of.given[1].int(m)? as u64;
 
-    let is_there = walk.skip(m, i as usize)?;
+    let is_there = walk.skip(m, i as usize)? == 0;
     let item = if is_there { walk.next(m)? } else { None };
     Ok(Value::option(item, of.is_bare))
 }

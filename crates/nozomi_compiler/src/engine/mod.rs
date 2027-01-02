@@ -20,5 +20,6 @@ mod steps;
 mod types;
 mod value;
 mod walk;
+mod wide;
 
 pub use start::{chosen, Choice, Ready};

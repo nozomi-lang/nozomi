@@ -1,0 +1,210 @@
+// What a program can do with a number of 128 bits. The ones that fit in 64 bits are beside the
+// ones that don't.
+const MOST: u128 = u128.MAX
+const LEAST: i128 = i128.MIN
+const STEPS: Vector<i128> = [LEAST, -9223372036854775809, -9223372036854775808, -1, 0, 9223372036854775807, 9223372036854775808]
+const LIMIT: u128 = 1 << 64
+
+struct Hash deriving Debug, Clone, Eq, Ord
+  low: u128
+  change: i128
+
+enum Amount deriving Debug, Clone, Eq, Ord
+  | Nothing
+  | Owed i128
+  | Both u128 i128
+  | Named { size: u128, text: String }
+
+/// The same for each number with the same last digit.
+struct Digit deriving Debug, Copy
+  n: u128
+
+impl Eq for Digit
+  let eq &self other = self.n % 10 == other.n % 10
+
+impl Ord for Digit
+  let cmp &self other = (self.n % 10).cmp (other.n % 10)
+
+let kind (n: u128) : String =
+  match n with
+    | 0 -> "zero"
+    | 1 | 2 -> "small"
+    | 3..=18446744073709551615 -> "fits in a u64"
+    | 18446744073709551616..18446744073709551620 -> "just above"
+    | n when n % 2 == 0 -> "even"
+    | 340282366920938463463374607431768211455 -> "the largest"
+    | _ -> "odd"
+
+let sign (n: &i128) : i32 =
+  match n with
+    | -170141183460469231731687303715884105728 -> -2
+    | -170141183460469231731687303715884105727..=-1 -> -1
+    | 0 -> 0
+    | _ -> 1
+
+let twice<T> (x: T) : (T, T) = (x, x)
+
+let largest (all: &Vector<u128>) : &u128? = all.max
+
+let raise (n: &mut u128) (by: u128) =
+  n += by
+  n = n *% 3
+
+let power_mod (base: u64) (exponent: u64) (modulus: u64) : u64 =
+  let wide = u128.from modulus
+  let (mut result, mut factor, mut left) = (1u128, u128.from base % wide, exponent)
+
+  while left > 0
+    if (left && 1) == 1 then result = result * factor % wide
+    factor = factor * factor % wide
+    left = left >> 1
+
+  u64.truncate_from result
+
+let numbers () =
+  let (a, b): (u128, u128) = (MOST - 5, LIMIT)
+  print "#{a / b} #{a % b} #{b * 7 - 1} #{b + b} #{a - a} #{a -% MOST} #{a +% 9} #{a *% a}"
+  print "#{a ^ b} #{a && 255} #{b || 1} #{b >> 64} #{b >> 1} #{1u128 << 127} #{a <<% 120} #{!b}"
+  let (c, d): (i128, i128) = (LEAST + 3, -7)
+  print "#{c / d} #{c % d} #{d / 2} #{d % 2} #{-d} #{-c} #{c +% c} #{c -% 9} #{c *% d} #{d >> 1} #{d >> 127} #{c >> 100}"
+  print "#{d ^ 1} #{d && 255} #{d || 1} #{!d} #{d << 3} #{d <<% 126} #{c ^ d}"
+  print "#{a < b} #{a > b} #{b <= LIMIT} #{a == MOST - 5} #{a != b} #{c < d} #{c >= d} #{d < 0} #{d == -7} #{a.cmp b} #{d.cmp c}"
+
+let methods () =
+  let (a, c): (u128, i128) = (MOST - 5, LEAST + 3)
+  print "#{a.min 9} #{a.max 9} #{c.min 9} #{c.max 9} #{a.clamp 1 LIMIT} #{c.clamp (-20) 20} #{c.abs} #{(-5i128).abs}"
+  print "#{LIMIT.pow 1} #{3u128.pow 80} #{(-3i128).pow 79} #{a.isqrt} #{99i128.isqrt} #{i128.MAX.isqrt}"
+  print "#{a.checked_add 5:?} #{a.checked_add 6:?} #{a.checked_sub MOST:?} #{a.checked_mul 2:?} #{c.checked_sub 3:?} #{c.checked_sub 4:?}"
+  print "#{a.saturating_add 9} #{5u128.saturating_sub a} #{a.saturating_mul a} #{c.saturating_sub 9} #{c.saturating_mul (-2)} #{c.saturating_mul 2}"
+  print "#{a.count_ones} #{c.count_ones} #{LIMIT.leading_zeros} #{LIMIT.trailing_zeros} #{0u128.leading_zeros} #{0i128.trailing_zeros} #{(-1i128).leading_zeros}"
+  print "#{LIMIT.rotate_left 70} #{LIMIT.rotate_right 65} #{c.rotate_left 4} #{c.rotate_right 129} #{a.rotate_left 0}"
+  print "#{LIMIT.to_le_bytes:?} #{c.to_be_bytes:?} #{u128.from_le_bytes a.to_le_bytes == a} #{i128.from_be_bytes c.to_be_bytes == c}"
+
+let conversions () =
+  let (big, low): (u64, i64) = (u64.MAX, i64.MIN)
+  print "#{u128.from big} #{i128.from big} #{i128.from low} #{u128.from 'é'} #{i128.from true} #{u128.from 7u8} #{i128.from (-7i8)}"
+  print "#{u128.try_from low:?} #{u128.try_from big:?} #{i128.try_from MOST:?} #{u64.try_from LIMIT:?} #{i64.try_from LEAST:?} #{i8.try_from (-7i128):?}"
+  print "#{u128.truncate_from low} #{i128.truncate_from MOST} #{u128.truncate_from LEAST} #{u8.truncate_from MOST} #{i64.truncate_from (LIMIT - 2)} #{u64.truncate_from LEAST}"
+  print "#{u128.truncate_from 3e38} #{i128.truncate_from (-1.5e30)} #{u128.truncate_from 2.9} #{i128.truncate_from (-0.5)} #{i128.truncate_from 1.5e19f32}"
+  print "#{f64.from MOST} #{f64.from LEAST} #{f32.from MOST} #{f32.from LEAST} #{f64.from 5u128} #{f32.from (-5i128)}"
+  print "#{char.try_from 233u128:?} #{char.try_from LIMIT:?} #{char.try_from (-1i128):?} #{char.try_from 0xd800u128:?}"
+  let texts = ["12", "-12", "340282366920938463463374607431768211455", "340282366920938463463374607431768211456", ""]
+  for text in texts
+    let (wide, signed): (Result<u128, String>, Result<i128, String>) = (text.parse, text.parse)
+    print "#{wide:?} #{signed:?}"
+  let (hex, bits): (u128, i128) = ("ffffffffffffffffffff".parse_base 16 |> .unwrap, "-101".parse_base 2 |> .unwrap)
+  print "#{hex} #{bits} #{u128.default} #{i128.default} #{power_mod 3 1_000_000_007 18446744073709551557}"
+
+let shown () =
+  let (a, c): (u128, i128) = (LIMIT + 10, -LIMIT_OF_I64)
+  print "#{a} #{a:?} #{a:x} #{a:X} #{a:30}| #{a:<30}| #{a:^30}| #{a:030} #{&a}"
+  print "#{c} #{c:?} #{c:x} #{c:X} #{c:30}| #{c:<30}| #{c:^30}| #{c:030} #{-1i128:x} #{7i128:4}|"
+  print "#{Some c:?} #{Some (-1i128):?} #{Some (Some c):?} #{(a, c):?} #{[a, 1]:?} #{[c, -1]:?} #{a..a + 3:?}"
+  let result: Result<i128, u128> = Ok c
+  let other: Result<i128, u128> = Err a
+  print "#{result:?} #{other:?} #{[a, 3].map (fun n -> "<#{n}>") |> .join "/"} #{[c, 3].join "/"}"
+
+const LIMIT_OF_I64: i128 = 9223372036854775809
+
+let values () =
+  let hash = Hash { low: MOST, change: -1 }
+  let next = { hash.clone with change: LEAST }
+  print "#{hash:?} #{next:?} #{hash == next} #{hash > next} #{hash.clone == hash} #{[hash, next].max:?}"
+  let amounts = [Amount.Owed LEAST, .Nothing, .Both MOST 1, .Owed 5, .Named { size: LIMIT, text: "gate" }, .Both 2 (-1)]
+  print "#{amounts.sorted:?} #{amounts.contains (.Owed LEAST)} #{amounts.contains (.Both 2 1)}"
+
+  for amount in amounts
+    match amount with
+      | .Nothing -> print "nothing"
+      | .Owed (-170141183460469231731687303715884105728..0 as n) -> print "owed #{n}"
+      | .Owed n -> print "given #{n}"
+      | .Both size n when size == MOST -> print "most #{n}"
+      | .Both a b -> print "both #{i128.truncate_from a + b}"
+      | .Named { size, text } -> print "#{text} #{size}"
+
+  let (one, other) = (Digit { n: MOST }, Digit { n: 15 })
+  print "#{one == other} #{one < Digit { n: LIMIT }} #{[one] == [other]} #{[one, Digit { n: LIMIT }].max:?}"
+  for n in [0, 2, 3, 18446744073709551615, LIMIT, LIMIT + 4, LIMIT + 5, MOST, MOST - 1]
+    print (kind n)
+  print "#{STEPS.map sign:?} #{STEPS.len} #{STEPS[1]}"
+
+  let (mut n, mut m): (u128, i128) = (LIMIT, 0)
+  n += 1
+  n *= 2
+  n -= 3
+  n /= 7
+  n %= 1000
+  m -= LIMIT_OF_I64
+  m *= 1000
+  m = m +% 1
+  print "#{n} #{m}"
+  raise &mut n (MOST / 2)
+  print "#{n} #{replace &mut n 5} #{n}"
+  let add = fun by -> by + LIMIT
+  let mut total: u128 = 0
+  let keep = fun (x: u128) ->
+    total = total + add x
+  keep 1
+  keep LIMIT
+  print "#{total} #{twice LEAST:?} #{twice 1u128:?}"
+  let some: u128? = Some LIMIT
+  let (none, nested): (u128?, i128??) = (None, Some None)
+  print "#{some.unwrap} #{none.unwrap_or MOST} #{some.map (fun n -> n + 1):?} #{nested:?} #{some == none} #{some > none} #{Some LEAST < Some 0}"
+  let Some inside = some else return
+  if let Some (18446744073709551616) = some then print "it is #{inside}"
+  assert inside == LIMIT
+
+let lists () =
+  let all: Vector<u128> = [LIMIT, 3, MOST, 0, LIMIT - 1, 3]
+  print "#{largest all:?} #{all.min:?} #{all.max_by (fun n -> n % 1000):?} #{all.contains MOST} #{all.contains 4} #{all.position (fun n -> n == LIMIT):?}"
+  print "#{all.sorted:?} #{all.top 2:?} #{all.top_by 2 (fun n -> MOST - n):?} #{all.max_with (fun a b -> b.cmp a):?}"
+  let mut others = all.clone
+  others.sort_by fun n -> MOST - n
+  print "#{others:?} #{others.is_sorted} #{all < others}"
+  others.sort_with fun a b -> a.cmp b
+  others.dedup
+  others[1] += LIMIT
+  others.push 9
+  print "#{others:?} #{others.pop:?} #{others[0..3].sum} #{others[1..3].map (fun n -> n / 3) |> .product} #{others.binary_search LIMIT:?}"
+
+  for mut n in others
+    n = n / 2
+  print "#{others:?} #{others.reversed:?} #{others.chunks 2 |> .collect:?} #{others.windows 2 |> .map (fun w -> w[1] -% w[0]) |> .collect:?}"
+  let signed: Vector<i128> = [5, LEAST, -3, i128.MAX]
+  print "#{signed.sorted:?} #{signed.sum} #{signed.min:?} #{signed.fold 0i128 (^)} #{signed.zip all |> .map (fun (a, b) -> a > 0 && b > 5) |> .collect:?}"
+  let empty: Vector<i128> = []
+  print "#{empty.sum} #{empty.product} #{empty.max:?} #{signed.filter (fun n -> n < 0) |> .collect:?} #{Vector.filled 2 LEAST:?}"
+  let kept = all.lazy.map (fun n -> n >> 1)
+  print "#{kept.clone.sum} #{kept.collect:?} #{all.partition (fun n -> n > 3):?} #{all.reduce (fun a b -> a.max b):?}"
+  let counts = all.scan 0u128 (fun sum n -> (sum +% n, sum +% n))
+  print "#{counts.collect:?} #{all.find (fun n -> n > LIMIT):?}"
+
+struct Key deriving Clone, Eq, Hash, Ord, Debug
+  id: u128
+  parts: (i128, u128?)
+
+let keys () =
+  let mut names: Map<u128, String> = Map.new
+  for n in [LIMIT, 3, MOST, 0, LIMIT - 1, 3, MOST - 1, LIMIT << 1]
+    names[n] = "<#{n}>"
+  print "#{names:?} #{names.len} #{names.get LIMIT:?} #{names.get 18446744073709551615:?} #{names.get 4:?} #{names.contains_key MOST}"
+  print "#{names.remove MOST:?} #{names.remove MOST:?} #{names.keys.sorted:?}"
+  let mut seen: Set<i128> = Set.from [LEAST, -1, 5, LEAST, i128.MAX]
+  print "#{seen.len} #{seen.contains LEAST} #{seen.contains (LEAST + 1)} #{seen.insert (-1)} #{seen.insert (-LIMIT_OF_I64)} #{seen:?}"
+  let mut counts: Map<Key, i128> = Map.new
+  for n in 0..40u128
+    let id = LIMIT * (n % 7)
+    let key = Key { id, parts: (-1 - i128.truncate_from id, Some (MOST - id)) }
+    counts[key] += i128.truncate_from id
+  for (key, sum) in &counts
+    print "#{key:?} #{sum}"
+  print "#{(0..20u128).collect |> .group_by (fun n -> n % 3 * LIMIT):?}"
+
+let main () =
+  numbers
+  methods
+  conversions
+  shown
+  values
+  lists
+  keys

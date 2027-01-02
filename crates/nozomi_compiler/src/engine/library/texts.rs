@@ -237,7 +237,7 @@ pub fn string_search_from(m: &mut Machine, of: &Do) -> Gives {
 }
 
 pub fn string_parse_int(m: &mut Machine, of: &Do) -> Gives {
-    parsed(m, of, |text| read_int(text, of.width).map(Value::Int))
+    parsed(m, of, |text| read_int(text, of.width))
 }
 pub fn string_parse_float(m: &mut Machine, of: &Do) -> Gives {
     parsed(m, of, |text| text.parse().ok().map(Value::Float))
@@ -263,7 +263,7 @@ pub fn string_parse_base(m: &mut Machine, of: &Do) -> Gives {
 
     Ok(m.with_text(&text, |text| {
         let n = read_int_of(text.trim(), base, of.width);
-        Value::result(n.map(Value::Int).ok_or_else(|| match of.is_quiet {
+        Value::result(n.ok_or_else(|| match of.is_quiet {
             true => String::new(),
             false => format!("`{text}` is not a number with base {base}"),
         }))

@@ -45,7 +45,7 @@ impl Machine<'_> {
             (Form::Unit, _) => out.push_str("()"),
             (Form::Fun, _) => out.push_str("<function>"),
             (Form::Bool, v) => out.push_str(if v.bool() { "true" } else { "false" }),
-            (Form::Int(width), v) => show_int(*width, v.int(), out),
+            (Form::Int(width), v) => show_int(*width, v, out),
             (Form::Float, v) => show_float(v.float(), out),
             (Form::Single, Value::Single(x)) => show_single(*x, out),
             (Form::Char, Value::Char(c)) => _ = write!(out, "{c:?}"),
@@ -59,7 +59,7 @@ impl Machine<'_> {
                     match v {
                         Value::Many(items) => self.debug(&items[i], *of, out),
                         // The bytes of a text.
-                        Value::Text(text) => show_int(Width::U8, i64::from(text.as_bytes()[i]), out),
+                        Value::Text(text) => _ = write!(out, "{}", text.as_bytes()[i]),
                         _ => another_type(),
                     }
                 }
@@ -249,7 +249,8 @@ impl Machine<'_> {
             (Form::Lent(of), Value::Lent(_)) => self.behind(v, |v| self.needs_parentheses(v, *of)),
             (Form::Lent(of), v) => self.needs_parentheses(v, *of),
             (_, Value::Node(node)) => self.needs_parentheses(&node.borrow(), form),
-            (Form::Int(width), v) => !width.is_unsigned() && v.int() < 0,
+            (Form::Int(Width::U128), _) => false,
+            (Form::Int(width), v) => !width.is_unsigned() && v.wide() < 0,
             (Form::Float | Form::Single, v) => v.float() < 0.0,
             (Form::Bare(_), v) => !v.is_none(),
             (Form::Enum(cases, _), Value::Variant(of)) => !cases[of.tag as usize].is_record,
@@ -281,7 +282,7 @@ impl Machine<'_> {
 
         match (spec.kind, spec.precision) {
             (Some('?'), _) => self.debug(v, form, out),
-            (Some(kind), _) => self.behind(v, |v| show_hex(v.int(), self.width_of(form), kind == 'X', out)),
+            (Some(kind), _) => self.behind(v, |v| show_hex(v, self.width_of(form), kind == 'X', out)),
             (None, Some(p)) => self.behind(v, |v| _ = write!(out, "{:.p$}", self.as_float(v, form))),
             (None, None) => self.display(v, form, out),
         }
@@ -339,8 +340,13 @@ fn comma(i: usize, out: &mut String) {
     }
 }
 
-fn show_int(width: Width, n: i64, out: &mut String) {
-    _ = if width.is_unsigned() { write!(out, "{}", n as u64) } else { write!(out, "{n}") };
+fn show_int(width: Width, v: &Value, out: &mut String) {
+    _ = match width {
+        Width::U128 => write!(out, "{}", v.wide() as u128),
+        Width::I128 => write!(out, "{}", v.wide()),
+        width if width.is_unsigned() => write!(out, "{}", v.int() as u64),
+        _ => write!(out, "{}", v.int()),
+    };
 }
 /// A built program does this with `runtime/decimals.rs`.
 fn show_float(x: f64, out: &mut String) {
@@ -360,8 +366,8 @@ pub fn single(x: f32) -> String {
     text
 }
 /// The digits of a number as the computer stores it in its type.
-fn show_hex(n: i64, width: Width, is_upper: bool, out: &mut String) {
-    let bits = n as u64 & (u64::MAX >> (64 - width.bits()));
+fn show_hex(v: &Value, width: Width, is_upper: bool, out: &mut String) {
+    let bits = v.wide() as u128 & (u128::MAX >> (128 - width.bits()));
     _ = if is_upper { write!(out, "{bits:X}") } else { write!(out, "{bits:x}") };
 }
 

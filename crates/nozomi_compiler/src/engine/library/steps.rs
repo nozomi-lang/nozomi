@@ -5,8 +5,10 @@ use super::super::run::{Machine, Out};
 use super::super::steps::Do;
 use super::super::value::Value;
 use super::super::walk::{goes, Gives as Kept, Look, Walk};
+use super::super::wide::{self, Numbers};
 use super::items::walk;
 use super::Gives;
+use std::cmp::Ordering;
 
 fn step(walk: Walk) -> Gives {
     Ok(Value::Walk(Box::new(walk)))
@@ -85,6 +87,18 @@ pub fn steps_reversed(m: &mut Machine, of: &Do) -> Gives {
 /// The numbers of `(a..=b).reversed`. The last one can be the largest that there is, so that no end
 /// comes after it.
 pub fn steps_reversed_to(m: &mut Machine, of: &Do) -> Gives {
+    if of.from.is_wide() {
+        let (at, end) = (of.given[0].wide(m)?, of.given[1].wide(m)?);
+        let others = Walk::Reversed(Box::new(Walk::CountWide(Box::new(Numbers { at, end, width: of.from }))));
+
+        if wide::order(of.from, end, at) == Ordering::Less {
+            return step(others);
+        }
+
+        let last = Walk::Own(vec![Value::of_wide(end)].into_iter());
+        return step(Walk::Chain(Some(Box::new(last)), Box::new(others)));
+    }
+
     let (from, last) = (of.given[0].int(m)?, of.given[1].int(m)?);
     let is_unsigned = of.from.is_unsigned();
     let others = Walk::Reversed(Box::new(Walk::Count { at: from, end: last, is_unsigned }));

@@ -2129,13 +2129,13 @@ pub fn call<'a>(
             }
 
             if ty == "char" {
-                return match v {
-                    Value::Int(i) => match u32::try_from(i).ok().and_then(char::from_u32) {
+                return match v.as_whole() {
+                    Some(i) => match u32::try_from(i).ok().and_then(char::from_u32) {
                         Some(c) => Ok(if try_ { Value::ok(Value::Char(c)) } else { Value::Char(c) }),
                         None if try_ => Ok(Value::err(Value::str(format!("{i} is not a character")))),
                         None => err(span, format!("{i} is not a character")),
                     },
-                    other => err(span, format!("`char.from` can't take a {}", other.type_name())),
+                    None => err(span, format!("`char.from` can't take a {}", v.type_name())),
                 };
             }
 

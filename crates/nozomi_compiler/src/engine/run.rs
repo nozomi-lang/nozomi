@@ -272,6 +272,7 @@ impl Step {
                 place.change(m, |at| *at = value)
             }
             Step::Change(..) | Step::ChangeReal(..) => self.change(m),
+            Step::ChangeWide(..) => self.change_wide(m),
             Step::If(parts) => {
                 let [test, then, other] = &**parts;
 
@@ -404,6 +405,7 @@ impl Step {
             }
             Step::Here(n) => Value::Here(*n),
             Step::Fun(of) => of.make(m)?,
+            Step::Big(_) | Step::Wide(..) | Step::Widen(_) => Value::of_wide(self.wide(m)?),
             Step::Single(x) => Value::Single(*x),
             Step::Char(c) => Value::Char(*c),
             Step::Tag(tag) => Value::Tag(*tag),
@@ -561,6 +563,11 @@ fn compare(test: Test, kind: Kind, of: &[Step; 2], at: At, m: &mut Machine) -> R
             let (a, b) = both(of, m)?;
             Ok(test.holds(a as u64, b as u64))
         }
+        Kind::Wide(width) => {
+            let a = of[0].wide(m)?;
+            let b = of[1].wide(m)?;
+            Ok(test.holds_for(super::wide::order(width, a, b)))
+        }
         Kind::Real => {
             let a = of[0].float(m)?;
             let b = of[1].float(m)?;
@@ -605,10 +612,15 @@ impl Check {
 
 impl Count {
     fn run(&self, m: &mut Machine) -> Result<(), Out> {
+        if self.width.is_wide() {
+            return self.run_wide(m);
+        }
+
         let (mut n, end) = (self.from.int(m)?, self.to.int(m)?);
+        let is_unsigned = self.width.is_unsigned();
 
         loop {
-            let goes = match (self.is_unsigned, self.is_inclusive) {
+            let goes = match (is_unsigned, self.is_inclusive) {
                 (false, false) => n < end,
                 (false, true) => n <= end,
                 (true, false) => (n as u64) < end as u64,

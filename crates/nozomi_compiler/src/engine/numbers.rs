@@ -2,6 +2,7 @@
 
 use super::steps::{Kind, Math, Test, Width};
 use super::value::{another_type, Value};
+use super::wide;
 use std::cmp::Ordering;
 
 impl Width {
@@ -17,7 +18,8 @@ impl Width {
             "u64" => Width::U64,
             "isize" => Width::Isize,
             "usize" => Width::Usize,
-            // The ones of 128 bits need more room than a value has.
+            "i128" => Width::I128,
+            "u128" => Width::U128,
             _ => return None,
         })
     }
@@ -33,7 +35,14 @@ impl Width {
             Width::U64 => "u64",
             Width::Isize => "isize",
             Width::Usize => "usize",
+            Width::I128 => "i128",
+            Width::U128 => "u128",
         }
+    }
+    /// Does it have 128 bits? Then `wide.rs` works with it, and not what is here.
+    #[inline(always)]
+    pub fn is_wide(self) -> bool {
+        matches!(self, Width::I128 | Width::U128)
     }
     /// Does it need all 64 bits for numbers that are never below zero?
     #[inline(always)]
@@ -45,17 +54,24 @@ impl Width {
             Width::I8 | Width::U8 => 8,
             Width::I16 | Width::U16 => 16,
             Width::I32 | Width::U32 => 32,
+            Width::I128 | Width::U128 => 128,
             _ => 64,
         }
     }
     /// Does it have all numbers of the other type, and as the same bits?
     pub fn holds(self, other: Width) -> bool {
+        if self.is_wide() || other.is_wide() {
+            let is_below_64 = !other.is_wide() && !other.is_unsigned();
+            return self == other || is_below_64 && (self == Width::I128 || other.ends().0 == 0);
+        }
+
         let ((least, most), (other_least, other_most)) = (self.ends(), other.ends());
         least <= other_least && other_most <= most
     }
     /// The smallest and the largest number.
     pub fn ends(self) -> (i128, i128) {
         match self {
+            Width::I128 | Width::U128 => another_type(),
             Width::U8 | Width::U16 | Width::U32 | Width::U64 | Width::Usize => (0, (1 << self.bits()) - 1),
             _ => (-(1 << (self.bits() - 1)), (1 << (self.bits() - 1)) - 1),
         }
@@ -196,15 +212,20 @@ where
 }
 
 /// The same number in the type `to`, if that has it. A number with a point loses what is after it.
-pub fn to_whole(v: &Value, from: Width, to: Width) -> Option<i64> {
-    match v {
+pub fn to_whole(v: &Value, from: Width, to: Width) -> Option<Value> {
+    if from.is_wide() || to.is_wide() {
+        return wide::converted(v, from, to);
+    }
+
+    let n = match v {
         Value::Int(n) => to.fit(from.whole(*n)),
         Value::Char(c) => to.fit(i128::from(u32::from(*c))),
         Value::Bool(b) => Some(i64::from(*b)),
         Value::Float(x) => whole_part(*x, to),
         Value::Single(x) => whole_part(f64::from(*x), to),
         _ => another_type(),
-    }
+    };
+    n.map(Value::Int)
 }
 fn whole_part(x: f64, to: Width) -> Option<i64> {
     if x.is_nan() {
@@ -222,7 +243,7 @@ fn whole_part(x: f64, to: Width) -> Option<i64> {
 /// As an error shows it.
 pub fn shown(v: &Value, from: Width) -> String {
     match v {
-        Value::Int(n) => from.whole(*n).to_string(),
+        Value::Int(_) | Value::Wide(_) => wide::to_whole(from, v).to_string(),
         Value::Char(c) => u32::from(*c).to_string(),
         Value::Bool(b) => u8::from(*b).to_string(),
         Value::Float(x) => super::show::float(*x),
@@ -236,6 +257,7 @@ pub fn no_room(v: &Value, from: Width, to: Width) -> String {
 }
 pub fn to_float(v: &Value, from: Width) -> f64 {
     match v {
+        v if from.is_wide() => wide::to_whole(from, v).to_f64(),
         Value::Int(n) if from.is_unsigned() => *n as u64 as f64,
         Value::Int(n) => *n as f64,
         Value::Char(c) => f64::from(u32::from(*c)),
@@ -245,6 +267,7 @@ pub fn to_float(v: &Value, from: Width) -> f64 {
 }
 pub fn to_single(v: &Value, from: Width) -> f32 {
     match v {
+        v if from.is_wide() => wide::to_whole(from, v).to_f32(),
         Value::Int(n) if from.is_unsigned() => *n as u64 as f32,
         Value::Int(n) => *n as f32,
         Value::Char(c) => u32::from(*c) as f32,
@@ -301,7 +324,9 @@ impl Test {
 
 impl Kind {
     pub fn of(width: Width) -> Kind {
-        if width.is_unsigned() {
+        if width.is_wide() {
+            Kind::Wide(width)
+        } else if width.is_unsigned() {
             Kind::Unsigned
         } else {
             Kind::Signed

@@ -115,6 +115,8 @@ types to look up and no names:
   A `break`, a `return` and an error are an `Out`, which goes up through Rust's `?`.
 - A `Value` (`value.rs`) has 16 bytes and doesn't know its type. Where the type matters, as in
   `#{x:?}`, `==` and `clone`, the step has a `FormId`, which says how to read the value (`types.rs`).
+  A number of 128 bits is a `Value::Int` if it fits in 64, and else a `Value::Wide` (`wide.rs`), so
+  each number has only one form.
 - A borrow is a place, not a pointer: a slot of the stack, and the way from there, as "field 2,
   item 7" (`place.rs`). The check of the borrows has shown that the value stays there, so this
   needs neither `unsafe` nor a count of who uses it. In a type that contains itself such a way could

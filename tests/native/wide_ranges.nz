@@ -1,0 +1,28 @@
+// Ranges of 128-bit numbers, also up to the largest one. The old engine of `nozomi run` can't make
+// those.
+const MOST: u128 = u128.MAX
+const LEAST: i128 = i128.MIN
+const LIMIT: u128 = 1 << 64
+
+let main () =
+  let mut total: u128 = 0
+  for n in LIMIT - 2..LIMIT + 2
+    total += n
+  for n in MOST - 1..=MOST
+    total = total ^ n
+  for _ in 0..3u128
+    total += 1
+  for n in (-2i128..=1)
+    total = total +% u128.truncate_from n
+  print total
+  let wide = LIMIT - 1..LIMIT + 3
+  for n in wide
+    print n
+  print "#{wide:?} #{wide.start} #{wide.end} #{wide.len} #{wide.contains LIMIT} #{wide.contains (LIMIT + 3)} #{wide == (LIMIT - 1..LIMIT + 3)}"
+  print "#{wide.sum} #{wide.reversed |> .collect:?} #{wide.step_by 3 |> .collect:?} #{wide.skip 2 |> .collect:?} #{wide.skip 9 |> .count} #{wide.last:?} #{wide.get 1:?}"
+  print "#{(-1i128..=1).reversed |> .collect:?} #{(5u128..2).count} #{(MOST - 1..=MOST).reversed |> .collect:?} #{(LEAST..LEAST + 2).map (fun n -> n + 1) |> .collect:?}"
+  print "#{(0..MOST).take 2 |> .collect:?} #{(0..MOST).skip 18446744073709551615 |> .take 2 |> .collect:?}"
+  for n in (i128.MAX - 2..=i128.MAX).reversed
+    print n
+  for n in (LEAST..=LEAST + 1).reversed
+    print n

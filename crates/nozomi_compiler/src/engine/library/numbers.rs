@@ -6,6 +6,7 @@ use super::super::numbers::{
 use super::super::run::Machine;
 use super::super::steps::{Do, Math, Width};
 use super::super::value::{another_type, Value};
+use super::super::wide;
 use super::Gives;
 use crate::check::by_int_type;
 
@@ -13,10 +14,16 @@ use crate::check::by_int_type;
 
 /// The end of a range with its last number in it.
 pub fn after(m: &mut Machine, of: &Do) -> Gives {
-    let last = of.given[0].int(m)?;
+    let end = if of.width.is_wide() {
+        let last = of.given[0].wide(m)?;
+        wide::next(of.width, last).map(Value::of_wide)
+    } else {
+        let last = of.given[0].int(m)?;
+        of.width.fit(of.width.whole(last) + 1).map(Value::Int)
+    };
 
-    match of.width.fit(of.width.whole(last) + 1) {
-        Some(end) => Ok(Value::Int(end)),
+    match end {
+        Some(end) => Ok(end),
         None => Err(m.stop(of.at, crate::eval::PAST_ITS_TYPE)),
     }
 }
@@ -26,7 +33,7 @@ pub fn int_from(m: &mut Machine, of: &Do) -> Gives {
     let v = of.given[0].value(m)?;
 
     match to_whole(&v, of.from, of.width) {
-        Some(n) => Ok(Value::Int(n)),
+        Some(n) => Ok(n),
         None => Err(m.stop(of.at, no_room(&v, of.from, of.width))),
     }
 }
@@ -34,25 +41,27 @@ pub fn int_from(m: &mut Machine, of: &Do) -> Gives {
 pub fn int_truncate_from(m: &mut Machine, of: &Do) -> Gives {
     let v = of.given[0].value(m)?;
 
-    if let Value::Int(n) = v {
-        return Ok(Value::Int(of.width.cut(n)));
+    if let Value::Int(_) | Value::Wide(_) = v {
+        // The `i128` has the same lowest bits.
+        let n = if of.from.is_wide() { v.wide() } else { of.from.whole(v.int()) };
+        return Ok(if of.width.is_wide() { Value::of_wide(n) } else { Value::Int(of.width.cut(n as i64)) });
     }
 
     match to_whole(&v, of.from, of.width) {
-        Some(n) => Ok(Value::Int(n)),
+        Some(n) => Ok(n),
         None => Err(m.stop(of.at, format!("{} doesn't fit in {}", shown(&v, of.from), of.width.name()))),
     }
 }
 pub fn int_try_from(m: &mut Machine, of: &Do) -> Gives {
     let v = of.given[0].value(m)?;
-    let n = to_whole(&v, of.from, of.width).map(Value::Int);
+    let n = to_whole(&v, of.from, of.width);
     Ok(Value::result(n.ok_or_else(|| match of.is_quiet {
         true => String::new(),
         false => format!("{} doesn't fit in {}", shown(&v, of.from), of.width.name()),
     })))
 }
 fn to_char(v: &Value, from: Width) -> Option<char> {
-    to_whole(v, from, Width::U32).and_then(|n| char::from_u32(n as u32))
+    to_whole(v, from, Width::U32).and_then(|n| char::from_u32(n.int() as u32))
 }
 pub fn char_from(m: &mut Machine, of: &Do) -> Gives {
     let v = of.given[0].value(m)?;
@@ -114,7 +123,7 @@ pub fn int_clamp(m: &mut Machine, of: &Do) -> Gives {
 
     Ok(Value::Int(n.clamp(least, most) as i64))
 }
-fn wrong_ends(least: &str, most: &str) -> String {
+pub(super) fn wrong_ends(least: &str, most: &str) -> String {
     format!("`clamp` needs its lower end at or below its upper end, found {least} and {most}")
 }
 pub fn int_pow(m: &mut Machine, of: &Do) -> Gives {
@@ -365,6 +374,7 @@ pub fn range_end(m: &mut Machine, of: &Do) -> Gives {
     let range = of.given[0].value(m)?;
     Ok(Value::Int(m.ends(&range).1))
 }
+pub(super) const TOO_MANY: &str = "this range has too many numbers to count";
 pub fn range_len(m: &mut Machine, of: &Do) -> Gives {
     let range = of.given[0].value(m)?;
     let (start, end) = m.ends(&range);
@@ -372,7 +382,7 @@ pub fn range_len(m: &mut Machine, of: &Do) -> Gives {
 
     match u64::try_from(count) {
         Ok(count) => Ok(Value::Int(count as i64)),
-        Err(_) => Err(m.stop(of.at, "this range has too many numbers to count")),
+        Err(_) => Err(m.stop(of.at, TOO_MANY)),
     }
 }
 
@@ -389,11 +399,18 @@ impl Machine<'_> {
 // ---- numbers in a text
 
 /// A number of this type, as Rust reads it.
-pub fn read_int(text: &str, width: Width) -> Option<i64> {
-    by_int_type!(width.name(), T => text.parse::<T>().ok().map(|n| n as i64))
+pub fn read_int(text: &str, width: Width) -> Option<Value> {
+    by_int_type!(width.name(), T => text.parse::<T>().ok().map(|n| read(n as i128, width)))
 }
-pub fn read_int_of(text: &str, base: u32, width: Width) -> Option<i64> {
-    by_int_type!(width.name(), T => T::from_str_radix(text, base).ok().map(|n| n as i64))
+pub fn read_int_of(text: &str, base: u32, width: Width) -> Option<Value> {
+    by_int_type!(width.name(), T => T::from_str_radix(text, base).ok().map(|n| read(n as i128, width)))
+}
+fn read(n: i128, width: Width) -> Value {
+    if width.is_wide() {
+        Value::of_wide(n)
+    } else {
+        Value::Int(n as i64)
+    }
 }
 
 /// The number with these digits, and a point before the last `decimals` of them.

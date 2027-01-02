@@ -4,7 +4,6 @@ use super::super::place::{From, Place, Turn, Way, LONGEST};
 use super::super::steps::{Check, Kind, Step, Test};
 use super::{block, Made, Maker};
 use crate::core::{Expr, Pat, Ty};
-use crate::Whole;
 
 /// Where a part of the value is that a pattern looks at.
 #[derive(Clone)]
@@ -172,21 +171,12 @@ impl<'p> Maker<'p> {
 
         Ok(match pat {
             Pat::Int(n) => {
-                let width = self.width(ty)?;
-                let n = self.number(n, ty)?;
-
-                match test {
-                    Test::Same => Step::Same(Box::new([value, Step::Int(n)])),
-                    test => Step::Compare(test, Kind::of(width), Box::new([value, Step::Int(n)]), 0),
-                }
+                let sides = Box::new([value, self.number(*n, ty)?]);
+                super::compared(test, Kind::of(self.width(ty)?), sides, 0)
             }
             Pat::Char(c) => Step::Compare(test, Kind::Other, Box::new([value, Step::Char(*c)]), 0),
             _ => return Err("this pattern".into()),
         })
-    }
-    fn number(&self, n: &Whole, ty: &Ty) -> Made<i64> {
-        let n = i128::try_from(*n).map_err(|_| "a number of 128 bits")?;
-        self.width(ty)?.fit(n).ok_or_else(|| "a number of 128 bits".into())
     }
 
     /// What the borrow at this place leads to.

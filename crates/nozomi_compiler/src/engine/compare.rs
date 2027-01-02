@@ -203,6 +203,7 @@ impl Machine<'_> {
         match (&forms[of as usize], &forms[with as usize], a, b) {
             (Form::Lent(of), ..) => self.order_of(a, b, [*of, with]),
             (_, Form::Lent(with), ..) => self.order_of(a, b, [of, *with]),
+            (Form::Int(width), ..) if width.is_wide() => Some(super::wide::order(*width, a.wide(), b.wide())),
             (Form::Int(width), _, Value::Int(a), Value::Int(b)) => {
                 Some(if width.is_unsigned() { (*a as u64).cmp(&(*b as u64)) } else { a.cmp(b) })
             }
@@ -258,7 +259,7 @@ impl Machine<'_> {
         let Some(Value::Int(_)) = first else { return None };
 
         match self.code.forms[self.behind_form(form) as usize] {
-            Form::Int(width) => Some(width.is_unsigned()),
+            Form::Int(width) if !width.is_wide() => Some(width.is_unsigned()),
             _ => None,
         }
     }

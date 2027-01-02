@@ -18,6 +18,8 @@ pub enum Value {
     Empty,
     Bool(bool),
     Int(i64),
+    /// A number of 128 bits that doesn't fit in an `i64`. One that does is an `Int`.
+    Wide(Box<i128>),
     Float(f64),
     Single(f32),
     Char(char),
@@ -205,6 +207,7 @@ impl Value {
             Value::Empty => Value::Empty,
             Value::Bool(b) => Value::Bool(*b),
             Value::Int(n) => Value::Int(*n),
+            Value::Wide(n) => Value::Wide(n.clone()),
             Value::Float(x) => Value::Float(*x),
             Value::Single(x) => Value::Single(*x),
             Value::Char(c) => Value::Char(*c),

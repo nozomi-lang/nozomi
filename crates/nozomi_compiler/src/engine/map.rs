@@ -205,7 +205,7 @@ impl Machine<'_> {
             Form::Text => self.with_text(key, |key| {
                 self.behind(map, |map| map.map().find(hash, |own| self.with_text(own, |own| own == key)))
             }),
-            Form::Int(_) => {
+            Form::Int(width) if !width.is_wide() => {
                 let key = self.behind(key, Value::int);
                 self.behind(map, |map| map.map().find(hash, |own| self.behind(own, |own| own.int() == key)))
             }
@@ -253,6 +253,7 @@ impl Machine<'_> {
             (_, Value::Lent(_)) => self.behind(v, |v| self.add_to_hash(v, form, hash)),
             (_, Value::Node(node)) => self.add_to_hash(&node.borrow(), form, hash),
             (_, Value::Int(n)) => hash.add(*n as u64),
+            (_, Value::Wide(n)) => [**n as u64, (**n >> 64) as u64].into_iter().for_each(|half| hash.add(half)),
             (_, Value::Bool(b)) => hash.add((*b).into()),
             (_, Value::Char(c)) => hash.add((*c).into()),
             (Form::Tuple(of), Value::Many(parts)) => {

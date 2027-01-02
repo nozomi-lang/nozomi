@@ -7,6 +7,7 @@ use super::run::{Machine, Out};
 use super::steps::At;
 use super::types::FormId;
 use super::value::{another_type, Value};
+use super::wide::Numbers;
 
 pub enum Walk {
     /// The numbers up to `end`, without it.
@@ -15,6 +16,7 @@ pub enum Walk {
         end: i64,
         is_unsigned: bool,
     },
+    CountWide(Box<Numbers>),
     /// Copies or borrows of the items of this borrowed Vector.
     Items {
         list: Value,
@@ -196,6 +198,7 @@ impl Walk {
                 *at = at.wrapping_add(1);
                 Value::Int(at.wrapping_sub(1))
             }),
+            Walk::CountWide(numbers) => numbers.next(),
             Walk::Items { list, at, end, is_copied } => {
                 if at == end {
                     return Ok(None);
@@ -222,6 +225,7 @@ impl Walk {
                 *end = end.wrapping_sub(1);
                 Value::Int(*end)
             }),
+            Walk::CountWide(numbers) => numbers.next_back(),
             Walk::Items { list, at, end, is_copied } => {
                 if at == end {
                     return Ok(None);

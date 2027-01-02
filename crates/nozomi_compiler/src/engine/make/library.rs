@@ -291,7 +291,13 @@ impl<'p> Maker<'p> {
         let from = if let Ty::Int(_) = of { self.width(of)? } else { Width::I64 };
         let width = if let Ty::Int(_) = gives { self.width(gives)? } else { Width::I64 };
 
+        if let Some(run) = of_wide(name).filter(|_| from.is_wide() || width.is_wide()) {
+            let is_bare = self.is_bare(&e.ty);
+            return self.library_step(Do { width, from, is_bare, ..native(run, []) }, given, e);
+        }
+
         let run: Native = match name {
+            "int.from" if width.is_wide() && from.is_unsigned() => return Ok(Step::Widen(self.boxed(&given[0])?)),
             // Nothing can go wrong, or change.
             "int.from" if matches!(of, Ty::Int(_)) && width.holds(from) => return self.step(&given[0]),
             "float.from" if *of == e.ty => return self.step(&given[0]),
@@ -619,6 +625,37 @@ impl<'p> Maker<'p> {
         let at = self.at(&e.span);
         Ok(Some(Step::Do(Box::new(Do { at, ..native(does::vector_part, [list, places]) }))))
     }
+}
+
+/// What does this for a number of 128 bits, where others need something else.
+fn of_wide(name: &str) -> Option<Native> {
+    Some(match name {
+        "int.abs" => does::wide_abs,
+        "int.min" => does::wide_min,
+        "int.max" => does::wide_max,
+        "int.clamp" => does::wide_clamp,
+        "int.pow" => does::wide_pow,
+        "int.isqrt" => does::wide_isqrt,
+        "int.checked_add" => does::wide_checked_add,
+        "int.checked_sub" => does::wide_checked_sub,
+        "int.checked_mul" => does::wide_checked_mul,
+        "int.saturating_add" => does::wide_saturating_add,
+        "int.saturating_sub" => does::wide_saturating_sub,
+        "int.saturating_mul" => does::wide_saturating_mul,
+        "int.count_ones" => does::wide_count_ones,
+        "int.leading_zeros" => does::wide_leading_zeros,
+        "int.trailing_zeros" => does::wide_trailing_zeros,
+        "int.rotate_left" => does::wide_rotate_left,
+        "int.rotate_right" => does::wide_rotate_right,
+        "int.to_le_bytes" => does::wide_to_le_bytes,
+        "int.to_be_bytes" => does::wide_to_be_bytes,
+        "int.from_le_bytes" => does::wide_from_le_bytes,
+        "int.from_be_bytes" => does::wide_from_be_bytes,
+        "range.start" => does::wide_range_start,
+        "range.end" => does::wide_range_end,
+        "range.len" => does::wide_range_len,
+        _ => return None,
+    })
 }
 
 /// The type of what a Vector, a range or a chain gives.

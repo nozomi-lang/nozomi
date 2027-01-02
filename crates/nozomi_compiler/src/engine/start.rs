@@ -202,7 +202,7 @@ impl Kind {
     fn read(&self, text: &str) -> Result<Value, &'static str> {
         match self {
             Kind::Text | Kind::Rest(_) => Ok(Value::text(text)),
-            Kind::Whole(width) => read_int(text, *width).map(Value::Int).ok_or("a whole number"),
+            Kind::Whole(width) => read_int(text, *width).ok_or("a whole number"),
             Kind::Float => text.parse().map(Value::Float).map_err(|_| "a number"),
             Kind::Single => text.parse().map(Value::Single).map_err(|_| "a number"),
             Kind::Bool => text.parse().map(Value::Bool).map_err(|_| "`true` or `false`"),

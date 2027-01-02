@@ -333,3 +333,39 @@ let main () =
     ];
     assert!(some.iter().all(|part| out.contains(part)), "{out}");
 }
+
+/// The largest and the smallest numbers of 128 bits, one step too far.
+#[test]
+fn numbers_of_128_bits_stop_where_others_do() {
+    let program = "\
+let main (which: u32) =
+  let (a, b): (u128, i128) = (u128.MAX - u128.from which, i128.MIN + i128.from which)
+  let (zero, one): (i128, i128) = (b - b, -1)
+  let mut n = a
+  match which with
+    | 0 -> print (a + 1)
+    | 1 -> print (1 - a)
+    | 2 -> print (a * 2)
+    | 3 -> print (b / zero)
+    | 4 -> print (a % (a - a))
+    | 5 -> print (a << 128)
+    | 6 -> print (a << 1)
+    | 7 -> print (b >> -1)
+    | 8 -> print (-(b - 8))
+    | 9 -> print ((b - 9) / one)
+    | 10 -> print (b - 10).abs
+    | 11 -> print (a.pow 2)
+    | 12 -> print one.isqrt
+    | 13 -> print (a.clamp 2 1)
+    | 14 -> n += 15
+    | 15 -> print [a, 16].sum
+    | 16 -> print [b, 2].product
+    | 17 -> print (u64.try_from a).unwrap
+    | 18 -> print [1i64, 2][usize.truncate_from a]
+    | _ -> print \"fine #{n}\"
+";
+    for which in 0..19 {
+        let (code, out, err) = both("engines-wide", program, &[&which.to_string()]);
+        assert!(code == 1 && out.is_empty() && err.contains(&format!("main.nz:{}:", which + 6)), "{which} {out}{err}");
+    }
+}

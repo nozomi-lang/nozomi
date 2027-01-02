@@ -78,6 +78,11 @@ pub enum Step {
     Mul(Width, Box<[Step; 2]>, At),
     Whole(Math, Width, Box<[Step; 2]>, At),
     Negate(Width, Box<Step>, At),
+    /// The same for those of 128 bits. This one is too large for an `Int`.
+    Big(Box<i128>),
+    Wide(Math, Width, Box<[Step; 2]>, At),
+    /// A `u64` with 128 bits.
+    Widen(Box<Step>),
     /// Numbers with a point: of 64 bits, and of 32.
     Real(Math, Box<[Step; 2]>),
     Real32(Math, Box<[Step; 2]>),
@@ -100,6 +105,7 @@ pub enum Step {
     Set(Box<(Place, Step)>),
     /// `place += value` for whole numbers, and for those with a point.
     Change(Math, Width, Box<(Place, Step)>, At),
+    ChangeWide(Math, Width, Box<(Place, Step)>, At),
     ChangeReal(Math, Box<(Place, Step)>),
 
     Count(Box<Count>),
@@ -165,7 +171,7 @@ pub struct Count {
     pub from: Step,
     pub to: Step,
     pub is_inclusive: bool,
-    pub is_unsigned: bool,
+    pub width: Width,
     pub body: Step,
 }
 
@@ -282,6 +288,8 @@ pub enum Test {
 pub enum Kind {
     Signed,
     Unsigned,
+    /// Of 128 bits.
+    Wide(Width),
     Real,
     Other,
 }
@@ -299,4 +307,6 @@ pub enum Width {
     U64,
     Isize,
     Usize,
+    I128,
+    U128,
 }

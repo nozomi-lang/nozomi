@@ -11,6 +11,7 @@ mod options;
 mod steps;
 mod system;
 mod texts;
+mod wide;
 
 pub use functions::*;
 pub use input::*;
@@ -22,6 +23,7 @@ pub use options::*;
 pub use steps::*;
 pub use system::*;
 pub use texts::*;
+pub use wide::*;
 
 use super::run::{Machine, Out};
 use super::steps::{At, Do};

@@ -18,9 +18,11 @@ use super::show::{Format, Piece, Spec};
 use super::start::{Argument, Failure, Kind as Argued};
 use super::steps::*;
 use super::types::{Form, FormId};
+use super::wide;
 use crate::ast::{BinOp, Span};
 use crate::core::{Arm, Expr, Iter, Kind as Is, Part, Pat, Program, Stmt, Ty};
 use crate::link::Sources;
+use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use patterns::Held;
 
@@ -241,10 +243,7 @@ impl<'p> Maker<'p> {
             Is::Bool(b) => Step::Bool(*b),
             Is::Int(n) => match &e.ty {
                 Ty::Float(_) => self.real(&e.ty, n.to_string().parse().map_err(|_| "this number")?)?,
-                ty => {
-                    let n = i128::try_from(*n).map_err(|_| "a number of 128 bits")?;
-                    Step::Int(self.width(ty)?.fit(n).ok_or("a number of 128 bits")?)
-                }
+                ty => self.number(*n, ty)?,
             },
             Is::Float(x) => self.real(&e.ty, *x)?,
             Is::Char(c) => Step::Char(*c),
@@ -274,7 +273,14 @@ impl<'p> Maker<'p> {
             Is::Arith(op, a, b, _) => self.arithmetic(*op, a, b, e)?,
             Is::Neg(x) => match &e.ty {
                 Ty::Float(_) => Step::NegateReal(self.boxed(x)?),
-                ty => Step::Negate(self.width(ty)?, self.boxed(x)?, self.at(&e.span)),
+                ty => match self.width(ty)? {
+                    // `0 - x` stops with the same words.
+                    width if width.is_wide() => {
+                        let sides = Box::new([Step::Int(0), self.step(x)?]);
+                        whole(Math::Sub, width, sides, self.at(&e.span))
+                    }
+                    width => Step::Negate(width, self.boxed(x)?, self.at(&e.span)),
+                },
             },
             Is::Compare(op, a, b) => self.comparison(*op, a, b, &e.span)?,
             Is::And(a, b) => Step::And(self.two(a, b)?),
@@ -284,7 +290,7 @@ impl<'p> Maker<'p> {
             Is::Not(x) => {
                 let width = self.width(&e.ty)?;
                 let sides = Box::new([self.step(x)?, Step::Int(width.cut(-1))]);
-                Step::Whole(Math::Xor, width, sides, self.at(&e.span))
+                whole(Math::Xor, width, sides, self.at(&e.span))
             }
 
             Is::Call(name, given) => self.call(name, given, e)?,
@@ -359,8 +365,19 @@ impl<'p> Maker<'p> {
     }
     fn width(&self, ty: &Ty) -> Made<Width> {
         match ty {
-            Ty::Int(name) => Width::of(name).ok_or_else(|| "a number of 128 bits".into()),
+            Ty::Int(name) => Width::of(name).ok_or_else(|| format!("the type `{name}`")),
             ty => Err(format!("a number as `{ty}`")),
+        }
+    }
+    fn number(&self, n: Whole, ty: &Ty) -> Made<Step> {
+        let width = self.width(ty)?;
+        let n = wide::of_whole(if width.is_wide() { width } else { Width::I128 }, n);
+        let n = n.ok_or_else(|| format!("this number as `{ty}`"))?;
+
+        match i64::try_from(n) {
+            Ok(n) if width.is_wide() => Ok(Step::Int(n)),
+            Err(_) if width.is_wide() => Ok(Step::Big(Box::new(n))),
+            _ => width.fit(n).map(Step::Int).ok_or_else(|| format!("this number as `{ty}`")),
         }
     }
     fn limit(&self, name: &str, ty: &Ty) -> Made<Step> {
@@ -380,7 +397,18 @@ impl<'p> Maker<'p> {
             );
         }
 
-        let (least, most) = self.width(ty)?.ends();
+        let width = self.width(ty)?;
+
+        if width.is_wide() {
+            return Ok(Step::Big(Box::new(match (width, name) {
+                (Width::U128, "MIN") => return Ok(Step::Int(0)),
+                (Width::U128, _) => u128::MAX as i128,
+                (_, "MIN") => i128::MIN,
+                _ => i128::MAX,
+            })));
+        }
+
+        let (least, most) = width.ends();
         Ok(Step::Int(if name == "MIN" { least as i64 } else { most as i64 }))
     }
 
@@ -393,14 +421,7 @@ impl<'p> Maker<'p> {
             Ty::Bool if math == Math::Xor => Step::Compare(Test::Differ, Kind::Other, self.two(a, b)?, 0),
             ty => {
                 let width = self.width(ty)?;
-                let (of, at) = (self.two(a, b)?, self.at(&e.span));
-
-                match math {
-                    Math::Add => Step::Add(width, of, at),
-                    Math::Sub => Step::Sub(width, of, at),
-                    Math::Mul => Step::Mul(width, of, at),
-                    _ => Step::Whole(math, width, of, at),
-                }
+                whole(math, width, self.two(a, b)?, self.at(&e.span))
             }
         })
     }
@@ -424,11 +445,7 @@ impl<'p> Maker<'p> {
         if let Some(kind) = kind {
             let of = Box::new([self.seen(a, of)?, self.seen(b, with)?]);
 
-            return Ok(match (test, kind) {
-                (Test::Same, Kind::Signed | Kind::Unsigned) => Step::Same(of),
-                (Test::Less, Kind::Signed) => Step::Less(of),
-                _ => Step::Compare(test, kind, of, at),
-            });
+            return Ok(compared(test, kind, of, at));
         }
 
         let forms = [self.form(of.strip())?, self.form(with.strip())?];
@@ -652,7 +669,10 @@ impl<'p> Maker<'p> {
 
                 steps.push(match &place.ty {
                     Ty::Float(_) => Step::ChangeReal(math, of),
-                    ty => Step::Change(math, self.width(ty)?, of, self.at(span)),
+                    ty => match self.width(ty)? {
+                        width if width.is_wide() => Step::ChangeWide(math, width, of, self.at(span)),
+                        width => Step::Change(math, width, of, self.at(span)),
+                    },
                 });
             }
             Stmt::For { par: true, .. } => return Err("`par for`".into()),
@@ -675,18 +695,18 @@ impl<'p> Maker<'p> {
     fn for_loop(&mut self, pat: &'p Pat, iter: &'p Iter, body: &'p Expr, steps: &mut Vec<Step>) -> Made<Step> {
         Ok(match iter {
             Iter::Range(from, to, is_inclusive) => {
-                let is_unsigned = self.width(&from.ty)?.is_unsigned();
+                let width = self.width(&from.ty)?;
                 let (from, to) = (self.step(from)?, self.step(to)?);
                 let (name, body) = self.round(pat, &from_ty(iter), body)?;
-                Step::Count(Box::new(Count { name, from, to, is_inclusive: *is_inclusive, is_unsigned, body }))
+                Step::Count(Box::new(Count { name, from, to, is_inclusive: *is_inclusive, width, body }))
             }
             Iter::Items(x) => {
                 if let Ty::Range(of) = x.ty.strip() {
-                    let is_unsigned = self.width(of)?.is_unsigned();
+                    let width = self.width(of)?;
                     let (spot, _) = self.subject(x, steps)?;
                     let [from, to] = [0, 1].map(|i| Step::Copy(spot.further(i).place()));
                     let (name, body) = self.round(pat, of, body)?;
-                    return Ok(Step::Count(Box::new(Count { name, from, to, is_inclusive: false, is_unsigned, body })));
+                    return Ok(Step::Count(Box::new(Count { name, from, to, is_inclusive: false, width, body })));
                 }
 
                 if let Ty::Map(..) = x.ty.strip() {
@@ -794,6 +814,15 @@ fn block(mut steps: Vec<Step>) -> Step {
     Step::Block(steps.into())
 }
 
+/// Both sides are numbers or the like.
+fn compared(test: Test, kind: Kind, of: Box<[Step; 2]>, at: At) -> Step {
+    match (test, kind) {
+        (Test::Same, Kind::Signed | Kind::Unsigned) => Step::Same(of),
+        (Test::Less, Kind::Signed) => Step::Less(of),
+        _ => Step::Compare(test, kind, of, at),
+    }
+}
+
 /// What the borrow that this step gives leads to.
 fn behind(borrow: Step) -> Place {
     Place::Far(Box::new(Way { from: From::Borrow(borrow), turns: [].into() }))
@@ -802,6 +831,16 @@ fn behind(borrow: Step) -> Place {
 /// Does it already have a home, so that a borrow of it needs no new one?
 fn is_place(e: &Expr) -> bool {
     matches!(e.kind, Is::Local(_) | Is::Field(..) | Is::Index(..) | Is::Deref(_))
+}
+
+fn whole(math: Math, width: Width, of: Box<[Step; 2]>, at: At) -> Step {
+    match math {
+        _ if width.is_wide() => Step::Wide(math, width, of, at),
+        Math::Add => Step::Add(width, of, at),
+        Math::Sub => Step::Sub(width, of, at),
+        Math::Mul => Step::Mul(width, of, at),
+        _ => Step::Whole(math, width, of, at),
+    }
 }
 
 fn math(op: BinOp) -> Made<Math> {
