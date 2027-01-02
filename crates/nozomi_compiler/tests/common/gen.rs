@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::{chains, closures, ends, lent, options, own, plain, Rng};
+use super::{chains, closures, ends, lent, options, own, plain, replaced, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -742,6 +742,14 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let funs = (0..count).map(|i| closures::function(&mut rng, &format!("f{i}"), seed / 4 % 2 == 0)).collect();
         Batch { mode: Mode::MutBorrows, prelude: closures::PRELUDE.into(), funs }
+    }
+
+    /// Functions with a `fun` that takes a borrow along, where that place gets another one. Every
+    /// second batch has only what the old engine of `nozomi run` can do itself, without a build.
+    pub fn replaced(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let funs = (0..count).map(|i| replaced::function(&mut rng, &format!("f{i}"), seed % 2 == 1)).collect();
+        Batch { mode: Mode::MutBorrows, prelude: replaced::PRELUDE.into(), funs }
     }
 
     /// Functions with chains of steps, and with a `fun` that has a state.

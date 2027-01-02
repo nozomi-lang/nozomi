@@ -12,7 +12,7 @@
 //! - `NOZOMI_FUZZ_SECONDS`: run continuously with incrementing seeds for this many seconds
 //! - `NOZOMI_FUZZ_CONTINUE`: if set, keep running after a find and report all distinct finds at the end
 //! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent`, `plain`, `chains`, `closures`,
-//!   `own` or `ends`
+//!   `own`, `ends` or `replaced`
 //! - `NOZOMI_FUZZ_SHOW`: print generated batches, and don't run them if it is `only`
 
 mod common;
@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 
 const DEFAULT_SEED: u64 = 1;
 const DEFAULT_BATCHES: usize = 8;
+const KINDS: [&str; 8] = ["any", "lent", "plain", "chains", "closures", "own", "ends", "replaced"];
 const FUNS_PER_BATCH: usize = 20;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
 const BUILD_TIMEOUT: Duration = Duration::from_secs(120);
@@ -210,12 +211,17 @@ fn bisect_function(batch: &Batch, indices: &[usize], fails: impl Fn(&str) -> boo
 fn batch(seed: u64) -> (Batch, usize) {
     let only = std::env::var("NOZOMI_FUZZ_ONLY").ok();
 
-    match only.as_deref().unwrap_or(["any", "lent", "plain", "chains", "closures", "own", "ends"][seed as usize % 7]) {
+    // One further in each round, so that a kind gets odd and even seeds: some do other things with them.
+    let at = seed.wrapping_sub(1) as usize;
+    let kind = KINDS[at.wrapping_add(at / KINDS.len()) % KINDS.len()];
+
+    match only.as_deref().unwrap_or(kind) {
         "lent" => (Batch::lent(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
         "plain" => (Batch::plain(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "chains" => (Batch::chains(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "own" => (Batch::own(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "ends" => (Batch::ends(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
+        "replaced" => (Batch::replaced(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "closures" => (Batch::closures(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
         _ => (Batch::generate(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
     }

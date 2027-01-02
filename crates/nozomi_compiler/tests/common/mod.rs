@@ -16,6 +16,7 @@ pub mod pages;
 pub mod plain;
 pub mod programs;
 pub mod proofs;
+pub mod replaced;
 
 use std::cell::{Cell, RefCell};
 use std::io::Write;
