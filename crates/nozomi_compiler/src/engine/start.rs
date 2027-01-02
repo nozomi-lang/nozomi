@@ -111,7 +111,10 @@ impl Ready {
 
     /// Works out the constant that the start with this number gives, or says why it can't be made.
     pub fn work_out(&self, number: usize) -> Result<(), RtError> {
-        let world = World { has_system: false, ..World::new(vec![], Output::Capture(String::new())) };
+        // On a web page, only the page knows the time.
+        let (clock, unix_millis) = (|| 0, || 0);
+        let said = Output::Capture(String::new());
+        let world = World { has_system: false, clock, unix_millis, ..World::new(vec![], said) };
         self.run_from(&self.starts[number], world).0.map(|_| ())
     }
 
