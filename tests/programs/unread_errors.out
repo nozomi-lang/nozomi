@@ -4,7 +4,7 @@ a number: 8
 Err (NotANumber "tea") Err "`tea` is not a number" 0 Err "`tea` is not a number"
 none
 1 `tea` is not a number!
-Err TooLarge Err "300 doesn't fit in u8" 300 Err "`300` is not a number"
+Err TooLarge Err "300 doesn't fit in u8" 300 Err "`300` doesn't fit in a `u8`"
 none
 300 300
 Err (NotANumber "") Err "`` is not a number" 0 Err "`` is not a number"

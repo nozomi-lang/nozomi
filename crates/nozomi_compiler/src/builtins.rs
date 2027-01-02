@@ -1295,8 +1295,9 @@ pub fn call<'a>(
             let whole = by_int_type!(of.unwrap_or("i64"), T => t.parse::<T>().ok().map(Whole::from));
             Ok(if let Some(n) = whole {
                 Value::ok(Value::whole(n))
-            } else if of.is_some() {
-                Value::err(Value::str(format!("`{s}` is not a number")))
+            } else if let Some(of) = of {
+                let why = crate::unfit(&s, 10, of);
+                Value::err(Value::str(why.unwrap_or_else(|| format!("`{s}` is not a number"))))
             } else if let Ok(f) = t.parse::<f64>() {
                 Value::ok(Value::Float(f))
             } else {
@@ -1392,7 +1393,10 @@ pub fn call<'a>(
             let Some(base) = base else { return err(span, "a base is a number from 2 to 36") };
             let of = it.int_ops.get(span).map_or("i64", |t| t.name);
             let whole = by_int_type!(of, T => T::from_str_radix(text.trim(), base).ok().map(Whole::from));
-            let wrong = || Value::err(Value::str(format!("`{text}` is not a number with base {base}")));
+            let wrong = || {
+                let why = crate::unfit(&text, base, of);
+                Value::err(Value::str(why.unwrap_or_else(|| format!("`{text}` is not a number with base {base}"))))
+            };
             Ok(whole.map_or_else(wrong, |n| Value::ok(Value::whole(n))))
         }
         "str.get" => {

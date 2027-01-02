@@ -194,7 +194,7 @@ impl Args {
         Args(if HAS_FLAGS { CommandLine::read(texts, flags) } else { CommandLine::read_without_flags(texts) })
     }
     fn parse<T: FromArg>(&self, text: &str) -> T {
-        T::from_arg(text).unwrap_or_else(|| self.0.is_not(text, T::WHAT))
+        T::from_arg(text).unwrap_or_else(|| self.0.is_not(text, T::WHAT, std::any::type_name::<T>()))
     }
     pub fn positional<T: FromArg>(&mut self) -> T {
         match self.0.next() {
