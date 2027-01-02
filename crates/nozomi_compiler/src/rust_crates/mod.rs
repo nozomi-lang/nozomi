@@ -173,7 +173,8 @@ impl Derives {
     /// Does none of them give the type this trait? Some say in an attribute what they give.
     pub fn lack(&self, tr: &str) -> bool {
         let in_path = self.paths.iter().any(|p| p.ends_with(&format!("::{tr}")));
-        let has = |is_it: &dyn Fn(&str) -> bool| self.attributes.get("").into_iter().flatten().any(|(text, _)| is_it(text));
+        let has =
+            |is_it: &dyn Fn(&str) -> bool| self.attributes.get("").into_iter().flatten().any(|(text, _)| is_it(text));
         let words = |text: &str| text.split(|c: char| !c.is_alphanumeric()).any(|word| word == tr);
 
         // `prost` says it nowhere.
