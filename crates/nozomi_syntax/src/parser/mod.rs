@@ -104,6 +104,9 @@ pub(crate) fn build_tree(source: &str, lexed: &Lexed, builder: &mut Builder) {
     p.errors.into_iter().for_each(|e| builder.error(e.range, e.message));
 }
 
+/// What an error says about a word like `move` where a name belongs.
+const NO_NAME: &str = "is a word of the language, so it can't be a name";
+
 /// The syntax tree, in the order the parser meets its parts.
 #[derive(Clone, Copy)]
 enum Step {
@@ -374,7 +377,7 @@ impl<'s> Parser<'s> {
         };
 
         if let (K::Kw(_), true, false) = (self.kind(), is_name, self.is_line_over()) {
-            self.error(span, format!("`{}` is a word of the language, so it can't be a name", self.text()));
+            self.error(span, format!("`{}` {NO_NAME}", self.text()));
             return Err(());
         }
 
@@ -387,7 +390,9 @@ impl<'s> Parser<'s> {
             _ => format!("`{}`", self.text()),
         };
 
-        if self.errors.iter().any(|e| e.range == span) {
+        let around = &self.toks[self.pos.saturating_sub(1)..=self.pos];
+
+        if self.errors.iter().any(|e| e.range == span) || around.iter().any(|t| self.is_told_word(t)) {
             return Err(());
         }
 
@@ -415,7 +420,8 @@ impl<'s> Parser<'s> {
             // `a | b`
             "|" if is_behind_value => Some(match self.is_joined_otherwise() {
                 true => {
-                    let help = "write `||`, with parentheses around what belongs together: `==` and `&&` come before it";
+                    let help =
+                        "write `||`, with parentheses around what belongs together: `==` and `&&` come before it";
                     (help.into(), Vec::new())
                 }
                 false => {
@@ -517,6 +523,16 @@ impl<'s> Parser<'s> {
                 _ => return Vec::new(),
             }
         }
+    }
+    /// Is this a word like `move`, which has an error because the program uses it as a name? Then each
+    /// use of the name has the same mistake.
+    fn is_told_word(&self, t: &Tok) -> bool {
+        if !matches!(t.kind, K::Kw(_)) || self.errors.is_empty() {
+            return false;
+        }
+
+        let message = format!("`{}` {NO_NAME}", &self.src[t.span.clone()]);
+        self.errors.iter().any(|e| e.message == message)
     }
     /// Does the line end here? Editors close a bracket as soon as it is opened.
     fn is_cut_off(&self) -> bool {

@@ -3,7 +3,7 @@
 use super::patterns::MUT_TWICE;
 use super::tokens::K;
 use super::uses::IMPORT_HELP;
-use super::{is_upper, PResult, Parser};
+use super::{is_upper, PResult, Parser, NO_NAME};
 use crate::ast::*;
 use crate::lexer::{Keyword, Punct};
 use crate::tree::NodeKind;
@@ -366,7 +366,7 @@ impl Parser<'_> {
     /// `use Rust.syn.token.move`: the last name is the one that the program would write.
     fn not_a_word(&mut self, path: &[String], span: &Span) {
         let Some(name) = path.last().filter(|name| Keyword::of(name).is_some()) else { return };
-        let message = format!("`{name}` is a word of the language, so it can't be a name");
+        let message = format!("`{name}` {NO_NAME}");
         let help = format!("write `{}` where you need it", path.join("."));
         self.mistake(span.clone(), &message, &help, Vec::new());
     }

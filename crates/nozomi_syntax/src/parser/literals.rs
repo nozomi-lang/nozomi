@@ -247,7 +247,10 @@ impl Parser<'_> {
             let _ = p.error_here("expected the end of the hole");
         }
 
-        self.errors.append(&mut p.errors);
+        if !p.toks.iter().any(|t| self.is_told_word(t)) {
+            self.errors.append(&mut p.errors);
+        }
+
         self.length = self.length.max(p.length);
         e
     }

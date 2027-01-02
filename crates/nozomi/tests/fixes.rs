@@ -5402,6 +5402,16 @@ fn it_says_which_edits_it_did_not_make() {
     assert!(err.ends_with("1 error\n"), "{err}");
 }
 
+/// Each use of the name has the same mistake.
+#[test]
+fn a_word_as_a_name_is_one_error() {
+    let program =
+        "let main () =\n  let move = 3u32\n  let next = move + 1\n  print move\n  print \"#{move} #{next}\"\n";
+    let err = shown("word-as-name", program);
+    assert!(err.contains("`move` is a word of the language, so it can't be a name"), "{err}");
+    assert!(err.contains("\n1 error\n"), "{err}");
+}
+
 /// `"-" * 20` of Python isn't `"-" * "20"`.
 #[test]
 fn a_text_and_a_list_are_repeated_by_functions() {
