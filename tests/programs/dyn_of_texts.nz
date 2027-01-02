@@ -1,0 +1,94 @@
+// A `dyn` of a text or a list: of the value itself, and of a borrow of one.
+
+trait Sized
+  val size : &self -> usize
+  default val twice : &self -> usize
+  let twice &self = self.size * 2
+
+trait Swells
+  val swell : &mut self -> ()
+
+impl Sized for String
+  let size &self = self.len
+
+impl<T> Sized for Vector<T>
+  let size &self = self.len
+
+impl Swells for String
+  let swell &mut self = self.push '!'
+
+impl Swells for Vector<u8>
+  let swell &mut self = self.push 0
+
+struct Order
+  name: String
+  parts: Vector<String>
+
+struct Shown
+  it: &dyn Sized
+
+let show (x: &dyn Sized) = print "#{x.size} #{x.twice}"
+let swell (x: &mut dyn Swells) = x.swell
+
+// The value itself is there, so these can be given back.
+let of_field (order: &Order) : &dyn Sized = dyn &order.name
+let of_item (names: &Vector<String>) : &dyn Sized = dyn &names[0]
+let of_items (names: &Vector<String>) : Vector<&dyn Sized> =
+  let mut all: Vector<&dyn Sized> = []
+
+  for i in 0..names.len
+    all.push (dyn &names[i])
+
+  all
+
+// Here only a borrow is there, and the `dyn` lasts as long as the variable or the statement.
+let of_borrows (text: &String) (list: &Vector<String>) =
+  show (dyn &text)
+  show (dyn &list)
+
+  let a_text: &dyn Sized = dyn &text
+  let a_list: &dyn Sized = dyn &list
+  let both = [a_text, a_list, dyn &list[0]]
+  for x in &both
+    show (*x)
+
+  let longer: &dyn Sized = if text.len > list.len then dyn &text else dyn &list
+  show longer
+
+  let shown = Shown { it: dyn &text }
+  show shown.it
+
+  let perhaps: (&dyn Sized)? = Some (dyn &list)
+  if let Some x = perhaps then show x
+
+let of_parts (numbers: &Vector<u8>) (line: &String) =
+  show (dyn &numbers[1..])
+  show (dyn &"a literal")
+
+  for word in line.split " "
+    show (dyn &word)
+
+let of_lists_of_borrows (names: &Vector<&String>) =
+  show (dyn &names)
+  show (dyn &names[0])
+
+let main () =
+  let order = Order { name: "lamp".clone, parts: ["foot".clone, "shade".clone] }
+
+  show (of_field order)
+  show (of_item order.parts)
+  for x in of_items order.parts
+    show x
+
+  show (dyn &order.name)
+  show (dyn &order.parts)
+
+  of_borrows order.name order.parts
+  of_parts [1, 2, 3] "ab cde"
+  of_lists_of_borrows [&order.name, &order.parts[1]]
+
+  let mut name = "lamp".clone
+  let mut bytes: Vector<u8> = [1]
+  swell (dyn &mut name)
+  swell (dyn &mut bytes)
+  print "#{name} #{bytes:?}"

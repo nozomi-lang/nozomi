@@ -1,0 +1,5 @@
+12: error[borrow-outlives-value]: a `dyn` of a borrowed `String` doesn't live long enough here
+13: error[borrow-outlives-value]: a `dyn` of a borrowed `Vector<String>` doesn't live long enough here
+19: error[borrow-outlives-value]: a `dyn` of a borrowed `String` doesn't live long enough here
+21: error[borrow-outlives-value]: a `dyn` of a borrowed `Vector<String>` doesn't live long enough here
+28: error[borrow-outlives-value]: a `dyn` of a borrowed `String` doesn't live long enough here
