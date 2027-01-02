@@ -776,6 +776,8 @@ pub struct Checker<'a> {
     called_late: HashMap<Span, LateCall<'a>>,
     /// Each `Err x`, and what a `fail` would replace: `Err`, or `return Err`.
     errs: HashMap<Span, Span>,
+    /// The `Some ` or `Ok ` of each `Some x` and `Ok x`, and each `None`.
+    wrapped: HashMap<Span, Span>,
     /// Methods by type name: (method name, its node).
     methods: HashMap<String, Vec<(String, NodeId)>>,
     /// The names of those with a `&mut self`.
@@ -1302,6 +1304,7 @@ impl<'a> Checker<'a> {
             tries: HashMap::new(),
             called_late: HashMap::new(),
             errs: HashMap::new(),
+            wrapped: HashMap::new(),
             operators: HashMap::new(),
             method_defs: Vec::new(),
             method_impls: Vec::new(),

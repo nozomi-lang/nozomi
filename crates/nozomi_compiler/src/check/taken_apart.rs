@@ -1,6 +1,7 @@
 //! Patterns for what is in a value, where the value itself needs a `try`, an `await` or its
 //! arguments first.
 
+use super::patterns::of_library;
 use super::*;
 use crate::fix::Fix;
 
@@ -77,6 +78,7 @@ impl Checker<'_> {
                     "Option" => matches!(name.as_str(), "Some" | "None"),
                     // The `Either` of a crate can be a future too.
                     _ if self.enum_with_variant(name, &t).is_some() => true,
+                    _ if of_library(name).is_some() => false,
                     _ => n != ASYNC && !self.becomes_future(&t),
                 }
             }

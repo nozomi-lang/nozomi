@@ -5668,6 +5668,38 @@ fn a_method_of_a_number_without_a_type_is_one_error() {
     assert!(length.contains("`.lenght` can't be looked up"), "{length}");
 }
 
+#[test]
+fn a_pattern_for_an_option_on_another_value_says_so() {
+    let shop =
+        "let main () =\n  let shop = \"here\"\n  match shop with\n    | Some s -> print s\n    | None -> print \"-\"\n";
+    let said = shown("shop", shop);
+    assert!(said.contains("`Some` is for an Option, but this value is a `String`"), "{said}");
+    assert!(said.contains("use it as it is, without `Some` and `None`"), "{said}");
+    assert!(said.contains("1 error\n"), "{said}");
+
+    let read = "let main () =\n  let read: Result<i64, Error> = Ok 3\n  match read with\n    | Some n -> print n\n    | None -> print \"-\"\n";
+    let said = shown("read", read);
+    assert!(said.contains("but this value is a `Result<i64, Error>`"), "{said}");
+    assert!(said.contains("a Result is `Ok` or `Err`") && !said.contains("match try read"), "{said}");
+    assert!(said.contains("1 error\n"), "{said}");
+
+    let said = shown("always", "let main () =\n  let shop = \"here\"\n  print (shop.unwrap_or \"\")\n");
+    assert!(said.contains("it is no Option, and always has a value: `.unwrap_or` isn't needed"), "{said}");
+}
+
+#[test]
+fn a_wrapper_where_the_value_is_wanted_is_left_out() {
+    assert_shown(
+        "wrapper",
+        "let first (text: String) : String = Some text\n\nlet second () : i64 = Ok (1 + 2)\n\nlet third () : String = None\n\nlet main () = print \"#{first \"a\"} #{second} #{third}\"\n",
+        &[
+            ("the `String` itself is wanted here: leave out the `Some`", "let first (text: String) : String = text"),
+            ("the `i64` itself is wanted here: leave out the `Ok`", "let second () : i64 = (1 + 2)"),
+            ("a `String` always has a value: one that can be missing is a `String?`", ""),
+        ],
+    );
+}
+
 /// The help and the edit of each pair, in a program that has nothing else wrong.
 fn assert_shown(name: &str, program: &str, all: &[(&str, &str)]) {
     let err = shown(name, program);

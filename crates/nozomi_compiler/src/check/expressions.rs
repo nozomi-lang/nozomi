@@ -146,6 +146,15 @@ impl<'a> Checker<'a> {
                 let t = self.member(&bt, name, span);
 
                 if let Some(e) = self.errors.get_mut(before).filter(|_| is_of_option(name)) {
+                    let is_plain = matches!(&known, Ty::Con(n, _) if n != "Option" && n != "Result");
+                    let only_lists =
+                        e.help.as_ref().is_none_or(|h| h.starts_with("`nozomi guide ") || h.starts_with("it has "));
+
+                    if is_plain && only_lists && e.fix.is_none() && e.message.contains("has no field or method") {
+                        let help = format!("it is no Option, and always has a value: `.{name}` isn't needed");
+                        e.help = Some(help);
+                    }
+
                     offer_get(e, base);
                 }
 
@@ -204,6 +213,9 @@ impl<'a> Checker<'a> {
                         self.called_late.insert(f.span.clone(), LateCall { f, args, span: span.clone() });
                     }
                     ExprKind::Name(n) if n == "Err" => drop(self.errs.entry(span.clone()).or_insert(f.span.clone())),
+                    ExprKind::Name(n) if (n == "Some" || n == "Ok") && args.len() == 1 => {
+                        self.wrapped.insert(span.clone(), f.span.start..args[0].value.span.start);
+                    }
                     _ => {}
                 }
 
@@ -825,10 +837,13 @@ impl<'a> Checker<'a> {
         let mut given = Vec::new();
         let mut first = Vec::new();
 
+        let mut is_for_another = false;
+
         for arm in arms {
             self.scopes.push(HashMap::new());
             let mut binds = Vec::new();
-            self.pat(&arm.pat, st, &mut binds);
+            self.pat(&arm.pat, if is_for_another { &Ty::Error } else { st }, &mut binds);
+            is_for_another |= self.was_for_another(&arm.pat);
             self.bind_all(binds, &arm.pat.span);
 
             if let Some(g) = &arm.guard {
@@ -2992,6 +3007,11 @@ impl<'a> Checker<'a> {
         match n {
             "Some" | "Ok" | "Err" | "None" => {
                 let t = self.fresh(Kind::Any, span);
+
+                if n == "None" {
+                    self.wrapped.insert(span.clone(), span.clone());
+                }
+
                 return match self.variant_payload(n, &t, span) {
                     Some((p, _)) if p.is_empty() => t,
                     Some((p, _)) => fn_ty(p, t),

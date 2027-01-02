@@ -366,6 +366,9 @@ impl<'a> Checker<'a> {
                 }
                 _ => None,
             };
+            let holds_wanted = matches!((&f, &held), (Ty::Con(_, args), Some(_)) if self.could_be(&args[0], &e));
+            let wrapped = self.wrapped.get(span).filter(|_| holds_wanted).cloned();
+            let wrapped = wrapped.map(|at| (at, if fs.starts_with("Result<") { "Ok" } else { "Some" }));
             let is_behind = self.leads_to(&f, &e, span);
             // `Ok body`, where the `body` leads to what is wanted.
             let leads_inside = match (&e, &f) {
@@ -466,6 +469,11 @@ impl<'a> Checker<'a> {
                 let help = "each function has type parameters of its own, also with the same name: write the types \
                             of the parameters that lead here";
                 err.help = Some(help.into());
+            } else if wrapped.as_ref().is_some_and(|word| word.0 == *span) {
+                err.help = Some(format!("a `{es}` always has a value: one that can be missing is a `{es}?`"));
+            } else if let Some(word) = wrapped {
+                err.help = Some(format!("the `{es}` itself is wanted here: leave out the `{}`", word.1));
+                err.fix = Fix::replace(Applies::Maybe, word.0, "");
             } else if let Some((help, can_try, _)) = held {
                 err.help = Some(help);
                 err.fix = Fix::inside(span, "try").filter(|_| can_try);

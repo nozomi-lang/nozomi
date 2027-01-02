@@ -12,6 +12,15 @@ pub(super) fn written_number(e: &Expr) -> Option<Whole> {
     }
 }
 
+/// The type of the language that this is a variant of.
+pub(super) fn of_library(variant: &str) -> Option<&'static str> {
+    match variant {
+        "Some" | "None" => Some("Option"),
+        "Ok" | "Err" => Some("Result"),
+        _ => None,
+    }
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn pat(&mut self, p: &'a Pat, t: &Ty, binds: &mut Vec<(String, Ty)>) {
         self.pats.push((p.span.clone(), t.clone()));
@@ -91,6 +100,11 @@ impl<'a> Checker<'a> {
                         self.fields_of_struct(fields, *rest, &st, &p.span, binds);
                     }
 
+                    return;
+                }
+
+                if self.is_for_another(name, t, &p.span) {
+                    self.broken_pats(args, binds);
                     return;
                 }
 
@@ -228,6 +242,38 @@ impl<'a> Checker<'a> {
                 binds.push((name.clone(), t.clone()));
             }
         }
+    }
+
+    /// `Some x` and `None` for a value that is no Option, or `Ok` and `Err` for one that is no Result.
+    fn is_for_another(&mut self, name: &str, t: &Ty, span: &Span) -> bool {
+        let value = self.resolve(t);
+        let Some(of) = of_library(name).filter(|_| matches!(value, Ty::Con(..)) && !self.is_rust(&value)) else {
+            return false;
+        };
+        let open = (0..if of == "Option" { 1 } else { 2 }).map(|_| self.fresh(Kind::Any, span)).collect();
+
+        if self.enum_with_variant(name, t).is_some() || self.could_be(&value, &Ty::Con(of.into(), open)) {
+            return false;
+        }
+
+        let help = match (&value, of) {
+            (Ty::Con(n, _), _) if n == "Option" => "an Option is `Some` or `None`",
+            (Ty::Con(n, _), _) if n == "Result" => "a Result is `Ok` or `Err`",
+            (_, "Option") => "it always has a value: use it as it is, without `Some` and `None`",
+            _ => "it can't be an `Err`: use it as it is, without `Ok` and `Err`",
+        };
+        let article = if of == "Option" { "an" } else { "a" };
+        let message = format!("`{name}` is for {article} {of}, but this value is a `{}`", self.show(&value));
+        self.error("type-mismatch", span, message).help = Some(help.into());
+        true
+    }
+
+    /// Was that the error of this pattern? Then the other patterns of the `match` have the same one.
+    pub(super) fn was_for_another(&self, p: &Pat) -> bool {
+        let is_it = |e: &CheckError| {
+            e.span == p.span && ["is for an Option, but", "is for a Result, but"].iter().any(|m| e.message.contains(m))
+        };
+        matches!(&p.kind, PatKind::Variant { .. }) && self.errors.last().is_some_and(is_it)
     }
 
     /// `9..=0` and `5..5` match nothing.
