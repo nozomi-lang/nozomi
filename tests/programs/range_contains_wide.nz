@@ -1,0 +1,7 @@
+// A number of 128 bits, and the ends of its range.
+let up_to (n: u128) = (0..=n).contains 7
+
+let main () =
+  let low: i128 = -170141183460469231731687303715884105728
+  print "#{up_to 1000000000000000000000000000000} #{up_to 6}"
+  print "#{(low..0).contains low} #{(low..0).contains 0} #{(low..=0).contains 0} #{(0..low).contains low}"

@@ -593,6 +593,30 @@ impl<'a> Lowerer<'a> {
         x
     }
 
+    /// `r.start <= x && x < r.end`: a range can be too long to look at each number.
+    fn is_in_range(&mut self, range: Expr, of: &Ty, x: &Arg<'a>, span: &Span) -> Expr {
+        let ty = range.ty.strip().clone();
+        let range = self.own_as(range, &ty);
+        let x = self.arg_as(x, of);
+
+        let (range_name, x_name) = (self.fresh("range"), self.fresh("number"));
+        let first = vec![self.let_name(&range_name, range), self.let_name(&x_name, x)];
+
+        let mut end = |name| {
+            let range = self.local(&range_name, span);
+            self.borrow(ex(Kind::Std(name, vec![range]), of.clone(), span))
+        };
+        let (start, end) = (end("range.start"), end("range.end"));
+        let x = self.local(&x_name, span);
+        let x = self.borrow(x);
+
+        let is = |op, a, b| ex(Kind::Compare(op, bx(a), bx(b)), Ty::Bool, span);
+        let from = is(BinOp::Le, start, x.clone());
+        let until = is(BinOp::Lt, x, end);
+        let both = ex(Kind::And(bx(from), bx(until)), Ty::Bool, span);
+        ex(Kind::Block(first, Some(bx(both))), Ty::Bool, span)
+    }
+
     pub(super) fn vector_step(&mut self, recv: Expr, t: Ty, name: &str, args: Args<'a>, ty: Ty, span: &Span) -> Expr {
         let a = |i: usize| args[i].1.clone();
         let usize_ = Ty::Int("usize");
@@ -620,7 +644,8 @@ impl<'a> Lowerer<'a> {
                 let r = self.borrow(recv);
                 return self.core_vector(if name == "is_empty" { name } else { "len" }, vec![r], ty, span);
             }
-            "contains" if range || is_chain(&recv) => {
+            "contains" if range => return self.is_in_range(recv, &t, &a(0), span),
+            "contains" if is_chain(&recv) => {
                 let items = self.items(recv, &t).0;
                 let x = self.lent_arg(&a(0), &t.by_ref());
                 return std("items.contains", vec![items, x], ty);

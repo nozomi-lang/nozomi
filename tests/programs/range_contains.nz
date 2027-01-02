@@ -1,0 +1,29 @@
+//! A range is too long here to look at each of its numbers.
+
+struct Shelf
+  places: Range<u64>
+
+let holds (r: &Range<i64>) x = r.contains x
+
+let asked what (n: i64) =
+  print "asked for the #{what}"
+  n
+
+let main () =
+  let n = 5000000000000000000i64
+  let big = 9000000000000000000u64
+  let part = -n..n
+
+  print "#{(0..n).contains n} #{(0..n).contains (n - 1)} #{(0..=n).contains n} #{(0..n).contains (-1)}"
+  print "#{(n..0).contains 5} #{(n..n).contains n} #{(n..=n).contains n} #{(n..=0).contains n}"
+  print "#{part.contains (-n)} #{part.contains n} #{holds part 3} #{holds part n}"
+  print "#{(0..big).contains (big - 1)} #{(1..big).contains 0} #{(1..=big).contains big}"
+  print "#{(-100i8..100).contains 99} #{(-100i8..=100).contains 100} #{(0u8..=254).contains 255}"
+
+  let shelf = Shelf { places: 3..big }
+  let wanted = [2, 3, big]
+  print "#{wanted.map (fun x -> shelf.places.contains x):?} #{wanted.iter.filter (shelf.places.contains _) |> .count}"
+
+  let lent = &wanted[1]
+  print "#{shelf.places.contains lent} #{shelf.places.contains (*lent)}"
+  print "#{(asked "start" 0..asked "end" n).contains (asked "number" 4)}"
