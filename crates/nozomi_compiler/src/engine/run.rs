@@ -8,6 +8,7 @@ use super::place::Place;
 use super::steps::*;
 use super::value::{another_type, Lent, Value, Variant};
 use super::walk::Walk;
+use crate::ast::Span;
 use crate::eval::{stack_is_full, stack_place, too_deep, RtError, World};
 use std::cmp::Ordering;
 
@@ -136,8 +137,8 @@ impl<'c> Machine<'c> {
     fn add_call(&mut self, f: &Function, at: At) {
         let Some(error) = self.stopped.as_mut().filter(|_| !f.is_inside) else { return };
         let span = &self.code.places[at as usize];
-        let is_in_library = self.code.library.iter().any(|part| part.contains(&span.start));
-        error.add_call(f.name.clone(), span, is_in_library);
+        let is_library = |at: &Span| self.code.library.iter().any(|part| part.contains(&at.start));
+        error.add_call(f.name.clone(), span, f.of_library, is_library);
     }
 }
 

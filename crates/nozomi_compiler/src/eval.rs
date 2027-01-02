@@ -58,16 +58,26 @@ impl RtError {
         }
     }
 
-    /// It went through this call. Only calls of functions of the program, in the program, have a
-    /// name.
-    pub fn add_call(&mut self, name: Option<String>, span: &Span, is_in_library: bool) {
-        let Some(name) = name.filter(|_| !is_in_library) else {
-            if self.of_call && !is_in_library {
-                (self.span, self.of_call) = (span.clone(), false);
-            }
-
+    /// It went through this call. Only calls in the program are shown. Of those of the library's
+    /// functions, it is the one that led to an error there.
+    pub fn add_call(
+        &mut self,
+        name: Option<String>,
+        span: &Span,
+        of_library: bool,
+        is_library: impl Fn(&Span) -> bool,
+    ) {
+        if is_library(span) {
             return;
-        };
+        }
+
+        if of_library && self.of_call {
+            (self.span, self.of_call) = (span.clone(), false);
+            return;
+        }
+
+        let is_first = self.calls.is_empty() && self.more_calls == 0;
+        let Some(name) = name.filter(|_| !of_library || is_first && is_library(&self.span)) else { return };
         let is_full = self.calls.len() == SHOWN_CALLS;
 
         match self.calls.last_mut() {
@@ -3248,11 +3258,10 @@ impl<'a> Interp<'a> {
         let is_library = |at: &Span| self.library.iter().any(|part| part.contains(&at.start));
 
         let name = match self_ty {
-            _ if is_library(&def.span) => None,
-            Some(of) => Some(format!("{}.{}", crate::link::short_name(&of.name), def.name)),
-            None => Some(crate::link::short_name(&def.name).to_string()),
+            Some(of) => format!("{}.{}", crate::link::short_name(&of.name), def.name),
+            None => crate::link::short_name(&def.name).to_string(),
         };
-        e.add_call(name, span, is_library(span));
+        e.add_call(Some(name), span, is_library(&def.span), is_library);
     }
 
     fn apply_inner(

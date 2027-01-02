@@ -35,6 +35,29 @@ let main () =
     assert!(err.contains("main.nz:1:") && err.contains("in `third`, called at"), "{err}");
 }
 
+/// The line is one of the library, so the call in the program that led there is shown too, and only
+/// that one.
+#[test]
+fn an_error_in_the_library_shows_the_call_of_it() {
+    let program = "\
+let without (all: &mut Vector<u32>) (at: usize) : u32 = all.swap_remove at
+
+let main () =
+  let mut all: Vector<u32> = [1, 2]
+  let taken = [0usize, 9].map fun at -> without &mut all at
+  print \"#{taken:?}\"
+";
+    let (code, _, err) = both("engines-library", program, &[]);
+    let calls: Vec<&str> = err.lines().filter(|line| line.contains("called at")).collect();
+    let [of_library, own] = calls[..] else { panic!("{err}") };
+    assert!(code == 1 && err.contains("std/vector.nz:"), "{err}");
+    assert!(
+        of_library.starts_with("  in `Vector.swap_remove`, called at ") && of_library.ends_with("main.nz:1:57"),
+        "{err}"
+    );
+    assert!(own.starts_with("  in `without`, called at ") && own.ends_with("main.nz:5:41"), "{err}");
+}
+
 /// The `fun` has no name to show, but the place of its own error counts.
 #[test]
 fn an_error_in_a_fun_shows_its_place() {

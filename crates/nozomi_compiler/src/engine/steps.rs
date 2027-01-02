@@ -38,8 +38,9 @@ pub struct Code {
 }
 
 pub struct Function {
-    /// Its name in the program, as an error shows it. A function of the library has none.
+    /// Its name, as an error shows it.
     pub name: Option<String>,
+    pub of_library: bool,
     /// Is it a `fun` in another function? An error doesn't show its calls.
     pub is_inside: bool,
     pub parameters: usize,

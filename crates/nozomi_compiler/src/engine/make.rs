@@ -75,7 +75,7 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
                 (maker.slots, maker.running) = (0, "");
                 let body = maker.step(default)?;
                 let slots = maker.slots as usize;
-                defaults.push(Function { name: None, is_inside: false, parameters: 0, slots, body });
+                defaults.push(Function { name: None, of_library: true, is_inside: false, parameters: 0, slots, body });
                 Some(defaults.len() as u32 - 1)
             }
             None => None,
@@ -184,8 +184,9 @@ impl<'p> Maker<'p> {
         }
 
         let body = self.step(&f.body)?;
-        let (name, parameters) = (f.written.clone(), f.params.len());
-        Ok(Function { name, is_inside: false, parameters, slots: self.slots as usize, body })
+        let (name, parameters) = (Some(f.shown.clone()).filter(|name| !name.is_empty()), f.params.len());
+        let of_library = f.written.is_none();
+        Ok(Function { name, of_library, is_inside: false, parameters, slots: self.slots as usize, body })
     }
 
     /// What a parameter of `main` is read as.

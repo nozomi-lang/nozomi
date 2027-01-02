@@ -218,12 +218,14 @@ struct Printer<'a> {
     /// Where each call of the program's own functions is in `out`, its place in
     /// the program, and which function it calls. A method that a `dyn` value
     /// picked has no place of its own.
-    calls: Vec<(usize, Option<Span>, &'a str)>,
+    calls: Vec<(usize, Option<Span>, Called<'a>)>,
     /// The call that is printed next.
-    next_call: Option<(Span, &'a str)>,
+    next_call: Option<(Span, Called<'a>)>,
     /// The same for what it calls in Rust crates.
     rust_calls: Vec<(Range<usize>, Span)>,
     written: HashMap<&'a str, &'a str>,
+    /// The names of the library's functions, as an error shows them.
+    of_library: HashMap<&'a str, &'a str>,
     /// Can a program see when any value is dropped?
     sees_drops: bool,
     /// See `stored_type`.
@@ -361,6 +363,16 @@ fn export(name: &str) -> String {
     format!("#[unsafe(export_name = \"nozomi.{name}\")]\n")
 }
 
+/// A function that a call of the program goes into.
+#[derive(Clone, Copy)]
+struct Called<'a> {
+    name: &'a str,
+    is_library: bool,
+}
+
+/// Marks the name of such a one in the table. `runtime/crash.rs` has it too.
+const OF_LIBRARY: usize = 1 << 31;
+
 /// Texts, each only once, and the number of each.
 #[derive(Default)]
 struct Numbered {
@@ -407,6 +419,7 @@ floats_from!({floats}, ({signed} {unsigned} {floats}));
 
 impl<'a> Printer<'a> {
     fn new(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Printer<'a> {
+        let of_library = p.fns.iter().filter(|f| f.written.is_none() && !f.shown.is_empty());
         let mut w = Printer {
             out: String::new(),
             map: Vec::new(),
@@ -451,6 +464,7 @@ impl<'a> Printer<'a> {
             next_call: None,
             rust_calls: Vec::new(),
             written: p.fns.iter().filter_map(|f| Some((f.name.as_str(), f.written.as_deref()?))).collect(),
+            of_library: of_library.map(|f| (f.name.as_str(), f.shown.as_str())).collect(),
             stored_types: RefCell::new(Vec::new()),
             stored_names: RefCell::new(Names::default()),
             has_parts: false,
@@ -837,10 +851,20 @@ impl<'a> Printer<'a> {
         self.counter += 1;
         format!("{}{}", base.trim_end_matches('_'), self.counter)
     }
-    /// A call that a crash shows: one of the program's own functions, in its own code.
-    fn called(&self, f: &str, span: &Span) -> Option<(Span, &'a str)> {
-        let is_own = self.written.contains_key(self.current);
-        self.written.get(f).filter(|_| is_own).map(|name| (span.clone(), *name))
+    /// A call that a crash shows: one in the program's own code.
+    fn called(&self, f: &str, span: &Span) -> Option<(Span, Called<'a>)> {
+        if !self.written.contains_key(self.current) {
+            return None;
+        }
+
+        let own = self.written.get(f).map(|name| Called { name, is_library: false });
+        let called = own.or_else(|| self.of_library.get(f).map(|name| Called { name, is_library: true }))?;
+        Some((span.clone(), called))
+    }
+    /// The method that a `dyn` value picks is called here.
+    fn note_picked(&mut self, f: &str) {
+        let called = self.written.get(f).map(|name| Called { name, is_library: false });
+        self.calls.extend(called.map(|called| (self.out.len(), None, called)));
     }
     /// What `runtime/crash.rs` needs, at the end of the program.
     fn table_of_calls(&mut self) {
@@ -850,10 +874,11 @@ impl<'a> Printer<'a> {
 
         let mut own: Vec<[usize; 6]> = calls
             .iter()
-            .map(|(at, span, name)| {
+            .map(|(at, span, called)| {
                 let (line, column) = place(*at);
                 let (file, own_line, own_column) = span.as_ref().map_or((0, 0, 0), |s| self.numbers(s, &mut files));
-                [line, column, names.number(name), file, own_line, own_column]
+                let mark = if called.is_library { OF_LIBRARY } else { 0 };
+                [line, column, names.number(called.name) + mark, file, own_line, own_column]
             })
             .collect();
         own.sort();
@@ -1165,7 +1190,7 @@ impl<'a> Printer<'a> {
                 });
                 let args = args.collect::<Vec<_>>().join(", ");
                 put!(self, "    {head} {{ ");
-                self.calls.extend(self.written.get(call.as_str()).map(|name| (self.out.len(), None, *name)));
+                self.note_picked(call);
                 put!(self, "{call}({args}) }}\n");
             }
 

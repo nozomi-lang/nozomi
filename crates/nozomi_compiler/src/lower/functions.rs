@@ -868,10 +868,11 @@ impl<'a> Lowerer<'a> {
     pub(super) fn function(&mut self, job: &Job<'a>) -> Function {
         let def = job.def;
         let is_library = self.library.iter().any(|part| part.contains(&def.span.start));
-        let written = (!is_library).then(|| match &job.self_name {
+        let shown = match &job.self_name {
             Some(of) => format!("{}.{}", crate::link::short_name(of), def.name),
             None => crate::link::short_name(&def.name).to_string(),
-        });
+        };
+        let written = (!is_library).then(|| shown.clone());
         self.start_names();
         self.at = def.span.clone();
         self.notes.errors.extend(self.refused.get(&job.key).into_iter().flatten().cloned());
@@ -1054,6 +1055,7 @@ impl<'a> Lowerer<'a> {
         Function {
             name: job.name.clone(),
             written,
+            shown,
             generics: job.generics.clone(),
             params,
             is_async: def.is_async || is_script(def) && self.t.awaits_at_top,
@@ -1178,6 +1180,7 @@ pub(super) fn made_function(name: String, params: Vec<(String, Ty)>, body: Expr)
     Function {
         name,
         written: None,
+        shown: String::new(),
         generics: vec![],
         params,
         is_async: false,

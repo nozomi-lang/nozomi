@@ -9,7 +9,8 @@ use std::io::Write;
 pub struct Tables {
     pub names: &'static [&'static str],
     pub files: &'static [&'static str],
-    /// For each call, its line and column in Rust, its name, and its file, line and column.
+    /// For each call, its line and column in Rust, its name, and its file, line and column. The
+    /// name of a function of the library has the mark `OF_LIBRARY`.
     pub calls: &'static [[u32; 6]],
     /// The same for each part that calls a Rust crate: where it starts and ends in Rust, and
     /// its place.
@@ -19,7 +20,7 @@ pub struct Tables {
 /// `more` is what a Rust crate adds, before the calls. `note` is what a test says about its input.
 pub fn show_error(message: &str, at: &str, more: &str, note: &str, tables: &Tables) {
     let place = if at.is_empty() { String::new() } else { format!("\n --> {at}") };
-    let calls = show(&lines(), tables);
+    let calls = show(&lines(), at.starts_with("std/"), tables);
     // A panic here would come back to this.
     _ = write!(std::io::stderr(), "error: {message}{place}{more}{calls}\n{note}");
 }
@@ -40,6 +41,7 @@ const MOST: usize = 8;
 const DEEPEST: usize = 100_000;
 /// Line 5 of `part_0.rs` is this and 5 in `Tables`, and line 5 of `main.rs` is 5.
 const LINES_OF_FILE: u32 = 1 << 22;
+const OF_LIBRARY: u32 = 1 << 31;
 
 /// The line and column of each call, from the last one.
 fn lines() -> Vec<(u32, u32)> {
@@ -97,7 +99,8 @@ fn last_number(text: &mut &[u8]) -> Option<u32> {
     None
 }
 
-fn show(lines: &[(u32, u32)], tables: &Tables) -> String {
+/// If it stopped in the library, the call that led there from the program counts too.
+fn show(lines: &[(u32, u32)], mut is_in_library: bool, tables: &Tables) -> String {
     let mut found: Vec<([u32; 4], usize)> = Vec::new();
     let mut more = 0;
     let mut picked = None;
@@ -105,7 +108,17 @@ fn show(lines: &[(u32, u32)], tables: &Tables) -> String {
     for (line, column) in lines {
         let at = place_number(*line, *column);
         let Ok(i) = tables.calls.binary_search_by_key(&at, |c| place_number(c[0], c[1])) else { continue };
-        let [_, _, name, file, line, column] = tables.calls[i];
+        let [_, _, mut name, file, line, column] = tables.calls[i];
+
+        if name >= OF_LIBRARY {
+            if !is_in_library {
+                continue;
+            }
+
+            name -= OF_LIBRARY;
+        }
+
+        is_in_library = false;
 
         // The method that a `dyn` value picked: the call itself comes next.
         if line == 0 {

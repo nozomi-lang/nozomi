@@ -207,7 +207,7 @@ impl<'p> Maker<'p> {
         let slots = self.slots as usize;
         (self.names, self.lent_names, self.taken_borrows, self.asked, self.slots, self.is_kept) = around;
 
-        self.inside.push(Function { name: None, is_inside: true, parameters, slots, body });
+        self.inside.push(Function { name: None, of_library: false, is_inside: true, parameters, slots, body });
         let function = self.inside.len() as u32 - 1;
         Ok(Step::Fun(Box::new(NewFun { function, captured: captured.into() })))
     }

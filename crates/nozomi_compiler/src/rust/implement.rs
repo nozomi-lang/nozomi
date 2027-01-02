@@ -121,7 +121,7 @@ impl Printer<'_> {
         let lifetime = if m.gives.holds_borrow() { "<'r>" } else { "" };
         put!(self, "    #[inline]\n    fn {}{lifetime}({}) -> {ret} {{\n{made}", rust_word(&m.name), typed.join(", "));
         put!(self, "        let r = ");
-        self.calls.extend(self.written.get(m.core.as_str()).map(|name| (self.out.len(), None, *name)));
+        self.note_picked(&m.core);
         put!(self, "{}({});\n", m.core, args.join(", "));
 
         let result = match (&m.gives, &m.error) {
