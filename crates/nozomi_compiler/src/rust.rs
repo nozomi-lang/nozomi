@@ -3279,7 +3279,13 @@ impl{args} Default for {name}{args} {{
                 put!(self, "}}");
             }
             Kind::Vector(xs) if self.is_constant => {
-                put!(self, "nz::constant(const {{ &[");
+                // Nothing else may say what an empty list could hold: `[Vector.new].clone`.
+                let items = match &e.ty {
+                    Ty::Vector(t) if xs.is_empty() => format!("::<{}>", self.ty(t)),
+                    _ => String::new(),
+                };
+
+                put!(self, "nz::constant{items}(const {{ &[");
                 self.list(xs);
                 put!(self, "] }})");
             }

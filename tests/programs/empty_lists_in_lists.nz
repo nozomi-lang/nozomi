@@ -1,0 +1,9 @@
+// Nothing says what the inner lists would hold, and nothing has to.
+let main () =
+  print [Vector.new].len
+  print "#{[Vector.new, Vector.new].clone:?}"
+  _ = [Vector.new].clone
+  for list in [Vector.new]
+    print list.is_empty
+  let more: Vector<Vector<u8>> = [Vector.new].clone
+  print more.len
