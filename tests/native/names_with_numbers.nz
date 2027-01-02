@@ -1,0 +1,13 @@
+// A debug build gives each variable the name that it has here. The `x` of `inner` still needs
+// a number, and it isn't the `x_2` beside it.
+let both (x: u32) : u32 =
+  let inner =
+    let x = x + 1
+    let x_2 = 100u32
+    let x_3 = 1000u32
+    let x_4 = 10000u32
+    x + x_2 + x_3 + x_4
+
+  inner * 10 + x
+
+let async main () = print (both 5)

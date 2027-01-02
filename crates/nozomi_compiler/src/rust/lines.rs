@@ -414,6 +414,8 @@ fn endings(code: &str, texts: &[Span]) -> Vec<Span> {
         }
     }
 
+    // Nor `x_2` while another variable is still called that: the program has both an `x` and an `x_2`.
+    taken.extend(all.keys());
     let is_in_text = |name: &str| texts.iter().any(|text| code[text.clone()].contains(&format!("{{{name}")));
     let mut made: Vec<(&str, Variable)> = all.into_iter().filter(|(_, variable)| variable.is_made).collect();
     made.sort_by_key(|(_, variable)| variable.places[0].start);
@@ -559,6 +561,9 @@ mod tests {
         let code = "let mut a_1 = 1; { let mut a_2 = 2; k(a_2); } k(a_1)";
         assert_eq!(plain(code), "let mut a = 1; { let mut a_2 = 2; k(a_2); } k(a)");
         same("fn f_1<'a>(b: &'a mut Held_1) { let c: &'a mut Held_1 = b; }");
+        // The `x_2` of the program is `x_2_3`, and its `x` needs both endings here.
+        let code = "let mut x_1 = 1; { let mut x_2 = 2; let mut x_2_3 = 3; k(x_2, x_2_3); } k(x_1)";
+        assert_eq!(plain(code), "let mut x = 1; { let mut x_2 = 2; let mut x_2_3 = 3; k(x_2, x_2_3); } k(x)");
         // Something else has the name.
         same("let mut text_1 = 1; let text = 2; k(text_1)");
         same("let mut type_1 = 1; k(type_1, arg_2_)");
