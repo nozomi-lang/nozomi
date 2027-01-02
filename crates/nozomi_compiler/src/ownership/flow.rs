@@ -2525,9 +2525,14 @@ impl<'a> Flow<'a> {
             let is_shared = |b: &&usize| self.ended.get(b).is_some_and(|by| by.contains(&user));
             let shared: Borrows = there.iter().filter(is_shared).copied().collect();
 
+            // The variables of a `fun` that runs are gone before any around it.
+            let inner = self.graph.bodies.iter().filter(|b| b.is_closure).map(|b| &b.locals);
+            let inner: Vec<_> = inner.filter(|locals| locals.contains(&user)).collect();
+
             for b in self.used_by_drop(user, state, shared) {
                 let (place, _) = self.borrowed(b);
-                let is_later = place.local > user && self.locals[place.local].has_end;
+                let is_around = inner.iter().any(|locals| !locals.contains(&place.local));
+                let is_later = !is_around && place.local > user && self.locals[place.local].has_end;
 
                 if is_later && !place.is_behind_reference() && self.reported.insert((b, place.local)) {
                     self.outlives(self.nodes.len(), b, &Place { local: place.local, path: vec![] }, Some(user), state);
