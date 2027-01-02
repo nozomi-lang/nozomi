@@ -238,7 +238,7 @@ impl<'a> Hints<'a> {
 
     /// What the trait says that this method returns. The type that was found has no borrows.
     fn promised(&self, f: &FnDef, of: &ImplDef) -> Option<Type> {
-        let name = nozomi_compiler::eval::type_last_name(of.trait_name.as_ref()?)?;
+        let name = nozomi_compiler::ast::type_last_name(of.trait_name.as_ref()?)?;
         let item = of.items.iter().find_map(|i| match i {
             Stmt::Type(t) if f.name == "next" && t.name == "Item" => t.ty.clone(),
             _ => None,

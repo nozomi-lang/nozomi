@@ -156,7 +156,7 @@ fn once_run(stmts: &[Stmt]) -> Vec<Span> {
     let part = |stmt: &Stmt| match stmt {
         Stmt::While { .. } | Stmt::Const { .. } => None,
         Stmt::For { body, span, .. } => Some(span.start..body.span.start),
-        _ if crate::eval::is_item(stmt) => None,
+        _ if crate::ast::is_item(stmt) => None,
         _ => Some(stmt_span(stmt)),
     };
     stmts.iter().filter_map(part).collect()

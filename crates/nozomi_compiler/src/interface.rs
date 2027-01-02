@@ -1,10 +1,10 @@
 //! `nozomi interface`: a draft of the `.nzi` file for a module.
 
 use crate::ast::{
-    EnumDef, FnDef, ImplDef, ListedSelf, Receiver, Span, Stmt, StructDef, TraitDef, Type, TypeItem, UsedName, ValDef,
+    type_last_name, EnumDef, FnDef, ImplDef, ListedSelf, Receiver, Span, Stmt, StructDef, TraitDef, Type, TypeItem,
+    UsedName, ValDef,
 };
 use crate::core::MethodFields;
-use crate::eval::type_last_name;
 use nozomi_syntax::lexer::{lex, Punct, TokenKind};
 use nozomi_syntax::parser::parse_file;
 use nozomi_syntax::table::{HashMap, HashSet, New};

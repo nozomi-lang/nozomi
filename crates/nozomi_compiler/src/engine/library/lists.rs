@@ -6,7 +6,6 @@ use super::super::steps::Do;
 use super::super::value::Value;
 use super::super::walk::Walk;
 use super::{room_for, Gives};
-use crate::builtins::sorted;
 use std::cmp::Ordering;
 
 pub fn len(m: &mut Machine, of: &Do) -> Gives {
@@ -289,4 +288,24 @@ impl Machine<'_> {
             }
         });
     }
+}
+
+/// A merge sort, because the comparison can stop the program.
+pub fn sorted<T, E>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> Result<Ordering, E>) -> Result<Vec<T>, E> {
+    if left.len() < 2 {
+        return Ok(left);
+    }
+
+    let right = left.split_off(left.len() / 2);
+    let mut all = Vec::with_capacity(left.len() + right.len());
+    let mut left = sorted(left, compare)?.into_iter().peekable();
+    let mut right = sorted(right, compare)?.into_iter().peekable();
+
+    while let (Some(x), Some(y)) = (left.peek(), right.peek()) {
+        let is_right_first = compare(x, y)? == Ordering::Greater;
+        all.extend(if is_right_first { right.next() } else { left.next() });
+    }
+
+    all.extend(left.chain(right));
+    Ok(all)
 }

@@ -2,7 +2,7 @@
 //! call by hand would be the first of two.
 
 use super::*;
-use crate::eval::type_last_name;
+use crate::ast::type_last_name;
 
 const CODE: &str = "drop-by-hand";
 

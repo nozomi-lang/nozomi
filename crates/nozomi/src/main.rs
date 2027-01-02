@@ -92,13 +92,14 @@ use nozomi_compiler::build::{to_run, BuildError, Engines, ToRun};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
 use nozomi_compiler::engine::{self, Choice};
-use nozomi_compiler::eval::{run_in, Output, World};
+use nozomi_compiler::eval::run_in;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
+use nozomi_compiler::world::{Output, World};
 use report::{build_failed, print_diagnostic};
 use std::collections::BTreeSet;
 use std::io::IsTerminal;
@@ -299,7 +300,7 @@ static MEMORY: SmallBlocks = SmallBlocks;
 /// A deep program needs a large stack, whatever is done with it.
 fn main() -> ExitCode {
     crash::explain();
-    let thread = std::thread::Builder::new().name("main".into()).stack_size(nozomi_compiler::eval::STACK);
+    let thread = std::thread::Builder::new().name("main".into()).stack_size(nozomi_compiler::world::STACK);
 
     match thread.spawn(command) {
         Ok(thread) => thread.join().unwrap_or(ExitCode::from(101)),
@@ -1042,7 +1043,7 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     let world = World { program, ..World::new(rest.to_vec(), Output::Stdout) };
     // Deep recursion in the program is deep recursion in the interpreter:
     // run it on a thread with a large stack.
-    let thread = std::thread::Builder::new().stack_size(nozomi_compiler::eval::STACK).spawn(move || {
+    let thread = std::thread::Builder::new().stack_size(nozomi_compiler::world::STACK).spawn(move || {
         keep_blocks();
         let (sources, (result, _)) = match ready {
             Ready::Run(engine, _, sources) => (sources, engine.run(world)),

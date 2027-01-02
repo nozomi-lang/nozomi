@@ -13,8 +13,9 @@
 use nozomi_compiler::build::{build, check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::link::Sources;
+use nozomi_compiler::world::Output;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;

@@ -1,9 +1,9 @@
 //! How errors look as text: with the lines they are about.
 
 use crate::check::CheckError;
-use crate::eval::RtError;
 use crate::fix::{Applies, Fix};
 use crate::link::Sources;
+use crate::world::RtError;
 use std::ops::Range;
 
 /// Where to report a bug of Nozomi.

@@ -6,9 +6,8 @@ use crate::lsp::diagnostics::Places;
 use crate::lsp::nav::{find_name_span, find_source_file, head_line, resolve_at, Resolved, SymbolIndex};
 use crate::lsp::position::{LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
-use nozomi_compiler::ast::{Span, Stmt};
+use nozomi_compiler::ast::{type_last_name, Span, Stmt};
 use nozomi_compiler::build::Analysis;
-use nozomi_compiler::eval::type_last_name;
 use nozomi_compiler::json::Json;
 use std::path::Path;
 

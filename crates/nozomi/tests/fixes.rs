@@ -3,9 +3,10 @@
 use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{for_test, side_by_side};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::fix::Applies;
 use nozomi_compiler::link::Sources;
+use nozomi_compiler::world::Output;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

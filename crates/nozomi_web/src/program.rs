@@ -5,11 +5,11 @@ use crate::{diagnostics, errors_of, fields, object, text, tokens, MAIN};
 use nozomi_compiler::ast::File;
 use nozomi_compiler::build::{check_to_run, ToRun};
 use nozomi_compiler::engine;
-use nozomi_compiler::eval::{Output, RtError, Stream, World, USUAL_COST};
 use nozomi_compiler::json::{parse, Json};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::must_build::uses_tasks;
 use nozomi_compiler::report;
+use nozomi_compiler::world::{Output, RtError, Stream, World, USUAL_COST};
 use std::io::Cursor;
 use std::sync::Arc;
 

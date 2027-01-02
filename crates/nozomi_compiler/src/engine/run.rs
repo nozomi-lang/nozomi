@@ -11,7 +11,7 @@ use super::steps::*;
 use super::value::{another_type, Lent, Value, Variant};
 use super::walk::Walk;
 use crate::ast::Span;
-use crate::eval::{stack_is_full, stack_place, too_deep, RtError, World};
+use crate::world::{stack_is_full, stack_place, too_deep, RtError, World};
 use std::cmp::Ordering;
 
 /// Why a step gave nothing.
@@ -65,7 +65,7 @@ impl<'c> Machine<'c> {
             stopped: None,
             calls: 0,
             stack_start: stack_place(),
-            seed: crate::builtins::entropy((world.clock)()).into(),
+            seed: crate::world::entropy((world.clock)()).into(),
             world,
             printed: Vec::new(),
             locks: Vec::new(),

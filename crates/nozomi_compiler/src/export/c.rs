@@ -2,11 +2,10 @@
 //! next to it lists is what the header has.
 
 use super::*;
-use crate::ast::Receiver;
+use crate::ast::{type_last_name, Receiver};
 use crate::build::{c_library, with_c_libraries};
 use crate::check::int_range;
 use crate::core::{Expr, Field, Kind, ListedFn, TypeKind};
-use crate::eval::type_last_name;
 use crate::rust::{print_for_c, ForC, Hidden};
 use std::collections::HashSet;
 

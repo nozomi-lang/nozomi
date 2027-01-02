@@ -7,9 +7,10 @@ use crate::report::{build_failed, show};
 use crate::{ready, refused, unknown_option, write_out, Ready, I64_HERE};
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::printed_as;
-use nozomi_compiler::eval::{self, run_in, Output, RtError, World};
+use nozomi_compiler::eval::run_in;
 use nozomi_compiler::link::{link, EVAL};
 use nozomi_compiler::report::stopped_at;
+use nozomi_compiler::world::{self, Output, RtError, World};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::process::ExitCode;
 
@@ -149,7 +150,7 @@ fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
 /// Runs a program on a big stack, as `nozomi run` does, and gives its exit code and what it printed.
 fn capture(run: impl FnOnce() -> Ran + Send + 'static) -> Result<(i32, String), Option<RtError>> {
     let handle = std::thread::Builder::new()
-        .stack_size(eval::STACK)
+        .stack_size(world::STACK)
         .spawn(move || {
             nozomi_compiler::small_blocks::keep_blocks();
             let (result, out) = run();

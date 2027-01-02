@@ -5,8 +5,8 @@ use super::functions::can_hold;
 use super::library::{collect, is_chain, step};
 use super::types::builtin_name;
 use super::*;
-use crate::builtins::steps::takes_steps;
 use crate::link::shared_names::without_traits;
+use crate::prelude::takes_steps;
 use crate::rust_crates::{is_version_of, twice_name};
 
 /// The `.name args` of `x |> .name args`, which the parser writes as a
@@ -597,7 +597,7 @@ impl<'a> Lowerer<'a> {
 
                     let known = self.structs.contains_key(tn)
                         || self.enums.contains_key(tn)
-                        || crate::builtins::is_builtin_type(tn)
+                        || crate::prelude::is_builtin_type(tn)
                         || tn == "Self";
                     let is_unit_method = tn.starts_with("Rust.")
                         && self.crates.fns.get(tn).is_some_and(|fs| fs.iter().any(|f| f.is_value))

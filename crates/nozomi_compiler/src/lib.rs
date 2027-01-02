@@ -28,6 +28,7 @@ mod lengths;
 pub mod link;
 pub mod lint;
 pub mod lower;
+mod math;
 pub mod miri;
 pub mod must_build;
 mod names;
@@ -35,6 +36,7 @@ pub mod ownership;
 pub mod packages;
 mod parallel;
 mod pieces;
+pub mod prelude;
 pub mod print;
 pub mod program;
 pub mod ranges;
@@ -49,6 +51,7 @@ mod unread;
 mod usage;
 pub mod value;
 pub mod why;
+pub mod world;
 
 pub use nozomi_syntax::{ast, whole::Whole};
 

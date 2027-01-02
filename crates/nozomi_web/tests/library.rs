@@ -1,10 +1,10 @@
 //! The library as data has everything that the library has.
 
 use nozomi_compiler::ast::{FnDef, Receiver, Stmt};
-use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::{builtin_members, builtin_signature, changes_builtin, is_ordering, STD_TRAITS};
 use nozomi_compiler::json::{parse, Json};
 use nozomi_compiler::link::{library, library_methods, LibraryModule};
+use nozomi_compiler::prelude::PRELUDE;
 use nozomi_syntax::parser::parse_file;
 use std::collections::BTreeSet;
 
