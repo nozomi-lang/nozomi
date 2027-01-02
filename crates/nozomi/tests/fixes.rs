@@ -601,6 +601,28 @@ use Rust.std.time.Duration // both
     assert_eq!(fixed, format!("{wanted}{rest}"));
 }
 
+/// One name needs no braces, but a comment between them does.
+#[test]
+fn a_use_with_one_name_left_has_no_braces() {
+    for (i, (names, wanted)) in [
+        ("{close, open}", "open"),
+        ("{open, wait}", "open"),
+        ("{close, open, wait}", "open"),
+        ("{\n  close,\n  open,\n}", "open"),
+        ("{\n  // First.\n  close,\n  open,\n}", "{\n  // First.\n  open,\n}"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let program = |names: &str| format!("mod Shop\n\nuse Crate.Shop.{names}\n\nlet main () = print open\n");
+        let path = file(&format!("one-name-left{i}"), &program(names));
+        let shop = "let open () = 1u32\nlet close () = 2u32\nlet wait () = 3u32\n";
+        std::fs::write(path.with_file_name("shop.nz"), shop).unwrap();
+        let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), program(wanted), "{names}: {err}");
+    }
+}
+
 /// Three types have moved from `domain.nz` to `people.nz`, and one `nozomi fix` finds them again.
 #[test]
 fn fix_finds_what_moved_to_another_module() {

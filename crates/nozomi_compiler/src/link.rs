@@ -3881,12 +3881,32 @@ impl Linker {
         let stars = std::mem::take(&mut self.stars).into_iter().filter(|s| !s.is_used);
         let stars = stars.map(|s| (format!("{}.*", s.path), (s.span.clone(), self.sources.line_of(&s.span))));
 
-        for (name, (span, removed)) in unused.chain(stars).collect::<Vec<_>>() {
-            self.removable_use(&span, removed, format!("nothing uses `{name}`"));
+        let unused: Vec<_> = unused.chain(stars).collect();
+
+        for (name, (span, removed)) in &unused {
+            self.removable_use(span, removed.clone(), format!("nothing uses `{name}`"));
+
+            if let Some((braces, kept)) = self.only_other(at, span, &unused) {
+                self.warnings.last_mut().expect("just added").fix = Fix::replace(Applies::Machine, braces, &kept);
+            }
         }
 
         items.retain(|i| !matches!(i, Stmt::Use { .. } | Stmt::Mod { .. }));
         self.modules[at].items = items;
+    }
+
+    /// The braces of `use Crate.{Order, open}`, and the name that stays without them.
+    fn only_other(&self, module: usize, unused: &Span, all: &[(String, (Span, Span))]) -> Option<(Span, String)> {
+        let lines = &self.modules[module].use_lines;
+        let (names, line) = lines.iter().find(|(names, _)| names.iter().any(|n| n.span == *unused))?;
+        let [a, b] = &names[..] else { return None };
+        let kept = if a.span == *unused { &b.span } else { &a.span };
+        let text = self.sources.text(line);
+        let braces = text.find('{')?..text.rfind('}')? + 1;
+        let is_plain =
+            !crate::fix::has_comment(&text[braces.clone()]) && !all.iter().any(|(_, (span, _))| span == kept);
+        let braces = line.start + braces.start..line.start + braces.end;
+        is_plain.then(|| (braces, self.sources.text(kept).to_string()))
     }
 
     fn use_lines(&mut self, module: usize) {

@@ -103,7 +103,7 @@ fn renamed(text: &str, edit: &Edit) -> Option<(Span, String)> {
     Some((edit.span.start + at.start..edit.span.start + at.end, right.to_string()))
 }
 
-fn has_comment(text: &str) -> bool {
+pub(crate) fn has_comment(text: &str) -> bool {
     lex(text).trivia.iter().any(|t| t.kind.is_comment())
 }
 
