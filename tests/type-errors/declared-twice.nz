@@ -25,6 +25,18 @@ let first<T, T> (x: T) : T = x
 impl Color
   let pick<A, B, A> &self (x: A) (_: B) : A = x
 
+impl<T, T> Box<T>
+  let inside &self = &self.it
+
+struct Box<T>
+  it: T
+
+trait Keep
+  val keep<K, K> : &self -> K -> K
+
+val last<T, T> : T -> T
+let last x = x
+
 let main () =
   let p = Point { x: 1, x: 2 }
   let (a, a) = (1.0, 2.0)

@@ -99,6 +99,22 @@ impl<'a> Checker<'a> {
             self.once("in this function", f.generics.iter().map(|g| (g, &f.span)));
         }
 
+        let of_traits = items.iter().flat_map(|i| match i {
+            Stmt::Trait(t) if !t.name.starts_with("Rust.") => &t.items[..],
+            _ => &[],
+        });
+
+        for item in items.iter().chain(of_traits) {
+            let (bounds, span, place) = match item {
+                Stmt::Impl(i) if !functions(&i.items).any(crate::rust_crates::is_foreign) => {
+                    (&i.bounds, &i.span, "in this `impl`")
+                }
+                Stmt::Val(v) => (&v.bounds, &v.span, "in this function"),
+                _ => continue,
+            };
+            self.once(place, bounds.iter().map(|b| (&b.param, span)));
+        }
+
         let mut methods = Vec::new();
 
         for item in items {
