@@ -241,6 +241,10 @@ impl<'a> Checker<'a> {
                     self.offer_fold(name, f.span.end, [&by.value, &start.value], span);
                 }
 
+                if self.offer_method_of_result(f, args, span) {
+                    return Ty::Error;
+                }
+
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend" | "chain") {
                         self.takes_chain(&given.value);
@@ -2426,6 +2430,28 @@ impl<'a> Checker<'a> {
                 return;
             }
         }
+    }
+
+    /// `first game .is_none`, where the `.is_none` is for what the call gives.
+    fn offer_method_of_result(&mut self, f: &Expr, args: &[Arg], span: &Span) -> bool {
+        let [.., before, last] = args else { return false };
+        let ExprKind::Closure { params, body, .. } = &last.value.kind else { return false };
+        let is_written_so =
+            matches!(params.as_slice(), [p] if matches!(&p.kind, PatKind::Bind { name, .. } if is_made_up(name)));
+
+        if !is_written_so || !matches!(body.kind, ExprKind::Field(..)) || last.label.is_some() {
+            return false;
+        }
+
+        let one_more = format!("this takes {} argument", args.len() - 1);
+        let is_it = |e: &&mut CheckError| e.span == *span && e.message.starts_with(&one_more);
+        let Some(e) = self.errors.last_mut().filter(is_it) else { return false };
+        let edit = |span, new: &str| Edit { span, new: new.into(), from: None, after: None };
+        let gap = before.value.span.end..last.value.span.start;
+        e.help = Some("put parentheses around the call to use a method of what it gives: `(f x).method`".into());
+        e.fix =
+            Some(Fix { applies: Applies::Maybe, edits: vec![edit(f.span.start..f.span.start, "("), edit(gap, ")")] });
+        true
     }
 
     /// `xs.reduce f 0`, as some languages write it. The name ends at `end`.

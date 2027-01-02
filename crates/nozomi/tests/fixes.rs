@@ -5318,6 +5318,18 @@ fn a_text_grows_with_push_str() {
     assert_eq!(fixed("grows", &program(wrong)), program(right));
 }
 
+/// `first xs .is_none` gives `first` a second argument.
+#[test]
+fn a_method_of_what_a_call_gives_needs_parentheses() {
+    let err = shown(
+        "method-of-call",
+        "let first (xs: &Vector<u32>) = xs.get 0\n\nlet main () =\n  let xs = [1u32]\n  \
+         if first xs .is_none && xs.len > 2 then print \"no\"\n",
+    );
+    assert!(err.contains("+   if (first xs).is_none && xs.len > 2 then print \"no\"\n"), "{err}");
+    assert!(err.ends_with("1 error\n"), "{err}");
+}
+
 #[test]
 fn each_statement_gets_a_line_of_its_own() {
     let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";
