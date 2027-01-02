@@ -1,0 +1,14 @@
+// A range jumps to where a `skip` or `step_by` ends, and doesn't walk there.
+let main () =
+  let end: u64 = u64.MAX
+  print "#{(0..end).skip 18446744073709551613 |> .collect:?}"
+  print "#{(0..end).step_by 9223372036854775808 |> .collect:?}"
+  print "#{(0..end).step_by 18446744073709551615 |> .collect:?}"
+  // Just to the end, and past it.
+  print "#{(0..10u32).skip 10 |> .collect:?} #{(0..10u32).skip 11 |> .collect:?} #{(5..3u32).skip 1 |> .collect:?}"
+  print "#{(0..10u32).reversed.skip 8 |> .collect:?} #{(0..10u32).reversed.skip 11 |> .collect:?}"
+  // Into the second part of a chain.
+  print "#{(0..4u32).chain (7..9) |> .skip 3 |> .collect:?} #{(0..4u32).chain (7..9) |> .skip 4 |> .collect:?}"
+  print "#{(0..4u32).chain (7..9) |> .skip 5 |> .collect:?} #{(0..4u32).chain (7..9) |> .skip 7 |> .collect:?}"
+  print "#{(0..4u32).chain (7..19) |> .step_by 3 |> .collect:?} #{(0..4u32).chain (7..9) |> .skip 0 |> .collect:?}"
+  print "#{[1u32, 2, 3].chain [4, 5] |> .skip 2 |> .step_by 2 |> .collect:?}"

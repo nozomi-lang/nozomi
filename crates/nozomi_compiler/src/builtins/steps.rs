@@ -1,7 +1,7 @@
 //! The steps of a chain such as `xs.filter f |> .map g |> .sum`. As in a built
 //! program, each item goes through all of them before the next one starts.
 
-use super::{as_place, err, Span};
+use super::{as_count, as_place, err, Span};
 use crate::eval::{Interp, R};
 use crate::value::Value;
 use std::cell::{Cell, RefCell};
@@ -116,9 +116,9 @@ enum Step<'a> {
     FlatMap(Before<'a>, Value<'a>, Span, Option<Before<'a>>),
     Enumerate(Before<'a>, i64),
     Take(Before<'a>, i64),
-    Skip(Before<'a>, i64),
+    Skip(Before<'a>, usize),
     /// The step, and whether an item has gone out yet.
-    StepBy(Before<'a>, i64, bool),
+    StepBy(Before<'a>, usize, bool),
     /// Without the step before it at the end.
     TakeWhile(Option<Before<'a>>, Value<'a>, Span),
     /// Without the test when an item didn't pass it.
@@ -245,9 +245,9 @@ impl<'a> Steps<'a> {
             "flat_map" => Step::FlatMap(before, arg()?, span.clone(), None),
             "enumerate" => Step::Enumerate(before, 0),
             "take" => Step::Take(before, as_place(&arg()?, span)?),
-            "skip" => Step::Skip(before, as_place(&arg()?, span)?),
+            "skip" => Step::Skip(before, as_count(&arg()?, span)?),
             "step_by" => {
-                let step = as_place(&arg()?, span)?;
+                let step = as_count(&arg()?, span)?;
                 if step == 0 {
                     return err(span, "`step_by` needs a step of at least 1");
                 }
@@ -348,24 +348,15 @@ impl<'a> Steps<'a> {
                 before.next(it)?
             }
             Step::Skip(before, left) => {
-                while *left > 0 {
-                    *left -= 1;
-
-                    if before.next(it)?.is_none() {
-                        *left = 0;
-                        return Ok(None);
-                    }
+                if before.skip(it, std::mem::take(left))? > 0 {
+                    return Ok(None);
                 }
 
                 before.next(it)?
             }
             Step::StepBy(before, step, started) => {
-                if *started {
-                    for _ in 1..*step {
-                        if before.next(it)?.is_none() {
-                            return Ok(None);
-                        }
-                    }
+                if *started && before.skip(it, *step - 1)? > 0 {
+                    return Ok(None);
                 }
                 *started = true;
                 before.next(it)?
@@ -505,6 +496,38 @@ impl<'a> Steps<'a> {
                 None => None,
             },
         })
+    }
+
+    /// Goes past so many items, and gives how many are missing for that. A range jumps: it can have
+    /// more than anybody can count.
+    fn skip(&self, it: &mut Interp<'a>, count: usize) -> R<'a, usize> {
+        let most = |start: i128, end: i128| (count as i128).min(end.saturating_sub(start)).max(0);
+
+        match &mut *self.step.borrow_mut() {
+            Step::Range(start, end) => {
+                let gone = most(*start, *end);
+                *start += gone;
+                return Ok(count - gone as usize);
+            }
+            Step::Down(start, end) => {
+                let gone = most(*start, *end);
+                *end -= gone;
+                return Ok(count - gone as usize);
+            }
+            Step::Chain(first, then) => {
+                let missing = first.as_ref().map_or(Ok(count), |first| first.skip(it, count))?;
+                return if missing == 0 { Ok(0) } else { then.skip(it, missing) };
+            }
+            _ => {}
+        }
+
+        for gone in 0..count {
+            if self.next(it)?.is_none() {
+                return Ok(count - gone);
+            }
+        }
+
+        Ok(0)
     }
 
     pub fn collect(&self, it: &mut Interp<'a>) -> R<'a, Vec<Value<'a>>> {
