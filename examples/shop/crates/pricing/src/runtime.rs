@@ -1655,9 +1655,10 @@ unsafe impl<A: Iterator + Rounds, B: Iterator<Item = A::Item> + Rounds> Rounds f
 pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
     let mut items = items.into_iter();
     let known = items.size_hint().0;
+    let mut count = v.f_count;
     super::vector_reserve(v, known);
     // There is room for the ones that were announced, so they need no check.
-    let (start, mut count) = (v.f_block.f_start.as_ptr(), v.f_count);
+    let start = v.f_block.f_start.as_ptr();
     items.by_ref().take(known).for_each(|x| {
         unsafe { start.add(count).write(x) }
         count += 1;

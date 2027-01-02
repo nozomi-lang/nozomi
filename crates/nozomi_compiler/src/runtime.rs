@@ -886,8 +886,10 @@ impl<'a, T> Room<'a, T> {
     #[inline]
     pub fn new(v: &'a mut Vector<T>, items: &impl Rounds) -> Self {
         let rounds = items.rounds();
+        // Before the call: what is known about the length would end there.
+        let count = v.f_count;
         super::vector_reserve(v, rounds);
-        let (start, count) = (v.f_block.f_start.as_ptr(), v.f_count);
+        let start = v.f_block.f_start.as_ptr();
         Room { v, start, count, end: count + rounds }
     }
     #[inline(always)]
@@ -906,9 +908,10 @@ impl<T> Drop for Room<'_, T> {
 pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
     let mut items = items.into_iter();
     let known = items.size_hint().0;
+    let mut count = v.f_count;
     super::vector_reserve(v, known);
     // There is room for the ones that were announced, so they need no check.
-    let (start, mut count) = (v.f_block.f_start.as_ptr(), v.f_count);
+    let start = v.f_block.f_start.as_ptr();
     items.by_ref().take(known).for_each(|x| {
         unsafe { start.add(count).write(x) }
         count += 1;
@@ -918,10 +921,11 @@ pub fn vector_extend<T>(v: &mut Vector<T>, items: impl IntoIterator<Item = T>) {
 }
 /// The same for a chain of a known length: each item goes straight to its place.
 pub fn vector_extend_counted<T>(v: &mut Vector<T>, items: impl Iterator<Item = T> + Rounds) {
+    let count = v.f_count;
     super::vector_reserve(v, items.rounds());
     // SAFETY: its items end inside of its block.
-    let end = unsafe { v.f_block.f_start.as_ptr().add(v.f_count) };
-    v.f_count += write_all(end, items);
+    let end = unsafe { v.f_block.f_start.as_ptr().add(count) };
+    v.f_count = count + write_all(end, items);
 }
 pub fn items_collect_counted<T>(items: impl Iterator<Item = T> + Rounds) -> Vector<T> {
     let mut v: Vector<T> = super::vector_with_capacity(items.rounds());

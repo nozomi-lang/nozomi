@@ -89,6 +89,17 @@ fn any_of_eight_lanes_needs_no_table() {
     assert!(!all.iter().any(|text| text.starts_with("tbl")));
 }
 
+/// A loop that pushes one item in each round first asks for the memory. That is a call, and what
+/// Rust knew about the length has to last longer than it: `dot` checked each round again.
+#[test]
+fn a_length_is_known_after_a_loop_that_pushes() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches/dot.nz");
+    let source = std::fs::read_to_string(path).unwrap();
+    let made = assembly(path, &source, &for_test("asm-room")).map_err(show).unwrap();
+    let all: Vec<&str> = made.code.iter().flat_map(|c| &c.instructions).map(|i| i.text.as_str()).collect();
+    assert!(!all.is_empty() && !all.iter().any(|text| text.contains("out_of_bounds")));
+}
+
 /// `{ order with … }` of a value that is moved changes only the new fields, where the value is: in
 /// this loop, in a register. The other fields aren't copied, and nothing is freed.
 #[cfg(target_arch = "aarch64")]
