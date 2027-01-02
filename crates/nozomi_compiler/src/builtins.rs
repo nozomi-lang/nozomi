@@ -1547,7 +1547,7 @@ pub fn call<'a>(
                 None => err(span, "this range has too many numbers to count"),
             }
         }
-        "list.count" => Ok(Value::Int(Steps::of(&r, span)?.collect(it)?.len() as i64)),
+        "list.count" => Ok(Value::whole(Steps::of(&r, span)?.count(it)?)),
         "list.is_empty" => Ok(Value::Bool(match &r {
             Value::List(l) => l.borrow().is_empty(),
             _ => Steps::of(&r, span)?.next(it)?.is_none(),

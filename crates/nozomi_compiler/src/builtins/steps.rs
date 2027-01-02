@@ -114,8 +114,8 @@ enum Step<'a> {
     FilterMap(Before<'a>, Value<'a>, Span),
     /// The last one is where the items come from now.
     FlatMap(Before<'a>, Value<'a>, Span, Option<Before<'a>>),
-    Enumerate(Before<'a>, i64),
-    Take(Before<'a>, i64),
+    Enumerate(Before<'a>, usize),
+    Take(Before<'a>, usize),
     Skip(Before<'a>, usize),
     /// The step, and whether an item has gone out yet.
     StepBy(Before<'a>, usize, bool),
@@ -244,7 +244,7 @@ impl<'a> Steps<'a> {
             "filter_map" => Step::FilterMap(before, arg()?, span.clone()),
             "flat_map" => Step::FlatMap(before, arg()?, span.clone(), None),
             "enumerate" => Step::Enumerate(before, 0),
-            "take" => Step::Take(before, as_place(&arg()?, span)?),
+            "take" => Step::Take(before, as_count(&arg()?, span)?),
             "skip" => Step::Skip(before, as_count(&arg()?, span)?),
             "step_by" => {
                 let step = as_count(&arg()?, span)?;
@@ -340,7 +340,7 @@ impl<'a> Steps<'a> {
             },
             Step::Enumerate(before, i) => before.next(it)?.map(|x| {
                 *i += 1;
-                Value::tuple(vec![Value::Int(*i - 1), x])
+                Value::tuple(vec![Value::whole(*i - 1), x])
             }),
             Step::Take(_, 0) => None,
             Step::Take(before, left) => {
@@ -498,6 +498,10 @@ impl<'a> Steps<'a> {
         })
     }
 
+    pub fn count(&self, it: &mut Interp<'a>) -> R<'a, usize> {
+        Ok(usize::MAX - self.skip(it, usize::MAX)?)
+    }
+
     /// Goes past so many items, and gives how many are missing for that. A range jumps: it can have
     /// more than anybody can count.
     fn skip(&self, it: &mut Interp<'a>, count: usize) -> R<'a, usize> {
@@ -517,6 +521,21 @@ impl<'a> Steps<'a> {
             Step::Chain(first, then) => {
                 let missing = first.as_ref().map_or(Ok(count), |first| first.skip(it, count))?;
                 return if missing == 0 { Ok(0) } else { then.skip(it, missing) };
+            }
+            Step::Enumerate(before, i) => {
+                let missing = before.skip(it, count)?;
+                *i += count - missing;
+                return Ok(missing);
+            }
+            Step::Take(before, left) => {
+                let wanted = count.min(*left);
+                let missing = before.skip(it, wanted)?;
+                *left -= wanted;
+                return Ok(count - wanted + missing);
+            }
+            Step::Skip(before, first) => {
+                let missing = before.skip(it, std::mem::take(first))?;
+                return if missing == 0 { before.skip(it, count) } else { Ok(count) };
             }
             _ => {}
         }

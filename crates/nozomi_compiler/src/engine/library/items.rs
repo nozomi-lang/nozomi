@@ -50,14 +50,10 @@ pub fn items_collect(m: &mut Machine, of: &Do) -> Gives {
 }
 pub fn items_count(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
-    let mut count = walk.size().unwrap_or(0);
-
-    if walk.size().is_none() {
-        while walk.next(m)?.is_some() {
-            count += 1;
-        }
-    }
-
+    let count = match walk.size() {
+        Some(count) => count,
+        None => usize::MAX - walk.skip(m, usize::MAX)?,
+    };
     Ok(Value::size(count))
 }
 pub fn items_sum(m: &mut Machine, of: &Do) -> Gives {

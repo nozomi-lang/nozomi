@@ -177,6 +177,12 @@ impl Numbers {
         self.at = self.at.wrapping_add(gone as i128);
         count - gone as usize
     }
+    /// The same from the end.
+    pub fn skip_back(&mut self, count: usize) -> usize {
+        let gone = self.count().min(count as u128);
+        self.end = self.end.wrapping_sub(gone as i128);
+        count - gone as usize
+    }
 }
 
 impl Count {

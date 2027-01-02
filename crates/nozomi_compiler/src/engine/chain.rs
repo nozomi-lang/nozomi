@@ -321,14 +321,17 @@ impl Walk {
                 Ok(count - gone)
             }
             Walk::Count { at, end, is_unsigned } => {
-                let left = if goes(*at, *end, *is_unsigned) { end.wrapping_sub(*at) as usize } else { 0 };
-                let gone = count.min(left);
+                let gone = count.min(numbers_left(*at, *end, *is_unsigned));
                 *at = at.wrapping_add(gone as i64);
                 Ok(count - gone)
             }
             Walk::CountWide(numbers) => Ok(numbers.skip(count)),
-            Walk::Chain(Some(first), second) => {
-                let missing = first.skip(m, count)?;
+            Walk::Reversed(of) => of.skip_back(m, count),
+            Walk::Chain(first, second) => {
+                let missing = match first {
+                    Some(first) => first.skip(m, count)?,
+                    None => count,
+                };
 
                 if missing > 0 {
                     second.skip(m, missing)
@@ -336,9 +339,49 @@ impl Walk {
                     Ok(0)
                 }
             }
+            Walk::Enumerate(of, n) => {
+                let missing = of.skip(m, count)?;
+                *n = n.wrapping_add((count - missing) as i64);
+                Ok(missing)
+            }
+            Walk::Take(of, left) => {
+                let wanted = count.min(*left);
+                let missing = of.skip(m, wanted)?;
+                *left -= wanted;
+                Ok(count - wanted + missing)
+            }
+            Walk::Skip(of, first) => match of.skip(m, std::mem::take(first))? {
+                0 => of.skip(m, count),
+                _ => Ok(count),
+            },
             _ => {
                 for gone in 0..count {
                     if self.next(m)?.is_none() {
+                        return Ok(count - gone);
+                    }
+                }
+
+                Ok(0)
+            }
+        }
+    }
+    /// The same from the end.
+    fn skip_back(&mut self, m: &mut Machine, count: usize) -> Result<usize, Out> {
+        match self {
+            Walk::Items { at, end, .. } => {
+                let gone = count.min((*end - *at) as usize);
+                *end -= gone as u32;
+                Ok(count - gone)
+            }
+            Walk::Count { at, end, is_unsigned } => {
+                let gone = count.min(numbers_left(*at, *end, *is_unsigned));
+                *end = end.wrapping_sub(gone as i64);
+                Ok(count - gone)
+            }
+            Walk::CountWide(numbers) => Ok(numbers.skip_back(count)),
+            _ => {
+                for gone in 0..count {
+                    if self.next_back(m)?.is_none() {
                         return Ok(count - gone);
                     }
                 }
@@ -416,6 +459,13 @@ impl Walk {
     }
 }
 
+fn numbers_left(at: i64, end: i64, is_unsigned: bool) -> usize {
+    if goes(at, end, is_unsigned) {
+        end.wrapping_sub(at) as usize
+    } else {
+        0
+    }
+}
 fn copies(values: &[Value]) -> Vec<Value> {
     values.iter().map(Value::copy).collect()
 }

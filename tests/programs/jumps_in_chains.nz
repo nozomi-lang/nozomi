@@ -1,0 +1,27 @@
+// Nobody can walk through all of these numbers, so the chains jump.
+let main () =
+  let end: u64 = u64.MAX
+  let half: usize = 9223372036854775808
+  let far: usize = 18446744073709551600
+
+  print "#{(0..end).reversed.skip far |> .collect:?}"
+  print "#{(0..end).chain (0..9) |> .skip far |> .step_by 5 |> .collect:?}"
+  print "#{(0..end).skip 5 |> .skip (far - 5) |> .count} #{(0..end).skip 5 |> .count}"
+  print "#{(0..end).enumerate.skip far |> .take 2 |> .collect:?}"
+  print "#{(0..end).take far |> .skip (far - 2) |> .collect:?}"
+  print "#{(0..end).step_by half |> .step_by half |> .collect:?} #{(0..end).step_by half |> .skip half |> .count}"
+  print "#{(0..end).reversed.step_by half |> .collect:?} #{(0..end).chain (0..end) |> .step_by half |> .count}"
+
+  let low: i64 = -9223372036854775808
+  let high: i64 = 9223372036854775807
+  print "#{(low..high).skip far |> .take 2 |> .collect:?} #{(low..high).reversed.skip far |> .take 2 |> .collect:?}"
+
+  // Each function still runs for what is left out.
+  let say (n: i32) =
+    print "at #{n}"
+    n
+  print "#{(0..9i32).map say |> .step_by 3 |> .skip 1 |> .take 1 |> .collect:?}"
+  print "#{(0..4i32).map say |> .take 3 |> .skip 2 |> .count}"
+  print "#{(0..3i32).map say |> .skip 1 |> .skip 5 |> .count} #{(0..3i32).map say |> .enumerate.skip 2 |> .collect:?}"
+  print "#{(0..7i32).step_by 2 |> .skip 1 |> .collect:?} #{(0..7i32).step_by 2 |> .skip 4 |> .collect:?}"
+  print "#{(0..7i32).step_by 3 |> .skip 9 |> .collect:?} #{(0..7i32).step_by 3 |> .skip 0 |> .collect:?}"
