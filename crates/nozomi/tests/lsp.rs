@@ -2974,6 +2974,22 @@ fn errors_about_moves_stand_still_while_somebody_types() {
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// A wrong type in one function says nothing against what another one borrows.
+#[test]
+fn hover_knows_borrows_beside_a_wrong_type() {
+    let dir = workspace("borrows-beside");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let program = "let typed (n: u32) =\n  let text: String = n\n  print text\n\n\
+        let count (names: &Vector<String>) =\n  let mut more = []\n  for name in names\n    more.push name\n  more.len\n\n\
+        let main () =\n  typed 1\n  print (count [\"a\"])\n";
+    c.did_open(&uri, 1, program);
+    assert_eq!(c.next_diagnostics_for(&uri).len(), 1);
+    assert_eq!(hovered(&mut c, &uri, program, "let mut more", "more"), "let mut more: Vector<&String>");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 /// `nozomi check` shows both too.
 #[test]
 fn a_wrong_type_and_a_wrong_borrow_are_shown_together() {

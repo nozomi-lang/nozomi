@@ -46,7 +46,8 @@ pub fn hints(
         asked: lines.range_to_span(&range, encoding),
         text,
         file,
-        has_borrows: analysis.errors.is_empty() || !analysis.borrows.is_empty() && !analysis.has_old_borrows,
+        has_borrows: analysis.errors.is_empty()
+            || analysis.are_types_right && !analysis.borrows.is_empty() && !analysis.has_old_borrows,
         found: Vec::new(),
     };
     hints.items(&analysis.file.items, None);

@@ -455,7 +455,7 @@ fn check_to_run_with(
         (errors, facts, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
-            match lowered(&file, typed, &crates, (&sources, &names), &crate::lower::lower_to_check) {
+            match lowered(&file, typed, &crates, (&sources, &names), &crate::lower::lower_to_check, &mut |_| ()) {
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
@@ -632,7 +632,7 @@ fn translate_program(
         return Err(BuildError::Program(errors, sources));
     }
 
-    let mut program = match lowered(&file, typed, &crates, (&sources, &names), lower) {
+    let mut program = match lowered(&file, typed, &crates, (&sources, &names), lower, &mut |_| ()) {
         Ok(program) => program,
         Err(found) if lacks_core(&found.errors) => return Err(BuildError::Program(found.errors, sources)),
         Err(found) => return Err(BuildError::Program(again.with_tried_helps(found, &sources), sources)),
@@ -688,7 +688,7 @@ impl Again<'_> {
             return vec![slip];
         }
 
-        match beside(&errors, file, typed, crates, (sources, names), self.lower) {
+        match beside(&errors, file, typed, crates, (sources, names), self.lower, &mut |_| ()) {
             Some(Err(found)) if lacks_core(&found.errors) => found.errors,
             Some(Err(found)) => {
                 let found = self.with_helps_beside(found, sources, errors.len());
@@ -784,11 +784,13 @@ impl Again<'_> {
                     return None;
                 }
 
-                let done = lowered(&linked.file, typed, &linked.crates, texts, self.lower);
+                let done = lowered(&linked.file, typed, &linked.crates, texts, self.lower, &mut |_| ());
                 found = done.err().unwrap_or(found);
             } else if errors.len() > wrong_types {
                 found.errors = errors;
-            } else if let Some(done) = beside(&errors, &linked.file, typed, &linked.crates, texts, self.lower) {
+            } else if let Some(done) =
+                beside(&errors, &linked.file, typed, &linked.crates, texts, self.lower, &mut |_| ())
+            {
                 found = done.err().unwrap_or(found);
             }
         }
@@ -807,8 +809,9 @@ fn beside<'a>(
     crates: &'a Crates,
     texts: (&Sources, &Names),
     lower: &Lower,
+    see: &mut dyn FnMut(&Program),
 ) -> Option<Result<Program, tried::Found>> {
-    typed.leave_out(wrong_types, &file.library).then(|| lowered(file, typed, crates, texts, lower))
+    typed.leave_out(wrong_types, &file.library).then(|| lowered(file, typed, crates, texts, lower, see))
 }
 
 /// A later step can find a mistake of the first one again.
@@ -821,13 +824,14 @@ fn in_order(mut errors: Vec<CheckError>, mut more: Vec<CheckError>) -> Vec<Check
 }
 
 /// The core of a program that the type checker found nothing wrong in, or what is wrong
-/// with who owns what.
+/// with who owns what. `see` gets the program once it is known what everything borrows, right or not.
 fn lowered<'a>(
     file: &'a File,
     typed: Typed<'a>,
     crates: &'a Crates,
     (sources, names): (&Sources, &Names),
     lower: &Lower,
+    see: &mut dyn FnMut(&Program),
 ) -> Result<Program, tried::Found> {
     let writes_length = typed.writes_length;
     let mut program = step("lower", || lower(file, typed, crates)).map_err(|mut errors| {
@@ -855,6 +859,7 @@ fn lowered<'a>(
         errors.dedup_by(|a, b| a.span == b.span && a.code == b.code);
         errors
     });
+    see(&program);
 
     for e in &mut errors {
         let text = |span: &Span| sources.text(span).to_string();
@@ -916,6 +921,8 @@ pub struct Analysis {
     /// See `Typed::numbers`.
     pub numbers: HashMap<u32, &'static str>,
     pub borrows: HashMap<usize, Type>,
+    /// Beside wrong types: the functions that `borrows` can miss something of.
+    unsure: Vec<Span>,
     /// An error has kept them from being found, so these are of an earlier check.
     pub has_old_borrows: bool,
     /// See `Typed::led`.
@@ -996,6 +1003,15 @@ impl Analysis {
         }
 
         (self.errors, self.warnings, self.untried_beside) = (whole.errors, whole.warnings, whole.untried_beside);
+
+        if !whole.borrows.is_empty() {
+            // Of the function that has the wrong type, only an earlier check knows more.
+            let is_unsure = |at: &usize| whole.unsure.iter().any(|part| part.contains(at));
+            self.borrows.retain(|at, _| is_unsure(at));
+            self.borrows.extend(whole.borrows);
+            self.own_fields = whole.own_fields;
+        }
+
         self.has_looked_beside = true;
         Some(self.untried_beside.as_ref().map_or(Step::Ownership, |found| found.step))
     }
@@ -1149,6 +1165,7 @@ fn analyze_with(
     let mut versions = HashMap::new();
     let mut borrows = HashMap::new();
     let mut own_fields = HashMap::new();
+    let mut unsure = Vec::new();
     let mut variants = HashMap::new();
     let mut made_errors = HashMap::new();
     let mut untried = Some(Step::Types);
@@ -1207,7 +1224,12 @@ fn analyze_with(
         if !goes_on() || !are_types_right && !looks_beside {
             errors = type_errors;
         } else if !are_types_right {
-            match beside(&type_errors, &file, typed, &crates, (&sources, &names), &lower) {
+            let mut see = |program: &Program| {
+                (borrows, own_fields) = (program.borrows.clone(), program.own_fields.clone());
+                unsure = program.beside.as_ref().map(crate::lower::Beside::functions).unwrap_or_default();
+            };
+
+            match beside(&type_errors, &file, typed, &crates, (&sources, &names), &lower, &mut see) {
                 Some(Ok(mut program)) => {
                     found.warnings.append(&mut program.warnings);
                     found.warnings.extend(crate::ownership::warnings(&mut program, &file.library));
@@ -1316,6 +1338,7 @@ fn analyze_with(
         params,
         numbers,
         borrows,
+        unsure,
         has_old_borrows: false,
         led,
         versions,

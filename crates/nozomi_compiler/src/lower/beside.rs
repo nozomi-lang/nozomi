@@ -16,6 +16,11 @@ pub struct Beside {
 }
 
 impl Beside {
+    /// The functions that not everything is known of.
+    pub fn functions(&self) -> Vec<Span> {
+        self.left_out.iter().chain(self.open.iter().map(|(part, _)| part)).cloned().collect()
+    }
+
     /// Is this true however the wrong types are repaired?
     pub fn is_sure(&self, e: &CheckError) -> bool {
         let is_in = |part: &Span| part.contains(&e.span.start);
