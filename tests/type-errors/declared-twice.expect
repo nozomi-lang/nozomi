@@ -6,6 +6,9 @@ error[duplicate-name]: two parameters are named `a`
 error[duplicate-name]: `half` is declared twice in this file
 error[duplicate-name]: `T` is declared twice in this function
 error[duplicate-name]: `A` is declared twice in this function
+error[duplicate-name]: `T` is declared twice in this `impl`
+error[duplicate-name]: `K` is declared twice in this function
+error[duplicate-name]: `T` is declared twice in this function
 error[duplicate-name]: the field `x` is given twice
 error[duplicate-name]: `a` is bound twice here
 error[duplicate-name]: `n` is bound twice here

@@ -2197,11 +2197,12 @@ impl Linker {
         def.listed_self = v.listed_self;
         def.is_ignorable = v.is_ignorable;
 
-        for b in v.bounds {
-            if !def.generics.contains(&b.param) {
-                def.generics.push(b.param.clone());
-                def.bounds.push(b);
-            }
+        // One that the `val` has twice stays, for the error about it.
+        let own = def.generics.clone();
+
+        for b in v.bounds.into_iter().filter(|b| !own.contains(&b.param)) {
+            def.generics.push(b.param.clone());
+            def.bounds.push(b);
         }
     }
 
