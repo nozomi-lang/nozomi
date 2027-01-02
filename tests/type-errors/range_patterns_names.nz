@@ -1,0 +1,9 @@
+const LOW = 3u32
+
+let size (n: u32) : u32 =
+  match n with
+    | LOW..=9 -> 1
+    | 10..=LOW -> 2
+    | _ -> 3
+
+let main () = print (size 1)

@@ -90,24 +90,59 @@ impl Parser<'_> {
 
         let has_end = self.kind() == K::Lit || self.at_p(Punct::Minus);
         let end = if has_end { Some(self.lone_number()?) } else { None };
+        let end_name = if end.is_none() && self.peek().touches { self.name_with_dots() } else { None };
 
         if let (Some(start), Some(end)) = (&from, &end) {
             return Ok(PatKind::Range { start: Box::new(start.clone()), end: Box::new(end.clone()), inclusive });
         }
 
-        let range = self.span_from(start);
+        // `LIMIT..=9` and `u32.MIN..=9`: the name before it was a pattern of its own.
+        let before = &self.src[..start];
+        let start_name = before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.')).len();
+        let start_name = if from.is_none() { start_name..start } else { start..start };
+        let range = self.span_from(start_name.start);
         let code = |e: &Expr| &self.src[e.span.clone()];
         let name = if self.src[range.clone()].contains('\'') { 'c' } else { 'n' };
+        let has_name = !start_name.is_empty() || end_name.is_some();
+        let first = from.as_ref().map(code).or((!start_name.is_empty()).then(|| &self.src[start_name]));
+        let last = end.as_ref().map(code).or(end_name.map(|name| &self.src[name]));
+        let sign = if inclusive { "<=" } else { "<" };
 
-        let test = match (&from, &end) {
-            (Some(start), _) => format!("{name} >= {}", code(start)),
-            (_, Some(end)) => format!("{name} {} {}", if inclusive { "<=" } else { "<" }, code(end)),
-            _ => format!("{name} < 10"),
+        let test = match (first, last) {
+            (Some(first), Some(last)) => format!("{name} >= {first} && {name} {sign} {last}"),
+            (Some(first), None) => format!("{name} >= {first}"),
+            (None, Some(last)) => format!("{name} {sign} {last}"),
+            (None, None) => format!("{name} < 10"),
         };
 
-        let help = format!("write both, or put a name there and test it: `when {test}`");
-        self.mistake(range, "a range in a pattern has a start and an end", &help, Vec::new());
+        let (message, help) = if has_name {
+            (
+                "a range in a pattern goes from one written number or character to another",
+                "put a name there and test it",
+            )
+        } else {
+            ("a range in a pattern has a start and an end", "write both, or put a name there and test it")
+        };
+
+        self.mistake(range, message, &format!("{help}: `when {test}`"), Vec::new());
         Ok(PatKind::Wild)
+    }
+
+    /// Where `LIMIT` or `u32.MAX` is, after going past it.
+    fn name_with_dots(&mut self) -> Option<Span> {
+        let start = self.peek().span.start;
+
+        while self.kind() == K::Ident {
+            self.bump();
+
+            if !(self.at_p(Punct::Dot) && self.peek().touches && self.peek_at(1).kind == K::Ident) {
+                return Some(self.span_from(start));
+            }
+
+            self.bump();
+        }
+
+        None
     }
 
     /// `..=9`, and not the `..` of a list.

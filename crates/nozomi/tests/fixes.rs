@@ -730,6 +730,34 @@ let main (n: u32) =
     assert!(err.contains("4 +     Ok x\n"), "{err}");
 }
 
+/// The test that the help offers asks for both ends, also for one that is a name.
+#[test]
+fn a_name_at_the_end_of_a_range_in_a_pattern_is_in_the_test() {
+    let cases = [
+        ("LOW..=9", "n >= LOW && n <= 9"),
+        ("u8.MIN..5", "n >= u8.MIN && n < 5"),
+        ("3..=u8.MAX", "n >= 3 && n <= u8.MAX"),
+        ("LOW..=u8.MAX", "n >= LOW && n <= u8.MAX"),
+    ];
+
+    for (range, test) in cases {
+        let source = |arm: &str| {
+            format!(
+                "const LOW = 3u8\n\nlet size (n: u8) : u8 =\n  match n with\n    | {arm} -> 1\n    | _ -> 0\n\n\
+                 let main () = print \"#{{size 2}} #{{size LOW}}\"\n"
+            )
+        };
+        let path = file("named-range", &source(range));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("= help: put a name there and test it: `when {test}`\n")), "{range}: {err}");
+        assert_eq!(err.matches("error[").count(), 1, "{range}: {err}");
+
+        std::fs::write(&path, source(&format!("n when {test}"))).unwrap();
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(!err.contains("error["), "{test}: {err}");
+    }
+}
+
 /// The line that a default method needs has its own types, and none that is only a guess.
 #[test]
 fn a_default_method_without_a_line_shows_it() {
