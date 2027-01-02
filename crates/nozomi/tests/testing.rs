@@ -370,3 +370,33 @@ fn a_package_runs_in_its_own_folder() {
         assert_eq!((out.status.success(), said), (true, "1 test passed\n".into()), "from {}", from.display());
     }
 }
+
+/// Two packages can have a file of the same name, so what failed says which one it is in.
+#[test]
+fn a_failed_test_has_its_path_from_the_folder_of_the_command() {
+    let folder = for_test("two-packages");
+    // The second one is built, because of its `par for`.
+    let mains = ["let main () = ()\n", "let main () =\n  par for _ in 0..2u8\n    ()\n"];
+
+    for (name, main) in ["one", "two"].into_iter().zip(mains) {
+        let package = folder.join(name);
+        let source = "#[test]\nlet wants_a_file () =\n  assert try Fs.read \"name.txt\" == \"three\"\n  Ok ()\n\n";
+        std::fs::create_dir_all(package.join("src")).unwrap();
+        std::fs::write(package.join("package.toml"), format!("[package]\nname = \"{name}\"\n")).unwrap();
+        std::fs::write(package.join("name.txt"), name).unwrap();
+        std::fs::write(package.join("src/main.nz"), format!("{source}{main}")).unwrap();
+    }
+
+    let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("test").current_dir(&folder).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+
+    for name in ["one", "two"] {
+        for line in [
+            format!("`wants_a_file` failed, {name}/src/main.nz:2:1"),
+            format!("  left:  \"{name}\""),
+            format!(" --> {name}/src/main.nz:3:10"),
+        ] {
+            assert!(said.contains(&line), "{line}\n{said}");
+        }
+    }
+}
