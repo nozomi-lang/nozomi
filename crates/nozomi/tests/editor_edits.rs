@@ -650,21 +650,32 @@ fn tries(rng: &mut Rng, docs: &[String], count: usize) -> Vec<Step> {
         let doc = rng.below(4) / 3;
         let text = &mut docs[doc];
         let all = |sign: &str| text.match_indices(sign).map(|(at, sign)| at..at + sign.len()).collect::<Vec<_>>();
-        let (at, new) = match rng.below(8) {
+        let way = rng.below(8);
+        let places = match way {
+            0 => all("\n  "),
+            1 => all("name"),
+            2 => all("let f"),
+            _ => ["&mut ", "&", ".clone", "mut "].iter().flat_map(|sign| all(sign)).collect(),
+        };
+
+        // The few functions of the second file can all be without a sign.
+        if places.is_empty() {
+            continue;
+        }
+
+        let at = rng.pick(&places).clone();
+        let (at, new) = match way {
             // A line that isn't finished
             0 => {
-                let line = rng.pick(&all("\n  ")).start;
+                let line = at.start;
                 let end = line + 1 + text[line + 1..].find('\n').unwrap();
                 let typed = text[line..line + 4 + rng.below(end - line - 3)].to_string();
                 (line..line, typed)
             }
-            1 => (rng.pick(&all("name")).clone(), "nam".to_string()),
+            1 => (at, "nam".to_string()),
             // Another name for a function, only where it is
-            2 => (rng.pick(&all("let f")).clone(), "let g".to_string()),
-            _ => {
-                let signs: Vec<_> = ["&mut ", "&", ".clone", "mut "].iter().flat_map(|sign| all(sign)).collect();
-                (rng.pick(&signs).clone(), String::new())
-            }
+            2 => (at, "let g".to_string()),
+            _ => (at, String::new()),
         };
         let (old, now) = (text[at.clone()].to_string(), at.start..at.start + new.len());
         steps.extend([Step::Edit(doc, at, new), Step::Wait]);
