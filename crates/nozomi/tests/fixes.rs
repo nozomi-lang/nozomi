@@ -5243,3 +5243,20 @@ fn a_variant_inside_another_gets_its_parentheses() {
     assert!(err.contains("+     | Err (.Sides a _) -> print a\n"), "{err}");
     assert!(err.contains("if you don't need what it holds, write `.Sides { .. }`"), "{err}");
 }
+
+/// `...rest` of JavaScript, `*rest` of Python and `rest..`.
+#[test]
+fn the_rest_of_a_list_is_known_from_other_languages() {
+    for wrong in ["...rest", "*rest", "rest..", ".. rest", ".. as rest", "rest @ .."] {
+        let program = |rest: &str| {
+            format!(
+                "let main () =\n  let xs = [1u32, 2, 3]\n  match xs with\n    | [first, {rest}] -> print \"#{{first}} \
+                 #{{rest:?}}\"\n    | _ -> ()\n"
+            )
+        };
+        assert_eq!(fixed("rest", &program(wrong)), program("..rest"), "{wrong}");
+    }
+
+    let all = "let main () =\n  match [1u32] with\n    | [first, ...] -> print first\n    | _ -> ()\n";
+    assert_eq!(fixed("rest", all), all.replace("...", ".."));
+}

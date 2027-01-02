@@ -132,12 +132,21 @@ impl Parser<'_> {
             return Ok(Some(Rest { name: Some(name), span }));
         }
 
+        if let Some(rest) = self.rest_of_other_languages() {
+            return Ok(Some(rest));
+        }
+
         if !self.at_two_dots() || self.at_range_end() {
             return Ok(None);
         }
 
         self.bump();
         let dots = self.bump().span.end;
+
+        // `.. as rest`
+        if self.at_ident_text("as") && self.peek_at(1).kind == K::Ident {
+            self.bump();
+        }
 
         if self.at_kw(Keyword::Mut) {
             let range = self.bump().span.start..self.peek().span.start;
@@ -157,6 +166,42 @@ impl Parser<'_> {
 
         let name = if self.kind() == K::Ident { Some(self.bump_text()) } else { None };
         Ok(Some(Rest { name, span: self.span_from(start) }))
+    }
+
+    /// `...rest`, `*rest` and `rest..`.
+    fn rest_of_other_languages(&mut self) -> Option<Rest> {
+        let is = |p: &Self, i: usize, punct| p.peek_at(i).kind == K::P(punct);
+        let is_name = |p: &Self, i: usize| p.peek_at(i).kind == K::Ident;
+        let touch = |p: &Self, last: usize| (1..=last).all(|i| p.peek_at(i).touches);
+        let has_dots = |p: &Self, from: usize| is(p, from, Punct::Dot) && is(p, from + 1, Punct::Dot);
+
+        let (count, name) = if has_dots(self, 0) && is(self, 2, Punct::Dot) && touch(self, 2) {
+            if is_name(self, 3) {
+                (4, Some(3))
+            } else {
+                (3, None)
+            }
+        } else if is(self, 0, Punct::Star) && is_name(self, 1) {
+            (2, Some(1))
+        } else if is_name(self, 0) && has_dots(self, 1) && touch(self, 2) {
+            (3, Some(0))
+        } else {
+            return None;
+        };
+
+        let start = self.peek().span.start;
+        let name = name.map(|i| self.text_of(self.peek_at(i)).to_string());
+        (0..count).for_each(|_| drop(self.bump()));
+        let span = self.span_from(start);
+        let right = format!("..{}", name.as_deref().unwrap_or_default());
+        let edits = vec![(span.clone(), right.clone())];
+        self.mistake(
+            span.clone(),
+            "the rest of a list has two dots before its name",
+            &format!("write `{right}`"),
+            edits,
+        );
+        Some(Rest { name, span })
     }
 
     /// `x :: rest`, as other languages write it.
