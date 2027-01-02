@@ -1,0 +1,28 @@
+struct Button
+  on_click: Vector<u32 -> ()>
+
+impl Button
+  let add &mut self (f: u32 -> ()) = self.on_click.push (fun it -> f it)
+  // Nothing comes after the `exit`, and still `f` has to last as long as the button.
+  let only &mut self (f: u32 -> ()) =
+    self.add f
+    Process.exit 1
+
+let add (out: &mut Vector<&String>) (text: &String) = out.push text
+
+let add_last (out: &mut Vector<&String>) (text: &String) (is_last: bool) =
+  if is_last then
+    add &mut out text
+    Process.exit 1
+
+let main () =
+  let words = ["a", "b"]
+  let mut all = [&words[0]]
+  add_last &mut all words[1] false
+  print "#{all:?}"
+  let show = fun (at: u32) -> print at
+  let mut button = Button { on_click: [] }
+  if all.len > 1 then button.only show
+  button.add show
+  for mut f in button.on_click
+    f 1
