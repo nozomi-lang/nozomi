@@ -525,6 +525,8 @@ impl<'a> Checker<'a> {
 
                 match cands.len() {
                     0 => {
+                        let wanted = self.wanted_enums.get(span).filter(|_| matches!(self.resolve(t), Ty::Var(_)));
+                        let t = &wanted.unwrap_or(t).clone();
                         let near = self.near_variant(name, t);
                         let known = self.variants_of(t, span);
                         let message = match &known {

@@ -919,6 +919,8 @@ pub struct Checker<'a> {
     written_chars: HashMap<Span, (Span, char)>,
     /// The written characters that are a `u8`.
     wanted_bytes: HashSet<Span>,
+    /// The enum that the place of a `.Ready` asks for.
+    wanted_enums: HashMap<Span, Ty>,
     /// What gives a written character that is a `char` so far, by the place of that.
     written_chars_of: HashMap<Span, Vec<&'a Expr>>,
     is_eval: bool,
@@ -1259,6 +1261,7 @@ impl<'a> Checker<'a> {
             called: HashSet::new(),
             written_chars: HashMap::new(),
             wanted_bytes: HashSet::new(),
+            wanted_enums: HashMap::new(),
             written_chars_of: HashMap::new(),
             is_eval: false,
             took_i64: false,

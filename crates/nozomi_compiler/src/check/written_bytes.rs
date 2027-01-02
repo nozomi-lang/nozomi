@@ -4,24 +4,33 @@ use super::*;
 
 impl<'a> Checker<'a> {
     /// Says that `e` has to be a `wanted`, before `e` gets its type: the characters that are
-    /// written in it are bytes where that asks for a `u8`.
+    /// written in it are bytes where that asks for a `u8`, and an error about a variant that is
+    /// written in it knows the enum.
     pub(super) fn wants(&mut self, e: &'a Expr, wanted: &Ty) {
-        if can_hold_char(e) {
-            self.mark_bytes(e, wanted);
+        if can_hold_wanted(e) {
+            self.mark_wanted(e, wanted);
         }
     }
 
-    fn mark_bytes(&mut self, e: &'a Expr, wanted: &Ty) {
+    fn mark_wanted(&mut self, e: &'a Expr, wanted: &Ty) {
         let wanted = self.resolve(wanted);
 
+        let is_enum = |name: &str| self.enums.contains_key(name) && !matches!(name, "Option" | "Result");
+
         match (&e.kind, &wanted) {
+            (ExprKind::Variant(_) | ExprKind::Struct { .. }, Ty::Con(name, _)) if is_enum(name) => {
+                self.wanted_enums.insert(e.span.clone(), wanted);
+            }
+            (ExprKind::Call(f, _), Ty::Con(name, _)) if matches!(f.kind, ExprKind::Variant(_)) && is_enum(name) => {
+                self.wanted_enums.insert(f.span.clone(), wanted);
+            }
             (ExprKind::Char(_), Ty::Con(name, _)) if name == "u8" => _ = self.wanted_bytes.insert(e.span.clone()),
-            (ExprKind::Ref { expr: of, .. } | ExprKind::Move(of) | ExprKind::Unsafe(of), t) => self.mark_bytes(of, t),
+            (ExprKind::Ref { expr: of, .. } | ExprKind::Move(of) | ExprKind::Unsafe(of), t) => self.mark_wanted(of, t),
             (ExprKind::Array(items), Ty::Con(name, of)) if name == "Vector" => {
-                items.iter().for_each(|item| self.mark_bytes(item, &of[0]));
+                items.iter().for_each(|item| self.mark_wanted(item, &of[0]));
             }
             (ExprKind::Tuple(items), Ty::Tuple(types)) => {
-                items.iter().zip(types).for_each(|(item, t)| self.mark_bytes(item, t));
+                items.iter().zip(types).for_each(|(item, t)| self.mark_wanted(item, t));
             }
             (ExprKind::Call(f, args), Ty::Con(name, of)) => {
                 let inside = match (&f.kind, name.as_str()) {
@@ -31,20 +40,20 @@ impl<'a> Checker<'a> {
                     _ => return,
                 };
 
-                args.iter().for_each(|a| self.mark_bytes(&a.value, inside));
+                args.iter().for_each(|a| self.mark_wanted(&a.value, inside));
             }
-            (ExprKind::Closure { body, .. }, Ty::Fn(_, gives)) => self.mark_bytes(body, gives),
+            (ExprKind::Closure { body, .. }, Ty::Fn(_, gives)) => self.mark_wanted(body, gives),
             (ExprKind::Function(arms), Ty::Fn(_, gives)) => {
-                arms.iter().for_each(|arm| self.mark_bytes(&arm.body, gives))
+                arms.iter().for_each(|arm| self.mark_wanted(&arm.body, gives))
             }
-            (ExprKind::Match { arms, .. }, t) => arms.iter().for_each(|arm| self.mark_bytes(&arm.body, t)),
+            (ExprKind::Match { arms, .. }, t) => arms.iter().for_each(|arm| self.mark_wanted(&arm.body, t)),
             (ExprKind::If { then, else_: Some(other), .. } | ExprKind::IfLet { then, else_: Some(other), .. }, t) => {
-                self.mark_bytes(then, t);
-                self.mark_bytes(other, t);
+                self.mark_wanted(then, t);
+                self.mark_wanted(other, t);
             }
             (ExprKind::Block(stmts), t) => {
                 if let Some(Stmt::Expr(last)) = stmts.last() {
-                    self.mark_bytes(last, t);
+                    self.mark_wanted(last, t);
                 }
             }
             _ => {}
@@ -146,21 +155,23 @@ impl<'a> Checker<'a> {
 
 /// Is a character written in `e` or in what it can give? Most have none, which is seen without
 /// a look at their type.
-fn can_hold_char(e: &Expr) -> bool {
+fn can_hold_wanted(e: &Expr) -> bool {
     use ExprKind::*;
-    let any = |items: &[Expr]| items.iter().any(can_hold_char);
-    let in_arms = |arms: &[Arm]| arms.iter().any(|arm| can_hold_char(&arm.body));
+    let any = |items: &[Expr]| items.iter().any(can_hold_wanted);
+    let in_arms = |arms: &[Arm]| arms.iter().any(|arm| can_hold_wanted(&arm.body));
 
     match &e.kind {
-        Char(_) => true,
-        Ref { expr: of, .. } | Move(of) | Unsafe(of) | Closure { body: of, .. } => can_hold_char(of),
+        Char(_) | Variant(_) => true,
+        Struct { name, .. } => name[0].starts_with('.'),
+        Ref { expr: of, .. } | Move(of) | Unsafe(of) | Closure { body: of, .. } => can_hold_wanted(of),
         Array(items) | Tuple(items) => any(items),
-        Call(f, args) => matches!(f.kind, Name(_)) && args.iter().any(|a| can_hold_char(&a.value)),
+        Call(f, _) if matches!(f.kind, Variant(_)) => true,
+        Call(f, args) => matches!(f.kind, Name(_)) && args.iter().any(|a| can_hold_wanted(&a.value)),
         Function(arms) | Match { arms, .. } => in_arms(arms),
         If { then, else_: Some(other), .. } | IfLet { then, else_: Some(other), .. } => {
-            can_hold_char(then) || can_hold_char(other)
+            can_hold_wanted(then) || can_hold_wanted(other)
         }
-        Block(stmts) => matches!(stmts.last(), Some(Stmt::Expr(last)) if can_hold_char(last)),
+        Block(stmts) => matches!(stmts.last(), Some(Stmt::Expr(last)) if can_hold_wanted(last)),
         _ => false,
     }
 }
