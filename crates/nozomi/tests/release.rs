@@ -325,7 +325,7 @@ fn a_program_for_linux_passes_the_target_to_rustc() {
         "#!/bin/sh\n\
          case \"$*\" in *'--print target-libdir'*) echo '{}'; exit 0;; esac\n\
          echo \"$@\" >> '{}/calls'\n\
-         set -- $(echo \"$@\" | sed 's/--target [^ ]*//g; s/-Clinker=rust-lld//g')\n\
+         set -- $(echo \"$@\" | sed 's/--target [^ ]*//g; s/-Clinker=rust-lld//g; s/-Ctarget-cpu=x86-64-v3//g')\n\
          exec '{}' \"$@\"\n",
         libdir.display(),
         place.0.display(),

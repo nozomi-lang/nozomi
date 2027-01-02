@@ -43,7 +43,7 @@ pub fn files_in_folders(program: &Path, others: &[(PathBuf, String)]) -> BTreeSe
     }
 
     let dir = root.join("target/nozomi");
-    let seen = dir.join(CratesFor::Run.files()[0]).with_extension("files");
+    let seen = dir.join(&CratesFor::Run.files()[0]).with_extension("files");
     in_folders::files(&seen, &dir, folders)
 }
 
