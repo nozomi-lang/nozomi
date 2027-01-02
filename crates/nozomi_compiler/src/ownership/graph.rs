@@ -618,7 +618,9 @@ fn build_as<'a>(
 
     // `found.push &words[0]` and then `words = &other`: `found` has all that `words` ever was.
     let can_store = f.params.iter().any(|(_, t)| param_has_behind(p, t) || matches!(t, Ty::RefMut(of) if p.holds(of)));
-    let is_replaced = |n: &Node| matches!(&n.act, Act::Write(to) if to.path.is_empty() && b.locals[to.local].is_param);
+    let has_name = |l: &Local| l.holds && l.name.is_some();
+    let is_replaced =
+        |n: &Node| matches!(&n.act, Act::Write(to) if to.path.is_empty() && has_name(&b.locals[to.local]));
     let gives_outside = b.gives_outside || can_store && b.bodies.iter().any(|body| body.nodes.iter().any(is_replaced));
     let gives_outside = gives_outside && f.params.iter().any(|(_, t)| p.holds(t));
     let graph = Graph {
@@ -1247,7 +1249,7 @@ impl Builder<'_> {
         let all: Vec<usize> = self.scopes.iter().flat_map(|s| s.locals.clone()).collect();
         let ends = |b: &mut Self, l: usize| {
             let ty = b.locals[l].ty.clone();
-            b.has_end(&ty, &mut Vec::new()) || !matches!(b.uses(&ty), Uses::Nothing)
+            b.locals[l].holds || b.has_end(&ty, &mut Vec::new()) || !matches!(b.uses(&ty), Uses::Nothing)
         };
         let ended: Vec<usize> = all.into_iter().filter(|l| !self.lasting.contains(l) && ends(self, *l)).collect();
         self.end(&ended);
