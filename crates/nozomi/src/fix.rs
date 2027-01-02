@@ -12,7 +12,7 @@ use nozomi_compiler::git::git_here;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
 use nozomi_compiler::program::{main_file, same_file};
-use nozomi_compiler::report::line_and_column;
+use nozomi_compiler::report::{line_and_column, shows_edit};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::{Command, ExitCode};
@@ -150,13 +150,40 @@ fn fix_program(path: &str, modules: &[String]) -> bool {
         Ok((warnings, sources)) => {
             let shown: Vec<_> = warnings.into_iter().filter(|w| !PEDANTIC.contains(&w.code)).collect();
             crate::report::warnings(&sources, &shown);
+            say_what_is_left(&sources, &shown);
             true
+        }
+        Err(BuildError::Program(errors, sources)) => {
+            crate::report::problems(&sources, &errors, "error");
+            crate::report::count(errors.len());
+            say_what_is_left(&sources, &errors);
+            false
         }
         Err(e) => {
             _ = build_failed(e);
             false
         }
     }
+}
+
+/// How many of the edits above nobody has made, and why.
+fn say_what_is_left(sources: &Sources, all: &[CheckError]) {
+    let shown = all.iter().filter(|e| shows_edit(sources, e)).filter_map(|e| e.fix.as_ref());
+    let (tried, guessed): (Vec<_>, Vec<_>) = shown.partition(|fix| fix.applies == Applies::Machine);
+    let (tried, guessed) = (tried.len(), guessed.len());
+    const GUESS: &str = "only you know if that is what you want";
+    const TRIED: &str = "alone that doesn't solve the problem";
+    let why = match (guessed, tried) {
+        (0, 0) => return,
+        (_, 0) => GUESS.to_string(),
+        (0, _) => TRIED.to_string(),
+        _ => format!("for {guessed} {GUESS}, and for {tried} {TRIED}"),
+    };
+    let count = match guessed + tried {
+        1 => "1 edit shown above wasn't made".to_string(),
+        n => format!("{n} edits shown above weren't made"),
+    };
+    eprintln!("{count}: {why}");
 }
 
 /// The files of the modules and their interfaces, if this is the main file of a program.

@@ -3254,7 +3254,7 @@ fn fix_makes_a_program_of_another_language_run() {
         assert_eq!(is_good, error.is_empty(), "{name}: {out}{err}");
 
         if !is_good {
-            assert!(err.contains(error) && err.ends_with("1 error\n"), "{name}: {out}{err}");
+            assert!(err.contains(error) && err.contains("\n1 error\n"), "{name}: {out}{err}");
             let text = std::fs::read_to_string(&path).unwrap();
             std::fs::write(&path, text.replace(old, new)).unwrap();
             let (is_good, out, err) = nozomi(&["fix", path.to_str().unwrap()]);
@@ -5380,6 +5380,26 @@ fn fix_as_it_goes(name: &str, program: &str) -> (bool, String, String) {
     let path = file(name, program);
     let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
     (is_good, err, std::fs::read_to_string(&path).unwrap())
+}
+
+/// An edit that is only shown looks like one that `nozomi fix` has made.
+#[test]
+fn it_says_which_edits_it_did_not_make() {
+    let one = "struct Post\n  title: String\n  text: String\n\nlet main () =\n  let p = Post { title: \"a\", text: \"b\" }\n  \
+               print p.titel\n";
+    let (_, err, now) = fix_as_it_goes("not-made", one);
+    assert_eq!(now, one);
+    let last = err.lines().last().unwrap();
+    assert_eq!(last, "1 edit shown above wasn't made: only you know if that is what you want", "{err}");
+
+    let two = one.replace("  print p.titel", "  print p.titel\n  print p.txet");
+    let (_, err, _) = fix_as_it_goes("not-made", &two);
+    let last = err.lines().last().unwrap();
+    assert_eq!(last, "2 edits shown above weren't made: only you know if that is what you want", "{err}");
+
+    // Nothing is shown, so there is nothing to say.
+    let (_, err, _) = fix_as_it_goes("not-made", "let main () =\n  let n: u32 = \"a\"\n  print n\n");
+    assert!(err.ends_with("1 error\n"), "{err}");
 }
 
 /// `"-" * 20` of Python isn't `"-" * "20"`.

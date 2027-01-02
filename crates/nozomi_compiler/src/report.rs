@@ -140,6 +140,11 @@ fn draw(sources: &Sources, e: &CheckError, level: &str) -> (String, usize) {
     (out, gutter)
 }
 
+/// Is the edit of this problem drawn below it?
+pub fn shows_edit(sources: &Sources, e: &CheckError) -> bool {
+    e.fix.as_ref().is_some_and(|f| changed_line(sources, f).is_some())
+}
+
 /// The line that a fix changes, before and after. Only a fix of one line has
 /// one.
 fn changed_line(sources: &Sources, fix: &Fix) -> Option<(usize, String, String)> {
