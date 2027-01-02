@@ -1,4 +1,4 @@
-5: error[type-mismatch]: `Twice` holds 2 value(s), but the pattern names 1
+5: error[type-mismatch]: `Twice` holds 2 values, but the pattern names 1
 9: error[type-mismatch]: a `Numbers` shows nothing that a pattern can name
 13: error[type-mismatch]: `Pin` has fields with names
 17: error[type-mismatch]: expected `u32`, found `Rust.shapes.Meters`

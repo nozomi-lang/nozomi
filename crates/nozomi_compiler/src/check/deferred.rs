@@ -1,5 +1,6 @@
 //! Questions that wait until more types are known.
 
+use super::module::values;
 use super::rust_types::{is_for_text, is_of_std};
 use super::*;
 use crate::rust_crates::{trait_of_dyn, IMPLS, SAID};
@@ -710,7 +711,7 @@ impl<'a> Checker<'a> {
                         self.error(
                             "type-mismatch",
                             &span,
-                            format!("`.{name}` holds {} value(s), but {} were given", found.len(), payload.len()),
+                            format!("`.{name}` holds {}, but {} were given", values(found.len()), payload.len()),
                         );
                     }
                 }

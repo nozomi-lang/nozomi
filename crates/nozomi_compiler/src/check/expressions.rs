@@ -1,7 +1,8 @@
 //! Expressions.
 
 use super::habits::WHOLE;
-use super::hints::word_of_others;
+use super::hints::{instead, word_of_others};
+use super::module::values;
 use super::other_languages::path;
 use super::points::divides_numbers;
 use super::*;
@@ -1245,7 +1246,7 @@ impl<'a> Checker<'a> {
 
                     if ps.len() != given.len() {
                         let message =
-                            format!("`.{name}` holds {} value(s), but `try` gives it {}", ps.len(), given.len());
+                            format!("`.{name}` holds {}, but `try` gives it {}", values(ps.len()), given.len());
                         self.error("type-mismatch", span, message);
                     } else {
                         for (p, g) in ps.iter().zip(given) {

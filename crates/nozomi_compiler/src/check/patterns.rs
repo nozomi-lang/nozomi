@@ -1,6 +1,6 @@
 //! Patterns.
 
-use super::module::few;
+use super::module::{few, values};
 use super::*;
 
 /// The number of a written number or character.
@@ -126,7 +126,7 @@ impl<'a> Checker<'a> {
                 if args.len() != payload.len() {
                     let holds = match payload.len() {
                         0 => "nothing".to_string(),
-                        n => format!("{n} value(s)"),
+                        n => values(n),
                     };
 
                     let message = format!("`.{name}` holds {holds}, but the pattern names {}", args.len());
@@ -329,7 +329,7 @@ impl<'a> Checker<'a> {
             (0, []) => (format!("a `{short}` shows nothing that a pattern can name"), "use its methods".to_string()),
             (0, all) => (format!("`{short}` has fields with names"), format!("write `{short} {{ {}, .. }}`", all[0])),
             _ => {
-                let message = format!("`{short}` holds {parts} value(s), but the pattern names {}", args.len());
+                let message = format!("`{short}` holds {}, but the pattern names {}", values(parts), args.len());
                 (message, "write `_` for a value that you don't need".to_string())
             }
         };

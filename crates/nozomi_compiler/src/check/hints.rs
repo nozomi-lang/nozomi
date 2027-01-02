@@ -91,7 +91,7 @@ fn snake(name: &str) -> String {
 
 /// What to write for a method of another language that a built-in type has no
 /// method for under any name.
-fn instead(kind: &str, name: &str) -> Option<String> {
+pub(super) fn instead(kind: &str, name: &str) -> Option<String> {
     let text = match (kind, name) {
         ("String", "all" | "any" | "map" | "filter" | "enumerate" | "zip" | "position" | "first" | "last") => {
             return Some(format!("`.chars` gives its characters, as in `.chars.{name}`"));

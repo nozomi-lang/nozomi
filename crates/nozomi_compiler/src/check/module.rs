@@ -2006,6 +2006,11 @@ fn list(names: &[impl AsRef<str>]) -> String {
     }
 }
 
+/// `1 value` and `2 values`
+pub(super) fn values(count: usize) -> String {
+    format!("{count} value{}", if count == 1 { "" } else { "s" })
+}
+
 /// The first three, and how many more there are: `A, B, C and 7 others`. A long program
 /// must not make an error long.
 pub(crate) fn few(names: &[String]) -> String {

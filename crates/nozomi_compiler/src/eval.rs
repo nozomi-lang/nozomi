@@ -3327,7 +3327,14 @@ impl<'a> Interp<'a> {
             Func::Builtin { name, recv } => self.builtin(name, recv.clone(), args, span),
             Func::VariantCtor { ty, name, arity } => {
                 if args.len() != *arity {
-                    return err(span, format!("`.{name}` holds {arity} value(s), but {} were given", args.len()));
+                    return err(
+                        span,
+                        format!(
+                            "`.{name}` holds {arity} value{}, but {} were given",
+                            if *arity == 1 { "" } else { "s" },
+                            args.len()
+                        ),
+                    );
                 }
 
                 Ok(Value::Variant(Rc::new(VariantVal {
