@@ -2214,12 +2214,17 @@ impl Linker {
         if !same || differs(&ret, &def.ret) || params.iter().zip(&def.params).any(|(p, d)| differs(&p.ty, &d.ty)) {
             let line = self.sources.text[v.span.clone()].trim().to_string();
             let name = def.span.clone();
-            self.error(
-                "interface-mismatch",
-                &name,
-                format!("`{}` doesn't match its interface", def.name),
-                Some(format!("`{file}` says `{line}`")),
-            );
+            let right = own_val(def, &params, &ret).filter(|right| {
+                let is_plain = v.bounds.is_empty() && v.listed_self.is_none() && !v.is_ignorable && !v.default;
+                is_plain && *right != line
+            });
+            let help = match right {
+                Some(right) if v.in_package => format!("`{file}` says `{line}`: for this one, write `package {right}`"),
+                Some(right) => format!("`{file}` says `{line}`: for this one, write `{right}`"),
+                None => format!("`{file}` says `{line}`"),
+            };
+            let message = format!("`{}` doesn't match its interface", def.name);
+            self.error("interface-mismatch", &name, message, Some(help));
             return;
         }
 
@@ -4920,6 +4925,44 @@ fn is_built_in(name: &str) -> bool {
         || matches!(name, "Tasks" | "str" | "MutPtr" | "ConstPtr")
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | LAZY)
         || is_case(name)
+}
+
+/// The `val` line for a function as it is now. What it doesn't write itself is as in its old line, with
+/// these `params` and this `ret`. `None` if that doesn't say it.
+fn own_val(def: &FnDef, params: &[ValParam], ret: &Type) -> Option<String> {
+    let mut parts = Vec::new();
+
+    parts.extend(def.receiver.map(|receiver| match receiver {
+        Receiver::Ref => "&self".to_string(),
+        Receiver::RefMut => "&mut self".to_string(),
+        Receiver::Value => "self".to_string(),
+    }));
+
+    if def.unit_param && def.params.is_empty() {
+        parts.push("()".into());
+    }
+
+    let has_all = params.len() == def.params.len();
+
+    for (i, p) in def.params.iter().enumerate() {
+        let ty = p.ty.as_ref().or_else(|| params.get(i).filter(|_| has_all).map(|p| &p.ty))?;
+        let ty = crate::print::ty(ty);
+        parts.push(p.label.as_ref().map_or(ty.clone(), |label| format!("~{label}:{ty}")));
+
+        if p.default.is_some() {
+            return None;
+        }
+    }
+
+    // A line for a function that was `async`.
+    let was = match ret {
+        Type::Path { segments, args } if segments == &[ASYNC] => &args[0],
+        ret => ret,
+    };
+    let word = if def.is_async { "async " } else { "" };
+    parts.push(format!("{word}{}", crate::print::ty(def.ret.as_ref().unwrap_or(was))));
+    let is_unsafe = if def.is_unsafe { "unsafe " } else { "" };
+    Some(format!("{is_unsafe}val {} : {}", def.name, parts.join(" -> ")))
 }
 
 /// A type's name, as the program writes it.
