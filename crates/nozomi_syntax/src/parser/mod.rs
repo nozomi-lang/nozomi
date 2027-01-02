@@ -542,6 +542,11 @@ impl<'s> Parser<'s> {
     /// error. So the rest of the line stays there, and an editor knows its names and types.
     fn missing(&mut self, msg: impl Into<String>) -> PResult<Expr> {
         let (is_cut_off, span) = (self.is_cut_off(), self.place_here());
+
+        if self.at_p(Punct::At) && self.peek().first_on_line && self.peek_at(1).kind == K::Ident {
+            return self.decorator();
+        }
+
         let error = self.error_here(msg);
 
         if !is_cut_off {
@@ -549,6 +554,18 @@ impl<'s> Parser<'s> {
         }
 
         Ok(Expr { kind: ExprKind::Todo, span: span.start..span.start })
+    }
+    /// `@derive Debug` and `@test` above something.
+    fn decorator(&mut self) -> PResult<Expr> {
+        let name = self.text_of(self.peek_at(1)).to_string();
+        let span = self.peek().span.start..self.peek_at(1).span.end;
+        let help = match name.as_str() {
+            "derive" => "write it behind the name of the type: `struct Order deriving Debug`".to_string(),
+            "test" | "Test" => "write `#[test]` above a function without parameters".to_string(),
+            _ => "nothing wraps a function from outside: call what it should do in the function itself".to_string(),
+        };
+        self.mistake(span, &format!("Nozomi has no `@{name}`"), &help, vec![]);
+        Err(())
     }
     fn expect_p(&mut self, p: Punct) -> PResult<Tok> {
         if self.at_p(p) {

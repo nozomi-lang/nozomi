@@ -6232,3 +6232,10 @@ fn an_async_behind_the_name_goes_before_it() {
     let program = "let main async () =\n  _ = await Time.sleep (millis 1)\n  print \"late\"\n";
     assert_eq!(fixed("async-after", program), program.replace("main async", "async main"));
 }
+
+#[test]
+fn a_decorator_names_what_there_is_instead() {
+    let program = |line: &str| format!("{line}\nstruct Order\n  id: u32\n\nlet main () = print 1\n");
+    let help = "write it behind the name of the type: `struct Order deriving Debug`";
+    assert_shown("at-derive", &program("@derive Debug"), &[(help, "")]);
+}
