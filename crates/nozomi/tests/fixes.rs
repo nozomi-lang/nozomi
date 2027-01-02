@@ -5839,6 +5839,15 @@ fn an_operator_of_an_own_type_is_a_method() {
 }
 
 #[test]
+fn what_a_type_has_is_what_can_be_called() {
+    let types =
+        "struct Date\n  year: u32\n\nimpl Date\n  let first () = Date { year: 1 }\n  let next &self = self.year + 1\n";
+    let program = |end: &str| format!("{types}\nlet main () = print {end}\n");
+    assert_shown("what-it-has", &program("Date.today.year"), &[("`Date` has `first`", "")]);
+    assert_shown("what-it-has", &program("Date.first.hours"), &[("it has `year` and `next`", "")]);
+}
+
+#[test]
 fn the_fmt_of_another_language_shows_what_it_gives_here() {
     let program = "struct Order\n  id: u32\n\nimpl Display for Order\n  let fmt &self f = f.write \"#{self.id}\"\n\n\
                    let main () = print \"#{Order { id: 1 }}\"\n";

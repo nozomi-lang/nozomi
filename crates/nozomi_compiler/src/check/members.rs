@@ -387,7 +387,7 @@ impl<'a> Checker<'a> {
 
                 let near = hint.as_ref().and_then(|h| h.name.clone());
                 let misspelt = self.misspelt(&rt, name, true).filter(|_| hint.is_none() || near.is_some());
-                let has = if hint.is_none() { self.what_it_has(tn) } else { None };
+                let has = if hint.is_none() { self.what_it_has(tn, span, true) } else { None };
                 let e = self.error("type-mismatch", span, format!("a `{s}` has no field or method `{name}`"));
                 e.help = has;
                 e.offer(name, hint);
@@ -399,19 +399,25 @@ impl<'a> Checker<'a> {
         Ty::Error
     }
 
-    /// What there is instead, where no name is near.
-    fn what_it_has(&self, of: &str) -> Option<String> {
+    /// What there is instead, where no name is near: on a value of the type, or on the type itself.
+    fn what_it_has(&self, of: &str, span: &Span, on_value: bool) -> Option<String> {
         if let Some(info) = self.structs.get(of).filter(|s| !s.is_library && !of.starts_with("Rust.")) {
-            let methods = self.methods.get(of).into_iter().flatten().map(|(name, _)| name);
+            let listed = self.interface(of, span).map(|(_, listed)| listed);
+            let can_see = |name: &str| listed.is_none_or(|l| l.methods.contains(name));
+            let methods = self.methods.get(of).into_iter().flatten();
+            let is_here = |id: NodeId| self.node_def(id).receiver.is_some() == on_value;
+            let methods = methods.filter(|(name, id)| is_here(*id) && can_see(name));
+            let fields = info.fields.iter().filter(|_| on_value && listed.is_none_or(|l| l.fields));
             let mut all: Vec<String> = Vec::new();
 
-            for name in info.fields.iter().map(|f| &f.0).chain(methods).map(|name| format!("`{name}`")) {
+            for name in fields.map(|f| &f.0).chain(methods.map(|(name, _)| name)).map(|name| format!("`{name}`")) {
                 if !all.contains(&name) {
                     all.push(name);
                 }
             }
 
-            return (!all.is_empty()).then(|| format!("it has {}", few(&all)));
+            let what = if on_value { "it".to_string() } else { format!("`{of}`") };
+            return (!all.is_empty()).then(|| format!("{what} has {}", few(&all)));
         }
 
         let page = match builtin_key(of) {
@@ -1018,7 +1024,10 @@ impl<'a> Checker<'a> {
                 let near = hint.as_ref().and_then(|h| h.name.clone());
                 let misspelt = self.misspelt(&Ty::Con(tn.clone(), vec![]), name, false);
                 let misspelt = misspelt.filter(|_| hint.is_none() || near.is_some());
+                let is_own = hint.is_none() && self.structs.contains_key(&tn);
+                let has = if is_own { self.what_it_has(&tn, span, false) } else { None };
                 let e = self.error("unknown-name", span, format!("`{tn}.{name}` isn't defined"));
+                e.help = has;
                 e.offer(name, hint);
                 e.misspelt = misspelt;
 
