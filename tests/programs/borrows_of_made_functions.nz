@@ -1,0 +1,14 @@
+let id<T> (x: T) : T = x
+
+let times (n: i8) : i8 -> i8 = move fun x -> x * n
+
+// Nothing else has the function that is borrowed here, so the call gets it itself.
+let main () =
+  let xs = [1i8, 2, 3]
+  let f: i8 -> i8 = fun x -> x * 5
+  let (some, other) = (Some f, Some f)
+  let held = [times 2]
+  print (xs.map &some.unwrap |> .sum)
+  print ((0i8..5).map &other.unwrap |> .sum)
+  print (xs.map &held[0] |> .sum)
+  print (xs.map &(id (times 3)) |> .sum)

@@ -141,8 +141,14 @@ impl<'a> Lowerer<'a> {
     pub(super) fn arg(&mut self, a: &Arg<'a>, want: Option<&Ty>) -> Expr {
         let x = self.arg_to_lend(a, want);
 
+        // `xs.map &rule.unwrap` keeps the function itself: nothing else has it.
+        let x = match x.kind {
+            Kind::Ref(made) if matches!(made.ty, Ty::Stored(_)) && !is_place(&made) => *made,
+            kind => Expr { kind, ..x },
+        };
+
         match want {
-            Some(w @ Ty::Fn(ps, ret)) if matches!(x.ty, Ty::Stored(_)) => self.made_fn(x, w, ps, ret),
+            Some(w @ Ty::Fn(ps, ret)) if matches!(x.ty.strip(), Ty::Stored(_)) => self.made_fn(x, w, ps, ret),
             Some(w) => self.fitted(x, w),
             _ => x,
         }
