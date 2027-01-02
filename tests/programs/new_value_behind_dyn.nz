@@ -1,0 +1,42 @@
+/// A method that gives `self` a new value, called for a `dyn &mut`.
+trait Light
+  val turn : &mut self -> u32 -> ()
+
+enum Lamp deriving Debug
+  | Off
+  | On u32
+
+struct Room deriving Debug
+  lamp: Lamp
+
+impl Light for Lamp
+  let turn &mut self by =
+    self =
+      match self with
+        | Off -> Lamp.On by
+        | On n when *n > 4 -> Lamp.Off
+        | On n -> Lamp.On (*n + by)
+
+let turned (light: &mut dyn Light) (by: u32) = light.turn by
+
+let twice (by: u32) (light: &mut dyn Light) =
+  turned &mut light by
+  light.turn by
+
+let main () =
+  let mut lamp = Lamp.Off
+  turned (dyn &mut lamp) 3
+  print "#{lamp:?}"
+  dyn &mut lamp |> turned 1
+  print "#{lamp:?}"
+  twice 2 (dyn &mut lamp)
+  print "#{lamp:?}"
+
+  let mut room = Room { lamp }
+  turned (dyn &mut room.lamp) 7
+  print "#{room:?}"
+
+  let mut lamps = [Lamp.Off, Lamp.On 9]
+  turned (dyn &mut lamps[1]) 1
+  twice 1 (dyn &mut lamps[0])
+  print "#{lamps:?}"
