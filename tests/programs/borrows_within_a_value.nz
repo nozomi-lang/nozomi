@@ -1,0 +1,57 @@
+struct Holder
+  text: &String
+  many: &Vector<u8>
+
+struct Pair
+  first: &mut Holder
+  text: &String
+  all: Vector<&String>
+
+trait Turns
+  val turn : &mut self -> ()
+  val said : &self -> String
+
+// What a `&mut` in a value leads to goes into the value itself.
+impl Turns for Pair
+  let turn &mut self =
+    self.text = self.first.text
+
+  let said &self = self.text.clone
+
+let push_first (pair: &mut Pair) = pair.all.push pair.first.text
+
+let swap_first (pair: &mut Pair) =
+  let had = pair.all[0]
+  pair.all[0] = pair.first.text
+  pair.first.text = had
+
+// It comes back through a variable that has more.
+let through_another (pair: &mut Pair) (words: &Vector<String>) (few: &Vector<u8>) =
+  let mut mine = Holder { text: &words[1], many: few }
+  mine.many = pair.first.many
+  pair.text = mine.text
+
+// Who calls one of these passes it on.
+let push_to (out: &mut Vector<&String>) (pair: &mut Pair) =
+  push_first &mut pair
+  out.push pair.all[0]
+
+let turned (it: &mut dyn Turns) : String =
+  it.turn
+  it.said
+
+let main () =
+  let words = ["a", "bc", "def"]
+  let (few, none) = ([1, 2, 3], [])
+  let mut out = []
+  let mut first = Holder { text: &words[0], many: &few }
+  let mut pair = Pair { first: &mut first, text: &words[2], all: [] }
+
+  push_to &mut out &mut pair
+  through_another &mut pair words none
+  print "#{out:?} #{pair.text} #{pair.first.many:?}"
+
+  pair.first.text = &words[2]
+  swap_first &mut pair
+  print "#{pair.all:?} #{pair.first.text}"
+  print (turned (dyn &mut pair))
