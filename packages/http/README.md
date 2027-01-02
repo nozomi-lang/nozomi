@@ -145,7 +145,26 @@ program at once. Without `~until`, the first one does, in the middle of the answ
     await within (secs 5) (send "GET" "https://example.org#{request.path}")
   ```
 
-  This passes on what another server says, and gives a 500 after 5 seconds.
+  This passes on what another server says, and gives a 500 after 5 seconds. It can only stop the
+  function at an `await`. A long calculation or a question to SQLite runs to its end, and its core
+  answers nobody else until then.
+- **A connection to SQLite works for one thread at a time.** In a `Mutex`, all cores can share one,
+  and a slow question makes every other one wait. So open one for each core:
+
+  ```fsharp
+  let async main () : Result<(), Error> =
+    let listener = try Net.listen "127.0.0.1:8080"
+    let mut shops = Vector.new
+    for _ in 0..Task.cores
+      shops.push (try Shop.open "shop.db")
+    par for shop in move shops
+      _ = await serve listener (fun request -> answer shop request) ~until:Process.asked_to_stop
+    Ok ()
+  ```
+
+  Then two requests can look at the same row before one of them changes it. Put the question and
+  the change in one transaction that starts with the right to write: `TransactionBehavior.Immediate`
+  in `rusqlite`.
 - A path is given as it was sent, so a space is `%20`. Split it at `/` first, then decode each
   part: `Http.decode "caf%C3%A9"` is `café`. `request.param` does this for a query.
 - A request has 30 seconds to arrive, an answer has as long to leave, and a connection may be
