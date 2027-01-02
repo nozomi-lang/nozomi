@@ -1,0 +1,35 @@
+struct Bag
+  items: Vector<String>
+
+struct Walk
+  bag: &mut Bag
+
+impl Walk
+  let next &mut self : String? = self.bag.items.pop
+
+impl Bag
+  let iter &mut self : Walk = Walk { bag: &mut self }
+
+// The items of a `&mut` are still there, so it can't change.
+let change (names: &mut Set<String>) (bag: &mut Bag) =
+  for (i, name) in names.enumerate
+    names = Set.new
+    print "#{i} #{name}"
+
+  for name in names.filter fun n -> n.len > 1
+    _ = names.remove "a"
+    print name
+
+  let first = names.lazy.enumerate.first
+  names = Set.new
+  print "#{first:?}"
+
+  for (i, item) in bag.enumerate
+    bag.items.push "b"
+    print "#{i} #{item}"
+
+let main () =
+  let mut names = Set.new
+  _ = names.insert "a"
+  let mut bag = Bag { items: ["a"] }
+  change &mut names &mut bag

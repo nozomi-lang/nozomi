@@ -1227,7 +1227,12 @@ impl<'a> Lowerer<'a> {
         }
 
         let (name, _, items) = self.instance(def, Some(of.clone().into()), None, vec![t.clone()], None);
-        let x = if matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)) { x.clone() } else { self.borrow(x.clone()) };
+        // A `&mut` is lent again, so that it can't change as long as the items are there.
+        let x = match x.ty {
+            Ty::Ref(_) => x.clone(),
+            Ty::RefMut(_) if def.receiver == Some(Receiver::RefMut) => self.borrow_mut(x.clone()),
+            _ => self.borrow(x.clone()),
+        };
         let span = x.span.clone();
         Some(ex(Kind::Call(name, vec![x]), items, &span))
     }

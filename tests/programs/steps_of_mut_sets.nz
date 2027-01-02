@@ -1,0 +1,60 @@
+use Nozomi.Deque
+
+struct Bag
+  items: Vector<String>
+  asked: u32
+
+struct Walk
+  bag: &mut Bag
+  at: usize
+
+impl Walk
+  let next &mut self : String? =
+    self.at += 1
+    self.bag.items.get (self.at - 1) |> .map .clone
+
+impl Bag
+  let iter &mut self : Walk =
+    self.asked += 1
+    Walk { bag: &mut self, at: 0 }
+
+// The items are lent out of the `&mut`, which is free again after them.
+let fill (numbers: &mut Deque<u32>) (names: &mut Set<String>) =
+  let total = numbers.map (fun n -> n + 1) |> .sum
+  numbers.push_back total
+
+  let long = names.filter (fun n -> n.len > 1) |> .first
+  print "#{long:?}"
+  print (names.insert "ccc")
+
+  for (i, name) in names.enumerate
+    print "#{i} #{name}"
+
+  for _ in names.skip 1
+    _ = names.remove "bb"
+    print "one is gone"
+    break
+
+  print "#{names.len} #{numbers.zip names |> .len}"
+
+let walk (bag: &mut Bag) =
+  for (i, item) in bag.enumerate
+    print "#{i} #{item}"
+
+  bag.items.push "c"
+
+  for _ in bag.filter fun _ -> true
+    bag.items.clear
+    break
+
+  print "#{bag.items.len} #{bag.asked}"
+
+let main () =
+  let mut numbers = Deque.new
+  numbers.push_back 1
+  let mut names = Set.new
+  _ = names.insert "bb"
+  fill &mut numbers &mut names
+
+  let mut bag = Bag { items: ["a", "b"], asked: 0 }
+  walk &mut bag
