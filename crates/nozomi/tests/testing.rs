@@ -77,6 +77,79 @@ fn a_program_that_must_be_built() {
     assert_eq!(test(&["waiting.nz"]), (false, format!("{WAITS}1 test failed, 1 passed\n")));
 }
 
+/// A `drop` of its own and a `dyn` need no build, and each test starts anew.
+#[test]
+fn what_the_new_engine_has_is_not_built() {
+    let program = "\
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print \"end of #{self.name}\"
+
+trait Shape
+  val size : &self -> u32
+
+impl Shape for Loud
+  let size &self = u32.truncate_from self.name.len
+
+const MOST = [3u32, 9].max
+
+let total (shapes: &[&dyn Shape]) : u32 = shapes.map .size |> .sum
+
+#[test]
+let passes () =
+  let loud = Loud { name: \"a\" }
+  assert total [dyn &loud, dyn &loud] == 2
+
+#[test]
+let wrong () =
+  let loud = Loud { name: \"one\" }
+  print \"start\"
+  assert total [dyn &loud] == 4
+
+#[test]
+let gives_an_error () : Result<(), String> =
+  let _loud = Loud { name: \"two\" }
+  Err \"no tea\"
+
+#[test]
+let ends () =
+  Process.exit 3
+";
+    let folder = for_test("testing-new-engine");
+    std::fs::write(folder.join("main.nz"), program).unwrap();
+    let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+    // It refuses what it would have to build.
+    let out = run.args(["test", "main.nz"]).env("NOZOMI_ENGINE", "new").current_dir(&folder).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let expected = "\
+`wrong` failed, main.nz:23:1
+start
+error: this isn't true
+  left:  3
+  right: 4
+  --> main.nz:26:10
+   |
+26 |   assert total [dyn &loud] == 4
+   |          ^^^^^^^^^^^^^^^^^^^^^^
+
+`gives_an_error` failed, main.nz:29:1
+end of two
+error: no tea
+
+`ends` failed, main.nz:34:1
+error: this ends the program with code 3, before the test is over
+  --> main.nz:35:3
+   |
+35 |   Process.exit 3
+   |   ^^^^^^^^^^^^^^
+
+3 tests failed, 1 passed
+";
+    assert_eq!(String::from_utf8_lossy(&out.stdout), expected);
+}
+
 #[test]
 fn every_program_in_a_folder() {
     let (is_good, all) = test(&[]);

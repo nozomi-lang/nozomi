@@ -3,7 +3,7 @@
 use super::library::read_int;
 use super::make;
 use super::run::{Machine, Out};
-use super::steps::{Code, Width};
+use super::steps::{At, Code, Width};
 use super::types::FormId;
 use super::value::Value;
 use crate::arguments::{self, Flag, Stop, Texts};
@@ -33,14 +33,23 @@ pub fn chosen() -> Choice {
 /// A program that the engine can run.
 pub struct Ready {
     code: Code,
+    /// `main`, or each test.
+    starts: Vec<Start>,
+    /// Of `main`.
     arguments: Vec<Argument>,
     /// What the docs of `main` say.
     about: String,
     gives_code: bool,
-    error: Option<Failure>,
 }
 
-/// The error that `main` can give.
+/// A function that a program can start with.
+pub struct Start {
+    pub function: u32,
+    pub at: At,
+    pub error: Option<Failure>,
+}
+
+/// The error that it can give.
 pub struct Failure {
     pub form: FormId,
     /// The function that gives its text, if it has a `Display` of its own.
@@ -71,27 +80,40 @@ pub enum Kind {
 }
 
 impl Ready {
-    /// Or what it is missing for that.
-    pub fn new(program: &Program, sources: &Sources, library: &[Span]) -> Result<Ready, String> {
-        let (code, arguments, error) = make::make(program, sources, library)?;
-        Ok(Ready { code, arguments, about: program.about.clone(), gives_code: program.gives_code, error })
+    /// Or what it is missing for that. It starts with one of these functions.
+    pub fn new(program: &Program, starts: &[String], sources: &Sources, library: &[Span]) -> Result<Ready, String> {
+        let (code, starts, arguments) = make::make(program, starts, sources, library)?;
+        Ok(Ready { code, starts, arguments, about: program.about.clone(), gives_code: program.gives_code })
     }
 
     /// Gives the code that the program ends with.
     pub fn run(&self, world: World) -> (Result<i32, RtError>, Output) {
+        let (result, out) = self.run_from(&self.starts[0], world);
+        (result.or_else(|error| error.exit_code().map(i32::from).ok_or(error)), out)
+    }
+
+    /// Runs the test with this number, and gives what it prints.
+    pub fn run_test(&self, number: usize) -> (Result<i32, RtError>, String) {
+        let world = World::new(vec![], Output::Capture(String::new()));
+        let (result, out) = self.run_from(&self.starts[number], world);
+        let Output::Capture(said) = out else { unreachable!() };
+        (result.map_err(RtError::in_test), said)
+    }
+
+    fn run_from(&self, start: &Start, world: World) -> (Result<i32, RtError>, Output) {
         super::ends::forget_all();
         let mut m = Machine::new(&self.code, world);
-        let result = self.run_in(&mut m).or_else(|out| {
+        let result = self.run_in(&mut m, start).map_err(|out| {
             debug_assert!(out == Out::Stop, "`main` has no loop around it");
             let mut error = m.stopped.take().expect("whoever stops says why");
             error.leave_out_main();
-            error.exit_code().map(i32::from).ok_or(*error)
+            *error
         });
         m.flush();
         (result, m.world.out)
     }
 
-    fn run_in(&self, m: &mut Machine) -> Result<i32, Out> {
+    fn run_in(&self, m: &mut Machine, start: &Start) -> Result<i32, Out> {
         // A constant can lead to one before it.
         m.base = self.code.fixed.len();
         m.stack.resize_with(m.base + self.code.fixed_slots, Value::default);
@@ -116,7 +138,7 @@ impl Ready {
                 for (value, argument) in values.into_iter().zip(&self.arguments) {
                     let value = match (value, argument.default) {
                         (Some(value), _) => value,
-                        (None, Some(default)) => m.call(default, 0)?,
+                        (None, Some(default)) => m.call(default, start.at)?,
                         (None, None) => Value::Empty,
                     };
                     m.stack.push(value);
@@ -124,9 +146,9 @@ impl Ready {
             }
         }
 
-        let result = m.call(self.code.main, 0)?;
+        let result = m.call(start.function, start.at)?;
 
-        let result = match &self.error {
+        let result = match &start.error {
             None => result,
             Some(error) => match result.into_result() {
                 Ok(result) => result,

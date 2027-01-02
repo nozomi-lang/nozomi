@@ -1031,7 +1031,7 @@ fn eval_command(args: &[String]) -> ExitCode {
 
 /// Checks a program and runs it.
 fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
-    let ready = match ready_to_run(path, source) {
+    let ready = match ready(path, source, false) {
         Ok(Ready::Build) => return run_built(path, source, rest),
         Ok(ready) => ready,
         Err(failure) => return failure,
@@ -1044,7 +1044,7 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     let thread = std::thread::Builder::new().stack_size(nozomi_compiler::eval::STACK).spawn(move || {
         keep_blocks();
         let (sources, (result, _)) = match ready {
-            Ready::Run(engine, sources) => (sources, engine.run(world)),
+            Ready::Run(engine, _, sources) => (sources, engine.run(world)),
             Ready::Interpret(file, sources, facts) => (sources, run_in(world, &file, "main", facts)),
             Ready::Build => unreachable!("it is built by now"),
         };
@@ -1073,34 +1073,24 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
 
 /// How to run a program.
 enum Ready {
-    Run(Arc<engine::Ready>, Sources),
+    Run(Arc<engine::Ready>, Box<File>, Sources),
     Interpret(Box<File>, Sources, Facts),
     Build,
 }
 
-/// Check a program before it runs in `eval`, or is built.
+/// Check a program before it runs, or is built. The new engine runs what it can.
 fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCode> {
-    // Reading what a crate has takes a while, so not twice.
-    if uses_crate(source) {
-        return Ok(Ready::Build);
-    }
-
-    let checked = to_run(path, source, with_examples, Engines::Old).map_err(build_failed)?;
-    Ok(checked.map_or(Ready::Build, ready_for_eval))
-}
-
-/// Check a program for `nozomi run`. The new engine runs what it can.
-fn ready_to_run(path: &str, source: &str) -> Result<Ready, ExitCode> {
     let chosen = engine::chosen();
     let engines = if chosen == Choice::Old { Engines::Old } else { Engines::Both };
 
+    // Reading what a crate has takes a while, so not twice.
     let checked = match uses_crate(source) {
         true => None,
-        false => to_run(path, source, false, engines).map_err(build_failed)?,
+        false => to_run(path, source, with_examples, engines).map_err(build_failed)?,
     };
 
     let ready = match checked {
-        Some(ToRun { engine: Ok(engine), sources, .. }) => Ready::Run(engine, sources),
+        Some(ToRun { engine: Ok(engine), file, sources, .. }) => Ready::Run(engine, Box::new(file), sources),
         Some(checked) if chosen != Choice::New => ready_for_eval(checked),
         None if chosen != Choice::New => Ready::Build,
         other => {

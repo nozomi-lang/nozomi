@@ -454,7 +454,7 @@ pub const LACKS_CORE: &str = "lacks-core";
 /// With every function of the program, also those that `main` doesn't use. It
 /// needs no `main`.
 pub fn lower_all<'a>(file: &'a ast::File, typed: Typed<'a>, crates: &'a Crates) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All { whole_core: true, anew: true })
+    lower_from(file, typed, crates, What::All { whole_core: true, anew: true, tests: false })
 }
 
 /// The same, only to look for mistakes in: the functions of `std/core` have no body where nobody
@@ -464,7 +464,16 @@ pub fn lower_to_check<'a>(
     typed: Typed<'a>,
     crates: &'a Crates,
 ) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All { whole_core: false, anew: false })
+    lower_from(file, typed, crates, What::All { whole_core: false, anew: false, tests: false })
+}
+
+/// The same for a program whose tests run next.
+pub fn lower_tests_to_check<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+) -> Result<Program, Vec<CheckError>> {
+    lower_from(file, typed, crates, What::All { whole_core: false, anew: false, tests: true })
 }
 
 /// The same with every function lowered anew in each round, for the test that this finds nothing
@@ -474,7 +483,7 @@ pub fn lower_to_check_anew<'a>(
     typed: Typed<'a>,
     crates: &'a Crates,
 ) -> Result<Program, Vec<CheckError>> {
-    lower_from(file, typed, crates, What::All { whole_core: false, anew: true })
+    lower_from(file, typed, crates, What::All { whole_core: false, anew: true, tests: false })
 }
 
 /// What a crate for Rust code has in it.
@@ -490,7 +499,7 @@ pub fn lower_listed<'a>(
 enum What<'l> {
     Main,
     Tests,
-    All { whole_core: bool, anew: bool },
+    All { whole_core: bool, anew: bool, tests: bool },
     Listed(&'l Listed),
 }
 
@@ -654,7 +663,7 @@ fn lower_once<'a>(
     let functions: Vec<&FnDef> = functions.flatten().collect();
     let mut tests: Vec<&FnDef> = functions.iter().copied().filter(is_test).collect();
 
-    if !matches!(what, What::Tests) {
+    if !matches!(what, What::Tests | What::All { tests: true, .. }) {
         tests.clear();
     }
 

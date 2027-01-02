@@ -45,6 +45,12 @@ impl RtError {
     pub fn exit_code(&self) -> Option<u8> {
         self.exit
     }
+    /// The rest of a test has to run, so the test can't end the program.
+    pub fn in_test(self) -> RtError {
+        let Some(code) = self.exit else { return self };
+        let msg = format!("this ends the program with code {code}, before the test is over");
+        RtError { msg, exit: None, ..self }
+    }
     /// It is the fault of whoever called the library.
     pub fn of_call(self) -> RtError {
         RtError { of_call: true, ..self }
@@ -375,13 +381,7 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
     it.gives_code &= start == "main";
     let result = match it.run_file(file, start) {
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
-        // The rest of a test has to run.
-        Err(e @ RtError { exit: Some(_), .. }) => {
-            let code = e.exit.unwrap_or(0);
-            let msg = format!("this ends the program with code {code}, before the test is over");
-            Err(RtError { msg, exit: None, ..e })
-        }
-        result => result,
+        result => result.map_err(RtError::in_test),
     };
     it.flush();
     (result, it.world.out)
