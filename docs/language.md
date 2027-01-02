@@ -1317,6 +1317,10 @@ notes.txt: No such file or directory (os error 2)
 
 After `Process.exit` no `drop` runs, so `flush` a file of `Fs.create` before it.
 
+If what it prints can't be written, as on a full disk, a program says why and ends with code 1. Its
+own code or error counts more, if it has one. After `| head -1`, which needs no more, it says
+nothing.
+
 What is typed or piped in comes from `Io`: `Io.read_all` gives all of it as text, and
 `Io.read_line` the next line. `Io.write_bytes` writes bytes that aren't text, without a
 line break.

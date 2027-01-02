@@ -9,7 +9,7 @@ use super::value::Value;
 use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::Span;
 use crate::core::Program;
-use crate::eval::{print_all, Output, RtError, Stream, World};
+use crate::eval::{is_printed, Output, RtError, Stream, World};
 use crate::link::Sources;
 use crate::usage::{help, usage, Parameter};
 
@@ -122,7 +122,9 @@ impl Ready {
             error.leave_out_main();
             *error
         });
-        m.flush();
+        let is_done = m.is_flushed();
+        let code = result.as_ref().map_or_else(|error| error.exit_code().map(i32::from), |code| Some(*code));
+        let result = if !is_done && code == Some(0) { Ok(1) } else { result };
         (result, m.world.out)
     }
 
@@ -174,6 +176,7 @@ impl Ready {
                             text
                         }
                     };
+                    m.is_flushed();
                     m.write_err(&format!("error: {why}\n"));
                     return Ok(1);
                 }
@@ -272,18 +275,29 @@ impl Machine<'_> {
         }
     }
 
+    /// If nobody takes what was printed, the program ends, as a built one does.
     pub fn flush(&mut self) {
+        if !self.is_flushed() {
+            std::process::exit(1);
+        }
+    }
+
+    /// At the end of a program, its own code or error counts more than output that nobody took.
+    fn is_flushed(&mut self) -> bool {
         if self.printed.is_empty() {
-            return;
+            return true;
         }
 
+        let mut is_done = true;
+
         match &mut self.world.out {
-            Output::Stdout => print_all(&self.printed),
+            Output::Stdout => is_done = is_printed(&self.printed),
             Output::Capture(text) => text.push_str(&String::from_utf8_lossy(&self.printed)),
             Output::Live(write) => write(Stream::Out, &String::from_utf8_lossy(&self.printed)),
         }
 
         self.printed.clear();
+        is_done
     }
 
     pub fn write_err(&mut self, text: &str) {

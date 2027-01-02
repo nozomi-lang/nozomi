@@ -484,6 +484,65 @@ let main () =
     assert_eq!(shown, "/dev/full: No space left on device (os error 28)\n".repeat(2));
 }
 
+const ENDS: &str = r##"
+let given (is_there: bool) : Result<u32, String> = if is_there then Ok 1 else Err "my own"
+
+let main (how: String) =
+  print "tea"
+  let none: Vector<u32> = []
+
+  match &*how with
+    | "code" -> Process.exit 3
+    | "no code" -> Process.exit 0
+    | "error" -> print (try given false)
+    | "stops" -> print none[usize.from (try given true)]
+    | "long" ->
+      for i in 0..99_999u32
+        print i
+      Process.exit 3
+    | _ -> ()
+"##;
+
+/// The system takes nothing of what this prints, as on a full disk. The program says so, and its own
+/// error or code comes through.
+#[test]
+#[cfg(unix)]
+fn output_that_nobody_can_take() {
+    const WHY: &str = "error: cannot write the output: File too large (os error 27)\n";
+    let index = format!("{WHY}error: index 1 is out of bounds for length 0\n");
+    let cases = [
+        ("end", 1, WHY),
+        ("code", 3, WHY),
+        ("no code", 1, WHY),
+        ("error", 1, &format!("{WHY}error: my own\n")),
+        ("stops", 1, &index),
+        ("long", 1, WHY),
+    ];
+
+    // The old interpreter leaves a program with `Process.exit` to the build.
+    let without = ENDS.replace("Process.exit 3", "()").replace("Process.exit 0", "()");
+
+    for (engine, source) in [("new", ENDS), ("old", &without)] {
+        let start = |command: &mut Command| {
+            for (how, code, expected) in cases {
+                let code = if engine == "old" { 1 } else { code };
+                let mut shell = Command::new("sh");
+                shell.args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\" > printed"]);
+                shell.arg(command.get_program()).args(command.get_args()).arg(how).env("NOZOMI_ENGINE", engine);
+                let out = shell.current_dir(command.get_current_dir().unwrap()).output().unwrap();
+
+                // The place of an error has more lines.
+                let all = said(&out);
+                let errors: String = all.split_inclusive('\n').filter(|l| l.starts_with("error")).collect();
+                assert_eq!((&*errors, out.status.code()), (expected, Some(code)), "{engine} {how}: {all}");
+            }
+
+            command.arg("end").output().unwrap()
+        };
+        assert_eq!(said(&both("full-output", source, |_| {}, start)), "tea\n");
+    }
+}
+
 const APPEND: &str = r##"
 let main () =
   let last: u32 = 3
