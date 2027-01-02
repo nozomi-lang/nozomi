@@ -1531,13 +1531,22 @@ impl Linker {
         let range = start..start + text.len();
         let mut items = self.parse(range.clone());
         let blocks: Vec<Stmt> = items.extract_if(.., |i| matches!(i, Stmt::Extern(_))).collect();
-        self.left_out(range.clone());
+
+        // The library has no mistakes.
+        if package.is_some() {
+            self.left_out(range.clone());
+        }
+
         let mut tests = self.tests(&items);
         let interface = interface.map(|(nzi, text)| {
             let start = self.sources.add(nzi.clone(), &text);
             let range = start..start + text.len();
             let listed = self.parse(range.clone());
-            self.left_out(range.clone());
+
+            if package.is_some() {
+                self.left_out(range.clone());
+            }
+
             Listing { range, ..self.apply_interface(&nzi, listed, &mut items) }
         });
 
