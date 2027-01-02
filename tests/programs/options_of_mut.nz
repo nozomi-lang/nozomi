@@ -1,0 +1,48 @@
+struct Shop
+  name: String
+  names: Vector<String>
+
+struct Loan
+  text: &String
+
+let both (a: u8) (b: (&mut &Shop)?) : (u8, (&mut &Shop)?) = (a, b)
+let pair<A, B> (a: A) (b: B) : (A, B) = (a, b)
+let same<T> (x: T) : T = x
+let back (x: (&mut Vector<&String>)?) : (&mut Vector<&String>)? = x
+let back_loan (x: (&mut Loan)?) : (&mut Loan)? = x
+let out (x: (&mut Vector<&String>)?) : &mut Vector<&String> = x.unwrap
+let first (x: (&mut Vector<&String>)?) : &String = x.unwrap[0]
+let put (x: (&mut Vector<&String>)?) (text: &String) = if let Some all = move x then all.push text
+let put_loan (x: (&mut Loan)?) (text: &String) = if let Some loan = move x then loan.text = text
+let either (is_first: bool) (x: (&mut Vector<&String>)?) (y: (&mut Vector<&String>)?) : (&mut Vector<&String>)? =
+  if is_first then x else y
+
+let main () =
+  let shop = Shop { name: "a", names: ["b", "c"] }
+  let other = Shop { name: "d", names: [] }
+  let mut a = &shop
+  let two = both 1 (Some &mut a)
+  print two.0
+  if let Some x = move two.1 then x = other
+  print a.name
+  let three = pair 2u8 (Some &mut a)
+  print three.0
+  if let Some x = move three.1 then x = shop
+  print a.name
+  if let Some x = same (Some &mut a) then x = other
+  print a.name
+
+  let mut all = [&shop.name]
+  let mut more = [&other.name]
+  if let Some x = back (Some &mut all) then x.push &shop.names[0]
+  (out (Some &mut all)).push &shop.names[1]
+  put (Some &mut all) other.name
+  print (first (Some &mut all))
+  if let Some x = either false (Some &mut all) (Some &mut more) then x.push other.name
+  print "#{all:?} #{more:?}"
+
+  let mut loan = Loan { text: &shop.name }
+  put_loan (Some &mut loan) other.name
+  print loan.text
+  if let Some x = back_loan (Some &mut loan) then x.text = &shop.names[0]
+  print loan.text
