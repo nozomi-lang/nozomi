@@ -219,10 +219,12 @@ impl Drop for Work {
     }
 }
 
+thread_local!(static FOLDERS: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) });
+
 /// An empty folder for the test that runs on this thread. It is gone when the test ends, also
-/// if it fails, and after a test run that was stopped, the next one removes it.
+/// if it fails, and after a test run that was stopped, the next one removes it. One that
+/// `side_by_side` needs for one of many is gone after that one.
 pub fn for_test(name: &str) -> PathBuf {
-    thread_local!(static FOLDERS: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) });
     static COUNT: AtomicUsize = AtomicUsize::new(0);
 
     let store = Store::new(std::env::temp_dir().join("nozomi-tests"));
@@ -304,7 +306,10 @@ pub fn side_by_side<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) 
             let number = next.fetch_add(1, Ordering::Relaxed);
             let Some(one) = all.get(number) else { return done };
             let _place = Place::take();
+            let folders = FOLDERS.with_borrow(Vec::len);
             done.push((number, catch_unwind(AssertUnwindSafe(|| work(one)))));
+            // Each has an open file, and Linux gives a program 1,024 of them.
+            drop(FOLDERS.with_borrow_mut(|all| all.split_off(folders)));
         }
     };
 
@@ -688,5 +693,9 @@ pub mod tests {
         assert_eq!(ran.into_inner(), 5);
         // Its place is free again.
         assert_eq!(side_by_side(&[1; 100], |n| *n).len(), 100);
+
+        let stays = for_test("stays");
+        let folders = side_by_side(&[1; 40], |_| for_test("one-of-many"));
+        assert!(stays.exists() && folders.iter().all(|folder| !folder.exists()));
     }
 }
