@@ -1994,7 +1994,7 @@ fn compile(
     let name = if let Goal::ForC(name) = goal { crate_for_c(name) } else { CRATE.to_string() };
     rustc.args(["--edition=2024", "--error-format=json", "--crate-name", &name]);
     rustc.arg("-Cpanic=abort").args(&options.flags);
-    let mut made = PathBuf::new();
+    let (mut made, mut _held) = (PathBuf::new(), None);
 
     if !matches!(goal, Goal::Library | Goal::ForC(_)) {
         // A crash shows the calls that led to it.
@@ -2011,7 +2011,7 @@ fn compile(
 
     match goal {
         Goal::Program(out, ..) => {
-            made = kept::lines_beside(out, &rust.source);
+            (made, _held) = kept::lines_beside(out, &rust.source);
 
             if made != *out {
                 rustc.arg("-Csplit-debuginfo=unpacked");

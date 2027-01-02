@@ -1,7 +1,7 @@
 //! The programs that `nozomi run` had to build, kept so that an unchanged one
 //! starts at once.
 
-use crate::disk::{use_now, Store};
+use crate::disk::{is_free, use_now, Held, Store};
 use crate::release::Options;
 use crate::rust_crates::{cache, Libraries};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -13,6 +13,8 @@ use std::time::{Duration, SystemTime};
 const MOST: usize = 100;
 /// What is newer always stays: many programs may be built at the same time.
 const NEW: Duration = Duration::from_secs(60);
+/// So many commands can build the same program at the same time, and all have its lines.
+const TOGETHER: usize = 10;
 /// The file that says where the lines of a program are that was compiled in pieces.
 const PIECES: &str = "pieces";
 
@@ -146,28 +148,30 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
 
 /// Where `rustc` writes the program `out`. On a Mac a program only says where
 /// the files with its line numbers are: next to where it was linked. So that
-/// is a folder that stays, and that no other program gets.
-pub fn lines_beside(out: &Path, rust: &str) -> PathBuf {
-    if !cfg!(target_os = "macos") {
-        return out.to_path_buf();
-    }
+/// is a folder that stays, and that no other program gets. Nobody removes it while it is held.
+pub fn lines_beside(out: &Path, rust: &str) -> (PathBuf, Option<Held>) {
+    let held = if cfg!(target_os = "macos") { lines_of(&Store::shared(), out, rust) } else { None };
+    (held.as_ref().map_or_else(|| out.to_path_buf(), |held| held.folder.join("program")), held)
+}
 
+fn lines_of(store: &Store, out: &Path, rust: &str) -> Option<Held> {
+    let all = store.folder.join("lines");
     let mut hasher = DefaultHasher::new();
     (std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf()), rust).hash(&mut hasher);
-    let own = lines().join(format!("{}-{:016x}", name_of(out), hasher.finish()));
+    let own = format!("{}-{:016x}", name_of(out), hasher.finish());
 
-    // The files of the same program, built before.
-    let _ = std::fs::remove_dir_all(&own);
+    let _one_at_a_time = store.lock()?;
+    // It can have the files of the same program, built before. Another command may build it now.
+    let places = (0..TOGETHER).map(|n| if n == 0 { own.clone() } else { format!("{own}-{n}") });
+    let held = places.into_iter().find_map(|name| Held::empty(all.join(name)))?;
+    remove_old_lines(&all);
+    Some(held)
+}
 
-    if std::fs::create_dir_all(&own).is_err() {
-        return out.to_path_buf();
-    }
-
-    for old in old_ones(&lines()) {
+fn remove_old_lines(all: &Path) {
+    for old in old_ones(all).iter().filter(|old| is_free(old)) {
         let _ = std::fs::remove_dir_all(old);
     }
-
-    own.join("program")
 }
 
 /// The same for a program that was compiled in pieces. Its line numbers are in these files, which
@@ -181,9 +185,7 @@ pub fn lines_are_in(pieces: &[PathBuf], program: &Path) {
     let all: String = pieces.iter().map(|piece| format!("{}\n", piece.display())).collect();
     let _ = std::fs::create_dir_all(&own).and_then(|_| std::fs::write(own.join(PIECES), all));
 
-    for old in old_ones(&lines()) {
-        let _ = std::fs::remove_dir_all(old);
-    }
+    remove_old_lines(&lines());
 }
 
 /// Moves a program that was made there to where it belongs.
@@ -304,5 +306,39 @@ mod tests {
         assert!(!same_file(&rlib, &copy));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nobody_removes_the_lines_of_a_program_that_is_built_now() {
+        let store = crate::disk::tests::store("held-lines", 0);
+        let all = store.folder.join("lines");
+        let build = || lines_of(&store, Path::new("tea"), "fn main() {}").unwrap();
+        let first = build();
+        std::fs::write(first.folder.join("a.o"), "1").unwrap();
+        let second = build();
+        assert_ne!(first.folder, second.folder);
+
+        for n in 0..MOST {
+            std::fs::create_dir(all.join(format!("other-{n}"))).unwrap();
+        }
+
+        for held in [&first, &second] {
+            crate::disk::tests::make_older(&held.folder.join("lock"), 900);
+            crate::disk::tests::make_older(&held.folder, 900);
+        }
+
+        store.tidy();
+        remove_old_lines(&all);
+        assert!(first.folder.join("a.o").exists() && second.folder.exists());
+
+        // Later it is like all others, and the next build of the program starts with an empty one.
+        let folder = first.folder.clone();
+        drop(first);
+        assert!(folder.join("a.o").exists() && !folder.join("lock").exists());
+        assert_eq!(build().folder, folder);
+        assert!(!folder.join("a.o").exists());
+        crate::disk::tests::make_older(&folder, 900);
+        remove_old_lines(&all);
+        assert!(!folder.exists() && second.folder.exists());
     }
 }

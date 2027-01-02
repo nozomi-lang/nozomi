@@ -332,10 +332,39 @@ error: this isn't true: `n < 3`
         assert_eq!(place.run("small", &["5"]), (false, stopped.into()), "{options:?}");
     }
 
-    // If it can't be kept, the program has all of it itself.
+    // If it can't be kept, the next program makes its own.
     fs::remove_dir_all(place.0.join("cache")).unwrap();
     fs::create_dir(place.0.join("cache")).unwrap();
     place.write("cache/runtimes", "");
     assert_eq!(build(&[]), ok(""));
     assert_eq!(place.run("small", &["5"]), (false, stopped.into()));
+}
+
+/// Each time `rustc` starts on a program, the cache is too full, all in it is older than what
+/// always stays, and an editor starts, which removes the oldest.
+#[test]
+fn another_command_takes_nothing_that_a_build_needs() {
+    let place = Place::new("removed");
+    let (cache, rustc) = (place.0.join("cache"), place.0.join("bin/rustc"));
+    let clean = format!(
+        "case \"$*\" in *'--crate-name nozomi_program '*)\n\
+         cd '{}' && find . -exec touch -t 200001010000 {{}} + && mkdir -p programs &&\n\
+         dd if=/dev/zero of=programs/large bs=1 count=0 seek=2000000000 2>/dev/null &&\n\
+         NOZOMI_CACHE=\"$PWD\" '{}' lsp < /dev/null > /dev/null 2>&1\n\
+         ls runtimes >> ../left; cd - > /dev/null;;\nesac\nexec ",
+        cache.display(),
+        env!("CARGO_BIN_EXE_nozomi"),
+    );
+    let script = fs::read_to_string(&rustc).unwrap();
+    fs::write(&rustc, script.replace("exec ", &clean)).unwrap();
+
+    for n in 1..=2 {
+        // Another program each time, so that it has to be built.
+        place.write("count.nz", &COUNT.replace("100", &format!("10{n}")));
+        assert_eq!(place.nozomi(&["build", "count.nz", "-o", "count"]), ok(""));
+        assert_eq!(fs::read_to_string(place.0.join("left")).unwrap(), "", "the cache still has the runtime");
+        assert_eq!(place.run("count", &[]), ok("10\n"));
+        let (is_ok, crash) = place.run("count", &["--n", "50"]);
+        assert!(!is_ok && crash.contains("count.nz:5"), "{crash}");
+    }
 }

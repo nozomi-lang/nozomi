@@ -176,6 +176,34 @@ impl Work {
     }
 }
 
+/// A folder that stays when the command ends, and that nobody removes until this is dropped.
+pub struct Held {
+    pub folder: PathBuf,
+    lock: Option<Locked>,
+}
+
+impl Held {
+    /// Empties the folder first. `None` if another command has it. Hold the lock of the store.
+    pub fn empty(folder: PathBuf) -> Option<Held> {
+        if !is_free(&folder) {
+            return None;
+        }
+
+        _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).ok()?;
+        let lock = Locked::now(File::create(folder.join("lock")).ok()?)?;
+        Some(Held { folder, lock: Some(lock) })
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // Windows removes no open file. From now on, the folder says itself when it was used.
+        self.lock = None;
+        _ = fs::remove_file(self.folder.join("lock"));
+    }
+}
+
 impl Drop for Work {
     fn drop(&mut self) {
         // Windows removes no open file.
@@ -368,7 +396,7 @@ fn used_at(thing: &Path) -> Option<SystemTime> {
     time(&thing.join("lock")).or_else(|| time(thing))
 }
 
-fn is_free(thing: &Path) -> bool {
+pub fn is_free(thing: &Path) -> bool {
     match File::open(thing.join("lock")) {
         Ok(lock) => Locked::now(lock).is_some(),
         // Without one, or in a file, nobody can hold it. Any other error says nothing about that.
