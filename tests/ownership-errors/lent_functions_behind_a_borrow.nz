@@ -1,0 +1,33 @@
+// `look &it` can call the function, and that changes what it keeps. So it needs a `&mut`, just as
+// `look it` does.
+struct Step
+  run: () -> u32
+
+let look<T> (_: &T) = ()
+let call (f: &(() -> u32)) : u32 = f ()
+let take (f: () -> u32) : u32 = f ()
+
+let field (step: &Step) =
+  print (call step.run)
+
+let main () =
+  let mut n: u32 = 4
+  let mut all: Vector<() -> u32> = []
+  all.push fun () ->
+    n += 1
+    n
+
+  let it = &all[0]
+  look it
+  print (call it)
+  print (take &it)
+
+  match all[0] with
+    | it -> look it
+
+  if let Some it = all.first then look it
+
+  look all[0]
+  print (call all[0])
+  let step = Step { run: fun () -> 4 }
+  field step
