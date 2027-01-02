@@ -546,6 +546,28 @@ fn it_says_what_rust_cannot_have() {
     assert!(said.contains("= help: leave out the `&mut` in the `.nzi`"), "{said}");
 }
 
+/// What one file shows Rust is all in its own `.nzi`.
+#[test]
+fn it_says_where_a_type_of_another_module_has_to_be() {
+    let folder = small(
+        "of-a-module",
+        "val cents : &Config.Config -> u64",
+        "mod Config\n\nlet cents (c: &Config.Config) = c.cents",
+    );
+    write(&folder, "config.nz", "struct Config\n  cents: u64\n");
+    let (ok, said) = check(&folder, "a");
+    let help =
+        "a crate for Rust has only the types that are written in `a.nzi`: move `Config` from the module `Config` to it";
+    assert!(!ok && said.contains(&format!("= help: {help}\n")), "{said}");
+
+    write(&folder, "a.nzi", "struct Config\n  cents: u64\n\nval cents : &Config -> u64");
+    write(&folder, "a.nz", "mod Config\n\nlet cents (c: &Config) = c.cents");
+    let (ok, said) = check(&folder, "a");
+    let help = "give the module another name, and its file `config.nz` too";
+    assert!(!ok && said.contains("]: the module `Config` has the name of something else in this file\n"), "{said}");
+    assert!(said.contains(&format!("= help: {help}\n")) && said.ends_with("\n1 error\n"), "{said}");
+}
+
 #[test]
 fn it_says_which_traits_a_type_cannot_have_there() {
     let folder = copy_to(kept_for_test("crate-refused-traits"), "tests/crate-for-rust/rules");

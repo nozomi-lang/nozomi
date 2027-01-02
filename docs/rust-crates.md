@@ -1467,6 +1467,21 @@ For a long list, one call for all of it is better than a call for each item. A M
 is copied each time too, and as Rust's own type it has no order: if the order matters, give
 Rust a `Vector<(K, V)>`, which `to_vector` makes.
 
+### More Than One File
+
+The code can have modules, as in a program. Rust sees only what the `.nzi` next to the main file lists,
+here `pricing.nzi`:
+
+- All types for Rust are written in it. A type of a module, such as `Config.Config`, can't be there. Write
+  it in `pricing.nzi`, and the module takes it with `use Crate.Config`.
+- The functions it lists are in `pricing.nz`. One line there is enough to show one of a module:
+  `let sums orders = Report.sums orders`.
+- An `impl` that Rust calls is listed too. With `#[serde(default)]` above a struct, that is
+  `impl Default for Config`.
+
+When a function changes, its line has to change with it. `nozomi check` shows the line that is right now,
+such as `val price : &String -> async Result<u64, Error>` for one that became `async`.
+
 ### A Rust Trait for Rust
 
 A type of the crate can have a trait of another Rust crate, so a Rust program can take a rule, a
