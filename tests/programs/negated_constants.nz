@@ -1,0 +1,21 @@
+// A `-` before a constant is worked out when the program is built, also in a struct or a tuple
+// that stays in the program itself.
+struct Kept<T>
+  it: T
+
+const SMALL: i32 = 5
+const FAR: f64 = 2.5
+const LARGE: i128 = 9223372036854775809
+const LEAST: i8 = i8.MIN
+const LIST: Vector<i32> = [1, 2]
+
+let main () =
+  let pair = (Kept { it: (-SMALL, -FAR) }).it
+  let twice = (Kept { it: -(-SMALL) }).it
+  let large = (Kept { it: -LARGE }).it
+  let item = (Kept { it: -LIST[0] }).it
+  let least = (Kept { it: LEAST }).it
+  print "#{pair:?} #{twice} #{large} #{item} #{least} #{&(-SMALL)}"
+
+  for x in [-SMALL, -2]
+    print x
