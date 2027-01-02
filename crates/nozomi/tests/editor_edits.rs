@@ -412,6 +412,12 @@ fn fault(name: impl Into<String>, detail: impl Into<String>) -> Fault {
     Fault { name: name.into(), detail: detail.into() }
 }
 
+/// From an older text that it could read, the edited file still knows more borrows.
+fn is_same_but_for_borrows(edited: &str, fresh: &str) -> bool {
+    let mut left = fresh.chars().peekable();
+    edited.chars().all(|c| left.next_if_eq(&c).is_some() || c == '&') && left.next().is_none()
+}
+
 /// The lines that only one of the two has.
 fn difference(ours: &str, fresh: &str) -> String {
     let (a, b): (Vec<&str>, Vec<&str>) = (ours.lines().collect(), fresh.lines().collect());
@@ -501,6 +507,7 @@ fn session(program: &Program, steps: &[Step], seed: u64, waits: bool, std_cache:
             continue;
         }
 
+        let is_readable = parse_file(&source).1.is_empty();
         let everything = object(&[("start", position(&source, 0)), ("end", position(&source, source.len()))]);
         let context = object(&[("diagnostics", Json::Array(Vec::new()))]);
         let range = [("textDocument", ours.document(doc)), ("range", everything), ("context", context)];
@@ -520,6 +527,10 @@ fn session(program: &Program, steps: &[Step], seed: u64, waits: bool, std_cache:
             let answers = ours.ask(what, params.clone()).and_then(|a| Ok((a, fresh.ask(what, params.clone())?)));
 
             match answers {
+                Ok((a, b))
+                    if what == "hover"
+                        && !is_readable
+                        && is_same_but_for_borrows(&a.to_json_string(), &b.to_json_string()) => {}
                 Ok((a, b)) if a != b => {
                     let lines = |j: &Json| match j {
                         Json::Array(all) => all.iter().map(Json::to_json_string).collect::<Vec<_>>().join("\n"),
@@ -736,6 +747,14 @@ fn a_mistake_in_one_of_many_functions_stays_there() {
             });
         }
     });
+}
+
+#[test]
+fn only_a_missing_borrow_is_let_through() {
+    let same = [("&String", "String"), ("&A -> &B", "A -> B"), ("&A", "&A"), ("&&A", "&A")];
+    let other = [("String", "&String"), ("&Text", "String"), ("&A -> B", "A -> &B"), ("&A", ""), ("null", "&A")];
+    assert!(same.iter().all(|(edited, fresh)| is_same_but_for_borrows(edited, fresh)));
+    assert!(!other.iter().any(|(edited, fresh)| is_same_but_for_borrows(edited, fresh)));
 }
 
 #[test]
