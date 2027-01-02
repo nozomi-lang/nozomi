@@ -323,6 +323,98 @@ let main () = drop (Loud { n: 0 })
     assert!(said.contains("100,000 nested calls") && said.contains("main.nz:6:5"), "{said}");
 }
 
+/// The output is the one of the built program. The old engine writes the rest of a file later.
+#[cfg(unix)]
+#[test]
+fn files_that_stay_open() {
+    let program = "\
+use Nozomi.Fs
+
+struct Log
+  file: Fs.Writer
+  name: String
+
+let make (path: &String) (name: String) : Result<Log, Io.Error> = Ok Log { file: try (Fs.create path), name }
+
+let work (dir: &String) : Result<(), Io.Error> =
+  let path = \"#{dir}/a.txt\"
+  let mut log = try (make path \"first\")
+  let mut other = try (Fs.create \"#{dir}/b.txt\")
+
+  for i in 0u32..5
+    try (log.file.write \"line #{i}\\n\")
+    try (other.write i)
+
+  try (log.file.write_bytes [104, 105, 10])
+  print \"before: #{(try (Fs.read path)).len}\"
+  try (log.file.flush)
+  print \"after: #{(try (Fs.read path)).len} #{log.name}\"
+  drop other
+  print \"#{try (Fs.read \"#{dir}/b.txt\")}\"
+  try (log.file.write \"end\\n\")
+  drop log
+
+  let mut file = try (Fs.open path)
+  let mut text = \"old\"
+  print \"[#{try (file.read &mut text)}]\"
+  print \"[#{try (file.read &mut text)}]\"
+  let mut part = try (Fs.open_range path (3..20))
+  print \"[#{try (part.read &mut text)}]\"
+  let mut bytes = [1u8]
+  let mut again = try (Fs.open path)
+  print \"#{(try (again.read_byte_lines &mut bytes)).len} #{(try (again.read_bytes &mut bytes)).len}\"
+  try (Fs.write_bytes path [255, 10])
+  let mut wrong = try (Fs.open path)
+
+  match wrong.read &mut text with
+    | Ok x -> print \"read #{x}\"
+    | Err why -> print \"#{why} [#{text}]\"
+
+  let no = Fs.open \"#{dir}/not/here\"
+  print \"#{no.is_err} #{(Fs.create \"#{dir}/not/here\").is_err}\"
+  let mut stays = try (Fs.create path)
+  try (stays.write \"never written\")
+  let xs = [1u8]
+  print xs[bytes.len + 1]
+  Ok ()
+
+let main (dir: String) =
+  match work dir with
+    | Ok () -> print \"done\"
+    | Err why -> print \"#{why}\"
+";
+    let source = for_test("engines-open").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+    let dir = for_test("engines-open-files");
+    let ended = run(&source, "new", &[dir.to_str().unwrap()]);
+    let err = String::from_utf8(ended.stderr).unwrap();
+    let said = "\
+before: 0
+after: 38 first
+01234
+[line 0
+line 1
+line 2
+line 3
+line 4
+hi
+end
+]
+[]
+[line 1
+line 2
+]
+42 0
+d/a.txt: stream did not contain valid UTF-8 []
+true true
+"
+    .replace("d/a.txt", dir.join("a.txt").to_str().unwrap());
+    assert_eq!((ended.status.code(), &*String::from_utf8(ended.stdout).unwrap()), (Some(1), &*said), "{err}");
+    assert!(err.contains("out of bounds for length 1"), "{err}");
+    // An error ends the program before the rest is written.
+    assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"");
+}
+
 /// The new one says what it is missing.
 #[test]
 fn a_program_for_the_old_engine_runs_too() {
