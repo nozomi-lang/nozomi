@@ -291,12 +291,22 @@ impl<'a> Checker<'a> {
         }
 
         for f in functions(&t.items) {
-            if self.trait_val(&t.name, &f.name).is_none() {
-                let e =
-                    self.error("annotation-needed", &f.span, format!("`{}` has no `val` line in its trait", f.name));
-                e.help = Some(format!("write its type above it{}", line_for(f)));
+            if let Some(val) = self.trait_val(&t.name, &f.name) {
+                self.promise(f, val);
+                continue;
             }
+
+            let e = self.error("annotation-needed", &f.span, format!("`{}` has no `val` line in its trait", f.name));
+            e.help = Some(format!("write its type above it{}", line_for(f)));
         }
+    }
+
+    /// `val` says what this method takes and gives.
+    fn promise(&mut self, f: &'a FnDef, val: &'a ValDef) {
+        self.promised.insert(f as *const _, val);
+        let is_value = |t: &Type| !matches!(t, Type::Ref { mutable: true, .. });
+        let values = f.params.iter().zip(&val.params).filter(|(p, v)| p.ty.is_none() && is_value(&v.ty));
+        self.value_params.extend(values.map(|(p, _)| p.pat.span.clone()));
     }
 
     pub(super) fn check_impls(&mut self) {
@@ -352,17 +362,13 @@ impl<'a> Checker<'a> {
                 }
             }
 
-            let info = &self.traits[&tr];
-
             for f in &given {
-                if let Some(val) = info.vals.iter().find(|v| v.name == f.name) {
-                    self.promised.insert(*f as *const _, val);
-                    let is_value = |t: &Type| !matches!(t, Type::Ref { mutable: true, .. });
-                    let values = f.params.iter().zip(&val.params).filter(|(p, v)| p.ty.is_none() && is_value(&v.ty));
-                    self.value_params.extend(values.map(|(p, _)| p.pat.span.clone()));
+                if let Some(val) = self.trait_val(&tr, &f.name) {
+                    self.promise(f, val);
                 }
             }
 
+            let info = &self.traits[&tr];
             let has_body = |name: &String| info.bodies.iter().any(|b| b.name == *name);
             let vals = info.vals.iter().map(|v| (v.name.clone(), v.receiver, !v.default && !has_body(&v.name)));
             let is_val = |name: &String| info.vals.iter().any(|v| v.name == *name);

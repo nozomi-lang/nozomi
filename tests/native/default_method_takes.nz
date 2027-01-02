@@ -1,0 +1,31 @@
+/// A default method takes what its `val` line says, as the method of an `impl` does.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "end of #{self.name}"
+
+trait Keeper
+  val own : &self -> Loud -> u32
+  default val both : &self -> Loud -> &Loud -> u32
+  let both &self a b =
+    drop a
+    print "after #{b.name}"
+    self.own (Loud { name: "new" })
+
+struct Pile
+  n: u32
+
+impl Keeper for Pile
+  let own &self loud =
+    drop loud
+    print "after"
+    self.n
+
+let main () =
+  let pile = Pile { n: 1 }
+  let other = Loud { name: "other" }
+  print (pile.own (Loud { name: "first" }))
+  print (pile.both (Loud { name: "second" }) other)
+  let keeper: &dyn Keeper = dyn &pile
+  print (keeper.both (Loud { name: "third" }) other)
