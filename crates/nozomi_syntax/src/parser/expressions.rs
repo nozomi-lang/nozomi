@@ -1608,9 +1608,11 @@ impl Parser<'_> {
         let mut fields = Vec::new();
 
         while !self.at_p(Punct::RBrace) {
-            fields.push(self.field()?);
+            let (name, value) = self.field()?;
+            let goes_on = self.another_field(&name)?;
+            fields.push((name, value));
 
-            if !self.eat_p(Punct::Comma) {
+            if !goes_on {
                 break;
             }
         }
@@ -1756,9 +1758,11 @@ impl Parser<'_> {
             }
 
             let named = self.peek_at(1).kind == K::P(Punct::Colon);
-            fields.push(self.node(if named { NodeKind::Field } else { NodeKind::Path }, Self::field)?);
+            let (name, value) = self.node(if named { NodeKind::Field } else { NodeKind::Path }, Self::field)?;
+            let goes_on = self.another_field(&name)?;
+            fields.push((name, value));
 
-            if !self.eat_p(Punct::Comma) {
+            if !goes_on {
                 break;
             }
         }
@@ -1770,6 +1774,21 @@ impl Parser<'_> {
         }
 
         Ok(fields)
+    }
+
+    /// Does another field come after this one?
+    fn another_field(&mut self, last: &str) -> PResult<bool> {
+        // `{ name: "tea" cups: 3 }`, where the text seems to get `cups`.
+        let is_taken = self.at_p(Punct::Colon)
+            && self.toks[self.pos - 1].kind == K::Ident
+            && self.toks[self.pos - 2].kind != K::P(Punct::Colon);
+
+        if is_taken {
+            self.no_comma(last, self.pos - 1);
+            return Err(());
+        }
+
+        Ok(self.comma_after(last))
     }
 
     /// `bound: 2`, or `bound` for `bound: bound`.
