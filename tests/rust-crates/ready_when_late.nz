@@ -37,7 +37,20 @@ let async main () =
   let mut all = each [50000u64] |> .changed (fun time -> patient time) |> .at_once
   print "#{await within (millis 10) all.next:?}"
 
+  // The time is over before anybody has waited for it.
+  let mut all = each [1u64, 5000] |> .changed (fun time -> if time == 1 then slept time else long time) |> .at_once
+  print "#{await within (millis 40) all.next:?}"
+  print "#{await within (millis 40) all.next:?}"
+
+  let mut all = each [50000u64, 5000] |> .changed (fun time -> if time > 5000 then patient time else long time) |> .at_once
+  print "#{await within (millis 40) all.next:?}"
+
 let async held_up (time: u64) : String =
   if time > 0 then return await in_time time
   busy
   "busy"
+
+/// Keeps the thread for so long that the time of the `within` is over when all tasks have begun.
+let async long (time: u64) : String =
+  busy
+  await slept time

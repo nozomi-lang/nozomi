@@ -33,6 +33,9 @@ mod nz {
     impl Task {
         fn wait_until(&self, _: Instant) {}
         fn stop_waiting(&self, _: Instant) {}
+        fn has_waited_until(&self, _: Instant) -> bool {
+            false
+        }
     }
     fn wake(task: &Rc<Task>) {
         task.is_ready.set(true);
@@ -63,9 +66,6 @@ mod nz {
         waiting: RefCell<Slots>,
     }
     impl Limits {
-        fn stopped(&self) -> Option<u8> {
-            None
-        }
         fn stopped_before_trying(&self, _: bool) -> Option<u8> {
             None
         }

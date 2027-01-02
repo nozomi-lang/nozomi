@@ -34,6 +34,22 @@ let async in_time wait most =
     | Ok () -> "done"
     | Err _ -> "too late"
 
+let async while_busy most =
+  let first = await within most (race brewed (kept_busy (most * 3)))
+  first.unwrap_or "too late"
+
+let async brewed () : Result<String, Error> =
+  await sleep (millis 1)
+  Ok "brewed"
+
+let async kept_busy (time: Duration) : Result<String, Error> =
+  let start = Time.now
+  while start.elapsed < time
+    ()
+
+  await sleep (secs 60)
+  Ok "busy"
+
 let async spill cups most =
   let left = await within most (spilled cups)
   left.unwrap_or 0
