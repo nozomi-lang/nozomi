@@ -1,0 +1,54 @@
+// Rust may run the `drop` of a function that is kept, also where the program never gets
+// to the end of its scope.
+let touch (x: &mut u8) =
+  x += 1
+
+let exits (mut code: u8) (m: bool) =
+  let h = &mut code
+  let k = fun () -> touch &mut *h
+  let _k = if m then k else k
+  Process.exit code
+
+let exits_in_an_if (mut code: u8) (m: bool) : u8 =
+  let h = &mut code
+  let k = fun () -> touch &mut *h
+  let _k = if m then k else k
+  if m then
+    print code
+    Process.exit 1
+  3
+
+let never_ends (mut code: u8) (m: bool) =
+  let h = &mut code
+  let k = fun () -> touch &mut *h
+  let _k = if m then k else k
+  while true
+    print code
+
+// Here the function is gone before, or nothing else uses what it changes.
+let goes_first (mut code: u8) (m: bool) =
+  let h = &mut code
+  let k = fun () -> touch &mut *h
+  let k = if m then k else k
+  drop k
+  while true
+    print code
+    Process.exit code
+
+let has_it_alone (mut code: u8) (m: bool) =
+  let h = &mut code
+  let k = fun () -> touch &mut *h
+  let mut k = if m then k else k
+  let mut n: u8 = 0
+  while true
+    k ()
+    n += 1
+    if n > 3 then
+      Process.exit n
+
+let main () =
+  exits 1 true
+  print (exits_in_an_if 1 false)
+  never_ends 1 true
+  goes_first 1 true
+  has_it_alone 1 true

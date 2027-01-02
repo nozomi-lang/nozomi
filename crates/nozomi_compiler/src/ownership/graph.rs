@@ -1221,6 +1221,16 @@ impl Builder<'_> {
         self.end(&left);
     }
 
+    /// Where a program stops early, as in a panic, Rust still runs each `drop`. Nozomi has to say
+    /// so where the end of the scope is never reached: after a `Process.exit`, and around a
+    /// `while true`.
+    fn drop_all(&mut self) {
+        let all: Vec<usize> = self.scopes[1..].iter().flat_map(|s| s.locals.clone()).collect();
+        let has_drop = |b: &mut Self, l: usize| !matches!(b.uses(&b.locals[l].ty.clone()), Uses::Nothing);
+        let dropped: Vec<usize> = all.into_iter().filter(|l| has_drop(self, *l)).collect();
+        self.end(&dropped);
+    }
+
     // ------------------------------------------------------------- functions
 
     /// Gives what its parameters borrow, as in `origins`.
@@ -1651,6 +1661,7 @@ impl Builder<'_> {
             }
             Kind::Exit(code) => {
                 self.value(code);
+                self.drop_all();
                 self.stop();
                 None
             }
@@ -3226,6 +3237,10 @@ impl Builder<'_> {
 
         if ends {
             self.go_to(exit);
+        } else {
+            let before = self.at;
+            self.drop_all();
+            self.at = before;
         }
 
         self.loops.push(Loop { head, exit, scopes: self.scopes.len() });

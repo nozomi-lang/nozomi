@@ -1,0 +1,3 @@
+10: error[borrow-conflict]: `code` is still borrowed with `&mut`, so it can't be used here
+17: error[borrow-conflict]: `code` is still borrowed with `&mut`, so it can't be used here
+26: error[borrow-conflict]: `code` is still borrowed with `&mut`, so it can't be used here
