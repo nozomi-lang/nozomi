@@ -320,6 +320,15 @@ impl<'a> Checker<'a> {
                 }
             }
 
+            // `tasks.spawn (serve listener app)`
+            if matches!(&e, Ty::Con(n, _) if n == ASYNC) && self.becomes_future(&f) {
+                let name = fs.split('<').next().unwrap_or(&fs).rsplit('.').next().unwrap_or(&fs);
+                let message = format!("a `{name}` only starts with `await`, and an `async` value is needed here");
+                let help = "write a function that awaits it, and call that here: `let async work … = await …`";
+                self.error("type-mismatch", span, message).help = Some(help.into());
+                return;
+            }
+
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
             let has_items = self.has_items(&f);
             let wrapper = self.wrapper(&e, &f);

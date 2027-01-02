@@ -1,0 +1,8 @@
+use Rust.desk.pause
+use Rust.desk.services.service
+
+let async stops () = await pause 1
+
+let async main () =
+  await Task.scope fun tasks ->
+    tasks.spawn (service ["a"] |> .with_graceful_shutdown stops)
