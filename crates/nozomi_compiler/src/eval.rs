@@ -205,14 +205,18 @@ pub struct World {
     pub max_stack: usize,
 }
 
-/// Prints for a program. If nobody reads it any more, the program ends, as a built one does.
-pub(crate) fn print_all(text: &[u8]) {
+/// Prints for a program, and gives whether all of it went out. If not, it says why, as
+/// `runtime/output.rs` does in a built one.
+pub(crate) fn is_printed(text: &[u8]) -> bool {
     use std::io::Write;
     let mut stdout = std::io::stdout().lock();
+    let Err(e) = stdout.write_all(text).and_then(|_| stdout.flush()) else { return true };
 
-    if stdout.write_all(text).and_then(|_| stdout.flush()).is_err() {
-        std::process::exit(1);
+    if e.kind() != std::io::ErrorKind::BrokenPipe {
+        _ = writeln!(std::io::stderr(), "error: cannot write the output: {e}");
     }
+
+    false
 }
 
 /// The stack of a thread that runs a program.
@@ -383,7 +387,11 @@ pub fn run_in(world: World, file: &File, start: &str, facts: crate::check::Facts
         Err(RtError { exit: Some(code), .. }) if start == "main" => Ok(code.into()),
         result => result.map_err(RtError::in_test),
     };
-    it.flush();
+
+    let result = match it.is_flushed() {
+        false => result.map(|code| code.max(1)),
+        true => result,
+    };
     (result, it.world.out)
 }
 
@@ -482,11 +490,18 @@ impl<'a> Interp<'a> {
         }
     }
 
+    /// If nobody takes what was printed, the program ends, as a built one does.
     pub fn flush(&mut self) {
-        if !self.stdout_buf.is_empty() {
-            print_all(&self.stdout_buf);
-            self.stdout_buf.clear();
+        if !self.is_flushed() {
+            std::process::exit(1);
         }
+    }
+
+    /// At the end of a program, its own code or error counts more than output that nobody took.
+    fn is_flushed(&mut self) -> bool {
+        let is_done = self.stdout_buf.is_empty() || is_printed(&self.stdout_buf);
+        self.stdout_buf.clear();
+        is_done
     }
 
     fn run_file(&mut self, file: &'a File, start: &str) -> Result<i32, RtError> {
@@ -541,7 +556,7 @@ impl<'a> Interp<'a> {
                 Value::Variant(var) if var.name == "Err" => {
                     let e = var.fields.borrow()[0].clone();
                     let msg = builtins::display(&e);
-                    self.flush();
+                    self.is_flushed();
                     self.write_err(&format!("error: {msg}\n"));
                     Ok(1)
                 }

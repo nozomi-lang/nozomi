@@ -12,15 +12,26 @@ pub static OUT: Mutex<Out> = Mutex::new(Out { text: Vec::new(), terminal: None }
 pub fn flush_out(o: &mut Out) {
     write_out(o, b"", b"");
 }
-/// Writes what waits, and then a text that is too large to copy it there first.
+/// Writes what waits, and then a text that is too large to copy it there first. If nobody takes it,
+/// the program ends.
 pub fn write_out(o: &mut Out, text: &[u8], line_end: &[u8]) {
-    let mut parts = [&o.text, text, line_end].map(std::io::IoSlice::new);
-    let ok = write_parts(&mut parts).and_then(|_| std::io::stdout().flush());
-    o.text.clear();
-
-    if ok.is_err() {
+    if !is_written(o, text, line_end) {
         std::process::exit(1);
     }
+}
+/// The same, and says whether all of it went out.
+pub fn is_written(o: &mut Out, text: &[u8], line_end: &[u8]) -> bool {
+    let mut parts = [&o.text, text, line_end].map(std::io::IoSlice::new);
+    let done = write_parts(&mut parts).and_then(|_| std::io::stdout().flush());
+    o.text.clear();
+    let Err(e) = done else { return true };
+
+    // `| head -1` has all that it wants.
+    if e.kind() != std::io::ErrorKind::BrokenPipe {
+        _ = writeln!(std::io::stderr(), "error: cannot write the output: {e}");
+    }
+
+    false
 }
 /// All of them with one call of the system, if it takes that much at once.
 pub fn write_parts(mut parts: &mut [std::io::IoSlice]) -> std::io::Result<()> {

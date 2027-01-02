@@ -1,13 +1,17 @@
 // ---- What only a program has: its output, its end and its command line
 
 pub fn flush() {
+    if !is_flushed() {
+        std::process::exit(1);
+    }
+}
+/// At the end of a program, its own code or error counts more than output that nobody took.
+fn is_flushed() -> bool {
     let o = &mut *OUT.lock().unwrap();
 
     // Tasks do this each time they have to wait, and all threads need the lock. A Rust crate
     // or a C library prints without telling us.
-    if crate::HAS_OTHERS || !o.text.is_empty() {
-        flush_out(o);
-    }
+    !(crate::HAS_OTHERS || !o.text.is_empty()) || is_written(o, b"", b"")
 }
 pub fn line() -> String {
     super::string_with_capacity(64)
@@ -126,7 +130,7 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
 
     // This thread may have been in the middle of `print` when its stack was full.
     if at != crash::FULL_STACK || OUT.try_lock().is_ok() {
-        flush();
+        is_flushed();
     }
 
     let checks = CHECKS.try_lock();
@@ -143,14 +147,14 @@ pub fn fail(e: &impl Show) -> ! {
 }
 /// `{:#}` of an error of `anyhow` has the causes too.
 pub fn fail_with_causes(e: &impl std::fmt::Display) -> ! {
-    flush();
+    is_flushed();
     eprintln!("error: {e:#}");
     flush_records();
     std::process::exit(1)
 }
 /// `Process.exit`. What is printed so far comes out first.
 pub fn exit(code: u8) -> ! {
-    flush();
+    let code = if is_flushed() { code } else { code.max(1) };
     flush_records();
     std::process::exit(code.into())
 }
