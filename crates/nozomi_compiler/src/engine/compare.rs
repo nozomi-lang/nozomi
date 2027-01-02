@@ -14,15 +14,12 @@ impl Machine<'_> {
             return Ok(self.order_of(a, b, [of, with]) == Some(Ordering::Equal));
         }
 
-        match &self.code.forms[of as usize] {
-            Form::Struct(named) => match named.own {
-                Own { eq: Some(eq), .. } => Ok(self.call_own(eq, a, b, at)?.bool()),
-                Own { cmp: Some(cmp), .. } => Ok(self.call_own(cmp, a, b, at)?.int() == 0),
-                _ => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
-            },
-            Form::Enum(_, Own { eq: Some(eq), .. }) => Ok(self.call_own(*eq, a, b, at)?.bool()),
-            Form::Enum(_, Own { cmp: Some(cmp), .. }) => Ok(self.call_own(*cmp, a, b, at)?.int() == 0),
-            _ => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
+        // An `impl Ord` alone says nothing about `==`.
+        let own = self.own_of(of);
+
+        match own.eq {
+            Some(eq) => Ok(self.call_own(eq, own, a, b, at)?.bool()),
+            None => Ok(self.parts_in_order(a, b, of, at, true)? == Some(Ordering::Equal)),
         }
     }
 
@@ -32,17 +29,27 @@ impl Machine<'_> {
             return Ok(self.order_of(a, b, [of, with]));
         }
 
-        match &self.code.forms[of as usize] {
-            Form::Struct(Named { own: Own { cmp: Some(cmp), .. }, .. }) | Form::Enum(_, Own { cmp: Some(cmp), .. }) => {
-                Ok(Some(self.call_own(*cmp, a, b, at)?.int().cmp(&0)))
-            }
-            _ => self.parts_in_order(a, b, of, at, false),
+        let own = self.own_of(of);
+
+        match own.cmp {
+            Some(cmp) => Ok(Some(self.call_own(cmp, own, a, b, at)?.int().cmp(&0))),
+            None => self.parts_in_order(a, b, of, at, false),
+        }
+    }
+    fn own_of(&self, form: FormId) -> Own {
+        match &self.code.forms[form as usize] {
+            Form::Struct(named) => named.own,
+            Form::Enum(_, own) => *own,
+            _ => Own::default(),
         }
     }
 
-    fn call_own(&mut self, function: u32, a: &Value, b: &Value, at: At) -> Result<Value, Out> {
-        self.stack.push(a.copy());
-        self.stack.push(b.copy());
+    fn call_own(&mut self, function: u32, own: Own, a: &Value, b: &Value, at: At) -> Result<Value, Out> {
+        for side in [a, b] {
+            let side = if own.is_copied { self.behind(side, Value::copy) } else { side.copy() };
+            self.stack.push(side);
+        }
+
         self.call(function, at)
     }
 

@@ -50,4 +50,6 @@ pub struct Own {
     pub clone: Option<u32>,
     pub eq: Option<u32>,
     pub cmp: Option<u32>,
+    /// The type is `Copy`, so the last two get copies and not borrows.
+    pub is_copied: bool,
 }

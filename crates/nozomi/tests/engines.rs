@@ -180,6 +180,45 @@ let main () =
     assert_eq!(ended.stdout, b"sorted somehow\n", "{}", String::from_utf8_lossy(&ended.stderr));
 }
 
+/// An `impl Ord` orders the values, and a derived `==` still compares their fields. The functions of
+/// a type that is `Copy` get copies.
+#[test]
+fn an_own_order_says_nothing_about_a_derived_equality() {
+    let program = "\
+struct Card deriving Eq, Copy
+  suit: u32
+  rank: u32
+
+impl Ord for Card
+  let cmp &self other = self.rank.cmp other.rank
+
+struct Word deriving Eq
+  text: String
+
+impl Ord for Word
+  let cmp &self other = self.text.len.cmp other.text.len
+
+struct Hour deriving Copy
+  n: u32
+
+impl Eq for Hour
+  let eq &self other = self.n % 12 == other.n % 12
+
+let main () =
+  let (one, other, high) = (Card { suit: 1, rank: 2 }, Card { suit: 0, rank: 2 }, Card { suit: 0, rank: 9 })
+  print \"#{one < high} #{one < other} #{one <= other} #{one == other} #{[one] == [other]} #{(one, 1u8) < (high, 1)}\"
+  let mut cards = [high, one, other]
+  cards.sort
+  print \"#{cards.map (fun card -> card.suit):?} #{cards.max.unwrap.rank} #{cards.contains other}\"
+  let (a, b) = (Word { text: \"tea\" }, Word { text: \"pot\" })
+  print \"#{a <= b} #{a < b} #{a == b} #{a != b}\"
+  print \"#{Hour { n: 1 } == Hour { n: 13 }} #{[Hour { n: 1 }] == [Hour { n: 2 }]}\"
+";
+    let (code, out, err) = both("engines-own-order", program, &[]);
+    let wanted = "true false true false false true\n[1, 0, 0] 9 true\ntrue false false true\ntrue false\n";
+    assert_eq!((code, out.as_str(), err.as_str()), (0, wanted, ""));
+}
+
 /// The new one says what it is missing.
 #[test]
 fn a_program_for_the_old_engine_runs_too() {

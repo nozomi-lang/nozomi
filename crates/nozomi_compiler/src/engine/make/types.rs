@@ -182,7 +182,12 @@ impl<'p> Maker<'p> {
 
         let name = crate::link::short_name(name).to_string();
         let own = |maker: &mut Self, f: &'p Option<String>| f.as_ref().map(|f| maker.function(f));
-        let own = Own { clone: own(self, &def.clone), eq: own(self, &def.eq), cmp: own(self, &def.cmp) };
+        let own = Own {
+            clone: own(self, &def.clone),
+            eq: own(self, &def.eq),
+            cmp: own(self, &def.cmp),
+            is_copied: def.copy,
+        };
 
         Ok(match &def.kind {
             TypeKind::Struct(fields) => {
