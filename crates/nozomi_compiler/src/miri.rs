@@ -5,6 +5,7 @@ use crate::ast::Span;
 use crate::build::{build, build_tests_in, write_rust, BuildError, Built, CRATE};
 use crate::check::CheckError;
 use crate::json::Json;
+use crate::rust::in_source;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -191,16 +192,16 @@ fn problem(built: &Built, message: &Json) -> Option<CheckError> {
 }
 
 /// Where it happened, and the calls that led there. Miri writes them as text:
-/// `at main.rs:62:22: 62:39`, or `at part_3.rs:62:22: 62:39` in a big program.
+/// `at lines_0_0.rs:62:22: 62:39`, or `at part_3.rs:62:22: 62:39` in the library.
 fn places(built: &Built, message: &Json) -> Vec<Span> {
     let files = built.rust.files();
     let offset = |file: &str, line: &str, column: &str| {
-        let text = &files.iter().find(|f| f.0 == file)?.1;
+        let text = files.iter().flat_map(|f| f.texts()).find(|(name, _)| *name == file)?.1;
         let before = line.trim().parse::<usize>().ok()?.checked_sub(1)?;
         let start = text.split_inclusive('\n').take(before).map(str::len).sum::<usize>();
         let column = column.trim().parse::<usize>().ok()?.checked_sub(1)?;
         let rest = &text[start..];
-        built.rust.in_source(file, start + rest.char_indices().nth(column).map_or(rest.len(), |c| c.0))
+        in_source(&files, file, start + rest.char_indices().nth(column).map_or(rest.len(), |c| c.0))
     };
     let children = message.get("children").map(|c| c.items()).unwrap_or_default();
     let lines = children.iter().filter_map(|c| c.get("message")?.str()).flat_map(str::lines);

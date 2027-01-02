@@ -9,12 +9,12 @@ use std::io::Write;
 pub struct Tables {
     pub names: &'static [&'static str],
     pub files: &'static [&'static str],
-    /// For each call, its line and column in Rust, its name, and its file, line and column. The
-    /// name of a function of the library has the mark `OF_LIBRARY`.
-    pub calls: &'static [[u32; 6]],
-    /// The same for each part that calls a Rust crate: where it starts and ends in Rust, and
-    /// its place.
-    pub from_rust: &'static [[u32; 7]],
+    /// For each call, its file, line and column in Rust, its name, and its file, line and column.
+    /// The name of a function of the library has the mark `OF_LIBRARY`.
+    pub calls: &'static [[u32; 7]],
+    /// The same for each part that calls a Rust crate: its file, where it starts and ends in Rust,
+    /// and its place.
+    pub from_rust: &'static [[u32; 8]],
 }
 
 /// Where something asked for more memory than there is: the call that led there says it.
@@ -46,12 +46,13 @@ pub fn check_arguments() {
 const MOST: usize = 8;
 /// Finding the lines of more takes too long.
 const DEEPEST: usize = 100_000;
-/// Line 5 of `part_0.rs` is this and 5 in `Tables`, and line 5 of `main.rs` is 5.
-const LINES_OF_FILE: u32 = 1 << 22;
 const OF_LIBRARY: u32 = 1 << 31;
 
-/// The line and column of each call, from the last one.
-fn lines() -> Vec<(u32, u32)> {
+/// A place in Rust: the number of the file as in `Tables`, the line and the column.
+type Place = (u32, u32, u32);
+
+/// The place of each call, from the last one.
+fn lines() -> Vec<Place> {
     if cfg!(miri) || depth() > DEEPEST {
         return Vec::new();
     }
@@ -73,18 +74,25 @@ fn lines() -> Vec<(u32, u32)> {
     found
 }
 
-/// The line and column of `at /tmp/main.rs:12:5`. With bytes, a program is 2 to 3 KB smaller.
+/// The place in `at /tmp/main.rs:12:5`. A function on the lines of the program is in a file such as
+/// `/tmp/nz3-1/../cart.nz`. With bytes, a program is 2 to 3 KB smaller.
 #[inline(never)]
-fn place(mut text: &[u8]) -> Option<(u32, u32)> {
+fn place(mut text: &[u8]) -> Option<Place> {
     let column = last_number(&mut text)?;
     let line = last_number(&mut text)?;
     let file = text.trim_ascii_start().strip_prefix(b"at ")?;
     let name = file.iter().rposition(|b| *b == b'/').map_or(0, |slash| slash + 1);
-    let before = match &file[name..] {
+    let number = match &file[name..] {
         b"main.rs" => 0,
-        part => last_number(&mut part.strip_prefix(b"part")?.strip_suffix(b".rs")?)? + 1,
+        _ if file[..name].ends_with(b"/../") => {
+            let mut folder = &file[..name - 4];
+            let sheet = last_number(&mut folder)?;
+            let part = last_number(&mut folder)?;
+            folder.ends_with(b"n").then_some(part << 16 | sheet + 1)?
+        }
+        part => last_number(&mut part.strip_prefix(b"part")?.strip_suffix(b".rs")?)? + 1 << 16,
     };
-    Some((before * LINES_OF_FILE + line, column))
+    Some((number, line, column))
 }
 
 /// Takes a number off the end, and the character before it.
@@ -107,7 +115,7 @@ fn last_number(text: &mut &[u8]) -> Option<u32> {
 }
 
 /// If it stopped in the library, the call that led there from the program counts too.
-fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
+fn show(lines: &[Place], at: &str, tables: &Tables) -> String {
     let mut text = String::new();
     let (mut is_in_library, is_memory) = (at.starts_with("std/"), at == MEMORY);
     let is_full_stack = at == FULL_STACK;
@@ -115,10 +123,9 @@ fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
     let mut more = 0;
     let mut picked = None;
 
-    for (line, column) in lines {
-        let at = place_number(*line, *column);
-        let Ok(i) = tables.calls.binary_search_by_key(&at, |c| place_number(c[0], c[1])) else { continue };
-        let [_, _, mut name, file, line, column] = tables.calls[i];
+    for at in lines {
+        let Ok(i) = tables.calls.binary_search_by_key(at, |c| (c[0], c[1], c[2])) else { continue };
+        let [.., mut name, file, line, column] = tables.calls[i];
 
         if name >= OF_LIBRARY {
             if !is_in_library {
@@ -188,10 +195,6 @@ fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
     text
 }
 
-fn place_number(line: u32, column: u32) -> u64 {
-    u64::from(line) << 32 | u64::from(column)
-}
-
 #[inline(never)]
 fn add_place(text: &mut String, file: &str, line: u32, column: u32) {
     *text += file;
@@ -202,14 +205,14 @@ fn add_place(text: &mut String, file: &str, line: u32, column: u32) {
 }
 
 /// Where the program called the Rust crate that stopped.
-fn from_rust(lines: &[(u32, u32)], tables: &Tables) -> String {
+fn from_rust(lines: &[Place], tables: &Tables) -> String {
     let mut text = String::new();
 
     for at in lines {
-        let inside = tables.from_rust.iter().rfind(|c| (c[0], c[1]) <= *at && *at < (c[2], c[3]));
+        let inside = tables.from_rust.iter().rfind(|c| (c[0], c[1], c[2]) <= *at && *at < (c[0], c[3], c[4]));
 
         if let Some(c) = inside {
-            add_place(&mut text, tables.files[c[4] as usize], c[5], c[6]);
+            add_place(&mut text, tables.files[c[5] as usize], c[6], c[7]);
             break;
         }
     }

@@ -32,6 +32,7 @@ mod for_c;
 mod implement;
 mod library;
 mod lifetimes;
+mod lines;
 mod needed;
 mod needs;
 pub(crate) mod order;
@@ -50,6 +51,8 @@ pub use for_c::{print_for_c, ForC, Hidden};
 use library::fields;
 pub use library::{print_crate, Export};
 use lifetimes::Lifetimes;
+pub(crate) use lines::in_source;
+pub use lines::File;
 use parts::has_parts;
 
 const RUNTIME: &str = include_str!("runtime.rs");
@@ -131,6 +134,8 @@ pub struct Output {
     pub needs: HashMap<String, u64>,
     /// The crates that they share, each after those that it uses.
     pub shared: Vec<Shared>,
+    /// The functions that are on the lines of the program: see `rust/lines.rs`.
+    sheets: Vec<lines::Sheet>,
 }
 
 /// Does this part of the runtime give something that was there before, such as the future in an
@@ -252,6 +257,9 @@ struct Printer<'a> {
     below: Vec<Shared>,
     /// See `Output::parts`.
     parts: Vec<parts::Part>,
+    sheets: Vec<lines::Sheet>,
+    /// Where the program's own functions are in `out`, and in the program.
+    functions_at: Vec<(Span, Span)>,
     /// Where the made code is in its crate.
     root: &'static str,
     /// For a crate that Rust code uses: see `library::Export::Type`.
@@ -274,6 +282,20 @@ pub(crate) fn called_in_threads(p: &Program) -> HashSet<(String, usize)> {
 /// Text and lists that Rust lends stay where they are, except in the places
 /// `copied`: `text.push_str m.as_str` needs a copy if `m` is a match in `text`.
 pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
+    print_one(p, sources, copied, false)
+}
+
+/// The same with the functions on the lines of the program, where a debugger looks for them.
+pub fn print_with_lines<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
+    print_one(p, sources, copied, true)
+}
+
+fn print_one<'a>(
+    p: &'a Program,
+    sources: &'a crate::link::Sources,
+    copied: &'a HashSet<Span>,
+    has_lines: bool,
+) -> Output {
     let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
     w.out.push('\n');
@@ -290,6 +312,11 @@ pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a 
 
     w.out.push_str(MEMORY);
     w.runtime_of_program(has_lanes);
+
+    if has_lines {
+        w.lay_out();
+    }
+
     w.table_of_calls();
     w.out.push_str(&runtime_crate());
     w.output(vec![("main.rs".into(), 0)])
@@ -478,6 +505,8 @@ impl<'a> Printer<'a> {
             heads: Vec::new(),
             below: Vec::new(),
             parts: Vec::new(),
+            sheets: Vec::new(),
+            functions_at: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
             shown_impls: HashSet::new(),
@@ -596,6 +625,10 @@ impl<'a> Printer<'a> {
             let start = self.out.len();
             self.function(f);
             *place = start..self.out.len();
+
+            if f.written.is_some() {
+                self.functions_at.push((place.clone(), f.span.clone()));
+            }
 
             // Searches in text have a smaller part of the runtime.
             has_lanes =
@@ -844,6 +877,7 @@ impl<'a> Printer<'a> {
             attributes: self.attributes,
             needs: HashMap::new(),
             shared: Vec::new(),
+            sheets: self.sheets,
         }
     }
     /// A variable of the program has a `_` before its number, and this has none.
@@ -872,23 +906,23 @@ impl<'a> Printer<'a> {
         let (mut names, mut files) = (Numbered::default(), Numbered::default());
         let (calls, rust_calls) = (std::mem::take(&mut self.calls), std::mem::take(&mut self.rust_calls));
 
-        let mut own: Vec<[usize; 6]> = calls
+        let mut own: Vec<[usize; 7]> = calls
             .iter()
             .map(|(at, span, called)| {
-                let (line, column) = place(*at);
+                let (rust, line, column) = place(*at);
                 let (file, own_line, own_column) = span.as_ref().map_or((0, 0, 0), |s| self.numbers(s, &mut files));
                 let mark = if called.is_library { OF_LIBRARY } else { 0 };
-                [line, column, names.number(called.name) + mark, file, own_line, own_column]
+                [rust, line, column, names.number(called.name) + mark, file, own_line, own_column]
             })
             .collect();
         own.sort();
 
-        let mut from_rust: Vec<[usize; 7]> = rust_calls
+        let mut from_rust: Vec<[usize; 8]> = rust_calls
             .iter()
             .map(|(at, span)| {
-                let ((line, column), (last_line, last_column)) = (place(at.start), place(at.end));
+                let ((rust, line, column), (_, last_line, last_column)) = (place(at.start), place(at.end));
                 let (file, own_line, own_column) = self.numbers(span, &mut files);
-                [line, column, last_line, last_column, file, own_line, own_column]
+                [rust, line, column, last_line, last_column, file, own_line, own_column]
             })
             .collect();
         from_rust.sort();
@@ -900,8 +934,8 @@ impl<'a> Printer<'a> {
         };
         table("NAMES", "&str", format!("{names:?}"));
         table("FILES", "&str", format!("{files:?}"));
-        table("CALLS", "[u32; 6]", format!("{own:?}"));
-        table("FROM_RUST", "[u32; 7]", format!("{from_rust:?}"));
+        table("CALLS", "[u32; 7]", format!("{own:?}"));
+        table("FROM_RUST", "[u32; 8]", format!("{from_rust:?}"));
     }
     /// A place in the program: the number of its file, the line and the column.
     fn numbers(&self, span: &Span, files: &mut Numbered) -> (usize, usize, usize) {
@@ -5043,6 +5077,7 @@ mod tests {
             attributes: vec![],
             needs: HashMap::new(),
             shared: vec![],
+            sheets: vec![],
         };
         let e = translate_error(&out, "", "lifetime may not live long enough", &(0..0), &[]);
         assert_eq!(e.code, "backend");

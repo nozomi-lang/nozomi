@@ -79,7 +79,7 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str)
     let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
     let rust = checked_crate(&t, print, work)?;
     let files = rust.files();
-    let parts: Vec<&str> = files.iter().map(|f| &*f.1).collect();
+    let parts: Vec<&str> = files.iter().map(|f| &*f.text).collect();
     let manifest = manifest(path, &head, &name, &out, &parts, nozomi).map_err(BuildError::Tool)?;
     let own = |part: &str| part.replace(&format!("::{TOKIO}::"), "::tokio::");
     let files = vec![

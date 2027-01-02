@@ -10,6 +10,7 @@
 
 use super::asked::Asked;
 use super::beside::{crates_of, shared_crates, Division, FIRST_NUMBER, TYPES};
+use super::lines::File;
 use super::needs::{names, words, Items, HEAD};
 use super::parts::{file_name, number_of, LEAST_PART};
 use super::{angled, Output, Printer, RUNTIME_SOURCES};
@@ -29,9 +30,9 @@ unsafe extern "Rust" {
     #[link_name = "nozomi.FILES"]
     pub safe static FILES: &'static [&'static str];
     #[link_name = "nozomi.CALLS"]
-    pub safe static CALLS: &'static [[u32; 6]];
+    pub safe static CALLS: &'static [[u32; 7]];
     #[link_name = "nozomi.FROM_RUST"]
-    pub safe static FROM_RUST: &'static [[u32; 7]];
+    pub safe static FROM_RUST: &'static [[u32; 8]];
 }
 "#;
 
@@ -63,6 +64,7 @@ pub fn print_apart<'a>(
     w.runtime_of_program(has_lanes);
     w.needed(start_of_runtime, &place);
     w.start_file("calls.rs");
+    w.lay_out();
     w.table_of_calls();
     let files = std::mem::take(&mut w.files);
     let items = std::mem::take(&mut w.items);
@@ -75,7 +77,7 @@ pub fn print_apart<'a>(
 
 /// For each piece beside the types, a number that stands for what it needs from there.
 fn needs(output: &Output, items: &[Span]) -> HashMap<String, u64> {
-    let files = output.files();
+    let files = output.files_as_printed();
     // The first file of each shared crate. They have all items.
     let roots = output.shared.len();
     let types = &output.source[..output.files[roots].1];
@@ -92,7 +94,7 @@ fn needs(output: &Output, items: &[Span]) -> HashMap<String, u64> {
 
     common.push(&types[at..]);
 
-    for (name, text) in &files {
+    for File { name, text, .. } in &files {
         if output.shared.iter().any(|of| of.needed() == name) {
             // The same names are in the `link_name` lines.
             let lines = text.lines().filter(|line| !line.starts_with("    #[link_name"));
@@ -106,8 +108,8 @@ fn needs(output: &Output, items: &[Span]) -> HashMap<String, u64> {
 
     let items = Items::new(texts, common);
     let is_shared = |name: &String| output.shared.iter().any(|of| of.files.contains(name));
-    let parts = files.iter().filter(|(name, _)| !is_shared(name));
-    parts.map(|(name, text)| (name.clone(), items.hash_for(text))).collect()
+    let parts = files.iter().filter(|file| !is_shared(&file.name));
+    parts.map(|File { name, text, .. }| (name.clone(), items.hash_for(text))).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]

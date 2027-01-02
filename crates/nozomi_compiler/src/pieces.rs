@@ -8,7 +8,7 @@
 //! So it is also kept in the cache of this computer, for the first build of the next program.
 
 use crate::release::Options;
-use crate::rust::{self, Output};
+use crate::rust::{self, File, Output};
 use crate::rust_crates::{rust_word, Libraries};
 use crate::toolchain::Rust;
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -33,7 +33,7 @@ const UNITS: usize = 16;
 /// A crate that other pieces use. Its interface is in a folder of its own.
 struct Shared<'a> {
     of: &'a rust::Shared,
-    files: &'a [(String, String)],
+    files: &'a [File],
     folder: String,
 }
 
@@ -100,7 +100,7 @@ impl Pieces<'_> {
         made.iter().filter(|m| m.is_object()).map(|m| self.compiled.join(&m.file)).collect()
     }
 
-    fn compile_and_keep(&self, kept: &mut Kept, texts: &[(String, String)]) -> Result<Vec<Made>, Failed> {
+    fn compile_and_keep(&self, kept: &mut Kept, texts: &[File]) -> Result<Vec<Made>, Failed> {
         let (mut made, errors) = self.compile(kept, texts);
 
         if !errors.is_empty() {
@@ -117,25 +117,27 @@ impl Pieces<'_> {
 
     /// The files of the shared crates, and then one for each other piece. The largest of these
     /// come first, so that nobody waits for one of them at the end.
-    fn texts(&self) -> Vec<(String, String)> {
-        let mut texts: Vec<_> = self.rust.files().into_iter().map(|(name, text)| (name, text.into_owned())).collect();
+    fn texts(&self) -> Vec<File> {
+        let mut texts = self.rust.files();
         let shared = self.rust.shared.iter().flat_map(|of| &of.files);
         let places: HashMap<&String, usize> = shared.enumerate().map(|(i, file)| (file, i)).collect();
-        texts.sort_by_key(|(name, text)| {
-            (places.get(name).copied().unwrap_or(usize::MAX), std::cmp::Reverse(text.len()))
+        texts.sort_by_key(|file| {
+            let bytes: usize = file.texts().map(|(_, text)| text.len()).sum();
+            (places.get(&file.name).copied().unwrap_or(usize::MAX), std::cmp::Reverse(bytes))
         });
         texts
     }
 
     /// Writes the code that `rustc` compiles now.
-    fn write(&self, files: &[(String, String)]) -> Result<(), String> {
-        let mut all = files.iter().map(|(name, text)| fs::write(self.code.join(name), text));
+    fn write(&self, files: &[File]) -> Result<(), String> {
+        let mut all = files.iter().flat_map(File::texts).map(|(name, text)| fs::write(self.code.join(name), text));
         all.try_for_each(|written| written.map_err(|e| e.to_string()))
     }
 
     /// What isn't in the program any more.
-    fn remove_old_code(&self, files: &[(String, String)]) {
-        let is_old = |f: &PathBuf| !files.iter().any(|(name, _)| f.file_name().is_some_and(|n| n == name.as_str()));
+    fn remove_old_code(&self, files: &[File]) {
+        let names: HashSet<&str> = files.iter().flat_map(File::texts).map(|(name, _)| name).collect();
+        let is_old = |f: &PathBuf| !f.file_name().and_then(|n| n.to_str()).is_some_and(|n| names.contains(n));
         crate::disk::files_in(&self.code).into_iter().filter(is_old).for_each(|f| _ = fs::remove_file(f));
         let is_old = |f: &PathBuf| is_old(&f.with_added_extension("rs"));
         crate::disk::files_in(&self.units()).into_iter().filter(is_old).for_each(|f| _ = fs::remove_dir_all(f));
@@ -143,7 +145,7 @@ impl Pieces<'_> {
 
     /// Everything that is needed, whether it was there or not, and what `rustc` says if a piece
     /// has a mistake.
-    fn compile(&self, kept: &Kept, files: &[(String, String)]) -> (Vec<Made>, String) {
+    fn compile(&self, kept: &Kept, files: &[File]) -> (Vec<Made>, String) {
         let common = self.hash_of_all();
         // `rustc` gets only the crates that it needs, so programs with others can have the same runtime.
         let without_crates = Pieces { libraries: &Libraries::default(), ..self.clone() };
@@ -156,7 +158,7 @@ impl Pieces<'_> {
             let below: Vec<&str> = shared[..of.uses].iter().map(|s| s.folder.as_str()).collect();
             let mut one = Shared { of, files, folder: String::new() };
             let common = if self.needs_crates(&one) { common } else { without_crates.hash_of_all() };
-            one.folder = named(&of.name, &(common, below, files));
+            one.folder = named(&of.name, &(common, below, files, self.folder_of(files)));
             shared.push(one);
         }
 
@@ -164,10 +166,13 @@ impl Pieces<'_> {
         let next = AtomicUsize::new(0);
 
         let one_part = || {
-            while let Some((file, text)) = parts.get(next.fetch_add(1, Ordering::Relaxed)) {
-                let piece = file.trim_end_matches(".rs");
-                let name = named(piece, &(common, self.rust.needs.get(file), text));
-                let has_units = self.names_a_crate(text);
+            while let Some(file) = parts.get(next.fetch_add(1, Ordering::Relaxed)) {
+                let piece = file.name.trim_end_matches(".rs");
+                let name = named(
+                    piece,
+                    &(common, self.rust.needs.get(&file.name), file, self.folder_of(std::slice::from_ref(file))),
+                );
+                let has_units = self.names_a_crate(file);
                 let object = name.clone() + ".o";
                 let old = if has_units { kept.find_in(&name) } else { kept.find(&object).map(|one| vec![one]) };
 
@@ -177,8 +182,8 @@ impl Pieces<'_> {
                 }
 
                 let new = match has_units {
-                    true => self.compile_units(file, text, &name, &shared),
-                    false => self.compile_piece(file, text, object, &shared),
+                    true => self.compile_units(file, &name, &shared),
+                    false => self.compile_piece(file, object, &shared),
                 };
 
                 match new {
@@ -226,10 +231,11 @@ impl Pieces<'_> {
         (made.into_inner().unwrap(), errors.into_inner().unwrap())
     }
 
-    fn compile_piece(&self, file: &str, text: &str, object: String, shared: &[Shared]) -> Result<Vec<Made>, String> {
-        self.write(&[(file.to_string(), text.to_string())])?;
-        let piece = file.trim_end_matches(".rs");
-        let mut rustc = self.rustc(piece, &self.code.join(file));
+    fn compile_piece(&self, file: &File, object: String, shared: &[Shared]) -> Result<Vec<Made>, String> {
+        self.write(std::slice::from_ref(file))?;
+        let piece = file.name.trim_end_matches(".rs");
+        let mut rustc = self.rustc(piece, &self.code.join(&file.name));
+        rustc.args(file.names_for_rustc(&self.code));
         rustc.arg(self.emit(&[("obj", &object)], piece));
         self.with_shared(&mut rustc, shared);
         finish(&mut rustc)?;
@@ -237,9 +243,9 @@ impl Pieces<'_> {
     }
 
     /// The same, but a file for each unit, in a folder with this name.
-    fn compile_units(&self, file: &str, text: &str, folder: &str, shared: &[Shared]) -> Result<Vec<Made>, String> {
-        self.write(&[(file.to_string(), text.to_string())])?;
-        let piece = file.trim_end_matches(".rs");
+    fn compile_units(&self, file: &File, folder: &str, shared: &[Shared]) -> Result<Vec<Made>, String> {
+        self.write(std::slice::from_ref(file))?;
+        let piece = file.name.trim_end_matches(".rs");
         let units = self.units().join(piece);
         // `rustc` says in each unit where it writes. If that were another folder in each build, it
         // would compile all of them again.
@@ -249,7 +255,8 @@ impl Pieces<'_> {
         _ = fs::remove_dir_all(&new);
         let mut rustc = self.rustc_anywhere(piece);
         rustc.arg(format!("-Ccodegen-units={UNITS}")).arg(format!("-Cincremental={}", units.display()));
-        rustc.arg("--out-dir").arg(&new).arg(self.emit(&[], piece)).arg(self.code.join(file));
+        rustc.arg("--out-dir").arg(&new).arg(self.emit(&[], piece)).arg(self.code.join(&file.name));
+        rustc.args(file.names_for_rustc(&self.code));
         self.with_shared(&mut rustc, shared);
         finish(&mut rustc)?;
 
@@ -290,7 +297,8 @@ impl Pieces<'_> {
         self.write(one.files)?;
         fs::create_dir_all(self.compiled.join(&one.folder)).map_err(|e| e.to_string())?;
         // What a Rust crate is made from can change, so what uses one is only for this program.
-        let is_for_all = !self.needs_crates(one);
+        // A function of the program in it has the name of its file there.
+        let is_for_all = !self.needs_crates(one) && one.files.iter().all(|file| file.sheets.is_empty());
         let for_all = self.runtimes.join(&one.folder);
 
         if is_for_all {
@@ -300,8 +308,9 @@ impl Pieces<'_> {
             }
         }
 
-        let root = self.code.join(&one.files[one.files.len() - 1].0);
+        let root = self.code.join(&one.files[one.files.len() - 1].name);
         let mut rustc = self.rustc(name, &root);
+        one.files.iter().for_each(|file| _ = rustc.args(file.names_for_rustc(&self.code)));
 
         if is_for_all {
             // Other programs don't have to know where this one is.
@@ -355,6 +364,11 @@ impl Pieces<'_> {
         hash(&(&self.toolchain.version, command, environment(), libraries))
     }
 
+    /// The folder where the names of the program's files start, if these have its functions.
+    fn folder_of(&self, files: &[File]) -> Option<PathBuf> {
+        files.iter().any(|file| !file.sheets.is_empty()).then(|| self.rust.folder()).flatten()
+    }
+
     fn rustc(&self, name: &str, root: &Path) -> Command {
         let mut rustc = self.rustc_anywhere(name);
         // Without it, `rustc` works in the current folder, where another build may run too.
@@ -364,13 +378,14 @@ impl Pieces<'_> {
 
     /// Can this one, or what it uses, name a Rust crate?
     fn needs_crates(&self, shared: &Shared) -> bool {
-        shared.of.uses > 0 || shared.files.iter().any(|(_, text)| self.names_a_crate(text))
+        shared.of.uses > 0 || shared.files.iter().any(|file| self.names_a_crate(file))
     }
 
     /// Can the piece have generic code of a Rust crate? That is often much more than its own, and
     /// a change of a line leaves most of it as it is.
-    fn names_a_crate(&self, text: &str) -> bool {
-        self.libraries.crates.iter().any(|(name, _)| text.contains(&format!("::{}::", rust_word(name))))
+    fn names_a_crate(&self, file: &File) -> bool {
+        let mut names = self.libraries.crates.iter().map(|(name, _)| format!("::{}::", rust_word(name)));
+        names.any(|name| file.texts().any(|(_, text)| text.contains(&name)))
     }
 
     /// What `rustc` keeps of such a piece, to compile only the units that changed.

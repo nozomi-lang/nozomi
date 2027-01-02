@@ -18,7 +18,7 @@ use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
 use crate::release::{Lesson, Options, Release, SPACE};
 use crate::runtime_crate;
-use crate::rust::{print, print_apart, translate_error, Division};
+use crate::rust::{in_source, print, print_apart, print_with_lines, translate_error, Division, File as RustFile};
 use crate::rust_crates::{AlreadyRead, Crates, CratesFor, Libraries};
 use crate::steps::step;
 use crate::toolchain::{self, Needs, Rust};
@@ -1672,7 +1672,7 @@ pub fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, Bu
 fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
     let last = Last::Of(Path::new(path));
     let rust = print_for(&t, last.division(), &HashSet::new());
-    let place = kept::place_for(&rust.source, &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
+    let place = kept::place_for(&rust.identity(), &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
         return Ok(place);
@@ -1719,7 +1719,7 @@ impl Last<'_> {
 fn print_for(t: &Translated, division: Option<Division>, copied: &HashSet<Span>) -> crate::rust::Output {
     step("print", || match division {
         Some(division) => print_apart(&t.program, &t.sources, copied, division),
-        None => print(&t.program, &t.sources, copied),
+        None => print_with_lines(&t.program, &t.sources, copied),
     })
 }
 
@@ -1745,7 +1745,7 @@ fn build_with(
     };
     let is_pgo = release.and_then(|r| r.pgo.as_ref()).is_some();
     let cache_place = if use_cache && !is_pgo {
-        let place = kept::place_for(&rust.source, &options, &toolchain.version, &t.crates);
+        let place = kept::place_for(&rust.identity(), &options, &toolchain.version, &t.crates);
 
         if kept::is_there(&place) {
             if !kept::same_file(out, &place) {
@@ -1924,9 +1924,11 @@ pub(crate) fn write_rust(rust: &crate::rust::Output, extra: &str, work: &Path) -
     let tool = |what: &str, e: std::io::Error| BuildError::Tool(format!("{what}: {e}"));
     std::fs::create_dir_all(work).map_err(|e| tool("cannot make the build folder", e))?;
 
-    for (i, (name, text)) in rust.files().into_iter().enumerate() {
-        let text = if i == 0 { text + extra } else { text };
-        std::fs::write(work.join(name), &*text).map_err(|e| tool("cannot write the generated Rust", e))?;
+    for (i, file) in rust.files().iter().enumerate() {
+        for (name, text) in file.texts() {
+            let text = if i == 0 && name == file.name { &format!("{text}{extra}") } else { text };
+            std::fs::write(work.join(name), text).map_err(|e| tool("cannot write the generated Rust", e))?;
+        }
     }
 
     Ok(())
@@ -1942,9 +1944,12 @@ const UNITS: &str = "-Ccodegen-units=3";
 /// Lets the program use the compiled part of the runtime, if there can be one: with these options.
 fn link_runtime(rust: &crate::rust::Output, options: &Options, toolchain: &Rust, work: &Path) -> Option<Vec<String>> {
     let mut files = rust.files();
-    let (name, main) = files.swap_remove(0);
-    let others: usize = files.iter().map(|(_, text)| text.len()).sum();
-    let main = crate::rust::Output::beside_runtime_crate(&main)?;
+    let RustFile { name, text, sheets, .. } = files.swap_remove(0);
+    let main = crate::rust::Output::beside_runtime_crate(&text)?;
+    // Without the lines that are only there for a debugger.
+    let size = |text: &str| text.bytes().filter(|b| *b != b'\n').count();
+    let others = files.iter().flat_map(|file| file.texts()).chain(sheets.iter().flat_map(|sheet| sheet.texts()));
+    let others: usize = others.map(|(_, text)| size(text)).sum();
     let library = runtime_crate::compiled(toolchain, options, work)?;
     let mut found = vec![format!("--extern={}={}", runtime_crate::CRATE, library.display())];
     found.extend((main.len() + others < SMALL).then(|| UNITS.to_string()));
@@ -2004,6 +2009,7 @@ fn compile(
         // This index of addresses can claim too many for a joined crate. Rust's
         // backtrace then names the wrong file, and without it the right one.
         rustc.arg("-Cllvm-args=-generate-arange-section=false");
+        rust.files().iter().for_each(|file| _ = rustc.args(file.names_for_rustc(work)));
 
         if !cfg!(target_os = "macos") || rust.is_divided() {
             // A Mac finds the calls in a single file without these, and is faster for it.
@@ -2013,7 +2019,7 @@ fn compile(
 
     match goal {
         Goal::Program(out, ..) => {
-            (made, _held) = kept::lines_beside(out, &rust.source);
+            (made, _held) = kept::lines_beside(out, &rust.identity());
 
             if made != *out {
                 rustc.arg("-Csplit-debuginfo=unpacked");
@@ -2086,6 +2092,7 @@ fn compile_pieces(
 /// parts of the Rust source where something is borrowed for too long.
 fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path, toolchain: &Rust) -> Result<Found, BuildError> {
     let (mut errors, mut borrowed) = (Vec::new(), Vec::new());
+    let files = rust.files();
     // `extern location for serde does not exist`
     let mut without_place = String::new();
 
@@ -2100,8 +2107,9 @@ fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path, toolchain: &Rus
         let range = |mut s: &crate::json::Json| {
             // What a macro of a crate wrote is where that macro was used.
             loop {
-                let file = Path::new(s.get("file_name")?.str()?).strip_prefix(work).ok().and_then(Path::to_str);
-                let at = |key: &str| rust.in_source(file?, s.get(key)?.number()? as usize);
+                let file = s.get("file_name")?.str()?;
+                let name = Path::new(file).strip_prefix(work).ok().and_then(Path::to_str).unwrap_or(file);
+                let at = |key: &str| in_source(&files, name, s.get(key)?.number()? as usize);
 
                 match at("byte_start").zip(at("byte_end")) {
                     Some((start, end)) => break Some(start..end),

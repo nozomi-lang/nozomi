@@ -65,6 +65,9 @@ The rest:
   with its Rust crates (`--lto`), and `--pgo`. `runtime/newer_cpu.rs` stops an x86-64 program on a
   processor that is too old. `nozomi run`, `test` and `--debug` use none of it. On ARM
   they share their crates with a usual release build; those of the other ways are apart.
+- **Lines for a debugger**, `rust/lines.rs`: in what `rustc` compiles, each function of the program
+  is on the lines that it has in Nozomi, in a file that `rustc` takes for the `.nz` file. Only
+  `--rust` shows the Rust without them.
 - **Debug builds in pieces**: `rust/apart.rs` prints a big program as many small crates that
   only declare each other's functions, so a change in one of them doesn't touch the others.
   `rust/needs.rs` finds what each needs from the types, and `rust/beside.rs` gives the types

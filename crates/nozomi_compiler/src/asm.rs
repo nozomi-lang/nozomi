@@ -12,7 +12,7 @@ use crate::core::Program;
 use crate::link::Sources;
 use crate::lower::source_name;
 use crate::release::arch;
-use crate::rust::Output;
+use crate::rust::{in_source, File, Output};
 use crate::toolchain::{find, Needs};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::RangeInclusive;
@@ -307,6 +307,7 @@ fn without_comment(text: &str) -> (&str, &str) {
 /// Finds the Nozomi code for a line of the generated Rust.
 struct Places<'a> {
     rust: &'a Output,
+    files: Vec<File>,
     library: &'a [Span],
     work: &'a Path,
     /// For each file, where its lines start.
@@ -317,8 +318,9 @@ struct Places<'a> {
 impl<'a> Places<'a> {
     fn new(t: &'a Translated, rust: &'a Output, work: &'a Path) -> Self {
         let starts = |text: &str| [0].into_iter().chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
-        let starts = rust.files().into_iter().map(|(name, text)| (name, starts(&text))).collect();
-        Places { rust, library: &t.file.library, work, starts, found: HashMap::new() }
+        let files = rust.files();
+        let starts = files.iter().map(|file| (file.name.clone(), starts(&file.text))).collect();
+        Places { rust, files, library: &t.file.library, work, starts, found: HashMap::new() }
     }
 
     /// Those of the lines that are for code of the program, and not of a library.
@@ -342,7 +344,7 @@ impl<'a> Places<'a> {
         let starts = self.starts.get(file)?;
         // Line 0 is what `rustc` adds without a reason in the code.
         let line = line.parse::<usize>().ok()?.checked_sub(1)?;
-        let start = self.rust.in_source(file, *starts.get(line)?)?;
+        let start = in_source(&self.files, file, *starts.get(line)?)?;
         let end = self.rust.source[start..].find('\n').map_or(self.rust.source.len(), |n| start + n);
         self.rust.nozomi_line(&(start..end))
     }

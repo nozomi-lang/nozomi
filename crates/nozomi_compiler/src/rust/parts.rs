@@ -11,7 +11,6 @@ use super::{runtime_crate, Output, Printer, BESIDE_RUNTIME};
 use crate::ast::Span;
 use crate::core::Program;
 use nozomi_syntax::table::{HashSet, New};
-use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A program with so many functions is one module, because that builds fast enough.
@@ -25,7 +24,7 @@ const FEW_OWN_FUNCTIONS: usize = 45;
 const MOST_PARTS: usize = 64;
 /// In bytes, as the others.
 pub(super) const LEAST_PART: usize = 32_000;
-/// In a debug build there are more: see `rust/apart.rs`. A `u32` has room for the lines of 1023.
+/// In a debug build there are more: see `rust/apart.rs`.
 const MOST_NUMBERS: usize = 255;
 /// `rustc` can put a smaller function than this into those that call it, also in other modules.
 /// It then optimizes the function again in each of them.
@@ -34,9 +33,6 @@ const SMALL: usize = 1_500;
 /// this limit would make a parser of Markdown 5% slower. For the library it always would: without
 /// the functions of a Map, a loop that counts words is 10% slower, and one that counts numbers 30%.
 const SMALL_IN_BIG: usize = 250;
-
-/// Line 5 of the first part is this and 5 in the table of calls. See `runtime/crash.rs`.
-const LINES_OF_FILE: usize = 1 << 22;
 
 /// The number of a module and what is in it, or `None` for the runtime.
 pub(super) type Part = (Option<usize>, Span);
@@ -123,6 +119,7 @@ impl Printer<'_> {
             .chain(&mut self.statements)
             .chain(&mut self.lent)
             .chain(&mut self.rust_calls)
+            .chain(&mut self.functions_at)
             .map(|s| &mut s.0);
         spans.for_each(|s| *s = moved(s.start)..moved(s.start) + s.len());
         self.calls.iter_mut().for_each(|call| call.0 = moved(call.0));
@@ -144,6 +141,7 @@ impl Printer<'_> {
         self.statements.retain(|(at, _)| is_here(at.start));
         self.lent.retain(|(at, _)| is_here(at.start));
         self.rust_calls.retain(|(at, _)| is_here(at.start));
+        self.functions_at.retain(|(at, _)| is_here(at.start));
         self.calls.retain(|call| is_here(call.0));
         self.move_places(&stays, &now_at);
     }
@@ -223,66 +221,21 @@ impl Printer<'_> {
 
         parts
     }
-    /// The line and column of each place in `out`, as `rustc` counts them in the files.
-    pub(super) fn place_in_files(&self) -> impl Fn(usize) -> (usize, usize) {
-        let mut starts: Vec<usize> = vec![0];
-        starts.extend(self.out.match_indices('\n').map(|(i, _)| i + 1));
-        let line_at = move |at: usize| {
-            let line = starts.partition_point(|s| *s <= at);
-            (line, at - starts[line - 1] + 1)
-        };
-        // Each file of a debug build in pieces, its first line, and the number of that line.
-        let files = self.files.iter().map(|(name, start)| (*start, line_at(*start).0, first_line(name)));
-        let files: Vec<_> = files.collect();
-        // Each part, its first line, and how many lines `main.rs` has less after it.
-        let mut left_out = 0;
-        let parts = self.parts.iter().map(|(number, part)| {
-            let first = line_at(part.start).0;
-            left_out += line_at(part.end).0 - first;
-            (part.clone(), number.map_or(0, |n| (n + 1) * LINES_OF_FILE), first, left_out)
-        });
-        let parts: Vec<_> = parts.collect();
-
-        move |at| {
-            let (line, column) = line_at(at);
-
-            if let Some((_, first, number)) = files.partition_point(|f| f.0 <= at).checked_sub(1).map(|i| files[i]) {
-                return (number + line - first, column);
-            }
-
-            let n = parts.partition_point(|(part, ..)| part.start <= at);
-
-            match n.checked_sub(1).map(|last| &parts[last]) {
-                None => (line, column),
-                Some((part, lines, first, _)) if at < part.end => (lines + line - first + 1, column),
-                Some((.., left_out)) => (line - left_out, column),
-            }
-        }
-    }
 }
 
 pub(super) fn file_name(number: Option<usize>) -> String {
     number.map_or("nz.rs".into(), |n| format!("part_{n}.rs"))
 }
 
-/// The number of the first line of a file, in the table of calls.
-fn first_line(file: &str) -> usize {
-    let number = file.strip_prefix("part_").and_then(|n| n.strip_suffix(".rs")?.parse::<usize>().ok());
-    number.map_or(0, |n| (n + 1) * LINES_OF_FILE) + 1
+/// The number of a file in the table of calls, if it has functions.
+pub(super) fn number_of_file(name: &str) -> Option<usize> {
+    match name {
+        "main.rs" => Some(0),
+        _ => name.strip_prefix("part_")?.strip_suffix(".rs")?.parse::<usize>().ok().map(|n| n + 1),
+    }
 }
 
 impl Output {
-    /// The name and the text of each file.
-    pub fn files(&self) -> Vec<(String, Cow<'_, str>)> {
-        let ends = self.files.iter().skip(1).map(|f| f.1).chain([self.source.len()]);
-        let files = self.files.iter().zip(ends).map(|((name, start), end)| {
-            let text =
-                if self.parts.is_empty() { self.source[*start..end].into() } else { self.without_parts().into() };
-            (name.to_string(), text)
-        });
-        let parts = self.parts.iter();
-        files.chain(parts.map(|(n, part)| (file_name(*n), self.source[part.clone()].into()))).collect()
-    }
     /// The text of the main file for a program that is linked to the crate in `runtime_crate.rs`.
     pub(crate) fn beside_runtime_crate(main: &str) -> Option<String> {
         Some(format!("{}{BESIDE_RUNTIME}", main.strip_suffix(&runtime_crate())?))
@@ -290,33 +243,11 @@ impl Output {
     pub(crate) fn is_divided(&self) -> bool {
         !self.parts.is_empty()
     }
-    /// With `mod part_0 ;` for `mod part_0 { … }`.
-    fn without_parts(&self) -> String {
-        let mut text = String::new();
-        let mut at = 0;
-
-        for (_, part) in &self.parts {
-            text.push_str(&self.source[at..part.start - 1]);
-            text.push(';');
-            at = part.end + 1;
-        }
-
-        text + &self.source[at..]
-    }
-    /// Where in `source` a place in one of the files is.
-    pub(crate) fn in_source(&self, file: &str, at: usize) -> Option<usize> {
-        if let Some((_, start)) = self.files.iter().find(|f| f.0 == file) {
-            // Each part before it became a `;`.
-            let after = |at: usize, (_, part): &Part| if at < part.start { at } else { at + part.len() + 1 };
-            return Some(self.parts.iter().fold(start + at, after));
-        }
-
-        Some(self.parts.iter().find(|(n, _)| file_name(*n) == file)?.1.start + at)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::lines::in_source;
     use super::*;
 
     #[test]
@@ -335,19 +266,20 @@ mod tests {
             attributes: vec![],
             needs: Default::default(),
             shared: vec![],
+            sheets: vec![],
         };
         let files = out.files();
-        let texts: Vec<(&str, &str)> = files.iter().map(|(name, text)| (name.as_str(), &**text)).collect();
+        let texts: Vec<(&str, &str)> = files.iter().flat_map(|file| file.texts()).collect();
         let main = "a\nmod part_7 ;\nc\nmod nz ;\nf\n";
         assert_eq!(texts, [("main.rs", main), ("part_7.rs", "\nb\n"), ("nz.rs", "\nd\ne\n")]);
 
-        for (name, text) in &files {
+        for (name, text) in &texts {
             for (at, c) in text.char_indices().filter(|(_, c)| c.is_alphanumeric()) {
-                assert!(source[out.in_source(name, at).unwrap()..].starts_with(c), "{name} {at}");
+                assert!(source[in_source(&files, name, at).unwrap()..].starts_with(c), "{name} {at}");
             }
         }
 
-        assert_eq!(out.in_source("part_2.rs", 0), None);
-        assert_eq!(out.in_source("lib.rs", 0), None);
+        assert_eq!(in_source(&files, "part_2.rs", 0), None);
+        assert_eq!(in_source(&files, "lib.rs", 0), None);
     }
 }
