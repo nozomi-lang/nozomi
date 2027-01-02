@@ -267,7 +267,13 @@ impl<'p> Maker<'p> {
             Is::Compare(op, a, b) => self.comparison(*op, a, b, &e.span)?,
             Is::And(a, b) => Step::And(self.two(a, b)?),
             Is::Or(a, b) => Step::Or(self.two(a, b)?),
-            Is::Not(x) => Step::Not(self.boxed(x)?),
+            Is::Not(x) if e.ty == Ty::Bool => Step::Not(self.boxed(x)?),
+            // The number with every bit turned around.
+            Is::Not(x) => {
+                let width = self.width(&e.ty)?;
+                let sides = Box::new([self.step(x)?, Step::Int(width.cut(-1))]);
+                Step::Whole(Math::Xor, width, sides, self.at(&e.span))
+            }
 
             Is::Call(name, given) => self.call(name, given, e)?,
             Is::Std(name, given) => self.std(name, given, e)?,

@@ -380,7 +380,7 @@ impl Function<'_> {
         let ty = Type::Int(name);
         let (a, b) = (self.value(&ty, depth - 1), self.value(&ty, depth - 1));
 
-        match self.rng.below(24) {
+        match self.rng.below(26) {
             0..=5 => format!("({a} {} {b})", self.rng.pick(&["+%", "-%", "*%", "^"])),
             6 | 7 => format!("({a} {} {b})", self.rng.pick(&["+", "-", "*"])),
             8 => format!("({a} {} ({b} ^ 1))", self.rng.pick(&["/", "%"])),
@@ -416,6 +416,8 @@ impl Function<'_> {
             21 if name == "i64" => format!("(area {})", self.value(&Type::Shape, depth - 1)),
             22 if name == "i32" => format!("(collatz {} 0)", self.value(&Type::Int("i64"), depth - 1)),
             22 if name == "i64" => format!("(sum_of {})", self.value(&Type::Tree, depth - 1)),
+            23 => format!("({a} {} {b})", self.rng.pick(&["&&", "||"])),
+            24 => format!("(!{a})"),
             _ => match self.name_of(&Type::List(Box::new(ty.clone())), false) {
                 Some(list) if self.rng.chance(1, 4) => format!("{list}[{}]", self.rng.below(4)),
                 Some(list) => format!("(if {list}.is_empty then {a} else {list}[{} % {list}.len])", self.rng.below(9)),

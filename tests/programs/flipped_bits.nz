@@ -1,0 +1,8 @@
+// `!` turns every bit of a whole number around.
+let flip (n: &u16) : u16 = !n
+
+let main () =
+  let (a, b, c): (u8, i16, u32) = (5, -7, 0)
+  let (d, e, f): (i64, u64, usize) = (i64.MIN, 7, 0)
+  print "#{!a} #{!b} #{!c} #{!d} #{!e} #{!f == usize.MAX} #{!(!a)} #{flip 255} #{[1i8, -1].map (fun n -> !n):?}"
+  print "#{!a && 15} #{!a + 5} #{!c >> 30} #{!(a == 5)}"
