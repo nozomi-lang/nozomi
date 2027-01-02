@@ -359,16 +359,21 @@ fn checked_with(path: &str, source: &str, edited: (&str, &str)) -> Result<Transl
     Err(BuildError::Program(errors, sources))
 }
 
-/// `check` for a main file, and whether the interpreter would change a copy where
-/// the program means to change the value itself.
-pub fn check_main(
-    path: &str,
-    source: &str,
-    with_examples: bool,
-) -> Result<(Vec<CheckError>, Sources, bool), BuildError> {
-    let t = translate_to_check(path, source, with_examples, None)?;
-    let changes_copy = crate::ownership::keeps_mut_borrow(&t.program, &t.file.library);
-    Ok((t.warnings, t.sources, changes_copy))
+/// A main file without errors, and what `check` finds in it.
+pub struct Checked {
+    pub file: File,
+    pub sources: Sources,
+    pub warnings: Vec<CheckError>,
+    /// Can the engine run it?
+    pub runs: bool,
+}
+
+/// `check` for a main file.
+pub fn check_main(path: &str, source: &str) -> Result<Checked, BuildError> {
+    let t = translate_to_check(path, source, false, None)?;
+    let starts = std::slice::from_ref(&t.program.main);
+    let runs = crate::engine::Ready::new(&t.program, starts, &t.sources, &t.file.library).is_ok();
+    Ok(Checked { file: t.file, sources: t.sources, warnings: t.warnings, runs })
 }
 
 /// A program without errors, for the interpreter.

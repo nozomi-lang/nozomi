@@ -32,6 +32,8 @@ pub struct Code {
     pub kept: Vec<Kept>,
     pub kept_slots: usize,
     pub places: Vec<Span>,
+    /// How many steps are around each of them, in its function.
+    pub depths: Vec<u16>,
     /// Where the library is in the text of the program.
     pub library: Vec<Span>,
     /// What showing, comparing and cloning have to know about the types.

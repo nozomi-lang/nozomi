@@ -58,6 +58,8 @@ pub fn make(
         keeps: Vec::new(),
         kept_slots: 0,
         places: Vec::new(),
+        depths: Vec::new(),
+        depth: 0,
         forms: Vec::new(),
         form_ids: HashMap::new(),
         nodes: HashMap::new(),
@@ -131,6 +133,7 @@ pub fn make(
         kept: maker.keeps,
         kept_slots: maker.kept_slots as usize,
         places: maker.places,
+        depths: maker.depths,
         library: library.to_vec(),
         forms: maker.forms,
         has_own,
@@ -160,6 +163,7 @@ struct Maker<'p> {
     keeps: Vec<Kept>,
     kept_slots: u32,
     places: Vec<Span>,
+    depths: Vec<u16>,
     forms: Vec<Form>,
     form_ids: HashMap<Ty, FormId>,
     /// Does a type contain itself?
@@ -170,6 +174,8 @@ struct Maker<'p> {
     ends: HashMap<Ty, Ends>,
 
     // Of the function that it is in.
+    /// How many steps are around the one that it makes.
+    depth: u16,
     running: &'p str,
     last_calls: Option<&'p HashSet<Span>>,
     /// Each name with its slot, the innermost last.
@@ -230,7 +236,7 @@ impl<'p> Maker<'p> {
             return Err(format!("the generic function `{name}`"));
         }
 
-        (self.running, self.last_calls, self.slots) = (name, Some(&f.last_calls), 0);
+        (self.running, self.last_calls, self.slots, self.depth) = (name, Some(&f.last_calls), 0, 0);
         self.names.clear();
         self.lent_names.clear();
         self.taken_borrows.clear();
@@ -288,6 +294,10 @@ impl<'p> Maker<'p> {
         // Many steps in a row can stop at the same place.
         if self.places.last() != Some(span) {
             self.places.push(span.clone());
+            self.depths.push(self.depth);
+        }
+        if let Some(depth) = self.depths.last_mut() {
+            *depth = self.depth.max(*depth);
         }
 
         self.places.len() as At - 1
@@ -304,6 +314,12 @@ impl<'p> Maker<'p> {
     }
 
     fn step(&mut self, e: &'p Expr) -> Made<Step> {
+        self.depth = self.depth.saturating_add(1);
+        let step = self.step_inside(e);
+        self.depth = self.depth.saturating_sub(1);
+        step
+    }
+    fn step_inside(&mut self, e: &'p Expr) -> Made<Step> {
         Ok(match &e.kind {
             Is::Unit => Step::Empty,
             Is::Bool(b) => Step::Bool(*b),
