@@ -67,10 +67,13 @@ impl<'p> Maker<'p> {
 
     /// What a pattern looks at, and how it has that.
     pub(super) fn subject(&mut self, subject: &'p Expr, steps: &mut Vec<Step>) -> Made<(Spot, Held)> {
-        self.form(&subject.ty)?;
         let value = self.step(subject)?;
+        self.kept_subject(value, &subject.ty, steps)
+    }
+    pub(super) fn kept_subject(&mut self, value: Step, ty: &Ty, steps: &mut Vec<Step>) -> Made<(Spot, Held)> {
+        self.form(ty)?;
         let slot = self.keep(value, steps).slot;
-        Ok(self.spot_of(slot, &subject.ty))
+        Ok(self.spot_of(slot, ty))
     }
     pub(super) fn spot_of(&mut self, slot: u32, ty: &Ty) -> (Spot, Held) {
         match ty {

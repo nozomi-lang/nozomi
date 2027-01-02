@@ -798,7 +798,9 @@ impl<'p> Maker<'p> {
             Iter::Items(x) => {
                 if let Ty::Range(of) = x.ty.strip() {
                     let width = self.width(of)?;
-                    let (spot, _) = self.subject(x, steps)?;
+                    // What a range was made from ends before the first round.
+                    let range = if let Ty::Range(_) = x.ty { self.scoped(x)? } else { self.step(x)? };
+                    let (spot, _) = self.kept_subject(range, &x.ty, steps)?;
                     let [from, to] = [0, 1].map(|i| Step::Copy(spot.further(i).place()));
                     let (name, body) = self.round(pat, of, body)?;
                     return Ok(Step::Count(Box::new(Count { name, from, to, is_inclusive: false, width, body })));
