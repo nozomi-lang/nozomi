@@ -8,6 +8,11 @@ trait Sized
 trait Swells
   val swell : &mut self -> ()
 
+// It looks in one method and changes in the other.
+trait Empties
+  val count : &self -> usize
+  val empty : &mut self -> ()
+
 impl Sized for String
   let size &self = self.len
 
@@ -20,6 +25,10 @@ impl Swells for String
 impl Swells for Vector<u8>
   let swell &mut self = self.push 0
 
+impl<T> Empties for Vector<T>
+  let count &self = self.len
+  let empty &mut self = self.clear
+
 struct Order
   name: String
   parts: Vector<String>
@@ -29,6 +38,7 @@ struct Shown
 
 let show (x: &dyn Sized) = print "#{x.size} #{x.twice}"
 let swell (x: &mut dyn Swells) = x.swell
+let empty (x: &mut dyn Empties) = x.empty
 
 // The value itself is there, so these can be given back.
 let of_field (order: &Order) : &dyn Sized = dyn &order.name
@@ -72,6 +82,9 @@ let of_lists_of_borrows (names: &Vector<&String>) =
   show (dyn &names)
   show (dyn &names[0])
 
+  let counted: &dyn Empties = dyn &names
+  print counted.count
+
 let main () =
   let order = Order { name: "lamp".clone, parts: ["foot".clone, "shade".clone] }
 
@@ -92,3 +105,7 @@ let main () =
   swell (dyn &mut name)
   swell (dyn &mut bytes)
   print "#{name} #{bytes:?}"
+
+  let mut borrows = [&name]
+  empty (dyn &mut borrows)
+  print borrows.len

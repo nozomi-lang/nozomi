@@ -1229,10 +1229,10 @@ impl<'a> Printer<'a> {
                 Ty::Vector(item) if ty.starts_with("nz::Borrows") => Some(format!("Vector<{}>", print(item))),
                 _ => None,
             };
-            [Some(ty), whole].into_iter().flatten().map(move |ty| (ty, calls))
+            [Some((ty, false)), whole.map(|ty| (ty, true))].into_iter().flatten().map(move |ty| (ty, calls))
         });
 
-        for (ty, calls) in impls.collect::<Vec<_>>() {
+        for ((ty, is_header), calls) in impls.collect::<Vec<_>>() {
             put!(self, "impl{args} {name}{args} for {ty} {{\n");
 
             for ((m, head), (call, params)) in d.methods.iter().zip(&heads).zip(calls) {
@@ -1247,6 +1247,13 @@ impl<'a> Printer<'a> {
                 });
                 let args = args.collect::<Vec<_>>().join(", ");
                 put!(self, "    {head} {{ ");
+
+                // A header is only looked at.
+                if is_header && matches!(m.params[0], Ty::RefMut(_)) {
+                    put!(self, "unreachable!() }}\n");
+                    continue;
+                }
+
                 self.note_picked(call);
                 put!(self, "{call}({args}) }}\n");
             }
