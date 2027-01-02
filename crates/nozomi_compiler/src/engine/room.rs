@@ -6,7 +6,7 @@
 use super::run::{Machine, Out};
 use super::steps::At;
 use super::value::Value;
-use crate::eval::stack_is_full;
+use crate::world::stack_is_full;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 

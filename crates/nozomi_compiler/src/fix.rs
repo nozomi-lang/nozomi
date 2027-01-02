@@ -429,7 +429,7 @@ fn let_for_const(error: &mut CheckError, sources: &crate::link::Sources) {
         _ => None,
     });
     let Some((name, span)) = consts.next() else { return };
-    let is_part = |item: &&Stmt| matches!(item, Stmt::Const { .. }) || crate::eval::is_item(item);
+    let is_part = |item: &&Stmt| matches!(item, Stmt::Const { .. }) || crate::ast::is_item(item);
     let names = |item: &Stmt| {
         let text = &file[crate::link::stmt_span(item)];
         let tokens = lex(text).tokens;

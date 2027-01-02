@@ -1083,7 +1083,7 @@ fn own_families(items: &[Stmt], traits: &HashMap<String, RustTrait>) -> Vec<(Str
 
     for item in items {
         let Stmt::Impl(d) = item else { continue };
-        let tr = d.trait_name.as_ref().and_then(crate::eval::type_last_name);
+        let tr = d.trait_name.as_ref().and_then(crate::ast::type_last_name);
         let Some(tr) = tr.filter(|tr| tr.starts_with("Rust.")).and_then(|tr| traits.get(&tr)) else { continue };
 
         for item in &d.items {
@@ -1101,7 +1101,7 @@ fn own_families(items: &[Stmt], traits: &HashMap<String, RustTrait>) -> Vec<(Str
 
 /// The types of the program with an `impl Iterator`.
 fn iterators(items: &[Stmt], is_std: impl Fn(&Span) -> bool) -> HashMap<String, Span> {
-    let last = crate::eval::type_last_name;
+    let last = crate::ast::type_last_name;
     let impls = items.iter().filter_map(|i| if let Stmt::Impl(d) = i { Some(d) } else { None });
     let all = impls.filter(|d| d.trait_name.as_ref().and_then(last).is_some_and(|t| t == "Iterator"));
     all.filter(|d| !is_std(&d.span)).filter_map(|d| Some((last(&d.ty)?, d.span.clone()))).collect()
@@ -1113,7 +1113,7 @@ fn own_methods(items: &[Stmt]) -> HashSet<String> {
 
     for item in items {
         let Stmt::Impl(d) = item else { continue };
-        let Some(of) = crate::eval::type_last_name(&d.ty) else { continue };
+        let Some(of) = crate::ast::type_last_name(&d.ty) else { continue };
 
         for item in &d.items {
             if let Stmt::Fns { fns, .. } = item {
@@ -1160,7 +1160,7 @@ fn note_causes(items: &[Stmt], traits: &HashMap<String, Vec<Having>>, derives: &
 /// Rust gets a form of its own of a type with `FromStr` that is in one with a derive which reads
 /// such types from a text, as `amount: Money` for `clap`. What is in it needs one then too.
 fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
-    let last = crate::eval::type_last_name;
+    let last = crate::ast::type_last_name;
     let mut types = HashMap::new();
     let mut parsed = HashSet::new();
 
@@ -2048,7 +2048,7 @@ impl Linker {
                     }
                 }
                 Stmt::Impl(imp) => {
-                    let name = |t: &Type| crate::eval::type_last_name(t).unwrap_or_default();
+                    let name = |t: &Type| crate::ast::type_last_name(t).unwrap_or_default();
                     let (of, tr) = (name(&imp.ty), imp.trait_name.as_ref().map(name));
                     let own = |i: &ImplDef| name(&i.ty) == of && i.trait_name.as_ref().map(name) == tr;
 
@@ -2706,7 +2706,7 @@ impl Linker {
 
     /// The statements of a script become its `main`.
     fn script(&mut self, items: &mut Vec<Stmt>) {
-        let is_item = |s: &mut Stmt| !matches!(s, Stmt::Const { .. }) && !crate::eval::is_item(s);
+        let is_item = |s: &mut Stmt| !matches!(s, Stmt::Const { .. }) && !crate::ast::is_item(s);
         let statements: Vec<Stmt> = items.extract_if(.., is_item).collect();
         let Some(last) = statements.last().map(stmt_span) else { return };
         let has_main = items.iter().any(|s| matches!(s, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "main")));
@@ -3333,7 +3333,7 @@ impl Linker {
 
     /// `impl Rust.my_engine.System for Physics`
     fn rust_impl(&mut self, d: &mut ImplDef) {
-        let last = crate::eval::type_last_name;
+        let last = crate::ast::type_last_name;
         let Some(tr) = d.trait_name.as_ref().and_then(last).filter(|tr| tr.starts_with("Rust.")) else { return };
         let krate = crate_of(&tr).to_string();
         let fns = d.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None });
@@ -3540,7 +3540,7 @@ impl Linker {
                 }
             }
             "Nozomi" if path.len() == 2 && is_built_in(last) => {
-                let value = crate::builtins::is_prelude_fn(last) || is_case(last);
+                let value = crate::prelude::is_prelude_fn(last) || is_case(last);
                 Target::Item(last.clone(), if value { Item::Value } else { Item::Type })
             }
             "Nozomi" => {
@@ -3977,7 +3977,7 @@ impl Linker {
                     }
                 }
 
-                let short = crate::eval::type_last_name(&d.ty).unwrap_or_default();
+                let short = crate::ast::type_last_name(&d.ty).unwrap_or_default();
                 let shown = if short.is_empty() { crate::print::ty(&d.ty) } else { short.clone() };
 
                 if self.aliases.contains_key(&self.modules[at].full(&short)) {
@@ -4968,7 +4968,7 @@ fn only_in_brackets(text: &str) -> Problem {
 
 /// Does the language already have a type called this?
 fn is_taken(name: &str) -> bool {
-    crate::builtins::is_builtin_type(name)
+    crate::prelude::is_builtin_type(name)
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Vec" | LAZY)
         || STD.iter().any(|s| s.0 == name)
 }
@@ -4979,8 +4979,8 @@ fn is_case(name: &str) -> bool {
 
 /// A name of the language itself.
 fn is_built_in(name: &str) -> bool {
-    crate::builtins::is_builtin_type(name)
-        || crate::builtins::is_prelude_fn(name)
+    crate::prelude::is_builtin_type(name)
+        || crate::prelude::is_prelude_fn(name)
         || crate::check::STD_TRAITS.contains(&name)
         || matches!(name, "Tasks" | "str" | "MutPtr" | "ConstPtr")
         || matches!(name, "Box" | "Rc" | "Arc" | "Error" | "Range" | "Ordering" | LAZY)
@@ -5087,14 +5087,14 @@ fn the_library_keeps_its_names() {
     let mut linker = Linker::default();
     let main = linker.add("", "main.nz".into(), "", PathBuf::new(), Some(0), None);
     let module = &mut linker.modules[main];
-    let functions = crate::builtins::PRELUDE.iter().map(|p| p.0);
+    let functions = crate::prelude::PRELUDE.iter().map(|p| p.0);
     let traits = crate::check::STD_TRAITS.iter().copied();
     let numbers = crate::check::INTS.iter().chain(crate::check::FLOATS).copied();
     let types = "Vector Map String Atomic Ptr Intrinsics Task Io Option Result bool char Box Rc Arc
                  Error Range Ordering Tasks Some None Ok Err f32x8 boolx8 str MutPtr ConstPtr";
 
     for name in functions.chain(traits).chain(numbers).chain(types.split_whitespace()) {
-        let kind = if crate::builtins::is_prelude_fn(name) { Item::Value } else { Item::Type };
+        let kind = if crate::prelude::is_prelude_fn(name) { Item::Value } else { Item::Type };
         module.declared.insert(name.into(), kind);
         assert_ne!(module.full(name), name);
     }

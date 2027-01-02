@@ -790,3 +790,80 @@ pub enum PatKind {
     As(Box<Pat>, String),
     Unit,
 }
+
+pub fn type_last_name(t: &Type) -> Option<String> {
+    match t {
+        Type::Path { segments, .. } => segments.last().cloned(),
+        Type::Ref { inner, .. } => type_last_name(inner),
+        Type::Option(_) => Some("Option".into()),
+        _ => None,
+    }
+}
+
+pub fn is_item(s: &Stmt) -> bool {
+    matches!(
+        s,
+        Stmt::Fns { .. }
+            | Stmt::Struct(_)
+            | Stmt::Enum(_)
+            | Stmt::Impl(_)
+            | Stmt::Trait(_)
+            | Stmt::Type(_)
+            | Stmt::Extern(_)
+            | Stmt::Decl { .. }
+            | Stmt::Mod { .. }
+            | Stmt::Use { .. }
+            | Stmt::Val(_)
+    )
+}
+
+/// Does the body use `try` or `fail` outside nested closures and functions?
+pub fn fn_is_fallible(f: &FnDef) -> bool {
+    expr_fallible(&f.body)
+}
+
+fn expr_fallible(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Try { .. } => true,
+        ExprKind::Closure { .. } | ExprKind::Function(_) => false,
+        ExprKind::Field(a, _)
+        | ExprKind::Unary(_, a)
+        | ExprKind::Move(a)
+        | ExprKind::Dyn(a)
+        | ExprKind::Unsafe(a)
+        | ExprKind::Await(a) => expr_fallible(a),
+        ExprKind::Ref { expr, .. } => expr_fallible(expr),
+        ExprKind::Call(f, args) => expr_fallible(f) || args.iter().any(|a| expr_fallible(&a.value)),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => expr_fallible(a) || expr_fallible(b),
+        ExprKind::Range { start, end, .. } => expr_fallible(start) || expr_fallible(end),
+        ExprKind::Tuple(items) | ExprKind::Array(items) => items.iter().any(expr_fallible),
+        ExprKind::Struct { fields, .. } | ExprKind::RecordUpdate { fields, .. } => {
+            fields.iter().any(|(_, e)| expr_fallible(e))
+        }
+        ExprKind::If { cond, then, else_ } => {
+            expr_fallible(cond) || expr_fallible(then) || else_.as_ref().is_some_and(|e| expr_fallible(e))
+        }
+        ExprKind::IfLet { value, then, else_, .. } => {
+            expr_fallible(value) || expr_fallible(then) || else_.as_ref().is_some_and(|e| expr_fallible(e))
+        }
+        ExprKind::Match { scrutinee, arms } => expr_fallible(scrutinee) || arms.iter().any(|a| expr_fallible(&a.body)),
+        ExprKind::Block(stmts) => stmts.iter().any(stmt_fallible),
+        ExprKind::Str(parts) => parts.iter().any(|p| matches!(p, StrPart::Hole { expr, .. } if expr_fallible(expr))),
+        _ => false,
+    }
+}
+
+fn stmt_fallible(s: &Stmt) -> bool {
+    match s {
+        Stmt::Fail { .. } => true,
+        Stmt::Let { value, else_, .. } => expr_fallible(value) || else_.as_ref().is_some_and(expr_fallible),
+        Stmt::Assign { target, value, .. } => expr_fallible(target) || expr_fallible(value),
+        Stmt::For { iter, body, .. } => expr_fallible(iter) || expr_fallible(body),
+        Stmt::While { cond, body, .. } => expr_fallible(cond) || expr_fallible(body),
+        Stmt::Return { value, guard, .. } => {
+            value.as_ref().is_some_and(expr_fallible) || guard.as_ref().is_some_and(expr_fallible)
+        }
+        Stmt::Expr(e) => expr_fallible(e),
+        _ => false,
+    }
+}

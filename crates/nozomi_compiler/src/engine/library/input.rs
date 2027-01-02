@@ -50,5 +50,5 @@ pub fn unix_millis(m: &mut Machine, _: &Do) -> Gives {
     Ok(Value::Int((m.world.unix_millis)()))
 }
 pub fn entropy(m: &mut Machine, _: &Do) -> Gives {
-    Ok(Value::Int(crate::builtins::entropy((m.world.clock)()).into()))
+    Ok(Value::Int(crate::world::entropy((m.world.clock)()).into()))
 }

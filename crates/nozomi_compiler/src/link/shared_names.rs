@@ -18,8 +18,8 @@
 
 use super::each_expr::in_items;
 use super::*;
+use crate::ast::type_last_name;
 use crate::check::{FLOATS, INTS};
-use crate::eval::type_last_name;
 
 /// The methods of each trait of the program and of crates, by its name.
 type Traits = HashMap<String, Vec<Method>>;

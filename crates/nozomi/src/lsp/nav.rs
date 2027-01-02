@@ -5,7 +5,6 @@ use crate::lsp::references::is_in_hole;
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{expr_kind_tag, Analysis};
-use nozomi_compiler::builtins::PRELUDE;
 use nozomi_compiler::check::open_types::{borrows_of_closure, type_of_fun};
 use nozomi_compiler::check::{builtin_signature, Ty, INTS};
 use nozomi_compiler::link::shared_names::without_traits;
@@ -13,6 +12,7 @@ use nozomi_compiler::link::{
     built_in_type, doc_above_line, short_name, written_name, ModuleScope, Sources, UseTarget, CORE_MAP, CORE_STRING,
     CORE_VECTOR,
 };
+use nozomi_compiler::prelude::PRELUDE;
 use nozomi_compiler::program::same_file;
 use nozomi_compiler::rust_crates::{is_foreign, trait_method, ASKED};
 use nozomi_syntax::lexer::{lex, Keyword, Lexed, TokenKind};
@@ -257,8 +257,8 @@ impl<'a> SymbolIndex<'a> {
                     idx.types.insert(t.name.as_str(), t);
                 }
                 Stmt::Impl(imp) => {
-                    let Some(of) = nozomi_compiler::eval::type_last_name(&imp.ty) else { continue };
-                    let tr = imp.trait_name.as_ref().and_then(nozomi_compiler::eval::type_last_name);
+                    let Some(of) = nozomi_compiler::ast::type_last_name(&imp.ty) else { continue };
+                    let tr = imp.trait_name.as_ref().and_then(nozomi_compiler::ast::type_last_name);
                     idx.impls.entry(of.clone()).or_default().extend(tr.clone());
 
                     for member in &imp.items {
@@ -356,7 +356,7 @@ impl<'a> SymbolIndex<'a> {
     /// A method that Rust has for a type of Nozomi's own, such as the `shuffle` of a Vector.
     fn method_of_rust(&self, ty_name: &str, name: &str) -> Option<&'a FnDef> {
         let versions = (0..).map_while(|i| self.free_fns.get(format!("Rust.({name}).{i}").as_str()));
-        let is_for = |t: &Type| nozomi_compiler::eval::type_last_name(t).is_some_and(|n| n == ty_name);
+        let is_for = |t: &Type| nozomi_compiler::ast::type_last_name(t).is_some_and(|n| n == ty_name);
         let mut found = versions.filter(|f| f.params.first().and_then(|p| p.ty.as_ref()).is_some_and(is_for));
         found.next().copied()
     }
@@ -892,7 +892,7 @@ fn walk_top_item<'a>(
                 return None;
             }
 
-            let owner = nozomi_compiler::eval::type_last_name(&imp.ty);
+            let owner = nozomi_compiler::ast::type_last_name(&imp.ty);
             let owner_ref = owner.as_deref().map(|o| idx.owner_key(o)).filter(|o| !o.is_empty());
 
             for member in &imp.items {
@@ -1562,7 +1562,7 @@ fn walk_expr<'a>(
 
                     if matches!(&val.kind, ExprKind::Variant(n) if is_cursor(n)) {
                         let ty = def.and_then(|d| d.all().iter().find(|f| f.0 == *fname)).map(|f| &f.1);
-                        return cursor(Place::Variant(ty.and_then(nozomi_compiler::eval::type_last_name)), locals);
+                        return cursor(Place::Variant(ty.and_then(nozomi_compiler::ast::type_last_name)), locals);
                     }
 
                     return walk_expr(analysis, idx, scope, file_range, file_text, offset, global, val, locals);
@@ -1838,7 +1838,7 @@ fn walk_arms<'a>(
 pub fn self_type(analysis: &Analysis, at: usize) -> Option<String> {
     analysis.file.items.iter().find_map(|item| match item {
         Stmt::Impl(imp) if contains(&imp.span, at) && !is_from_crate(item) => {
-            nozomi_compiler::eval::type_last_name(&imp.ty)
+            nozomi_compiler::ast::type_last_name(&imp.ty)
         }
         _ => None,
     })
