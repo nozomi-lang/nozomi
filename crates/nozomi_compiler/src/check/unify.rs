@@ -1284,7 +1284,7 @@ impl<'a> Checker<'a> {
 /// `impl Container for Stack<T>`.
 pub(crate) fn impl_args(imp: &ImplDef) -> impl Iterator<Item = String> + '_ {
     let args: &[Type] = if let Type::Path { args, .. } = &imp.ty { args } else { &[] };
-    args.iter().map(|a| crate::eval::type_last_name(a).unwrap_or_default())
+    args.iter().map(|a| crate::ast::type_last_name(a).unwrap_or_default())
 }
 
 /// Is this a function type that names a label?

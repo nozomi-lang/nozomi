@@ -7,107 +7,18 @@
 use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::*;
 use crate::builtins;
-use crate::builtins::steps::{gives_steps, takes_steps, Steps};
+use crate::builtins::steps::Steps;
 use crate::check::{by_int_type, Ty, INTS};
+use crate::prelude::{gives_steps, takes_steps};
 use crate::usage::{self, Parameter};
 use crate::value::*;
+use crate::world::{is_printed, stack_is_full, stack_place, too_deep, Output, RtError, Stream, World, PAST_ITS_TYPE};
 use crate::Whole;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::{Cell, RefCell};
-use std::io::{Cursor, IsTerminal};
 use std::ops::Range;
 use std::rc::Rc;
 use std::vec::IntoIter;
-
-#[derive(Debug, Clone)]
-pub struct RtError {
-    pub msg: String,
-    pub span: Span,
-    /// The functions of the program that it is in, the innermost first, and
-    /// where each was called. The number counts equal ones in a row.
-    pub calls: Vec<(String, Span, usize)>,
-    /// How many are left out of `calls`.
-    pub more_calls: usize,
-    /// Is it the fault of the call that led into the library?
-    of_call: bool,
-    /// It is no error: `Process.exit` ends the program with this code.
-    exit: Option<u8>,
-}
-
-impl RtError {
-    pub fn new(span: &Span, msg: impl Into<String>) -> RtError {
-        RtError { msg: msg.into(), span: span.clone(), calls: Vec::new(), more_calls: 0, of_call: false, exit: None }
-    }
-    /// The program ends here with this code.
-    pub fn exit(span: &Span, code: u8) -> RtError {
-        RtError { exit: Some(code), ..RtError::new(span, "") }
-    }
-    pub fn exit_code(&self) -> Option<u8> {
-        self.exit
-    }
-    /// The rest of a test has to run, so the test can't end the program.
-    pub fn in_test(self) -> RtError {
-        let Some(code) = self.exit else { return self };
-        let msg = format!("this ends the program with code {code}, before the test is over");
-        RtError { msg, exit: None, ..self }
-    }
-    /// It is the fault of whoever called the library.
-    pub fn of_call(self) -> RtError {
-        RtError { of_call: true, ..self }
-    }
-
-    /// Nothing calls `main`.
-    pub fn leave_out_main(&mut self) {
-        match self.more_calls {
-            0 => _ = self.calls.pop(),
-            _ => self.more_calls -= 1,
-        }
-    }
-
-    /// It went through this call. Only calls in the program are shown. Of those of the library's
-    /// functions, it is the one that led to an error there.
-    pub fn add_call(
-        &mut self,
-        name: Option<String>,
-        span: &Span,
-        of_library: bool,
-        is_library: impl Fn(&Span) -> bool,
-    ) {
-        if is_library(span) {
-            return;
-        }
-
-        if of_library && self.of_call {
-            (self.span, self.of_call) = (span.clone(), false);
-            return;
-        }
-
-        let is_first = self.calls.is_empty() && self.more_calls == 0;
-        let Some(name) = name.filter(|_| !of_library || is_first && is_library(&self.span)) else { return };
-        let is_full = self.calls.len() == SHOWN_CALLS;
-
-        match self.calls.last_mut() {
-            Some((last, at, count)) if self.more_calls == 0 && *last == name && at == span => *count += 1,
-            _ if is_full => self.more_calls += 1,
-            _ => self.calls.push((name, span.clone(), 1)),
-        }
-    }
-}
-
-pub const PAST_ITS_TYPE: &str = "this range ends past the largest value of its type: only a `for` loop can go that far";
-
-pub fn too_deep(calls: usize) -> String {
-    let limit = match (calls / 1000, calls % 1000) {
-        (0, calls) => calls.to_string(),
-        (thousands, calls) => format!("{thousands},{calls:03}"),
-    };
-    format!("the call stack is too deep (more than {limit} nested calls)")
-}
-
-/// The same, if the calls took all of the stack before that.
-pub fn stack_is_full(calls: usize) -> String {
-    format!("the call stack is too deep ({calls} nested calls)")
-}
 
 pub enum Ctrl<'a> {
     Err(RtError),
@@ -164,83 +75,6 @@ fn exit<'a, T>(span: &Span, code: u8) -> R<'a, T> {
 pub fn refuse<'a, T>(span: &Span, msg: String) -> R<'a, T> {
     HAS_STOPPED.set(true);
     Err(Ctrl::Err(RtError::new(span, msg).of_call()))
-}
-
-pub enum Output {
-    Stdout,
-    Capture(String),
-    /// Whoever wants each text as it comes.
-    Live(Box<dyn FnMut(Stream, &str) + Send>),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Stream {
-    Out,
-    Errors,
-}
-
-/// What is around a program that the interpreter runs.
-pub struct World {
-    /// What the program calls itself when it shows its usage.
-    pub program: String,
-    /// The command line.
-    pub args: Vec<String>,
-    pub out: Output,
-    /// How many bytes for `Output::Stdout` wait until they go out together. A person at a terminal
-    /// sees each `print` at once, as from a built program.
-    pub kept_bytes: usize,
-    /// What the program reads, if that isn't the input of this process.
-    pub input: Option<Cursor<String>>,
-    /// Nanoseconds since any moment, for `Time.now`.
-    pub clock: fn() -> i64,
-    /// Milliseconds since 1970, for `Time.unix_millis`.
-    pub unix_millis: fn() -> i64,
-    /// Are there files, other programs and an environment?
-    pub has_system: bool,
-    /// How many calls can be inside each other.
-    pub max_calls: usize,
-    /// How much of the stack they can take, with `USUAL_COST` for a small one.
-    pub max_nested: usize,
-    /// How many bytes of it they can take. A web page can't tell, and has only the other two.
-    pub max_stack: usize,
-}
-
-/// Prints for a program, and gives whether all of it went out. If not, it says why, as
-/// `runtime/output.rs` does in a built one.
-pub(crate) fn is_printed(text: &[u8]) -> bool {
-    use std::io::Write;
-    let mut stdout = std::io::stdout().lock();
-    let Err(e) = stdout.write_all(text).and_then(|_| stdout.flush()) else { return true };
-
-    if e.kind() != std::io::ErrorKind::BrokenPipe {
-        _ = writeln!(std::io::stderr(), "error: cannot write the output: {e}");
-    }
-
-    false
-}
-
-/// The stack of a thread that runs a program.
-pub const STACK: usize = 1 << 30;
-/// What is left of it for the last call, and to free what the program had.
-const SPARE_STACK: usize = 1 << 26;
-
-impl World {
-    /// This process, as `nozomi run` has it.
-    pub fn new(args: Vec<String>, out: Output) -> World {
-        World {
-            program: "main".into(),
-            args,
-            kept_bytes: if std::io::stdout().is_terminal() { 0 } else { 8192 },
-            out,
-            input: None,
-            clock: builtins::nanos_since_start,
-            unix_millis: builtins::unix_millis,
-            has_system: true,
-            max_calls: MAX_CALLS,
-            max_nested: usize::MAX,
-            max_stack: STACK - SPARE_STACK,
-        }
-    }
 }
 
 pub struct Interp<'a> {
@@ -344,21 +178,11 @@ struct Lent<'a> {
     params: Vec<(Option<&'a str>, Option<Value<'a>>)>,
 }
 
-const MAX_CALLS: usize = 100_000;
 /// How much of the stack each of these takes, compared to the others. A small
 /// function that calls itself takes `USUAL_COST` for each call.
 const EXPRESSION_COST: usize = 1;
 const CALL_COST: usize = 2;
 const BUILTIN_COST: usize = 3;
-pub const USUAL_COST: usize = CALL_COST + 3 * EXPRESSION_COST;
-const SHOWN_CALLS: usize = 8;
-
-/// An address in the part of the stack that is in use now.
-#[inline(always)]
-pub fn stack_place() -> usize {
-    let here = 0_u8;
-    std::ptr::from_ref(&here).addr()
-}
 
 /// Run `file`: its top-level statements in order, then `main` if it has
 /// one, with `args` as the command line. Returns the exit code.
@@ -555,7 +379,7 @@ impl<'a> Interp<'a> {
                 let e = var.fields.borrow()[0].clone();
 
                 let e = match &self.main_error {
-                    Some(name) if start == "main" => Value::str(builtins::debug(&e) + &builtins::no_display(name)),
+                    Some(name) if start == "main" => Value::str(builtins::debug(&e) + &crate::lower::no_display(name)),
                     _ => self.displayed(e, &span)?,
                 };
                 Ok(Value::variant("Err", vec![e]))
@@ -2010,7 +1834,7 @@ impl<'a> Interp<'a> {
     /// `try` wraps an error if the function returns an enum with a `from` variant for it.
     fn convert_error(&self, e: Value<'a>, span: &Span) -> Value<'a> {
         if let Some(name) = self.plain_errors.get(span) {
-            return Value::str(builtins::debug(&e) + &builtins::no_display(name));
+            return Value::str(builtins::debug(&e) + &crate::lower::no_display(name));
         }
 
         let Some((of, variant)) = self.wrapped_errors.get(span) else { return e };
@@ -2028,11 +1852,11 @@ impl<'a> Interp<'a> {
             (UnOp::Neg | UnOp::Not, Value::Int(_) | Value::Large(_)) => {
                 let n = v.as_whole().expect("a whole number");
                 let ty = self.int_ops.get(span).map_or_else(|| builtins::some_int_type(&[n]), |t| t.name);
-                let r = if op == UnOp::Neg { builtins::int_neg(n, ty) } else { builtins::int_not(n, ty) };
+                let r = if op == UnOp::Neg { crate::math::int_neg(n, ty) } else { builtins::int_not(n, ty) };
 
                 match r {
                     Some(n) => Ok(Value::whole(n)),
-                    None => err(span, builtins::overflow("-", ty)),
+                    None => err(span, crate::math::overflow("-", ty)),
                 }
             }
             (UnOp::Neg, Value::Float(f)) => Ok(Value::Float(-f)),
@@ -2330,11 +2154,11 @@ impl<'a> Interp<'a> {
             return Ok(Value::Type(t.clone()));
         }
 
-        if builtins::is_prelude_fn(n) {
+        if crate::prelude::is_prelude_fn(n) {
             return Ok(Value::Func(Rc::new(Func::Builtin { name: n.to_string(), recv: None })));
         }
 
-        if builtins::is_builtin_type(n) {
+        if crate::prelude::is_builtin_type(n) {
             return Ok(Value::Type(self.builtin_type(n)));
         }
 
@@ -3607,32 +3431,6 @@ fn method_step(step: &Expr) -> Option<(&str, Option<&str>, &Expr)> {
     Some((it, crate::lower::first_method(body, it), body))
 }
 
-pub fn is_item(s: &Stmt) -> bool {
-    matches!(
-        s,
-        Stmt::Fns { .. }
-            | Stmt::Struct(_)
-            | Stmt::Enum(_)
-            | Stmt::Impl(_)
-            | Stmt::Trait(_)
-            | Stmt::Type(_)
-            | Stmt::Extern(_)
-            | Stmt::Decl { .. }
-            | Stmt::Mod { .. }
-            | Stmt::Use { .. }
-            | Stmt::Val(_)
-    )
-}
-
-pub fn type_last_name(t: &Type) -> Option<String> {
-    match t {
-        Type::Path { segments, .. } => segments.last().cloned(),
-        Type::Ref { inner, .. } => type_last_name(inner),
-        Type::Option(_) => Some("Option".into()),
-        _ => None,
-    }
-}
-
 /// Can a function return this as a `&mut`, or would it be a copy?
 fn lendable(v: &Value) -> bool {
     match v {
@@ -3783,57 +3581,6 @@ fn parse_arg<'a>(text: &str, ty: &Ty, name: &str) -> Result<Value<'a>, String> {
         Ty::Tuple(parts) if parts.is_empty() => Ok(Value::str(text)),
         Ty::Var(_) | Ty::Error => Ok(Value::str(text)),
         _ => Err(format!("the command line can't give `main` its `{name}`")),
-    }
-}
-
-/// Does the body use `try` or `fail` outside nested closures and functions?
-pub fn fn_is_fallible(f: &FnDef) -> bool {
-    expr_fallible(&f.body)
-}
-
-fn expr_fallible(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Try { .. } => true,
-        ExprKind::Closure { .. } | ExprKind::Function(_) => false,
-        ExprKind::Field(a, _)
-        | ExprKind::Unary(_, a)
-        | ExprKind::Move(a)
-        | ExprKind::Dyn(a)
-        | ExprKind::Unsafe(a)
-        | ExprKind::Await(a) => expr_fallible(a),
-        ExprKind::Ref { expr, .. } => expr_fallible(expr),
-        ExprKind::Call(f, args) => expr_fallible(f) || args.iter().any(|a| expr_fallible(&a.value)),
-        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => expr_fallible(a) || expr_fallible(b),
-        ExprKind::Range { start, end, .. } => expr_fallible(start) || expr_fallible(end),
-        ExprKind::Tuple(items) | ExprKind::Array(items) => items.iter().any(expr_fallible),
-        ExprKind::Struct { fields, .. } | ExprKind::RecordUpdate { fields, .. } => {
-            fields.iter().any(|(_, e)| expr_fallible(e))
-        }
-        ExprKind::If { cond, then, else_ } => {
-            expr_fallible(cond) || expr_fallible(then) || else_.as_ref().is_some_and(|e| expr_fallible(e))
-        }
-        ExprKind::IfLet { value, then, else_, .. } => {
-            expr_fallible(value) || expr_fallible(then) || else_.as_ref().is_some_and(|e| expr_fallible(e))
-        }
-        ExprKind::Match { scrutinee, arms } => expr_fallible(scrutinee) || arms.iter().any(|a| expr_fallible(&a.body)),
-        ExprKind::Block(stmts) => stmts.iter().any(stmt_fallible),
-        ExprKind::Str(parts) => parts.iter().any(|p| matches!(p, StrPart::Hole { expr, .. } if expr_fallible(expr))),
-        _ => false,
-    }
-}
-
-fn stmt_fallible(s: &Stmt) -> bool {
-    match s {
-        Stmt::Fail { .. } => true,
-        Stmt::Let { value, else_, .. } => expr_fallible(value) || else_.as_ref().is_some_and(expr_fallible),
-        Stmt::Assign { target, value, .. } => expr_fallible(target) || expr_fallible(value),
-        Stmt::For { iter, body, .. } => expr_fallible(iter) || expr_fallible(body),
-        Stmt::While { cond, body, .. } => expr_fallible(cond) || expr_fallible(body),
-        Stmt::Return { value, guard, .. } => {
-            value.as_ref().is_some_and(expr_fallible) || guard.as_ref().is_some_and(expr_fallible)
-        }
-        Stmt::Expr(e) => expr_fallible(e),
-        _ => false,
     }
 }
 

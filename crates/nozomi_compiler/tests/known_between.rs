@@ -6,8 +6,9 @@
 use nozomi_compiler::build::{build, build_tests, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::link::{link, Linked};
+use nozomi_compiler::world::Output;
 use std::process::Command;
 
 /// What a proof must not miss, the functions and types of the case, and what it does. An `@`

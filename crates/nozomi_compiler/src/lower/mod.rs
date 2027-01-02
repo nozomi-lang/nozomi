@@ -1174,3 +1174,8 @@ pub fn parse_spec(spec: &str) -> Option<Spec> {
     let width = if width.is_empty() { 0 } else { width.parse().ok()? };
     Some(Spec { align, width, precision, kind })
 }
+
+/// After an error of the type `name` that ends the program, which has no text of its own.
+pub fn no_display(name: &str) -> String {
+    format!("\n  = help: an `impl Display for {name}` says it in your words")
+}

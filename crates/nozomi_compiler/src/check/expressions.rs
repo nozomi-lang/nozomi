@@ -2991,7 +2991,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn is_type_name(&self, n: &str) -> bool {
-        self.structs.contains_key(n) || self.enums.contains_key(n) || crate::builtins::is_builtin_type(n) || n == "Self"
+        self.structs.contains_key(n) || self.enums.contains_key(n) || crate::prelude::is_builtin_type(n) || n == "Self"
     }
 
     pub(super) fn name(&mut self, n: &str, span: &Span) -> Ty {
@@ -3039,7 +3039,7 @@ impl<'a> Checker<'a> {
             _ => {}
         }
 
-        if let Some((_, sig)) = crate::builtins::PRELUDE.iter().find(|p| p.0 == n) {
+        if let Some((_, sig)) = crate::prelude::PRELUDE.iter().find(|p| p.0 == n) {
             if n == "within" && self.uses_crates {
                 return self.within(span);
             }

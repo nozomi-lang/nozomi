@@ -5,7 +5,7 @@ use super::super::steps::{Do, Width};
 use super::super::value::Value;
 use super::super::wide::{by_sign, Numbers};
 use super::Gives;
-use crate::builtins::overflow;
+use crate::math::overflow;
 
 macro_rules! wide {
     ($($name:ident($m:ident, $of:ident, $n:ident: $t:ident) $body:block)*) => { $(

@@ -7,7 +7,6 @@ use super::steps::{At, Do, Step, Width};
 use super::times::nanos;
 use super::types::{Form, FormId, Named};
 use super::value::{another_type, Value, SOME};
-use crate::builtins::duration;
 use crate::link::Collection;
 use std::fmt::Write;
 
@@ -433,4 +432,15 @@ pub fn eprint(m: &mut Machine, of: &Do) -> Result<Value, Out> {
     text.push('\n');
     m.write_err(&text);
     Ok(Value::Empty)
+}
+
+/// The text of the `Display` of a Duration, as in `runtime.rs`.
+pub fn duration(nanos: u64) -> String {
+    let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
+    let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
+
+    match nanos % size {
+        0 => format!("{}{unit}", nanos / size),
+        _ => format!("{:.2}{unit}", nanos as f64 / size as f64),
+    }
 }

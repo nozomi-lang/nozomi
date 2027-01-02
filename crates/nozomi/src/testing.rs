@@ -10,11 +10,11 @@ use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
-use nozomi_compiler::eval::{Output, RtError, World};
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
 use nozomi_compiler::small_blocks::keep_blocks;
+use nozomi_compiler::world::{self, Output, RtError, World};
 use nozomi_compiler::{engine, eval, miri};
 use smallest::{explained, Seed};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -254,7 +254,7 @@ fn run_each(
     std::thread::scope(|scope| {
         for _ in 0..cores.min(tests.len()) {
             // The interpreter needs a deep stack for a deep recursion.
-            let thread = std::thread::Builder::new().stack_size(eval::STACK);
+            let thread = std::thread::Builder::new().stack_size(world::STACK);
             thread.spawn_scoped(scope, run).expect("cannot start a thread for the tests");
         }
     });

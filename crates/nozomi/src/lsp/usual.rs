@@ -30,9 +30,9 @@ pub fn place(name: &str, is_member: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use crate::lsp::completion::{BUILT_IN_TYPES, KEYWORDS};
-    use nozomi_compiler::builtins::PRELUDE;
     use nozomi_compiler::check::builtin_members;
     use nozomi_compiler::link::{library_methods, library_names};
+    use nozomi_compiler::prelude::PRELUDE;
     use nozomi_syntax::lexer::{lex, TokenKind};
     use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};

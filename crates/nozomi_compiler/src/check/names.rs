@@ -1,7 +1,7 @@
 //! The names an expression uses.
 
 use super::*;
-use crate::builtins::steps::is_of_chain;
+use crate::prelude::is_of_chain;
 
 /// The names an expression mentions, for finding what a local function
 /// captures.

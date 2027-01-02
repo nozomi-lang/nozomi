@@ -8,7 +8,6 @@ use crate::lsp::position::{path_to_uri, LineIndex, Position, PositionEncoding};
 use crate::lsp::std_cache::StdCache;
 use nozomi_compiler::ast::*;
 use nozomi_compiler::build::{self, Analysis};
-use nozomi_compiler::eval::type_last_name;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::link::short_name;
 use nozomi_compiler::packages;

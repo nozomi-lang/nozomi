@@ -4,7 +4,6 @@
 
 use crate::ast::*;
 use crate::check::{impl_args, refs_expr, refs_fn, refs_stmt, INTS};
-use crate::eval::type_last_name;
 use nozomi_syntax::table::{HashSet, New};
 
 const ONLY_BUILT: &[&str] =

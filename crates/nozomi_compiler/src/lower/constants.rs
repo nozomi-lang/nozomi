@@ -3,9 +3,9 @@
 //! own is a function that gives it.
 
 use super::*;
-use crate::builtins::{int_neg, int_op};
 use crate::check::int_range;
 use crate::constants::KEPT;
+use crate::math::{int_neg, int_op};
 use crate::rust_crates::{Path, Text};
 use crate::Whole;
 

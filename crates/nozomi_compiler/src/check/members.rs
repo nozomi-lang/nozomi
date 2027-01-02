@@ -2,8 +2,8 @@
 
 use super::hints::{Hint, INTO};
 use super::*;
-use crate::builtins::steps::is_of_chain;
 use crate::link::shared_names::{functions_of_built_in, methods_of_built_in};
+use crate::prelude::is_of_chain;
 
 /// What a program may use of `Intrinsics`. The rest is for the library's own
 /// files: `lock_take` and others trust the numbers they are given.

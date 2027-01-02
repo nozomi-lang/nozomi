@@ -9,9 +9,9 @@ use super::value::Value;
 use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::Span;
 use crate::core::Program;
-use crate::eval::{is_printed, Output, RtError, Stream, World};
 use crate::link::Sources;
 use crate::usage::{help, usage, Parameter};
+use crate::world::{is_printed, Output, RtError, Stream, World};
 
 /// What `NOZOMI_ENGINE` says, which is only for the tests of the compiler.
 #[derive(Clone, Copy, PartialEq)]

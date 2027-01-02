@@ -30,7 +30,7 @@ mod program;
 mod tokens;
 
 pub use library::library;
-pub use nozomi_compiler::eval::Stream;
+pub use nozomi_compiler::world::Stream;
 pub use program::{run, test, Page};
 pub use tokens::tokens;
 

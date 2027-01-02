@@ -307,7 +307,7 @@ impl<'a> Lowerer<'a> {
         let body = match (self.own_display(&error), &self.t.main_error) {
             (Some(fmt), _) => self.shown_by(fmt, e),
             (None, Some(name)) if p.tests.is_empty() => {
-                let help = Part::Text(crate::builtins::no_display(name));
+                let help = Part::Text(crate::lower::no_display(name));
                 ex(Kind::Format(vec![Part::Hole(e, Some("?".into())), help]), Ty::Str, &start.span)
             }
             _ => return,
@@ -1083,7 +1083,7 @@ impl<'a> Lowerer<'a> {
 
         let ret = job.ret.clone();
         let implicit_ok = matches!(&ret, Ty::Result(ok, _) if **ok == Ty::Unit)
-            && crate::eval::fn_is_fallible(def)
+            && crate::ast::fn_is_fallible(def)
             && self.type_of(&def.body) == Ty::Unit;
         let is_method_of_dyn = self.cx.self_name.as_deref().is_some_and(is_dyn);
         last_steps(&def.body, &mut self.last_steps);

@@ -5,8 +5,9 @@
 use nozomi_compiler::build::{build, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::run_new;
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::link::{link, Linked};
+use nozomi_compiler::world::Output;
 use std::process::Command;
 
 /// `ones 700` has more than two blocks, and an end that isn't a whole one.

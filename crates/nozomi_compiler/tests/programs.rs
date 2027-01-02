@@ -7,9 +7,10 @@
 use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
-use nozomi_compiler::eval::{run_in, Output, RtError, World, STACK};
+use nozomi_compiler::eval::run_in;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::report::stopped_at;
+use nozomi_compiler::world::{Output, RtError, World, STACK};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::channel;
 

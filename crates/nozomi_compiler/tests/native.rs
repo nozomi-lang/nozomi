@@ -9,8 +9,9 @@
 use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::{run_checked, run_in, Output, World};
+use nozomi_compiler::eval::{run_checked, run_in};
 use nozomi_compiler::link::{link, Linked};
+use nozomi_compiler::world::{Output, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;

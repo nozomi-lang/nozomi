@@ -767,11 +767,11 @@ impl<'a> Checker<'a> {
             match item {
                 Stmt::Fns { fns, .. } => self.free_fns.extend(fns.iter()),
                 Stmt::Impl(imp) => {
-                    let Some(tname) = crate::eval::type_last_name(&imp.ty) else {
+                    let Some(tname) = crate::ast::type_last_name(&imp.ty) else {
                         self.impl_defs.push(imp);
                         continue;
                     };
-                    let tr = imp.trait_name.as_ref().and_then(crate::eval::type_last_name);
+                    let tr = imp.trait_name.as_ref().and_then(crate::ast::type_last_name);
 
                     if let Some(t) = &tr {
                         self.impls.entry(tname.clone()).or_default().push(t.clone());
@@ -1715,7 +1715,7 @@ impl<'a> Checker<'a> {
         }
 
         self.note_result(def, ret);
-        let fallible = crate::eval::fn_is_fallible(def);
+        let fallible = crate::ast::fn_is_fallible(def);
         let is_script = crate::lower::is_script(def);
         self.is_async |= def.is_async;
 
@@ -1962,7 +1962,7 @@ pub(super) fn tarjan(n: usize, edges: &[Vec<usize>]) -> Vec<Vec<usize>> {
 }
 
 pub(super) fn is_of_language(name: &str) -> bool {
-    crate::builtins::is_builtin_type(name)
+    crate::prelude::is_builtin_type(name)
         || matches!(name, "Io.Error" | "Error" | "Range" | "MutPtr" | "ConstPtr" | "Ordering" | "Tasks" | ASYNC | LAZY)
 }
 

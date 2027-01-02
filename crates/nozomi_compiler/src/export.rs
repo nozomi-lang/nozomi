@@ -4,11 +4,10 @@
 //! The files are the same each time for the same source, wherever it is, so
 //! they can be committed, and `--check` can compare them.
 
-use crate::ast::{Attribute, File, ImplDef, Receiver, Span, Stmt, Type, ValParam};
+use crate::ast::{type_last_name, Attribute, File, ImplDef, Receiver, Span, Stmt, Type, ValParam};
 use crate::build::{checked_crate, translate_with, BuildError};
 use crate::check::{CheckError, Typed};
 use crate::core::{Program, Ty};
-use crate::eval::type_last_name;
 use crate::json::quoted;
 use crate::link::{embedded_std_files, short_name, Sources, WRITTEN_FOR_TYPES};
 use crate::lower::{lower_listed, Listed, ListedAs};

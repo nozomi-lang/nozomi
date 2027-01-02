@@ -284,7 +284,7 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
                 let ty = self.typed.exprs.get(&(&**of as *const Expr))?;
                 let crate::check::Ty::Con(n, _) = ty else { return None };
                 let mut methods = self.typed.methods.get(n).into_iter().flatten();
-                let is_method = methods.any(|(m, _)| m.name == *field) || crate::builtins::is_builtin_type(n);
+                let is_method = methods.any(|(m, _)| m.name == *field) || crate::prelude::is_builtin_type(n);
                 (!is_method).then(|| self.name_of(of).map(|of| format!("{of}.{field}")))?
             }
             _ => None,
