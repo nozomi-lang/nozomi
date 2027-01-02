@@ -1,0 +1,19 @@
+// Functions of a crate go to Rust as they are where it wants a parser, so what they find is a `&str`.
+use Rust.shapes.called_twice.{Found, mark}
+use Rust.shapes.joined.{Joined, around, letters, stars}
+
+let rated (text: &str) : Found<&str, (u32, &str)> = around stars (mark " - ") letters |> .run text
+
+/// A function has the methods of a parser too.
+let start (text: &str) : Found<&str, &str> = mark "* " |> .run text
+
+let main () =
+  print "#{rated "*** - tea!":?}"
+  print "#{rated "*** tea":?}"
+  print "#{start "* green":?}"
+
+  let inside: Found<&str, ((&str, &str), u32)> =
+    around (around letters (mark "=") letters) (mark ": ") stars |> .run "a=b: **."
+  print "#{inside:?}"
+  // A parser has an `is_empty` too, which says nothing about its input.
+  print "tea".is_empty

@@ -67,6 +67,7 @@ mod hidden;
 pub mod hashers;
 pub mod heaps;
 pub mod iterators;
+pub mod joined;
 pub mod kept_lists;
 pub mod known;
 pub mod labels;

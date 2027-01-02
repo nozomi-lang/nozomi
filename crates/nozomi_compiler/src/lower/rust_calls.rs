@@ -1038,6 +1038,61 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The functions and parsers of a crate among these arguments, for a `P: Parser<I>`. Rust gets them
+    /// as they are, and they say whether their `I` is a borrowed text.
+    fn parsers_of_rust(&mut self, f: &RustFn, args: &mut Args<'a>) -> HashMap<usize, RustTy> {
+        let skipped = f.params.len() - args.len();
+        let mut found = HashMap::new();
+
+        for (i, (_, a)) in args.iter_mut().enumerate() {
+            if like_of(f, i + skipped).is_none_or(|(_, like)| like.is_for_parts) {
+                continue;
+            }
+
+            let x = match a {
+                Arg::Ast(e) => self.made_by_rust(e),
+                Arg::Core(x) => Some(x.clone()),
+            };
+            let Some((x, t)) = x.and_then(function_of_rust) else { continue };
+            found.insert(i + skipped, t);
+            *a = Arg::Core(x);
+        }
+
+        found
+    }
+
+    /// `digit1` or `tag " x "`, if a crate has it.
+    fn made_by_rust(&mut self, e: E<'a>) -> Option<Expr> {
+        let (name, is_called) = match &e.kind {
+            ExprKind::Name(name) => (name, false),
+            ExprKind::Call(f, _) => (if let ExprKind::Name(name) = &f.kind { name } else { return None }, true),
+            _ => return None,
+        };
+        let def = self.t.free_fns.get(name).copied().filter(|def| crate::rust_crates::is_foreign(def))?;
+
+        if self.lookup(name).is_some() {
+            return None;
+        }
+
+        if is_called {
+            return Some(self.expr(e, None));
+        }
+
+        // One that moves a `&mut I` on gets a place of Nozomi, and not Rust's.
+        if self.crates.fns[&def.name].iter().any(|f| f.params.iter().any(|t| matches!(t, RustTy::Ref(true, _)))) {
+            return None;
+        }
+
+        // What a call of it would be says what its types are.
+        let Ty::Fn(ps, gives) = self.type_of(e) else { return None };
+        let given = ps.iter().map(|t| (None, Arg::Core(ex(Kind::Todo, t.clone(), &e.span)))).collect();
+        let call = self.call_rust(def, None, None, given, Some((*gives).clone()), None, &e.span);
+        let Kind::Rust(f, _) = call.kind else { return None };
+        let gives_this = RustTy::Fn(f.params, f.ret.boxed(), Called::default());
+        let f = RustFn { params: vec![], ret: gives_this, is_value: true, ..*f };
+        Some(ex(Kind::Rust(bx(f), vec![]), Ty::Fn(ps, gives), &e.span))
+    }
+
     /// With `E: Executor<Database = DB>`, what `E` is says what `DB` is.
     fn learn_same(&self, f: &RustFn, types: &mut HashMap<String, RustTy>) {
         for (part, is) in &f.same {
@@ -1348,6 +1403,7 @@ impl<'a> Lowerer<'a> {
         }
 
         let lent_by_fun = self.lent_by_functions(f, &ps, &args, &actual);
+        let parsers = self.parsers_of_rust(f, &mut args);
         // What stays in a value of the crate, such as a `JoinHandle<T>`, is Rust's. To make it the
         // program's too, each such type needs one form for all of a program, since `inside` spells
         // it for fields, `impl`s and trait objects as well. That is only right if no function of the
@@ -1469,6 +1525,7 @@ impl<'a> Lowerer<'a> {
             })
             .collect();
         self.learn_moved_on(f, &args, &mut types);
+        learn_parsers(f, &parsers, &mut types);
         self.learn_like(f, &known, &mut types);
         let has_lent_items = self.learn_items(f, &actual, &mut types) || learn_tuples(def, f, &mut types);
         self.learn_same(f, &mut types);
@@ -1673,6 +1730,12 @@ impl<'a> Lowerer<'a> {
         let params: Vec<RustTy> = f.params.iter().map(|t| filled(self, t)).collect();
         let ret = filled(self, &f.ret);
         let ret = if lends { with_texts_kept(&ret, needed.as_ref().unwrap_or(&ret)) } else { ret };
+        // In `parser.parse text`, the parser knows that it gives a `&str`, and a written type wants it.
+        let is_object = matches!(&receiver, Some(RustTy::Named(n, _)) if trait_of_object(n).is_some());
+        let ret = match self.annotated.get(span).filter(|_| is_object || !parsers.is_empty()) {
+            Some((0, is)) => with_texts_kept(&ret, &self.crates.inside(is)),
+            _ => ret,
+        };
         let of = if let Path::Method(of, ..) = &path { Some(of) } else { None };
         self.check_keys(params.iter().chain([&ret]).chain(of), span);
 
@@ -1746,6 +1809,12 @@ impl<'a> Lowerer<'a> {
         let mut places = Vec::new();
 
         for ((_, a), t) in args.iter().zip(rest) {
+            if let (Arg::Core(x), Some(RustTy::Fn(..))) = (a, parsers.get(&xs.len())) {
+                places.push(xs.len());
+                xs.push(x.clone());
+                continue;
+            }
+
             if let Some(place) = self.same_in_rust(a, t) {
                 places.push(xs.len());
                 xs.push(place);
@@ -2105,7 +2174,10 @@ impl<'a> Lowerer<'a> {
             let open = def.generics.iter().filter(|g| first.mentions(g)).count();
             let is_better = best.is_none_or(|b| !any && open <= b.0);
 
-            if known && is_better && self.is_type_ignoring_borrows(&of, x.ty.strip(), span) {
+            // A function goes to Rust as it is.
+            let is_function = any && matches!(x.ty.strip(), Ty::Fn(..));
+
+            if known && is_better && (is_function || self.is_type_ignoring_borrows(&of, x.ty.strip(), span)) {
                 best = Some((if any { usize::MAX } else { open }, def));
             }
         }
@@ -3437,6 +3509,46 @@ fn holds_functions(t: &RustTy) -> bool {
         _ => false,
     }
 }
+
+/// The type parameter of this argument and what it is like, if it can be a parser: `P: Parser<I>`.
+fn like_of(f: &RustFn, param: usize) -> Option<(&str, &Like)> {
+    let t = &f.params[param];
+    let RustTy::Param(name) = (if let RustTy::Ref(_, t) = t { t } else { t }) else { return None };
+    let own = f.generics.iter().find(|g| g.name == *name)?;
+    Some((name, own.like.as_ref()?))
+}
+
+/// A parser that Rust gives, as it is, and its type.
+fn function_of_rust(mut x: Expr) -> Option<(Expr, RustTy)> {
+    let inside = if let Kind::RefMut(inside) = &mut x.kind { inside } else { &mut x };
+    let Kind::Rust(f, _) = &mut inside.kind else { return None };
+
+    match &f.ret {
+        RustTy::Fn(..) => {
+            let t = std::mem::replace(&mut f.ret, RustTy::Core(Ty::Unit));
+            f.generics.clear();
+            Some((x, t))
+        }
+        t @ RustTy::Named(n, _) if trait_of_object(n).is_some() => {
+            let t = t.clone();
+            Some((x, t))
+        }
+        _ => None,
+    }
+}
+
+/// What the functions and parsers of a crate say about the `I` and the `O` of a `P: Parser<I, Output = O>`.
+fn learn_parsers(f: &RustFn, parsers: &HashMap<usize, RustTy>, types: &mut HashMap<String, RustTy>) {
+    for (param, t) in parsers {
+        let Some((name, like)) = like_of(f, *param) else { continue };
+        types.insert(name.to_string(), t.clone());
+
+        for (name, t) in like.function.filled_as(t).unwrap_or_default() {
+            learn_text(types, name, t);
+        }
+    }
+}
+
 /// The checker knows all but what is borrowed.
 fn learn_text(types: &mut HashMap<String, RustTy>, name: String, t: RustTy) {
     let is_text = |known: &RustTy| matches!(known, RustTy::Core(Ty::Str)) && is_lent_text(&t);

@@ -152,7 +152,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | moka 0.12.16 | Keep values in a cache for a while |
 | nalgebra 0.35.0 | Turn something around an axis |
 | nix 0.32.0 | Ask for the name of the computer |
-| nom 8.0.0 | Take numbers and marks from the start of a text |
+| nom 8.0.0 | Take numbers and marks from the start of a text, also with `tag` and `separated_pair`. `alt (tag "a", tag "b")` doesn't work yet, and a parser of yours that gives a part of the text can't go into one of `nom` |
 | notify 9.0.1 | Hear about a new file in a folder |
 | num-bigint 0.5.1 | Work out the 1000th Fibonacci number |
 | num-complex 0.4.6 | Calculate with complex numbers |
@@ -265,8 +265,8 @@ A few things are written differently for all crates:
 - A list of bytes that is only borrowed needs a `&`: `Sha256.digest &"tea".bytes`. A text
   doesn't: `Sha256.digest "tea"`. To read from one, as in `ciborium`, it is the same:
   `from_reader &bytes`.
-- A part of a text that Rust gives is a copy, so it is a `String` in a type. With `nom`, a function
-  of yours gives an `Option<(String, u32)>` and not an `IResult<&str, u32>`.
+- A part of a text that Rust gives is a copy, so it is a `String`, if you don't write its type. With
+  `nom`, write it: `let (rest, count): (&str, u32) = try u32 text`.
 
 ## These Work in Another Way
 

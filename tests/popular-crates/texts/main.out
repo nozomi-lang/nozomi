@@ -27,6 +27,8 @@ Ana: 3 EUR
 - nom
 (2, "cups") [!]
 true
+("!", (2, "tea"))
+("", (3, "mint")) true
 - percent-encoding
 tea%20%26%20cake tea & cake
 - regex
