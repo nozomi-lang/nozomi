@@ -212,6 +212,33 @@ fn a_test_has_no_arguments() {
     }
 }
 
+/// Only `main` reads the command line, and only `main` gives the code that the program ends with.
+#[test]
+fn a_test_has_nothing_to_do_with_main() {
+    let folder = for_test("testing-main");
+    let mains = [
+        "let main (path: String) = print path",
+        "let main (path: String) ~(count: u32 = twice 3) ~(loud: bool) = print \"#{path} #{count} #{loud}\"",
+        "let main (first: u32) (more: Vector<u32>) = print \"#{first} #{more:?}\"",
+        "let main () : u8 = 3",
+        "let async main () =\n  _ = await Time.sleep (millis 1)",
+        "let async main (path: String) ~(count: u32 = 2) =\n  _ = await Time.sleep (millis 1)\n  print \"#{path} #{count}\"",
+    ];
+
+    for main in mains {
+        let source = format!(
+            "let twice (n: u32) : u32 = n * 2\n\n#[test]\nlet passes () = assert twice 2 == 4\n\n\
+             #[test]\nlet fails () : Result<(), String> =\n  print \"before\"\n  Err \"no\"\n\n{main}\n"
+        );
+        std::fs::write(folder.join("main.nz"), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(["test", "main.nz"]).current_dir(&folder).output();
+        let out = out.unwrap();
+        let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+        let expected = "`fails` failed, main.nz:7:1\nbefore\nerror: no\n\n1 test failed, 1 passed\n";
+        assert_eq!(said, expected, "{main}");
+    }
+}
+
 /// The way to a broken rule is what a failing test shows, and what `main` does.
 #[test]
 fn a_model_that_breaks_a_rule() {

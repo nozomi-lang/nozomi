@@ -23,7 +23,7 @@ use super::steps::*;
 use super::types::{Form, FormId};
 use super::wide;
 use crate::ast::{BinOp, Span};
-use crate::core::{Arm, Expr, Iter, Kind as Is, Part, Pat, Program, Stmt, Ty};
+use crate::core::{Arm, Expr, Iter, Kind as Is, MainArg, Part, Pat, Program, Stmt, Ty};
 use crate::dyn_traits::is_dyn;
 use crate::link::Sources;
 use crate::rust::is_duration;
@@ -34,10 +34,11 @@ use patterns::Held;
 /// What is missing in the engine for a program.
 pub type Made<T> = Result<T, String>;
 
-/// The code of a program, the functions that it can start with, and what its `main` takes.
+/// The code of a program, the functions that it can start with, and what they take.
 pub fn make(
     program: &Program,
     starts: &[String],
+    args: &[MainArg],
     sources: &Sources,
     library: &[Span],
 ) -> Made<(Code, Vec<Start>, Vec<Argument>)> {
@@ -76,7 +77,7 @@ pub fn make(
     let mut arguments = Vec::new();
     let mut defaults = Vec::new();
 
-    for a in &program.args {
+    for a in args {
         let default = match &a.default {
             Some(default) => {
                 (maker.slots, maker.running) = (0, "");
