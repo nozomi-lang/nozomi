@@ -1,0 +1,58 @@
+// To Rust, a variable has one lifetime for all that it ever has. So what gets a borrow from it
+// needs everything else that goes into the variable too.
+let into_a_list (out: &mut Vector<&String>) (text: &String) =
+  let mut it = text
+  out.push it
+  let own = "x".upper
+  it = &own
+  print it
+
+let of_a_parameter (out: &mut Vector<&String>) (mut text: &String) =
+  out.push text
+  let own = "x".upper
+  text = &own
+  print text
+  Process.exit 1
+
+let on_another_way (out: &mut Vector<&String>) (text: &String) =
+  let own = "x".upper
+  let mut it = text
+  if out.is_empty then
+    out.push it
+  else
+    it = &own
+    print it
+
+let for_ever (out: &mut Vector<&String>) (text: &String) =
+  let own = "x".upper
+  let mut it = text
+  out.push it
+  it = &own
+  while true
+    print it
+
+let given_back (text: &String) : &String =
+  let mut it = text
+  if it.len == 4 then return it
+  let own = "x".upper
+  it = &own
+  print it
+  text
+
+// Only the new borrow goes into the list, or nothing does.
+let fine (out: &mut Vector<&String>) (text: &String) =
+  let own = "x".upper
+  let mut it = &own
+  print it
+  it = text
+  print it
+  out.push text
+
+let main () =
+  let mut out: Vector<&String> = []
+  into_a_list &mut out "a"
+  of_a_parameter &mut out "a"
+  on_another_way &mut out "a"
+  for_ever &mut out "a"
+  fine &mut out "a"
+  print (given_back "a")
