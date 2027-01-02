@@ -5766,6 +5766,18 @@ let main () = print_all [Money { cents: 3 }]
     assert!(err.contains("  let n = part.share whole / 5\n   |           ^^^^^^^^^^^^^^^^ this is a `i64`\n"), "{err}");
 }
 
+/// `Other` is a variant of the library too.
+#[test]
+fn a_variant_that_the_library_has_too_gets_its_dot() {
+    let program = |kinds: &str| {
+        format!(
+            "enum Kind\n  | Food\n  | Other\n\nlet all () : Vector<Kind> = [{kinds}]\n\nlet main () =\n  \
+             for kind in all\n    match kind with\n      | .Food -> print \"food\"\n      | .Other -> print \"other\"\n"
+        )
+    };
+    assert_eq!(fixed("variant-of-both", &program("Food, Other")), program(".Food, .Other"));
+}
+
 #[test]
 fn an_else_beside_a_name_takes_nothing_out() {
     let program = |pattern: &str| {

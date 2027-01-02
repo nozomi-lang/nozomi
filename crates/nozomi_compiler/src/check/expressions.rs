@@ -3082,12 +3082,17 @@ impl<'a> Checker<'a> {
         }
 
         let near = self.nearest_name(n);
-        let is_variant = self.enums_with.get(n).is_some_and(|enums| enums.len() == 1);
+        let enums = self.enums_with.get(n).map_or(&[][..], |enums| enums);
+        // The library can have a variant of this name too.
+        let is_own = |of: &&String| self.enums.get(*of).is_some_and(|e| !self.is_library(&(e.at..e.at)));
+        let own = enums.iter().filter(is_own).count();
+        let (is_variant, is_sure) = (own > 0 || enums.len() == 1, own == 1 || enums.len() == 1);
         let e = self.error("unknown-name", span, message);
 
         if is_variant {
+            let applies = if is_sure { Applies::Machine } else { Applies::Maybe };
             e.help = Some(format!("a variant has a dot before it: `.{n}`"));
-            e.fix = Fix::replace(Applies::Machine, span.clone(), format!(".{n}"));
+            e.fix = Fix::replace(applies, span.clone(), format!(".{n}"));
             return Ty::Error;
         }
 
