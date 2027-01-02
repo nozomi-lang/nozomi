@@ -121,7 +121,8 @@ nozomi remove <name>            remove a package or a Rust crate from it
 nozomi update [name]            get newer versions of all of them, or of one
 nozomi run <file.nz> [args…]    run a program, as `nozomi <file.nz> [args…]`
                                 does too: --check-unsafe, before the file,
-                                stops at a wrong use of memory
+                                stops at a wrong use of memory. It shows no
+                                warnings, which `nozomi check` does
 nozomi eval <expression>        print what an expression gives: `-` reads it
                                 from the standard input
 nozomi repl                     try Nozomi line by line, keeping the lines that
@@ -145,9 +146,9 @@ nozomi build --crate <file.nz> -o <folder>
 nozomi build --c <file.nz> -o <folder>
                                 make a library with a header, for a program in
                                 C, with what the file's `.nzi` lists
-nozomi check <file.nz>          look for errors: --canonical also shows what
-                                `nozomi fmt` would change, and --json gives
-                                one line of JSON for each error
+nozomi check <file.nz>          look for errors and warnings: --canonical also
+                                shows what `nozomi fmt` would change, and --json
+                                gives one line of JSON for each error
 nozomi lint <file.nz>           the same, but a warning fails too: --pedantic
                                 adds stricter ones
 nozomi fix [file.nz …]          make the fixes that need no decision
