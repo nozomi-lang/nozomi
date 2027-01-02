@@ -1,14 +1,14 @@
 # Rust Crates We Tried
 
-We took 250 popular Rust crates and wrote programs with them in Nozomi, many of them after an
-example in the documentation of the crate. This page says how that went: 224 work, 24 work if you
+We took 251 popular Rust crates and wrote programs with them in Nozomi, many of them after an
+example in the documentation of the crate. This page says how that went: 226 work, 23 work if you
 write something in another way, and 2 don't work.
 
 This was tried from 29 December 2026 to 1 January 2027, on macOS 27.2 with an Apple processor and
 Rust 1.100.1. Each program was checked, run with `nozomi run` and built with `nozomi build`, and
 both printed the same.
 
-We keep a program for 105 of them in [`tests/popular-crates`](../tests/popular-crates), so that we
+We keep a program for 106 of them in [`tests/popular-crates`](../tests/popular-crates), so that we
 see it when one stops working:
 
 `ahash`, `aho-corasick`, `anyhow`, `arrayvec`, `async-channel`, `async-trait`, `axum`, `backon`,
@@ -23,7 +23,7 @@ see it when one stops working:
 `sha2`, `sha3`, `shell-words`, `signal-hook`, `slab`, `smallvec`, `socket2`, `strsim`, `strum`,
 `tempfile`, `thiserror`, `time`, `tokio`, `tokio-stream`, `tokio-util`, `toml`, `toml_edit`,
 `tower`, `tracing`, `tracing-subscriber`, `unicase`, `unicode-width`, `url`, `urlencoding`,
-`uuid`, `walkdir`, `whoami`, `winnow`.
+`uuid`, `validator`, `walkdir`, `whoami`, `winnow`.
 
 It is one example for each crate. Another part of a crate that works can still be
 missing something, and a new version can change things. [What Is
@@ -151,6 +151,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | mime_guess 2.0.5 | Guess a MIME type from a file name |
 | moka 0.12.16 | Keep values in a cache for a while |
 | nalgebra 0.35.0 | Turn something around an axis |
+| ndarray 0.17.2 | Add up the numbers of an array with rows and columns |
 | nix 0.32.0 | Ask for the name of the computer |
 | nom 8.0.0 | Take numbers and marks from the start of a text, also with `tag` and `separated_pair`. `alt (tag "a", tag "b")` doesn't work yet, and a parser of yours that gives a part of the text can't go into one of `nom` |
 | notify 9.0.1 | Hear about a new file in a folder |
@@ -248,6 +249,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | url 2.5.9 | Take a URL apart |
 | urlencoding 2.1.3 | Encode a text for a URL |
 | uuid 1.30.0 | Make a random id and read one |
+| validator 0.20.0 | Check the fields of a struct, also with functions of its own |
 | walkdir 3.1.1 | Go through a folder |
 | which 8.0.7 | Find a program on `PATH` |
 | whoami 2.1.3 | Show the user and the computer |
@@ -281,10 +283,9 @@ Often it is only an `.into`, which Nozomi doesn't have: name the type that you w
 | either 1.19.0 | The macro `for_both!`, and `Left` without `Either` | A `match` with `Either.Left` and `Either.Right` |
 | fjall 3.1.13 | `String.from_utf8_lossy` | `String.from_utf8`, which gives an Option |
 | hyper 1.13.1 | `service_fn`, whose result has no public name | [Give the connection a `Router`](#hyper) |
-| image 0.25.10 | Writing a picture through `Cursor.new &mut out` ([#433](https://github.com/nozomi-lang/nozomi/issues/433)) | [Give the `Cursor` the list](#image) |
+| image 0.25.10 | Writing a picture through `Cursor.new &mut out` | [Give the `Cursor` the list](#image) |
 | lopdf 0.48.0 | `48.into` in a list | `Object.from 48i64` |
 | minijinja 3.1.0 | The macro `context!` | [Use a Map](#minijinja) |
-| ndarray 0.17.2 | `arr2` with lists in a list ([#432](https://github.com/nozomi-lang/nozomi/issues/432)) | [Say how many rows and columns](#ndarray) |
 | pathdiff 0.2.3 | Comparing with `"../"`: a path is a text here | Compare with `".."` |
 | phf 0.14.0 | The macro `phf_map!` | [Put it into a crate of your own](#macros-of-other-crates) |
 | resvg 0.51.0 | `font: &font_resolver`, for a trait | `font: dyn &font_resolver` |
@@ -378,18 +379,6 @@ let main () =
   let template = try env.get_template "hello.txt"
   print (try template.render names)
 ```
-
-### ndarray
-
-```fsharp
-use Rust.ndarray.Array2
-
-let main () =
-  let a: Array2<f64> = try Array2.from_shape_vec (2usize, 3usize) [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
-  print a.sum
-```
-
-`arr1` and `Array2.zeros (2usize, 3usize)` work as in Rust.
 
 ### rsa
 
