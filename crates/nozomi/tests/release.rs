@@ -340,31 +340,73 @@ error: this isn't true: `n < 3`
     assert_eq!(place.run("small", &["5"]), (false, stopped.into()));
 }
 
-/// Each time `rustc` starts on a program, the cache is too full, all in it is older than what
-/// always stays, and an editor starts, which removes the oldest.
+/// In these the cache is too full when a tool of Rust starts, all in it is older than what always
+/// stays, and an editor starts, which removes the oldest.
+impl Place {
+    /// `is_now` is for the arguments of the tool, as in a `case` of the shell. In the end it does
+    /// this, or what it always does.
+    fn cleans_the_cache(&self, tool: &str, is_now: &str, then: Option<&str>) {
+        let tool = self.0.join("bin").join(tool);
+        let before = fs::read_to_string(self.0.join("bin/rustc")).unwrap();
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in {is_now})\n\
+             (cd '{}' && find . -exec touch -t 200001010000 {{}} + && mkdir -p programs &&\n\
+             dd if=/dev/zero of=programs/large bs=1 count=0 seek=2000000000 2>/dev/null &&\n\
+             NOZOMI_CACHE=\"$PWD\" '{}' lsp < /dev/null > /dev/null 2>&1\n\
+             ls runtimes constants 2>/dev/null | grep '[0-9]' >> ../left);;\nesac\n{}\n",
+            self.0.join("cache").display(),
+            env!("CARGO_BIN_EXE_nozomi"),
+            then.unwrap_or_else(|| before.trim_start_matches("#!/bin/sh\n")),
+        );
+        fs::write(&tool, script).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn is_cleaned(&self) -> bool {
+        fs::read_to_string(self.0.join("left")).is_ok_and(|left| left.is_empty())
+    }
+}
+
 #[test]
 fn another_command_takes_nothing_that_a_build_needs() {
     let place = Place::new("removed");
-    let (cache, rustc) = (place.0.join("cache"), place.0.join("bin/rustc"));
-    let clean = format!(
-        "case \"$*\" in *'--crate-name nozomi_program '*)\n\
-         cd '{}' && find . -exec touch -t 200001010000 {{}} + && mkdir -p programs &&\n\
-         dd if=/dev/zero of=programs/large bs=1 count=0 seek=2000000000 2>/dev/null &&\n\
-         NOZOMI_CACHE=\"$PWD\" '{}' lsp < /dev/null > /dev/null 2>&1\n\
-         ls runtimes >> ../left; cd - > /dev/null;;\nesac\nexec ",
-        cache.display(),
-        env!("CARGO_BIN_EXE_nozomi"),
-    );
-    let script = fs::read_to_string(&rustc).unwrap();
-    fs::write(&rustc, script.replace("exec ", &clean)).unwrap();
+    place.cleans_the_cache("rustc", "*'--crate-name nozomi_program '*", None);
 
     for n in 1..=2 {
         // Another program each time, so that it has to be built.
         place.write("count.nz", &COUNT.replace("100", &format!("10{n}")));
         assert_eq!(place.nozomi(&["build", "count.nz", "-o", "count"]), ok(""));
-        assert_eq!(fs::read_to_string(place.0.join("left")).unwrap(), "", "the cache still has the runtime");
+        assert!(place.is_cleaned());
         assert_eq!(place.run("count", &[]), ok("10\n"));
         let (is_ok, crash) = place.run("count", &["--n", "50"]);
         assert!(!is_ok && crash.contains("count.nz:5"), "{crash}");
     }
+}
+
+/// Without the answer of `rustc`, `check` would say nothing about a wrong constant.
+#[test]
+fn another_command_takes_no_question_about_a_constant() {
+    let place = Place::with_crate("constant");
+    place.write("shapes/src/lib.rs", "pub const fn some(n: u32) -> u32 { assert!(n > 0, \"too few\"); n }\n");
+    place.write("main.nz", "const CUPS = Rust.shapes.some 0\nlet main () = print CUPS\n");
+    place.cleans_the_cache("rustc", "*constants.rs*", None);
+
+    for _ in 0..2 {
+        let (is_ok, said) = place.nozomi(&["check", "main.nz"]);
+        assert!(!is_ok && said.contains("this constant can't be made: too few"), "{said}");
+    }
+
+    assert!(place.is_cleaned());
+}
+
+#[test]
+fn another_command_takes_nothing_while_rusts_library_is_read() {
+    let place = Place::new("library");
+    place.write("main.nz", "let main () = print (Rust.std.time.Duration.from_secs 1).as_secs\n");
+    // All that it is for is to see whether the folder for its answer is still there.
+    let then = "while [ \"$1\" != -o ]; do shift; done\nls -d \"$(dirname \"$2\")\" >> \"$0.saw\" || echo gone >> \"$0.saw\"\nexit 1";
+    place.cleans_the_cache("rustdoc", "*", Some(then));
+    assert!(!place.nozomi(&["check", "main.nz"]).0);
+    let saw = fs::read_to_string(place.0.join("bin/rustdoc.saw")).unwrap();
+    assert!(!saw.contains("gone"), "{saw}");
 }

@@ -22,7 +22,7 @@ const MOST_BYTES_OF_TEST: u64 = 500_000_000;
 const NEW: Duration = Duration::from_secs(60);
 /// The folders in the cache of this computer with a thing in each folder or file of theirs.
 /// Another folder is a thing itself.
-const GROUPS: [&str; 7] = ["changes", "lines", "packages", "programs", "runtimes", "std", "work"];
+const GROUPS: [&str; 8] = ["changes", "constants", "lines", "packages", "programs", "runtimes", "std", "work"];
 
 /// A folder with things that can be made or fetched again. One of them that is in use has a locked
 /// file `lock` in it.
@@ -159,9 +159,16 @@ impl Work {
     pub fn new(command: &str) -> Work {
         Work::within(&Store::shared(), command).unwrap_or_else(|| {
             // Nobody may write in the cache.
-            let folder = std::env::temp_dir().join(format!("nozomi-{command}-{}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("nozomi-{}", Work::name(command)));
+            _ = fs::create_dir_all(&folder);
             Work { folder, lock: None }
         })
+    }
+
+    /// Another thread may do the same for another program.
+    fn name(command: &str) -> String {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        format!("{command}-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
     }
 
     fn within(store: &Store, command: &str) -> Option<Work> {
@@ -169,7 +176,7 @@ impl Work {
         let _one_at_a_time = store.lock()?;
         files_in(&folder).iter().filter(|f| is_free(f)).for_each(|f| _ = remove(f));
 
-        let folder = folder.join(format!("{command}-{}", std::process::id()));
+        let folder = folder.join(Work::name(command));
         fs::create_dir_all(&folder).ok()?;
         let lock = Locked::now(File::create(folder.join("lock")).ok()?)?;
         Some(Work { folder, lock: Some(lock) })

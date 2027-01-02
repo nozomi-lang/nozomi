@@ -4,6 +4,7 @@
 use super::*;
 use crate::check::CheckError;
 use crate::constants::{cannot_use, MAKE_IN_MAIN, NOT_CONST};
+use crate::disk::Work;
 use crate::json::{parse, Json};
 use crate::release::Options;
 use crate::rust_crates::{cache, kept, Libraries, Path};
@@ -95,11 +96,16 @@ fn answers(lines: &str, libraries: &Libraries) -> Option<Vec<Said>> {
     let folder = cache().join(NAME);
     let file = folder.join(place.file_name()?);
 
-    let text = kept::read(&file, lines).or_else(|| {
+    let kept = kept::read(&file, lines);
+    // It is used now.
+    _ = kept.is_some() && crate::disk::use_now(&file);
+
+    let text = kept.or_else(|| {
         let mut rustc = rust.rustc();
         libraries.add_to(&mut rustc);
-        let text = ask(lines, rustc, &folder.join(format!("work-{}", std::process::id())))?;
-        kept::write(&file, &text, lines).ok()?;
+        let text = ask(lines, rustc, &Work::new(NAME).folder)?;
+        // If that fails, the next command asks again.
+        _ = std::fs::create_dir_all(&folder).and_then(|_| kept::write(&file, &text, lines));
         crate::kept::remove_old(&folder);
         Some(text)
     })?;
@@ -113,13 +119,10 @@ fn answers(lines: &str, libraries: &Libraries) -> Option<Vec<Said>> {
 
 /// A line for each mistake: where it is, its code and what it is.
 fn ask(lines: &str, mut rustc: Command, work: &std::path::Path) -> Option<String> {
-    std::fs::create_dir_all(work).ok()?;
     let file = work.join(format!("{NAME}.rs"));
     std::fs::write(&file, lines).ok()?;
     rustc.args(["--edition=2024", "--error-format=json", "--crate-type=lib", "--emit=metadata", "--out-dir"]);
-    let out = rustc.arg(work).arg(&file).output();
-    _ = std::fs::remove_dir_all(work);
-    let out = out.ok()?;
+    let out = rustc.arg(work).arg(&file).output().ok()?;
     let mut said = String::new();
 
     for message in String::from_utf8_lossy(&out.stderr).lines().filter_map(parse) {

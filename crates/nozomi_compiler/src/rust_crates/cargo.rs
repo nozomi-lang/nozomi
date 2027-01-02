@@ -1435,28 +1435,23 @@ impl Reading {
             return Err("Rust's own library isn't here: add its source with `rustup component add rust-src`".into());
         }
 
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let number = NEXT.fetch_add(1, Relaxed);
-        let kept = kept_std_docs(rust, name);
-        let folder = kept.parent().unwrap();
-        std::fs::create_dir_all(folder).map_err(|e| format!("cannot make `{}`: {e}", folder.display()))?;
-        let work = Work(folder.join(format!("{name}-{}-{number}", std::process::id())));
+        let work = crate::disk::Work::new(name);
 
         if source == Source::OneProcessor {
-            match one_processor::core_in(&work.0.join("library"), &library) {
+            match one_processor::core_in(&work.folder.join("library"), &library) {
                 Some(own) => file = own,
                 None => source = Source::Toolchain,
             }
         }
 
-        let mut rustdoc = rustdoc_for(rust, name, &work.0)?;
+        let mut rustdoc = rustdoc_for(rust, name, &work.folder)?;
         rustdoc.arg(&file).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
 
         let mut rustdoc = rustdoc.spawn().map_err(|e| format!("cannot run `rustdoc`: {e}"))?;
         let says = rustdoc.stderr.take();
         let rustdoc = Arc::new(Mutex::new(rustdoc));
         let (rust, child) = (rust.clone(), rustdoc.clone());
-        let read = move || Reading::finish(&rust, name, source, &child, says, &work.0);
+        let read = move || Reading::finish(&rust, name, source, &child, says, &work.folder);
         // The types there are deep.
         let thread = std::thread::Builder::new().stack_size(STACK).spawn(read);
         let mut reading = Reading { source, rustdoc, thread: None };
@@ -1486,9 +1481,11 @@ impl Reading {
         add_ends(&mut docs, &|| rust.rustc(), work);
         let text = docs.write();
         // Another program may be doing the same: the last one wins.
-        let done = super::kept::write(&kept, &text, &source.stamp(rust));
+        let folder = kept.parent().unwrap();
+        let made = std::fs::create_dir_all(folder);
+        let done = made.and_then(|_| super::kept::write(&kept, &text, &source.stamp(rust)));
         done.map_err(|e| format!("cannot write `{}`: {e}", kept.display()))?;
-        remove_older(kept.parent().unwrap(), name);
+        remove_older(folder, name);
         crate::disk::Store::shared().tidy();
         Ok(text)
     }
