@@ -278,6 +278,8 @@ pub enum Act {
     /// A function is stored. Which of its parameters can its result borrow?
     Stored {
         function: usize,
+        /// Which of its parameters can hold a borrow?
+        takes: Vec<bool>,
         lends: Vec<bool>,
         ty: Ty,
     },
@@ -1490,22 +1492,18 @@ impl Builder<'_> {
 
                 let value = value?;
 
-                let lends = match xs[0].ty.strip() {
-                    Ty::Fn(params, _) => params.iter().map(|t| lends(self.program, t)).collect(),
-                    _ => vec![],
-                };
+                let params = if let Ty::Fn(params, _) = xs[0].ty.strip() { params.as_slice() } else { &[] };
+                let takes = params.iter().map(|t| self.holds(t)).collect();
+                let lends = params.iter().map(|t| lends(self.program, t)).collect();
 
-                if let Ty::Fn(params, _) = xs[0].ty.strip() {
-                    if params.iter().any(|t| param_has_behind(self.program, t)) {
-                        let message = "Nozomi can't compile a stored function that gets a `&mut` to borrows inside \
-                                       another value yet";
-                        let help = "let it take the `&mut` itself, without the value around it".to_string();
-                        self.errors
-                            .push(CheckError { help: Some(help), ..CheckError::new("unsupported", span, message) });
-                    }
+                if params.iter().any(|t| param_has_behind(self.program, t)) {
+                    let message = "Nozomi can't compile a stored function that gets a `&mut` to borrows inside \
+                                   another value yet";
+                    let help = "let it take the `&mut` itself, without the value around it".to_string();
+                    self.errors.push(CheckError { help: Some(help), ..CheckError::new("unsupported", span, message) });
                 }
 
-                self.then(Act::Stored { function: value, lends, ty: e.ty.clone() }, span);
+                self.then(Act::Stored { function: value, takes, lends, ty: e.ty.clone() }, span);
 
                 // It can be called as long as it is stored.
                 for node in &mut self.nodes[first..] {
