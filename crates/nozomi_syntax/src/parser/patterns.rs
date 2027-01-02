@@ -484,6 +484,13 @@ impl Parser<'_> {
                     Pat { kind: PatKind::Bind { name: name.clone(), mutable }, span: self.span_from(start) }
                 };
 
+                // `{ name cups }`
+                if self.kind() == K::Ident {
+                    self.no_comma(&name, self.pos);
+                    fields.push((name, pat));
+                    continue;
+                }
+
                 fields.push((name, pat));
             }
 

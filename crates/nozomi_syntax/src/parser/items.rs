@@ -673,15 +673,42 @@ impl Parser<'_> {
 
             self.expect_p(Punct::Colon)?;
             let ty = self.ty()?;
+            let goes_on = self.comma_after(&name);
             out.push((name, ty));
 
-            if !self.eat_p(Punct::Comma) {
+            if !goes_on {
                 break;
             }
         }
 
         self.expect_p(Punct::RBrace)?;
         Ok(out)
+    }
+
+    /// Does another field come after this one? It does without a comma too, with an error.
+    pub(super) fn comma_after(&mut self, field: &str) -> bool {
+        if self.eat_p(Punct::Comma) {
+            return true;
+        }
+
+        let has_colon = self.peek_at(1).kind == K::P(Punct::Colon);
+        let is_field = self.at_p(Punct::Hash) || self.kind() == K::Ident && has_colon;
+
+        if is_field {
+            self.no_comma(field, self.pos);
+        }
+
+        is_field
+    }
+
+    /// The token `next` starts another field.
+    pub(super) fn no_comma(&mut self, field: &str, next: usize) {
+        let end = self.toks[..next].iter().rfind(|t| t.token.is_some()).map_or(0, |t| t.span.end);
+        let message = format!("there is no comma after the field `{field}`");
+        // On a line of its own, it seemed to belong to the one above.
+        let start = self.toks[next].span.start;
+        self.errors.retain(|e| e.range.start != start);
+        self.mistake(end..end, &message, "write a `,` between two fields", vec![(end..end, ",".into())]);
     }
 
     pub(super) fn item_block(&mut self) -> Vec<Stmt> {
