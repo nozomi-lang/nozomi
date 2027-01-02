@@ -6209,3 +6209,12 @@ fn a_field_beside_a_mutex_is_shared() {
                 value that nothing shares";
     assert_shown("shared-self", program, &[(help, "")]);
 }
+
+#[test]
+fn a_try_in_a_loop_for_all_cores_comes_before_it() {
+    let program = "let load (n: u32) : Result<u32, String> = if n == 0 then Err \"none\" else Ok n\n\n\
+                   let main () : Result<(), String> =\n  par for n in 1..4\n    print (try load n)\n  Ok ()\n";
+    let help = "do what can fail before the loop, or look at the error right here, with a `match`. Or use a plain \
+                `for`";
+    assert_shown("try-in-par", program, &[(help, "")]);
+}

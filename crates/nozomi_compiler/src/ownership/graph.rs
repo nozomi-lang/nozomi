@@ -3407,7 +3407,14 @@ impl Builder<'_> {
         self.use_all(&[items], span);
 
         if let (true, Iter::Items(x)) = (par, iter) {
+            let errors = self.errors.len();
             self.goes_to_threads(None, &item, Need::Send, Threads::OfParFor, &x.span);
+            let list = if let Kind::Ref(p) = &x.kind { p } else { x };
+
+            if let (Kind::Local(_), Some(e)) = (&list.kind, self.errors.get_mut(errors)) {
+                let has_move = e.help.as_ref().is_some_and(|h| h.starts_with("write `move`"));
+                e.fix = Fix::insert(Applies::Maybe, x.span.start, "move ").filter(|_| has_move);
+            }
         }
 
         self.repeat(head, true, |b| {

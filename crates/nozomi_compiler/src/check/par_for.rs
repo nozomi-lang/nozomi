@@ -51,11 +51,15 @@ impl<'a> Checker<'a> {
                 span,
                 format!("`{what}` can't leave a `par for`: its items run at the same time"),
             );
-            e.help = Some(if what == "continue" {
-                "put the rest of the body in an `if`".into()
-            } else {
-                "use a plain `for`, or keep the result in an `Atomic`".into()
-            });
+            let help = match what {
+                "continue" => "put the rest of the body in an `if`",
+                "try" => {
+                    "do what can fail before the loop, or look at the error right here, with a `match`. Or use a \
+                     plain `for`"
+                }
+                _ => "use a plain `for`, or keep the result in an `Atomic`",
+            };
+            e.help = Some(help.into());
         }
     }
     /// A type that is already known.
