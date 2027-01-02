@@ -5459,6 +5459,17 @@ fn a_variant_with_fields_is_shown_as_it_is_written() {
     assert!(err.contains("\n1 error\n"), "{err}");
 }
 
+/// What a `None` stands for there, only who writes it knows.
+#[test]
+fn a_value_beside_an_option_has_no_edit() {
+    for line in ["if input == \"\" then print 1u32", "if \"q\" != input then print 1u32"] {
+        let program = format!("let main () =\n  let input: String? = None\n  {line}\n");
+        let err = shown("option-compared", &program);
+        assert!(err.contains("= help: one side may be `None`: say what counts then with `.unwrap_or`"), "{err}");
+        assert!(!err.contains(" + "), "{err}");
+    }
+}
+
 /// `"-" * 20` of Python isn't `"-" * "20"`.
 #[test]
 fn a_text_and_a_list_are_repeated_by_functions() {

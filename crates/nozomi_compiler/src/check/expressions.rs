@@ -1706,6 +1706,8 @@ impl<'a> Checker<'a> {
                 // One mistake, one error.
                 if self.errors.len() == errors {
                     self.need(&lt, EQUALS, span);
+                } else {
+                    self.compares_option(&lt, &rt);
                 }
 
                 con("bool")
@@ -1717,11 +1719,25 @@ impl<'a> Checker<'a> {
                 // One mistake, one error.
                 if self.errors.len() == errors {
                     self.need(&lt, "Compare", span);
+                } else {
+                    self.compares_option(&lt, &rt);
                 }
 
                 con("bool")
             }
             Pipe => unreachable!(),
+        }
+    }
+
+    /// `input == ""`, where the input is a `String?`. What a `None` should be there, only who writes
+    /// it knows.
+    fn compares_option(&mut self, left: &Ty, right: &Ty) {
+        let is_option = |t: &Ty| matches!(self.resolve(t), Ty::Con(name, _) if name == "Option");
+
+        if is_option(left) != is_option(right) {
+            let help = "one side may be `None`: say what counts then with `.unwrap_or`, or take the value out with a \
+                        `match`. `Some …` on the other side asks for exactly this value";
+            self.last_help(help, None);
         }
     }
 
