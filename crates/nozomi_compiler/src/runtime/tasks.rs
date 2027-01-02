@@ -98,6 +98,8 @@ impl Task {
             None => !self.times.borrow().iter().any(|t| *t < time && Some(*t) > self.over.get()),
         }
     }
+    /// Was it woken for this time, or for a later one?
+    fn has_waited_until(&self, time: Instant) -> bool { self.over.get() >= Some(time) }
     fn wait_until(self: &Rc<Task>, time: Instant) {
         self.times.borrow_mut().push(time);
         HERE.with(|h| h.times.set(h.times.get() + 1));

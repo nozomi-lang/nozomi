@@ -13,6 +13,8 @@ struct Limits {
     above: Option<Arc<Limits>>,
     until: Option<Instant>,
     is_cancelled: AtomicBool,
+    /// Has Tokio's clock said that the time is over? Then it has said so to the waits before it.
+    is_over: AtomicBool,
     /// How much was tried after the time was over.
     late: AtomicU32,
 }
@@ -29,7 +31,8 @@ impl Limits {
     fn inside(until: Option<Instant>) -> Arc<Limits> {
         let above = LIMITS.with_borrow(Clone::clone);
         let until = [above.as_ref().and_then(|l| l.until), until].into_iter().flatten().min();
-        Arc::new(Limits { above, until, is_cancelled: AtomicBool::new(false), late: AtomicU32::new(0) })
+        let (is_cancelled, is_over) = (AtomicBool::new(false), AtomicBool::new(false));
+        Arc::new(Limits { above, until, is_cancelled, is_over, late: AtomicU32::new(0) })
     }
     fn stopped(&self) -> Option<u8> { self.stopped_by(self.until) }
     /// What is ready counts, also if it was late, but not without an end.
@@ -38,13 +41,15 @@ impl Limits {
         why.filter(|why| *why == CANCELLED || self.late.fetch_add(tries, Order::Relaxed) >= MOST_LATE)
     }
     fn stopped_by(&self, until: Option<Instant>) -> Option<u8> {
-        let mut all = std::iter::successors(Some(self), |l| l.above.as_deref());
-
-        if all.any(|l| l.is_cancelled.load(Order::Relaxed)) {
+        if self.any(|l| &l.is_cancelled) {
             return Some(CANCELLED);
         }
 
         until.is_some_and(|until| until <= Instant::now()).then_some(TIMED_OUT)
+    }
+    /// Is that so here, or for one above?
+    fn any(&self, is_so: impl Fn(&Limits) -> &AtomicBool) -> bool {
+        std::iter::successors(Some(self), |l| l.above.as_deref()).any(|l| is_so(l).load(Order::Relaxed))
     }
     fn cancel(&self) { self.is_cancelled.store(true, Order::Relaxed) }
 }
@@ -82,7 +87,7 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
 
         let mut result = poll_under(None, work.as_mut(), context);
 
-        if result.is_pending() && limits.stopped().is_some() {
+        if result.is_pending() && limits.any(|l| &l.is_over) {
             // What is done by now counts.
             result = poll_under(None, work.as_mut(), context);
             IS_CUT.set(result.is_pending());

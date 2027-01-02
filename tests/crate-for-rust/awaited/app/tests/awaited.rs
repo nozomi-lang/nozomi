@@ -29,6 +29,7 @@ async fn rust_awaits_it() {
     let (short, long) = (Duration::from_millis(5), Duration::from_secs(60));
     assert_eq!(teas::in_time(short, long).await, "done");
     assert_eq!(teas::in_time(long, short).await, "too late");
+    assert_eq!(teas::while_busy(short).await, "brewed");
 }
 
 #[tokio::test]

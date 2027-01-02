@@ -58,7 +58,10 @@ pub async fn from_rust<T>(work: impl Future<Output = T>) -> T {
             }
         }
 
-        if limits.stopped().is_some() {
+        // What the crate waits for may be over too, and hears of it first.
+        let is_over = limits.until.is_some_and(|until| task().has_waited_until(until));
+
+        if is_over || limits.stopped_by(None).is_some() {
             // What is done by now counts.
             return match work.as_mut().poll(&mut Context::from_waker(&waker)) {
                 Poll::Ready(value) => Poll::Ready(Some(value)),

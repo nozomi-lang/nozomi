@@ -75,6 +75,8 @@ pub async fn within_time<T, E>(
             if !is_over {
                 return Poll::Pending;
             }
+
+            limits.is_over.store(true, Order::Relaxed);
         }
     });
 
