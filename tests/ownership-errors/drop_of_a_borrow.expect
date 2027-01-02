@@ -1,0 +1,11 @@
+11: error[move-out-of-borrow]: `self` is only borrowed here, so `drop` does nothing to it
+13: error[move-out-of-borrow]: this would move an element out of `self`
+21: error[move-out-of-borrow]: `bell` is only borrowed here, so `drop` does nothing to it
+32: error[move-out-of-borrow]: `bell` is only borrowed here, so `drop` does nothing to it
+34: error[move-out-of-borrow]: `bell` is only borrowed here, so `drop` does nothing to it
+38: error[move-out-of-borrow]: `bell` is only borrowed here, so `drop` does nothing to it
+40: error[move-out-of-borrow]: `bell` is borrowed here, so its value can't be moved
+52: error[move-out-of-borrow]: this value is only borrowed here, so `drop` does nothing to it
+54: error[move-out-of-borrow]: `other` is only borrowed here, so `drop` does nothing to it
+58: error[move-out-of-borrow]: `one` is only borrowed here, so `drop` does nothing to it
+66: error[move-out-of-borrow]: `one` is only borrowed here, so `drop` does nothing to it

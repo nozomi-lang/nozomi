@@ -1021,6 +1021,8 @@ impl<'a> Lowerer<'a> {
                         self.bound.insert(name.clone(), p.pat.span.start);
                     }
 
+                    self.cx.params.insert(name.clone(), (p.pat.span.clone(), is_promised));
+
                     params.push((name, ty));
                 }
                 _ => {

@@ -30,6 +30,8 @@ back closes
 front closes
 ```
 
+`drop front` ends a value before that. It needs the value itself, so `drop` of a borrow is an error.
+
 Giving a value to something that keeps it moves it there. Using it afterwards is an
 error, and the compiler follows every path to find out whether it was moved:
 

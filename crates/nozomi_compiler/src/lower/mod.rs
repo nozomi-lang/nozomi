@@ -213,6 +213,8 @@ struct Ctx<'a> {
     lost: HashMap<String, Items>,
     /// The names in the pattern of a parameter without a type, and which one that is.
     parts: HashMap<String, usize>,
+    /// Its parameters by their names, where each one is, and whether a trait says how it is passed.
+    params: HashMap<String, (Span, bool)>,
     /// The names in a pattern for what a `&mut` leads to, where the value that has the
     /// `&mut` is only looked at.
     behind_mut: HashSet<String>,
