@@ -751,6 +751,7 @@ fn lower_once<'a>(
         program.typed_constants = std::mem::take(&mut l.typed_constants);
     }
 
+    crate::ownership::wait_in_listed(&mut program);
     crate::constants::lend(&mut program);
     program.unused.iter_mut().for_each(|p| crate::constants::lend(p));
 
