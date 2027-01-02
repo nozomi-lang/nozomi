@@ -74,8 +74,8 @@ fn edit(rng: &mut Rng, source: &str) -> String {
 fn check(path: &Path, text: &str) {
     format(text);
 
-    // Reading what a Rust crate has takes Cargo, and seconds.
-    if text.contains("use Rust.") {
+    // Reading what a Rust crate has takes Cargo, and seconds. Some only have it in another file.
+    if text.contains("use Rust.") || path.components().any(|part| part.as_os_str() == "popular-crates") {
         nozomi_syntax::parser::parse_file(text);
         return;
     }
