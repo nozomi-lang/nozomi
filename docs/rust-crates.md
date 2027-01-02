@@ -1549,9 +1549,11 @@ let task = tokio::spawn(async move { teas::price(&name).await });
 ```
 
 It borrows its arguments until it is done, and runs on the threads of the Rust program. So the
-[rules for handlers](#handlers) hold for it and for what it awaits, and `nozomi build` says where
-one is broken. Besides:
+[rules for handlers](#handlers) hold for it and for what it awaits. `nozomi build --crate` says where
+one is broken, and `nozomi check` and `nozomi test` don't, so build early. Besides:
 
+- A limit in time is `within`, not the `timeout` of `tokio`. What runs many futures at once, such as
+  `join_all`, goes into the Rust program, which can call one function of the crate in many tasks.
 - `Time.sleep` and `within` use the clock of the Tokio that awaits the function. Without one, they
   are a panic that says so. Your `package.toml` needs `tokio = "1"` for them.
 - If Rust drops the future, the function ends at its `await`, and nothing after that runs. What it
