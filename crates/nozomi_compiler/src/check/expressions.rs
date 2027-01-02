@@ -3071,6 +3071,14 @@ impl<'a> Checker<'a> {
             None => (format!("`{n}` is not defined"), n),
         };
 
+        if let Some(is_mutable) = self.of_script(n) {
+            let constant = if is_mutable { "" } else { ", or make it a `const` if it never changes" };
+            let help =
+                format!("a function doesn't see the variables of the script: take `{n}` as a parameter{constant}");
+            self.error("unknown-name", span, message).help = Some(help);
+            return Ty::Error;
+        }
+
         if let Some(help) = assert_of_others(n).map(|sign| match sign {
             "" => "it is called `assert`".to_string(),
             _ => format!("write `assert a {sign} b`: it shows both sides if it isn't true"),
@@ -3152,6 +3160,21 @@ impl<'a> Checker<'a> {
         }
 
         Ty::Error
+    }
+
+    /// Is `n` a variable of the script, where a function uses it? And can it change?
+    fn of_script(&self, n: &str) -> Option<bool> {
+        let script = self.free_fns.iter().find(|f| crate::lower::is_script(f))?;
+        let ExprKind::Block(stmts) = &script.body.kind else { return None };
+
+        if self.ret.first().is_none_or(|r| r.is_main) {
+            return None;
+        }
+
+        stmts.iter().find_map(|s| match s {
+            Stmt::Let { pat: Pat { kind: PatKind::Bind { name, mutable }, .. }, .. } if name == n => Some(*mutable),
+            _ => None,
+        })
     }
 
     /// The name in scope closest to `n`, if one is a typo away.
