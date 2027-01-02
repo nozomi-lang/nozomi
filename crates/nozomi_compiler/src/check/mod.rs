@@ -772,6 +772,8 @@ pub struct Checker<'a> {
     enums_with: HashMap<String, Vec<String>>,
     /// `x.size` of each `x.size 3`, where nothing says yet what `x` is, with the whole call.
     called_late: HashMap<Span, LateCall<'a>>,
+    /// Each `Err x`, and what a `fail` would replace: `Err`, or `return Err`.
+    errs: HashMap<Span, Span>,
     /// Methods by type name: (method name, its node).
     methods: HashMap<String, Vec<(String, NodeId)>>,
     /// The names of those with a `&mut self`.
@@ -1296,6 +1298,7 @@ impl<'a> Checker<'a> {
             free_by_name: HashMap::new(),
             enums_with: HashMap::new(),
             called_late: HashMap::new(),
+            errs: HashMap::new(),
             operators: HashMap::new(),
             method_defs: Vec::new(),
             method_impls: Vec::new(),

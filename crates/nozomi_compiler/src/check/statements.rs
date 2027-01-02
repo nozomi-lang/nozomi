@@ -294,6 +294,12 @@ impl<'a> Checker<'a> {
                 let r = self.ret.last().map(|r| r.ret.clone()).unwrap_or(Ty::Error);
                 value.iter().for_each(|v| self.wants(v, &r));
 
+                if let Some(Expr { kind: ExprKind::Call(f, _), span: call }) = value {
+                    if matches!(&f.kind, ExprKind::Name(n) if n == "Err") {
+                        self.errs.insert(call.clone(), span.start..f.span.end);
+                    }
+                }
+
                 let vt = match value {
                     Some(v) => self.infer(v),
                     None => unit(),

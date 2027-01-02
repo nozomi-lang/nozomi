@@ -322,6 +322,8 @@ impl<'a> Checker<'a> {
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
             let has_items = self.has_items(&f);
             let wrapper = self.wrapper(&e, &f);
+            // `Err "why"`, where a `fail "why"` makes an `Error` of the text.
+            let as_fail = self.is_err_of_text(&e, &f).then(|| self.errs.get(span).cloned());
             let missing = match &f {
                 Ty::Fn(params, ret) if self.could_be(ret, &e) => params.iter().map(|p| self.show(&p.ty)).collect(),
                 _ => Vec::new(),
@@ -437,6 +439,9 @@ impl<'a> Checker<'a> {
                 err.help = Some("`await` it first".into());
             } else if let Some(params) = needs_fun {
                 err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
+            } else if let Some(at) = as_fail {
+                err.help = Some("`fail \"why\"` makes an `Error` of a text, and returns it".into());
+                err.fix = at.and_then(|at| Fix::replace(Applies::Machine, at, "fail"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
                 err.fix = Fix::inside(span, wrapper);
@@ -661,6 +666,17 @@ impl<'a> Checker<'a> {
             }
             _ => None,
         }
+    }
+
+    fn is_err_of_text(&self, expected: &Ty, found: &Ty) -> bool {
+        let error = |t: &Ty| match self.resolve(t) {
+            Ty::Con(n, args) if n == "Result" => match self.resolve(&args[1]) {
+                Ty::Con(n, _) => Some(n),
+                _ => None,
+            },
+            _ => None,
+        };
+        error(expected).as_deref() == Some("Error") && error(found).as_deref() == Some("String")
     }
 
     /// The type in a `distinct` type.

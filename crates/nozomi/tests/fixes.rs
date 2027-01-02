@@ -5730,6 +5730,17 @@ fn a_function_of_two_items_sorts_with_another_method() {
     );
 }
 
+#[test]
+fn a_text_as_an_error_is_a_fail() {
+    let program = |first: &str, last: &str| {
+        format!(
+            "let read (path: &String) : Result<u32, Error> =\n  if path == \"\" then {first} \"no path\"\n  \
+             _ = try Fs.read path\n  {last} \"no #{{path}}\"\n\nlet main () = print (try read \"x\")\n"
+        )
+    };
+    assert_eq!(fixed("fail-with-text", &program("return Err", "Err")), program("fail", "fail"));
+}
+
 /// `part.share whole`, where the type of `part` comes later than the call.
 #[test]
 fn a_method_with_a_wrong_result_says_only_that() {

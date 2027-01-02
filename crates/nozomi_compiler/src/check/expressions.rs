@@ -196,6 +196,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Field(..) if matches!(self.resolve(&ft), Ty::Var(_)) => {
                         self.called_late.insert(f.span.clone(), LateCall { f, args, span: span.clone() });
                     }
+                    ExprKind::Name(n) if n == "Err" => drop(self.errs.entry(span.clone()).or_insert(f.span.clone())),
                     _ => {}
                 }
 
