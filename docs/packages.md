@@ -31,6 +31,9 @@ nozomi add http --git https://example.org/tools
 If no package there has the name, it is the one at the top. All packages that a program
 uses from one repository are at the same commit.
 
+`nozomi test` runs the tests of a package in its own folder, so a test can read a file next to it,
+wherever you run the command from.
+
 Then `use` what you need. A name like `my-shop` is `MyShop` in code:
 
 ```text

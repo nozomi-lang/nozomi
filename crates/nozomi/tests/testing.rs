@@ -350,3 +350,23 @@ fn constants_that_stop_fail_each_test() {
         assert_eq!(text.matches("index 4 is out of bounds for length 4").count(), failed, "{text}");
     }
 }
+
+/// A test that reads a file next to it finds it from the package, from the folder above and from
+/// `src`: the tests of a program run in the folder of its package, as `cargo test` does.
+#[test]
+fn a_package_runs_in_its_own_folder() {
+    let folder = for_test("package-folder");
+    let package = folder.join("inner");
+    std::fs::create_dir_all(package.join("src")).unwrap();
+    std::fs::write(package.join("package.toml"), "[package]\nname = \"inner\"\n").unwrap();
+    std::fs::write(package.join("greeting.txt"), "hello\n").unwrap();
+    let reads = "#[test]\nlet reads_its_file () =\n  assert try Fs.read \"greeting.txt\" == \"hello\\n\"\n  Ok ()\n\n\
+                 let main () = ()\n";
+    std::fs::write(package.join("src/main.nz"), reads).unwrap();
+
+    for from in [&package, &folder, &package.join("src")] {
+        let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("test").current_dir(from).output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        assert_eq!((out.status.success(), said), (true, "1 test passed\n".into()), "from {}", from.display());
+    }
+}

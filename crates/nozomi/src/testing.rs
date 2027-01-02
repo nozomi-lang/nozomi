@@ -73,7 +73,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let (mut passed, mut failed, mut broken, mut promote_failed) = (0, 0, Vec::new(), false);
 
     for program in choose(&paths) {
-        match run_all(&program, &names, &options) {
+        match run_in_package(&program, &names, &options) {
             Ok((good, bad, problem)) => {
                 (passed, failed) = (passed + good, failed + bad);
                 promote_failed |= problem;
@@ -153,6 +153,31 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
     }
 
     chosen
+}
+
+/// The folder of the package that a program is in, if it has a `package.toml`.
+fn package_folder(main: &Path) -> Option<PathBuf> {
+    let main = main.canonicalize().ok()?;
+    main.ancestors().skip(1).find(|folder| folder.join("package.toml").is_file()).map(Path::to_path_buf)
+}
+
+/// Run the tests of a program in the folder of its package, as `cargo test` does, so that a
+/// test that reads a file next to it finds it from any folder.
+fn run_in_package(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize, bool), ExitCode> {
+    let Some(folder) = package_folder(&program.main) else { return run_all(program, names, options) };
+    let Ok(original) = std::env::current_dir() else { return run_all(program, names, options) };
+    // The paths of the program, from the package's folder.
+    let from_folder = |path: &Path| path.canonicalize().ok()?.strip_prefix(&folder).ok().map(Path::to_path_buf);
+    let Some(main) = from_folder(&program.main) else { return run_all(program, names, options) };
+    let files = program.files.iter().map(|f| from_folder(f).unwrap_or_else(|| f.clone())).collect();
+    let inside = Chosen { main, files };
+
+    if std::env::set_current_dir(&folder).is_err() {
+        return run_all(program, names, options);
+    }
+    let result = run_all(&inside, names, options);
+    _ = std::env::set_current_dir(original);
+    result
 }
 
 /// Run the tests of one program: how many passed, how many failed, and whether `--promote` failed.
