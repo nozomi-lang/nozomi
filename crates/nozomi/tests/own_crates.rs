@@ -1453,6 +1453,81 @@ pub fn counter() -> impl Count { Up(0) }
     assert_eq!(nozomi(&tool, &["run"]), ok("3\n"));
 }
 
+/// Values of several types in one list, which a trait of a crate has in its boxes.
+#[test]
+fn a_list_can_have_the_boxes_of_a_trait() {
+    let folder = for_test("own-crates-boxes").canonicalize().unwrap();
+    write(&folder, "rules/Cargo.toml", "[package]\nname = \"rules\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    let rules = "\
+pub trait Rule: Send + Sync { fn cents(&self, base: u64) -> u64; }
+struct Flat;
+impl Rule for Flat { fn cents(&self, _: u64) -> u64 { 5 } }
+pub fn usual() -> Vec<Box<dyn Rule>> { vec![Box::new(Flat)] }
+pub fn boxed(rule: impl Rule + 'static) -> Box<dyn Rule> { Box::new(rule) }
+#[derive(Clone, Copy, Debug)]
+pub enum Kind { Letter, Parcel }
+#[derive(Debug)]
+pub struct Item { pub kind: Kind }
+pub struct Table;
+impl Table {
+    pub fn read() -> Table { Table }
+    pub fn of_json(_: &str) -> Table { Table }
+    pub fn rows(&self) -> u32 { 2 }
+    pub fn columns(&self) -> u32 { 3 }
+}
+";
+    write(&folder, "rules/src/lib.rs", rules);
+    let tool = folder.join("tool");
+    write(&tool, "package.toml", "[package]\nname = \"tool\"\n\n[rust]\nrules = { path = \"../rules\" }\n");
+    let program = |add: &str, rest: &str| {
+        format!(
+            "use Rust.rules.{{Item, Rule, Table, boxed, usual}}\n\nstruct Share\n  percent: u64\n\nimpl Rule for Share\n  \
+             let cents &self (base: u64) : u64 = base * self.percent / 100\n\nstruct Desk\n  rules: Vector<Box<dyn Rule>>\n\n\
+             impl Desk\n  let add &mut self (share: Share) = self.rules.push {add}\n\nlet main () =\n  \
+             let mut desk = Desk {{ rules: usual }}\n  desk.add Share {{ percent: 20 }}\n  \
+             print \"#{{desk.rules.map (fun rule -> rule.cents 200):?}}\"\n{rest}"
+        )
+    };
+    // No list of the program names `Kind`, and the field of `Item` says which enum it is.
+    let right = program("(boxed share)", "  print \"#{Item { kind: .Letter }:?}\"\n");
+    write(&tool, "src/main.nz", &right);
+    let printed = "[5, 40]\nItem { kind: Letter }\n";
+    assert_eq!(nozomi(&tool, &["run"]), ok(printed));
+    assert_eq!(nozomi(&tool, &["build"]), ok("built target/release/tool\n"));
+    assert_eq!(run("target/release/tool", &tool, &[]), ok(printed));
+
+    let only_rust = "only Rust puts a value in a `Box<dyn Rule>`: give it to a function of a crate, such as \
+                     `pub fn boxed(x: impl Rule + 'static) -> Box<dyn Rule>`";
+
+    for (add, rest, message, help) in [
+        ("share", "", "expected `dyn Rust.rules.Rule`, found `Share`", only_rust),
+        ("(dyn &share)", "", "expected a `Box` with a `dyn Rust.rules.Rule`, found a borrow", only_rust),
+        (
+            "(boxed share)",
+            "  let kind = .Letter\n",
+            "nothing says here that `.Letter` is one of `Rust.rules.Kind`",
+            "write `use Rust.rules.Kind` above, and `Kind.Letter` here",
+        ),
+        (
+            "(boxed share)",
+            "  let t = Table.new\n",
+            "`Rust.rules.Table.new` isn't defined",
+            "`Table` has `read` and `of_json`",
+        ),
+        (
+            "(boxed share)",
+            "  print Table.read.height\n",
+            "a `Rust.rules.Table` has no field or method `height`",
+            "it has `rows` and `columns`",
+        ),
+    ] {
+        write(&tool, "src/main.nz", &program(add, rest));
+        let (worked, said) = nozomi(&tool, &["check"]);
+        assert!(!worked && said.contains(&format!("]: {message}\n")), "{message}\n{said}");
+        assert!(said.contains(&format!("= help: {help}\n")), "{help}\n{said}");
+    }
+}
+
 /// Without `package.toml`, Cargo couldn't say anything about the crates.
 #[test]
 fn a_program_is_linked_again_without_cargo() {
