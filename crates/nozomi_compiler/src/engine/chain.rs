@@ -321,6 +321,11 @@ impl Walk {
 
     /// Goes past so many items, and gives how many are missing for that.
     pub fn skip(&mut self, m: &mut Machine, count: usize) -> Result<usize, Out> {
+        // Then nobody asks the steps before for anything, as in Rust.
+        if count == 0 {
+            return Ok(0);
+        }
+
         match self {
             // Nobody sees the ones between.
             Walk::Items { at, end, .. } => {
@@ -341,11 +346,12 @@ impl Walk {
                     None => count,
                 };
 
-                if missing > 0 {
-                    second.skip(m, missing)
-                } else {
-                    Ok(0)
+                if missing == 0 {
+                    return Ok(0);
                 }
+
+                *first = None;
+                second.skip(m, missing)
             }
             Walk::Enumerate(of, n) => {
                 let missing = of.skip(m, count)?;

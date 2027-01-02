@@ -1,0 +1,13 @@
+next of 1
+next of 0
+skipped twice: None
+nothing wanted: 0
+nothing wanted, then skipped: None
+next of 3
+next of 2
+one wanted: Some 1
+next of 1
+next of 0
+next of 2
+next of 1
+the second after the first: Some 0
