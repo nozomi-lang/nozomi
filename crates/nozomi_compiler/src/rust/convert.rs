@@ -7,7 +7,9 @@
 use super::*;
 use crate::lower::{is_steps, INTS};
 use crate::ownership::graph::{early_for_rust, lent_function, lent_in_some};
-use crate::rust_crates::{has_future, has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text, ANY_LENGTH};
+use crate::rust_crates::{
+    has_future, has_unnamed, rust_word, Called, Derives, Handed, Path, RustFn, Text, ANY_LENGTH, PIN,
+};
 
 /// The Nozomi type of a Rust value that is taken whole.
 fn owned(t: &RustTy) -> Ty {
@@ -1402,6 +1404,7 @@ impl Printer<'_> {
                 RustTy::Ref(false, of) if matches!(**of, RustTy::Text(_)) => {
                     self.take(&format!("::std::convert::AsRef::<{}>::as_ref(&{x})", self.rust_ty(of)), t)
                 }
+                RustTy::Named(name, _) if name == PIN => format!("(Box::pin({x}) as {})", self.rust_ty(t)),
                 _ => format!("(Box::new({x}) as {})", self.rust_ty(t)),
             },
             RustTy::Range(_) => format!("nz::range_from({x})"),

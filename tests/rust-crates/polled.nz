@@ -1,0 +1,22 @@
+// An `impl Flow` of a crate and a `Pin<Box<dyn Flow>>` can be asked for the next item, and it is known.
+use Rust.shapes.polled.{BoxFlow, FlowExt, counting, named}
+
+let drink (mut flow: BoxFlow<Result<String, String>>) : Result<usize, String> =
+  let mut size = 0
+  while true
+    let Some cup = flow.take_one else break
+    size += (try cup).len
+  Ok size
+
+let main () =
+  let mut flow = counting 3
+  while true
+    let Some cup = flow.take_one else break
+    match cup with
+      | Ok cup -> print "#{cup} #{cup.len}"
+      | Err why -> print why
+
+  let mut all = named 2 |> .boxed
+  print "#{all.take_one:?}"
+  print "#{drink all:?}"
+  print "#{drink (named 0 |> .boxed):?}"
