@@ -1,0 +1,35 @@
+use Rust.std.cell.RefCell
+use Rust.std.rc.Rc
+use Rust.std.sync.{Arc, Mutex, MutexGuard, RwLock}
+
+struct Order deriving Clone, Debug
+  name: String
+  count: u32
+
+/// A guard has no `Clone`, so this copies what the lock holds, as in Rust.
+let now (names: &Arc<Mutex<Vector<String>>>) : Vector<String> = names.lock.unwrap.clone
+
+let both (guard: &MutexGuard<Vector<String>>) = (guard.clone, guard.len)
+
+let main () =
+  let names = Arc.new (Mutex.new ["tea"])
+  let before = now names
+  names.lock.unwrap.push "milk"
+  print "#{before:?} #{now names:?}"
+
+  let orders = RwLock.new (Order { name: "a", count: 1 })
+  let mut mine = orders.read.unwrap.clone
+  mine.count += 1
+  print "#{mine:?} #{orders.read.unwrap.count}"
+
+  let text = Rc.new (RefCell.new "one")
+  let first: String = text.borrow.clone
+  text.borrow_mut.push_str " two"
+  print "#{first} #{text.borrow.clone}"
+
+  let shared = Arc.new (Mutex.new (Arc.new 5))
+  let inner: Arc<i32> = shared.lock.unwrap.clone
+  print "#{*inner} #{Arc.strong_count &inner}"
+
+  let guard = names.lock.unwrap
+  print "#{both guard:?}"

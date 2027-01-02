@@ -1,0 +1,7 @@
+use Rust.std.sync.Mutex
+use Rust.std.sync.atomic.AtomicU32
+
+/// `.clone` of a guard copies what the lock holds, if that can be copied.
+let main () =
+  let count = Mutex.new (AtomicU32.new 1)
+  let same = count.lock.unwrap.clone

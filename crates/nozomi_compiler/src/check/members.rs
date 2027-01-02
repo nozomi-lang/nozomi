@@ -305,6 +305,12 @@ impl<'a> Checker<'a> {
             }
         }
 
+        if matches!(name, "clone" | "share") {
+            if let Some(target) = self.copied_behind(&rt, span) {
+                return self.member(&target, name, span);
+            }
+        }
+
         if let Some((params, ret)) = self.known_method(&rt, tn, name, span) {
             return if params.len() == 1 { ret } else { Ty::Fn(params[1..].to_vec(), ret.into()) };
         }
@@ -1201,6 +1207,22 @@ impl<'a> Checker<'a> {
             "shorten" => "Vector<T> -> usize -> ()",
             _ => return None,
         })
+    }
+
+    /// The guard of a lock has no `Clone`, so its `.clone` copies what it leads to, as in Rust.
+    fn copied_behind(&mut self, t: &Ty, span: &Span) -> Option<Ty> {
+        let mut t = t.clone();
+
+        for steps in 0..8 {
+            if !self.is_rust(&t) || self.implements(&t, "Clone") != Some(false) {
+                return Some(t).filter(|_| steps > 0);
+            }
+
+            t = self.rust_target(&t, span)?;
+            t = self.resolve(&t);
+        }
+
+        None
     }
 
     /// What `Deref` makes of a Rust value, if that has this field or method.

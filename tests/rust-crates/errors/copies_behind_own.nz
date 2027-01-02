@@ -1,0 +1,13 @@
+use Rust.std.sync.Mutex
+
+struct Ticket
+  number: u32
+
+impl Drop for Ticket
+  let drop &mut self = print "gone"
+
+/// `.clone` of a guard copies what the lock holds, if that can be copied.
+let main () =
+  let ticket = Mutex.new (Ticket { number: 1 })
+  let other = ticket.lock.unwrap.clone
+  print "#{other.number}"

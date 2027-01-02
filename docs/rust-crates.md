@@ -721,7 +721,8 @@ let main () =
 This follows the `Deref` of Rust, as often as it takes, and only for an argument that doesn't
 fit already. A struct of yours is never looked into. The `Deref` of a crate can run code, so
 editors show the `&*` that you didn't write, and `nozomi types` writes it. Elsewhere it is up to
-you: `let board: &Board = &*shared`, or `(*shared).clone` for a copy.
+you: `let board: &Board = &*shared`, or `(*shared).clone` for a copy. A guard has no copy of its
+own, so `shared.lock.unwrap.clone` is one of the `Board`. `.clone` of an `Arc` is another `Arc`.
 
 ## Types That Borrow
 

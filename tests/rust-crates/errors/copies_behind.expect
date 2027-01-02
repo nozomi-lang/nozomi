@@ -1,0 +1,1 @@
+7: error[missing-impl]: a `Rust.std.sync.MutexGuard` can't be copied: Rust's `Clone` isn't there for it

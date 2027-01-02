@@ -1911,8 +1911,11 @@ impl<'a> Lowerer<'a> {
                 return call;
             }
 
-            // `.clone` of an `Arc` is another `Arc`, not a copy of what it holds.
-            let target = if matches!(name, "clone" | "share") { None } else { self.rust_deref(&recv, name, span) };
+            // `.clone` of an `Arc` is another `Arc`, not a copy of what it holds. The guard of a lock
+            // has no `Clone`.
+            let is_copy_of_it = matches!(name, "clone" | "share")
+                && (self.cloneable(&base, &mut HashSet::new()) || self.type_of(site) == base);
+            let target = if is_copy_of_it { None } else { self.rust_deref(&recv, name, span) };
 
             if let Some(target) = target {
                 return self.member(target, name, f, args, hint, site, want);
