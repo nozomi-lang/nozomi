@@ -1274,6 +1274,14 @@ impl RustTy {
 
         found
     }
+    /// The `N` of each `[T; N]` in it.
+    pub fn open_lengths(&self) -> Vec<String> {
+        let own = match self {
+            RustTy::Array(_, len) if is_name(len) => Some(len.clone()),
+            _ => None,
+        };
+        own.into_iter().chain(self.parts().into_iter().flat_map(RustTy::open_lengths)).collect()
+    }
     pub fn mentions(&self, param: &str) -> bool {
         self.any(&|t| matches!(t, RustTy::Param(p) | RustTy::Array(_, p) if p == param))
     }

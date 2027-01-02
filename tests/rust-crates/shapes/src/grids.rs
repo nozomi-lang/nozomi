@@ -189,3 +189,22 @@ pub fn words<const N: usize>(text: &str) -> (&str, [&str; N]) {
 pub fn ends(n: u32) -> ([u32; 2], bool) {
     ([0, n], n > 0)
 }
+
+/// Keeps its items in a list whose length is in the type.
+pub struct Packed<L>(pub L);
+pub trait Cells {
+    type Cell;
+    fn first(&self) -> Self::Cell;
+}
+impl<T: Copy, const N: usize> Cells for Packed<[T; N]> {
+    type Cell = T;
+    fn first(&self) -> T {
+        self.0[0]
+    }
+}
+pub fn packed() -> Packed<[u32; 3]> {
+    Packed([7, 8, 9])
+}
+pub fn first_cell<C: Cells>(of: &C) -> C::Cell {
+    of.first()
+}

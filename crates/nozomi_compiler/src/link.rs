@@ -918,7 +918,7 @@ fn link_once(
     tests.sort_by_key(|t| t.span.start);
     let aliased = std::mem::take(&mut l.aliased);
     let written = |f: &RustFamily| Family {
-        params: f.params.clone(),
+        params: f.params.iter().cloned().chain(f.args.iter().flat_map(RustTy::open_lengths)).collect(),
         args: f.args.iter().map(written_type).collect(),
         is: written_type(&f.is),
     };

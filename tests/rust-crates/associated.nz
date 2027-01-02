@@ -5,6 +5,8 @@ use Rust.shapes.grids.Own
 use Rust.shapes.grids.Square
 use Rust.shapes.grids.Table
 use Rust.shapes.grids.count
+use Rust.shapes.grids.first_cell
+use Rust.shapes.grids.packed
 
 /// Types that a trait of the crate says: what a grid keeps its items in.
 let corner (g: &Square<i32>) : i32 = g.at 0 0
@@ -33,3 +35,6 @@ let main () =
   let mut solid = Solid.x
   solid.x += 1.0
   print "#{solid.x} #{solid.at:?}"
+
+  // The length of a list can be a part of a type too.
+  print (first_cell &packed)
