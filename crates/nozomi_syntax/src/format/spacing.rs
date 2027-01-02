@@ -424,6 +424,10 @@ pub(super) fn equals_spacing(source: &str) -> String {
             };
             let eq = &lexed.tokens[index];
 
+            if is_end_of_range(&lexed, index) {
+                continue;
+            }
+
             if index > 0 {
                 let prev = &lexed.tokens[index - 1];
 
@@ -629,8 +633,12 @@ pub(super) fn dot_colon_spacing(source: &str) -> String {
                     }
                 }
             }
-            // A dot touches what follows.
-            TokenKind::Punct(Punct::Dot) => {
+            // A dot touches what follows, and so does `..=`.
+            TokenKind::Punct(Punct::Dot | Punct::Assign) => {
+                if token.kind != TokenKind::Punct(Punct::Dot) && !is_end_of_range(&lexed, index) {
+                    continue;
+                }
+
                 if index + 1 < lexed.tokens.len() {
                     let next = &lexed.tokens[index + 1];
 
@@ -652,6 +660,14 @@ pub(super) fn dot_colon_spacing(source: &str) -> String {
     }
 
     apply_edits(source, dedupe_by_range(edits))
+}
+
+/// Is this the `=` of `..=`?
+fn is_end_of_range(lexed: &Lexed, index: usize) -> bool {
+    let dot = TokenKind::Punct(Punct::Dot);
+    let Some([a, b]) = index.checked_sub(2).map(|from| &lexed.tokens[from..index]) else { return false };
+    let touches = a.range.end == b.range.start && b.range.end == lexed.tokens[index].range.start;
+    touches && a.kind == dot && b.kind == dot
 }
 
 /// Pass 0: one space between two tokens on a line.

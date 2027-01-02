@@ -17,7 +17,7 @@ let main () =
   print "#{text.strip_prefix "Žo":?} #{text.strip_prefix "":?} #{text.strip_prefix "o":?} #{text.strip_prefix text:?}"
   print "#{text.strip_suffix "=x":?} #{text.strip_suffix "":?} #{text.strip_suffix "=":?} #{text.strip_suffix text:?}"
 
-  let part: Range<usize> = 2..= 4
+  let part: Range<usize> = 2..=4
   print "#{part.start} #{part.end}"
   // 'ß' would be "SS", which isn't one character.
   print "#{'Ž'.lower} #{'é'.upper} #{'ß'.upper} #{'A'.lower} #{'7'.upper}"

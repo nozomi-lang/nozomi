@@ -43,7 +43,7 @@ let main () =
     print i
   let from: i64 = -3
   print "#{(from..=2).reversed:?} #{(from..2).reversed |> .take 2:?}"
-  let whole = 1..= n
+  let whole = 1..=n
   print "#{whole.reversed:?} #{whole.reversed.first:?} #{whole.reversed.last:?} #{whole.reversed.len}"
   count_down 255
   count_down 0

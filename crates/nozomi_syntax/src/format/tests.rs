@@ -422,6 +422,23 @@ fn ranges_are_left_alone() {
     assert_eq!(format(source), source);
 }
 
+/// The `=` of a range isn't the one of its `let`.
+#[test]
+fn a_range_with_its_end_has_no_spaces() {
+    for line in [
+        "let whole = 1..=five",
+        "let part: Range<usize> = 2..=4",
+        "let down = 1..=-five",
+        "const ALL = 0..=9",
+        "let held (r = 1..=5) = r.len",
+        "let small n = (0..=n).count",
+    ] {
+        let source = format!("{line}\n");
+        assert_eq!(format(&source), source);
+        assert_eq!(format(&source.replace("..=", "..= ")), source);
+    }
+}
+
 /// Nested calls and pipes are the writer's choice.
 #[test]
 fn pipes_are_left_alone() {
