@@ -5652,6 +5652,26 @@ fn the_named_arguments_and_blocks_of_python_have_help() {
 }
 
 #[test]
+fn an_assert_of_another_language_keeps_what_it_compares() {
+    let program = |lines: &str| format!("let twice (n: u32) = n * 2\n\nlet main () =\n{lines}\n");
+
+    for (wrong, right) in [
+        ("assert_eq (twice 2) 4", "assert (twice 2) == 4"),
+        ("assert_eq(twice 2, 4)", "assert twice 2 == 4"),
+        ("assert_ne (twice 2) 5", "assert (twice 2) != 5"),
+        ("assertEqual \"ab\".len 2", "assert \"ab\".len == 2"),
+        ("debug_assert (twice 2 == 4)", "assert twice 2 == 4"),
+    ] {
+        let now = fixed("assert-of-others", &program(&format!("  {wrong}")));
+        assert_eq!(now, program(&format!("  {right}")), "{wrong}");
+    }
+
+    // `assert 1 + 1 == 2` would do, and `assert a && b == c` would not.
+    let err = shown("assert-of-others", &program("  assert_eq(twice 2 == 4 && true, true)"));
+    assert!(err.contains("write `assert a == b`") && !err.contains(" + "), "{err}");
+}
+
+#[test]
 fn an_else_beside_a_name_takes_nothing_out() {
     let program = |pattern: &str| {
         format!(

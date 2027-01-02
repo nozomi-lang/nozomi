@@ -2149,10 +2149,34 @@ impl<'a> Checker<'a> {
 
     /// A call that is written differently here. Says so, and gives its type.
     fn call_of_others(&mut self, name: &str, f: &'a Expr, args: &'a [Arg]) -> Option<Ty> {
-        if !matches!(name, "new" | "raise" | "throw" | "console.log" | "print" | "eprint" | "str")
+        let sign = assert_of_others(name);
+
+        if sign.is_none() && !matches!(name, "new" | "raise" | "throw" | "console.log" | "print" | "eprint" | "str")
             || self.lookup(name).is_some()
         {
             return None;
+        }
+
+        if let Some(sign) = sign {
+            self.infer(f);
+            let compared: Vec<&Expr> = match args {
+                [Arg { value: Expr { kind: ExprKind::Tuple(items), .. }, .. }] => items.iter().collect(),
+                _ => args.iter().map(|a| &a.value).collect(),
+            };
+            let types: Vec<Ty> = compared.iter().map(|e| self.infer(e)).collect();
+
+            // One side can say what number the other one is.
+            if let ([a, b], false) = (&types[..], sign.is_empty()) {
+                let _ = self.unify(a, b, &compared[1].span);
+            }
+
+            let is_it = |e: &&mut CheckError| e.code == "unknown-name" && e.span == f.span;
+
+            if let Some(e) = self.errors.iter_mut().rev().find(is_it) {
+                e.fix = as_assert(sign, f, args);
+            }
+
+            return Some(unit());
         }
 
         match name {
@@ -2957,9 +2981,11 @@ impl<'a> Checker<'a> {
             None => (format!("`{n}` is not defined"), n),
         };
 
-        if matches!(n, "assert_eq" | "assert_ne" | "assert_equal" | "debug_assert") {
-            let e = self.error("unknown-name", span, format!("`{n}` is not defined"));
-            e.help = Some("write `assert a == b`: it shows both sides if they differ".into());
+        if let Some(help) = assert_of_others(n).map(|sign| match sign {
+            "" => "it is called `assert`".to_string(),
+            _ => format!("write `assert a {sign} b`: it shows both sides if it isn't true"),
+        }) {
+            self.error("unknown-name", span, format!("`{n}` is not defined")).help = Some(help);
             return Ty::Error;
         }
 
@@ -3053,6 +3079,48 @@ fn is_negative(e: &Expr) -> bool {
         ExprKind::Unary(op, _) => *op == UnOp::Neg,
         _ => false,
     }
+}
+
+/// The sign that `assert` has for this function of another language, or none for its own name.
+fn assert_of_others(name: &str) -> Option<&'static str> {
+    match name {
+        "assert_eq" | "assert_equal" | "assertEqual" | "assertEquals" | "debug_assert_eq" => Some("=="),
+        "assert_ne" | "assert_not_equal" | "assertNotEqual" | "debug_assert_ne" => Some("!="),
+        "debug_assert" => Some(""),
+        _ => None,
+    }
+}
+
+/// `assert a == b` for `assert_eq a b` or `assert_eq(a, b)`.
+fn as_assert(sign: &str, f: &Expr, args: &[Arg]) -> Option<Fix> {
+    let edit = |span: Span, new: &str| Edit { span, new: new.into(), from: None, after: None };
+    let name = edit(f.span.clone(), "assert");
+
+    if args.iter().any(|a| a.label.is_some()) {
+        return None;
+    }
+
+    let edits = match args {
+        [_] if sign.is_empty() => vec![name],
+        [a, b] if !sign.is_empty() => vec![name, edit(a.value.span.end..b.value.span.start, &format!(" {sign} "))],
+        [Arg { value: Expr { kind: ExprKind::Tuple(items), .. }, .. }] if !sign.is_empty() => {
+            // What binds less than the sign would need parentheses.
+            let is_simple = |e: &Expr| {
+                use ExprKind::*;
+                matches!(e.kind, Name(_) | Variant(_) | Field(..) | Call(..) | Int(..) | Float(..) | Str(_) | Bool(_))
+            };
+            let [a, b] = items.as_slice() else { return None };
+
+            if !is_simple(a) || !is_simple(b) {
+                return None;
+            }
+
+            vec![name, edit(a.span.end..b.span.start, &format!(" {sign} "))]
+        }
+        _ => return None,
+    };
+
+    Some(Fix { applies: Applies::Machine, edits })
 }
 
 const NO_PLUS: &str = "String has no `+`";
