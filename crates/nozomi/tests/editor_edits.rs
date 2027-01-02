@@ -828,7 +828,7 @@ fn edited_text_is_like_opened_text() {
                     }),
                 };
                 let steps = steps.iter().map(|s| format!("  {s:?}\n")).collect::<String>();
-                let shown = format!("{} (round {round}, waits: {waits})\n{steps}{}", program.name, last.detail);
+                let shown = format!("{} (round {round}, waits: {waits})\n{}\n{steps}", program.name, last.detail);
                 let mut finds = finds.lock().unwrap();
                 let find = finds.entry(found.name).or_default();
                 find.0 += 1;
