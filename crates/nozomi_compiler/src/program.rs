@@ -207,7 +207,25 @@ pub fn same_file(a: &str, b: &str) -> bool {
         return true;
     }
 
+    if surely_others(Path::new(a), Path::new(b)) {
+        return false;
+    }
+
     place(Path::new(a)).is_some_and(|a| place(Path::new(b)) == Some(a))
+}
+
+/// What the system says about two files often shows that they aren't the same. A program asks about
+/// each of its modules, and to find where both really are takes much longer.
+#[cfg(unix)]
+fn surely_others(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let number = |path: &Path| std::fs::metadata(path).ok().map(|about| (about.dev(), about.ino()));
+    number(a) != number(b)
+}
+
+#[cfg(not(unix))]
+fn surely_others(_: &Path, _: &Path) -> bool {
+    false
 }
 
 /// Where a file really is, also if only its folder is there yet.
@@ -237,5 +255,28 @@ fn a_main_file_is_read_again_when_it_changed() {
     std::fs::remove_file(&main).unwrap();
     let new = dir.join("new.nz");
     assert_eq!(main_file_with(&order, &open(&new, "mod Order\n")), Some(new));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_is_the_same_by_each_of_its_paths() {
+    let dir = std::env::temp_dir().join(format!("nozomi-same-file-{}", std::process::id()));
+    _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("order")).unwrap();
+    std::fs::write(dir.join("main.nz"), "print 1\n").unwrap();
+    std::fs::write(dir.join("order.nz"), "print 1\n").unwrap();
+    std::os::unix::fs::symlink("main.nz", dir.join("link.nz")).unwrap();
+    std::fs::hard_link(dir.join("main.nz"), dir.join("second.nz")).unwrap();
+    let same = |a: &str, b: &str| {
+        let [a, b] = [a, b].map(|name| dir.join(name).to_string_lossy().into_owned());
+        assert_eq!(same_file(&a, &b), same_file(&b, &a));
+        same_file(&a, &b)
+    };
+    assert!(same("main.nz", "order/../main.nz") && same("main.nz", "link.nz"));
+    assert!(!same("main.nz", "order.nz") && !same("main.nz", "second.nz"));
+    // Files that aren't there yet have a place too.
+    assert!(same("new.nz", "order/../new.nz"));
+    assert!(!same("new.nz", "main.nz") && !same("new.nz", "other.nz"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
