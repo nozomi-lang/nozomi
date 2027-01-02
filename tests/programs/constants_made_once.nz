@@ -1,0 +1,156 @@
+/// A constant that takes some work is made once. Every use looks at that value or has a copy of it,
+/// and nobody can change it.
+struct Row
+  name: String
+  cells: Vector<u32>
+
+enum Shape
+  | Dot u32
+  | Line (Vector<u32>)
+
+enum Tree
+  | Leaf
+  | Node (Tree, u32, Tree)
+
+struct Rule
+  name: String
+  fits: u32 -> bool
+
+const SQUARES = (0u32..50).map (fun n -> n * n) |> .collect
+const BIG = SQUARES.filter (fun n -> n > 2000) |> .collect
+const ROWS = (0u32..3).map (fun n -> [n, n + 1]) |> .collect
+const NAMES = ["a", "b", "c"].map .upper |> .collect
+const PAIRS = ["one", "three"].map (fun s -> (s.upper, s.len)) |> .collect
+const ROW = Row { name: "row".upper, cells: (0u32..3).collect }
+const SHAPES = [Shape.Dot SQUARES[2], .Line (SQUARES.iter |> .take 3 |> .collect)]
+const WORDS = "the quick brown fox".words |> .collect
+const LINE = "-".repeat 8
+const SUM = SQUARES.sum
+const LAST = SQUARES.last
+const TREE = Tree.Node (.Node (.Leaf, 1, .Leaf), 2, .Leaf)
+const RULES = [Rule { name: "small", fits: fun n -> n < 10 }, Rule { name: "square", fits: fun n -> SQUARES.contains n }]
+const FEW: [u32; 3] = [SQUARES[2], SUM, 6]
+const PLAIN = [3u32, 1, 2]
+const TABLE = [[1u32, 2], [3]]
+
+let take (xs: Vector<u32>) : usize = xs.len
+let look (xs: &Vector<u32>) : usize = xs.len
+let change (xs: &mut Vector<u32>) : usize =
+  xs.push 1
+  xs.len
+
+let depth (tree: &Tree) : u32 =
+  match tree with
+    | .Leaf -> 0
+    | .Node (left, n, right) -> n + depth left + depth right
+
+let looked_at () =
+  print "#{SQUARES[7]} #{SQUARES.len} #{SQUARES.get 3:?} #{SQUARES.get 99:?} #{SQUARES.first:?} #{LAST:?}"
+  print "#{SQUARES[1..4]:?} #{SQUARES.contains 49} #{SQUARES.any fun n -> n == 50} #{SUM}"
+  print "#{ROWS[1][1]} #{ROWS[2].len} #{PAIRS[1].0} #{PAIRS[1].1} #{ROW.name} #{ROW.cells[2]} #{NAMES[2]}"
+  print "#{look SQUARES} #{look BIG} #{LINE} #{LINE.len}"
+  print "#{WORDS[1]} #{WORDS.len} #{WORDS.iter |> .map .len |> .max:?} #{depth TREE} #{BIG:?}"
+  print "#{PLAIN.get 1:?} #{PLAIN.first:?} #{PLAIN.any fun n -> n == 2} #{PLAIN.iter |> .zip PLAIN |> .count}"
+  print "#{PLAIN.fold PLAIN fun all n -> all.iter |> .map (fun m -> m * n) |> .collect:?}"
+  print "#{SQUARES[..3] == [0, 1, 4]} #{ROWS == [[0, 1], [1, 2], [2, 3]]} #{ROWS.contains [1, 2]}"
+
+  for n in SQUARES
+    break if n > 5
+    print n
+  for n in &SQUARES
+    break if n > 1
+    print n
+  for row in ROWS
+    print "#{row:?}"
+  for (name, size) in PAIRS
+    print "#{name} #{size}"
+  for row in TABLE
+    print row.len
+  for rule in RULES
+    print "#{rule.name} #{(rule.fits) 9} #{(rule.fits) 81}"
+
+  match ROW.cells.first with
+    | Some n -> print n
+    | None -> print "none"
+  for shape in SHAPES
+    match shape with
+      | .Dot n -> print "dot #{n}"
+      | .Line cells -> print "line #{cells:?}"
+
+/// Every one of these has a value of its own, and the constant stays as it is.
+let taken () =
+  let mut mine = SQUARES
+  mine[0] = 7
+  mine.push 3
+  print "#{mine[0]} #{mine.len} #{SQUARES[0]} #{SQUARES.len} #{take SQUARES}"
+
+  let mut row = ROW
+  row.name.push '!'
+  row.cells[1] = 9
+  let mut cells = ROW.cells
+  cells.clear
+  print "#{row.name} #{row.cells:?} #{ROW.name} #{ROW.cells:?} #{cells.len}"
+
+  let mut rows = ROWS
+  rows[1].push 5
+  let mut second = ROWS[1]
+  second.push 6
+  print "#{rows:?} #{second:?} #{ROWS:?}"
+
+  let mut sorted = PLAIN
+  sorted.sort
+  print "#{sorted:?} #{PLAIN:?} #{change &mut sorted} #{FEW:?} #{FEW[1..].len}"
+
+  let mut all_names = NAMES
+  for mut name in all_names
+    name.push '?'
+    print name
+  let mut all_rows = ROWS
+  for mut row in all_rows
+    row.push 8
+    print "#{row:?}"
+  let louder = NAMES.map fun name ->
+    let mut loud = name
+    loud.push '!'
+    loud
+  print "#{louder:?} #{NAMES:?}"
+
+  let mut line = LINE
+  line.push '>'
+  print "#{line} #{LINE}"
+  if let .Line mut cells = SHAPES[1] then
+    cells.push 4
+    print "#{cells:?}"
+  let (mut name, _) = PAIRS[0]
+  name.push '.'
+  print "#{name} #{PAIRS[0].0}"
+  let mut old = ROWS
+  let before = replace &mut old [[1]]
+  print "#{before:?} #{old:?} #{ROWS:?}"
+
+let of_each<T: Clone> (x: &T) : Vector<T> =
+  const TIMES = (1usize..3).sum
+  let mut all = []
+  for _ in 0..TIMES
+    all.push x.clone
+  all
+
+let in_functions () =
+  const CUBES = (0u32..5).map (fun n -> n * n * n) |> .collect
+  const MORE = CUBES.iter |> .chain SQUARES |> .filter (fun n -> n > 60) |> .collect
+  let at (i: usize) : u32 = CUBES[i]
+  let far = fun (i: usize) ->
+    const LOCAL = CUBES.map (fun n -> n + 1) |> .collect
+    LOCAL[i]
+  for i in 0usize..3
+    const DOUBLE = CUBES.map (fun n -> n * 2) |> .collect
+    print "#{DOUBLE[i]} #{at i} #{far i} #{MORE[i]}"
+  print "#{of_each "x":?} #{of_each 1u8:?}"
+
+let main () =
+  for _ in 0..2
+    looked_at
+    taken
+    in_functions
+  let total = [1u32, 2].map (fun n -> SQUARES[2] + n) |> .sum
+  print total

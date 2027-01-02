@@ -3,6 +3,7 @@
 //! It starts at `main` and takes only the functions that are needed from there. What it doesn't
 //! know, it refuses with a name for it, before the program has done anything.
 
+mod constants;
 mod dyns;
 mod ends;
 mod functions;
@@ -28,6 +29,7 @@ use crate::dyn_traits::is_dyn;
 use crate::link::Sources;
 use crate::rust::is_duration;
 use crate::Whole;
+use constants::is_of_constant;
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use patterns::Held;
 
@@ -51,6 +53,10 @@ pub fn make(
         here: Vec::new(),
         fixed: Vec::new(),
         texts: HashMap::new(),
+        written: HashMap::new(),
+        kept: HashMap::new(),
+        keeps: Vec::new(),
+        kept_slots: 0,
         places: Vec::new(),
         forms: Vec::new(),
         form_ids: HashMap::new(),
@@ -122,6 +128,8 @@ pub fn make(
         here: maker.here,
         fixed: maker.fixed,
         fixed_slots: maker.fixed_slots as usize,
+        kept: maker.keeps,
+        kept_slots: maker.kept_slots as usize,
         places: maker.places,
         library: library.to_vec(),
         forms: maker.forms,
@@ -145,6 +153,12 @@ struct Maker<'p> {
     fixed: Vec<Step>,
     /// Where each text of the program is in `fixed`.
     texts: HashMap<String, u32>,
+    /// The same for each list and the like that is written in it, by where its first item is.
+    written: HashMap<Span, Vec<(&'p Expr, u32)>>,
+    /// The number of each constant that has to be worked out.
+    kept: HashMap<&'p str, u32>,
+    keeps: Vec<Kept>,
+    kept_slots: u32,
     places: Vec<Span>,
     forms: Vec<Form>,
     form_ids: HashMap<Ty, FormId>,
@@ -302,7 +316,7 @@ impl<'p> Maker<'p> {
             Is::Str(text) => Step::Text(text.as_str().into()),
             Is::Limit(name) => self.limit(name, &e.ty)?,
 
-            Is::Copy(x) | Is::Move(x) if !is_place(x) => self.step(x)?,
+            Is::Copy(x) | Is::Move(x) if !is_place(x) || is_of_constant(x) => self.step(x)?,
             Is::Copy(x) => Step::Copy(self.place(x)?),
             // What is small stays there, which nobody sees.
             Is::Move(x) if self.stays(&x.ty) => Step::Copy(self.place(x)?),
@@ -311,6 +325,11 @@ impl<'p> Maker<'p> {
             Is::Ref(x) => self.lent(x)?,
             // It is already behind a borrow.
             Is::RefMut(x) if matches!(&x.ty, Ty::Named(name, _) if is_dyn(name)) => Step::Copy(self.place(x)?),
+            // Nobody can change the constant itself.
+            Is::RefMut(x) if is_of_constant(x) => {
+                let value = From::Value(self.step(x)?, self.unnamed_slot(x));
+                Step::Lend(Place::Far(Box::new(Way { from: value, turns: [].into() })))
+            }
             Is::RefMut(x) => match self.part_to_change(x)? {
                 Some(part) => part,
                 None => Step::Lend(self.place(x)?),
@@ -795,7 +814,10 @@ impl<'p> Maker<'p> {
                 let step = Step::While(Box::new([self.scoped(test)?, self.scoped(body)?]));
                 steps.push(step);
             }
-            Stmt::Expr(e) => steps.push(self.step(e)?),
+            Stmt::Expr(e) => {
+                let step = if let Some(constant) = self.kept(e)? { constant } else { self.step(e)? };
+                steps.push(step);
+            }
         }
 
         Ok(())
@@ -897,7 +919,10 @@ impl<'p> Maker<'p> {
                 let gives = if self.is_small(t.strip_one()) { Gives::Copy } else { Gives::Borrow };
                 Ok((self.step(&of[0])?, gives, (**t).clone()))
             }
-            (_, Ty::Vector(t)) => Ok((self.step(x)?, Gives::Itself, (**t).clone())),
+            (_, Ty::Vector(t)) => Ok(match self.list_of_constant(x)? {
+                Some(list) => (list, Gives::Copy, (**t).clone()),
+                None => (self.step(x)?, Gives::Itself, (**t).clone()),
+            }),
             (_, Ty::Ref(list)) => {
                 let Ty::Vector(t) = list.strip() else { return Err(format!("a loop over a `{}`", x.ty)) };
                 let gives = if self.is_small(t) { Gives::Copy } else { Gives::Borrow };

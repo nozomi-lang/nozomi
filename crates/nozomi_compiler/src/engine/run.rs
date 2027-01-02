@@ -31,6 +31,8 @@ pub struct Machine<'c> {
     pub stack: Vec<Value>,
     /// Where the values of the running function start.
     pub base: usize,
+    /// Which of `Code::kept` are worked out.
+    pub made: Vec<bool>,
     pub given: Value,
     pub again: Vec<Value>,
     pub stopped: Option<Box<RtError>>,
@@ -54,6 +56,7 @@ impl<'c> Machine<'c> {
             code,
             stack: Vec::new(),
             base: 0,
+            made: vec![false; code.kept.len()],
             given: Value::Empty,
             again: Vec::new(),
             stopped: None,
@@ -360,6 +363,9 @@ impl Step {
     }
 
     pub fn value(&self, m: &mut Machine) -> Result<Value, Out> {
+        #[cfg(test)]
+        STEPS.set(STEPS.get() + 1);
+
         Ok(match self {
             Step::Empty => Value::Empty,
             Step::Int(_) | Step::Add(..) | Step::Sub(..) | Step::Mul(..) | Step::Whole(..) => Value::Int(self.int(m)?),
@@ -799,4 +805,10 @@ impl Next {
 
         Ok(())
     }
+}
+
+// How many values were asked for. Each thread has its own, because other tests run at the same time.
+#[cfg(test)]
+thread_local! {
+    pub static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

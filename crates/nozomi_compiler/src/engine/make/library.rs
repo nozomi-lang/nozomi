@@ -6,7 +6,8 @@ use super::super::place::Place;
 use super::super::show;
 use super::super::steps::{Assert, Check, Do, Native, Step, Width};
 use super::super::value::{ERR, NONE, OK, SOME};
-use super::{block, is_place, Made, Maker};
+use super::constants::is_of_constant;
+use super::{behind, block, is_place, Made, Maker};
 use crate::core::{is_changed_part, Expr, Kind as Is, Ty};
 
 pub(super) fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
@@ -259,6 +260,11 @@ impl<'p> Maker<'p> {
                 let at = Place::Fixed(self.constant(&given[0])?);
                 return Ok(if self.is_small(&given[0].ty) { Step::Copy(at) } else { Step::Lend(at) });
             }
+            crate::constants::KEPT => {
+                let constant = self.kept(e)?.expect("just seen");
+                return Ok(if self.is_small(&e.ty) { constant } else { Step::Copy(behind(constant)) });
+            }
+            "vector.remove" if is_of_constant(e) => return Ok(Step::Copy(self.place(e)?)),
             crate::constants::COPIED => {
                 let Is::Ref(item) = &given[0].kind else { return Err(format!("`{name}`")) };
                 return Ok(Step::Copy(self.place(item)?));
@@ -297,7 +303,14 @@ impl<'p> Maker<'p> {
             "vector.last_held" => (does::vector_last_held, Needs::Nothing),
             "vector.sort" | "vector.sort_numbers" => (does::vector_sort, Needs::Item),
             name if name.starts_with("vector.sort_") => return self.items_step(name, given, e),
-            "vector.cut" | "vector.cut_from" => (does::vector_cut, Needs::Nothing),
+            "vector.cut" | "vector.cut_from" => match self.list_of_constant(&given[0])? {
+                Some(list) => {
+                    let given = [list, self.argument_of_library(&given[1])?];
+                    let at = self.at(&e.span);
+                    return Ok(Step::Do(Box::new(Do { at, ..native(does::vector_slice, given) })));
+                }
+                None => (does::vector_cut, Needs::Nothing),
+            },
             "vector.slice" | "vector.slice_from" => (does::vector_slice, Needs::Nothing),
             "vector.part" | "vector.part_from" => (does::vector_part, Needs::Nothing),
             "part.reverse" => (does::vector_reverse, Needs::Nothing),
@@ -347,16 +360,6 @@ impl<'p> Maker<'p> {
             },
         };
         self.with_types(native(run, []), needs, given, e)
-    }
-
-    /// The number of a constant, which is worked out before the program starts.
-    pub(super) fn constant(&mut self, value: &'p Expr) -> Made<u32> {
-        self.form(&value.ty)?;
-        let (slots, unnamed) = (std::mem::take(&mut self.slots), self.unnamed.len());
-        let step = self.step(value)?;
-        self.unnamed.truncate(unnamed);
-        self.fixed_slots = self.fixed_slots.max(std::mem::replace(&mut self.slots, slots));
-        Ok(self.fix(step))
     }
 
     /// What works with numbers and characters.
@@ -497,7 +500,10 @@ impl<'p> Maker<'p> {
         let is_small = self.is_small(item);
 
         let run: Native = match (name, item.strip()) {
-            ("items.owned" | "steps.of_lazy", _) => return self.step(&given[0]),
+            ("items.owned" | "steps.of_lazy", _) => {
+                let items = self.copies_of_constant(&given[0])?;
+                return items.map_or_else(|| self.step(&given[0]), Ok);
+            }
             ("items.copied", _) => does::items_copied,
             ("items.borrowed", _) => does::items_borrowed,
             ("items.range", _) => does::items_range,
@@ -585,7 +591,20 @@ impl<'p> Maker<'p> {
             _ => Ends::Quietly,
         };
         let of = Do { form, made, width: whole, from: whole, is_bare, is_copied, ends, ..native(run, []) };
-        self.library_step(of, given, e)
+        // All others are a start value, a function or a number.
+        let sources = if let "steps.zip" | "steps.zip_in_turn" | "steps.chain" = name { 2 } else { 1 };
+        let given = given.iter().enumerate().map(|(i, x)| match self.copies_of_constant(x)? {
+            Some(items) if i < sources => Ok(items),
+            _ => self.argument_of_library(x),
+        });
+        let given = given.collect::<Made<_>>()?;
+        Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
+    }
+
+    /// What gives a copy of each item, if this is a constant.
+    fn copies_of_constant(&mut self, e: &'p Expr) -> Made<Option<Step>> {
+        let list = self.list_of_constant(e)?;
+        Ok(list.map(|list| Step::Do(Box::new(native(does::items_copied, [list])))))
     }
 
     /// The functions in it outlive the place where they are written.

@@ -129,6 +129,12 @@ types to look up and no names:
   calls it right there, so its body is a part of the function around it and uses the same slots
   (`Here`). One that a name or a field keeps is a function of its own (`Fun`), with what it took
   along: a borrow of a variable, or the value. What it takes is what a closure of Rust takes.
+- A constant is there once (`make/constants.rs`), below the values of all functions, and each use
+  looks at it or copies it. One that is only written down is made before the program starts. For one
+  that takes some work, lowering puts a `constant.kept` around the value (`lower/constants.rs`), and
+  the first use makes it: for one at the top of a file that the check can't work out, that is the
+  start of `main`. One whose values end with an own `drop` has no such mark: every use makes them
+  anew, as in a built program.
 - The steps of a chain are a `Walk` around a `Walk` (`walk.rs`, `chain.rs`), and each is asked for
   its next item. So a chain that stops early does no more than the built program.
 - A Map (`map.rs`) is the only collection that the engine has itself, next to the Vector. It keeps
