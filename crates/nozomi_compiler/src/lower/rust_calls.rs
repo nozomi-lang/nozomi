@@ -567,7 +567,11 @@ impl<'a> Lowerer<'a> {
 
     /// Rust will see values of this type, which has a Rust derive.
     pub(super) fn need_twin(&mut self, t: &Ty) {
-        let Ty::Named(n, _) = t else { return };
+        let Ty::Named(n, _) = t else {
+            // That of the library's `Error`, which a crate for Rust has.
+            self.notes.twins.extend(Some(t.clone()).filter(|t| *t == Ty::Error));
+            return;
+        };
 
         if !self.notes.twins.insert(t.clone()) {
             return;

@@ -174,9 +174,13 @@ pub fn print_crate<'a>(
     }
 
     let shows_error = w.shows_error(exports);
+    // Only the code inside gives it to a function of a crate.
+    let uses_error = shows_error || p.twins.contains(&Ty::Error);
 
     if shows_error {
         w.out.push_str(ERROR);
+    } else if uses_error {
+        w.out.push_str(&ERROR.replacen("\npub struct Error", "\npub(crate) struct Error", 1));
     }
 
     let lib_errors = w.used_lib_errors(exports);
@@ -226,7 +230,7 @@ pub fn print_crate<'a>(
 
     put!(w, "}}\n\n");
 
-    if shows_error {
+    if uses_error {
         w.out.push_str(ERROR_THERE_AND_BACK);
     }
 
