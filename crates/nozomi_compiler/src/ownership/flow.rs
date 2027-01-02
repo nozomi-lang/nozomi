@@ -1363,10 +1363,8 @@ impl<'a> Flow<'a> {
 
         if self.nodes.iter().any(|n| matches!(n.act, Act::Stored { .. })) {
             self.for_each_state(states, |i, state| {
-                if let Act::Stored { function, .. } = &self.nodes[i].act {
-                    for b in self.reached(*function, state, Borrows::new()) {
-                        stored.insert(self.borrowed(b).0.local);
-                    }
+                if let Act::Stored { function, takes, .. } = &self.nodes[i].act {
+                    stored.extend(self.params_of_stored(state, *function, takes));
                 }
             });
         }
@@ -1409,6 +1407,29 @@ impl<'a> Flow<'a> {
         }
 
         all
+    }
+    /// What holds the borrows that a stored function is called with. What it uses has parameters
+    /// too, and nobody stores those: a function that it calls, or a `fun` around it.
+    fn params_of_stored(&self, state: &State, function: usize, takes: &[bool]) -> BTreeSet<usize> {
+        let params = |function: usize| -> BTreeSet<usize> {
+            let of = |b: usize| match &self.nodes[b].act {
+                Act::Borrow { to, place, .. } if *to != place.local && !self.nodes[b].is_capture => Some(place.local),
+                _ => None,
+            };
+            let all = self.reached(function, state, Borrows::new()).into_iter().filter_map(of);
+            all.filter(|&l| self.locals[l].given.is_some()).collect()
+        };
+        let given = |l: &usize| self.locals[*l].given.as_ref().unwrap();
+        let used = |l: &usize| {
+            let first = given(l).first;
+            let body = self.graph.bodies.iter().find(|b| b.is_closure && b.locals.start == first);
+            let captured = body.into_iter().flat_map(|b| &b.captures).map(|c| c.place.local);
+            captured.flat_map(params).collect::<Vec<_>>()
+        };
+        let all = params(function);
+        let others: BTreeSet<usize> = all.iter().flat_map(used).collect();
+        let is_stored = |l: &&usize| takes.get(given(l).number) == Some(&true) && !others.contains(l);
+        all.iter().filter(is_stored).copied().collect()
     }
     /// The borrows that a function gives, other than what it is called with. If what it
     /// gives borrows what the function has, that needs the function too.
@@ -2257,7 +2278,7 @@ impl<'a> Flow<'a> {
 
                 self.lends_own(i, b);
             }
-            Act::Stored { function, lends, .. } => {
+            Act::Stored { function, takes, lends, .. } => {
                 // What the closure calls has parameters of its own, which nobody stores.
                 let reached = state.held(*function);
                 let params = reached.iter().filter_map(|&b| self.locals[self.borrowed(b).0.local].given.as_ref());
@@ -2291,10 +2312,14 @@ impl<'a> Flow<'a> {
                     return self.too_brief(b, i, message);
                 }
 
-                for &b in reached {
-                    if self.closures.get(&self.borrowed(b).0.local) == Some(&true) {
-                        return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
-                    }
+                let own = self.params_of_stored(state, *function, takes);
+                let is_kept = |b: &&usize| {
+                    let of = self.borrowed(**b).0.local;
+                    own.contains(&of) && self.closures.get(&of) == Some(&true)
+                };
+
+                if let Some(&b) = reached.iter().find(is_kept) {
+                    return self.too_brief(b, i, "a stored function can't keep a borrow of its argument");
                 }
 
                 if let Some(b) = params.iter().find_map(|g| self.put_in(g, state)) {
