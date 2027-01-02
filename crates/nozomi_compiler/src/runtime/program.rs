@@ -123,7 +123,11 @@ fn stop(message: &str, at: &str, more: &str) -> ! {
     // When several threads trap at once, only the first reports it.
     static FIRST: Mutex<()> = Mutex::new(());
     let _first = FIRST.lock().unwrap();
-    flush();
+
+    // This thread may have been in the middle of `print` when its stack was full.
+    if at != crash::FULL_STACK || OUT.try_lock().is_ok() {
+        flush();
+    }
 
     let checks = CHECKS.try_lock();
     let note = checks.as_ref().map_or("", |checks| &checks.1);

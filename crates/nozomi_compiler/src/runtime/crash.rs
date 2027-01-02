@@ -19,13 +19,17 @@ pub struct Tables {
 
 /// Where something asked for more memory than there is: the call that led there says it.
 const MEMORY: &str = "std/core";
+/// There is no room for one more call: the last one says where.
+pub const FULL_STACK: &str = "the stack";
 
 /// `more` is what a Rust crate adds, before the calls. `note` is what a test says about its input.
 pub fn show_error(message: &str, at: &str, more: &str, note: &str, tables: &Tables) {
-    let place = if matches!(at, "" | MEMORY) { String::new() } else { format!("\n --> {at}") };
+    let place = if matches!(at, "" | MEMORY | FULL_STACK) { String::new() } else { format!("\n --> {at}") };
+    // A panic here would come back to this. The calls need memory, and a full stack may have been in
+    // the middle of getting some.
+    _ = write!(std::io::stderr(), "error: {message}{place}{more}");
     let calls = show(&lines(), at, tables);
-    // A panic here would come back to this.
-    _ = write!(std::io::stderr(), "error: {message}{place}{more}{calls}\n{note}");
+    _ = write!(std::io::stderr(), "{calls}\n{note}");
 }
 pub fn check_arguments() {
     if let Some(arg) = std::env::args_os().skip(1).find(|arg| arg.to_str().is_none()) {
@@ -106,6 +110,7 @@ fn last_number(text: &mut &[u8]) -> Option<u32> {
 fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
     let mut text = String::new();
     let (mut is_in_library, is_memory) = (at.starts_with("std/"), at == MEMORY);
+    let is_full_stack = at == FULL_STACK;
     let mut found: Vec<([u32; 4], usize)> = Vec::new();
     let mut more = 0;
     let mut picked = None;
@@ -148,13 +153,21 @@ fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
         }
     }
 
+    if let Some(([_, file, line, column], _)) = found.first().filter(|_| is_full_stack) {
+        text += "\n --> ";
+        add_place(&mut text, tables.files[*file as usize], *line, *column);
+    }
+
     for ([name, file, line, column], count) in &found {
         text += "\n  in `";
         text += tables.names[*name as usize];
         text += "`, called at ";
         add_place(&mut text, tables.files[*file as usize], *line, *column);
 
-        if *count > 1 {
+        // Only the last calls were looked at, and there are many more.
+        if is_full_stack && *count > 1 {
+            text += ", again and again";
+        } else if *count > 1 {
             text += ", ";
             text += &count.to_string();
             text += " times";
@@ -163,6 +176,7 @@ fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
 
     match more {
         0 => {}
+        _ if is_full_stack => text += "\n  and so on",
         1 => text += "\n  and one more call",
         n => {
             text += "\n  and ";

@@ -115,6 +115,9 @@ their versions into `package.lock`. With `--locked` they fail if that file would
 crashes, it shows the line and the calls that led there. On a Mac the calls are in
 [the cache](#what-nozomi-keeps), so another computer shows only the line.
 
+A function that calls itself forever fills the stack. On a Mac with an Apple chip the program shows
+these calls too. Elsewhere it only says `stack overflow`.
+
 | Option | What it does |
 | --- | --- |
 | `-o path` | Gives the program another name |

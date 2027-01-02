@@ -848,26 +848,55 @@ fn a_program_without_threads_has_none_of_rusts() {
     assert!(has_threads("some", "let main () =\n  par for n in 0..3u32\n    print n\n"));
 }
 
-/// It ends as a program of Rust does, also on a thread of its own. `nozomi run` counts the calls.
+/// Also on a thread of its own. `nozomi run` counts the calls. Where nobody has tried to show them,
+/// it ends as a program of Rust does.
 #[cfg(unix)]
 #[test]
 fn a_full_stack_says_so() {
     let work = for_test("test-full-stack");
-    let source = "let down (n: u64) : u64 = if n == 0 then 0 else 1 + n % 3 + down (n + 1)\n\n";
+    let down = "let down (n: u64) : u64 = if n == 0 then 0 else 1 + n % 3 + down (n + 1)\n\n";
+    let even = "let even (n: u64) : u64 = if n == 0 then 0 else n % 3 + odd (n + 1)\n\n\
+                let odd (n: u64) : u64 = if n == 0 then 1 else n % 7 + even (n + 1)\n\n";
+    let short = "let deep (n: u64) : u64 = if n == 0 then 0 else 1 + deep (n + 1)\n\n";
+    let library = "let sum (all: &[u64]) (n: u64) : u64 = all.map(fun x -> x + sum all (n + 1)).sum\n\n";
+    let main = "let main () =\n  print \"start\"\n";
+    let again = |name: &str, column: usize| {
+        format!(" --> main.nz:1:{column}\n  in `{name}`, called at main.nz:1:{column}, again and again\n")
+    };
+    let both = "  in `even`, called at main.nz:3:56\n  in `odd`, called at main.nz:1:57\n".repeat(4);
     let programs = [
-        ("one", format!("{source}let main () = print (down 1)\n")),
-        ("many", format!("{source}let main () =\n  par for n in 0..1u32\n    print n\n  print (down 1)\n")),
+        ("one", format!("{down}{main}  print (down 1)\n"), again("down", 61)),
+        (
+            "many",
+            format!("{down}{main}  par for n in 0..1u32\n    if n > 5 then print n\n  print (down 1)\n"),
+            again("down", 61),
+        ),
+        ("inside", format!("{down}{main}  par for n in 1..9u64\n    print (down n)\n"), again("down", 61)),
+        ("short", format!("{short}{main}  print (deep 1)\n"), again("deep", 53)),
+        ("library", format!("{library}{main}  let all = [1u64, 2]\n  print (sum all 1)\n"), again("sum", 61)),
+        ("two", format!("{even}{main}  print (even 1)\n"), format!(" --> main.nz:3:56\n{both}  and so on\n")),
     ];
 
-    for (name, source) in programs {
+    for (name, source, calls) in programs {
         let program = work.join(name).join("program");
         build("main.nz", &source, &work.join(name), &program, true).map_err(show).unwrap();
         let out = run_new(&mut Command::new(&program)).unwrap();
         let errors = String::from_utf8_lossy(&out.stderr);
-        assert!(errors.starts_with("\nthread 'main' ("), "{name}: {errors}");
-        let end = ") has overflowed its stack\nfatal runtime error: stack overflow, aborting\n";
-        assert!(errors.ends_with(end), "{name}: {errors}");
-        assert!(!out.status.success(), "{name}");
+
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            // Which of the two is the last one depends on their frames.
+            let other = calls.replace("3:56", "?").replace("1:57", "3:56").replace('?', "1:57");
+            let other = other.replace("even", "?").replace("odd", "even").replace('?', "odd");
+            let expected = [calls, other].map(|calls| format!("error: the call stack is too deep\n{calls}"));
+            assert!(expected.contains(&errors.to_string()), "{name}: {errors}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "start\n", "{name}");
+            assert_eq!(out.status.code(), Some(1), "{name}");
+        } else {
+            assert!(errors.starts_with("\nthread 'main' ("), "{name}: {errors}");
+            let end = ") has overflowed its stack\nfatal runtime error: stack overflow, aborting\n";
+            assert!(errors.ends_with(end), "{name}: {errors}");
+            assert!(!out.status.success(), "{name}");
+        }
     }
 }
 
