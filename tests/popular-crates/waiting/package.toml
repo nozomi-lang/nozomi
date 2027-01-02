@@ -1,0 +1,19 @@
+[package]
+name = "waiting"
+
+[rust]
+async-channel = "2.5.0"
+axum = "0.8.9"
+backon = "1.7.1"
+futures = "0.3.34"
+http = "1.6.0"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["service", "tokio"] }
+own = { path = "../own" }
+reqwest = { version = "0.13.6", default-features = false, features = ["json", "query"] }
+serde = { version = "1.0.230", features = ["derive"] }
+socket2 = "0.6.7"
+tokio = { version = "1.55.1", features = ["full"] }
+tokio-stream = "0.1.19"
+tokio-util = { version = "0.7.20", features = ["codec"] }
+tower = { version = "0.5.3", features = ["buffer", "limit", "util"] }

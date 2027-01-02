@@ -1,0 +1,8 @@
+use Rust.glob.{Pattern, glob}
+
+let show () : Result<(), Error> =
+  let teas = try Pattern.new "tea_*.txt"
+  print "#{teas.matches "tea_green.txt"} #{teas.matches "cup.txt"}"
+
+  for path in try glob "package.*ml"
+    print (try path)

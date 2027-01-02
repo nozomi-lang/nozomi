@@ -1,0 +1,13 @@
+use Rust.signal_hook.consts.SIGUSR1
+use Rust.signal_hook.flag.register
+use Rust.signal_hook.low_level.raise
+use Rust.std.sync.Arc
+use Rust.std.sync.atomic.{AtomicBool, Ordering}
+
+let show () : Result<(), Error> =
+  let has_come = Arc.new (AtomicBool.new false)
+  _ = try register SIGUSR1 has_come.clone
+  let before = has_come.load Ordering.SeqCst
+  try raise SIGUSR1
+  print "#{before} #{has_come.load Ordering.SeqCst}"
+  Ok ()

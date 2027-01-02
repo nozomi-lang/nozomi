@@ -1,0 +1,10 @@
+use Rust.hex.{decode, encode, encode_upper}
+
+let show () : Result<(), Error> =
+  print "#{encode "tea"} #{encode_upper [10u8, 255]}"
+
+  match decode "74656g" with
+    | Ok bytes -> print "#{bytes:?}"
+    | Err why -> print why
+
+  Ok ()

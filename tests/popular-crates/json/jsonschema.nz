@@ -1,0 +1,9 @@
+use Rust.serde_json.{Value, from_str}
+
+let show () : Result<(), Error> =
+  let rules: Value = try from_str "{\"type\": \"array\", \"maxItems\": 2}"
+  let check = try Rust.jsonschema.validator_for &rules
+  let (good, bad): (Value, Value) = (try from_str "[1, 2]", try from_str "[1, 2, 3]")
+  print "#{check.is_valid &good} #{check.is_valid &bad}"
+  for why in check.iter_errors &bad
+    print why

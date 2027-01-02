@@ -1,0 +1,12 @@
+use Rust.anyhow.Context
+use Rust.std.fs.read_to_string
+
+let order (file: String) : Rust.anyhow.Result<String> =
+  let text = try (read_to_string &file |> .with_context (fun () -> "can't read the order `#{file}`"))
+  Ok text
+
+let show () : Result<(), Error> =
+  let Err why = order "none.txt" else fail "there is no such file"
+  print "#{why} (#{why.chain.count} reasons)"
+  print why.root_cause
+  Ok ()

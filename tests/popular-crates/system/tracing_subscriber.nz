@@ -1,0 +1,7 @@
+use Rust.tracing_subscriber.EnvFilter
+
+let show () : Result<(), Error> =
+  let filter = try EnvFilter.try_new "shop=debug,info"
+  print "#{filter} #{filter.max_level_hint:?}"
+  print (EnvFilter.try_new "shop=loud").is_err
+  Ok ()

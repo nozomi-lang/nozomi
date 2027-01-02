@@ -1,0 +1,14 @@
+use Rust.indexmap.{IndexMap, IndexSet}
+
+let show () : Result<(), Error> =
+  let mut teas = IndexMap.new
+  _ = teas.insert "sencha" 3u32
+  _ = teas.insert "assam" 2
+  _ = teas.insert "sencha" 4
+  for (name, count) in &teas
+    print "#{name} #{count}"
+  print "#{teas.get_index 1:?} #{teas["sencha"]}"
+
+  let seen: IndexSet<u32> = IndexSet.from_iter [3u32, 1, 3]
+  print "#{seen:?}"
+  Ok ()

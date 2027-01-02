@@ -1,0 +1,9 @@
+use Rust.smallvec.SmallVec
+
+let show () : Result<(), Error> =
+  let mut few: SmallVec<u32, 2> = SmallVec.from [3u32, 1]
+  print few.spilled
+  few.push 2
+  few.sort
+  print "#{few:?} #{few.spilled} #{few.pop:?}"
+  Ok ()

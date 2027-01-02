@@ -1,0 +1,7 @@
+use Rust.whoami
+
+let show () : Result<(), Error> =
+  let name = try whoami.username
+  let system = "#{whoami.platform}"
+  print "#{name.len > 0} #{system.len > 0} #{"#{whoami.cpu_arch}".len > 0}"
+  Ok ()

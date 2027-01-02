@@ -1,0 +1,12 @@
+use Rust.either.Either
+
+let length (side: Either<String, Vector<u8>>) : usize =
+  match side with
+    | Either.Left text -> text.len
+    | Either.Right bytes -> bytes.len
+
+let show () : Result<(), Error> =
+  print "#{length (Either.Left "tea")} #{length (Either.Right [1, 2])}"
+  let number: Either<u32, String> = Either.Left 7
+  print "#{number.is_left} #{number.flip:?}"
+  Ok ()

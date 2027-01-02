@@ -1,0 +1,10 @@
+use Rust.serde_json.{Value, from_str, to_string_pretty}
+
+let show () : Result<(), Error> =
+  let mut menu: Value = try from_str "{\"teas\": [\"green\", \"black\"], \"open\": true}"
+  print "#{menu["teas"][1]} #{menu["open"].as_bool:?} #{menu["cakes"].is_null}"
+  menu["open"] = Value.Bool false
+  print (try to_string_pretty &menu)
+  let wrong: Result<Value, _> = from_str "{"
+  print wrong.is_err
+  Ok ()

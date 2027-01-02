@@ -1,0 +1,8 @@
+use Rust.memchr.{memchr, memchr_iter, memrchr}
+use Rust.memchr.memmem.find
+
+let show () : Result<(), Error> =
+  let text = "a cup of tea".bytes
+  print "#{memchr 'a' text:?} #{memrchr 'a' text:?} #{memchr 'z' text:?}"
+  print "#{memchr_iter ' ' text |> .collect:?} #{find text "of".bytes:?}"
+  Ok ()

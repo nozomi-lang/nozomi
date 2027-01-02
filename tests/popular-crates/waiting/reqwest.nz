@@ -1,0 +1,25 @@
+use Crate.Axum
+use Rust.reqwest.{Client, StatusCode}
+use Rust.tokio.net.TcpListener
+use Rust.tokio_util.sync.CancellationToken
+
+let async show () : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:0"
+  let address = try listener.local_addr
+
+  let closing = CancellationToken.new
+
+  await Task.scope fun tasks ->
+    tasks.spawn (Axum.answer listener closing.clone)
+    let client = try (Client.builder |> .no_proxy |> .build)
+    let answer = try await (client.get "http://#{address}/teas/green" |> .query &[("cups", "2")] |> .send)
+    print "#{answer.status} #{try await answer.text}"
+
+    let order = Axum.Order { name: "black", cups: 3 }
+    let sent: Axum.Order = try await (try await (client.post "http://#{address}/orders" |> .json &order |> .send)).json
+    print "#{sent.name} #{sent.cups}"
+
+    let missing = try await (client.get "http://#{address}/cakes" |> .send)
+    print (missing.status == StatusCode.NOT_FOUND)
+    closing.cancel
+    Ok ()

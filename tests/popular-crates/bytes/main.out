@@ -1,0 +1,43 @@
+- base64
+dHdvIGN1cHM/ true -_8
+true
+- bitvec
+4 seats, 3 taken, [176]
+- bytemuck
+[1, 65538]
+- bytes
+b"green" b" tea" 4
+1 2 2
+- crc
+41153
+- crc32fast
+true
+- flate2
+true 200 true
+- hex
+746561 0AFF
+Invalid character 'g' at position 5
+- itoa
+-1250
+7
+- lz4_flex
+true true
+- memchr
+Some 0 Some 11 None
+[1, 5, 8] Some 6
+- num-bigint
+265252859812191058636308480000000 108
+790627
+- ring
+true 32
+- rsa
+true
+- ryu
+2.5
+1e30
+- sha1
+true false 20
+- sha2
+true 32 64
+- sha3
+32 [154, 142, 44, 72]

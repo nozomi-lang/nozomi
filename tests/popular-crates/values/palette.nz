@@ -1,0 +1,8 @@
+use Rust.palette.{Darken, FromColor, Hsl, Srgb}
+
+let show () : Result<(), Error> =
+  let red = Srgb.new 1.0f32 0.0 0.0
+  let tone = Hsl.from_color red
+  let dark = Srgb.from_color (tone.darken 0.5)
+  print "#{dark.red} #{dark.green}"
+  Ok ()

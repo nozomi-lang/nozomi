@@ -1,0 +1,54 @@
+- ahash
+Some 3 1
+green 3
+- arrayvec
+[4, 5] true true
+tea 8
+- bitflags
+3 true Rights(WRITE) true
+- bumpalo
+42 tea true
+- crossbeam
+7
+- dyn-clone
+Song { name: "Kaze" } Kaze
+- either
+3 2
+true Right(7)
+- hashbrown
+Some 31 None 2
+- indexmap
+sencha 4
+assam 2
+Some ("assam", 2) 4
+{3, 1}
+- itertools
+[1, 2, 3, 4, 5]
+["cup!", "pot!", "tea!"]
+- num_cpus
+true
+- once_cell
+None
+green
+true Some "green"
+- palette
+0.5 0.0
+- parking_lot
+Some 2 Some 3 1
+400
+- phf
+Some 2 None
+- rayon
+338350
+- scopeguard
+reading
+out goes the lamp
+- slab
+Ana Bea 1
+- smallvec
+false
+[1, 2, 3] true Some 3
+- strum
+green_tea
+oolong
+GreenTea

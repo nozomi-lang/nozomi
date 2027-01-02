@@ -1,0 +1,9 @@
+struct Price deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(with = "serde_with::As::<serde_with::DisplayFromStr>")]
+  cents: u64
+
+let show () : Result<(), Error> =
+  let text = try Rust.serde_json.to_string (Price { cents: 350 })
+  let back: Price = try Rust.serde_json.from_str text
+  print "#{text} #{back.cents}"
+  Ok ()

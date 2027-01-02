@@ -1,0 +1,9 @@
+use Rust.async_channel.{TryRecvError, bounded}
+
+let async show () : Result<(), Error> =
+  let (sender, receiver) = bounded 2
+  try await sender.send "green"
+  try await sender.send "black"
+  print "#{sender.is_full} #{try await receiver.recv} #{try await receiver.recv}"
+  print (receiver.try_recv == Err TryRecvError.Empty)
+  Ok ()

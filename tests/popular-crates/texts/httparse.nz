@@ -1,0 +1,9 @@
+use Rust.httparse.{EMPTY_HEADER, Request}
+
+let show () : Result<(), Error> =
+  let mut headers = Vector.filled 4 EMPTY_HEADER
+  let mut request = Request.new &mut headers
+  let state = try request.parse "GET /tea HTTP/1.1\r\nHost: example.com\r\n\r\n".bytes
+  print "#{state.is_complete} #{request.method:?} #{request.path:?} #{request.headers.len}"
+  print request.headers[0].name
+  Ok ()

@@ -1,0 +1,9 @@
+use Rust.fastrand.Rng
+
+let show () : Result<(), Error> =
+  let mut one = Rng.with_seed 7
+  let mut other = Rng.with_seed 7
+  print (one.u32 (1..100) == other.u32 (1..100))
+  let n = Rust.fastrand.u32 (1..=6)
+  print "#{n >= 1 && n <= 6}"
+  Ok ()

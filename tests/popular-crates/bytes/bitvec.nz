@@ -1,0 +1,8 @@
+use Rust.bitvec.prelude.{BitVec, Msb0}
+
+let show () : Result<(), Error> =
+  let mut seats: BitVec<u8, Msb0> = BitVec.new
+  seats.extend [true, false, true]
+  seats.push true
+  print "#{seats.len} seats, #{seats.count_ones} taken, #{seats.as_raw_slice:?}"
+  Ok ()

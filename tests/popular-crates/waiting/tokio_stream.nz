@@ -1,0 +1,8 @@
+use Rust.tokio_stream.{StreamExt, iter}
+
+let async show () : Result<(), Error> =
+  let mut teas = iter ["green", "black"]
+  while true
+    let Some tea = await teas.next else break
+    print tea
+  Ok ()

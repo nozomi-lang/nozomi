@@ -1,0 +1,6 @@
+use Rust.nix.unistd.{getcwd, gethostname, getpid}
+
+let show () : Result<(), Error> =
+  let name = try gethostname
+  print "#{name.len > 0} #{getpid.as_raw > 1} #{(try getcwd).len > 1}"
+  Ok ()

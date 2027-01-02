@@ -1,0 +1,8 @@
+use Rust.hashbrown.HashMap
+
+let show () : Result<(), Error> =
+  let mut ages = HashMap.new
+  _ = ages.insert "Ana" 31u32
+  _ = ages.insert "Ben" 28
+  print "#{ages.get "Ana":?} #{ages.get "Cem":?} #{ages.len}"
+  Ok ()

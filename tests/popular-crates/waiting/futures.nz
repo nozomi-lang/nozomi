@@ -1,0 +1,10 @@
+use Rust.futures.stream.{StreamExt, TryStreamExt, iter}
+
+let async show () : Result<(), Error> =
+  let doubled: Vector<u32> = await (iter [1u32, 2, 3] |> .map (fun n -> n * 2) |> .collect)
+  print "#{doubled:?}"
+
+  let orders: Vector<Result<u32, String>> = [Ok 1, Err "no tea", Ok 3]
+  let all: Result<Vector<u32>, String> = await (iter orders |> .try_collect)
+  print "#{all:?}"
+  Ok ()

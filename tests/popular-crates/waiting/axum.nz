@@ -1,0 +1,31 @@
+use Rust.axum.{Json, Router, serve}
+use Rust.axum.extract.{Path, Query, State}
+use Rust.axum.routing.{get, post}
+use Rust.std.sync.Arc
+use Rust.std.sync.atomic.{AtomicU32, Ordering}
+use Rust.tokio.net.TcpListener
+use Rust.tokio_util.sync.CancellationToken
+
+struct Page deriving Rust.serde.Deserialize
+  cups: u32
+
+struct Order deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  name: String
+  cups: u32
+
+let async tea (Path name: Path<String>) (Query page: Query<Page>) : String =
+  "#{page.cups} x #{name}"
+
+let async order (State sold: State<Arc<AtomicU32>>) (Json order: Json<Order>) : Json<Order> =
+  _ = sold.fetch_add order.cups Ordering.SeqCst
+  Json (Order { name: order.name, cups: sold.load Ordering.SeqCst })
+
+let router () : Router =
+  Router.new
+    |> .route "/teas/{name}" (get tea)
+    |> .route "/orders" (post order)
+    |> .with_state (Arc.new (AtomicU32.new 1))
+
+/// A server of this program, until nobody asks it any more.
+let async answer (listener: TcpListener) (closing: CancellationToken) =
+  _ = await (serve listener router |> .with_graceful_shutdown closing.cancelled_owned)

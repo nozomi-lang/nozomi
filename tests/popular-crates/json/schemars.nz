@@ -1,0 +1,11 @@
+use Rust.schemars.SchemaGenerator
+
+struct Cup deriving Rust.serde.Serialize
+  size: i32
+  is_full: bool
+
+let show () : Result<(), Error> =
+  let schema = try SchemaGenerator.default.into_root_schema_for_value &(Cup { size: 1, is_full: true })
+  let json = try Rust.serde_json.to_value &schema
+  print json["properties"]["size"]["type"]
+  Ok ()

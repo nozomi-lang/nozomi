@@ -1,0 +1,20 @@
+use Rust.backon.{
+  BackoffBuilder,
+  BlockingRetryable,
+  ConstantBuilder,
+  ExponentialBuilder,
+}
+
+let show () : Result<(), Error> =
+  for wait in ExponentialBuilder.default |> .with_max_times 2 |> .build
+    print wait.as_millis
+
+  let tries: Atomic<u32> = Atomic.new 0
+  let pour () : Result<u32, Error> =
+    let count = tries.fetch_add 1 .Relaxed
+    if count < 2 then fail "the kettle is empty"
+    Ok count
+
+  let cups = try ((fun () -> pour) |> .retry (ConstantBuilder.default |> .with_delay (millis 1)) |> .call)
+  print cups
+  Ok ()

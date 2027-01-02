@@ -1,0 +1,15 @@
+use Rust.prost.Message
+
+struct Order deriving Clone, Eq, Rust.prost.Message
+  #[prost(string, tag = "1")]
+  name: String
+  #[prost(uint32, tag = "2")]
+  cups: u32
+
+let show () : Result<(), Error> =
+  let order = Order { name: "tea", cups: 2 }
+  let bytes = order.encode_to_vec
+  print "#{bytes:?}"
+  let back: Order = try Order.decode &bytes
+  print "#{back == order} #{back.name}"
+  Ok ()

@@ -1,0 +1,19 @@
+use Rust.socket2.{Domain, SockAddr, Socket, Type}
+use Rust.std.io.{Read, Write}
+use Rust.std.net.{SocketAddr, TcpListener, TcpStream}
+
+let show () : Result<(), Error> =
+  let socket = try Socket.new Domain.IPV4 Type.STREAM None
+  try socket.set_reuse_address true
+  let any: SocketAddr = try "127.0.0.1:0".parse
+  try socket.bind &(SockAddr.from any)
+  try socket.listen 8
+  let listener = TcpListener.from socket
+
+  let mut guest = try TcpStream.connect (try listener.local_addr)
+  let (mut host, _) = try listener.accept
+  try guest.write_all "tea".bytes
+  let mut bytes = Vector.filled 3 0u8
+  try host.read_exact &mut bytes
+  print "#{bytes == "tea".bytes}"
+  Ok ()

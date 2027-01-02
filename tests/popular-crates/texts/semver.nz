@@ -1,0 +1,8 @@
+use Rust.semver.{Version, VersionReq}
+
+let show () : Result<(), Error> =
+  let wanted = try VersionReq.parse ">=1.4, <2"
+  let (old, new) = (try Version.parse "1.3.9", try Version.parse "1.10.0-beta.1")
+  print "#{wanted.matches &old} #{old < new} #{new.minor} #{new.pre}"
+  print (wanted.matches &(Version.new 1 4 0))
+  Ok ()

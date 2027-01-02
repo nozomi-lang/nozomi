@@ -1,0 +1,12 @@
+use Rust.hmac.{Hmac, Mac}
+use Rust.sha2.Sha256
+
+let signed (text: String) : Result<Hmac<Sha256>, Error> =
+  let mut mac: Hmac<Sha256> = try Hmac.new_from_slice "secret".bytes
+  mac.update text.bytes
+  Ok mac
+
+let show () : Result<(), Error> =
+  let sign = (try signed "two cups").finalize.into_bytes
+  print "#{sign.len} #{((try signed "two cups").verify &sign).is_ok} #{((try signed "ten cups").verify &sign).is_ok}"
+  Ok ()

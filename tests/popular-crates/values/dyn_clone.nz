@@ -1,0 +1,8 @@
+struct Song deriving Clone, Debug
+  name: String
+
+let show () : Result<(), Error> =
+  let song = Song { name: "Kaze" }
+  let other = Rust.dyn_clone.clone &song
+  print "#{other:?} #{song.name}"
+  Ok ()

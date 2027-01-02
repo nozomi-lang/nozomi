@@ -1,0 +1,6 @@
+use Rust.scopeguard.guard
+
+let show () : Result<(), Error> =
+  let _last = guard "the lamp" (fun what -> print "out goes #{what}")
+  print "reading"
+  Ok ()

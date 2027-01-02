@@ -1,0 +1,13 @@
+use Rust.crossbeam.thread.scope
+use Rust.std.sync.atomic.{AtomicUsize, Ordering}
+
+let show () : Result<(), Error> =
+  let (words, letters) = (["tea", "lamp"], AtomicUsize.new 0)
+
+  scope (fun s ->
+    for word in words
+      _ = s.spawn (fun _ -> letters.fetch_add word.len Ordering.SeqCst)
+  ) |> .unwrap
+
+  print (letters.load Ordering.SeqCst)
+  Ok ()

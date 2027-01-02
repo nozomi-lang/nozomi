@@ -1,0 +1,7 @@
+use Rust.ipnet.Ipv4Net
+
+let show () : Result<(), Error> =
+  let home: Ipv4Net = try "192.168.4.0/30".parse
+  print "#{home.broadcast} #{home.prefix_len} #{home.netmask}"
+  for host in home.hosts
+    print host

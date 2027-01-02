@@ -1,0 +1,56 @@
+mod Chrono
+mod Clap
+mod Fastrand
+mod Getopts
+mod Getrandom
+mod Image
+mod Log
+mod Nix
+mod Rand
+mod RandChacha
+mod SignalHook
+mod Tempfile
+mod Time
+mod Tracing
+mod TracingSubscriber
+mod Uuid
+mod Walkdir
+mod Whoami
+
+let main () =
+  print "- chrono"
+  try Chrono.show
+  print "- clap"
+  try Clap.show
+  print "- fastrand"
+  try Fastrand.show
+  print "- getopts"
+  try Getopts.show
+  print "- getrandom"
+  try Getrandom.show
+  print "- image"
+  try Image.show
+  print "- log"
+  try Log.show
+  print "- nix"
+  try Nix.show
+  print "- rand"
+  try Rand.show
+  print "- rand_chacha"
+  try RandChacha.show
+  print "- signal-hook"
+  try SignalHook.show
+  print "- tempfile"
+  try Tempfile.show
+  print "- time"
+  try Time.show
+  print "- tracing"
+  try Tracing.show
+  print "- tracing-subscriber"
+  try TracingSubscriber.show
+  print "- uuid"
+  try Uuid.show
+  print "- walkdir"
+  try Walkdir.show
+  print "- whoami"
+  try Whoami.show

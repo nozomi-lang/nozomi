@@ -1,0 +1,32 @@
+mod Anyhow
+mod Hmac
+mod Miette
+mod Prost
+mod Serde
+mod SerdeRepr
+mod SerdeUrlencoded
+mod Thiserror
+mod Toml
+mod TomlEdit
+
+let main () =
+  print "- anyhow"
+  try Anyhow.show
+  print "- hmac"
+  try Hmac.show
+  print "- miette"
+  try Miette.show
+  print "- prost"
+  try Prost.show
+  print "- serde"
+  try Serde.show
+  print "- serde_repr"
+  try SerdeRepr.show
+  print "- serde_urlencoded"
+  try SerdeUrlencoded.show
+  print "- thiserror"
+  try Thiserror.show
+  print "- toml"
+  try Toml.show
+  print "- toml_edit"
+  try TomlEdit.show

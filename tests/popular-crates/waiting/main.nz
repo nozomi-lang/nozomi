@@ -1,0 +1,39 @@
+mod AsyncChannel
+mod AsyncTrait
+mod Axum
+mod Backon
+mod Futures
+mod Http
+mod Hyper
+mod Reqwest
+mod Socket2
+mod Tokio
+mod TokioStream
+mod TokioUtil
+mod Tower
+
+let async main () =
+  print "- async-channel"
+  try await AsyncChannel.show
+  print "- async-trait"
+  try await AsyncTrait.show
+  print "- backon"
+  try Backon.show
+  print "- futures"
+  try await Futures.show
+  print "- http"
+  try Http.show
+  print "- hyper"
+  try await Hyper.show
+  print "- reqwest"
+  try await Reqwest.show
+  print "- socket2"
+  try Socket2.show
+  print "- tokio"
+  try await Tokio.show
+  print "- tokio-stream"
+  try await TokioStream.show
+  print "- tokio-util"
+  try await TokioUtil.show
+  print "- tower"
+  try await Tower.show

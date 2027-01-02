@@ -1,0 +1,11 @@
+use Rust.aho_corasick.{AhoCorasick, MatchKind}
+
+let show () : Result<(), Error> =
+  let words = try AhoCorasick.new ["tea", "cup"]
+  for found in words.find_iter "a cup of tea"
+    print "#{found.pattern.as_usize} #{found.start} #{found.end}"
+  print (words.replace_all "a cup of tea" &["milk", "glass"])
+
+  let longest = try (AhoCorasick.builder |> .match_kind MatchKind.LeftmostLongest |> .build ["te", "tea"])
+  print "#{longest.find "tea" |> .map (fun found -> found.end):?}"
+  Ok ()

@@ -1,0 +1,20 @@
+mod JsonPatch
+mod Jsonschema
+mod Schemars
+mod SerdeJson
+mod SerdePathToError
+mod SerdeWith
+
+let main () =
+  print "- json-patch"
+  try JsonPatch.show
+  print "- jsonschema"
+  try Jsonschema.show
+  print "- schemars"
+  try Schemars.show
+  print "- serde_json"
+  try SerdeJson.show
+  print "- serde_path_to_error"
+  try SerdePathToError.show
+  print "- serde_with"
+  try SerdeWith.show

@@ -1,0 +1,19 @@
+use Rust.miette.{NamedSource, Report, SourceSpan}
+
+#[error("there is no such tea")]
+#[diagnostic(code(teas::unknown), help("the list has green and black"))]
+struct UnknownTea deriving Debug, Rust.thiserror.Error, Rust.miette.Diagnostic
+  #[source_code]
+  list: NamedSource<String>
+  #[label("this one")]
+  at: SourceSpan
+
+let unknown () : UnknownTea =
+  UnknownTea { list: NamedSource.new "order.txt" "2 blue\n", at: SourceSpan.from (2usize, 4usize) }
+
+let show () : Result<(), Error> =
+  print "#{unknown.help |> .map (fun help -> "#{help}"):?}"
+  let report = Report.new unknown
+  let shown = "#{report:?}"
+  print "#{report} #{shown.contains "2 blue"}"
+  Ok ()

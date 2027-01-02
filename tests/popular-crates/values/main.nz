@@ -1,0 +1,62 @@
+mod Ahash
+mod Arrayvec
+mod Bitflags
+mod Bumpalo
+mod Crossbeam
+mod DynClone
+mod Either
+mod Hashbrown
+mod Indexmap
+mod Itertools
+mod NumCpus
+mod OnceCell
+mod Palette
+mod ParkingLot
+mod Phf
+mod Rayon
+mod Scopeguard
+mod Slab
+mod Smallvec
+mod Strum
+
+let main () =
+  print "- ahash"
+  try Ahash.show
+  print "- arrayvec"
+  try Arrayvec.show
+  print "- bitflags"
+  try Bitflags.show
+  print "- bumpalo"
+  try Bumpalo.show
+  print "- crossbeam"
+  try Crossbeam.show
+  print "- dyn-clone"
+  try DynClone.show
+  print "- either"
+  try Either.show
+  print "- hashbrown"
+  try Hashbrown.show
+  print "- indexmap"
+  try Indexmap.show
+  print "- itertools"
+  try Itertools.show
+  print "- num_cpus"
+  try NumCpus.show
+  print "- once_cell"
+  try OnceCell.show
+  print "- palette"
+  try Palette.show
+  print "- parking_lot"
+  try ParkingLot.show
+  print "- phf"
+  try Phf.show
+  print "- rayon"
+  try Rayon.show
+  print "- scopeguard"
+  try Scopeguard.show
+  print "- slab"
+  try Slab.show
+  print "- smallvec"
+  try Smallvec.show
+  print "- strum"
+  try Strum.show

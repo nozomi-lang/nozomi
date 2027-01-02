@@ -1,0 +1,11 @@
+use Rust.percent_encoding.{
+  NON_ALPHANUMERIC,
+  percent_decode_str,
+  utf8_percent_encode,
+}
+
+let show () : Result<(), Error> =
+  let text = "#{utf8_percent_encode "tea & cake" NON_ALPHANUMERIC}"
+  let back = try (percent_decode_str &text |> .decode_utf8)
+  print "#{text} #{back}"
+  Ok ()

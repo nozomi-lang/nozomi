@@ -1,0 +1,23 @@
+use Rust.tokio.sync.mpsc.{Receiver, Sender, channel}
+use Rust.tokio.sync.oneshot
+use Rust.tokio.time.{sleep, timeout}
+
+let async pour (cups: u32) (to: Sender<u32>) =
+  await sleep (millis 1)
+  _ = await to.send (cups * 10)
+
+let async show () : Result<(), Error> =
+  let (sender, mut receiver): (Sender<u32>, Receiver<u32>) = channel 4
+
+  await Task.scope fun tasks ->
+    for cups in 1..=3u32
+      tasks.spawn (pour cups sender.clone)
+
+  let mut sum = 0u32
+  for _ in 1..=3
+    sum += (await receiver.recv).unwrap_or 0
+  print sum
+
+  let late = await timeout (millis 5) receiver.recv
+  print late.is_err
+  Ok ()

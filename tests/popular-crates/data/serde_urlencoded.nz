@@ -1,0 +1,10 @@
+use Rust.serde_urlencoded.{from_str, to_string}
+
+struct Search deriving Debug, Rust.serde.Deserialize, Rust.serde.Serialize
+  name: String
+  page: u32
+
+let show () : Result<(), Error> =
+  let search: Search = try from_str "name=green+tea&page=2"
+  print "#{search:?} #{try to_string &search}"
+  Ok ()

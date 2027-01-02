@@ -1,0 +1,49 @@
+ INFO own: sold name="tea" count=3
+- chrono
+2028-03-01 Wed 01.03.28
+true 2
+true
+- clap
+Order { name: "green", cups: 2, hot: true }
+MissingRequiredArgument
+- fastrand
+true
+true
+- getopts
+true Some "tea.txt" ["cup"]
+- getrandom
+true
+- image
+2 x 4 255 2 x 1
+- log
+WARN: 
+INFO true
+- nix
+true true true
+- rand
+true true
+10 true
+- rand_chacha
+true false
+- signal-hook
+false true
+- tempfile
+tea
+true false
+- time
+2027-03-01 Monday 60
+true
+- tracing
+true
+- tracing-subscriber
+shop=debug,info Some LevelFilter::DEBUG
+true
+- uuid
+4 false
+00000000-0000-4000-8000-0000000000ff 255 true
+- walkdir
+1 cups.txt false
+1 teas true
+2 green.txt false
+- whoami
+true true true

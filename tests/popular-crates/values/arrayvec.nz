@@ -1,0 +1,11 @@
+use Rust.arrayvec.{ArrayString, ArrayVec}
+
+let show () : Result<(), Error> =
+  let mut two: ArrayVec<u32, 2> = ArrayVec.new
+  two.push 4
+  two.push 5
+  print "#{two:?} #{(two.try_push 6).is_err} #{two.is_full}"
+  let mut name: ArrayString<8> = ArrayString.new
+  name.push_str "tea"
+  print "#{name} #{name.capacity}"
+  Ok ()

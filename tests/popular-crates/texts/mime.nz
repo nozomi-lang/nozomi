@@ -1,0 +1,12 @@
+use Rust.mime.Mime
+
+let show () : Result<(), Error> =
+  let kind: Mime = try "text/html; charset=utf-8".parse
+
+  let what = match kind.type_ with
+    | kind when kind == Rust.mime.TEXT -> "a text"
+    | kind when kind == Rust.mime.IMAGE -> "a picture"
+    | _ -> "something"
+
+  print "#{what} #{kind.subtype} #{kind == Rust.mime.TEXT_HTML_UTF_8}"
+  Ok ()

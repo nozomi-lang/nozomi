@@ -1,0 +1,10 @@
+use Rust.image.{Rgb, RgbImage}
+use Rust.image.imageops.{crop_imm, rotate90}
+
+let show () : Result<(), Error> =
+  let mut picture = RgbImage.new 4 2
+  picture.put_pixel 0 0 (Rgb [255u8, 0, 0])
+  let turned = rotate90 &picture
+  let part = crop_imm &picture 1 0 2 1 |> .to_image
+  print "#{turned.width} x #{turned.height} #{(turned.get_pixel 1 0)[0]} #{part.width} x #{part.height}"
+  Ok ()

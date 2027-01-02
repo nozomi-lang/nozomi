@@ -1,0 +1,8 @@
+use Rust.once_cell.sync.OnceCell
+
+let show () : Result<(), Error> =
+  let name: OnceCell<String> = OnceCell.new
+  print "#{name.get:?}"
+  print (name.get_or_init (fun () -> "green"))
+  print "#{(name.set "black").is_err} #{name.get:?}"
+  Ok ()

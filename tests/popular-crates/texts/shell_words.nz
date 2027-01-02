@@ -1,0 +1,9 @@
+use Rust.shell_words.{join, quote, split}
+use Rust.std.process.Command
+
+let show () : Result<(), Error> =
+  let parts = try split "echo 'two words' three"
+  let output = try (Command.new parts[0] |> .args parts[1..] |> .output)
+  print "#{parts.len} #{output.stdout.len}"
+  print "#{quote "a b"} #{join ["x", "y z"]}"
+  Ok ()

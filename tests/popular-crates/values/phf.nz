@@ -1,0 +1,5 @@
+use Rust.own.day
+
+let show () : Result<(), Error> =
+  print "#{day "tue":?} #{day "tea":?}"
+  Ok ()

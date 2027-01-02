@@ -1,0 +1,62 @@
+mod AhoCorasick
+mod Glob
+mod Heck
+mod Httparse
+mod Httpdate
+mod Infer
+mod Ipnet
+mod Mime
+mod Minijinja
+mod Nom
+mod PercentEncoding
+mod Regex
+mod Semver
+mod ShellWords
+mod Strsim
+mod Unicase
+mod UnicodeWidth
+mod Url
+mod Urlencoding
+mod Winnow
+
+let main () =
+  print "- aho-corasick"
+  try AhoCorasick.show
+  print "- glob"
+  try Glob.show
+  print "- heck"
+  try Heck.show
+  print "- httparse"
+  try Httparse.show
+  print "- httpdate"
+  try Httpdate.show
+  print "- infer"
+  try Infer.show
+  print "- ipnet"
+  try Ipnet.show
+  print "- mime"
+  try Mime.show
+  print "- minijinja"
+  try Minijinja.show
+  print "- nom"
+  try Nom.show
+  print "- percent-encoding"
+  try PercentEncoding.show
+  print "- regex"
+  try Regex.show
+  print "- semver"
+  try Semver.show
+  print "- shell-words"
+  try ShellWords.show
+  print "- strsim"
+  try Strsim.show
+  print "- unicase"
+  try Unicase.show
+  print "- unicode-width"
+  try UnicodeWidth.show
+  print "- url"
+  try Url.show
+  print "- urlencoding"
+  try Urlencoding.show
+  print "- winnow"
+  try Winnow.show

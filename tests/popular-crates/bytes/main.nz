@@ -1,0 +1,56 @@
+mod Base64
+mod Bitvec
+mod Bytemuck
+mod Bytes
+mod Crc
+mod Crc32fast
+mod Flate2
+mod Hex
+mod Itoa
+mod Lz4Flex
+mod Memchr
+mod NumBigint
+mod Ring
+mod Rsa
+mod Ryu
+mod Sha1
+mod Sha2
+mod Sha3
+
+let main () =
+  print "- base64"
+  try Base64.show
+  print "- bitvec"
+  try Bitvec.show
+  print "- bytemuck"
+  try Bytemuck.show
+  print "- bytes"
+  try Bytes.show
+  print "- crc"
+  try Crc.show
+  print "- crc32fast"
+  try Crc32fast.show
+  print "- flate2"
+  try Flate2.show
+  print "- hex"
+  try Hex.show
+  print "- itoa"
+  try Itoa.show
+  print "- lz4_flex"
+  try Lz4Flex.show
+  print "- memchr"
+  try Memchr.show
+  print "- num-bigint"
+  try NumBigint.show
+  print "- ring"
+  try Ring.show
+  print "- rsa"
+  try Rsa.show
+  print "- ryu"
+  try Ryu.show
+  print "- sha1"
+  try Sha1.show
+  print "- sha2"
+  try Sha2.show
+  print "- sha3"
+  try Sha3.show

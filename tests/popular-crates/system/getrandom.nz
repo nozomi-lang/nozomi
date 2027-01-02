@@ -1,0 +1,5 @@
+let show () : Result<(), Error> =
+  let mut bytes = Vector.filled 32 0u8
+  try Rust.getrandom.fill &mut bytes
+  print (bytes.any (_ > 0))
+  Ok ()

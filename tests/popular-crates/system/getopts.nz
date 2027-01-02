@@ -1,0 +1,9 @@
+use Rust.getopts.Options
+
+let show () : Result<(), Error> =
+  let mut options = Options.new
+  _ = options.optflag "v" "verbose" "say more"
+  _ = options.optopt "o" "output" "where it goes" "FILE"
+  let found = try options.parse ["-v", "--output", "tea.txt", "cup"]
+  print "#{found.opt_present "v"} #{found.opt_str "o":?} #{found.free:?}"
+  Ok ()

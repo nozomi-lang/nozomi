@@ -1,0 +1,18 @@
+use Rust.std.fs.exists
+use Rust.std.io.{Read, Seek, SeekFrom, Write}
+use Rust.tempfile.{tempdir, tempfile}
+
+let show () : Result<(), Error> =
+  let mut file = try tempfile
+  try file.write_all "tea".bytes
+  _ = try file.seek (SeekFrom.Start 0)
+  let mut text = ""
+  _ = try file.read_to_string &mut text
+  print text
+
+  let folder = try tempdir
+  let path = folder.path.clone
+  let was_there = try exists &path
+  try folder.close
+  print "#{was_there} #{try exists &path}"
+  Ok ()

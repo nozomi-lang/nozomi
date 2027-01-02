@@ -1,0 +1,11 @@
+use Rust.parking_lot.{Mutex, RwLock}
+
+let show () : Result<(), Error> =
+  let sold: Mutex<Map<String, u32>> = Mutex.new Map.new
+  _ = sold.lock.insert "tea" 2
+  print "#{sold.lock.insert "tea" 3:?} #{sold.lock.get "tea":?} #{sold.lock.len}"
+
+  let price = RwLock.new 350u32
+  *price.write += 50
+  print (*price.read)
+  Ok ()

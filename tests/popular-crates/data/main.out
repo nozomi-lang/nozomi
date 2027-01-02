@@ -1,0 +1,31 @@
+- anyhow
+can't read the order `none.txt` (2 reasons)
+No such file or directory (os error 2)
+- hmac
+32 true false
+- miette
+Some "the list has green and black"
+there is no such tea true
+- prost
+[10, 3, 116, 101, 97, 16, 2]
+true tea
+- serde
+green 0 Away
+{"tea":"green","cups":0,"how":"away"}
+- serde_repr
+Large 1
+- serde_urlencoded
+Search { name: "green tea", page: 2 } name=green+tea&page=2
+- thiserror
+2
+5 cups, but only 3 are left / there is no mint
+- toml
+name = "Yuzu"
+tables = 4
+
+9
+- toml_edit
+# our shop
+name = 'Yuzu' # new
+tables = 4
+

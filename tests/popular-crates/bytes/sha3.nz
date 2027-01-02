@@ -1,0 +1,9 @@
+use Rust.sha3.{Digest, Sha3_256}
+
+let show () : Result<(), Error> =
+  let mut hasher = Sha3_256.new
+  hasher.update "tea"
+  let hash = hasher.finalize
+  let first = hash[0..4]
+  print "#{hash.len} #{first:?}"
+  Ok ()

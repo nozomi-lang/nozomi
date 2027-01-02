@@ -1,0 +1,9 @@
+use Rust.json_patch.{Patch, patch}
+use Rust.serde_json.{Value, from_str}
+
+let show () : Result<(), Error> =
+  let mut order: Value = try from_str "{\"tea\": 1}"
+  let changes: Patch = try from_str "[{\"op\": \"add\", \"path\": \"/cup\", \"value\": 2}]"
+  try patch &mut order &changes
+  print order
+  Ok ()

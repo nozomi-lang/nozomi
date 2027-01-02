@@ -1,0 +1,9 @@
+use Rust.base64.engine.Engine
+use Rust.base64.engine.general_purpose.{STANDARD, URL_SAFE_NO_PAD}
+
+let show () : Result<(), Error> =
+  let text = STANDARD.encode "two cups?"
+  let back = try STANDARD.decode &text
+  print "#{text} #{back == "two cups?".bytes} #{URL_SAFE_NO_PAD.encode [251u8, 255]}"
+  print (STANDARD.decode "!").is_err
+  Ok ()

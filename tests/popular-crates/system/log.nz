@@ -1,0 +1,19 @@
+use Rust.log.{Level, LevelFilter, Log, Metadata, Record}
+
+struct Printer
+
+impl Log for Printer
+  let enabled &self (about: &Metadata) : bool = about.level <= Level.Info
+
+  let log &self (record: &Record) =
+    if self.enabled record.metadata then print "#{record.level}: #{record.args}"
+
+  let flush &self = ()
+
+let show () : Result<(), Error> =
+  Rust.log.set_max_level LevelFilter.Info
+  let printer = Printer { }
+  printer.log &(Record.builder |> .level Level.Warn |> .build)
+  printer.log &(Record.builder |> .level Level.Debug |> .build)
+  print "#{Rust.log.max_level} #{Level.Error < Level.Info}"
+  Ok ()

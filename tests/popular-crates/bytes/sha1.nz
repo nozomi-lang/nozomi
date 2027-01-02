@@ -1,0 +1,9 @@
+use Rust.sha1.{Digest, Sha1}
+
+let show () : Result<(), Error> =
+  let hash = Sha1.digest "tea"
+  let mut parts = Sha1.new
+  parts.update "t"
+  parts.update "ea"
+  print "#{hash == parts.finalize} #{hash == Sha1.digest "cup"} #{hash.len}"
+  Ok ()

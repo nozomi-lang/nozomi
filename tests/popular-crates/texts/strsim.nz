@@ -1,0 +1,6 @@
+use Rust.strsim.{jaro_winkler, levenshtein, normalized_levenshtein}
+
+let show () : Result<(), Error> =
+  print "#{levenshtein "green" "greet"} #{normalized_levenshtein "green" "greet"}"
+  print "#{jaro_winkler "tea" "tea"} #{jaro_winkler "tea" "cup"}"
+  Ok ()

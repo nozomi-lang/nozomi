@@ -1,0 +1,12 @@
+use Rust.regex.Regex
+
+let show () : Result<(), Error> =
+  let order = try Regex.new "(?<count>\\d+) x (?<name>\\w+)"
+  let text = "2 x tea, 11 x cake"
+
+  for found in order.captures_iter text
+    print "#{&found["name"]}: #{&found["count"]}"
+
+  print (order.replace_all text "$name")
+  print (Regex.new "(").is_err
+  Ok ()

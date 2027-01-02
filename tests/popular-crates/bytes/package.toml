@@ -1,0 +1,23 @@
+[package]
+name = "bytes"
+
+[rust]
+base64 = "0.23.1"
+bitvec = "1.1.1"
+bytemuck = { version = "1.25.2", features = ["extern_crate_alloc"] }
+bytes = "1.12.2"
+crc = "3.4.0"
+crc32fast = "1.5.6"
+flate2 = "1.2.0"
+hex = "0.4.3"
+itoa = "1.0.19"
+lz4_flex = "1.0.1"
+memchr = "2.8.4"
+num-bigint = "0.5.1"
+rand = "0.10.5"
+ring = "0.17.14"
+rsa = "0.10.0"
+ryu = "1.0.23"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+sha3 = "0.12.0"

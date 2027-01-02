@@ -1,0 +1,10 @@
+use Rust.minijinja.Environment
+
+let show () : Result<(), Error> =
+  let mut env = Environment.new
+  env.add_filter "euro" (fun (cents: u32) -> "#{cents / 100} EUR")
+  try env.add_template "bill" "{{ name }}: {{ 350|euro }}"
+  let mut names: Map<String, String> = Map.new
+  names["name"] = "Ana"
+  print (try (try env.get_template "bill").render names)
+  Ok ()

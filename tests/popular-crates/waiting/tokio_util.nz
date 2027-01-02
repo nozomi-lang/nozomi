@@ -1,0 +1,19 @@
+use Rust.futures.{SinkExt, StreamExt}
+use Rust.tokio.io.duplex
+use Rust.tokio_util.codec.{Framed, LinesCodec}
+use Rust.tokio_util.sync.CancellationToken
+
+let async show () : Result<(), Error> =
+  let (one, other) = duplex 64
+  let mut writer = Framed.new one LinesCodec.new
+  let mut reader = Framed.new other LinesCodec.new
+  try await writer.send "green"
+  try await writer.send "black"
+  print "#{await reader.next:?} #{await reader.next:?}"
+
+  let closing = CancellationToken.new
+  let child = closing.child_token
+  closing.cancel
+  await child.cancelled
+  print child.is_cancelled
+  Ok ()

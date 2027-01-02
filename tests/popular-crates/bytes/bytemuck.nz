@@ -1,0 +1,6 @@
+use Rust.bytemuck.allocation.pod_collect_to_vec
+
+let show () : Result<(), Error> =
+  let pairs: Vector<u32> = pod_collect_to_vec &[1u16, 0, 2, 1]
+  print "#{pairs:?}"
+  Ok ()

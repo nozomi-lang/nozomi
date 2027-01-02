@@ -1,0 +1,6 @@
+use Rust.urlencoding.{decode, encode}
+
+let show () : Result<(), Error> =
+  let name = encode "tea & cake"
+  print "#{name} #{try decode name}"
+  Ok ()

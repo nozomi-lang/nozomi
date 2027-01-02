@@ -1,0 +1,9 @@
+use Rust.num_bigint.BigUint
+
+let show () : Result<(), Error> =
+  let mut all = BigUint.from 1u32
+  for n in 1..=30u32
+    all *= n
+  print "#{all} #{all.bits}"
+  print "#{&all % &(BigUint.from 1000007u32)}"
+  Ok ()

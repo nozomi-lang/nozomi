@@ -1,0 +1,7 @@
+use Rust.own.Size
+use Rust.serde_json.{from_str, to_string}
+
+let show () : Result<(), Error> =
+  let size: Size = try from_str "3"
+  print "#{size:?} #{try to_string &Size.Small}"
+  Ok ()

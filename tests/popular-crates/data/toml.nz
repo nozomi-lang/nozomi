@@ -1,0 +1,12 @@
+use Rust.toml.Table
+
+struct Shop deriving Rust.serde.Deserialize, Rust.serde.Serialize
+  name: String
+  tables: u32
+
+let show () : Result<(), Error> =
+  let shop: Shop = try Rust.toml.from_str "name = \"Yuzu\"\ntables = 4\n"
+  print (try Rust.toml.to_string &shop)
+  let table: Table = try "[hours]\nopen = 9".parse
+  print table["hours"]["open"]
+  Ok ()

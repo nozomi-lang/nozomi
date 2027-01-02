@@ -1,0 +1,8 @@
+use Rust.time.{Date, Duration, Month, OffsetDateTime}
+
+let show () : Result<(), Error> =
+  let day = try Date.from_calendar_date 2027 Month.February 27
+  let later = day + Duration.days 2
+  print "#{later} #{later.weekday} #{later.ordinal}"
+  print (OffsetDateTime.now_utc > OffsetDateTime.UNIX_EPOCH)
+  Ok ()

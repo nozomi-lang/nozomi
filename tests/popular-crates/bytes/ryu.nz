@@ -1,0 +1,5 @@
+let show () : Result<(), Error> =
+  let mut buffer = Rust.ryu.Buffer.new
+  print (buffer.format 2.50f64)
+  print (buffer.format 1e30f64)
+  Ok ()

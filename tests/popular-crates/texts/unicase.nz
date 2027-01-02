@@ -1,0 +1,6 @@
+use Rust.unicase.UniCase
+
+let show () : Result<(), Error> =
+  let (a, b) = (UniCase.new "Straße", UniCase.new "STRASSE")
+  print "#{a == b} #{a == (UniCase.new "Gasse")} #{a}"
+  Ok ()

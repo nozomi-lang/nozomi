@@ -1,0 +1,21 @@
+- json-patch
+{"cup":2,"tea":1}
+- jsonschema
+true false
+[1,2,3] has more than 2 items
+- schemars
+"integer"
+- serde_json
+"black" Some true true
+{
+  "open": false,
+  "teas": [
+    "green",
+    "black"
+  ]
+}
+true
+- serde_path_to_error
+lines[1].count
+- serde_with
+{"cents":"350"} 350

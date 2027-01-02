@@ -1,0 +1,6 @@
+use Rust.heck.{ToKebabCase, ToSnakeCase, ToUpperCamelCase}
+
+let show () : Result<(), Error> =
+  let name = "GreenTeaCup"
+  print "#{name.to_snake_case} #{name.to_kebab_case} #{"green tea".to_upper_camel_case}"
+  Ok ()

@@ -1,0 +1,9 @@
+use Rust.bumpalo.Bump
+
+let show () : Result<(), Error> =
+  let arena = Bump.new
+  let number = arena.alloc 40u32
+  number += 2
+  let name = arena.alloc_str "tea"
+  print "#{*number} #{name} #{arena.allocated_bytes > 0}"
+  Ok ()

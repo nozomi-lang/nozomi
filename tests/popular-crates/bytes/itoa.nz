@@ -1,0 +1,5 @@
+let show () : Result<(), Error> =
+  let mut buffer = Rust.itoa.Buffer.new
+  print (buffer.format (-1250i64))
+  print (buffer.format 7u8)
+  Ok ()

@@ -1,0 +1,56 @@
+- aho-corasick
+1 2 5
+0 9 12
+a glass of milk
+Some 3
+- glob
+true false
+package.toml
+- heck
+green_tea_cup green-tea-cup GreenTea
+- httparse
+true Some "GET" Some "/tea" 1
+Host
+- httpdate
+Sun, 09 Sep 2001 01:46:40 GMT true
+- infer
+image/gif gif true
+- ipnet
+192.168.4.3 30 255.255.255.252
+192.168.4.1
+192.168.4.2
+- mime
+a text html true
+- minijinja
+Ana: 3 EUR
+- nom
+(2, "cups") [!]
+true
+- percent-encoding
+tea%20%26%20cake tea & cake
+- regex
+tea: 2
+cake: 11
+tea, cake
+true
+- semver
+false true 10 beta.1
+true
+- shell-words
+3 16
+'a b' x 'y z'
+- strsim
+1 0.8
+1.0 0.0
+- unicase
+true false Straße
+- unicode-width
+3 4 Some 2
+- url
+Some "example.com" /teas Some "top"
+https://example.com/teas?kind=green&page=2&by=a+b#top
+- urlencoding
+tea%20%26%20cake tea & cake
+- winnow
+tea 2 [ cups]
+true

@@ -1,0 +1,23 @@
+[package]
+name = "values"
+
+[rust]
+ahash = "0.8.17"
+arrayvec = "0.7.9"
+bumpalo = "3.20.4"
+crossbeam = "0.8.5"
+dyn-clone = "1.0.20"
+either = "1.19.0"
+hashbrown = "0.17.2"
+indexmap = "2.15.0"
+itertools = "0.16.0"
+num_cpus = "1.17.0"
+once_cell = "1.21.4"
+own = { path = "../own" }
+palette = "0.7.7"
+parking_lot = "0.12.5"
+rayon = "1.12.0"
+scopeguard = "1.2.0"
+slab = "0.4.12"
+smallvec = "2.0.0"
+strum = { version = "0.27.2", features = ["derive"] }

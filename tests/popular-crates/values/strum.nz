@@ -1,0 +1,13 @@
+use Rust.strum.IntoEnumIterator
+
+#[strum(serialize_all = "snake_case")]
+enum Tea deriving Debug, Rust.strum.EnumIter, Rust.strum.EnumString, Rust.strum.Display
+  | GreenTea
+  | Oolong
+
+let show () : Result<(), Error> =
+  for tea in Tea.iter
+    print tea
+  let tea: Tea = try "green_tea".parse
+  print "#{tea:?}"
+  Ok ()

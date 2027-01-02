@@ -1,0 +1,19 @@
+use Rust.ring.agreement.{
+  EphemeralPrivateKey,
+  UnparsedPublicKey,
+  X25519,
+  agree_ephemeral,
+}
+use Rust.ring.rand.SystemRandom
+
+/// Two people find the same secret, and send only their public keys.
+let show () : Result<(), Error> =
+  let random = SystemRandom.new
+  let ana = try EphemeralPrivateKey.generate &X25519 &random
+  let ben = try EphemeralPrivateKey.generate &X25519 &random
+  let of_ana = UnparsedPublicKey.new &X25519 (try ana.compute_public_key)
+  let of_ben = UnparsedPublicKey.new &X25519 (try ben.compute_public_key)
+  let one = try agree_ephemeral ana &of_ben (fun secret -> secret.clone)
+  let other = try agree_ephemeral ben &of_ana (fun secret -> secret.clone)
+  print "#{one == other} #{one.len}"
+  Ok ()

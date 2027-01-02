@@ -1,0 +1,6 @@
+use Rust.own.Rights
+
+let show () : Result<(), Error> =
+  let both = Rights.READ || Rights.WRITE
+  print "#{both.bits} #{both.contains Rights.READ} #{both && Rights.WRITE:?} #{both == Rights.all}"
+  Ok ()

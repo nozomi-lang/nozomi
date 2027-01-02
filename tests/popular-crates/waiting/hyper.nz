@@ -1,0 +1,28 @@
+use Rust.axum.Router
+use Rust.axum.extract.Request
+use Rust.axum.routing.any
+use Rust.hyper.server.conn.http1.Builder
+use Rust.hyper_util.rt.TokioIo
+use Rust.hyper_util.service.TowerToHyperService
+use Rust.tokio.io.{AsyncReadExt, AsyncWriteExt}
+use Rust.tokio.net.{TcpListener, TcpStream}
+
+let async tea (request: Request) : String = "tea for #{request.uri.path}"
+
+let async answer (listener: TcpListener) =
+  let (stream, _) = await listener.accept |> .expect "nobody came"
+  let service = TowerToHyperService.new (Router.new |> .fallback (any tea))
+  _ = await Builder.new.serve_connection (TokioIo.new stream) service
+
+let async show () : Result<(), Error> =
+  let listener = try await TcpListener.bind "127.0.0.1:0"
+  let address = try listener.local_addr
+
+  await Task.scope fun tasks ->
+    tasks.spawn (answer listener)
+    let mut stream = try await TcpStream.connect address
+    try await stream.write_all "GET /ana HTTP/1.1\r\nhost: tea\r\nconnection: close\r\n\r\n".bytes
+    let mut text = ""
+    _ = try await stream.read_to_string &mut text
+    print "#{text.starts_with "HTTP/1.1 200 OK"} #{text.ends_with "tea for /ana"}"
+    Ok ()

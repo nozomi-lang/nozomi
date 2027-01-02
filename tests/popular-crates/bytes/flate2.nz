@@ -1,0 +1,17 @@
+use Rust.flate2.Compression
+use Rust.flate2.read.ZlibDecoder
+use Rust.flate2.write.ZlibEncoder
+use Rust.std.io.{Read, Write}
+
+let show () : Result<(), Error> =
+  let text = "tea ".repeat 50
+  let out: Vector<u8> = []
+  let mut encoder = ZlibEncoder.new out Compression.default
+  try encoder.write_all text.bytes
+  let small = try encoder.finish
+
+  let mut decoder = ZlibDecoder.new &small
+  let mut back = ""
+  let count = try decoder.read_to_string &mut back
+  print "#{small.len < 30} #{count} #{back == text}"
+  Ok ()

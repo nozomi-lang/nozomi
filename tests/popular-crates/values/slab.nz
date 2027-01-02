@@ -1,0 +1,10 @@
+use Rust.slab.Slab
+
+let show () : Result<(), Error> =
+  let mut tables = Slab.new
+  let first = tables.insert "Ana"
+  let second = tables.insert "Ben"
+  tables[second] = "Bea"
+  let gone = tables.remove first
+  print "#{gone} #{tables[second]} #{tables.len}"
+  Ok ()

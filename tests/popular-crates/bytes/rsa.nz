@@ -1,0 +1,13 @@
+use Rust.rsa.{Generate, PrivateKey}
+use Rust.rsa.oaep.{DecryptingKey, EncryptingKey}
+use Rust.rsa.sha2.Sha256
+use Rust.rsa.traits.{Decryptor, RandomizedEncryptor}
+
+let show () : Result<(), Error> =
+  let key = PrivateKey.generate
+  let public_key: EncryptingKey<Sha256> = EncryptingKey.new key.to_public_key
+  let private_key: DecryptingKey<Sha256> = DecryptingKey.new key
+  let secret = try public_key.encrypt_with_rng &mut Rust.rand.rng "the last cup".bytes
+  let read = try private_key.decrypt secret
+  print "#{read == "the last cup".bytes}"
+  Ok ()

@@ -1,0 +1,11 @@
+use Rust.chrono.{Datelike, NaiveDate, TimeDelta, TimeZone, Utc}
+
+let show () : Result<(), Error> =
+  let Some day = NaiveDate.from_ymd_opt 2028 2 28 else fail "it is a day"
+  let later = day + TimeDelta.days 2
+  print "#{later} #{later.weekday} #{later.format "%d.%m.%y"}"
+
+  let read = try NaiveDate.parse_from_str "03/01/2028" "%m/%d/%Y"
+  print "#{read == later} #{(read - day).num_days}"
+  print (Utc.now.timestamp > 0)
+  Ok ()

@@ -1,0 +1,5 @@
+use Rust.unicode_width.{UnicodeWidthChar, UnicodeWidthStr}
+
+let show () : Result<(), Error> =
+  print "#{"tea".width} #{"お茶".width} #{'茶'.width:?}"
+  Ok ()

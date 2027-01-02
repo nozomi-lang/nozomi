@@ -1,0 +1,8 @@
+use Rust.lz4_flex.block.{compress_prepend_size, decompress_size_prepended}
+
+let show () : Result<(), Error> =
+  let text = "tea ".repeat 100
+  let small = compress_prepend_size text.bytes
+  let back = try decompress_size_prepended small
+  print "#{back == text.bytes} #{small.len < 40}"
+  Ok ()

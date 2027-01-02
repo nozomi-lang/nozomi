@@ -1,0 +1,17 @@
+struct Order deriving Rust.serde.Deserialize
+  lines: Vector<Line>
+
+struct Line deriving Rust.serde.Deserialize
+  name: String
+  count: u32
+
+let show () : Result<(), Error> =
+  let text = "{\"lines\": [{\"name\": \"tea\", \"count\": 2}, {\"name\": \"cup\", \"count\": \"two\"}]}"
+  let mut json = Rust.serde_json.Deserializer.from_str text
+  let order: Result<Order, _> = Rust.serde_path_to_error.deserialize &mut json
+
+  match order with
+    | Ok order -> print "#{order.lines.len} #{order.lines[0].name} #{order.lines[0].count}"
+    | Err why -> print "#{why.path}"
+
+  Ok ()

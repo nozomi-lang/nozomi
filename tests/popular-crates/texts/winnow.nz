@@ -1,0 +1,23 @@
+use Rust.winnow.ModalResult
+use Rust.winnow.ascii.{alpha1, dec_uint, space0}
+use Rust.winnow.token.literal
+use Rust.winnow.Parser
+
+struct Order
+  name: String
+  cups: u32
+
+let order (input: &mut &String) : ModalResult<Order> =
+  let name = try alpha1 input
+  _ = try space0 input
+  let _: String = try (literal "=" |> .parse_next input)
+  _ = try space0 input
+  Ok (Order { name, cups: try dec_uint input })
+
+let show () : Result<(), Error> =
+  let text = "tea = 2 cups"
+  let mut rest = &text
+  let Ok found = order &mut rest else fail "it is an order"
+  print "#{found.name} #{found.cups} [#{rest}]"
+  print (order &mut rest).is_err
+  Ok ()

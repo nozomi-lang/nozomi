@@ -1,0 +1,8 @@
+use Rust.tower.{Service, ServiceBuilder, ServiceExt, service_fn}
+
+let async double (n: u32) : Result<u32, Rust.std.io.Error> = Ok (n * 2)
+
+let async show () : Result<(), Error> =
+  let mut service = ServiceBuilder.new |> .buffer 4 |> .concurrency_limit 2 |> .service (service_fn double)
+  print (try await (try await service.ready).call 21u32)
+  Ok ()

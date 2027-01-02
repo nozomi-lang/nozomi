@@ -1,0 +1,10 @@
+use Rust.ahash.AHashMap
+
+let show () : Result<(), Error> =
+  let mut teas: AHashMap<String, u32> = AHashMap.new
+  _ = teas.insert "green" 2
+  _ = teas.insert "green" 3
+  print "#{teas.get "green":?} #{teas.len}"
+  for (name, count) in &teas
+    print "#{name} #{count}"
+  Ok ()

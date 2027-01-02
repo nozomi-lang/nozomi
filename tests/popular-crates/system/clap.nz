@@ -1,0 +1,19 @@
+use Rust.clap.Parser
+
+/// Order a cup
+#[command(name = "tea", version = "1.2")]
+struct Order deriving Debug, Rust.clap.Parser
+  /// What you drink
+  name: String
+  #[arg(short, long, default_value_t = 1)]
+  cups: u32
+  #[arg(long)]
+  hot: bool
+
+let show () : Result<(), Error> =
+  let order: Order = try Order.try_parse_from ["tea", "green", "-c", "2", "--hot"]
+  print "#{order:?}"
+  let wrong = Order.try_parse_from ["tea"]
+  let Err why = wrong else fail "the name is missing"
+  print "#{why.kind:?}"
+  Ok ()

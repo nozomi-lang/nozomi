@@ -1,0 +1,5 @@
+use Rust.own.{Kettle, Waits}
+
+let async show () : Result<(), Error> =
+  print (await (Kettle { cups: 2 }).ready)
+  Ok ()

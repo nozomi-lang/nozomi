@@ -1,0 +1,6 @@
+use Rust.infer
+
+let show () : Result<(), Error> =
+  let Some kind = infer.get "GIF89a".bytes else fail "it has a name"
+  print "#{kind.mime_type} #{kind.extension} #{(infer.get "tea".bytes).is_none}"
+  Ok ()

@@ -1,0 +1,17 @@
+struct Order deriving Rust.serde.Serialize, Rust.serde.Deserialize
+  #[serde(rename = "tea")]
+  name: String
+  #[serde(default)]
+  cups: u32
+  how: Way
+
+#[serde(rename_all = "lowercase")]
+enum Way deriving Debug, Rust.serde.Serialize, Rust.serde.Deserialize
+  | Here
+  | Away
+
+let show () : Result<(), Error> =
+  let order: Order = try Rust.serde_json.from_str "{\"tea\": \"green\", \"how\": \"away\"}"
+  print "#{order.name} #{order.cups} #{order.how:?}"
+  print (try Rust.serde_json.to_string &order)
+  Ok ()

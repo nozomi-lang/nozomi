@@ -1,0 +1,11 @@
+use Rust.http.{HeaderValue, Method, Request, Response, StatusCode}
+
+let show () : Result<(), Error> =
+  let request = try (Request.builder |> .method Method.POST |> .uri "/teas?kind=green" |> .header "accept" "text/plain" |> .body "two")
+  print "#{request.method} #{request.uri.query:?} #{request.headers.get "Accept":?} #{request.body}"
+
+  let mut response = Response.new "done"
+  *response.status_mut = StatusCode.CREATED
+  _ = response.headers_mut.insert "x-cups" (HeaderValue.from_static "2")
+  print "#{response.status} #{response.headers.len}"
+  Ok ()

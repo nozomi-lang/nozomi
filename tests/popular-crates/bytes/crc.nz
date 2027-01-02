@@ -1,0 +1,6 @@
+use Rust.crc.{CRC_16_IBM_SDLC, Crc}
+
+let show () : Result<(), Error> =
+  let sums: Crc<u16> = Crc.new &CRC_16_IBM_SDLC
+  print (sums.checksum "a cup of tea".bytes)
+  Ok ()

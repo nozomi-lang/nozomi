@@ -1,0 +1,7 @@
+use Rust.toml_edit.{DocumentMut, value}
+
+let show () : Result<(), Error> =
+  let mut file: DocumentMut = try "# our shop\nname = 'Yuzu' # new\n".parse
+  file["tables"] = value 4i64
+  print file
+  Ok ()

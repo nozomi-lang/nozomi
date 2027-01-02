@@ -1,0 +1,10 @@
+use Rust.own.sold
+use Rust.tracing.Level
+
+/// The lines come from `own`, and `tracing_subscriber` prints them.
+let show () : Result<(), Error> =
+  let layer = Rust.tracing_subscriber.fmt |> .with_ansi false |> .without_time |> .with_max_level Level.INFO
+  layer.init
+  sold "tea" 3
+  print (Level.ERROR < Level.INFO)
+  Ok ()

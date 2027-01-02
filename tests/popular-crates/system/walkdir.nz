@@ -1,0 +1,12 @@
+use Rust.std.fs
+use Rust.walkdir.WalkDir
+
+let show () : Result<(), Error> =
+  let folder = try Rust.tempfile.tempdir
+  try fs.create_dir "#{folder.path}/teas"
+  try fs.write "#{folder.path}/teas/green.txt" "2"
+  try fs.write "#{folder.path}/cups.txt" "4"
+
+  for entry in WalkDir.new folder.path |> .min_depth 1 |> .sort_by_file_name
+    let entry = try entry
+    print "#{entry.depth} #{entry.file_name} #{entry.file_type.is_dir}"

@@ -8,6 +8,23 @@ This was tried from 29 December 2026 to 1 January 2027, on macOS 27.2 with an Ap
 Rust 1.100.1. Each program was checked, run with `nozomi run` and built with `nozomi build`, and
 both printed the same.
 
+We keep a program for 105 of them in [`tests/popular-crates`](../tests/popular-crates), so that we
+see it when one stops working:
+
+`ahash`, `aho-corasick`, `anyhow`, `arrayvec`, `async-channel`, `async-trait`, `axum`, `backon`,
+`base64`, `bitflags`, `bitvec`, `bumpalo`, `bytemuck`, `bytes`, `chrono`, `clap`, `crc`,
+`crc32fast`, `crossbeam`, `dyn-clone`, `either`, `fastrand`, `flate2`, `futures`, `getopts`,
+`getrandom`, `glob`, `hashbrown`, `heck`, `hex`, `hmac`, `http`, `httparse`, `httpdate`, `hyper`,
+`image`, `indexmap`, `infer`, `ipnet`, `itertools`, `itoa`, `json-patch`, `jsonschema`, `log`,
+`lz4_flex`, `memchr`, `miette`, `mime`, `minijinja`, `nix`, `nom`, `num-bigint`, `num_cpus`,
+`once_cell`, `palette`, `parking_lot`, `percent-encoding`, `phf`, `prost`, `rand`, `rand_chacha`,
+`rayon`, `regex`, `reqwest`, `ring`, `rsa`, `ryu`, `schemars`, `scopeguard`, `semver`, `serde`,
+`serde_json`, `serde_path_to_error`, `serde_repr`, `serde_urlencoded`, `serde_with`, `sha1`,
+`sha2`, `sha3`, `shell-words`, `signal-hook`, `slab`, `smallvec`, `socket2`, `strsim`, `strum`,
+`tempfile`, `thiserror`, `time`, `tokio`, `tokio-stream`, `tokio-util`, `toml`, `toml_edit`,
+`tower`, `tracing`, `tracing-subscriber`, `unicase`, `unicode-width`, `url`, `urlencoding`,
+`uuid`, `walkdir`, `whoami`, `winnow`.
+
 It is one example for each crate. Another part of a crate that works can still be
 missing something, and a new version can change things. [What Is
 Missing](rust-crates.md#what-is-missing) has what Nozomi can't do yet with any crate. If a crate

@@ -1,0 +1,15 @@
+enum OrderError deriving Debug, Rust.thiserror.Error
+  #[error("there is no {0}")]
+  | NoTea String
+  #[error("{wanted} cups, but only {left} are left")]
+  | TooMany { wanted: u32, left: u32 }
+
+let order (wanted: u32) : Result<u32, OrderError> =
+  if wanted > 3 then Err (OrderError.TooMany { wanted, left: 3 })
+  else Ok (3 - wanted)
+
+let show () : Result<(), Error> =
+  print (try order 1)
+  let Err why = order 5 else fail "five are too many"
+  print "#{why} / #{OrderError.NoTea "mint"}"
+  Ok ()

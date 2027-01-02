@@ -1,0 +1,6 @@
+use Rust.rayon.prelude.{IntoParallelIterator, ParallelIterator}
+
+let show () : Result<(), Error> =
+  let sum: u64 = (1..=100u64) |> .into_par_iter |> .map (fun n -> n * n) |> .sum
+  print sum
+  Ok ()

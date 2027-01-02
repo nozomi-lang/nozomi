@@ -1,0 +1,9 @@
+use Rust.sha2.{Digest, Sha256, Sha512}
+
+let show () : Result<(), Error> =
+  let hash = Sha256.digest "tea"
+  let mut parts = Sha256.new
+  parts.update "t"
+  parts.update "ea"
+  print "#{hash == parts.finalize} #{hash.len} #{(Sha512.digest "tea").len}"
+  Ok ()

@@ -1,0 +1,8 @@
+use Rust.uuid.Uuid
+
+let show () : Result<(), Error> =
+  let id = Uuid.new_v4
+  print "#{id.get_version_num} #{id == Uuid.new_v4}"
+  let known = try Uuid.parse_str "00000000-0000-4000-8000-0000000000ff"
+  print "#{known} #{known.as_u128 % 256} #{(Uuid.parse_str "tea").is_err}"
+  Ok ()

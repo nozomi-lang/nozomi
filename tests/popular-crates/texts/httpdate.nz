@@ -1,0 +1,8 @@
+use Rust.httpdate.{fmt_http_date, parse_http_date}
+use Rust.std.time.{Duration, UNIX_EPOCH}
+
+let show () : Result<(), Error> =
+  let day = UNIX_EPOCH + Duration.from_secs 1_000_000_000
+  let text = fmt_http_date day
+  print "#{text} #{try parse_http_date &text == day}"
+  Ok ()

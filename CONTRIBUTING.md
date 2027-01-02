@@ -54,6 +54,14 @@ Most tests are Nozomi programs, and need no Rust:
 | `tests/lints` | The same, for warnings |
 | `tests/build-errors` | `x.nz` that only the interpreter runs yet, `x.expect` with the errors of `nozomi build`, and `x.out` |
 
+`tests/popular-crates` has a program for each of 105 popular crates. They download and build
+hundreds of crates, so they run only when you ask for it, which takes about ten minutes. Do that
+after a larger change of how Nozomi reads crates:
+
+```sh
+cargo test -p nozomi --test popular_crates -- --ignored
+```
+
 You write the `.out` or `.expect` file yourself. If it's wrong, the failing test shows
 what it got instead.
 

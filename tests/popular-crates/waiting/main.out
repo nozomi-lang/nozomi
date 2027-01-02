@@ -1,0 +1,34 @@
+- async-channel
+true green black
+true
+- async-trait
+2 cups
+- backon
+1000
+2000
+2
+- futures
+[2, 4, 6]
+Err "no tea"
+- http
+POST Some "kind=green" Some "text/plain" two
+201 Created 1
+- hyper
+true true
+- reqwest
+200 OK 2 x green
+black 4
+true
+- socket2
+true
+- tokio
+60
+true
+- tokio-stream
+green
+black
+- tokio-util
+Some (Ok "green") Some (Ok "black")
+true
+- tower
+42

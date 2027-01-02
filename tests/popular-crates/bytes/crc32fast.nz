@@ -1,0 +1,8 @@
+use Rust.crc32fast.{Hasher, hash}
+
+let show () : Result<(), Error> =
+  let mut hasher = Hasher.new
+  hasher.update "two ".bytes
+  hasher.update "cups".bytes
+  print "#{hasher.finalize == hash "two cups".bytes}"
+  Ok ()

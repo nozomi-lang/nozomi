@@ -1,0 +1,3 @@
+let show () : Result<(), Error> =
+  print (Rust.num_cpus.get >= Rust.num_cpus.get_physical)
+  Ok ()
