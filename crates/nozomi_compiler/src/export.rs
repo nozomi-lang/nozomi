@@ -44,9 +44,10 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str)
     let nzi = Path::new(path).with_extension("nzi");
     let text = std::fs::read_to_string(&nzi).map_err(|e| BuildError::Tool(no_interface(path, &nzi, &e, "Rust")))?;
     let (docs, items) = listed_items(&nzi.to_string_lossy(), &text)?;
-    let exports = RefCell::new(Vec::new());
+    let (exports, unlisted) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
     let lower = &|file: &'_ File, typed: Typed<'_>, crates: &'_ Crates| {
         let mut crates = crates.clone();
+        unlisted.replace(unlisted_impls(&items, file));
         let listed = with_items(&items, file, &mut crates, &mut exports.borrow_mut())?;
         lower_listed(file, typed, &crates, &listed)
     };
@@ -77,7 +78,7 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str)
     let shown = t.sources.renamed(|file| shown_path(Path::new(path), file));
     let head = format!("{MADE} {}`. Changes here are lost.", way_to_source(&out, Path::new(path)));
     let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
-    let rust = checked_crate(&t, print, work)?;
+    let rust = checked_crate(&t, print, work).map_err(|e| lead_to_impls(e, &unlisted.take()))?;
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.text).collect();
     let manifest = manifest(path, &head, &name, &out, &parts, nozomi).map_err(BuildError::Tool)?;
@@ -469,6 +470,49 @@ fn kept_borrows(p: &Program) -> Vec<CheckError> {
     }
 
     wrong
+}
+
+/// Each `impl Default for Config` of the program that the interface doesn't list, for a trait that
+/// Rust has too and a type that it lists: the type, and the trait.
+fn unlisted_impls(items: &[Item], file: &File) -> Vec<(String, &'static str)> {
+    let has = |of: &str, what: &dyn Fn(&What) -> bool| items.iter().any(|i| i.name == of && what(&i.what));
+    let is_type = |what: &What| !matches!(what, What::Part(_) | What::OtherImpl(_) | What::Method { .. });
+    let mut found = Vec::new();
+
+    for item in &file.items {
+        let Stmt::Impl(i) = item else { continue };
+        let name = i.trait_name.as_ref().and_then(type_last_name);
+        let Some(tr) = TRAITS.into_iter().find(|t| name.as_deref() == Some(*t)) else { continue };
+        let of = type_last_name(&i.ty).unwrap_or_default();
+
+        if has(&of, &is_type) && !has(&of, &|what| matches!(what, What::Part(ListedAs::Impl(t)) if *t == tr)) {
+            found.push((of, tr));
+        }
+    }
+
+    found
+}
+
+/// `rustc` misses an `impl` for a type of the crate. The program has it, and only the interface
+/// doesn't say so.
+fn lead_to_impls(e: BuildError, unlisted: &[(String, &'static str)]) -> BuildError {
+    let BuildError::Program(mut errors, sources) = e else { return e };
+    let misses = |e: &CheckError, (of, tr): &(String, &str)| {
+        e.message.contains(&format!("`{of}: {tr}`")) || e.message.contains(&format!("`{of}` doesn't implement `{tr}`"))
+    };
+
+    if let Some((of, tr)) = unlisted.iter().find(|i| errors.iter().any(|e| misses(e, i))) {
+        // The others about this type only come from it.
+        errors.retain(|e| misses(e, &(of.clone(), tr)) || !e.message.contains(&format!("`{of}: ")));
+
+        for e in errors.iter_mut().filter(|e| misses(e, &(of.clone(), tr))) {
+            e.code = "not-for-rust";
+            e.message = format!("Rust needs the `{tr}` of `{of}` here, and the interface doesn't list it");
+            e.help = Some(format!("write `impl {tr} for {of}` in the `.nzi`"));
+        }
+    }
+
+    BuildError::Program(errors, sources)
 }
 
 /// What the interface lists, by the names that the program has for it. Each type gets a
