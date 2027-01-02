@@ -147,6 +147,12 @@ pub fn use_now(thing: &Path) -> bool {
     is_there.is_ok()
 }
 
+/// A name that no other command and no other thread has.
+pub fn own_name(of: &str) -> String {
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    format!("{of}-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
+}
+
 /// The folder in which one command works. It is gone when this is dropped, or if the command
 /// was stopped, after the next one.
 pub struct Work {
@@ -159,16 +165,10 @@ impl Work {
     pub fn new(command: &str) -> Work {
         Work::within(&Store::shared(), command).unwrap_or_else(|| {
             // Nobody may write in the cache.
-            let folder = std::env::temp_dir().join(format!("nozomi-{}", Work::name(command)));
+            let folder = std::env::temp_dir().join(format!("nozomi-{}", own_name(command)));
             _ = fs::create_dir_all(&folder);
             Work { folder, lock: None }
         })
-    }
-
-    /// Another thread may do the same for another program.
-    fn name(command: &str) -> String {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        format!("{command}-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
     }
 
     fn within(store: &Store, command: &str) -> Option<Work> {
@@ -176,7 +176,7 @@ impl Work {
         let _one_at_a_time = store.lock()?;
         files_in(&folder).iter().filter(|f| is_free(f)).for_each(|f| _ = remove(f));
 
-        let folder = folder.join(Work::name(command));
+        let folder = folder.join(own_name(command));
         fs::create_dir_all(&folder).ok()?;
         let lock = Locked::now(File::create(folder.join("lock")).ok()?)?;
         Some(Work { folder, lock: Some(lock) })
@@ -640,8 +640,9 @@ pub mod tests {
         let left = add(&own, "work/build-1", 1);
         let first = Work::within(&own, "run").unwrap();
         assert!(!left.exists() && first.folder.exists());
-        let second = Work::within(&own, "build").unwrap();
-        assert!(first.folder.exists() && second.folder.exists());
+        // Another thread can do the same.
+        let second = Work::within(&own, "run").unwrap();
+        assert!(first.folder.exists() && second.folder.exists() && first.folder != second.folder);
         let folder = first.folder.clone();
         drop(first);
         assert!(!folder.exists());

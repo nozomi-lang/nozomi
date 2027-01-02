@@ -1,7 +1,7 @@
 //! The programs that `nozomi run` had to build, kept so that an unchanged one
 //! starts at once.
 
-use crate::disk::{is_free, use_now, Held, Store};
+use crate::disk::{is_free, own_name, use_now, Held, Store};
 use crate::release::Options;
 use crate::rust_crates::{cache, Libraries};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -97,7 +97,7 @@ pub fn copy_to(src: &Path, out: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let part = out.with_file_name(format!(".{}.part.{}", name_of(out), std::process::id()));
+    let part = out.with_file_name(own_name(&format!(".{}.part", name_of(out))));
     std::fs::copy(src, &part)?;
 
     if let Err(err) = std::fs::rename(&part, out) {
@@ -133,7 +133,7 @@ pub fn is_there(program: &Path) -> bool {
 pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
     // Another `run` may start the same program right now, so it appears there
     // all at once.
-    let part = place.with_extension(std::process::id().to_string());
+    let part = place.with_extension(own_name("part"));
     let moved = std::fs::create_dir_all(folder())
         .and_then(|_| std::fs::copy(&built, &part))
         .and_then(|_| std::fs::rename(&part, &place));
@@ -306,6 +306,18 @@ mod tests {
         assert!(!same_file(&rlib, &copy));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Each has a part of its own until the copy is whole.
+    #[test]
+    fn many_threads_can_copy_to_the_same_place() {
+        let folder = crate::disk::for_test("copies");
+        let (from, to) = (folder.join("from"), folder.join("to"));
+        std::fs::write(&from, vec![7; 300_000]).unwrap();
+        let copy = || (0..50).for_each(|_| copy_to(&from, &to).unwrap());
+        std::thread::scope(|threads| (0..8).for_each(|_| _ = threads.spawn(copy)));
+        assert!(same_file(&from, &to));
+        assert_eq!(crate::disk::files_in(&folder).len(), 2);
     }
 
     #[test]

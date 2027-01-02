@@ -1,7 +1,7 @@
 //! Materializes embedded standard library `.nz`/`.nzi` files read-only in a
 //! versioned cache folder so editors can open them on go-to-definition.
 
-use nozomi_compiler::disk::{use_now, Store};
+use nozomi_compiler::disk::{own_name, use_now, Store};
 use nozomi_compiler::link::embedded_std_files;
 use nozomi_syntax::table::{HashMap, New};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -84,7 +84,7 @@ fn write_readonly(dest: &Path, content: &str) -> std::io::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
 
-    let tmp = dest.with_extension(format!("tmp-{}", std::process::id()));
+    let tmp = dest.with_extension(own_name("tmp"));
     std::fs::write(&tmp, content)?;
     let mut perms = std::fs::metadata(&tmp)?.permissions();
     perms.set_readonly(true);
