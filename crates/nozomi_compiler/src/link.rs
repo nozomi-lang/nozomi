@@ -1187,7 +1187,7 @@ fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
     }
 }
 
-/// The type of an `impl` has its parameters in `Option<T>`, also if `T?` is written there.
+/// The type of an `impl` has its parameters in `Option<T>`, and elsewhere that is a `T?`.
 fn name_option(t: &mut Type) {
     if let Type::Option(of) = t {
         let args = vec![std::mem::replace(&mut **of, Type::Infer)];
@@ -3891,6 +3891,7 @@ impl Linker {
                 }
 
                 self.ty(&mut d.ty, &generics, &d.span);
+                name_option(&mut d.ty);
 
                 if let Some(t) = &mut d.trait_name {
                     self.is_impl = true;
@@ -4168,6 +4169,13 @@ impl Linker {
         }
 
         self.in_type = None;
+
+        // An own `Option` has another full name.
+        if let Type::Path { segments, args } = t {
+            if *segments == ["Option"] && args.len() == 1 {
+                *t = Type::Option(Box::new(args.remove(0)));
+            }
+        }
     }
 
     fn names_trait(&self, full: &str) -> bool {

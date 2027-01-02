@@ -1,0 +1,3 @@
+error[missing-impl]: `Short` can't derive `Copy`, which `Plain` lacks
+error[missing-impl]: `Long` can't derive `Copy`, which `Plain` lacks
+error[missing-impl]: `Other` can't derive `Copy`, which `Plain` lacks

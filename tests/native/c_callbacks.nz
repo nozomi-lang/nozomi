@@ -4,7 +4,7 @@ use Nozomi.C
 
 extern "c" as LibC
   val abs : i32 -> i32
-  val atexit : (() -> ())? -> i32
+  val atexit : Option<() -> ()> -> i32
   val qsort : *mut i32 -> usize -> usize -> (*const i32 -> *const i32 -> i32) -> ()
   val bsearch
     : *const i32 -> *const i32 -> usize -> usize -> (*const i32 -> *const i32 -> i32)? -> *const i32
