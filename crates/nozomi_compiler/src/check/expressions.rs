@@ -142,7 +142,14 @@ impl<'a> Checker<'a> {
                     self.check_race(base, &base.span);
                 }
 
-                self.member(&bt, name, span)
+                let before = self.errors.len();
+                let t = self.member(&bt, name, span);
+
+                if let Some(e) = self.errors.get_mut(before).filter(|_| is_of_option(name)) {
+                    offer_get(e, base);
+                }
+
+                t
             }
             ExprKind::Call(f, args) => {
                 if let Some(asked) = self.asks_for_null(e).or_else(|| self.word_not(e)).or_else(|| self.word_xor(e)) {
@@ -3136,6 +3143,29 @@ fn is_negative(e: &Expr) -> bool {
         ExprKind::Unary(op, _) => *op == UnOp::Neg,
         _ => false,
     }
+}
+
+fn is_of_option(method: &str) -> bool {
+    matches!(method, "unwrap_or" | "unwrap" | "expect" | "is_none" | "is_some" | "ok_or")
+}
+
+/// `xs[i].unwrap_or 0`, where `xs[i]` is no Option.
+fn offer_get(e: &mut CheckError, of: &Expr) {
+    let ExprKind::Index(list, at) = &of.kind else { return };
+    let edit = |span: Span, new: &str| Edit { span, new: new.into(), from: None, after: None };
+
+    if !e.message.contains("has no field or method") {
+        return;
+    }
+
+    let is_simple = matches!(at.kind, ExprKind::Name(_) | ExprKind::Int(..) | ExprKind::Str(_) | ExprKind::Field(..));
+    let edits = vec![
+        edit(of.span.start..of.span.start, "("),
+        edit(list.span.end..at.span.start, ".get "),
+        edit(at.span.end..of.span.end, ")"),
+    ];
+    e.help = Some("`xs[i]` is the item itself, or stops the program: `xs.get i` gives an Option".into());
+    e.fix = is_simple.then_some(Fix { applies: Applies::Maybe, edits });
 }
 
 /// `.name`, for a function that gives the `name` of its argument.

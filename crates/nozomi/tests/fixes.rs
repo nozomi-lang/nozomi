@@ -5866,6 +5866,14 @@ fn the_fmt_of_another_language_shows_what_it_gives_here() {
 }
 
 #[test]
+fn an_item_of_a_list_is_no_option() {
+    let program = "let main () =\n  let xs = [1u32, 2]\n  let i = xs.len\n  print (xs[i].unwrap_or 0)\n  \
+                   print (xs[i + 1].unwrap_or 0)\n";
+    let help = "`xs[i]` is the item itself, or stops the program: `xs.get i` gives an Option";
+    assert_shown("item-or", program, &[(help, "  print ((xs.get i).unwrap_or 0)"), (help, "")]);
+}
+
+#[test]
 fn a_character_is_pushed_onto_a_text() {
     let program = |line: &str| {
         format!("let main () =\n  let mut all = \"\"\n  for c in \"abc\".chars\n    {line}\n  print all\n")
