@@ -5433,6 +5433,37 @@ fn all_missing_fields_are_one_error() {
     assert!(err.contains("+   let p = Post { title: \"x\", id: ???, stars: ???, by: ??? }\n"), "{err}");
 }
 
+/// It is one mistake, however often the variable is used.
+#[test]
+fn a_variable_that_is_a_result_has_one_error() {
+    let program = |rest: &str| {
+        format!(
+            "struct Reply\n  status: u32\n  body: String\n\nlet get (url: String) : Result<Reply, Error> =\n  \
+             Ok Reply {{ status: 200, body: url }}\n\n{rest}\n"
+        )
+    };
+    let uses = "  print b.status\n  if b.status == 200 then\n    print b.body";
+    assert_shown(
+        "one-error-try",
+        &program(&format!("let main () =\n  let b = get \"x\"\n{uses}")),
+        &[(
+            "it may be an `Err`: write `try` where `b` gets its value; 2 other places need this too",
+            "  let b = try get \"x\"",
+        )],
+    );
+    // A parameter gets its value somewhere else. The second `b` is another variable.
+    let show = format!("let show (b: Option<Reply>) =\n{uses}\n\n");
+    let other = "let other (b: Option<Reply>) =\n  print b.body\n  print b.body\n\n";
+    let help = |member: &str, others: &str| {
+        format!("it may be `None`: `b.map .{member}`, or take the value out with `if let Some v = b then …`; {others}")
+    };
+    assert_shown(
+        "one-error-parameter",
+        &program(&format!("{show}{other}let main () =\n  show None\n  other None")),
+        &[(&help("status", "2 other places need this too"), ""), (&help("body", "one other place needs this too"), "")],
+    );
+}
+
 #[test]
 fn a_mix_of_whole_numbers_and_floats_is_one_error() {
     let program = "let main () =\n  let count: u32 = 3\n  let price = 2.5\n  let mut sum: f64 = 0.0\n  \

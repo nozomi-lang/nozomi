@@ -181,6 +181,7 @@ impl<'a> Checker<'a> {
                             auto_call: f.unit_param && f.params.is_empty(),
                             constant: None,
                             of_let: None,
+                            number: 0,
                         },
                     );
                     self.local_fns.push((f, t.clone()));

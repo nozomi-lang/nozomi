@@ -578,7 +578,7 @@ impl<'a> Checker<'a> {
                 self.note_written(name, value, false);
                 let constant = self.note_constant(name, ty.as_ref(), value, span, false);
                 let binding =
-                    Binding { scheme: Scheme::mono(vt), auto_call: false, constant: Some(constant), of_let: None };
+                    Binding { scheme: Scheme::mono(vt), auto_call: false, constant: Some(constant), of_let: None, number: 0 };
                 self.scopes[0].insert(name.clone(), binding);
             }
         }
@@ -1481,7 +1481,7 @@ impl<'a> Checker<'a> {
     fn name_free_fn(&mut self, n: usize) {
         let def = self.free_fns[n];
         let auto_call = def.unit_param && def.params.is_empty();
-        let binding = Binding { scheme: Scheme::mono(Ty::Error), auto_call, constant: None, of_let: None };
+        let binding = Binding { scheme: Scheme::mono(Ty::Error), auto_call, constant: None, of_let: None, number: 0 };
         self.scopes[0].insert(def.name.clone(), binding);
     }
 
