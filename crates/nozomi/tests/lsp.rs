@@ -3601,6 +3601,78 @@ let main () =
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The same for a `fun` that is in another value. Where nothing says what it borrows, there is no
+/// hint.
+#[test]
+fn hover_and_hints_say_what_a_stored_fun_lends() {
+    let source = r##"struct Kept<T>
+  it: T
+
+struct Named
+  it: () -> &Vector<String>
+
+let all_of (xs: &Vector<String>) =
+  let in_list = [move fun () -> xs]
+  let in_tuple = (move fun () -> xs, 1u8)
+  let in_option = Some (move fun () -> xs)
+  let in_field = Kept { it: move fun () -> xs }
+  let in_named = Named { it: move fun () -> xs }
+  let mut in_map: Map<u8, () -> &Vector<String>> = Map.new
+  in_map.insert 1 (move fun () -> xs)
+  let same_map = in_map
+
+  let an_option = [move fun () -> xs.get 0]
+  let of_number = [move fun (i: usize) -> xs.get i]
+  let a_tuple = [move fun () -> (xs, 1u8)]
+  let a_result = [move fun () -> if xs.is_empty then Err "none" else Ok xs]
+  let of_a_borrow = [move fun (x: &String) -> if xs.is_empty then x else x]
+  let owned = [move fun () -> xs.len]
+  let alone = move fun () -> (xs, xs.get 0)
+
+  let first = &in_list[0]
+  print "#{(first ()).len} #{(in_tuple.0 ()).len} #{in_option.is_some} #{(in_field.it ()).len}"
+  print "#{(in_named.it ()).len} #{same_map.len} #{(an_option[0] ()).is_some} #{(of_number[0] 1).is_some}"
+  print "#{(a_tuple[0] ()).1} #{(a_result[0] ()).is_ok} #{of_a_borrow[0] xs[0]} #{owned[0] ()} #{(alone ()).0.len}"
+
+let main () = all_of ["a", "b"]
+"##;
+    let shown = right_hinted("hints-stored", source);
+    let dir = workspace("hover-stored");
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(false, false);
+    let uri = path_to_uri(&dir.join("main.nz"));
+    c.did_open(&uri, 1, source);
+
+    for (name, ty, has_hint) in [
+        ("in_list", "Vector<() -> &Vector<String>>", true),
+        ("in_tuple", "(() -> &Vector<String>, u8)", true),
+        ("in_option", "(() -> &Vector<String>)?", true),
+        ("in_field", "Kept<() -> &Vector<String>>", false),
+        ("in_named", "Named", false),
+        ("same_map", "Map<u8, () -> &Vector<String>>", false),
+        ("an_option", "Vector<() -> &String?>", true),
+        ("of_number", "Vector<usize -> &String?>", true),
+        ("a_tuple", "Vector<() -> (&Vector<String>, u8)>", true),
+        ("a_result", "Vector<() -> Result<&Vector<String>, String>>", true),
+        ("of_a_borrow", "Vector<&String -> &String>", false),
+        ("owned", "Vector<() -> usize>", true),
+        ("alone", "() -> (&Vector<String>, &String?)", true),
+    ] {
+        let hint = if has_hint { format!("  let {name}: {ty} =") } else { format!("  let {name} =") };
+        assert!(shown.contains(&hint), "{hint}\n{shown}");
+        let line = source.lines().position(|l| l.starts_with(&format!("  let {name} ="))).unwrap();
+        let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line as i64, 7)));
+        assert!(hover.contains(&format!(": {ty}\\n")), "{name}: {hover}");
+    }
+
+    // The field itself, as it is written.
+    let line = source.lines().position(|l| l.contains("in_named.it ()")).unwrap();
+    let column = source.lines().nth(line).unwrap().find(".it").unwrap() + 1;
+    let hover = format!("{:?}", c.call("textDocument/hover", td_pos(&uri, line as i64, column as i64)));
+    assert!(hover.contains("it: () -> &Vector<String>"), "{hover}");
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn a_lazy_chain_has_a_hover_and_a_hint() {
     let source = r##"let longest (words: Lazy<&String>) : Lazy<&String> = words.filter fun w -> w.len > 1

@@ -3096,6 +3096,8 @@ fn part_of(written: Option<&Type>, i: usize, count: usize) -> Option<&Type> {
     match written? {
         Type::Path { args: parts, .. } | Type::Tuple(parts) if parts.len() == count => parts.get(i),
         Type::Option(inner) if count == 1 => Some(inner),
+        // `()` is the one parameter of a function without any.
+        Type::Fn { params, ret } if params.is_empty() && count == 2 => (i == 1).then_some(&**ret),
         Type::Fn { params, ret } if params.len() + 1 == count => params.get(i).or(Some(ret)),
         _ => None,
     }
