@@ -1,0 +1,2 @@
+11: error[borrow-outlives-value]: `new` doesn't live long enough for this borrow
+17: error[borrow-outlives-value]: `new` doesn't live long enough for this borrow

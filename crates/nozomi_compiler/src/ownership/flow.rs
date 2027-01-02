@@ -1734,7 +1734,9 @@ impl<'a> Flow<'a> {
         }
 
         self.takers = self.add_takers(states, &mut holders);
-        let is_shared = |by: &BTreeSet<usize>| by.iter().filter(|&&l| self.locals[l].name.is_some()).nth(1).is_some();
+        // A value without a name counts if it stays: `&mut jobs.recv` in an Option has a `drop` later.
+        let stays = |l: &&usize| self.locals[**l].name.is_some() || self.locals[**l].drop_uses == Uses::All;
+        let is_shared = |by: &BTreeSet<usize>| by.iter().filter(stays).nth(1).is_some();
         holders.retain(|_, by| is_shared(by));
 
         if holders.is_empty() {
