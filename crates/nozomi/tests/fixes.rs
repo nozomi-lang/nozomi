@@ -5412,6 +5412,16 @@ fn a_word_as_a_name_is_one_error() {
     assert!(err.contains("\n1 error\n"), "{err}");
 }
 
+#[test]
+fn a_variant_with_fields_is_shown_as_it_is_written() {
+    let program =
+        "enum Shape\n  | Circle { x: u32, y: u32 }\n  | Dot u32\n\nlet main () =\n  match Shape.Dot 1 with\n    \
+                   | .Circle { x } _ -> print x\n    | .Dot a -> print a\n";
+    let err = shown("fields-and-more", program);
+    assert!(err.contains("nothing can follow the `}`, found `_`") && err.contains("`.Circle { x, .. }`"), "{err}");
+    assert!(err.contains("\n1 error\n"), "{err}");
+}
+
 /// `"-" * 20` of Python isn't `"-" * "20"`.
 #[test]
 fn a_text_and_a_list_are_repeated_by_functions() {

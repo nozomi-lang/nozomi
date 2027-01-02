@@ -360,7 +360,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn pattern_app(&mut self) -> PResult<Pat> {
-        let start = self.peek().span.start;
+        let (start, start_at) = (self.peek().span.start, self.pos);
 
         // `.Variant args` or `Name args` / `Path.Variant args`
         let Some((path, name)) = self.variant_name() else {
@@ -369,6 +369,20 @@ impl Parser<'_> {
 
         if self.at_p(Punct::LBrace) {
             let (fields, rest) = self.record_pattern_fields()?;
+
+            if self.toks[start_at].kind == K::P(Punct::Dot) && self.pattern_arg_starts() {
+                let help = format!(
+                    "the fields of a variant are all in its `{{ … }}`, and `..` stands for the others: `.{name} {{ x, .. \
+                     }}`. A struct that it holds has parentheses: `.{name} (Point {{ x, .. }}) _`"
+                );
+                let found = format!("nothing can follow the `}}`, found `{}`", self.text());
+                self.mistake(self.peek().span.clone(), &found, &help, Vec::new());
+
+                while self.pattern_arg_starts() {
+                    self.pattern_atom()?;
+                }
+            }
+
             return Ok(Pat {
                 kind: PatKind::Variant { path, name, args: Vec::new(), record: Some((fields, rest)) },
                 span: self.span_from(start),
