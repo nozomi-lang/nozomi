@@ -91,6 +91,14 @@ impl<'a> Checker<'a> {
         self.once("in this file", functions_and_constants.filter(|(name, _)| !name.starts_with('(')));
         functions(items).for_each(|f| self.no_self(f));
         functions(items).for_each(|f| self.not_assert(f));
+        let in_impls =
+            items.iter().filter_map(|i| if let Stmt::Impl(i) = i { Some(functions(&i.items)) } else { None });
+
+        // One of a crate has the names of its `impl` too, and Rust has checked it.
+        for f in functions(items).chain(in_impls.flatten()).filter(|f| !crate::rust_crates::is_foreign(f)) {
+            self.once("in this function", f.generics.iter().map(|g| (g, &f.span)));
+        }
+
         let mut methods = Vec::new();
 
         for item in items {

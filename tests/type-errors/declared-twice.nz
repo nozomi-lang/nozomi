@@ -20,6 +20,11 @@ let same (a: u32) (a: u32) = a
 let half (n: u32) = n / 2
 let half (n: u32) = n >> 1
 
+let first<T, T> (x: T) : T = x
+
+impl Color
+  let pick<A, B, A> &self (x: A) (_: B) : A = x
+
 let main () =
   let p = Point { x: 1, x: 2 }
   let (a, a) = (1.0, 2.0)
