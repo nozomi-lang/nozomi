@@ -10,4 +10,25 @@ let both (x: u32) : u32 =
 
   inner * 10 + x
 
-let async main () = print (both 5)
+struct Price
+  cents: u32
+
+// The names of a parameter and of a function in the Rust code: `self_1` and `twice_01`.
+impl Price
+  let more &self (by: u32) : u32 =
+    let self_1 = 7u32
+    let by_2 = 20u32
+    self.cents + by + self_1 + by_2
+
+let twice (x: u32) : u32 = x * 2
+
+let calls (x: u32) : u32 =
+  let twice_01 = 3u32
+  let more = twice x + twice_01
+  let twice = 1u32
+  twice + more + twice_01
+
+let async main () =
+  print (both 5)
+  let price = Price { cents: 1 }
+  print "#{price.more 2} #{calls 4}"

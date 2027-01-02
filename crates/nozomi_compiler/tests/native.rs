@@ -11,6 +11,7 @@ use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
 use nozomi_compiler::eval::{run_checked, run_in, Output, World};
 use nozomi_compiler::link::{link, Linked};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -121,6 +122,110 @@ fn native_programs_print_what_the_interpreter_does() {
 fn programs_in_pieces_print_the_same() {
     each_program("tests/programs", prints_the_same_in_pieces);
     each_program("tests/native", prints_the_same_in_pieces);
+}
+
+/// A debug build gives the variables of the Rust code the names that they have in the program. If
+/// one still needs its number there, as `x_2`, the `x_2` of the program is another one.
+#[test]
+fn a_debug_build_keeps_names_with_numbers_apart() {
+    let programs = [
+        "changed_borrows",
+        "closure_captures",
+        "closures_that_change",
+        "functions_chosen",
+        "funs_in_move_funs",
+        "options_of_mut",
+        "same_names",
+        "steps_of_texts",
+        "variables_with_other_borrows",
+        "written_by_hand",
+    ];
+
+    let results = side_by_side(&programs, |name| {
+        let path = root().join("tests/programs").join(name).with_extension("nz");
+        let source = std::fs::read_to_string(&path).unwrap();
+        let printed = interpreted(&path, &source).unwrap();
+        let source = with_names_of_rust(&path, &source, &printed);
+        let work = for_test(&format!("names-with-numbers-{name}"));
+        let program = work.join("program");
+        in_pieces(&path.to_string_lossy(), &source, &work, &program).map_err(|e| format!("{name}: {}", show(e)))?;
+        let out = run_new(&mut Command::new(&program)).map_err(|e| e.to_string())?;
+        let out = String::from_utf8_lossy(&out.stdout);
+        _ = std::fs::remove_dir_all(&work);
+
+        if out == printed {
+            Ok(())
+        } else {
+            Err(format!("{name} prints\n{out}and not\n{printed}"))
+        }
+    });
+    let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// The program with names for some variables that others have in its Rust code.
+fn with_names_of_rust(path: &Path, source: &str, printed: &str) -> String {
+    let rust = to_rust(&path.to_string_lossy(), source).map_err(show).unwrap().source;
+    let mut source = source.to_string();
+    let mut count = 0;
+
+    for function in rust.split("mod nz {").next().unwrap().split("\nfn ") {
+        let mut variables: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+
+        for word in function.split("mut ").skip(1).filter_map(|rest| words(rest).next()) {
+            if let Some((name, _)) = word.rsplit_once('_').filter(|(_, number)| number.parse::<usize>().is_ok()) {
+                variables.entry(name).or_default().insert(word);
+            }
+        }
+
+        let (alone, several): (Vec<_>, Vec<_>) = variables.iter().partition(|(_, all)| all.len() == 1);
+        let mut alone = alone.into_iter().map(|(name, _)| *name);
+
+        for wanted in several.into_iter().flat_map(|(_, all)| all) {
+            let other = alone.find_map(|name| {
+                let other = renamed(&source, name, wanted);
+                (interpreted(path, &other).as_deref() == Some(printed)).then_some(other)
+            });
+            let Some(other) = other else { break };
+            source = other;
+            count += 1;
+        }
+    }
+
+    assert!(count > 0, "{} has no variable for this", path.display());
+    source
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_')
+}
+
+fn renamed(source: &str, name: &str, new: &str) -> String {
+    let (mut out, mut at) = (String::new(), 0);
+
+    for word in words(source).filter(|word| *word == name) {
+        let start = word.as_ptr() as usize - source.as_ptr() as usize;
+        out += &source[at..start];
+        out += new;
+        at = start + name.len();
+    }
+
+    out + &source[at..]
+}
+
+/// What the interpreter prints, if the program has no mistakes.
+fn interpreted(path: &Path, source: &str) -> Option<String> {
+    let Linked { file, errors, .. } = link(&path.to_string_lossy(), source);
+    let (wrong, facts) = check_file_facts(&file);
+
+    if !errors.is_empty() || !wrong.is_empty() {
+        return None;
+    }
+
+    match run_checked(&file, vec![], Output::Capture(String::new()), facts) {
+        (Ok(0), Output::Capture(out)) => Some(out),
+        _ => None,
+    }
 }
 
 /// A program's arguments are read alike, also when they are wrong.
