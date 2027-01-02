@@ -355,7 +355,8 @@ impl<'a> Lowerer<'a> {
 
         let check::Ty::Fn(params, ret) = sig else { unreachable!("a function") };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
-        let types = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
+        let mut types: Vec<Ty> = params.iter().map(|p| self.ty_with(&p.ty, &subst)).collect();
+        self.give_borrows_of_impl(def, &mut types);
         let ret = self.ty_with(&ret, &subst);
         let of = self_name.map(|name| Owner { name, ty: of.map(|of| self.ty_with(&of, &subst)) });
         self.instance(def, of, None, types, Some(&ret));
@@ -379,10 +380,21 @@ impl<'a> Lowerer<'a> {
         own.into_iter().min_by_key(|t| (!self.is_copy(t), t.to_string()))
     }
 
+    /// In an `impl Roads<&Town>`, `self` has a `&Town` in it. A call gives the type with the borrow,
+    /// but nobody calls a root.
+    fn give_borrows_of_impl(&mut self, def: &FnDef, types: &mut [Ty]) {
+        let own = self.impl_types.get(&(def as *const _)).copied().filter(|_| def.receiver.is_some());
+
+        if let (Some(own), Some(ty)) = (own, types.first_mut()) {
+            *ty = self.with_borrows(own, ty.clone());
+        }
+    }
+
     pub(super) fn root(&mut self, self_name: Option<String>, def: &'a FnDef) -> (String, Vec<Ty>, Ty) {
         let check::Ty::Fn(ps, _) = self.signature(def) else { unreachable!() };
         self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
-        let tys = ps.iter().map(|p| self.ty(&p.ty)).collect();
+        let mut tys: Vec<Ty> = ps.iter().map(|p| self.ty(&p.ty)).collect();
+        self.give_borrows_of_impl(def, &mut tys);
         let jobs = self.jobs.len();
         let root = self.instance(def, self_name.map(Owner::from), None, tys, None);
 
@@ -571,8 +583,12 @@ impl<'a> Lowerer<'a> {
             self.learn_inside(&p.ty, a, &mut of_impl);
         }
 
+        let own = self.impl_types.get(&(def as *const _)).copied();
+        let self_type = std::mem::replace(&mut self.self_type, own);
+        let says_more = |t: &&Type| says_more(t) || own.is_some() && mentions(t, &["Self".into()]);
+
         for ((p, scheme), a) in def.params.iter().zip(&ps[first..]).zip(actual.iter_mut().skip(first)) {
-            if let Some(written) = p.ty.as_ref().filter(|t| says_more(t)) {
+            if let Some(written) = p.ty.as_ref().filter(says_more) {
                 // A `T` can be a borrow, also that of an `impl<T>`.
                 let given = if mentions(written, &def.generics) || takes_borrow(&scheme.ty, &of_impl) {
                     a.clone()
@@ -645,7 +661,7 @@ impl<'a> Lowerer<'a> {
         let self_name = of.map(|of| of.name);
         // `-> &Vector<Entry>` and `-> &Entry?` lend a part of a parameter.
 
-        let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(|t| says_more(t))) {
+        let ret = match def.ret.as_ref().or(promised.map(|v| &v.ret).filter(says_more)) {
             Some(written) => self.with_borrows(written, ret),
             None => match self.next_item(def, self_name.as_deref(), actual.first()) {
                 Some(item) => item,
@@ -653,6 +669,8 @@ impl<'a> Lowerer<'a> {
                 None => borrows_of_closure(&def.body).map_or(ret.clone(), |t| self.with_borrows(&t, ret)),
             },
         };
+
+        self.self_type = self_type;
 
         // How each parameter is passed: as written, in the trait if not here,
         // or as inferred.
@@ -990,6 +1008,7 @@ impl<'a> Lowerer<'a> {
         last_steps(&def.body, &mut self.last_steps);
         self.lent_texts.clear();
         last_values(&def.body, &mut self.results);
+        self.self_type = self.impl_types.get(&(def as *const _)).copied();
         self.def = Some(def).filter(|_| self.cx.subst.vars.is_empty() && self.cx.subst.params.is_empty());
 
         if let Some(written) = def.ret.as_ref().filter(|t| borrows::has_borrow(t)) {

@@ -1,0 +1,37 @@
+struct Town
+  name: String
+
+struct Roads<T>
+  towns: Vector<T>
+
+// Nobody calls these, and `T` is still a `&Town`.
+impl Roads<&Town>
+  let all &self : &Vector<&Town> = &self.towns
+  let both &self (other: &Self) : Vector<&Vector<&Town>> = [&self.towns, &other.towns]
+  let taken self : Vector<&Town> = self.towns
+  let ends &self : (&Vector<&Town>, &Town) = (&self.towns, self.towns[0])
+
+impl<T> Roads<(T, &Town)>
+  let named &self : &Vector<(T, &Town)> = &self.towns
+
+// A call of a method with a `&Self` is fine too.
+impl Roads<&String>
+  let more &self (other: &Self) : Vector<&Vector<&String>> = [&self.towns, &other.towns]
+  let of (one: Self) (other: &Self) : Self = if other.towns.is_empty then one else Roads { towns: [other.towns[0]] }
+  let twice &self : Vector<&Self> =
+    let all: Vector<&Self> = [self, self]
+    all
+  let pairs (all: Vector<Self>) : Vector<(Self, u8)> =
+    let mut out: Vector<(Self, u8)> = []
+    for r in move all
+      out.push (r, 1)
+    out
+  let longer &self (other: &Self) : &Self = if self.towns.len > other.towns.len then self else other
+
+let main () =
+  let name = "a"
+  let (one, two) = (Roads { towns: [&name] }, Roads { towns: [&name, &name] })
+  print (one.more two).len
+  print (one.longer two).towns.len
+  print one.twice.len
+  print (Roads.pairs [Roads.of two one]).len

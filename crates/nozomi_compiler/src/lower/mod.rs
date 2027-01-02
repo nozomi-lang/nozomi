@@ -290,6 +290,10 @@ struct Lowerer<'a> {
     library: &'a [Span],
     /// Where the program starts. A method can have that name too.
     main: Option<*const FnDef>,
+    /// The type after `impl` for its methods, where that has a borrow in it: `impl Roads<&Town>`.
+    impl_types: HashMap<*const FnDef, &'a Type>,
+    /// The one of the function here, which is what `Self` means in it.
+    self_type: Option<&'a Type>,
     t: Typed<'a>,
     /// The type of each expression.
     types_of: Rc<HashMap<*const ast::Expr, check::Ty>>,
@@ -511,6 +515,8 @@ fn lower_once<'a>(
     let mut l = Lowerer {
         library: &file.library,
         main: None,
+        impl_types: HashMap::new(),
+        self_type: None,
         types_of: Rc::new(std::mem::take(&mut typed.exprs)),
         t: typed,
         structs: HashMap::new(),
@@ -609,6 +615,12 @@ fn lower_once<'a>(
                 l.consts.insert(name.clone(), (ty.as_ref(), value.on_its_own_line()));
             }
             ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
+            ast::Stmt::Impl(d) if borrows::says_more(&d.ty) => {
+                for item in &d.items {
+                    let fns = if let ast::Stmt::Fns { fns, .. } = item { &fns[..] } else { &[] };
+                    l.impl_types.extend(fns.iter().map(|def| (def as *const _, &d.ty)));
+                }
+            }
             ast::Stmt::Impl(_)
             | ast::Stmt::Trait(_)
             | ast::Stmt::Type(_)

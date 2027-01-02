@@ -60,23 +60,31 @@ impl<'a> Lowerer<'a> {
             (Type::Path { segments, .. }, Ty::Str) if segments.first().is_some_and(|n| text_name(n).is_some()) => {
                 Ty::Named(segments[0].clone(), vec![])
             }
-            (Type::Path { args, .. }, ty) if args.iter().any(says_more) => match (args.as_slice(), ty) {
-                ([t], Ty::Vector(ty)) => Ty::Vector(bx(self.with_borrows(t, *ty))),
-                ([t], Ty::Future(ty)) => Ty::Future(bx(self.with_borrows(t, *ty))),
-                ([t], Ty::Lazy(ty)) => Ty::Lazy(bx(self.with_borrows(t, *ty))),
-                ([t], Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
-                ([a, b], Ty::Result(x, y)) => Ty::Result(bx(self.with_borrows(a, *x)), bx(self.with_borrows(b, *y))),
-                (args, Ty::Map(k, v)) => {
-                    let tys = args.iter().zip([*k, *v]).map(|(t, ty)| self.with_borrows(t, ty)).collect();
-                    self.named("Map", tys)
-                }
-                (args, Ty::Named(n, tys)) => {
-                    let tys =
-                        self.in_brackets(&n, |l| args.iter().zip(tys).map(|(t, ty)| l.with_borrows(t, ty)).collect());
-                    self.named(&n, tys)
-                }
-                (_, ty) => ty,
+            (Type::Path { segments, .. }, ty) if *segments == ["Self"] => match self.self_type {
+                Some(own) => self.with_borrows(own, ty),
+                None => ty,
             },
+            (Type::Path { args, .. }, ty) if args.iter().any(says_more) || self.self_type.is_some() => {
+                match (args.as_slice(), ty) {
+                    ([t], Ty::Vector(ty)) => Ty::Vector(bx(self.with_borrows(t, *ty))),
+                    ([t], Ty::Future(ty)) => Ty::Future(bx(self.with_borrows(t, *ty))),
+                    ([t], Ty::Lazy(ty)) => Ty::Lazy(bx(self.with_borrows(t, *ty))),
+                    ([t], Ty::Option(ty)) => Ty::Option(bx(self.with_borrows(t, *ty))),
+                    ([a, b], Ty::Result(x, y)) => {
+                        Ty::Result(bx(self.with_borrows(a, *x)), bx(self.with_borrows(b, *y)))
+                    }
+                    (args, Ty::Map(k, v)) => {
+                        let tys = args.iter().zip([*k, *v]).map(|(t, ty)| self.with_borrows(t, ty)).collect();
+                        self.named("Map", tys)
+                    }
+                    (args, Ty::Named(n, tys)) => {
+                        let tys = self
+                            .in_brackets(&n, |l| args.iter().zip(tys).map(|(t, ty)| l.with_borrows(t, ty)).collect());
+                        self.named(&n, tys)
+                    }
+                    (_, ty) => ty,
+                }
+            }
             (_, ty) => ty,
         }
     }
