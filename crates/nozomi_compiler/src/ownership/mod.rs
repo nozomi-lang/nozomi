@@ -32,7 +32,7 @@ mod rust_traits;
 pub mod stopping;
 mod threads;
 
-pub use handlers::split as split_handlers;
+pub use handlers::{split as split_handlers, wait_in_listed};
 pub use last_calls::find as find_last_calls;
 pub use lending::{find as find_lending, says_by_types};
 

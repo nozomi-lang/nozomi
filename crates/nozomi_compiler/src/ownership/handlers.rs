@@ -6,7 +6,7 @@
 use super::threads::{stays, Need};
 use crate::ast::Span;
 use crate::check::CheckError;
-use crate::core::{Expr, Kind, Program, Ty};
+use crate::core::{Expr, Function, Kind, Program, Ty};
 use crate::lower::source_name;
 use crate::rust_crates::{Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -27,6 +27,60 @@ pub fn find(p: &mut Program) {
     }
 
     p.sent = found.iter().flat_map(|name| reached(p, name)).collect();
+}
+
+/// A listed function that gives back the future of another one waits for it, since Rust awaits it.
+pub fn wait_in_listed(p: &mut Program) {
+    for i in 0..p.listed.len() {
+        let name = p.listed[i].core.clone();
+        let Some(f) = p.fns.get(&name).filter(|f| p.listed[i].is_async && !f.is_async) else { continue };
+        let Ty::Future(ret) = f.ret.clone() else { continue };
+        let mut f = Function { is_async: true, ret: *ret, ..f.clone() };
+        wait_in_returns(&mut f.body, &f.ret);
+        wait_at_end(&mut f.body, &f.ret);
+        let is_called = p.fns.iter().any(|f| names(&mut f.body.clone(), &name));
+
+        // The program can keep the future, and then it has both.
+        if is_called {
+            let of = source_name(&name).unwrap_or(&name);
+            let free = (1..).map(|n| format!("{of}_{n:02}")).find(|name| p.fns.get(name).is_none());
+            f.name = free.expect("a name");
+        } else {
+            p.fns.remove(&name);
+        }
+
+        p.listed[i].core = f.name.clone();
+        p.fns.push(f.name.clone(), f);
+    }
+}
+
+fn wait_at_end(e: &mut Expr, ret: &Ty) {
+    match &mut e.kind {
+        Kind::Block(_, Some(last)) => wait_at_end(last, ret),
+        Kind::If(_, yes, Some(no)) => [yes, no].into_iter().for_each(|x| wait_at_end(x, ret)),
+        Kind::Match(_, arms) => arms.iter_mut().for_each(|a| wait_at_end(&mut a.body, ret)),
+        _ if matches!(e.ty, Ty::Future(_)) => {
+            let work = Expr { kind: Kind::Unit, ty: Ty::Unit, span: e.span.clone() };
+            e.kind = Kind::Await(Box::new(std::mem::replace(e, work)));
+        }
+        _ => return,
+    }
+
+    e.ty = ret.clone();
+}
+
+fn wait_in_returns(e: &mut Expr, ret: &Ty) {
+    match &mut e.kind {
+        Kind::Closure { .. } | Kind::Inline(_) | Kind::Scope(..) => {}
+        Kind::Return(x) => wait_at_end(x, ret),
+        _ => e.parts(&mut |x| wait_in_returns(x, ret)),
+    }
+}
+
+fn names(e: &mut Expr, name: &str) -> bool {
+    let mut found = matches!(&e.kind, Kind::Call(of, _) if of == name);
+    e.parts(&mut |x| found |= names(x, name));
+    found
 }
 
 /// This function, and the `async` ones that it calls.

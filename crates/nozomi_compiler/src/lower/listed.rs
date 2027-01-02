@@ -286,9 +286,9 @@ impl<'a> Lowerer<'a> {
         number: usize,
     ) -> ListedFn {
         let (core, types, ret) = self.root(of.cloned(), def);
-        let ret = if let Ty::Future(ret) = ret { *ret } else { ret };
-        let f =
-            ListedFn { is_async: def.is_async, ..ListedFn::new(core, named(def, types, listed, number), ret, span) };
+        // One that gives back the future of another function is `async` for Rust too.
+        let (ret, is_async) = if let Ty::Future(ret) = ret { (*ret, true) } else { (ret, def.is_async) };
+        let f = ListedFn { is_async, ..ListedFn::new(core, named(def, types, listed, number), ret, span) };
         self.check_listed(&f, shown, listed);
         self.take_from_rust(&f);
         f

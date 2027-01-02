@@ -546,6 +546,47 @@ fn it_says_what_rust_cannot_have() {
     assert!(said.contains("= help: leave out the `&mut` in the `.nzi`"), "{said}");
 }
 
+/// The library's `Error` goes to a function of a crate, a type has a `Default` that only Rust asks for,
+/// and a function hands on the future of another one.
+#[test]
+fn it_has_what_rust_needs_inside() {
+    let folder = small(
+        "inside",
+        "struct Config deriving Debug\n  percent: u64\n\nimpl Default for Config\n\nval first : () -> Config\n\
+         val load : &str -> Result<String, String>\nval later : &str -> async Result<Config, String>",
+        "use Rust.said.Said\n\nmod Inner\n\nimpl Default for Config\n  let default () = Config { percent: 50 }\n\n\
+         let first () : Config = Rust.said.usual\n\nlet load (path: &str) : Result<String, String> =\n  \
+         (Fs.read path).said \"no settings\"\n\nlet later path =\n  \
+         if path == \"usual\" then return Inner.later \"a\"\n  let name = path.trim\n  Inner.later name",
+    );
+    write(
+        &folder,
+        "inner.nz",
+        "use Crate.Config\n\nlet async later (path: &str) : Result<Config, String> =\n  \
+         fail \"no path\" if path.is_empty\n  Ok Config { percent: 7 }\n",
+    );
+    write(&folder, "package.toml", "[package]\nname = \"a\"\n\n[rust]\nsaid = { path = \"said\" }\n");
+    write(&folder, "said/Cargo.toml", "[package]\nname = \"said\"\nversion = \"1.0.0\"\nedition = \"2021\"\n");
+    let said = "pub trait Said<T> { fn said(self, text: &str) -> Result<T, String>; }\n\
+                impl<T, E: std::error::Error> Said<T> for Result<T, E> {\n    \
+                fn said(self, text: &str) -> Result<T, String> { self.map_err(|e| format!(\"{text}: {e}\")) }\n}\n\
+                pub fn usual<T: Default>() -> T { T::default() }\n";
+    write(&folder, "said/src/lib.rs", said);
+    make(&folder, "a");
+    let shown = &files(&folder, "a")[1];
+    assert!(shown.contains("pub async fn later("), "{shown}");
+    // The `Error` of the library is only there for the code inside.
+    assert!(shown.contains("pub(crate) struct Error") && !shown.contains("pub struct Error"), "{shown}");
+
+    // Without its line, Rust doesn't know of the `impl`.
+    let listed = fs::read_to_string(folder.join("a.nzi")).unwrap();
+    write(&folder, "a.nzi", &listed.replace("impl Default for Config\n\n", ""));
+    let (ok, said) = check(&folder, "a");
+    let message = "Rust needs the `Default` of `Config` here, and the interface doesn't list it";
+    assert!(!ok && said.contains(&format!("error[not-for-rust]: {message}\n")), "{said}");
+    assert!(said.contains("= help: write `impl Default for Config` in the `.nzi`\n"), "{said}");
+}
+
 /// What one file shows Rust is all in its own `.nzi`.
 #[test]
 fn it_says_where_a_type_of_another_module_has_to_be() {
