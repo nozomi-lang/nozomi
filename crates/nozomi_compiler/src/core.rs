@@ -280,6 +280,8 @@ pub struct Program {
     pub twins: HashSet<Ty>,
     /// What each `const` needs of a crate, with the name of that constant.
     pub rust_constants: Vec<(String, Expr)>,
+    /// The value of each `const` with a type, if the program says the length of a list anywhere.
+    pub typed_constants: Vec<(crate::ast::Type, Expr)>,
     /// The borrows in the type of each name that has any, by where it is
     /// written.
     pub borrows: HashMap<usize, crate::ast::Type>,

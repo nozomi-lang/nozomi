@@ -61,6 +61,29 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The constants outside of functions whose type is written, for `lengths.rs`.
+    pub(super) fn constants_with_types(&mut self, file: &ast::File) {
+        let is_library = |at: &Span| file.library.iter().any(|part| part.contains(&at.start));
+        let errors = self.notes.errors.len();
+
+        let vals = file.items.iter().filter_map(|i| if let ast::Stmt::Val(v) = i { Some(v) } else { None });
+        let listed: HashMap<&str, &Type> = vals.map(|v| (v.name.as_str(), &v.ret)).collect();
+
+        for item in &file.items {
+            let ast::Stmt::Const { name, span, .. } = item else { continue };
+            let (ty, value) = self.consts[name];
+
+            if let Some(says) = ty.or(listed.get(name.as_str()).copied()).filter(|_| !is_library(span)) {
+                self.cx = Ctx { scopes: vec![HashMap::new()], ..Ctx::default() };
+                let x = self.constant_value(ty, value);
+                self.typed_constants.push((says.clone(), x));
+            }
+        }
+
+        // What is wrong with one is said where the program uses it.
+        self.notes.errors.truncate(errors);
+    }
+
     /// A `const` in a function: each use of it is its value, as outside. What can stop in it does so
     /// here, whether something uses it or not.
     #[inline(never)]
@@ -76,6 +99,11 @@ impl<'a> Lowerer<'a> {
         }
 
         let x = self.in_scope(around.clone(), |l| l.global_constant(name, ty, value));
+
+        if let Some(ty) = ty.filter(|_| self.t.writes_length) {
+            self.typed_constants.push((ty.clone(), x.clone()));
+        }
+
         let constant = Entry::Const(Rc::new(LocalConst { ty, value, around }));
         self.cx.scopes.last_mut().unwrap().insert(name.into(), constant);
         let is_late = self.t.late_in_functions.contains(&(value as *const _));

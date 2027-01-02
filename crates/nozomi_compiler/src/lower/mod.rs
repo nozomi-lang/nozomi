@@ -312,6 +312,7 @@ struct Lowerer<'a> {
     /// How many times an `Atomic` is made.
     atomics: usize,
     rust_constants: Vec<(String, Expr)>,
+    typed_constants: Vec<(Type, Expr)>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
     copied_windows: HashSet<Span>,
@@ -528,6 +529,7 @@ fn lower_once<'a>(
         constants: HashMap::new(),
         atomics: 0,
         rust_constants: Vec::new(),
+        typed_constants: Vec::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),
         copied_windows: HashSet::new(),
@@ -685,6 +687,11 @@ fn lower_once<'a>(
     if crates.is_used() {
         l.constants_of_rust(file);
         program.rust_constants = std::mem::take(&mut l.rust_constants);
+    }
+
+    if l.t.writes_length {
+        l.constants_with_types(file);
+        program.typed_constants = std::mem::take(&mut l.typed_constants);
     }
 
     crate::constants::lend(&mut program);

@@ -1,0 +1,20 @@
+/// The length in the type of a `const` holds for each value, and not only for a list in its place.
+
+const SIZE: usize = 1 + 2
+const THREE = [1u32, 2, 3]
+const SHORT: [u32; SIZE] = [1, 2]
+const OTHER: [u32; 2] = THREE
+const EITHER: [u32; 2] = if SIZE > 2 then THREE else [1, 2]
+const PAIR: ([u8; 2], u8) = ([1, 2, 3], 4)
+const MAYBE: [u8; 2]? = Some [1, 2, 3]
+// As in a `let`, nothing says how many these are.
+const AGAIN: [u32; 3] = THREE.map (fun n -> n + 1)
+
+// These are fine.
+const FITS: [u32; SIZE] = [1, 2, 3]
+const SAME: [u32; 3] = THREE
+const ROWS: [[u32; 2]; 2] = [[1, 2], [3, 4]]
+
+let main () =
+  const INNER: [u32; 2] = THREE
+  print "#{INNER.len} #{FITS.len} #{SAME.len} #{ROWS.len}"

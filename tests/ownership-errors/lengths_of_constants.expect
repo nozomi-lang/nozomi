@@ -1,0 +1,7 @@
+5: error[type-mismatch]: this list has 2 values, and not 3
+6: error[type-mismatch]: this list has 3 values, and not 2
+7: error[type-mismatch]: this list has 3 values, and not 2
+8: error[type-mismatch]: this list has 3 values, and not 2
+9: error[type-mismatch]: this list has 3 values, and not 2
+11: error[type-mismatch]: nothing says how many values this list has
+19: error[type-mismatch]: this list has 3 values, and not 2

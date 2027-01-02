@@ -173,6 +173,11 @@ pub fn check<'a>(writes_length: bool, file: &'a ast::File, program: &'a Program)
         part.fns.iter().filter(|f| !is_library(f)).for_each(|f| l.function(f));
     }
 
+    for (ty, x) in &program.typed_constants {
+        let says = l.shape_of(ty);
+        l.given(&says, x, To::Value);
+    }
+
     l.errors.sort_by_key(|e| (e.span.start, e.span.end));
     l.errors.dedup_by(|a, b| a.span == b.span);
     l.errors
