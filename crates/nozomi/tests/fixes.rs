@@ -758,6 +758,22 @@ fn a_name_at_the_end_of_a_range_in_a_pattern_is_in_the_test() {
     }
 }
 
+/// `LIMIT` is the constant itself in `const LIMIT = …`, so it needs its module in front.
+#[test]
+fn a_name_that_the_file_has_too_gets_its_module_in_front() {
+    let path = file("same-name-in-module", "mod Same\nmod Used\n\nlet main () = print Same.LIMIT\n");
+    let same = path.with_file_name("same.nz");
+    let used = path.with_file_name("used.nz");
+    std::fs::write(&used, "const LIMIT = 10u32\n").unwrap();
+    std::fs::write(&same, "const LIMIT = Crate.Used.LIMIT * 2\n").unwrap();
+    let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+    assert!(err.contains("= help: add `use Crate.Used`, and write `Used.LIMIT` here\n"), "{err}");
+
+    std::fs::write(&same, "use Crate.Used\n\nconst LIMIT = Used.LIMIT * 2\n").unwrap();
+    let (_, out, err) = nozomi(&["run", path.to_str().unwrap()]);
+    assert_eq!((out.as_str(), err.as_str()), ("20\n", ""));
+}
+
 /// The line that a default method needs has its own types, and none that is only a guess.
 #[test]
 fn a_default_method_without_a_line_shows_it() {

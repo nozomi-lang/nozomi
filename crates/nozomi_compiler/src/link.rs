@@ -3241,8 +3241,17 @@ impl Linker {
         if let Some(last) = names.last().filter(|_| names.get(1).is_some_and(|m| is_there(m))) {
             let upper = names.iter().rposition(|n| n.starts_with(char::is_uppercase)).filter(|at| *at > 0);
             let (path, short) = upper.map_or((names, *last), |at| (&names[..=at], names[at]));
-            let help = format!("add `use {}`, and write `{short}` here", path.join("."));
-            self.error("unknown-name", span, format!("`{name}` is not defined"), Some(help));
+            // A name of this file comes first. Then the one of its module goes in front.
+            let help = match self.inside(self.at, short) {
+                None => Some((path, short.to_string())),
+                Some(_) if path.len() > 2 => {
+                    let (last, outer) = (path.len() - 1, &path[..path.len() - 1]);
+                    Some((outer, format!("{}.{}", path[last - 1], path[last])))
+                }
+                Some(_) => None,
+            };
+            let help = help.map(|(path, short)| format!("add `use {}`, and write `{short}` here", path.join(".")));
+            self.error("unknown-name", span, format!("`{name}` is not defined"), help);
             return;
         }
 
