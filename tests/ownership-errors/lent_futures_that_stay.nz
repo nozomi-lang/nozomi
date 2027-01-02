@@ -1,0 +1,31 @@
+// `&mut (wait job)` borrows a future that stays until the block ends. Its `drop` uses what `job` ever
+// was, and `new` is gone before that.
+struct Job
+  n: u32
+
+let async wait (job: &Job) : u32 = job.n
+
+let async stays (mut job: &Job) =
+  let _k = Some &mut (wait job)
+  let new = Job { n: 3 }
+  job = &new
+  print job.n
+
+let async plain (mut job: &Job) =
+  let _k = &(wait job)
+  let new = Job { n: 3 }
+  job = &new
+  print job.n
+
+// Here `new` is there for longer.
+let async fine (mut job: &Job) =
+  let new = Job { n: 3 }
+  let _k = Some &mut (wait job)
+  job = &new
+  print job.n
+
+let async main () =
+  let job = Job { n: 1 }
+  await stays job
+  await plain job
+  await fine job
