@@ -239,6 +239,7 @@ impl<'a> Checker<'a> {
             }
         }
 
+        let before = self.deferred.len();
         let found = if tn.starts_with("Rust.") {
             let on_type = !self.has_self(tn, name, span) && self.behind(&rt, name, span).is_some()
                 || self.is_meant_behind(&rt, name, span);
@@ -265,6 +266,7 @@ impl<'a> Checker<'a> {
 
             let recv_ty = params[0].ty.clone();
             self.expect(&recv_ty, &rt, span);
+            self.settle_new_families(before);
             let rest: Vec<FnParam> = params[1..].to_vec();
 
             if rest.is_empty() && !def.unit_param {
@@ -687,9 +689,11 @@ impl<'a> Checker<'a> {
         }
 
         let (_, id, params, ret) = found?;
+        let before = self.deferred.len();
         self.deferred.extend(obligations);
         self.uses.push((span.clone(), outside::Use::Function(id)));
         self.expect(&params[0].ty, t, span);
+        self.settle_new_families(before);
         self.trait_calls.insert(span.clone(), self.node_def(id).name.clone());
         let rest = params[1..].to_vec();
         Some(if rest.is_empty() { ret } else { Ty::Fn(rest, ret.into()) })

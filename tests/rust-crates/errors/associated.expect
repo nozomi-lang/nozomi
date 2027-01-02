@@ -1,2 +1,2 @@
 5: error[annotation-needed]: the type of this isn't known: Rust's `Items` depends on what is open in it
-7: error[type-mismatch]: expected `Vector<i32>`, found `Rust.shapes.grids.Grid<i32, Rust.shapes.grids.Fixed<2>, Rust.shapes.grids.Fixed<2>, _>`
+7: error[type-mismatch]: expected `Vector<i32>`, found `Rust.shapes.grids.Grid<i32, Rust.shapes.grids.Fixed<2>, Rust.shapes.grids.Fixed<2>, Rust.shapes.grids.Block<i32, 2, 2>>`
