@@ -7,7 +7,7 @@
 use crate::arguments::{self, Flag, Stop, Texts};
 use crate::ast::*;
 use crate::builtins;
-use crate::builtins::steps::{takes_steps, Steps};
+use crate::builtins::steps::{gives_steps, takes_steps, Steps};
 use crate::check::{by_int_type, Constant, Ty, INTS};
 use crate::usage::{self, Parameter};
 use crate::value::*;
@@ -1121,17 +1121,26 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// The range of `(0..=255).reversed`. As in a loop, its end can be the largest number
-    /// of a type.
-    fn range_backwards(&mut self, e: &'a Expr, name: Option<&str>, env: &Env<'a>) -> R<'a, Option<Value<'a>>> {
-        let (ExprKind::Range { start, end, inclusive: true }, Some("reversed")) = (&e.kind, name) else {
+    /// A range that the step `name` follows, where that is different from a range alone.
+    fn range_before(&mut self, e: &'a Expr, name: Option<&str>, env: &Env<'a>) -> R<'a, Option<Value<'a>>> {
+        let (ExprKind::Range { start, end, inclusive }, Some(name)) = (&e.kind, name) else { return Ok(None) };
+        let is_backwards = name == "reversed";
+
+        if *inclusive != is_backwards || !gives_steps(name) {
             return Ok(None);
-        };
+        }
+
         std::mem::take(&mut self.wants_steps);
         let (a, b) = self.bounds(start, end, env, &e.span)?;
+        let (a, b) = (i128::try_from(a).ok(), i128::try_from(b).ok());
 
-        match (i128::try_from(a).ok(), i128::try_from(b).ok().and_then(|b| b.checked_add(1))) {
-            (Some(a), Some(b)) => Ok(Some(Value::range(a, b))),
+        // As in a loop, the end of `(0..=255).reversed` can be the largest number of a type.
+        let end = if is_backwards { b.and_then(|b| b.checked_add(1)) } else { b };
+
+        match (a, end) {
+            (Some(a), Some(end)) => Ok(Some(Value::range(a, end))),
+            // Nobody gets to the end of `0..u128.MAX`, not even with `skip`.
+            (Some(a), None) if !is_backwards && i128::MAX - a.max(0) > 1 << 100 => Ok(Some(Value::range(a, i128::MAX))),
             _ => err(&e.span, TOO_LARGE),
         }
     }
@@ -1732,7 +1741,7 @@ impl<'a> Interp<'a> {
                     return self.eval_binary(BinOp::Pipe, a, b, env, &e.span);
                 };
                 self.wants_steps = name.is_some_and(takes_steps);
-                let (v, at) = match self.range_backwards(a, name, env)? {
+                let (v, at) = match self.range_before(a, name, env)? {
                     Some(range) => (range, None),
                     None => self.locate_borrow(a, env)?,
                 };
@@ -2597,7 +2606,7 @@ impl<'a> Interp<'a> {
         } else {
             self.wants_steps = takes_steps(name);
 
-            match self.range_backwards(base, Some(name), env)? {
+            match self.range_before(base, Some(name), env)? {
                 Some(range) => (range, None),
                 None => self.locate(base, env)?,
             }

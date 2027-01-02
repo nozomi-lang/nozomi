@@ -1,0 +1,7 @@
+// A range to the largest `u128`: nobody gets to its end.
+let main () =
+  let end = u128.MAX
+  print "#{(5..end).take 3 |> .collect:?}"
+  print "#{(0..end).skip 18446744073709551615 |> .take 2 |> .collect:?}"
+  print "#{(0..end).step_by 18446744073709551615 |> .take 3 |> .collect:?}"
+  print "#{(5u128..2).map (fun n -> n + 1) |> .collect:?} #{(0..=3u128).reversed.collect:?} #{(0..3u128).reversed.collect:?}"
