@@ -814,7 +814,7 @@ fn patterns_are_the_same_in_every_place() {
         return show(&name);
     }
 
-    let table = Table { start: START.into(), rust: RUST.into(), folder: "patterns-given", has_drop: false };
+    let table = Table { start: START.into(), rust: RUST.into(), folder: "patterns-given" };
     table.check(&cases());
 }
 
@@ -823,5 +823,5 @@ fn patterns_are_the_same_in_every_place() {
 fn values_in_patterns_end_as_in_rust() {
     let cases: Vec<Case> = cases().into_iter().filter(|c| c.name.starts_with("thing")).collect();
     let (start, rust) = (START.to_string() + DROP, RUST.to_string() + RUST_DROP);
-    Table { start, rust, folder: "patterns-end", has_drop: true }.check(&cases);
+    Table { start, rust, folder: "patterns-end" }.check(&cases);
 }

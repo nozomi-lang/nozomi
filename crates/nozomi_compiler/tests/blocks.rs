@@ -2,12 +2,12 @@
 //! that only changes each item, see `ranges/changes.rs`. It has to give the same numbers, or stop
 //! with the same error at the same place, as the interpreter does, which goes one by one.
 
+#[path = "common/interpret.rs"]
+mod interpret;
+
+use interpret::{checked, interpreted};
 use nozomi_compiler::build::{build, to_rust, BuildError};
-use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::run_new;
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::link::{link, Linked};
-use nozomi_compiler::world::Output;
 use std::process::Command;
 
 /// `ones 700` has more than two blocks, and an end that isn't a whole one.
@@ -969,12 +969,7 @@ fn a_loop_does_the_same_in_blocks() {
     let mut cases = [SUMS, SUMS_ONE_BY_ONE, CHANGES, CHANGES_ONE_BY_ONE].map(owned).concat();
     cases.extend(at_the_limits());
     let source = program(&cases);
-    let Linked { file, sources, errors, .. } = link("main.nz", &source);
-    let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
-    assert!(shown.is_empty(), "{}", shown.join("\n"));
-    let (errors, facts) = check_file_facts(&file);
-    let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
-    assert!(shown.is_empty(), "{}", shown.join("\n"));
+    let program = checked(&source);
 
     let work = std::env::temp_dir().join(format!("nozomi-test-{}-blocks", std::process::id()));
     // The first one works out everything both ways, and stops when they differ.
@@ -994,12 +989,11 @@ fn a_loop_does_the_same_in_blocks() {
 
     for (i, (name, _, expected)) in cases.iter().enumerate() {
         let args = [i.to_string(), "1".to_string()];
-        let (result, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
-        let Output::Capture(said) = said else { unreachable!() };
+        let (result, said) = interpreted(&program, &args);
 
         let (error, place) = match result {
             Ok(_) => (String::new(), String::new()),
-            Err(e) => (format!("error: {}", e.msg), sources.place(&e.span)),
+            Err(e) => (format!("error: {}", e.msg), program.sources.place(&e.span)),
         };
 
         let is_expected =

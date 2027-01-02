@@ -232,8 +232,8 @@ fn a_function_of_a_module_has_its_written_name() {
     assert_eq!((code, &found[..]), (Some(1), &expected[..]), "{stderr}");
 }
 
-/// The old engine can't run these, so `run` builds those that the new one can't run either. Where it
-/// has to end in another way than the build, a file with `.run.err` says how.
+/// `run` builds those that it can't run without one. Where it has to end in another way than the
+/// build, a file with `.run.err` says how.
 #[test]
 fn run_builds_what_it_has_to() {
     side_by_side(&programs("native"), |path| {
@@ -560,9 +560,9 @@ fn run_checks_a_program_that_it_builds_once() {
     assert_eq!((count("check"), count("lower"), count("ownership")), (1, 1, 1), "{steps:?}");
 }
 
-/// Only the new engine calls an own `==` for the items of a list.
+/// It calls an own `==` for the items of a list.
 #[test]
-fn run_builds_nothing_that_the_new_engine_can_run() {
+fn run_builds_nothing_that_it_can_run_itself() {
     let text = "struct Word\n  text: String\n\nimpl Eq for Word\n  let eq &self (other: &Word) = self.text.len == other.text.len\n\n\
                 let main () = print ([Word { text: \"ab\" }] == [Word { text: \"cd\" }])\n";
     let (printed, steps) = steps_of("builds-nothing", text, &["run", "main.nz"]);

@@ -101,15 +101,8 @@ let main () =
   while true
     n = n +% 1
 ";
-    let [run, built] = both("busy", BUSY);
-    let source = run.get_args().last().unwrap().to_os_string();
-    let in_engine = |engine| {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-        run.env("NOZOMI_ENGINE", engine).arg("run").arg(&source);
-        run
-    };
 
-    for mut program in [in_engine("old"), in_engine("new"), built] {
+    for mut program in both("busy", BUSY) {
         let (person, its_end) = terminal::terminal();
         let child = program.stdin(Stdio::null()).stdout(its_end).spawn().unwrap();
         let seen = first_bytes(person, "one\r\ntwo\r\n");

@@ -1,12 +1,14 @@
 //! A table of generated cases: `check` refuses a case with the error that it should have, or
 //! `nozomi run` and `nozomi build` print the same. All cases that are right are in a few programs.
 
+#[path = "interpret.rs"]
+mod interpret;
+
+use interpret::interpreted;
 use nozomi_compiler::build::{build, check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::link::Sources;
-use nozomi_compiler::world::Output;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
@@ -30,8 +32,6 @@ pub struct Table {
     pub start: String,
     /// The same in Rust.
     pub rust: String,
-    /// It has a type with an `impl Drop`, which `nozomi run` can't run by itself.
-    pub has_drop: bool,
     /// The name of the folder to work in.
     pub folder: &'static str,
 }
@@ -249,12 +249,10 @@ impl Table {
         let built = run_new(&mut Command::new(&binary)).unwrap();
         let built = parts(&String::from_utf8_lossy(&built.stdout));
 
-        if !self.has_drop {
-            let run = parts(&self.run(cases, part));
+        let run = parts(&self.run(cases, part));
 
-            for n in left.iter().filter(|n| run.get(n) != built.get(n) && !self.is_built(cases, **n)) {
-                writeln!(said, "differs {}: {:?} {:?}", cases[*n].name, run.get(n), built.get(n)).unwrap();
-            }
+        for n in left.iter().filter(|n| run.get(n) != built.get(n)) {
+            writeln!(said, "differs {}: {:?} {:?}", cases[*n].name, run.get(n), built.get(n)).unwrap();
         }
 
         // `left` is what `{:?}` prints, which Rust writes in another way.
@@ -269,19 +267,10 @@ impl Table {
         said
     }
 
-    /// Does `nozomi run` build this case, since the interpreter would change a copy?
-    fn is_built(&self, cases: &[Case], n: usize) -> bool {
-        let (source, _) = program(&self.start, cases, &[n]);
-        check_to_run("main.nz", &source, false).is_ok_and(|run| run.changes_copy)
-    }
-
     fn run(&self, cases: &[Case], part: &[usize]) -> String {
         let (source, _) = program(&self.start, cases, part);
         let run = check_to_run("main.nz", &source, false).unwrap_or_else(|_| panic!("`run` refuses it"));
-        let (result, Output::Capture(said)) = run_checked(&run.file, vec![], Output::Capture(String::new()), run.facts)
-        else {
-            unreachable!()
-        };
+        let (result, said) = interpreted(&run, &[]);
         result.unwrap_or_else(|e| panic!("{}", e.msg));
         said
     }

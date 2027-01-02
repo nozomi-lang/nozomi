@@ -193,17 +193,13 @@ let heaviest (all: &[&dyn Looked]) (n: i32) : &dyn Looked =
 let stirred (one: &mut dyn Looked) (n: i32) : i64 =
   i64.from (one.stir n) +% one.seen n
 
-"##;
-
-/// For programs that keep a `&mut`.
-pub const KEEPS_MUT: &str = "\
 let stir_all (all: &mut Vector<&mut dyn Looked>) (n: i32) : i32 =
   let mut sum = 0i32
   for mut one in &mut all
     sum = sum +% one.stir n
   sum
 
-";
+"##;
 
 #[derive(Clone, PartialEq)]
 enum Type {
@@ -288,15 +284,13 @@ struct Function<'r> {
     in_loop: bool,
     /// What a loop around goes through: it can't change.
     held: Vec<String>,
-    keeps_mut: bool,
 }
 
-/// `keeps_mut` is for a `&mut` in a variable or a list. The old engine can't run the whole program then.
-pub fn function(rng: &mut Rng, name: &str, keeps_mut: bool) -> String {
+pub fn function(rng: &mut Rng, name: &str) -> String {
     let given = Name { name: "n".into(), ty: I32, can_change: false };
     let out = format!("let {name} (n: i32) =\n");
     let names = vec![given];
-    let mut f = Function { rng, out, depth: 1, names, count: 0, in_loop: false, held: vec![], keeps_mut };
+    let mut f = Function { rng, out, depth: 1, names, count: 0, in_loop: false, held: vec![] };
 
     let constants = f.constants(name);
 
@@ -1029,7 +1023,7 @@ impl Function<'_> {
 
         let (it, n) = (self.fresh(), self.value(&I32, 1));
 
-        if !self.keeps_mut {
+        if self.rng.chance(1, 2) {
             let name = self.rng.pick(&of);
             let line = format!("print \"#{{stirred (dyn &mut {name}) {n}}} #{{{name}:?}}\"");
             self.line(&line);
@@ -1061,12 +1055,10 @@ impl Function<'_> {
         });
     }
 
-    /// A loop that can end at the end of its type. The old engine says that it can't make such a
-    /// range of 128-bit numbers, so those go past 64 bits (see `tests/native/wide_ranges.nz`).
+    /// A loop that can end at the end of its type.
     fn large_loop(&mut self, depth: usize) {
         let name = *self.rng.pick(&WHOLE);
-        let all = if name.ends_with("128") { &large(name)[..2] } else { large(name) };
-        let (i, from) = (self.fresh(), *self.rng.pick(all));
+        let (i, from) = (self.fresh(), *self.rng.pick(large(name)));
         let (start, end, count) = (self.fresh(), self.fresh(), self.rng.below(5));
         self.line(&format!("let {start}: {name} = {from}"));
         self.line(&format!("let {end} = {start}.saturating_add {count}"));

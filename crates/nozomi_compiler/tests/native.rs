@@ -6,11 +6,12 @@
 //!
 //! These need `rustc`. Builds aren't optimized here, to keep them fast.
 
-use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
-use nozomi_compiler::check::check_file_facts;
+#[path = "common/interpret.rs"]
+mod interpret;
+
+use interpret::{checked, interpreted, ran};
+use nozomi_compiler::build::{build, build_changes_in, check, check_to_run, to_rust, BuildError};
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::{run_checked, run_in};
-use nozomi_compiler::link::{link, Linked};
 use nozomi_compiler::world::{Output, World};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -91,18 +92,19 @@ fn prints(path: &Path, build: impl Fn(&str, &str, &Path) -> Result<(), BuildErro
     let source = std::fs::read_to_string(path).unwrap();
     let program = work.join("program");
     build(&path.to_string_lossy(), &source, &program).map_err(show)?;
-    let args = std::fs::read_to_string(path.with_extension("args")).unwrap_or_default();
+    let args = &std::fs::read_to_string(path.with_extension("args")).unwrap_or_default();
     let out =
         run_new(Command::new(&program).args(args.split_whitespace()).current_dir(root())).map_err(|e| e.to_string())?;
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
     if let Ok(expected) = std::fs::read_to_string(path.with_extension("err")) {
         let got = stderr.lines().next().unwrap_or("").trim_start_matches("error: ");
-        return if got == expected.trim() && out.status.code() == Some(1) {
-            Ok(())
-        } else {
-            Err(format!("expected the error\n  {}\ngot\n  {stderr}", expected.trim()))
-        };
+
+        if got != expected.trim() || out.status.code() != Some(1) {
+            return Err(format!("expected the error\n  {}\ngot\n  {stderr}", expected.trim()));
+        }
+
+        return stops_at_the_same_place(path, &source, args, &stderr);
     }
 
     let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
@@ -111,6 +113,31 @@ fn prints(path: &Path, build: impl Fn(&str, &str, &Path) -> Result<(), BuildErro
         Ok(())
     } else {
         Err(format!("--- expected\n{expected}--- got ({})\n{stdout}{stderr}", out.status))
+    }
+}
+
+/// As in `nozomi run`, if that doesn't build it. Only the places in the program count: each of the
+/// two has its own way through the library.
+fn stops_at_the_same_place(path: &Path, source: &str, args: &str, stderr: &str) -> Result<(), String> {
+    let args: Vec<String> = args.split_whitespace().map(String::from).collect();
+    let name = path.to_string_lossy();
+    let program = check_to_run(&name, source, false).map_err(show)?;
+    let Some((Err(error), _)) = ran(&program, &args) else { return Ok(()) };
+    let run = interpret::stopped(&program, &error);
+
+    let places = |said: &str| -> Vec<String> {
+        said.split_whitespace()
+            .filter(|word| word.starts_with(&*name))
+            .map(|word| word.trim_end_matches(',').into())
+            .collect()
+    };
+    let message = |said: &str| said.lines().next().unwrap_or("").to_string();
+    // A lock that the thread has already only names `Mutex.lock`.
+    let has_no_place = stderr.contains("\n --> `");
+
+    match message(&run) == message(stderr) && (has_no_place || places(&run) == places(stderr)) {
+        true => Ok(()),
+        false => Err(format!("run:\n{run}--- built:\n{stderr}")),
     }
 }
 
@@ -145,7 +172,7 @@ fn a_debug_build_keeps_names_with_numbers_apart() {
     let results = side_by_side(&programs, |name| {
         let path = root().join("tests/programs").join(name).with_extension("nz");
         let source = std::fs::read_to_string(&path).unwrap();
-        let printed = interpreted(&path, &source).unwrap();
+        let printed = printed_by_run(&path, &source).unwrap();
         let source = with_names_of_rust(&path, &source, &printed);
         let work = for_test(&format!("names-with-numbers-{name}"));
         let program = work.join("program");
@@ -185,7 +212,7 @@ fn with_names_of_rust(path: &Path, source: &str, printed: &str) -> String {
         for wanted in several.into_iter().flat_map(|(_, all)| all) {
             let other = alone.find_map(|name| {
                 let other = renamed(&source, name, wanted);
-                (interpreted(path, &other).as_deref() == Some(printed)).then_some(other)
+                (printed_by_run(path, &other).as_deref() == Some(printed)).then_some(other)
             });
             let Some(other) = other else { break };
             source = other;
@@ -215,16 +242,9 @@ fn renamed(source: &str, name: &str, new: &str) -> String {
 }
 
 /// What the interpreter prints, if the program has no mistakes.
-fn interpreted(path: &Path, source: &str) -> Option<String> {
-    let Linked { file, errors, .. } = link(&path.to_string_lossy(), source);
-    let (wrong, facts) = check_file_facts(&file);
-
-    if !errors.is_empty() || !wrong.is_empty() {
-        return None;
-    }
-
-    match run_checked(&file, vec![], Output::Capture(String::new()), facts) {
-        (Ok(0), Output::Capture(out)) => Some(out),
+fn printed_by_run(path: &Path, source: &str) -> Option<String> {
+    match ran(&check_to_run(&path.to_string_lossy(), source, false).ok()?, &[])? {
+        (Ok(0), out) => Some(out),
         _ => None,
     }
 }
@@ -281,15 +301,13 @@ fn arguments_are_read_as_the_interpreter_reads_them() {
     for (source, calls) in programs {
         let program = work.join("program");
         build("main.nz", source, &work, &program, false).map_err(show).unwrap();
-        let Linked { file, .. } = link("main.nz", source);
-        let (errors, facts) = check_file_facts(&file);
-        assert!(errors.is_empty(), "{source}: {errors:?}");
+        let engine = checked(source).engine.unwrap();
 
         for args in calls {
             let args_owned = args.iter().map(|a| a.to_string()).collect();
             // It calls itself as the built one does.
             let world = World { program: "program".into(), ..World::new(args_owned, Output::Capture(String::new())) };
-            let (code, said) = run_in(world, &file, "main", facts.clone());
+            let (code, said) = engine.run(world);
             let Output::Capture(said) = said else { unreachable!() };
             let built = run_new(Command::new(&program).args(*args)).unwrap();
             // What was asked for is output, and a wrong argument is an error.
@@ -350,9 +368,7 @@ fn a_program_ends_with_its_own_code() {
     for (source, start, ways) in programs {
         let program = work.join("program");
         build("main.nz", &source, &work, &program, false).map_err(show).unwrap();
-        let Linked { file, .. } = link("main.nz", &source);
-        let (errors, facts) = check_file_facts(&file);
-        assert!(errors.is_empty(), "{source}: {errors:?}");
+        let checked = checked(&source);
 
         for (way, code, said) in ways {
             let args = vec!["--way".to_string(), way.to_string()];
@@ -361,11 +377,9 @@ fn a_program_ends_with_its_own_code() {
             let expected = (*code, format!("{start}{said}"));
             assert_eq!((built.status.code().unwrap(), printed), expected, "{way}: {source}");
 
-            // `nozomi run` builds those with a `Drop` too.
-            if !nozomi_compiler::must_build::must_build(&file) {
-                let (ended, said) = run_checked(&file, args, Output::Capture(String::new()), facts.clone());
-                let Output::Capture(said) = said else { unreachable!() };
-                assert_eq!((ended.unwrap(), said), expected, "{way}: {source}");
+            match ran(&checked, &args) {
+                Some((ended, said)) => assert_eq!((ended.unwrap(), said), expected, "{way}: {source}"),
+                None => assert!(source.contains("let async"), "{source}"),
             }
         }
     }
@@ -410,13 +424,8 @@ usage: main WORD [--loud] [--max-n VALUE] [--end VALUE]
         (WITH_DOCS, vec!["hi"], 0, "hi false 1.\n"),
         (only_about, vec!["--help"], 0, "Says a word.\n\nusage: main WORD\n"),
     ] {
-        let Linked { file, .. } = link("main.nz", source);
-        let (errors, facts) = check_file_facts(&file);
-        assert!(errors.is_empty(), "{errors:?}");
-        let args = args.into_iter().map(String::from).collect();
-        let (result, Output::Capture(out)) = run_checked(&file, args, Output::Capture(String::new()), facts) else {
-            unreachable!()
-        };
+        let args: Vec<String> = args.into_iter().map(String::from).collect();
+        let (result, out) = interpreted(&checked(source), &args);
         assert_eq!((result.unwrap(), out.as_str()), (code, said));
     }
 }
@@ -425,8 +434,7 @@ usage: main WORD [--loud] [--max-n VALUE] [--end VALUE]
 #[test]
 fn a_wrong_flag_is_named() {
     let source = "let main (word: String) ~(loud: bool = false) ~(max_n: u8 = 1) = print \"#{word} #{loud} #{max_n}\"";
-    let Linked { file, .. } = link("main.nz", source);
-    let (_, facts) = check_file_facts(&file);
+    let program = checked(source);
     let usage = "usage: main WORD [--loud] [--max-n VALUE]\n";
 
     for (args, code, said) in [
@@ -438,11 +446,8 @@ fn a_wrong_flag_is_named() {
         ("-- --lowd", 0, "--lowd false 1\n".to_string()),
         ("hi --help", 0, format!("{usage}\n  WORD\n  --loud\n  --max-n VALUE  [default: 1]\n")),
     ] {
-        let args = args.split(' ').map(String::from).collect();
-        let (result, Output::Capture(out)) = run_checked(&file, args, Output::Capture(String::new()), facts.clone())
-        else {
-            unreachable!()
-        };
+        let args: Vec<String> = args.split(' ').map(String::from).collect();
+        let (result, out) = interpreted(&program, &args);
         assert_eq!((result.unwrap(), out), (code, said));
     }
 }

@@ -1,5 +1,4 @@
-// Ranges of 128-bit numbers, also up to the largest one. The old engine of `nozomi run` can't make
-// those.
+// Ranges of 128-bit numbers, also up to the largest one.
 const MOST: u128 = u128.MAX
 const LEAST: i128 = i128.MIN
 const LIMIT: u128 = 1 << 64

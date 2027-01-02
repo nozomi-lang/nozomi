@@ -18,17 +18,15 @@
 mod common;
 
 use common::gen::{shrink_source, Batch};
+use common::interpret::{interpreted, stopped, Ran};
 use common::plain::constants_as_variables;
 use common::programs::{format_build_error, refused, run_binary};
 use common::{install_panic_hook, run_catching, setting};
 use nozomi_compiler::build::{build, check, check_to_run, to_rust, BuildError, ToRun};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_compiler::report::stopped_at;
-use nozomi_compiler::world::{Output, RtError, World};
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_SEED: u64 = 1;
@@ -101,7 +99,7 @@ fn test_standalone(source: &str, work: &Path) -> Option<(String, String)> {
         return Some(("exe-signal".into(), format!("binary terminated by signal\nstderr: {exe_err}")));
     }
 
-    let checked = check_to_run("main.nz", source, false).ok()?;
+    let checked = check_to_run("main.nz", source, false).ok().filter(|run| run.engine.is_ok())?.into();
     compare_runs(&checked, &[], &Built { code: exe_code, out: exe_out, err: exe_err }, &mut Stats::default())
 }
 
@@ -112,40 +110,14 @@ struct Built {
     err: String,
 }
 
-/// Both engines of `nozomi run` have to do the same as the built program, and what stops a program
-/// has the same text and the same place in both.
-fn compare_runs(checked: &ToRun, args: &[String], built: &Built, stats: &mut Stats) -> Option<(String, String)> {
-    let is_for_build =
-        checked.uses_rust || checked.changes_copy || must_build(&checked.file) || uses_tasks(&checked.file);
-    let (mut old, mut new) = (None, None);
+/// `nozomi run` has to do the same as the built program, and what stops it has the same text and the
+/// same place.
+fn compare_runs(checked: &Arc<ToRun>, args: &[String], built: &Built, stats: &mut Stats) -> Option<(String, String)> {
+    stats.interpreted += 1;
 
-    if !is_for_build {
-        stats.interpreted += 1;
-        let (file, facts, args) = (checked.file.clone(), checked.facts.clone(), args.to_vec());
-        let run = move || run_checked(&file, args, Output::Capture(String::new()), facts);
-
-        match caught("run", run).and_then(|ran| as_built("run", ran, checked, built)) {
-            Ok(error) => old = Some(error),
-            Err(bug) => return Some(bug),
-        }
-    }
-
-    if let Ok(engine) = &checked.engine {
-        stats.in_engine += 1;
-        let (engine, args) = (engine.clone(), args.to_vec());
-        let run = move || engine.run(World::new(args, Output::Capture(String::new())));
-
-        match caught("engine", run).and_then(|ran| as_built("engine", ran, checked, built)) {
-            Ok(error) => new = Some(error),
-            Err(bug) => return Some(bug),
-        }
-    }
-
-    match (old, new) {
-        (Some(old), Some(new)) if old != new => {
-            Some(("engine-error-diff".into(), format!("the old engine:\n{old}\n--- the new one:\n{new}")))
-        }
-        _ => None,
+    match caught("run", checked, args) {
+        Ok(ran) => differs(ran, checked, built),
+        Err(bug) => Some(bug),
     }
 }
 
@@ -153,11 +125,10 @@ fn compare_runs(checked: &ToRun, args: &[String], built: &Built, stats: &mut Sta
 /// program, and only then.
 fn constants_differ(batch: &Batch, i: usize, stats: &mut Stats) -> Option<(String, String, String)> {
     let variables = constants_as_variables(&batch.funs[i])?;
-    let engine = check_to_run("main.nz", &variables, false).ok()?.engine.ok()?;
+    let program = check_to_run("main.nz", &variables, false).ok().filter(|program| program.engine.is_ok())?;
     let why = |message: &str| message.split(" (").next().unwrap_or_default().to_string();
-    let run = move || engine.run(World::new(vec![], Output::Capture(String::new())));
 
-    let stopped = match caught("constant", run) {
+    let stopped = match caught("constant", &program.into(), &[]) {
         Ok((result, _)) => result.err().map(|e| why(&e.msg)),
         Err((kind, detail)) => return Some((kind, detail, variables)),
     };
@@ -177,24 +148,22 @@ fn constants_differ(batch: &Batch, i: usize, stats: &mut Stats) -> Option<(Strin
     (!is_same).then(|| ("constant-diff".into(), detail, source))
 }
 
-type Ran = (Result<i32, RtError>, Output);
+fn caught(what: &str, program: &Arc<ToRun>, args: &[String]) -> Result<Ran, (String, String)> {
+    let (program, args) = (program.clone(), args.to_vec());
 
-fn caught(engine: &str, run: impl FnOnce() -> Ran + Send + 'static) -> Result<Ran, (String, String)> {
-    match run_catching(format!("fuzz-{engine}"), RUN_TIMEOUT, run) {
+    match run_catching(format!("fuzz-{what}"), RUN_TIMEOUT, move || interpreted(&program, &args)) {
         Ok(Ok(ran)) => Ok(ran),
-        Ok(Err((at, msg))) => Err((format!("{engine}-panic"), format!("panic at {at}: {msg}"))),
-        Err(()) => Err((format!("{engine}-timeout"), "it ran for too long".into())),
+        Ok(Err((at, msg))) => Err((format!("{what}-panic"), format!("panic at {at}: {msg}"))),
+        Err(()) => Err((format!("{what}-timeout"), "it ran for too long".into())),
     }
 }
 
-/// Gives what stopped the program, as a user sees it, if it printed the same as the built one.
-fn as_built(engine: &str, ran: Ran, checked: &ToRun, built: &Built) -> Result<String, (String, String)> {
-    let (result, Output::Capture(out)) = ran else { unreachable!() };
-    let error = result.as_ref().err().map(|e| stopped_at(&checked.sources, e)).unwrap_or_default();
+fn differs((result, out): Ran, checked: &ToRun, built: &Built) -> Option<(String, String)> {
+    let error = result.as_ref().err().map(|e| stopped(checked, e)).unwrap_or_default();
 
     if result.is_ok() != (built.code == Some(0)) {
-        return Err((
-            format!("{engine}-exit-code-diff"),
+        return Some((
+            "run-exit-code-diff".into(),
             format!(
                 "run: {error:?}, built: {:?}\nrun_out={out:?}\nexe_out={:?}\nexe_err={:?}",
                 built.code, built.out, built.err
@@ -204,10 +173,10 @@ fn as_built(engine: &str, ran: Ran, checked: &ToRun, built: &Built) -> Result<St
 
     // What it printed before it stopped counts too.
     if out != built.out {
-        return Err((format!("{engine}-stdout-diff"), format!("run_out:\n{out}\n--- exe_out:\n{}", built.out)));
+        return Some(("run-stdout-diff".into(), format!("run_out:\n{out}\n--- exe_out:\n{}", built.out)));
     }
 
-    Ok(error)
+    (error != built.err).then(|| ("run-error-diff".into(), format!("run:\n{error}\n--- built:\n{}", built.err)))
 }
 
 fn shrink(initial: String, expected_kind: &str, work: &Path) -> String {
@@ -378,7 +347,9 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
         return Some(Bug { kind: kind.into(), detail, source: shrunk });
     }
 
-    let checked_for_run = check_to_run("main.nz", &clean_source, false).ok();
+    // One function that needs a build is no reason to leave out the others.
+    let to_run = |source: &str| check_to_run("main.nz", source, false).ok().filter(|run| run.engine.is_ok());
+    let together = to_run(&clean_source).map(Arc::new);
 
     for (pos, &fn_idx) in clean_indices.iter().enumerate() {
         let args = if clean_indices.len() == 1 { vec![] } else { vec![pos.to_string()] };
@@ -402,9 +373,12 @@ fn check_batch(seed: u64, work: &Path, stats: &mut Stats) -> Option<Bug> {
 
         let built = Built { code: exe_code, out: exe_out, err: exe_err };
 
-        if let Some((kind, detail)) =
-            checked_for_run.as_ref().and_then(|checked| compare_runs(checked, &args, &built, stats))
-        {
+        let found = match &together {
+            Some(all) => compare_runs(all, &args, &built, stats),
+            None => to_run(&batch.assemble(&[fn_idx])).and_then(|one| compare_runs(&one.into(), &[], &built, stats)),
+        };
+
+        if let Some((kind, detail)) = found {
             let source = shrink(batch.assemble(&[fn_idx]), &kind, work);
             return Some(Bug { kind, detail, source });
         }
@@ -419,7 +393,6 @@ struct Stats {
     checked_ok: usize,
     batches_built: usize,
     interpreted: usize,
-    in_engine: usize,
     /// The functions with constants, and how many of them have one that stops.
     constants: usize,
     stopped: usize,
@@ -475,11 +448,10 @@ fn random_programs_agree_across_check_run_and_build() {
     let _ = std::panic::take_hook();
     let generated = done_batches * FUNS_PER_BATCH;
     eprintln!(
-        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted, {} in the new engine, {} with constants, {} of them stop) in {:.1}s, {} finding(s)",
+        "fuzzer ran {done_batches} batches ({generated} generated, {} check-clean, {} built, {} interpreted, {} with constants, {} of them stop) in {:.1}s, {} finding(s)",
         stats.checked_ok,
         stats.batches_built,
         stats.interpreted,
-        stats.in_engine,
         stats.constants,
         stats.stopped,
         started.elapsed().as_secs_f64(),
@@ -489,6 +461,13 @@ fn random_programs_agree_across_check_run_and_build() {
     assert!(
         stats.checked_ok >= stats.wanted,
         "too few generated functions passed check: {} of {generated}",
+        stats.checked_ok
+    );
+    // What `nozomi run` builds isn't compared.
+    assert!(
+        stats.batches_built == 0 || stats.interpreted * 3 >= stats.checked_ok,
+        "only {} of {} functions ran without a build",
+        stats.interpreted,
         stats.checked_ok
     );
 }

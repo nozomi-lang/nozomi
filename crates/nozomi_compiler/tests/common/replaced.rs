@@ -24,7 +24,7 @@ let with_text (s: &String) (f: &String -> ()) = f s
 
 "#;
 
-/// The places with a `&String`. The first two aren't in a function for the old engine.
+/// The places with a `&String`.
 const TEXTS: [&str; 8] =
     ["word", "best.word", "holder.text", "pair.first.text", "pair.text", "all[0]", "mine.text", "last"];
 const LISTS: [&str; 4] = ["holder.many", "pair.first.many", "mine.many", "numbers"];
@@ -35,8 +35,6 @@ struct Gen<'r> {
     indent: usize,
     count: usize,
     funs: Vec<Fun>,
-    /// Is it for the old engine too? That builds a program where a `fun` stays with what a place had.
-    is_for_old: bool,
 }
 
 #[derive(Clone)]
@@ -47,11 +45,10 @@ struct Fun {
 }
 
 /// Two functions: one with all the places, and `name`, which calls that.
-pub fn function(rng: &mut Rng, name: &str, is_for_old: bool) -> String {
-    let mut g = Gen { rng, out: String::new(), indent: 0, count: 0, funs: Vec::new(), is_for_old };
-    let more = if is_for_old { "" } else { " (word: &mut &String) (best: &mut Best)" };
+pub fn function(rng: &mut Rng, name: &str) -> String {
+    let mut g = Gen { rng, out: String::new(), indent: 0, count: 0, funs: Vec::new() };
     g.line(&format!(
-        "let {name}_with{more} (holder: &mut Holder) (pair: &mut Pair) (all: &mut Vector<&String>) (words: \
+        "let {name}_with (word: &mut &String) (best: &mut Best) (holder: &mut Holder) (pair: &mut Pair) (all: &mut Vector<&String>) (words: \
          &Vector<String>) (few: &Vector<u8>) ="
     ));
     g.indent = 1;
@@ -67,10 +64,7 @@ pub fn function(rng: &mut Rng, name: &str, is_for_old: bool) -> String {
         g.line(&format!("{} ()", fun.name));
     }
 
-    if !is_for_old {
-        g.line("print \"#{word} #{best.word}\"");
-    }
-
+    g.line("print \"#{word} #{best.word}\"");
     g.line("print \"#{holder.text} #{pair.first.text} #{pair.text} #{all:?}\"");
     g.line("print \"#{mine.text} #{last} #{holder.many:?} #{pair.first.many:?} #{mine.many:?} #{numbers:?}\"");
     g.out.push('\n');
@@ -83,15 +77,11 @@ pub fn function(rng: &mut Rng, name: &str, is_for_old: bool) -> String {
   let mut pair = Pair { first: &mut first, text: &words[2] }
   let mut best = Best { word: &mut other }
   let mut all = [&words[0], &words[2]]
-  NAME_withMORE &mut holder &mut pair &mut all words few
+  NAME_with &mut word &mut best &mut holder &mut pair &mut all words few
   print \"#{word} #{holder.text} #{first.text} #{first.many:?} #{other} #{all:?}\"
 
 ";
-    let (text, more) = match is_for_old {
-        true => (text.replace("  let mut best = Best { word: &mut other }\n", ""), ""),
-        false => (text.into(), " &mut word &mut best"),
-    };
-    g.out + &text.replace("MORE", more).replace("NAME", name)
+    g.out + &text.replace("NAME", name)
 }
 
 impl Gen<'_> {
@@ -111,7 +101,7 @@ impl Gen<'_> {
         }
     }
     fn text(&mut self) -> &'static str {
-        *self.rng.pick(if self.is_for_old { &TEXTS[2..] } else { &TEXTS })
+        *self.rng.pick(&TEXTS)
     }
     /// What this place can get.
     fn value(&mut self, place: &str) -> String {
@@ -151,20 +141,12 @@ impl Gen<'_> {
             }
         }
     }
-    /// The place gets something else now.
-    fn end_all_of(&mut self, place: &str) {
-        self.end_changes(place);
-
-        if self.is_for_old {
-            self.end(|fun| fun.reads.contains(&place));
-        }
-    }
 
     fn replace(&mut self) {
         let place = self.place();
         let value = self.value(place);
         self.end_changes(&value);
-        self.end_all_of(place);
+        self.end_changes(place);
         self.line(&format!("{place} = {value}"));
     }
     /// A `fun` that stays with what it took along.
@@ -188,7 +170,7 @@ impl Gen<'_> {
         let (name, place) = (self.name("change"), self.place());
         let value = self.value(place);
         self.end_changes(&value);
-        self.end_all_of(place);
+        self.end_changes(place);
         let (before, after) = (self.look(place), self.look(place));
         self.line(&format!("let {name} = fun () ->"));
         self.line(&format!("  {before}"));
@@ -212,16 +194,12 @@ impl Gen<'_> {
     /// Each round has a `fun` of its own, and may replace what the last one left.
     fn rounds(&mut self, depth: usize) {
         let place = self.text();
-        self.end_all_of(place);
+        self.end_changes(place);
         let look = self.look(place);
         let of = std::mem::take(&mut self.funs);
         self.line("for each in words");
         self.indent += 1;
         self.line(&format!("let shown = fun () -> {look}"));
-
-        if self.is_for_old {
-            self.line("shown ()");
-        }
 
         self.line(&format!("if each.len > {place}.len then {place} = each"));
 
@@ -233,10 +211,7 @@ impl Gen<'_> {
             self.line(&format!("{} ()", fun.name));
         }
 
-        if !self.is_for_old {
-            self.line("shown ()");
-        }
-
+        self.line("shown ()");
         self.indent -= 1;
     }
 

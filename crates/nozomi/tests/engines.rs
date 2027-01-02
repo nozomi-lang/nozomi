@@ -1,7 +1,7 @@
-//! The two engines of `nozomi run` end a program in the same way.
+//! `nozomi run` ends a program without a build in the same way as the built one.
 
 use nozomi_compiler::disk::for_test;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 fn run(source: &Path, engine: &str, args: &[&str]) -> Output {
@@ -10,15 +10,60 @@ fn run(source: &Path, engine: &str, args: &[&str]) -> Output {
     run.arg("run").arg(source).args(args).output().unwrap()
 }
 
-/// Gives what it ended with in both, and on which of the two outputs it said something.
-fn both(name: &str, program: &str, args: &[&str]) -> (i32, String, String) {
-    let source = for_test(name).join("main.nz");
-    std::fs::write(&source, program).unwrap();
-    let [old, new, usual] = ["old", "new", ""].map(|engine| run(&source, engine, args));
-    assert_eq!(new, old, "{}", String::from_utf8_lossy(&new.stderr));
-    assert_eq!(usual, old);
+/// A program that runs without a build, and built.
+struct Both {
+    source: PathBuf,
+    built: PathBuf,
+}
+
+impl Both {
+    fn new(name: &str, program: &str) -> Both {
+        let folder = for_test(name);
+        let (source, built) = (folder.join("main.nz"), folder.join("main"));
+        std::fs::write(&source, program).unwrap();
+        let mut build = Command::new(env!("CARGO_BIN_EXE_nozomi"));
+        let build = build.arg("build").arg(&source).arg("-o").arg(&built).output().unwrap();
+        assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+        Both { source, built }
+    }
+
+    /// Gives what it ended with in both, and on which of the two outputs it said something.
+    fn end(&self, args: &[&str]) -> (i32, String, String) {
+        let run = in_engine(&self.source, args);
+        let built = ended(Command::new(&self.built).args(args).output().unwrap());
+        assert_eq!(built, (run.0, run.1.clone(), without_the_code(&run.2)));
+        run
+    }
+}
+
+fn in_engine(source: &Path, args: &[&str]) -> (i32, String, String) {
+    let [new, usual] = ["new", ""].map(|engine| ended(run(source, engine, args)));
+    assert_eq!(new, usual);
+    new
+}
+
+fn ended(out: Output) -> (i32, String, String) {
     let text = |bytes| String::from_utf8(bytes).unwrap();
-    (old.status.code().unwrap(), text(old.stdout), text(old.stderr))
+    (out.status.code().unwrap(), text(out.stdout), text(out.stderr))
+}
+
+/// A built program doesn't have its code, so it can't draw the line with the mistake.
+fn without_the_code(error: &str) -> String {
+    let is_drawn = |line: &str| line.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()).starts_with('|');
+    let lines = error.lines().filter(|line| !is_drawn(line));
+    lines
+        .map(|line| {
+            if line.trim_start().starts_with("--> ") {
+                format!(" {}\n", line.trim_start())
+            } else {
+                format!("{line}\n")
+            }
+        })
+        .collect()
+}
+
+fn both(name: &str, program: &str, args: &[&str]) -> (i32, String, String) {
+    Both::new(name, program).end(args)
 }
 
 /// Without a `Display`, the program ends with what `#{…:?}` shows, and says how to get better words.
@@ -170,9 +215,12 @@ let main () =
 #[test]
 fn a_recursion_without_an_end_stops() {
     let program = "let rec down (n: u64) : u64 = 1 + down (n + 1)\n\nlet main () = print (down 0)\n";
-    let (code, _, err) = both("engines-deep", program, &[]);
+    let source = for_test("engines-deep").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+    let (code, _, err) = in_engine(&source, &[]);
     assert!(code == 1 && err.contains("100,000 nested calls"), "{err}");
-    let (_, _, err) = both("engines-main", "let main () =\n  main\n  print \"never\"\n", &[]);
+    std::fs::write(&source, "let main () =\n  main\n  print \"never\"\n").unwrap();
+    let (_, _, err) = in_engine(&source, &[]);
     assert!(err.contains("in `main`, called at"), "{err}");
 }
 
@@ -191,14 +239,11 @@ fn a_recursion_with_large_calls_stops() {
     let program = format!("let rec down (n: u64) : u64 =\n{body}\n{main}");
     let source = for_test("engines-large-calls").join("main.nz");
     std::fs::write(&source, program).unwrap();
-
-    for engine in ["old", "new"] {
-        let ended = run(&source, engine, &[]);
-        let said = String::from_utf8_lossy(&ended.stderr).into_owned();
-        assert_eq!((ended.status.code(), &*ended.stdout), (Some(1), &b"1000\n"[..]), "{engine}: {said}");
-        assert!(said.starts_with("error: the call stack is too deep ("), "{engine}: {said}");
-        assert!(!said.contains("100,000"), "{engine}: {said}");
-    }
+    let ended = run(&source, "new", &[]);
+    let said = String::from_utf8_lossy(&ended.stderr).into_owned();
+    assert_eq!((ended.status.code(), &*ended.stdout), (Some(1), &b"1000\n"[..]), "{said}");
+    assert!(said.starts_with("error: the call stack is too deep ("), "{said}");
+    assert!(!said.contains("100,000"), "{said}");
 }
 
 #[test]
@@ -228,13 +273,14 @@ let main (word: String) ~(times: u32 = 2) ~(loud = false) =
         (&[], 2, ""),
         (&["tea", "--quiet"], 2, ""),
     ];
+    let program = Both::new("engines-arguments", program);
 
     for (args, code, out) in cases {
-        let (ended, said, _) = both("engines-arguments", program, args);
+        let (ended, said, _) = program.end(args);
         assert_eq!((ended, said.as_str()), (code, out), "{args:?}");
     }
 
-    let (code, out, _) = both("engines-arguments", program, &["--help"]);
+    let (code, out, _) = program.end(&["--help"]);
     assert!(code == 0 && out.contains("Repeats a word.") && out.contains("--times"), "{out}");
 }
 
@@ -304,7 +350,7 @@ let main () =
     assert_eq!((code, out.as_str(), err.as_str()), (0, wanted, ""));
 }
 
-/// The old one can't run an own `drop`. Nobody has written its call, so the error doesn't show one.
+/// Nobody has written the call of `drop`, so the error doesn't show one.
 #[test]
 fn an_error_in_a_drop_shows_its_place() {
     let program = "\
@@ -326,12 +372,8 @@ let main () =
   work 1
   work 7
 ";
-    let source = for_test("engines-drop").join("main.nz");
-    std::fs::write(&source, program).unwrap();
-    let [new, usual] = ["new", ""].map(|engine| run(&source, engine, &[]));
-    assert_eq!(new, usual);
-    let err = String::from_utf8(new.stderr).unwrap();
-    assert_eq!((new.status.code(), &*new.stdout), (Some(1), &b"work\ndrop 6\ndrop 5\nwork\n"[..]), "{err}");
+    let (code, out, err) = both("engines-drop", program, &[]);
+    assert_eq!((code, out.as_str()), (1, "work\ndrop 6\ndrop 5\nwork\n"), "{err}");
     let places = ["main.nz:4:39", "in `item`, called at", "main.nz:7:38", "in `work`, called at", "main.nz:17:3"];
     assert!(places.iter().all(|place| err.contains(place)) && !err.contains("in `drop`"), "{err}");
 
@@ -346,12 +388,12 @@ impl Drop for Loud
 
 let main () = drop (Loud { n: 0 })
 ";
+    let source = for_test("engines-deep-drop").join("main.nz");
     std::fs::write(&source, program).unwrap();
     let said = String::from_utf8(run(&source, "new", &[]).stderr).unwrap();
     assert!(said.contains("100,000 nested calls") && said.contains("main.nz:6:5"), "{said}");
 }
 
-/// The output is the one of the built program. The old engine writes the rest of a file later.
 #[cfg(unix)]
 #[test]
 fn files_that_stay_open() {
@@ -411,11 +453,8 @@ let main (dir: String) =
     | Ok () -> print \"done\"
     | Err why -> print \"#{why}\"
 ";
-    let source = for_test("engines-open").join("main.nz");
-    std::fs::write(&source, program).unwrap();
     let dir = for_test("engines-open-files");
-    let ended = run(&source, "new", &[dir.to_str().unwrap()]);
-    let err = String::from_utf8(ended.stderr).unwrap();
+    let (code, out, err) = both("engines-open", program, &[dir.to_str().unwrap()]);
     let said = "\
 before: 0
 after: 38 first
@@ -437,7 +476,7 @@ d/a.txt: stream did not contain valid UTF-8 []
 true true
 "
     .replace("d/a.txt", dir.join("a.txt").to_str().unwrap());
-    assert_eq!((ended.status.code(), &*String::from_utf8(ended.stdout).unwrap()), (Some(1), &*said), "{err}");
+    assert_eq!((code, out), (1, said), "{err}");
     assert!(err.contains("out of bounds for length 1"), "{err}");
     // An error ends the program before the rest is written.
     assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"");
@@ -479,16 +518,15 @@ let main (what: String) =
     ];
 
     for (what, out, error, place) in cases {
-        let ended = run(&source, "new", &[what]);
-        let err = String::from_utf8(ended.stderr).unwrap();
-        assert_eq!((ended.status.code(), &*ended.stdout), (Some(1), out.as_bytes()), "{err}");
+        let (code, said, err) = in_engine(&source, &[what]);
+        assert_eq!((code, said.as_str()), (1, out), "{err}");
         assert!(err.contains(error) && err.contains(place), "{err}");
     }
 }
 
-/// The new one says what it is missing.
+/// And the tests can ask what the engine is missing.
 #[test]
-fn a_program_for_the_old_engine_runs_too() {
+fn a_program_that_needs_a_build_runs_too() {
     let source = for_test("engines-missing").join("main.nz");
     let program = "\
 let async main () = print 7u32
@@ -606,14 +644,15 @@ let main (which: u32) =
     | 18 -> print [1i64, 2][usize.truncate_from a]
     | _ -> print \"fine #{n}\"
 ";
+    let program = Both::new("engines-wide", program);
+
     for which in 0..19 {
-        let (code, out, err) = both("engines-wide", program, &[&which.to_string()]);
+        let (code, out, err) = program.end(&[&which.to_string()]);
         assert!(code == 1 && out.is_empty() && err.contains(&format!("main.nz:{}:", which + 6)), "{which} {out}{err}");
     }
 }
 
-/// A Duration that would be too long or below zero, in both forms of each operator. A program that
-/// changes one is built where the old engine would run it.
+/// A Duration that would be too long or below zero, in both forms of each operator.
 #[test]
 fn durations_stop_at_their_ends() {
     let program = "\
@@ -637,15 +676,13 @@ let main (which: u32) =
     let long = "a Duration can't be longer than 584 years";
     let (below, zero) = ("a Duration can't be below zero", "division by zero");
     let errors = [long, below, long, long, below, below, zero, long, below, long, below, zero];
-    let source = for_test("engines-durations").join("main.nz");
-    std::fs::write(&source, program).unwrap();
+    let program = Both::new("engines-durations", program);
 
     for (which, error) in errors.into_iter().enumerate() {
-        let ran = run(&source, "new", &[&which.to_string()]);
-        let text = String::from_utf8(ran.stderr).unwrap();
+        let (code, out, text) = program.end(&[&which.to_string()]);
         let is_there =
             text.starts_with(&format!("error: {error}\n")) && text.contains(&format!("main.nz:{}:", which + 4));
-        assert!(ran.status.code() == Some(1) && ran.stdout.is_empty() && is_there, "{which} {text}");
+        assert!(code == 1 && out.is_empty() && is_there, "{which} {text}");
     }
 }
 
@@ -667,5 +704,7 @@ let main () =
 #[test]
 fn a_file_without_a_main_runs_nothing() {
     let program = "let twice (n: u32) = n * 2\n";
-    assert_eq!(both("engines-no-main", program, &[]), (0, String::new(), String::new()));
+    let source = for_test("engines-no-main").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+    assert_eq!(in_engine(&source, &[]), (0, String::new(), String::new()));
 }

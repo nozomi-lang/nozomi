@@ -3,12 +3,12 @@
 //! so each program of `ENDED` does the one thing that such a proof must not miss. It has to stop
 //! with the error that the interpreter gives.
 
+#[path = "common/interpret.rs"]
+mod interpret;
+
+use interpret::{checked, interpreted};
 use nozomi_compiler::build::{build, build_tests, to_rust, BuildError};
-use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::link::{link, Linked};
-use nozomi_compiler::world::Output;
 use std::process::Command;
 
 /// What a proof must not miss, the functions and types of the case, and what it does. An `@`
@@ -470,11 +470,7 @@ fn messages(e: BuildError) -> String {
 #[test]
 fn nothing_is_missed_between_functions() {
     let source = program(ENDED.iter().map(|c| (c.1, c.2)));
-    let Linked { file, sources, errors, .. } = link("main.nz", &source);
-    let (more, facts) = check_file_facts(&file);
-    let shown = errors.iter().chain(&more).map(|e| format!("{}: {}", sources.place(&e.span), e.message));
-    let shown: Vec<String> = shown.collect();
-    assert!(shown.is_empty(), "{}\n{source}", shown.join("\n"));
+    let program = checked(&source);
 
     let work = for_test("test-between");
     let built = work.join("program");
@@ -483,8 +479,7 @@ fn nothing_is_missed_between_functions() {
 
     for (i, (name, ..)) in ENDED.iter().enumerate() {
         let args = [i.to_string(), "1".to_string()];
-        let (result, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
-        let Output::Capture(said) = said else { unreachable!() };
+        let (result, said) = interpreted(&program, &args);
         let error = result.map_or_else(|e| e.msg, |_| format!("it ends well, with {said:?}"));
         let is_right =
             ["out of bounds", "the result of `", "can't move the bits of `"].iter().any(|m| error.contains(m));

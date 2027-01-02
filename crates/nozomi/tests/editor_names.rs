@@ -16,17 +16,15 @@
 mod common;
 mod editor;
 
+use common::interpret::ran;
 use common::{install_panic_hook, layout, run_catching, run_catching_deep, setting, Rng};
 use editor::{apply_text_edits, path_to_uri, LspClient};
 use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::check::builtin_members;
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::json::Json;
-use nozomi_compiler::must_build::{must_build, uses_tasks};
 use nozomi_compiler::prelude::is_builtin_type;
 use nozomi_compiler::program::source_files;
-use nozomi_compiler::world::Output;
 use nozomi_syntax::lexer::{hole_end, lex, TokenKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -265,12 +263,7 @@ impl Program {
         let run = run_catching_deep(1 << 30, "run".into(), LIMIT, move || {
             let run = check_to_run(&path, &source, false).ok()?;
 
-            if run.uses_rust || run.changes_copy || must_build(&run.file) || uses_tasks(&run.file) {
-                return None;
-            }
-
-            let (result, out) = run_checked(&run.file, vec![], Output::Capture(String::new()), run.facts);
-            let Output::Capture(said) = out else { unreachable!() };
+            let (result, said) = ran(&run, &[])?;
             Some(said + &result.err().map(|e| e.msg).unwrap_or_default())
         });
         match run {

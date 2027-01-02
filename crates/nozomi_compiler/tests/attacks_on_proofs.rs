@@ -13,12 +13,11 @@
 
 mod common;
 
+use common::interpret::{interpreted, stopped as stopped_at};
 use common::{proofs, setting, Rng};
 use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::ranges::claims::{set_proofs, Proofs};
-use nozomi_compiler::world::Output;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -73,19 +72,6 @@ fn checked(mut cases: Vec<(usize, String)>) -> (Vec<(usize, String)>, String, To
     }
 }
 
-/// Which cases the interpreter can run. In others it would change a copy, so `nozomi run` builds
-/// them.
-fn for_interpreter(cases: &[(usize, String)]) -> Vec<bool> {
-    let part = |cases: &[(usize, String)]| -> Vec<bool> {
-        let alone = cases.chunks(1).map(|case| check_to_run("main.nz", &program(case).0, false));
-        alone.map(|program| program.is_ok_and(|p| !p.changes_copy)).collect()
-    };
-    std::thread::scope(|s| {
-        let threads: Vec<_> = cases.chunks(cases.len().div_ceil(4)).map(|cases| s.spawn(move || part(cases))).collect();
-        threads.into_iter().flat_map(|t| t.join().unwrap()).collect()
-    })
-}
-
 fn built(source: &str, work: &Path, name: &str, proofs: Proofs, optimize: bool) -> PathBuf {
     let (folder, out) = (work.join(format!("{name}-work")), work.join(name));
     std::fs::create_dir_all(&folder).unwrap();
@@ -126,7 +112,6 @@ fn attack(seed: u64, count: usize, with_all: bool) {
     }
 
     let (cases, source, program) = checked(cases);
-    let compared = if program.changes_copy { for_interpreter(&cases) } else { vec![true; cases.len()] };
     let work = for_test("test-attacks");
     let mut ways = vec![("usual", Proofs::Used, false), ("claims", Proofs::Claimed, false)];
 
@@ -138,13 +123,8 @@ fn attack(seed: u64, count: usize, with_all: bool) {
     set_proofs(Proofs::Used);
 
     let run = |args: &[String]| {
-        let said = Output::Capture(String::new());
-        let (code, said) = run_checked(&program.file, args.to_vec(), said, program.facts.clone());
-        let Output::Capture(said) = said else { unreachable!() };
-        let stopped = |e: nozomi_compiler::world::RtError| {
-            line_of(&format!("error: {}\n --> {}\n", e.msg, program.sources.place(&e.span)))
-        };
-        (said, code.map_or_else(stopped, |_| String::new()))
+        let (code, said) = interpreted(&program, args);
+        (said, code.map_or_else(|e| line_of(&stopped_at(&program, &e)), |_| String::new()))
     };
     let (next, stopped, wrong) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(Vec::new()));
     let all = cases.len() * INPUTS.len();
@@ -159,7 +139,7 @@ fn attack(seed: u64, count: usize, with_all: bool) {
         let args = [case.to_string(), a.to_string(), b.to_string()];
         // More than one round of a `par for` can stop the program.
         let is_par = text.contains("par for");
-        let expected = if compared[i / INPUTS.len()] { Some(run(&args)) } else { None };
+        let first = run(&args);
         let mut results: Vec<(&str, (String, String))> = Vec::new();
 
         for (name, built) in &programs {
@@ -169,7 +149,6 @@ fn attack(seed: u64, count: usize, with_all: bool) {
             results.push((name, (said.into_owned(), error)));
         }
 
-        let first = expected.unwrap_or_else(|| results[0].1.clone());
         stopped.fetch_add(!first.1.is_empty() as usize, Ordering::Relaxed);
 
         for (name, result) in results {
@@ -194,11 +173,7 @@ fn attack(seed: u64, count: usize, with_all: bool) {
     wrong.dedup_by_key(|w| w.0);
     let shown: Vec<_> = wrong.into_iter().map(|w| w.1).collect();
     let stopped = stopped.into_inner();
-    let of_interpreter = compared.iter().filter(|c| **c).count();
-    println!(
-        "seed {seed}: {} of {count} cases, {of_interpreter} in the interpreter, {all} runs, {stopped} of them stop",
-        cases.len()
-    );
+    println!("seed {seed}: {} of {count} cases, {all} runs, {stopped} of them stop", cases.len());
     assert!(shown.is_empty(), "{} cases\n{}", shown.len(), shown.join("\n"));
     assert!(cases.len() > count / 3, "only {} of {count} cases are programs", cases.len());
     assert!((all / 10..all * 9 / 10).contains(&stopped), "{stopped} of {all} runs stop");

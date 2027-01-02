@@ -1,17 +1,17 @@
 //! The program corpus in `tests/programs/`: every `x.nz` runs in the
-//! interpreter, and in the new engine if that has all it needs, and its output must equal `x.out`, or, for a program that
+//! interpreter, and its output must equal `x.out`, or, for a program that
 //! must fail, its error message must equal `x.err`. `x.args` holds the
 //! command line. Every later stage (checker, Cranelift, LLVM) must pass
 //! the same corpus. Every program must type-check first.
 
-use nozomi_compiler::build::{check_to_run, BuildError, ToRun};
+use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
 use nozomi_compiler::check::CheckError;
-use nozomi_compiler::disk::{side_by_side, TEST_LIMIT};
-use nozomi_compiler::eval::run_in;
+use nozomi_compiler::disk::{for_test, run_new, side_by_side, TEST_LIMIT};
 use nozomi_compiler::link::Sources;
-use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::world::{Output, RtError, World, STACK};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 
 /// Runs a program, after `change` has had its way with the text.
@@ -32,19 +32,30 @@ fn run_program(path: &std::path::Path, change: fn(&str) -> String) -> Result<(),
         }
         Err(BuildError::Tool(e) | BuildError::Elsewhere(e)) => return Err(e),
     };
-    let ToRun { file, sources, facts, engine, .. } = checked;
-    let old = captured(path, move |world| run_in(world, &file, "main", facts));
-    let why = is_expected(path, &sources, &old)?;
 
-    let Ok(engine) = engine else { return Ok(()) };
-    let new = captured(path, move |world| engine.run(world));
-    let new_why = is_expected(path, &sources, &new).map_err(|e| format!("in the new engine: {e}"))?;
-
-    match why == new_why {
-        true => Ok(()),
-        false => Err(format!("the old engine says\n{why}and the new one\n{new_why}")),
+    match checked.engine {
+        Ok(engine) => is_expected(path, &checked.sources, &captured(path, move |world| engine.run(world))),
+        Err(lacks) if lacks == "`async`" => prints_when_built(path, &source),
+        Err(lacks) => Err(format!("the interpreter doesn't have {lacks}")),
     }
 }
+
+fn prints_when_built(path: &Path, source: &str) -> Result<(), String> {
+    let work = for_test(&format!("programs-{}", COUNT.fetch_add(1, Ordering::Relaxed)));
+    let program = work.join("program");
+    build(&path.to_string_lossy(), source, &work, &program, false).map_err(|_| "it doesn't build")?;
+    let ended = run_new(&mut Command::new(&program)).map_err(|e| e.to_string())?;
+    let (out, err) = (String::from_utf8_lossy(&ended.stdout), String::from_utf8_lossy(&ended.stderr));
+    let expected = std::fs::read_to_string(path.with_extension("out")).unwrap();
+
+    match out == expected && err.is_empty() {
+        true => Ok(()),
+        false => Err(format!("--- expected\n{expected}--- got\n{out}{err}")),
+    }
+}
+
+/// Each build has a folder of its own.
+static COUNT: AtomicUsize = AtomicUsize::new(0);
 
 /// How a program ended, and what it printed.
 type Ran = (Result<i32, RtError>, String);
@@ -69,12 +80,11 @@ fn captured(path: &Path, run: impl FnOnce(World) -> (Result<i32, RtError>, Outpu
     (result, out.replace(&format!("{}/", root().display()), ""))
 }
 
-/// Gives what stopped the program, as a user sees it, or "".
-fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<String, String> {
+fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<(), String> {
     match (result, std::fs::read_to_string(path.with_extension("err"))) {
         (Err(e), Ok(expected)) => {
             if e.msg.trim() == expected.trim() {
-                Ok(stopped_at(sources, e))
+                Ok(())
             } else {
                 Err(format!("expected the error\n  {}\ngot\n  {}", expected.trim(), e.msg))
             }
@@ -87,7 +97,7 @@ fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<St
             if out.lines().rev().find(|line| !line.starts_with("  = help: "))
                 == Some(&format!("error: {}", expected.trim())) =>
         {
-            Ok(String::new())
+            Ok(())
         }
         (Ok(_), Ok(expected)) => {
             Err(format!("expected the error `{}`, but the program finished:\n{out}", expected.trim()))
@@ -96,7 +106,7 @@ fn is_expected(path: &Path, sources: &Sources, (result, out): &Ran) -> Result<St
             let expected = std::fs::read_to_string(path.with_extension("out")).unwrap_or_default();
 
             if *out == expected {
-                Ok(String::new())
+                Ok(())
             } else {
                 Err(format!("--- expected\n{expected}--- got\n{out}"))
             }
@@ -135,11 +145,11 @@ fn programs_run_and_print_what_they_should() {
     run_all(paths, str::to_string);
 }
 
-/// Some of `tests/native` can't run in the old engine, but in the new one. In `threads_meet.nz` two
-/// threads wait for each other, and the engine has one. And it doesn't notice an order that
+/// Most of `tests/native` runs without a build too. In `threads_meet.nz` two threads wait for each
+/// other, and the engine has one. And it doesn't notice an order that
 /// contradicts itself, which Rust's sort only may notice.
 #[test]
-fn programs_for_the_build_run_in_the_new_engine() {
+fn programs_for_the_build_run_without_one_too() {
     let run = |path: &PathBuf| {
         let source = std::fs::read_to_string(path).unwrap();
         let Ok(ToRun { sources, engine: Ok(engine), .. }) = check_to_run(&path.to_string_lossy(), &source, false)
@@ -265,9 +275,9 @@ fn the_order_of_every_step_is_shown() {
     assert!(missing.is_empty(), "tests/programs/order_of_steps.nz doesn't show {missing:?}");
 }
 
-/// These are about what the new engine has, so the old one may not take them over without a word.
+/// These are about what the engine has, so a build may not take them over without a word.
 #[test]
-fn the_new_engine_has_all_that_these_need() {
+fn the_engine_has_all_that_these_need() {
     let programs = ["atomic_values", "duration_values", "flipped_bits", "std_random", "wide_values"];
     let native = ["dyn_in_types", "dyn_values", "dyn_with_own_drop"];
     let all = programs.map(|name| ("programs", name)).into_iter().chain(native.map(|name| ("native", name)));

@@ -13,16 +13,14 @@ mod common;
 mod editor;
 
 use common::gen::{shrink_source, Batch};
+use common::interpret::ran;
 use common::{install_panic_hook, run_catching, setting, Rng};
 use editor::{
     apply_text_edits, check_pos_in_bounds, check_range_in_bounds, lsp_lines, path_to_uri, utf16_to_byte, LspClient,
 };
-use nozomi_compiler::build::{check, check_to_run, types, BuildError, ToRun};
+use nozomi_compiler::build::{check, check_to_run, types, BuildError};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::json::Json;
-use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_compiler::world::Output;
 use nozomi_syntax::format::format;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -53,14 +51,9 @@ fn clean_program(seed: u64, funs: usize) -> Option<String> {
 }
 
 /// Run an interpretable program and return `Ok(stdout)` or `Err(runtime_err)`.
-/// Returns `None` if the program requires native build (`must_build` / `uses_tasks` / `changes_copy`).
+/// Returns `None` if the program requires native build .
 fn interpret_if_possible(source: &str) -> Option<Result<String, String>> {
-    let ToRun { file, facts, uses_rust, changes_copy, .. } = check_to_run("main.nz", source, false).ok()?;
-    if uses_rust || changes_copy || must_build(&file) || uses_tasks(&file) {
-        return None;
-    }
-    let (res, out) = run_checked(&file, vec![], Output::Capture(String::new()), facts);
-    let Output::Capture(said) = out else { unreachable!() };
+    let (res, said) = ran(&check_to_run("main.nz", source, false).ok()?, &[])?;
     Some(res.map(|_| said).map_err(|e| e.msg))
 }
 

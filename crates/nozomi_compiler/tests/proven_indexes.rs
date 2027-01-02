@@ -3,12 +3,12 @@
 //! program here reads outside if a proof is kept for too long. It has to stop
 //! with the error that the interpreter gives.
 
+#[path = "common/interpret.rs"]
+mod interpret;
+
+use interpret::{checked, interpreted};
 use nozomi_compiler::build::{build, to_rust, BuildError};
-use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::link::{link, Linked};
-use nozomi_compiler::world::Output;
 use std::process::Command;
 
 /// What the programs below use.
@@ -1089,12 +1089,7 @@ fn a_comparison_ends_in_time() {
 /// Every program stops with this error, built as in the interpreter.
 fn stops(cases: &[(&str, &str)], folder: &str, message: &str) {
     let source = program(cases);
-    let Linked { file, sources, errors, .. } = link("main.nz", &source);
-    let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
-    assert!(shown.is_empty(), "{}", shown.join("\n"));
-    let (errors, facts) = check_file_facts(&file);
-    let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
-    assert!(shown.is_empty(), "{}", shown.join("\n"));
+    let program = checked(&source);
 
     let work = for_test(folder);
     let built = work.join("program");
@@ -1103,8 +1098,7 @@ fn stops(cases: &[(&str, &str)], folder: &str, message: &str) {
 
     for (i, (name, _)) in cases.iter().enumerate() {
         let args = [i.to_string(), "1".to_string()];
-        let (result, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
-        let Output::Capture(said) = said else { unreachable!() };
+        let (result, said) = interpreted(&program, &args);
         let error = result.expect_err(name).msg;
         assert!(error.contains(message), "{name}: {error}");
 

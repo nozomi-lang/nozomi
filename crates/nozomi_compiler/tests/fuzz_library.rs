@@ -10,13 +10,12 @@
 
 mod common;
 
+use common::interpret::{checked, interpreted};
 use common::{setting, Rng};
-use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
+use nozomi_compiler::build::{build, BuildError};
 use nozomi_compiler::disk::{for_test, kept_for_test, run_new};
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::export::to_crate;
 use nozomi_compiler::miri;
-use nozomi_compiler::world::Output;
 use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -1899,10 +1898,7 @@ fn fuzz_library_miri_and_run() {
     assert_eq!(code, 0, "Miri program exited with code {code}");
 
     // 2. Compare `nozomi run` (interpreter) vs `nozomi build` on collections + String.
-    let ToRun { file, facts, .. } = check_to_run("parity.nz", RUN_PARITY_PROGRAM, false)
-        .unwrap_or_else(|e| panic!("check_to_run failed:\n{}", show_build_err(e)));
-    let (res, out) = run_checked(&file, vec![], Output::Capture(String::new()), facts);
-    let Output::Capture(run_out) = out else { unreachable!() };
+    let (res, run_out) = interpreted(&checked(RUN_PARITY_PROGRAM), &[]);
     res.unwrap_or_else(|e| panic!("interpreter failed: {}", e.msg));
 
     let bin = work.join("parity_bin");

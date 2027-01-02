@@ -72,7 +72,7 @@ fn a_line_that_fails_changes_nothing() {
     assert_eq!(String::from_utf8_lossy(&out.stderr), "error: too late\n");
 }
 
-/// The old engine would have changed a copy here, so it refused the line.
+/// The list changes, and not a copy of it.
 #[test]
 fn a_line_keeps_a_mut_borrow() {
     let out = repl("let mut xs = [3, 1]\nlet first = &mut xs[0]\nfirst += 1\nxs\n");

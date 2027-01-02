@@ -1,14 +1,17 @@
 //! `nozomi check --json`, `nozomi fix` and `nozomi explain`.
 
+#[path = "../../nozomi_compiler/tests/common/interpret.rs"]
+mod interpret;
+
+use interpret::ran;
 use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
-use nozomi_compiler::disk::{for_test, side_by_side};
-use nozomi_compiler::eval::run_checked;
+use nozomi_compiler::disk::{for_test, run_within, side_by_side};
 use nozomi_compiler::fix::Applies;
 use nozomi_compiler::link::Sources;
-use nozomi_compiler::world::Output;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 fn nozomi(args: &[&str]) -> (bool, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args).output().expect("run nozomi");
@@ -2502,9 +2505,23 @@ fn with_safe_fix(path: &str, text: &str, problem: &CheckError, sources: &Sources
 
 fn output(path: &str, text: &str) -> String {
     let checked = check_to_run(path, text, false).unwrap_or_else(|_| panic!("{path} has errors"));
-    let (result, out) = run_checked(&checked.file, Vec::new(), Output::Capture(String::new()), checked.facts);
-    let Output::Capture(out) = out else { unreachable!() };
-    format!("{out}{:?}", result.map_err(|e| e.msg))
+
+    if let Some((result, out)) = ran(&checked, &[]) {
+        return format!("{out}{:?}", result.map_err(|e| e.msg));
+    }
+
+    // It needs a build, and one of these never ends.
+    let folder = for_test(&format!("fixes-built-{}", Path::new(path).file_stem().unwrap().display()));
+    let (file, program) = (folder.join("main.nz"), folder.join("program"));
+    std::fs::write(&file, text).unwrap();
+    let nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("build").arg(&file).arg("-o").arg(&program).output();
+    let built = nozomi.unwrap();
+    assert!(built.status.success(), "{path}: {}", String::from_utf8_lossy(&built.stderr));
+
+    match run_within(&mut Command::new(&program), Duration::from_secs(3)) {
+        Ok(out) => format!("{}{:?}", String::from_utf8_lossy(&out.stdout), out.status),
+        Err(_) => "it goes on".into(),
+    }
 }
 
 /// Where a type with a borrow is written, a copy is no value for it. The edit can change the type

@@ -101,11 +101,11 @@ let async send_one (ch: &Channel<i32>) (v: i32) =
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
-    /// Runs in both the interpreter and the built binary (`changes_copy == false`).
-    InterpSync,
-    /// Uses `&mut` inside values and returned `&mut` (native build).
+    /// Plain functions.
+    Sync,
+    /// Uses `&mut` inside values and returned `&mut`.
     MutBorrows,
-    /// Uses `async`/`await`, `Task.scope`, `Channel`, and `Drop` (native build).
+    /// Uses `async`/`await`, `Task.scope`, `Channel`, and `Drop`: only a build can run it.
     AsyncDrop,
 }
 
@@ -338,7 +338,7 @@ impl Gen<'_> {
         let init_s = self.str_lit();
         self.line(&format!("let mut {s} = {init_s}"));
 
-        let choice = if self.mode == Mode::InterpSync { 4 + self.rng.below(3) } else { self.rng.below(8) };
+        let choice = if self.mode == Mode::Sync { 4 + self.rng.below(3) } else { self.rng.below(8) };
 
         match choice {
             0 => {
@@ -646,7 +646,7 @@ impl Gen<'_> {
     fn stmt(&mut self, depth: usize) {
         let roll = self.rng.below(100);
         match self.mode {
-            Mode::InterpSync => {
+            Mode::Sync => {
                 if roll < 40 {
                     self.stmt_stored_closure();
                 } else if roll < 65 {
@@ -711,11 +711,11 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let mode = match seed % 3 {
             0 => Mode::AsyncDrop,
-            1 => Mode::InterpSync,
+            1 => Mode::Sync,
             _ => Mode::MutBorrows,
         };
         let prelude = match mode {
-            Mode::InterpSync | Mode::MutBorrows => SYNC_PRELUDE.to_string(),
+            Mode::Sync | Mode::MutBorrows => SYNC_PRELUDE.to_string(),
             Mode::AsyncDrop => format!("{SYNC_PRELUDE}\n{ASYNC_PRELUDE}"),
         };
         let mut funs = Vec::with_capacity(count);
@@ -744,11 +744,10 @@ impl Batch {
         Batch { mode: Mode::MutBorrows, prelude: closures::PRELUDE.into(), funs }
     }
 
-    /// Functions with a `fun` that takes a borrow along, where that place gets another one. Every
-    /// second batch has only what the old engine of `nozomi run` can do itself, without a build.
+    /// Functions with a `fun` that takes a borrow along, where that place gets another one.
     pub fn replaced(seed: u64, count: usize) -> Batch {
         let mut rng = Rng::from_seed(seed);
-        let funs = (0..count).map(|i| replaced::function(&mut rng, &format!("f{i}"), seed % 2 == 1)).collect();
+        let funs = (0..count).map(|i| replaced::function(&mut rng, &format!("f{i}"))).collect();
         Batch { mode: Mode::MutBorrows, prelude: replaced::PRELUDE.into(), funs }
     }
 
@@ -764,7 +763,7 @@ impl Batch {
         ]);
         let with_number = |text: &str| text.replace("i32", number).replace("2147483647", largest);
         let funs = (0..count).map(|i| with_number(&chains::function(&mut rng, &format!("f{i}")))).collect();
-        Batch { mode: Mode::InterpSync, prelude: with_number(chains::PRELUDE), funs }
+        Batch { mode: Mode::Sync, prelude: with_number(chains::PRELUDE), funs }
     }
 
     /// Functions with types that have an order, a `==` or a `clone` of their own, and with Maps.
@@ -773,23 +772,21 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let function = |i: usize| if i % 3 == 2 { options::function } else { own::function };
         let funs = (0..count).map(|i| function(i)(&mut rng, &format!("f{i}"))).collect();
-        Batch { mode: Mode::InterpSync, prelude: own::PRELUDE.into(), funs }
+        Batch { mode: Mode::Sync, prelude: own::PRELUDE.into(), funs }
     }
 
     /// Functions whose values print when they end.
     pub fn ends(seed: u64, count: usize) -> Batch {
         let mut rng = Rng::from_seed(seed);
         let funs = (0..count).map(|i| ends::function(&mut rng, &format!("f{i}"))).collect();
-        Batch { mode: Mode::InterpSync, prelude: ends::PRELUDE.into(), funs }
+        Batch { mode: Mode::Sync, prelude: ends::PRELUDE.into(), funs }
     }
 
     /// Functions with plain values.
     pub fn plain(seed: u64, count: usize) -> Batch {
         let mut rng = Rng::from_seed(seed);
-        let keeps_mut = seed.is_multiple_of(4);
-        let funs = (0..count).map(|i| plain::function(&mut rng, &format!("f{i}"), keeps_mut)).collect();
-        let prelude = [plain::PRELUDE, if keeps_mut { plain::KEEPS_MUT } else { "" }].concat();
-        Batch { mode: Mode::InterpSync, prelude, funs }
+        let funs = (0..count).map(|i| plain::function(&mut rng, &format!("f{i}"))).collect();
+        Batch { mode: Mode::Sync, prelude: plain::PRELUDE.into(), funs }
     }
 
     pub fn assemble(&self, indices: &[usize]) -> String {

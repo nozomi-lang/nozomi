@@ -384,28 +384,17 @@ let down (n: u64) : u64 =
 
 let main () =
   print (down 1000)
-  print (down 90_000)
+  print (down 60_000)
 ";
 
 #[test]
 fn a_deep_recursion_ends_with_an_error() {
     let folder = for_test("deep-recursion");
     std::fs::write(folder.join("deep.nz"), DEEP).unwrap();
-    let deep_in = |engine: &str| {
-        let mut run = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-        let ended = run.env("NOZOMI_ENGINE", engine).args(["run", "deep.nz"]).current_dir(&folder).output().unwrap();
-        let text = |bytes| String::from_utf8(bytes).unwrap();
-        (ended.status.code(), text(ended.stdout), text(ended.stderr))
-    };
-    let (code, stdout, stderr) = deep_in("old");
-    assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
-    assert!(stderr.starts_with("error: the call stack is too deep ("), "{stderr}");
-
-    // The new engine takes less of the stack for a call. How much depends on the processor.
-    std::fs::write(folder.join("deep.nz"), DEEP.replace("90_000", "60_000")).unwrap();
-    assert_eq!(deep_in("new"), (Some(0), "1000\n60000\n".into(), String::new()));
-    std::fs::write(folder.join("deep.nz"), DEEP.replace("90_000", "200_000")).unwrap();
-    let (code, stdout, stderr) = deep_in("new");
+    // How deep it can go depends on the processor.
+    assert_eq!(run_in(&folder, &["run", "deep.nz"]), (Some(0), "1000\n60000\n".into(), String::new()));
+    std::fs::write(folder.join("deep.nz"), DEEP.replace("60_000", "200_000")).unwrap();
+    let (code, stdout, stderr) = run_in(&folder, &["run", "deep.nz"]);
     assert_eq!((code, stdout.as_str()), (Some(1), "1000\n"), "{stderr}");
     assert!(stderr.starts_with("error: the call stack is too deep ("), "{stderr}");
 }
@@ -462,16 +451,10 @@ fn a_failed_assert_shows_where_long_values_differ() {
         assert_eq!(sides(&built), [format!("  left:  {left}"), format!("  right: {right}")], "{which}");
     }
 
-    // Both engines of `nozomi run` can do this one.
     let pushes = "let main () =\n  let mut xs = []\n  let mut ys = []\n  for i in 0i64..900\n    xs.push i\n    \
                   ys.push (if i == 500 then 7 else i)\n  assert xs == ys\n";
     std::fs::write(folder.join("pushes.nz"), pushes).unwrap();
-
-    for engine in ["old", "new"] {
-        let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-        let out = nozomi.args(["run", "pushes.nz"]).env("NOZOMI_ENGINE", engine).current_dir(&folder).output().unwrap();
-        let said = String::from_utf8(out.stderr).unwrap();
-        assert!(said.contains(", 498, 499, 500, 501,") && said.contains(", 498, 499, 7, 501,"), "{engine}: {said}");
-        assert!(said.len() < 500, "{engine}: {said}");
-    }
+    let (_, _, said) = run_in(&folder, &["run", "pushes.nz"]);
+    assert!(said.contains(", 498, 499, 500, 501,") && said.contains(", 498, 499, 7, 501,"), "{said}");
+    assert!(said.len() < 500, "{said}");
 }

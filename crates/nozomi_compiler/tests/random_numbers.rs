@@ -9,13 +9,10 @@
 
 mod common;
 
+use common::interpret::{checked, interpreted, stopped};
 use common::{setting, Rng};
 use nozomi_compiler::build::{build, to_rust, BuildError};
-use nozomi_compiler::check::check_file_facts;
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::link::{link, Linked};
-use nozomi_compiler::world::Output;
 use std::fmt::Write;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -619,11 +616,7 @@ fn built_programs_stop_where_the_interpreter_stops() {
         println!("{source}");
     }
 
-    let Linked { file, sources, errors, .. } = link("main.nz", &source);
-    assert!(errors.is_empty(), "{errors:?}");
-    let (errors, facts) = check_file_facts(&file);
-    let shown: Vec<String> = errors.iter().map(|e| format!("{}: {}", sources.place(&e.span), e.message)).collect();
-    assert!(shown.is_empty(), "{}", shown.join("\n"));
+    let program = checked(&source);
 
     let work = for_test("test-numbers");
     let built = work.join("program");
@@ -635,18 +628,8 @@ fn built_programs_stop_where_the_interpreter_stops() {
     }
 
     let run = |args: &[String]| {
-        let (code, said) = run_checked(&file, args.to_vec(), Output::Capture(String::new()), facts.clone());
-        let Output::Capture(said) = said else { unreachable!() };
-        code.map_or_else(
-            |e| {
-                let calls = e.calls.iter().map(|(name, at, count)| {
-                    let times = if *count > 1 { format!(", {count} times") } else { String::new() };
-                    format!("  in `{name}`, called at {}{times}\n", sources.place(at))
-                });
-                format!("error: {}\n --> {}\n{}", e.msg, sources.place(&e.span), calls.collect::<String>())
-            },
-            |_| said,
-        )
+        let (code, said) = interpreted(&program, args);
+        code.map_or_else(|e| stopped(&program, &e), |_| said)
     };
     let (next, stopped) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let all = count * INPUTS.len();

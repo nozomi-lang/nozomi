@@ -13,13 +13,11 @@
 mod common;
 
 use common::changes::each_in;
+use common::interpret::ran;
 use common::{install_panic_hook, run_catching, run_catching_deep, setting, Rng};
 use nozomi_compiler::ast::{ExprKind, Stmt};
 use nozomi_compiler::build::{check, check_to_run, BuildError};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_compiler::world::Output;
 use nozomi_syntax::format::format;
 use nozomi_syntax::lexer::{lex, Keyword, Punct, Token, TokenKind};
 use nozomi_syntax::parser::parse_file;
@@ -363,12 +361,7 @@ fn printed(path: &Path, text: &str) -> Option<String> {
     let run = run_catching_deep(1 << 29, "run".into(), LIMIT, move || {
         let run = check_to_run(&path, &text, false).ok()?;
 
-        if run.uses_rust || run.changes_copy || must_build(&run.file) || uses_tasks(&run.file) {
-            return None;
-        }
-
-        let (result, out) = run_checked(&run.file, vec![], Output::Capture(String::new()), run.facts);
-        let Output::Capture(said) = out else { unreachable!() };
+        let (result, said) = ran(&run, &[])?;
         Some(said + &result.err().map(|e| e.msg).unwrap_or_default())
     });
 

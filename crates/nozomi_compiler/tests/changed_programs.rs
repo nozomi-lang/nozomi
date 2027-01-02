@@ -18,13 +18,11 @@ mod common;
 
 use common::changes::{changed, changes, in_two_files, Change};
 use common::gen::shrink_source;
+use common::interpret::interpreted;
 use common::programs::format_build_error;
 use common::{install_panic_hook, run_catching, run_catching_deep, setting, Rng};
 use nozomi_compiler::build::{build, build_changes_in, build_tests_in, check, check_to_run, to_rust, BuildError};
 use nozomi_compiler::disk::{for_test, start_new};
-use nozomi_compiler::eval::run_checked;
-use nozomi_compiler::must_build::{must_build, uses_tasks};
-use nozomi_compiler::world::Output;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -767,15 +765,14 @@ fn interprets_one() {
     install_panic_hook();
     let run = check_to_run(&path, &source, false).unwrap_or_else(|e| panic!("{}", format_build_error(e)));
 
-    if run.uses_rust || run.changes_copy || must_build(&run.file) || uses_tasks(&run.file) {
+    if run.engine.is_err() {
         return std::fs::write(said, "").unwrap();
     }
 
-    let args = args.lines().map(String::from).collect();
+    let args: Vec<String> = args.lines().map(String::from).collect();
     // `nozomi run` has such a stack too.
     let result = run_catching_deep(1 << 30, "run".into(), LIMIT, move || {
-        let (result, out) = run_checked(&run.file, args, Output::Capture(String::new()), run.facts);
-        let Output::Capture(said) = out else { unreachable!() };
+        let (result, said) = interpreted(&run, &args);
         (result.map_err(|e| e.msg), said)
     });
     let text = match result {

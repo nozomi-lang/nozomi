@@ -519,28 +519,22 @@ fn output_that_nobody_can_take() {
         ("long", 1, WHY),
     ];
 
-    // The old interpreter leaves a program with `Process.exit` to the build.
-    let without = ENDS.replace("Process.exit 3", "()").replace("Process.exit 0", "()");
+    let start = |command: &mut Command| {
+        for (how, code, expected) in cases {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\" > printed"]);
+            shell.arg(command.get_program()).args(command.get_args()).arg(how);
+            let out = shell.current_dir(command.get_current_dir().unwrap()).output().unwrap();
 
-    for (engine, source) in [("new", ENDS), ("old", &without)] {
-        let start = |command: &mut Command| {
-            for (how, code, expected) in cases {
-                let code = if engine == "old" { 1 } else { code };
-                let mut shell = Command::new("sh");
-                shell.args(["-c", "trap '' XFSZ; ulimit -f 0; exec \"$0\" \"$@\" > printed"]);
-                shell.arg(command.get_program()).args(command.get_args()).arg(how).env("NOZOMI_ENGINE", engine);
-                let out = shell.current_dir(command.get_current_dir().unwrap()).output().unwrap();
+            // The place of an error has more lines.
+            let all = said(&out);
+            let errors: String = all.split_inclusive('\n').filter(|l| l.starts_with("error")).collect();
+            assert_eq!((&*errors, out.status.code()), (expected, Some(code)), "{how}: {all}");
+        }
 
-                // The place of an error has more lines.
-                let all = said(&out);
-                let errors: String = all.split_inclusive('\n').filter(|l| l.starts_with("error")).collect();
-                assert_eq!((&*errors, out.status.code()), (expected, Some(code)), "{engine} {how}: {all}");
-            }
-
-            command.arg("end").output().unwrap()
-        };
-        assert_eq!(said(&both("full-output", source, |_| {}, start)), "tea\n");
-    }
+        command.arg("end").output().unwrap()
+    };
+    assert_eq!(said(&both("full-output", ENDS, |_| {}, start)), "tea\n");
 }
 
 const APPEND: &str = r##"

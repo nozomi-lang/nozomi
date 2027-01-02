@@ -1,7 +1,7 @@
 //! Each step of a chain after each other one, with each end, on items that are copied, borrowed
 //! and given away. `check` refuses a chain with an error of its own, where `refusal` says so, or
 //! `nozomi run` and `nozomi build` print the same: what comes out, and in which order the steps
-//! ran. What a program of `nozomi build` makes, it drops once.
+//! ran and the items end. What a program makes, it drops once.
 //!
 //! The usual run takes each pair of steps twice, and changes where the items come from and how
 //! the chain ends. These change that:
@@ -10,12 +10,14 @@
 //! - `NOZOMI_PAIRS=scan,chain`: the same for the pairs with one of these
 //! - `NOZOMI_PAIRS=scan,chain NOZOMI_PAIRS_SHOW=<file>`: writes down what is wrong, and goes on
 
+#[path = "common/interpret.rs"]
+mod interpret;
+
+use interpret::interpreted;
 use nozomi_compiler::build::{build, check, check_to_run, BuildError};
 use nozomi_compiler::check::CheckError;
 use nozomi_compiler::disk::{for_test, run_new, side_by_side};
-use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::link::Sources;
-use nozomi_compiler::world::Output;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::Path;
@@ -36,12 +38,10 @@ let said (n: usize) : usize =
   n
 
 let ages () : Map<String, usize> = Map.new.inserted "tea" 3 |> .inserted "a" 1 |> .inserted "milk" 4
-"#;
-/// `nozomi run` has no destructors, so only the other program has this.
-const DROP: &str = "
+
 impl Drop for Loud
-  let drop &mut self = print \"drop #{self.size}\"
-";
+  let drop &mut self = print "drop #{self.size}"
+"#;
 
 /// The type of an item, for what a function can do with it.
 #[derive(Clone, PartialEq, Debug)]
@@ -50,7 +50,7 @@ enum Item {
     Char,
     /// A `String`, or a borrow of one.
     Text(Is),
-    /// It has an `impl Drop` in the program of `nozomi build`.
+    /// It has an `impl Drop`.
     Loud(Is),
     Pair(Box<Item>, Box<Item>),
     List(Box<Item>),
@@ -394,8 +394,8 @@ fn cases() -> Vec<Case> {
 }
 
 /// The program, and the case that each line belongs to.
-fn program(cases: &[Case], left: &[usize], has_drop: bool) -> (String, Vec<Option<usize>>) {
-    let mut source = START.to_string() + if has_drop { DROP } else { "" };
+fn program(cases: &[Case], left: &[usize]) -> (String, Vec<Option<usize>>) {
+    let mut source = START.to_string();
     let mut main = "\nlet main () =\n".to_string();
     let mut lines = vec![None; source.lines().count()];
 
@@ -447,7 +447,7 @@ fn refused(cases: &[Case], left: &mut Vec<usize>) -> BTreeMap<usize, (&'static s
 
     // Some errors only come after the others are gone.
     loop {
-        let (source, lines) = program(cases, left, true);
+        let (source, lines) = program(cases, left);
 
         match check("main.nz", &source) {
             Ok(_) => return all,
@@ -500,10 +500,9 @@ fn both(cases: &[Case], part: &[usize], work: &Path) -> String {
     }
 
     let run = |left: &[usize]| {
-        let run = check_to_run("main.nz", &program(cases, left, false).0, false)
-            .unwrap_or_else(|_| panic!("`run` refuses it"));
-        let (result, said) = run_checked(&run.file, vec![], Output::Capture(String::new()), run.facts);
-        let Output::Capture(said) = said else { unreachable!() };
+        let run =
+            check_to_run("main.nz", &program(cases, left).0, false).unwrap_or_else(|_| panic!("`run` refuses it"));
+        let (result, said) = interpreted(&run, &[]);
         result.map(|_| said).map_err(|e| e.msg)
     };
     let ran = match run(&left) {
@@ -526,7 +525,7 @@ fn both(cases: &[Case], part: &[usize], work: &Path) -> String {
     let binary = work.join("program");
 
     loop {
-        let (source, lines) = program(cases, &left, true);
+        let (source, lines) = program(cases, &left);
 
         match build("main.nz", &source, work, &binary, false) {
             Ok(_) => break,
@@ -536,7 +535,7 @@ fn both(cases: &[Case], part: &[usize], work: &Path) -> String {
                 // It is in the library, so the errors don't say which case it is.
                 if found.is_empty() {
                     let is_wrong =
-                        |n: &&usize| build("main.nz", &program(cases, &[**n], true).0, work, &binary, false).is_err();
+                        |n: &&usize| build("main.nz", &program(cases, &[**n]).0, work, &binary, false).is_err();
                     let what = || (errors[0].code, errors[0].message.clone());
                     found = left.iter().filter(is_wrong).map(|n| (*n, what())).collect();
                     assert!(!found.is_empty(), "only together: {:?}", what());
@@ -559,7 +558,7 @@ fn both(cases: &[Case], part: &[usize], work: &Path) -> String {
         let (dropped, shown): (Vec<&str>, Vec<&str>) = built.lines().partition(|line| line.starts_with("drop "));
         let what = || format!("{}\n--- run\n{ran}\n--- build\n{built}", cases[*n].body);
 
-        if !shown.iter().copied().eq(ran.lines()) {
+        if built != ran {
             writeln!(said, "differs {}:\n{}", cases[*n].name, what()).unwrap();
         }
 
