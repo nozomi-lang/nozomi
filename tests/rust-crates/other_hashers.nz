@@ -1,5 +1,5 @@
-//! A crate's map with another hasher than the usual one is a Map too.
-use Rust.shapes.hashers.QuickMap
+//! A crate's map with another hasher than the usual one is a Map too, and its set is a type of Rust.
+use Rust.shapes.hashers.{PlainSet, QuickMap, QuickSet}
 
 let main () =
   let mut teas: QuickMap<String, u32> = QuickMap.new
@@ -11,3 +11,17 @@ let main () =
     print "#{name} #{count}"
   teas.clear
   print teas.len
+
+  let mut seen: QuickSet<String> = QuickSet.new
+  print "#{seen.insert "green"} #{seen.insert "green"} #{seen.contains "green"} #{seen.len}"
+  for name in &seen
+    print name
+
+  let mut plain = count_of ["mint", "black", "mint"]
+  print "#{plain.remove "mint"} #{plain.len}"
+
+let count_of (names: &Vector<String>) : PlainSet<String> =
+  let mut plain: PlainSet<String> = PlainSet.default
+  for name in names
+    _ = plain.insert name.clone
+  plain

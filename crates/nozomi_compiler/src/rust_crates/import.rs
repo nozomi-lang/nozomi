@@ -1266,7 +1266,8 @@ impl Importer {
         }
 
         let of = docs.declared(id)?.path.clone();
-        let path = self.public_path(docs, id, &of)?;
+        let is_std = STD.contains(&docs.name.as_str());
+        let path = if is_std { self.path_in_std(docs, id, &of) } else { self.public_path(docs, id, &of) }?;
         let shown = changed.iter().map(|(_, t)| in_a_name(t)).collect::<Option<Vec<_>>>()?;
         let kind = Kind { name: format!("{usual}({})", shown.join(", ")), of, path, changed, is_named: false };
         self.kinds.entry(kind.of.clone()).or_default().push(kind.clone());

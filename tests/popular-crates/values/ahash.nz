@@ -1,4 +1,4 @@
-use Rust.ahash.AHashMap
+use Rust.ahash.{AHashMap, AHashSet}
 
 let show () : Result<(), Error> =
   let mut teas: AHashMap<String, u32> = AHashMap.new
@@ -7,4 +7,6 @@ let show () : Result<(), Error> =
   print "#{teas.get "green":?} #{teas.len}"
   for (name, count) in &teas
     print "#{name} #{count}"
+  let seen: AHashSet<String> = AHashSet.from_iter ["mint", "green", "mint"]
+  print "#{seen.len} #{seen.contains "mint"} #{seen.contains "black"}"
   Ok ()
