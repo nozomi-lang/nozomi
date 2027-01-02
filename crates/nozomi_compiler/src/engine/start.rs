@@ -90,6 +90,11 @@ impl Ready {
         Ok(Ready { code, starts, arguments, about: program.about.clone(), gives_code })
     }
 
+    /// Would it use all cores if it was built?
+    pub fn is_parallel(&self) -> bool {
+        self.code.is_parallel
+    }
+
     /// Gives the code that the program ends with.
     pub fn run(&self, world: World) -> (Result<i32, RtError>, Output) {
         let (result, out) = self.run_from(&self.starts[0], world);

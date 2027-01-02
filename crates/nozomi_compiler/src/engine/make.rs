@@ -55,6 +55,7 @@ pub fn make(
         forms: Vec::new(),
         form_ids: HashMap::new(),
         nodes: HashMap::new(),
+        is_parallel: false,
         sees_drops: crate::rust::order::sees_drops(program),
         ends: HashMap::new(),
         running: "",
@@ -124,6 +125,7 @@ pub fn make(
         forms: maker.forms,
         has_own,
         is_small,
+        is_parallel: maker.is_parallel,
         sees_drops: maker.sees_drops,
     };
     Ok((code, starts, arguments))
@@ -147,6 +149,7 @@ struct Maker<'p> {
     /// Does a type contain itself?
     nodes: HashMap<Ty, bool>,
     /// Can the program see when a value ends? And what it sees of each type.
+    is_parallel: bool,
     sees_drops: bool,
     ends: HashMap<Ty, Ends>,
 
@@ -770,8 +773,8 @@ impl<'p> Maker<'p> {
                     },
                 });
             }
-            Stmt::For { par: true, .. } => return Err("`par for`".into()),
-            Stmt::For { pat, iter, body, .. } => {
+            Stmt::For { pat, iter, body, par } => {
+                self.is_parallel |= *par;
                 let names = self.names.len();
                 let step = self.for_loop(pat, iter, body, steps)?;
                 steps.push(step);

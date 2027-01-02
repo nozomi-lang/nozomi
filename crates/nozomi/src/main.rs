@@ -1091,7 +1091,10 @@ fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCod
     };
 
     let ready = match checked {
-        Some(ToRun { engine: Ok(engine), file, sources, .. }) => Ready::Run(engine, Box::new(file), sources),
+        // One that asks for all cores was written to be fast.
+        Some(ToRun { engine: Ok(engine), file, sources, .. }) if chosen == Choice::New || !engine.is_parallel() => {
+            Ready::Run(engine, Box::new(file), sources)
+        }
         Some(checked) if chosen != Choice::New => ready_for_eval(checked),
         None if chosen != Choice::New => Ready::Build,
         other => {

@@ -36,6 +36,8 @@ pub struct Code {
     pub has_own: Vec<bool>,
     /// And is a borrow of it the value itself?
     pub is_small: Vec<bool>,
+    /// Does it ask for all cores? The engine has one, and runs a `par for` in order.
+    pub is_parallel: bool,
     /// Can a program see when a value ends? Then `Machine::end` has to run.
     pub sees_drops: bool,
 }
