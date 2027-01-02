@@ -43,7 +43,9 @@ fn sources() -> Vec<(String, String)> {
         files_in(dir, &mut paths);
     }
 
+    let only = nozomi_compiler::disk::filter_only(&mut paths);
     paths.sort();
+    assert!(!paths.is_empty(), "NOZOMI_ONLY={:?} matched no program", only.unwrap_or_default());
     paths
         .into_iter()
         .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap()))

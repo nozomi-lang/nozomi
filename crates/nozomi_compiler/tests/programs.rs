@@ -119,8 +119,9 @@ fn programs_in(dir: &str) -> Vec<PathBuf> {
 }
 
 fn run_all(mut paths: Vec<PathBuf>, change: fn(&str) -> String) {
+    let only = nozomi_compiler::disk::filter_only(&mut paths);
     paths.sort();
-    assert!(!paths.is_empty());
+    assert!(!paths.is_empty(), "NOZOMI_ONLY={:?} matched no program", only.unwrap_or_default());
     let run = |p: &PathBuf| run_in_time(p, change).map_err(|msg| format!("== {}\n{msg}", p.display()));
     let failures: Vec<String> = side_by_side(&paths, run).into_iter().filter_map(Result::err).collect();
     assert!(failures.is_empty(), "{} of {} programs failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
@@ -159,9 +160,15 @@ fn programs_for_the_build_run_in_the_new_engine() {
     };
     let mut paths = programs_in("tests/native");
     paths.retain(|path| !["threads_meet.nz", "order_contradicts_itself.nz"].iter().any(|name| path.ends_with(name)));
+    let only = nozomi_compiler::disk::filter_only(&mut paths);
+    if let Some(only) = &only {
+        assert!(!paths.is_empty(), "NOZOMI_ONLY={only:?} matched no program in tests/native");
+    }
     let ran: Result<Vec<bool>, String> = side_by_side(&paths, run).into_iter().collect();
     let count = ran.unwrap_or_else(|msg| panic!("{msg}")).into_iter().filter(|ran| *ran).count();
-    assert!(count >= 80, "only {count} of them ran");
+    if only.is_none() {
+        assert!(count >= 80, "only {count} of them ran");
+    }
 }
 
 /// The program with a trait for each type of the library that has a method of every name that a
@@ -211,7 +218,8 @@ fn with_every_name(source: &str) -> String {
 
 #[test]
 fn the_library_finds_no_method_of_the_program() {
-    run_all(vec![root().join("tests/programs/library_keeps_its_methods.nz")], with_every_name);
+    let path = root().join("tests/programs/library_keeps_its_methods.nz");
+    run_in_time(&path, with_every_name).unwrap_or_else(|msg| panic!("== {}\n{msg}", path.display()));
 }
 
 /// `nozomi fmt` never changes what a program does.
