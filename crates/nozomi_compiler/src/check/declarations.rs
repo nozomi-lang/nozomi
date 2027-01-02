@@ -141,7 +141,13 @@ impl<'a> Checker<'a> {
                     self.check_trait(t);
                 }
                 Stmt::Impl(i) => {
-                    let of = format!("{:?} {:?}", i.trait_name, i.ty);
+                    // `impl Pair<u32>` has the same methods as `impl<T> Pair<T>`: a call knows only the name.
+                    let of = match &i.trait_name {
+                        None if !functions(&i.items).any(crate::rust_crates::is_foreign) => {
+                            crate::eval::type_last_name(&i.ty).unwrap_or_default()
+                        }
+                        tr => format!("{tr:?} {:?}", i.ty),
+                    };
                     methods.extend(functions(&i.items).map(|f| (format!("{of} {}", f.name), f)));
                 }
                 _ => {}

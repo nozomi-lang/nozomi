@@ -1,0 +1,12 @@
+struct Wrap<T>
+  it: T
+
+impl<T> Wrap<T>
+  let name &self = "any"
+
+/// A call couldn't say which of the two it is for.
+impl Wrap<u32>
+  let name &self = "u32"
+  let half &self = self.it / 2
+
+let main () = print (Wrap { it: 1u32 }).name
