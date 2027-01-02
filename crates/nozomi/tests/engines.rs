@@ -662,3 +662,10 @@ let main () =
 ";
     assert_eq!(both("engines-range", program, &[]), (0, "[1, 20, 21, 7]\n".into(), String::new()));
 }
+
+/// The same with the lines of a `nozomi repl` that only define something.
+#[test]
+fn a_file_without_a_main_runs_nothing() {
+    let program = "let twice (n: u32) = n * 2\n";
+    assert_eq!(both("engines-no-main", program, &[]), (0, String::new(), String::new()));
+}
