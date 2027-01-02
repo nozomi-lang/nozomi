@@ -269,6 +269,10 @@ impl Type {
     }
 }
 
+/// The functions of the program that a value can call, which a constant can't.
+const CALLS: [&str; 12] =
+    ["shape", "area", "read", "maybe", "insert", "collatz", "sum_of", "longer", "secs", "millis", "nanos", "micros"];
+
 struct Name {
     name: String,
     ty: Type,
@@ -294,6 +298,8 @@ pub fn function(rng: &mut Rng, name: &str, keeps_mut: bool) -> String {
     let names = vec![given];
     let mut f = Function { rng, out, depth: 1, names, count: 0, in_loop: false, held: vec![], keeps_mut };
 
+    let constants = f.constants(name);
+
     for _ in 0..3 {
         f.new_name();
     }
@@ -309,7 +315,29 @@ pub fn function(rng: &mut Rng, name: &str, keeps_mut: bool) -> String {
     }
 
     f.out.push('\n');
-    f.out
+    f.out + &constants
+}
+
+/// A program with the constants of a function as variables, which stops if one of them does. There is
+/// none for what `check` leaves to the program: `repeat`, `filled`, and a type with an `impl`.
+pub fn constants_as_variables(function: &str) -> Option<String> {
+    let all = |start: &'static str| function.lines().filter_map(move |line| line.strip_prefix(start));
+    // One in a function can use those outside.
+    let mut lines: Vec<String> = all("const ").chain(all("  const ")).map(|line| format!("  let {line}\n")).collect();
+    let is_left = |line: &String| ["repeat", "filled", "Point", "Shape"].iter().any(|word| line.contains(word));
+
+    if lines.is_empty() || lines.iter().any(is_left) {
+        return None;
+    }
+
+    let names: Vec<String> = lines.iter().filter_map(|l| Some(l.trim().split([' ', ':']).nth(1)?.into())).collect();
+
+    for line in &mut lines {
+        *line = names.iter().fold(line.clone(), |line, name| line.replace(name, &name.to_lowercase()));
+    }
+
+    let start = format!("{PRELUDE}\nlet main () =\n{}", lines.concat());
+    Some(start + "  print \"fine\"\n")
 }
 
 impl Function<'_> {
@@ -382,6 +410,60 @@ impl Function<'_> {
         let fits = |n: &&Name| n.ty == *ty && !(to_change && self.is_fixed(n));
         let all: Vec<&Name> = self.names.iter().filter(fits).collect();
         (!all.is_empty()).then(|| self.rng.pick(&all).name.clone())
+    }
+
+    /// Now and then some constants in the function, and gives the text of those outside.
+    fn constants(&mut self, function: &str) -> String {
+        let mut outside = String::new();
+
+        if !self.rng.chance(1, 3) {
+            return outside;
+        }
+
+        let others = std::mem::take(&mut self.names);
+
+        for i in 0..1 + self.rng.below(4) {
+            let (ty, before) = (self.any_type(), self.out.len());
+            let value = self.constant(&ty);
+            let calls = value.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '.');
+            let is_right =
+                !matches!(ty, Type::Tree | Type::Time) && !calls.into_iter().any(|name| CALLS.contains(&name));
+
+            // A text can need a variable before it.
+            if !is_right || self.out.len() > before {
+                self.out.truncate(before);
+                continue;
+            }
+
+            // Those outside come first, as they can't use the others.
+            let is_outside = i < 2 && outside.is_empty() && self.names.is_empty() && self.rng.chance(1, 2);
+            let name = if is_outside { format!("{}_C{i}", function.to_uppercase()) } else { format!("C{i}") };
+            let line = format!("const {name}: {} = {value}", ty.name());
+
+            match is_outside {
+                true => outside = line + "\n\n",
+                false => self.line(&line),
+            }
+
+            self.names.push(Name { name, ty, can_change: false });
+        }
+
+        self.names.extend(others);
+        outside
+    }
+
+    /// The value of one, which stops more often than others do.
+    fn constant(&mut self, ty: &Type) -> String {
+        let value = self.value(ty, 2);
+
+        match (self.rng.below(5), ty) {
+            (0 | 1, Type::Int(_)) => {
+                format!("({value} {} {})", self.rng.pick(&["+", "-", "*", "/", "%"]), self.value(ty, 1))
+            }
+            (2, _) => format!("[{value}, {}][{}]", self.small(ty), self.rng.below(3)),
+            (3, _) => format!("([{value}].get {} |> .unwrap.clone)", self.rng.below(2)),
+            _ => value,
+        }
     }
 
     fn is_fixed(&self, name: &Name) -> bool {

@@ -100,6 +100,12 @@ impl Ready {
         (result.map_err(RtError::in_test), said)
     }
 
+    /// Works out the constant that the start with this number gives, or says why it can't be made.
+    pub fn work_out(&self, number: usize) -> Result<(), RtError> {
+        let world = World { has_system: false, ..World::new(vec![], Output::Capture(String::new())) };
+        self.run_from(&self.starts[number], world).0.map(|_| ())
+    }
+
     fn run_from(&self, start: &Start, world: World) -> (Result<i32, RtError>, Output) {
         super::ends::forget_all();
         let mut m = Machine::new(&self.code, world);

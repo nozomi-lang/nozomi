@@ -3,17 +3,25 @@
 
 use super::names::{refs_expr, way};
 use super::*;
-use crate::eval::{type_last_name, work_out};
+use crate::engine::Ready;
+use crate::eval::{type_last_name, RtError};
+use crate::link::Sources;
+use crate::lower::lower_constants;
+use crate::rust_crates::Crates;
+use std::sync::LazyLock;
 
 pub struct Constant<'a> {
     pub name: &'a str,
+    /// The type that is written.
+    pub ty: Option<&'a Type>,
     pub value: &'a Expr,
     span: Span,
-    is_local: bool,
+    /// Is it in a function?
+    pub is_local: bool,
     /// The constants that it mentions, by their places in `Checker::constants`.
     pub uses: Vec<usize>,
     /// Can it be worked out here?
-    pub is_plain: bool,
+    is_plain: bool,
 }
 
 /// The constant that is being checked.
@@ -38,7 +46,7 @@ impl<'a> Checker<'a> {
     /// A `const` in a function is one by the same rules as outside: nothing of the function is known
     /// before the program runs.
     #[inline(never)]
-    pub(super) fn local_constant(&mut self, name: &'a str, ty: Option<&Type>, value: &'a Expr, span: &Span) {
+    pub(super) fn local_constant(&mut self, name: &'a str, ty: Option<&'a Type>, value: &'a Expr, span: &Span) {
         let here = InConstant { name, around: Some(self.scopes.len()), is_told: false };
         let outer = self.in_constant.replace(here);
         let ret = std::mem::take(&mut self.ret);
@@ -53,7 +61,7 @@ impl<'a> Checker<'a> {
         }
 
         self.note_written(name, value, true);
-        let constant = Some(self.note_constant(name, value, span, true));
+        let constant = Some(self.note_constant(name, ty, value, span, true));
         let binding = Binding { scheme: Scheme::mono(t), auto_call: false, constant, of_let: None };
         self.scopes.last_mut().unwrap().insert(name.into(), binding);
     }
@@ -153,7 +161,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Notes a `const`, and gives its place in `constants`.
-    pub(super) fn note_constant(&mut self, name: &'a str, value: &'a Expr, span: &Span, is_local: bool) -> usize {
+    pub(super) fn note_constant(
+        &mut self,
+        name: &'a str,
+        ty: Option<&'a Type>,
+        value: &'a Expr,
+        span: &Span,
+        is_local: bool,
+    ) -> usize {
         let mut names = Vec::new();
         refs_expr(value, &mut names, &mut Vec::new());
         let mut uses = Vec::new();
@@ -164,68 +179,122 @@ impl<'a> Checker<'a> {
             }
         }
 
-        self.constants.push(Constant { name, value, span: span.clone(), is_local, uses, is_plain: false });
+        self.constants.push(Constant { name, ty, value, span: span.clone(), is_local, uses, is_plain: false });
         self.constants.len() - 1
     }
+}
 
-    /// Reports each constant that stops, and notes those that only the program itself can work out.
-    pub(super) fn check_constants(&mut self, file: &File, typed: &mut Typed, facts: &Facts) {
-        let mut all = std::mem::take(&mut self.constants);
-        let is_library = |at: &Span| file.library.iter().any(|part| part.contains(&at.start));
+/// What came of working out a constant.
+enum Done {
+    Fine,
+    Stops(RtError),
+    /// It needs more than is known here.
+    NotNow,
+}
 
-        if !all.iter().any(|c| !is_library(&c.span) && !is_literal(c.value)) {
-            return;
+/// The constants that stop, and notes in `typed` those that only the program itself can work out.
+pub(super) fn that_stop<'a>(file: &'a File, mut all: Vec<Constant<'a>>, typed: &mut Typed<'a>) -> Vec<CheckError> {
+    let is_library = |at: &Span| file.library.iter().any(|part| part.contains(&at.start));
+    let has_work = |c: &Constant| !is_library(&c.span) && !is_literal(c.value) && !is_fun(c.value);
+
+    if !all.iter().any(has_work) {
+        return Vec::new();
+    }
+
+    let impls = file.items.iter().filter_map(|item| match item {
+        Stmt::Impl(d) if !is_library(&d.span) => {
+            Some((type_last_name(d.trait_name.as_ref()?)?, type_last_name(&d.ty)?))
+        }
+        _ => None,
+    });
+    let (drops, by_hand): (Vec<_>, Vec<_>) = impls.partition(|(tr, _)| tr == "Drop");
+    let by_hand: HashSet<String> = by_hand.into_iter().map(|(_, of)| of).collect();
+    let is_built_in = |e: &Expr| typed.exprs.get(&(e as *const _)).is_none_or(|t| !has_any(t, &by_hand));
+
+    for i in 0..all.len() {
+        let (mut names, mut members) = (Vec::new(), Vec::new());
+        refs_expr(all[i].value, &mut names, &mut members);
+        all[i].is_plain = all[i].uses.iter().all(|n| all[*n].is_plain)
+            && !names.iter().chain(&members).any(|name| NOT_NOW.contains(&name.as_str()))
+            && !names.iter().any(|name| name.starts_with("Rust."))
+            && is_plain(all[i].value, &is_built_in);
+    }
+
+    let wanted: Vec<usize> = (0..all.len()).filter(|n| all[*n].is_plain && has_work(&all[*n])).collect();
+    let mut stopped = HashSet::new();
+    let mut errors = Vec::new();
+
+    for (n, done) in wanted.iter().zip(work_out(file, &all, &wanted, typed)) {
+        let c = &mut all[*n];
+
+        // One that uses it has the same error.
+        if c.uses.iter().any(|n| stopped.contains(n)) {
+            stopped.insert(*n);
+            continue;
         }
 
-        let impls = file.items.iter().filter_map(|item| match item {
-            Stmt::Impl(d) if !is_library(&d.span) => {
-                Some((type_last_name(d.trait_name.as_ref()?)?, type_last_name(&d.ty)?))
+        match done {
+            Done::Fine => {}
+            Done::NotNow => c.is_plain = false,
+            Done::Stops(e) => {
+                stopped.insert(*n);
+                errors.push(c.stops(&e));
             }
-            _ => None,
-        });
-        let (drops, by_hand): (Vec<_>, Vec<_>) = impls.partition(|(tr, _)| tr == "Drop");
-        let by_hand: HashSet<String> = by_hand.into_iter().map(|(_, of)| of).collect();
-        let is_built_in = |e: &Expr| typed.exprs.get(&(e as *const _)).is_none_or(|t| !has_any(t, &by_hand));
-
-        for i in 0..all.len() {
-            let (mut names, mut members) = (Vec::new(), Vec::new());
-            refs_expr(all[i].value, &mut names, &mut members);
-            all[i].is_plain = all[i].uses.iter().all(|n| all[*n].is_plain)
-                && !names.iter().chain(&members).any(|name| NOT_NOW.contains(&name.as_str()))
-                && !names.iter().any(|name| name.starts_with("Rust."))
-                && is_plain(all[i].value, &is_built_in);
         }
+    }
 
-        let parts: Vec<Span> = all.iter().filter(|c| c.is_plain).map(|c| c.value.span.clone()).collect();
-        let mut errors = work_out(file, &all, facts.within(&parts));
+    let own = file.items.iter().filter_map(|item| match item {
+        Stmt::Struct(s) => Some(s.name.clone()),
+        Stmt::Enum(e) => Some(e.name.clone()),
+        _ => None,
+    });
+    let own: HashSet<String> = own.collect();
+    // A constant is there for ever, so no `drop` may run at the start.
+    let may_drop = |c: &Constant| !drops.is_empty() && has_any(&typed.exprs[&(c.value as *const _)], &own);
+    let late = all.iter().filter(|c| !c.is_plain && !is_library(&c.span) && !is_fun(c.value) && !may_drop(c));
+    let (local, global): (Vec<_>, Vec<_>) = late.partition(|c| c.is_local);
+    typed.late_constants = global.into_iter().map(|c| c.name.to_string()).collect();
+    typed.late_in_functions = local.into_iter().map(|c| c.value as *const _).collect();
+    errors
+}
 
-        // The interpreter doesn't know all that a program can do.
-        if errors.iter().any(Option::is_some) && crate::must_build::must_build(file) {
-            all.iter_mut().zip(&mut errors).for_each(|(c, e)| c.is_plain &= e.take().is_none());
+impl Constant<'_> {
+    fn stops(&self, e: &RtError) -> CheckError {
+        let why = e.msg.split(" (").next().unwrap_or(&e.msg);
+        let is_inside = self.value.span.start <= e.span.start && e.span.end <= self.value.span.end;
+        let at = if is_inside { &e.span } else { &self.span };
+        let name = crate::link::short_name(self.name);
+        let mut error = CheckError::new("const-stops", at, format!("this constant can't be made: {why}"));
+        error.label = Some(format!("`{name}` is worked out before the program runs"));
+        error
+    }
+}
+
+/// Works out the constants with these numbers, which need nothing of the program but each other.
+fn work_out<'a>(file: &'a File, all: &[Constant<'a>], wanted: &[usize], typed: &mut Typed<'a>) -> Vec<Done> {
+    static NO_CRATES: LazyLock<Crates> = LazyLock::new(Crates::default);
+
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+
+    let (program, left) = lower_constants(file, std::mem::take(typed), &NO_CRATES, all, wanted);
+    *typed = left;
+
+    let ready = program.and_then(|mut program| {
+        crate::ownership::find_lending(&mut program, &file.library);
+        let errors = crate::ownership::check(&mut program, &file.library);
+        errors.is_empty().then(|| Ready::new(&program, &program.tests, &Sources::default(), &file.library).ok())?
+    });
+
+    match ready {
+        Some(ready) => {
+            let work_out = |number| ready.work_out(number).map_or_else(Done::Stops, |()| Done::Fine);
+            (0..wanted.len()).map(work_out).collect()
         }
-
-        for (c, e) in all.iter().zip(errors) {
-            let Some(e) = e else { continue };
-            let why = e.msg.split(" (").next().unwrap_or(&e.msg);
-            let is_inside = c.value.span.start <= e.span.start && e.span.end <= c.value.span.end;
-            let at = if is_inside { &e.span } else { &c.span };
-            let name = crate::link::short_name(c.name);
-            self.error("const-stops", at, format!("this constant can't be made: {why}")).label =
-                Some(format!("`{name}` is worked out before the program runs"));
-        }
-
-        let own = file.items.iter().filter_map(|item| match item {
-            Stmt::Struct(s) => Some(s.name.clone()),
-            Stmt::Enum(e) => Some(e.name.clone()),
-            _ => None,
-        });
-        let own: HashSet<String> = own.collect();
-        // A constant is there for ever, so no `drop` may run at the start.
-        let may_drop = |c: &Constant| !drops.is_empty() && has_any(&typed.exprs[&(c.value as *const _)], &own);
-        let late = all.iter().filter(|c| !c.is_plain && !is_library(&c.span) && !is_fun(c.value) && !may_drop(c));
-        let (local, global): (Vec<_>, Vec<_>) = late.partition(|c| c.is_local);
-        typed.late_constants = global.into_iter().map(|c| c.name.to_string()).collect();
-        typed.late_in_functions = local.into_iter().map(|c| c.value as *const _).collect();
+        None if wanted.len() == 1 => vec![Done::NotNow],
+        // The others can be fine.
+        None => wanted.iter().flat_map(|n| work_out(file, all, &[*n], typed)).collect(),
     }
 }
 

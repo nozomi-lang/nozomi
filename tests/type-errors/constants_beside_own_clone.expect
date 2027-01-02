@@ -1,0 +1,2 @@
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u32` has no such numbers
+error[const-stops]: this constant can't be made: the result of `-` is below 0, and `u8` has no such numbers

@@ -2,8 +2,8 @@
 //! to type-check with exactly the errors in `x.expect`, one
 //! `error[code]: message` per line, in source order.
 
-use nozomi_compiler::check::check_file;
-use nozomi_compiler::link::link;
+use nozomi_compiler::check::{check_file, check_to_lower};
+use nozomi_compiler::link::{link, link_with_open};
 
 #[test]
 fn bad_programs_get_the_right_errors() {
@@ -22,10 +22,11 @@ fn bad_programs_get_the_right_errors() {
 
     for p in &paths {
         let source = std::fs::read_to_string(p).unwrap();
-        let linked = link(&p.to_string_lossy(), &source);
+        // All of the library, since a constant can need any of it.
+        let linked = link_with_open(&p.to_string_lossy(), &source, &[]);
         let name = p.display();
         // Names that aren't found while joining the files stop it there.
-        let errors = if linked.errors.is_empty() { check_file(&linked.file) } else { linked.errors };
+        let errors = if linked.errors.is_empty() { check_to_lower(&linked.file).0 } else { linked.errors };
         let got: Vec<String> = errors.iter().map(|e| format!("error[{}]: {}", e.code, e.message)).collect();
         let expected: Vec<String> = std::fs::read_to_string(p.with_extension("expect"))
             .unwrap_or_default()

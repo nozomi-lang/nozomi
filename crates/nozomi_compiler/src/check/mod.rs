@@ -563,33 +563,6 @@ pub struct Facts {
     pub copied_windows: HashSet<Span>,
 }
 
-impl Facts {
-    /// What the interpreter needs for these parts of the program.
-    fn within(&self, parts: &[Span]) -> Facts {
-        let is_in = |at: &Span| parts.iter().any(|part| part.start <= at.start && at.end <= part.end);
-        let set = |all: &HashSet<Span>| all.iter().filter(|at| is_in(at)).cloned().collect();
-        let map = |all: &HashMap<Span, String>| {
-            all.iter().filter(|(at, _)| is_in(at)).map(|(at, name)| (at.clone(), name.clone())).collect()
-        };
-
-        Facts {
-            int_ops: self.int_ops.iter().filter(|(at, _)| is_in(at)).map(|(at, t)| (at.clone(), *t)).collect(),
-            singles: set(&self.singles),
-            doubles: set(&self.doubles),
-            durations: set(&self.durations),
-            variants: map(&self.variants),
-            map_entries: map(&self.map_entries),
-            map_targets: set(&self.map_targets),
-            ordered_updates: set(&self.ordered_updates),
-            calls_in_places: set(&self.calls_in_places),
-            value_params: set(&self.value_params),
-            dropped_results: set(&self.dropped_results),
-            dropped_closures: set(&self.dropped_closures),
-            ..Facts::default()
-        }
-    }
-}
-
 /// What a call has for a type parameter of the function.
 #[derive(Debug, Clone)]
 pub struct OpenParam {
@@ -670,6 +643,8 @@ pub struct Typed<'a> {
     /// The functions with an error in them, if the rest is looked at all the same: see
     /// `lower/beside.rs`. And whether the error is only in the body.
     pub(crate) left_out: HashMap<*const FnDef, bool>,
+    /// Is a module of `std/core` missing for a constant?
+    pub(crate) lacks_core: bool,
     /// The checker, if functions of `std/core` still wait for it.
     waiting: Option<Box<Checker<'a>>>,
 }
@@ -1095,10 +1070,6 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
         c.check_what_constants_do(&typed);
     }
 
-    if c.errors.is_empty() {
-        c.check_constants(file, &mut typed, &facts);
-    }
-
     c.say_both_results(file);
     c.lead_to_lets(&typed);
     c.lead_to_bodies(&file.library, &typed);
@@ -1116,7 +1087,15 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     }
 
     errors.sort_by_key(|e| e.span.start);
+    let constants = std::mem::take(&mut c.constants);
     typed.waiting = Some(Box::new(c)).filter(|c| c.core_waits);
+
+    if errors.is_empty() {
+        errors = constants::that_stop(file, constants, &mut typed);
+        errors.iter_mut().for_each(CheckError::with_written_names);
+        errors.sort_by_key(|e| e.span.start);
+    }
+
     (errors, facts, typed, found)
 }
 

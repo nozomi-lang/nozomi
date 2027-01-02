@@ -8,7 +8,29 @@ use crate::check::int_range;
 use crate::rust_crates::{Path, Text};
 use crate::Whole;
 
+/// The constants with the numbers in `wanted`, each with those of its function that it can use.
+pub(super) fn each_with_what_it_sees<'a>(all: &[Constant<'a>], wanted: &[usize]) -> Vec<Rc<LocalConst<'a>>> {
+    let mut made: Vec<Rc<LocalConst>> = Vec::new();
+
+    // A constant only uses those before it.
+    for c in all {
+        let uses = c.uses.iter().filter(|n| all[**n].is_local);
+        let around = uses.map(|n| (all[*n].name.to_string(), Entry::Const(made[*n].clone()))).collect();
+        made.push(Rc::new(LocalConst { ty: c.ty, value: c.value.on_its_own_line(), around }));
+    }
+
+    wanted.iter().map(|n| made[*n].clone()).collect()
+}
+
 impl<'a> Lowerer<'a> {
+    /// The function that gives the value of a constant.
+    pub(super) fn worked_out(&mut self, number: usize, c: &LocalConst<'a>) -> Function {
+        self.start_names();
+        self.cx = Ctx { scopes: vec![c.around.clone()], ..Ctx::default() };
+        let x = self.constant_value(c.ty, c.value);
+        functions::made_function(format!("constant_{number}"), vec![], x)
+    }
+
     pub(super) fn constant(&mut self, name: &str, span: &Span) -> (ListedFn, Option<Function>) {
         let (ty, value) = self.consts[name];
         self.start_names();

@@ -59,7 +59,7 @@ use crate::ast::{
     self, Arm, BinOp, EnumDef, ExprKind, FnDef, Pat as APat, PatKind, Receiver, Rest, Span, StrPart, StructDef,
     TryLabel, Type, UnOp, VariantPayload,
 };
-use crate::check::{self, CheckError, Typed};
+use crate::check::{self, CheckError, Constant, Typed};
 use crate::core::*;
 use crate::dyn_traits::{dyn_type, is_dyn};
 use crate::fix::{Applies, Changed, Edit, Fix, GivenTo, Held};
@@ -153,7 +153,7 @@ enum Entry<'a> {
     Const(Rc<LocalConst<'a>>),
 }
 
-/// A `const` in a function.
+/// A `const` in a function, or one that is worked out before the program is lowered.
 struct LocalConst<'a> {
     ty: Option<&'a Type>,
     value: E<'a>,
@@ -313,6 +313,8 @@ struct Lowerer<'a> {
     atomics: usize,
     rust_constants: Vec<(String, Expr)>,
     typed_constants: Vec<(Type, Expr)>,
+    /// The constants that `lower_constants` wants.
+    worked_out: Vec<Rc<LocalConst<'a>>>,
     changing_stored: HashSet<Ty>,
     storing_futures: HashSet<String>,
     copied_windows: HashSet<Span>,
@@ -496,6 +498,25 @@ pub fn lower_listed<'a>(
     lower_from(file, typed, crates, What::Listed(listed))
 }
 
+/// A function for each of the constants with these numbers, which gives its value, unless one
+/// of them has a mistake. Their names are in `Program::tests`. What is lowered next needs `typed`.
+pub(crate) fn lower_constants<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+    all: &[Constant<'a>],
+    wanted: &[usize],
+) -> (Option<Program>, Typed<'a>) {
+    let worked_out = constants::each_with_what_it_sees(all, wanted);
+    let mut l = Lowerer { leaves_core_empty: true, worked_out, ..lowerer(file, typed, crates) };
+    let mut program = l.lowered(None, &[], &Default::default(), None).expect("only `again` gives up");
+    crate::constants::lend(&mut program);
+
+    l.t.exprs = Rc::unwrap_or_clone(l.types_of);
+    l.t.lacks_core = l.lacks_core;
+    (Some(program).filter(|_| l.notes.errors.is_empty() && !l.lacks_core), l.t)
+}
+
 enum What<'l> {
     Main,
     Tests,
@@ -514,31 +535,26 @@ fn lower_from<'a>(
     lower_once(file, typed, crates, &what, takes_again).unwrap_or_else(anew)
 }
 
-/// Gives `typed` back if it took functions from the last round and found no end: see `again`.
-fn lower_once<'a>(
-    file: &'a ast::File,
-    mut typed: Typed<'a>,
-    crates: &'a Crates,
-    what: &What<'_>,
-    takes_again: bool,
-) -> Result<Result<Program, Vec<CheckError>>, Box<Typed<'a>>> {
+/// One that has lowered nothing yet.
+fn lowerer<'a>(file: &'a ast::File, mut typed: Typed<'a>, crates: &'a Crates) -> Lowerer<'a> {
     let mut l = Lowerer {
         library: &file.library,
         main: None,
         impl_types: HashMap::new(),
         self_type: None,
         types_of: Rc::new(std::mem::take(&mut typed.exprs)),
+        lacks_core: typed.lacks_core,
         t: typed,
         structs: HashMap::new(),
-        lacks_core: false,
-        leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
-        takes_again,
+        leaves_core_empty: false,
+        takes_again: false,
         enums: HashMap::new(),
         consts: HashMap::new(),
         constants: HashMap::new(),
         atomics: 0,
         rust_constants: Vec::new(),
         typed_constants: Vec::new(),
+        worked_out: Vec::new(),
         changing_stored: HashSet::new(),
         storing_futures: HashSet::new(),
         copied_windows: HashSet::new(),
@@ -611,8 +627,6 @@ fn lower_once<'a>(
     };
     let methods = l.t.methods.values().flatten().map(|m| m.0).chain(l.t.defaults.values().flatten().copied());
     l.lending = methods.filter(|f| borrows::gives_mut(f)).map(|f| f.name.clone()).collect();
-    let mut main = None;
-    let mut top_level = None;
 
     for item in &file.items {
         match item {
@@ -625,14 +639,42 @@ fn lower_once<'a>(
             ast::Stmt::Const { name, ty, value, .. } => {
                 l.consts.insert(name.clone(), (ty.as_ref(), value.on_its_own_line()));
             }
-            ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
             ast::Stmt::Impl(d) if borrows::says_more(&d.ty) => {
                 for item in &d.items {
                     let fns = if let ast::Stmt::Fns { fns, .. } = item { &fns[..] } else { &[] };
                     l.impl_types.extend(fns.iter().map(|def| (def as *const _, &d.ty)));
                 }
             }
-            ast::Stmt::Impl(_)
+            _ => {}
+        }
+    }
+
+    l
+}
+
+/// Gives `typed` back if it took functions from the last round and found no end: see `again`.
+fn lower_once<'a>(
+    file: &'a ast::File,
+    typed: Typed<'a>,
+    crates: &'a Crates,
+    what: &What<'_>,
+    takes_again: bool,
+) -> Result<Result<Program, Vec<CheckError>>, Box<Typed<'a>>> {
+    let mut l = Lowerer {
+        leaves_core_empty: matches!(what, What::All { whole_core: false, .. }),
+        takes_again,
+        ..lowerer(file, typed, crates)
+    };
+    let mut main = None;
+    let mut top_level = None;
+
+    for item in &file.items {
+        match item {
+            ast::Stmt::Fns { fns, .. } => main = fns.iter().find(|f| f.name == "main").or(main),
+            ast::Stmt::Struct(_)
+            | ast::Stmt::Enum(_)
+            | ast::Stmt::Const { .. }
+            | ast::Stmt::Impl(_)
             | ast::Stmt::Trait(_)
             | ast::Stmt::Type(_)
             | ast::Stmt::Extern(_)

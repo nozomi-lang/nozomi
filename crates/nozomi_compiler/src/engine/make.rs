@@ -836,7 +836,8 @@ impl<'p> Maker<'p> {
     /// An error in `next` names the place of the `for`, and only what the loop goes through has one
     /// here.
     fn start_of_loop(&self, x: &Expr) -> Span {
-        let before = &self.sources.whole()[..x.span.start];
+        // A constant has no text here.
+        let before = self.sources.whole().get(..x.span.start).unwrap_or_default();
         let is_word = |at: &usize| !before[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_');
         let start = before.rmatch_indices("for ").map(|found| found.0).find(is_word);
         start.map_or(x.span.clone(), |start| start..x.span.end)
