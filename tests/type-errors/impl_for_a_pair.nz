@@ -1,0 +1,7 @@
+impl (u32, bool)
+  let show &self = "a pair"
+
+impl u32?
+  let show &self = "maybe"
+
+let main () = print "never"

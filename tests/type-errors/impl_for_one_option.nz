@@ -1,0 +1,33 @@
+// An `impl` for `T?` or `String?` is one for those Options only.
+
+trait Show
+  val show : &self -> String
+
+trait Name
+  val name : &self -> String
+
+struct Coin
+  worth: u32
+
+struct Plain
+  n: u32
+
+impl Show for Coin
+  let show &self = "#{self.worth} cents"
+
+impl<T: Show> Show for T?
+  let show &self =
+    match self with
+      | Some x -> "some #{x.show}"
+      | None -> "none"
+
+impl Name for String?
+  let name &self = "a text"
+
+let twice<T: Show> (x: &T) : String = "#{x.show} #{x.show}"
+
+let main () =
+  print (Some (Coin { worth: 3 })).show
+  print (twice (Some (Plain { n: 3 })))
+  print (Some "a").name
+  print (Some 3u32).name

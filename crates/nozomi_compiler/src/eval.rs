@@ -3609,6 +3609,7 @@ pub fn type_last_name(t: &Type) -> Option<String> {
     match t {
         Type::Path { segments, .. } => segments.last().cloned(),
         Type::Ref { inner, .. } => type_last_name(inner),
+        Type::Option(_) => Some("Option".into()),
         _ => None,
     }
 }

@@ -1,0 +1,23 @@
+// `T?` and `Option<T>` are the same type, also for an `impl`.
+
+trait Show
+  val show : &self -> String
+
+struct Coin
+  worth: u32
+
+impl Show for Coin
+  let show &self = "#{self.worth} cents"
+
+impl<T: Show> Show for T?
+  let show &self =
+    match self with
+      | Some x -> "some #{x.show}"
+      | None -> "none"
+
+let twice<T: Show> (x: &T) : String = "#{x.show} #{x.show}"
+
+let main () =
+  let a = Some (Coin { worth: 3 })
+  let b: Coin? = None
+  print "#{a.show}, #{b.show}, #{twice a}, #{twice (Some b)}"

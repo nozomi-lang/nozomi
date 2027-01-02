@@ -1204,6 +1204,15 @@ fn read_from_text(items: &[Stmt], derives: &mut HashMap<String, Derives>) {
         left.extend(parts.iter().cloned());
     }
 }
+
+/// The type of an `impl` has its parameters in `Option<T>`, also if `T?` is written there.
+fn name_option(t: &mut Type) {
+    if let Type::Option(of) = t {
+        let args = vec![std::mem::replace(&mut **of, Type::Infer)];
+        *t = Type::Path { segments: vec!["Option".into()], args };
+    }
+}
+
 /// The types that this one names.
 pub(crate) fn names_in_type(t: &Type, names: &mut Vec<String>) {
     match t {
@@ -3882,6 +3891,7 @@ impl Linker {
                 d.name = self.modules[at].full(&d.name);
             }
             Stmt::Impl(d) => {
+                name_option(&mut d.ty);
                 let mut generics: Vec<String> = d.bounds.iter().map(|b| b.param.clone()).collect();
 
                 // `impl Stack<T>` names the parameter without a list.
@@ -3896,6 +3906,7 @@ impl Linker {
                 }
 
                 let short = crate::eval::type_last_name(&d.ty).unwrap_or_default();
+                let shown = if short.is_empty() { crate::print::ty(&d.ty) } else { short.clone() };
 
                 if self.aliases.contains_key(&self.modules[at].full(&short)) {
                     self.error(
@@ -3911,7 +3922,7 @@ impl Linker {
                     self.error(
                         "foreign-impl",
                         &d.span,
-                        format!("`{short}` isn't declared in this file, so it can't get methods here"),
+                        format!("`{shown}` isn't declared in this file, so it can't get methods here"),
                         Some("write a function that takes it, and call it in a pipe: `x |> f`".into()),
                     );
                 }

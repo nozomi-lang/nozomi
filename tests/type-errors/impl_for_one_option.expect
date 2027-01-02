@@ -1,0 +1,2 @@
+error[missing-impl]: `Plain?` doesn't implement `Show`
+error[type-mismatch]: expected `String?`, found `u32?`
