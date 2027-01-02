@@ -757,7 +757,7 @@ impl Parser<'_> {
                 "Nozomi has no `try / catch` blocks: errors are `Result` values",
                 "write `try expr` to propagate an error, or `match expr with` and `| Ok v -> ...` / `| Err e -> ...`",
             ),
-            K::Kw(Keyword::Try) if same_line && next.kind == K::P(Punct::Colon) => (
+            K::Kw(Keyword::Try) if same_line && next.kind == K::P(Punct::Colon) || self.at_try_with_except() => (
                 "Nozomi has no `try / except` blocks: errors are `Result` values",
                 "write `try expr` to propagate an error, or `match expr with` and `| Ok v -> ...` / `| Err e -> ...`",
             ),
@@ -909,6 +909,20 @@ impl Parser<'_> {
         false
     }
 
+    /// A `try` alone in its line, and an `except` below what is further to the right.
+    fn at_try_with_except(&self) -> bool {
+        if !self.peek_at(1).first_on_line {
+            return false;
+        }
+
+        let start = self.peek().span.start;
+        let line = self.src[..start].rfind('\n').map_or(0, |i| i + 1);
+        let width = |text: &str| text.len() - text.trim_start().len();
+        let mut below = self.src[start..].lines().skip(1).filter(|l| !l.trim().is_empty());
+        let next = below.find(|l| width(l) <= start - line);
+        next.is_some_and(|l| ["except", "catch", "finally"].iter().any(|word| l.trim_start().starts_with(word)))
+    }
+
     /// Skips a foreign declaration or block (either `{ ... }` or indented) so it doesn't cascade.
     pub(super) fn skip_foreign_block(&mut self) {
         let mut braces = 0usize;
@@ -952,7 +966,7 @@ impl Parser<'_> {
                 self.skip_block();
             }
             // Consume following `except:` / `finally:` indented blocks after `try:`.
-            while self.newline_then(|k, text| k == K::Ident && matches!(text, "except" | "finally")) {
+            while self.newline_then(|k, text| k == K::Ident && matches!(text, "except" | "catch" | "finally")) {
                 self.skip_newlines();
                 self.skip_line();
                 if self.kind() == K::Indent {

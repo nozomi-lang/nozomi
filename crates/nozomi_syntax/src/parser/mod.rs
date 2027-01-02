@@ -396,8 +396,51 @@ impl<'s> Parser<'s> {
             return Err(());
         }
 
+        if let Some((help, edits)) = self.sign_of_others(&msg, &span) {
+            self.mistake(span, &format!("{msg}, found {found}"), &help, edits);
+            return Err(());
+        }
+
         self.error(span, format!("{msg}, found {found}"));
         Err(())
+    }
+    /// What to write for a `|`, a `;` or a `=` at `span` that other languages have in such a place.
+    fn sign_of_others(&self, expected: &str, span: &Span) -> Option<(String, Vec<(Span, String)>)> {
+        let is_end_of_line = expected == "expected the end of the line";
+        let is_behind_value = is_end_of_line || matches!(expected, "expected `)`" | "expected `then`");
+        let before = &self.toks[self.pos.checked_sub(1)?];
+
+        match self.text() {
+            _ if self.peek().first_on_line => None,
+            // `a | b`
+            "|" if is_behind_value => {
+                let help = "write `||`, which also joins the bits of two numbers";
+                Some((help.into(), vec![(span.clone(), "||".into())]))
+            }
+            // `f(key=x)`
+            "=" if expected == "expected `)`" && before.kind == K::Ident => {
+                Some(("an argument with a name is `~name:value`, and the others need none".into(), Vec::new()))
+            }
+            ";" if is_end_of_line || expected == "expected `|` and a match arm" => {
+                let line = self.src[..span.start].rfind('\n').map_or(0, |i| i + 1);
+                let written = &self.src[line..span.start];
+                let indent = &written[..written.len() - written.trim_start().len()];
+                // Behind these, the next statement belongs further to the right.
+                let is_whole = !["|", " then", "->", "fun ", "{", "("].iter().any(|sign| written.contains(sign));
+                let rest = (self.pos..self.toks.len()).map(|i| (&self.toks[i], &self.toks[i + 1..]));
+                let line = rest.take_while(|(t, _)| t.token.is_some() && !t.first_on_line);
+                let edit = |(sign, next): (&Tok, &[Tok])| match next.first() {
+                    Some(next) if next.token.is_some() && !next.first_on_line => {
+                        (sign.span.start..next.span.start, format!("\n{indent}"))
+                    }
+                    _ => (sign.span.clone(), String::new()),
+                };
+                let edits = line.filter(|(t, _)| t.kind == K::P(Punct::Semicolon)).map(edit);
+                let help = "each statement has a line of its own, without a `;`";
+                Some((help.into(), if is_end_of_line && is_whole { edits.collect() } else { Vec::new() }))
+            }
+            _ => None,
+        }
     }
     /// Does the line end here? Editors close a bracket as soon as it is opened.
     fn is_cut_off(&self) -> bool {

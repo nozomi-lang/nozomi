@@ -461,6 +461,18 @@ impl Parser<'_> {
                     p.unary()
                 }
             })?)),
+            // `~bits`, and not the `~name:` of an argument.
+            K::P(Punct::Tilde) if self.peek_at(1).touches && self.peek_at(2).kind != K::P(Punct::Colon) => {
+                let sign = self.bump().span;
+                let edits = vec![(sign.clone(), "!".to_string())];
+                self.mistake(
+                    sign,
+                    "Nozomi has no `~`",
+                    "write `!`, which also turns the bits of a number around",
+                    edits,
+                );
+                return self.unary();
+            }
             _ => return self.call(),
         };
 

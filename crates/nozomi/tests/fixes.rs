@@ -5260,3 +5260,37 @@ fn the_rest_of_a_list_is_known_from_other_languages() {
     let all = "let main () =\n  match [1u32] with\n    | [first, ...] -> print first\n    | _ -> ()\n";
     assert_eq!(fixed("rest", all), all.replace("...", ".."));
 }
+
+#[test]
+fn the_bits_of_other_languages_get_our_signs() {
+    for (wrong, right) in [
+        ("print (a | b)", "print (a || b)"),
+        ("let c = a | b\n  print c", "let c = a || b\n  print c"),
+        ("if x | y then print a", "if x || y then print a"),
+        ("print (~a)", "print (!a)"),
+        ("let c = ~a && b\n  print c", "let c = !a && b\n  print c"),
+    ] {
+        let program = |line: &str| {
+            format!(
+                "let bits (a: u8) (b: u8) (x: bool) (y: bool) =\n  print \"#{{a}} #{{b}} #{{x}} #{{y}}\"\n  {line}\n\n\
+                 let main () = bits 1 2 true false\n"
+            )
+        };
+        assert_eq!(fixed("bits-signs", &program(wrong)), program(right), "{wrong}");
+    }
+}
+
+#[test]
+fn each_statement_gets_a_line_of_its_own() {
+    let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";
+    let right =
+        "let main () =\n  let a = 1i32\n  let b = 2i32\n  if a < b then\n    print a\n    print b\n    print a\n";
+    assert_eq!(fixed("semicolons", program), right);
+
+    let program = "let main () =\n  match 1u32 with\n    | 1 -> print \"x\"; print \"y\"\n    | _ -> print \"z\"\n";
+    let err = shown("semicolons", program);
+    assert!(
+        err.contains("= help: each statement has a line of its own, without a `;`") && !err.contains(" + "),
+        "{err}"
+    );
+}

@@ -2608,6 +2608,7 @@ impl<'a> Checker<'a> {
 
                 if is_number {
                     e.help = Some("for the bits that both have, write `a && b`".into());
+                    args.iter().for_each(|(_, t, _)| self.give_up(t));
                 }
 
                 Ty::Error
