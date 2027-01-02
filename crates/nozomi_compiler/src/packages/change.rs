@@ -83,18 +83,25 @@ impl Project {
                 let to =
                     folder.canonicalize().map_err(|_| (format!("there is no folder `{}`", folder.display()), None))?;
                 let way = way(&self.folder, &to);
-                let name = match name {
-                    Some(name) => name.to_string(),
-                    None => name_in(&to, &way)?,
+                // A folder with a `Cargo.toml` and no `package.toml` is a Rust crate.
+                let is_crate = !to.join("package.toml").is_file() && to.join("Cargo.toml").is_file();
+                let name = match (name, is_crate) {
+                    (Some(name), _) => name.to_string(),
+                    (None, true) => crate_name_in(&to, &way)?,
+                    (None, false) => name_in(&to, &way)?,
                 };
                 source(&name, &vec![("path".into(), way.clone())]).map_err(|e| (e, None))?;
-                // Without a library, it is a program: others can use nothing of it.
-                if !to.join("src/lib.nz").is_file() {
-                    let message =
-                        format!("`{way}` has no `src/lib.nz`, so `{name}` is a program, not a package for others");
-                    return Err((message, None));
+                if is_crate {
+                    (Table::Crates, format!("{name} = {{ path = {} }}", quoted(&way)?))
+                } else {
+                    // Without a library, it is a program: others can use nothing of it.
+                    if !to.join("src/lib.nz").is_file() {
+                        let message =
+                            format!("`{way}` has no `src/lib.nz`, so `{name}` is a program, not a package for others");
+                        return Err((message, None));
+                    }
+                    (Table::Packages, format!("{name} = {{ path = {} }}", quoted(&way)?))
                 }
-                (Table::Packages, format!("{name} = {{ path = {} }}", quoted(&way)?))
             }
             Place::Git(url, wanted) => {
                 if let Some(name) = name {
@@ -241,6 +248,14 @@ fn name_in(folder: &Path, place: &str) -> Result<String, Problem> {
     crate::rust_crates::name_in(&manifest).ok_or_else(|| {
         let help = "say one before it, as in `nozomi add shop --path ../shop`";
         (format!("the `package.toml` in `{place}` has no `name`"), Some(help.into()))
+    })
+}
+/// The name that a Rust crate gives itself in its `Cargo.toml`.
+fn crate_name_in(folder: &Path, place: &str) -> Result<String, Problem> {
+    let manifest = fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
+    crate::rust_crates::name_in(&manifest).ok_or_else(|| {
+        let help = "say one before it, as in `nozomi add core --path ../core`";
+        (format!("the `Cargo.toml` in `{place}` has no `name`"), Some(help.into()))
     })
 }
 /// The name of the package that a repository is, if it is one.

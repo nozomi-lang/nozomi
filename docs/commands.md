@@ -22,9 +22,9 @@ need no file: they take `src/main.nz`.
 
 | Command | What it does |
 | --- | --- |
-| `nozomi new name` | Starts a project in a new folder, with `git init`. `--lib` makes a [library package](packages.md#writing-a-package) instead of a program |
-| `nozomi init` | Makes a project of this folder, and overwrites nothing. `--lib` is as for `new` |
-| `nozomi add regex` | Adds a Rust crate to `package.toml`. `--features derive,env` chooses features of it. With `--path folder` or `--git address` it adds a [package](packages.md) |
+| `nozomi new name` | Starts a project in a new folder, with `git init`. `--lib` makes a [library package](packages.md#writing-a-package) instead of a program. In a Cargo workspace whose `members` take the folder in, it says what to add to `exclude`, and changes nothing |
+| `nozomi init` | Makes a project of this folder, and overwrites nothing. `--lib` is as for `new`. Like `new`, it says what a workspace needs, and changes nothing there |
+| `nozomi add regex` | Adds a Rust crate to `package.toml`. `--features derive,env` chooses features of it. With `--path folder` or `--git address` it adds a [package](packages.md). A folder with a `Cargo.toml` and no `package.toml` is a Rust crate: `--path` writes its line under `[rust]`, with the name from that `Cargo.toml` |
 | `nozomi remove name` | Removes a package or a Rust crate |
 | `nozomi update` | Gets newer versions of all of them, or of the one that you name, and prints them |
 | `nozomi lint file.nz` | The same as `check`, but a warning fails too, for CI. `--pedantic` adds stricter ones |

@@ -754,6 +754,18 @@ fn a_package_is_added_with_its_place() {
 }
 
 #[test]
+fn a_rust_crate_is_added_by_its_folder() {
+    let (here, app) = app("crate-folder");
+    let manifest = "[package]\nname = \"core\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(&here, &[("core/Cargo.toml", manifest), ("core/src/lib.rs", "")]);
+    // Its name is in its `Cargo.toml`, and its line goes under `[rust]`.
+    let added = "added `core = { path = \"../core\" }` to `[rust]` in `package.toml` (`package.lock`: 1 new)\n";
+    assert_eq!(nozomi(&app, &["add", "--path", "../core"]), ok(added));
+    let listed = "[rust]\ncore = { path = \"../core\" }\n";
+    assert!(both(&app)[0].as_ref().is_some_and(|text| text.ends_with(listed)), "{:?}", both(&app));
+}
+
+#[test]
 fn a_crate_is_added_with_its_features() {
     let (here, app) = app("features");
     let manifest = here.join("crates/greet-1.0.0/Cargo.toml");
@@ -857,10 +869,6 @@ fn a_change_that_fails_changes_nothing() {
     fails(&["add", "--git", &url, "--tag", "v1", "--branch", "main"], "a package can have only one of");
     fails(&["add", "--path", "../nowhere"], "error: there is no folder `../nowhere`");
     fails(&["add", "--path", "../empty"], "error: there is no `package.toml` in `../empty`");
-    fails(
-        &["add", "--path", "../crate"],
-        "= help: it is a Rust crate: write its name and `{ path = \"../crate\" }` under `[rust]`",
-    );
     fails(&["add", "--path", "../noname"], "= help: say one before it, as in `nozomi add shop --path ../shop`");
     fails(
         &["add", "--path", "../tool"],

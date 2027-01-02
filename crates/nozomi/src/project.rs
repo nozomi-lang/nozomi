@@ -64,6 +64,7 @@ pub fn new_command(args: &[String]) -> ExitCode {
     let code = fill(folder, name, lib);
 
     if code == ExitCode::SUCCESS {
+        workspace_note(folder);
         if lib {
             println!("test it with `cd {name}` and `nozomi test`");
         } else {
@@ -94,11 +95,77 @@ pub fn init_command(args: &[String]) -> ExitCode {
     let around = here.as_deref().and_then(Path::parent).and_then(|up| up.ancestors().find(|f| is_project(f)));
     let code = fill(Path::new(""), &name, lib);
 
+    if code == ExitCode::SUCCESS {
+        if let Ok(folder) = std::env::current_dir() {
+            workspace_note(&folder);
+        }
+    }
+
     if let (true, Some(around)) = (code == ExitCode::SUCCESS, around) {
         println!("it is inside the project in `{}`, which doesn't use it by itself", around.display());
     }
 
     code
+}
+
+/// Says what to add to a `Cargo.toml` whose `[workspace]` takes this folder in, since
+/// Cargo fails in a folder with no `Cargo.toml` that a workspace has as a member.
+fn workspace_note(folder: &Path) {
+    let Some((manifest, rel)) = workspace_taking(folder) else { return };
+    println!(
+        "`{}` takes `{rel}` in as a member, and Cargo fails without its `Cargo.toml`: add `exclude = [\"{rel}\"]` \
+         under `[workspace]` there. Nozomi doesn't change that file",
+        manifest.display()
+    );
+}
+
+/// The `Cargo.toml` of the workspace above this folder, if its `members` take the folder in
+/// and its `exclude` doesn't: and the folder as a path from the workspace.
+fn workspace_taking(folder: &Path) -> Option<(PathBuf, String)> {
+    let folder = std::path::absolute(folder).ok()?;
+    let up = folder.ancestors().skip(1).find(|up| {
+        fs::read_to_string(up.join("Cargo.toml")).is_ok_and(|text| text.lines().any(|l| l.trim() == "[workspace]"))
+    })?;
+    let text = fs::read_to_string(up.join("Cargo.toml")).ok()?;
+    let rel = folder.strip_prefix(up).ok()?.to_string_lossy().replace('\\', "/");
+    let takes = |list: &str| list_in(&text, list).iter().any(|pattern| matches_path(pattern, &rel));
+    let is_taken = takes("members") && !takes("exclude");
+    is_taken.then(|| (up.join("Cargo.toml"), rel))
+}
+
+/// The strings of the array `key = [...]` in a `Cargo.toml`, over as many lines as it takes.
+fn list_in(text: &str, key: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = text.lines();
+
+    while let Some(line) = lines.next() {
+        let Some(rest) = line.trim_start().strip_prefix(key).and_then(|r| r.trim_start().strip_prefix('=')) else {
+            continue;
+        };
+        let mut array = rest.to_string();
+        while !array.contains(']') {
+            let Some(next) = lines.next() else { break };
+            array.push('\n');
+            array.push_str(next);
+        }
+        let inside = array.split_once('[').map_or("", |(_, r)| r).split(']').next().unwrap_or_default();
+        found.extend(inside.split('"').skip(1).step_by(2).map(String::from));
+    }
+
+    found
+}
+
+/// Whether a `members` pattern such as `crates/*` is this path, where `*` is one folder name.
+fn matches_path(pattern: &str, path: &str) -> bool {
+    let pattern = pattern.trim_start_matches("./").trim_end_matches('/');
+    let (pattern, path): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.split('/').collect());
+    let part = |p: &str, name: &str| match p.split_once('*') {
+        None => p == name,
+        Some((before, after)) => {
+            name.len() >= before.len() + after.len() && name.starts_with(before) && name.ends_with(after)
+        }
+    };
+    pattern.len() == path.len() && pattern.iter().zip(&path).all(|(p, name)| part(p, name))
 }
 
 fn is_project(folder: &Path) -> bool {

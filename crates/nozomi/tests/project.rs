@@ -163,6 +163,25 @@ fn init_overwrites_nothing() {
 }
 
 #[test]
+fn new_in_a_workspace_says_what_to_exclude() {
+    let here = folder("workspace");
+    let crates = here.join("crates");
+    fs::create_dir_all(&crates).unwrap();
+    let manifest = "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n";
+    fs::write(here.join("Cargo.toml"), manifest).unwrap();
+
+    let (made, said) = nozomi(&crates, &["new", "helper"]);
+    assert!(made && said.contains("add `exclude = [\"crates/helper\"]` under `[workspace]`"), "{said}");
+    assert_eq!(read(here.join("Cargo.toml")), manifest);
+
+    // A workspace that already excludes the folder says nothing.
+    let excluded = manifest.to_string() + "exclude = [\"crates/tool\"]\n";
+    fs::write(here.join("Cargo.toml"), &excluded).unwrap();
+    let (made, said) = nozomi(&crates, &["new", "tool"]);
+    assert!(made && !said.contains("exclude"), "{said}");
+}
+
+#[test]
 fn init_makes_a_name_from_the_folder() {
     let here = folder("init-name");
     let shop = here.join("My Shop.v2");
