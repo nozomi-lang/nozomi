@@ -1699,7 +1699,7 @@ impl<'a> Interp<'a> {
                     self.wants_steps = takes_items;
 
                     let (v, at) = match &a.value.kind {
-                        ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
+                        ExprKind::Ref { .. } | ExprKind::Dyn(_) => self.locate_borrow(&a.value, env)?,
                         ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Index(..) => {
                             let (v, at) = self.locate(&a.value, env)?;
                             (if is_const(&at) { const_argument(v, &callee, args, i) } else { v }, None)
@@ -2053,10 +2053,7 @@ impl<'a> Interp<'a> {
             BinOp::Pipe => {
                 // `x |> f a` means `f x a`: the value becomes the first
                 // argument. `x |> try f` applies, then `try`.
-                let (lhs, at) = match &a.kind {
-                    ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
-                    _ => (self.eval(a, env)?, None),
-                };
+                let (lhs, at) = self.locate_borrow(a, env)?;
 
                 let mut places: Vec<_> = at.map(|at| (0, at)).into_iter().collect();
 
@@ -2071,11 +2068,7 @@ impl<'a> Interp<'a> {
                         let mut argv = Vec::with_capacity(args.len() + 1);
 
                         for (i, a) in args.iter().enumerate() {
-                            let (v, at) = match &a.value.kind {
-                                ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env)?,
-                                _ => (self.eval(&a.value, env)?, None),
-                            };
-
+                            let (v, at) = self.locate_borrow(&a.value, env)?;
                             places.extend(at.map(|at| (i + 1, at)));
                             argv.push((a.label.clone(), v.copied()));
                         }
@@ -2578,10 +2571,11 @@ impl<'a> Interp<'a> {
         }
     }
 
-    /// `locate` for `&mut x`, and `eval` for anything else.
+    /// `locate` for `&mut x` and `dyn &mut x`, and `eval` for anything else.
     fn locate_borrow(&mut self, e: &'a Expr, env: &Env<'a>) -> R<'a, (Value<'a>, Option<Slot<'a>>)> {
         match &e.kind {
             ExprKind::Ref { mutable: true, expr } => self.locate_change(expr, env),
+            ExprKind::Dyn(expr) => self.locate_borrow(expr, env),
             _ => Ok((self.eval(e, env)?, None)),
         }
     }
