@@ -2016,6 +2016,14 @@ pub(super) fn list(names: &[impl AsRef<str>]) -> String {
     }
 }
 
+/// ``the field `id` of `Order` is missing`` and ``the fields `id` and `total` of `Order` are missing``
+pub(crate) fn missing_fields(names: &[&str], of: Option<&str>) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+    let (fields, are) = if names.len() == 1 { ("field", "is") } else { ("fields", "are") };
+    let of = of.map(|of| format!(" of `{of}`")).unwrap_or_default();
+    format!("the {fields} {}{of} {are} missing", list(&quoted))
+}
+
 /// `1 value` and `2 values`
 pub(super) fn values(count: usize) -> String {
     format!("{count} value{}", if count == 1 { "" } else { "s" })

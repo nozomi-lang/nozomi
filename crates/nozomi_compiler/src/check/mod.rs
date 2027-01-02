@@ -64,7 +64,7 @@ use hints::{no_trait, own_word};
 pub(crate) use lets::{instead_of_nothing, taken_by_pattern};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
-pub(crate) use module::{few, reads_text, FROM_STR};
+pub(crate) use module::{few, missing_fields, reads_text, FROM_STR};
 pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt, way};
 pub use names::{names_after, names_in, names_in_fn};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
