@@ -607,6 +607,14 @@ fn it_says_which_traits_a_type_cannot_have_there() {
         "impl Display for Grid<T>\n  let fmt &self = \"a grid\"\n",
         "`impl Display for Grid<T>` can't be in a crate for Rust: `Grid` has type parameters\n --> a.nzi:4:1",
     );
+
+    // It is in Rust anyway, and the `.nzi` doesn't say so.
+    let said = says(
+        "struct Grid<T>\n  cells: Vector<T>\n\nval grid : i64 -> Grid<i64>\n",
+        &format!("use Rust.tally_core.Rule\n\nimpl Rule for Grid<T>\n{refuses}\nlet grid n = Grid {{ cells: [n] }}\n"),
+        "`impl Rule for Grid<T>` can't be in a crate for Rust: `Grid` has type parameters\n --> a.nz:3:1",
+    );
+    assert!(said.ends_with("\n1 error\n"), "{said}");
 }
 
 /// Rust can go on with an `async` function on another thread, where Nozomi's own tasks aren't.

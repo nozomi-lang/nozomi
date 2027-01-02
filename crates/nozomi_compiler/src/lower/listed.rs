@@ -94,6 +94,8 @@ impl<'a> Lowerer<'a> {
         for (name, generics, _) in &listed.types {
             if generics.is_empty() {
                 self.check_rust_impls(name, listed);
+            } else {
+                self.refuse_generic_impls(name, generics);
             }
         }
 
@@ -192,6 +194,29 @@ impl<'a> Lowerer<'a> {
             }
         }
     }
+
+    /// An `impl` is made for one type at a time, and Rust could pick any `T`.
+    fn refuse_generic_impls(&mut self, name: &str, generics: &[String]) {
+        let traits = self.crates.traits.iter().filter(|t| t.0 != ITERATOR);
+        let mut impls: Vec<_> = traits.filter_map(|(full, tr)| Some((short_name(full), tr.of.get(name)?))).collect();
+        impls.sort_by_key(|i| i.0);
+
+        if impls.is_empty() {
+            return;
+        }
+
+        let ty = self.named(name, generics.iter().map(|g| Ty::Param(g.clone())).collect());
+        let why = format!("`{}` has type parameters", short_name(name));
+        let help = format!("write it for a struct without them, which can have a `{}` in a field", short_name(name));
+
+        for (tr, span) in impls {
+            self.refuse(&format!("impl {tr} for {ty}"), span, &why, &help);
+        }
+
+        // Nothing else is wrong with it.
+        self.notes.twins.insert(ty);
+    }
+
     /// Has the type an `impl` of its own of this trait, which Rust doesn't get?
     fn is_unlisted(&mut self, t: &Ty, tr: &str, listed: &Listed) -> bool {
         let Ty::Named(n, _) = t else { return false };
