@@ -110,9 +110,9 @@ their versions into `package.lock`. With `--locked` they fail if that file would
 
 ## Ways to Build
 
-`nozomi run` starts at once, as it only compiles what its interpreter can't do: Rust crates,
-`async`, `par for` and `par_sort`. `nozomi build` takes longer and makes a fast program. When that
-crashes, it shows the line and the calls that led there. On a Mac the calls are in
+`nozomi run` starts at once, as it only compiles what its interpreter can't do: Rust crates, C
+libraries, `async`, `par for` and `par_sort`. `nozomi build` takes longer and makes a fast program.
+When that crashes, it shows the line and the calls that led there. On a Mac the calls are in
 [the cache](#what-nozomi-keeps), so another computer shows only the line.
 
 A function that calls itself forever fills the stack. On a Mac with an Apple chip the program shows
