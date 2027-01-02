@@ -1009,6 +1009,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn fn_def(&mut self, start: usize, is_async: bool) -> PResult<FnDef> {
+        let first = self.peek().span.start;
         let (name, bounds) = self.node(NodeKind::DefName, |p| {
             let name = p.ident()?;
             let bounds = if p.at_p(Punct::Lt) && p.peek().touches { p.generic_params()? } else { Vec::new() };
@@ -1034,6 +1035,15 @@ impl Parser<'_> {
 
             match self.kind() {
                 K::P(Punct::Assign | Punct::Colon) => break,
+                // `let main async () =`
+                K::Kw(Keyword::Async) if !def.is_async && def.params.is_empty() && units.is_empty() => {
+                    let word = self.bump().span.clone();
+                    let edits = vec![(first..first, "async ".to_string()), (word.start - 1..word.end, String::new())];
+                    let help = format!("write `let async {}`", def.name);
+                    self.mistake(word, "the `async` comes before the name of the function", &help, edits);
+                    def.is_async = true;
+                    continue;
+                }
                 K::P(Punct::LBrace) if self.is_block_in_braces() => break,
                 K::P(Punct::Arrow) => {
                     def.ret = Some(self.arrow_result()?);

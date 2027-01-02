@@ -2130,8 +2130,26 @@ impl Linker {
 
     /// A `val` line that the parser skipped.
     fn unread_val(&mut self, span: &Span) {
-        let help = "it looks like `val name : &self -> u32 -> ~label:bool -> String`".to_string();
-        self.error("syntax", span, "this `val` line can't be read".into(), Some(help));
+        let text = self.sources.text(span).trim_end().to_string();
+        let message = "this `val` line can't be read".to_string();
+        let ty = text.strip_prefix("val async ").and_then(|rest| Some((rest, rest.split_once(" : ")?.1)));
+
+        // `val async twice : u32 -> u32`, where the `async` goes with the result.
+        let Some((rest, ty)) = ty else {
+            let help = "it looks like `val name : &self -> u32 -> ~label:bool -> String`".to_string();
+            return self.error("syntax", span, message, Some(help));
+        };
+
+        let ret = ty.rsplit_once("-> ").map_or(ty, |(_, ret)| ret);
+        let right = format!("val {}async {ret}", &rest[..rest.len() - ret.len()]);
+        let is_plain = !text.contains(['\n', '(']);
+        let help = if is_plain { format!("write `{right}`") } else { "the `async` comes before the result".into() };
+        let before = self.errors.len();
+        self.error("syntax", span, message, Some(help));
+
+        if let Some(e) = self.errors.get_mut(before).filter(|_| is_plain) {
+            e.fix = Fix::replace(Applies::Machine, span.start..span.start + text.len(), right);
+        }
     }
 
     fn not_in_interface(&mut self, item: &Stmt, source: &str) {

@@ -205,6 +205,28 @@ let main () =
     }
 }
 
+/// The `async` of a `val` line goes with the result.
+#[test]
+fn an_async_behind_val_goes_before_the_result() {
+    for (name, line, help) in [
+        ("val-async", "val async twice : u32 -> u32", "write `val twice : u32 -> async u32`"),
+        ("val-async-none", "val async twice : u32", "write `val twice : async u32`"),
+        ("val-async-pair", "val async twice : u32 -> (u32, u32)", "the `async` comes before the result"),
+    ] {
+        let file = module(name, "let async twice (n: u32) : u32 = n * 2\n");
+        std::fs::write(file.with_extension("nzi"), format!("{line}\n")).unwrap();
+        let main = file.with_file_name("main.nz");
+        let (ok, text) = nozomi(&["check", &main.to_string_lossy()]);
+        assert!(!ok && text.contains("this `val` line can't be read") && text.contains(help), "{line}: {text}");
+
+        if name == "val-async" {
+            let (_, text) = nozomi(&["fix", &main.to_string_lossy()]);
+            let fixed = std::fs::read_to_string(file.with_extension("nzi")).unwrap();
+            assert_eq!(fixed, "val twice : u32 -> async u32\n", "{text}");
+        }
+    }
+}
+
 /// The shell makes an empty `order.nzi` for `nozomi interface order.nz > order.nzi`.
 #[test]
 fn an_empty_interface_counts_as_none() {

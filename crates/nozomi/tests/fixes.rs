@@ -6226,3 +6226,9 @@ fn a_field_with_the_sign_of_another_language_gets_its_colon() {
     let right = "let q = Quote { n: 1, of: \"tea\" }";
     assert_eq!(fixed("field-equals", program), program.replace("let q = Quote { n = 1, of= \"tea\" }", right));
 }
+
+#[test]
+fn an_async_behind_the_name_goes_before_it() {
+    let program = "let main async () =\n  _ = await Time.sleep (millis 1)\n  print \"late\"\n";
+    assert_eq!(fixed("async-after", program), program.replace("main async", "async main"));
+}
