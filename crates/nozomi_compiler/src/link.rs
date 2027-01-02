@@ -3776,6 +3776,14 @@ impl Linker {
         self.uses.insert(last.clone(), target);
     }
 
+    fn removable_use(&mut self, span: &Span, removed: Span, message: String) {
+        let mut w = CheckError::new("unused-use", span, message);
+        let is_line = removed.start == span.start && self.sources.text(span).starts_with("use ");
+        w.help = Some(if is_line { "remove this line" } else { "remove it from this line" }.into());
+        w.fix = Fix::replace(Applies::Machine, removed, "");
+        self.warnings.push(w);
+    }
+
     /// An editor can go to the module of `use Crate.Order.{open, close}`.
     fn group_target(&mut self, path: &[String], line: &Span) {
         let text = self.sources.text(line);
@@ -3860,11 +3868,7 @@ impl Linker {
         let stars = stars.map(|s| (format!("{}.*", s.path), (s.span.clone(), self.sources.line_of(&s.span))));
 
         for (name, (span, removed)) in unused.chain(stars).collect::<Vec<_>>() {
-            let mut w = CheckError::new("unused-use", &span, format!("nothing uses `{name}`"));
-            let is_line = removed.start == span.start && self.sources.text(&span).starts_with("use ");
-            w.help = Some(if is_line { "remove this line" } else { "remove it from this line" }.into());
-            w.fix = Fix::replace(Applies::Machine, removed, "");
-            self.warnings.push(w);
+            self.removable_use(&span, removed, format!("nothing uses `{name}`"));
         }
 
         items.retain(|i| !matches!(i, Stmt::Use { .. } | Stmt::Mod { .. }));
@@ -3872,6 +3876,8 @@ impl Linker {
     }
 
     fn use_lines(&mut self, module: usize) {
+        let mut before: HashSet<(Vec<String>, String)> = HashSet::new();
+
         for (names, line) in self.modules[module].use_lines.clone() {
             for (i, UsedName { path, span }) in names.iter().enumerate() {
                 let removed = match (names.get(i + 1), i.checked_sub(1)) {
@@ -3879,6 +3885,19 @@ impl Linker {
                     (None, Some(before)) => names[before].span.end..span.end,
                     (None, None) => self.sources.line_of(&line),
                 };
+                // A module and its interface can both have the line.
+                let file = self.sources.locate(span).0.to_string();
+
+                if !before.insert((path.clone(), file)) {
+                    // The walk over the module itself says so, and not one for the meaning of a type in it.
+                    if self.inside_aliases.is_empty() {
+                        let message = format!("this file already has the `use` of `{}`", path.join("."));
+                        self.removable_use(span, removed, message);
+                    }
+
+                    continue;
+                }
+
                 self.use_line(path, span, removed);
             }
 

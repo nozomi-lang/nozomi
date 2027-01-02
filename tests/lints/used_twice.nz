@@ -1,0 +1,10 @@
+use Nozomi.Json
+use Nozomi.Json
+use Nozomi.Time.{Duration, Duration}
+use Rust.std.collections.BTreeMap
+use Rust.std.collections.BTreeMap
+
+let main () =
+  let mut all: BTreeMap<u32, Duration> = BTreeMap.new
+  let _ = all.insert 1 Duration.default
+  print "#{all.len} #{(Json.parse "1"):?}"
