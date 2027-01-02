@@ -192,6 +192,14 @@ pub fn ask() {
     MAY_ASK.store(is_person && std::env::var_os("CI").is_none(), Ordering::Relaxed);
 }
 
+/// What the interpreter can't do for the program that is run.
+static REASON: Mutex<Option<String>> = Mutex::new(None);
+
+/// Says why the program is built that somebody only wants to run: "the interpreter can't run `async`".
+pub fn because(reason: String) {
+    *REASON.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
+}
+
 /// The `rustc` on `PATH`, if something asked for it already.
 static AHEAD: Mutex<Option<JoinHandle<OnPath>>> = Mutex::new(None);
 
@@ -269,6 +277,8 @@ struct System {
     release: Option<Release>,
     /// Is the error output one, for the progress?
     has_terminal: bool,
+    /// See `because`.
+    reason: Option<String>,
 }
 
 /// The `rustc` on `PATH`.
@@ -287,6 +297,7 @@ impl System {
             folder: data.map(|d| d.join("nozomi")),
             release: Release::here(),
             has_terminal: std::io::stderr().is_terminal(),
+            reason: REASON.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         }
     }
 
@@ -387,6 +398,10 @@ impl System {
             return Ok(rust);
         }
 
+        let problem = match &self.reason {
+            Some(reason) => format!("{reason}, and {problem}"),
+            None => problem,
+        };
         let Some(release) = &self.release else { return Err(format!("{problem}: see https://rustup.rs")) };
         let size = release.size();
         let mut error = format!("{problem}: `nozomi toolchain install` downloads Rust for Nozomi only ({size})");

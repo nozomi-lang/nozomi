@@ -76,18 +76,13 @@ impl<'a> Checker<'a> {
 
         changes_builtin(n, name)
     }
-    /// `counter.fetch_add 1 .Relaxed`: note the integer type, so it traps
-    /// at its limit, and check that the ordering fits.
+    /// `counter.fetch_add 1 .Relaxed`: does the ordering fit?
     pub(super) fn atomic_call(&mut self, f: &Expr, args: &[crate::ast::Arg], span: &Span) {
         let ExprKind::Field(recv, op) = &f.kind else { return };
         let Some(Ty::Con(n, of)) = self.known(recv) else { return };
 
         if n != "Atomic" {
             return;
-        }
-
-        if matches!(op.as_str(), "fetch_add" | "fetch_sub") {
-            self.int_ops.push((span.clone(), of[0].clone()));
         }
 
         let Some(last) = args.last() else { return };

@@ -54,6 +54,7 @@ impl Place {
             folder: Some(root.join("my files/nozomi")),
             release: Some(release),
             has_terminal: false,
+            reason: None,
         };
         Place { root, system }
     }

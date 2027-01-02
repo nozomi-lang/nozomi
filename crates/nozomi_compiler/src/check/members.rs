@@ -506,29 +506,17 @@ impl<'a> Checker<'a> {
                 params[1].ty = given;
             }
 
-            // What the interpreter needs to know about numbers.
-            match (name, &ret) {
-                ("abs" | "pow" | "sum" | "product", _) => self.int_ops.push((span.clone(), (*ret).clone())),
-                _ if matches!(key, "int" | "uint") => self.int_ops.push((span.clone(), rt.clone())),
-                ("parse" | "parse_base", t) => {
-                    if let Ty::Con(_, parts) = &**t {
-                        self.int_ops.push((span.clone(), parts[0].clone()));
-
-                        if name == "parse_base" {
-                            self.require_kind(&parts[0], Kind::Int, span, "`parse_base`");
-                        } else if let Ty::Var(v) = self.resolve(&parts[0]) {
-                            self.vars[v as usize].kind = Kind::Parsed;
-                        }
-                    }
+            if let ("parse" | "parse_base", Ty::Con(_, parts)) = (name, &*ret) {
+                if name == "parse_base" {
+                    self.require_kind(&parts[0], Kind::Int, span, "`parse_base`");
+                } else if let Ty::Var(v) = self.resolve(&parts[0]) {
+                    self.vars[v as usize].kind = Kind::Parsed;
                 }
-                _ => {}
             }
 
             if matches!(name, "sum" | "product") {
                 self.require_kind(&ret, Kind::Num, span, &format!("`{name}`"));
             }
-
-            self.is_parallel |= key == "Vector" && name.starts_with("par_sort");
 
             if let ("sort_by" | "par_sort_by", Some(FnParam { ty: Ty::Fn(_, by), .. })) = (name, params.get(1)) {
                 self.need(by, "Ord", span);

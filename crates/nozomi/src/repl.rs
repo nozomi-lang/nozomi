@@ -7,7 +7,6 @@ use crate::report::{build_failed, show};
 use crate::{ready, refused, unknown_option, write_out, Ready, I64_HERE};
 use nozomi_compiler::build::BuildError;
 use nozomi_compiler::check::printed_as;
-use nozomi_compiler::eval::run_in;
 use nozomi_compiler::link::{link, EVAL};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::world::{self, Output, RtError, World};
@@ -127,7 +126,6 @@ fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
 
     let (sources, ended) = match ready(path, source, false).ok()? {
         Ready::Run(engine, _, sources) => (sources, capture(move || engine.run(world))),
-        Ready::Interpret(file, sources, facts) => (sources, capture(move || run_in(world, &file, "main", facts))),
         Ready::Build => {
             show("error: `nozomi repl` can't run a line that needs `nozomi build`\n");
             return None;

@@ -244,7 +244,7 @@ fn type_of(item: &Stmt) -> Option<(&str, &Span)> {
 
 /// Writes the names that the checker chose.
 pub(super) fn choose(file: &mut File) {
-    let chosen = crate::check::check_file_typed(file).2.versions;
+    let chosen = crate::check::check_file_typed(file).1.versions;
 
     in_items(&mut file.items, &mut |e| {
         if let (ExprKind::Field(_, name), Some(own)) = (&mut e.kind, chosen.get(&e.span)) {

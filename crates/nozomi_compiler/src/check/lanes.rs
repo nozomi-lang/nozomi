@@ -54,7 +54,6 @@ impl<'a> Checker<'a> {
             self.error("type-mismatch", span, format!("a `{name}` has no `{}`", op.text()));
         }
 
-        self.int_ops.push((span.clone(), con(of)));
         Some(con(&name))
     }
 
@@ -72,7 +71,6 @@ impl<'a> Checker<'a> {
             self.error("type-mismatch", span, format!("a `{name}` has no `{sign}`"));
         }
 
-        self.int_ops.push((span.clone(), con(of)));
         Some(con(&name))
     }
 
@@ -82,10 +80,6 @@ impl<'a> Checker<'a> {
 
         if let Some(need) = lanes::needs(ty, name) {
             self.need(&ret, &need, span);
-        }
-
-        if let Some((of, _)) = lanes(ty) {
-            self.int_ops.push((span.clone(), con(of)));
         }
 
         Some((params, *ret))

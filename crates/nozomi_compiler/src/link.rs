@@ -553,9 +553,6 @@ pub struct Linked {
     pub use_targets: Vec<(Span, UseTarget)>,
     /// Per-module imports and submodules.
     pub module_scopes: Vec<ModuleScope>,
-    /// The parts of the library that only a built program needs: the interpreter has its
-    /// own Vector, Map and String.
-    pub only_built: Vec<Span>,
     /// To link it again with an edit.
     pub read: AlreadyRead,
     /// The program uses crates or Rust's library, which weren't looked at.
@@ -910,7 +907,6 @@ fn link_once(
     items.splice(..0, imported.items);
     l.warnings.append(&mut imported.warnings);
     let interfaces = l.interfaces();
-    let only_built = l.only_built();
     let library =
         l.modules.iter().filter(|m| m.std()).flat_map(Module::ranges).chain(l.written_for_types.clone()).collect();
     let other_packages =
@@ -1020,7 +1016,6 @@ fn link_once(
         mod_targets: l.mod_targets,
         use_targets: l.use_targets,
         module_scopes: l.module_scopes,
-        only_built,
         read: imported.read,
         left_out_crates: l.left_out_crates,
         uses_crates: l.uses_crates,
@@ -2639,28 +2634,6 @@ impl Linker {
             Target::Item(_, item) => (item != Item::Value).then_some(found),
             Target::RustModule(_) => None,
         }
-    }
-
-    /// Where the modules are that only `std/core` uses, and `std/core` itself.
-    fn only_built(&self) -> Vec<Span> {
-        let used: HashSet<usize> = self.uses_std.iter().map(|(_, m)| *m).collect();
-        let is_core = |m: usize| CORE.iter().any(|c| c.0 == self.modules[m].name);
-        let mut is_needed: Vec<bool> = (0..self.modules.len()).map(|m| !used.contains(&m) && !is_core(m)).collect();
-        let mut finds_more = true;
-
-        while finds_more {
-            finds_more = false;
-
-            for (at, m) in &self.uses_std {
-                if is_needed[*at] && !is_needed[*m] {
-                    is_needed[*m] = true;
-                    finds_more = true;
-                }
-            }
-        }
-
-        let modules = self.modules.iter().zip(is_needed);
-        modules.filter(|(_, is_needed)| !is_needed).map(|(m, _)| m.range.clone()).collect()
     }
 
     fn add_std_methods(&mut self) {

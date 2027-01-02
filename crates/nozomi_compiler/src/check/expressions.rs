@@ -44,7 +44,6 @@ impl<'a> Checker<'a> {
             ExprKind::Float(double, single, ty) => {
                 let t = ty.map_or_else(|| self.fresh(Kind::Float, span), con);
                 self.float_lits.push((span.clone(), *double, *single, t.clone()));
-                self.int_ops.push((span.clone(), t.clone()));
                 t
             }
             ExprKind::Char(c) => self.written_char(*c, span),
@@ -64,11 +63,6 @@ impl<'a> Checker<'a> {
 
                         if !spec.as_deref().is_some_and(|s| s.ends_with('?')) {
                             self.need(&t, "Display", &expr.span);
-                        }
-
-                        // A negative number's hex digits depend on its type.
-                        if spec.as_deref().is_some_and(|s| s.ends_with(['x', 'X'])) {
-                            self.int_ops.push((expr.span.clone(), t));
                         }
                     }
                 }
@@ -324,14 +318,12 @@ impl<'a> Checker<'a> {
                             }
                         }
 
-                        self.int_ops.push((span.clone(), t.clone()));
                     }
                     UnOp::Not => {
                         if !matches!(self.resolve(&t), Ty::Con(ref n, _) if INTS.contains(&n.as_str())) {
                             self.expect(&con("bool"), &t, &a.span);
                         }
 
-                        self.int_ops.push((span.clone(), t.clone()));
                     }
                     UnOp::Deref => {
                         if self.is_open(&t) {
@@ -377,8 +369,8 @@ impl<'a> Checker<'a> {
             }
             ExprKind::Move(expr) => {
                 let t = self.infer(expr);
-                if let Some(closure) = self.droppable.get(&expr.span).cloned() {
-                    self.droppable.insert(span.clone(), closure);
+                if let Some(&result) = self.droppable.get(&expr.span) {
+                    self.droppable.insert(span.clone(), result);
                 }
                 t
             }
@@ -528,7 +520,7 @@ impl<'a> Checker<'a> {
                 if let (true, Ty::Var(v)) = (droppable, &r) {
                     if matches!(self.resolve(&r), Ty::Var(w) if w == *v) {
                         self.pending_closures.insert(*v, (bt.clone(), body.span.clone(), span.clone()));
-                        self.droppable.insert(span.clone(), (span.clone(), *v));
+                        self.droppable.insert(span.clone(), *v);
                     } else {
                         self.expect(&r, &bt, &last_expr_span(body));
                     }
@@ -677,9 +669,6 @@ impl<'a> Checker<'a> {
                     if let Some(e) = self.errors.get_mut(before).filter(|_| is_for_rust && self.uses_crates) {
                         e.help = Some("a Rust function can take this one, if it is written out in the call".into());
                     }
-
-                    // Where the range ends depends on its type.
-                    self.int_ops.push((span.clone(), a.clone()));
                 }
 
                 Ty::Con("Range".into(), vec![a])
@@ -1043,8 +1032,6 @@ impl<'a> Checker<'a> {
 
     /// What awaiting `expr`, which is a `t`, gives.
     pub(super) fn awaited(&mut self, t: &Ty, span: &Span, expr: &Expr) -> Ty {
-        self.is_async = true;
-
         if self.is_open(t) {
             self.solve(false);
         }
@@ -1685,7 +1672,6 @@ impl<'a> Checker<'a> {
                 }
 
                 let fits = self.require_kind(&lt, Kind::Num, span, &format!("`{}`", op.text()));
-                self.int_ops.push((span.clone(), lt.clone()));
 
                 if fits {
                     lt
@@ -1700,7 +1686,6 @@ impl<'a> Checker<'a> {
                     self.expect(&lt, &rt, &b.span);
                 }
 
-                self.int_ops.push((span.clone(), lt.clone()));
 
                 if op == Xor && matches!(self.resolve(&lt), Ty::Con(ref n, _) if n == "bool") {
                     return lt;
@@ -1727,7 +1712,6 @@ impl<'a> Checker<'a> {
 
                 self.same_sides(a, b, &lt, &rt, span);
                 let fits = self.require_kind(&lt, Kind::Int, span, "`>>`");
-                self.int_ops.push((span.clone(), lt.clone()));
 
                 if fits {
                     lt

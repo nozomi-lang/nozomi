@@ -1,4 +1,4 @@
-//! Which engine runs a program, and the start and the end of a run.
+//! The start and the end of a run.
 
 use super::library::read_int;
 use super::make;
@@ -13,21 +13,9 @@ use crate::link::Sources;
 use crate::usage::{help, usage, Parameter};
 use crate::world::{is_printed, Output, RtError, Stream, World};
 
-/// What `NOZOMI_ENGINE` says, which is only for the tests of the compiler.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Choice {
-    /// The new engine runs what it can.
-    Usual,
-    New,
-    Old,
-}
-
-pub fn chosen() -> Choice {
-    match std::env::var("NOZOMI_ENGINE").as_deref() {
-        Ok("new") => Choice::New,
-        Ok("old") => Choice::Old,
-        _ => Choice::Usual,
-    }
+/// With `NOZOMI_ENGINE=new`, nothing is built for a run. That is only for the tests of the compiler.
+pub fn is_alone() -> bool {
+    std::env::var_os("NOZOMI_ENGINE").is_some_and(|engine| engine == "new")
 }
 
 /// A program that the engine can run.

@@ -19,23 +19,6 @@ pub fn find(p: &mut Program, library: &[Span]) {
     }
 }
 
-/// The ones that are a loop for every type that a generic function is called with.
-pub fn in_all(p: &Program) -> HashSet<Span> {
-    let mut all: HashSet<Span> = p.fns.iter().flat_map(|f| f.last_calls.iter().cloned()).collect();
-
-    if !all.is_empty() {
-        for f in p.fns.iter() {
-            each_last_call(f, &mut |e, _| {
-                if !f.last_calls.contains(&e.span) {
-                    all.remove(&e.span);
-                }
-            });
-        }
-    }
-
-    all
-}
-
 /// The calls of `f` that become a loop, and the parameters that those change.
 pub(crate) fn loops_of(f: &Function) -> (Vec<&Expr>, Vec<usize>) {
     let mut calls = Vec::new();

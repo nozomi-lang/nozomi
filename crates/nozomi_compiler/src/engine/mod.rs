@@ -1,7 +1,7 @@
 //! Runs a program for `nozomi run`, from the lowered form that `nozomi build` prints as Rust.
 //!
 //! `make` turns the functions that `main` needs into steps, and refuses a program with something
-//! that it doesn't know yet, which then runs in `eval` or is built. `run` goes through the steps.
+//! that it doesn't know yet, which is built then. `run` goes through the steps.
 
 mod chain;
 mod compare;
@@ -27,4 +27,4 @@ mod wide;
 
 pub(crate) use library::sorted;
 pub(crate) use show::duration;
-pub use start::{chosen, Choice, Ready};
+pub use start::{is_alone, Ready};

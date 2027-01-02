@@ -17,7 +17,7 @@
 //! / show a unified diff without writing. Formats broken code too.
 //!
 //! `nozomi run <file.nz> [args…]`, or without `run` — run a program with the
-//! interpreter (`nozomi_compiler::eval`); the arguments after the file go to
+//! interpreter (`nozomi_compiler::engine`); the arguments after the file go to
 //! `main`. `nozomi ast <file.nz>` prints the AST, `nozomi tokens <file.nz>`
 //! the compiler's laid-out tokens. `run` type-checks first and refuses a
 //! program with type errors. A program that uses Rust crates or `par for` is
@@ -88,14 +88,11 @@ mod watch;
 mod why;
 
 use nozomi_compiler::ast::File;
-use nozomi_compiler::build::{to_run, BuildError, Engines, ToRun};
-use nozomi_compiler::check::Facts;
+use nozomi_compiler::build::{to_run, BuildError, ToRun};
 use nozomi_compiler::disk::Work;
-use nozomi_compiler::engine::{self, Choice};
-use nozomi_compiler::eval::run_in;
+use nozomi_compiler::engine;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::lint::PEDANTIC;
-use nozomi_compiler::must_build::must_build;
 use nozomi_compiler::release::{Lto, Release};
 use nozomi_compiler::report::stopped_at;
 use nozomi_compiler::small_blocks::{keep_blocks, SmallBlocks};
@@ -1033,9 +1030,9 @@ fn eval_command(args: &[String]) -> ExitCode {
 
 /// Checks a program and runs it.
 fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
-    let ready = match ready(path, source, false) {
+    let (engine, sources) = match ready(path, source, false) {
+        Ok(Ready::Run(engine, _, sources)) => (engine, sources),
         Ok(Ready::Build) => return run_built(path, source, rest),
-        Ok(ready) => ready,
         Err(failure) => return failure,
     };
 
@@ -1045,13 +1042,8 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
     // run it on a thread with a large stack.
     let thread = std::thread::Builder::new().stack_size(nozomi_compiler::world::STACK).spawn(move || {
         keep_blocks();
-        let (sources, (result, _)) = match ready {
-            Ready::Run(engine, _, sources) => (sources, engine.run(world)),
-            Ready::Interpret(file, sources, facts) => (sources, run_in(world, &file, "main", facts)),
-            Ready::Build => unreachable!("it is built by now"),
-        };
 
-        match result {
+        match engine.run(world).0 {
             Ok(code) => code,
             Err(e) => {
                 report::show(&stopped_at(&sources, &e));
@@ -1076,35 +1068,33 @@ fn run(path: &str, source: &str, rest: &[String]) -> ExitCode {
 /// How to run a program.
 enum Ready {
     Run(Arc<engine::Ready>, Box<File>, Sources),
-    Interpret(Box<File>, Sources, Facts),
     Build,
 }
 
-/// Check a program before it runs, or is built. The new engine runs what it can.
+/// Check a program before it runs, or is built.
 fn ready(path: &str, source: &str, with_examples: bool) -> Result<Ready, ExitCode> {
-    let chosen = engine::chosen();
-    let engines = if chosen == Choice::Old { Engines::Old } else { Engines::Both };
-
     // Reading what a crate has takes a while, so not twice.
     let checked = match uses_crate(source) {
-        true => None,
-        false => to_run(path, source, with_examples, engines).map_err(build_failed)?,
+        true => Err("what comes from Rust".into()),
+        false => to_run(path, source, with_examples).map_err(build_failed)?,
     };
 
-    let ready = match checked {
+    let reason = match checked {
         // One that asks for all cores was written to be fast.
-        Some(ToRun { engine: Ok(engine), file, sources, .. }) if chosen == Choice::New || !engine.is_parallel() => {
-            Ready::Run(engine, Box::new(file), sources)
+        Ok(ToRun { engine: Ok(engine), .. }) if engine.is_parallel() && !engine::is_alone() => {
+            "`par for` and `par_sort` need a build to run on all cores".into()
         }
-        Some(checked) if chosen != Choice::New => ready_for_eval(checked),
-        None if chosen != Choice::New => Ready::Build,
-        other => {
-            let missing = other.and_then(|checked| checked.engine.err()).unwrap_or("what this needs".into());
-            eprintln!("the new engine doesn't have {missing} yet");
-            return Err(ExitCode::from(NOT_YET));
-        }
+        Ok(ToRun { engine: Ok(engine), file, sources }) => return Ok(Ready::Run(engine, Box::new(file), sources)),
+        Ok(ToRun { engine: Err(needed), .. }) | Err(needed) => format!("the interpreter can't run {needed}"),
     };
-    Ok(ready)
+
+    if engine::is_alone() {
+        eprintln!("{reason}");
+        return Err(ExitCode::from(NOT_YET));
+    }
+
+    nozomi_compiler::toolchain::because(reason);
+    Ok(Ready::Build)
 }
 
 /// What `NOZOMI_ENGINE=new` ends with for a program that needs something else.
@@ -1112,14 +1102,6 @@ const NOT_YET: u8 = 99;
 
 fn uses_crate(source: &str) -> bool {
     source.lines().any(|line| line.starts_with("use Rust."))
-}
-
-fn ready_for_eval(ToRun { file, sources, facts, changes_copy, .. }: ToRun) -> Ready {
-    if facts.is_parallel || facts.is_async || changes_copy || must_build(&file) {
-        return Ready::Build;
-    }
-
-    Ready::Interpret(Box::new(file), sources, facts)
 }
 
 /// `run` for a program that the interpreter can't run, or not as fast as its

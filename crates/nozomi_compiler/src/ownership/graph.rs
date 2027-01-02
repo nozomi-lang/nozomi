@@ -405,8 +405,6 @@ pub struct Body {
 pub struct Graph {
     pub has_lent_by_rust: bool,
     pub locals: Vec<Local>,
-    /// Is there a `let count = &mut …`?
-    pub keeps_mut_borrow: bool,
     /// Is there a variable with `Uses::Part`?
     pub has_mixed: bool,
     /// The function's own is the last one.
@@ -473,7 +471,6 @@ struct Builder<'a> {
     /// The types of the fields of Rust values, where they are used.
     rust_fields: HashMap<(Ty, String), Ty>,
     locals: Vec<Local>,
-    keeps_mut_borrow: bool,
     names: HashMap<String, usize>,
     /// The names of a pattern with alternatives, which all bind the same ones.
     in_all: HashMap<String, usize>,
@@ -573,7 +570,6 @@ fn build_as<'a>(
         lent_types: &p.lent_types,
         rust_fields: HashMap::new(),
         locals: Vec::new(),
-        keeps_mut_borrow: false,
         names: HashMap::new(),
         in_all: HashMap::new(),
         bodies: Vec::new(),
@@ -630,7 +626,6 @@ fn build_as<'a>(
         has_mixed,
         has_lent_by_rust: b.has_lent_by_rust,
         locals: b.locals,
-        keeps_mut_borrow: b.keeps_mut_borrow,
         bodies: b.bodies,
         origins: b.origins,
         errors: b.errors,
@@ -1976,7 +1971,6 @@ impl Builder<'_> {
         let mut values = Vec::new();
 
         for x in xs {
-            self.keeps_mut_borrow |= is_mut_borrow(&x.ty);
             self.lasts = lasts;
             values.push(self.value(x));
         }
@@ -1995,7 +1989,6 @@ impl Builder<'_> {
             let mut from = Vec::new();
 
             for (name, x) in values {
-                b.keeps_mut_borrow |= is_mut_borrow(&x.ty);
                 let value = b.value(x);
                 let local = b.declare(name, &x.ty, &x.span);
 
@@ -3241,7 +3234,6 @@ impl Builder<'_> {
     fn stmt(&mut self, s: &Stmt) {
         match s {
             Stmt::Let { pat, value, else_ } => {
-                self.keeps_mut_borrow |= is_mut_borrow(&value.ty);
                 let first = self.nodes.len();
                 let on = self.subject(value);
 

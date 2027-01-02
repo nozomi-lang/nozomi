@@ -35,9 +35,9 @@ fn a_program_reads_only_the_files_it_needs() {
 fn only_what_lowering_asks_for_is_checked() {
     let source = "let main () =\n  let mut all = Vector.new\n  all.push 1u32\n  print \"#{all:?}\"\n";
     let linked = linked("main.nz", source, Core::All);
-    let (errors, _, all, _) = check_file_typed(&linked.file);
+    let (errors, all, _) = check_file_typed(&linked.file);
     assert!(errors.is_empty(), "{errors:?}");
-    let (errors, _, some, _) = check_to_lower(&linked.file);
+    let (errors, some, _) = check_to_lower(&linked.file);
     assert!(errors.is_empty(), "{errors:?}");
 
     assert!(some.exprs.len() * 10 < all.exprs.len(), "{} of {}", some.exprs.len(), all.exprs.len());
@@ -57,7 +57,7 @@ fn lowering_says_that_a_file_is_missing() {
     for path in paths.iter().step_by(step) {
         let source = std::fs::read_to_string(path).unwrap();
         let linked = linked(&path.to_string_lossy(), &source, Core::None);
-        let (errors, _, typed, _) = check_to_lower(&linked.file);
+        let (errors, typed, _) = check_to_lower(&linked.file);
         assert!(linked.errors.is_empty() && errors.is_empty(), "{}: {errors:?}", path.display());
 
         if let Err(errors) = lower_all(&linked.file, typed, &linked.crates) {
@@ -183,7 +183,7 @@ let main () =
 
 fn is_the_same_again(path: &str, source: &str) {
     let all = linked(path, source, Core::All);
-    let typed = || check_to_lower(&all.file).2;
+    let typed = || check_to_lower(&all.file).1;
     let again = lower_to_check(&all.file, typed(), &all.crates);
     let anew = lower_to_check_anew(&all.file, typed(), &all.crates);
     assert!(all_of(again) == all_of(anew), "{path}\n{source}");
@@ -253,7 +253,7 @@ fn all_of(lowered: Result<Program, Vec<CheckError>>) -> String {
 /// How many functions of a Map have a body, of all that a program needs.
 fn bodies(source: &str) -> (usize, usize) {
     let linked = linked("main.nz", source, Core::All);
-    let (errors, _, typed, _) = check_to_lower(&linked.file);
+    let (errors, typed, _) = check_to_lower(&linked.file);
     assert!(errors.is_empty(), "{errors:?}");
     let program = lower_to_check(&linked.file, typed, &linked.crates).unwrap_or_else(|e| panic!("{e:?}"));
     let is_map = |t: &Ty| matches!(t.strip(), Ty::Named(name, _) if name == CORE_MAP);

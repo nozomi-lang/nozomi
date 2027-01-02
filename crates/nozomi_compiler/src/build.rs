@@ -1,7 +1,7 @@
 //! `nozomi build`: Nozomi source to a native program, through Rust.
 
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
-use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Facts, Ty, Typed};
+use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Ty, Typed};
 use crate::core::{MethodFields, Program};
 use crate::fix::slip::one_slip;
 use crate::fix::tried;
@@ -13,7 +13,7 @@ use crate::link::{
     link_edited, link_for_build, link_with, link_with_core, link_with_open, Core, Linked, ModuleScope, Names, Sources,
     UseTarget, NOT_THERE,
 };
-use crate::must_build::{must_build_without, tries_inputs};
+use crate::must_build::tries_inputs;
 use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
@@ -250,7 +250,7 @@ fn see(main: &str, text: &str, edited: &[(String, String)]) -> Seen {
     let with = |core: Core| {
         let mut l = link_with(main, text, core, false, edited, CratesFor::Run, AlreadyRead::default());
         let mut errors = std::mem::take(&mut l.errors);
-        let (found, _, typed, _) = check_to_lower(&l.file);
+        let (found, typed, _) = check_to_lower(&l.file);
         errors.extend(found);
 
         if errors.is_empty() {
@@ -275,7 +275,7 @@ fn types_with_holes(path: &str, source: &str, edited: (&str, &str)) -> Result<(S
     let (borrows, fields) = loop {
         let mut l = link_for_build(&main, &text, false, Some(edited), CratesFor::Run);
         crate::interface::without(&mut l.file.items, &holes);
-        let (mut errors, _, typed, _) = check_to_lower(&l.file);
+        let (mut errors, typed, _) = check_to_lower(&l.file);
 
         if errors.is_empty() {
             match lowered_right(&l, typed, &crate::lower::lower_all) {
@@ -376,37 +376,25 @@ pub fn check_main(path: &str, source: &str) -> Result<Checked, BuildError> {
     Ok(Checked { file: t.file, sources: t.sources, warnings: t.warnings, runs })
 }
 
-/// A program without errors, for the interpreter.
+/// A program without errors, for the engine.
 pub struct ToRun {
     pub file: File,
     pub sources: Sources,
-    pub facts: Facts,
-    pub uses_rust: bool,
-    /// Would the interpreter change a copy where the program means to change the value itself?
-    pub changes_copy: bool,
-    /// For the new engine, or what that is missing.
+    /// Or what the engine can't run.
     pub engine: Result<std::sync::Arc<crate::engine::Ready>, String>,
 }
 
-/// What is there to run a program without a build.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Engines {
-    /// Only the interpreter.
-    Old,
-    Both,
-}
-
-/// Check a program before it runs. The interpreter needs what the check of the borrows finds, so
-/// `nozomi run` refuses what `nozomi build` can't compile yet.
+/// Check a program before it runs. The engine takes what `lower` makes, so `nozomi run` refuses
+/// what `nozomi build` can't compile yet.
 pub fn check_to_run(path: &str, source: &str, with_examples: bool) -> Result<ToRun, BuildError> {
-    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, None))
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, false))
         .map(|run| run.expect("only `to_run` stops early"))
 }
 
-/// The same, but `None` for a program that surely has to be built. Then the build checks it, and
-/// nothing is done twice.
-pub fn to_run(path: &str, source: &str, with_examples: bool, engines: Engines) -> Result<Option<ToRun>, BuildError> {
-    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, Some(engines)))
+/// The same, but a program that surely has to be built is only said to need that, and for what.
+/// Then the build checks it, and nothing is done twice.
+pub fn to_run(path: &str, source: &str, with_examples: bool) -> Result<Result<ToRun, String>, BuildError> {
+    with_enough_of_core(|core| check_to_run_with(path, source, with_examples, core, true))
 }
 
 /// Tries it with the modules of `std/core` that the program seems to need, and then with all.
@@ -426,24 +414,23 @@ fn check_to_run_with(
     source: &str,
     with_examples: bool,
     core: Core,
-    stops_early_for: Option<Engines>,
-) -> Result<Option<ToRun>, BuildError> {
-    let crate::link::Linked { mut file, sources, mut errors, names, crates, only_built, read, .. } =
+    stops_early: bool,
+) -> Result<Result<ToRun, String>, BuildError> {
+    let crate::link::Linked { file, sources, mut errors, names, crates, read, .. } =
         step("link", || link_with_core(path, source, with_examples, None, CratesFor::Run, core));
     let uses_rust = crates.is_used() || !crates.libraries.crates.is_empty();
-    let (mut facts, mut changes_copy) = (Facts::default(), false);
 
-    let is_surely_built = |engines| match engines {
-        _ if uses_rust || with_examples && tries_inputs(&file) => true,
-        Engines::Old => must_build_without(&file, &only_built),
-        Engines::Both => false,
+    let only_built = match () {
+        () if uses_rust => Some("what comes from Rust"),
+        () if with_examples && tries_inputs(&file) => Some("`Test.check`"),
+        () => None,
     };
 
-    if errors.is_empty() && stops_early_for.is_some_and(is_surely_built) {
-        return Ok(None);
+    if let Some(needed) = only_built.filter(|_| errors.is_empty() && stops_early) {
+        return Ok(Err(needed.into()));
     }
 
-    let mut engine = Err("what this needs".into());
+    let mut engine = Err(only_built.unwrap_or_default().into());
     let lower: &Lower = if with_examples { &crate::lower::lower_tests_to_check } else { &crate::lower::lower_to_check };
     let again = Again {
         path: path.into(),
@@ -459,24 +446,18 @@ fn check_to_run_with(
         errors = again.with_one_slip(errors, &sources);
     } else {
         let typed;
-        (errors, facts, typed, _) = step("check", || check_to_lower(&file));
+        (errors, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
             match lowered(&file, typed, &crates, (&sources, &names), lower, &mut |_| ()) {
                 Ok(program) => {
-                    changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
-                    facts.last_calls = crate::ownership::last_calls::in_all(&program);
-
-                    if !uses_rust && stops_early_for != Some(Engines::Old) {
+                    if !uses_rust {
                         engine = step("engine", || {
                             let starts =
                                 if with_examples { &program.tests } else { std::slice::from_ref(&program.main) };
                             crate::engine::Ready::new(&program, starts, &sources, &file.library).map(Into::into)
                         });
                     }
-
-                    facts.own_names = program.own_names;
-                    facts.copied_windows = program.copied_windows;
                 }
                 Err(found) if lacks_core(&found.errors) => return Err(BuildError::Program(found.errors, sources)),
                 Err(found) => errors = again.with_tried_helps(found, &sources),
@@ -496,9 +477,7 @@ fn check_to_run_with(
         return Err(BuildError::Program(errors, sources));
     }
 
-    let is_needed = |item: &Stmt| !only_built.iter().any(|part| part.contains(&crate::link::stmt_span(item).start));
-    file.items.retain(is_needed);
-    Ok(Some(ToRun { file, sources, facts, uses_rust, changes_copy, engine }))
+    Ok(Ok(ToRun { file, sources, engine }))
 }
 
 pub(crate) struct Translated {
@@ -634,7 +613,7 @@ fn translate_program(
         return Err(BuildError::Program(again.with_one_slip(errors, &sources), sources));
     }
 
-    let (mut errors, _, typed, mut found) = step("check", || check_to_lower(&file));
+    let (mut errors, typed, mut found) = step("check", || check_to_lower(&file));
 
     if !errors.is_empty() {
         errors = again.with_those_beside(errors, (&file, typed, &crates), (&sources, &names));
@@ -793,7 +772,7 @@ impl Again<'_> {
                 return None;
             }
 
-            let (errors, _, typed, _) = check_to_lower(&linked.file);
+            let (errors, typed, _) = check_to_lower(&linked.file);
             let texts = (&linked.sources, &linked.names);
 
             if errors.is_empty() {
@@ -948,7 +927,7 @@ pub struct Analysis {
     pub versions: HashMap<Span, String>,
     pub own_fields: MethodFields,
     pub variants: HashMap<Span, String>,
-    /// See `Facts::made_errors`.
+    /// See `Typed::made_errors`.
     pub made_errors: HashMap<Span, Ty>,
     pub interface_spans: HashMap<Span, Span>,
     pub mod_targets: Vec<(Span, Span)>,
@@ -1196,13 +1175,13 @@ fn analyze_with(
     if !link_errors.is_empty() {
         // Still try to gather types for the valid parts of the file.
         let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let (_, facts, typed, _) = check_file_typed(&file);
+            let (_, typed, _) = check_file_typed(&file);
             let mut et = HashMap::new();
             let mut ft = HashMap::new();
             let mut st = HashMap::new();
             collect_typed_stmts(&file.items, &typed, &mut et, &mut ft, &mut st);
             numbers = typed.numbers;
-            (et, typed.pats, ft, st, typed.params, typed.led, typed.versions, facts.variants, facts.made_errors)
+            (et, typed.pats, ft, st, typed.params, typed.led, typed.versions, typed.variants, typed.made_errors)
         }));
 
         match checked {
@@ -1225,7 +1204,7 @@ fn analyze_with(
         errors.append(&mut link_errors);
     } else {
         let check = if looks_beside { check_for_editor } else { check_file_typed };
-        let (mut type_errors, facts, typed, mut found) = check(&file);
+        let (mut type_errors, typed, mut found) = check(&file);
         read.name_what_is_near(&mut type_errors);
         crate::fix::write_fixes(&mut type_errors, &sources);
         collect_typed_stmts(&file.items, &typed, &mut expr_types, &mut fn_types, &mut self_types);
@@ -1234,8 +1213,8 @@ fn analyze_with(
         numbers = typed.numbers.clone();
         led = typed.led.clone();
         versions = typed.versions.clone();
-        variants = facts.variants;
-        made_errors = facts.made_errors;
+        variants = typed.variants.clone();
+        made_errors = typed.made_errors.clone();
 
         are_types_right = type_errors.is_empty();
 

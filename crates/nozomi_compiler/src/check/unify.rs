@@ -267,14 +267,13 @@ impl<'a> Checker<'a> {
 
         // A written `fun` that ends in an `ignorable val` may be used where `... -> ()` is wanted:
         // its value is dropped, as on a line of its own. Anywhere else it gives that value.
-        if let Some((closure, v)) = self.droppable.get(span).cloned() {
+        if let Some(&v) = self.droppable.get(span) {
             let gives_nothing = matches!(self.resolve(expected), Ty::Fn(_, wanted) if self.resolve(&wanted) == unit());
 
             if !gives_nothing {
                 self.settle_closure(v);
             } else if self.pending_closures.remove(&v).is_some() {
                 self.vars[v as usize].link = Some(unit());
-                self.dropped_closures.insert(closure);
             }
         }
 

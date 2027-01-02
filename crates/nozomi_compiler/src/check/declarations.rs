@@ -381,9 +381,6 @@ impl<'a> Checker<'a> {
     /// `val` says what this method takes and gives.
     fn promise(&mut self, f: &'a FnDef, val: &'a ValDef) {
         self.promised.insert(f as *const _, val);
-        let is_value = |t: &Type| !matches!(t, Type::Ref { mutable: true, .. });
-        let values = f.params.iter().zip(&val.params).filter(|(p, v)| p.ty.is_none() && is_value(&v.ty));
-        self.value_params.extend(values.map(|(p, _)| p.pat.span.clone()));
     }
 
     pub(super) fn check_impls(&mut self) {

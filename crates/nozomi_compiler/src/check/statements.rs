@@ -19,79 +19,6 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Notes the methods in this place that have an index before them. That belongs to the call, and
-    /// so it isn't worked out before it.
-    fn note_calls(&mut self, place: &Expr) {
-        let mut calls = Vec::new();
-        let mut at = place;
-
-        while let ExprKind::Index(base, _) | ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } = &at.kind {
-            if let ExprKind::Index(..) = &at.kind {
-                self.calls_in_places.extend(calls.drain(..));
-            }
-
-            if let ExprKind::Field(_, name) = &at.kind {
-                let of = self.expr_types.get(&std::ptr::from_ref(&**base)).cloned().map(|t| self.resolve(&t));
-                let is_field = match of {
-                    Some(Ty::Con(of, _)) => {
-                        self.structs.get(&of).is_some_and(|s| s.fields.iter().any(|f| f.0 == *name))
-                    }
-                    Some(Ty::Param(_)) => false,
-                    _ => true,
-                };
-
-                if !is_field {
-                    calls.push(at.span.clone());
-                }
-            }
-
-            at = base;
-        }
-    }
-
-    /// Notes a `place += value` if someone could tell whether the indices of the place come first.
-    fn note_order(&mut self, place: &Expr, value: &Expr) {
-        let (mut at, mut list, mut indices) = (place, None, Vec::new());
-
-        while let ExprKind::Index(base, _) | ExprKind::Field(base, _) | ExprKind::Ref { expr: base, .. } = &at.kind {
-            if let ExprKind::Index(_, index) = &at.kind {
-                indices.push(&**index);
-                list = Some(&**base);
-            }
-
-            at = base;
-        }
-
-        let Some(list) = list else { return };
-        let is_written = self.is_plain(value) && !matches!(value.kind, ExprKind::Name(_));
-        // A Map comes before its key.
-        let is_behind_call = !self.is_plain_place(list) && !self.map_targets.contains(&place.span);
-        let has_more = indices.len() > 1 || is_behind_call;
-
-        if is_written && !has_more {
-            return;
-        }
-
-        let indices: Option<Vec<bool>> = indices.into_iter().map(|index| self.only_stops(index)).collect();
-        let is_ordered = match (indices, self.only_stops(value)) {
-            (Some(indices), Some(value)) => indices.contains(&true) && (value || has_more),
-            _ => true,
-        };
-
-        if is_ordered {
-            self.ordered_updates.insert(place.span.clone());
-        }
-    }
-
-    /// Can this stop the program? `None` if it could do more than that.
-    fn only_stops(&mut self, e: &Expr) -> Option<bool> {
-        match &e.kind {
-            ExprKind::Binary(_, a, b) => self.only_stops(a).and(self.only_stops(b)).and(Some(true)),
-            ExprKind::Unary(_, a) => self.only_stops(a).and(Some(true)),
-            _ => (self.is_plain(e) || self.is_plain_place(e)).then_some(false),
-        }
-    }
-
     pub(super) fn stmt(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Let { pat, ty, value, else_, span } => {
@@ -218,11 +145,6 @@ impl<'a> Checker<'a> {
                     self.assign(target, *op, value, span);
                     self.change_in_closure(errors, target, value);
 
-                    self.note_calls(target);
-
-                    if op.is_some() {
-                        self.note_order(target, value);
-                    }
                 }
             }
             Stmt::For { par, pat, iter, body, .. } => {
@@ -242,7 +164,6 @@ impl<'a> Checker<'a> {
                 let outside = (self.par_depth, self.jumps, self.breaks);
 
                 if *par {
-                    self.is_parallel = true;
                     (self.par_depth, self.jumps) = (self.scopes.len(), Jumps::InPar);
                     // Each thread runs the tasks of its items.
                     self.ret.push(RetCtx {
@@ -491,7 +412,6 @@ impl<'a> Checker<'a> {
         }
 
         if let Some(t) = op.and_then(|op| self.scales_duration(op, (target, &tt), (value, &vt), span)) {
-            self.int_ops.push((span.clone(), t.clone()));
             return self.expect(&tt, &t, &value.span);
         }
 
@@ -516,11 +436,6 @@ impl<'a> Checker<'a> {
             }
 
             self.require_kind(&tt, Kind::Num, span, &format!("`{}=`", op.text()));
-            self.int_ops.push((span.clone(), tt.clone()));
-        }
-
-        if op.is_some_and(|op| self.adds_durations(op, &tt, &vt)) {
-            self.int_ops.push((span.clone(), tt.clone()));
         }
 
         let errors = self.errors.len();
@@ -588,7 +503,6 @@ impl<'a> Checker<'a> {
                 }
 
                 if self.has_entries(&n) {
-                    self.map_targets.insert(target.span.clone());
                     self.note_map_key(&n, &args[0], &idx.span);
                     self.wants(idx, &args[0]);
                     let it = self.infer(idx);

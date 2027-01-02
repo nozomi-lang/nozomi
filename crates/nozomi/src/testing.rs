@@ -8,7 +8,6 @@ use crate::report::build_failed;
 use crate::{ready, Ready};
 use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
-use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
@@ -16,7 +15,7 @@ use nozomi_compiler::report::{drawn, stopped_at};
 use nozomi_compiler::rust_crates::find_manifest;
 use nozomi_compiler::small_blocks::keep_blocks;
 use nozomi_compiler::world::{self, Output, RtError, World};
-use nozomi_compiler::{engine, eval, miri};
+use nozomi_compiler::{engine, miri};
 use smallest::{explained, Seed};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Write;
@@ -35,7 +34,6 @@ struct Chosen {
 /// How to run the tests of a program.
 enum Runner {
     Engine(Arc<engine::Ready>),
-    Interpreter(Box<File>, Facts),
     Program(PathBuf),
     Miri(Box<miri::Checked>),
 }
@@ -191,10 +189,6 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
 
     match ready(path, source, true)? {
         Ready::Run(engine, file, sources) => return Ok((Runner::Engine(engine), file.tests, sources)),
-        Ready::Interpret(file, sources, facts) => {
-            let tests = file.tests.clone();
-            return Ok((Runner::Interpreter(file, facts), tests, sources));
-        }
         Ready::Build => {}
     }
 
@@ -313,7 +307,6 @@ impl Runner {
                 let world = World::new(vec![], Output::Capture(String::new()));
                 ended(engine.run_test(number, world), sources)
             }
-            Runner::Interpreter(file, facts) => ended(eval::run_test(file, &test.name, facts.clone()), sources),
             Runner::Program(program) => {
                 let (file, out) = output(work, number).map_err(Failed::Itself)?;
                 let error = out.try_clone().map_err(|e| Failed::Itself(e.to_string()))?;

@@ -1717,7 +1717,6 @@ impl<'a> Checker<'a> {
         self.note_result(def, ret);
         let fallible = crate::ast::fn_is_fallible(def);
         let is_script = crate::lower::is_script(def);
-        self.is_async |= def.is_async;
 
         let awaits = match def.is_async {
             true => Awaits::Yes,
@@ -1736,12 +1735,6 @@ impl<'a> Checker<'a> {
         self.returns_chain(&def.body);
         self.wants(&def.body, ret);
         let body = self.infer(&def.body);
-        let mut calls = Vec::new();
-        last_calls(&def.body, &mut calls);
-
-        if self.resolve(&body) == unit() && calls.iter().any(|call| self.ignorable.contains(call)) {
-            self.dropped_results.insert(def.body.span.clone());
-        }
 
         if let ExprKind::Block(stmts) = &def.body.kind {
             self.offer_drop(stmts, &def.params, known);

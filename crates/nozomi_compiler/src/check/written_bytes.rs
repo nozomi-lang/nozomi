@@ -77,7 +77,6 @@ impl<'a> Checker<'a> {
         }
 
         self.fits_byte(c, span);
-        self.int_ops.push((span.clone(), con("u8")));
         con("u8")
     }
 
@@ -106,7 +105,6 @@ impl<'a> Checker<'a> {
             }
         }
 
-        self.int_ops.push((span.clone(), con("u8")));
         true
     }
 
@@ -148,7 +146,6 @@ impl<'a> Checker<'a> {
         }
 
         self.expr_types.insert(written, con("u8"));
-        self.int_ops.push((written.span.clone(), con("u8")));
         true
     }
 }

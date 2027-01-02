@@ -1181,7 +1181,6 @@ impl<'a> Checker<'a> {
                             let pt = self.conv_type(&p, &map, &span);
 
                             if self.unify(&pt, &f, &span).is_ok() {
-                                self.wrapped_errors.insert(span, (en.clone(), variant));
                                 return None;
                             }
                         }

@@ -1,12 +1,11 @@
 //! Nozomi's compiler.
 //!
-//! `link` joins a program's files, `check` gives everything a type, and then
-//! `eval` runs the program or `lower`, `rust` and `build` compile it.
+//! `link` joins a program's files, `check` gives everything a type, and `lower` makes the core of
+//! it. Then `engine` runs that, or `rust` and `build` compile it.
 
 pub mod annotate;
 pub mod asm;
 pub mod build;
-pub mod builtins;
 mod c_libraries;
 pub mod check;
 mod constants;
@@ -14,7 +13,6 @@ pub mod core;
 pub mod disk;
 mod dyn_traits;
 pub mod engine;
-pub mod eval;
 pub mod export;
 pub mod fix;
 pub mod git;
@@ -49,7 +47,6 @@ pub mod steps;
 pub mod toolchain;
 mod unread;
 mod usage;
-pub mod value;
 pub mod why;
 pub mod world;
 

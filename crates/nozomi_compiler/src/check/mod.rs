@@ -519,58 +519,6 @@ enum Awaits {
     AtTop,
 }
 
-/// What the checker learned that the interpreter uses: the integer type of
-/// each arithmetic operation, by its span, so a `u8` traps at 256.
-#[derive(Debug, Default, Clone)]
-pub struct Facts {
-    pub int_ops: HashMap<Span, &'static str>,
-    /// Where a number or an operation is an `f32`.
-    pub singles: HashSet<Span>,
-    /// And where it is an `f64`.
-    pub doubles: HashSet<Span>,
-    /// Where an operation gives a Duration.
-    pub durations: HashSet<Span>,
-    /// The enum of each `.Variant`, by its span: two enums can have
-    /// variants of the same name.
-    pub variants: HashMap<Span, String>,
-    /// The enum and the variant that each `try` wraps its error in, if it does.
-    pub wrapped_errors: HashMap<Span, (String, String)>,
-    /// See `Typed::plain_errors`.
-    pub plain_errors: HashMap<Span, String>,
-    /// See `Typed::main_error`.
-    pub main_error: Option<String>,
-    /// What each `try` makes of a crate's error with the `impl From` of a crate, if it does.
-    pub made_errors: HashMap<Span, Ty>,
-    /// The types of `main`'s parameters: what the command line is read as.
-    pub main: Vec<Ty>,
-    /// `main` gives the code that the program ends with.
-    pub gives_code: bool,
-    /// The type each `m[k].push x` starts an entry with.
-    pub map_entries: HashMap<Span, String>,
-    /// The `m[k]` of each `m[k] = x`, where `m` is a Map or a SortedMap.
-    pub map_targets: HashSet<Span>,
-    /// The place of each `place += value` where someone could tell that its indices come first.
-    pub ordered_updates: HashSet<Span>,
-    /// The `xs[i].name` in the place of an assignment that call the method `name`.
-    pub calls_in_places: HashSet<Span>,
-    /// The parameters without a type that the method's trait takes as a value.
-    pub value_params: HashSet<Span>,
-    /// Bodies that can end with `ages.insert name 1` and still give nothing.
-    pub dropped_results: HashSet<Span>,
-    /// Written `fun`s whose result is dropped where `... -> ()` is wanted.
-    pub dropped_closures: HashSet<Span>,
-    /// The program has a `par for`, which the interpreter runs on one core.
-    pub is_parallel: bool,
-    /// Has it an `async` function or an `await`?
-    pub is_async: bool,
-    /// The calls that a function makes of itself and that start it again, as in a loop.
-    pub last_calls: HashSet<Span>,
-    /// See `Program::own_names`.
-    pub own_names: HashSet<Span>,
-    /// Each `windows` whose items are copied, because more than one window owns them.
-    pub copied_windows: HashSet<Span>,
-}
-
 /// What a call has for a type parameter of the function.
 #[derive(Debug, Clone)]
 pub struct OpenParam {
@@ -617,6 +565,10 @@ pub struct Typed<'a> {
     pub trait_self: HashMap<String, Ty>,
     /// Type name -> the traits it implements.
     pub impls: HashMap<String, Vec<String>>,
+    /// The enum of each `.Variant`, by its span: two enums can have variants of the same name.
+    pub variants: HashMap<Span, String>,
+    /// What each `try` makes of a crate's error with the `impl From` of a crate, if it does.
+    pub made_errors: HashMap<Span, Ty>,
     /// Each `try` in `main` that ends the program with an error of this package that has no `Display`,
     /// and the name of its type.
     pub plain_errors: HashMap<Span, String>,
@@ -687,19 +639,15 @@ pub struct Checker<'a> {
     /// Each trait's abstract `Self`.
     trait_self: HashMap<String, Ty>,
     promised: HashMap<*const FnDef, &'a ValDef>,
-    value_params: HashSet<Span>,
     impl_defs: Vec<&'a ImplDef>,
     items: Items<'a>,
-    int_ops: Vec<(Span, Ty)>,
     variant_enums: HashMap<Span, String>,
     /// The patterns such as `Reverse x`, where `Reverse` is a struct of a crate.
     tuple_structs: HashSet<Span>,
     /// The `try`s in `main`, and the last two of `Typed::plain_errors`.
     tries_in_main: HashSet<Span>,
     plain_errors: HashMap<Span, String>,
-    /// See `Facts::wrapped_errors`.
-    wrapped_errors: HashMap<Span, (String, String)>,
-    /// See `Facts::made_errors`.
+    /// See `Typed::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
     /// What a `main` without a written type fails with, where that is, and its `fail` or `try`.
@@ -727,17 +675,14 @@ pub struct Checker<'a> {
     ignored: Vec<(Span, Ty, Vec<Span>, Option<RetCtx>)>,
     /// Where an `ignorable val` is named.
     ignorable: HashSet<Span>,
-    dropped_results: HashSet<Span>,
     /// What nothing uses: statements, and the sides of an `if` or `match` that is one.
     unused: HashSet<Span>,
-    /// Written `fun`s that end in calls of `ignorable val`: where each is written,
-    /// its `fun` span, and its return type variable.
-    droppable: HashMap<Span, (Span, u32)>,
+    /// Written `fun`s that end in calls of `ignorable val`: where each is written, and its return
+    /// type variable.
+    droppable: HashMap<Span, u32>,
     /// Return variables of those `fun`s that nothing has said the type of yet:
     /// variable, the type its body gives, its body span, and the `fun` span.
     pending_closures: HashMap<u32, (Ty, Span, Span)>,
-    /// Written `fun`s whose result is dropped where `... -> ()` is wanted.
-    dropped_closures: HashSet<Span>,
     /// Each `x == None`, with its `x` and the method that asks the same.
     none_compared: HashMap<Span, (Span, &'static str)>,
     /// The names that came without a `let`, and where.
@@ -901,9 +846,6 @@ pub struct Checker<'a> {
     generics: Vec<HashMap<String, Ty>>,
     /// `m[k].push x`: the type an entry starts as.
     map_entries: Vec<(Span, Ty)>,
-    map_targets: HashSet<Span>,
-    ordered_updates: HashSet<Span>,
-    calls_in_places: HashSet<Span>,
     /// Each `m[k]` that something changes, with the method that does if it's the whole of it.
     changed_entries: HashMap<Span, Option<String>>,
     /// Calls with labels of what isn't known yet: the callee, the arguments.
@@ -929,8 +871,6 @@ pub struct Checker<'a> {
     is_eval: bool,
     /// Is a whole number an `i64` only because nothing says its type?
     took_i64: bool,
-    is_parallel: bool,
-    is_async: bool,
     awaits_at_top: bool,
     /// The next closure is the one that `Task.scope` takes.
     is_scope: bool,
@@ -969,13 +909,7 @@ pub struct Checker<'a> {
 
 /// Check a whole file. Returns every error found, in source order.
 pub fn check_file(file: &File) -> Vec<CheckError> {
-    check_file_facts(file).0
-}
-
-/// Check a whole file; also return the facts the interpreter uses.
-pub fn check_file_facts(file: &File) -> (Vec<CheckError>, Facts) {
-    let (errors, facts, ..) = check_file_typed(file);
-    (errors, facts)
+    check_file_typed(file).0
 }
 
 /// What comes after `link::EVAL` to print the value of this expression, once it has no error, and
@@ -1003,22 +937,22 @@ pub fn printed_as(file: &File, sources: &Sources) -> Result<(&'static str, bool)
 }
 
 /// Check a whole file and keep every type, for the backends.
-pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
+pub fn check_file_typed(file: &File) -> (Vec<CheckError>, Typed<'_>, Found) {
     check_with(Checker::new(), file)
 }
 
 /// The same with the warnings about the text also if there are errors.
-pub fn check_for_editor(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
+pub fn check_for_editor(file: &File) -> (Vec<CheckError>, Typed<'_>, Found) {
     check_with(Checker { always_warns: true, ..Checker::new() }, file)
 }
 
 /// The same for a program that is lowered next, which has the functions of `std/core` checked that
 /// it needs.
-pub fn check_to_lower(file: &File) -> (Vec<CheckError>, Facts, Typed<'_>, Found) {
+pub fn check_to_lower(file: &File) -> (Vec<CheckError>, Typed<'_>, Found) {
     check_with(Checker { core_waits: true, ..Checker::new() }, file)
 }
 
-fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts, Typed<'a>, Found) {
+fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Typed<'a>, Found) {
     c.check(file);
     let mut typed = c.typed();
     let main = file.items.iter().rev().find_map(|item| match item {
@@ -1036,53 +970,19 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
         found = crate::lint::walk(file, &typed, |t| c.show(t));
     }
 
-    let mut facts = Facts {
-        variants: std::mem::take(&mut c.variant_enums),
-        wrapped_errors: std::mem::take(&mut c.wrapped_errors),
-        made_errors: std::mem::take(&mut c.made_errors),
-        dropped_closures: std::mem::take(&mut c.dropped_closures),
-        ..Facts::default()
-    };
+    typed.variants = std::mem::take(&mut c.variant_enums);
+    typed.made_errors = std::mem::take(&mut c.made_errors);
 
-    for (span, t) in std::mem::take(&mut c.int_ops) {
-        if let Ty::Con(n, _) = c.resolve(&t) {
-            if let Some(name) = INTS.iter().find(|i| **i == n) {
-                facts.int_ops.insert(span, *name);
-            } else if n == "f32" {
-                facts.singles.insert(span);
-            } else if n == "f64" {
-                facts.doubles.insert(span);
-            } else if crate::link::is_duration(&n) {
-                facts.durations.insert(span);
-            }
-        }
-    }
-
-    if let Some((def, Ty::Fn(params, ret))) = main.and_then(|main| Some((main, typed.fns.get(&(main as *const _))?))) {
-        facts.main = params.iter().map(|p| p.ty.clone()).collect();
-        facts.gives_code = gives_code(def, ret);
-        facts.main_error = match &**ret {
+    if let Some(Ty::Fn(_, ret)) = main.and_then(|main| typed.fns.get(&std::ptr::from_ref(main))) {
+        typed.main_error = match &**ret {
             Ty::Con(n, args) if n == "Result" => c.without_display(&args[1]),
             _ => None,
         };
     }
 
-    typed.main_error = facts.main_error.clone();
-    facts.plain_errors = typed.plain_errors.clone();
-    facts.is_parallel = c.is_parallel;
-    facts.is_async = c.is_async;
-
-    facts.map_targets = std::mem::take(&mut c.map_targets);
-    facts.ordered_updates = std::mem::take(&mut c.ordered_updates);
-    facts.calls_in_places = std::mem::take(&mut c.calls_in_places);
-    facts.value_params = std::mem::take(&mut c.value_params);
-    facts.dropped_results = std::mem::take(&mut c.dropped_results);
-
     for (span, t) in std::mem::take(&mut c.map_entries) {
         match c.resolve(&t) {
-            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.starts_empty.contains(&n) => {
-                drop(facts.map_entries.insert(span, n))
-            }
+            Ty::Con(n, _) if matches!(n.as_str(), "Vector" | "Map" | "String") || c.starts_empty.contains(&n) => {}
             Ty::Error | Ty::Var(_) => {}
             t => {
                 let s = c.show(&t);
@@ -1127,7 +1027,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
         errors.sort_by_key(|e| e.span.start);
     }
 
-    (errors, facts, typed, found)
+    (errors, typed, found)
 }
 
 /// Without each "the type isn't known" that is only there because of a misspelt name: the right one
@@ -1197,15 +1097,12 @@ impl<'a> Checker<'a> {
             default_defs: Vec::new(),
             trait_self: HashMap::new(),
             promised: HashMap::new(),
-            value_params: HashSet::new(),
             impl_defs: Vec::new(),
             items: HashMap::new(),
-            int_ops: Vec::new(),
             variant_enums: HashMap::new(),
             tuple_structs: HashSet::new(),
             tries_in_main: HashSet::new(),
             plain_errors: HashMap::new(),
-            wrapped_errors: HashMap::new(),
             made_errors: HashMap::new(),
             par_depth: 0,
             breaks: false,
@@ -1253,9 +1150,6 @@ impl<'a> Checker<'a> {
             fn_generics: HashMap::new(),
             generics: Vec::new(),
             map_entries: Vec::new(),
-            map_targets: HashSet::new(),
-            ordered_updates: HashSet::new(),
-            calls_in_places: HashSet::new(),
             changed_entries: HashMap::new(),
             late_calls: Vec::new(),
             plain_args: HashSet::new(),
@@ -1269,8 +1163,6 @@ impl<'a> Checker<'a> {
             written_chars_of: HashMap::new(),
             is_eval: false,
             took_i64: false,
-            is_parallel: false,
-            is_async: false,
             is_scope: false,
             awaits_at_top: false,
             calm_scopes: Vec::new(),
@@ -1294,11 +1186,9 @@ impl<'a> Checker<'a> {
             printed: HashMap::new(),
             ignored: Vec::new(),
             ignorable: HashSet::new(),
-            dropped_results: HashSet::new(),
             unused: HashSet::new(),
             droppable: HashMap::new(),
             pending_closures: HashMap::new(),
-            dropped_closures: HashSet::new(),
             none_compared: HashMap::new(),
             first_values: HashMap::new(),
             became_options: HashSet::new(),
