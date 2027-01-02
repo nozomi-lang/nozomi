@@ -189,6 +189,37 @@ let main () =
     assert!(places.iter().all(|place| err.contains(place)), "{err}");
 }
 
+/// Two traits have a method with this name, and the error shows only the name.
+#[test]
+fn an_error_in_a_method_that_two_traits_have() {
+    let program = "\
+trait Shared
+  val part : &self -> u32
+
+trait Other
+  val part : &self -> u32
+
+struct Cake
+  size: u32
+
+impl Shared for Cake
+  let part &self = 8 / self.size
+
+impl Other for Cake
+  let part &self = 9 / self.size
+
+let other<T: Other> (x: &T) = x.part
+
+let main () =
+  let all: Vector<&dyn Shared> = [dyn &Cake { size: 2 }]
+  print all[0].part
+  print (other Cake { size: 0 })
+";
+    let (code, out, err) = both("engines-two-traits", program, &[]);
+    assert_eq!((code, out.as_str()), (1, "4\n"), "{err}");
+    assert!(err.contains("in `Cake.part`, called at") && err.contains("main.nz:16:31"), "{err}");
+}
+
 /// `next` runs for a `for`, and stops in the middle of a chain.
 #[test]
 fn an_error_in_an_iterator_shows_its_place() {

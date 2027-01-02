@@ -6,6 +6,7 @@ use super::generic::params_in;
 use super::*;
 use crate::check::{open_types::borrows_of_closure, FLOATS};
 use crate::core::{DynType, RustImpl};
+use crate::link::shared_names::without_traits;
 use crate::rust_crates::{has_unnamed, is_open_inside, why_private};
 use std::collections::BTreeSet;
 
@@ -943,7 +944,7 @@ impl<'a> Lowerer<'a> {
         let def = job.def;
         let is_library = self.library.iter().any(|part| part.contains(&def.span.start));
         let shown = match &job.self_name {
-            Some(of) => format!("{}.{}", crate::link::short_name(of), def.name),
+            Some(of) => format!("{}.{}", crate::link::short_name(of), without_traits(&def.name)),
             None => crate::link::short_name(&def.name).to_string(),
         };
         let written = (!is_library).then(|| shown.clone());
