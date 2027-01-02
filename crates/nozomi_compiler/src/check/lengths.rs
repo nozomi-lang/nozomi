@@ -6,7 +6,7 @@ use super::*;
 impl Checker<'_> {
     pub(super) fn check_length(&mut self, len: &Expr) {
         match &len.kind {
-            ExprKind::Int(n, _) if !n.is_negative() => {}
+            ExprKind::Int(n, _) if usize::try_from(*n).is_ok() => {}
             ExprKind::Name(n) => match &mut self.early_lengths {
                 Some(early) => early.push((n.clone(), len.span.clone())),
                 None => self.check_named_length(n, &len.span),

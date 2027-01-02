@@ -1,0 +1,8 @@
+/// No list can have as many values as these say, or a part of one.
+const HALF = 0.5f64
+
+let main () =
+  let a: [u32; 99_999_999_999_999_999_999_999] = [1]
+  let b: [u32; HALF] = [1]
+  let c: [u32; 1] = [1]
+  print "#{a.len} #{b.len} #{c.len}"
