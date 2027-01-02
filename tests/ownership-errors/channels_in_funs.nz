@@ -1,0 +1,27 @@
+// A `fun` that uses a `Channel` around it can't put a borrow of its own values there: who takes it
+// out gets it after the `fun` has ended.
+struct Mail
+  it: Channel<&String>
+
+impl Mail
+  let async give &self (x: &String) : Result<(), Channel.Error> = await self.it.send x
+
+let async parameter (ch: &Channel<&String>) =
+  let f = fun (x: String) -> ch.send &x
+  _ = await f "ab".upper
+
+let async field (mail: &Mail) =
+  let f = fun (x: String) -> mail.give &x
+  _ = await f "ab".upper
+
+let now (ch: &Channel<&String>) =
+  let f = fun (x: String) -> ch.try_send &x
+  _ = f "ab".upper
+
+let async main () =
+  let ch: Channel<&String> = Channel.new 2
+  await parameter ch
+  now ch
+  print "#{await ch.recv:?}"
+  let mail = Mail { it: Channel.new 1 }
+  await field mail

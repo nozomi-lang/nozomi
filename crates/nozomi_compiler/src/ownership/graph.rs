@@ -498,6 +498,8 @@ struct Builder<'a> {
     /// What the next closure is called with, for each parameter. Nothing, if
     /// that isn't known yet.
     given: Option<Calls>,
+    /// The variables before this one are outside of the closure that is read now.
+    first_own: usize,
     /// Is the next closure for a function that isn't written in Nozomi? What
     /// that gives holds all that the closure does.
     is_for_std: bool,
@@ -585,6 +587,7 @@ fn build_as<'a>(
         is_async: f.is_async,
         items: HashMap::new(),
         given: None,
+        first_own: 0,
         is_for_std: false,
         is_for_one_call: false,
         is_kept_by_rust: false,
@@ -1851,6 +1854,15 @@ impl Builder<'_> {
     /// Read a place that stays as it is.
     fn read(&mut self, place: Place, ty: &Ty, span: &Span) -> Option<usize> {
         self.then(Act::Read(place.clone()), span);
+
+        // A closure knows nothing of what such a borrow has, but what goes through it lasts longer.
+        if matches!(ty, Ty::Ref(of) if is_pinned(self.program, of)) && place.local < self.first_own {
+            let to = self.held(vec![], span);
+            let place = place.then(Step::Deref(false));
+            self.then(Act::Borrow { to, place, mutable: false, carries: true }, span);
+            return Some(to);
+        }
+
         self.holds(ty).then(|| self.load(place, span, Some(ty)))
     }
     /// Is it a variable with a function that can't be copied?
@@ -2655,6 +2667,7 @@ impl Builder<'_> {
         let is_kept_by_rust = std::mem::take(&mut self.is_kept_by_rust);
         let is_for_rust = std::mem::take(&mut self.is_for_rust);
         let first = self.locals.len();
+        let outer_first = std::mem::replace(&mut self.first_own, first);
         let at = self.at;
         let nodes = std::mem::take(&mut self.nodes);
         let scopes = std::mem::take(&mut self.scopes);
@@ -2668,6 +2681,7 @@ impl Builder<'_> {
         self.origins.truncate(around);
         let locals = first..self.locals.len();
         self.is_async = is_async;
+        self.first_own = outer_first;
         let inner = std::mem::replace(&mut self.nodes, nodes);
         self.scopes = scopes;
         self.loops = loops;

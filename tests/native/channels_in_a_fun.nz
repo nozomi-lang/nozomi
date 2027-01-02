@@ -1,0 +1,20 @@
+// What a `fun` puts in a `Channel` around it can come from outside, as `text` and `words` here.
+let async give (ch: &Channel<&String>) (text: &String) (words: &Vector<String>) =
+  let send = fun (x: &String) -> ch.send x
+  _ = await send text
+  let again = move fun () -> ch.try_send text
+  _ = again ()
+  let it = fun () -> ch
+  print (it ()).len
+  _ = await join_all (words.map ch.send |> .collect)
+
+let async main () =
+  let text = "a"
+  let words = ["b", "c"]
+  let ch: Channel<&String> = Channel.new 8
+  await give ch text words
+  ch.close
+  let mut left = ch.len
+  while left > 0
+    left -= 1
+    print "#{await ch.recv:?}"
