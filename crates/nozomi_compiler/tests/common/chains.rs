@@ -407,7 +407,10 @@ impl Gen<'_> {
             18 => format!(".max_by {}", self.to_number()),
             19 => format!(".min_by {}", self.to_number()),
             20 => format!(".top_by {few} {}", self.to_number()),
-            21 => format!(".max_with {}", self.fun(&["a", "b"], Gives::Number, |g| g.number(1))),
+            21 => format!(
+                ".max_with {}",
+                self.fun(&["a", "b"], Gives::Other, |g| format!("{}.cmp {}", g.number(1), g.number(0)))
+            ),
             22 => format!(".contains {}", self.number(0)),
             23 => ".sorted".into(),
             24 => ".is_empty".into(),

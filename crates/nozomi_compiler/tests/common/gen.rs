@@ -747,8 +747,16 @@ impl Batch {
     /// Functions with chains of steps, and with a `fun` that has a state.
     pub fn chains(seed: u64, count: usize) -> Batch {
         let mut rng = Rng::from_seed(seed);
-        let funs = (0..count).map(|i| chains::function(&mut rng, &format!("f{i}"))).collect();
-        Batch { mode: Mode::InterpSync, prelude: chains::PRELUDE.into(), funs }
+        let (number, largest) = *rng.pick(&[
+            ("i32", "2147483647"),
+            ("i64", "9223372036854775807"),
+            // One more needs 128 bits.
+            ("i128", "9223372036854775807"),
+            ("i128", "170141183460469231731687303715884105727"),
+        ]);
+        let with_number = |text: &str| text.replace("i32", number).replace("2147483647", largest);
+        let funs = (0..count).map(|i| with_number(&chains::function(&mut rng, &format!("f{i}")))).collect();
+        Batch { mode: Mode::InterpSync, prelude: with_number(chains::PRELUDE), funs }
     }
 
     /// Functions with types that have an order, a `==` or a `clone` of their own, and with Maps.

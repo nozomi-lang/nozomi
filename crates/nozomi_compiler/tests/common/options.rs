@@ -16,8 +16,8 @@ enum Type {
 use Type::*;
 
 /// All of them have `==`, an order and a clone.
-const SIMPLE: [&str; 9] = ["u8", "i64", "bool", "()", "char", "String", "Tag", "Card", "Level"];
-const ERRORS: [&str; 3] = ["String", "i64", "Tag"];
+const SIMPLE: [&str; 11] = ["u8", "i64", "i128", "u128", "bool", "()", "char", "String", "Tag", "Card", "Level"];
+const ERRORS: [&str; 4] = ["String", "i64", "Tag", "u128"];
 
 impl Type {
     fn name(&self) -> String {
@@ -133,6 +133,8 @@ impl Function<'_> {
             "Card" => format!("(Card {{ suit: {n}, rank: 1 }})"),
             "Level" => format!("(Level.from {n})"),
             "u8" | "i64" => format!("{n}{name}"),
+            "i128" => self.rng.pick(&["0i128", "1i128", "(-9223372036854775809i128)", "i128.MAX"]).to_string(),
+            "u128" => self.rng.pick(&["0u128", "1u128", "9223372036854775808u128", "u128.MAX"]).to_string(),
             _ => unreachable!(),
         }
     }

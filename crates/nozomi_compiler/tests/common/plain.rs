@@ -147,8 +147,31 @@ enum Type {
     Tree,
 }
 
-const WHOLE: [&str; 9] = ["i32", "u8", "i8", "u16", "i16", "u32", "u64", "i64", "usize"];
+const WHOLE: [&str; 12] = ["i32", "u8", "i8", "u16", "i16", "u32", "u64", "i64", "usize", "isize", "i128", "u128"];
 const I32: Type = Type::Int("i32");
+
+/// Numbers at the ends of the larger types, and the first ones that don't fit in 64 bits.
+fn large(name: &str) -> &'static [&'static str] {
+    match name {
+        "u64" | "usize" => &["18446744073709551615", "9223372036854775808", "9223372036854775807"],
+        "i64" | "isize" => &["9223372036854775807", "-9223372036854775808"],
+        "u128" => &[
+            "9223372036854775807",
+            "9223372036854775808",
+            "18446744073709551616",
+            "340282366920938463463374607431768211455",
+        ],
+        "i128" => &[
+            "9223372036854775807",
+            "9223372036854775808",
+            "-9223372036854775808",
+            "-9223372036854775809",
+            "170141183460469231731687303715884105727",
+            "-170141183460469231731687303715884105728",
+        ],
+        _ => &["100", "127"],
+    }
+}
 
 impl Type {
     fn name(&self) -> String {
@@ -255,7 +278,7 @@ impl Function<'_> {
             0..=2 => I32,
             3 => Type::Text,
             4 => Type::Point,
-            5 => Type::Int("u8"),
+            5 => Type::Int(self.rng.pick(&WHOLE)),
             6 => Type::Shape,
             _ => Type::List(Box::new(I32)),
         }
@@ -345,6 +368,7 @@ impl Function<'_> {
     /// One without others in it.
     fn small(&mut self, ty: &Type) -> String {
         match ty {
+            Type::Int(name) if self.rng.chance(1, 6) => format!("({}{name})", self.rng.pick(large(name))),
             Type::Int(name) => {
                 let of_all = ["0", "1", "2", "3", "5", "7", "12", "100", "127"];
                 let of_signed = ["(-1", "(-2", "(-7", "(-128"];
@@ -380,16 +404,19 @@ impl Function<'_> {
         let ty = Type::Int(name);
         let (a, b) = (self.value(&ty, depth - 1), self.value(&ty, depth - 1));
 
-        match self.rng.below(26) {
+        match self.rng.below(32) {
             0..=5 => format!("({a} {} {b})", self.rng.pick(&["+%", "-%", "*%", "^"])),
             6 | 7 => format!("({a} {} {b})", self.rng.pick(&["+", "-", "*"])),
             8 => format!("({a} {} ({b} ^ 1))", self.rng.pick(&["/", "%"])),
             9 => format!("({a} {} {})", self.rng.pick(&["/", "%"]), self.small(&ty)),
             10 => format!("({a} {} {})", self.rng.pick(&["<<", ">>", "<<%"]), self.rng.below(9)),
-            11 => format!("(({a}).{} {b})", self.rng.pick(&["min", "max", "saturating_add", "saturating_sub"])),
+            11 => format!(
+                "(({a}).{} {b})",
+                self.rng.pick(&["min", "max", "saturating_add", "saturating_sub", "saturating_mul"])
+            ),
             12 => format!(
                 "(({a}).{} {b} |> .unwrap_or {})",
-                self.rng.pick(&["checked_add", "checked_sub"]),
+                self.rng.pick(&["checked_add", "checked_sub", "checked_mul"]),
                 self.small(&ty)
             ),
             13 => format!("(({a}).clamp 1 {})", self.rng.pick(&["9", "100"])),
@@ -418,6 +445,20 @@ impl Function<'_> {
             22 if name == "i64" => format!("(sum_of {})", self.value(&Type::Tree, depth - 1)),
             23 => format!("({a} {} {b})", self.rng.pick(&["&&", "||"])),
             24 => format!("(!{a})"),
+            25 => format!("(({a}).{} {})", self.rng.pick(&["rotate_left", "rotate_right"]), self.rng.below(140)),
+            26 => format!("({name}.truncate_from ({a}).{})", self.rng.pick(&["leading_zeros", "trailing_zeros"])),
+            27 if name.starts_with('u') => format!("(({a}).isqrt)"),
+            27 => format!("(({a} % 50).abs)"),
+            28 => {
+                let (from, to) = (self.rng.pick(&["le", "be"]), self.rng.pick(&["le", "be"]));
+                format!("({name}.from_{from}_bytes ({a}).to_{to}_bytes)")
+            }
+            29 => format!("({name}.truncate_from {})", self.value(&Type::Float, depth - 1)),
+            30 => {
+                let all = large(self.rng.pick(&WHOLE));
+                let (text, or) = (*self.rng.pick(all), self.small(&ty));
+                format!("(\"{text}\".parse |> .unwrap_or {or})")
+            }
             _ => match self.name_of(&Type::List(Box::new(ty.clone())), false) {
                 Some(list) if self.rng.chance(1, 4) => format!("{list}[{}]", self.rng.below(4)),
                 Some(list) => format!("(if {list}.is_empty then {a} else {list}[{} % {list}.len])", self.rng.below(9)),
@@ -433,7 +474,10 @@ impl Function<'_> {
             0..=2 => format!("({a} {} {b})", self.rng.pick(&["+", "-", "*", "/"])),
             3 => format!("(({a}).{})", self.rng.pick(&["abs", "floor", "round", "trunc", "ceil", "fract"])),
             4 => format!("((({a}).abs).sqrt)"),
-            5 => format!("(f64.from {})", self.value(&I32, depth - 1)),
+            5 => {
+                let of = Type::Int(self.rng.pick(&WHOLE));
+                format!("(f64.from {})", self.value(&of, depth - 1))
+            }
             _ => format!("(({a}).{} {b})", self.rng.pick(&["min", "max"])),
         }
     }
@@ -458,7 +502,8 @@ impl Function<'_> {
                 self.text(0)
             ),
             _ => {
-                let of = [I32, I32, Type::Int("u8"), Type::Text, Type::Shape, Type::Point, Type::Maybe, Type::Char];
+                let any = Type::Int(self.rng.pick(&WHOLE));
+                let of = [I32, I32, any, Type::Text, Type::Shape, Type::Point, Type::Maybe, Type::Char];
                 let ty = self.rng.pick(&of).clone();
                 let (a, b) = (self.value(&ty, depth.saturating_sub(1)), self.value(&ty, 0));
                 format!("({a} {} {b})", self.rng.pick(&order))
@@ -495,8 +540,9 @@ impl Function<'_> {
             3 => format!("({text}.words.join \"+\")"),
             4 => format!("(longer {text} {}).clone", self.small(&Type::Text)),
             5 => {
-                let width = self.rng.pick(&["", ":4", ":<5", ":^7", ":03"]);
-                format!("\"<#{{{}{width}}}>\"", self.value(&I32, depth - 1))
+                let width = *self.rng.pick(&["", ":4", ":<5", ":^7", ":03", ":045", ":x", ":X", ":?"]);
+                let of = Type::Int(self.rng.pick(&WHOLE));
+                format!("\"<#{{{}{width}}}>\"", self.value(&of, depth - 1))
             }
             6 => {
                 let value = self.fresh();
@@ -729,6 +775,10 @@ impl Function<'_> {
     }
 
     fn count_loop(&mut self, depth: usize) {
+        if self.rng.chance(1, 4) {
+            return self.large_loop(depth);
+        }
+
         let (i, from) = (self.fresh(), self.rng.below(3));
         let to = match self.rng.below(3) {
             0 => format!("..={}", self.rng.below(7)),
@@ -737,6 +787,27 @@ impl Function<'_> {
         };
         self.loop_block(&format!("for {i} in {from}i32{to}"), |f| {
             f.names.push(Name { name: i, ty: I32, can_change: false });
+            f.statements(depth);
+        });
+    }
+
+    /// A loop that can end at the end of its type. The old engine says that it can't make such a
+    /// range of 128-bit numbers, so those go past 64 bits (see `tests/native/wide_ranges.nz`).
+    fn large_loop(&mut self, depth: usize) {
+        let name = *self.rng.pick(&WHOLE);
+        let all = if name.ends_with("128") { &large(name)[..2] } else { large(name) };
+        let (i, from) = (self.fresh(), *self.rng.pick(all));
+        let (start, end, count) = (self.fresh(), self.fresh(), self.rng.below(5));
+        self.line(&format!("let {start}: {name} = {from}"));
+        self.line(&format!("let {end} = {start}.saturating_add {count}"));
+        let range = match self.rng.below(5) {
+            0 | 1 => format!("{start}..{end}"),
+            2 | 3 => format!("{start}..={end}"),
+            _ => format!("({start}..={end}).reversed"),
+        };
+        self.loop_block(&format!("for {i} in {range}"), |f| {
+            f.line(&format!("print {i}"));
+            f.names.push(Name { name: i, ty: Type::Int(name), can_change: false });
             f.statements(depth);
         });
     }
@@ -800,7 +871,19 @@ impl Function<'_> {
             });
         };
 
-        match self.rng.below(4) {
+        match self.rng.below(5) {
+            4 => {
+                let ty = Type::Int(self.rng.pick(&WHOLE));
+                let Type::Int(name) = ty else { unreachable!() };
+                let (value, large) = (self.value(&ty, 2), large(name));
+                let (one, other) = (*self.rng.pick(large), *self.rng.pick(large));
+                self.line(&format!("match {value} with"));
+                arm(self, "0 | 1", None);
+                arm(self, one, None);
+                arm(self, "2..=90 as x", Some(("x", ty.clone())));
+                arm(self, &format!("x when x > {other}"), Some(("x", ty.clone())));
+                arm(self, "x", Some(("x", ty)));
+            }
             0 => {
                 let value = self.value(&Type::Shape, 1);
                 self.line(&format!("match {value} with"));
@@ -838,7 +921,19 @@ impl Function<'_> {
 
     /// Values that are taken apart, or moved.
     fn parts(&mut self, depth: usize) {
-        match self.rng.below(5) {
+        match self.rng.below(6) {
+            5 => {
+                let ty = Type::Int(self.rng.pick(&WHOLE));
+                let (kept, by, sum) = (self.value(&ty, 1), self.fresh(), self.fresh());
+                let (add, name) = (self.fresh(), ty.name());
+                let [first, a, b] = [0; 3].map(|_| self.small(&ty));
+                self.line(&format!("let ({by}, mut {sum}): ({name}, {name}) = ({kept}, {first})"));
+                self.line(&format!("let {add} = fun (x: {name}) ->"));
+                self.line(&format!("  {sum} = ({sum} ^ x) +% {by}"));
+                self.line(&format!("  Some {sum}"));
+                self.line(&format!("print \"#{{{add} {a}:?}} #{{{add} {b}:?}}\""));
+                self.names.push(Name { name: sum, ty, can_change: true });
+            }
             0 => {
                 let value = self.value(&Type::Point, 2);
                 let (x, name) = (self.fresh(), self.fresh());

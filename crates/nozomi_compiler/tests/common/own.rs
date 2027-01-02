@@ -250,10 +250,16 @@ const fn item(name: &'static str, can: &'static str, made: &'static [&'static st
     Item { name, can, made }
 }
 
-static ITEMS: [Item; 16] = [
+static ITEMS: [Item; 18] = [
     item("Coin", "eoh", &["(Coin { text: $ })"]),
     item("Token", "eohc", &["(Token { n: # })"]),
     item("i64", "eohcdsw", &["#i64"]),
+    item("u128", "eohcds", &["#u128", "(u128.MAX - #)", "(9223372036854775808u128 + #)"]),
+    item(
+        "i128",
+        "eohcds",
+        &["#i128", "(i128.MIN + #)", "(9223372036854775800i128 + #)", "(-9223372036854775815i128 + #)"],
+    ),
     item("String", "eohds", &["$"]),
     item("Card", "eohcw", &["(Card { suit: #, rank: # })"]),
     item("Tag", "eodsw", &["(Tag { text: $, copies: # })"]),
@@ -638,7 +644,7 @@ impl Function<'_> {
             4 | 5 => self.show(&[&format!("{name}.remove {key}"), &format!("{name}.len")]),
             6 => self.show(&[&format!("{name}.get {key}"), &format!("{name}.contains_key {key}")]),
             7 => self.line(&format!("if let Some x = {name}.get_mut {key} then x = {made}")),
-            8 if to.name == "i64" => self.line(&format!("{name}[{key}] += {value}")),
+            8 if ["i64", "i128", "u128"].contains(&to.name) => self.line(&format!("{name}[{key}] += {value}")),
             8 | 9 if to.can("d") => {
                 let change = format!("fun old -> old.unwrap_or {}.default |> .clone", to.name);
                 self.line(&format!("{name} = {name}.clone.updated {key} ({change})"));
