@@ -9,6 +9,8 @@ pub mod closures;
 pub mod gen;
 pub mod layout;
 pub mod lent;
+pub mod options;
+pub mod own;
 pub mod pages;
 pub mod plain;
 pub mod programs;

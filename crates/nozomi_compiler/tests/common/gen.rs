@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::{chains, closures, lent, plain, Rng};
+use super::{chains, closures, lent, options, own, plain, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -749,6 +749,15 @@ impl Batch {
         let mut rng = Rng::from_seed(seed);
         let funs = (0..count).map(|i| chains::function(&mut rng, &format!("f{i}"))).collect();
         Batch { mode: Mode::InterpSync, prelude: chains::PRELUDE.into(), funs }
+    }
+
+    /// Functions with types that have an order, a `==` or a `clone` of their own, and with Maps.
+    /// Every third one has Options inside one another.
+    pub fn own(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let function = |i: usize| if i % 3 == 2 { options::function } else { own::function };
+        let funs = (0..count).map(|i| function(i)(&mut rng, &format!("f{i}"))).collect();
+        Batch { mode: Mode::InterpSync, prelude: own::PRELUDE.into(), funs }
     }
 
     /// Functions with plain values.
