@@ -6,6 +6,7 @@
 | [`vscode`](vscode) | The VS Code extension: colours, and a client for the language server |
 | [`zed`](zed) | The Zed extension: the same, with the tree-sitter grammar |
 | [`vim`](vim) | A Vim plugin: filetype detection, colours, and the two-space indent |
+| [`lldb`](lldb) | A script for `lldb`, also in VS Code: [a debugger](#a-debugger) shows values as Nozomi does |
 | [`sublime`](sublime) | A `.sublime-syntax` file: colours in Sublime Text, and in `bat`, `delta` and `fzf` |
 
 Nothing is published yet, so you install them from a checkout of this repository. Completion,
@@ -105,6 +106,70 @@ code --install-extension nozomi-0.1.0.vsix
 
 VS Code looks for `nozomi` on the `PATH` and in `~/.cargo/bin`. If it is elsewhere, set
 `nozomi.path` in your user settings.
+
+## A Debugger
+
+`lldb` finds the lines of a program from `nozomi build`, and with `--debug` also its variables:
+
+```sh
+nozomi build --debug cart.nz -o cart
+lldb cart
+```
+
+```text
+(lldb) command script import /path/to/nozomi/editors/lldb/nozomi.py
+(lldb) breakpoint set --file cart.nz --line 9
+(lldb) run
+(lldb) frame variable
+```
+
+The script shows numbers, texts, lists, `Map`, `Set`, and your structs and enums as `#{x:?}` prints
+them, as in `items = [Item { name: "tea", price: 300 }]`. To load it each time, put its line into
+`~/.lldbinit`. Three things look different:
+
+- Fields of a variant have no names: `Move 3 4` is `Move { x: 3, y: 4 }`.
+- If two variables with the same name are needed at once, one of them has a number, as in `price_4`.
+- Functions have a number too, as in `cost_01`.
+
+In VS Code, install the extension
+[CodeLLDB](https://marketplace.visualstudio.com/items?itemName=vadimcn.vscode-lldb) next to the one
+above, and write two files into the folder `.vscode` of your project. In `tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build for the debugger",
+      "type": "process",
+      "command": "nozomi",
+      "args": ["build", "--debug", "src/main.nz", "-o", "target/debug-main"]
+    }
+  ]
+}
+```
+
+And in `launch.json`:
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug",
+      "type": "lldb",
+      "request": "launch",
+      "preLaunchTask": "build for the debugger",
+      "program": "${workspaceFolder}/target/debug-main",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "initCommands": ["command script import /path/to/nozomi/editors/lldb/nozomi.py"]
+    }
+  ]
+}
+```
+
+Click left of a line for a breakpoint, and press F5. VS Code then builds the program and stops there.
 
 ## Zed
 

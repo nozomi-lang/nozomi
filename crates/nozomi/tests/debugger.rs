@@ -133,3 +133,90 @@ fn a_debug_build_has_the_values_under_their_names() {
         assert!(has("full") && has("less"), "no `full` or `less` in the names");
     }
 }
+
+/// The script in `editors/lldb` shows each value as the program prints it.
+#[cfg(target_os = "macos")]
+#[test]
+fn lldb_shows_values_as_the_program_prints_them() {
+    let values = [
+        ("texts", r#"["one", "żwei", "", "\"q\" \\ \n\u{1b}"]"#),
+        ("empty", "nothing"),
+        ("nested", "[[1u32, 2], [], [3]]"),
+        ("bytes", "[1u8, 200]"),
+        ("array", "three"),
+        ("small", "(-5i8, 7u8, 'é', '\\'', true, \"two\")"),
+        ("large", "[340282366920938463463374607431768211455u128]"),
+        ("floats", "[0.1, 2.0, -0.0, 123456789.125, 1e15, 999999999999999.0, 1e-7, f64.INFINITY, 0.0 / 0.0]"),
+        ("halves", "[0.1f32, 16777216f32, f32.MAX]"),
+        ("item", r#"Item { name: "tea", price: 300, tags: [] }"#),
+        ("some", "Some (Some (-1.5))"),
+        ("none", "[Some [1u32], None]"),
+        ("good", "[checked 1, checked 0]"),
+        ("colours", "[Colour.Red, Colour.Blue]"),
+        ("shapes", "[Shape.Dot, Shape.Box (-1) 2.5, Shape.Deep (Some (-3)), Shape.Deep None]"),
+        ("tree", "Tree.Node (Tree.Node Tree.Leaf 1 Tree.Leaf) 2 Tree.Leaf"),
+        ("chain", "Chain.More (-1) (Chain.More 2 Chain.End)"),
+        ("counts", "counted"),
+        ("set", "Set.from [3u32, 4]"),
+        ("unit", "[(), ()]"),
+        ("range", "0u32..5"),
+    ];
+    let lets: String = values.iter().map(|(name, value)| format!("  let {name} = {value}\n")).collect();
+    let shows: String = values.iter().map(|(name, _)| format!("  print \"#{{{name}:?}}\"\n")).collect();
+    let program = format!(
+        r#"struct Item
+  name: String
+  price: u32
+  tags: Vector<String>
+
+enum Colour
+  | Red
+  | Blue
+
+enum Shape
+  | Dot
+  | Box i32 f64
+  | Deep (Option<i32>)
+
+enum Tree
+  | Leaf
+  | Node Tree u32 Tree
+
+enum Chain
+  | End
+  | More i32 Chain
+
+let checked (n: i32) : Result<(), String> =
+  if n > 0 then Ok () else Err "not #{{n}}"
+
+// What is taken out leaves a gap.
+let counted () : Map<String, Vector<u32>> =
+  let mut counts: Map<String, Vector<u32>> = Map.new
+  counts["a"] = [3]
+  counts["b"] = []
+  counts["c"] = [4, 5]
+  let _ = counts.remove "b"
+  counts
+
+let main () =
+  let three: [u16; 3] = [1, 2, 3]
+  let nothing: Vector<u32> = []
+{lets}{shows}  print "end"
+"#
+    );
+    let folder = project("debugger-formats", &program);
+    let built = build(&folder, &["--debug"]);
+    let printed = run(&mut Command::new(&built));
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../editors/lldb/nozomi.py");
+    let load = format!("command script import {}", script.display());
+    let shown = stopped_at(&built, program.lines().count(), &[&load, "run"], "frame variable");
+
+    for ((name, _), printed) in values.iter().zip(printed.lines()) {
+        let start = format!(") {name} = ");
+        let line =
+            shown.lines().find_map(|line| line.split_once(&start)).unwrap_or_else(|| panic!("{name}: {shown}")).1;
+        // What is in it can come after it.
+        let seen = line.strip_suffix(" {}").or(line.strip_suffix(" {")).unwrap_or(line);
+        assert_eq!(seen, printed, "{name}: {shown}");
+    }
+}

@@ -10,9 +10,10 @@ Support for the [Nozomi](https://github.com/nozomi-lang/nozomi) language in `.nz
 - the parameters of a call while you write it,
 - the outline of a file, and where you are in it at the top of the editor,
 - go to definition, find references and rename,
-- formatting.
+- formatting,
+- breakpoints, for a [debugger](https://github.com/nozomi-lang/nozomi/tree/main/editors#a-debugger).
 
-Everything but the colours comes from `nozomi lsp`, which is part of the `nozomi` program. The
+The colours and the breakpoints are in the extension. Everything else comes from `nozomi lsp`, which is part of the `nozomi` program. The
 extension looks for `nozomi` on the `PATH`. If yours is somewhere else, set `nozomi.path` to its
 full path in your user settings.
 

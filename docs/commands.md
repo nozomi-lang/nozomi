@@ -186,6 +186,20 @@ main-thread = true
 This counts for `nozomi run`, `test` and `build`. The stack of the main thread is smaller: 512 MB
 instead of 1 GB on a Mac, and on Linux what `ulimit -s` says, usually 8 MB.
 
+### For a Debugger
+
+`lldb` stops at the lines of every program, and with `--debug` it shows the variables too:
+
+```sh
+nozomi build --debug cart.nz -o cart
+lldb cart
+```
+
+An optimised program has only lines, and some of them are gone. Stepping into the library shows the
+Rust that Nozomi made of it. How to see texts and lists as Nozomi prints them, and how to set a
+breakpoint in VS Code, is in
+[`editors`](https://github.com/nozomi-lang/nozomi/tree/main/editors#a-debugger).
+
 ## Which Checks Stay
 
 A sum that gets too large stops the program, and so does an index outside of a list. Nozomi
@@ -401,8 +415,8 @@ change inside a function changes one or two small ones. After a new or changed t
 compiles those that use it.
 
 - The pieces are in `target/nozomi/changes` of a project, and otherwise in the cache. They take about
-  20 MB for 10,000 lines, and 10 to 30 MB more with large Rust crates.
-- All programs of a project may take 1 GB, and then the oldest go first. From about 130,000 lines, a
+  25 MB for 10,000 lines, and 10 to 30 MB more with large Rust crates.
+- All programs of a project may take 1 GB, and then the oldest go first. From about 110,000 lines, a
   single program could need more than that. It keeps nothing, and `rustc` compiles all of it.
 - On a Mac, the first start of a new program takes about a quarter of a second longer than the next
   ones, also for a program that Cargo built. So after a change, `run` and `test` take that much
