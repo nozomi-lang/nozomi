@@ -1,0 +1,40 @@
+struct Holder
+  text: &String
+  many: &Vector<u8>
+
+struct Pair
+  first: &mut Holder
+
+// Two names have a borrow of the same text, and nothing changes that.
+let twice (pair: &mut Pair) =
+  let one = &pair.first.text
+  let two = &pair.first.text
+  print "#{one} #{two}"
+
+let in_funs (pair: &mut Pair) =
+  let one = fun () -> print pair.first.text
+  let two = fun () -> print "#{pair.first.text} #{pair.first.many.len}"
+  one ()
+  two ()
+  one ()
+
+let in_loop (pair: &mut Pair) =
+  let size = fun () -> print pair.first.many.len
+  for _ in 0..2u8
+    let text = fun () -> print pair.first.text
+    text ()
+  size ()
+
+let longer (pair: &mut Pair) (other: &String) : &String =
+  let here = &pair.first.text
+  let again = here
+  if again.len > other.len then here else other
+
+let main () =
+  let (text, many) = ("text", [1, 2])
+  let mut holder = Holder { text: &text, many: &many }
+  let mut pair = Pair { first: &mut holder }
+  twice &mut pair
+  in_funs &mut pair
+  in_loop &mut pair
+  print (longer &mut pair "long")

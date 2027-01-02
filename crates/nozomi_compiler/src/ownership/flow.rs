@@ -1854,6 +1854,11 @@ impl<'a> Flow<'a> {
             return;
         }
 
+        // What a parameter leads to is borrowed before the function starts.
+        if matches!(act, Act::Borrow { .. }) && self.is_of_param(place.local) {
+            return;
+        }
+
         let here = self.used_later(i, state);
         let mut borrows = here.clone();
         borrows.extend(there);
