@@ -1,0 +1,32 @@
+/// A type that is copied can still say itself what its clone is, also inside another value.
+struct Stamp deriving Copy, Debug, Eq, Hash
+  n: u32
+
+impl Clone for Stamp
+  let clone &self = Stamp { n: self.n + 1 }
+
+enum Turn deriving Copy, Debug, Eq
+  | Left
+  | Right u32
+
+impl Clone for Turn
+  let clone &self =
+    match self with
+      | .Left -> .Right 1
+      | .Right n -> .Right (n + 1)
+
+struct Letter deriving Clone, Debug, Eq
+  stamps: Vector<Stamp>
+  first: Stamp?
+  turns: (Turn, u32)
+
+let main () =
+  let stamp = Stamp { n: 1 }
+  let again = stamp
+  print "#{again:?} #{stamp.clone:?} #{[stamp].clone:?} #{(Some stamp).clone:?} #{[stamp] == [stamp].clone}"
+  let letter = Letter { stamps: [stamp, again], first: Some stamp, turns: (.Left, 5) }
+  print "#{letter.clone:?}"
+  print "#{letter.clone.clone.turns:?} #{letter == letter.clone}"
+  let mut seen: Map<Stamp, Turn> = Map.new
+  seen[stamp] = .Left
+  print "#{seen.clone:?} #{seen:?}"

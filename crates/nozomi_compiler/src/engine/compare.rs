@@ -45,12 +45,14 @@ impl Machine<'_> {
     }
 
     fn call_own(&mut self, function: u32, own: Own, a: &Value, b: &Value, at: At) -> Result<Value, Out> {
-        for side in [a, b] {
-            let side = if own.is_copied { self.behind(side, Value::copy) } else { side.copy() };
-            self.stack.push(side);
-        }
-
+        self.give_own(own, a);
+        self.give_own(own, b);
         self.call(function, at)
+    }
+    /// What a function of the type gets: the value itself if it is `Copy`, or else the borrow.
+    fn give_own(&mut self, own: Own, borrow: &Value) {
+        let given = if own.is_copied { self.behind(borrow, Value::copy) } else { borrow.copy() };
+        self.stack.push(given);
     }
 
     /// Part by part, where one of them has its own function for it.
@@ -259,9 +261,9 @@ impl Machine<'_> {
         let (tag, forms): (Option<u32>, Vec<FormId>) = match &code.forms[form as usize] {
             // A copy of a borrow is another borrow of the same.
             Form::Lent(_) => return Ok(self.behind(borrow, Value::copy)),
-            Form::Struct(Named { own: Own { clone: Some(clone), .. }, .. })
-            | Form::Enum(_, Own { clone: Some(clone), .. }) => {
-                self.stack.push(borrow.copy());
+            Form::Struct(Named { own: own @ Own { clone: Some(clone), .. }, .. })
+            | Form::Enum(_, own @ Own { clone: Some(clone), .. }) => {
+                self.give_own(*own, borrow);
                 return self.call(*clone, at);
             }
             Form::Bare(of) => {

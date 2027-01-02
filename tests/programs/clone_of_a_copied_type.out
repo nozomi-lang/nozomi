@@ -1,0 +1,4 @@
+Stamp { n: 1 } Stamp { n: 2 } [Stamp { n: 2 }] Some Stamp { n: 2 } false
+Letter { stamps: [Stamp { n: 2 }, Stamp { n: 2 }], first: Some Stamp { n: 2 }, turns: (Right 1, 5) }
+(Right 2, 5) false
+{Stamp { n: 2 }: Right 1} {Stamp { n: 1 }: Left}
