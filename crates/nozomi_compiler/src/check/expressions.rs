@@ -947,6 +947,10 @@ impl<'a> Checker<'a> {
             _ => {
                 let made = self.made_in(stmts);
                 self.valueless.insert(block.clone(), (end..end, made));
+
+                if matches!(last, Stmt::For { .. } | Stmt::While { .. }) {
+                    self.loop_ends.insert(end);
+                }
             }
         }
     }

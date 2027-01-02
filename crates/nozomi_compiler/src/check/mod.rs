@@ -947,6 +947,8 @@ pub struct Checker<'a> {
     /// The blocks whose last line has no value, and each `if` without an `else`: where the value is
     /// missing, and a variable that may be meant. It has no name if it is what the `if` gives.
     valueless: HashMap<Span, (Span, Option<(String, Ty)>)>,
+    /// Where the blocks end whose last line is a loop.
+    loop_ends: HashSet<usize>,
     expr_types: HashMap<*const Expr, Ty>,
     pats: Vec<(Span, Ty)>,
     chains: lazy::Chains<'a>,
@@ -1322,6 +1324,7 @@ impl<'a> Checker<'a> {
             ret: Vec::new(),
             self_ty: Vec::new(),
             valueless: HashMap::new(),
+            loop_ends: HashSet::new(),
             expr_types: HashMap::new(),
             pats: Vec::new(),
             chains: lazy::Chains::default(),

@@ -5470,6 +5470,14 @@ fn a_value_beside_an_option_has_no_edit() {
     }
 }
 
+#[test]
+fn a_loop_at_the_end_gives_no_value() {
+    let program = "let find (xs: &Vector<u32>) : usize =\n  for i in 0..xs.len\n    if xs[i] == 3 then return i\n\n\
+                   let main () = print (find [1, 3])\n";
+    let err = shown("loop-at-end", program);
+    assert!(err.contains("the loop can end, and then there is no value: write the one for that below it"), "{err}");
+}
+
 /// `"-" * 20` of Python isn't `"-" * "20"`.
 #[test]
 fn a_text_and_a_list_are_repeated_by_functions() {

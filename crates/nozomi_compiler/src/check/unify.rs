@@ -516,6 +516,7 @@ impl<'a> Checker<'a> {
         // What the `if` gives is of use as soon as it has an `else`.
         self.ignored.retain(|(of, ..)| of.start < at.start || of.end > at.end);
 
+        let is_loop = self.loop_ends.contains(&at.start);
         let e = self.error("type-mismatch", at, format!("expected `{shown}`, found `()`"));
         let is_end = at.is_empty();
         let label =
@@ -525,6 +526,9 @@ impl<'a> Checker<'a> {
         e.help = Some(match name {
             Some(name) if !name.is_empty() => {
                 format!("the last line of a block is its value: write `{name}` below this one")
+            }
+            None if is_end && is_loop => {
+                "the loop can end, and then there is no value: write the one for that below it".into()
             }
             None if is_end => "the last line of a block is its value".into(),
             _ => "write an `else` with the other value".into(),
