@@ -12,7 +12,7 @@ use crate::build::{with_notes, BuildError, Translated};
 use crate::constants::LENT;
 use crate::core::{self, Expr, Iter, Kind, Program, Stmt};
 use crate::link::Sources;
-use crate::rust::without_parens;
+use crate::rust::{one_line, without_parens};
 use nozomi_syntax::table::{HashSet, New};
 
 pub struct Why {
@@ -157,8 +157,7 @@ fn walk(e: &mut Expr, in_loop: bool, see: &mut dyn FnMut(Node, bool)) {
 /// The code at a place on one line, and not too much of it.
 fn text(sources: &Sources, at: &Span) -> String {
     const LONGEST: usize = 60;
-    let text: Vec<&str> = sources.text(at).split_whitespace().collect();
-    let text = text.join(" ");
+    let text = one_line(sources.text(at));
     let text = without_parens(&text);
 
     match text.char_indices().nth(LONGEST) {
