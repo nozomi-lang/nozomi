@@ -413,10 +413,16 @@ impl<'s> Parser<'s> {
         match self.text() {
             _ if self.peek().first_on_line => None,
             // `a | b`
-            "|" if is_behind_value => {
-                let help = "write `||`, which also joins the bits of two numbers";
-                Some((help.into(), vec![(span.clone(), "||".into())]))
-            }
+            "|" if is_behind_value => Some(match self.is_joined_otherwise() {
+                true => {
+                    let help = "write `||`, with parentheses around what belongs together: `==` and `&&` come before it";
+                    (help.into(), Vec::new())
+                }
+                false => {
+                    let edits = self.single_bars().into_iter().map(|at| (at, "||".into()));
+                    ("write `||`, which also joins the bits of two numbers".into(), edits.collect())
+                }
+            }),
             // `f(key=x)`
             "=" if expected == "expected `)`" && before.kind == K::Ident => {
                 Some(("an argument with a name is `~name:value`, and the others need none".into(), Vec::new()))
@@ -440,6 +446,76 @@ impl<'s> Parser<'s> {
                 Some((help.into(), if is_end_of_line && is_whole { edits.collect() } else { Vec::new() }))
             }
             _ => None,
+        }
+    }
+    /// Is there an operator beside this `|` that other languages can read after it?
+    fn is_joined_otherwise(&self) -> bool {
+        let is_on_line = |t: &&Tok| t.token.is_some();
+        let (before, after) = (&self.toks[..self.pos], &self.toks[self.pos + 1..]);
+        let sides: [&mut dyn Iterator<Item = &Tok>; 2] =
+            [&mut before.iter().rev().take_while(is_on_line), &mut after.iter().take_while(is_on_line)];
+
+        for side in sides {
+            let mut open = 0;
+
+            for t in side {
+                match t.kind {
+                    K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => open += 1,
+                    K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => open -= 1,
+                    _ => {}
+                }
+
+                // One that only closes, or only opens, is around both sides.
+                let is_around = match t.span.start < self.peek().span.start {
+                    true => open > 0,
+                    false => open < 0,
+                };
+
+                match t.kind {
+                    _ if is_around => break,
+                    _ if open != 0 => {}
+                    K::P(Punct::Comma | Punct::Arrow) => break,
+                    K::P(Punct::Assign) if !self.in_condition => break,
+                    K::P(Punct::Pipe) if &self.src[t.span.clone()] == "||" => break,
+                    K::P(Punct::Pipe | Punct::Dot | Punct::Bang | Punct::Colon | Punct::Tilde) => {}
+                    K::P(Punct::RParen | Punct::RBracket | Punct::RBrace) => {}
+                    K::P(Punct::LParen | Punct::LBracket | Punct::LBrace) => {}
+                    K::P(_) | K::Kw(Keyword::And | Keyword::Try) => return true,
+                    K::Kw(Keyword::True | Keyword::False) => {}
+                    K::Kw(_) => break,
+                    _ => {}
+                }
+            }
+        }
+
+        false
+    }
+    /// This `|` and those after it, if only names stand behind them: `||` leaves out a call there.
+    fn single_bars(&self) -> Vec<Span> {
+        let (mut bars, mut at) = (Vec::new(), self.pos);
+
+        loop {
+            bars.push(self.toks[at].span.clone());
+            at += 1;
+
+            while self.toks[at].kind == K::P(Punct::Bang) {
+                at += 1;
+            }
+
+            if !matches!(self.toks[at].kind, K::Ident | K::Kw(Keyword::True | Keyword::False)) {
+                return Vec::new();
+            }
+
+            at += 1;
+            let next = &self.toks[at];
+
+            match next.kind {
+                K::P(Punct::Pipe) if &self.src[next.span.clone()] == "|" => {}
+                K::P(Punct::Pipe | Punct::Comma | Punct::RParen | Punct::RBracket | Punct::RBrace) => return bars,
+                K::Kw(Keyword::Then | Keyword::Else) => return bars,
+                _ if next.token.is_none() => return bars,
+                _ => return Vec::new(),
+            }
         }
     }
     /// Does the line end here? Editors close a bracket as soon as it is opened.

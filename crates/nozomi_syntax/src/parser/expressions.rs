@@ -1205,6 +1205,17 @@ impl Parser<'_> {
         if !self.at_p(Punct::Pipe) || self.peek().first_on_line {
             return false;
         }
+
+        // `a | b | c` has a space on both sides.
+        let is_behind_value = self
+            .pos
+            .checked_sub(1)
+            .is_some_and(|i| matches!(self.toks[i].kind, K::Ident | K::Lit | K::P(Punct::RParen | Punct::RBracket)));
+
+        if is_behind_value && !self.peek().touches && !self.peek_at(1).touches {
+            return false;
+        }
+
         let mut i = 1;
         let mut depth = 0;
         loop {

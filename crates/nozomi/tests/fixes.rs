@@ -5339,21 +5339,47 @@ fn the_rest_of_a_list_is_known_from_other_languages() {
 
 #[test]
 fn the_bits_of_other_languages_get_our_signs() {
+    let program = |line: &str| {
+        format!(
+            "let bits (a: u8) (b: u8) (x: bool) (y: bool) =\n  print \"#{{a}} #{{b}} #{{x}} #{{y}}\"\n  {line}\n\n\
+             let main () = bits 1 2 true false\n"
+        )
+    };
+
     for (wrong, right) in [
-        ("print (a | b)", "print (a || b)"),
-        ("let c = a | b\n  print c", "let c = a || b\n  print c"),
+        ("print (x | y)", "print (x || y)"),
+        ("let c = x | !y\n  print c", "let c = x || !y\n  print c"),
         ("if x | y then print a", "if x || y then print a"),
+        ("print (x | y | true)", "print (x || y || true)"),
+        ("print (x | y)\n  print (y | x)", "print (x || y)\n  print (y || x)"),
+        ("print (a == 1 && (x | y))", "print (a == 1 && (x || y))"),
         ("print (~a)", "print (!a)"),
         ("let c = ~a && b\n  print c", "let c = !a && b\n  print c"),
     ] {
-        let program = |line: &str| {
-            format!(
-                "let bits (a: u8) (b: u8) (x: bool) (y: bool) =\n  print \"#{{a}} #{{b}} #{{x}} #{{y}}\"\n  {line}\n\n\
-                 let main () = bits 1 2 true false\n"
-            )
-        };
         assert_eq!(fixed("bits-signs", &program(wrong)), program(right), "{wrong}");
     }
+
+    // Two numbers can be meant as bits, or as a yes and a no. Around a `|`, others read `==` and `&&`
+    // in another order. And `||` can leave out the call on its right.
+    for (line, help) in [
+        ("print (a | b)", "write `||`, which also joins the bits of two numbers"),
+        ("print (x | a)", "write `||`, which also joins the bits of two numbers"),
+        ("print (x | y.clone)", "write `||`, which also joins the bits of two numbers"),
+        ("print (a == 1 | b == 2)", "with parentheses around what belongs together"),
+        ("print (x | y && x)", "with parentheses around what belongs together"),
+        ("if x == y | x then print a", "with parentheses around what belongs together"),
+    ] {
+        let (is_good, err, now) = fix_as_it_goes("bits-no-guess", &program(line));
+        assert!(!is_good && err.contains(help) && !err.contains(" + "), "{line}: {err}");
+        assert_eq!(now, program(line));
+    }
+}
+
+/// What `nozomi fix` says and leaves, also where it can't solve all.
+fn fix_as_it_goes(name: &str, program: &str) -> (bool, String, String) {
+    let path = file(name, program);
+    let (is_good, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    (is_good, err, std::fs::read_to_string(&path).unwrap())
 }
 
 /// `"-" * 20` of Python isn't `"-" * "20"`.

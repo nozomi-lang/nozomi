@@ -3,6 +3,7 @@
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
 use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
+use crate::fix::bars::settle_bars;
 use crate::fix::slip::one_slip;
 use crate::fix::tried;
 pub use crate::fix::tried::Step;
@@ -698,7 +699,8 @@ impl Again<'_> {
         }
     }
 
-    fn with_one_slip(&self, errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
+    fn with_one_slip(&self, mut errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
+        settle_bars(&mut errors, sources, &|edited| Some(self.check(edited)));
         let slip = one_slip(&errors, sources, &|edited| Some(self.check(edited)));
         slip.map_or(errors, |slip| vec![slip])
     }
@@ -1036,14 +1038,14 @@ impl Analysis {
         }
 
         self.has_looked_for_slip = true;
-        let is_found = slip.is_some();
 
         if let Some(slip) = slip {
             self.errors = vec![slip];
             self.untried = None;
+            return true;
         }
 
-        is_found
+        settle_bars(&mut self.errors, &self.sources, &|edited| again.check_while(edited, goes_on))
     }
 
     /// Does an interface hide this method, or this field, from the code at `at`?

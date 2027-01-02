@@ -603,7 +603,8 @@ pub fn core_files() -> impl Iterator<Item = &'static str> {
 
 pub fn syntax_error(e: nozomi_syntax::tree::ParseError) -> CheckError {
     let edits: Vec<Edit> = e.edits.into_iter().map(|(span, new)| Edit { span, new, from: None, after: None }).collect();
-    let fix = (!edits.is_empty()).then_some(Fix { applies: Applies::Machine, edits });
+    let applies = if edits.iter().any(|e| e.new == "||") { Applies::Maybe } else { Applies::Machine };
+    let fix = (!edits.is_empty()).then_some(Fix { applies, edits });
     CheckError { help: e.help, fix, ..CheckError::new("syntax", &e.range, e.message) }
 }
 
