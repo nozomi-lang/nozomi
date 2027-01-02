@@ -129,10 +129,17 @@ fn has_mut(t: &Ty) -> bool {
 
 /// The copies that a move could replace.
 pub fn warnings(p: &mut Program, library: &[Span]) -> Vec<CheckError> {
-    each_own(p, library, |p, i| flow::needless_clones(&graph::build(p, &p.fns[i])))
-        .into_iter()
-        .flat_map(|f| f.1)
-        .collect()
+    let clones = |p: &Program, i: usize| match has_clone(&p.fns[i].body) {
+        true => flow::needless_clones(&graph::build(p, &p.fns[i])),
+        false => Vec::new(),
+    };
+    each_own(p, library, clones).into_iter().flat_map(|f| f.1).collect()
+}
+
+fn has_clone(e: &Expr) -> bool {
+    let mut is_there = matches!(&e.kind, Kind::Std(name, _) if *name == "clone");
+    e.parts_ref(&mut |part| is_there = is_there || has_clone(part));
+    is_there
 }
 
 /// The errors in the functions that aren't part of the library. A function
