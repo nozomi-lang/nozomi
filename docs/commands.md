@@ -87,8 +87,8 @@ error[unknown-name]: `pricse` is not defined
 …
 ```
 
-The lines from before run again each time, so one that writes a file writes it again. Ctrl-D ends
-it. A line that needs a built program, such as one with `async` or a Rust crate, is refused.
+The lines from before run again each time, so one that writes a file writes it again. One that reads
+the input, as `Io.read_line` does, finds nothing there, because it holds your lines. Ctrl-D ends it. A line that needs a built program, such as one with `async` or a Rust crate, is refused.
 
 ## Again After Each Change
 
