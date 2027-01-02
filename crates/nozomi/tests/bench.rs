@@ -394,6 +394,7 @@ fn the_page_is_written_from_the_result_file_alone() {
         | 70.0 ms | 200.0 ms | 0.97x (0.97 to 0.97) | The hash, as in the maps.");
     // It has a tuned Rust that this run didn't time, so the cell is empty.
     at("| [`json_filter`](#json_filter) | 40.0 ms | - |  | - | not installed | 30.0 ms |  | Rust and C++ come without");
+    at("## Size\n\nA program in Nozomi is larger than the same one in Rust.");
     at("| [`size_hello`](#size_hello) | 583 KB | 471 KB | - | 1.6 MB | 1.24x | - |");
     at("| slow crate | tuned Rust | 41.0 ms |");
     at("| Rust | same steps | 471 KB | 343 KB | 153 KB | 1.24x |");

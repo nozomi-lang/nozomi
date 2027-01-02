@@ -103,25 +103,27 @@ struct Stats {
     max_net: u64,
 }
 
+/// Region and category stand side by side, so a key is one piece of the line.
 fn csv_stats_hashbrown(args: &[String]) {
     let text = std::fs::read_to_string(&args[0]).expect("failed to read csv input");
-    let mut groups: hashbrown::HashMap<(&str, &str), Stats> = hashbrown::HashMap::new();
+    let mut groups: hashbrown::HashMap<&str, Stats> = hashbrown::HashMap::new();
     for line in text.lines().skip(1) {
-        if line.is_empty() {
+        let mut commas = memchr::memchr_iter(b',', line.as_bytes());
+        let (Some(region), Some(_), Some(units), Some(price), Some(discount), None) =
+            (commas.next(), commas.next(), commas.next(), commas.next(), commas.next(), commas.next())
+        else {
             continue;
-        }
-        let mut parts = line.split(',');
-        let Some(_) = parts.next() else { continue };
-        let (Some(region), Some(category)) = (parts.next(), parts.next()) else { continue };
-        let (Some(u), Some(p), Some(d)) = (parts.next(), parts.next(), parts.next()) else { continue };
-        if parts.next().is_some() {
-            continue;
-        }
-        let (Ok(units), Ok(price), Ok(discount)) = (u.parse::<u64>(), p.parse::<u64>(), d.parse::<u64>()) else {
+        };
+        let key = &line[region + 1..units];
+        let (Ok(units), Ok(price), Ok(discount)) = (
+            line[units + 1..price].parse::<u64>(),
+            line[price + 1..discount].parse::<u64>(),
+            line[discount + 1..].parse::<u64>(),
+        ) else {
             continue;
         };
         let net = units * price * (10000 - discount) / 10000;
-        let entry = groups.entry((region, category)).or_default();
+        let entry = groups.entry(key).or_default();
         entry.rows += 1;
         entry.units += units;
         entry.net_cents += net;
@@ -129,7 +131,7 @@ fn csv_stats_hashbrown(args: &[String]) {
             entry.max_net = net;
         }
     }
-    let mut rows: Vec<(String, Stats)> = groups.into_iter().map(|((r, c), s)| (format!("{r},{c}"), s)).collect();
+    let mut rows: Vec<(String, Stats)> = groups.into_iter().map(|(key, s)| (key.to_string(), s)).collect();
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = BufWriter::new(io::stdout().lock());
     for (key, s) in rows {

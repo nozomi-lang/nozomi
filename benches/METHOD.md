@@ -151,7 +151,12 @@ Rust are far apart, it is mostly because of one of these:
   sends keys that all land in the same place. It is slow for short keys. Nozomi's `Map` uses a
   faster one, with a start value that is different in each run. That makes such an attack harder,
   but it promises less than SipHash. Nozomi's `Map` also keeps its entries in one row, which
-  helps a loop over all of them.
+  helps a loop over all of them. A look-up reads two places for that, so with numbers as keys
+  `hashbrown` is ahead.
+- **Short texts as keys.** Nozomi hashes and compares a text of up to 16 bytes without a branch for
+  its length, which the processor would often guess wrong. Together with how the words and the fields
+  are cut, that is why Nozomi is ahead of tuned Rust in `wordcount` and `csv_stats`. We put the same
+  into the Rust programs, and then they took as long as Nozomi. Another allocator changed little.
 - **Small pieces of memory.** Nozomi's programs keep small blocks that they freed and use them
   again. Plain Rust and C++ ask the system each time, and on macOS that takes a while. The memory
   that Nozomi keeps doesn't go back to the system before the program ends.
@@ -204,8 +209,9 @@ the Rust, the smaller one counts. A size is always the same, so there is no rang
 Go brings along what runs its tasks and cleans up its memory. C++ uses the library that the system
 has, which isn't counted. A Python program isn't a file of its own, so it isn't in this race.
 
-`hello` has 496 KB in Nozomi and 471 KB in Rust, on a Mac. Its code and data are 28 KB more. This
-is how much smaller they get without each piece:
+`hello` has 500 KB in Nozomi and 471 KB in Rust, on a Mac. Rust with `lto` has 407 KB. Nozomi is built
+without that, since the build would take longer. With `nozomi build --lto=fat` it has 473 KB. This is how
+much smaller its code and data get without each piece:
 
 | What | Size |
 | --- | ---: |

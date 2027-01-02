@@ -58,6 +58,10 @@ const NOT_YET: &str =
 const TIMES: &str = "| Program | Nozomi | Plain Rust | Tuned Rust | C++ | Go | Python | \
                      Nozomi / tuned Rust | What makes the difference |\n\
                      | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |\n";
+const LARGER: &str =
+    "A program in Nozomi is larger than the same one in Rust. It brings along more, such as what shows a \
+                      crash with its lines, and it is built without `lto`. \
+                      [The method](METHOD.md#how-big-a-program-is) has the sizes of these pieces.\n\n";
 const SIZES: &str = "| Program | Nozomi | Rust | C++ | Go | Nozomi / Rust | Nozomi / C++ |\n\
                      | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n";
 
@@ -80,6 +84,7 @@ pub fn write(report: &Report, file: &str) -> Page {
         }
 
         let sizes = group[0].0.unit == Unit::Size;
+        races.push_str(if sizes { LARGER } else { "" });
         races.push_str(if sizes { SIZES } else { TIMES });
 
         for (entry, times) in group {
