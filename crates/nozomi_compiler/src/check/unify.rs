@@ -356,6 +356,7 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
             let from = self.from_hint(&e, &f, span);
+            let holds_it = self.variant_that_holds(&f, &e);
             let is_awaited_late = matches!(&f, Ty::Con(n, args) if n == ASYNC && self.could_be(&args[0], &e));
             let is_dyn = |t: &Ty| matches!(t, Ty::Con(n, _) if is_dyn(n) || trait_of_dyn(n).is_some());
             let has_dyn = |t: &Ty| matches!(t, Ty::Con(n, args) if n == "Vector" && is_dyn(&self.resolve(&args[0])));
@@ -451,6 +452,10 @@ impl<'a> Checker<'a> {
                 err.help = Some(help.into());
             } else if (es.as_str(), fs.as_str()) == ("char", "u8") {
                 err.help = Some("`char.from b` makes a character of a byte `b`".into());
+            } else if (es.as_str(), fs.as_str()) == ("Vector<u8>", "String") {
+                err.help = Some("`.bytes` gives the bytes of a text".into());
+            } else if let Some(variant) = holds_it {
+                err.help = Some(format!("it can be a `.{variant}` with a `{es}` in it: take that out with a `match`"));
             }
 
             if let Some(o) = origin {

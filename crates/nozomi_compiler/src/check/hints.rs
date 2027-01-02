@@ -5,7 +5,7 @@ use super::members::{builtin_key, builtin_members, builtin_method};
 use super::module::few;
 use super::{always_fits, con, unit, Checker, Kind, Ty, INTS, STD_TRAITS};
 use crate::arguments::distance;
-use crate::ast::{Arg, Expr, ExprKind, File, Span, Stmt};
+use crate::ast::{Arg, Expr, ExprKind, File, Span, Stmt, Type};
 use crate::fix::{Applies, Fix, BEFORE_NAME};
 use crate::link::{built_in_methods, is_method_of_numbers, STOPPED};
 
@@ -512,6 +512,13 @@ impl<'a> Checker<'a> {
         let has = |m: &str| has_in(tn, m);
         let as_here = snake(name);
 
+        // `value.text` for a `.Text`.
+        let variants = self.enums.get(tn).into_iter().flat_map(|e| &e.variants);
+
+        if let Some(v) = variants.filter(|v| !v.payload.is_empty()).find(|v| v.name.eq_ignore_ascii_case(name)) {
+            return words(format!("it can be a `.{}`: take out what is in it with a `match`", v.name));
+        }
+
         // Like a Mutex.Guard.
         if has("value") && args.iter().any(|a| matches!(self.resolve(a), Ty::Con(of, _) if has_in(&of, name))) {
             return words(format!("write `.value.{name}`: `value` is what it holds"));
@@ -666,6 +673,16 @@ impl<'a> Checker<'a> {
         }
 
         Some(format!("make one with `{short}.from`"))
+    }
+
+    /// The only variant of an enum that has nothing but a `wanted` in it, such as the `.Text` of a
+    /// `Json.Value`.
+    pub(super) fn variant_that_holds(&self, of: &Ty, wanted: &Ty) -> Option<String> {
+        let (Ty::Con(of, _), Ty::Con(wanted, args)) = (self.resolve(of), self.resolve(wanted)) else { return None };
+        let of = self.enums.get(&of).filter(|e| e.params.is_empty() && args.is_empty())?;
+        let is_it = |v: &&super::VariantSig| matches!(&v.payload[..], [Type::Path { segments, args }] if args.is_empty() && segments.join(".") == wanted);
+        let mut found = of.variants.iter().filter(is_it);
+        found.next().filter(|_| found.next().is_none()).map(|v| v.name.clone())
     }
 
     /// What to write instead of an `.into` where this type is expected.

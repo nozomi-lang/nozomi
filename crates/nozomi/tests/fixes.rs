@@ -5349,6 +5349,21 @@ fn what_a_type_can_derive_is_written_for_it() {
     }
 }
 
+/// `value.text`, and a `Json.Value` where a String is needed.
+#[test]
+fn a_variant_is_named_that_holds_what_is_wanted() {
+    let err = shown(
+        "variant-held",
+        "use Nozomi.Json\n\nlet name (value: &Json.Value) : String = value\n\nlet title (value: &Json.Value) = value.text\n\n\
+         let main () =\n  let Ok value = Json.parse \"1\" else return\n  print (name &value)\n  print (title &value)\n",
+    );
+    assert!(err.contains("it can be a `.Text` with a `String` in it: take that out with a `match`"), "{err}");
+    assert!(err.contains("it can be a `.Text`: take out what is in it with a `match`"), "{err}");
+
+    let err = shown("bytes", "let size (b: &Vector<u8>) = b.len\n\nlet main () = print (size \"abc\")\n");
+    assert!(err.contains("`.bytes` gives the bytes of a text"), "{err}");
+}
+
 #[test]
 fn each_statement_gets_a_line_of_its_own() {
     let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";
