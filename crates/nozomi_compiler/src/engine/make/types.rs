@@ -24,7 +24,7 @@ impl<'p> Maker<'p> {
     pub(super) fn is_small(&mut self, ty: &Ty) -> bool {
         match ty {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Ref(_) | Ty::RefMut(_) => true,
-            Ty::Fn(..) | Ty::Stored(_) => true,
+            Ty::Fn(..) | Ty::Stored(_) | Ty::Ptr(..) => true,
             Ty::Option(t) => self.is_bare(ty) && self.is_small(t),
             Ty::Named(name, _) if is_dyn(name) => true,
             Ty::Named(..) => match self.program.types.get(ty) {
@@ -195,6 +195,7 @@ impl<'p> Maker<'p> {
             Ty::Atomic(t) => Form::Atomic(self.form(t)?),
             Ty::Fn(..) | Ty::Stored(_) => Form::Fun,
             Ty::Lazy(t) => self.form(t).map(|_| Form::Walk)?,
+            Ty::Ptr(t, true) if **t == Ty::Int("u8") => Form::Pointer,
             ty => return Err(format!("the type `{ty}`")),
         };
 

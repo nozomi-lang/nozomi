@@ -3,7 +3,7 @@
 use super::super::super::run::{Machine, Out};
 use super::super::super::steps::Do;
 use super::super::super::value::Value;
-use super::{text, Gives};
+use super::{open, text, Gives};
 use crate::system;
 
 pub fn system(m: &mut Machine, of: &Do, call: &str) -> Gives {
@@ -11,12 +11,17 @@ pub fn system(m: &mut Machine, of: &Do, call: &str) -> Gives {
         "env.vars" => pairs(system::vars()),
         "env.current_dir" => result(system::current_dir(), Value::text),
         "process.run" | "process.run_bytes" => return run(m, of, call == "process.run"),
+        "fs.open" => return open::open(m, of),
+        "fs.create" => return open::create(m, of),
+        "fs.close" | "fs.finish" => return open::close(m, of),
+        "fs.read_part" | "fs.read_byte_part" | "fs.read_byte_lines" => return open::part(m, of, call),
+        "fs.write_part" | "fs.write_byte_part" | "fs.flush" => return open::part(m, of, call),
         _ => {
             let path = text(m, of, 0)?;
 
             match call {
                 "fs.read" => result(system::read(&path), Value::text),
-                "fs.read_bytes" => result(system::read_bytes(&path), bytes),
+                "fs.read_bytes" => result(system::read_bytes(&path), byte_list),
                 "fs.write" => result(system::write(&path, &text(m, of, 1)?), done),
                 "fs.write_bytes" => result(system::write_bytes(&path, &given_bytes(m, of, 1)?), done),
                 "fs.append" => result(system::append(&path, &text(m, of, 1)?), done),
@@ -68,26 +73,29 @@ fn run(m: &mut Machine, of: &Do, is_text: bool) -> Gives {
 
     let input = given_bytes(m, of, 4)?;
     m.flush();
-    Ok(result(system::run_bytes(&program, args, &folder, vars, &input), |ended| how_it_ended(ended, bytes)))
+    Ok(result(system::run_bytes(&program, args, &folder, vars, &input), |ended| how_it_ended(ended, byte_list)))
 }
 fn how_it_ended<T>((code, signal, out, err): (Option<i32>, Option<i32>, T, T), value: impl Fn(T) -> Value) -> Value {
     let number = |n: Option<i32>| Value::option(n.map(|n| Value::Int(n.into())), true);
     Value::many(vec![number(code), number(signal), value(out), value(err)])
 }
 
-fn done((): ()) -> Value {
+pub fn done((): ()) -> Value {
     Value::Empty
 }
-fn result<T>(answer: Result<T, String>, value: impl FnOnce(T) -> Value) -> Value {
+pub fn result<T>(answer: Result<T, String>, value: impl FnOnce(T) -> Value) -> Value {
     Value::result(answer.map(value))
 }
-fn bytes(bytes: Vec<u8>) -> Value {
-    Value::many(bytes.into_iter().map(|b| Value::Int(b.into())).collect())
+pub fn bytes(bytes: &[u8]) -> impl Iterator<Item = Value> + '_ {
+    bytes.iter().map(|b| Value::Int((*b).into()))
+}
+fn byte_list(all: Vec<u8>) -> Value {
+    Value::many(bytes(&all).collect())
 }
 fn pairs(all: Vec<(String, String)>) -> Value {
     Value::many(all.into_iter().map(|(a, b)| Value::many(vec![Value::text(a), Value::text(b)])).collect())
 }
-fn given_bytes(m: &mut Machine, of: &Do, i: usize) -> Result<Vec<u8>, Out> {
+pub fn given_bytes(m: &mut Machine, of: &Do, i: usize) -> Result<Vec<u8>, Out> {
     let bytes = of.given[i].value(m)?;
     Ok(m.with_items(&bytes, |items| items.iter().map(|b| b.int() as u8).collect()))
 }

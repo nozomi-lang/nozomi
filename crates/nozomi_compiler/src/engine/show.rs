@@ -49,6 +49,7 @@ impl Machine<'_> {
             (Form::Unit, _) => out.push_str("()"),
             (Form::Fun, _) => out.push_str("<function>"),
             (Form::Dyn(of), Value::Variant(v)) => self.behind(&v.first, |x| self.debug(x, of[v.tag as usize], out)),
+            (Form::Pointer, _) => out.push_str("*mut"),
             (Form::Bool, v) => out.push_str(if v.bool() { "true" } else { "false" }),
             (Form::Int(width), v) => show_int(*width, v, out),
             (Form::Float, v) => show_float(v.float(), out),

@@ -1,4 +1,4 @@
-//! What `Fs`, `Path`, `Env` and `Process` ask the system, except for files that stay open.
+//! What `Fs`, `Path`, `Env` and `Process` ask the system.
 
 use super::super::run::Machine;
 use super::super::steps::Do;
@@ -61,6 +61,16 @@ macro_rules! asks {
 asks! {
     fs_read "fs.read"
     fs_read_bytes "fs.read_bytes"
+    fs_open "fs.open"
+    fs_read_part "fs.read_part"
+    fs_read_byte_part "fs.read_byte_part"
+    fs_read_byte_lines "fs.read_byte_lines"
+    fs_close "fs.close"
+    fs_create "fs.create"
+    fs_write_part "fs.write_part"
+    fs_write_byte_part "fs.write_byte_part"
+    fs_flush "fs.flush"
+    fs_finish "fs.finish"
     fs_write "fs.write"
     fs_write_bytes "fs.write_bytes"
     fs_append "fs.append"
@@ -84,3 +94,7 @@ asks! {
 
 #[cfg(unix)]
 mod ask;
+#[cfg(unix)]
+mod open;
+#[cfg(unix)]
+pub use open::Files;
