@@ -1,0 +1,88 @@
+// A trait can have a function or a method that a type of the library has itself. The one of the
+// type comes first, and the other one is called through the trait.
+use Nozomi.Deque
+
+trait Makes
+  val new : () -> Self
+  val from : u8 -> Self
+  val default : () -> Self
+
+impl Makes for Map<u8, u8>
+  let new () = Self.from 1
+
+  let from n =
+    let mut all: Map<u8, u8> = Map.new
+    all.insert n 0
+    all
+
+  let default () = Self.from 3
+
+impl Makes for String
+  let new () = "a new one".clone
+  let from n = "made of #{n}"
+  let default () = "the usual one".clone
+
+impl Makes for Vector<u8>
+  let new () = [1]
+  let from n = [n, n]
+  let default () = [3]
+
+impl Makes for Set<u8>
+  let new () = Set.from [1]
+  let from n = Set.from [n]
+  let default () = Set.from [3]
+
+impl Makes for Deque<u8>
+  let new () = Self.from 1
+
+  let from n =
+    let mut all: Deque<u8> = Deque.new
+    all.push_back n
+    all
+
+  let default () = Self.from 3
+
+impl Makes for u16
+  let new () = 1
+  let from n = 1000
+  let default () = 3
+
+trait Stock
+  val insert : &mut self -> u8 -> ()
+  val remove : &mut self -> ()
+
+impl Stock for Map<u8, u8>
+  let insert &mut self n =
+    _ = self.insert n 100
+
+  let remove &mut self = self.clear
+
+let three<T: Makes> () : (T, T, T) = (T.new, T.from 7, T.default)
+
+let main () =
+  let (map, text, list): (Map<u8, u8>, String, Vector<u8>) = (Map.new, String.new, Vector.new)
+  print "#{map:?} #{text:?} #{list:?} #{String.from 7u8:?} #{u16.from 7u8} #{u16.default}"
+  let (set, queue): (Set<u8>, Deque<u8>) = (Set.new, Deque.new)
+  print "#{set.len} #{queue.len}"
+
+  let maps: (Map<u8, u8>, Map<u8, u8>, Map<u8, u8>) = three
+  print "#{maps:?}"
+  let texts: (String, String, String) = three
+  print "#{texts:?}"
+  let lists: (Vector<u8>, Vector<u8>, Vector<u8>) = three
+  print "#{lists:?}"
+  let sets: (Set<u8>, Set<u8>, Set<u8>) = three
+  print "#{sets:?}"
+  let queues: (Deque<u8>, Deque<u8>, Deque<u8>) = three
+  print "#{queues:?}"
+  let numbers: (u16, u16, u16) = three
+  print "#{numbers:?}"
+
+  let mut stock: Map<u8, u8> = Map.new
+  stock.insert 1 10
+  Stock.insert &mut stock 2
+  print "#{stock.len} #{stock.get 1:?} #{stock.get 2:?}"
+  _ = stock.remove 1
+  print stock.len
+  Stock.remove &mut stock
+  print stock.len

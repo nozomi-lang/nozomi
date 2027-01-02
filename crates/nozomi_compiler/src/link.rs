@@ -26,6 +26,7 @@ mod near_names;
 pub mod shared_names;
 pub(crate) mod type_names;
 
+use self::shared_names::Area;
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
 use crate::check::{reads_text, refs_stmt, way, CheckError, DERIVABLE, FROM_STR};
@@ -221,7 +222,7 @@ pub fn is_ignorable(of: &str, name: &str) -> bool {
 /// Does its line in `BUILT_IN` say `self -> …`, and not `&self -> …`?
 pub fn takes_itself(of: &str, name: &str) -> bool {
     let interface = BUILT_IN.iter().find(|t| t.0 == of).map_or("", |t| t.1);
-    let mut signatures = interface.lines().filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(" : "));
+    let mut signatures = interface.lines().filter_map(|line| after_val(line)?.split_once(" : "));
     signatures.any(|(own, takes)| own == name && takes.starts_with("self "))
 }
 
@@ -258,17 +259,33 @@ pub fn library_methods(of: &str) -> Option<&'static str> {
     STD_METHODS.iter().find(|m| m.0 == of).map(|m| m.1)
 }
 
+/// What stands after the `val` of a line, which can have `ignorable` or `unsafe` before it.
+fn after_val(line: &str) -> Option<&str> {
+    let line = line.trim_start();
+    let line = ["ignorable ", "unsafe "].iter().find_map(|word| line.strip_prefix(word)).unwrap_or(line);
+    line.strip_prefix("val ")
+}
+
 /// The names of all methods of a built-in type, also of those that this program doesn't use.
 pub fn built_in_methods(of: &str) -> impl Iterator<Item = &'static str> {
+    built_in(of, |takes| takes.contains("self"))
+}
+
+/// The same for its functions without `self`, such as `Map.new`.
+fn built_in_functions(of: &str) -> impl Iterator<Item = &'static str> {
+    built_in(of, |takes| takes.contains("->") && !takes.contains("self"))
+}
+
+fn built_in(of: &str, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = &'static str> {
     let interface = BUILT_IN.iter().find(|t| t.0 == of).map_or("", |t| t.1);
-    let signatures = interface.lines().filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(':'));
-    signatures.filter(|(_, takes)| takes.contains("self")).filter_map(|(name, _)| name.split(['<', ' ']).next())
+    let signatures = interface.lines().filter_map(|line| after_val(line)?.split_once(':'));
+    signatures.filter(move |(_, takes)| is_wanted(takes)).filter_map(|(name, _)| name.split(['<', ' ']).next())
 }
 
 /// Does a method of a built-in type with this name give a Map, or whatever `of` is?
 fn gives(of: &str, name: &str) -> bool {
     let lines = BUILT_IN.iter().flat_map(|t| t.1.lines());
-    let mut signatures = lines.filter_map(|line| line.trim_start().strip_prefix("val ")?.split_once(" : "));
+    let mut signatures = lines.filter_map(|line| after_val(line)?.split_once(" : "));
     signatures.any(|(own, takes)| {
         let result = takes.rsplit("->").next().unwrap_or_default();
         own.split('<').next() == Some(name) && result.contains(of)
@@ -906,7 +923,6 @@ fn link_once(
         Err(errors) => l.errors.extend(errors),
     }
 
-    let is_std = |span: &Span| l.modules.iter().any(|m| m.std() && m.range.contains(&span.start));
     let (refused, unnamed, shapes) = (imported.refused, imported.unnamed, imported.shapes);
     let rust_traits = imported.asked;
     let file_of = |at: &usize| l.modules.iter().flat_map(Module::ranges).find(|file| file.contains(at));
@@ -918,7 +934,8 @@ fn link_once(
         (name.clone(), TraitMethod { name: shown, files, ..about.clone() })
     });
     let trait_methods = trait_methods.collect();
-    let shared_names = shared_names::separate(&mut items, |span| !is_std(span), &trait_methods, &mut l.errors);
+    let areas = l.areas();
+    let (shared_names, trait_files) = shared_names::separate(&mut items, &areas, &trait_methods, &mut l.errors);
     l.errors = certain.unwrap_or(l.errors);
     crate::fix::find_types(&mut l.errors, &l.sources);
     l.errors.sort_by_key(|e| e.span.start);
@@ -979,6 +996,7 @@ fn link_once(
         tests,
         is_eval: shown.is_some(),
         shared_names,
+        trait_files,
         unknown_types: l.unknown_types,
         near_names: l.near_names,
     };
@@ -2379,6 +2397,31 @@ impl Linker {
     }
 
     // ------------------------------------------------------------- packages
+
+    /// The files of each package, with those that see its traits: its own, and those of the
+    /// packages that use it.
+    fn areas(&self) -> Vec<Area> {
+        let all = self.packages.as_ref().map_or(&[][..], |p| &p.all);
+        let count = self.modules.iter().filter_map(|m| m.package).max().map_or(0, |last| last + 1);
+
+        let area = |of: usize| {
+            let mut seen_by = vec![of];
+            let mut i = 0;
+
+            while let Some(&used) = seen_by.get(i) {
+                let users = (0..all.len()).filter(|p| all[*p].uses.iter().any(|(_, u)| *u == used));
+                let more: Vec<usize> = users.filter(|p| !seen_by.contains(p)).collect();
+                seen_by.extend(more);
+                i += 1;
+            }
+
+            let files = |is_one: &dyn Fn(usize) -> bool| -> Vec<Span> {
+                self.modules.iter().filter(|m| m.package.is_some_and(is_one)).flat_map(Module::ranges).collect()
+            };
+            Area { files: files(&|p| p == of), seen_by: files(&|p| seen_by.contains(&p)).into() }
+        };
+        (0..count).map(area).collect()
+    }
 
     fn packages(&mut self) -> &Packages {
         if self.packages.is_none() {

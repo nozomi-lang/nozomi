@@ -156,6 +156,56 @@ fn programs_for_the_build_run_in_the_new_engine() {
     assert!(count >= 10, "only {count} of them ran");
 }
 
+/// The program with a trait for each type of the library that has a method of every name that a
+/// file of the library calls on something.
+fn with_every_name(source: &str) -> String {
+    let std = root().join("std");
+    let folders = [std.join("core"), std].map(|dir| std::fs::read_dir(dir).unwrap());
+    let files = folders.into_iter().flatten().map(|e| e.unwrap().path());
+    let mut names = std::collections::BTreeSet::new();
+
+    for file in files.filter(|p| p.extension().is_some_and(|e| e == "nz")) {
+        let text = std::fs::read_to_string(file).unwrap();
+        let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+        let called = code.flat_map(|l| l.split('.').skip(1)).map(|after| {
+            let end = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+            after[..end.unwrap_or(after.len())].to_string()
+        });
+        names.extend(called.filter(|name| name.starts_with(|c: char| c.is_ascii_lowercase())));
+    }
+
+    // The program itself calls `Map.new` and has traits with some of them, and a word of the
+    // language is no name.
+    names.retain(|name| !["new", "drop", "await"].contains(&name.as_str()));
+    names.retain(|name| !source.contains(&format!("  val {name} :")));
+    assert!(names.len() > 300, "{names:?}");
+    let all = |line: fn(&str) -> String| names.iter().map(|name| line(name)).collect::<String>();
+    let mut text = format!("{source}\ntrait Every\n{}", all(|name| format!("  val {name} : &self -> ()\n")));
+
+    for (params, of) in [
+        ("<T>", "Vector<T>"),
+        ("<K, V>", "Map<K, V>"),
+        ("<T>", "Set<T>"),
+        ("<K: Ord, V>", "SortedMap<K, V>"),
+        ("<T>", "Deque<T>"),
+        ("<T: Ord>", "Heap<T>"),
+        ("<T>", "Option<T>"),
+        ("", "String"),
+        ("", "u32"),
+        ("", "usize"),
+        ("", "char"),
+    ] {
+        text += &format!("\nimpl{params} Every for {of}\n{}", all(|name| format!("  let {name} &self = ()\n")));
+    }
+
+    text
+}
+
+#[test]
+fn the_library_finds_no_method_of_the_program() {
+    run_all(vec![root().join("tests/programs/library_keeps_its_methods.nz")], with_every_name);
+}
+
 /// `nozomi fmt` never changes what a program does.
 #[test]
 fn formatted_programs_print_the_same() {

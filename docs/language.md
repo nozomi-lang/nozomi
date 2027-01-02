@@ -293,7 +293,12 @@ Field { side: 3.0, name: "north" } 15.0
 - A trait has no type parameters. With the line `type Item` in it, each `impl` says what that is,
   as in `type Item = u32`, and the trait writes it as `Self.Item`: `val first : &self -> Self.Item`.
 - Two traits can give a type a method of the same name. Then `kettle.level` is an error, and
-  `Heat.level kettle` says which one is meant. A method of the type itself comes before both.
+  `Heat.level kettle` says which one is meant. What a type has itself comes before both: if a
+  `trait Stock` gives a Map an `insert`, `goods.insert 1 2` is the one of the Map, and
+  `Stock.insert goods` the one of the trait. A function without `self` of a trait is called
+  through a bound then, as `T.new` in `<T: Stock>`.
+- The standard library and the packages that a program uses don't see the methods that its traits
+  give to a type, unless a function of theirs asks for the trait, as in `<T: Display>`.
 - A variant is written with its dot, `.Point`, or with its type, `Shape.Point`. Its
   values follow it as in a call, without commas. In a pattern, `Shape.Point` also says
   that the value is a `Shape`.

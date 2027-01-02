@@ -1046,3 +1046,48 @@ fn a_let_in_a_module_can_be_a_const() {
     let now = fs::read_to_string(app.join("src/names.nz")).unwrap();
     assert_eq!(now, names.replace("let words", "const words"));
 }
+
+#[test]
+fn a_package_sees_no_method_of_the_program() {
+    let app = folder("methods-of-the-program");
+    write(
+        &app,
+        &[
+            ("package.toml", "[dependencies]\ntool = { path = \"tool\" }\n"),
+            ("tool/package.toml", "[package]\nname = \"tool\"\n\n[dependencies]\nbase = { path = \"../base\" }\n"),
+            (
+                "tool/src/lib.nzi",
+                "trait Sums\n  val total : &self -> u32\n\nstruct Crate\n  n: u32\n\n\
+                 val sum : &Vector<u32> -> u32\nval twice : &Crate -> u32\n",
+            ),
+            (
+                "tool/src/lib.nz",
+                "use Base.Halves\n\nimpl Sums for Vector<u32>\n  let total &self = self.sum\n\n\
+                 impl Sums for Crate\n  let total &self = self.n\n\n\
+                 let sum (xs: &Vector<u32>) : u32 = xs.total + xs.half\n\
+                 let twice (c: &Crate) : u32 = c.total * 2\n",
+            ),
+            ("base/package.toml", "[package]\nname = \"base\"\n"),
+            ("base/src/lib.nzi", "trait Halves\n  val half : &self -> u32\n"),
+            ("base/src/lib.nz", "impl Halves for Vector<u32>\n  let half &self = self.sum / 2\n"),
+        ],
+    );
+    let main = |calls: &str| {
+        format!(
+            "use Tool\n\ntrait Counts\n  val total : &self -> String\n  val half : &self -> String\n\n\
+             impl Counts for Vector<u32>\n  let total &self = \"#{{self.len}} items\"\n  \
+             let half &self = \"half\"\n\n\
+             impl Counts for Tool.Crate\n  let total &self = \"#{{self.n}} in a crate\"\n  \
+             let half &self = \"half\"\n\n\
+             let main () =\n  let xs = [1, 2, 3u32]\n  let c = Tool.Crate {{ n: 4 }}\n{calls}"
+        )
+    };
+    let calls = "  print \"#{Tool.sum xs} #{Tool.twice c}\"\n  print \"#{Counts.total xs}, #{Counts.total c}\"\n";
+    write(&app, &[("src/main.nz", &main(calls))]);
+    assert_eq!(nozomi(&app, &["run"]), ok("9 8\n3 items, 4 in a crate\n"));
+
+    // In the program itself, nothing says which one it is.
+    write(&app, &[("src/main.nz", &main("  print xs.total\n"))]);
+    let said = messages(&app, &["check"]);
+    assert_eq!(said[0], "error[type-mismatch]: two traits have a `total` for this: `Counts` and `Sums`");
+}

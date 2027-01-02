@@ -454,6 +454,7 @@ impl<'a> Checker<'a> {
         self.library = &file.library;
         self.other_packages = &file.other_packages;
         self.shared_names = Some(&file.shared_names).filter(|names| !names.is_empty());
+        self.trait_files = Some(&file.trait_files);
         self.unknown_types = Some(&file.unknown_types);
         self.near_names = Some(&file.near_names);
         self.is_eval = file.is_eval;

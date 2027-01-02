@@ -89,6 +89,8 @@ pub struct File {
     /// The methods with a name of their own, since another trait has one of the same name:
     /// `level#Heat`.
     pub shared_names: HashSet<String>,
+    /// The files that see each trait of the program and its packages, if a method has such a name.
+    pub trait_files: HashMap<String, Arc<[Span]>>,
     /// The names in the places of types that no type has.
     pub unknown_types: HashMap<String, UnknownType>,
     /// For a name in the code that nothing outside its function has, the nearest one that
