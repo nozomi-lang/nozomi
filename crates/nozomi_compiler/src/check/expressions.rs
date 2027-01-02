@@ -13,6 +13,7 @@ use nozomi_syntax::parser::{how_to_stop, DEFAULT_VALUE};
 use nozomi_syntax::templates::{with_percents, Part, STAYS_ON_LINE};
 
 const TRY_NEEDS: &str = "`try` needs a Result or an Option";
+pub(super) const HOW_TO_FAIL: &str = "`fail \"why\"` makes an `Error` of a text, and returns it";
 
 impl<'a> Checker<'a> {
     pub(super) fn infer(&mut self, e: &'a Expr) -> Ty {
@@ -125,6 +126,12 @@ impl<'a> Checker<'a> {
                         if !is_unit_method {
                             return self.associated(tn, name, &base.span, span);
                         }
+                    }
+
+                    let makes_one = matches!(name.as_str(), "new" | "default") || name.starts_with("from");
+
+                    if !shadowed && makes_one && (tn == "Error" || self.enums_with.contains_key(tn)) {
+                        return self.not_a_type(tn, name, &base.span);
                     }
                 }
 
@@ -3143,6 +3150,11 @@ impl<'a> Checker<'a> {
         let (is_variant, is_sure) = (own > 0 || enums.len() == 1, own == 1 || enums.len() == 1);
         let e = self.error("unknown-name", span, message);
 
+        if n == "Error" && own == 0 {
+            e.help = Some(HOW_TO_FAIL.into());
+            return Ty::Error;
+        }
+
         if is_variant {
             let applies = if is_sure { Applies::Machine } else { Applies::Maybe };
             e.help = Some(format!("a variant has a dot before it: `.{n}`"));
@@ -3175,6 +3187,21 @@ impl<'a> Checker<'a> {
             Stmt::Let { pat: Pat { kind: PatKind::Bind { name, mutable }, .. }, .. } if name == n => Some(*mutable),
             _ => None,
         })
+    }
+
+    /// `Error.from "no"`, or `Late.new`, where `Late` is only a variant.
+    fn not_a_type(&mut self, n: &str, function: &str, span: &Span) -> Ty {
+        let of = self.enums_with.get(n).and_then(|enums| enums.first()).map(|of| self.show(&con(of)));
+
+        let (message, help) = match of {
+            Some(of) if n != "Error" => {
+                (format!("there is no type `{n}`"), format!("`{of}` has a variant with this name: `{of}.{n}`"))
+            }
+            _ => (format!("an `Error` has no function `{function}`"), HOW_TO_FAIL.to_string()),
+        };
+
+        self.error("unknown-name", span, message).help = Some(help);
+        Ty::Error
     }
 
     /// The name in scope closest to `n`, if one is a typo away.

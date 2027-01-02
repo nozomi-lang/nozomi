@@ -1,0 +1,11 @@
+enum Fault
+  | Late u32
+  | Empty
+
+let load () : Result<u32, Error> = Err (Error.from "no")
+let more () : Result<u32, Error> = Err (Error "no")
+let time () : Result<u32, Fault> = Err (Late.new 3)
+let none () : Result<u32, Fault> = Err Empty
+
+let main () =
+  print "#{load.is_err} #{more.is_err} #{time.is_err} #{none.is_err}"
