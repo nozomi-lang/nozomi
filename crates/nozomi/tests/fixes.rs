@@ -5710,6 +5710,26 @@ let main () =
     );
 }
 
+#[test]
+fn a_function_of_two_items_sorts_with_another_method() {
+    let program =
+        "let main () =\n  let mut xs = [(1u32, \"a\"), (2, \"b\")]\n  xs.sort_by (fun a b -> b.0.cmp a.0)\n  \
+                   print (xs.max_by (fun a b -> a.0.cmp b.0)).is_some\n";
+    let help = |name: &str, other: &str| {
+        format!(
+            "`{name}` looks at one value of each item, as in `xs.{name} .age`. To compare two items, write `{other}`"
+        )
+    };
+    assert_shown(
+        "sort-with",
+        program,
+        &[
+            (&help("sort_by", "sort_with"), "  xs.sort_with (fun a b -> b.0.cmp a.0)"),
+            (&help("max_by", "max_with"), "  print (xs.max_with (fun a b -> a.0.cmp b.0)).is_some"),
+        ],
+    );
+}
+
 /// `part.share whole`, where the type of `part` comes later than the call.
 #[test]
 fn a_method_with_a_wrong_result_says_only_that() {

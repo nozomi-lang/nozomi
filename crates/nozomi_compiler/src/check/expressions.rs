@@ -253,6 +253,8 @@ impl<'a> Checker<'a> {
                     return Ty::Error;
                 }
 
+                self.offer_sort_with(f, args);
+
                 if let (ExprKind::Field(_, name), [given]) = (&f.kind, args.as_slice()) {
                     if matches!(name.as_str(), "zip" | "extend" | "chain") {
                         self.takes_chain(&given.value);
@@ -2537,6 +2539,27 @@ impl<'a> Checker<'a> {
         e.fix =
             Some(Fix { applies: Applies::Maybe, edits: vec![edit(f.span.start..f.span.start, "("), edit(gap, ")")] });
         true
+    }
+
+    /// `xs.sort_by (fun a b -> …)`, where the function compares two items.
+    fn offer_sort_with(&mut self, f: &Expr, args: &[Arg]) {
+        let (ExprKind::Field(_, name), [given]) = (&f.kind, args) else { return };
+        let ExprKind::Closure { params, .. } = &given.value.kind else { return };
+        let of_two = match name.as_str() {
+            "sort_by" => "sort_with",
+            "par_sort_by" => "par_sort_with",
+            "max_by" => "max_with",
+            "min_by" => "min_with",
+            _ => return,
+        };
+        let is_it = |e: &&mut CheckError| e.span == given.value.span && e.message.starts_with("expected `");
+        let Some(e) = self.errors.last_mut().filter(|_| params.len() == 2).filter(is_it) else { return };
+        e.message = format!("`{name}` takes a function of one item, and this one has two");
+        e.label = None;
+        e.help = Some(format!(
+            "`{name}` looks at one value of each item, as in `xs.{name} .age`. To compare two items, write `{of_two}`"
+        ));
+        e.fix = Fix::replace(Applies::Maybe, f.span.end - name.len()..f.span.end, of_two);
     }
 
     /// `xs.reduce f 0`, as some languages write it. The name ends at `end`.
