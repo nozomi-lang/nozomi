@@ -5364,6 +5364,19 @@ fn a_variant_is_named_that_holds_what_is_wanted() {
     assert!(err.contains("`.bytes` gives the bytes of a text"), "{err}");
 }
 
+/// `Playing { left: 3 }`, where `Playing` is a variant.
+#[test]
+fn a_variant_with_fields_gets_its_dot() {
+    let program = |dot: &str| {
+        format!(
+            "enum State\n  | Playing {{ left: u32 }}\n  | Won\n\nlet left (state: &State) =\n  match state with\n    \
+             | Playing {{ left }} -> left\n    | Won -> 0\n\nlet main () =\n  let state = {dot}Playing {{ left: 3 }}\n  \
+             print (left state)\n"
+        )
+    };
+    assert_eq!(fixed("variant-dot", &program("")), program("."));
+}
+
 #[test]
 fn each_statement_gets_a_line_of_its_own() {
     let program = "let main () =\n  let a = 1i32; let b = 2i32\n  if a < b then\n    print a; print b; print a\n";

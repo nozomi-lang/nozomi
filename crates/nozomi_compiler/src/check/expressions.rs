@@ -2715,10 +2715,14 @@ impl<'a> Checker<'a> {
             self.struct_type(tname, span)
         } else {
             let near = self.unknown_types.and_then(|types| types.get(tname)).and_then(|t| t.near.as_ref());
+            let is_variant = self.enums_with.get(tname).is_some_and(|enums| enums.len() == 1);
             let e = self.error("unknown-name", span, format!("no struct named `{tname}`"));
-            e.of_type = Some(tname.clone());
+            e.of_type = Some(tname.clone()).filter(|_| !is_variant);
 
-            if let Some(near) = near {
+            if is_variant {
+                e.help = Some(format!("a variant has a dot before it: `.{tname}`"));
+                e.fix = Fix::insert(Applies::Machine, span.start, ".");
+            } else if let Some(near) = near {
                 e.help = Some(format!("did you mean `{near}`?"));
                 e.fix = Fix::replace(Applies::Maybe, span.clone(), near);
             }
