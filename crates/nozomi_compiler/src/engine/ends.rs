@@ -8,7 +8,7 @@
 
 use super::run::{Machine, Out};
 use super::value::{Lent, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ops::{Deref, Range};
 use std::rc::Rc;
 
@@ -40,6 +40,8 @@ struct Ended {
 
 thread_local! {
     static ENDED: RefCell<Vec<Ended>> = const { RefCell::new(Vec::new()) };
+    /// Is there something in it? This is asked after each step of a program with a `drop`.
+    static HAS_ENDED: Cell<bool> = const { Cell::new(false) };
 }
 
 impl Node {
@@ -111,6 +113,7 @@ impl Drop for Owner {
         if !matches!(value, Value::Empty) {
             // While a thread ends, there is no list any more.
             _ = ENDED.try_with(|ended| ended.borrow_mut().push(Ended { value, ends: node.ends }));
+            HAS_ENDED.set(true);
         }
     }
 }
@@ -134,15 +137,22 @@ impl Value {
 /// What the run before left.
 pub fn forget_all() {
     ENDED.take();
+    HAS_ENDED.set(false);
 }
 
 impl Machine<'_> {
     /// Ends what is gone since the last time.
+    #[inline]
     pub fn end(&mut self) -> Result<(), Out> {
-        if ENDED.with_borrow(Vec::is_empty) {
-            return Ok(());
+        if HAS_ENDED.get() {
+            self.end_all()
+        } else {
+            Ok(())
         }
-
+    }
+    #[inline(never)]
+    fn end_all(&mut self) -> Result<(), Out> {
+        HAS_ENDED.set(false);
         let on_the_way = (std::mem::take(&mut self.given), std::mem::take(&mut self.again));
 
         for ended in ENDED.take() {

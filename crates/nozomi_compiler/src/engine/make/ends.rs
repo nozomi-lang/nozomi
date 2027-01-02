@@ -6,7 +6,7 @@ use super::super::ends::Ends;
 use super::super::place::Place;
 use super::super::steps::Step;
 use super::{Made, Maker};
-use crate::core::{Expr, Field, Ty, TypeKind};
+use crate::core::{Expr, Field, Iter, Kind, Stmt, Ty, TypeKind};
 use crate::rust::{find_borrowed, order};
 
 impl<'p> Maker<'p> {
@@ -49,7 +49,61 @@ impl<'p> Maker<'p> {
 
     /// A step that is a block for Rust: every slot that it asks for is empty after it.
     pub(super) fn scoped(&mut self, e: &'p Expr) -> Made<Step> {
+        if self.is_quiet(e) {
+            return self.quietly(e);
+        }
+
         self.scope(|maker| maker.step(e))
+    }
+
+    /// Nothing ends in it that somebody sees, so it is made as in a program without a `drop`.
+    pub(super) fn quietly(&mut self, e: &'p Expr) -> Made<Step> {
+        let sees_drops = self.sees_drops && !self.is_quiet(e);
+        let before = std::mem::replace(&mut self.sees_drops, sees_drops);
+        let unnamed = self.unnamed.len();
+        let step = self.step(e);
+
+        if !sees_drops {
+            self.unnamed.truncate(unnamed);
+        }
+
+        self.sees_drops = before;
+        step
+    }
+    fn is_quiet(&self, e: &Expr) -> bool {
+        self.quiet.contains(&std::ptr::from_ref(e))
+    }
+    /// Finds all those in this one, from their types. A borrow or pointer counts as what it leads to.
+    pub(super) fn find_quiet(&mut self, e: &Expr) -> bool {
+        let mut is_quiet = self.is_quiet_type(e.ty.strip());
+        e.parts_ref(&mut |part| is_quiet &= self.find_quiet(part));
+
+        if let Kind::Block(stmts, _) = &e.kind {
+            // Nothing in the loop has to say what type `next` gives.
+            let gives = |stmt: &Stmt| match stmt {
+                Stmt::For { iter: Iter::User(_, next), .. } => self.program.fns.get(next).map(|f| f.ret.clone()),
+                _ => None,
+            };
+            let all: Vec<Ty> = stmts.iter().filter_map(gives).collect();
+            is_quiet &= all.iter().all(|ty| self.is_quiet_type(ty));
+        }
+        if is_quiet {
+            self.quiet.insert(e);
+        }
+
+        is_quiet
+    }
+    fn is_quiet_type(&mut self, ty: &Ty) -> bool {
+        if let Some(known) = self.quiet_types.get(ty) {
+            return *known;
+        }
+
+        let is_quiet = match ty {
+            Ty::Ptr(to, _) => self.is_quiet_type(to.strip()),
+            ty => !self.runs_code(ty),
+        };
+        self.quiet_types.insert(ty.clone(), is_quiet);
+        is_quiet
     }
     pub(super) fn scope(&mut self, make: impl FnOnce(&mut Self) -> Made<Step>) -> Made<Step> {
         let first = self.slots;
@@ -60,7 +114,7 @@ impl<'p> Maker<'p> {
         let step = make(self)?;
         self.unnamed.truncate(unnamed);
 
-        if !self.sees_drops || first == self.slots && is_quiet(&step) {
+        if !self.sees_drops || first == self.slots && ends_nothing(&step) {
             return Ok(step);
         }
 
@@ -106,12 +160,12 @@ fn runs_code(program: &crate::core::Program, ty: &Ty) -> bool {
 }
 
 /// Does nothing end in it, or because of it?
-fn is_quiet(step: &Step) -> bool {
+fn ends_nothing(step: &Step) -> bool {
     match step {
         Step::Empty | Step::Bool(_) | Step::Int(_) | Step::Float(_) | Step::Single(_) | Step::Char(_) => true,
         Step::Copy(Place::Local(_) | Place::Behind(_)) | Step::Take(Place::Local(_)) => true,
-        Step::Less(of) | Step::Same(of) | Step::Compare(_, _, of, _) => of.iter().all(is_quiet),
-        Step::Add(_, of, _) | Step::Sub(_, of, _) | Step::Mul(_, of, _) => of.iter().all(is_quiet),
+        Step::Less(of) | Step::Same(of) | Step::Compare(_, _, of, _) => of.iter().all(ends_nothing),
+        Step::Add(_, of, _) | Step::Sub(_, of, _) | Step::Mul(_, of, _) => of.iter().all(ends_nothing),
         _ => false,
     }
 }
