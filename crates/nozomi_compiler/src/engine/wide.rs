@@ -172,16 +172,16 @@ impl Numbers {
         }
     }
     /// Goes past so many, and gives how many are missing for that.
-    pub fn skip(&mut self, count: usize) -> usize {
-        let gone = self.count().min(count as u128);
+    pub fn skip(&mut self, count: u64) -> u64 {
+        let gone = self.count().min(u128::from(count));
         self.at = self.at.wrapping_add(gone as i128);
-        count - gone as usize
+        count - gone as u64
     }
     /// The same from the end.
-    pub fn skip_back(&mut self, count: usize) -> usize {
-        let gone = self.count().min(count as u128);
+    pub fn skip_back(&mut self, count: u64) -> u64 {
+        let gone = self.count().min(u128::from(count));
         self.end = self.end.wrapping_sub(gone as i128);
-        count - gone as usize
+        count - gone as u64
     }
 }
 

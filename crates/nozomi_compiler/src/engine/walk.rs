@@ -90,12 +90,12 @@ pub enum Walk {
     /// The steps before it only go forwards. They run when somebody asks for the first item.
     ReversedLater(Box<Walk>),
     /// Only so many items.
-    Take(Box<Walk>, usize),
+    Take(Box<Walk>, u64),
     /// Without so many items at the start.
-    Skip(Box<Walk>, usize),
+    Skip(Box<Walk>, u64),
     StepBy {
         of: Box<Walk>,
-        step: usize,
+        step: u64,
         is_first: bool,
     },
     /// And how the pairs end.

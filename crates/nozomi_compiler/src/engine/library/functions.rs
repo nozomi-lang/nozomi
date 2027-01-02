@@ -7,7 +7,7 @@ use super::super::value::{another_type, Value};
 use super::super::walk::Walk;
 use super::items::walk;
 use super::steps::{fun, look};
-use super::Gives;
+use super::{capped, Gives};
 use crate::builtins::sorted;
 use std::cmp::Ordering;
 
@@ -150,7 +150,7 @@ fn in_order(m: &mut Machine, of: &Do, a: &Value, b: &Value) -> Result<Ordering, 
 /// The largest keys first, and of equal ones those that come first.
 pub fn items_top_by(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
-    let count = of.given[1].int(m)? as usize;
+    let count = capped(of.given[1].int(m)?);
     let key = look(m, of, 2)?;
     let mut best: Vec<(Value, Value)> = Vec::new();
 
@@ -164,7 +164,7 @@ pub fn items_top_by(m: &mut Machine, of: &Do) -> Gives {
 /// The pairs with the largest values.
 pub fn items_top_values(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
-    let count = of.given[1].int(m)? as usize;
+    let count = capped(of.given[1].int(m)?);
     let mut best: Vec<(Value, Value)> = Vec::new();
 
     while let Some(pair) = walk.next(m)? {
@@ -266,7 +266,7 @@ pub fn items_top_by_lent(m: &mut Machine, of: &Do) -> Gives {
     let walk = walk(m, of)?;
     let items = all(m, walk)?;
     let (mut items, places) = with_keys(m, of, 2, items, |m, keys| {
-        let count = of.given[1].int(m)? as usize;
+        let count = capped(of.given[1].int(m)?);
         let mut best = Vec::new();
 
         for new in keys {
