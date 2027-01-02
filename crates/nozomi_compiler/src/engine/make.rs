@@ -505,6 +505,10 @@ impl<'p> Maker<'p> {
             return Ok(compared(test, kind, of, at));
         }
 
+        let (a, b) = match of.strip() {
+            Ty::Ptr(..) => (self.seen(a, of)?, self.seen(b, with)?),
+            _ => (a, b),
+        };
         let forms = [self.form(of.strip())?, self.form(with.strip())?];
         Ok(Step::Order(Box::new(Order { test, of: [a, b], forms, at })))
     }

@@ -30,7 +30,7 @@ pub enum Form {
     /// What a borrow of a `dyn` leads to: a variant for each type that becomes one, and in it the
     /// borrow of the value.
     Dyn(Vec<FormId>),
-    /// An open file, which is a pointer for a built program.
+    /// A place in raw memory, or an open file.
     Pointer,
     /// A chain that a name keeps.
     Walk,

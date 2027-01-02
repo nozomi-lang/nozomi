@@ -5,8 +5,9 @@ use super::map::{key_at, value_at, Map, GAP};
 use super::run::{Machine, Out};
 use super::steps::At;
 use super::types::{Form, FormId, Named, Own, BYTE};
-use super::value::{another_type, Value};
+use super::value::{another_type, Start, Value};
 use std::cmp::Ordering;
+use std::rc::Rc;
 
 impl Machine<'_> {
     /// Are these two the same? They are borrows, and one side can have borrows in it where the
@@ -180,6 +181,9 @@ impl Machine<'_> {
     /// The same where no type in it has a function for it. Also good to see if they are the same.
     pub fn order_of(&self, a: &Value, b: &Value, [of, with]: [FormId; 2]) -> Option<Ordering> {
         match (a, b) {
+            (Value::Lent(_), _) | (_, Value::Lent(_)) if self.is_pointer(of) => {
+                return is_one_place(a, b).then_some(Ordering::Equal);
+            }
             (Value::Lent(_), _) => return self.behind(a, |a| self.order_of(a, b, [self.behind_form(of), with])),
             (_, Value::Lent(_)) => return self.behind(b, |b| self.order_of(a, b, [of, self.behind_form(with)])),
             (Value::Node(a), _) => return self.order_of(&a.borrow(), b, [of, with]),
@@ -254,6 +258,9 @@ impl Machine<'_> {
             _ => another_type(),
         }
     }
+    fn is_pointer(&self, form: FormId) -> bool {
+        matches!(self.code.forms[self.behind_form(form) as usize], Form::Pointer)
+    }
     /// How to sort these by what they are, which is fast: as numbers with a sign, or without one.
     /// The first of them alone doesn't tell, as a `None` can follow a number.
     pub fn sorts_unsigned(&self, form: FormId, first: Option<&Value>) -> Option<bool> {
@@ -289,6 +296,10 @@ impl Machine<'_> {
 
     /// A value of its own from this borrow of one.
     pub fn clone_of(&mut self, borrow: &Value, form: FormId, at: At) -> Result<Value, Out> {
+        // Of what is small, the borrow is the value.
+        if let Form::Pointer = self.code.forms[form as usize] {
+            return Ok(borrow.copy());
+        }
         if !self.code.has_own[form as usize] {
             return Ok(match (&self.code.forms[form as usize], self.behind(borrow, Value::copy)) {
                 // The borrowed bytes of a text are the text itself.
@@ -367,5 +378,16 @@ impl Machine<'_> {
         let key = self.clone_of(key, form, at)?;
         let hash = if has_own { self.hash_of(&key, form) } else { hash };
         Ok((key, hash))
+    }
+}
+
+/// Do these two pointers lead to one place? One can be null.
+fn is_one_place(a: &Value, b: &Value) -> bool {
+    let (Value::Lent(a), Value::Lent(b)) = (a, b) else { return false };
+
+    match (a.way(), b.way()) {
+        ((Start::Slot(a), way), (Start::Slot(b), other)) => a == b && way == other,
+        ((Start::Node(a), way), (Start::Node(b), other)) => Rc::ptr_eq(&a, &b) && way == other,
+        _ => false,
     }
 }

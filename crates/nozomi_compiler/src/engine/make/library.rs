@@ -6,7 +6,7 @@ use super::super::place::Place;
 use super::super::show;
 use super::super::steps::{Assert, Check, Do, Native, Step, Width};
 use super::super::value::{ERR, NONE, OK, SOME};
-use super::{block, Made, Maker};
+use super::{block, is_place, Made, Maker};
 use crate::core::{is_changed_part, Expr, Kind as Is, Ty};
 
 pub(super) fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
@@ -128,6 +128,45 @@ impl<'p> Maker<'p> {
         Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
     }
 
+    /// Raw memory, pointers into it, and locks.
+    fn memory_step(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        let item = match (given.first().map(|x| &x.ty), &e.ty) {
+            (Some(Ty::Ptr(t, _)), _) | (_, Ty::Ptr(t, _)) => Some(&**t),
+            _ => None,
+        };
+        let form = if let Some(item) = item { self.form(item)? } else { 0 };
+        let is_copied = item.is_some_and(|item| self.stays(item) || self.is_copied(item));
+
+        let run: Native = match name {
+            "alloc" => does::alloc,
+            "alloc_filled" => does::alloc_filled,
+            "resize" => does::resize,
+            "free" => does::free,
+            "ptr.null" | "ptr.null_mut" => does::ptr_null,
+            "ptr.is_null" => does::ptr_is_null,
+            "ptr.add" => does::ptr_add,
+            "ptr.read" => does::ptr_read,
+            "ptr.write" => does::ptr_write,
+            "ptr.drop_in_place" => does::ptr_drop_in_place,
+            "ptr.copy_from" => does::ptr_copy_from,
+            // The bytes of a text have no place of their own here.
+            "ptr.from_ref" if item == Some(&Ty::Int("u8")) => return Err("a pointer to a byte".into()),
+            // A borrow of something small is the value itself.
+            "ptr.place" if item.is_some_and(|item| self.is_small(item)) => does::ptr_look,
+            "ptr.from_ref" if item.is_some_and(|item| self.is_small(item)) => {
+                let place = own_place(&given[0]).ok_or("a pointer to this")?;
+                return Ok(Step::Lend(self.place(place)?));
+            }
+            "ptr.place" | "ptr.place_mut" | "ptr.from_ref" | "ptr.from_mut" | "ptr.as_const" => does::ptr_same,
+            "lock.new" => does::lock_new,
+            "lock.take" => does::lock_take,
+            "lock.give_back" => does::lock_give_back,
+            "lock.free" => does::lock_free,
+            _ => return Err(format!("`{name}`")),
+        };
+        self.library_step(Do { form, is_copied, ..native(run, []) }, given, e)
+    }
+
     /// The last argument is the memory ordering, which says nothing where there is one thread.
     fn atomic_step(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         let run: Native = match name {
@@ -149,6 +188,10 @@ impl<'p> Maker<'p> {
                 "items" | "steps" => return self.items_step(name, given, e),
                 "lazy" => return self.kept_chain(given, e),
                 "lanes" => return self.lanes_step(name, given, e),
+                // Without `async` nobody waits.
+                "waiters" if name == "waiters.new" => return Ok(Step::Int(0)),
+                "waiters" if name != "waiters.wait" => return Ok(Step::Empty),
+                "ptr" | "lock" => return self.memory_step(name, given, e),
                 _ => {}
             }
         }
@@ -179,9 +222,9 @@ impl<'p> Maker<'p> {
             "replace" => (does::replace, Needs::Nothing),
             "cmp" => (does::cmp, Needs::Form),
             "refuse" => (does::refuse, Needs::Nothing),
-            // Only a built program with `--debug` looks at it.
-            "debug_check" => return Ok(Step::Empty),
+            "debug_check" => (does::debug_check, Needs::Nothing),
             "assert" => return self.assert(&given[0]),
+            "alloc" | "alloc_filled" | "resize" | "free" => return self.memory_step(name, given, e),
             "default" => return self.default_of(&e.ty),
             "range.to_vector" => {
                 let range = Do { from: self.width(item_of(&given[0].ty)?)?, ..native(does::items_range, []) };
@@ -699,6 +742,17 @@ fn of_wide(name: &str) -> Option<Native> {
 }
 
 /// The type of what a Vector, a range or a chain gives.
+/// The place that this borrow of something small was made from, if it is written right here.
+fn own_place(borrow: &Expr) -> Option<&Expr> {
+    match &borrow.kind {
+        Is::Ref(x) => match &x.kind {
+            Is::Deref(inner) if matches!(inner.ty, Ty::Ref(_)) => own_place(inner),
+            _ => Some(&**x).filter(|x| is_place(x)),
+        },
+        _ => None,
+    }
+}
+
 fn item_of(ty: &Ty) -> Made<&Ty> {
     match ty {
         Ty::Ref(t) | Ty::RefMut(t) => item_of(t),

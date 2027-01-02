@@ -1,7 +1,9 @@
 //! Places of the lowered form, and borrows of them.
 
+use super::super::library::place_of_item;
 use super::super::place::{From, Item, Place, Turn, Way, LONGEST};
-use super::super::steps::Step;
+use super::super::steps::{Call, Do, Step};
+use super::library::native;
 use super::{is_place, Made, Maker};
 use crate::core::{is_part, Expr, Kind as Is, Ty};
 
@@ -55,8 +57,8 @@ impl<'p> Maker<'p> {
                 self.path_into(of)?.further(Turn::Field(field))
             }
             Is::Index(of, index) => {
-                if self.program.index_places.contains_key(&of.ty) {
-                    return Err(format!("an item of a `{}`", of.ty));
+                if let Some(name) = self.program.index_places.get(&of.ty) {
+                    return Ok(Path::of(From::Borrow(self.item_of_pool(name, [&**of, &**index], e)?)));
                 }
                 if let Some(part) = self.part_to_change(e)? {
                     return Ok(Path::of(From::Borrow(part)));
@@ -77,6 +79,13 @@ impl<'p> Maker<'p> {
                 Path::of(From::Value(step, self.unnamed_slot(e)))
             }
         })
+    }
+    /// `pool[id]`, for which a function of the library gives the place, or null.
+    fn item_of_pool(&mut self, name: &'p str, [of, id]: [&'p Expr; 2], e: &'p Expr) -> Made<Step> {
+        let given = [self.lent(of)?, self.step(id)?].into();
+        let (function, at) = (self.function(name), self.at(&e.span));
+        let place = Step::Call(Box::new(Call { function, given, at }));
+        Ok(Step::Do(Box::new(Do { at, ..native(place_of_item, [place]) })))
     }
     /// The way to something in `of`, which can be a borrow.
     fn path_into(&mut self, of: &'p Expr) -> Made<Path> {

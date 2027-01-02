@@ -5,7 +5,9 @@
 use super::Rng;
 use std::fmt::Write;
 
-pub const PRELUDE: &str = r##"struct Loud
+pub const PRELUDE: &str = r##"use Nozomi.{Block, Mutex, Pool}
+
+struct Loud
   id: i64
 
 impl Drop for Loud
@@ -96,6 +98,57 @@ let named (n: i64) (x: Loud) : Map<i64, Loud> =
   all[n % 5] = x
   all
 
+let stock (n: i64) (x: Loud) : Pool<Loud> =
+  let mut all: Pool<Loud> = Pool.new
+  _ = all.add (make n)
+  _ = all.add x
+  all
+
+/// Raw memory: every slot below `count` is filled.
+struct Stack
+  slots: Block<Loud>
+  count: usize
+
+impl Stack
+  let push &mut self (x: Loud) =
+    if self.count == self.slots.len then self.slots.resize (self.count * 2 + 1)
+    // SAFETY: there is room, and the slot is empty.
+    unsafe self.slots.write self.count x
+    self.count += 1
+
+  let pop &mut self : Loud? =
+    return None if self.count == 0
+    self.count -= 1
+    // SAFETY: the slot was filled, and `count` no longer covers it.
+    Some (unsafe self.slots.take self.count)
+
+  let top &self : i64 =
+    return 0 if self.count == 0
+    // SAFETY: as in `pop`, and the borrow ends here.
+    (unsafe self.slots.at (self.count - 1)).id
+
+  /// Takes the lowest one out, and moves the others down.
+  let lowest &mut self =
+    return () if self.count == 0
+    self.count -= 1
+    // SAFETY: all the slots up to the old `count` were filled, and the last one is empty after it.
+    unsafe
+      self.slots.drop_at 0
+      self.slots.shift 1 0 self.count
+
+impl Drop for Stack
+  let drop &mut self =
+    print "stack #{self.count}"
+    while true
+      let Some x = self.pop else break
+      print "left #{x.id}"
+
+let stack (n: i64) (x: Loud) : Stack =
+  let mut all = Stack { slots: Block.new 1, count: 0 }
+  all.push (make n)
+  all.push x
+  all
+
 let keeper (x: Loud) = move fun (n: i64) -> x.id + n
 
 let turns (n: i64) (x: Loud) (y: Loud) : i64 =
@@ -116,11 +169,14 @@ enum Kind {
     Maybe,
     List,
     Map,
+    Stock,
+    Locked,
+    Stack,
 }
 
 use Kind::*;
 
-const ALL: [Kind; 10] = [Loud, Two, Crate, Shape, Tree, Pair, Deep, Maybe, List, Map];
+const ALL: [Kind; 13] = [Loud, Two, Crate, Shape, Tree, Pair, Deep, Maybe, List, Map, Stock, Locked, Stack];
 
 impl Kind {
     fn ty(self) -> &'static str {
@@ -135,6 +191,9 @@ impl Kind {
             Maybe => "Loud?",
             List => "Vector<Loud>",
             Map => "Map<i64, Loud>",
+            Stock => "Pool<Loud>",
+            Locked => "Mutex<Loud>",
+            Stack => "Stack",
         }
     }
 }
@@ -306,6 +365,9 @@ impl Function<'_> {
                 format!("[{}]", all.join(", "))
             }
             Map => format!("(named {a} {})", self.loud(1)),
+            Stock => format!("(stock {a} {})", self.loud(1)),
+            Locked => format!("(Mutex.new {})", self.loud(1)),
+            Stack => format!("(stack {a} {})", self.loud(1)),
         }
     }
 
@@ -468,6 +530,25 @@ impl Function<'_> {
             (Deep, 1) => self.line(&format!("{name}.1.a = make {n}")),
             (Map, 0 | 1) => self.line(&format!("{name}[{}] = make {n}", self.count % 5)),
             (Map, 2) => self.line(&format!("drop ({name}.remove {})", self.count % 5)),
+            (Stock, 0 | 1) => {
+                let it = self.fresh();
+                let change = format!("{name}[{it}] = pass (make {})", self.number());
+                self.line(&format!("let {it} = {name}.add (make {n})\n{change}\nprint {name}[{it}].id"));
+            }
+            (Stock, 2) => {
+                let it = self.fresh();
+                self.line(&format!(
+                    "for {it} in {name}.ids\n  if {name}[{it}].id % 3 == 0 then {name}[{it}] = make {n}"
+                ));
+            }
+            (Locked, 0 | 1) => self.line(&format!("*{name}.lock.value = make {n}")),
+            (Locked, 2) => {
+                let it = self.fresh();
+                self.line(&format!("let mut {it} = {name}.lock\ndrop (replace &mut {it}.value (make {n}))\ndrop {it}"));
+            }
+            (Stack, 0) => self.line(&format!("{name}.push (make {n})")),
+            (Stack, 1) => self.line(&format!("drop {name}.pop")),
+            (Stack, 2) => self.line(&format!("{name}.lowest")),
             (Shape, 0) => {
                 self.line(&format!("match &mut {name} with\n  | .One x | .Pair x _ -> x = make {n}\n  | _ -> ()"))
             }
@@ -508,6 +589,9 @@ impl Function<'_> {
                     Deep => format!("#{{{name}.0.0.id}} #{{{name}.1.b.id}}"),
                     Maybe => format!("#{{{name}.is_some}}"),
                     List | Map => format!("#{{{name}.len}}"),
+                    Stock => format!("#{{{name}.len}} #{{{name}.iter.map (fun x -> x.id) |> .sum}}"),
+                    Locked => format!("#{{{name}.lock.value.id}}"),
+                    Stack => format!("#{{{name}.count}} #{{{name}.top}}"),
                 };
                 self.line(&format!("print \"{name}: {text}\""));
             }

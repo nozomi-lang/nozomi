@@ -59,7 +59,8 @@ impl<'p> Maker<'p> {
     }
     fn can_be_empty(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Unit => true,
+            // A pointer can be null.
+            Ty::Unit | Ty::Ptr(..) => true,
             Ty::Option(_) => self.is_bare(ty),
             // It can be the value itself.
             Ty::Ref(t) => self.can_be_empty(t),
@@ -170,6 +171,8 @@ impl<'p> Maker<'p> {
             Ty::Float(_) => Form::Float,
             Ty::Str | Ty::Error => Form::Text,
             Ty::Named(name, _) if name == crate::link::CORE_STRING => Form::Text,
+            // A `&` of a pointer is the pointer itself, and this is the place of one.
+            Ty::RefMut(t) if matches!(**t, Ty::Ptr(..)) => Form::Lent(self.form(&Ty::Ref(t.clone()))?),
             Ty::Ref(t) | Ty::RefMut(t) => Form::Lent(self.form(t)?),
             Ty::Vector(t) => Form::List(self.form(t)?),
             Ty::Lanes(of, _) => Form::List(self.form(&super::lanes::type_of(of))?),
@@ -195,7 +198,7 @@ impl<'p> Maker<'p> {
             Ty::Atomic(t) => Form::Atomic(self.form(t)?),
             Ty::Fn(..) | Ty::Stored(_) => Form::Fun,
             Ty::Lazy(t) => self.form(t).map(|_| Form::Walk)?,
-            Ty::Ptr(t, true) if **t == Ty::Int("u8") => Form::Pointer,
+            Ty::Ptr(..) => Form::Pointer,
             ty => return Err(format!("the type `{ty}`")),
         };
 
@@ -207,9 +210,6 @@ impl<'p> Maker<'p> {
         let def = self.program.types.get(ty).ok_or_else(|| format!("the type `{ty}`"))?;
         let Ty::Named(name, _) = ty else { unreachable!("just seen") };
 
-        if def.drop.is_some() && crate::rust::order::only_frees(ty) {
-            return Err(format!("the end of a `{ty}`"));
-        }
         let is_duration = crate::link::is_duration(name);
         let name = crate::link::short_name(name).to_string();
         let own = |maker: &mut Self, f: &'p Option<String>| f.as_ref().map(|f| maker.function(f));
