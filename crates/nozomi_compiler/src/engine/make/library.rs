@@ -144,6 +144,7 @@ impl<'p> Maker<'p> {
     pub(super) fn std(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         if let Some((group, _)) = name.split_once('.') {
             match group {
+                "range" if name == "range.to_vector" => {}
                 "int" | "float" | "char" | "range" => return self.number_step(name, given, e),
                 "items" | "steps" => return self.items_step(name, given, e),
                 "lazy" => return self.kept_chain(given, e),
