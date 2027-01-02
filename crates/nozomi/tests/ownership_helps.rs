@@ -316,6 +316,10 @@ fn a_help_in_words_says_what_works_here() {
             "`all` lasts longer than `name`: let `all` have values of its own instead of borrows",
         ),
         (
+            "let keep (all: &mut Vector<&mut String>) (text: &mut String) =\n  all.push &mut text\n  print text\n\nlet main () =\n  let mut a = \"a\"\n  let mut all = []\n  keep &mut all &mut a\n  print all.len\n",
+            "`all` lasts longer than this function, and keeps the borrow: do this first, or let `all` have values of its own instead of borrows",
+        ),
+        (
             "let first (names: &Vector<String>) : &String =\n  let copy = names.clone\n  &copy[0]\n\nlet main () = print (first [\"a\"])\n",
             "the function gives back a borrow of it: give a copy, made with `.clone`, or take `copy` as a `&` parameter",
         ),

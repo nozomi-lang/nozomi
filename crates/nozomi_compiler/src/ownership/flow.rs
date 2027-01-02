@@ -3031,7 +3031,19 @@ impl<'a> Flow<'a> {
             return Some(User { help: help.into(), copy, is_one: false, is_kept, note: None });
         }
 
-        let (local, note) = match self.next_use(i, &named) {
+        let next = self.next_use(i, &named);
+
+        // No line uses it: it is the caller's, and there after the end of the function.
+        if let Some((local, _)) = next.filter(|(_, step)| self.nodes[*step].span.is_empty()) {
+            let name = self.name(&Place { local, path: vec![] });
+            let help = format!(
+                "{name} lasts longer than this function, and keeps the borrow: do this first, or let {name} have \
+                 values of its own instead of borrows"
+            );
+            return Some(User { help, copy: None, is_one: false, is_kept, note: None });
+        }
+
+        let (local, note) = match next {
             Some((local, step)) => {
                 let is_known = [i, borrow].iter().any(|&at| self.nodes[at].span == self.nodes[step].span);
                 let name = self.name(&Place { local, path: vec![] });
