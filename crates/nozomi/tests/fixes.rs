@@ -5069,6 +5069,16 @@ fn a_whole_number_that_may_be_meant_stays() {
     assert!(is_good && std::fs::read_to_string(&path).unwrap().contains("99i64"), "{out}{err}");
 }
 
+#[test]
+fn a_function_does_not_see_a_variable_of_the_script() {
+    let program = |start: &str| format!("{start} limit = 3\n\nlet show (n: u32) = n + limit\n\nprint (show limit)\n");
+    let help = "a function doesn't see the variables of the script: take `limit` as a parameter";
+    let constant = format!("{help}, or make it a `const` if it never changes");
+    assert_shown("of-the-script", &program("let"), &[(&constant, "")]);
+    let err = shown("of-the-script", &program("let mut"));
+    assert!(err.contains(&format!("= help: {help}\n")), "{err}");
+}
+
 /// Each call of `size` had an error with the same edit in the first line. Another function may
 /// give it away on purpose, so that has its own.
 #[test]
