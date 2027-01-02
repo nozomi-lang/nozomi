@@ -131,7 +131,9 @@ fn programs_run_and_print_what_they_should() {
     run_all(paths, str::to_string);
 }
 
-/// Some of `tests/native` can't run in the old engine, but in the new one.
+/// Some of `tests/native` can't run in the old engine, but in the new one. In `threads_meet.nz` two
+/// threads wait for each other, and the engine has one. And it doesn't notice an order that
+/// contradicts itself, which Rust's sort only may notice.
 #[test]
 fn programs_for_the_build_run_in_the_new_engine() {
     let run = |path: &PathBuf| {
@@ -151,9 +153,11 @@ fn programs_for_the_build_run_in_the_new_engine() {
 
         is_expected(path, &sources, &ran).map(|_| true).map_err(|msg| format!("== {}\n{msg}", path.display()))
     };
-    let ran: Result<Vec<bool>, String> = side_by_side(&programs_in("tests/native"), run).into_iter().collect();
+    let mut paths = programs_in("tests/native");
+    paths.retain(|path| !["threads_meet.nz", "order_contradicts_itself.nz"].iter().any(|name| path.ends_with(name)));
+    let ran: Result<Vec<bool>, String> = side_by_side(&paths, run).into_iter().collect();
     let count = ran.unwrap_or_else(|msg| panic!("{msg}")).into_iter().filter(|ran| *ran).count();
-    assert!(count >= 10, "only {count} of them ran");
+    assert!(count >= 80, "only {count} of them ran");
 }
 
 /// `nozomi fmt` never changes what a program does.

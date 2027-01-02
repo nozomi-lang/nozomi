@@ -463,9 +463,7 @@ let main (what: String) =
 fn a_program_for_the_old_engine_runs_too() {
     let source = for_test("engines-missing").join("main.nz");
     let program = "\
-let main () =
-  par for x in [7u32]
-    print x
+let async main () = print 7u32
 ";
     std::fs::write(&source, program).unwrap();
     assert_eq!(run(&source, "", &[]).stdout, b"7\n");

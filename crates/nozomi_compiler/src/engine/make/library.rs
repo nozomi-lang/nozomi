@@ -204,6 +204,10 @@ impl<'p> Maker<'p> {
             let form = self.form(&Ty::Str)?;
             return Ok(Step::Do(Box::new(Do { form, at: self.at(&e.span), ..native(run, [text]) })));
         }
+        if let Some(how) = name.strip_prefix("vector.par_") {
+            self.is_parallel = true;
+            return self.std(&format!("vector.{how}"), given, e);
+        }
 
         let (run, needs): (Native, Needs) = match name {
             "print" => (show::print, Needs::Form),
@@ -291,7 +295,6 @@ impl<'p> Maker<'p> {
             "vector.swap" | "part.swap" => (does::vector_swap, Needs::Nothing),
             "vector.split_off" => (does::vector_split_off, Needs::Nothing),
             "vector.last_held" => (does::vector_last_held, Needs::Nothing),
-            // A program that sorts on all cores was written to be fast, so it is built.
             "vector.sort" | "vector.sort_numbers" => (does::vector_sort, Needs::Item),
             name if name.starts_with("vector.sort_") => return self.items_step(name, given, e),
             "vector.cut" | "vector.cut_from" => (does::vector_cut, Needs::Nothing),
