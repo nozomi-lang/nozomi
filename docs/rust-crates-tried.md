@@ -44,7 +44,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | arrayvec 0.7.9 | Fill a fixed-capacity list on the stack |
 | async-channel 2.5.0 | Send numbers through a channel with room for one |
 | axum 0.8.9 | Answer requests with a path, a query and JSON |
-| backon 1.7.1 | Wait longer before each new try |
+| backon 1.7.1 | Wait longer before each new try. `.retry` for an `async` function, and its `.sleep`, don't work yet: go over the times of `ExponentialBuilder.default.build` and wait with `Time.sleep` |
 | base64 0.23.1 | Turn a text into Base64 and back |
 | bcrypt 0.19.3 | Hash a password and verify it |
 | bigdecimal 0.4.11 | Work out the square root of 2 to 100 digits |
@@ -90,7 +90,7 @@ doesn't work for you, please [tell us](https://github.com/nozomi-lang/nozomi/iss
 | directories 6.0.0 | Look up where a program keeps its settings |
 | dirs 6.0.0 | Look up the user's home folder |
 | dotenvy 0.15.7 | Read `KEY=value` lines |
-| dyn-clone 1.0.20 | Copy a value with a function of the crate |
+| dyn-clone 1.0.20 | Copy a value with a function of the crate. `clone_box` with a trait of yours doesn't work yet, because a `dyn` is always borrowed: use an enum with all kinds |
 | ed25519-dalek 3.0.0 | Sign a message, and verify it with the public key |
 | encoding_rs 0.8.44 | Read a Japanese text from Shift_JIS |
 | env_logger 0.11.13 | Choose which log messages to show |
