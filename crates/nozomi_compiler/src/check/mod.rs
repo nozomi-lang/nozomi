@@ -72,6 +72,7 @@ use nozomi_syntax::table::{HashMap, HashSet, New};
 use open_types::{is_shorthand, Place};
 pub(crate) use par_for::RACE_HELP;
 use par_for::*;
+use std::sync::Arc;
 pub(crate) use unify::impl_args;
 
 // ------------------------------------------------------------- types
@@ -831,6 +832,8 @@ pub struct Checker<'a> {
     other_packages: &'a [Span],
     /// See `File::shared_names`.
     shared_names: Option<&'a HashSet<String>>,
+    /// See `File::trait_files`.
+    trait_files: Option<&'a HashMap<String, Arc<[Span]>>>,
     /// See `File::unknown_types`.
     unknown_types: Option<&'a HashMap<String, UnknownType>>,
     /// An error offers a near name.
@@ -1212,6 +1215,7 @@ impl<'a> Checker<'a> {
             library: &[],
             other_packages: &[],
             shared_names: None,
+            trait_files: None,
             unknown_types: None,
             near_names: None,
             has_near_name: false,

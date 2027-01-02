@@ -12,6 +12,9 @@
 //! the trait declares it and where a type implements it. The checker finds out which one a
 //! `kettle.level` means, or that nothing says so, and `choose` writes its name there. So what
 //! comes after that knows nothing about it. `Heat.level kettle` is `kettle.level#Heat` here.
+//!
+//! A program can also give a Vector a `grow`, which the library calls its own way. So that a
+//! library never finds a method of the program, such a one gets a name of its own too.
 
 use super::each_expr::in_items;
 use super::*;
@@ -20,6 +23,19 @@ use crate::eval::type_last_name;
 
 /// The methods of each trait of the program and of crates, by its name.
 type Traits = HashMap<String, Vec<Method>>;
+
+/// The files of one package.
+pub(super) struct Area {
+    pub(super) files: Vec<Span>,
+    /// The files that see its traits.
+    pub(super) seen_by: Arc<[Span]>,
+}
+
+impl Area {
+    fn has(&self, at: &Span) -> bool {
+        self.files.iter().any(|file| file.contains(&at.start))
+    }
+}
 
 struct Method {
     name: String,
@@ -75,25 +91,37 @@ fn length_of_trait(text: &str) -> usize {
 
 /// The methods that a type of the language has itself.
 pub fn methods_of_built_in(ty: &str) -> impl Iterator<Item = &'static str> {
-    built_in_methods(match ty {
+    built_in_methods(interface_of(ty))
+}
+
+/// The same for its functions without `self`.
+pub fn functions_of_built_in(ty: &str) -> impl Iterator<Item = &'static str> {
+    built_in_functions(interface_of(ty))
+}
+
+fn interface_of(ty: &str) -> &str {
+    match ty {
         _ if INTS.contains(&ty) => "Integer",
         _ if FLOATS.contains(&ty) => "Float",
         _ => ty,
-    })
+    }
 }
 
-/// Gives the methods that need one a name of their own, and returns those names.
+/// Gives the methods that need one a name of their own. Returns those names, and the files that
+/// see each trait.
 pub(super) fn separate(
     items: &mut [Stmt],
-    is_own: impl Fn(&Span) -> bool,
+    areas: &[Area],
     of_crates: &HashMap<String, TraitMethod>,
     errors: &mut Vec<CheckError>,
-) -> HashSet<String> {
+) -> (HashSet<String>, HashMap<String, Arc<[Span]>>) {
     let mut traits = Traits::default();
+    let mut files = HashMap::default();
 
     for item in items.iter() {
         if let Stmt::Trait(t) = item {
-            if is_own(&t.span) {
+            if let Some(area) = areas.iter().find(|area| area.has(&t.span)) {
+                files.insert(t.name.clone(), area.seen_by.clone());
                 let vals = t.items.iter().filter_map(|i| if let Stmt::Val(v) = i { Some(Method::of(v)) } else { None });
                 traits.insert(t.name.clone(), vals.collect());
             }
@@ -102,13 +130,14 @@ pub(super) fn separate(
 
     let of_rust = rust_impls(items);
     let mut shared = same_names(items, &traits, &of_rust);
+    shared.extend(hidden_names(items, areas, &traits, &files));
 
     if !of_crates.is_empty() {
         add_crates(items, of_crates, &mut traits);
     }
 
     if traits.is_empty() {
-        return shared;
+        return (shared, files);
     }
 
     in_items(items, &mut |e| as_method(e, &traits, &mut shared, errors));
@@ -138,7 +167,79 @@ pub(super) fn separate(
         }
     }
 
-    shared
+    (shared, files)
+}
+
+const STEPS: [&str; 2] = ["next", "iter"];
+
+/// The methods that a trait gives a type of somebody else, where code that doesn't see the trait
+/// calls something by that name.
+fn hidden_names(
+    items: &mut [Stmt],
+    areas: &[Area],
+    traits: &Traits,
+    files: &HashMap<String, Arc<[Span]>>,
+) -> HashSet<String> {
+    let declared: HashMap<&str, &Span> = items.iter().filter_map(type_of).collect();
+
+    // The types that have steps without a trait of the program.
+    let has_steps = |i: &ImplDef| {
+        let mut names =
+            i.items.iter().filter_map(|i| if let Stmt::Fns { fns, .. } = i { Some(fns) } else { None }).flatten();
+        names.any(|f| STEPS.contains(&f.name.as_str()))
+    };
+    let mut given: HashSet<String> = HashSet::default();
+    let mut asked: Vec<(String, usize)> = Vec::new();
+
+    for item in items.iter() {
+        let Stmt::Impl(i) = item else { continue };
+        let Some((tr, ty)) = i.trait_name.as_ref().and_then(type_last_name).zip(type_last_name(&i.ty)) else {
+            continue;
+        };
+        let Some(area) = areas.iter().find(|area| area.has(&i.span)) else { continue };
+
+        if !traits.contains_key(&tr) || declared.get(&*ty).is_some_and(|at| area.has(at)) {
+            continue;
+        }
+
+        let others = items.iter().filter_map(|item| if let Stmt::Impl(i) = item { Some(i) } else { None });
+        let mut others = others.filter(|i| !area.has(&i.span) && type_last_name(&i.ty).as_ref() == Some(&ty));
+
+        // A `for` asks for them without a word in the code.
+        if others.any(has_steps) {
+            asked.extend(STEPS.map(|name| (name.to_string(), usize::MAX)));
+        }
+
+        given.insert(tr);
+    }
+
+    if given.is_empty() {
+        return HashSet::default();
+    }
+
+    in_items(items, &mut |e| {
+        if let ExprKind::Field(_, name) = &e.kind {
+            if given.iter().any(|tr| traits[tr].iter().any(|m| m.name == *name)) {
+                asked.push((name.clone(), e.span.start));
+            }
+        }
+    });
+
+    let is_hidden = |tr: &String, name: &String| {
+        let sees = |at: &usize| files[tr].iter().any(|file| file.contains(at));
+        asked.iter().any(|(asked, at)| asked == name && !sees(at))
+    };
+    let names = |tr: &String| traits[tr].iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+    let all = given.iter().flat_map(|tr| names(tr).into_iter().map(move |name| (tr, name)));
+    all.filter(|(tr, name)| is_hidden(tr, name)).map(|(tr, name)| format!("{name}#{tr}")).collect()
+}
+
+fn type_of(item: &Stmt) -> Option<(&str, &Span)> {
+    match item {
+        Stmt::Struct(d) => Some((&d.name, &d.span)),
+        Stmt::Enum(d) => Some((&d.name, &d.span)),
+        _ => None,
+    }
 }
 
 /// Writes the names that the checker chose.
@@ -198,7 +299,7 @@ fn same_names(items: &[Stmt], traits: &Traits, of_rust: &HashMap<usize, String>)
     }
 
     for (ty, all) in &mut of_types {
-        all.push((None, methods_of_built_in(ty).collect()));
+        all.push((None, methods_of_built_in(ty).chain(functions_of_built_in(ty)).collect()));
     }
 
     let mut shared = HashSet::default();

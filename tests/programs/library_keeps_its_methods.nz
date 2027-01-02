@@ -1,0 +1,103 @@
+// What a trait gives a type of the library is for the program alone. The library means its own
+// methods, also where the names are the same.
+use Nozomi.Deque
+use Nozomi.Heap
+use Nozomi.SortedMap
+
+trait Plant
+  val grow : &mut self -> ()
+  val capacity : &self -> String
+  val append : &self -> usize -> usize
+  val fill_next : &mut self -> ()
+
+impl Plant for Vector<u8>
+  let grow &mut self = self.push 1
+  let capacity &self = "#{self.len} leaves"
+  let append &self by = self.len + by
+  let fill_next &mut self = self.push 2
+
+trait Turns
+  val next : &self -> String
+  val insert : &self -> String
+
+impl<T: Eq + Hash> Turns for Set<T>
+  let next &self = "the next of #{self.len}"
+  let insert &self = "nothing"
+
+impl<K: Ord, V> Turns for SortedMap<K, V>
+  let next &self = "the next of #{self.len}"
+  let insert &self = "nothing"
+
+impl<K, V> Turns for Map<K, V>
+  let next &self = "the next of #{self.len}"
+  let insert &self = "nothing"
+
+let plants () =
+  let mut leaves: Vector<u8> = [7]
+  leaves.grow
+  leaves.fill_next
+  print "#{leaves:?} #{leaves.capacity} #{leaves.append 4}"
+
+let texts () =
+  let mut name = "iv".clone
+  name.push 'y'
+  name.push 'é'
+  name.push_str " on a wall"
+  name.insert 0 'x'
+  print "#{name} #{name.upper} #{name.replace "wall" "gate"} #{name.remove 0}"
+  print "#{name.words:?} #{name.split "v" |> .collect:?} #{name.trim.len}"
+
+let sets () =
+  let mut odd: Set<u32> = Set.new
+  for i in 0..20u32
+    _ = odd.insert (i * 2 + 1)
+  let mut sum = 0
+  for x in odd
+    sum += x
+  print "#{odd.len} #{odd.contains 3} #{sum}"
+  print "#{odd.next}, #{Turns.insert odd}"
+
+let maps () =
+  let mut squares: Map<u32, u32> = Map.new
+  let mut in_order: SortedMap<u32, u32> = SortedMap.new
+  for i in 0..20u32
+    squares.insert i (i * i)
+    in_order.insert i (i * i)
+  _ = squares.remove 4
+  _ = in_order.remove 4
+  squares[3] += 1
+  let mut sums = (0, 0)
+  for (k, v) in squares
+    sums.0 += k + v
+  for (k, v) in in_order
+    sums.1 += k + v
+  print "#{squares.len} #{squares.get 3:?} #{sums:?} #{in_order.first:?} #{in_order.last:?}"
+  print "#{squares.next}, #{in_order.next}, #{Turns.insert squares}"
+
+let queues () =
+  let mut waiting: Deque<u32> = Deque.new
+  let mut urgent: Heap<u32> = Heap.new
+  for i in 0..20u32
+    waiting.push_back i
+    urgent.push (i * 7 % 20)
+  _ = waiting.pop_front
+  let mut sum = 0
+  for x in waiting
+    sum += x
+  print "#{waiting.len} #{sum} #{urgent.pop:?} #{urgent.len}"
+
+let lists () =
+  let mut words: Vector<String> = ["pear", "fig", "apple"]
+  words.sort
+  let copy = words.clone
+  words.push "plum"
+  print "#{words.join " "} #{copy == words} #{words.contains "fig"} #{words[1..]:?}"
+  print "#{copy.map .len |> .collect:?} #{(words.get 9).is_none} #{words.get 0:?}"
+
+let main () =
+  plants
+  texts
+  sets
+  maps
+  queues
+  lists

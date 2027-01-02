@@ -3,7 +3,7 @@
 use super::hints::{Hint, INTO};
 use super::*;
 use crate::builtins::steps::is_of_chain;
-use crate::link::shared_names::methods_of_built_in;
+use crate::link::shared_names::{functions_of_built_in, methods_of_built_in};
 
 /// What a program may use of `Intrinsics`. The rest is for the library's own
 /// files: `lock_take` and others trust the numbers they are given.
@@ -780,6 +780,7 @@ impl<'a> Checker<'a> {
             found.extend(vals.filter(|v| is_version_of(&v.name, name)).map(|v| (tr.clone(), v.name.clone())));
         }
 
+        found.retain(|(tr, _)| self.sees_trait(tr, span));
         found.sort();
         found.dedup();
         let has_self = found.iter().all(|(tr, m)| self.trait_val(tr, m).is_none_or(|v| v.receiver.is_some()));
@@ -817,6 +818,12 @@ impl<'a> Checker<'a> {
                 None
             }
         }
+    }
+
+    /// Can the code at this place use the methods of the trait? The library sees none of a program.
+    fn sees_trait(&self, tr: &str, span: &Span) -> bool {
+        let files = self.trait_files.and_then(|all| all.get(tr));
+        files.is_none_or(|files| files.iter().any(|file| file.contains(&span.start)))
     }
 
     /// The traits of two methods, if they aren't the same.
@@ -897,7 +904,9 @@ impl<'a> Checker<'a> {
             tn.to_string()
         };
 
-        let Some(name) = self.meant_method(&con(&tn), name, span) else { return Ty::Error };
+        let is_own = functions_of_built_in(&tn).any(|own| own == name);
+        let meant = if is_own { Some(name.into()) } else { self.meant_method(&con(&tn), name, span) };
+        let Some(name) = meant else { return Ty::Error };
         let name = &*name;
 
         if tn == "String" && SEARCHES.contains(&name) {
