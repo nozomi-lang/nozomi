@@ -892,7 +892,9 @@ fn a_full_stack_says_so() {
             assert_eq!(String::from_utf8_lossy(&out.stdout), "start\n", "{name}");
             assert_eq!(out.status.code(), Some(1), "{name}");
         } else {
-            assert!(errors.starts_with("\nthread 'main' ("), "{name}: {errors}");
+            // A thread of a `par for` has no name there.
+            let thread = if name == "inside" { "<unknown>" } else { "main" };
+            assert!(errors.contains(&format!("\nthread '{thread}' (")), "{name}: {errors}");
             let end = ") has overflowed its stack\nfatal runtime error: stack overflow, aborting\n";
             assert!(errors.ends_with(end), "{name}: {errors}");
             assert!(!out.status.success(), "{name}");
