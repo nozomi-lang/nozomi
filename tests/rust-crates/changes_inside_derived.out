@@ -7,4 +7,5 @@ Some Site { hits: 11, tags: ["best"] } None
 101 2 all!
 [Site { hits: 3, tags: ["only"] }, Site { hits: 5, tags: [] }]
 8
+Site { hits: 15, tags: ["named"] } (1, Site { hits: 7, tags: [] }) [30, 41] all?
 Plain { count: 2, all: [Count { n: 11 }, Count { n: 4 }] }

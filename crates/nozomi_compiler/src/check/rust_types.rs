@@ -826,8 +826,8 @@ impl<'a> Checker<'a> {
     pub(super) fn without_display(&self, t: &Ty) -> Option<String> {
         let Ty::Con(name, _) = self.resolve(t) else { return None };
         let is_type = self.enums.contains_key(&name) || self.structs.contains_key(&name);
-        let is_from_outside =
-            name.starts_with("Rust.") || [self.library, self.other_packages].iter().any(|p| self.is_declared_in(&name, p));
+        let is_from_outside = name.starts_with("Rust.")
+            || [self.library, self.other_packages].iter().any(|p| self.is_declared_in(&name, p));
         let is_plain = is_type && !is_from_outside && !matches!(name.as_str(), "Option" | "Result");
         (is_plain && !self.has_trait_called(t, "Display")).then(|| crate::link::short_name(&name).to_string())
     }

@@ -3004,6 +3004,31 @@ impl<'a> Lowerer<'a> {
 
         Some(Stmt::Let { pat: Pat::Bind(core, ty, false), value: there, else_: None })
     }
+
+    /// `Some row` takes a `&mut` out of what Rust gives, and Nozomi would only have a copy of what is
+    /// there. Then `row` is a name for the place, and this is its type in Rust.
+    pub(super) fn named_in_some(&self, value: &mut Expr, pats: &[&APat]) -> Option<RustTy> {
+        let is_name = |p: &APat| match &p.kind {
+            PatKind::Variant { name, args, .. } if name == "Some" => {
+                matches!(&args[..], [APat { kind: PatKind::Bind { .. }, .. }])
+            }
+            PatKind::Variant { name, .. } => name == "None",
+            kind => matches!(kind, PatKind::Wild),
+        };
+        let Kind::Rust(f, _) = &mut value.kind else { return None };
+        let RustTy::Option(inside) = &f.ret else { return None };
+        let RustTy::Ref(true, there) = &**inside else { return None };
+
+        if there.is_same() || f.is_async || !pats.iter().all(|p| is_name(p)) {
+            return None;
+        }
+
+        let there = (**there).clone();
+        **f = raw(f);
+        value.ty = option(Ty::RefMut(bx(Ty::hidden())));
+        Some(there)
+    }
+
     /// Is this a place inside a Rust value, which Nozomi sees as a copy?
     pub(super) fn is_in_rust(&mut self, e: E<'a>) -> bool {
         self.crates.is_used() && starts_in_rust(&mut self.changing(e))

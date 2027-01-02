@@ -1182,7 +1182,7 @@ impl<'a> Lowerer<'a> {
     pub(super) fn declare(&mut self, name: &str, ty: Ty, mutable: bool, param: Option<(usize, bool)>) -> String {
         let core = if is_made_up(name) { self.fresh(&name.replace(' ', "made_")) } else { self.fresh_for(name) };
 
-        if let Some(there) = self.cx.in_place.clone().filter(|_| ty == Ty::hidden().by_ref()) {
+        if let Some(there) = self.cx.in_place.clone().filter(|_| *ty.strip() == Ty::hidden()) {
             self.cx.in_rust.insert(core.clone(), there);
         }
 
