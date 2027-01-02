@@ -167,14 +167,26 @@ impl Printer<'_> {
     /// Rust can't shorten what is in a `Channel<&String>` either. Who gives one back, or puts it
     /// into a list, says that both last exactly as long.
     fn just_as_long(&self, f: &Function) -> Vec<(String, String)> {
+        let is_fixed = |of: &Ty| matches!(of, Ty::Tasks(_)) || is_pinned(self.program, of);
         let mut all = Vec::new();
 
         for (i, (_, t, ..)) in f.params.iter().enumerate() {
-            if matches!(t, Ty::Ref(_)) || !is_pinned(self.program, t.strip()) || !self.is_named(f, i, true) {
+            if !self.is_named(f, i, true) {
                 continue;
             }
 
             let here = self.names(f, i).here;
+
+            // `[channel, other]` with two of a `&Channel<&String>`: what they lead to is `'inner`.
+            if leads_to(t, &is_fixed) {
+                let is_returned = self.has_inner(f) && f.lending.returned.iter().any(|r| r.0 == i);
+                all.extend(is_returned.then(|| ("'inner".into(), self.far(f, i).unwrap_or(here))));
+                continue;
+            }
+
+            if matches!(t, Ty::Ref(_)) || !is_pinned(self.program, t.strip()) {
+                continue;
+            }
 
             if f.lending.returned.contains(&(i, true)) && is_pinned(self.program, &f.ret) {
                 all.push(("'r".into(), here.clone()));
@@ -384,7 +396,7 @@ impl Printer<'_> {
         let outer = if let Ty::Option(_) = t { &here } else { &itself };
         let far = self.far(f, i);
         let inside = Lifetimes { here: &here, lent: &lent, behind: &behind, inner: far.as_deref() };
-        let is_apart = far.is_some() || self.is_mut_option(t);
+        let is_apart = far.is_some() || self.is_exact_option(t);
         let text = if is_apart { self.ty_with(t, inside) } else { self.lasting(t, outer, inside) };
         let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
         if is_copied {
@@ -394,9 +406,16 @@ impl Printer<'_> {
         }
     }
 
-    /// An Option of a `&mut Vector<&String>`? The `&mut` in it has a name of its own, as in a struct.
-    fn is_mut_option(&self, t: &Ty) -> bool {
-        matches!(t, Ty::Option(of) if matches!(&**of, Ty::RefMut(of) if self.program.holds(of)))
+    /// An Option of a `&mut Vector<&String>`, or of a `&Channel<&String>`? The borrow in it has a name of
+    /// its own, as in a struct.
+    fn is_exact_option(&self, t: &Ty) -> bool {
+        let Ty::Option(of) = t else { return false };
+
+        match &**of {
+            Ty::RefMut(of) => self.program.holds(of),
+            Ty::Ref(of) => is_pinned(self.program, of),
+            of => self.is_exact_option(of),
+        }
     }
 
     pub(super) fn returned(&self, f: &Function) -> String {
@@ -442,7 +461,7 @@ impl Printer<'_> {
                 }
 
                 let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
-                let here = if self.is_mut_option(&f.params[i].1) { names.behind } else { names.here };
+                let here = if self.is_exact_option(&f.params[i].1) { names.behind } else { names.here };
                 let here = self.given_back(f, i).unwrap_or(here);
                 self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind, inner: None })
             }
@@ -570,11 +589,15 @@ fn borrowed_function(t: &Ty, lifetime: &str, how: &str, call: impl Fn(&str) -> S
 /// Is there a borrow in it that leads to more borrows, and not only in a type with a name? That one
 /// has one lifetime for all of them.
 fn leads_on(p: &Program, t: &Ty) -> bool {
+    leads_to(t, &|of| p.holds(of) && !matches!(of, Ty::Fn(..)))
+}
+/// Is there a borrow of such a type in it, and not only in a type with a name?
+fn leads_to(t: &Ty, is_it: &dyn Fn(&Ty) -> bool) -> bool {
     match t {
-        Ty::Ref(of) => p.holds(of) && !matches!(**of, Ty::Fn(..)),
-        Ty::Vector(t) | Ty::Option(t) => leads_on(p, t),
-        Ty::Result(a, b) => leads_on(p, a) || leads_on(p, b),
-        Ty::Tuple(ts) => ts.iter().any(|t| leads_on(p, t)),
+        Ty::Ref(of) => is_it(of),
+        Ty::Vector(t) | Ty::Option(t) => leads_to(t, is_it),
+        Ty::Result(a, b) => leads_to(a, is_it) || leads_to(b, is_it),
+        Ty::Tuple(ts) => ts.iter().any(|t| leads_to(t, is_it)),
         _ => false,
     }
 }

@@ -1,0 +1,10 @@
+// What a `&mut` leads to keeps its own name, also in an Option in an Option.
+let flat<T> (x: T??) : Vector<T> = [x.unwrap.unwrap]
+
+let main () =
+  let text = "Ada"
+  let mut names = [&text]
+
+  for it in flat (Some (Some &mut names))
+    it.push &text
+  print "#{names:?}"
