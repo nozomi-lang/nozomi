@@ -1,0 +1,28 @@
+struct Holder
+  text: &String
+
+struct Pair
+  first: &mut Holder
+
+struct Keep<T>
+  it: T
+
+trait Lends
+  type Item
+  val lent : &self -> &Self.Item
+
+impl<T> Lends for Keep<T>
+  type Item = T
+  let lent &self : &T = &self.it
+
+// What `lent` gives leads to the `&Pair`, and that one to a `&mut`.
+let look (pair: &mut Pair) =
+  let kept = Keep { it: &pair }
+  let it = kept.lent
+  print it.first.text
+
+let main () =
+  let text = "text"
+  let mut holder = Holder { text: &text }
+  let mut pair = Pair { first: &mut holder }
+  look &mut pair

@@ -433,7 +433,11 @@ impl Printer<'_> {
                 // `sink.out`, or `sink.names`?
                 let (of, part) = (without_borrow(&f.params[i].1), without_borrow(&f.ret));
 
-                if param_has_behind(self.program, of) && !has_part(self.program, of, part, &mut Vec::new()) {
+                // A `&Pair` in there has the same names as a `Pair`.
+                let is_lent = |t: &Ty| matches!(t, Ty::Ref(t) if **t == *part) && param_has_behind(self.program, part);
+                let is_part = |t: &Ty| t == part || is_lent(t);
+
+                if param_has_behind(self.program, of) && !has_any_part(self.program, of, &is_part, &mut Vec::new()) {
                     return self.lasting(&f.ret, "'r", Lifetimes::all(&behind));
                 }
 
