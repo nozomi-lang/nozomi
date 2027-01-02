@@ -499,6 +499,7 @@ pub fn is_pinned(p: &Program, t: &Ty) -> bool {
     fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
         match t {
             Ty::Ptr(t, true) => p.holds(t),
+            Ty::Tasks(_) => true,
             Ty::Vector(t) | Ty::Option(t) => within(p, t, seen),
             Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
             Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
