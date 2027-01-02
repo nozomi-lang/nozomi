@@ -1,5 +1,6 @@
 //! Type variables: what they stand for so far, and making two types equal.
 
+use super::expressions::HOW_TO_FAIL;
 use super::*;
 use crate::rust_crates::{trait_of_box, trait_of_dyn, trait_of_object};
 
@@ -462,7 +463,7 @@ impl<'a> Checker<'a> {
                 let is_all = word == span.start || word == span.start + 1;
                 err.fix = Fix::replace(Applies::Maybe, word..start, "").filter(|_| is_all);
             } else if let Some(at) = as_fail {
-                err.help = Some("`fail \"why\"` makes an `Error` of a text, and returns it".into());
+                err.help = Some(HOW_TO_FAIL.into());
                 err.fix = at.and_then(|at| Fix::replace(Applies::Machine, at, "fail"));
             } else if let Some(wrapper) = wrapper {
                 err.help = Some(format!("make one with `{wrapper} (…)`"));
