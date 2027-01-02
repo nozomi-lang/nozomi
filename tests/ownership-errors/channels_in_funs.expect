@@ -1,0 +1,3 @@
+10: error[borrow-outlives-value]: `x` is gone when the `fun` ends, so it can't be lent
+14: error[borrow-outlives-value]: `x` is gone when the `fun` ends, so it can't be lent
+18: error[borrow-outlives-value]: `x` is gone when the `fun` ends, so it can't be lent
