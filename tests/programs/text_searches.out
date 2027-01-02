@@ -2,6 +2,6 @@
 Some 8 None Some 6
 Some 11 None None
 Some 102
-Ok 255 Ok 255 Err "`100` is not a number with base 16" Err "`0xff` is not a number with base 16" Ok 3
+Ok 255 Ok 255 Err "`100` doesn't fit in a `u8`" Err "`0xff` is not a number with base 16" Ok 3
 -2147483647 1295 5
 FF 0000BEEF FFFF ffff [  AB]

@@ -1,5 +1,5 @@
 5 25 1.4142135
-Err "`256` is not a number" [Err "`256` is not a number", Err "`-1` is not a number", Ok 7]
+Err "`256` doesn't fit in a `u8`" [Err "`256` doesn't fit in a `u8`", Err "`-1` doesn't fit in a `u8`", Ok 7]
 0 [0, 3]
 1 [true, false] ['a', 'b', 'c']
 [1, 2, 3, 9] [(1, "a"), (2, "b")]

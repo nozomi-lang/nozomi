@@ -65,7 +65,8 @@ const PANICS: &str = include_str!("runtime/panics.rs");
 const FOR_C: &str = include_str!("runtime/for_c.rs");
 const ARGUMENTS: &str = include_str!("runtime/arguments.rs");
 const COMMAND_LINE: &str = include_str!("runtime/command_line.rs");
-const REASONS: &str = concat!(include_str!("runtime/reasons.rs"), include_str!("runtime/sides.rs"));
+const REASONS: &str =
+    concat!(include_str!("runtime/reasons.rs"), include_str!("runtime/sides.rs"), include_str!("runtime/unfit.rs"));
 const DECIMALS: &str = include_str!("runtime/decimals.rs");
 const LANES: &str = concat!(include_str!("runtime/lanes.rs"), include_str!("runtime/registers.rs"));
 const TEXT_LANES: &str = include_str!("runtime/text_lanes.rs");

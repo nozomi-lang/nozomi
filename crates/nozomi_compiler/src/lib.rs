@@ -75,6 +75,7 @@ mod decimals;
 
 include!("runtime/utf8.rs");
 include!("runtime/sides.rs");
+include!("runtime/unfit.rs");
 
 /// The allocator of built programs, for the compiler and the interpreter too.
 pub mod small_blocks {

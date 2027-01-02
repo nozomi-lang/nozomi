@@ -207,9 +207,7 @@ impl Ready {
         let flags: Vec<Flag> = flags.map(|a| Flag { name: &a.name, is_switch: is_switch(a) }).collect();
         let given = arguments::read(program, &texts, &flags, given)?;
         let mut others = given.positional.iter();
-        let read = |kind: &Kind, text: &str| {
-            kind.read(text).map_err(|what| Stop::from(format!("`{text}` is not {what}\n{usage}")))
-        };
+        let read = |kind: &Kind, text: &str| kind.read(text).map_err(|why| Stop::from(format!("{why}\n{usage}")));
 
         let mut values = Vec::new();
 
@@ -237,15 +235,18 @@ impl Ready {
 }
 
 impl Kind {
-    /// Or what the text is not.
-    fn read(&self, text: &str) -> Result<Value, &'static str> {
+    /// Or why the text is none.
+    fn read(&self, text: &str) -> Result<Value, String> {
+        let not = |what: &str| format!("`{text}` is not {what}");
+
         match self {
             Kind::Text | Kind::Rest(_) => Ok(Value::text(text)),
-            Kind::Whole(width) => read_int(text, *width).ok_or("a whole number"),
-            Kind::Float => text.parse().map(Value::Float).map_err(|_| "a number"),
-            Kind::Single => text.parse().map(Value::Single).map_err(|_| "a number"),
-            Kind::Bool => text.parse().map(Value::Bool).map_err(|_| "`true` or `false`"),
-            Kind::Char => text.parse().map(Value::Char).map_err(|_| "a character"),
+            Kind::Whole(width) => read_int(text, *width)
+                .ok_or_else(|| crate::unfit(text, 10, width.name()).unwrap_or_else(|| not("a whole number"))),
+            Kind::Float => text.parse().map(Value::Float).map_err(|_| not("a number")),
+            Kind::Single => text.parse().map(Value::Single).map_err(|_| not("a number")),
+            Kind::Bool => text.parse().map(Value::Bool).map_err(|_| not("`true` or `false`")),
+            Kind::Char => text.parse().map(Value::Char).map_err(|_| not("a character")),
             // An Option of each of these is bare.
             Kind::Option(kind) => kind.read(text),
         }

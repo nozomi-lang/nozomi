@@ -249,7 +249,7 @@ fn parsed(m: &mut Machine, of: &Do, read: impl FnOnce(&str) -> Option<Value>) ->
     one(m, of, |text| {
         Value::result(read(text.trim()).ok_or_else(|| match of.is_quiet {
             true => String::new(),
-            false => format!("`{text}` is not a number"),
+            false => crate::unfit(text, 10, of.width.name()).unwrap_or_else(|| format!("`{text}` is not a number")),
         }))
     })
 }
@@ -263,9 +263,12 @@ pub fn string_parse_base(m: &mut Machine, of: &Do) -> Gives {
 
     Ok(m.with_text(&text, |text| {
         let n = read_int_of(text.trim(), base, of.width);
-        Value::result(n.ok_or_else(|| match of.is_quiet {
-            true => String::new(),
-            false => format!("`{text}` is not a number with base {base}"),
+        Value::result(n.ok_or_else(|| {
+            match of.is_quiet {
+                true => String::new(),
+                false => crate::unfit(text, base, of.width.name())
+                    .unwrap_or_else(|| format!("`{text}` is not a number with base {base}")),
+            }
         }))
     }))
 }

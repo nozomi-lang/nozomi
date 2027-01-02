@@ -1451,7 +1451,7 @@ pub fn string_lower(s: Str<'_>) -> String { s.to_lowercase().into() }
 pub fn string_upper(s: Str<'_>) -> String { s.to_uppercase().into() }
 #[inline]
 pub fn string_parse<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
-    without_spaces(&s).parse().map_err(|_| not_a_number(s.0))
+    without_spaces(&s).parse().map_err(|_| not_a_number(s.0, std::any::type_name::<T>()))
 }
 #[inline]
 pub fn string_parse_quiet<T: std::str::FromStr>(s: Str<'_>) -> Result<T, String> {
@@ -1466,7 +1466,7 @@ fn without_spaces<'a>(s: &Str<'a>) -> &'a str {
     if may_be_space(bytes.first()) || may_be_space(bytes.last()) { s.0.trim() } else { s.0 }
 }
 pub fn string_parse_base<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
-    to_number_of(s, base, at).ok_or_else(|| format!("`{}` is not a number with base {base}", s.0).into())
+    to_number_of(s, base, at).ok_or_else(|| not_of_base(s.0, base, T::NAME))
 }
 pub fn string_parse_base_quiet<T: Int>(s: Str<'_>, base: u32, at: &str) -> Result<T, String> {
     to_number_of(s, base, at).ok_or(text(""))
@@ -1481,7 +1481,13 @@ fn to_number_of<T: Int>(s: Str<'_>, base: u32, at: &str) -> Option<T> {
 #[inline(never)]
 fn unread() -> String { text("") }
 #[cold]
-fn not_a_number(s: &str) -> String { format!("`{s}` is not a number").into() }
+fn not_a_number(s: &str, of: &str) -> String {
+    reasons::unfit(s, 10, of).unwrap_or_else(|| format!("`{s}` is not a number")).into()
+}
+#[cold]
+fn not_of_base(s: &str, base: u32, of: &str) -> String {
+    reasons::unfit(s, base, of).unwrap_or_else(|| format!("`{s}` is not a number with base {base}")).into()
+}
 
 pub fn char_is_digit(c: char) -> bool { c.is_ascii_digit() }
 pub fn char_is_alphabetic(c: char) -> bool { c.is_alphabetic() }

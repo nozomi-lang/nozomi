@@ -1,0 +1,16 @@
+/// A text that is a number, but none that the type has room for, says so. Any other is no number.
+
+let u8_of (text: String) : Result<u8, String> = text.parse
+let i16_of (text: String) : Result<i16, String> = text.parse
+let wide (text: String) : Result<u128, String> = text.parse
+let float (text: String) : Result<f64, String> = text.parse
+let hex (text: String) : Result<u8, String> = text.parse_base 16
+
+let main () =
+  for text in ["255", "256", "-1", "+300", " 300 ", "1_000", "3.5", "", "-", "+", "tea", "٣"]
+    print "#{u8_of text:?}"
+
+  print "#{i16_of "-32768":?} #{i16_of "-32769":?} #{i16_of "--5":?}"
+  print "#{wide "340282366920938463463374607431768211456":?}"
+  print "#{float "1e999":?} #{float "99999999999999999999":?} #{float "1e":?}"
+  print "#{hex "ff":?} #{hex "1FF":?} #{hex "fg":?} #{hex "-1":?}"

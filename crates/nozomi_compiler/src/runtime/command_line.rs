@@ -2,6 +2,7 @@
 
 use super::arguments::{read, read_without_flags, Flag, Given, Stop, Texts};
 use super::output::{write_out, OUT};
+use super::reasons::unfit;
 
 pub struct CommandLine {
     usage: String,
@@ -44,8 +45,8 @@ impl CommandLine {
         eprintln!("{}", self.usage);
         std::process::exit(2)
     }
-    pub fn is_not(&self, text: &str, what: &str) -> ! {
-        self.stop(&format!("`{text}` is not {what}"))
+    pub fn is_not(&self, text: &str, what: &str, of: &str) -> ! {
+        self.stop(&unfit(text, 10, of).unwrap_or_else(|| format!("`{text}` is not {what}")))
     }
     /// The next one that is no flag.
     pub fn next(&mut self) -> Option<String> {

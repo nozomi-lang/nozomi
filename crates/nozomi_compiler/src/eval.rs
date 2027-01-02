@@ -3749,7 +3749,7 @@ fn parse_arg<'a>(text: &str, ty: &Ty, name: &str) -> Result<Value<'a>, String> {
     match ty {
         Ty::Con(n, _) if INTS.contains(&n.as_str()) => {
             let whole = by_int_type!(n.as_str(), T => text.parse::<T>().ok().map(Whole::from));
-            whole.map(Value::whole).ok_or_else(|| not("a whole number"))
+            whole.map(Value::whole).ok_or_else(|| crate::unfit(text, 10, n).unwrap_or_else(|| not("a whole number")))
         }
         Ty::Con(n, of) => match n.as_str() {
             "String" | "str" => Ok(Value::str(text)),
