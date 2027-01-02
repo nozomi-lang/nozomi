@@ -2934,6 +2934,16 @@ fn errors_about_moves_stand_still_while_somebody_types() {
         }
     }
 
+    // An empty line right above it, while another one can't be read
+    let broken = whole.replace("  n\n", "  n +\n");
+    c.did_change_full(&uri, version + 1, &whole);
+    c.did_change_full(&uri, version + 2, &broken);
+    let broken = broken.replace("= names\n", "= names\n  \n");
+    c.did_change_full(&uri, version + 3, &broken);
+    let now = lines_and_messages(&shown_by_now(&mut c, &uri).unwrap());
+    assert!(now.contains(&error(at(&broken))), "{now:?}");
+    version += 3;
+
     // Somebody writes the line that repairs it.
     c.did_change_full(&uri, version + 1, &whole);
     shown_by_now(&mut c, &uri);

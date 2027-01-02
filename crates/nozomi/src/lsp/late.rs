@@ -4,15 +4,6 @@ use crate::lsp::position::LspRange;
 use nozomi_compiler::json::Json;
 use std::ops::Range;
 
-/// The places in the old and in the new text that an edit has changed.
-pub fn changed(before: &str, after: &str) -> (Range<usize>, Range<usize>) {
-    let same = |a: (char, char)| (a.0 == a.1).then_some(a.0.len_utf8());
-    let start: usize = before.chars().zip(after.chars()).map_while(same).sum();
-    let (old, new) = (&before[start..], &after[start..]);
-    let end: usize = old.chars().rev().zip(new.chars().rev()).map_while(same).sum();
-    (start..before.len() - end, start..after.len() - end)
-}
-
 pub struct Edit {
     /// From the first line that was changed to the end of its function or type.
     touched: Range<usize>,
@@ -22,28 +13,19 @@ pub struct Edit {
 
 impl Edit {
     pub fn new(before: &str, after: &str) -> Self {
-        let (old, new) = changed(before, after);
-        let lines = |text: &str| text.matches('\n').count();
-        let (start, rest) = (old.start, &after[new.end..]);
-        let (old, new) = (&before[old], &after[new]);
-        let first = lines(&before[..start]);
-        let last = first + lines(old);
+        // Spaces at the end of a line say nothing.
+        let [old, new] = [before, after].map(|text| text.lines().map(str::trim_end).collect::<Vec<_>>());
+        let first = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+        let most = old.len().min(new.len()) - first;
+        let end = old.iter().rev().zip(new.iter().rev()).take(most).take_while(|(a, b)| a == b).count();
+        let last = old.len() - end;
 
-        let is_blank = old.trim().is_empty() && new.trim().is_empty();
-        let ends_line = rest.trim_start_matches([' ', '\t', '\r']).chars().next().is_none_or(|c| c == '\n');
-        let is_whole = |text: &str| text.is_empty() || text.ends_with('\n');
+        let is_blank = old[first..last].iter().chain(&new[first..new.len() - end]).all(|line| line.is_empty());
+        let is_item = |line: &&str| line.starts_with(|c: char| !c.is_whitespace() && !")]}|".contains(c));
+        let next = old[last..].iter().position(is_item).map_or(usize::MAX, |more| last + more);
+        let touched = if is_blank { last..last } else { first..next };
 
-        let touched = if is_blank && ends_line {
-            last + 1..last + 1
-        } else if is_blank && [&before[..start], old, new].into_iter().all(is_whole) {
-            last..last
-        } else {
-            let is_item = |line: &str| line.starts_with(|c: char| !c.is_whitespace() && !")]}|".contains(c));
-            let next = before.lines().enumerate().skip(last + 1).find(|(_, line)| is_item(line));
-            first..next.map_or(usize::MAX, |(at, _)| at)
-        };
-
-        Edit { touched, moved: lines(new) as isize - lines(old) as isize }
+        Edit { touched, moved: new.len() as isize - old.len() as isize }
     }
 
     /// Moves a problem with the text of the file `edited`. `false` if the edit can take it away.
@@ -102,7 +84,8 @@ mod tests {
         };
 
         assert_eq!(after(&text.replace('1', "12")), [Some(0), None, None, None, Some(4), Some(5)]);
-        assert_eq!(after(&text.replace('1', "1\n  12")), [Some(0), None, None, None, Some(5), Some(6)]);
+        // What is above a new line doesn't change.
+        assert_eq!(after(&text.replace('1', "1\n  12")), [Some(0), Some(1), None, None, Some(5), Some(6)]);
         assert_eq!(after(&text.replace("  2\n", "")), [Some(0), Some(1), None, None, Some(3), Some(4)]);
         assert_eq!(after(&text.replace("\n\n", "\nl\n")), [Some(0), Some(1), Some(2), None, Some(4), Some(5)]);
         // Nothing but a place for a new line.

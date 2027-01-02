@@ -202,13 +202,15 @@ fn is_built(path: &Path) -> bool {
 /// Where somebody types, if what they wrote is the difference between these texts and in one line.
 /// With Enter it is the new line.
 fn typed_at(before: &str, after: &str) -> Option<usize> {
-    let (old, new) = late::changed(before, after);
-    let end = new.end;
-    let (old, new) = (&before[old], &after[new]);
+    let same = |a: (char, char)| (a.0 == a.1).then_some(a.0.len_utf8());
+    let start: usize = before.chars().zip(after.chars()).map_while(same).sum();
+    let (old, new) = (&before[start..], &after[start..]);
+    let end: usize = old.chars().rev().zip(new.chars().rev()).map_while(same).sum();
+    let (old, new) = (&old[..old.len() - end], &new[..new.len() - end]);
 
     let is_enter = new.matches('\n').count() == 1 && new.trim_start().is_empty();
     let is_typed = !old.contains('\n') && (is_enter || !new.contains('\n')) && old != new;
-    is_typed.then_some(end)
+    is_typed.then_some(start + new.len())
 }
 
 struct OpenDoc {
