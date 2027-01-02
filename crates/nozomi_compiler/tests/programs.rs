@@ -141,6 +141,14 @@ fn programs_for_the_build_run_in_the_new_engine() {
             return Ok(false);
         };
         let ran = captured(path, move |world| engine.run(world));
+
+        // It ends in another way than the build.
+        if let Ok(expected) = std::fs::read_to_string(path.with_extension("run.err")) {
+            let error = ran.0.err().map(|e| e.msg).unwrap_or_default();
+            let ends_so = error.contains(expected.trim());
+            return if ends_so { Ok(true) } else { Err(format!("== {}\n{error}", path.display())) };
+        }
+
         is_expected(path, &sources, &ran).map(|_| true).map_err(|msg| format!("== {}\n{msg}", path.display()))
     };
     let ran: Result<Vec<bool>, String> = side_by_side(&programs_in("tests/native"), run).into_iter().collect();
@@ -202,8 +210,12 @@ fn the_order_of_every_step_is_shown() {
 /// These are about what the new engine has, so the old one may not take them over without a word.
 #[test]
 fn the_new_engine_has_all_that_these_need() {
-    for name in ["atomic_values", "duration_values", "flipped_bits", "std_random", "wide_values"] {
-        let path = root().join("tests/programs").join(name).with_extension("nz");
+    let programs = ["atomic_values", "duration_values", "flipped_bits", "std_random", "wide_values"];
+    let native = ["dyn_in_types", "dyn_values", "dyn_with_own_drop"];
+    let all = programs.map(|name| ("programs", name)).into_iter().chain(native.map(|name| ("native", name)));
+
+    for (folder, name) in all {
+        let path = root().join("tests").join(folder).join(name).with_extension("nz");
         let source = std::fs::read_to_string(&path).unwrap();
         let Ok(checked) = check_to_run(&path.to_string_lossy(), &source, false) else { panic!("{name}") };
         assert_eq!(checked.engine.err(), None, "{name}");

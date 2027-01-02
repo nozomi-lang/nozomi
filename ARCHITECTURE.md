@@ -145,6 +145,9 @@ types to look up and no names:
   `Scope` empties the slots of a block from last to first. What `rust.rs` gives a variable of its own
   has a slot there too, so look at both when you change one. Programs without a `drop` have none of
   these steps.
+- A `&dyn Shape` is a variant (`make/dyns.rs`): its tag says which type the value has, and its field
+  is the borrow of the value. A call of its method is a `match` over the tag, written where the call
+  is, so an error shows the same calls as in the built program.
 
 `NOZOMI_ENGINE=new` refuses what the engine doesn't know and says what that is, and
 `NOZOMI_ENGINE=old` uses only the interpreter. Both are for tests.

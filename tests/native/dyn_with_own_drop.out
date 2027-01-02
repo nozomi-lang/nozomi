@@ -1,0 +1,30 @@
+keep 1
+keep 2
+a3 of 2
+end of a3
+twice a3a3
+end of a3a3
+end of a4
+both a3a3a3a3
+got a2
+end of a2
+end of use
+end of a3a3a3a3
+--
+end of b1
+keep 0
+end of b2
+keep 0
+none
+twice b3
+end of b4
+both b3
+nothing
+end of use
+end of b3
+2
+end of x
+0
+end
+end of a1
+end of x

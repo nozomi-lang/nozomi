@@ -3,6 +3,7 @@
 //! It starts at `main` and takes only the functions that are needed from there. What it doesn't
 //! know, it refuses with a name for it, before the program has done anything.
 
+mod dyns;
 mod ends;
 mod functions;
 mod lanes;
@@ -23,6 +24,7 @@ use super::types::{Form, FormId};
 use super::wide;
 use crate::ast::{BinOp, Span};
 use crate::core::{Arm, Expr, Iter, Kind as Is, Part, Pat, Program, Stmt, Ty};
+use crate::dyn_traits::is_dyn;
 use crate::link::Sources;
 use crate::rust::is_duration;
 use crate::Whole;
@@ -284,6 +286,8 @@ impl<'p> Maker<'p> {
             Is::Move(x) => Step::Take(self.place(x)?),
             Is::Local(_) | Is::Field(..) | Is::Index(..) | Is::Deref(_) => Step::Copy(self.place(e)?),
             Is::Ref(x) => self.lent(x)?,
+            // It is already behind a borrow.
+            Is::RefMut(x) if matches!(&x.ty, Ty::Named(name, _) if is_dyn(name)) => Step::Copy(self.place(x)?),
             Is::RefMut(x) => match self.part_to_change(x)? {
                 Some(part) => part,
                 None => Step::Lend(self.place(x)?),
@@ -374,7 +378,11 @@ impl<'p> Maker<'p> {
 
             Is::Closure { .. } => self.new_fun(e)?,
             Is::CallValue(f, given) => self.call_value(f, given, e)?,
-            Is::Dyn(_) | Is::Dispatch(..) => return Err("a `dyn`".into()),
+            Is::Dyn(x) => self.new_dyn(x, &e.ty)?,
+            Is::Dispatch(_, parameters) => {
+                let of = parameters.iter().map(|name| self.slot_of(name)).collect::<Made<Vec<u32>>>()?;
+                self.method_of_dyn(&of, self.running, &e.span)?
+            }
             Is::Ordering(_) => return Err("the ordering of an Atomic".into()),
             Is::Await(_) | Is::Scope(..) | Is::Keeping(..) => return Err("`async`".into()),
             Is::C(_) => return Err("a C library".into()),
@@ -515,6 +523,10 @@ impl<'p> Maker<'p> {
 
         if name == self.running && self.last_calls.is_some_and(|calls| calls.contains(&e.span)) {
             return Ok(Step::Again(self.steps(given)?));
+        }
+
+        if let Some(Is::Dispatch(..)) = self.program.fns.get(name).map(|f| &f.body.kind) {
+            return self.call_of_dyn(name, given, &e.span);
         }
 
         // The arguments come first, also for a method that changes `self`: its place is worked out

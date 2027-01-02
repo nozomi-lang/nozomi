@@ -1,0 +1,84 @@
+/// A `dyn` in structs, variants, options and arrays, also one that can be changed.
+trait Shape
+  val area : &self -> f64
+  val scale : &mut self -> f64 -> ()
+
+struct Sq deriving Copy, Debug
+  s: f64
+
+struct Ci
+  r: f64
+
+impl Shape for Sq
+  let area &self = self.s * self.s
+  let scale &mut self by =
+    self.s *= by
+
+impl Shape for Ci
+  let area &self = 3.0 * self.r * self.r
+  let scale &mut self by =
+    self.r *= by
+
+struct World
+  shape: &mut dyn Shape
+  name: String
+
+enum Pick
+  | One (&dyn Shape)
+  | Two (&dyn Shape) (&dyn Shape)
+  | No
+
+const SQ: Sq = Sq { s: 2.0 }
+
+let area (p: &Pick) : f64 =
+  match p with
+    | One s -> s.area
+    | Two a b -> a.area + b.area
+    | No -> 0.0
+
+let widest (xs: &[&dyn Shape]) : (&dyn Shape)? =
+  let mut best: (&dyn Shape)? = None
+  for x in xs
+    match best with
+      | Some b when b.area >= x.area -> ()
+      | _ -> best = Some (*x)
+  best
+
+let change (w: &mut World) =
+  w.shape.scale 2.0
+  let World { shape, name } = &mut w
+  shape.scale 0.5
+  print "#{name} #{shape.area}"
+
+let main () =
+  let mut sq = Sq { s: 1.5 }
+  let mut ci = Ci { r: 1.0 }
+  print (area (Pick.One (dyn &sq)))
+  print (area (Pick.Two (dyn &sq) (dyn &ci)))
+  print (area Pick.No)
+  let pick = Pick.Two (dyn &sq) (dyn &ci)
+  print "#{pick:?}"
+  print "#{widest [dyn &sq, dyn &ci, dyn &SQ] |> .map .area:?}"
+  print "#{widest [] |> .map .area:?}"
+  let mut w = World { shape: dyn &mut ci, name: "w" }
+  change &mut w
+  let mut w = World { shape: dyn &mut sq, name: "v" }
+  change &mut w
+  print "#{w.shape.area} #{w:?}"
+  let shape: &mut dyn Shape = w.shape
+  shape.scale 3.0
+  print "#{shape.area}"
+  print "#{sq:?} #{ci:?}"
+  let boxed: [&dyn Shape; 2] = [dyn &sq, dyn &ci]
+  print "#{boxed:?} #{boxed[1].area} #{boxed.len}"
+  let sums = boxed.fold 0.0 (fun sum s -> sum + s.area)
+  print sums
+  let mut order = [0usize, 1]
+  order.sort_by (fun i -> usize.truncate_from (boxed[*i].area * 100.0))
+  print "#{order:?}"
+  let (small, big) = boxed.partition (fun s -> s.area < 4.0)
+  print "#{small:?} #{big:?}"
+  let first = boxed.first
+  if let Some s = first then print "#{s.area}"
+  let moved = boxed
+  print "#{moved:?}"

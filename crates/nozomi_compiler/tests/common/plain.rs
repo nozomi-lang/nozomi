@@ -4,7 +4,7 @@
 use super::Rng;
 use std::fmt::Write as _;
 
-pub const PRELUDE: &str = r#"struct Point deriving Debug, Clone, Eq, Ord
+pub const PRELUDE: &str = r##"struct Point deriving Debug, Clone, Eq, Ord
   x: i32
   y: i64
   name: String
@@ -139,7 +139,71 @@ let words_of (text: &String) (least: usize) : Result<usize, String> =
   fail "`#{word}` is short" if word.len < least
   Ok (text.words.count)
 
-"#;
+trait Looked
+  val seen : &self -> i32 -> i64
+  val label : &self -> &String -> String
+  val part : &self -> i32?
+  val inner : &self -> (&String)?
+  val near : &self -> &dyn Looked -> i64
+  val stir : &mut self -> i32 -> i32
+  default val twice : &self -> i32 -> i64
+  let twice &self n = self.seen n +% self.seen (n +% 1)
+
+impl Looked for Point
+  let seen &self n = self.size -% i64.from n
+  let label &self text = "#{text}#{self.name}"
+  let part &self = Some self.x
+  let inner &self = Some &self.name
+  let near &self other = self.size +% other.seen self.x
+  let stir &mut self n =
+    self.moved (n % 1000)
+    self.name.push 'd'
+    self.x
+
+impl Looked for Shape
+  let seen &self n = area self +% i64.from n
+  let label &self text = "#{self:?} #{text}"
+  let part &self = if let .Box a _ = self then Some (*a) else None
+  let inner &self =
+    match self with
+      | .Named { text, .. } -> Some text
+      | _ -> None
+  let near &self other = other.twice 3 ^ area self
+  let stir &mut self n =
+    *self = shape n
+    n +% 1
+
+impl Looked for Tree
+  let seen &self n = sum_of self *% i64.from n
+  let label &self text = text.clone
+  let part &self = if let .Node _ x _ = self then Some (*x) else None
+  let inner &self = None
+  let near &self _ = sum_of self
+  let stir &mut self n =
+    double &mut self
+    n / 2
+
+let heaviest (all: &[&dyn Looked]) (n: i32) : &dyn Looked =
+  let mut best = all[0]
+  for one in all
+    if one.seen n > best.seen n then
+      best = *one
+  best
+
+let stirred (one: &mut dyn Looked) (n: i32) : i64 =
+  i64.from (one.stir n) +% one.seen n
+
+"##;
+
+/// For programs that keep a `&mut`.
+pub const KEEPS_MUT: &str = "\
+let stir_all (all: &mut Vector<&mut dyn Looked>) (n: i32) : i32 =
+  let mut sum = 0i32
+  for mut one in &mut all
+    sum = sum +% one.stir n
+  sum
+
+";
 
 #[derive(Clone, PartialEq)]
 enum Type {
@@ -220,12 +284,15 @@ struct Function<'r> {
     in_loop: bool,
     /// What a loop around goes through: it can't change.
     held: Vec<String>,
+    keeps_mut: bool,
 }
 
-pub fn function(rng: &mut Rng, name: &str) -> String {
+/// `keeps_mut` is for a `&mut` in a variable or a list. The old engine can't run the whole program then.
+pub fn function(rng: &mut Rng, name: &str, keeps_mut: bool) -> String {
     let given = Name { name: "n".into(), ty: I32, can_change: false };
     let out = format!("let {name} (n: i32) =\n");
-    let mut f = Function { rng, out, depth: 1, names: vec![given], count: 0, in_loop: false, held: vec![] };
+    let names = vec![given];
+    let mut f = Function { rng, out, depth: 1, names, count: 0, in_loop: false, held: vec![], keeps_mut };
 
     for _ in 0..3 {
         f.new_name();
@@ -604,7 +671,7 @@ impl Function<'_> {
     // ---- statements
 
     fn statement(&mut self, depth: usize) {
-        match self.rng.below(if depth == 0 { 11 } else { 20 }) {
+        match self.rng.below(if depth == 0 { 11 } else { 22 }) {
             0 | 1 => self.new_name(),
             2..=4 => self.change(),
             5 | 6 => self.change_list(),
@@ -637,6 +704,8 @@ impl Function<'_> {
                 }
             }
             17 | 18 => self.choice(depth),
+            19 => self.looks(depth),
+            20 => self.stirs(),
             _ => self.parts(depth),
         }
     }
@@ -813,6 +882,83 @@ impl Function<'_> {
                     f.line(&format!("last = i32.truncate_from {it}.len"));
                 });
             }
+        }
+    }
+
+    /// Names of the types with the trait `Looked`, each of them once.
+    fn looked(&mut self, to_change: bool) -> Vec<String> {
+        let has_trait = |n: &&Name| matches!(n.ty, Type::Point | Type::Shape | Type::Tree);
+        let all = self.names.iter().filter(has_trait).filter(|n| !(to_change && self.is_fixed(n)));
+        let mut all: Vec<String> = all.map(|n| n.name.clone()).collect();
+
+        while all.len() > 3 {
+            all.remove(self.rng.below(all.len()));
+        }
+
+        all
+    }
+
+    /// Values of several types behind a `dyn`.
+    fn looks(&mut self, depth: usize) {
+        let of = self.looked(false);
+
+        if of.is_empty() {
+            return self.new_name();
+        }
+
+        let (all, one, n) = (self.fresh(), self.fresh(), self.value(&I32, 1));
+        let values: Vec<String> = of.iter().map(|name| format!("dyn &{name}")).collect();
+        self.line(&format!("let {all}: Vector<&dyn Looked> = [{}]", values.join(", ")));
+        let held = self.held.len();
+        self.held.extend(of);
+
+        for _ in 0..1 + self.rng.below(3) {
+            let line = match self.rng.below(9) {
+                0 => format!("print \"#{{{all}:?}}\""),
+                1 => format!("print (heaviest {all} {n} |> .label \"h\")"),
+                2 => format!("print \"#{{{all}.map .part:?}} #{{{all}.map .inner:?}}\""),
+                3 => format!("print \"#{{{all}.lazy.map (fun x -> x.twice {n}) |> .sum}}\""),
+                4 => format!("print \"#{{{all}.filter (fun x -> x.part.is_some):?}}\""),
+                5 => format!("print \"#{{{all}.find (fun x -> x.seen 1 > 5) |> .map (fun x -> x.label \"f\"):?}}\""),
+                6 => format!("print \"#{{{all}[0].near {all}[{all}.len - 1]}}\""),
+                7 => format!("print \"#{{{all}.lazy.max_by (fun x -> x.seen {n}):?}}\""),
+                _ => format!("print \"#{{({all}[0], {n}):?}} #{{{all}.get 1 |> .map .part:?}}\""),
+            };
+            self.line(&line);
+        }
+
+        if self.rng.chance(1, 2) {
+            self.loop_block(&format!("for {one} in {all}"), |f| {
+                f.line(&format!("print ({one}.label \"l\")"));
+                f.statements(depth);
+            });
+        }
+
+        self.held.truncate(held);
+    }
+
+    /// Changes values behind a `dyn`.
+    fn stirs(&mut self) {
+        let of = self.looked(true);
+
+        if of.is_empty() {
+            return self.new_name();
+        }
+
+        let (it, n) = (self.fresh(), self.value(&I32, 1));
+
+        if !self.keeps_mut {
+            let name = self.rng.pick(&of);
+            let line = format!("print \"#{{stirred (dyn &mut {name}) {n}}} #{{{name}:?}}\"");
+            self.line(&line);
+        } else if self.rng.chance(1, 2) {
+            let name = self.rng.pick(&of).clone();
+            self.line(&format!("let {it}: &mut dyn Looked = dyn &mut {name}"));
+            self.line(&format!("print \"#{{{it}.stir {n}}} #{{{it}:?}} #{{{it}.inner:?}}\""));
+        } else {
+            let values: Vec<String> = of.iter().map(|name| format!("dyn &mut {name}")).collect();
+            self.line(&format!("let mut {it}: Vector<&mut dyn Looked> = [{}]", values.join(", ")));
+            self.line(&format!("print \"#{{stir_all (&mut {it}) {n}}} #{{{it}:?}}\""));
         }
     }
 

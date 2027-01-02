@@ -1,0 +1,63 @@
+/// Methods of a `dyn` that take a value with a `drop`, and give one back.
+struct Loud
+  name: String
+
+impl Drop for Loud
+  let drop &mut self = print "end of #{self.name}"
+
+trait Keeper
+  val keep : &mut self -> Loud -> usize
+  val give : &mut self -> Loud?
+  val look : &self -> &Loud -> String
+  val twice : &self -> Loud -> Loud
+  default val both : &self -> Loud -> Loud -> Loud
+  let both &self a b =
+    let a = self.twice a
+    drop b
+    a
+
+struct Pile
+  all: Vector<Loud>
+
+struct Nobody
+  n: u32
+
+impl Keeper for Pile
+  let keep &mut self loud =
+    self.all.push loud
+    self.all.len
+  let give &mut self = self.all.pop
+  let look &self loud = "#{loud.name} of #{self.all.len}"
+  let twice &self loud = Loud { name: "#{loud.name}#{loud.name}" }
+
+impl Keeper for Nobody
+  let keep &mut self loud = 0
+  let give &mut self = None
+  let look &self _ = "none"
+  let twice &self loud = loud
+
+let use_it (keeper: &mut dyn Keeper) (name: &String) =
+  print "keep #{keeper.keep (Loud { name: "#{name}1" })}"
+  let loud = Loud { name: "#{name}2" }
+  print "keep #{keeper.keep loud}"
+  let other = Loud { name: "#{name}3" }
+  print (keeper.look other)
+  let t = keeper.twice other
+  print "twice #{t.name}"
+  let b = keeper.both t (Loud { name: "#{name}4" })
+  print "both #{b.name}"
+  match keeper.give with
+    | Some l -> print "got #{l.name}"
+    | None -> print "nothing"
+  print "end of use"
+
+let main () =
+  let mut a = Pile { all: [] }
+  let mut b = Nobody { n: 0 }
+  use_it (dyn &mut a) "a"
+  print "--"
+  use_it (dyn &mut b) "b"
+  let mut keepers: Vector<&mut dyn Keeper> = [dyn &mut a, dyn &mut b]
+  for mut k in keepers
+    print "#{k.keep (Loud { name: "x" })}"
+  print "end"

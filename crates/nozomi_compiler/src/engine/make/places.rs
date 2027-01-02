@@ -117,7 +117,7 @@ impl<'p> Maker<'p> {
     pub(super) fn place_of(&mut self, name: &str) -> Made<Place> {
         Ok(Path::of(self.home_of(name)?).place())
     }
-    fn slot_of(&mut self, name: &str) -> Made<u32> {
+    pub(super) fn slot_of(&mut self, name: &str) -> Made<u32> {
         let found = self.names.iter().rev().find(|n| n.0 == name);
         let slot = found.map(|n| n.1).ok_or_else(|| format!("the name `{name}`"))?;
         self.asked.push(slot);

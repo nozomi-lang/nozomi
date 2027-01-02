@@ -786,8 +786,10 @@ impl Batch {
     /// Functions with plain values.
     pub fn plain(seed: u64, count: usize) -> Batch {
         let mut rng = Rng::from_seed(seed);
-        let funs = (0..count).map(|i| plain::function(&mut rng, &format!("f{i}"))).collect();
-        Batch { mode: Mode::InterpSync, prelude: plain::PRELUDE.into(), funs }
+        let keeps_mut = seed.is_multiple_of(4);
+        let funs = (0..count).map(|i| plain::function(&mut rng, &format!("f{i}"), keeps_mut)).collect();
+        let prelude = [plain::PRELUDE, if keeps_mut { plain::KEEPS_MUT } else { "" }].concat();
+        Batch { mode: Mode::InterpSync, prelude, funs }
     }
 
     pub fn assemble(&self, indices: &[usize]) -> String {

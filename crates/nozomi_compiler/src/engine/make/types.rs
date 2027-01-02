@@ -5,6 +5,7 @@ use super::super::types::{Case, Form, FormId, Named, Own};
 use super::super::value::{ERR, NONE, OK, SOME};
 use super::{Made, Maker};
 use crate::core::{Ty, TypeDef, TypeKind};
+use crate::dyn_traits::is_dyn;
 use nozomi_syntax::table::{HashSet, New};
 
 impl Ty {
@@ -25,6 +26,7 @@ impl<'p> Maker<'p> {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Ref(_) | Ty::RefMut(_) => true,
             Ty::Fn(..) | Ty::Stored(_) => true,
             Ty::Option(t) => self.is_bare(ty) && self.is_small(t),
+            Ty::Named(name, _) if is_dyn(name) => true,
             Ty::Named(..) => match self.program.types.get(ty) {
                 Some(TypeDef { kind: TypeKind::Enum(variants), drop: None, .. }) => {
                     variants.iter().all(|v| v.fields.is_empty())
@@ -184,6 +186,10 @@ impl<'p> Maker<'p> {
             Ty::Result(t, e) => {
                 let (ok, error) = (self.form(t)?, self.form(e)?);
                 Form::Enum(vec![case("Ok", Some(ok)), case("Err", Some(error))], Own::default())
+            }
+            Ty::Named(name, _) if is_dyn(name) => {
+                let of = self.dyn_type(ty)?.impls.iter().map(|(of, _)| self.form(of));
+                Form::Dyn(of.collect::<Made<_>>()?)
             }
             Ty::Named(..) => self.named(ty)?,
             Ty::Atomic(t) => Form::Atomic(self.form(t)?),

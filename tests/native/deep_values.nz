@@ -1,0 +1,25 @@
+// Values that are a million deep are dropped without a call for each level.
+enum List
+  | End
+  | Link List u64
+
+struct Loud
+  left: u64
+  next: Loud?
+
+impl Drop for Loud
+  let drop &mut self =
+    if self.left == 0 then print "the last one"
+
+let main () =
+  let mut list = List.End
+  for n in 0..1000000
+    list = .Link list n
+  drop list
+  print "dropped"
+
+  let mut loud = Loud { left: 0, next: None }
+  for n in 1..1000000
+    loud = Loud { left: n, next: Some loud }
+  drop loud
+  print "dropped"

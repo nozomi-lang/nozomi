@@ -82,6 +82,40 @@ let main () =
     assert!(out.is_empty() && err.contains("main.nz:2:"), "{err}");
 }
 
+/// The type's own method is shown, not the one of the trait.
+#[test]
+fn an_error_behind_a_dyn_shows_its_place() {
+    let program = "\
+trait Shared
+  val part : &self -> u32 -> u32
+  default val twice : &self -> u32 -> u32
+  let twice &self n = self.part n * 2
+
+struct Cake
+  size: u32
+
+struct Crumb
+  size: u32
+
+impl Shared for Cake
+  let part &self n = self.size / n
+
+impl Shared for Crumb
+  let part &self _ = self.size
+
+let main () =
+  let (cake, crumb) = (Cake { size: 8 }, Crumb { size: 1 })
+  let all: Vector<&dyn Shared> = [dyn &crumb, dyn &cake]
+  print \"#{all.map (fun x -> x.twice 2):?}\"
+  print \"#{all.map (fun x -> x.twice 0):?}\"
+";
+    let (code, out, err) = both("engines-dyn", program, &[]);
+    assert_eq!((code, out.as_str()), (1, "[2, 8]\n"));
+    let places =
+        ["main.nz:13:22", "in `Cake.part`, called at", "main.nz:4:23", "in `Cake.twice`, called at", "main.nz:22:30"];
+    assert!(places.iter().all(|place| err.contains(place)), "{err}");
+}
+
 /// `next` runs for a `for`, and stops in the middle of a chain.
 #[test]
 fn an_error_in_an_iterator_shows_its_place() {

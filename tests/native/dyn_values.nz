@@ -1,0 +1,150 @@
+/// What a program can do with a `dyn`, for values of every kind.
+trait Thing
+  val size : &self -> usize
+  val named : &self -> &String -> String
+  val grow : &mut self -> usize -> ()
+  val first : &self -> u32?
+
+enum Colour deriving Copy, Eq
+  | Red
+  | Blue
+
+enum Tree
+  | Leaf
+  | Node Tree u32 Tree
+
+struct Point deriving Copy
+  x: i32
+  y: i32
+
+struct Shelf
+  words: Vector<String>
+
+impl Thing for u32
+  let size &self = 4
+  let named &self by = "#{by}#{self}"
+  let grow &mut self by =
+    self += u32.truncate_from by
+  let first &self = Some (*self)
+
+impl Thing for bool
+  let size &self = if *self then 1 else 0
+  let named &self by = "#{by}#{self}"
+  let grow &mut self by =
+    self = by > 1
+  let first &self = None
+
+impl Thing for Colour
+  let size &self = 0
+  let named &self by = "#{by}#{self:?}"
+  let grow &mut self by =
+    self = if *self == Colour.Red then Colour.Blue else Colour.Red
+  let first &self = if *self == Colour.Red then Some 1 else None
+
+impl Thing for Point
+  let size &self = 2
+  let named &self by = "#{by}#{self.x}/#{self.y}"
+  let grow &mut self by =
+    self.x += i32.truncate_from by
+  let first &self = Some (u32.truncate_from self.x.abs)
+
+impl Thing for Tree
+  let size &self =
+    match self with
+      | Leaf -> 0
+      | Node left _ right -> left.size + 1 + right.size
+  let named &self by = "#{by}#{self.size}"
+  let grow &mut self by =
+    self = Tree.Node self.clone 7 Tree.Leaf
+  let first &self =
+    match self with
+      | Leaf -> None
+      | Node left n _ -> left.first.or (Some (*n))
+
+impl Thing for Shelf
+  let size &self = self.words.len
+  let named &self by = self.words.join by
+  let grow &mut self by = self.words.push "#{by}"
+  let first &self = None
+
+struct Holder
+  thing: &dyn Thing
+  others: Vector<&dyn Thing>
+
+let largest (things: &[&dyn Thing]) : &dyn Thing =
+  let mut best = things[0]
+  for thing in things
+    if thing.size > best.size then
+      best = *thing
+  best
+
+let sum (things: &Vector<&dyn Thing>) : u32? =
+  let mut sum = 0
+  for thing in things
+    sum += try thing.first
+  Some sum
+
+let grow_twice (thing: &mut dyn Thing) =
+  thing.grow 1
+  let same = &mut *thing
+  same.grow 2
+  thing.grow thing.size
+
+let times (n: usize) (f: &mut dyn Thing -> ()) (thing: &mut dyn Thing) =
+  for _ in 0..n
+    f thing
+
+let main () =
+  let mut number = 7u32
+  let mut flag = true
+  let mut colour = Colour.Red
+  let mut point = Point { x: -3, y: 4 }
+  let mut tree = Tree.Node Tree.Leaf 5 Tree.Leaf
+  let mut shelf = Shelf { words: ["a", "b"] }
+  let by = "-"
+
+  for round in 0..2
+    let things: Vector<&dyn Thing> = [dyn &number, dyn &flag, dyn &colour, dyn &point, dyn &tree, dyn &shelf]
+    print "#{things:?}"
+    print "#{things[2]:?}|#{things[0]:5?}|#{things[4]:>8?}|#{things[1]:^7?}|"
+    print "#{things.map (fun t -> t.named by):?}"
+    print "#{things.map .size:?} #{things.map .first:?}"
+    print "#{(largest things).named by} #{sum things:?} #{sum [dyn &number, dyn &point]:?}"
+
+    let holder = Holder { thing: things[3], others: things.filter (fun t -> t.first.is_none) }
+    print "#{holder.thing.size} #{holder.others.len} #{holder.thing:?}"
+    let found: (&dyn Thing)? = things.find (fun t -> t.size == 2)
+    print "#{found:?}"
+    match found with
+      | Some thing when thing.first.is_some -> print "some #{thing.named by}"
+      | Some _ -> print "another"
+      | None -> print "none"
+    let pair = (things[4], round)
+    print "#{pair:?} #{pair.0.size}"
+    let mut names: Map<String, &dyn Thing> = Map.new
+    names["one"] = things[0]
+    names["two"] = things[5]
+    print "#{names.get "two" |> .map .size:?} #{names:?}"
+    let chosen = things[round]
+    let size = fun () -> chosen.size + things.len
+    print (size ())
+    let copy = chosen
+    print "#{copy.named by}#{chosen.named by}"
+
+    grow_twice (dyn &mut number)
+    grow_twice (dyn &mut flag)
+    grow_twice (dyn &mut colour)
+    grow_twice (dyn &mut point)
+    grow_twice (dyn &mut tree)
+    grow_twice (dyn &mut shelf)
+    let mut calls = 0
+    times 2 (fun thing ->
+      calls += 1
+      thing.grow calls) (dyn &mut shelf)
+
+  print "#{number} #{flag} #{colour:?} #{point:?} #{tree:?} #{shelf:?}"
+  let mut all: Vector<&mut dyn Thing> = [dyn &mut number, dyn &mut point]
+  for mut thing in all
+    thing.grow 1
+  all[1].grow 5
+  print "#{all:?} #{all[0].first:?}"
