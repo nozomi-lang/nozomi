@@ -906,6 +906,7 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        let is_wanted = want.is_some();
         let want_stored = want.map(Ty::strip);
         let want = want
             .map(|t| match t.strip() {
@@ -931,7 +932,20 @@ impl<'a> Lowerer<'a> {
         }
 
         let is_exact = is_stored || self.gives_this.is_some_and(|f| std::ptr::eq(f, e));
-        let ret = if is_exact || self.holds(&ret) { ret } else { bx(self.own_result(e, &ps, &ret)) };
+        // The checker doesn't say either what a function in it borrows: `fun () -> len`.
+        let is_known = is_exact || self.holds(&ret);
+        let ret = match is_known && (is_exact || is_wanted || !has_function(&ret)) {
+            true => ret,
+            false => {
+                let own = self.own_result(e, &ps, &ret);
+                // A function that is kept only lends if its type says so.
+                if is_known && functions_in(&own).iter().any(|f| matches!(f, Ty::Fn(_, ret) if self.holds(ret))) {
+                    ret
+                } else {
+                    bx(own)
+                }
+            }
+        };
         let want = Ty::Fn(ps.clone(), ret.clone());
 
         if ps.iter().any(|p| matches!(p.strip(), Ty::Fn(_, ret) if self.holds(ret))) {
@@ -1214,5 +1228,21 @@ fn takes_one(f: E) -> bool {
         ExprKind::Closure { params, .. } => params.len() == 1,
         ExprKind::Function(_) | ExprKind::Binary(BinOp::Shr | BinOp::Compose, ..) => true,
         _ => false,
+    }
+}
+
+/// Is there a function in this type?
+fn has_function(t: &Ty) -> bool {
+    !functions_in(t).is_empty()
+}
+fn functions_in(t: &Ty) -> Vec<&Ty> {
+    match t {
+        Ty::Fn(..) => vec![t],
+        Ty::Stored(t) | Ty::Ref(t) | Ty::RefMut(t) | Ty::Vector(t) | Ty::Option(t) | Ty::Future(t) | Ty::Lazy(t) => {
+            functions_in(t)
+        }
+        Ty::Map(a, b) | Ty::Result(a, b) => [functions_in(a), functions_in(b)].concat(),
+        Ty::Tuple(ts) | Ty::Named(_, ts) => ts.iter().flat_map(functions_in).collect(),
+        _ => Vec::new(),
     }
 }

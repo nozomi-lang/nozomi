@@ -1,0 +1,29 @@
+struct Rule
+  size: &String -> usize
+
+let sized (size: &String -> usize) = size "ab"
+
+let size (word: &String) : usize = word.len
+
+// What the `fun` gives takes a borrow, also where nothing says that.
+let main () =
+  let len = fun (word: &String) -> word.len
+  let kept = fun () -> len
+  let got = kept ()
+  let of_name = fun () -> size
+  let made = fun () -> fun (word: &String) -> word.len + 1
+  let maybe = fun () -> Some len
+  let listed = fun () -> [len]
+  let either = fun (is_first: bool) -> if is_first then len else size
+  print "#{sized (kept ())} #{sized got} #{got "abc"} #{sized (of_name ())} #{sized (made ())}"
+  print "#{sized (maybe ()).unwrap} #{sized (listed ())[0]} #{sized (either true)}"
+
+  let rule = Rule { size: fun word -> word.len + 2 }
+  let of_field = fun () -> &rule.size
+  let all = [fun (word: &String) -> word.len + 3]
+  let of_item = fun (i: usize) -> &all[i]
+  let more = fun (n: usize) -> move fun (word: &String) -> word.len + n
+  print "#{sized (of_field ())} #{sized (of_item 0)} #{sized (more 4)} #{(more 5) "a"}"
+
+  let sizes = [1usize, 2].map fun n -> move fun (word: &String) -> word.len + n
+  print (sizes.map (fun f -> sized f) |> .sum)
