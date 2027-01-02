@@ -1,6 +1,6 @@
 //! Patterns.
 
-use super::module::{few, values};
+use super::module::{few, list, values};
 use super::*;
 
 /// The number of a written number or character.
@@ -435,6 +435,21 @@ impl<'a> Checker<'a> {
         all.filter(|n| !self.unnamed.is_some_and(|u| u.contains(*n))).cloned().collect()
     }
 
+    /// The name of an enum that isn't the library's, and its variants.
+    pub(super) fn variants_of(&self, t: &Ty, span: &Span) -> Option<(String, String)> {
+        let Ty::Con(n, _) = self.resolve(t) else { return None };
+        let info = self.enums.get(&n).filter(|_| !n.starts_with("Rust."))?;
+        let is_library = self.library.iter().any(|part| part.contains(&info.at));
+
+        if is_library || info.variants.is_empty() || self.interface(&n, span).is_some_and(|(_, l)| !l.fields) {
+            return None;
+        }
+
+        let all: Vec<String> = info.variants.iter().map(|v| format!("`{}`", v.name)).collect();
+        let all = if all.len() <= 8 { list(&all) } else { few(&all) };
+        Some((crate::link::short_name(&n).to_string(), all))
+    }
+
     /// `A.Up` is a variant of `A`, so the value is an `A`. Does it hold?
     fn enum_of_path(&mut self, path: &[String], variant: &str, t: &Ty, span: &Span) -> bool {
         let full = path.join(".");
@@ -448,6 +463,7 @@ impl<'a> Checker<'a> {
             let near = self.near_variant(variant, &Ty::Con(own.clone(), vec![]));
             let near = near.filter(|_| self.enums.contains_key(&own));
             let outside = self.near_names.and_then(|names| names.get(written));
+            let known = self.variants_of(&Ty::Con(own.clone(), vec![]), span);
             let e = self.error("unknown-name", span, format!("`{written}` has no variant `{variant}`"));
 
             if let Some(near) = near {
@@ -456,6 +472,8 @@ impl<'a> Checker<'a> {
             } else if let Some(near) = outside {
                 e.fix = Fix::rename_first(span, written, near);
                 e.help = Some(format!("did you mean `{near}.{variant}`?"));
+            } else if let Some((_, all)) = known {
+                e.help = Some(format!("it has {all}"));
             }
 
             return false;
@@ -508,9 +526,17 @@ impl<'a> Checker<'a> {
                 match cands.len() {
                     0 => {
                         let near = self.near_variant(name, t);
-                        let e = self.error("unknown-name", span, format!("no enum in scope has a variant `{name}`"));
+                        let known = self.variants_of(t, span);
+                        let message = match &known {
+                            Some((of, _)) => format!("`{of}` has no variant `{name}`"),
+                            None => format!("no enum in scope has a variant `{name}`"),
+                        };
+                        let e = self.error("unknown-name", span, message);
                         e.fix = near.as_ref().and_then(|near| Fix::rename_first(span, name, near));
-                        e.help = near.map(|near| format!("did you mean `.{near}`?"));
+                        e.help = match near {
+                            Some(near) => Some(format!("did you mean `.{near}`?")),
+                            None => known.map(|(_, all)| format!("it has {all}")),
+                        };
                         return None;
                     }
                     1 => cands[0].clone(),

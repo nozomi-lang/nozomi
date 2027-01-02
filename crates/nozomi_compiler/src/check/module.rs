@@ -2004,7 +2004,7 @@ fn derived(deriving: &[String]) -> impl Iterator<Item = String> + '_ {
 }
 
 /// `Eq, Ord and Hash`
-fn list(names: &[impl AsRef<str>]) -> String {
+pub(super) fn list(names: &[impl AsRef<str>]) -> String {
     let names: Vec<&str> = names.iter().map(|n| n.as_ref()).collect();
 
     match names.split_last() {

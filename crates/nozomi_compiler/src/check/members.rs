@@ -1026,7 +1026,13 @@ impl<'a> Checker<'a> {
                 let misspelt = misspelt.filter(|_| hint.is_none() || near.is_some());
                 let is_own = hint.is_none() && self.structs.contains_key(&tn);
                 let has = if is_own { self.what_it_has(&tn, span, false) } else { None };
-                let e = self.error("unknown-name", span, format!("`{tn}.{name}` isn't defined"));
+                let variants = self.variants_of(&Ty::Con(tn.clone(), vec![]), span);
+                let variants = variants.filter(|_| name.starts_with(char::is_uppercase));
+                let (message, has) = match variants {
+                    Some((of, all)) => (format!("`{of}` has no variant `{name}`"), Some(format!("it has {all}"))),
+                    None => (format!("`{tn}.{name}` isn't defined"), has),
+                };
+                let e = self.error("unknown-name", span, message);
                 e.help = has;
                 e.offer(name, hint);
                 e.misspelt = misspelt;

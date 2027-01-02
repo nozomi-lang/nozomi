@@ -5700,6 +5700,14 @@ fn a_wrapper_where_the_value_is_wanted_is_left_out() {
     );
 }
 
+#[test]
+fn an_unknown_variant_shows_the_variants() {
+    let program = "enum Kind\n  | Food\n  | Rent\n\nlet word (kind: Kind) =\n  match kind with\n    | Health -> \"health\"\n    | _ -> \"else\"\n\nlet main () = print (word .Food) (word Kind.Health)\n";
+    let said = shown("variants", program);
+    assert_eq!(said.matches("`Kind` has no variant `Health`").count(), 2, "{said}");
+    assert_eq!(said.matches("it has `Food` and `Rent`").count(), 2, "{said}");
+}
+
 /// The help and the edit of each pair, in a program that has nothing else wrong.
 fn assert_shown(name: &str, program: &str, all: &[(&str, &str)]) {
     let err = shown(name, program);
