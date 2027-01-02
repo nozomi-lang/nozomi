@@ -15,6 +15,9 @@ pub struct Changed {
     pub held: Held,
     /// Is its new value a borrow, as the one that it has? A `mut` is enough then too.
     pub gets_borrow: bool,
+    /// For a `self`: its field that several threads can change at once, and whether that is an
+    /// `Atomic` or a `Mutex`.
+    pub shared: Option<(String, &'static str)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -78,7 +81,7 @@ fn reads(text: &str, of: Span, param: &str) -> Option<(String, Fix)> {
     }
 
     let tokens = lex(text.get(line..of.end)?).tokens;
-    let mut name = Name { text, start: line, tokens, at: 0, held: Held::Itself, gets_borrow: false };
+    let mut name = Name { text, start: line, tokens, at: 0, held: Held::Itself, gets_borrow: false, shared: None };
     let first = (0..name.tokens.len()).find(|&i| name.word(i) == "let")?;
     let function = name.word((first..).find(|&i| !matches!(name.word(i), "let" | "async" | "unsafe"))?);
     let end = (first..name.tokens.len()).find(|&i| name.word(i) == "=")?;
@@ -123,14 +126,15 @@ struct Name<'a> {
     at: usize,
     held: Held,
     gets_borrow: bool,
+    shared: Option<(String, &'static str)>,
 }
 
 impl<'a> Name<'a> {
-    fn find(text: &'a str, Changed { of, held, gets_borrow }: Changed) -> Option<Name<'a>> {
+    fn find(text: &'a str, Changed { of, held, gets_borrow, shared }: Changed) -> Option<Name<'a>> {
         let start = super::declaration_before(text.get(..of.start)?);
         let tokens = lex(text.get(start..of.end)?).tokens;
         let first = tokens.iter().position(|t| start + t.range.start >= of.start)?;
-        let mut name = Name { text, start, tokens, at: first, held, gets_borrow };
+        let mut name = Name { text, start, tokens, at: first, held, gets_borrow, shared };
         // A method has its `self` somewhere behind its start.
         name.at = if name.word(first) == "let" || name.word(first) == "async" || name.word(first) == "unsafe" {
             (first..name.tokens.len()).find(|&i| name.word(i) == "self")?
@@ -152,6 +156,16 @@ impl<'a> Name<'a> {
         let name = self.word(self.at);
         let before = self.at.checked_sub(1).map_or("", |i| self.word(i));
         let is_lost = self.is_lost(changed);
+
+        if let Some((field, kind)) = &self.shared {
+            let help = format!(
+                "its `{field}` is {} `{kind}`, so several threads may have it at the same time. Make this field an \
+                 `Atomic` if it is a number or a `bool`, and put it in a `Mutex` if not. A `&mut self` is only for a \
+                 value that nothing shares",
+                if *kind == "Atomic" { "an" } else { "a" }
+            );
+            return Some((help, None));
+        }
 
         if name == "self" {
             let help = "write `&mut self`, so that the method can change it".to_string();

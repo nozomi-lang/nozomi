@@ -6198,3 +6198,14 @@ fn a_method_of_what_a_lock_holds_goes_through_its_value() {
                    print held.count\n";
     assert_eq!(fixed("lock-value", program), program.replace("held.count", "held.value.count"));
 }
+
+#[test]
+fn a_field_beside_a_mutex_is_shared() {
+    let program = "struct Api\n  names: Mutex<Vector<String>>\n  asked: u64\n\nimpl Api\n  \
+                   let answer &self =\n    self.asked += 1\n    self.names.lock.value.len\n\n\
+                   let main () =\n  let api = Api { names: Mutex.new [], asked: 0 }\n  print api.answer\n";
+    let help = "its `names` is a `Mutex`, so several threads may have it at the same time. Make this field an \
+                `Atomic` if it is a number or a `bool`, and put it in a `Mutex` if not. A `&mut self` is only for a \
+                value that nothing shares";
+    assert_shown("shared-self", program, &[(help, "")]);
+}

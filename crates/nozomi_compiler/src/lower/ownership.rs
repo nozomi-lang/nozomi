@@ -638,11 +638,22 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// The first field that several threads can change at the same time.
+    fn shared_field(&mut self, t: &Ty) -> Option<(String, &'static str)> {
+        let fields = self.variants(t).into_iter().flat_map(|v| v.fields);
+        let kind = |t: &Ty| match t {
+            Ty::Atomic(_) => Some("Atomic"),
+            Ty::Named(n, _) if matches!(crate::link::short_name(n), "Mutex" | "RwLock") => Some("Mutex"),
+            _ => None,
+        };
+        fields.filter_map(|f| Some((f.name, kind(&f.ty)?))).next()
+    }
+
     fn changed(&self, name: &str, held: Held) -> Option<Changed> {
         let is_self = source_name(name) == Some("self");
         let start = if is_self { Some(self.cx.start) } else { self.bound.get(name).copied() };
         let end = self.cx.body?.span.end;
-        start.filter(|&at| at < end).map(|at| Changed { of: at..end, held, gets_borrow: false })
+        start.filter(|&at| at < end).map(|at| Changed { of: at..end, held, gets_borrow: false, shared: None })
     }
 
     /// The `&` that is written for this borrow, if a `&mut` could be there.
@@ -706,7 +717,12 @@ impl<'a> Lowerer<'a> {
         let is_entry =
             root(borrow).and_then(|n| self.lent_from.get(self.bound.get(n)?)).is_some_and(|from| from.is_map);
         let held = if is_stored && !is_entry { Held::StoredBorrow } else { Held::Borrow };
-        let changed = root(borrow).filter(|_| !is_part).and_then(|n| self.changed(n, held));
+        let mut changed = root(borrow).filter(|_| !is_part).and_then(|n| self.changed(n, held));
+
+        if let Some(changed) = changed.as_mut().filter(|_| name == Some("self")) {
+            changed.shared = self.shared_field(borrow.ty.strip());
+        }
+
         let found = root(borrow).filter(|_| !is_part).and_then(|n| self.found_in.get(self.bound.get(n)?)).cloned();
         let e = self.error("not-mutable", &borrow.span, message);
 
