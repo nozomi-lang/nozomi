@@ -100,6 +100,18 @@ fn a_length_is_known_after_a_loop_that_pushes() {
     assert!(!all.is_empty() && !all.iter().any(|text| text.contains("out_of_bounds")));
 }
 
+/// The memory of a text or a Vector is given back in many places. What a large block needs is in
+/// one function for all of them, or `rustc` has more to do for each place.
+#[test]
+fn a_large_block_is_given_back_in_one_place() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../benches/dot.nz");
+    let source = std::fs::read_to_string(path).unwrap();
+    let made = assembly(path, &source, &for_test("asm-large")).map_err(show).unwrap();
+    let all: Vec<&str> = made.code.iter().flat_map(|c| &c.instructions).map(|i| i.text.as_str()).collect();
+    assert!(all.iter().any(|text| text.contains("give_back")));
+    assert!(!all.iter().any(|text| text.ends_with("_free")));
+}
+
 /// `{ order with … }` of a value that is moved changes only the new fields, where the value is: in
 /// this loop, in a register. The other fields aren't copied, and nothing is freed.
 #[cfg(target_arch = "aarch64")]

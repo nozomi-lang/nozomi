@@ -265,6 +265,14 @@ impl Blocks {
 fn is_small(layout: Layout) -> bool { layout.size() <= LARGEST && layout.align() <= 16 }
 fn size_of_block(layout: Layout) -> usize { layout.size().div_ceil(16) }
 
+/// Gives a large block back to the system. `dealloc` is in every place that drops something, and
+/// a call is shorter there, which `rustc` is done with sooner.
+#[inline(never)]
+unsafe fn give_back(block: *mut u8, layout: Layout) {
+    if layout.size() >= HUGE { LARGEST_FREED.fetch_max(layout.size(), Order::Relaxed); }
+    unsafe { System.dealloc(block, layout) }
+}
+
 // SAFETY: a block is at least as large as asked, starts at a multiple of 16,
 // and is on a list only while nobody uses it.
 unsafe impl GlobalAlloc for SmallBlocks {
@@ -276,11 +284,7 @@ unsafe impl GlobalAlloc for SmallBlocks {
 
     #[inline]
     unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        if !is_small(layout) {
-            if layout.size() >= HUGE { LARGEST_FREED.fetch_max(layout.size(), Order::Relaxed); }
-            return unsafe { System.dealloc(block, layout) };
-        }
-
+        if !is_small(layout) { return unsafe { give_back(block, layout) } }
         let _ = MINE.try_with(|mine| unsafe { (*mine.get()).put(block.cast(), size_of_block(layout)) });
     }
 
