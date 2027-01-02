@@ -442,6 +442,31 @@ impl Parser<'_> {
         }))
     }
 
+    /// `| #[error("late")] Late`: the attributes belong above the `|`.
+    fn attributes_behind(&mut self, pipe: usize, attributes: &mut Vec<Attribute>) {
+        let start = self.peek().span.start;
+        let first = attributes.len();
+
+        while self.at_p(Punct::Hash) {
+            let start = self.peek().span.start;
+            self.flat_node(NodeKind::Attribute, |p| p.skip_brackets_after_hash());
+            attributes.push(Attribute { member: String::new(), is_doc: false, span: self.span_from(start) });
+        }
+
+        if self.peek().span.start == start {
+            return;
+        }
+
+        let all = self.span_from(start);
+        let indent = &self.src[self.src[..pipe].rfind('\n').map_or(0, |end| end + 1)..pipe];
+        let is_first = indent.trim().is_empty() && !self.peek().first_on_line;
+        let lines = attributes[first..].iter().map(|a| format!("{}\n{indent}", &self.src[a.span.clone()]));
+        let above = (pipe..pipe, lines.collect());
+        let edits = vec![above, (start..self.peek().span.start, String::new())];
+        let help = "put it on a line of its own, above the `|`";
+        self.mistake(all, "an attribute stands before its variant", help, if is_first { edits } else { vec![] });
+    }
+
     pub(super) fn enum_item(&mut self, start: usize) -> PResult<Stmt> {
         let mut attributes = Vec::new();
         self.docs(start, &mut attributes);
@@ -465,6 +490,7 @@ impl Parser<'_> {
                     p.mistake(at, "a variant starts with `|`", "write `| Rect f64 f64`", edits);
                 } else {
                     p.expect_p(Punct::Pipe)?;
+                    p.attributes_behind(at.start, &mut attributes);
                 }
 
                 let vname = p.ident()?;
