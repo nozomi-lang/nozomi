@@ -1,0 +1,7 @@
+const SIZE: usize = 2
+
+let main () =
+  let above: [u32; SIZE] = [1, 2, 3]
+  const SIZE: usize = 3
+  let below: [u32; SIZE] = [1, 2]
+  print "#{above.len} #{below.len} #{SIZE}"

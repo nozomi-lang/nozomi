@@ -197,8 +197,11 @@ impl<'a> Lengths<'a> {
             }
         });
 
+        // It is known from its own end on: in `const N = N + 1`, the other `N` is one from further out.
         for (s, around) in &inner {
-            self.read_constant(s, around.clone());
+            if let ast::Stmt::Const { span, .. } = s {
+                self.read_constant(s, span.end..around.end);
+            }
         }
 
         for (s, _) in &inner {

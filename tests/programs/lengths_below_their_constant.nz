@@ -1,0 +1,32 @@
+/// A `const` in a function says a length only below it. Above it, and in its own value, its name is
+/// the one from further out.
+
+const SIZE: usize = 2
+
+let one_more () =
+  const SIZE: usize = SIZE + 1
+  let all: [u32; SIZE] = [1, 2, 3]
+  print "#{SIZE} #{all.len}"
+
+let both () =
+  let pair: [u32; SIZE] = [1, 2]
+  const SIZE: usize = 3
+  let three: [u32; SIZE] = [1, 2, 3]
+  const SIZE: usize = SIZE * 2
+  let six: [u32; SIZE] = [1, 2, 3, 4, 5, 6]
+  print "#{pair.len} #{three.len} #{six.len}"
+
+let inside (is_large: bool) =
+  if is_large then
+    const SIZE: usize = 4
+    let four: [u32; SIZE] = [1, 2, 3, 4]
+    print four.len
+  else
+    let pair: [u32; SIZE] = [1, 2]
+    print pair.len
+
+let main () =
+  one_more
+  both
+  inside true
+  inside false
