@@ -15,7 +15,8 @@ use crate::lower::{lower_listed, Listed, ListedAs};
 use crate::packages::Packages;
 use crate::rust::{print_crate, Export};
 use crate::rust_crates::{
-    dependencies, files_in_folders, find_manifest, text_in, version_in, Crates, CratesFor, Derives, RustTy, TOKIO,
+    dependencies, files_in_folders, find_manifest, text_in, version_in, Crates, CratesFor, Derives, RustTy, ITERATOR,
+    TOKIO,
 };
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
@@ -254,6 +255,8 @@ enum What {
     Distinct,
     /// A constant is a function here, until the program says so.
     Part(ListedAs),
+    /// `impl Rule for Limit`, with the name of another trait: the linker knows whose it is.
+    OtherImpl(String),
     /// A method of a type: `impl Order { val total : &self -> u64 }`.
     Method {
         of: String,
@@ -264,6 +267,9 @@ enum What {
 
 /// The traits that Rust has too.
 const TRAITS: [&str; 6] = ["Display", "Eq", "Ord", "Default", "Clone", "Drop"];
+
+/// Help for an `impl` that Rust can't have.
+const NO_METHODS: &str = "list functions that take the value: `val price : &Item -> u64`";
 
 struct Item {
     name: String,
@@ -293,7 +299,6 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
     }
 
     let one_type = "list one for the type that Rust needs";
-    let no_methods = "list functions that take the value: `val price : &Item -> u64`";
 
     for item in parsed.items {
         let mut refuse = |name: &str, span: &Span, why: &str, help: &str| wrong.push(refused(name, span, why, help));
@@ -319,22 +324,24 @@ fn listed_items(file: &str, text: &str) -> Result<(Vec<String>, Vec<Item>), Buil
                 continue;
             }
             Stmt::Impl(ImplDef { trait_name: Some(tr), ty, span, .. }) => {
-                let known = type_last_name(&tr).and_then(|tr| TRAITS.into_iter().find(|t| *t == tr));
+                let (of, name) = (type_last_name(&ty).unwrap_or_default(), type_last_name(&tr).unwrap_or_default());
+                let is_generic = matches!(&ty, Type::Path { args, .. } if !args.is_empty());
 
-                match (known, &ty) {
-                    (Some(tr), Type::Path { args, .. }) if args.is_empty() => {
-                        (type_last_name(&ty).unwrap_or_default(), vec![], What::Part(ListedAs::Impl(tr)), span, vec![])
-                    }
-                    _ => {
-                        let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
-                        let why = match type_last_name(&tr).as_deref() {
-                            Some("Iterator") => "Rust can't go over it yet",
-                            _ => "Rust doesn't have this trait",
-                        };
-                        refuse(&name, &span, why, no_methods);
-                        continue;
-                    }
+                if is_generic || name == ITERATOR {
+                    let why = match is_generic {
+                        true => format!("`{of}` has type parameters"),
+                        false => "Rust can't go over it yet".into(),
+                    };
+                    let name = format!("impl {} for {}", crate::print::ty(&tr), crate::print::ty(&ty));
+                    refuse(&name, &span, &why, NO_METHODS);
+                    continue;
                 }
+
+                let what = match TRAITS.into_iter().find(|t| *t == name) {
+                    Some(tr) => What::Part(ListedAs::Impl(tr)),
+                    None => What::OtherImpl(name),
+                };
+                (of, vec![], what, span, vec![])
             }
             Stmt::Impl(i) => {
                 let of = type_last_name(&i.ty).unwrap_or_default();
@@ -486,7 +493,7 @@ fn with_items(
 
     for item in items {
         let (name, span) = (item.name.clone(), there(&item.span));
-        let is_type = |i: &Item| !matches!(i.what, What::Part(_) | What::Method { .. });
+        let is_type = |i: &Item| !matches!(i.what, What::Part(_) | What::OtherImpl(_) | What::Method { .. });
         let docs = || item.attributes.iter().map(|a| a.1.clone()).collect();
         let number = listed.parts.len();
 
@@ -528,6 +535,20 @@ fn with_items(
         }
 
         let name = interface.types.keys().find(|full| short_name(full) == name).cloned().unwrap_or(name);
+
+        if let What::OtherImpl(tr) = &item.what {
+            let is_it = |full: &str| full.starts_with("Rust.") && short_name(full) == tr;
+
+            let (why, help) = match crates.traits.iter().any(|(full, t)| is_it(full) && t.of.contains_key(&name)) {
+                true => (
+                    "that works only for a few traits of Rust's library so far",
+                    "list a function that gives Rust the value, as `val limit : &mut Ledger -> i64 -> ()` does for a \
+                     `Ledger`",
+                ),
+                false => ("Rust doesn't have this trait", NO_METHODS),
+            };
+            return Err(vec![refused(&format!("impl {tr} for {}", item.name), &span, why, help)]);
+        }
 
         if let What::Part(ListedAs::Impl(tr)) = item.what {
             let (file, short) = (&listed.file, &item.name);

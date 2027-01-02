@@ -537,6 +537,32 @@ fn it_says_what_rust_cannot_have() {
     assert!(said.contains("= help: leave out the `&mut` in the `.nzi`"), "{said}");
 }
 
+#[test]
+fn it_says_which_traits_a_type_cannot_have_there() {
+    let folder = copy_to(kept_for_test("crate-refused-traits"), "tests/crate-for-rust/rules");
+    let says = |interface: &str, code: &str, message: &str| {
+        write(&folder, "a.nzi", interface);
+        write(&folder, "a.nz", code);
+        let (ok, said) = check(&folder, "a");
+        assert!(!ok && said.starts_with(&format!("error[not-for-rust]: {message}\n")), "{interface}\n{said}");
+        said
+    };
+
+    let said = says(
+        "use Rust.tally_core.Rule\n\nstruct Limit\n  most: i64\n\nimpl Rule for Limit\n",
+        "use Rust.tally_core.Rule\n\nimpl Rule for Limit\n  let refuses &self entry sum = None\n",
+        "`impl Rule for Limit` can't be in a crate for Rust: that works only for a few traits of Rust's library so far\n \
+         --> a.nzi:6:1",
+    );
+    assert!(said.contains("= help: list a function that gives Rust the value, as `val limit : &mut Ledger -> i64 -> ()` does for a `Ledger`\n"), "{said}");
+
+    says(
+        "struct Grid<T>\n  cells: Vector<T>\n\nimpl Display for Grid<T>\n",
+        "impl Display for Grid<T>\n  let fmt &self = \"a grid\"\n",
+        "`impl Display for Grid<T>` can't be in a crate for Rust: `Grid` has type parameters\n --> a.nzi:4:1",
+    );
+}
+
 /// Rust can go on with an `async` function on another thread, where Nozomi's own tasks aren't.
 #[test]
 fn it_says_what_an_async_function_cannot_do_there() {
