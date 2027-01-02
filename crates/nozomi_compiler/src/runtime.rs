@@ -694,7 +694,7 @@ tuples!(
 
 /// Fills up what is in the text from `start` on, until it has `width` characters.
 #[inline(never)]
-pub fn pad(out: &mut String, start: usize, align: char, width: usize) {
+pub fn pad(start: usize, out: &mut String, align: char, width: usize) {
     let shown = &out[start..];
     let sign = usize::from(align == '0' && shown.starts_with('-'));
     let gap = width.saturating_sub(shown.chars().count());

@@ -317,6 +317,9 @@ impl Pieces<'_> {
             let here = std::env::current_dir().unwrap_or_default();
             rustc.arg(format!("--remap-path-prefix={}=nozomi", here.display()));
             rustc.arg(format!("--remap-path-prefix={}=nozomi", self.code.display()));
+
+            // It has no values of the program.
+            rustc.arg("-Cdebuginfo=line-tables-only");
         }
 
         rustc.arg(self.emit(&[("metadata", &interface), ("obj", &object)], name)).arg("--json=artifacts");
@@ -399,7 +402,7 @@ impl Pieces<'_> {
         rustc.args(["--edition=2024", "--error-format=json", "--crate-type=lib", "--crate-name", name]);
         rustc.args(["-Cpanic=abort", "-Ccodegen-units=1", "-Cembed-bitcode=no"]).args(&self.options.flags);
         // As in `compile`.
-        rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
+        rustc.arg("-Cforce-unwind-tables=yes");
         rustc.arg("-Cllvm-args=-generate-arange-section=false");
         self.libraries.add_to(&mut rustc);
         rustc
@@ -454,7 +457,7 @@ impl Pieces<'_> {
 
         let mut rustc = self.toolchain.rustc();
         rustc.args(["--edition=2024", "--crate-name", crate::build::CRATE, "-Cpanic=abort"]).args(&self.options.flags);
-        rustc.args(["-Cdebuginfo=line-tables-only", "-Cforce-unwind-tables=yes"]);
+        rustc.arg("-Cforce-unwind-tables=yes");
 
         if cfg!(target_os = "macos") {
             rustc.arg("-Csplit-debuginfo=unpacked");

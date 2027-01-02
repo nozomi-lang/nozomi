@@ -102,3 +102,34 @@ fn a_debugger_finds_each_line() {
         assert!(of_prices.iter().all(|line| prices.contains(line)), "{args:?}: {prices:?}");
     }
 }
+
+/// What `lldb` says after `start` and `then`, with a stop at this line.
+#[cfg(target_os = "macos")]
+fn stopped_at(program: &Path, line: usize, start: &[&str], then: &str) -> String {
+    let stop = format!("breakpoint set --file main.nz --line {line}");
+    let asks = [&[&*stop], start, &[then]].concat();
+    run(Command::new("lldb").arg("-b").args(asks.iter().flat_map(|ask| ["-o", ask])).arg(program))
+}
+
+#[test]
+fn a_debug_build_has_the_values_under_their_names() {
+    let program = build(&project("debugger-values", CART), &["--debug"]);
+
+    #[cfg(target_os = "macos")]
+    {
+        let shown = stopped_at(&program, 11, &["run 3"], "frame variable");
+        assert!(shown.contains(") full = 900\n") && shown.contains(") less = 90\n"), "{shown}");
+
+        // It stops only once at a line that makes a text of several values.
+        let shown = stopped_at(&program, 24, &["run 3"], "continue");
+        assert_eq!(shown.matches("stop reason = breakpoint").count(), 1, "{shown}");
+        assert!(shown.contains("exited with status = 0"), "{shown}");
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let shown = run(Command::new("objdump").arg("--dwarf=info").arg(program));
+        let has = |name: &str| shown.lines().any(|l| l.contains("DW_AT_name") && l.ends_with(&format!(": {name}")));
+        assert!(has("full") && has("less"), "no `full` or `less` in the names");
+    }
+}

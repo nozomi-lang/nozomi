@@ -77,9 +77,9 @@ pub struct Options {
 }
 
 impl Options {
-    /// Fast to build, and slow to run.
+    /// Fast to build, and slow to run. A debugger shows the values.
     pub fn debug() -> Options {
-        Options { flags: vec!["-Copt-level=0".into()], extra: "", place: 0 }
+        Options { flags: vec!["-Copt-level=0".into(), "-Cdebuginfo=2".into()], extra: "", place: 0 }
     }
 
     /// All the Rust code that comes after the program.

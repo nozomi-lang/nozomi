@@ -64,7 +64,7 @@ pub fn print_apart<'a>(
     w.runtime_of_program(has_lanes);
     w.needed(start_of_runtime, &place);
     w.start_file("calls.rs");
-    w.lay_out();
+    w.lay_out(true);
     w.table_of_calls();
     let files = std::mem::take(&mut w.files);
     let items = std::mem::take(&mut w.items);

@@ -267,6 +267,7 @@ mod tests {
             needs: Default::default(),
             shared: vec![],
             sheets: vec![],
+            plain_names: Default::default(),
         };
         let files = out.files();
         let texts: Vec<(&str, &str)> = files.iter().flat_map(|file| file.texts()).collect();

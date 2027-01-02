@@ -1671,7 +1671,7 @@ pub fn build_tests_in(path: &str, source: &str, work: &Path) -> Result<Built, Bu
 /// A debug build: `rustc` compiles only what changed since the last one.
 fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, BuildError> {
     let last = Last::Of(Path::new(path));
-    let rust = print_for(&t, last.division(), &HashSet::new());
+    let rust = print_for(&t, last.division(), &HashSet::new(), true);
     let place = kept::place_for(&rust.identity(), &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
 
     if kept::is_there(&place) {
@@ -1716,10 +1716,15 @@ impl Last<'_> {
     }
 }
 
-fn print_for(t: &Translated, division: Option<Division>, copied: &HashSet<Span>) -> crate::rust::Output {
+fn print_for(
+    t: &Translated,
+    division: Option<Division>,
+    copied: &HashSet<Span>,
+    has_values: bool,
+) -> crate::rust::Output {
     step("print", || match division {
         Some(division) => print_apart(&t.program, &t.sources, copied, division),
-        None => print_with_lines(&t.program, &t.sources, copied),
+        None => print_with_lines(&t.program, &t.sources, copied, has_values),
     })
 }
 
@@ -1737,7 +1742,7 @@ fn build_with(
     let mut division = last.division();
     let mut pieces = Vec::new();
     // `rustc` says its version meanwhile.
-    let rust = printed.unwrap_or_else(|| print_for(&t, division, &copied));
+    let rust = printed.unwrap_or_else(|| print_for(&t, division, &copied, release.is_none()));
     let toolchain = toolchain(t.uses_rust)?;
     let options = match release {
         Some(release) => release.options(&toolchain).map_err(BuildError::Tool)?,
@@ -1771,7 +1776,7 @@ fn build_with(
     let mut printed = Some(rust);
 
     loop {
-        let rust = printed.take().unwrap_or_else(|| print_for(&t, division, &copied));
+        let rust = printed.take().unwrap_or_else(|| print_for(&t, division, &copied, release.is_none()));
         let crates = &t.crates;
         let compile =
             |options: &Options, out: &Path| compile(&rust, &toolchain, crates, work, &Goal::Program(out, options));
@@ -2005,7 +2010,10 @@ fn compile(
 
     if !matches!(goal, Goal::Library | Goal::ForC(_)) {
         // A crash shows the calls that led to it.
-        rustc.arg("-Cdebuginfo=line-tables-only");
+        if !options.flags.iter().any(|flag| flag.starts_with("-Cdebuginfo")) {
+            rustc.arg("-Cdebuginfo=line-tables-only");
+        }
+
         // This index of addresses can claim too many for a joined crate. Rust's
         // backtrace then names the wrong file, and without it the right one.
         rustc.arg("-Cllvm-args=-generate-arange-section=false");

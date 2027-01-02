@@ -5,9 +5,12 @@
 //! A function can't come after one that ends on a later line, as the second copy of a generic one
 //! does. That one goes into the next file, which has the same name for `rustc`.
 
+use super::needs::words;
 use super::parts::{file_name, number_of_file, Part};
 use super::{Output, Printer};
 use crate::ast::Span;
+use crate::lower::source_name;
+use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cmp::Reverse;
 use std::ffi::OsString;
 use std::hash::{Hash, Hasher};
@@ -23,8 +26,8 @@ pub struct Sheet {
     /// The number of the Rust file that includes it, and its own number there.
     file: usize,
     number: usize,
-    /// Where each function is in `source`, and the places in it that get so many new lines.
-    functions: Vec<(Span, Vec<(usize, usize)>)>,
+    /// Where each function is in `source`, and the parts of it that so many new lines replace.
+    functions: Vec<(Span, Vec<(Span, usize)>)>,
 }
 
 impl Sheet {
@@ -169,13 +172,13 @@ fn sheet(source: &str, sheet: &Sheet) -> File {
     let mut file = File::new(sheet.name(), (sheet.file << SHEET_BITS) + sheet.number + 1);
     file.shown = Some(sheet.shown());
 
-    for (function, breaks) in &sheet.functions {
+    for (function, changes) in &sheet.functions {
         let mut at = function.start;
 
-        for (place, lines) in breaks {
-            on_one_line(&mut file, source, at..*place);
-            file.add(&"\n".repeat(*lines), *place);
-            at = *place;
+        for (part, lines) in changes {
+            on_one_line(&mut file, source, at..part.start);
+            file.add(&"\n".repeat(*lines), part.start);
+            at = part.end;
         }
 
         on_one_line(&mut file, source, at..function.end);
@@ -214,8 +217,9 @@ pub(super) fn places(files: &[File]) -> impl Fn(usize) -> (usize, usize, usize) 
 }
 
 impl Printer<'_> {
-    /// Puts the program's own functions on their lines.
-    pub(super) fn lay_out(&mut self) {
+    /// Puts the program's own functions on their lines. For a debugger that shows values, their
+    /// variables can have the names of the program.
+    pub(super) fn lay_out(&mut self, has_values: bool) {
         let files = files_of(&self.out, &self.files_or_main(), &self.parts, &[]);
         let place = places(&files);
         let mut marks: Vec<(usize, Reverse<usize>, &Span)> = self
@@ -235,16 +239,16 @@ impl Printer<'_> {
             let (of, first, _) = self.sources.line_and_column(span);
             // `rustc` takes the name after the last `=`.
             if !of.contains('=') {
-                functions.push((place(at.start).0 >> SHEET_BITS, of, first, at.clone()));
+                functions.push((place(at.start).0 >> SHEET_BITS, of, first, at.clone(), span));
             }
         }
 
-        functions.sort_by_key(|(file, of, first, at)| (*file, *of, *first, at.start));
+        functions.sort_by_key(|(file, of, first, at, _)| (*file, *of, *first, at.start));
         let mut sheets: Vec<Sheet> = Vec::new();
         // The last line of each, and the first sheet of this file of the program and of this Rust file.
         let (mut last_lines, mut same_program, mut same_rust) = (Vec::<usize>::new(), 0, 0);
 
-        for (file, of, first, mut at) in functions {
+        for (file, of, first, mut at, span) in functions {
             let Some(texts) = texts_in(&self.out[at.clone()]) else { continue };
             let start = at.start;
             at.start -= if self.out[..start].ends_with(INLINE) { INLINE.len() } else { 0 };
@@ -268,21 +272,42 @@ impl Printer<'_> {
             }
 
             let mut line = first;
-            let mut breaks = vec![(at.start, first - last_lines[n])];
+            let mut changes = vec![(at.start..at.start, first - last_lines[n])];
             let inside = marks.partition_point(|m| m.0 <= start)..marks.partition_point(|m| m.0 < at.end);
 
-            for (place, _, span) in &marks[inside] {
-                let (in_file, wanted, _) = self.sources.line_and_column(span);
-                let is_inside = |text: &Span| text.start < place - start && place - start < text.end;
+            for (place, _, mark) in &marks[inside] {
+                let (in_file, wanted, _) = self.sources.line_and_column(mark);
+                let inside = place - start;
+                let text = texts.partition_point(|text| text.end <= inside);
+                let is_in_text = texts.get(text).is_some_and(|text| text.start < inside);
 
-                if in_file == of && wanted > line && !texts.iter().any(is_inside) {
-                    breaks.push((*place, wanted - line));
+                if in_file == of && wanted > line && !is_in_text {
+                    changes.push((*place..*place, wanted - line));
                     line = wanted;
                 }
             }
 
+            // What a function drops at its end is on the empty line after it, as with a `}`. Otherwise
+            // a debugger would stop twice at the last line, and the second time without the variables.
+            if has_values && self.sources.is_empty_line(span, line + 1) {
+                let end = without_end(without_end(&self.out[at.clone()])).len();
+                changes.push((at.start + end..at.start + end, 1));
+                line += 1;
+            }
+
             last_lines[n] = line;
-            sheets[n].functions.push((at, breaks));
+
+            if has_values {
+                for part in endings(&self.out[start..at.end], &texts) {
+                    let name = self.out[..start + part.start].rsplit(|c| !is_in_name(c)).next().unwrap_or_default();
+                    self.plain_names.insert(name.to_string());
+                    changes.push((start + part.start..start + part.end, 0));
+                }
+
+                changes.sort_by_key(|(part, _)| (part.start, part.end));
+            }
+
+            sheets[n].functions.push((at, changes));
         }
 
         self.sheets = sheets;
@@ -356,6 +381,108 @@ fn texts_in(code: &str) -> Option<Vec<Span>> {
     Some(found)
 }
 
+fn without_end(code: &str) -> &str {
+    let code = code.trim_end();
+    code.strip_suffix('}').unwrap_or(code)
+}
+
+/// The `_2` of each `price_2` in a function whose variable can be `price`, as in the program.
+fn endings(code: &str, texts: &[Span]) -> Vec<Span> {
+    let mut all: HashMap<&str, Variable> = HashMap::new();
+    // What has a name without a number itself.
+    let mut taken: HashSet<&str> = KEYWORDS.iter().copied().collect();
+    let between = [0].into_iter().chain(texts.iter().map(|text| text.end));
+    let between = between.zip(texts.iter().map(|text| text.start).chain([code.len()]));
+
+    for (start, end) in between {
+        for word in words(&code[start..end]) {
+            let at = word.as_ptr() as usize - code.as_ptr() as usize;
+            let before = code[..at].trim_end();
+
+            if source_name(word).is_none_or(|name| !name.starts_with(char::is_lowercase)) {
+                if !before.ends_with("::") && !before.ends_with('.') {
+                    taken.insert(word);
+                }
+
+                continue;
+            }
+
+            // Only a variable is made like this, and nothing before it can have its name.
+            let is_made = || [" mut", "(mut", "|mut", " ref"].iter().any(|made| before.ends_with(made));
+            let variable = all.entry(word).or_insert_with(|| Variable { is_made: is_made(), places: Vec::new() });
+            variable.places.push(at..at + word.len());
+        }
+    }
+
+    let is_in_text = |name: &str| texts.iter().any(|text| code[text.clone()].contains(&format!("{{{name}")));
+    let mut made: Vec<(&str, Variable)> = all.into_iter().filter(|(_, variable)| variable.is_made).collect();
+    made.sort_by_key(|(_, variable)| variable.places[0].start);
+    // Where the last variable with this name is needed.
+    let mut last: HashMap<&str, usize> = HashMap::new();
+    let mut found = Vec::new();
+
+    for (word, Variable { places, .. }) in made {
+        let Some(name) = source_name(word).filter(|name| !taken.contains(name)) else { continue };
+
+        // In `let price = price * 2`, the second one is still the one before.
+        if last.get(name).is_some_and(|last| *last > end_of_let(code, texts, places[0].start)) || is_in_text(word) {
+            continue;
+        }
+
+        last.insert(name, places[places.len() - 1].start);
+        found.extend(places.into_iter().map(|at| at.start + name.len()..at.end));
+    }
+
+    found
+}
+
+struct Variable {
+    is_made: bool,
+    places: Vec<Span>,
+}
+
+/// Where the `let` ends that makes this variable, or its place if nothing like that does.
+fn end_of_let(code: &str, texts: &[Span], variable: usize) -> usize {
+    if !code[..variable].ends_with("let mut ") {
+        return variable;
+    }
+
+    let mut depth = 0;
+    let mut at = variable;
+
+    while at < code.len() {
+        let text = texts.partition_point(|text| text.end <= at);
+
+        if let Some(text) = texts.get(text).filter(|text| text.start <= at) {
+            at = text.end;
+            continue;
+        }
+
+        match code.as_bytes()[at] {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b';' if depth == 0 => return at,
+            _ => {}
+        }
+
+        if depth < 0 {
+            return variable;
+        }
+
+        at += 1;
+    }
+
+    variable
+}
+
+/// The words of Rust that can't be a name.
+const KEYWORDS: [&str; 53] = [
+    "Self", "_", "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do",
+    "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "macro",
+    "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return", "self", "static", "struct", "super",
+    "trait", "true", "try", "type", "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+];
+
 fn is_in_name(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -405,5 +532,37 @@ mod tests {
         assert_eq!(found(code).unwrap(), all);
         assert_eq!(found("a \"b\nc\""), None);
         assert_eq!(found("a // b"), None);
+    }
+
+    #[test]
+    fn variables_get_their_names_back_where_they_are_clear() {
+        let plain = |code: &str| {
+            let (mut text, mut at) = (String::new(), 0);
+            let mut all = endings(code, &texts_in(code).unwrap());
+            all.sort_by_key(|part| part.start);
+
+            for part in all {
+                text += &code[at..part.start];
+                at = part.end;
+            }
+
+            text + &code[at..]
+        };
+        let same = |code: &str| assert_eq!(plain(code), code);
+
+        let code = "fn f_1(mut a_1: u8) { let mut b_2: u8 = g_7(a_1); let c3 = S_1 { f_x_1: b_2, }; c3.f_x_1 }";
+        assert_eq!(plain(code), "fn f_1(mut a: u8) { let mut b: u8 = g_7(a); let c3 = S_1 { f_x_1: b, }; c3.f_x_1 }");
+        // One after another, and one that the last one makes.
+        let code = "{ let mut a_1 = 1; k(a_1); } { let mut a_2 = \"a_2;\"; let mut a_3 = { k(a_2); a_2 }; k(a_3) }";
+        assert_eq!(plain(code), "{ let mut a = 1; k(a); } { let mut a = \"a_2;\"; let mut a = { k(a); a }; k(a) }");
+        // The first one is still needed.
+        let code = "let mut a_1 = 1; { let mut a_2 = 2; k(a_2); } k(a_1)";
+        assert_eq!(plain(code), "let mut a = 1; { let mut a_2 = 2; k(a_2); } k(a)");
+        same("fn f_1<'a>(b: &'a mut Held_1) { let c: &'a mut Held_1 = b; }");
+        // Something else has the name.
+        same("let mut text_1 = 1; let text = 2; k(text_1)");
+        same("let mut type_1 = 1; k(type_1, arg_2_)");
+        same("let mut a_1 = 1; k(\"{a_1}\")");
+        assert_eq!(plain("let mut text_1 = nz::text(x.text); k(text_1)"), "let mut text = nz::text(x.text); k(text)");
     }
 }

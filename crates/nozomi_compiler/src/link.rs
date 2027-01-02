@@ -472,6 +472,13 @@ impl Sources {
         let line = line_of(at);
         (&f.path, line - line_of(f.start) + 1, at - self.lines[line - 1] + 1)
     }
+    /// Is there nothing in this line of the file that a span is in? It can be after the last one.
+    pub fn is_empty_line(&self, span: &Span, line: usize) -> bool {
+        let f = self.file(span.start);
+        let first = self.lines.partition_point(|start| *start <= f.start);
+        let start = |n: usize| self.lines.get(n).copied().unwrap_or(f.end).min(f.end);
+        self.text[start(first + line - 2)..start(first + line - 1)].trim().is_empty()
+    }
     /// The line and column of an offset in its file, as `report::line_and_column` finds them, but
     /// without reading all that comes before it.
     pub fn position(&self, offset: usize) -> (usize, usize) {

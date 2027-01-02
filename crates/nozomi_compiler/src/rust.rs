@@ -136,6 +136,8 @@ pub struct Output {
     pub shared: Vec<Shared>,
     /// The functions that are on the lines of the program: see `rust/lines.rs`.
     sheets: Vec<lines::Sheet>,
+    /// The names of variables there that have no number.
+    plain_names: HashSet<String>,
 }
 
 /// Does this part of the runtime give something that was there before, such as the future in an
@@ -258,6 +260,7 @@ struct Printer<'a> {
     /// See `Output::parts`.
     parts: Vec<parts::Part>,
     sheets: Vec<lines::Sheet>,
+    plain_names: HashSet<String>,
     /// Where the program's own functions are in `out`, and in the program.
     functions_at: Vec<(Span, Span)>,
     /// Where the made code is in its crate.
@@ -282,19 +285,25 @@ pub(crate) fn called_in_threads(p: &Program) -> HashSet<(String, usize)> {
 /// Text and lists that Rust lends stay where they are, except in the places
 /// `copied`: `text.push_str m.as_str` needs a copy if `m` is a match in `text`.
 pub fn print<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
-    print_one(p, sources, copied, false)
+    print_one(p, sources, copied, None)
 }
 
-/// The same with the functions on the lines of the program, where a debugger looks for them.
-pub fn print_with_lines<'a>(p: &'a Program, sources: &'a crate::link::Sources, copied: &'a HashSet<Span>) -> Output {
-    print_one(p, sources, copied, true)
+/// The same with the functions on the lines of the program, where a debugger looks for them. If it
+/// shows values too, they have their names.
+pub fn print_with_lines<'a>(
+    p: &'a Program,
+    sources: &'a crate::link::Sources,
+    copied: &'a HashSet<Span>,
+    has_values: bool,
+) -> Output {
+    print_one(p, sources, copied, Some(has_values))
 }
 
 fn print_one<'a>(
     p: &'a Program,
     sources: &'a crate::link::Sources,
     copied: &'a HashSet<Span>,
-    has_lines: bool,
+    has_values: Option<bool>,
 ) -> Output {
     let mut w = Printer::new(p, sources, copied);
     w.out.push_str("// Made by `nozomi build`. Changes here are lost.\n#![allow(warnings)]\n");
@@ -313,8 +322,8 @@ fn print_one<'a>(
     w.out.push_str(MEMORY);
     w.runtime_of_program(has_lanes);
 
-    if has_lines {
-        w.lay_out();
+    if let Some(has_values) = has_values {
+        w.lay_out(has_values);
     }
 
     w.table_of_calls();
@@ -506,6 +515,7 @@ impl<'a> Printer<'a> {
             below: Vec::new(),
             parts: Vec::new(),
             sheets: Vec::new(),
+            plain_names: HashSet::new(),
             functions_at: Vec::new(),
             root: "crate",
             shown_types: BTreeMap::new(),
@@ -878,6 +888,7 @@ impl<'a> Printer<'a> {
             needs: HashMap::new(),
             shared: Vec::new(),
             sheets: self.sheets,
+            plain_names: self.plain_names,
         }
     }
     /// A variable of the program has a `_` before its number, and this has none.
@@ -2571,10 +2582,10 @@ impl{args} Default for {name}{args} {{
         let Some(parts) = pushed_parts(name, given).filter(|_| !self.copied.contains(&e.span)) else { return false };
 
         let start = self.out.len();
-        put!(self, "{{ let text: &mut String = ");
+        put!(self, "{{ let nz_text: &mut String; nz_text = ");
         self.expr(&given[0]);
         put!(self, "; ");
-        self.parts(parts);
+        self.parts(parts, "&mut *nz_text");
         put!(self, "}}");
         self.lent.push((start..self.out.len(), e.span.clone()));
         true
@@ -3529,11 +3540,11 @@ impl{args} Default for {name}{args} {{
                 put!(self, "base }}");
             }
             Kind::Format(parts) => {
-                put!(self, "{{ let mut whole = string_with_capacity(");
+                put!(self, "{{ let mut nz_text; nz_text = string_with_capacity(");
                 self.room(parts);
-                put!(self, "); let text = &mut whole; ");
-                self.parts(parts);
-                put!(self, "whole }}");
+                put!(self, "); ");
+                self.parts(parts, "&mut nz_text");
+                put!(self, "nz_text }}");
             }
             Kind::If(c, t, f) => {
                 put!(self, "(if ");
@@ -3885,51 +3896,55 @@ impl{args} Default for {name}{args} {{
         put!(self, "{known}");
     }
 
-    fn parts(&mut self, parts: &[Part]) {
+    /// Writes them into `text`, one after another. A lock that a part is behind is open again after it.
+    ///
+    /// Nothing here has a name of its own: for each one, a debugger would stop once more at this line.
+    fn parts(&mut self, parts: &[Part], text: &str) {
         for p in parts {
-            match p {
-                Part::Text(s) => put!(self, "text.push_str({s:?}); "),
-                Part::Hole(x, spec) => {
-                    // A `match` keeps what `v` is a part of until its end, such
-                    // as the guard of a lock.
-                    put!(self, "match {}", if is_wide(&x.ty) { "&" } else { "" });
-                    self.expr(x);
-                    let Some(spec) = spec else {
-                        put!(self, " {{ v => nz::Show::display(v, text) }} ");
-                        continue;
-                    };
-
-                    if spec == WITH_CAUSES {
-                        put!(self, " {{ v => nz::by_rust(text, format_args!(\"{{v:#}}\")) }} ");
-                        continue;
-                    }
-
-                    let s = parse_spec(spec).expect("checked while lowering");
-                    let numeric = matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_));
-                    let align = s.align.unwrap_or(if numeric { '>' } else { '<' });
-                    // The crate knows best how wide its text is, and may have a precision.
-                    let is_shown_by_rust = matches!(x.ty.strip(), Ty::Named(n, _)
-                        if self.crates.types.get(n).is_some_and(|t| t.display));
-
-                    let body = match (s.kind, s.precision) {
-                        (Some('?'), _) => "nz::Show::debug(v, text)".to_string(),
-                        (None, _) if is_shown_by_rust => format!("nz::by_rust(text, format_args!(\"{{:{spec}}}\", v))"),
-                        (Some(kind), _) => format!("nz::by_rust(text, format_args!(\"{{:{kind}}}\", *v))"),
-                        (None, Some(p)) => format!("nz::fixed(text, f64::from(*v), {p})"),
-                        _ => "nz::Show::display(v, text)".to_string(),
-                    };
-
-                    if s.width == 0 {
-                        put!(self, " {{ v => {body} }} ");
-                    } else {
-                        put!(
-                            self,
-                            " {{ v => {{ let start = text.len(); {body}; nz::pad(text, start, {align:?}, {}) }} }} ",
-                            s.width
-                        );
-                    }
+            let (x, spec) = match p {
+                Part::Text(s) => {
+                    put!(self, "nz_text.push_str({s:?}); ");
+                    continue;
                 }
-            }
+                Part::Hole(x, spec) => (x, spec),
+            };
+
+            let borrow = if is_wide(&x.ty) { "&" } else { "" };
+            let as_rust = |spec: &str| format!("nz::by_rust({text}, format_args!(\"{{:{spec}}}\", ");
+
+            let Some(spec) = spec.as_deref().filter(|spec| *spec != WITH_CAUSES) else {
+                let (before, after) = match spec {
+                    Some(_) => (as_rust("#"), "))".to_string()),
+                    None => ("nz::Show::display(".to_string(), format!(", {text})")),
+                };
+                put!(self, "{before}{borrow}");
+                self.expr(x);
+                put!(self, "{after}; ");
+                continue;
+            };
+
+            let s = parse_spec(spec).expect("checked while lowering");
+            let numeric = matches!(x.ty.strip(), Ty::Int(_) | Ty::Float(_));
+            let align = s.align.unwrap_or(if numeric { '>' } else { '<' });
+            // The crate knows best how wide its text is, and may have a precision.
+            let is_shown_by_rust = matches!(x.ty.strip(), Ty::Named(n, _)
+                if self.crates.types.get(n).is_some_and(|t| t.display));
+
+            let (before, after) = match (s.kind, s.precision) {
+                (Some('?'), _) => ("nz::Show::debug(".to_string(), format!(", {text})")),
+                (None, _) if is_shown_by_rust => (as_rust(spec), "))".to_string()),
+                (Some(kind), _) => (as_rust(&kind.to_string()) + "*(", ")))".to_string()),
+                (None, Some(p)) => (format!("nz::fixed({text}, f64::from(*("), format!(")), {p})")),
+                _ => ("nz::Show::display(".to_string(), format!(", {text})")),
+            };
+
+            let (start, end) = match s.width {
+                0 => ("", "; ".to_string()),
+                width => ("nz::pad(nz_text.len(), { ", format!("; {text} }}, {align:?}, {width}); ")),
+            };
+            put!(self, "{start}{before}{borrow}");
+            self.expr(x);
+            put!(self, "{after}{end}");
         }
     }
 
@@ -3980,12 +3995,12 @@ impl{args} Default for {name}{args} {{
                 self.expr(&xs[0]);
 
                 if *xs[0].ty.strip() == Ty::Str {
-                    put!(self, "; let text = &mut *list; ");
-                    self.parts(parts);
+                    put!(self, "; let nz_text = &mut *list; ");
+                    self.parts(parts, "&mut *nz_text");
                     put!(self, "}}");
                 } else {
-                    put!(self, "; let text = &mut list.f_text; ");
-                    self.parts(parts);
+                    put!(self, "; let nz_text = &mut list.f_text; ");
+                    self.parts(parts, "&mut *nz_text");
                     put!(self, "list }}");
                 }
             }
@@ -4015,21 +4030,21 @@ impl{args} Default for {name}{args} {{
                 put!(self, ")");
             }
             "print" | "eprint" => {
-                put!(self, "{{ let mut whole = nz::line(); let text = &mut whole; ");
+                put!(self, "{{ let mut nz_text; nz_text = nz::line(); ");
 
                 match &xs[0].kind {
                     Kind::Ref(x) if matches!(x.kind, Kind::Format(_)) => {
                         let Kind::Format(parts) = &x.kind else { unreachable!() };
-                        self.parts(parts);
+                        self.parts(parts, "&mut nz_text");
                     }
                     _ => {
                         put!(self, "nz::Show::display({}", if is_wide(&xs[0].ty) { "&" } else { "" });
                         self.expr(&xs[0]);
-                        put!(self, ", text); ");
+                        put!(self, ", &mut nz_text); ");
                     }
                 }
 
-                put!(self, "nz::{n}(whole) }}");
+                put!(self, "nz::{n}(nz_text) }}");
             }
             "assert" => self.assert(&xs[0]),
             "default" => {
@@ -4877,7 +4892,7 @@ pub fn translate_error(
     let span = place(primary).unwrap_or(0..0);
     // rustc names the variable: "borrow of moved value: `cart_12`".
     let name = message.split('`').nth(1).map(|n| n.trim_start_matches('*'));
-    let name = name.and_then(source_name);
+    let name = name.and_then(|n| source_name(n).or_else(|| out.plain_names.contains(n).then_some(n)));
     let named = |fallback: &str| name.filter(|n| !n.is_empty()).map(|n| format!("`{n}`")).unwrap_or(fallback.into());
     let note = |needle: &str, text: &str| -> Vec<(Span, String)> {
         others
@@ -5078,6 +5093,7 @@ mod tests {
             needs: HashMap::new(),
             shared: vec![],
             sheets: vec![],
+            plain_names: HashSet::new(),
         };
         let e = translate_error(&out, "", "lifetime may not live long enough", &(0..0), &[]);
         assert_eq!(e.code, "backend");
