@@ -27,6 +27,28 @@ impl<'a> Checker<'a> {
         owners.into_iter().map(|of| crate::link::short_name(of).to_string()).collect()
     }
 
+    /// Is this a method of a number? Then the only mistake is that the number has no type.
+    /// In `best.max gap` it is that of the `gap`.
+    fn number_has(&mut self, number: u32, name: &str, called: &Ty) -> bool {
+        let is_whole = matches!(self.vars[number as usize].kind, Kind::Int | Kind::Num | Kind::Parsed);
+
+        if !is_whole || !methods_of_built_in("i64").any(|m| m == name) {
+            return false;
+        }
+
+        if let (Ty::Fn(given, _), "max" | "min" | "clamp") = (self.resolve(called), name) {
+            let given = given.iter().map(|p| self.resolve(&p.ty));
+            let whole = given.filter_map(|t| match t {
+                Ty::Con(n, _) if INTS.contains(&n.as_str()) => Some(n),
+                _ => None,
+            });
+            let whole: Vec<String> = whole.take(1).collect();
+            self.could_become.entry(number).or_insert(whole);
+        }
+
+        true
+    }
+
     pub(super) fn solve(&mut self, final_pass: bool) {
         loop {
             let mut progress = false;
@@ -151,14 +173,24 @@ impl<'a> Checker<'a> {
             | Deferred::Iter { coll: of, elem: result, .. } = &d
             {
                 let of = self.resolve(of);
-                let is_told = matches!(of, Ty::Error) || matches!(of, Ty::Var(v) if mistaken.contains(&v));
+                let mut is_told = matches!(of, Ty::Error) || matches!(of, Ty::Var(v) if mistaken.contains(&v));
+                let mut lost = Vec::new();
+                self.free_vars(result, &mut lost);
 
-                // A number has an error of its own.
-                if !matches!(of, Ty::Var(v) if self.vars[v as usize].kind != Kind::Any) {
-                    self.give_up(&of);
+                // A number has an error of its own, also where it is the result: `best = best.max gap`.
+                match &of {
+                    Ty::Var(v) if self.vars[*v as usize].kind != Kind::Any => {
+                        if let Deferred::Member { name, .. } = &d {
+                            if self.number_has(*v, name, result) {
+                                is_told = true;
+                                lost.retain(|other| other != v);
+                            }
+                        }
+                    }
+                    _ => self.give_up(&of),
                 }
 
-                self.give_up(result);
+                lost.into_iter().for_each(|v| self.give_up(&Ty::Var(v)));
 
                 if is_told {
                     continue;

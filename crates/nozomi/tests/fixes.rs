@@ -5651,6 +5651,23 @@ fn the_named_arguments_and_blocks_of_python_have_help() {
     assert!(err.contains("Nozomi has no `try / except` blocks") && err.ends_with("1 error\n"), "{err}");
 }
 
+#[test]
+fn a_method_of_a_number_without_a_type_is_one_error() {
+    let best = "let main () =\n  let mut best = 0\n  for gap in [3u32, 9, 4]\n    best = best.max gap\n  print best\n";
+    let said = shown("best", best);
+    assert!(said.contains("the type of this number isn't known"), "{said}");
+    assert!(said.contains("as in `0u32`"), "{said}");
+    assert!(said.contains("1 error\n"), "{said}");
+    assert_eq!(fixed("best", best), best.replace("best = 0\n", "best = 0u32\n"));
+
+    let power = shown("power", "let main () =\n  let x = 5\n  print (x.pow 2)\n");
+    assert!(power.contains("as in `5i64`") && power.contains("1 error\n"), "{power}");
+
+    // No number has this.
+    let length = shown("length", "let main () =\n  let x = 5\n  print x.lenght\n");
+    assert!(length.contains("`.lenght` can't be looked up"), "{length}");
+}
+
 /// The help and the edit of each pair, in a program that has nothing else wrong.
 fn assert_shown(name: &str, program: &str, all: &[(&str, &str)]) {
     let err = shown(name, program);
