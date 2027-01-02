@@ -79,7 +79,7 @@ impl Importer {
     }
 
     /// The type behind the `&` of a `&dyn Rust.engine.Named` that the program writes.
-    pub fn dyn_named(&mut self, full: &str) -> Result<String, Problem> {
+    pub fn dyn_named(&mut self, full: &str, is_boxed: bool) -> Result<String, Problem> {
         let short = crate::link::short_name(full);
         let refused = |why: &str| (format!("a `dyn {short}` can't be written here yet: {why}"), None);
         let (docs, id) = self.trait_named(full).ok_or_else(|| (format!("`{full}` isn't a trait"), None))?;
@@ -96,7 +96,8 @@ impl Importer {
             return Err(refused("the trait has types in its brackets"));
         }
 
-        self.object_of(&public, (docs, id), vec![], vec![], &[], Held::Behind).map_err(|why| refused(&why))
+        let held = if is_boxed { Held::Boxed { lent: false } } else { Held::Behind };
+        self.object_of(&public, (docs, id), vec![], vec![], &[], held).map_err(|why| refused(&why))
     }
 
     pub fn has_trait(&self, full: &str) -> bool {

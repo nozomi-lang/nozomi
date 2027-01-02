@@ -1,7 +1,7 @@
 //! Type variables: what they stand for so far, and making two types equal.
 
 use super::*;
-use crate::rust_crates::{trait_of_dyn, trait_of_object};
+use crate::rust_crates::{trait_of_box, trait_of_dyn, trait_of_object};
 
 impl<'a> Checker<'a> {
     pub(super) fn fresh(&mut self, kind: Kind, span: &Span) -> Ty {
@@ -407,9 +407,14 @@ impl<'a> Checker<'a> {
             // Both are a `dyn Count`, but what a crate gives is the value itself.
             let of_dyn = |t: &Ty| if let Ty::Con(n, _) = t { trait_of_object(n) } else { None };
             let is_owned_dyn = needs_dyn.0 && of_dyn(&e).is_some() && of_dyn(&e) == of_dyn(&f);
-            let message = match is_owned_dyn {
-                true => format!("expected a borrowed `{es}`, found the value itself"),
-                false => format!("expected `{es}`, found `{fs}`"),
+            let boxed = |t: &Ty| if let Ty::Con(n, _) = t { trait_of_box(n) } else { None };
+            let needs_box = boxed(&e).filter(|_| boxed(&f).is_none());
+            let message = match &needs_box {
+                _ if is_owned_dyn => format!("expected a borrowed `{es}`, found the value itself"),
+                Some(tr) if of_dyn(&f).as_ref() == Some(tr) => {
+                    format!("expected a `Box` with a `{es}`, found a borrow")
+                }
+                _ => format!("expected `{es}`, found `{fs}`"),
             };
             let err = self.error("type-mismatch", span, message);
             err.label = Some(format!("this is a `{fs}`")).filter(|_| !is_owned_dyn);
@@ -420,6 +425,8 @@ impl<'a> Checker<'a> {
                 err.help = Some("only a call by its name has labels: pass a closure that calls it".into());
             } else if let [argument] = missing.as_slice() {
                 err.help = Some(format!("it needs an argument, a `{argument}`"));
+            } else if let Some(tr) = needs_box {
+                err.help = Some(only_rust_boxes(&tr));
             } else if needs_dyn.0 {
                 err.help = Some("make one with `dyn &…`".into());
                 err.fix = Fix::inside(span, "dyn").map(|fix| match is_owned_dyn {
@@ -1283,6 +1290,15 @@ pub(crate) fn impl_args(imp: &ImplDef) -> impl Iterator<Item = String> + '_ {
 /// Is this a function type that names a label?
 fn has_labels(t: &Ty) -> bool {
     matches!(t, Ty::Fn(params, _) if params.iter().any(|p| p.label.is_some()))
+}
+
+/// What to do where a `Box` with this trait of a crate is needed.
+pub(super) fn only_rust_boxes(tr: &str) -> String {
+    let tr = crate::link::short_name(tr);
+    format!(
+        "only Rust puts a value in a `Box<dyn {tr}>`: give it to a function of a crate, such as \
+         `pub fn boxed(x: impl {tr} + 'static) -> Box<dyn {tr}>`"
+    )
 }
 
 // For each thread, because other tests run at the same time.

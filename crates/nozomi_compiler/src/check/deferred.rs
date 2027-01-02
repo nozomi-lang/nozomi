@@ -2,9 +2,10 @@
 
 use super::module::values;
 use super::rust_types::{is_for_text, is_of_std};
+use super::unify::only_rust_boxes;
 use super::*;
 use crate::link::shared_names::methods_of_built_in;
-use crate::rust_crates::{trait_of_dyn, IMPLS, SAID};
+use crate::rust_crates::{trait_of_box, trait_of_dyn, IMPLS, SAID};
 use std::collections::BTreeSet;
 
 impl<'a> Checker<'a> {
@@ -871,9 +872,16 @@ impl<'a> Checker<'a> {
                         return None;
                     }
                     Ty::Error => return None,
-                    _ => {
-                        let message = format!("a `dyn` can't be a `{}`", self.show(&result));
-                        self.error("type-mismatch", &span, message).help = Some("remove the `dyn`".into());
+                    of => {
+                        let boxed = if let Ty::Con(of, _) = &of { trait_of_box(of) } else { None };
+                        let (message, help) = match boxed {
+                            Some(tr) => (
+                                format!("expected a `Box` with a `{}`, found a borrow", self.show(&result)),
+                                only_rust_boxes(&tr),
+                            ),
+                            None => (format!("a `dyn` can't be a `{}`", self.show(&result)), "remove the `dyn`".into()),
+                        };
+                        self.error("type-mismatch", &span, message).help = Some(help);
                         return None;
                     }
                 };

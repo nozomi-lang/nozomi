@@ -5,7 +5,7 @@ use super::rust_calls::is_rust;
 use super::*;
 use crate::link::shared_names::without_traits;
 use crate::link::{is_duration, short_name};
-use crate::rust_crates::{has_unwritable, near, ITERATOR};
+use crate::rust_crates::{has_unwritable, near, trait_of_box, ITERATOR};
 
 /// The names that an interface lists, and where.
 #[derive(Default)]
@@ -394,7 +394,9 @@ impl<'a> Lowerer<'a> {
             Ty::Named(..) if has_unwritable(t) => (format!("`{t}` has no name in Nozomi"), OWNED.into()),
             Ty::Named(..) if near(t).is_some() => (format!("a type with `{t}` in it can't go there yet"), OWNED.into()),
             Ty::Named(n, args) if is_rust(t) => match self.crates.types.get(n) {
-                Some(of) if of.object.is_some() => (format!("`{t}` is a value of any type"), OWNED.into()),
+                Some(of) if of.object.is_some() && trait_of_box(n).is_none() => {
+                    (format!("`{t}` is a value of any type"), OWNED.into())
+                }
                 Some(of) if of.lifetimes == 0 => {
                     return args.iter().find_map(|t| self.not_for_rust(t, listed));
                 }

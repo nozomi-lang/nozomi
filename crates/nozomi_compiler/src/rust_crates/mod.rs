@@ -1120,6 +1120,10 @@ pub fn trait_of_object(name: &str) -> Option<String> {
     let short = rest.split(" + ").next()?;
     Some(format!("{home}.{short}"))
 }
+/// `Rust.shapes.Shape` for the type of a `Box<dyn Shape>`.
+pub fn trait_of_box(name: &str) -> Option<String> {
+    trait_of_object(name).filter(|_| !name.ends_with(UNBOXED) && !name.ends_with(NAMELESS))
+}
 /// Does a type with this trait implement Rust's `Error`? The derive of `snafu` does that too.
 pub fn is_error_trait(name: &String) -> bool {
     name.starts_with("Rust.") && matches!(crate::link::short_name(name), "Error" | "Snafu")

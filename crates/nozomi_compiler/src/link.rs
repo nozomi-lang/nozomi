@@ -4181,6 +4181,15 @@ impl Linker {
 
     fn names_in(&mut self, t: &mut Type, generics: &[String], span: &Span) {
         match t {
+            Type::Path { segments, args } if segments[..] == ["Box"] && matches!(args[..], [Type::Dyn(_)]) => {
+                let Type::Dyn(name) = &mut args[0] else { unreachable!("just seen") };
+                self.traits(std::slice::from_mut(name), span);
+
+                if name.starts_with("Rust.") {
+                    let name = name.clone();
+                    *t = self.rust_object(&name, true, span);
+                }
+            }
             Type::Path { .. } => self.path_type(t, None, generics, span),
             Type::Ref { mutable, inner } if matches!(**inner, Type::Path { .. }) => {
                 self.path_type(inner, Some(*mutable), generics, span)
@@ -4192,14 +4201,8 @@ impl Linker {
                 self.traits(std::slice::from_mut(name), span);
 
                 if name.starts_with("Rust.") {
-                    *t = match self.importer(crate_of(name)).map(|rust| rust.dyn_named(name)) {
-                        Some(Ok(object)) => Type::Path { segments: vec![object], args: vec![] },
-                        Some(Err(problem)) => {
-                            self.rust_error(span, problem);
-                            Type::Infer
-                        }
-                        None => Type::Infer,
-                    };
+                    let name = name.clone();
+                    *t = self.rust_object(&name, false, span);
                     return;
                 }
 
@@ -4220,6 +4223,18 @@ impl Linker {
                 self.names_in(ret, generics, span);
             }
             Type::Infer => {}
+        }
+    }
+
+    /// The type of a `dyn` of this trait, or of a `Box` with one.
+    fn rust_object(&mut self, name: &str, is_boxed: bool, span: &Span) -> Type {
+        match self.importer(crate_of(name)).map(|rust| rust.dyn_named(name, is_boxed)) {
+            Some(Ok(object)) => Type::Path { segments: vec![object], args: vec![] },
+            Some(Err(problem)) => {
+                self.rust_error(span, problem);
+                Type::Infer
+            }
+            None => Type::Infer,
         }
     }
 
@@ -4258,7 +4273,7 @@ impl Linker {
     /// `c: &mut Count`, where `Count` is a trait.
     fn trait_as_type(&mut self, full: &str, name: &str, is_mut: Option<bool>, span: &Span) {
         let rust = self.rust.as_mut().filter(|_| full.starts_with("Rust."));
-        let refused = rust.and_then(|rust| rust.dyn_named(full).err());
+        let refused = rust.and_then(|rust| rust.dyn_named(full, false).err());
         let can_fix = refused.is_none() && is_mut.is_some();
         let help = refused.map(|(why, _)| why).unwrap_or_else(|| match is_mut {
             Some(true) => format!("write `&mut dyn {name}`"),
