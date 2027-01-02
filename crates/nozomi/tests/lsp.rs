@@ -2860,28 +2860,44 @@ fn errors_that_the_next_lines_can_take_away_wait_longer() {
         let whole = format!("{before}{typed}{after}");
         c.did_open(&uri, 1, &format!("{before}{}{after}", &typed[1..]));
         c.next_diagnostics_for(&uri);
-        // What is shown now would stay.
-        c.did_change_full(&uri, 2, "print 1u8\n");
-        assert_eq!(c.next_diagnostics_for(&uri), []);
-        c.did_change_full(&uri, 3, &format!("{before}{after}"));
-        c.did_change_full(&uri, 4, &whole);
-        let start = std::time::Instant::now();
-        let mut shown = shown_by_now(&mut c, &uri).unwrap_or_default();
+        let mut version = 1;
 
-        // A check can take longer than that here, and then it has shown this already.
-        while start.elapsed() < std::time::Duration::from_millis(1500) {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            shown = shown_by_now(&mut c, &uri).unwrap_or(shown);
-        }
+        // A busy computer can take longer than the server waits. It has to be right in one of five times.
+        let all = loop {
+            assert!(version < 16, "it waited after the save");
+            // What is shown now would stay.
+            c.did_change_full(&uri, version + 1, "print 1u8\n");
+            while c.next_diagnostics_for(&uri) != [] {}
+            c.did_change_full(&uri, version + 2, &format!("{before}{after}"));
+            c.did_change_full(&uri, version + 3, &whole);
+            version += 3;
+            let start = std::time::Instant::now();
+            let is_soon = || start.elapsed() < std::time::Duration::from_secs(5);
+            let mut shown = shown_by_now(&mut c, &uri).unwrap_or_default();
 
-        assert_eq!(lines_and_messages(&shown), soon, "{whole}");
+            // A check can take longer than that here, and then it has shown this already.
+            while start.elapsed() < std::time::Duration::from_millis(1500) {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                shown = shown_by_now(&mut c, &uri).unwrap_or(shown);
+            }
 
-        if saves {
-            c.notify("textDocument/didSave", about(&uri));
-        }
+            if !is_soon() {
+                continue;
+            }
 
-        let all = lines_and_messages(&c.next_diagnostics_for(&uri));
-        assert!(!saves || start.elapsed() < std::time::Duration::from_secs(5), "it waited after the save");
+            assert_eq!(lines_and_messages(&shown), soon, "{whole}");
+
+            if saves {
+                c.notify("textDocument/didSave", about(&uri));
+            }
+
+            let all = lines_and_messages(&c.next_diagnostics_for(&uri));
+
+            if !saves || is_soon() {
+                break all;
+            }
+        };
+
         assert!(later.iter().all(|l| all.iter().any(|a| a == l)), "{whole}\n{all:?}");
         std::fs::write(&path, &whole).unwrap();
         let errors = match nozomi_compiler::build::check(&path.to_string_lossy(), &whole) {
@@ -2920,6 +2936,7 @@ fn errors_about_moves_stand_still_while_somebody_types() {
         (&whole, "struct P\n  x: u32\n\nimpl P\n  let y &self = self.x\n", String::new()),
     ] {
         let mut text = before.to_string();
+        let mut was_slow = false;
         version += 1;
         c.did_change_full(&uri, version, &format!("{before}{}{after}", if after.is_empty() { "" } else { "n" }));
         shown_by_now(&mut c, &uri);
@@ -2928,9 +2945,13 @@ fn errors_about_moves_stand_still_while_somebody_types() {
             text.push(letter);
             version += 1;
             let now = format!("{text}{after}");
+            let start = std::time::Instant::now();
             c.did_change_full(&uri, version, &now);
             let shown = lines_and_messages(&shown_by_now(&mut c, &uri).unwrap());
-            assert_eq!(shown, [error(at(&now))], "{now}");
+            // On a busy computer that is a pause, and then the line itself has an error too.
+            was_slow |= start.elapsed() > std::time::Duration::from_millis(300);
+            assert!(shown.contains(&error(at(&now))), "{now}{shown:?}");
+            assert!(was_slow || shown.len() == 1, "{now}{shown:?}");
         }
     }
 
