@@ -884,6 +884,15 @@ fn sorted(text: &str) -> Vec<char> {
     letters
 }
 
+/// Can a name with this many mistakes be meant? With 2 in 4 letters, `note` would be a `date`.
+fn is_typo(name: &str, mistakes: usize) -> bool {
+    match name.chars().count() {
+        0 | 1 => mistakes == 0,
+        2..=4 => mistakes <= 1,
+        _ => mistakes <= 2,
+    }
+}
+
 /// The name closest to `name`, if one is a typo away.
 pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&'n str> {
     // Most names have too many letters that the other one doesn't have. This sees it at once, and
@@ -901,7 +910,7 @@ pub fn nearest<'n>(name: &str, names: impl Iterator<Item = &'n str>) -> Option<&
         .filter(|other| !is_far(other))
         // `i46` is `i64` with two letters swapped, before it is an `i16`.
         .map(|other| (distance(name, other), sorted(other) != own, other))
-        .filter(|(distance, ..)| *distance <= 2 && distance * 2 <= name.len())
+        .filter(|(distance, ..)| is_typo(name, *distance))
         .min()
         .map(|(.., other)| other)
 }
@@ -912,7 +921,7 @@ fn is_order(t: &Ty) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{distance, nearest, sorted};
+    use super::{distance, is_typo, nearest, sorted};
 
     /// Someone who types fast swaps letters: that is one mistake, and not two.
     #[test]
@@ -922,6 +931,16 @@ mod tests {
         assert_eq!(nearest("fodl", ["fill", "fold"].into_iter()), Some("fold"));
         assert_eq!(nearest("u23", ["u8", "u32"].into_iter()), Some("u32"));
         assert_eq!(nearest("i46", ["i16", "i64"].into_iter()), Some("i64"));
+    }
+
+    /// Half of a short name is another name.
+    #[test]
+    fn a_short_name_has_one_mistake() {
+        assert_eq!(nearest("note", ["date", "None", "mode"].into_iter()), None);
+        assert_eq!(nearest("nmae", ["name"].into_iter()), Some("name"));
+        assert_eq!(nearest("lenn", ["len"].into_iter()), Some("len"));
+        assert_eq!(nearest("totel", ["title", "total"].into_iter()), Some("total"));
+        assert_eq!(nearest("pirnt", ["print"].into_iter()), Some("print"));
     }
 
     /// The names that are left out before their distance is known are far away.
@@ -935,7 +954,7 @@ mod tests {
             let others = || names.iter().filter(|n| *n != name).map(String::as_str);
             let has_others = |n: &str| sorted(n) != sorted(name);
             let near = others().map(|n| (distance(name, n), has_others(n), n));
-            let near = near.filter(|(far, ..)| *far <= 2 && far * 2 <= name.len());
+            let near = near.filter(|(far, ..)| is_typo(name, *far));
             assert_eq!(nearest(name, others()), near.min().map(|(.., n)| n), "{name}");
         }
     }
