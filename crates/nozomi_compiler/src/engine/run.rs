@@ -42,6 +42,8 @@ pub struct Machine<'c> {
     pub seed: u64,
     pub world: World,
     pub printed: Vec<u8>,
+    /// The lock of each Mutex: does somebody have it?
+    pub locks: Vec<Option<bool>>,
     #[cfg(unix)]
     pub files: super::library::Files,
 }
@@ -60,6 +62,7 @@ impl<'c> Machine<'c> {
             seed: crate::builtins::entropy((world.clock)()).into(),
             world,
             printed: Vec::new(),
+            locks: Vec::new(),
             #[cfg(unix)]
             files: Default::default(),
         }

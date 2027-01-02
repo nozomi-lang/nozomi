@@ -1,0 +1,105 @@
+/// Pointers lead to places: two of the same place are equal, and a copy of one leads there too.
+struct Point deriving Copy, Clone, Debug
+  x: i32
+  y: i32
+
+let memory () =
+  let a: *mut u32 = Intrinsics.alloc 3
+  // SAFETY: there are 3 slots.
+  unsafe
+    a.write 1
+    (a.add 1).write 2
+    (a.add 2).write 2
+  // SAFETY: every place is filled, and freed only at the end.
+  let b = unsafe (a.add 1)
+  // SAFETY: every place is filled, and freed only at the end.
+  print "#{a == b} #{b == unsafe (a.add 1)} #{a.is_null} #{a == Ptr.null_mut} #{b != a}"
+  let p: *mut Point = Intrinsics.alloc 2
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe
+    p.write (Point { x: 1, y: 2 })
+    (p.add 1).write p.read
+    (*(p.add 1)).y += 5
+    print "#{(*p).y} #{(*(p.add 1)).y} #{(p.add 1).read:?}"
+  let mut n = 5u32
+  let q = Ptr.from_mut &mut n
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe q.write 7
+  print n
+  let r = Ptr.from_ref &n
+  // SAFETY: every place is filled, and freed only at the end.
+  print "#{unsafe r.read} #{r == q.as_const}"
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe Intrinsics.free a 3
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe Intrinsics.free p 2
+
+struct Loud
+  id: u32
+
+impl Clone for Loud
+  let clone &self = Loud { id: self.id + 1 }
+
+impl Drop for Loud
+  let drop &mut self = print "end #{self.id}"
+
+struct Held deriving Clone, Eq
+  at: *mut u32
+  n: u32
+
+struct Both deriving Clone
+  at: *mut u32
+  own: Loud
+
+let parts () =
+  let at: *mut u32 = Intrinsics.alloc 2
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe at.write 3
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe (at.add 1).write 3
+  let held = Held { at, n: 1 }
+  // SAFETY: every place is filled, and freed only at the end.
+  let other = Held { at: unsafe (at.add 1), n: 1 }
+  print "#{held == held.clone} #{held == other}"
+  let both = Both { at, own: Loud { id: 4 } }
+  let copy = both.clone
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe copy.at.write 8
+  // SAFETY: every place is filled, and freed only at the end.
+  print "#{unsafe both.at.read} #{copy.own.id} #{copy.at == both.at}"
+  let none: *mut u32 = Ptr.null_mut
+  let all = [Some at, None, Some none]
+  for one in &all
+    match one with
+      | Some p -> print "some #{p.is_null}"
+      | None -> print "none"
+  // SAFETY: every place is filled, and freed only at the end.
+  unsafe Intrinsics.free at 2
+
+let places () =
+  let mut n = 5u32
+  let q = Ptr.from_mut &mut n
+  let r = Ptr.from_ref &n
+  let s = Ptr.from_ref &n
+  print "#{r == s} #{r == q.as_const} #{q.as_const == r}"
+  let t = q.as_const
+  print "#{r == t} #{s == t}"
+  let m = 5u32
+  let u = Ptr.from_ref &m
+  let v = Ptr.from_ref &m
+  print "#{u == v} #{u == r}"
+  let xs = [1u32, 2]
+  print "#{Ptr.from_ref xs[1] == Ptr.from_ref xs[1]} #{Ptr.from_ref xs[1] == Ptr.from_ref xs[0]}"
+  let mut w = q
+  print (same_at &mut w q)
+  print "#{same_at &mut w Ptr.null_mut} #{w == q}"
+
+let same_at (at: &mut *mut u32) (other: *mut u32) =
+  let was = at == other
+  at = other
+  was
+
+let main () =
+  memory
+  parts
+  places

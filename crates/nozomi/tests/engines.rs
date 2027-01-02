@@ -443,6 +443,49 @@ true true
     assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"");
 }
 
+/// What `Mutex` and `Pool` stop a program for.
+#[test]
+fn errors_in_raw_memory_show_the_call() {
+    let program = "\
+use Nozomi.{Mutex, Pool}
+
+let add (n: &Mutex<u32>) =
+  let mut first = n.lock
+  *first.value += 1
+  *n.lock.value += 1
+
+let look (names: &Pool<u32>) (other: &Pool<u32>) =
+  for id in other.ids
+    print names[id]
+
+let main (what: String) =
+  let n = Mutex.new 1
+  *n.lock.value += 1
+  print n.lock.value
+  if what == \"lock\" then add &n
+
+  let mut names: Pool<u32> = Pool.new
+  _ = names.add 7
+  let mut other: Pool<u32> = Pool.new
+  _ = other.add 8
+  _ = other.add 9
+  look &names &other
+";
+    let source = for_test("engines-memory").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+    let cases = [
+        ("lock", "2\n", "this thread has the lock already, so it would wait forever", "main.nz:6:4"),
+        ("pool", "2\n7\n", "this pool has no item with this id", "main.nz:10:11"),
+    ];
+
+    for (what, out, error, place) in cases {
+        let ended = run(&source, "new", &[what]);
+        let err = String::from_utf8(ended.stderr).unwrap();
+        assert_eq!((ended.status.code(), &*ended.stdout), (Some(1), out.as_bytes()), "{err}");
+        assert!(err.contains(error) && err.contains(place), "{err}");
+    }
+}
+
 /// The new one says what it is missing.
 #[test]
 fn a_program_for_the_old_engine_runs_too() {

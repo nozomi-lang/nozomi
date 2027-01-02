@@ -31,7 +31,7 @@ impl<'p> Maker<'p> {
         };
 
         let ends = match def.and_then(|def| def.drop.as_ref()) {
-            Some(function) if !order::only_frees(ty) => Ends::Drops(self.function(function)),
+            Some(function) if !order::only_frees(ty) || self.runs_code(ty) => Ends::Drops(self.function(function)),
             _ if is_in_order => Ends::InOrder,
             _ => Ends::Quietly,
         };
