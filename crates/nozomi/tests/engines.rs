@@ -242,6 +242,53 @@ let main () =
     assert_eq!((code, out.as_str(), err.as_str()), (0, wanted, ""));
 }
 
+/// The old one can't run an own `drop`. Nobody has written its call, so the error doesn't show one.
+#[test]
+fn an_error_in_a_drop_shows_its_place() {
+    let program = "\
+struct Loud
+  n: usize
+
+let item (i: usize) : u32 = [5u32, 6][i]
+
+impl Drop for Loud
+  let drop &mut self = print \"drop #{item self.n}\"
+
+let work (n: usize) =
+  let _a = Loud { n: 0 }
+  let _b = Loud { n }
+  print \"work\"
+
+let main () =
+  let _never = Loud { n: 0 }
+  work 1
+  work 7
+";
+    let source = for_test("engines-drop").join("main.nz");
+    std::fs::write(&source, program).unwrap();
+    let [new, usual] = ["new", ""].map(|engine| run(&source, engine, &[]));
+    assert_eq!(new, usual);
+    let err = String::from_utf8(new.stderr).unwrap();
+    assert_eq!((new.status.code(), &*new.stdout), (Some(1), &b"work\ndrop 6\ndrop 5\nwork\n"[..]), "{err}");
+    let places = ["main.nz:4:39", "in `item`, called at", "main.nz:7:38", "in `work`, called at", "main.nz:17:3"];
+    assert!(places.iter().all(|place| err.contains(place)) && !err.contains("in `drop`"), "{err}");
+
+    let program = "\
+struct Loud
+  n: u32
+
+impl Drop for Loud
+  let drop &mut self =
+    drop (Loud { n: self.n + 1 })
+    if self.n == 0 then print \"never\"
+
+let main () = drop (Loud { n: 0 })
+";
+    std::fs::write(&source, program).unwrap();
+    let said = String::from_utf8(run(&source, "new", &[]).stderr).unwrap();
+    assert!(said.contains("100,000 nested calls") && said.contains("main.nz:6:5"), "{said}");
+}
+
 /// The new one says what it is missing.
 #[test]
 fn a_program_for_the_old_engine_runs_too() {

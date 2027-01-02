@@ -23,6 +23,15 @@ pub(super) enum Held {
     Mut,
 }
 
+/// Where a part without a name stays when a pattern takes a value apart.
+#[derive(Clone, Copy, PartialEq)]
+enum Left {
+    /// In a slot of its own.
+    Apart,
+    /// Where it was.
+    Inside,
+}
+
 impl Spot {
     fn of(slot: u32, is_behind: bool) -> Spot {
         Spot { slot, is_behind, turns: Vec::new() }
@@ -201,7 +210,11 @@ impl<'p> Maker<'p> {
             Pat::Wild | Pat::Bool(_) | Pat::Int(_) | Pat::Char(_) | Pat::Range(..) | Pat::Str(_) => {}
             Pat::Bind(name, of, is_copied) => {
                 self.form(of)?;
-                let is_small = held != Held::Mut && self.is_small(ty);
+                let is_small = match held {
+                    Held::Own => self.stays(ty),
+                    Held::Ref => self.is_small(ty),
+                    Held::Mut => false,
+                };
                 let value = match held {
                     _ if *is_copied || is_small => Step::Copy(spot.place()),
                     Held::Own => Step::Take(spot.place()),
@@ -220,33 +233,44 @@ impl<'p> Maker<'p> {
             }
             Pat::Or(sides) => self.bind_side(sides, spot, ty, held, steps)?,
             Pat::Tuple(types, parts) => {
-                for (i, (part, ty)) in parts.iter().zip(types).enumerate() {
-                    self.bind(part, &spot.further(i as u32), ty, held, steps)?;
-                }
+                let parts = parts.iter().zip(types).enumerate();
+                let parts = parts.map(|(i, (part, ty))| (part, spot.further(i as u32), ty)).collect();
+                self.bind_parts(parts, Left::Apart, held, steps)?;
             }
             Pat::Struct(of, fields) => {
-                for (field, part) in fields {
+                let parts = fields.iter().map(|(field, part)| {
                     let n = self.field(of, &field.name)?;
-                    self.bind(part, &spot.further(n), &field.ty, held, steps)?;
-                }
+                    Ok((part, spot.further(n), &field.ty))
+                });
+                let parts = parts.collect::<Made<_>>()?;
+                self.bind_parts(parts, Left::Apart, held, steps)?;
             }
             Pat::Variant(of, variant, parts) => {
                 let is_bare = self.is_bare(of);
 
-                for (i, (part, field)) in parts.iter().zip(&variant.fields).enumerate() {
+                let parts = parts.iter().zip(&variant.fields).enumerate().map(|(i, (part, field))| {
                     let spot = if is_bare { spot.clone() } else { spot.further(i as u32) };
-                    self.bind(part, &spot, &field.ty, held, steps)?;
-                }
+                    (part, spot, &field.ty)
+                });
+                self.bind_parts(parts.collect(), Left::Inside, held, steps)?;
             }
             Pat::Slice { before, rest, after, .. } => {
                 let Ty::Vector(item) = ty else { return Err(format!("this pattern for a `{ty}`")) };
 
-                for (i, part) in before.iter().enumerate() {
-                    self.bind(part, &spot.further(i as u32), item, held, steps)?;
+                let ends = held == Held::Own && self.runs_code(item);
+                let spot = &if ends { self.keep(Step::Take(spot.place()), steps) } else { spot.clone() };
+                let before_rest = before.iter().enumerate().map(|(i, part)| (part, spot.further(i as u32)));
+                let after_rest =
+                    after.iter().enumerate().map(|(i, part)| (part, spot.from_end((after.len() - i) as u32)));
+                let mut parts: Vec<_> = before_rest.chain(after_rest).collect();
+
+                // Rust takes the items after the rest from the end.
+                if ends {
+                    parts[before.len()..].reverse();
                 }
 
-                for (i, part) in after.iter().enumerate() {
-                    self.bind(part, &spot.from_end((after.len() - i) as u32), item, held, steps)?;
+                for (part, spot) in parts {
+                    self.bind_parts(vec![(part, spot, item)], Left::Apart, held, steps)?;
                 }
 
                 if let Some(Pat::Bind(name, ..)) = rest.as_deref() {
@@ -262,6 +286,28 @@ impl<'p> Maker<'p> {
         Ok(())
     }
 
+    /// The names of several parts of a value. A part that is taken apart itself gets a slot before
+    /// all of them, so it ends after them.
+    fn bind_parts(
+        &mut self,
+        mut parts: Vec<(&'p Pat, Spot, &Ty)>,
+        left: Left,
+        held: Held,
+        steps: &mut Vec<Step>,
+    ) -> Made<()> {
+        if held == Held::Own && self.sees_drops {
+            for (pat, spot, ty) in &mut parts {
+                let is_apart = left == Left::Apart || !pat.names().is_empty();
+
+                if is_apart && !matches!(pat, Pat::Bind(..)) && self.runs_code(ty) {
+                    *spot = self.keep(Step::Take(spot.place()), steps);
+                }
+            }
+        }
+
+        parts.into_iter().try_for_each(|(pat, spot, ty)| self.bind(pat, &spot, ty, held, steps))
+    }
+
     /// The names of the first side that fits. Each side has the same ones.
     fn bind_side(&mut self, sides: &'p [Pat], spot: &Spot, ty: &Ty, held: Held, steps: &mut Vec<Step>) -> Made<()> {
         let names: Vec<&'p String> = sides[0].names().into_iter().map(|n| n.0).collect();
@@ -275,19 +321,23 @@ impl<'p> Maker<'p> {
 
         for side in sides.iter().rev() {
             let before = self.names.len();
-            let mut binds = Vec::new();
             let test = self.test(side, spot, ty)?;
-            self.bind(side, spot, ty, held, &mut binds)?;
+            let binds = self.scope(|maker| {
+                let mut binds = Vec::new();
+                maker.bind(side, spot, ty, held, &mut binds)?;
 
-            for (name, slot) in names.iter().zip(&slots) {
-                let (_, from) = self.names[before..].iter().rev().find(|n| n.0 == *name).ok_or("this pattern")?;
-                binds.push(Step::Let(*slot, Box::new(Step::Take(Place::Local(*from)))));
-            }
+                for (name, slot) in names.iter().zip(&slots) {
+                    let (_, from) = maker.names[before..].iter().rev().find(|n| n.0 == *name).ok_or("this pattern")?;
+                    binds.push(Step::Let(*slot, Box::new(Step::Take(Place::Local(*from)))));
+                }
+
+                Ok(block(binds))
+            })?;
 
             self.names.truncate(before);
             all = match test {
-                Some(test) => Step::If(Box::new([test, block(binds), all])),
-                None => block(binds),
+                Some(test) => Step::If(Box::new([test, binds, all])),
+                None => binds,
             };
         }
 

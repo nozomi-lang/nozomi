@@ -81,9 +81,15 @@ impl<'p> Maker<'p> {
     /// that a name keeps.
     pub(super) fn argument_of_library(&mut self, e: &'p Expr) -> Made<Step> {
         match written(e) {
-            Some(fun) if !self.is_kept && !self.keeps_all() => self.fun_here(fun),
+            Some(fun) if !self.is_kept && !self.keeps_all() && !self.ends_with_it(fun) => self.fun_here(fun),
             _ => self.step(e),
         }
+    }
+
+    /// Does a value that this `fun` takes along end with it, where somebody can see that?
+    fn ends_with_it(&mut self, fun: Written<'p>) -> bool {
+        let takes = |u: &Used| u.borrow.is_none() && (fun.2 || u.is_taken);
+        self.sees_drops && self.used_by(fun).iter().any(|u| takes(u) && self.runs_code(u.ty))
     }
 
     /// A function that is a part of the one around it, and sees its variables.
@@ -97,7 +103,7 @@ impl<'p> Maker<'p> {
             self.name(name);
         }
 
-        let body = self.body_inside(fun.1)?;
+        let body = self.scope_from(first, |maker| maker.body_inside(fun.1))?;
         self.names.truncate(names);
         self.taken_borrows.truncate(borrows);
         self.here.push(Here { first, body });
@@ -120,6 +126,7 @@ impl<'p> Maker<'p> {
                 None => _ = self.name(used.name),
             }
 
+            self.unnamed.push(self.slots - 1);
             steps.push(Step::Let(self.slots - 1, Box::new(value)));
         }
 
@@ -134,8 +141,21 @@ impl<'p> Maker<'p> {
         self.form(used.ty)?;
 
         let place = self.place_of(used.name)?;
-        let stays = self.is_small(used.ty) || used.is_only_parts || self.is_copied(used.ty);
-        Ok(if stays { Step::Copy(place) } else { Step::Take(place) })
+        let is_copied = self.stays(used.ty) || self.is_copied(used.ty);
+
+        if is_copied {
+            return Ok(Step::Copy(place));
+        }
+        if !used.is_only_parts || used.is_moved && self.drops(used.ty) {
+            return Ok(Step::Take(place));
+        }
+
+        // The others stay, so what the `fun` doesn't look at ends there.
+        match self.runs_code(used.ty) {
+            true if used.is_moved && used.takes_end => Err("a `fun` that takes a part with an own `drop`".into()),
+            true => Ok(Step::Glance(place)),
+            false => Ok(Step::Copy(place)),
+        }
     }
 
     /// The body of a `fun`. A `return` in it leaves only that.
@@ -168,11 +188,15 @@ impl<'p> Maker<'p> {
             let is_small = self.is_small(used.ty);
             let is_own = (moves || used.is_taken) && (!is_small || used.is_changed);
 
-            let value = match is_own || is_small && !used.is_changed {
-                true => self.value_of(&used)?,
-                false => {
-                    self.form(used.ty)?;
-                    Step::Lend(self.place_of(used.name)?)
+            let value = if moves || used.is_taken {
+                self.value_of(&used)?
+            } else {
+                self.form(used.ty)?;
+                let place = self.place_of(used.name)?;
+                if is_small && !used.is_changed {
+                    Step::Copy(place)
+                } else {
+                    Step::Lend(place)
                 }
             };
             captured.push((value, is_own));
@@ -185,6 +209,7 @@ impl<'p> Maker<'p> {
             std::mem::take(&mut self.lent_names),
             std::mem::take(&mut self.taken_borrows),
             std::mem::take(&mut self.asked),
+            std::mem::take(&mut self.unnamed),
             std::mem::take(&mut self.slots),
             std::mem::take(&mut self.is_kept),
         );
@@ -203,11 +228,11 @@ impl<'p> Maker<'p> {
             }
         }
 
-        let body = self.body_inside(body)?;
+        let body = self.scope_from(0, |maker| maker.body_inside(body))?;
         let slots = self.slots as usize;
-        (self.names, self.lent_names, self.taken_borrows, self.asked, self.slots, self.is_kept) = around;
+        (self.names, self.lent_names, self.taken_borrows, self.asked, self.unnamed, self.slots, self.is_kept) = around;
 
-        self.inside.push(Function { name: None, of_library: false, is_inside: true, parameters, slots, body });
+        self.inside.push(Function { name: None, of_library: false, is_inside: true, at: 0, parameters, slots, body });
         let function = self.inside.len() as u32 - 1;
         Ok(Step::Fun(Box::new(NewFun { function, captured: captured.into() })))
     }
@@ -223,26 +248,36 @@ impl<'p> Maker<'p> {
     /// The call of a function that runs at most once, right where it is written: what has to run
     /// before, and the call itself.
     pub(super) fn call_once(&mut self, f: &'p Expr, given: Option<Step>) -> Made<(Vec<Step>, Step)> {
-        let Some(fun) = written(f) else {
+        let own = written(f);
+        let Some(fun) = own.filter(|fun| !self.ends_with_it(*fun)) else {
+            let unnamed = self.unnamed.len();
             let (slot, step, at) = (self.slot(), self.step(f)?, self.at(&f.span));
-            let (before, fun) = (Step::Let(slot, Box::new(step)), Step::Copy(Place::Local(slot)));
+
+            if self.sees_drops && self.unnamed.len() > unnamed {
+                return Err("a value without a name in this function".into());
+            }
+
+            let (before, fun) = (Step::Let(slot, Box::new(step)), Step::Take(Place::Local(slot)));
             let given = given.into_iter().collect();
             return Ok((vec![before], Step::CallValue(Box::new(CallValue { fun, given, at }))));
         };
         let (names, borrows) = (self.names.len(), self.taken_borrows.len());
         let before = self.taken_along(fun)?;
-        let mut steps = Vec::new();
+        let call = self.scope(|maker| {
+            let mut steps = Vec::new();
 
-        if let (Some((name, ty)), Some(given)) = (fun.0.first(), given) {
-            self.form(ty)?;
-            let slot = self.name(name);
-            steps.push(Step::Let(slot, Box::new(given)));
-        }
+            if let (Some((name, ty)), Some(given)) = (fun.0.first(), given) {
+                maker.form(ty)?;
+                let slot = maker.name(name);
+                steps.push(Step::Let(slot, Box::new(given)));
+            }
 
-        steps.push(self.body_inside(fun.1)?);
+            steps.push(maker.body_inside(fun.1)?);
+            Ok(block(steps))
+        })?;
         self.names.truncate(names);
         self.taken_borrows.truncate(borrows);
-        Ok((before, block(steps)))
+        Ok((before, call))
     }
 }
 

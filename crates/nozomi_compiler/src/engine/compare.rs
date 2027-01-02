@@ -1,5 +1,6 @@
 //! Comparing and cloning, also where a type has its own `impl Eq`, `impl Ord` or `impl Clone`.
 
+use super::ends::Owner;
 use super::map::{key_at, value_at, Map, GAP};
 use super::run::{Machine, Out};
 use super::steps::At;
@@ -336,10 +337,10 @@ impl Machine<'_> {
             None => Value::many(parts),
         };
 
-        Ok(if self.behind(borrow, |v| matches!(v, Value::Node(_))) {
-            Value::Node(std::rc::Rc::new(std::cell::RefCell::new(value)))
-        } else {
-            value
+        let ends = self.behind(borrow, |v| if let Value::Node(node) = v { Some(node.ends) } else { None });
+        Ok(match ends {
+            Some(ends) => Value::Node(Owner::new(value, ends)),
+            None => value,
         })
     }
     fn clone_of_map(&mut self, map: &Value, [key, value]: [FormId; 2], at: At) -> Result<Value, Out> {

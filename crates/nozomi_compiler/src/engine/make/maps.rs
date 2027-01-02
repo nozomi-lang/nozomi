@@ -121,6 +121,7 @@ impl<'p> Maker<'p> {
             _ => (key.clone(), value.clone()),
         };
         let map = self.step(map)?;
+        let first = self.slots;
         let mut steps = Vec::new();
 
         let (names, wants) = if let Pat::Tuple(_, parts) = pat {
@@ -136,8 +137,11 @@ impl<'p> Maker<'p> {
             self.bind(pat, &spot, &Ty::Tuple(vec![key, value]), Held::Own, &mut steps)?;
             (names.map(Some), wants)
         };
-        steps.push(self.step(body)?);
-        Ok(Step::EachEntry(Box::new(EachEntry { map, names, wants, body: block(steps) })))
+        let body = self.scope_from(first, |maker| {
+            steps.push(maker.step(body)?);
+            Ok(block(steps))
+        })?;
+        Ok(Step::EachEntry(Box::new(EachEntry { map, names, wants, body })))
     }
     fn want_of(&mut self, seen: &Ty) -> Want {
         self.want(seen, seen.strip_one())

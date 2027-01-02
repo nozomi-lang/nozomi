@@ -3,6 +3,7 @@
 //! A step can be asked for its value, or only for a number, a test or nothing, which is faster.
 //! Whatever leaves the usual order is an `Out`: a `break`, a `return`, an error.
 
+use super::ends::Owner;
 use super::numbers::{self, NOT_IN_ORDER};
 use super::place::Place;
 use super::steps::*;
@@ -30,8 +31,8 @@ pub struct Machine<'c> {
     pub stack: Vec<Value>,
     /// Where the values of the running function start.
     pub base: usize,
-    given: Value,
-    again: Vec<Value>,
+    pub given: Value,
+    pub again: Vec<Value>,
     pub stopped: Option<Box<RtError>>,
     /// How many calls are inside each other.
     pub calls: usize,
@@ -94,6 +95,10 @@ impl<'c> Machine<'c> {
     }
 
     pub fn enter(&mut self, f: &'c Function, at: At) -> Result<Value, Out> {
+        if self.code.sees_drops {
+            self.end()?;
+        }
+
         if self.calls == self.world.max_calls {
             let message = too_deep(self.calls);
             return Err(self.stop(at, message));
@@ -300,6 +305,10 @@ impl Step {
                 Ok(())
             }
             Step::Match(arms) => chosen(arms, m)?.run(m),
+            Step::End(slots) => {
+                m.end()?;
+                slots.iter().try_for_each(|slot| m.end_slot(*slot))
+            }
             Step::Break => Err(Out::Break),
             Step::Continue => Err(Out::Continue),
             _ => self.value(m).map(drop),
@@ -359,6 +368,11 @@ impl Step {
             | Step::Order(_) => Value::Bool(self.test(m)?),
             Step::Copy(place) => place.read(m, Value::copy)?,
             Step::Take(place) => place.change(m, |at| std::mem::replace(at, Value::Empty))?,
+            Step::Glance(place) => {
+                let mut copy = place.read(m, Value::copy)?;
+                copy.hush();
+                copy
+            }
             Step::Lend(place) => place.lend(m)?,
             Step::If(parts) => {
                 let [test, then, other] = &**parts;
@@ -390,7 +404,15 @@ impl Step {
 
                 m.call(of.function, of.at)?
             }
-            Step::Do(of) => (of.run)(m, of)?,
+            Step::Do(of) => {
+                let value = (of.run)(m, of)?;
+
+                if m.code.sees_drops {
+                    m.end()?;
+                }
+
+                value
+            }
             Step::Entries(of) => of.walk(m)?,
             Step::NextEntry(of) => of.next(m)?,
             Step::PartOf(entries, part) => Value::Walk(Box::new(Walk::Part(Walk::of(entries.value(m)?), *part))),
@@ -446,7 +468,19 @@ impl Step {
                 Value::Variant(Box::new(Variant { tag: *tag, first, others: values(others, m)? }))
             }
             Step::Lanes(of) => of.value(m)?,
-            Step::Node(x) => Value::Node(std::rc::Rc::new(std::cell::RefCell::new(x.value(m)?))),
+            Step::Node(x, ends) => Value::Node(Owner::new(x.value(m)?, *ends)),
+            Step::Scope(of) => {
+                let (step, slots) = &**of;
+                let height = m.stack.len();
+                let result = step.value(m);
+
+                if let Err(Out::Stop) = result {
+                    return result;
+                }
+
+                m.end_slots(slots.clone(), height)?;
+                result?
+            }
             Step::Update(of) => {
                 let (base, fields) = &**of;
                 let mut base = base.value(m)?;
@@ -537,7 +571,14 @@ fn values(steps: &[Step], m: &mut Machine) -> Result<Vec<Value>, Out> {
     let mut all = Vec::with_capacity(steps.len());
 
     for step in steps {
-        all.push(step.value(m)?);
+        match step.value(m) {
+            Ok(value) => all.push(value),
+            Err(out) => {
+                // From last to first, as everything ends.
+                while all.pop().is_some() {}
+                return Err(out);
+            }
+        }
     }
 
     Ok(all)

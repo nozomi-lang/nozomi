@@ -74,7 +74,7 @@ impl<'p> Maker<'p> {
             _ => {
                 self.form(&e.ty)?;
                 let step = self.step(e)?;
-                Path::of(From::Value(step, self.slot()))
+                Path::of(From::Value(step, self.unnamed_slot(e)))
             }
         })
     }

@@ -1,0 +1,49 @@
+/// When the parts of pairs are dropped that the library makes, and what a `fun` takes along.
+struct Loud
+  id: i64
+
+impl Drop for Loud
+  let drop &mut self = print "  bye #{self.id}"
+
+let loud (id: i64) : Loud = Loud { id }
+
+let louds (ids: &Vector<i64>) = ids.map fun id -> loud id
+
+let add (x: Loud) (y: Loud) : i64 = x.id + y.id
+
+/// The `fun` copies only the number.
+let adder (x: Loud) = move fun (n: i64) -> x.id + n
+
+let main () =
+  print "zip"
+  let pairs = (louds [1, 2, 3]).zip (louds [10, 20]) |> .collect
+  print "  #{pairs.len} pairs"
+  drop pairs
+  print "a loop"
+  for (a, _) in (louds [1, 2, 3]).zip (louds [10, 20])
+    print "  in it #{a.id}"
+  print "unzip"
+  let lists = [(loud 1, loud 2), (loud 3, loud 4)].unzip
+  print "  #{lists.0.len}"
+  drop lists
+  print "partition"
+  drop ((louds [1, 2, 3]).partition fun x -> x.id > 1)
+  print "take_while"
+  print "  #{(louds [1, 2, 3, 4]).take_while (fun x -> x.id != 2) |> .collect |> .len}"
+  print "parts in parts"
+  if true then
+    let (a, (m, _)) = (loud 1, (loud 2, loud 3))
+    print "  in it #{a.id} #{m.id}"
+  print "a list"
+  match move [loud 1, loud 2, loud 3, loud 4] with
+    | [a, _, c, _] -> print "  in it #{a.id} #{c.id}"
+    | _ -> ()
+  print "not called"
+  let (x, none) = (loud 1, None)
+  print "  #{none.map (fun y -> add x y) |> .is_none}"
+  print "only a number"
+  let f = adder (loud 5)
+  print "  #{f 1} #{f 2}"
+  print "two holes"
+  print "  #{(loud 6).id} #{(loud 7).id}"
+  print "end"

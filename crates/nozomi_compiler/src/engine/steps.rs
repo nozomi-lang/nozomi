@@ -1,6 +1,7 @@
 //! What a function is made into: a tree of steps, where every name is already a number. `make`
 //! builds it, and `run` goes through it.
 
+use super::ends::Ends;
 use super::entries::{EachEntry, Entries, NextEntry};
 use super::lanes::Lanes;
 use super::place::Place;
@@ -10,6 +11,7 @@ use super::types::{Form, FormId};
 use super::value::Value;
 use super::walk::Part;
 use crate::ast::Span;
+use std::ops::Range;
 
 /// Where a step can stop, as its number in `Code::places`.
 pub type At = u32;
@@ -35,14 +37,18 @@ pub struct Code {
     /// And is a borrow of it the value itself?
     pub is_small: Vec<bool>,
     pub main: u32,
+    /// Can a program see when a value ends? Then `Machine::end` has to run.
+    pub sees_drops: bool,
 }
 
 pub struct Function {
     /// Its name, as an error shows it.
     pub name: Option<String>,
     pub of_library: bool,
-    /// Is it a `fun` in another function? An error doesn't show its calls.
+    /// Is it a `fun` in another function, or a `drop`? An error doesn't show its calls.
     pub is_inside: bool,
+    /// Where it is written. Nobody has written the call of a `drop`.
+    pub at: At,
     pub parameters: usize,
     /// How many values it has room for, with its parameters.
     pub slots: usize,
@@ -69,6 +75,8 @@ pub enum Step {
     Copy(Place),
     /// Nothing is left there.
     Take(Place),
+    /// A copy whose end nobody sees.
+    Glance(Place),
     /// A borrow.
     Lend(Place),
 
@@ -100,6 +108,11 @@ pub enum Step {
     If(Box<[Step; 3]>),
     /// The steps before the last one give nothing.
     Block(Box<[Step]>),
+    /// Empties these slots afterwards, from last to first. Only for a program that can see it, as
+    /// the next one.
+    Scope(Box<(Step, Range<u32>)>),
+    /// The end of a statement, and of the values without a name in it.
+    End(Box<[u32]>),
     /// The value of a new name.
     Let(u32, Box<Step>),
     Set(Box<(Place, Step)>),
@@ -138,7 +151,7 @@ pub enum Step {
 
     Many(Box<[Step]>),
     Variant(u32, Box<[Step]>),
-    Node(Box<Step>),
+    Node(Box<Step>, Ends),
     /// The value without some of its fields, and those.
     Update(Box<(Step, Vec<(u32, Step)>)>),
     Exit(Box<Step>, At),
@@ -246,6 +259,8 @@ pub struct Do {
     pub is_quiet: bool,
     /// Does a function that looks at an item get a copy of it, and not a borrow?
     pub is_copied: bool,
+    /// How the pairs end that it makes.
+    pub ends: Ends,
 }
 
 /// What a pattern asks of a place.

@@ -3,11 +3,11 @@
 //! A value doesn't know its type: each step is made for the type of what it gets. So a struct, a
 //! tuple and a Vector look the same here, and a `u64` is an `i64` with the same bits.
 
+use super::ends::{Ends, Node, Owner};
 use super::functions::Fun;
 use super::map::Map;
 use super::place::Joined;
 use super::walk::Walk;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -30,9 +30,9 @@ pub enum Value {
     Many(Box<Vec<Value>>),
     Map(Box<Map>),
     Variant(Box<Variant>),
-    /// A value of a type that contains itself. A borrow of something deep in a tree starts at the
-    /// nearest of these, so it stays short.
-    Node(Rc<RefCell<Value>>),
+    /// A value of a type that contains itself: a borrow of something deep in a tree starts at the
+    /// nearest of these, so it stays short. Also one whose end a program can see.
+    Node(Owner),
     Lent(Lent),
     /// What gives items one after the other, as `text.words` does.
     Walk(Box<Walk>),
@@ -64,8 +64,8 @@ pub enum Lent {
     One(u32, [u32; 1]),
     Two(u32, [u32; 2]),
     /// A node, and a field of one.
-    In(Rc<RefCell<Value>>),
-    Field([u32; 1], Rc<RefCell<Value>>),
+    In(Rc<Node>),
+    Field([u32; 1], Rc<Node>),
     Far(Box<Far>),
 }
 
@@ -80,7 +80,7 @@ pub struct Far {
 #[derive(Clone)]
 pub enum Start {
     Slot(u32),
-    Node(Rc<RefCell<Value>>),
+    Node(Rc<Node>),
 }
 
 impl Value {
@@ -89,6 +89,15 @@ impl Value {
     }
     pub fn many(items: Vec<Value>) -> Value {
         Value::Many(Box::new(items))
+    }
+    /// A pair that the library makes, and how it ends.
+    pub fn pair(a: Value, b: Value, ends: Ends) -> Value {
+        let pair = Value::many(vec![a, b]);
+        if ends == Ends::Quietly {
+            pair
+        } else {
+            Value::Node(Owner::new(pair, ends))
+        }
     }
     pub fn variant(tag: u32, mut fields: Vec<Value>) -> Value {
         if fields.is_empty() {
@@ -180,6 +189,7 @@ impl Value {
     pub fn into_many(self) -> Vec<Value> {
         match self {
             Value::Many(items) => *items,
+            Value::Node(node) => node.open().into_many(),
             _ => another_type(),
         }
     }
@@ -220,7 +230,7 @@ impl Value {
                 first: of.first.copy(),
                 others: of.others.iter().map(Value::copy).collect(),
             })),
-            Value::Node(node) => Value::Node(Rc::new(RefCell::new(node.borrow().copy()))),
+            Value::Node(node) => Value::Node(Owner::new(node.borrow().copy(), node.ends)),
             Value::Lent(lent) => Value::Lent(lent.clone()),
             Value::Walk(walk) => Value::Walk(Box::new(walk.copy())),
             Value::Here(n) => Value::Here(*n),

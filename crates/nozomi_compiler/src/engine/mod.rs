@@ -5,6 +5,7 @@
 
 mod chain;
 mod compare;
+mod ends;
 mod entries;
 mod functions;
 mod lanes;

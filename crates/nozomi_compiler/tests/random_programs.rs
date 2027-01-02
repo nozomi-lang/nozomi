@@ -11,8 +11,8 @@
 //! - `NOZOMI_FUZZ_BATCHES`: number of batches to run (default `8`)
 //! - `NOZOMI_FUZZ_SECONDS`: run continuously with incrementing seeds for this many seconds
 //! - `NOZOMI_FUZZ_CONTINUE`: if set, keep running after a find and report all distinct finds at the end
-//! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent`, `plain`, `chains`, `closures` or
-//!   `own`
+//! - `NOZOMI_FUZZ_ONLY`: only one kind of program: `any`, `lent`, `plain`, `chains`, `closures`,
+//!   `own` or `ends`
 //! - `NOZOMI_FUZZ_SHOW`: print generated batches, and don't run them if it is `only`
 
 mod common;
@@ -210,11 +210,12 @@ fn bisect_function(batch: &Batch, indices: &[usize], fails: impl Fn(&str) -> boo
 fn batch(seed: u64) -> (Batch, usize) {
     let only = std::env::var("NOZOMI_FUZZ_ONLY").ok();
 
-    match only.as_deref().unwrap_or(["any", "lent", "plain", "chains", "closures", "own"][seed as usize % 6]) {
+    match only.as_deref().unwrap_or(["any", "lent", "plain", "chains", "closures", "own", "ends"][seed as usize % 7]) {
         "lent" => (Batch::lent(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
         "plain" => (Batch::plain(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "chains" => (Batch::chains(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "own" => (Batch::own(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
+        "ends" => (Batch::ends(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
         "closures" => (Batch::closures(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 4),
         _ => (Batch::generate(seed, FUNS_PER_BATCH), FUNS_PER_BATCH / 2),
     }

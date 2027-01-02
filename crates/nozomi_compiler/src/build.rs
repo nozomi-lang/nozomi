@@ -12,7 +12,7 @@ use crate::link::{
     link_edited, link_for_build, link_with, link_with_core, link_with_open, Core, Linked, ModuleScope, Names, Sources,
     UseTarget, NOT_THERE,
 };
-use crate::must_build::{has_own_drop, must_build_without};
+use crate::must_build::must_build_without;
 use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
@@ -430,7 +430,7 @@ fn check_to_run_with(
     let is_surely_built = |engines| match engines {
         _ if uses_rust => true,
         Engines::Old => must_build_without(&file, &only_built),
-        Engines::Both => has_own_drop(&file),
+        Engines::Both => false,
     };
 
     if errors.is_empty() && stops_early_for.is_some_and(is_surely_built) {

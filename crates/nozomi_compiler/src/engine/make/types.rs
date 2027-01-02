@@ -1,9 +1,10 @@
 //! How a value of each type looks: which are small, which are nodes, and the forms.
 
+use super::super::ends::Ends;
 use super::super::types::{Case, Form, FormId, Named, Own};
 use super::super::value::{ERR, NONE, OK, SOME};
 use super::{Made, Maker};
-use crate::core::{Ty, TypeKind};
+use crate::core::{Ty, TypeDef, TypeKind};
 use nozomi_syntax::table::{HashSet, New};
 
 impl Ty {
@@ -24,12 +25,20 @@ impl<'p> Maker<'p> {
             Ty::Unit | Ty::Bool | Ty::Char | Ty::Int(_) | Ty::Float(_) | Ty::Ref(_) | Ty::RefMut(_) => true,
             Ty::Fn(..) | Ty::Stored(_) => true,
             Ty::Option(t) => self.is_bare(ty) && self.is_small(t),
-            Ty::Named(..) => match self.program.types.get(ty).map(|def| &def.kind) {
-                Some(TypeKind::Enum(variants)) => variants.iter().all(|v| v.fields.is_empty()),
+            Ty::Named(..) => match self.program.types.get(ty) {
+                Some(TypeDef { kind: TypeKind::Enum(variants), drop: None, .. }) => {
+                    variants.iter().all(|v| v.fields.is_empty())
+                }
                 _ => false,
             },
             _ => false,
         }
+    }
+
+    /// Can what is small stay where it is taken from? A `fun` can have a value whose end somebody
+    /// sees.
+    pub(super) fn stays(&mut self, ty: &Ty) -> bool {
+        self.is_small(ty) && !self.runs_code(ty)
     }
 
     /// Does the place that a value of this type is taken from still have it?
@@ -56,8 +65,11 @@ impl<'p> Maker<'p> {
         }
     }
 
-    /// Does the type contain itself?
+    /// Does the type contain itself, or can the program see how it ends?
     pub(super) fn is_node(&mut self, ty: &Ty) -> bool {
+        if self.ends_of(ty) != Ends::Quietly {
+            return true;
+        }
         if !matches!(ty, Ty::Named(..)) {
             return false;
         }
@@ -159,6 +171,8 @@ impl<'p> Maker<'p> {
             Ty::Ref(t) | Ty::RefMut(t) => Form::Lent(self.form(t)?),
             Ty::Vector(t) => Form::List(self.form(t)?),
             Ty::Lanes(of, _) => Form::List(self.form(&super::lanes::type_of(of))?),
+            // An entry would end with its value.
+            Ty::Map(k, v) if self.runs_code(k) && self.runs_code(v) => return Err(format!("the end of a `{ty}`")),
             Ty::Map(k, v) => Form::Map(self.form(k)?, self.form(v)?),
             Ty::Range(t) => Form::Range(self.form(t)?),
             Ty::Tuple(ts) => Form::Tuple(ts.iter().map(|t| self.form(t)).collect::<Made<_>>()?),
@@ -186,7 +200,7 @@ impl<'p> Maker<'p> {
         let def = self.program.types.get(ty).ok_or_else(|| format!("the type `{ty}`"))?;
         let Ty::Named(name, _) = ty else { unreachable!("just seen") };
 
-        if def.drop.is_some() {
+        if def.drop.is_some() && crate::rust::order::only_frees(ty) {
             return Err(format!("the end of a `{ty}`"));
         }
         let is_duration = crate::link::is_duration(name);

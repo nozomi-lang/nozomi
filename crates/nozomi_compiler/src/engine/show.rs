@@ -23,6 +23,8 @@ pub enum Piece {
     Text(Box<str>),
     /// A borrow of the value, and its form.
     Hole(Step, FormId, Option<Box<Spec>>),
+    /// The values without a name in the hole before end here, and these are their slots.
+    End(Box<[u32]>),
 }
 
 impl Machine<'_> {
@@ -278,6 +280,10 @@ impl Machine<'_> {
                         None => self.display(&v, *form, out),
                         Some(spec) => self.write_spec(&v, *form, spec, out),
                     }
+                }
+                Piece::End(slots) => {
+                    self.end()?;
+                    slots.iter().try_for_each(|slot| self.end_slot(*slot))?;
                 }
             }
         }

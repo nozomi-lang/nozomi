@@ -1,5 +1,6 @@
 //! Which step does what a function of the library does.
 
+use super::super::ends::Ends;
 use super::super::library as does;
 use super::super::place::Place;
 use super::super::show;
@@ -20,6 +21,7 @@ pub(super) fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
         is_quiet: false,
         made: 0,
         is_copied: false,
+        ends: Ends::Quietly,
     }
 }
 
@@ -206,8 +208,14 @@ impl<'p> Maker<'p> {
             }
 
             "function.store" => return self.step(&given[0]),
-            "option.map" | "option.unwrap_or_else" => return self.option_with(name, given, e),
-            "result.map" | "result.map_err" | "result.unwrap_or_else" => return self.result_with(name, given, e),
+            "option.map" | "option.unwrap_or_else" => {
+                let option = self.step(&given[0])?;
+                return self.scope(|maker| maker.option_with(name, option, given, e));
+            }
+            "result.map" | "result.map_err" | "result.unwrap_or_else" => {
+                let result = self.step(&given[0])?;
+                return self.scope(|maker| maker.result_with(name, result, given, e));
+            }
 
             "option.is_some" => (does::option_is_some, Needs::Nothing),
             "option.is_none" => (does::option_is_none, Needs::Nothing),
@@ -288,8 +296,9 @@ impl<'p> Maker<'p> {
     /// The number of a constant, which is worked out before the program starts.
     pub(super) fn constant(&mut self, value: &'p Expr) -> Made<u32> {
         self.form(&value.ty)?;
-        let slots = std::mem::take(&mut self.slots);
+        let (slots, unnamed) = (std::mem::take(&mut self.slots), self.unnamed.len());
         let step = self.step(value)?;
+        self.unnamed.truncate(unnamed);
         self.fixed_slots = self.fixed_slots.max(std::mem::replace(&mut self.slots, slots));
         Ok(self.fix(step))
     }
@@ -514,7 +523,13 @@ impl<'p> Maker<'p> {
         };
         let is_bare = self.is_bare(option);
         let is_copied = is_small || name.ends_with("_copied");
-        self.library_step(Do { form, made, width: whole, from: whole, is_bare, is_copied, ..native(run, []) }, given, e)
+        let ends = match name {
+            "steps.zip" | "steps.zip_in_turn" => self.ends_of(item_of(&e.ty)?),
+            "items.unzip" | "items.partition" => self.ends_of(&e.ty),
+            _ => Ends::Quietly,
+        };
+        let of = Do { form, made, width: whole, from: whole, is_bare, is_copied, ends, ..native(run, []) };
+        self.library_step(of, given, e)
     }
 
     /// The functions in it outlive the place where they are written.
@@ -527,11 +542,10 @@ impl<'p> Maker<'p> {
     }
 
     /// `option.map f`, and the like
-    fn option_with(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+    fn option_with(&mut self, name: &str, option: Step, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         let of = &given[0].ty;
         self.form(&e.ty)?;
         let mut steps = Vec::new();
-        let option = self.step(&given[0])?;
         let spot = self.keep(option, &mut steps);
         let (value, check) = match self.is_bare(of) {
             true => (Step::Take(spot.place()), Check::Some),
@@ -556,10 +570,9 @@ impl<'p> Maker<'p> {
         steps.push(Step::If(Box::new(sides)));
         Ok(block(steps))
     }
-    fn result_with(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+    fn result_with(&mut self, name: &str, result: Step, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         self.form(&e.ty)?;
         let mut steps = Vec::new();
-        let result = self.step(&given[0])?;
         let spot = self.keep(result, &mut steps);
         let test = Step::Is(Box::new((spot.place(), Check::Tag(OK))));
         let (before, call) = self.call_once(&given[1], Some(Step::Take(spot.further(0).place())))?;

@@ -3,7 +3,7 @@
 
 #![allow(dead_code)]
 
-use super::{chains, closures, lent, options, own, plain, Rng};
+use super::{chains, closures, ends, lent, options, own, plain, Rng};
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
@@ -766,6 +766,13 @@ impl Batch {
         let function = |i: usize| if i % 3 == 2 { options::function } else { own::function };
         let funs = (0..count).map(|i| function(i)(&mut rng, &format!("f{i}"))).collect();
         Batch { mode: Mode::InterpSync, prelude: own::PRELUDE.into(), funs }
+    }
+
+    /// Functions whose values print when they end.
+    pub fn ends(seed: u64, count: usize) -> Batch {
+        let mut rng = Rng::from_seed(seed);
+        let funs = (0..count).map(|i| ends::function(&mut rng, &format!("f{i}"))).collect();
+        Batch { mode: Mode::InterpSync, prelude: ends::PRELUDE.into(), funs }
     }
 
     /// Functions with plain values.

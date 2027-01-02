@@ -131,12 +131,12 @@ impl Walk {
                     Ok(None)
                 }
             }
-            Walk::Zip(both) => {
+            Walk::Zip(both, ends) => {
                 let Some(a) = both[0].next(m)? else { return Ok(None) };
                 let Some(b) = both[1].next(m)? else { return Ok(None) };
-                Ok(Some(Value::many(vec![a, b])))
+                Ok(Some(Value::pair(a, b, *ends)))
             }
-            Walk::Next { of, next, is_bare } => Ok(next.call(m, [of.copy()])?.into_option(*is_bare)),
+            Walk::Next { of, next, is_bare } => Ok(next.call(m, [of.0.copy()])?.into_option(*is_bare)),
             Walk::TakeWhile { of, test, is_done } => {
                 if *is_done {
                     return Ok(None);
@@ -144,8 +144,16 @@ impl Walk {
 
                 let Some(item) = of.next(m)? else { return Ok(None) };
                 let (item, passes) = test.test(m, item)?;
-                *is_done = !passes;
-                Ok(passes.then_some(item))
+
+                if passes {
+                    return Ok(Some(item));
+                }
+
+                // What is left ends before the item that didn't pass.
+                *is_done = true;
+                **of = Walk::Own(Vec::new().into_iter());
+                m.end()?;
+                Ok(None)
             }
             Walk::SkipWhile { of, test, is_skipping } => {
                 while *is_skipping {
@@ -429,7 +437,7 @@ impl Walk {
             Walk::Take(of, n) => Walk::Take(boxed(of), *n),
             Walk::Skip(of, n) => Walk::Skip(boxed(of), *n),
             Walk::StepBy { of, step, is_first } => Walk::StepBy { of: boxed(of), step: *step, is_first: *is_first },
-            Walk::Zip(both) => Walk::Zip(Box::new([both[0].copy(), both[1].copy()])),
+            Walk::Zip(both, ends) => Walk::Zip(Box::new([both[0].copy(), both[1].copy()]), *ends),
             Walk::TakeWhile { of, test, is_done } => {
                 Walk::TakeWhile { of: boxed(of), test: test.copy(), is_done: *is_done }
             }

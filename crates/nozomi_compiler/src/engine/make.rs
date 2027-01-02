@@ -3,6 +3,7 @@
 //! It starts at `main` and takes only the functions that are needed from there. What it doesn't
 //! know, it refuses with a name for it, before the program has done anything.
 
+mod ends;
 mod functions;
 mod lanes;
 mod library;
@@ -12,6 +13,7 @@ mod places;
 mod types;
 mod used;
 
+use super::ends::Ends;
 use super::lanes::Does;
 use super::place::{From, Place, Way};
 use super::show::{Format, Piece, Spec};
@@ -47,6 +49,8 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         forms: Vec::new(),
         form_ids: HashMap::new(),
         nodes: HashMap::new(),
+        sees_drops: crate::rust::order::sees_drops(program),
+        ends: HashMap::new(),
         running: "",
         last_calls: None,
         names: Vec::new(),
@@ -56,6 +60,8 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         body: None,
         keeps_all: None,
         asked: Vec::new(),
+        unnamed: Vec::new(),
+        lasting: Vec::new(),
         slots: 0,
         fixed_slots: 0,
     };
@@ -76,9 +82,17 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         let default = match &a.default {
             Some(default) => {
                 (maker.slots, maker.running) = (0, "");
-                let body = maker.step(default)?;
+                let body = maker.scoped(default)?;
                 let slots = maker.slots as usize;
-                defaults.push(Function { name: None, of_library: true, is_inside: false, parameters: 0, slots, body });
+                defaults.push(Function {
+                    name: None,
+                    of_library: true,
+                    is_inside: false,
+                    at: 0,
+                    parameters: 0,
+                    slots,
+                    body,
+                });
                 Some(defaults.len() as u32 - 1)
             }
             None => None,
@@ -112,6 +126,7 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         has_own,
         is_small,
         main,
+        sees_drops: maker.sees_drops,
     };
     Ok((code, arguments, error))
 }
@@ -133,6 +148,9 @@ struct Maker<'p> {
     form_ids: HashMap<Ty, FormId>,
     /// Does a type contain itself?
     nodes: HashMap<Ty, bool>,
+    /// Can the program see when a value ends? And what it sees of each type.
+    sees_drops: bool,
+    ends: HashMap<Ty, Ends>,
 
     // Of the function that it is in.
     running: &'p str,
@@ -151,6 +169,10 @@ struct Maker<'p> {
     keeps_all: Option<bool>,
     /// The slots that were asked for, one after the other.
     asked: Vec<u32>,
+    /// The slots of the values that end with the statement, and the values without a name that
+    /// don't.
+    unnamed: Vec<u32>,
+    lasting: Vec<*const Expr>,
     slots: u32,
     /// How many of them the constants need.
     fixed_slots: u32,
@@ -180,16 +202,20 @@ impl<'p> Maker<'p> {
         self.taken_borrows.clear();
         (self.body, self.keeps_all) = (Some(&f.body), None);
         self.asked.clear();
+        self.unnamed.clear();
+        self.lasting.clear();
 
         for (name, ty) in &f.params {
             self.form(ty)?;
             self.name(name);
         }
 
-        let body = self.step(&f.body)?;
+        let body = self.scope_from(0, |maker| maker.step(&f.body))?;
+        let is_inside = self.sees_drops && self.program.types.iter().any(|def| def.drop.as_deref() == Some(name));
+        let at = self.at(&f.body.span);
         let (name, parameters) = (Some(f.shown.clone()).filter(|name| !name.is_empty()), f.params.len());
         let of_library = f.written.is_none();
-        Ok(Function { name, of_library, is_inside: false, parameters, slots: self.slots as usize, body })
+        Ok(Function { name, of_library, is_inside, at, parameters, slots: self.slots as usize, body })
     }
 
     /// What a parameter of `main` is read as.
@@ -254,7 +280,7 @@ impl<'p> Maker<'p> {
             Is::Copy(x) | Is::Move(x) if !is_place(x) => self.step(x)?,
             Is::Copy(x) => Step::Copy(self.place(x)?),
             // What is small stays there, which nobody sees.
-            Is::Move(x) if self.is_small(&x.ty) => Step::Copy(self.place(x)?),
+            Is::Move(x) if self.stays(&x.ty) => Step::Copy(self.place(x)?),
             Is::Move(x) => Step::Take(self.place(x)?),
             Is::Local(_) | Is::Field(..) | Is::Index(..) | Is::Deref(_) => Step::Copy(self.place(e)?),
             Is::Ref(x) => self.lent(x)?,
@@ -284,8 +310,8 @@ impl<'p> Maker<'p> {
                 },
             },
             Is::Compare(op, a, b) => self.comparison(*op, a, b, &e.span)?,
-            Is::And(a, b) => Step::And(self.two(a, b)?),
-            Is::Or(a, b) => Step::Or(self.two(a, b)?),
+            Is::And(a, b) => Step::And(Box::new([self.scoped(a)?, self.scoped(b)?])),
+            Is::Or(a, b) => Step::Or(Box::new([self.scoped(a)?, self.scoped(b)?])),
             Is::Not(x) if e.ty == Ty::Bool => Step::Not(self.boxed(x)?),
             // The number with every bit turned around.
             Is::Not(x) => {
@@ -299,7 +325,8 @@ impl<'p> Maker<'p> {
 
             Is::Tuple(items) | Is::Vector(items) => {
                 self.form(&e.ty)?;
-                Step::Many(self.steps(items)?)
+                let items = Step::Many(self.steps(items)?);
+                self.as_node(items, &e.ty)
             }
             Is::Range(a, b, is_inclusive) => self.range(a, b, *is_inclusive, e)?,
             Is::Struct(fields) => self.new_struct(fields, &e.ty)?,
@@ -317,29 +344,29 @@ impl<'p> Maker<'p> {
             Is::Format(parts) => Step::Format(Box::new(self.format(parts)?)),
 
             Is::If(test, then, other) => {
-                let (test, then) = (self.step(test)?, self.step(then)?);
-                let other = other.as_ref().map_or(Ok(Step::Empty), |x| self.step(x))?;
+                let (test, then) = (self.scoped(test)?, self.scoped(then)?);
+                let other = other.as_ref().map_or(Ok(Step::Empty), |x| self.scoped(x))?;
                 Step::If(Box::new([test, then, other]))
             }
-            Is::Match(subject, arms) => self.choice(subject, arms)?,
-            Is::Block(stmts, last) => {
-                let names = self.names.len();
+            Is::Match(subject, arms) => self.scope(|maker| maker.choice(subject, arms))?,
+            Is::Block(stmts, last) => self.scope(|maker| {
+                let names = maker.names.len();
                 let mut steps = Vec::with_capacity(stmts.len() + 1);
 
                 for stmt in stmts {
-                    self.stmt(stmt, &mut steps)?;
+                    maker.statement(&mut steps, |maker, steps| maker.stmt(stmt, steps))?;
                 }
 
                 match last {
-                    Some(last) => steps.push(self.step(last)?),
+                    Some(last) => steps.push(maker.step(last)?),
                     None => steps.push(Step::Empty),
                 }
 
-                self.names.truncate(names);
-                block(steps)
-            }
+                maker.names.truncate(names);
+                Ok(block(steps))
+            })?,
             Is::Return(x) => Step::Return(self.boxed(x)?),
-            Is::Inline(x) => Step::Inline(self.boxed(x)?),
+            Is::Inline(x) => Step::Inline(Box::new(self.scoped(x)?)),
             Is::Break => Step::Break,
             Is::Continue => Step::Continue,
             Is::Todo => Step::Stop("this isn't written yet".into(), self.at(&e.span)),
@@ -553,7 +580,7 @@ impl<'p> Maker<'p> {
     }
     fn as_node(&mut self, new: Step, ty: &Ty) -> Step {
         if self.is_node(ty) {
-            Step::Node(Box::new(new))
+            Step::Node(Box::new(new), self.ends_of(ty))
         } else {
             new
         }
@@ -572,9 +599,14 @@ impl<'p> Maker<'p> {
                 Part::Hole(x, spec) => {
                     room += 10;
                     let form = self.form(&x.ty)?;
+                    let unnamed = self.unnamed.len();
                     let step = self.step(x)?;
                     let spec = spec.as_ref().map(|spec| self.spec(spec, &x.ty)).transpose()?;
                     pieces.push(Piece::Hole(step, form, spec));
+
+                    if self.sees_drops {
+                        pieces.push(Piece::End(self.unnamed.drain(unnamed..).rev().collect()));
+                    }
                 }
             }
         }
@@ -607,7 +639,13 @@ impl<'p> Maker<'p> {
         }
 
         let mut steps = Vec::new();
-        let (spot, held) = self.subject(subject, &mut steps)?;
+        let mut looked_at = None;
+        self.lasts(subject);
+        self.statement(&mut steps, |maker, steps| {
+            looked_at = Some(maker.subject(subject, steps)?);
+            Ok(())
+        })?;
+        let (spot, held) = looked_at.expect("just made");
         let ty = subject.ty.strip_one();
         let mut made = Vec::with_capacity(arms.len());
 
@@ -619,7 +657,7 @@ impl<'p> Maker<'p> {
                 let mut binds = Vec::new();
                 self.bind(pat, &spot, ty, Held::Ref, &mut binds)?;
                 let asked = self.asked.len();
-                let guard = self.step(guard)?;
+                let guard = self.scoped(guard)?;
                 // Most guards need only one of the names.
                 let is_needed = |n: &(&str, u32)| self.asked[asked..].contains(&n.1);
                 let spare: Vec<u32> = self.names[names..].iter().filter(|n| !is_needed(n)).map(|n| n.1).collect();
@@ -629,11 +667,14 @@ impl<'p> Maker<'p> {
                 self.names.truncate(names);
             }
 
-            let mut body = Vec::new();
-            self.bind(&arm.pat, &spot, ty, held, &mut body)?;
-            body.push(self.step(&arm.body)?);
+            let body = self.scope(|maker| {
+                let mut body = Vec::new();
+                maker.bind(&arm.pat, &spot, ty, held, &mut body)?;
+                body.push(maker.step(&arm.body)?);
+                Ok(block(body))
+            })?;
             self.names.truncate(names);
-            made.push((test, block(body)));
+            made.push((test, body));
         }
 
         steps.push(Step::Match(made.into()));
@@ -644,11 +685,13 @@ impl<'p> Maker<'p> {
         match stmt {
             Stmt::Let { pat: Pat::Bind(name, ty, false), value, else_: None } => {
                 self.form(ty)?;
+                self.lasts(value);
                 let value = self.step(value)?;
                 let slot = self.name(name);
                 steps.push(Step::Let(slot, Box::new(value)));
             }
             Stmt::Let { pat, value, else_ } => {
+                self.lasts(value);
                 let (spot, held) = self.subject(value, steps)?;
 
                 if let Some(other) = else_ {
@@ -666,6 +709,7 @@ impl<'p> Maker<'p> {
                     return Err("a change of a part".into());
                 }
 
+                self.lasts(value);
                 let value = self.step(value)?;
                 steps.push(Step::Set(Box::new((self.place(place)?, value))));
             }
@@ -698,7 +742,7 @@ impl<'p> Maker<'p> {
                 self.names.truncate(names);
             }
             Stmt::While(test, body) => {
-                let step = Step::While(self.two(test, body)?);
+                let step = Step::While(Box::new([self.scoped(test)?, self.scoped(body)?]));
                 steps.push(step);
             }
             Stmt::Expr(e) => steps.push(self.step(e)?),
@@ -711,7 +755,7 @@ impl<'p> Maker<'p> {
         Ok(match iter {
             Iter::Range(from, to, is_inclusive) => {
                 let width = self.width(&from.ty)?;
-                let (from, to) = (self.step(from)?, self.step(to)?);
+                let (from, to) = (self.scoped(from)?, self.scoped(to)?);
                 let (name, body) = self.round(pat, &from_ty(iter), body)?;
                 Step::Count(Box::new(Count { name, from, to, is_inclusive: *is_inclusive, width, body }))
             }
@@ -729,33 +773,30 @@ impl<'p> Maker<'p> {
                 }
 
                 let (items, gives, ty) = self.items(x)?;
+                let home = self.unnamed_slot(x);
                 // A copy of each item needs no borrow before it.
                 let is_copied = gives == Gives::Borrow && matches!(pat, Pat::Bind(_, _, true));
                 let (name, body, gives) = match pat {
                     Pat::Bind(name, ..) if is_copied => {
                         let name = self.name(name);
-                        (Some(name), self.step(body)?, Gives::Copy)
+                        (Some(name), self.scoped(body)?, Gives::Copy)
                     }
                     pat => {
                         let (name, body) = self.round(pat, &ty, body)?;
                         (name, body, gives)
                     }
                 };
-                let home = self.slot();
                 Step::Each(Box::new(Each { name, items, gives, home, body }))
             }
             Iter::User(x, next) => {
                 let ret = &self.program.fns.get(next).ok_or("this loop")?.ret;
                 let Ty::Option(item) = ret else { return Err("this loop".into()) };
                 let of = self.step(x)?;
-                let (home, name, at) = (self.slot(), self.slot(), self.at(&self.start_of_loop(x)));
-                let mut steps = Vec::new();
-                let (spot, held) = self.spot_of(name, item);
-                self.bind(pat, &spot, item.strip_one(), held, &mut steps)?;
-                steps.push(self.step(body)?);
+                let (home, name, at) = (self.unnamed_slot(x), self.slot(), self.at(&self.start_of_loop(x)));
+                let body = self.round_with(name, pat, item, body)?;
                 let is_bare = self.is_bare(ret);
                 let next = self.function(next);
-                Step::Next(Box::new(Next { name, next, home, of, is_bare, body: block(steps), at }))
+                Step::Next(Box::new(Next { name, next, home, of, is_bare, body, at }))
             }
             Iter::Rust(..) => return Err("a crate".into()),
         })
@@ -773,20 +814,25 @@ impl<'p> Maker<'p> {
     /// The slot for the item of a loop, and its body with the names of the pattern.
     fn round(&mut self, pat: &'p Pat, item: &Ty, body: &'p Expr) -> Made<(Option<u32>, Step)> {
         match pat {
-            Pat::Wild => Ok((None, self.step(body)?)),
+            Pat::Wild if !self.runs_code(item) => Ok((None, self.scoped(body)?)),
             Pat::Bind(name, _, false) => {
                 let slot = self.name(name);
-                Ok((Some(slot), self.step(body)?))
+                Ok((Some(slot), self.scope_from(slot, |maker| maker.step(body))?))
             }
             pat => {
                 let slot = self.slot();
-                let (spot, held) = self.spot_of(slot, item);
-                let mut steps = Vec::new();
-                self.bind(pat, &spot, item.strip_one(), held, &mut steps)?;
-                steps.push(self.step(body)?);
-                Ok((Some(slot), block(steps)))
+                Ok((Some(slot), self.round_with(slot, pat, item, body)?))
             }
         }
+    }
+    fn round_with(&mut self, slot: u32, pat: &'p Pat, item: &Ty, body: &'p Expr) -> Made<Step> {
+        self.scope_from(slot, |maker| {
+            let (spot, held) = maker.spot_of(slot, item);
+            let mut steps = Vec::new();
+            maker.bind(pat, &spot, item.strip_one(), held, &mut steps)?;
+            steps.push(maker.step(body)?);
+            Ok(block(steps))
+        })
     }
 
     /// What a loop goes through, what it gives of each item, and the type of that.

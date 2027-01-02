@@ -95,7 +95,7 @@ pub fn items_partition(m: &mut Machine, of: &Do) -> Gives {
         if passes { &mut passed } else { &mut failed }.push(item);
     }
 
-    Ok(Value::many(vec![Value::many(passed), Value::many(failed)]))
+    Ok(Value::pair(Value::many(passed), Value::many(failed), of.ends))
 }
 
 // ---- the best ones

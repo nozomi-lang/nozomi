@@ -34,7 +34,7 @@ mod library;
 mod lifetimes;
 mod needed;
 mod needs;
-mod order;
+pub(crate) mod order;
 mod parts;
 pub(crate) mod reuse;
 mod rooms;
@@ -4623,7 +4623,7 @@ pub(crate) fn is_checkable(item: &Expr) -> bool {
 }
 /// The values without a name that `e` borrows and that have to last as long as
 /// it does. Not those that Rust sees to, which it does if `is_let`.
-fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
+pub(crate) fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) {
     match &e.kind {
         // Such a borrow is a value, which needs no place of its own.
         Kind::Ref(p) if behind_wide(p).is_some() => find_borrowed(behind_wide(p).unwrap(), is_let, all),

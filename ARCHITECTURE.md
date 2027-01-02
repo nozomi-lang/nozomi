@@ -135,6 +135,12 @@ types to look up and no names:
   that one by one. This needs no registers, and still beats one step for each number.
 - A type can have its own `==`, order or `clone`. `compare.rs` calls it also where such a value is in
   another one, and it is skipped for types without (`has_own`), which is most of them.
+- A program with an own `drop` can see when each value ends (`ends.rs`). A value with such an end is
+  a `Node`. When it goes, it comes into a list, and the machine goes through that before the next call
+  and after each statement. `make/ends.rs` gives every value a slot, also one without a name, and a
+  `Scope` empties the slots of a block from last to first. What `rust.rs` gives a variable of its own
+  has a slot there too, so look at both when you change one. Programs without a `drop` have none of
+  these steps.
 
 `NOZOMI_ENGINE=new` refuses what the engine doesn't know and says what that is, and
 `NOZOMI_ENGINE=old` uses only the interpreter. Both are for tests.

@@ -5,17 +5,18 @@
 //! others can outlive the place where they are written, so they are functions of their own, and get
 //! what they use from around them as further arguments (`Value::Fun`).
 
+use super::ends::{Ends, Owner};
 use super::run::{Machine, Out};
 use super::steps::{At, NewFun, Step};
 use super::value::{another_type, Lent, Value};
-use std::cell::RefCell;
 use std::rc::Rc;
 
 pub struct Fun {
     /// Its number in `Code::inside`.
     pub function: u32,
-    /// Values that are small, and borrows of all others.
-    pub captured: Vec<Value>,
+    /// Values that are small, and borrows of all others. Beside a borrow is what it is of, if the
+    /// function owns that.
+    pub captured: Vec<(Value, Value)>,
 }
 
 /// A function that a step of the library got, and where.
@@ -28,7 +29,7 @@ impl Given {
     #[inline]
     pub fn call<const N: usize>(&self, m: &mut Machine, given: [Value; N]) -> Result<Value, Out> {
         match &self.fun {
-            Value::Here(n) => m.here(*n, given).value(m),
+            Value::Here(n) => m.here(*n, given)?.value(m),
             fun => m.call_fun(fun, given, self.at),
         }
     }
@@ -36,7 +37,7 @@ impl Given {
     #[inline]
     pub fn test<const N: usize>(&self, m: &mut Machine, given: [Value; N]) -> Result<bool, Out> {
         match &self.fun {
-            Value::Here(n) => m.here(*n, given).test(m),
+            Value::Here(n) => m.here(*n, given)?.test(m),
             fun => Ok(m.call_fun(fun, given, self.at)?.bool()),
         }
     }
@@ -49,7 +50,11 @@ impl Given {
 impl<'c> Machine<'c> {
     /// The steps of a function that is a part of the running one.
     #[inline]
-    fn here<const N: usize>(&mut self, n: u32, given: [Value; N]) -> &'c Step {
+    fn here<const N: usize>(&mut self, n: u32, given: [Value; N]) -> Result<&'c Step, Out> {
+        if self.code.sees_drops {
+            self.end()?;
+        }
+
         let code = self.code;
         let here = &code.here[n as usize];
 
@@ -57,7 +62,7 @@ impl<'c> Machine<'c> {
             self.set(slot, value);
         }
 
-        &here.body
+        Ok(&here.body)
     }
 
     pub fn call_fun(&mut self, fun: &Value, given: impl IntoIterator<Item = Value>, at: At) -> Result<Value, Out> {
@@ -72,7 +77,7 @@ impl<'c> Machine<'c> {
             Value::Lent(_) => return self.call_with_given(&self.behind(fun, Value::copy), at),
             _ => another_type(),
         };
-        self.stack.extend(fun.captured.iter().map(Value::copy));
+        self.stack.extend(fun.captured.iter().map(|(value, _)| value.copy()));
         let code = self.code;
         self.enter(&code.inside[fun.function as usize], at)
     }
@@ -97,17 +102,21 @@ impl NewFun {
 
         for (value, is_own) in &self.captured {
             let value = value.value(m)?;
-            captured.push(if *is_own { with_home(value) } else { value });
+            captured.push(if *is_own { with_home(value) } else { (value, Value::Empty) });
         }
 
         Ok(Value::Fun(Rc::new(Fun { function: self.function, captured })))
     }
 }
 
-/// A borrow of a value that isn't on the stack. Who has the borrow has the value.
-pub fn with_home(value: Value) -> Value {
-    Value::Lent(match value {
-        Value::Node(node) => Lent::In(node),
-        value => Lent::Field([0], Rc::new(RefCell::new(Value::many(vec![value])))),
-    })
+/// A borrow of a value that isn't on the stack, and the value.
+pub fn with_home(value: Value) -> (Value, Value) {
+    let (borrow, home) = match value {
+        Value::Node(node) => (Lent::In(node.node()), node),
+        value => {
+            let home = Owner::new(Value::many(vec![value]), Ends::Quietly);
+            (Lent::Field([0], home.node()), home)
+        }
+    };
+    (Value::Lent(borrow), Value::Node(home))
 }

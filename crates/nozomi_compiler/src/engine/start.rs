@@ -79,6 +79,7 @@ impl Ready {
 
     /// Gives the code that the program ends with.
     pub fn run(&self, world: World) -> (Result<i32, RtError>, Output) {
+        super::ends::forget_all();
         let mut m = Machine::new(&self.code, world);
         let result = self.run_in(&mut m).or_else(|out| {
             debug_assert!(out == Out::Stop, "`main` has no loop around it");

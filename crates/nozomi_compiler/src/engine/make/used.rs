@@ -15,6 +15,10 @@ pub(super) struct Used<'p> {
     pub is_taken: bool,
     /// It only looks at some of its fields, so the function around it can still have the others.
     pub is_only_parts: bool,
+    /// A value whose end somebody can see is in what it looks at.
+    pub takes_end: bool,
+    /// One of the fields that it uses isn't a `Copy`.
+    pub is_moved: bool,
     /// The fields that it changes or takes, each with the way to it: `pair.first`.
     changes: Vec<String>,
     /// It is the borrow in this field, and not the variable itself.
@@ -59,6 +63,8 @@ impl<'m, 'p> Finder<'m, 'p> {
                 used.is_changed |= new.is_changed;
                 used.is_taken |= new.is_taken;
                 used.is_only_parts &= new.is_only_parts;
+                used.takes_end |= new.takes_end;
+                used.is_moved |= new.is_moved;
             }
             None => self.used.push(new),
         }
@@ -90,7 +96,7 @@ impl<'m, 'p> Finder<'m, 'p> {
             Is::Copy(x) | Is::Ref(x) if is_place(x) => self.place(x, Use::Read, false),
             Is::RefMut(x) if is_place(x) => self.place(x, Use::Change, false),
             Is::Move(x) if is_place(x) => {
-                let how = if self.maker.is_small(&x.ty) { Use::Read } else { Use::Take };
+                let how = if self.maker.stays(&x.ty) { Use::Read } else { Use::Take };
                 self.place(x, how, false);
             }
             Is::Closure { moves, .. } => {
@@ -98,7 +104,7 @@ impl<'m, 'p> Finder<'m, 'p> {
 
                 for mut used in self.maker.used_by(fun) {
                     if *moves && used.borrow.is_none() {
-                        let stays = self.maker.is_small(used.ty) || is_copy(used.ty, self.maker.program);
+                        let stays = self.maker.stays(used.ty) || is_copy(used.ty, self.maker.program);
                         (used.is_changed, used.is_taken) = (false, !stays);
                         used.changes = if stays { vec![] } else { vec![used.name.into()] };
                     }
@@ -181,12 +187,17 @@ impl<'m, 'p> Finder<'m, 'p> {
                 is_changed: how == Use::Change,
                 is_taken: how == Use::Take,
                 is_only_parts: is_part,
+                takes_end: false,
+                is_moved: false,
                 changes,
                 borrow: None,
             }),
             Is::Field(of, _) => {
+                // Nothing can take a field out of a value with an own `drop`.
+                let takes_end = if is_part { self.maker.drops(&e.ty) } else { self.maker.runs_code(&e.ty) };
+                let is_moved = !is_part && !is_copy(&e.ty, self.maker.program);
                 self.place_into(of, how, true);
-                self.changes_in(e, changes);
+                self.changes_in(e, changes, takes_end, is_moved);
             }
             Is::Index(of, index) => {
                 self.place_into(of, how, false);
@@ -204,10 +215,15 @@ impl<'m, 'p> Finder<'m, 'p> {
             _ => self.look(of),
         }
     }
-    fn changes_in(&mut self, e: &Expr, changes: Vec<String>) {
+    fn changes_in(&mut self, e: &Expr, changes: Vec<String>, takes_end: bool, is_moved: bool) {
         let Some(way) = way_to(e) else { return };
         let is_it = |used: &&mut Used| used.borrow.is_none() && way.split('.').next() == Some(used.name);
-        self.used.iter_mut().filter(is_it).for_each(|used| used.changes.extend(changes.iter().cloned()));
+
+        for used in self.used.iter_mut().filter(is_it) {
+            used.changes.extend(changes.iter().cloned());
+            used.takes_end |= takes_end;
+            used.is_moved |= is_moved;
+        }
     }
 
     /// What this borrow leads to is used.
@@ -219,6 +235,8 @@ impl<'m, 'p> Finder<'m, 'p> {
                 is_changed: false,
                 is_taken: false,
                 is_only_parts: true,
+                takes_end: false,
+                is_moved: false,
                 changes: Vec::new(),
                 borrow: Some(of),
             }),

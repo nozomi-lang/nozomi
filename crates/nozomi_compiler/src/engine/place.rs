@@ -1,10 +1,10 @@
 //! Where a value is: a variable, what a borrow leads to, or a part of one of those. Reading,
 //! changing and lending a place all go the same way to it.
 
+use super::ends::{Node, Owner};
 use super::run::{Machine, Out};
 use super::steps::{At, Step};
 use super::value::{another_type, Far, Lent, Start, Value};
-use std::cell::RefCell;
 use std::rc::Rc;
 
 pub enum Place {
@@ -270,10 +270,10 @@ fn go<R>(mut at: &Value, mut way: Joined, f: impl FnOnce(&Value) -> R) -> Result
 
 /// The same from a node.
 #[inline(never)]
-fn go_in<R>(node: &Rc<RefCell<Value>>, way: Joined, f: impl FnOnce(&Value) -> R) -> Result<R, Missing> {
+fn go_in<R>(node: &Rc<Node>, way: Joined, f: impl FnOnce(&Value) -> R) -> Result<R, Missing> {
     if way.len() == 0 {
         // The node itself, and not only what is in it.
-        return Ok(f(&Value::Node(node.clone())));
+        return Ok(Owner::with(node, f));
     }
 
     go(&node.borrow(), way, f)
@@ -309,7 +309,7 @@ fn go_to_change<R>(mut at: &mut Value, mut way: Joined, f: impl FnOnce(&mut Valu
 }
 
 #[inline(never)]
-fn change_in<R>(node: &Rc<RefCell<Value>>, way: Joined, f: impl FnOnce(&mut Value) -> R) -> Result<R, Missing> {
+fn change_in<R>(node: &Rc<Node>, way: Joined, f: impl FnOnce(&mut Value) -> R) -> Result<R, Missing> {
     if way.len() == 0 {
         return Ok(change_node(node, f));
     }
@@ -318,17 +318,14 @@ fn change_in<R>(node: &Rc<RefCell<Value>>, way: Joined, f: impl FnOnce(&mut Valu
 }
 
 /// Whoever has a borrow of this node keeps it, and only what is in it changes.
-fn change_node<R>(node: &Rc<RefCell<Value>>, f: impl FnOnce(&mut Value) -> R) -> R {
-    let old = node.replace(Value::Empty);
-    let mut whole = Value::Node(Rc::new(RefCell::new(old)));
+fn change_node<R>(node: &Rc<Node>, f: impl FnOnce(&mut Value) -> R) -> R {
+    let mut whole = Value::Node(Owner::new(node.take(), node.ends));
     let result = f(&mut whole);
-    let Value::Node(new) = whole else { return result };
 
-    // Nobody else has the new one.
-    match Rc::try_unwrap(new) {
-        Ok(new) => node.replace(new.into_inner()),
-        Err(shared) => node.replace(shared.borrow().copy()),
-    };
+    if let Value::Node(new) = whole {
+        node.replace(new.open());
+    }
+
     result
 }
 
@@ -453,7 +450,7 @@ impl Machine<'_> {
 
             if let Some(all) = all {
                 return Some(match all.get(i as usize)? {
-                    Value::Node(node) => Value::Lent(Lent::In(node.clone())),
+                    Value::Node(owner) => Value::Lent(Lent::In(owner.node())),
                     _ => Value::Lent(Lent::One(*n, [i])),
                 });
             }
@@ -502,11 +499,16 @@ impl Machine<'_> {
         match further.split_first() {
             // The part as a value of its own.
             None => {
-                let part = self.go_from(&far.start, Joined(&far.way, &[]), |v| match v {
+                let mut part = self.go_from(&far.start, Joined(&far.way, &[]), |v| match v {
                     Value::Many(items) => Value::many(items[start..end].iter().map(Value::copy).collect()),
                     Value::Text(text) => Value::text(&text[start..end]),
                     _ => another_type(),
                 })?;
+
+                if self.code.sees_drops {
+                    part.hush();
+                }
+
                 Ok(f(&part))
             }
             Some((first, rest)) => {
@@ -569,7 +571,7 @@ impl Machine<'_> {
     #[inline]
     pub fn lend_slot(&self, slot: u32) -> Value {
         Value::Lent(match &self.stack[slot as usize] {
-            Value::Node(node) => Lent::In(node.clone()),
+            Value::Node(owner) => Lent::In(owner.node()),
             _ => Lent::At(slot),
         })
     }
@@ -618,7 +620,7 @@ fn nearest(mut at: &Value, start: &mut Start, left: &mut Joined) -> Result<(), M
 
     loop {
         if let Value::Node(node) = at {
-            (*start, *left) = (Start::Node(node.clone()), way);
+            (*start, *left) = (Start::Node(node.node()), way);
             return nearest(&node.borrow(), start, left);
         }
 

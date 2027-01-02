@@ -1,6 +1,7 @@
 //! What gives items one after the other: the numbers of a range, the items of a Vector, the words
 //! of a text. Each item is only made when somebody asks for it.
 
+use super::ends::Ends;
 use super::entries::Want;
 use super::functions::Given;
 use super::run::{Machine, Out};
@@ -97,10 +98,11 @@ pub enum Walk {
         step: usize,
         is_first: bool,
     },
-    Zip(Box<[Walk; 2]>),
-    /// What a method `next` gives, which gets this borrow.
+    /// And how the pairs end.
+    Zip(Box<[Walk; 2]>, Ends),
+    /// What a method `next` gives, which gets this borrow. The value is beside it.
     Next {
-        of: Value,
+        of: (Value, Value),
         next: Given,
         is_bare: bool,
     },

@@ -136,7 +136,7 @@ pub fn steps_step_by(m: &mut Machine, of: &Do) -> Gives {
 pub fn steps_zip(m: &mut Machine, of: &Do) -> Gives {
     let first = walk(m, of)?;
     let second = of.given[1].value(m)?;
-    step(Walk::Zip(Box::new([*first, *Walk::of(second)])))
+    step(Walk::Zip(Box::new([*first, *Walk::of(second)]), of.ends))
 }
 pub fn steps_chain(m: &mut Machine, of: &Do) -> Gives {
     let first = walk(m, of)?;

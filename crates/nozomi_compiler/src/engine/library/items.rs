@@ -196,7 +196,7 @@ pub fn items_unzip(m: &mut Machine, of: &Do) -> Gives {
         seconds.push(second);
     }
 
-    Ok(Value::many(vec![Value::many(firsts), Value::many(seconds)]))
+    Ok(Value::pair(Value::many(firsts), Value::many(seconds), of.ends))
 }
 
 // ---- one of them
