@@ -216,6 +216,7 @@ impl<'a> Lowerer<'a> {
             let collection = self.structs.get(n).and_then(|s| crate::link::collection(s, self.library));
             let place = self.structs.get(n).map(|s| s.span.start).or(self.enums.get(n).map(|e| e.span.start));
             let of_library = place.is_some_and(|at| self.library.iter().any(|part| part.contains(&at)));
+            let of_package = place.is_some_and(|at| self.other_packages.iter().any(|part| part.contains(&at)));
             let kind = if self.structs.contains_key(n) {
                 TypeKind::Struct(vs.into_iter().next().unwrap().fields)
             } else if self.enums.contains_key(n) {
@@ -229,6 +230,8 @@ impl<'a> Lowerer<'a> {
             let mut deriving = self.deriving(n).to_vec();
             deriving.retain(|tr| !matches!(tr.as_str(), "Eq" | "Ord" | "Hash") || self.compares(&ty, tr));
             let ([drop, clone, eq, cmp, display, default], rust_impls) = glue.remove(&ty).unwrap_or_default();
+            let has_error = rust_impls.iter().any(|i| crate::rust_crates::is_error_trait(&i.tr));
+            let is_error = (of_library || of_package) && display.is_some() && !has_error;
             let cloneable = self.cloneable(&ty, &mut HashSet::new());
             let is_single = self.crates.is_hidden(&ty) && self.is_single(&ty, &mut HashSet::new());
             let def = TypeDef {
@@ -246,6 +249,7 @@ impl<'a> Lowerer<'a> {
                 eq,
                 cmp,
                 display,
+                is_error,
                 default,
                 rust_impls,
             };

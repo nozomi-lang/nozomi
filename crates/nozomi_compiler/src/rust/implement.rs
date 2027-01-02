@@ -28,7 +28,7 @@ impl Printer<'_> {
         }
     }
 
-    /// `Debug`, `Display` and `Default` of Rust, which give what Nozomi would.
+    /// `Debug`, `Display`, `Error` and `Default` of Rust, which give what Nozomi would.
     fn shows(&mut self, t: &TypeDef) {
         let (lifetimes, name) = self.name_in_impl(&t.ty);
         let start = |tr: &str| {
@@ -40,6 +40,10 @@ impl Printer<'_> {
         if let Some(shown) = &t.display {
             let itself = if t.copy { "*self" } else { "self" };
             put!(self, "{} {{ f.pad(&nz::rust_text({shown}({itself}))) }} }}\n", start("Display"));
+        }
+
+        if t.is_error {
+            put!(self, "impl{lifetimes} ::std::error::Error for {name} {{}}\n");
         }
 
         if let Some(default) = &t.default {

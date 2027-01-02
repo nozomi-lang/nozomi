@@ -1570,6 +1570,10 @@ impl Printer<'_> {
             put!(self, "{start} {{ {shows} {{ f.pad(&nz::rust_text({shown}({itself}))) }} }}\n");
         }
 
+        if t.is_error && !derives.paths.iter().any(|p| p.ends_with("::Error")) {
+            put!(self, "{} {{}}\n", start("::std::error::Error"));
+        }
+
         if t.eq.is_some() && derives.lack("PartialEq") {
             put!(self, "{} {{ fn eq(&self, o: &Self) -> bool {{ PartialEq::eq({both}) }} }}\n", start("PartialEq"));
             put!(self, "{} {{}}\n", start("Eq"));

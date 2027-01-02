@@ -292,6 +292,7 @@ enum Way {
 
 struct Lowerer<'a> {
     library: &'a [Span],
+    other_packages: &'a [Span],
     /// Where the program starts. A method can have that name too.
     main: Option<*const FnDef>,
     /// The type after `impl` for its methods, where that has a borrow in it: `impl Roads<&Town>`.
@@ -549,6 +550,7 @@ fn lower_from<'a>(
 fn lowerer<'a>(file: &'a ast::File, mut typed: Typed<'a>, crates: &'a Crates) -> Lowerer<'a> {
     let mut l = Lowerer {
         library: &file.library,
+        other_packages: &file.other_packages,
         main: None,
         impl_types: HashMap::new(),
         self_type: None,

@@ -1,4 +1,4 @@
-use Rust.shapes.any_error.{count, put, stay, AnyError}
+use Rust.shapes.any_error.{count, put, stay, AnyError, Because}
 
 enum Plain
   | Bad
@@ -15,5 +15,9 @@ let text (word: &String) : Result<u32, AnyError> =
   Ok n
 
 let no_error () : Result<u32, AnyError> = Ok (try count 1)
+
+let because () : Result<u32, AnyError> = plain.because "own"
+
+let of_text (word: &String) : Result<u32, AnyError> = word.parse.because "text"
 
 let main () = print "never"

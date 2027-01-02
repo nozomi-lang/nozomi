@@ -1,3 +1,5 @@
 11: error[type-mismatch]: `try` can't turn a `Plain` error into `Rust.shapes.any_error.AnyError`
 14: error[type-mismatch]: `try` can't turn a `String` error into `Rust.shapes.any_error.AnyError`
 17: error[type-mismatch]: `try` can't turn a `Rust.shapes.any_error.NoError` error into `Rust.shapes.any_error.AnyError`
+19: error[missing-impl]: a `Plain` is no error for Rust, and this function of a crate needs one
+21: error[missing-impl]: a `String` is no error for Rust, and this function of a crate needs one

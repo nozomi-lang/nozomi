@@ -6,3 +6,6 @@ any: no/such/file: No such file or directory (os error 2)
 any: no place for 12
 any: no place for 13
 2
+any: bad JSON: line 1: expected `"`
+any: no tea: no tea called mint
+any: again: no tea called mint

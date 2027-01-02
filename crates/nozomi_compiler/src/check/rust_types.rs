@@ -4,7 +4,7 @@ use super::module::few;
 use super::*;
 use crate::link::is_duration;
 use crate::lower::mentions;
-use crate::rust_crates::{is_error_trait, renamed, state_in, trait_of_dyn, traits_of, HANDLER};
+use crate::rust_crates::{is_error_trait, renamed, state_in, trait_of_dyn, traits_of, AN_ERROR, HANDLER};
 
 /// The impl of an operator: what it takes and returns.
 pub(super) struct Operator {
@@ -63,6 +63,10 @@ impl<'a> Checker<'a> {
 
         if tr.starts_with(HANDLER) {
             return self.lacks_for_handler(&t, tr).is_none();
+        }
+
+        if is_any_error(tr) {
+            return !self.is_our_own(&t) || self.is_error_for_rust(&t);
         }
 
         if let Some(has) = self.has_from_serde(&t, tr) {
@@ -656,6 +660,13 @@ impl<'a> Checker<'a> {
             return self.no_rust_trait(&part, &lacks, span);
         }
 
+        if is_any_error(tr) {
+            let message = format!("a `{}` is no error for Rust, and this function of a crate needs one", self.show(t));
+            let help = self.make_an_error(t);
+            self.error("missing-impl", span, message).help = Some(help);
+            return;
+        }
+
         let (shown, short) = (self.show(t), crate::link::short_name(tr));
         let lacks = self.first_without_derive(t, short);
         let here = own_name(short);
@@ -835,11 +846,6 @@ impl<'a> Checker<'a> {
     /// Why `try` can't turn this error into one that takes any.
     pub(super) fn help_for_any_error(&self, from: &Ty, to: &Ty, is_written: bool) -> String {
         let (shown, wanted) = (self.show(from), self.show(to));
-        let is_own = |n: &str| {
-            (self.enums.contains_key(n) || self.structs.contains_key(n))
-                && !self.is_declared_in(n, self.library)
-                && !self.is_declared_in(n, self.other_packages)
-        };
 
         if !is_written && (self.is_rust(from) || self.is_error_for_rust(from)) {
             return format!("only a function whose result is written does that, as in `: Result<…, {wanted}>`");
@@ -850,11 +856,22 @@ impl<'a> Checker<'a> {
             return format!("it takes an error that has the `{tr}` of its crate, by a derive or an `impl`");
         }
 
-        match self.resolve(from) {
-            Ty::Con(n, _) if !self.is_rust(from) && is_own(&n) => format!(
-                "a `{shown}` is no error for Rust: add `impl Rust.std.error.Error for {shown}`, which needs a `Display`"
-            ),
-            _ => format!("a `{shown}` is no error for Rust: make one with `.map_err`"),
+        format!("a `{shown}` is no error for Rust: {}", self.make_an_error(from))
+    }
+
+    /// How a type becomes an error for Rust.
+    fn make_an_error(&self, t: &Ty) -> String {
+        let is_own = |n: &str| {
+            (self.enums.contains_key(n) || self.structs.contains_key(n))
+                && !self.is_declared_in(n, self.library)
+                && !self.is_declared_in(n, self.other_packages)
+        };
+
+        match self.resolve(t) {
+            Ty::Con(n, _) if !self.is_rust(t) && is_own(&n) => {
+                format!("add `impl Rust.std.error.Error for {}`, which needs a `Display`", self.show(t))
+            }
+            _ => "make one with `.map_err`".into(),
         }
     }
 
@@ -1546,6 +1563,11 @@ pub(super) fn as_in_rust([rust, here]: &[String; 2]) -> String {
 /// Is this a trait of Rust's own library that a function asks for?
 pub(super) fn is_of_std(asked: &str) -> bool {
     asked.strip_prefix(ASKED).is_some_and(|tr| tr.starts_with("Rust.std."))
+}
+
+/// See `AN_ERROR`.
+fn is_any_error(asked: &str) -> bool {
+    asked.strip_prefix(ASKED) == Some(AN_ERROR)
 }
 
 /// Is it Rust's `fmt::Write`, and not `io::Write`?

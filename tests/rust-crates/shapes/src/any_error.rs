@@ -94,3 +94,32 @@ impl Advice for Full {
         "take a larger box".into()
     }
 }
+
+/// As the `Context` of `anyhow`: the trait that it asks for has no name outside of the crate.
+pub trait Because<T, E> {
+    fn because(self, why: String) -> Result<T, AnyError>;
+}
+
+impl<T, E: hidden::StdError> Because<T, E> for Result<T, E> {
+    fn because(self, why: String) -> Result<T, AnyError> {
+        self.map_err(|e| AnyError(format!("{why}: {}", e.text()).into()))
+    }
+}
+
+mod hidden {
+    pub trait StdError {
+        fn text(&self) -> String;
+    }
+
+    impl<E: std::error::Error + Send + Sync + 'static> StdError for E {
+        fn text(&self) -> String {
+            self.to_string()
+        }
+    }
+
+    impl StdError for super::AnyError {
+        fn text(&self) -> String {
+            self.0.to_string()
+        }
+    }
+}

@@ -622,6 +622,9 @@ pub struct TypeDef {
     pub cmp: Option<String>,
     /// The function of its `impl Display`, if Rust can ask for it.
     pub display: Option<String>,
+    /// Is it one of the library or of another package that Rust takes as an error, without an
+    /// `impl` that says so?
+    pub is_error: bool,
     /// The same for its `impl Default`.
     pub default: Option<String>,
     /// `impl Rust.my_engine.System for Physics`

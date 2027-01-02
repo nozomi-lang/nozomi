@@ -3752,6 +3752,10 @@ impl Importer {
             return None;
         }
 
+        if is_hidden_error(docs, id) {
+            return Some(format!("{ASKED}{}", super::AN_ERROR));
+        }
+
         let (home, id) = self.origin(docs, id).ok()?;
         let name = asked_name(&self.trait_path(&home, id)?);
 
@@ -4478,7 +4482,14 @@ impl Importer {
                 }
             }
 
-            for (param, tr) in self.asked_around(inner(item).1, scope) {
+            // `impl<T, E: StdError> Context<T, E> for Result<T, E>`
+            let errors = bounds.iter().filter(|(_, all)| {
+                let mut all = all.iter().filter_map(|b| bound(b)?.id);
+                all.any(|tr| is_hidden_error(&p.docs, tr))
+            });
+            let errors: Vec<_> = errors.map(|(own, _)| (own.clone(), format!("{ASKED}{}", super::AN_ERROR))).collect();
+
+            for (param, tr) in self.asked_around(inner(item).1, scope).into_iter().chain(errors) {
                 if !def.generics.contains(&param) {
                     continue;
                 }
@@ -7042,6 +7053,12 @@ fn is_from_any(imp: &Json) -> bool {
     let Some(tr) = imp.has("trait").filter(|tr| is_from(tr)) else { return false };
     let own = imp.get("for").and_then(|t| first(t.get("resolved_path")?.has("args")));
     imp.has("blanket_impl").is_none() && own.is_some() && own == first(tr.has("args"))
+}
+
+/// `anyhow` asks for a trait that only the crate can see, and that each error has.
+fn is_hidden_error(docs: &Docs, tr: Id) -> bool {
+    let is_named = docs.declared(tr).and_then(|d| d.path.last()).is_some_and(|n| n == "StdError");
+    is_named && docs.public(tr).is_none()
 }
 
 /// Rust's docs also have what only another system has, as `std::os::windows::fs::FileExt`.
