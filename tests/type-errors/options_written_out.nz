@@ -1,0 +1,17 @@
+// `Option<T>` is the same type as `T?`, so its errors are the same.
+
+struct Plain
+  x: i32
+
+enum Short deriving Copy
+  | One (i32, Plain)?
+
+enum Long deriving Copy
+  | One Option<(i32, Plain)>
+
+type Own<T> = Option<T>
+
+enum Other deriving Copy
+  | One Own<(i32, Plain)>
+
+let main () = print "never"
