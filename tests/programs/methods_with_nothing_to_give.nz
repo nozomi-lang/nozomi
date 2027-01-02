@@ -1,0 +1,37 @@
+struct Bag<T>
+  all: Vector<T>
+
+impl<T> Bag<T>
+  let size &self (x: T) : usize =
+    drop x
+    self.all.len
+
+let gone<T> (_: T) = ()
+
+let id<T> (x: T) : T = x
+
+let pushed<T> (x: T) : usize =
+  let mut all: Vector<T> = []
+  let push = all.push
+  push x
+  all.len
+
+// A `()` is a value like any other, also for a method that is given on.
+let main () =
+  let mut all = [()]
+  let push = all.push
+  push ()
+  print all.len
+  gone all.push
+
+  let same: () -> () = id
+  same ()
+
+  let bag: Bag<()> = Bag { all: [()] }
+  let size: () -> usize = bag.size
+  print (size ())
+
+  let has: () -> bool = all.contains
+  print (has ())
+  print (pushed ())
+  print (pushed 3u8)

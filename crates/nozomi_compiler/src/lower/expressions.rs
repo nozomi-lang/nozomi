@@ -1156,7 +1156,7 @@ impl<'a> Lowerer<'a> {
                 let of = self.named_first(of, &mut first);
 
                 let closure = self.closure(f, want, |l, ps, ret| {
-                    let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();
+                    let args = l.passed_on(f, ps);
                     l.member(of, &name, f, args, Some(ret.strip().clone()), f, None)
                 });
                 return keeping(first, closure);
@@ -1165,11 +1165,28 @@ impl<'a> Lowerer<'a> {
 
         let around = self.value_of.replace(f);
         let value = self.closure(f, want, |l, ps, ret| {
-            let args = ps.into_iter().map(|p| (None, Arg::Core(p))).collect();
+            let args = l.passed_on(f, ps);
             l.apply(f, args, Some(ret.strip().clone()), f, None)
         });
         self.value_of = around;
         value
+    }
+
+    /// The arguments of `f` in a closure for it, whose parameters are `ps`. A `()` is none of
+    /// them, and `all.push` needs it for a `Vector<()>`.
+    fn passed_on(&mut self, f: E<'a>, ps: Vec<Expr>) -> Args<'a> {
+        let types = Rc::clone(&self.types_of);
+        let needs_unit = match types.get(&std::ptr::from_ref(f)) {
+            Some(check::Ty::Fn(written, _)) if ps.is_empty() => match &written[..] {
+                [check::FnParam { ty: check::Ty::Var(v), .. }] => self.cx.subst.vars.contains_key(v),
+                [_] => true,
+                _ => false,
+            },
+            _ => false,
+        };
+
+        let passed = if needs_unit { vec![unit(&f.span)] } else { ps };
+        passed.into_iter().map(|p| (None, Arg::Core(p))).collect()
     }
 }
 
