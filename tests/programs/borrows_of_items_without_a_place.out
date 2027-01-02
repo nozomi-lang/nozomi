@@ -1,0 +1,38 @@
+drop 1
+drop 2
+drop 3
+Some (Cup { size: 3 }, 3)
+drop 2
+drop 3
+drop 1
+Some (Cup { size: 1 }, 1)
+drop pot 2
+drop pot 3
+drop pot 1
+Some Pot { size: 1 }
+drop pot 3
+drop pot 1
+drop pot 2
+[Pot { size: 1 }, Pot { size: 2 }]
+drop pot 1
+drop pot 2
+drop pot 2
+true
+drop pot 2
+drop pot 3
+drop pot 1
+Some 1
+drop 3
+drop pot 3
+drop 1
+drop pot 1
+drop 2
+drop pot 2
+[1, 2]
+Some [Cup { size: 5 }]
+Some (Cup { size: 4 }, 2)
+[(Cup { size: 5 }, 1)]
+[[Cup { size: 5 }, Cup { size: 4 }], [Cup { size: 4 }, Cup { size: 5 }], [Cup { size: 5 }, Cup { size: 4 }]]
+[[Cup { size: 4 }, Cup { size: 5 }]]
+drop 5
+drop 4

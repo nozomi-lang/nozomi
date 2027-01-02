@@ -1,0 +1,41 @@
+// `max`, `top` and `contains` of a chain compare items that are in no list. Nothing of them ends
+// before its time, also where a type has its own `cmp`, `eq` or `clone`.
+struct Cup deriving Debug, Eq, Ord
+  size: usize
+
+impl Clone for Cup
+  let clone &self = cup self.size
+
+impl Drop for Cup
+  let drop &mut self = print "drop #{self.size}"
+
+struct Pot deriving Debug
+  size: usize
+
+impl Eq for Pot
+  let eq &self other = self.size == other.size
+
+impl Ord for Pot
+  let cmp &self other = other.size.cmp self.size
+
+impl Drop for Pot
+  let drop &mut self = print "drop pot #{self.size}"
+
+let cup (size: usize) = Cup { size }
+
+let pot (size: usize) = Pot { size }
+
+let main () =
+  print "#{(1usize..4).lazy.map (fun n -> (cup n, n)) |> .max:?}"
+  print "#{(1usize..4).lazy.map (fun n -> (cup n, n)) |> .min:?}"
+  print "#{(1usize..4).lazy.map pot |> .max:?}"
+  print "#{(1usize..4).lazy.map pot |> .top 2:?}"
+  print "#{(1usize..4).lazy.map pot |> .contains (pot 2)}"
+  print "#{(1usize..4).max_by pot:?}"
+  print "#{(1usize..4).top_by 2 (fun n -> (pot n, cup n)):?}"
+  let cups = [cup 5, cup 4]
+  print "#{cups.windows 1 |> .max:?}"
+  print "#{cups.lazy.zip (1u32..9) |> .min:?}"
+  print "#{cups.lazy.zip (1u32..9) |> .top 1:?}"
+  print "#{cups.chain cups |> .windows 2:?}"
+  print "#{cups.reversed |> .windows 2 |> .top 1:?}"

@@ -62,7 +62,7 @@ impl Machine<'_> {
     }
     /// What a function of the type gets: the value itself if it is `Copy`, or else the borrow.
     fn give_own(&mut self, own: Own, borrow: &Value) {
-        let given = if own.is_copied { self.behind(borrow, Value::copy) } else { borrow.copy() };
+        let given = if own.is_copied { self.behind(borrow, Value::copy) } else { self.copy_to_read(borrow) };
         self.stack.push(given);
     }
 
@@ -296,7 +296,10 @@ impl Machine<'_> {
         let part = self.lent_item(borrow, i);
 
         match part {
-            Some(part) if self.code.is_small[form as usize] => self.behind(&part, Value::copy),
+            // Without a place, it is a copy already, and can be a borrow of something else.
+            Some(part) if self.code.is_small[form as usize] && matches!(borrow, Value::Lent(_)) => {
+                self.behind(&part, Value::copy)
+            }
             Some(part) => part,
             None => another_type(),
         }
@@ -304,9 +307,12 @@ impl Machine<'_> {
 
     /// A value of its own from this borrow of one.
     pub fn clone_of(&mut self, borrow: &Value, form: FormId, at: At) -> Result<Value, Out> {
-        // Of what is small, the borrow is the value.
-        if let Form::Pointer = self.code.forms[form as usize] {
-            return Ok(borrow.copy());
+        match self.code.forms[form as usize] {
+            // Of what is small, the borrow is the value.
+            Form::Pointer => return Ok(borrow.copy()),
+            // A copy of a borrow is another borrow of the same.
+            Form::Lent(_) => return Ok(self.without_outer(borrow)),
+            _ => {}
         }
         if !self.code.has_own[form as usize] {
             let copy = self.behind(borrow, Value::copy);
@@ -328,8 +334,6 @@ impl Machine<'_> {
         let code = self.code;
 
         let (tag, forms): (Option<u32>, Vec<FormId>) = match &code.forms[form as usize] {
-            // A copy of a borrow is another borrow of the same.
-            Form::Lent(_) => return Ok(self.behind(borrow, Value::copy)),
             Form::Struct(Named { own: own @ Own { clone: Some(clone), .. }, .. })
             | Form::Enum(_, own @ Own { clone: Some(clone), .. }) => {
                 self.give_own(*own, borrow);

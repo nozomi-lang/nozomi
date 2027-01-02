@@ -1,0 +1,19 @@
+// The items that a chain leaves end in the order of the built program.
+struct Cup deriving Debug
+  size: usize
+
+impl Drop for Cup
+  let drop &mut self = print "drop #{self.size}"
+
+let cup (size: usize) = Cup { size }
+
+let odd (c: Cup) = if c.size % 2 == 1 then Some c else None
+
+let small (c: Cup) : Result<Cup, String> = if c.size < 2 then Ok c else Err "large"
+
+let main () =
+  print "#{[cup 1, cup 2].chain [cup 3, cup 4] |> .last:?}"
+  let steps = (1usize..3).lazy.map cup |> .chain [cup 3, cup 4] |> .chain [cup 5]
+  print "#{steps.last:?}"
+  print "#{(1usize..5).lazy.map cup |> .chain [cup 8, cup 9] |> .map odd |> .all_some:?}"
+  print "#{[cup 1, cup 2, cup 3].lazy.chain [cup 4] |> .map small |> .all_ok:?}"

@@ -458,6 +458,16 @@ impl Machine<'_> {
 
         self.lend_further(items, &[i]).ok()
     }
+    /// What something gets that only reads a value without a place. The value itself ends later.
+    pub fn copy_to_read(&self, value: &Value) -> Value {
+        let mut copy = value.copy();
+
+        if self.code.sees_drops {
+            copy.hush();
+        }
+
+        copy
+    }
     /// A borrow of some items, or of some bytes of a text.
     pub fn lent_part(&self, of: &Value, start: usize, end: usize) -> Value {
         let (from, way, before) = match of {
@@ -466,7 +476,9 @@ impl Machine<'_> {
                 (start, way.to_vec(), lent.part().map_or(0, |part| part.0))
             }
             Value::Text(text) => return Value::text(&text[start..end]),
-            Value::Many(items) => return Value::many(items[start..end].iter().map(Value::copy).collect()),
+            Value::Many(items) => {
+                return Value::many(items[start..end].iter().map(|item| self.copy_to_read(item)).collect())
+            }
             _ => another_type(),
         };
         let part = Some((before + start, before + end));
@@ -580,7 +592,7 @@ impl Machine<'_> {
     fn lend_further(&self, borrow: &Value, further: &[u32]) -> Result<Value, Missing> {
         let Value::Lent(lent) = borrow else {
             // Something made for this borrow, which can only be read.
-            return self.look(borrow, further, Value::copy);
+            return self.look(borrow, further, |v| self.copy_to_read(v));
         };
 
         if further.is_empty() {

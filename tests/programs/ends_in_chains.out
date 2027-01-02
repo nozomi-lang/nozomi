@@ -1,0 +1,21 @@
+drop 1
+drop 3
+drop 2
+drop 4
+Some Cup { size: 4 }
+drop 1
+drop 3
+drop 2
+drop 4
+drop 5
+Some Cup { size: 5 }
+drop 2
+drop 8
+drop 9
+drop 1
+None
+drop 2
+drop 3
+drop 4
+drop 1
+Err "large"

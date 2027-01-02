@@ -166,7 +166,11 @@ pub fn items_all_ok(m: &mut Machine, of: &Do) -> Gives {
     while let Some(item) = walk.next(m)? {
         match item.into_result() {
             Ok(value) => all.push(value),
-            Err(error) => return Ok(Value::variant(super::super::value::ERR, vec![error])),
+            Err(error) => {
+                // What is left in there ends first.
+                std::mem::drop(walk);
+                return Ok(Value::variant(super::super::value::ERR, vec![error]));
+            }
         }
     }
 
@@ -180,7 +184,10 @@ pub fn items_all_some(m: &mut Machine, of: &Do) -> Gives {
     while let Some(item) = walk.next(m)? {
         match item.into_option(of.is_bare) {
             Some(value) => all.push(value),
-            None => return Ok(Value::Empty),
+            None => {
+                std::mem::drop(walk);
+                return Ok(Value::Empty);
+            }
         }
     }
 
@@ -215,14 +222,23 @@ pub fn items_last(m: &mut Machine, of: &Do) -> Gives {
 }
 /// The last one of what can only be walked through from its start.
 pub fn steps_last(m: &mut Machine, of: &Do) -> Gives {
-    let mut walk = walk(m, of)?;
+    let walk = walk(m, of)?;
+    Ok(Value::option(last_of(m, *walk)?, of.is_bare))
+}
+fn last_of(m: &mut Machine, mut walk: Walk) -> Result<Option<Value>, Out> {
+    // The last one of the first part stays until the second part is through.
+    if let Walk::Chain(first, second) = walk {
+        let before = first.map_or(Ok(None), |first| last_of(m, *first))?;
+        return Ok(last_of(m, *second)?.or(before));
+    }
+
     let mut last = None;
 
     while let Some(item) = walk.next(m)? {
         last = Some(item);
     }
 
-    Ok(Value::option(last, of.is_bare))
+    Ok(last)
 }
 pub fn items_get(m: &mut Machine, of: &Do) -> Gives {
     let mut walk = walk(m, of)?;
