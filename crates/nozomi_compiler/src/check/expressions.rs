@@ -1587,6 +1587,7 @@ impl<'a> Checker<'a> {
 
                 let errors = self.errors.len();
                 let mixes = self.mixes_numbers(&self.resolve(&lt), &self.resolve(&rt));
+                let is_whole = is_int(&self.resolve(&lt));
                 self.expect_beside(&lt, &rt, &b.span);
 
                 if self.errors.len() > errors {
@@ -1597,7 +1598,19 @@ impl<'a> Checker<'a> {
                     } else if mixes {
                         let help = "integers and floats aren't mixed: write `3.0`, or convert one with `f64.from x`";
                         let divided = divides_numbers(a).or_else(|| divides_numbers(b));
-                        self.last_help(divided.as_deref().unwrap_or(help), None);
+
+                        match &l {
+                            // `count * price`, where only its point says what the price is.
+                            Ty::Con(whole, _) if is_whole && divided.is_none() => {
+                                self.convert_a_side(whole, "f64", &a.span)
+                            }
+                            _ => self.last_help(divided.as_deref().unwrap_or(help), None),
+                        }
+                    }
+
+                    // What should be a float isn't one yet, which is the same mistake.
+                    if mixes && is_whole {
+                        return Ty::Error;
                     }
                 }
 

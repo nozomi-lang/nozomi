@@ -5423,6 +5423,14 @@ fn the_only_missing_field_is_offered_for_an_unknown_one() {
     assert!(err.contains("the field `title` of `Post` is missing") && err.contains("has no field `size`"), "{err}");
 }
 
+#[test]
+fn a_mix_of_whole_numbers_and_floats_is_one_error() {
+    let program = "let main () =\n  let count: u32 = 3\n  let price = 2.5\n  let mut sum: f64 = 0.0\n  \
+                   sum += count * price\n  let all = count * price\n  print \"#{all:.2} #{sum:.2}\"\n";
+    let err = shown("mixed-numbers", program);
+    assert!(err.contains("+   let all = f64.from count * price\n") && err.contains("\n2 errors\n"), "{err}");
+}
+
 /// Each use of the name has the same mistake.
 #[test]
 fn a_word_as_a_name_is_one_error() {
