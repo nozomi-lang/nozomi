@@ -1,0 +1,13 @@
+trait Show
+  val show : &self -> String
+
+impl Show for (u32, bool)
+  let show &self = "a pair"
+
+impl Show for [u32; 2]
+  let show &self = "two"
+
+impl Show for u32 -> u32
+  let show &self = "a function"
+
+let main () = print "never"

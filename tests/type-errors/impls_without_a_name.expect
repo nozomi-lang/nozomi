@@ -1,0 +1,3 @@
+error[unsupported]: `(u32, bool)` can't have an `impl`: only a type with a name can
+error[unsupported]: `[u32; 2]` can't have an `impl`: only a type with a name can
+error[unsupported]: `(u32 -> u32)` can't have an `impl`: only a type with a name can

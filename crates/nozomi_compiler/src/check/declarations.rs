@@ -389,7 +389,13 @@ impl<'a> Checker<'a> {
     pub(super) fn check_impls(&mut self) {
         for imp in self.impl_defs.clone() {
             let Some(tr) = imp.trait_name.as_ref().and_then(crate::eval::type_last_name) else { continue };
-            let of = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+            let Some(of) = crate::eval::type_last_name(&imp.ty) else {
+                let ty = crate::print::ty(&imp.ty);
+                let message = format!("`{ty}` can't have an `impl`: only a type with a name can");
+                self.error("unsupported", &imp.span, message).help =
+                    Some("put the value in a struct, and write the `impl` for that one".into());
+                continue;
+            };
 
             if tr.starts_with("Rust.") && !self.can_have_rust_trait(imp, &tr, &of) {
                 continue;

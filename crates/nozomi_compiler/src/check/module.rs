@@ -760,7 +760,10 @@ impl<'a> Checker<'a> {
             match item {
                 Stmt::Fns { fns, .. } => self.free_fns.extend(fns.iter()),
                 Stmt::Impl(imp) => {
-                    let Some(tname) = crate::eval::type_last_name(&imp.ty) else { continue };
+                    let Some(tname) = crate::eval::type_last_name(&imp.ty) else {
+                        self.impl_defs.push(imp);
+                        continue;
+                    };
                     let tr = imp.trait_name.as_ref().and_then(crate::eval::type_last_name);
 
                     if let Some(t) = &tr {

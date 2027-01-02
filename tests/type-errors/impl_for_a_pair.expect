@@ -1,0 +1,2 @@
+error[foreign-impl]: `(u32, bool)` isn't declared in this file, so it can't get methods here
+error[foreign-impl]: `Option` isn't declared in this file, so it can't get methods here
