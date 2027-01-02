@@ -1,0 +1,38 @@
+struct Town
+  name: String
+
+struct Holder
+  text: &String
+  many: &Vector<u8>
+  town: &Town
+
+let look (x: &Town) = print x.name
+
+// A `fun` takes what the field has along, and the field can get something else.
+let change (h: &mut Holder) (other: &Town) (none: &Vector<u8>) =
+  let text = fun () -> print h.text
+  let many = fun () -> print h.many.len
+  let town = fun () -> look h.town
+  let name = fun () -> print h.town.name
+  h.text = "new"
+  h.many = none
+  h.town = other
+  text ()
+  many ()
+  town ()
+  name ()
+
+let kept (mut h: Holder) (is_first: bool) =
+  let text = fun () -> print h.text
+  let text = if is_first then text else fun () -> ()
+  h.text = "last"
+  text ()
+  print h.text
+
+let main () =
+  let (old, new) = (Town { name: "old" }, Town { name: "new" })
+  let none: Vector<u8> = []
+  let mut h = Holder { text: "text", many: &[1, 2], town: &old }
+  change &mut h new none
+  print "#{h.text} #{h.many.len} #{h.town.name}"
+  kept h true
