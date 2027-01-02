@@ -2,7 +2,7 @@
 //! nobody reads its output any more.
 
 use nozomi_compiler::disk::for_test;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 const LINK: &str = "https://github.com/nozomi-lang/nozomi/issues/new/choose";
 
@@ -52,11 +52,12 @@ fn nobody_reads_the_output() {
     std::fs::write(folder.join("loop.nz"), "for i in 0i64..100000\n  print i\n").unwrap();
 
     for args in [&["check", "--json", "mistakes.nz"][..], &["--help"], &["run", "long.nz"], &["run", "loop.nz"]] {
+        // Closed before Nozomi starts, or a quick one is through before anybody is gone.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+
         let mut nozomi = Command::new(env!("CARGO_BIN_EXE_nozomi"));
-        let pipes = nozomi.args(args).current_dir(&folder).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut started = pipes.spawn().unwrap();
-        drop(started.stdout.take());
-        let out = started.wait_with_output().unwrap();
+        let out = nozomi.args(args).current_dir(&folder).stdout(writer).output().unwrap();
         let said = String::from_utf8(out.stderr).unwrap();
         assert_eq!((out.status.code(), &*said), (Some(1), ""), "{args:?}");
     }
