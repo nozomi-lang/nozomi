@@ -1164,6 +1164,13 @@ let main () =
     assert!(is_good, "{err}");
 }
 
+#[test]
+fn an_async_block_becomes_a_function() {
+    let program = "let main () =\n  let task = f (async move { 1 })\n  print \"a\"\n";
+    let help = "put the code into a function with `let async`, and write its call here, as in `tasks.spawn (load url)`";
+    assert_shown("async-block", program, &[(help, "")]);
+}
+
 /// Both parts give the same message, one after the other.
 #[test]
 fn two_parts_in_one_line_are_both_copied() {
