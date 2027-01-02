@@ -341,7 +341,31 @@ impl<'a> Lowerer<'a> {
         pat
     }
 
+    /// See `named_in_some`.
+    pub(super) fn with_place<T>(&mut self, there: &Option<RustTy>, bind: impl FnOnce(&mut Self) -> T) -> T {
+        if there.is_none() {
+            return bind(self);
+        }
+
+        let around = std::mem::replace(&mut self.cx.in_place, there.clone());
+        let bound = bind(self);
+        self.cx.in_place = around;
+        bound
+    }
+
     pub(super) fn arms(&mut self, subject: Expr, is_copy: bool, arms: &'a [Arm], want: &Ty, span: &Span) -> Expr {
+        self.arms_with(subject, is_copy, arms, &None, want, span)
+    }
+
+    pub(super) fn arms_with(
+        &mut self,
+        subject: Expr,
+        is_copy: bool,
+        arms: &'a [Arm],
+        there: &Option<RustTy>,
+        want: &Ty,
+        span: &Span,
+    ) -> Expr {
         let mut out = Vec::new();
 
         for arm in arms {
@@ -369,7 +393,7 @@ impl<'a> Lowerer<'a> {
                             l.stored_borrows.insert(p.span.start);
                             Pat::Deref(false, bx(l.arm_pat(&p, borrow, is_copy)))
                         }
-                        _ => l.arm_pat(&p, &sty, is_copy),
+                        _ => l.with_place(there, |l| l.arm_pat(&p, &sty, is_copy)),
                     };
 
                     (l.from, l.from_text, l.sees_lent) = (None, None, false);

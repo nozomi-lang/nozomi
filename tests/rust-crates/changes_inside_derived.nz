@@ -1,4 +1,5 @@
 use Rust.std.cell.RefCell
+use Rust.std.collections.BTreeMap
 use Rust.std.sync.{Mutex, RwLock}
 
 // Rust has its own form of a type with a Rust derive. A change of a part of it changes that one.
@@ -34,6 +35,8 @@ let state () =
     sites: [site 30, site 40],
     by_name: Map.new.inserted "a" (site 50),
   }
+
+let another () = state
 
 let hit_one (site: &mut Site) = site.hit
 
@@ -116,6 +119,23 @@ let main () =
   let cell = RefCell.new (site 7)
   cell.borrow_mut.hit
   print cell.borrow.hits
+
+  // What Rust lends can have a name, and a part of it changes in its place.
+  let mut by_number: BTreeMap<u32, State> = BTreeMap.new
+  let first = (by_number.entry 1).or_insert another
+  first.one.hits += 3
+  first.one.tags.push "named"
+  first.pair.1.hits = 7
+  first.sites[1].hits += 1
+  first.name.push_str "?"
+  first.one.hit
+
+  if let Some again = by_number.get_mut &1 then
+    again.one.hits += 10
+    again.one.hit
+
+  let there = (by_number.get &1).unwrap
+  print "#{there.one:?} #{there.pair:?} #{there.sites.map .hits:?} #{there.name}"
 
   // The same for one without a derive.
   let plain = RwLock.new (Plain { count: 0, all: [Count { n: 1 }, Count { n: 2 }] })

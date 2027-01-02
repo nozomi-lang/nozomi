@@ -149,6 +149,8 @@ impl<'a> Lowerer<'a> {
                     return out.push(named);
                 }
 
+                let mut x = x;
+                let there = if else_.is_some() { self.named_in_some(&mut x, &[pat]) } else { None };
                 let x = match self.type_of(value) {
                     Ty::Lazy(_) => self.kept_lazy(x),
                     _ if matches!(x.ty, Ty::Future(_)) => self.kept(x, None),
@@ -204,7 +206,7 @@ impl<'a> Lowerer<'a> {
                 self.from_text = self.whole_of(&value);
                 self.from = if simple { None } else { self.lent_by(&value, "`let`") };
                 self.sees_lent = has_lent_copy(&value, matches!(pat.kind, PatKind::Slice { .. }));
-                let pat = self.pat(pat, &value.ty.clone());
+                let pat = self.with_place(&there, |l| l.pat(pat, &value.ty.clone()));
                 (self.from, self.from_text, self.sees_lent) = (None, None, false);
                 self.same_start(&pat, &value);
                 out.push(Stmt::Let { pat, value, else_ });

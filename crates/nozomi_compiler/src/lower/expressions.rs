@@ -365,7 +365,8 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::IfLet { pat, value, then, else_ } => {
                 let ty = self.branch_type(e, want);
-                let subject = self.subject(value, names_a_rest(pat));
+                let mut subject = self.subject(value, names_a_rest(pat));
+                let there = self.named_in_some(&mut subject, &[pat]);
                 self.while_in_rust(subject, |l, subject| {
                     let is_copy = is_looked_at(value, &subject);
                     l.names_from(pat, value);
@@ -377,7 +378,7 @@ impl<'a> Lowerer<'a> {
                             l.from = l.lent_by(&subject, "`if let`");
                             l.from_text = l.whole_of(&subject);
                             l.sees_lent = has_lent_copy(&subject, matches!(p.kind, PatKind::Slice { .. }));
-                            let pat = l.arm_pat(&p, &sty, is_copy);
+                            let pat = l.with_place(&there, |l| l.arm_pat(&p, &sty, is_copy));
                             (l.from, l.from_text, l.sees_lent) = (None, None, false);
                             crate::core::Arm { pat, guard: None, body: l.tail(then, &ty) }
                         }));
@@ -394,11 +395,14 @@ impl<'a> Lowerer<'a> {
             }
             ExprKind::Match { scrutinee, arms } => {
                 let ty = self.branch_type(e, want);
-                let subject = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat)));
+                let mut subject = self.subject(scrutinee, arms.iter().any(|arm| names_a_rest(&arm.pat)));
+                let has_guard = arms.iter().any(|arm| arm.guard.is_some());
+                let pats: Vec<&APat> = arms.iter().map(|arm| &arm.pat).collect();
+                let there = if has_guard { None } else { self.named_in_some(&mut subject, &pats) };
                 self.while_in_rust(subject, |l, subject| {
                     let is_copy = is_looked_at(scrutinee, &subject);
                     arms.iter().for_each(|arm| l.names_from(&arm.pat, scrutinee));
-                    l.arms(subject, is_copy, arms, &ty, span)
+                    l.arms_with(subject, is_copy, arms, &there, &ty, span)
                 })
             }
             ExprKind::Block(stmts) => {
