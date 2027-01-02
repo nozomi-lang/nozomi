@@ -659,6 +659,7 @@ impl<'a> Lowerer<'a> {
                 });
             }
             ExprKind::Name(n) if n == "None" && self.lookup(n).is_none() => Ty::Option(bx(Ty::Error)),
+            ExprKind::Variant(n) if n == "None" && matches!(plain, Ty::Option(_)) => Ty::Option(bx(Ty::Error)),
             _ if self.is_copy(&plain) && !lends_mut(e) && !self.may_lend_mut(e, &mut Vec::new()) => plain,
             ExprKind::If { then, else_: Some(other), .. } => {
                 let (then, other) = (self.held(then)?, self.held(other)?);
@@ -965,7 +966,7 @@ pub(super) fn lent_start(e: E, plain: &Ty) -> Ty {
         (ExprKind::Tuple(parts), Ty::Tuple(ts)) => {
             Ty::Tuple(parts.iter().zip(ts).map(|(e, t)| lent_start(e, t)).collect())
         }
-        (ExprKind::Name(n), Ty::Option(t)) if n == "None" => option((**t).clone().by_ref()),
+        (ExprKind::Name(n) | ExprKind::Variant(n), Ty::Option(t)) if n == "None" => option((**t).clone().by_ref()),
         _ if is_written_text(e) => plain.clone().by_ref(),
         _ => plain.clone(),
     }

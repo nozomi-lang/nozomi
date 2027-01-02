@@ -1,0 +1,35 @@
+// `.Some x` and `Option.Some x` are `Some x`, also with a borrow in it.
+
+enum Align
+  | None
+  | Left
+
+let longest (names: &Vector<String>) : &String? =
+  let mut best: &String? = .None
+  for n in names
+    let is_longer = match best with
+      | .Some b -> b.len < n.len
+      | Option.None -> true
+    if is_longer then
+      best = .Some n
+  best
+
+let first (names: &Vector<String>) : &String? =
+  if names.is_empty then Option.None else Option.Some &names[0]
+
+let checked (n: u32) : Result<u32, String> =
+  if n < 3 then Result.Ok n else .Err "#{n} is too much"
+
+let change (place: (&mut u32)?) =
+  if let Some n = move place then
+    n += 1
+
+let main () =
+  let names = ["a", "ccc", "bb"].map .clone
+  let mut n = 1
+  change (.Some &mut n)
+  change (Option.Some &mut n)
+  let (left, none) = (Align.Left, Align.None)
+  let all = [left, none].map (fun a -> match a with | .None -> "none" | .Left -> "left")
+  print "#{longest names:?} #{first names:?} #{n} #{all.join ","}"
+  print "#{checked 2:?} #{checked 3:?}"
