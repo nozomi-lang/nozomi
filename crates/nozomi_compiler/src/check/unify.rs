@@ -282,6 +282,22 @@ impl<'a> Checker<'a> {
         }
 
         if let Err((e, f)) = self.unify(expected, found, span) {
+            // `"#".repeat (part.share whole)`, where only what the method gives is wrong.
+            if let (Some(call), Ty::Fn(ps, wanted), Ty::Fn(qs, given)) = (self.called_late.get(span).cloned(), &e, &f) {
+                if ps.len() == qs.len() && ps.iter().zip(qs).all(|(p, q)| self.could_be(&p.ty, &q.ty)) {
+                    return self.expect(wanted, given, &call.span);
+                }
+
+                // `text.replace "." "" .trim`, where the `text` turns out to be a String.
+                if ps.len() == call.args.len() && ps.len() > qs.len() {
+                    let argv = ps.iter().zip(call.args);
+                    let argv = argv.map(|(p, a)| (a.label.clone(), p.ty.clone(), a.value.span.clone())).collect();
+                    self.call(&f, argv, &call.span);
+                    self.offer_method_of_result(call.f, call.args, &call.span);
+                    return self.give_up(wanted);
+                }
+            }
+
             let (es, fs) = (self.show(&e), self.show(&f));
 
             if let Some((at, made)) = self.valueless.get(span).cloned() {

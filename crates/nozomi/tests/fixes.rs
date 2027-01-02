@@ -5684,6 +5684,58 @@ fn an_assert_of_another_language_keeps_what_it_compares() {
 }
 
 #[test]
+fn more_behind_a_method_of_a_result_goes_with_it() {
+    let program = "\
+struct Item
+  name: String
+
+let main () =
+  let items = [Item { name: \"a\" }]
+  let sizes: Map<String, u32> = Map.new
+  print (items.map .name .join \", \")
+  print (sizes.get \"x\" .unwrap_or 0)
+  let n = items.len .max 3
+  print n
+";
+    let help = "put parentheses around the call to use a method of what it gives: `(f x).method`";
+    let space = "a method of what it gives stands without a space before it, as in `xs.sorted.len`";
+    assert_shown(
+        "method-of-result",
+        program,
+        &[
+            (help, "  print ((items.map .name).join \", \")"),
+            (help, "  print ((sizes.get \"x\").unwrap_or 0)"),
+            (space, "  let n = items.len.max 3"),
+        ],
+    );
+}
+
+/// `part.share whole`, where the type of `part` comes later than the call.
+#[test]
+fn a_method_with_a_wrong_result_says_only_that() {
+    let program = "\
+struct Money deriving Clone, Copy
+  cents: i64
+
+impl Money
+  let share &self (other: Money) = self.cents * 100 / other.cents
+
+let print_all (sums: &Vector<Money>) =
+  for s in sums
+    print (bar s sums[0])
+
+let bar part whole =
+  let n = part.share whole / 5
+  \"#\".repeat n
+
+let main () = print_all [Money { cents: 3 }]
+";
+    let err = shown("late-result", program);
+    assert!(err.contains("error[type-mismatch]: expected `usize`, found `i64`\n"), "{err}");
+    assert!(err.contains("  let n = part.share whole / 5\n   |           ^^^^^^^^^^^^^^^^ this is a `i64`\n"), "{err}");
+}
+
+#[test]
 fn an_else_beside_a_name_takes_nothing_out() {
     let program = |pattern: &str| {
         format!(
@@ -5725,4 +5777,14 @@ fn the_fmt_of_another_language_shows_what_it_gives_here() {
                    let main () = print \"#{Order { id: 1 }}\"\n";
     let err = shown("fmt-of-others", program);
     assert!(err.contains("= help: it gives the text, as in `let fmt &self = \"#{self.name}\"`\n"), "{err}");
+}
+
+/// What `text` is comes later than the call.
+#[test]
+fn a_method_after_a_late_call_gets_its_parentheses() {
+    let program =
+        "let main () = print (plain \"1.200,00\")\n\nlet plain text = text.replace \".\" \"\" .replace \",\" \".\"\n";
+    let help = "put parentheses around the call to use a method of what it gives: `(f x).method`";
+    let right = "let plain text = (text.replace \".\" \"\").replace \",\" \".\"";
+    assert_shown("late-call", program, &[(help, right)]);
 }

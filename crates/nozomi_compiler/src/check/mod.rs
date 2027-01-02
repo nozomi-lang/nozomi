@@ -770,6 +770,8 @@ pub struct Checker<'a> {
     enums: HashMap<String, EnumInfo>,
     /// The enums that have a variant with this name.
     enums_with: HashMap<String, Vec<String>>,
+    /// `x.size` of each `x.size 3`, where nothing says yet what `x` is, with the whole call.
+    called_late: HashMap<Span, LateCall<'a>>,
     /// Methods by type name: (method name, its node).
     methods: HashMap<String, Vec<(String, NodeId)>>,
     /// The names of those with a `&mut self`.
@@ -1293,6 +1295,7 @@ impl<'a> Checker<'a> {
             free_fns: Vec::new(),
             free_by_name: HashMap::new(),
             enums_with: HashMap::new(),
+            called_late: HashMap::new(),
             operators: HashMap::new(),
             method_defs: Vec::new(),
             method_impls: Vec::new(),
@@ -1864,6 +1867,14 @@ fn kind_of_number(k: Kind) -> Option<&'static str> {
         Kind::Num | Kind::Parsed => Some("number"),
         Kind::Any => None,
     }
+}
+
+/// A call of a method of something whose type isn't known yet.
+#[derive(Clone)]
+struct LateCall<'a> {
+    f: &'a Expr,
+    args: &'a [Arg],
+    span: Span,
 }
 
 fn kind_name(k: Kind) -> &'static str {

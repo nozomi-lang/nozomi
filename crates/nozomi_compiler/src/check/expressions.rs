@@ -191,6 +191,14 @@ impl<'a> Checker<'a> {
                 self.variant_args = if matches!(f.kind, ExprKind::Variant(_)) { args.len() } else { 0 };
                 self.note_called(f, args);
                 let ft = self.infer(f);
+
+                match &f.kind {
+                    ExprKind::Field(..) if matches!(self.resolve(&ft), Ty::Var(_)) => {
+                        self.called_late.insert(f.span.clone(), LateCall { f, args, span: span.clone() });
+                    }
+                    _ => {}
+                }
+
                 self.is_scope = is_scope(&ft) && matches!(args[0].value.kind, ExprKind::Closure { .. });
                 let is_select =
                     matches!(&f.kind, ExprKind::Field(of, _) if matches!(&of.kind, ExprKind::Name(n) if n == SELECT));
@@ -2449,6 +2457,16 @@ impl<'a> Checker<'a> {
             }
 
             let message = format!("`{name}` takes no arguments, and gives a `{}`", self.show(&given));
+
+            // `xs.sorted .join ", "`
+            if is_short_method(&args[0].value) {
+                let e = self.error("type-mismatch", span, message);
+                e.help =
+                    Some("a method of what it gives stands without a space before it, as in `xs.sorted.len`".into());
+                e.fix = Fix::replace(Applies::Maybe, f.span.end..args[0].value.span.start, "");
+                return true;
+            }
+
             let is_function = matches!(last.value.kind, ExprKind::Closure { .. } | ExprKind::Function(_));
             let order = instead("Vector", "sorted_by").filter(|_| name == "sorted" && is_function);
             let e = self.error("type-mismatch", span, message);
@@ -2503,21 +2521,18 @@ impl<'a> Checker<'a> {
     }
 
     /// `first game .is_none`, where the `.is_none` is for what the call gives.
-    fn offer_method_of_result(&mut self, f: &Expr, args: &[Arg], span: &Span) -> bool {
-        let [.., before, last] = args else { return false };
-        let ExprKind::Closure { params, body, .. } = &last.value.kind else { return false };
-        let is_written_so =
-            matches!(params.as_slice(), [p] if matches!(&p.kind, PatKind::Bind { name, .. } if is_made_up(name)));
+    pub(super) fn offer_method_of_result(&mut self, f: &Expr, args: &[Arg], span: &Span) -> bool {
+        let says = self.errors.last().filter(|e| e.span == *span).and_then(|e| e.message.strip_prefix("this takes "));
+        let takes = says.and_then(|says| says.split(' ').next()?.parse::<usize>().ok()).filter(|n| *n > 0);
+        let Some([before, step]) = takes.and_then(|n| args.get(n - 1..=n)) else { return false };
 
-        if !is_written_so || !matches!(body.kind, ExprKind::Field(..)) || last.label.is_some() {
+        if !is_short_method(&step.value) || args.iter().any(|a| a.label.is_some()) {
             return false;
         }
 
-        let one_more = format!("this takes {} argument", args.len() - 1);
-        let is_it = |e: &&mut CheckError| e.span == *span && e.message.starts_with(&one_more);
-        let Some(e) = self.errors.last_mut().filter(is_it) else { return false };
+        let Some(e) = self.errors.last_mut() else { return false };
         let edit = |span, new: &str| Edit { span, new: new.into(), from: None, after: None };
-        let gap = before.value.span.end..last.value.span.start;
+        let gap = before.value.span.end..step.value.span.start;
         e.help = Some("put parentheses around the call to use a method of what it gives: `(f x).method`".into());
         e.fix =
             Some(Fix { applies: Applies::Maybe, edits: vec![edit(f.span.start..f.span.start, "("), edit(gap, ")")] });
@@ -3084,6 +3099,13 @@ fn is_negative(e: &Expr) -> bool {
         ExprKind::Unary(op, _) => *op == UnOp::Neg,
         _ => false,
     }
+}
+
+/// `.name`, for a function that gives the `name` of its argument.
+fn is_short_method(e: &Expr) -> bool {
+    let ExprKind::Closure { params, body, .. } = &e.kind else { return false };
+    let is_written_so = |p: &Pat| matches!(&p.kind, PatKind::Bind { name, .. } if is_made_up(name));
+    matches!(params.as_slice(), [p] if is_written_so(p)) && matches!(body.kind, ExprKind::Field(..))
 }
 
 /// The sign that `assert` has for this function of another language, or none for its own name.
