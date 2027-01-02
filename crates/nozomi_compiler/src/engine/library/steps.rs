@@ -7,7 +7,7 @@ use super::super::value::Value;
 use super::super::walk::{goes, Gives as Kept, Look, Walk};
 use super::super::wide::{self, Numbers};
 use super::items::walk;
-use super::Gives;
+use super::{capped, Gives};
 use std::cmp::Ordering;
 
 fn step(walk: Walk) -> Gives {
@@ -113,8 +113,8 @@ pub fn steps_reversed_to(m: &mut Machine, of: &Do) -> Gives {
 pub fn steps_reversed_later(m: &mut Machine, of: &Do) -> Gives {
     step(Walk::ReversedLater(walk(m, of)?))
 }
-fn with_count(m: &mut Machine, of: &Do) -> Result<(Box<Walk>, usize), Out> {
-    Ok((walk(m, of)?, of.given[1].int(m)? as usize))
+fn with_count(m: &mut Machine, of: &Do) -> Result<(Box<Walk>, u64), Out> {
+    Ok((walk(m, of)?, of.given[1].int(m)? as u64))
 }
 pub fn steps_take(m: &mut Machine, of: &Do) -> Gives {
     let (walk, count) = with_count(m, of)?;
@@ -147,7 +147,7 @@ pub fn steps_chain(m: &mut Machine, of: &Do) -> Gives {
 // ---- groups
 
 fn size_of_group(m: &mut Machine, of: &Do, name: &str) -> Result<usize, Out> {
-    match of.given[1].int(m)? as usize {
+    match capped(of.given[1].int(m)?) {
         0 => Err(m.stop(of.at, format!("`{name}` needs at least 1 item in a group"))),
         size => Ok(size),
     }
