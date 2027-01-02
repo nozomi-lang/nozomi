@@ -435,6 +435,12 @@ impl<'a> Checker<'a> {
         all.filter(|n| !self.unnamed.is_some_and(|u| u.contains(*n))).cloned().collect()
     }
 
+    /// Does only the type of the place say which enum `.Ready` is from? Several have one, or only an
+    /// enum of a crate that the program never names.
+    pub(super) fn needs_its_type(&self, name: &str) -> bool {
+        self.enums_with.get(name).is_some_and(|all| all.len() > 1 || self.enums_named_with(name).is_empty())
+    }
+
     /// The name of an enum that isn't the library's, and its variants.
     pub(super) fn variants_of(&self, t: &Ty, span: &Span) -> Option<(String, String)> {
         let Ty::Con(n, _) = self.resolve(t) else { return None };
@@ -524,6 +530,14 @@ impl<'a> Checker<'a> {
                 }
 
                 match cands.len() {
+                    0 if self.enums_with.get(name).is_some_and(|all| all.len() == 1) => {
+                        let of = self.enums_with[name][0].clone();
+                        let short = crate::link::short_name(&of).to_string();
+                        let message = format!("nothing says here that `.{name}` is one of `{of}`");
+                        let e = self.error("annotation-needed", span, message);
+                        e.help = Some(format!("write `use {of}` above, and `{short}.{name}` here"));
+                        return None;
+                    }
                     0 => {
                         let wanted = self.wanted_enums.get(span).filter(|_| matches!(self.resolve(t), Ty::Var(_)));
                         let t = &wanted.unwrap_or(t).clone();
