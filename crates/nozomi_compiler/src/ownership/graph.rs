@@ -898,6 +898,12 @@ impl Builder<'_> {
     fn go_to(&mut self, node: usize) {
         self.nodes[self.at].next.push(node);
     }
+    /// The program ends here. To Rust, what was done before still has to last as long as the
+    /// parameters that got it.
+    fn end_here(&mut self, span: &Span) {
+        self.then(Act::Nothing, span);
+        self.stop();
+    }
     /// What follows is never reached.
     fn stop(&mut self) {
         self.at = self.add(Act::Nothing, &(0..0));
@@ -1226,14 +1232,18 @@ impl Builder<'_> {
         self.end(&left);
     }
 
-    /// Where a program stops early, as in a panic, Rust still runs each `drop`. Nozomi has to say
-    /// so where the end of the scope is never reached: after a `Process.exit`, and around a
-    /// `while true`.
+    /// Where a program stops early, as in a panic, Rust still runs each `drop` and frees each value.
+    /// Nozomi has to say so where the end of the scope is never reached: after a `Process.exit`, and
+    /// around a `while true`.
     fn drop_all(&mut self) {
-        let all: Vec<usize> = self.scopes[1..].iter().flat_map(|s| s.locals.clone()).collect();
-        let has_drop = |b: &mut Self, l: usize| !matches!(b.uses(&b.locals[l].ty.clone()), Uses::Nothing);
-        let dropped: Vec<usize> = all.into_iter().filter(|l| has_drop(self, *l)).collect();
-        self.end(&dropped);
+        let all: Vec<usize> = self.scopes.iter().flat_map(|s| s.locals.clone()).collect();
+        let ends = |b: &mut Self, l: usize| {
+            let ty = b.locals[l].ty.clone();
+            b.has_end(&ty, &mut Vec::new()) || !matches!(b.uses(&ty), Uses::Nothing)
+        };
+        let ended: Vec<usize> = all.into_iter().filter(|l| !self.lasting.contains(l) && ends(self, *l)).collect();
+        self.end(&ended);
+        self.use_lasting();
     }
 
     // ------------------------------------------------------------- functions
@@ -1672,10 +1682,15 @@ impl Builder<'_> {
             Kind::Exit(code) => {
                 self.value(code);
                 self.drop_all();
-                self.stop();
+                self.end_here(span);
                 None
             }
-            Kind::Todo | Kind::Dispatch(..) => {
+            Kind::Todo => {
+                self.drop_all();
+                self.end_here(span);
+                None
+            }
+            Kind::Dispatch(..) => {
                 self.stop();
                 None
             }
@@ -3292,7 +3307,8 @@ impl Builder<'_> {
         if ends {
             self.go_to(exit);
         } else {
-            let before = self.at;
+            // With what an earlier round left.
+            let before = std::mem::replace(&mut self.at, head);
             self.drop_all();
             self.at = before;
         }

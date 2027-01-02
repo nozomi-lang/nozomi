@@ -1,0 +1,44 @@
+struct Button
+  on_click: Vector<u32 -> ()>
+
+impl Button
+  let add &mut self (f: u32 -> ()) = self.on_click.push (fun it -> f it)
+  // `add` keeps a borrow of `f`.
+  let only &mut self (f: u32 -> ()) =
+    if self.on_click.is_empty then
+      self.add f
+      Process.exit 1
+    self.on_click.push f
+
+let add (out: &mut Vector<&String>) (text: &String) = out.push text
+
+// Rust frees what is there also where a program stops early.
+let of_variable (out: &mut Vector<&String>) (n: u32) =
+  let word = "a#{n}"
+  add &mut out word
+  Process.exit 1
+
+let of_parameter (out: &mut Vector<&String>) (word: String) =
+  add &mut out word
+  Process.exit 1
+
+let for_ever (out: &mut Vector<&String>) (n: u32) =
+  let word = "a#{n}"
+  add &mut out word
+  while true
+    print "#{out:?}"
+
+let in_rounds (out: &mut Vector<&String>) (n: u32) =
+  let word = "a#{n}"
+  while true
+    print "#{out:?}"
+    add &mut out word
+
+let main () =
+  let mut all = []
+  of_variable &mut all 1
+  of_parameter &mut all "b"
+  for_ever &mut all 2
+  in_rounds &mut all 3
+  let mut button = Button { on_click: [] }
+  button.only (fun at -> print at)
