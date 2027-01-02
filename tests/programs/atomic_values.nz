@@ -1,0 +1,110 @@
+// What a program can do with an Atomic where only one thread runs: any borrow can change it.
+const START: Atomic<u32> = Atomic.new 100
+
+struct Counter deriving Debug
+  hits: Atomic<u32>
+  name: String
+
+struct Page deriving Debug
+  counters: Vector<Counter>
+  is_open: Atomic<bool>
+
+enum State deriving Debug
+  | Empty
+  | Counts (Atomic<i64>)
+  | Named { count: Atomic<u8>, name: String }
+
+impl Counter
+  let hit &self : u32 = self.hits.fetch_add 1 .Relaxed
+  let reset &mut self =
+    self.hits = Atomic.new 0
+
+let at (i: usize) : usize =
+  print "at #{i}"
+  i
+
+let given (n: i64) : i64 =
+  print "given #{n}"
+  n
+
+let bump (n: &Atomic<i64>) : i64 = n.fetch_add 2 .SeqCst
+
+let counted (f: () -> u32) : u32 = f () + f ()
+
+let counter () : () -> u32 =
+  let count = Atomic.new 10
+  move fun () -> count.fetch_add 1 .Relaxed
+
+let kinds () =
+  let (a, b, c, d) = (Atomic.new 250u8, Atomic.new (-3i8), Atomic.new u64.MAX, Atomic.new true)
+  print "#{a.fetch_add 5 .Relaxed} #{a.load .Relaxed} #{a.fetch_sub 200 .AcqRel} #{a.swap 7 .SeqCst} #{a.load .Acquire}"
+  print "#{b.fetch_sub 125 .Relaxed} #{b.load .Relaxed} #{c.swap 1 .Relaxed} #{c.fetch_sub 1 .Relaxed} #{c.load .Relaxed}"
+  d.store (!(d.load .Relaxed)) .Release
+  print "#{d.load .Acquire} #{d.swap true .Relaxed} #{if d.load .Relaxed then "on" else "off"}"
+  a.store (a.load .Relaxed + 1) .Relaxed
+  print "#{a:?} #{b:?} #{c:?} #{d:?} #{[Atomic.new 1i16, Atomic.new (-1)]:?} #{(Atomic.new 5usize, 1u8):?}"
+
+let inside_others () =
+  let mut page = Page { counters: [], is_open: Atomic.new false }
+  for name in ["a", "b", "c"]
+    page.counters.push Counter { hits: Atomic.new 0, name: name.clone }
+  for counter in page.counters
+    _ = counter.hit
+    _ = counter.hit
+  let some = &page.counters[1]
+  print "#{some.hit} #{some.hit} #{page.counters[1].hits.load .Relaxed}"
+  page.counters[2].reset
+  page.is_open.store true .Relaxed
+  print "#{page:?}"
+  let total = page.counters.map (fun counter -> counter.hit) |> .sum
+  print "#{total} #{page.counters.lazy.filter (fun counter -> counter.hit > 2) |> .map .name.clone |> .collect:?}"
+
+  let all = [Atomic.new 1i64, Atomic.new 2]
+  all[at 0].store (given 5) .Relaxed
+  print "#{all[at 1].fetch_add (given 6) .Relaxed} #{all:?} #{bump all[0]} #{bump (Atomic.new 9)} #{all[0].load .Relaxed}"
+
+  let states = [State.Empty, .Counts (Atomic.new 3), .Named { count: Atomic.new 1, name: "x" }]
+  for state in &states
+    match state with
+      | .Empty -> print "empty"
+      | .Counts n -> print (bump n)
+      | .Named { count, name } -> print "#{name} #{count.swap 9 .Relaxed}"
+  print "#{states:?}"
+
+  let maybe: Atomic<u32>? = Some (Atomic.new 4)
+  if let Some n = &maybe then _ = n.fetch_add 1 .Relaxed
+  print "#{maybe:?}"
+
+  let mut names: Map<String, Atomic<u32>> = Map.new
+  names["tea"] = Atomic.new 1
+  if let Some n = names.get "tea" then n.store 8 .Relaxed
+  print "#{names:?}"
+
+let functions () =
+  let count = Atomic.new 0u32
+  let hit = fun () -> count.fetch_add 1 .Relaxed
+  print "#{counted hit} #{counted hit} #{count.load .Relaxed}"
+  let (one, other) = (counter, counter)
+  print "#{one ()} #{one ()} #{other ()} #{one ()}"
+  let seen = Atomic.new 0i64
+  let evens = [1i64, 2, 3, 4].filter fun n ->
+    _ = seen.fetch_add n .Relaxed
+    n % 2 == 0
+  print "#{evens.collect:?} #{seen.load .Relaxed}"
+
+let places () =
+  let mut a = Atomic.new 1u32
+  let old = replace &mut a (Atomic.new 2)
+  let kept = &a
+  _ = kept.fetch_add 10 .Relaxed
+  print "#{old:?} #{kept:?} #{a.load .Relaxed}"
+  let b = START
+  _ = b.fetch_add 1 .Relaxed
+  let c = START
+  print "#{b:?} #{c:?}"
+
+let main () =
+  kinds
+  inside_others
+  functions
+  places

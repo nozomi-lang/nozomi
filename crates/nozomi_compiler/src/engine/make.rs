@@ -348,7 +348,7 @@ impl<'p> Maker<'p> {
             Is::Closure { .. } => self.new_fun(e)?,
             Is::CallValue(f, given) => self.call_value(f, given, e)?,
             Is::Dyn(_) | Is::Dispatch(..) => return Err("a `dyn`".into()),
-            Is::Ordering(_) => return Err("an Atomic".into()),
+            Is::Ordering(_) => return Err("the ordering of an Atomic".into()),
             Is::Await(_) | Is::Scope(..) | Is::Keeping(..) => return Err("`async`".into()),
             Is::C(_) => return Err("a C library".into()),
             Is::Rust(..) | Is::FromRust(..) | Is::InRust { .. } | Is::Each(..) | Is::RustDyn(..) => {

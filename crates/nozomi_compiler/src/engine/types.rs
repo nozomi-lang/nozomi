@@ -31,6 +31,8 @@ pub enum Form {
     Walk,
     /// An Option that is `Empty` for `None`, and else what is in its `Some`.
     Bare(FormId),
+    /// The value itself. The engine has only one thread, so nothing else can change it meanwhile.
+    Atomic(FormId),
 }
 
 /// A struct: its name, and its fields with their names.

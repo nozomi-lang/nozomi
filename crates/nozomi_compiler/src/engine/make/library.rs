@@ -126,6 +126,19 @@ impl<'p> Maker<'p> {
         Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
     }
 
+    /// The last argument is the memory ordering, which says nothing where there is one thread.
+    fn atomic_step(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        let run: Native = match name {
+            "atomic.store" => does::atomic_store,
+            "atomic.swap" => does::atomic_swap,
+            "atomic.fetch_add" => does::atomic_fetch_add,
+            "atomic.fetch_sub" => does::atomic_fetch_sub,
+            _ => return Err(format!("`{name}`")),
+        };
+        let width = if let Ty::Int(_) = given[1].ty { self.width(&given[1].ty)? } else { Width::I64 };
+        self.library_step(Do { width, ..native(run, []) }, &given[..2], e)
+    }
+
     pub(super) fn std(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         if let Some((group, _)) = name.split_once('.') {
             match group {
@@ -178,6 +191,10 @@ impl<'p> Maker<'p> {
             "index.inside" => return self.step(&given[0]),
             "index.first" => return self.step(&given[1]),
             "error.new" => (does::error_new, Needs::Nothing),
+
+            "atomic.new" => return self.step(&given[0]),
+            "atomic.load" => return Ok(Step::Copy(self.place_behind(&given[0])?)),
+            name if name.starts_with("atomic.") => return self.atomic_step(name, given, e),
 
             crate::constants::LENT | crate::constants::VALUE => {
                 let at = Place::Fixed(self.constant(&given[0])?);

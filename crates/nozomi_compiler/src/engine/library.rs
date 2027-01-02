@@ -1,6 +1,7 @@
 //! What the library does in the engine. `make/library.rs` says which function of the library is
 //! which of these.
 
+mod atomics;
 mod functions;
 mod input;
 mod items;
@@ -13,6 +14,7 @@ mod system;
 mod texts;
 mod wide;
 
+pub use atomics::*;
 pub use functions::*;
 pub use input::*;
 pub use items::*;

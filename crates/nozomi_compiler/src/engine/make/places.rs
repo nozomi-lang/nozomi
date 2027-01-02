@@ -38,6 +38,11 @@ impl<'p> Maker<'p> {
         Ok(self.path(e)?.place())
     }
 
+    /// What this borrow leads to.
+    pub(super) fn place_behind(&mut self, borrow: &'p Expr) -> Made<Place> {
+        Ok(self.path_behind(borrow)?.place())
+    }
+
     fn path(&mut self, e: &'p Expr) -> Made<Path> {
         if let Some(slot) = self.taken_borrow(e) {
             return Ok(Path::of(From::Local(slot)));

@@ -23,6 +23,15 @@ struct Chain deriving Debug
   value: i32
   next: Chain?
 
+struct Board deriving Debug
+  hits: Atomic<i32>
+  is_open: Atomic<bool>
+  counts: Vector<Atomic<u8>>
+
+let bumped (n: &Atomic<i32>) (by: i32) : i32 =
+  n.store (n.load .Relaxed +% by) .Relaxed
+  n.load .Relaxed
+
 impl Point
   let moved &mut self (by: i32) =
     self.x = self.x +% by
@@ -953,9 +962,48 @@ impl Function<'_> {
         }
     }
 
+    /// Atomics in a struct, in a list and alone, which borrows and a `fun` change.
+    fn atomics(&mut self, depth: usize) {
+        let (board, seen, hit) = (self.fresh(), self.fresh(), self.fresh());
+        let [hits, by, other] = [0; 3].map(|_| self.value(&I32, 1));
+        let [a, b] = [0; 2].map(|_| self.small(&Type::Int("u8")));
+        let (is_open, i, n) = (self.test(0), self.rng.below(3), self.rng.below(4));
+        self.line(&format!("let mut {board} = Board {{ hits: Atomic.new {hits}, is_open: Atomic.new {is_open}, counts: [Atomic.new {a}, Atomic.new {b}] }}"));
+        self.line(&format!("let {seen} = &{board}.hits"));
+        self.line(&format!("let {hit} = fun (x: i32) -> {seen}.swap ({seen}.load .Relaxed ^ x) .Relaxed"));
+
+        for _ in 0..1 + self.rng.below(4) {
+            let line = match self.rng.below(9) {
+                0 => format!("print \"#{{{hit} {n}}} #{{{hit} 5}}\""),
+                1 => format!("print (bumped {board}.hits {by})"),
+                2 => format!("print ({board}.counts[{i}].fetch_add {n} .Relaxed)"),
+                3 => format!("print ({board}.counts[at 1].fetch_sub (u8.truncate_from (given {n})) .SeqCst)"),
+                4 => format!("{board}.is_open.store (!({board}.is_open.load .Relaxed)) .Relaxed"),
+                5 => format!("for count in {board}.counts\n  print (count.swap {n} .AcqRel)"),
+                6 => format!("{seen}.store {other} .Relaxed"),
+                7 => format!("print \"#{{Some (Atomic.new {by}):?}} #{{(bumped (Atomic.new {other}) 1, {n}u8):?}}\""),
+                _ => format!("print \"#{{{board}:?}} #{{{seen}:?}}\""),
+            };
+            line.lines().for_each(|line| self.line(line));
+        }
+
+        if depth > 0 && self.rng.chance(1, 2) {
+            self.block(&format!("for _ in 0i32..{n}"), |f| {
+                f.line(&format!("_ = {seen}.fetch_add 1 .Relaxed"));
+                f.change_or_print();
+            });
+        }
+
+        self.line(&format!("print \"#{{{seen}.load .Relaxed}}\""));
+        self.line(&format!("{board}.hits = Atomic.new {other}"));
+        self.line(&format!("{board}.counts.push (Atomic.new {n})"));
+        self.line(&format!("print \"#{{replace &mut {board}.counts[0] (Atomic.new 9):?}} #{{{board}:?}}\""));
+    }
+
     /// Values that are taken apart, or moved.
     fn parts(&mut self, depth: usize) {
-        match self.rng.below(6) {
+        match self.rng.below(8) {
+            6 | 7 => self.atomics(depth),
             5 => {
                 let ty = Type::Int(self.rng.pick(&WHOLE));
                 let (kept, by, sum) = (self.value(&ty, 1), self.fresh(), self.fresh());

@@ -1,0 +1,23 @@
+250 255 255 55 7
+-3 -128 18446744073709551615 1 0
+false false on
+Atomic 8 Atomic (-128) Atomic 0 Atomic true [Atomic 1, Atomic (-1)] (Atomic 5, 1)
+2 3 4
+Page { counters: [Counter { hits: Atomic 2, name: "a" }, Counter { hits: Atomic 4, name: "b" }, Counter { hits: Atomic 0, name: "c" }], is_open: Atomic true }
+6 ["a", "b"]
+at 0
+given 5
+at 1
+given 6
+2 [Atomic 5, Atomic 8] 5 9 7
+empty
+3
+x 1
+[Empty, Counts (Atomic 5), Named { count: Atomic 9, name: "x" }]
+Some (Atomic 5)
+{"tea": Atomic 8}
+1 5 4
+10 11 10 12
+[2, 4] 10
+Atomic 1 Atomic 12 12
+Atomic 101 Atomic 100

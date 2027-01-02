@@ -202,7 +202,7 @@ fn the_order_of_every_step_is_shown() {
 /// These are about what the new engine has, so the old one may not take them over without a word.
 #[test]
 fn the_new_engine_has_all_that_these_need() {
-    for name in ["duration_values", "flipped_bits", "wide_values"] {
+    for name in ["atomic_values", "duration_values", "flipped_bits", "wide_values"] {
         let path = root().join("tests/programs").join(name).with_extension("nz");
         let source = std::fs::read_to_string(&path).unwrap();
         let Ok(checked) = check_to_run(&path.to_string_lossy(), &source, false) else { panic!("{name}") };

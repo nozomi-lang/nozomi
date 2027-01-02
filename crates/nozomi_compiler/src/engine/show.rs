@@ -100,6 +100,10 @@ impl Machine<'_> {
                 self.show_collection(*what, fields, parts, out);
             }
             (Form::Struct(of), Value::Many(items)) => self.record(&of.name, &of.fields, items.iter(), out),
+            (Form::Atomic(of), v) => {
+                out.push_str("Atomic");
+                self.payload(v, *of, out);
+            }
             (Form::Bare(_), Value::Empty) => out.push_str("None"),
             (Form::Bare(of), v) => {
                 out.push_str("Some");
@@ -256,6 +260,7 @@ impl Machine<'_> {
             (Form::Int(width), v) => !width.is_unsigned() && v.wide() < 0,
             (Form::Float | Form::Single, v) => v.float() < 0.0,
             (Form::Bare(_), v) => !v.is_none(),
+            (Form::Atomic(_), _) => true,
             (Form::Enum(cases, _), Value::Variant(of)) => !cases[of.tag as usize].is_record,
             _ => false,
         }

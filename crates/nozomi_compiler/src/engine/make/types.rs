@@ -172,6 +172,7 @@ impl<'p> Maker<'p> {
                 Form::Enum(vec![case("Ok", Some(ok)), case("Err", Some(error))], Own::default())
             }
             Ty::Named(..) => self.named(ty)?,
+            Ty::Atomic(t) => Form::Atomic(self.form(t)?),
             Ty::Fn(..) | Ty::Stored(_) => Form::Fun,
             Ty::Lazy(t) => self.form(t).map(|_| Form::Walk)?,
             ty => return Err(format!("the type `{ty}`")),

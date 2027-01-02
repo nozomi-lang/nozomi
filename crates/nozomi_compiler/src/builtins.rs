@@ -193,7 +193,10 @@ pub fn debug(v: &Value) -> String {
         ),
         Value::Range(r) => format!("{}..{}", r.0, r.1),
         Value::Steps(_) => "a chain".into(),
-        Value::Atomic(a) => format!("Atomic {}", debug(&a.borrow())),
+        Value::Atomic(a) => match debug(&a.borrow()) {
+            n if n.starts_with('-') => format!("Atomic ({n})"),
+            n => format!("Atomic {n}"),
+        },
         Value::Ptr(..) | Value::Opened(_) => "*mut".into(),
         Value::Lanes(l) => format!("[{}]", l.items.iter().map(debug).collect::<Vec<_>>().join(", ")),
         Value::Lent(at) => debug(&at.get()),
@@ -227,7 +230,8 @@ pub fn debug(v: &Value) -> String {
 
             for f in vals.iter().map(Value::read) {
                 let d = debug(&f);
-                let needs_parens = matches!(&f, Value::Variant(v) if !v.fields.borrow().is_empty() && v.field_names.is_none())
+                let needs_parens = matches!(f, Value::Atomic(_))
+                    || matches!(&f, Value::Variant(v) if !v.fields.borrow().is_empty() && v.field_names.is_none())
                     || f.as_whole().is_some_and(|n| n.is_negative())
                     || f.as_float().is_some_and(|x| x < 0.0);
                 s.push(' ');
