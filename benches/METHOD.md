@@ -196,6 +196,9 @@ The rivals stay where they are.
   luck that it had shows only with `--against`.
 - This is for our own work. What we publish is the program as `nozomi build` makes it, with the luck
   that it has.
+- Where `rustc` wants a loop at the start of a block of 64 bytes, the code around it moves only by
+  whole blocks, or not at all. `json` and `channels` are like that: their 8 places are nearly the
+  same, so the row can't show luck.
 - It only works on a Mac so far.
 
 ## How Big a Program Is
