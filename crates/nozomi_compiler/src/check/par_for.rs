@@ -10,6 +10,12 @@ impl<'a> Checker<'a> {
                 // What a method gives isn't shared. If it changes `b`, that is an
                 // error of its own.
                 ExprKind::Field(b, name) if self.known(b).is_some_and(|t| self.is_own_method(&t, name)) => return None,
+                // Another error says already what is wrong with `b`.
+                ExprKind::Field(b, _) | ExprKind::Index(b, _) | ExprKind::Unary(UnOp::Deref, b)
+                    if self.known(b) == Some(Ty::Error) =>
+                {
+                    return None
+                }
                 ExprKind::Field(b, _) | ExprKind::Index(b, _) | ExprKind::Unary(UnOp::Deref, b) => e = b,
                 ExprKind::Name(n) => {
                     let depth = self.scopes.iter().rposition(|s| s.contains_key(n))?;

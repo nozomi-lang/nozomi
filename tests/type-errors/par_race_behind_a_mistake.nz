@@ -1,0 +1,13 @@
+// Nothing is known about the value behind a mistake, so that one is the only error. A variable
+// that is changed itself is shared whatever it is.
+let main () =
+  let all: Mutex<u32> = Mutex 0
+  let other = missing
+  let mut total = absent
+
+  par for i in 0..4u32
+    all.lock.value += i
+    other.counts[0] += i
+    total += i
+
+  print all.lock.value

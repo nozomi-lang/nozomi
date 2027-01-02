@@ -1,0 +1,4 @@
+error[type-mismatch]: `Mutex` is a type, not a value
+error[unknown-name]: `missing` is not defined
+error[unknown-name]: `absent` is not defined
+error[data-race]: `total` is shared by every thread of this `par for`, so it can't be changed here
