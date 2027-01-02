@@ -116,6 +116,7 @@ pub mod read_me;
 pub mod readers;
 pub mod reads;
 pub mod rules;
+pub mod runs_on;
 pub mod same_names;
 pub mod rulers;
 pub mod screens;

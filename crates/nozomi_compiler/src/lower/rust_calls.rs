@@ -61,6 +61,7 @@ pub(super) fn made(path: Path, params: Vec<RustTy>, xs: Vec<Expr>, ret: RustTy, 
         is_static: false,
         keeps_thread: false,
         asks: vec![],
+        same: vec![],
         told: Default::default(),
     };
     ex(Kind::Rust(bx(f), xs), ty, span)
@@ -1037,6 +1038,26 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// With `E: Executor<Database = DB>`, what `E` is says what `DB` is.
+    fn learn_same(&self, f: &RustFn, types: &mut HashMap<String, RustTy>) {
+        for (part, is) in &f.same {
+            let part = self.crates.settled(&part.with(types));
+
+            if part.any(&|t| matches!(t, RustTy::Param(_) | RustTy::Assoc(..))) {
+                continue;
+            }
+
+            for (name, t) in is.filled_as(&part).unwrap_or_default() {
+                // The `T` of an `Iter<T>` is what its list has in it.
+                if f.params.iter().any(|t| t.mentions(&name)) {
+                    types.entry(name).or_insert(t);
+                } else {
+                    learn_text(types, name, t);
+                }
+            }
+        }
+    }
+
     /// The `I` of a `&mut I` that gets a `&mut &String` is a `&str`, which Rust can move on.
     fn learn_moved_on(&mut self, f: &RustFn, args: &Args<'a>, types: &mut HashMap<String, RustTy>) {
         let first = f.params.len() - args.len();
@@ -1450,6 +1471,7 @@ impl<'a> Lowerer<'a> {
         self.learn_moved_on(f, &args, &mut types);
         self.learn_like(f, &known, &mut types);
         let has_lent_items = self.learn_items(f, &actual, &mut types) || learn_tuples(def, f, &mut types);
+        self.learn_same(f, &mut types);
         let known = types.len();
 
         for name in lent {
@@ -3415,6 +3437,15 @@ fn holds_functions(t: &RustTy) -> bool {
         _ => false,
     }
 }
+/// The checker knows all but what is borrowed.
+fn learn_text(types: &mut HashMap<String, RustTy>, name: String, t: RustTy) {
+    let is_text = |known: &RustTy| matches!(known, RustTy::Core(Ty::Str)) && is_lent_text(&t);
+
+    if types.get(&name).is_none_or(|known| known.is_as(&t) || is_text(known)) {
+        types.insert(name, t);
+    }
+}
+
 /// What the parts of a tuple have to be for this type parameter.
 fn parts_like(g: Option<&Generic>) -> Option<&Like> {
     g?.like.as_ref().filter(|like| like.is_for_parts)
