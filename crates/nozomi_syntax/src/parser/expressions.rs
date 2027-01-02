@@ -1505,6 +1505,12 @@ impl Parser<'_> {
                     p.node(NodeKind::Closure, |p| p.closure())
                 })?
             }
+            K::Kw(Keyword::Async) if matches!(self.peek_at(1).kind, K::Kw(Keyword::Move) | K::P(Punct::LBrace)) => {
+                let help = "put the code into a function with `let async`, and write its call here, \
+                            as in `tasks.spawn (load url)`";
+                self.mistake(self.peek().span.clone(), "there are no `async` blocks", help, vec![]);
+                return Err(());
+            }
             K::Kw(Keyword::Function) => self.node(NodeKind::Closure, |p| {
                 p.bump();
                 Ok(ExprKind::Function(p.arms()?))
