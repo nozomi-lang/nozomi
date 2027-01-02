@@ -2,6 +2,7 @@
 //! computer it was, but never its name, its user or a folder.
 
 use super::again::Reason;
+use super::compile::Builds;
 use super::groups;
 use super::inputs;
 use super::languages::is_plain;
@@ -30,6 +31,8 @@ pub struct Report {
     pub tuned_available: bool,
     pub hardware: Hardware,
     pub entries: Vec<Entry>,
+    /// How long it took to build programs, in a run of all benchmarks.
+    pub builds: Vec<Builds>,
 }
 
 /// What a race is about.
@@ -315,21 +318,56 @@ pub fn render_json(report: &Report) -> String {
     let _ = writeln!(out, "    \"tools\": {},", object(&hardware.tools, "    "));
     let _ = writeln!(out, "    \"libraries\": {}\n  }},", object(&hardware.libraries, "    "));
 
+    if !report.builds.is_empty() {
+        let builds: Vec<String> = report.builds.iter().map(builds_json).collect();
+        let _ = writeln!(out, "  \"builds\": [\n{}\n  ],", builds.join(",\n"));
+    }
+
     let entries: Vec<String> = report.entries.iter().map(entry_json).collect();
     let _ = writeln!(out, "  \"benchmarks\": [\n{}\n  ]\n}}", entries.join(",\n"));
     out
 }
 
+fn busy_json(busy: Option<f64>) -> String {
+    busy.map_or("null".into(), |busy| format!("{:.2}", busy * 100.0))
+}
+
+fn reasons_json(all: &[Reason]) -> String {
+    let all: Vec<String> = all.iter().map(|reason| quoted(reason.name())).collect();
+    format!("[{}]", all.join(","))
+}
+
+fn builds_json(builds: &Builds) -> String {
+    let runs = |runs: &Runs| {
+        let samples: Vec<String> = runs.seconds.iter().map(|s| format!("{:.3}", s * 1000.0)).collect();
+        format!("{{\"median\":{:.3},\"unit\":\"ms\",\"samples\":[{}]}}", runs.median() * 1000.0, samples.join(","))
+    };
+    let commands = builds.commands.iter().map(|b| {
+        let (first, again) = (runs(&b.first), runs(&b.again));
+        format!(
+            "        {}: {{\"language\":{},\"first\":{first},\"change\":{again}}}",
+            quoted(&b.command),
+            quoted(&b.language)
+        )
+    });
+    format!(
+        "    {{\n      \"lines\": {},\n      \"others_busy_pct\": {},\n      \"measured_again\": {},\n      \"commands\": {{\n{}\n      }}\n    }}",
+        builds.lines,
+        busy_json(builds.busy),
+        reasons_json(&builds.measured_again),
+        commands.collect::<Vec<_>>().join(",\n")
+    )
+}
+
 fn entry_json(entry: &Entry) -> String {
     let unit = entry.unit;
-    let again: Vec<String> = entry.measured_again.iter().map(|reason| quoted(reason.name())).collect();
     let mut fields = vec![
         ("name", quoted(&entry.name)),
         ("group", quoted(&entry.group)),
         ("title", quoted(&entry.title)),
         ("caveats", entry.caveats.as_ref().map_or("null".into(), |c| quoted(c))),
         ("flagship", entry.flagship.to_string()),
-        ("measured_again", format!("[{}]", again.join(","))),
+        ("measured_again", reasons_json(&entry.measured_again)),
     ];
     let commands = entry.commands.as_ref();
 
@@ -347,7 +385,7 @@ fn entry_json(entry: &Entry) -> String {
                 ("status", "\"ok\"".into()),
                 ("rounds", times.rounds.to_string()),
                 ("sha256", quoted(&times.output_sha256)),
-                ("others_busy_pct", times.busy.map_or("null".into(), |busy| format!("{:.2}", busy * 100.0))),
+                ("others_busy_pct", busy_json(times.busy)),
                 ("nozomi", {
                     let command = commands.map(|c| format!("\"command\":{},", quoted(&c.nozomi)));
                     format!("{{{}{}}}", command.unwrap_or_default(), runs_json(&times.new, unit))
@@ -649,6 +687,7 @@ mod tests {
             tuned_available: false,
             hardware: sample_hardware(),
             entries,
+            builds: Vec::new(),
         }
     }
 

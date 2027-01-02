@@ -2,6 +2,7 @@
 
 use super::again::Reason;
 use super::chart::{self, escape, Bar, Section};
+use super::compile;
 use super::groups::{self, Kind};
 use super::languages::is_plain;
 use super::measure::{Runs, Times, SMALL};
@@ -121,9 +122,47 @@ pub fn write(report: &Report, file: &str) -> Page {
         "[How we measure](METHOD.md) says more, and [the result file]({file}) has every single time. This page is \
          written from that file by `nozomi bench --page`.\n"
     );
+    md.push_str(&building(report));
     md.push_str(&races);
     md.push_str(&computer(report, &entries));
     Page { markdown: md, charts }
+}
+
+const BUILDING: &str = "## Building\n\n\
+    What a program costs before it runs. `nozomi build` checks it, writes it as Rust, and `rustc` compiles that. So it \
+    never compiles faster than `rustc`, and its own work comes on top. `nozomi run` starts a program without a build, \
+    unless it needs one, for example for a Rust crate. Then it runs slower than after `nozomi build`.\n\n";
+
+/// How long the same program takes to build in each language. Older runs didn't measure it.
+fn building(report: &Report) -> String {
+    let Some(first) = report.builds.first() else { return String::new() };
+    let mut md = String::from(BUILDING);
+    let heads = report.builds.iter().map(|b| {
+        let lines = compile::thousands(b.lines);
+        format!(" {lines} lines, from nothing | {lines} lines, after a change |")
+    });
+    let _ = writeln!(md, "| Command |{}", heads.collect::<String>());
+    let _ = writeln!(md, "| --- |{}", " ---: | ---: |".repeat(report.builds.len()));
+
+    for command in first.commands.iter().map(|b| &b.command) {
+        let until = if command.ends_with(" run") { ", until its first line" } else { "" };
+        let cells = report.builds.iter().map(|builds| match builds.commands.iter().find(|b| b.command == *command) {
+            Some(b) => {
+                let [first, again] = [&b.first, &b.again].map(|runs| compile::seconds(runs.median()));
+                format!(" {first} | {again} |")
+            }
+            None => " | |".into(),
+        });
+        let _ = writeln!(md, "| `{command}`{until} |{}", cells.collect::<String>());
+    }
+
+    md.push_str(
+        "\nThe program is the same in each language, and made for this. A change is another number in one function. \
+         [How we measure](METHOD.md#how-long-the-compiler-takes) says what each command can keep for the next time, and \
+         [a small program](../comparisons/README.md#from-a-change-to-the-result) has the way from a change to the \
+         result.\n\n",
+    );
+    md
 }
 
 fn system(report: &Report) -> String {
@@ -364,7 +403,8 @@ pub fn numbers(entry: &Entry, times: &Times) -> String {
 
 /// How often in the whole run, and why.
 fn measured_again(report: &Report) -> String {
-    let all: Vec<Reason> = report.entries.iter().flat_map(|e| e.measured_again.clone()).collect();
+    let all = report.entries.iter().flat_map(|e| &e.measured_again);
+    let all: Vec<Reason> = all.chain(report.builds.iter().flat_map(|b| &b.measured_again)).copied().collect();
     let count = |reason| all.iter().filter(|r| **r == reason).count();
 
     match all.as_slice() {
@@ -389,7 +429,8 @@ fn computer(report: &Report, entries: &[(&Entry, &Times)]) -> String {
     row("Day", &report.measured[..10.min(report.measured.len())]);
     row("Commit", &format!("`{}`", report.commit.as_deref().unwrap_or("unknown")));
 
-    let busy = entries.iter().filter_map(|e| e.1.busy).fold(0.0, f64::max);
+    let busy = entries.iter().filter_map(|e| e.1.busy).chain(report.builds.iter().filter_map(|b| b.busy));
+    let busy = busy.fold(0.0, f64::max);
     row("Used by other programs", &format!("at most {:.0}% of the processors", busy * 100.0));
     row("Measured again", &measured_again(report));
     let itself = entries.iter().filter_map(|e| Some(e.1.new.median() / e.1.itself.as_ref()?.median()));

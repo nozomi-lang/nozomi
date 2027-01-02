@@ -2,8 +2,7 @@
 //! and measures one again if its times can't be trusted.
 
 use super::busy::{self, Moment};
-use super::measure::Times;
-use super::publish::{percent, spoiled, BUSY};
+use super::publish::{percent, BUSY};
 use std::time::Duration;
 
 const MOST_REPEATS: usize = 5;
@@ -42,19 +41,20 @@ impl Reason {
     }
 }
 
-/// The first times that can be trusted, and why there were others before them.
-/// A program that fails isn't tried again.
-pub fn until_good(
+/// The first times that can be trusted, and why there were others before them: `spoiled` says
+/// what is wrong with some. A program that fails isn't tried again.
+pub fn until_good<T>(
     name: &str,
     mut wait: impl FnMut() -> Result<(), String>,
-    mut measure: impl FnMut() -> Result<Times, String>,
-) -> Result<(Result<Times, String>, Vec<Reason>), String> {
+    mut measure: impl FnMut() -> Result<T, String>,
+    spoiled: impl Fn(&T) -> Option<(Reason, String)>,
+) -> Result<(Result<T, String>, Vec<Reason>), String> {
     let mut reasons = Vec::new();
 
     loop {
         wait()?;
         let row = measure();
-        let Some((reason, message)) = row.as_ref().ok().and_then(|times| spoiled(name, times)) else {
+        let Some((reason, message)) = row.as_ref().ok().and_then(&spoiled) else {
             return Ok((row, reasons));
         };
 
@@ -110,7 +110,8 @@ fn until_quiet(
 
 #[cfg(test)]
 mod tests {
-    use super::super::measure::Runs;
+    use super::super::measure::{Runs, Times};
+    use super::super::publish::spoiled;
     use super::*;
 
     fn runs(ms: f64) -> Runs {
@@ -141,7 +142,7 @@ mod tests {
             waits += 1;
             Ok(())
         };
-        let result = until_good("x", wait, || Ok(all.next().unwrap()));
+        let result = until_good("x", wait, || Ok(all.next().unwrap()), |times| spoiled("x", times));
         (result, waits)
     }
 
@@ -187,6 +188,7 @@ mod tests {
                 runs += 1;
                 Err("crashed".into())
             },
+            |times| spoiled("x", times),
         )
         .unwrap();
         assert_eq!((row.err().as_deref(), reasons.len(), runs), (Some("crashed"), 0, 1));
