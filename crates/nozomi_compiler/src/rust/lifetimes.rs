@@ -1,493 +1,401 @@
 //! How long the borrows in the types of functions last. Nozomi has no word for it:
 //! `ownership/lending.rs` finds out what the functions do.
 //!
-//! A parameter can have four lifetimes, and `'r` is that of the result:
+//! A parameter can have six lifetimes, and `'r` is that of the result:
 //!
 //! ```text
-//! sink: &'p0 mut Sink<'in0, 'mu0, 'at0>
+//! sink: &'p0 mut Sink<'in0, 'far0, 'mu0, 'at0, 'be0>
 //! ```
+//!
+//! Most have only the first two: `names: &'p0 Vec<&'in0 str>`. `'far0` is for what the borrows inside
+//! lead to, as in a `&Vector<&Vector<&String>>`, and `'mu0`, `'at0` and `'be0` are for a `&mut` in there
+//! that leads to more borrows. One that says nothing about another is a `'_`.
 
-use super::Printer;
+use super::flows::{At, Flow, Flows, Known, Place, Slot};
+use super::{needs, Printer};
 use crate::core::*;
-use crate::dyn_traits::is_dyn;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
 
-/// How long the borrows in a value last.
-#[derive(Clone, Copy)]
-pub(super) struct Lifetimes<'s> {
-    pub here: &'s str,
+/// How long the borrows in a value last. There is one for each depth, up to the second: in a
+/// `&'a Vector<&'i String>`, the texts can last longer than the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct Lifetimes<T> {
+    pub here: T,
+    /// The borrows that one of those leads to.
+    pub inner: T,
     /// A `&mut` in it that leads to more borrows, as in `out: &mut Vector<&String>`,
-    pub lent: &'s str,
+    pub lent: T,
     /// and those borrows. Rust wants to know exactly how long they last, so the rest
     /// can't be counted as one with them.
-    pub behind: &'s str,
-    /// The ones that a `&` leads to, if they may last longer than it. See `has_inner`.
-    pub inner: Option<&'s str>,
+    pub behind: T,
+    /// The ones that those lead to.
+    pub beyond: T,
 }
 
-impl Lifetimes<'_> {
-    pub fn all(lifetime: &str) -> Lifetimes<'_> {
-        Lifetimes { here: lifetime, lent: lifetime, behind: lifetime, inner: None }
+impl<T: Copy> Lifetimes<T> {
+    pub fn all(lifetime: T) -> Lifetimes<T> {
+        Lifetimes { here: lifetime, inner: lifetime, lent: lifetime, behind: lifetime, beyond: lifetime }
     }
-    /// The ones of a type that has them all, or all but the first.
-    pub fn args(&self, has_here: bool) -> String {
-        let here = if has_here { format!("{}, ", self.here) } else { String::new() };
-        format!("<{here}{}, {}>", self.lent, self.behind)
+    /// The ones of what a `&mut` leads to.
+    pub fn of_behind(&self) -> Lifetimes<T> {
+        Lifetimes { here: self.behind, inner: self.beyond, lent: self.behind, behind: self.beyond, ..*self }
+    }
+    /// The ones that a type has.
+    pub fn each(&self, depths: &Depths) -> Vec<T> {
+        let all = [
+            (depths.here, self.here),
+            (depths.inner, self.inner),
+            (depths.behind, self.lent),
+            (depths.behind, self.behind),
+            (depths.beyond, self.beyond),
+        ];
+        all.iter().filter(|(has_it, _)| *has_it).map(|(_, one)| *one).collect()
+    }
+}
+impl Lifetimes<&str> {
+    pub fn args(&self, depths: &Depths) -> String {
+        format!("<{}>", self.each(depths).join(", "))
     }
 }
 
-/// The names in the type of a parameter.
-struct Names {
-    itself: String,
-    here: String,
-    lent: String,
-    behind: String,
+/// Which lifetimes a type has of its own. See `Lifetimes`.
+pub(super) struct Depths {
+    here: bool,
+    inner: bool,
+    behind: bool,
+    beyond: bool,
 }
 
-impl Printer<'_> {
+impl Depths {
+    /// None if it has one lifetime or none.
+    pub fn of(p: &Program, t: &Ty) -> Option<Depths> {
+        let depths = Depths {
+            here: has_here(p, t, &mut Vec::new()),
+            inner: leads_on(p, t),
+            behind: has_behind(p, t),
+            beyond: leads_on_behind(p, t),
+        };
+        (depths.inner || depths.behind).then_some(depths)
+    }
+    /// What the fields of the type have. One that it has none of its own for lasts as long as what
+    /// is around it.
+    pub fn of_fields<T: Copy>(&self, all: Lifetimes<T>) -> Lifetimes<T> {
+        let inner = if self.inner { all.inner } else { all.here };
+        let beyond = if self.beyond { all.beyond } else { all.behind };
+        Lifetimes { inner, beyond, ..all }
+    }
+}
+
+/// The lifetimes in the type of a function.
+#[derive(Default)]
+pub(super) struct Signature {
+    names: HashMap<Slot, String>,
+    /// The names that it declares, and what lasts at least as long as what.
+    declared: Vec<String>,
+}
+
+impl Signature {
+    fn name(&self, slot: Slot) -> &str {
+        self.names.get(&slot).map_or("'_", |name| name)
+    }
+    fn all(&self, of: Lifetimes<Slot>) -> Lifetimes<&str> {
+        Lifetimes {
+            here: self.name(of.here),
+            inner: self.name(of.inner),
+            lent: self.name(of.lent),
+            behind: self.name(of.behind),
+            beyond: self.name(of.beyond),
+        }
+    }
+}
+
+impl<'a> Printer<'a> {
     /// The lifetimes that the definition of a type has, and uses in its fields.
-    pub(super) fn lifetimes_of(&self, t: &Ty) -> (String, Lifetimes<'static>) {
-        let all = Lifetimes { here: "'a", lent: "'m", behind: "'b", inner: None };
+    pub(super) fn lifetimes_of(&self, t: &Ty) -> (String, Lifetimes<&'static str>) {
+        let all = Lifetimes { here: "'a", inner: "'i", lent: "'m", behind: "'b", beyond: "'c" };
 
-        match self.with_behind.get(t) {
-            Some(has_here) => (all.args(*has_here), all),
+        match self.with_more.get(t) {
+            Some(depths) => (all.args(depths), depths.of_fields(all)),
             None if self.program.holds(t) => ("<'a>".into(), Lifetimes::all("'a")),
             None => (String::new(), Lifetimes::all("'a")),
         }
     }
 
-    fn names(&self, f: &Function, i: usize) -> Names {
-        // `sinks.push sink` and `sink.out = all`: what a `&mut` leads to lasts exactly as
-        // long in the one as in the other.
-        let into = |inside| self.joined(f, i, inside).map(|into| format!("'at{into}"));
-        let is_mut = matches!(f.params[i].1, Ty::RefMut(_));
-        // The items of a chain with more steps have exactly the type of the first items.
-        let is_given_on = matches!((&f.params[i].1, &f.ret), (Ty::Lazy(_), Ty::Lazy(_)));
-        let here = if is_given_on { Some("'r".into()) } else { into(false).filter(|_| is_mut) };
-        let mut names = Names {
-            itself: format!("'p{i}"),
-            here: here.unwrap_or(format!("'in{i}")),
-            lent: format!("'mu{i}"),
-            behind: into(true).unwrap_or(format!("'at{i}")),
-        };
-
-        if let Some(first) = self.first_like(f, i) {
-            let mut same = self.names(f, first);
-            let same = self.exact(&f.params[first].1, &mut same).cloned();
-
-            if let (Some(own), Some(same)) = (self.exact(&f.params[i].1, &mut names), same) {
-                *own = same;
-            }
+    fn signature_of(&self, f: &Function) -> Rc<Signature> {
+        if let Some(known) = self.signatures.borrow().get(&f.name) {
+            return known.clone();
         }
 
-        names
+        let signature = Rc::new(self.find_signature(f));
+        self.signatures.borrow_mut().insert(f.name.clone(), signature.clone());
+        signature
     }
+    fn find_signature(&self, f: &Function) -> Signature {
+        let lending = &f.lending;
+        let has_names = |(i, (_, t)): (usize, &(String, Ty))| matches!(t, Ty::Lazy(_)) || self.is_named_call(f, i);
+        let says_something = !lending.returned.is_empty() || !lending.kept.is_empty();
 
-    /// The name of what Rust can't shorten in a parameter: what a `&mut` leads to, or what goes
-    /// through a `Channel`.
-    fn exact<'n>(&self, t: &Ty, names: &'n mut Names) -> Option<&'n mut String> {
-        match t {
-            t if param_has_behind(self.program, t) => Some(&mut names.behind),
-            Ty::RefMut(of) if self.program.holds(of) => Some(&mut names.here),
-            t if is_pinned(self.program, t.strip()) => Some(&mut names.here),
-            _ => None,
-        }
-    }
-    /// `(x: &mut Vector<&String>) (y: &mut Vector<&String>)`, and it returns one of the two: then
-    /// both have the same name for that. Gives the first one, if this is another.
-    fn first_like(&self, f: &Function, i: usize) -> Option<usize> {
-        let mut none = Names { itself: String::new(), here: String::new(), lent: String::new(), behind: String::new() };
-        let returned = |i: usize| f.lending.returned.iter().any(|r| r.0 == i);
-
-        if !returned(i) || self.exact(&f.ret, &mut none).is_none() || self.exact(&f.params[i].1, &mut none).is_none() {
-            return None;
+        if !says_something && !self.program.holds(&f.ret) && !f.params.iter().enumerate().any(has_names) {
+            return Signature::default();
         }
 
-        let mut before = (0..i).filter(|&i| returned(i));
-        before.find(|&i| self.exact(&f.params[i].1, &mut none).is_some())
-    }
+        let result = f.params.len();
+        let known = self.known_lifetimes(f);
 
-    /// Does only what is beside a `&mut`, or what one leads to, go into the other value, as in
-    /// `holder.text = pair.first.text`?
-    fn is_beside(&self, f: &Function, k: &Kept) -> bool {
-        let from = &f.params[k.from].1;
-        k.inside && !k.through && !matches!(from, Ty::Ref(_)) && param_has_behind(self.program, from)
-    }
-    /// Whose name for what a `&mut` leads to does this parameter have, if it goes into that one?
-    fn joined(&self, f: &Function, i: usize, inside: bool) -> Option<usize> {
-        let into = |i: usize, inside| {
-            let mut kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, inside, false));
-            let is_in = |k: &&Kept| param_has_behind(self.program, &f.params[k.into].1) && !self.is_beside(f, k);
-            kept.find(is_in).map(|k| k.into)
-        };
-        let mut all = vec![into(i, inside)?];
-
-        while let Some(next) = into(all[all.len() - 1], true) {
-            // Two lists that swap an item: one of the names is for all of them.
-            if let Some(start) = all.iter().position(|&i| i == next) {
-                return all[start..].iter().min().copied();
-            }
-
-            all.push(next);
-        }
-
-        all.last().copied()
-    }
-
-    /// Rust can't shorten a `&mut dyn Log` that is in another value. So what such a parameter goes
-    /// into may not last shorter: `'r: 'in0`.
-    fn not_shorter(&self, f: &Function) -> Vec<(String, String)> {
-        let is_mut_dyn = |t: &Ty| matches!(t, Ty::RefMut(of) if matches!(&**of, Ty::Named(n, _) if is_dyn(n)));
-        let mut all = Vec::new();
-
-        for (i, (_, t, ..)) in f.params.iter().enumerate() {
-            if !self.is_named(f, i, true) || !has_any_part(self.program, t.strip(), &is_mut_dyn, &mut Vec::new()) {
-                continue;
-            }
-
-            let own = |i: usize| {
-                let names = self.names(f, i);
-                if param_has_behind(self.program, &f.params[i].1) {
-                    names.lent
-                } else {
-                    names.here
-                }
+        // The names of all, to see which ones are needed.
+        let name = |slot: Slot| {
+            let of = match slot.at {
+                At::Itself if slot.of == result => return "'r".to_string(),
+                At::Here if slot.of == result && is_borrow(&f.ret) => return "'inner".to_string(),
+                At::Here if slot.of == result => return "'r".to_string(),
+                At::Inner if slot.of == result && is_borrow(&f.ret) => return "'deep".to_string(),
+                At::Inner if slot.of == result => return "'inner".to_string(),
+                At::Lent if slot.of == result => return "'m".to_string(),
+                At::Behind if slot.of == result => return "'b".to_string(),
+                At::Beyond if slot.of == result => return "'c".to_string(),
+                At::Itself => "p",
+                At::Here => "in",
+                At::Inner => "far",
+                At::Lent => "mu",
+                At::Behind => "at",
+                At::Beyond => "be",
+                At::Arg => "arg",
+                At::Of => "of",
+                At::Out => "out",
             };
+            format!("'{of}{}", slot.of)
+        };
+        let ats = [At::Itself, At::Here, At::Inner, At::Lent, At::Behind, At::Beyond, At::Arg, At::Of, At::Out];
+        let slots: Vec<Slot> = (0..=result)
+            .flat_map(|of| ats.map(|at| Slot { of, at }))
+            .filter(|slot| slot.of != result || slot.at != At::Itself || is_borrow(&f.ret))
+            .collect();
+        let names = slots.iter().map(|&slot| (slot, name(known.of(slot)))).collect();
+        let mut signature = Signature { names, declared: Vec::new() };
 
-            if f.lending.returned.contains(&(i, true)) && !is_borrow(&f.ret) {
-                all.push((if self.gives_behind(f) { "'m" } else { "'r" }.to_string(), own(i)));
+        let params: Vec<String> =
+            f.params.iter().enumerate().map(|(i, (_, t))| self.param_with(f, i, t, &signature)).collect();
+        let ret = self.result_with(f, &signature);
+        let count = |text: &str, name: &str| needs::words(text).filter(|word| *word == &name[1..]).count();
+        let is_there = |slot: &Slot| params.iter().chain([&ret]).any(|text| count(text, &name(*slot)) > 0);
+
+        let longer: Vec<(Slot, Slot)> =
+            known.longer.iter().filter(|(long, short)| is_there(long) && is_there(short)).copied().collect();
+
+        for &slot in slots.iter().filter(|&&slot| known.of(slot) == slot && is_there(&slot)) {
+            let bounds: Vec<String> = longer.iter().filter(|l| l.0 == slot).map(|l| name(l.1)).collect();
+            let own = name(slot);
+
+            // Rust wants a name for each borrow in an `impl Iterator<Item = &Order>`.
+            let is_needed = !bounds.is_empty()
+                || longer.iter().any(|l| l.1 == slot)
+                || count(&ret, &own) > 0
+                || params.iter().map(|text| count(text, &own)).sum::<usize>() > 1
+                || params.iter().any(|text| text.contains("impl ") && count(text, &own) > 0);
+
+            if !is_needed {
+                signature.names.retain(|_, name| *name != own);
+            } else if bounds.is_empty() {
+                signature.declared.push(own);
+            } else {
+                signature.declared.push(format!("{own}: {}", bounds.join(" + ")));
             }
-
-            let kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, true, false));
-            all.extend(kept.map(|k| (own(k.into), own(i))));
         }
 
-        all
+        signature
     }
-    /// Rust can't shorten what is in a `Channel<&String>` either. Who gives one back, or puts it
-    /// into a list, says that both last exactly as long.
-    fn just_as_long(&self, f: &Function) -> Vec<(String, String)> {
-        let is_fixed = |of: &Ty| is_pinned(self.program, of);
-        let mut all = Vec::new();
 
-        for (i, (_, t, ..)) in f.params.iter().enumerate() {
-            if !self.is_named(f, i, true) {
-                continue;
+    fn known_lifetimes(&self, f: &Function) -> Known {
+        let (lending, result) = (&f.lending, f.params.len());
+        let mut flows = Flows::new(self.program, &self.with_more);
+        let is_chain = matches!(f.ret, Ty::Lazy(_));
+
+        // What comes from each parameter, and whether the borrow of it does.
+        let of = |from: &BTreeSet<(usize, bool)>| -> Vec<Flow> {
+            let params: BTreeSet<usize> = from.iter().map(|f| f.0).collect();
+            let flow = |i| Flow { from: self.given_by(f, i), is_itself: from.contains(&(i, false)) };
+            params.into_iter().map(flow).collect()
+        };
+
+        let itself = is_borrow(&f.ret).then_some(Slot { of: result, at: At::Itself });
+        let returned = Place { ty: &f.ret, at: Slot::all(result), itself };
+        let first = itself.unwrap_or(returned.at.here);
+
+        if self.program.holds(&f.ret) {
+            let all = of(&lending.returned);
+            flows.flow(&all, &[returned]);
+
+            if is_chain {
+                all.iter().for_each(|flow| flows.captured(flow, first));
             }
 
-            let here = self.names(f, i).here;
+            // `'in0` and `'out0` are all that a function in a parameter says.
+            for &(i, inside) in lending.returned.iter().filter(|r| matches!(f.params[r.0].1.strip(), Ty::Fn(..))) {
+                let itself = Slot { of: i, at: At::Itself };
 
-            // `[channel, other]` with two of a `&Channel<&String>`: what they lead to is `'inner`.
-            if leads_to(t, &is_fixed) {
-                let is_returned = self.has_inner(f) && f.lending.returned.iter().any(|r| r.0 == i);
-                all.extend(is_returned.then(|| ("'inner".into(), self.far(f, i).unwrap_or(here))));
-                continue;
+                if !inside && is_chain {
+                    flows.same.insert((first, itself));
+                } else if !inside {
+                    flows.longer.insert((itself, first));
+                } else {
+                    flows.longer.extend([At::Here, At::Out].map(|at| (Slot { of: i, at }, first)));
+                }
             }
-
-            if matches!(t, Ty::Ref(_)) || !is_pinned(self.program, t.strip()) {
-                continue;
-            }
-
-            if f.lending.returned.contains(&(i, true)) && is_pinned(self.program, &f.ret) {
-                all.push(("'r".into(), here.clone()));
-            }
-
-            let kept = f.lending.kept.iter().filter(|k| (k.from, k.inside, k.behind) == (i, true, false));
-            let gets_it =
-                |into: &Ty| matches!(into, Ty::RefMut(of) if has_part(self.program, of, t.strip(), &mut Vec::new()));
-            let kept = kept.filter(|k| k.into != i && gets_it(&f.params[k.into].1));
-            all.extend(kept.map(|k| (self.names(f, k.into).here, here.clone())));
         }
 
-        all
+        let places: BTreeSet<(usize, bool)> = lending.kept.iter().map(|k| (k.into, k.behind)).collect();
+
+        for (into, is_behind) in places {
+            let from = lending.kept.iter().filter(|k| (k.into, k.behind) == (into, is_behind));
+            let from = of(&from.map(|k| (k.from, k.inside)).collect());
+            let whole = self.value_of(f, into);
+            let behind = if is_behind { flows.behind(whole) } else { Vec::new() };
+            flows.flow(&from, if behind.is_empty() { std::slice::from_ref(&whole) } else { &behind });
+        }
+
+        for to in 0..f.params.len() {
+            let given = lending.given.iter().flatten().filter(|g| g.0 == to && self.is_named_call(f, to));
+            let given: BTreeSet<(usize, bool)> = given.map(|g| (g.1, g.2)).collect();
+            let gets_lists = self.lent_to(f, to);
+
+            if let (Ty::Fn(params, _), false) = (f.params[to].1.strip(), given.is_empty()) {
+                let itself = gets_lists.then_some(Slot { of: to, at: At::Arg });
+                let at = Lifetimes::all(Slot { of: to, at: At::Here });
+                let into: Vec<Place> = params.iter().map(|ty| Place { ty, at, itself }).collect();
+                flows.flow(&of(&given), &into);
+            }
+        }
+
+        let holds = self.program.holds(&f.ret);
+        let inside = if holds { flows.inside_last_longer(returned) } else { BTreeSet::new() };
+        let is_dispatch = matches!(f.body.kind, Kind::Dispatch(..));
+        let fixed = is_dispatch.then_some(0);
+        let is_first = |slot: Slot| slot.of != result || is_chain;
+        let mut known = Known::new(flows, is_first, fixed);
+
+        if !is_chain && self.program.holds(&f.ret) {
+            let Lifetimes { here, inner, lent, behind, beyond } = returned.at;
+
+            for slot in [here, inner, lent, behind, beyond].into_iter().filter(|&slot| slot != first) {
+                if let Some(only) = known.only_source(slot).filter(|_| known.of(slot) == slot) {
+                    known.join(only, slot, &is_first, fixed);
+                    known.settle();
+                }
+            }
+        }
+
+        known.longer.extend(inside);
+        known.settle();
+        known
+    }
+    /// Where the borrows of a parameter are. Those of a function are in what it gives.
+    fn given_by<'f>(&self, f: &'f Function, i: usize) -> Vec<Place<'f>> {
+        let t = &f.params[i].1;
+
+        if let Ty::Fn(_, ret) = t.strip() {
+            let slot = |at| Slot { of: i, at };
+            let out = slot(if self.given_back(f, i) { At::Out } else { At::Here });
+            let itself = if self.lent_back(f, i) { slot(At::Of) } else { out };
+            return if self.is_named_call(f, i) {
+                vec![Place { ty: ret, at: Lifetimes::all(out), itself: Some(itself) }]
+            } else {
+                Vec::new()
+            };
+        }
+
+        let itself = matches!(t, Ty::Ref(_) | Ty::RefMut(_)).then_some(Slot { of: i, at: At::Itself });
+        vec![Place { ty: t, at: Slot::all(i), itself }]
+    }
+    /// The value of a parameter, without its own borrow.
+    fn value_of<'f>(&self, f: &'f Function, i: usize) -> Place<'f> {
+        let ty = match &f.params[i].1 {
+            Ty::Ref(t) | Ty::RefMut(t) => t,
+            t => t,
+        };
+        Place { ty, at: Slot::all(i), itself: None }
     }
 
     /// The names that a function declares, and what lasts at least as long as what.
     pub(super) fn lifetimes(&self, f: &Function) -> Vec<String> {
-        let lending = &f.lending;
-        let (gives_behind, has_inner) = (self.gives_behind(f), self.has_inner(f));
-        let mut all: Vec<String> = Vec::new();
-
-        for i in 0..f.params.len() {
-            let names = self.names(f, i);
-            let has_behind = param_has_behind(self.program, &f.params[i].1);
-            let has_own_behind = names.behind == format!("'at{i}");
-
-            for inside in [false, true].into_iter().filter(|&inside| self.is_named(f, i, inside)) {
-                let (mut here, mut lent, mut behind) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-
-                for g in lending.given.iter().flatten() {
-                    if g.0 != i && self.is_given(f, *g, i, inside) && self.is_named(f, g.0, true) {
-                        here.insert(self.lent_to(f, g.0).filter(|_| !inside).unwrap_or(format!("'in{}", g.0)));
-                    }
-                }
-
-                for k in lending.kept.iter().filter(|k| (k.from, k.inside) == (i, inside)) {
-                    let into = self.names(f, k.into);
-
-                    let into_behind = param_has_behind(self.program, &f.params[k.into].1);
-                    let is_beside = self.is_beside(f, k) && has_own_behind;
-
-                    let into = match (k.behind, into_behind && !is_beside) {
-                        (true, _) => vec![if into_behind { into.behind } else { into.here }],
-                        (false, true) => vec![into.here, into.lent],
-                        (false, false) => vec![into.here],
-                    };
-
-                    here.extend(into.iter().cloned());
-
-                    if is_beside {
-                        behind.extend(into);
-                    } else if k.through || !k.behind {
-                        lent.extend(into);
-                    }
-                }
-
-                let is_returned = lending.returned.contains(&(i, inside));
-
-                if is_returned || inside && lending.returned.contains(&(i, false)) {
-                    let is_lent = gives_behind && !inside && matches!(f.params[i].1, Ty::RefMut(_));
-
-                    let is_pinned = matches!(&f.params[i].1, Ty::Ref(of) if is_pinned(self.program, of));
-
-                    if is_lent || gives_behind && !inside && is_pinned {
-                        here.insert("'m".into());
-                    }
-
-                    if !is_lent || self.returned_mut(f) > 1 {
-                        here.insert("'r".into());
-                    }
-
-                    lent.insert(if gives_behind { "'m" } else { "'r" }.into());
-                }
-
-                let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join(" + ");
-
-                let lent_to = self.lent_to(f, i).filter(|_| inside);
-
-                if let Some(lent) = self.lent_back(f, i).filter(|_| inside) {
-                    let is_given_again = lending.given.iter().flatten().any(|g| (g.0, g.1) == (i, i));
-                    let again = lent_to.iter().filter(|_| is_given_again).cloned();
-                    all.push(format!("{lent}: {}", list(&here.iter().cloned().chain(again).collect())));
-                    here.insert(lent);
-                }
-
-                if has_inner && inside && (is_returned || lending.returned.contains(&(i, false))) {
-                    match self.far(f, i) {
-                        Some(far) => all.push(format!("{far}: 'inner + {}", names.here)),
-                        None => _ = here.insert("'inner".into()),
-                    }
-                }
-
-                let name = if inside { &names.here } else { &names.itself };
-
-                if !inside || *name == format!("'in{i}") {
-                    all.push(format!("{name}: {}", list(&here.iter().cloned().chain(lent_to.clone()).collect())));
-                }
-
-                all.extend(lent_to);
-
-                if let Some(out) = self.given_back(f, i).filter(|_| inside) {
-                    // `all.fold first f` calls `f` with what it gave back.
-                    if lending.given.iter().flatten().any(|g| (g.0, g.1) == (i, i)) {
-                        here.insert(names.here.clone());
-                    }
-
-                    all.push(format!("{out}: {}", list(&here)));
-                }
-
-                if inside && has_behind {
-                    all.push(format!("{}: {}", names.lent, list(&lent)));
-
-                    if has_own_behind {
-                        behind.extend(is_returned.then(|| "'r".into()));
-                        all.push(format!("{}: {}", names.behind, list(&behind)));
-                    }
-                }
-            }
-        }
-
-        if self.program.holds(&f.ret) {
-            all.push("'r".into());
-        }
-
-        if has_inner {
-            all.push("'inner: 'r".into());
-        }
-
-        if gives_behind {
-            all.push("'m".into());
-        }
-
-        for (name, bound) in [self.not_shorter(f), self.just_as_long(f)].concat() {
-            for one in all.iter_mut().filter(|one| one.split(':').next() == Some(&name)) {
-                let before = one.split_once(": ").map_or("", |(_, bounds)| bounds);
-                *one = [format!("{name}: {bound}"), before.into()].join(if before.is_empty() { "" } else { " + " });
-            }
-        }
-
-        all
+        self.signature_of(f).declared.clone()
     }
-    /// How long the result of a parameter lasts that is a function. What it is called with may
-    /// last shorter: `fun _ -> &people[0]`.
-    fn given_back(&self, f: &Function, i: usize) -> Option<String> {
-        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return None };
-        (self.any_holds(params) && self.program.holds(ret)).then(|| format!("'out{i}"))
-    }
-    /// How long a borrow lasts that a parameter gives, if there are more borrows behind it. Those
-    /// can last longer: `fun i -> values.get i`.
-    fn lent_back(&self, f: &Function, i: usize) -> Option<String> {
-        let Ty::Fn(_, ret) = f.params[i].1.strip() else { return None };
-        (is_borrow(ret) && self.program.holds(without_borrow(ret))).then(|| format!("'of{i}"))
-    }
-    /// Does this function in a parameter get that borrow? With a list, it gets what is in it too.
-    fn is_given(&self, f: &Function, given: (usize, usize, bool), i: usize, inside: bool) -> bool {
-        given.1 == i && (given.2 == inside || inside && self.lent_to(f, given.0).is_some())
-    }
-    /// How long the borrows last that a function in a parameter gets, if there are more borrows
-    /// behind them: `(f: &Vector<&String> -> &Vector<&String>)`. Those can last longer.
-    fn lent_to(&self, f: &Function, i: usize) -> Option<String> {
-        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return None };
-        let mut with_borrows = params.iter().filter(|t| self.program.holds(t));
-        let is_lent = |t: &Ty| matches!(t, Ty::Ref(of) if !matches!(**of, Ty::Fn(..)) && !has_behind(self.program, t));
-        let leads_on = params.iter().any(|t| matches!(t, Ty::Ref(of) if self.program.holds(of)));
-        let is_plain = !matches!(f.ret, Ty::Lazy(_)) && self.program.holds(ret);
-        (is_plain && leads_on && with_borrows.all(is_lent)).then(|| format!("'arg{i}"))
-    }
-    /// Does it return a value with a `&mut` that leads to more borrows?
-    fn gives_behind(&self, f: &Function) -> bool {
-        !is_borrow(&f.ret) && has_behind(self.program, &f.ret)
-    }
-    /// Is this parameter an Option of a `&Vector<&String>`, or another value with one in it?
-    fn is_deep(&self, f: &Function, i: usize) -> bool {
-        let t = &f.params[i].1;
-        !matches!(t, Ty::Ref(_)) && leads_on(self.program, t) && !has_behind(self.program, t)
-    }
-    /// The name for what such a borrow leads to, if that can be a part of the result.
-    fn far(&self, f: &Function, i: usize) -> Option<String> {
-        let is_returned = f.lending.returned.iter().any(|r| r.0 == i);
-        (is_returned && self.is_deep(f, i) && self.has_inner(f)).then(|| format!("'far{i}"))
-    }
-    /// Does it return a `(&Vector<&String>, u8)`, or a `&Vector<&String>` of two parameters? Who
-    /// gets one may keep an item of the Vector longer than the `&Vector`.
-    fn has_inner(&self, f: &Function) -> bool {
-        let from: BTreeSet<usize> = f.lending.returned.iter().map(|r| r.0).collect();
-        let is_apart = !is_borrow(&f.ret) || from.len() > 1 || from.iter().any(|&i| self.is_deep(f, i));
-        is_apart && leads_on(self.program, &f.ret) && !has_behind(self.program, &f.ret)
-    }
-    /// How many `&mut` parameters may it return?
-    fn returned_mut(&self, f: &Function) -> usize {
-        let all = f.lending.returned.iter().filter(|r| !r.1);
-        all.filter(|r| matches!(f.params[r.0].1, Ty::RefMut(_))).count()
-    }
-
     /// The type of a parameter, with names for the lifetimes that matter.
     pub(super) fn param_type(&self, f: &Function, i: usize, t: &Ty) -> String {
+        self.param_with(f, i, t, &self.signature_of(f))
+    }
+    /// The name for the borrow of a parameter, if it has one.
+    pub(super) fn itself(&self, f: &Function, i: usize) -> Option<String> {
+        let signature = self.signature_of(f);
+        Some(signature.name(Slot { of: i, at: At::Itself }).to_string()).filter(|name| name != "'_")
+    }
+    pub(super) fn returned(&self, f: &Function) -> String {
+        self.result_with(f, &self.signature_of(f))
+    }
+
+    fn param_with(&self, f: &Function, i: usize, t: &Ty, names: &Signature) -> String {
         if matches!(t.strip(), Ty::Fn(..)) {
-            return self.function_type(f, i, t);
+            return self.function_type(f, i, t, names);
         }
 
-        let names = self.names(f, i);
-        let none = || "'_".to_string();
-        let itself = if self.is_named(f, i, false) { names.itself } else { none() };
-        let is_named = self.is_named(f, i, true);
-        let here = if is_named || names.here != format!("'in{i}") { names.here } else { none() };
-        let (lent, behind) = if is_named { (names.lent, names.behind) } else { (none(), none()) };
-        let outer = if let Ty::Option(_) = t { &here } else { &itself };
-        let far = self.far(f, i);
-        let inside = Lifetimes { here: &here, lent: &lent, behind: &behind, inner: far.as_deref() };
-        let is_apart = far.is_some() || self.is_exact_option(t);
-        let text = if is_apart { self.ty_with(t, inside) } else { self.lasting(t, outer, inside) };
+        let text = self.lasting(t, names.name(Slot { of: i, at: At::Itself }), names.all(Slot::all(i)));
         let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
+
         if is_copied {
             text + " + Clone"
         } else {
             text
         }
     }
+    fn result_with(&self, f: &Function, names: &Signature) -> String {
+        let of = f.params.len();
+        let all = names.all(Slot::all(of));
 
-    /// An Option of a `&mut Vector<&String>`, or of a `&Channel<&String>`? The borrow in it has a name of
-    /// its own, as in a struct.
-    fn is_exact_option(&self, t: &Ty) -> bool {
-        let Ty::Option(of) = t else { return false };
-
-        match &**of {
-            Ty::RefMut(of) => self.program.holds(of),
-            Ty::Ref(of) => is_pinned(self.program, of),
-            of => self.is_exact_option(of),
+        match &f.ret {
+            t if !self.program.holds(t) => self.ty(t),
+            t if is_borrow(t) => self.returning(t, names.name(Slot { of, at: At::Itself }), all),
+            t => self.ty_with(t, all),
+        }
+    }
+    /// An `Option<&'r Team<'in0>>` too.
+    fn returning(&self, t: &Ty, outer: &str, inner: Lifetimes<&str>) -> String {
+        match t {
+            Ty::Option(of) if is_borrow(t) => format!("Option<{}>", self.returning(of, outer, inner)),
+            t => self.lasting(t, outer, inner),
         }
     }
 
-    pub(super) fn returned(&self, f: &Function) -> String {
-        if !self.program.holds(&f.ret) {
-            return self.ty(&f.ret);
-        }
-
-        let from: BTreeSet<usize> = f.lending.returned.iter().map(|r| r.0).collect();
-        let from: Vec<usize> = from.into_iter().filter(|&i| self.is_named(f, i, true)).collect();
-        // `Sink { out: all }`: Rust wants what it leads to to last exactly as long.
-        let behind = from.iter().find_map(|&i| match &f.params[i].1 {
-            t if param_has_behind(self.program, t) => Some(self.names(f, i).behind),
-            Ty::RefMut(_) => Some(self.names(f, i).here),
-            t if is_pinned(self.program, t.strip()) => Some(self.names(f, i).here),
-            _ => None,
-        });
-        let behind = behind.unwrap_or("'r".into());
-        let inner = self.has_inner(f).then_some("'inner");
-
-        if !is_borrow(&f.ret) {
-            let lent = if self.gives_behind(f) { "'m" } else { "'r" };
-            return self.ty_with(&f.ret, Lifetimes { here: "'r", lent, behind: &behind, inner });
-        }
-
-        // `&Entry<K, &V>`: the borrows inside are the ones of the parameter.
-        let is_one = f.lending.returned.iter().all(|r| r.0 == f.lending.returned.first().unwrap().0);
-
-        match from
-            .first()
-            .filter(|_| inner.is_none() && (is_one || has_mut_borrow(&f.ret)))
-            .map(|&i| (i, self.names(f, i)))
-        {
-            Some((i, names)) => {
-                // `sink.out`, or `sink.names`?
-                let (of, part) = (without_borrow(&f.params[i].1), without_borrow(&f.ret));
-
-                // A `&Pair` in there has the same names as a `Pair`.
-                let is_lent = |t: &Ty| matches!(t, Ty::Ref(t) if **t == *part) && param_has_behind(self.program, part);
-                let is_part = |t: &Ty| t == part || is_lent(t);
-
-                if param_has_behind(self.program, of) && !has_any_part(self.program, of, &is_part, &mut Vec::new()) {
-                    return self.lasting(&f.ret, "'r", Lifetimes::all(&behind));
-                }
-
-                let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
-                let here = if self.is_exact_option(&f.params[i].1) { names.behind } else { names.here };
-                let here = self.given_back(f, i).unwrap_or(here);
-                self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind, inner: None })
-            }
-            None => self.ty_with(&f.ret, Lifetimes { here: "'r", lent: "'r", behind: &behind, inner }),
+    /// Does the type of a function in a parameter say which borrows it is called with, or gives?
+    fn is_named_call(&self, f: &Function, i: usize) -> bool {
+        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return false };
+        let is_called = f.lending.given.is_some() && !f.lending.brief.contains(&i);
+        if self.any_holds(params) {
+            is_called
+        } else {
+            self.program.holds(ret)
         }
     }
-
-    /// Does the type of a function say how long this borrow of a parameter lasts?
-    pub(super) fn is_named(&self, f: &Function, i: usize, inside: bool) -> bool {
-        // Rust wants a name for each borrow in an `impl Iterator<Item = &Order>`.
-        if let (Ty::Lazy(item), true) = (&f.params[i].1, inside) {
-            return self.program.holds(item);
-        }
-
-        if let (Ty::Fn(params, ret), true) = (f.params[i].1.strip(), inside) {
-            let is_called = f.lending.given.is_some() && !f.lending.brief.contains(&i);
-            return if self.any_holds(params) { is_called } else { self.program.holds(ret) };
-        }
-
-        let lending = &f.lending;
-        let mut given = lending.given.iter().flatten().filter(|g| self.is_named(f, g.0, true));
-        let is_given = given.any(|g| self.is_given(f, *g, i, inside));
-        let mut kept = lending.kept.iter();
-        let is_kept = is_given || kept.any(|k| (k.from, k.inside) == (i, inside) || (k.into, true) == (i, inside));
-        // Then the borrows inside may be a part of the returned type.
-        is_kept || lending.returned.contains(&(i, inside)) || inside && lending.returned.contains(&(i, false))
+    /// May the result of a function in a parameter last longer than what it is called with?
+    /// `fun _ -> &people[0]`.
+    fn given_back(&self, f: &Function, i: usize) -> bool {
+        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return false };
+        self.any_holds(params) && self.program.holds(ret)
+    }
+    /// Does a function in a parameter give a borrow with more borrows behind it? Those can last
+    /// longer: `fun i -> values.get i`.
+    fn lent_back(&self, f: &Function, i: usize) -> bool {
+        let Ty::Fn(_, ret) = f.params[i].1.strip() else { return false };
+        is_borrow(ret) && self.program.holds(without_borrow(ret))
+    }
+    /// Does a function in a parameter only get borrows, and one with more borrows behind it:
+    /// `(f: &Vector<&String> -> &Vector<&String>)`? Those can last longer.
+    fn lent_to(&self, f: &Function, i: usize) -> bool {
+        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return false };
+        let mut with_borrows = params.iter().filter(|t| self.program.holds(t));
+        let is_lent = |t: &Ty| matches!(t, Ty::Ref(of) if !matches!(**of, Ty::Fn(..)) && !has_behind(self.program, t));
+        let leads_on = params.iter().any(|t| matches!(t, Ty::Ref(of) if self.program.holds(of)));
+        let is_plain = !matches!(f.ret, Ty::Lazy(_)) && self.program.holds(ret);
+        is_plain && leads_on && with_borrows.all(is_lent)
     }
     fn any_holds(&self, all: &[Ty]) -> bool {
         all.iter().any(|t| self.program.holds(t))
@@ -495,14 +403,11 @@ impl Printer<'_> {
 
     /// The type of a parameter that is a function. It is called either with
     /// borrows of the other parameters, which the closure may keep, or with any.
-    fn function_type(&self, f: &Function, i: usize, t: &Ty) -> String {
+    fn function_type(&self, f: &Function, i: usize, t: &Ty, names: &Signature) -> String {
         let Ty::Fn(params, ret) = t.strip() else { unreachable!() };
-        let itself = match self.is_named(f, i, false) {
-            // Rust can't shorten what a `&mut dyn FnMut` leads to.
-            true if matches!(f.ret, Ty::Lazy(_)) => "'r ".to_string(),
-            true => format!("'p{i} "),
-            false => String::new(),
-        };
+        let name = |at| names.name(Slot { of: i, at });
+        let itself =
+            Some(name(At::Itself)).filter(|name| *name != "'_").map_or(String::new(), |name| format!("{name} "));
         let param = (f.name.clone(), i);
         // The pieces of `nozomi run` can only declare functions without types of their own.
         // A lazy chain has all such types of its function in it.
@@ -520,17 +425,17 @@ impl Printer<'_> {
             (false, false) => "dyn",
         };
 
-        if self.is_named(f, i, true) {
-            let inside = format!("'in{i}");
-            let out = self.given_back(f, i).unwrap_or(inside.clone());
-            let lent = self.lent_back(f, i).unwrap_or(out.clone());
-            return borrowed_function(t, &itself, how, |name| {
+        if self.is_named_call(f, i) {
+            let inside = name(At::Here);
+            let out = if self.given_back(f, i) { name(At::Out) } else { inside };
+            let lent = if self.lent_back(f, i) { name(At::Of) } else { out };
+            return borrowed_function(t, &itself, how, |name_of| {
                 let param = |t| match self.lent_to(f, i) {
-                    Some(lent_to) => self.lasting(t, &lent_to, Lifetimes::all(&inside)),
-                    None => self.ty_with(t, Lifetimes::all(&inside)),
+                    true => self.lasting(t, name(At::Arg), Lifetimes::all(inside)),
+                    false => self.ty_with(t, Lifetimes::all(inside)),
                 };
                 let params: Vec<_> = params.iter().map(param).collect();
-                format!("{name}({}) -> {}", params.join(", "), self.lasting(ret, &lent, Lifetimes::all(&out)))
+                format!("{name_of}({}) -> {}", params.join(", "), self.returning(ret, lent, Lifetimes::all(out)))
             });
         }
 
@@ -541,7 +446,7 @@ impl Printer<'_> {
         borrowed_function(t, &itself, how, |name| self.call_type(name, params, ret, Lifetimes::all("'_")))
     }
     /// `Fn(u32) -> bool`, or an `FnMut`.
-    pub(super) fn call_type(&self, name: &str, params: &[Ty], ret: &Ty, lifetimes: Lifetimes) -> String {
+    pub(super) fn call_type(&self, name: &str, params: &[Ty], ret: &Ty, lifetimes: Lifetimes<&str>) -> String {
         let params: Vec<_> = params.iter().map(|t| self.ty_with(t, lifetimes)).collect();
         format!("{name}({}) -> {}", params.join(", "), self.ty_with(ret, lifetimes))
     }
@@ -550,7 +455,8 @@ impl Printer<'_> {
     pub(super) fn lending_call(&self, name: &str, params: &[Ty], ret: &Ty, is_lent: impl Fn(usize) -> bool) -> String {
         let is_exact = params.iter().any(|t| is_exact(self.program, t));
         // `&Vector<&String> -> &Vector<&String>`: a text in the list can last longer than that.
-        let is_deep = !is_exact && leads_on(self.program, ret) && !has_behind(self.program, ret);
+        let is_borrowed = params.iter().enumerate().any(|(i, t)| matches!(t, Ty::Ref(_)) && is_lent(i));
+        let is_deep = !is_exact && is_borrowed && leads_on(self.program, ret) && !has_behind(self.program, ret);
         let (names, inner) = if is_exact || is_deep { ("'x, 'y", "'y") } else { ("'x", "'x") };
         let param = |(i, t): (usize, &Ty)| match t.strip() {
             Ty::Fn(..) => self.ty(t),
@@ -559,16 +465,15 @@ impl Printer<'_> {
         };
         let params: Vec<_> = params.iter().enumerate().map(param).collect();
         let ret = match is_deep {
-            true => self.ty_with(ret, Lifetimes { inner: Some("'y"), ..Lifetimes::all("'x") }),
+            true => self.ty_with(ret, Lifetimes { inner: "'y", ..Lifetimes::all("'x") }),
             false => self.ty_with(ret, Lifetimes::all("'x")),
         };
         format!("for<{names}> {name}({}) -> {ret}", params.join(", "))
     }
 
     /// A type whose first borrow lasts `outer`, and the ones in that `inner`.
-    pub(super) fn lasting(&self, t: &Ty, outer: &str, inner: Lifetimes) -> String {
+    pub(super) fn lasting(&self, t: &Ty, outer: &str, inner: Lifetimes<&str>) -> String {
         match t {
-            Ty::Option(t) if is_borrow(t) => format!("Option<{}>", self.lasting(t, outer, inner)),
             Ty::Ref(of) if super::is_wide(t) => super::wide(outer, of, &|t| self.ty_with(t, inner)),
             Ty::Ref(t) => format!("&{outer} {}", self.ty_with(t, inner)),
             Ty::RefMut(t) => format!("&{outer} mut {}", self.ever(t, self.ty_with(t, inner))),
@@ -586,23 +491,8 @@ fn borrowed_function(t: &Ty, lifetime: &str, how: &str, call: impl Fn(&str) -> S
     }
 }
 
-/// Is there a borrow in it that leads to more borrows, and not only in a type with a name? That one
-/// has one lifetime for all of them.
-fn leads_on(p: &Program, t: &Ty) -> bool {
-    leads_to(t, &|of| p.holds(of) && !matches!(of, Ty::Fn(..)))
-}
-/// Is there a borrow of such a type in it, and not only in a type with a name?
-fn leads_to(t: &Ty, is_it: &dyn Fn(&Ty) -> bool) -> bool {
-    match t {
-        Ty::Ref(of) => is_it(of),
-        Ty::Vector(t) | Ty::Option(t) => leads_to(t, is_it),
-        Ty::Result(a, b) => leads_to(a, is_it) || leads_to(b, is_it),
-        Ty::Tuple(ts) => ts.iter().any(|t| leads_to(t, is_it)),
-        _ => false,
-    }
-}
 /// Is it a borrow, or an Option of one?
-fn is_borrow(t: &Ty) -> bool {
+pub(super) fn is_borrow(t: &Ty) -> bool {
     match t {
         Ty::Ref(_) | Ty::RefMut(_) => true,
         Ty::Option(t) => matches!(**t, Ty::Ref(_) | Ty::RefMut(_)),
@@ -614,12 +504,5 @@ fn without_borrow(t: &Ty) -> &Ty {
         Ty::Ref(t) | Ty::RefMut(t) => t,
         Ty::Option(of) if is_borrow(t) => without_borrow(of),
         t => t,
-    }
-}
-fn has_mut_borrow(t: &Ty) -> bool {
-    match t {
-        Ty::RefMut(_) => true,
-        Ty::Option(t) => has_mut_borrow(t),
-        _ => false,
     }
 }

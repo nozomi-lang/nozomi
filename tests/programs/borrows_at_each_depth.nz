@@ -1,0 +1,79 @@
+// A borrow that leads to more borrows: each of them lasts as long as it does, also if
+// the one around it is gone.
+
+struct Keep<T>
+  it: T
+
+struct Team
+  names: Channel<&String>
+
+// Out of a value that is made here: `&all` is gone, the texts aren't.
+let first (words: &Vector<&String>) : &String =
+  let all = Keep { it: words }
+  all.it[0]
+
+let inner (one: &Keep<&String>) (other: &Keep<Keep<&String>>) : &Keep<&String> =
+  if one.it.len == 1 then &(Keep { it: other }).it.it else one
+
+let listed (words: &Vector<&String>) : Vector<&Vector<&String>> = [(Keep { it: words }).it]
+
+let of_two (one: &Vector<&String>) (other: &Vector<&String>) : Vector<&Vector<&String>> =
+  let all = [one, other]
+  [all[1], all[0]]
+
+// Through a `&mut` to such a value.
+let after_a_change (words: &Vector<&String>) : &String =
+  let mut words = words
+  let kept = Keep { it: &mut words }
+  let count = kept.it.len
+  words[count - 1]
+
+let put (out: &mut Vector<&Vector<&String>>) (words: &Vector<&String>) =
+  out.push words
+
+let moved (from: &mut Vector<&Vector<&String>>) (to: &mut Vector<&Vector<&String>>) =
+  match from.pop with
+    | Some words -> to.push words
+    | None -> ()
+
+let texts (from: &Vector<&Vector<&String>>) (to: &mut Vector<&String>) =
+  for words in from
+    for word in words
+      to.push word
+
+// Rust can't shorten what is in a Channel.
+let team (all: &Vector<Team>) : Keep<&Team> =
+  let mut kept = Keep { it: all }
+  let again = Keep { it: &mut kept }
+  print again.it.it.len
+  Keep { it: &kept.it[0] }
+
+let only<T> (mut x: (T, u8)) : Vector<T> =
+  let kept = Keep { it: &mut x }
+  print kept.it.1
+  [x.0]
+
+let main () =
+  let (ada, bob) = ("Ada", "Bob")
+  let (words, more) = ([&ada, &bob], [&bob])
+  let mut found = [first words, after_a_change words]
+
+  found.push (listed words)[0][1]
+  found.push (of_two words more)[0][0]
+
+  let mut lists = []
+  put &mut lists words
+  put &mut lists more
+  let mut others = []
+  moved &mut lists &mut others
+  texts others &mut found
+  texts lists &mut found
+
+  let (one, other) = (Keep { it: &ada }, Keep { it: Keep { it: &bob } })
+  found.push (inner one other).it
+  print "#{found:?}"
+
+  let teams = [Team { names: Channel.new 2 }]
+  _ = (team teams).it.names.try_send &ada
+  _ = (only (&teams[0].names, 7))[0].try_send &bob
+  print teams[0].names.len

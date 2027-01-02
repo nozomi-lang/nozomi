@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::ops::Range;
+use std::rc::Rc;
 
 macro_rules! put { ($w:expr, $($t:tt)*) => { write!($w.out, $($t)*).unwrap() } }
 
@@ -28,6 +29,7 @@ mod beside;
 pub(crate) mod constants;
 mod convert;
 mod early;
+mod flows;
 mod for_c;
 mod implement;
 mod library;
@@ -50,7 +52,7 @@ use early::Early;
 pub use for_c::{print_for_c, ForC, Hidden};
 use library::fields;
 pub use library::{print_crate, Export};
-use lifetimes::Lifetimes;
+use lifetimes::{Depths, Lifetimes, Signature};
 pub(crate) use lines::in_source;
 pub use lines::File;
 use parts::has_parts;
@@ -213,9 +215,10 @@ struct Printer<'a> {
     /// The closures of the current function, and its type parameters.
     closures: &'a Closures,
     generics: Vec<String>,
-    /// The types with more than one lifetime, see `has_behind`, and whether they
-    /// have the first one, see `has_here`.
-    with_behind: HashMap<Ty, bool>,
+    /// The types with more than one lifetime, and which ones they have.
+    with_more: HashMap<Ty, Depths>,
+    /// The lifetimes of each function that was asked for.
+    signatures: RefCell<HashMap<String, Rc<Signature>>>,
     reversed: order::Reversed,
     /// Which types are printed and copied. If something outside of the program can do that, it is
     /// all of its own. A build in pieces has the code for all too: else the first `print` of a type
@@ -492,7 +495,8 @@ impl<'a> Printer<'a> {
             has_value: Cell::new(false),
             closures: &NO_CLOSURES,
             generics: Vec::new(),
-            with_behind: HashMap::new(),
+            with_more: HashMap::new(),
+            signatures: RefCell::new(HashMap::new()),
             reversed: HashSet::new(),
             asked: None,
             functions: threads::functions(p),
@@ -535,8 +539,8 @@ impl<'a> Printer<'a> {
         for t in p.types.iter() {
             let Ty::Named(n, args) = &t.ty else { continue };
 
-            if has_behind(p, &t.ty) {
-                w.with_behind.insert(t.ty.clone(), has_here(p, &t.ty, &mut Vec::new()));
+            if let Some(depths) = Depths::of(p, &t.ty) {
+                w.with_more.insert(t.ty.clone(), depths);
             }
 
             // The runtime knows these by name.
@@ -550,8 +554,10 @@ impl<'a> Printer<'a> {
             w.types.insert(t.ty.clone(), t);
         }
 
-        for d in p.dyns.iter().filter(|d| has_behind(p, &d.ty)) {
-            w.with_behind.insert(d.ty.clone(), has_here(p, &d.ty, &mut Vec::new()));
+        for d in &p.dyns {
+            if let Some(depths) = Depths::of(p, &d.ty) {
+                w.with_more.insert(d.ty.clone(), depths);
+            }
         }
 
         w.find_reversed(p);
@@ -977,11 +983,9 @@ impl<'a> Printer<'a> {
         self.has_value.set(false);
         printed
     }
-    fn ty_with(&self, t: &Ty, lifetimes: Lifetimes) -> String {
+    fn ty_with(&self, t: &Ty, lifetimes: Lifetimes<&str>) -> String {
         let here = lifetimes.here;
-        let inner = |t: &Ty| self.ty_with(t, lifetimes.inner.map_or(lifetimes, Lifetimes::all));
-        let is_apart = matches!(t, Ty::Vector(_) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_));
-        let lifetimes = if is_apart { lifetimes } else { Lifetimes { inner: None, ..lifetimes } };
+        let inner = |t: &Ty| self.ty_with(t, Lifetimes { here: lifetimes.inner, ..lifetimes });
         let ty = |t: &Ty| self.ty_with(t, lifetimes);
         let all = |ts: &[Ty]| ts.iter().map(ty).collect::<Vec<_>>().join(", ");
         let borrow = |lifetime: &str| if lifetime == "'_" { "&".to_string() } else { format!("&{lifetime} ") };
@@ -1012,8 +1016,8 @@ impl<'a> Printer<'a> {
             Ty::Tuple(ts) => format!("({},)", all(ts)),
             Ty::Named(n, _) if n.starts_with("Rust.") => all_last(&self.rust_ty(&self.crates.inside(t)), here),
             Ty::Named(n, _) if is_dyn(n) => {
-                let args = match self.with_behind.get(t) {
-                    Some(has_here) => lifetimes.args(*has_here),
+                let args = match self.with_more.get(t) {
+                    Some(depths) => lifetimes.args(depths),
                     None if self.program.holds(t) => format!("<{here}>"),
                     None => String::new(),
                 };
@@ -1021,8 +1025,8 @@ impl<'a> Printer<'a> {
                 format!("dyn {}{args}", rust_name(n))
             }
             Ty::Named(..) => match self.names.get(t) {
-                Some(name) if self.with_behind.contains_key(t) => {
-                    format!("{name}{}", lifetimes.args(self.with_behind[t]))
+                Some(name) if self.with_more.contains_key(t) => {
+                    format!("{name}{}", lifetimes.args(&self.with_more[t]))
                 }
                 Some(name) if self.program.holds(t) => format!("{name}<{here}>"),
                 Some(name) => format!("{name}{}", angled(&generics(t))),
@@ -1061,11 +1065,11 @@ impl<'a> Printer<'a> {
             Ty::Fn(ps, r) => format!("dyn Sync + {}", self.call_type("Fn", ps, r, lifetimes)),
             Ty::Ref(t) if matches!(**t, Ty::Fn(..)) => format!("{}({})", borrow(here), ty(t)),
             Ty::Ref(of) if is_wide(t) && is_pinned(self.program, of) => {
-                wide(lifetimes.lent, of, &|t| self.ty_with(t, Lifetimes::all(lifetimes.behind)))
+                wide(lifetimes.lent, of, &|t| self.ty_with(t, lifetimes.of_behind()))
             }
             Ty::Ref(of) if is_wide(t) => wide(here, of, &inner),
             Ty::Ref(t) if is_pinned(self.program, t) => {
-                format!("{}{}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
+                format!("{}{}", borrow(lifetimes.lent), self.ty_with(t, lifetimes.of_behind()))
             }
             Ty::Ref(t) => format!("{}{}", borrow(here), inner(t)),
             Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
@@ -1073,7 +1077,7 @@ impl<'a> Printer<'a> {
                 format!("{}mut (dyn {})", borrow(here), self.call_type("FnMut", ps, r, lifetimes))
             }
             Ty::RefMut(t) if self.program.holds(t) => {
-                format!("{}mut {}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
+                format!("{}mut {}", borrow(lifetimes.lent), self.ty_with(t, lifetimes.of_behind()))
             }
             Ty::RefMut(t) if hides(self.program, t) => {
                 format!("{}mut ({} + {})", borrow(lifetimes.lent), ty(t), lifetimes.behind)
@@ -1203,10 +1207,10 @@ impl<'a> Printer<'a> {
     fn dyn_type(&mut self, d: &DynType) {
         let Ty::Named(name, _) = &d.ty else { return };
         // The lifetimes of the trait have the names that they have in the type of `self`.
-        let inside = Lifetimes { here: "'in0", lent: "'mu0", behind: "'at0", inner: None };
+        let inside = Lifetimes { here: "'in0", inner: "'in0", lent: "'mu0", behind: "'at0", beyond: "'at0" };
 
-        let args = match self.with_behind.get(&d.ty) {
-            Some(has_here) => inside.args(*has_here),
+        let args = match self.with_more.get(&d.ty) {
+            Some(depths) => inside.args(depths),
             None if self.program.holds(&d.ty) => "<'in0>".into(),
             None => String::new(),
         };
@@ -1271,7 +1275,7 @@ impl<'a> Printer<'a> {
         let names: Vec<_> = names.filter(|l| !of_trait.contains(l)).map(String::from).collect();
         let bounds: Vec<_> = all.iter().filter(|l| l.contains(':')).map(|l| l.as_str()).collect();
         let bounds = if bounds.is_empty() { String::new() } else { format!(" where {}", bounds.join(", ")) };
-        let itself = if self.is_named(f, 0, false) { "'p0 " } else { "" };
+        let itself = self.itself(f, 0).map_or(String::new(), |name| name + " ");
         let is_mut = if matches!(m.params[0], Ty::RefMut(_)) { "mut " } else { "" };
         let params: String =
             m.params.iter().enumerate().skip(1).map(|(i, t)| format!(", p{i}: {}", self.param_type(f, i, t))).collect();

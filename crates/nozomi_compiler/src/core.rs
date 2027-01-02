@@ -536,6 +536,45 @@ pub fn is_on_all_cores(name: &str) -> bool {
     name.starts_with("vector.par_")
 }
 
+/// Is there a `&` in it that leads to more borrows, as in `Keep<&Vector<&String>>`? What is behind a
+/// `&mut` counts for `leads_on_behind`.
+pub fn leads_on(p: &Program, t: &Ty) -> bool {
+    fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::Ref(of) if matches!(**of, Ty::Fn(..)) || !p.holds(of) || is_pinned(p, of) => false,
+            Ty::Ref(of) => !has_behind(p, of) || has_here(p, of, &mut Vec::new()) || within(p, of, seen),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) | Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => {
+                within(p, t, seen)
+            }
+            Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
+            Ty::Named(n, _) if n.starts_with("Rust.") || crate::dyn_traits::is_dyn(n) => false,
+            Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| within(p, &f.ty, seen)),
+            _ => false,
+        }
+    }
+    p.holds(t) && within(p, t, &mut HashSet::new())
+}
+/// The same for what a `&mut` in it leads to, or a `&Channel`.
+pub fn leads_on_behind(p: &Program, t: &Ty) -> bool {
+    fn within(p: &Program, t: &Ty, seen: &mut HashSet<Ty>) -> bool {
+        match t {
+            Ty::RefMut(of) => leads_on(p, of) || has_behind(p, of),
+            Ty::Ref(of) if is_pinned(p, of) => leads_on(p, of) || has_behind(p, of),
+            Ty::Ref(of) => within(p, of, seen),
+            Ty::Vector(t) | Ty::Option(t) | Ty::Ptr(t, _) | Ty::Future(t) | Ty::Tasks(t) | Ty::Lazy(t) => {
+                within(p, t, seen)
+            }
+            Ty::Map(a, b) | Ty::Result(a, b) => within(p, a, seen) || within(p, b, seen),
+            Ty::Tuple(ts) => ts.iter().any(|t| within(p, t, seen)),
+            Ty::Named(n, _) if n.starts_with("Rust.") || crate::dyn_traits::is_dyn(n) => false,
+            Ty::Named(..) if seen.insert(t.clone()) => p.fields(t).iter().any(|f| within(p, &f.ty, seen)),
+            _ => false,
+        }
+    }
+    has_behind(p, t) && within(p, t, &mut HashSet::new())
+}
+
 /// Is there one that `is_part` is true for?
 pub fn has_any_part(p: &Program, t: &Ty, is_part: &dyn Fn(&Ty) -> bool, seen: &mut Vec<Ty>) -> bool {
     is_part(t)
