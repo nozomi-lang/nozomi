@@ -500,24 +500,26 @@ pub(crate) struct Translated {
 }
 
 fn translate(path: &str, source: &str, crates_for: CratesFor) -> Result<Translated, BuildError> {
+    let target = crates_for.target().map(String::from);
     let t = translate_with(path, source, &crate::lower::lower, false, None, crates_for)?;
-    on_its_thread(with_c_libraries(t)?, path)
+    on_its_thread(with_c_libraries(t)?, path, target.as_deref())
 }
 
 fn translate_tests(path: &str, source: &str) -> Result<Translated, BuildError> {
     let t = translate_with(path, source, &crate::lower::lower_tests, true, None, CratesFor::Run)?;
-    on_its_thread(with_c_libraries(t)?, path)
+    on_its_thread(with_c_libraries(t)?, path, None)
 }
 
 /// Finds out whether `package.toml` wants `main` on the thread that the system starts. Only code
 /// that Nozomi didn't make can notice that.
-fn on_its_thread(mut t: Translated, path: &str) -> Result<Translated, BuildError> {
+fn on_its_thread(mut t: Translated, path: &str, target: Option<&str>) -> Result<Translated, BuildError> {
     let crates = &mut t.program.crates;
 
     if crates.has_others() && ForBuild::of(Path::new(path)).map_err(BuildError::Tool)?.on_main_thread {
         crates.libraries.on_main_thread = true;
+        let is_mac = target.map_or(cfg!(target_os = "macos"), |t| t.ends_with("apple-darwin"));
 
-        if cfg!(target_os = "macos") {
+        if is_mac {
             // As large as the linker allows it on ARM. The system gives it memory only when it is used.
             t.crates.native.push("-Clink-arg=-Wl,-stack_size,0x20000000".into());
         }
@@ -539,11 +541,7 @@ pub(crate) fn with_c_libraries(mut t: Translated) -> Result<Translated, BuildErr
         }
     }
 
-    if errors.is_empty() {
-        Ok(t)
-    } else {
-        Err(BuildError::Program(errors, t.sources))
-    }
+    if errors.is_empty() { Ok(t) } else { Err(BuildError::Program(errors, t.sources)) }
 }
 
 type Lower<'l> = dyn for<'a> Fn(&'a File, Typed<'a>, &'a Crates) -> Result<Program, Vec<CheckError>> + 'l;
@@ -1520,7 +1518,7 @@ fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, Bui
     let rust = print_for(&t, last.division(), &HashSet::new());
     let place = kept::place_for(&rust.source, &Options::debug(), &toolchain(t.uses_rust)?.version, &t.crates);
 
-    if kept::is_there(&place) {
+    if kept::is_there(&place, cfg!(target_os = "macos")) {
         return Ok(place);
     }
 
@@ -1533,8 +1531,13 @@ fn build_and_keep(t: Translated, path: &str, work: &Path) -> Result<PathBuf, Bui
 
 /// The Rust that compiles this program.
 fn toolchain(uses_rust: bool) -> Result<Rust, BuildError> {
+    toolchain_for(uses_rust, None)
+}
+
+/// The same, with Rust's library for `target` too.
+fn toolchain_for(uses_rust: bool, target: Option<&str>) -> Result<Rust, BuildError> {
     let needs = if uses_rust { Needs::Crates } else { Needs::Rustc };
-    toolchain::find(needs).map_err(BuildError::Tool)
+    toolchain::find_for(needs, target).map_err(BuildError::Tool)
 }
 
 fn build_translated(t: Translated, work: &Path, out: &Path, release: Option<&Release>) -> Result<Built, BuildError> {
@@ -1584,7 +1587,8 @@ fn build_with(
     let mut pieces = Vec::new();
     // `rustc` says its version meanwhile.
     let rust = printed.unwrap_or_else(|| print_for(&t, division, &copied));
-    let toolchain = toolchain(t.uses_rust)?;
+    let target = release.and_then(|r| r.target.as_deref());
+    let toolchain = toolchain_for(t.uses_rust, target)?;
     let options = match release {
         Some(release) => release.options(&toolchain).map_err(BuildError::Tool)?,
         None => Options::debug(),
@@ -1593,7 +1597,7 @@ fn build_with(
     let cache_place = if use_cache && !is_pgo {
         let place = kept::place_for(&rust.source, &options, &toolchain.version, &t.crates);
 
-        if kept::is_there(&place) {
+        if kept::is_there(&place, options.mac_target()) {
             if !kept::same_file(out, &place) {
                 kept::copy_to(&place, out).map_err(|e| BuildError::Tool(format!("cannot write the program: {e}")))?;
             }
@@ -1779,10 +1783,16 @@ pub(crate) fn write_rust(rust: &crate::rust::Output, extra: &str, work: &Path) -
 }
 
 /// Lets the program use the compiled crash report, if there can be one: with this option.
-fn link_crash_report(rust: &crate::rust::Output, extra: &str, toolchain: &Rust, work: &Path) -> Option<String> {
+fn link_crash_report(
+    rust: &crate::rust::Output,
+    extra: &str,
+    toolchain: &Rust,
+    work: &Path,
+    target: Option<&str>,
+) -> Option<String> {
     let (name, main) = rust.files().swap_remove(0);
     let main = crate::rust::Output::beside_crash_crate(&main)?;
-    let library = crash_report::compiled(toolchain, work)?;
+    let library = crash_report::compiled(toolchain, work, target)?;
     std::fs::write(work.join(name), main + extra).ok()?;
     Some(format!("--extern={}={}", crash_report::CRATE, library.display()))
 }
@@ -1800,11 +1810,14 @@ fn compile(
     let options = match goal {
         Goal::Program(_, options) => (*options).clone(),
         Goal::ToRead(_, release) => release.options(toolchain).map_err(BuildError::Tool)?,
-        Goal::Library => Options { flags: Vec::new(), extra: "", place: 0 },
+        Goal::Library => Options { flags: Vec::new(), extra: "", place: 0, target: None },
         // It can be for other computers too, so there are no parts of a newer processor.
-        Goal::ForC(_) => {
-            Options { flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()], extra: "", place: 0 }
-        }
+        Goal::ForC(_) => Options {
+            flags: vec!["-Copt-level=3".into(), "-Cstrip=debuginfo".into()],
+            extra: "",
+            place: 0,
+            target: None,
+        },
     };
     let after = options.after();
     write_rust(rust, &after, work)?;
@@ -1818,7 +1831,7 @@ fn compile(
 
     // `asm` shows exactly what a program has.
     if let Goal::Program(..) | Goal::ToRead(..) = goal {
-        found.extend(link_crash_report(rust, &after, toolchain, work));
+        found.extend(link_crash_report(rust, &after, toolchain, work, options.target.as_deref()));
     }
 
     for (name, file) in &libraries.crates {
@@ -1832,6 +1845,7 @@ fn compile(
     rustc.args(["--edition=2024", "--error-format=json", "--crate-name", &name]);
     rustc.arg("-Cpanic=abort").args(&options.flags);
     let mut made = PathBuf::new();
+    let is_mac = options.mac_target();
 
     if !matches!(goal, Goal::Library | Goal::ForC(_)) {
         // A crash shows the calls that led to it.
@@ -1840,15 +1854,15 @@ fn compile(
         // backtrace then names the wrong file, and without it the right one.
         rustc.arg("-Cllvm-args=-generate-arange-section=false");
 
-        if !cfg!(target_os = "macos") || rust.is_divided() {
+        if !is_mac || rust.is_divided() {
             // A Mac finds the calls in a single file without these, and is faster for it.
             rustc.arg("-Cforce-unwind-tables=yes");
         }
     }
 
     match goal {
-        Goal::Program(out, ..) => {
-            made = kept::lines_beside(out, &rust.source);
+        Goal::Program(out, _) => {
+            made = kept::lines_beside(out, &rust.source, is_mac);
 
             if made != *out {
                 rustc.arg("-Csplit-debuginfo=unpacked");
@@ -1867,7 +1881,7 @@ fn compile(
         Goal::ForC(name) => {
             rustc.args(["--crate-type=staticlib", "--crate-type=cdylib", "--out-dir"]).arg(work);
             // A program looks for the shared one by this name.
-            rustc.arg(match cfg!(target_os = "macos") {
+            rustc.arg(match is_mac {
                 true => format!("-Clink-arg=-Wl,-install_name,@rpath/lib{name}.dylib"),
                 false => format!("-Clink-arg=-Wl,-soname,lib{name}.so"),
             });
@@ -1985,7 +1999,7 @@ fn mistakes(rust: &crate::rust::Output, text: &str, work: &Path) -> Result<Found
     }
 
     if errors.is_empty() {
-        let linker = toolchain::missing_linker();
+        let linker = toolchain::missing_linker(None);
         return Err(BuildError::Tool(linker.unwrap_or_else(|| format!("`rustc` failed:\n{text}"))));
     }
 

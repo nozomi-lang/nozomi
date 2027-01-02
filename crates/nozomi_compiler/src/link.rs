@@ -3070,7 +3070,7 @@ impl Linker {
     /// What reads this Rust crate, unless they can't be built.
     fn importer(&mut self, of: &str) -> Option<&mut Importer> {
         // To read Rust's library for the first time takes long too.
-        if self.without_crates && (of != "std" || !StdDocs::are_kept()) {
+        if self.without_crates && (of != "std" || !StdDocs::are_kept_for(self.crates_for.target())) {
             self.left_out_crates = true;
             self.uses_crates |= of != "std";
             return None;

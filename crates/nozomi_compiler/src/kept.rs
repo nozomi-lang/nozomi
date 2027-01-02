@@ -23,6 +23,7 @@ pub fn place_for(rust: &str, options: &Options, rustc_version: &str, libraries: 
     (rust, &options.flags, options.extra, rustc_version, &libraries.folders, &libraries.native, &libraries.package)
         .hash(&mut hasher);
     options.place.hash(&mut hasher);
+    options.target.hash(&mut hasher);
 
     for (name, file) in &libraries.crates {
         // Cargo writes a crate again when anything in it changed.
@@ -107,10 +108,10 @@ pub fn copy_to(src: &Path, out: &Path) -> std::io::Result<()> {
 }
 
 /// Notes that a program is used now, and says whether it is there, with its lines.
-pub fn is_there(program: &Path) -> bool {
+pub fn is_there(program: &Path, is_mac: bool) -> bool {
     let mut needed = vec![program.to_path_buf()];
 
-    if cfg!(target_os = "macos") {
+    if is_mac {
         let start = format!("{}-", name_of(program));
         let mut lines = std::fs::read_dir(lines()).into_iter().flatten().flatten();
         let Some(own) = lines.find(|f| f.file_name().to_string_lossy().starts_with(&start)) else { return false };
@@ -147,8 +148,8 @@ pub fn keep(built: PathBuf, place: PathBuf) -> PathBuf {
 /// Where `rustc` writes the program `out`. On a Mac a program only says where
 /// the files with its line numbers are: next to where it was linked. So that
 /// is a folder that stays, and that no other program gets.
-pub fn lines_beside(out: &Path, rust: &str) -> PathBuf {
-    if !cfg!(target_os = "macos") {
+pub fn lines_beside(out: &Path, rust: &str, is_mac: bool) -> PathBuf {
+    if !is_mac {
         return out.to_path_buf();
     }
 
@@ -272,7 +273,7 @@ mod tests {
 
         let rust = "fn main() {}";
         let debug = Options::debug();
-        let release = Options { flags: vec!["-Copt-level=3".into()], extra: "", place: 0 };
+        let release = Options { flags: vec!["-Copt-level=3".into()], extra: "", place: 0, target: None };
         let mut libs = Libraries::default();
         libs.crates.push(("foo".into(), rlib.clone()));
 

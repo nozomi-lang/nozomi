@@ -68,6 +68,13 @@ pub(super) const TARGETS: [Target; 4] = [
 /// It is the same for every system.
 const SOURCE: (u64, &str) = (5942796, "7fa2b6310c255785f6567c5745b38a7c75070703f777d0c8c53a867019b31128");
 
+/// Rust's library for the systems that `nozomi build --target` makes programs for, with its size
+/// and SHA-256 sum.
+const CROSS: [(&str, u64, &str); 2] = [
+    ("x86_64-unknown-linux-musl", 41120120, "077a34ee391534782ff4b33e7d47f9517f694b92ae7c60e2a8526cce043da8ad"),
+    ("aarch64-unknown-linux-musl", 30973780, "af15016b12ee0e63c54c6142c4dd141a6cdbd98cba2ccecbc1e1ab22eadc7353"),
+];
+
 /// What to download, and from where.
 #[derive(Clone)]
 pub(super) struct Release {
@@ -224,6 +231,56 @@ impl System {
         }
 
         interrupt.check()
+    }
+
+    /// Downloads Rust's library for another system that `--target` builds for, into the folder
+    /// that already has Nozomi's own Rust.
+    pub(super) fn install_target(&self, folder: &Path, target: &str, say: &mut dyn Write) -> Result<(), String> {
+        let Some(&(_, size, sum)) = CROSS.iter().find(|t| t.0 == target) else {
+            return Err(format!("Nozomi has no Rust library for `{target}`"));
+        };
+
+        let _lock = lock(folder, say)?;
+        let library = folder.join("lib/rustlib").join(target).join("lib");
+
+        if library.is_dir() {
+            return Ok(());
+        }
+
+        for tool in ["curl", "tar"] {
+            self.which(tool).ok_or_else(|| format!("downloading Rust needs `{tool}`, which isn't installed"))?;
+        }
+
+        // The `tar` of Linux runs this for `.xz` files, and that of macOS doesn't.
+        if cfg!(target_os = "linux") && self.which("xz").is_none() {
+            return Err("unpacking Rust needs `xz`, which isn't installed: \
+                        the package manager has it as `xz` or `xz-utils`"
+                .into());
+        }
+
+        let archive = Archive {
+            name: format!("rust-std-{VERSION}-{target}"),
+            part: format!("rust-std-{target}"),
+            keep: &["lib"],
+            size,
+            sum: sum.into(),
+        };
+        let release = Release { url: URL.into(), protocol: "=https", disk: 0, archives: Vec::new() };
+        let file = folder.join(&archive.name).with_added_extension("tar.xz");
+        let _ = writeln!(say, "downloading Rust's library for {target}, {}", megabytes(size));
+        self.download(&release, &archive, &file, say)?;
+        if let Err(problem) = self.unpack(&archive, &file, folder) {
+            let _ = std::fs::remove_file(&file);
+            let _ = delete(&folder.join("lib/rustlib").join(target));
+            return Err(problem);
+        }
+
+        if library.is_dir() {
+            Ok(())
+        } else {
+            let _ = delete(&folder.join("lib/rustlib").join(target));
+            Err(format!("`{target}` has no library after unpacking Rust's library"))
+        }
     }
 
     fn download(&self, release: &Release, archive: &Archive, file: &Path, say: &mut dyn Write) -> Result<(), String> {

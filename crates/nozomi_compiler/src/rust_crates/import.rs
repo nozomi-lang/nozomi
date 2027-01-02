@@ -1127,7 +1127,7 @@ impl Importer {
             return Ok(name);
         };
 
-        if is_std && is_of_another_system(&public) {
+        if is_std && is_of_another_system(&public, self.crates_for.target()) {
             return Err(format!("`{short}` isn't there on this system"));
         }
 
@@ -5287,7 +5287,7 @@ impl Importer {
 
             let public = self.trait_path(&p.docs, id).ok_or("its trait can't be named")?;
 
-            if std && is_of_another_system(&public) {
+            if std && is_of_another_system(&public, self.crates_for.target()) {
                 return Ok(());
             }
 
@@ -6746,13 +6746,20 @@ fn is_from_any(imp: &Json) -> bool {
 }
 
 /// Rust's docs also have what only another system has, as `std::os::windows::fs::FileExt`.
-fn is_of_another_system(path: &str) -> bool {
-    let here = match path.strip_prefix("std::os::").and_then(|p| p.split("::").next()) {
-        Some("windows") => cfg!(windows),
-        Some("unix" | "fd") => cfg!(unix),
-        Some("linux") => cfg!(target_os = "linux"),
-        Some("darwin" | "macos") => cfg!(target_os = "macos"),
-        Some("wasi") => false,
+pub(super) fn is_of_another_system(path: &str, target: Option<&str>) -> bool {
+    // `x86_64-unknown-linux-musl` -> `linux`, `aarch64-apple-darwin` -> `macos`.
+    let os = target.map(|t| t.split('-').nth(2).unwrap_or_default());
+    let here = match (path.strip_prefix("std::os::").and_then(|p| p.split("::").next()), os) {
+        (Some("windows"), Some(os)) => os == "windows",
+        (Some("unix" | "fd"), Some(os)) => os != "windows",
+        (Some("linux"), Some(os)) => os == "linux",
+        (Some("darwin" | "macos"), Some(os)) => os == "macos" || os == "darwin",
+        (Some("wasi"), Some(os)) => os == "wasi",
+        (Some("windows"), None) => cfg!(windows),
+        (Some("unix" | "fd"), None) => cfg!(unix),
+        (Some("linux"), None) => cfg!(target_os = "linux"),
+        (Some("darwin" | "macos"), None) => cfg!(target_os = "macos"),
+        (Some("wasi"), None) => false,
         _ => true,
     };
     !here

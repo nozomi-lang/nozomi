@@ -3,7 +3,7 @@
 
 use crate::packages::ForBuild;
 use crate::rust_crates::CratesFor;
-use crate::toolchain::{find, Needs, Rust};
+use crate::toolchain::{Needs, Rust, find};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -27,6 +27,14 @@ pub const PLACE: &str = "NOZOMI_PLACE";
 /// The function with these instructions. The linker of a Mac is told to put it first.
 pub const SPACE: &str = "_nozomi_space";
 
+/// The systems that `nozomi build --target` makes programs for.
+pub const CROSS_TARGETS: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
+
+/// Is this a system that `--target` knows?
+pub fn is_cross_target(target: &str) -> bool {
+    CROSS_TARGETS.contains(&target)
+}
+
 /// What was asked of a release build.
 #[derive(Debug, Clone, Default)]
 pub struct Release {
@@ -35,6 +43,8 @@ pub struct Release {
     pub lto: Option<Lto>,
     /// `--pgo`, and the arguments of the run that it learns from.
     pub pgo: Option<Vec<String>>,
+    /// `--target`: the system that the program is for, when it isn't this one.
+    pub target: Option<String>,
 }
 
 impl Release {
@@ -42,12 +52,21 @@ impl Release {
     pub fn for_program(&self, program: &Path) -> Result<Release, String> {
         let mut all = self.clone();
 
+        if let Some(target) = &all.target {
+            if !is_cross_target(target) {
+                let known = CROSS_TARGETS.join("` and `");
+                return Err(format!(
+                    "`{target}` isn't a target that `nozomi build` makes programs for: it makes them for `{known}`"
+                ));
+            }
+        }
+
         if self.cpu.is_none() {
             all.cpu = ForBuild::of(program)?.cpu;
         }
 
         if let Some(cpu) = &all.cpu {
-            find(Needs::Rustc)?.check_cpu(cpu)?;
+            find(Needs::Rustc)?.check_cpu(cpu, all.target.as_deref())?;
         }
 
         Ok(all)
@@ -55,15 +74,38 @@ impl Release {
 
     /// How Cargo compiles its crates.
     pub fn crates(&self) -> CratesFor {
-        CratesFor::Release { cpu: self.cpu.clone(), joined: self.lto.is_some() }
+        CratesFor::Release { cpu: self.cpu.clone(), joined: self.lto.is_some(), target: self.target.clone() }
     }
 
     /// How `rustc` compiles the program.
     pub fn options(&self, rust: &Rust) -> Result<Options, String> {
-        let arch = arch(rust)?;
+        let arch = match &self.target {
+            Some(target) => arch_of(target).to_string(),
+            None => arch(rust)?,
+        };
         let cpu = cpu(&arch, self.cpu.as_deref());
-        Ok(Options { flags: flags(cpu, self.lto), extra: check(&arch, cpu), place: place() })
+        let is_mac = match &self.target {
+            Some(target) => target.ends_with("apple-darwin"),
+            None => cfg!(target_os = "macos"),
+        };
+        let mut all = flags(cpu, self.lto, is_mac);
+
+        if let Some(target) = &self.target {
+            all.push("--target".into());
+            all.push(target.clone());
+
+            if target.ends_with("-musl") {
+                all.push("-Clinker=rust-lld".into());
+            }
+        }
+
+        Ok(Options { flags: all, extra: check(&arch, cpu), place: place(is_mac), target: self.target.clone() })
     }
+}
+
+/// `x86_64` of `x86_64-unknown-linux-musl`.
+pub fn arch_of(target: &str) -> &str {
+    target.split('-').next().unwrap_or_default()
 }
 
 /// How `rustc` compiles a program.
@@ -74,12 +116,46 @@ pub struct Options {
     pub extra: &'static str,
     /// See `PLACE`.
     pub place: usize,
+    /// The system that the program is for, when it isn't this one.
+    pub target: Option<String>,
 }
 
 impl Options {
     /// Fast to build, and slow to run.
     pub fn debug() -> Options {
-        Options { flags: vec!["-Copt-level=0".into()], extra: "", place: 0 }
+        Options { flags: vec!["-Copt-level=0".into()], extra: "", place: 0, target: None }
+    }
+
+    /// The same, for another system.
+    #[cfg(test)]
+    pub fn debug_for(target: Option<&str>) -> Options {
+        let mut flags = vec!["-Copt-level=0".into()];
+
+        if let Some(target) = target {
+            flags.extend(["--target".into(), target.into()]);
+
+            if target.ends_with("-musl") {
+                flags.push("-Clinker=rust-lld".into());
+            }
+        }
+
+        Options { flags, extra: "", place: 0, target: target.map(String::from) }
+    }
+
+    /// Was the program made for a Mac, whose line numbers sit in files beside it?
+    pub fn mac_target(&self) -> bool {
+        match &self.target {
+            Some(target) => target.ends_with("apple-darwin"),
+            None => cfg!(target_os = "macos"),
+        }
+    }
+
+    /// What `rustc` needs to build for another system.
+    pub fn target_args(&self) -> Vec<String> {
+        match &self.target {
+            Some(target) => vec!["--target".into(), target.clone()],
+            None => Vec::new(),
+        }
     }
 
     /// All the Rust code that comes after the program.
@@ -105,8 +181,8 @@ impl Options {
 }
 
 /// Only a Mac can move a program so far.
-fn place() -> usize {
-    let asked = std::env::var(PLACE).ok().filter(|_| cfg!(target_os = "macos"));
+fn place(is_mac: bool) -> usize {
+    let asked = std::env::var(PLACE).ok().filter(|_| is_mac);
     asked.and_then(|place| place.parse().ok()).unwrap_or(0)
 }
 
@@ -160,7 +236,7 @@ fn is_newer_x86() -> bool {
 /// Nor is there LTO, as `cargo build --release` has none: it optimizes all Rust crates again
 /// for each change of the program. With `regex`, that took 2 seconds, and only a loop that
 /// calls a tiny function of a crate got faster.
-fn flags(cpu: Option<&str>, lto: Option<Lto>) -> Vec<String> {
+fn flags(cpu: Option<&str>, lto: Option<Lto>, is_mac: bool) -> Vec<String> {
     let mut flags = vec!["-Copt-level=3".to_string()];
 
     match lto {
@@ -169,7 +245,7 @@ fn flags(cpu: Option<&str>, lto: Option<Lto>) -> Vec<String> {
         None => {}
     }
 
-    if cfg!(target_os = "macos") {
+    if is_mac {
         // The linker of a Mac lists all public functions of Rust's library for others to use.
         flags.push("-Clink-arg=-Wl,-exported_symbol,_main".into());
     }
@@ -180,11 +256,7 @@ fn flags(cpu: Option<&str>, lto: Option<Lto>) -> Vec<String> {
 
 /// Who asks for another processor knows where the program will run.
 fn check(arch: &str, cpu: Option<&str>) -> &'static str {
-    if arch == "x86_64" && cpu == Some(NEWER_X86) {
-        CHECK
-    } else {
-        ""
-    }
+    if arch == "x86_64" && cpu == Some(NEWER_X86) { CHECK } else { "" }
 }
 
 /// `--pgo`: a program that counts what it does, a run of it, and what that says.
@@ -293,7 +365,7 @@ mod tests {
     #[test]
     fn rustc_gets_what_makes_a_program_fast() {
         let flags = |cpu, lto| -> Vec<String> {
-            let all = flags(cpu, lto);
+            let all = flags(cpu, lto, false);
             all.into_iter().filter(|flag| !flag.contains("-exported_symbol")).collect()
         };
         let plain = ["-Copt-level=3"];
@@ -301,5 +373,43 @@ mod tests {
         assert_eq!(flags(None, Some(Lto::Thin)), [&plain[..], &["-Clto=thin"]].concat());
         assert_eq!(flags(None, Some(Lto::Fat)), [&plain[..], &["-Clto=fat"]].concat());
         assert_eq!(flags(Some("x86-64-v3"), None), [&plain[..], &["-Ctarget-cpu=x86-64-v3"]].concat());
+        assert!(super::flags(None, None, true).iter().any(|f| f.contains("-exported_symbol,_main")));
+        assert!(!super::flags(None, None, false).iter().any(|f| f.contains("-exported_symbol")));
+    }
+
+    #[test]
+    fn a_program_for_linux_gets_the_target_and_the_linker_it_needs() {
+        let dflt = Options::debug_for(Some("x86_64-unknown-linux-musl"));
+        assert_eq!(dflt.target_args(), ["--target", "x86_64-unknown-linux-musl"]);
+        assert!(dflt.flags.contains(&"--target".to_string()));
+        assert!(dflt.flags.contains(&"x86_64-unknown-linux-musl".to_string()));
+        assert!(dflt.flags.contains(&"-Clinker=rust-lld".to_string()));
+        let aarch = Options::debug_for(Some("aarch64-unknown-linux-musl"));
+        assert!(aarch.flags.contains(&"-Clinker=rust-lld".to_string()));
+        let here = Options::debug_for(None);
+        assert!(here.target_args().is_empty() && !here.flags.iter().any(|f| f == "--target"));
+    }
+
+    #[test]
+    fn a_release_build_for_a_target_passes_it_to_rustc() {
+        let rust = Rust::fake("x86_64-unknown-linux-gnu");
+        let release = Release { target: Some("x86_64-unknown-linux-musl".into()), ..Release::default() };
+        let options = release.options(&rust).unwrap();
+        assert!(options.flags.contains(&"--target".to_string()));
+        assert!(options.flags.contains(&"x86_64-unknown-linux-musl".to_string()));
+        assert!(options.flags.contains(&"-Clinker=rust-lld".to_string()));
+        assert!(options.extra.contains("cpuid"), "x86-64 gets the check");
+        let arm = Release { target: Some("aarch64-unknown-linux-musl".into()), ..Release::default() };
+        assert!(arm.options(&rust).unwrap().extra.is_empty());
+    }
+
+    #[test]
+    fn only_the_two_linux_targets_are_known() {
+        assert!(is_cross_target("x86_64-unknown-linux-musl"));
+        assert!(is_cross_target("aarch64-unknown-linux-musl"));
+        assert!(!is_cross_target("x86_64-unknown-linux-gnu"));
+        assert!(!is_cross_target("wasm32-wasip1"));
+        assert_eq!(arch_of("aarch64-unknown-linux-musl"), "aarch64");
+        assert_eq!(arch_of("x86_64-unknown-linux-musl"), "x86_64");
     }
 }

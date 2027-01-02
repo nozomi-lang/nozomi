@@ -123,6 +123,7 @@ crashes, it shows the line and the calls that led there. On a Mac the calls are 
 | `--lto=thin` | Optimizes the program together with its Rust crates, which takes a few seconds more after each change. It helps a program that spends its time in tiny functions of a crate, and few others |
 | `--lto=fat` | Optimizes the program, its crates and Rust's library as one. It takes longest, and is only sometimes faster |
 | `--pgo file.nz -- args` | Runs the program once with these arguments, and builds it again for what it did most. See [below](#learning-from-a-run) |
+| `--target x86_64-unknown-linux-musl` | Makes a static program for Linux, on any computer, which starts on Debian, Alpine and any other Linux. Also `aarch64-unknown-linux-musl`. See [below](#for-another-linux) |
 | `--crate file.nz -o folder` | Makes [a Rust crate](rust-crates.md#calling-nozomi-from-rust) of what the file's `.nzi` lists. With `--check` it writes nothing, and fails when the crate in the folder is out of date. `--depfile path` writes a list of all files that it read |
 | `--c file.nz -o folder` | Makes [a library for C](c-libraries.md#calling-nozomi-from-c), with a header |
 
@@ -145,6 +146,22 @@ target-cpu = "x86-64"
 
 On ARM, programs run on every 64-bit processor, and on a Mac on every one since the M1.
 `nozomi run`, `nozomi test` and `nozomi build --debug` ignore this.
+
+### For Another Linux
+
+A static program for Linux runs on any Linux, also one that is older than the computer that built
+it. It needs no C library and no C compiler for Linux:
+
+```sh
+nozomi build --target x86_64-unknown-linux-musl file.nz
+```
+
+`aarch64-unknown-linux-musl` makes the same for ARM. With `rustup`, `rustup target add
+x86_64-unknown-linux-musl` installs the library that `rustc` needs. With Nozomi's own Rust,
+`nozomi build --target` downloads its library the first time, and checks its hash.
+
+It builds programs without Rust crates, and with crates that are written only in Rust. A crate
+with C code says so: it needs a C compiler for Linux.
 
 ### Learning From a Run
 
