@@ -1540,15 +1540,15 @@ impl<'a> Printer<'a> {
             self,
             "}}
 impl{args} {name}{args} {{
-    {open}fn iter(&self) -> impl Iterator<Item = ({key}, {value})> {{
+    {open}fn iter(&self) -> nz::Through<impl Iterator<Item = ({key}, {value})>> {{
         let e = &self.f_entries;
         // SAFETY: these are the entries that are there, and `self` is borrowed as long.
-        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| ({lent_key}, {lent_value}))
+        nz::through(nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &*e.f_block.f_start.add(i) }}).map(|e| ({lent_key}, {lent_value})))
     }}
-    {open}fn iter_mut(&mut self) -> impl Iterator<Item = ({key}, &mut {v})> {{
+    {open}fn iter_mut(&mut self) -> nz::Through<impl Iterator<Item = ({key}, &mut {v})>> {{
         let e = &self.f_entries;
         // SAFETY: as in `iter`, and each one is lent once.
-        nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| ({lent_key}, &mut e.f_value))
+        nz::through(nz::places(e.f_end, e.gaps()).map(|i| unsafe {{ &mut *e.f_block.f_start.cast_mut().add(i) }}).map(|e| ({lent_key}, &mut e.f_value)))
     }}
     {open}fn into_iter(self) -> impl Iterator<Item = {item}> {{
         let e = std::mem::ManuallyDrop::new(self.f_entries);

@@ -1,0 +1,53 @@
+// A loop that ends right after a change doesn't use the Map or the text again.
+let take_one (ages: &mut Map<String, u8>) : u8? =
+  for (_, age) in ages
+    if age > 30 then
+      let found = age
+      ages.clear
+      return Some found
+
+  None
+
+let grow_one (ages: &mut Map<String, u8>) =
+  for mut (_, age) in ages
+    age += 1
+    _ = ages.insert "new" 1
+    break
+
+let without_empty (ages: &mut Map<String, u8>) =
+  for age in ages.values
+    if age == 0 then
+      ages.clear
+      break
+
+let end_line (text: &mut String) =
+  for line in text.lines
+    if line.is_empty then
+      text.push_str "the end"
+      return ()
+
+let mark (text: &mut String) =
+  for word in text.words
+    if word == "a" then
+      text.push '!'
+      break
+
+  for part in text.split ","
+    if part.len > 1 then
+      text.push '?'
+      break
+
+let main () =
+  let mut ages = Map.new
+  _ = ages.insert "ada" 36u8
+  grow_one &mut ages
+  print "#{ages:?}"
+  print "#{take_one &mut ages:?} #{ages.len}"
+  _ = ages.insert "bob" 0
+  without_empty &mut ages
+  print ages.len
+
+  let mut text = "a b\n\n"
+  end_line &mut text
+  mark &mut text
+  print "#{text:?}"

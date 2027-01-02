@@ -746,6 +746,21 @@ pub fn gaps(words: &[u64], last_group: u32) -> &[u64] {
         _ => &[],
     }
 }
+/// What goes through something borrowed and owns nothing itself. Rust knows of this type that nothing
+/// happens at its end, so a loop can change what it went through right before a `break`.
+#[derive(Clone)]
+pub struct Through<I>(std::mem::ManuallyDrop<I>);
+#[inline(always)]
+pub fn through<I: Iterator>(items: I) -> Through<I> { Through(std::mem::ManuallyDrop::new(items)) }
+impl<I: Iterator> Iterator for Through<I> {
+    type Item = I::Item;
+    #[inline(always)]
+    fn next(&mut self) -> Option<I::Item> { self.0.next() }
+    #[inline(always)]
+    fn size_hint(&self) -> (usize, Option<usize>) { self.0.size_hint() }
+    #[inline(always)]
+    fn fold<A, F: FnMut(A, I::Item) -> A>(self, first: A, f: F) -> A { std::mem::ManuallyDrop::into_inner(self.0).fold(first, f) }
+}
 /// The places of the entries, without the gaps.
 pub fn places(end: usize, gaps: &[u64]) -> impl Iterator<Item = usize> + '_ {
     (0..end).filter(move |i| gaps.is_empty() || gaps[i / 64] >> (i % 64) & 1 == 0)
@@ -1132,25 +1147,25 @@ const fn with_room(start: *mut u8, len: usize, room: usize) -> String {
 /// The parts of a String for a loop, which come one at a time and stay where
 /// they are.
 pub fn string_each_char(text: Str<'_>) -> impl DoubleEndedIterator<Item = char> + Clone + '_ { text.0.chars() }
-pub fn string_each_word(text: Str<'_>) -> impl Iterator<Item = Str<'_>> + Clone {
+pub fn string_each_word(text: Str<'_>) -> Through<impl Iterator<Item = Str<'_>> + Clone> {
     let mut at = 0;
-    std::iter::from_fn(move || {
+    through(std::iter::from_fn(move || {
         let (start, end) = super::string_next_word(text, at)?;
         at = end;
         Some(string_part_of(text, start, end))
-    })
+    }))
 }
-pub fn string_each_line(text: Str<'_>) -> impl Iterator<Item = Str<'_>> + Clone {
+pub fn string_each_line(text: Str<'_>) -> Through<impl Iterator<Item = Str<'_>> + Clone> {
     let mut start = 0;
-    std::iter::from_fn(move || {
+    through(std::iter::from_fn(move || {
         let (end, after) = super::string_next_line(text, start, Str("\n"))?;
         Some(string_part_of(text, std::mem::replace(&mut start, after), end))
-    })
+    }))
 }
 /// Only the lines with a word in them.
-pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<Item = Str<'a>> + Clone {
+pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> Through<impl Iterator<Item = Str<'a>> + Clone> {
     let mut start = 0;
-    std::iter::from_fn(move || {
+    through(std::iter::from_fn(move || {
         while start < text.len() {
             let place = super::string_find_from(text, start, word)?;
             let before = text.as_bytes()[start..place].iter().rposition(|byte| *byte == b'\n');
@@ -1161,11 +1176,11 @@ pub fn string_each_line_with<'a>(text: Str<'a>, word: Str<'_>) -> impl Iterator<
             if place + word.len() <= end { return Some(string_part_of(text, line, end)) }
         }
         None
-    })
+    }))
 }
-pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> impl Iterator<Item = Str<'a>> + Clone {
+pub fn string_each_part<'a>(text: Str<'a>, separator: Str<'_>) -> Through<impl Iterator<Item = Str<'a>> + Clone> {
     let places = match separator.as_bytes() { [byte] => Some(BytePlaces::of(*byte)), _ => None };
-    Parts { text, separator, start: 0, from: Some(0), places }
+    through(Parts { text, separator, start: 0, from: Some(0), places })
 }
 /// The next part begins at `start`, and the search for its end goes on at `from`.
 #[derive(Clone)]
