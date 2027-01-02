@@ -36,6 +36,10 @@ pub struct Made {
 /// Each file says that a tool made it, so that nothing else is overwritten.
 const MADE: &str = "Made by `nozomi build --crate";
 
+/// The crate has parts of the library and the runtime as source. This is about them: the rest
+/// belongs to whoever wrote the `.nz`.
+const TERMS: &str = "What Nozomi adds here may be used, changed and passed on under any terms.";
+
 /// The crate for the file `path`, to be written to the folder `out`. `work` is a folder
 /// for what `rustc` needs to check it, and `nozomi` the version that makes it.
 pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str) -> Result<Made, BuildError> {
@@ -76,7 +80,8 @@ pub fn to_crate(path: &str, source: &str, out: &Path, work: &Path, nozomi: &str)
 
     let shown = t.sources.renamed(|file| shown_path(Path::new(path), file));
     let head = format!("{MADE} {}`. Changes here are lost.", way_to_source(&out, Path::new(path)));
-    let print = |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}"), &docs), &exports);
+    let print =
+        |copied: &_| print_crate(&t.program, &shown, copied, (&format!("// {head}\n// {TERMS}"), &docs), &exports);
     let rust = checked_crate(&t, print, work)?;
     let files = rust.files();
     let parts: Vec<&str> = files.iter().map(|f| &*f.text).collect();

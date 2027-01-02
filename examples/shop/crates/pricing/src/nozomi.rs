@@ -1,4 +1,5 @@
 // Made by `nozomi build --crate ../../pricing/pricing.nz`. Changes here are lost.
+// What Nozomi adds here may be used, changed and passed on under any terms.
 #![cfg_attr(rustfmt, rustfmt::skip)]
 #![allow(warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction, clippy::cargo)]
 
