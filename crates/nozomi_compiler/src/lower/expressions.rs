@@ -1180,10 +1180,12 @@ impl<'a> Lowerer<'a> {
                 let of = self.expr(of, None);
                 let of = self.named_first(of, &mut first);
 
+                let around = self.value_of.replace(f);
                 let closure = self.closure(f, want, |l, ps, ret| {
                     let args = l.passed_on(f, ps);
                     l.member(of, &name, f, args, Some(ret.strip().clone()), f, None)
                 });
+                self.value_of = around;
                 return keeping(first, closure);
             }
         }
