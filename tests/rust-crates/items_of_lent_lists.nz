@@ -1,0 +1,29 @@
+// An `Each<I>` can go through a list that stays where it is: Rust gets a `&` of each item. A
+// function that only reads numbers gets them one by one.
+
+use Rust.desk.{FlowExt, each, pause}
+use Rust.shapes.iterators.first_of
+
+struct Tea deriving Debug
+  name: String
+  cups: u32
+
+let async weigh (tea: &Tea) : u32 =
+  await pause 1
+  tea.cups * 2
+
+let strong (teas: &[Tea]) : Vector<u32> =
+  each &teas |> .changed (fun tea -> tea.cups + 1) |> .all
+
+let main () =
+  let names = ["green", "black"]
+  let sizes = each &names |> .changed (fun name -> name.len) |> .all
+  print "#{sizes:?} #{names:?}"
+  let teas = [Tea { name: "mint", cups: 1 }, Tea { name: "oolong", cups: 3 }]
+  print "#{each &teas |> .changed (fun tea -> "#{tea.name}!") |> .all:?}"
+  let mut weights = each &teas |> .changed weigh |> .awaited
+  for weight in weights.all
+    print weight
+  print "#{strong &teas:?} #{teas:?}"
+  let cups = [1u32, 2]
+  print "#{first_of 1 &cups:?} #{cups:?}"

@@ -210,6 +210,11 @@ pub(super) fn lent_items(e: &Expr) -> Option<(Expr, RustTy)> {
 
     Some((x, item))
 }
+/// Does the program write a `&` before this argument?
+pub(super) fn is_written_lent(a: &Arg) -> bool {
+    matches!(a, Arg::Ast(ast::Expr { kind: ExprKind::Ref { mutable: false, .. }, .. }))
+}
+
 /// A list that Rust lends, for a parameter that takes it as it is: `&post.lines` for a `&[Line]`.
 fn list_of_rust(x: &Expr, param: &RustTy) -> Option<Expr> {
     let RustTy::Ref(false, wanted) = param else { return None };
@@ -2031,6 +2036,19 @@ impl<'a> Lowerer<'a> {
                     let is_other = |g: &Generic| g.name == *name && (g.function.is_some() || g.is_array);
                     Some(*id).filter(|_| !f.generics.iter().any(is_other))
                 }
+                // `stream.iter &names`: Rust gets a `&` of each item.
+                (RustTy::Iter(item), check::Ty::Con(_, of)) if is_written_lent(a) => {
+                    if let (RustTy::Param(_), [check::Ty::Param(id)], Ty::Vector(t)) =
+                        (&**item, &of[..], self.lent_type(a).strip().clone())
+                    {
+                        if !self.is_copy(&t) {
+                            lent.push((*id, t.by_ref()));
+                            continue;
+                        }
+                    }
+
+                    None
+                }
                 _ => None,
             };
             let ty = own.map(|_| self.lent_type(a));
@@ -2058,10 +2076,9 @@ impl<'a> Lowerer<'a> {
     fn stays_lent(&mut self, f: &RustFn, param: &RustTy, t: &Ty, a: &Arg<'a>) -> bool {
         let (RustTy::Param(param), Ty::Named(name, _)) = (param, t) else { return false };
         let Some(about) = self.crates.types.get(name) else { return false };
-        let is_written = matches!(a, Arg::Ast(ast::Expr { kind: ExprKind::Ref { mutable: false, .. }, .. }));
         let has = |ask: &Ask| match ask {
             Ask::Lent(_, names) => names.contains(&about.declared),
-            Ask::Hidden => is_written,
+            Ask::Hidden => is_written_lent(a),
             _ => false,
         };
         f.asks.iter().any(|(of, ask)| of == param && has(ask)) && self.is_lent(a)
