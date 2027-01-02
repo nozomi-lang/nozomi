@@ -115,7 +115,7 @@ impl Lowerer<'_> {
             }
 
             if seen.contains(&f.name) {
-                let name = source_name(&f.name).unwrap_or(&f.name);
+                let name = function_name(&f.name).unwrap_or(&f.name);
                 let how = if f.params.iter().any(|p| is_chain(&p.1)) { "take" } else { "give" };
                 let message = format!("`{name}` calls itself, so it can't {how} a lazy chain");
                 self.error("unsupported", &f.span, message).help =
@@ -129,7 +129,7 @@ impl Lowerer<'_> {
             return;
         }
 
-        let message = match c.copier.and_then(|copier| source_name(copier.0)) {
+        let message = match c.copier.and_then(|copier| function_name(copier.0)) {
             Some(name) => format!("`{name}` needs a lazy chain that can be copied"),
             None => "this lazy chain can't be copied".into(),
         };

@@ -4,7 +4,7 @@
 use crate::ast::Span;
 use crate::check::CheckError;
 use crate::core::{Expr, Function, Iter, Kind, Pat, Program, Stmt, Ty};
-use crate::lower::source_name;
+use crate::lower::function_name;
 use crate::rust_crates::{Path, INTO_FUTURE};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::collections::BTreeSet;
@@ -316,7 +316,7 @@ pub fn name_of(path: &Path) -> String {
 
 /// `within` can only give an `of`, and ends what waits for a crate.
 fn error(waits_for: &str, at: &Span, within: &Span, of: &Ty, call: Option<(&str, &Span)>) -> CheckError {
-    let name = call.and_then(|(name, _)| source_name(name)).map_or("this".into(), |name| format!("`{name}`"));
+    let name = call.and_then(|(name, _)| function_name(name)).map_or("this".into(), |name| format!("`{name}`"));
     let who = call.map_or("`within`".into(), |_| name);
     let span = call.map_or(within, |call| call.1);
     let message = format!("{who} can stop this while it waits for {waits_for}, and `{of}` has no place for `Stopped`");
