@@ -128,6 +128,10 @@ impl Ty {
             t => t.inside().for_each(|t| t.params(out)),
         }
     }
+    /// How many types it is made of, with itself.
+    pub fn size(&self) -> usize {
+        1 + self.inside().map(Ty::size).sum::<usize>()
+    }
     /// The types that it is made of: `K` and `V` of a `Map<K, V>`.
     pub fn inside(&self) -> impl Iterator<Item = &Ty> {
         let (all, last): (&[Ty], [Option<&Ty>; 2]) = match self {

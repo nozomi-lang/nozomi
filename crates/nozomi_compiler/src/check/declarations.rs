@@ -174,6 +174,61 @@ impl<'a> Checker<'a> {
                 e.help = Some(format!("put it in an Option, as in `next: {name}?`, or in a Vector"));
             }
         }
+
+        self.check_growing(items);
+    }
+
+    /// A `struct Tree<T>` with a `Vector<Tree<(T, T)>>` needs a type of each size, without an end.
+    fn check_growing(&mut self, items: &'a [Stmt]) {
+        let declared: HashMap<&str, &[String]> = items
+            .iter()
+            .filter_map(|item| match item {
+                Stmt::Struct(s) => Some((s.name.as_str(), &s.generics[..])),
+                Stmt::Enum(e) => Some((e.name.as_str(), &e.generics[..])),
+                _ => None,
+            })
+            .filter(|(_, params)| !params.is_empty())
+            .collect();
+        let mut ways = Vec::new();
+
+        for item in items {
+            let mut inside = |name, t| ways_into(t, name, &declared, &mut ways);
+
+            match item {
+                Stmt::Struct(s) => s.fields.iter().for_each(|f| inside(&s.name, &f.1)),
+                Stmt::Enum(e) => e.variants.iter().for_each(|v| match &v.payload {
+                    VariantPayload::None => {}
+                    VariantPayload::Tuple(ts) => ts.iter().for_each(|t| inside(&e.name, t)),
+                    VariantPayload::Record(fields) => fields.iter().for_each(|f| inside(&e.name, &f.1)),
+                }),
+                _ => {}
+            }
+        }
+
+        let mut found: Vec<(&str, String)> = Vec::new();
+
+        for way in ways.iter().filter(|way| way.grows) {
+            let is_new = found.iter().all(|(name, _)| *name != way.from.0);
+
+            if is_new && leads_to(&ways, &way.to, &way.from) {
+                found.push((way.from.0, crate::print::ty(way.of)));
+            }
+        }
+
+        for item in items {
+            let (name, span) = match item {
+                Stmt::Struct(s) => (&s.name, &s.span),
+                Stmt::Enum(e) => (&e.name, &e.span),
+                _ => continue,
+            };
+
+            if let Some((_, inside)) = found.iter().find(|(of, _)| *of == name) {
+                let message =
+                    format!("there is no end to `{name}`: it holds a `{inside}`, which holds a larger one, and so on");
+                let help = "give it the type parameters as they are: a larger one each time makes ever more types";
+                self.error("endless-type", span, message).help = Some(help.into());
+            }
+        }
     }
 
     /// Can there be a value of this type? `args` has the answer for its type
@@ -693,4 +748,70 @@ fn line_for(f: &FnDef) -> String {
     let line = given.chain([result]).collect::<Vec<_>>().join(" -> ");
     let what = if line.contains('…') { ", with a type for each `…`" } else { "" };
     format!("{what}: `default val {} : {line}`", f.name)
+}
+
+/// A type parameter: the type it is of, and which one it is.
+type Place<'a> = (&'a str, usize);
+
+/// What `from` stands for is a part of what `to` stands for.
+struct Way<'a> {
+    from: Place<'a>,
+    to: Place<'a>,
+    /// Is there something around it, as in `Tree<(T, T)>`?
+    grows: bool,
+    of: &'a Type,
+}
+
+/// Where the type parameters of `name` go in `t`, which is inside of it. `declared` has the
+/// parameters of each type.
+fn ways_into<'a>(t: &'a Type, name: &'a str, declared: &HashMap<&'a str, &'a [String]>, ways: &mut Vec<Way<'a>>) {
+    let Some(own) = declared.get(name) else { return };
+    let mut each = |ts: &'a [Type]| ts.iter().for_each(|t| ways_into(t, name, declared, ways));
+
+    match t {
+        Type::Path { segments, args } => {
+            each(args);
+            let Some((of, _)) = declared.get_key_value(segments.join(".").as_str()) else { return };
+
+            for (j, arg) in args.iter().enumerate() {
+                for (i, param) in own.iter().enumerate() {
+                    if crate::lower::mentions(arg, std::slice::from_ref(param)) {
+                        let grows = !matches!(arg, Type::Path { segments, .. } if segments[..] == [param.clone()]);
+                        ways.push(Way { from: (name, i), to: (of, j), grows, of: t });
+                    }
+                }
+            }
+        }
+        Type::Tuple(ts) => each(ts),
+        Type::Fn { params, ret } => {
+            each(params);
+            ways_into(ret, name, declared, ways);
+        }
+        Type::Ref { inner, .. } | Type::Ptr { inner, .. } | Type::Slice(inner) | Type::Option(inner) => {
+            ways_into(inner, name, declared, ways)
+        }
+        Type::Array { elem, .. } => ways_into(elem, name, declared, ways),
+        Type::Dyn(_) | Type::Infer => {}
+    }
+}
+
+fn leads_to(ways: &[Way], start: &Place, end: &Place) -> bool {
+    let mut seen = vec![*start];
+    let mut next = 0;
+
+    while let Some(&at) = seen.get(next) {
+        if at == *end {
+            return true;
+        }
+
+        for way in ways.iter().filter(|way| way.from == at) {
+            if !seen.contains(&way.to) {
+                seen.push(way.to);
+            }
+        }
+
+        next += 1;
+    }
+
+    false
 }

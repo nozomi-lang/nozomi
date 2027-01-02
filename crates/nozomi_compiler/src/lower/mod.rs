@@ -345,6 +345,10 @@ struct Lowerer<'a> {
     /// What the ownership check would say, for a program that doesn't get there.
     if_others: Vec<CheckError>,
     names: HashMap<Key, String>,
+    /// Who asked first for each function with type parameters.
+    asked_by: HashMap<Key, Key>,
+    /// How large the types are, taken together, that each of those was asked for with.
+    asked_sizes: HashMap<*const FnDef, usize>,
     /// See `generic`.
     generic_names: HashMap<*const FnDef, (String, Rc<Notes>)>,
     jobs: Vec<Rc<Job<'a>>>,
@@ -573,6 +577,8 @@ fn lowerer<'a>(file: &'a ast::File, mut typed: Typed<'a>, crates: &'a Crates) ->
         refused: HashMap::new(),
         if_others: Vec::new(),
         names: HashMap::new(),
+        asked_by: HashMap::new(),
+        asked_sizes: HashMap::new(),
         generic_names: HashMap::new(),
         jobs: Vec::new(),
         last: HashMap::new(),
@@ -901,6 +907,8 @@ impl<'a> Lowerer<'a> {
             self.is_used = true;
             self.notes = Notes::default();
             self.names.clear();
+            self.asked_by.clear();
+            self.asked_sizes.clear();
             self.generic_names.clear();
             self.types.clear();
             self.dyns.clear();

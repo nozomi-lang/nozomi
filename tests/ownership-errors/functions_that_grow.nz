@@ -1,0 +1,28 @@
+struct Wrap<T>
+  it: T
+
+trait Deep
+  val deep : &self -> u32
+
+impl Deep for u32
+  let deep &self = *self
+
+impl<T: Deep> Deep for Wrap<T>
+  let deep &self = self.it.deep + 1
+
+/// Each call of these needs another function, for a larger type.
+let grow<T: Debug> (x: T) (n: u32) : u32 = if n == 0 then 0 else 1 + grow (Some x) (n - 1)
+
+let both<T: Debug> (x: T) (n: u32) : u32 =
+  if n == 0 then 0 else both (x, 1u32) (n - 1) + both (x, x) (n - 1)
+
+let even<T: Debug> (x: T) (n: u32) : bool = if n == 0 then true else odd (x, n) (n - 1)
+and odd<T: Debug> (x: T) (n: u32) : bool = if n == 0 then false else even [x] (n - 1)
+
+let down<T: Deep> (x: T) (n: u32) : u32 = if n == 0 then x.deep else down (Wrap { it: x }) (n - 1)
+
+let main () =
+  print (grow 1u32 3)
+  print (both 1u32 3)
+  print (even "a" 4)
+  print (down 1u32 3)

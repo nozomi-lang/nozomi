@@ -1,0 +1,4 @@
+14: error[endless-type]: there is no end to `grow`: with a `u32` it needs itself with a `u32?`, then with a `u32??`, and so on
+16: error[endless-type]: there is no end to `both`: with a `u32` it needs itself with a `(u32, u32)`, then with a `((u32, u32), (u32, u32))`, and so on
+20: error[endless-type]: there is no end to `odd`: with a `(String, u32)` it needs itself with a `(Vector<(String, u32)>, u32)`, then with a `(Vector<(Vector<(String, u32)>, u32)>, u32)`, and so on
+22: error[endless-type]: there is no end to `down`: with a `u32` it needs itself with a `Wrap<u32>`, then with a `Wrap<Wrap<u32>>`, and so on
