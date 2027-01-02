@@ -4,6 +4,8 @@ use nozomi_compiler::disk::for_test;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::sync::LazyLock;
 
 const CART: &str = r##"mod Prices
 
@@ -86,6 +88,10 @@ fn lines(program: &Path, file: &str, count: usize) -> BTreeSet<usize> {
 
 #[test]
 fn a_debugger_finds_each_line() {
+    if !can_debug() {
+        return;
+    }
+
     let folder = project("debugger", CART);
 
     for args in [&["--debug"][..], &[]] {
@@ -103,6 +109,30 @@ fn a_debugger_finds_each_line() {
     }
 }
 
+/// Can `lldb` stop a program here at all? It may not be installed, and a Mac can forbid it.
+#[cfg(target_os = "macos")]
+fn can_debug() -> bool {
+    static CAN: LazyLock<bool> = LazyLock::new(|| {
+        let folder = for_test("debugger-at-all");
+        std::fs::write(folder.join("tiny.rs"), "fn main() {\n    println!(\"hi\");\n}\n").unwrap();
+        // A program that Nozomi has nothing to do with.
+        run(Command::new("rustc").args(["-g", "tiny.rs"]).current_dir(&folder));
+        let asks = ["-b", "-o", "breakpoint set --file tiny.rs --line 2", "-o", "run"];
+        let shown = Command::new("lldb").args(asks).arg(folder.join("tiny")).output();
+        shown.is_ok_and(|shown| String::from_utf8_lossy(&shown.stdout).contains("stop reason = breakpoint"))
+    });
+
+    if !*CAN {
+        eprintln!("skipped: `lldb` can't stop a program here");
+    }
+
+    *CAN
+}
+#[cfg(not(target_os = "macos"))]
+fn can_debug() -> bool {
+    true
+}
+
 /// What `lldb` says after `start` and `then`, with a stop at this line.
 #[cfg(target_os = "macos")]
 fn stopped_at(program: &Path, line: usize, start: &[&str], then: &str) -> String {
@@ -113,6 +143,10 @@ fn stopped_at(program: &Path, line: usize, start: &[&str], then: &str) -> String
 
 #[test]
 fn a_debug_build_has_the_values_under_their_names() {
+    if !can_debug() {
+        return;
+    }
+
     let program = build(&project("debugger-values", CART), &["--debug"]);
 
     #[cfg(target_os = "macos")]
@@ -138,6 +172,10 @@ fn a_debug_build_has_the_values_under_their_names() {
 #[cfg(target_os = "macos")]
 #[test]
 fn lldb_shows_values_as_the_program_prints_them() {
+    if !can_debug() {
+        return;
+    }
+
     let values = [
         ("texts", r#"["one", "żwei", "", "\"q\" \\ \n\u{1b}"]"#),
         ("empty", "nothing"),
