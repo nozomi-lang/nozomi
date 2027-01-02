@@ -18,11 +18,16 @@ struct Held<T>
 struct Holds
   itself: Held<Holds>
 
+struct Row
+  cells: [Row; 2]
+
 /// These can end.
 struct Fine
   next: Fine?
   others: Held<Vector<Fine>>
   twice: Held<Held<i32>>
+  none: [Fine; 0]
+  some: [Fine?; 2]
 
 enum Tree
   | Leaf

@@ -3,3 +3,4 @@ error[endless-type]: a `Hand` never ends: it always holds another one
 error[endless-type]: a `Arm` never ends: it always holds another one
 error[endless-type]: a `Bad` never ends: it always holds another one
 error[endless-type]: a `Holds` never ends: it always holds another one
+error[endless-type]: a `Row` never ends: it always holds another one

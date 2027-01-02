@@ -198,6 +198,10 @@ impl<'a> Checker<'a> {
             }
             Type::Tuple(ts) => ts.iter().fold(true, |ends, t| self.type_ends(t, args, inside, again) && ends),
             Type::Ref { inner, .. } => self.type_ends(inner, args, inside, again),
+            // `[Row; 0]` has none.
+            Type::Array { elem, len: Some(len) } if matches!(len.kind, ExprKind::Int(n, _) if n != 0.into()) => {
+                self.type_ends(elem, args, inside, again)
+            }
             _ => true,
         }
     }
