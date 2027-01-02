@@ -901,6 +901,10 @@ fn link_once(
     type_names::take_over_traits(&mut items);
     l.script(&mut items);
 
+    if l.has_long_some {
+        shorten_some(&mut items);
+    }
+
     match dyn_traits::impls(&items, &l.dyns) {
         Ok(impls) => items.extend(impls),
         Err(errors) => l.errors.extend(errors),
@@ -1195,6 +1199,39 @@ fn name_option(t: &mut Type) {
     }
 }
 
+/// The `Some` in `.Some x` and `Option.Some x`.
+fn long_some(e: &Expr) -> Option<&String> {
+    let (of, name) = match &e.kind {
+        ExprKind::Variant(name) => (None, name),
+        ExprKind::Field(of, name) => match &of.kind {
+            ExprKind::Name(of) => (Some(of.as_str()), name),
+            _ => return None,
+        },
+        _ => return None,
+    };
+
+    let known = match name.as_str() {
+        "Some" | "None" => "Option",
+        "Ok" | "Err" => "Result",
+        _ => return None,
+    };
+
+    of.is_none_or(|of| of == known).then_some(name)
+}
+
+/// Makes them `Some x`, so that the rest has to know only that one. A `.None` stays if an enum has
+/// a `None` of its own, because only the type says which one it is.
+fn shorten_some(items: &mut [Stmt]) {
+    let enums = items.iter().filter_map(|item| if let Stmt::Enum(e) = item { Some(e) } else { None });
+    let own: HashSet<String> = enums.flat_map(|e| &e.variants).map(|v| v.name.clone()).collect();
+
+    each_expr::in_items(items, &mut |e| {
+        let is_dotted = matches!(e.kind, ExprKind::Variant(_));
+        let Some(name) = long_some(e).filter(|name| !is_dotted || !own.contains(*name)) else { return };
+        e.kind = ExprKind::Name(name.clone());
+    });
+}
+
 /// The types that this one names.
 pub(crate) fn names_in_type(t: &Type, names: &mut Vec<String>) {
     match t {
@@ -1391,6 +1428,8 @@ struct Linker {
     module_scopes: Vec<ModuleScope>,
     /// The traits after a `dyn`, and where one of those is.
     dyns: Vec<(String, Span)>,
+    /// Is there a `.Some x` or an `Option.Some x`?
+    has_long_some: bool,
     /// The name being read is the trait of an `impl`.
     is_impl: bool,
     /// `type Row = Vector<u32>`, by the full name.
@@ -4606,6 +4645,8 @@ impl Linker {
         if matches!(&e.kind, ExprKind::Name(n) | ExprKind::Variant(n) if n == "Err") {
             self.members.insert("msg".into());
         }
+
+        self.has_long_some |= long_some(e).is_some();
 
         if let Some(names) = self.dotted(e) {
             let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
