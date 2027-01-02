@@ -1,7 +1,7 @@
 //! Works out the constants of a program, so that one that stops is an error here and not when the
 //! program runs.
 
-use super::names::refs_expr;
+use super::names::{refs_expr, way};
 use super::*;
 use crate::eval::{type_last_name, work_out};
 
@@ -85,6 +85,36 @@ impl<'a> Checker<'a> {
         if !is_fun {
             e.label = Some("only the running program knows it".into());
         }
+    }
+
+    /// Says that the constant that is being checked needs itself, if it does so by way of `used`.
+    pub(super) fn needs_itself(&mut self, used: &str, span: &Span) -> bool {
+        let Some(InConstant { name, around: None, .. }) = self.in_constant else { return false };
+        let uses = |of: &str| {
+            let mut names = Vec::new();
+
+            let values = self.written.iter().filter_map(|item| match item {
+                Stmt::Const { name, value, .. } if name == of => Some(value),
+                _ => None,
+            });
+            values.for_each(|value| refs_expr(value, &mut names, &mut Vec::new()));
+            names
+        };
+
+        let rest = if used == name { Some(Vec::new()) } else { way(used, name, &uses) };
+        let Some(rest) = rest else { return false };
+        let written = |name: &str| format!("`{}`", crate::link::written_name(name));
+        let needs: Vec<String> = rest.iter().map(String::as_str).chain([name]).map(written).collect();
+
+        let help = if rest.is_empty() {
+            format!("give it a value without {} in it", written(name))
+        } else {
+            "give one of them a value that needs none of the others".into()
+        };
+        let label = format!("{} needs {}", written(name), needs.join(", which needs "));
+        let e = self.error("const-stops", span, "this constant can't be made: it needs itself");
+        (e.label, e.help) = (Some(label), Some(help));
+        true
     }
 
     /// Says that no function is around a constant that `what` could leave, or wait in.

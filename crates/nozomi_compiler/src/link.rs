@@ -28,7 +28,7 @@ pub(crate) mod type_names;
 
 use crate::ast::*;
 use crate::c_libraries::CLibrary;
-use crate::check::{reads_text, refs_stmt, CheckError, DERIVABLE, FROM_STR};
+use crate::check::{reads_text, refs_stmt, way, CheckError, DERIVABLE, FROM_STR};
 use crate::dyn_traits;
 use crate::fix::{Applies, Edit, Fix};
 pub use examples::has_examples;
@@ -999,8 +999,17 @@ fn sort_constants(items: &mut [Stmt]) {
 
     for place in places {
         let is_left = |name: &String| left.iter().any(|(c, _)| matches!(c, Stmt::Const { name: n, .. } if n == name));
-        // Two that need each other are an error, which the checker finds.
-        let next = left.iter().position(|(_, uses)| !uses.iter().any(is_left)).unwrap_or(0);
+        let next = left.iter().position(|(_, uses)| !uses.iter().any(is_left));
+
+        // One that needs itself is an error, which the checker finds.
+        let next = next.or_else(|| {
+            let uses = |of: &str| {
+                let found = left.iter().find(|(c, _)| matches!(c, Stmt::Const { name, .. } if name == of));
+                found.map(|(_, uses)| uses.clone()).unwrap_or_default()
+            };
+            left.iter().position(|(c, _)| matches!(c, Stmt::Const { name, .. } if way(name, name, &uses).is_some()))
+        });
+        let next = next.unwrap_or(0);
         items[place] = left.remove(next).0;
     }
 }

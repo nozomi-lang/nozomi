@@ -1,6 +1,6 @@
 A `const` is worked out before the program runs, whether the program uses it or
 not. This one can't be: a number is too large or too small for its type, a list
-has no such item, or something else would stop the program.
+has no such item, it needs itself, or something else would stop the program.
 
 ```nozomi
 const SEATS: u32 = 5

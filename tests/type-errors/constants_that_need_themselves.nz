@@ -1,0 +1,17 @@
+/// A constant can stand above those that it needs, but it can't need itself.
+
+// It needs a circle, and is none.
+const OUTSIDE = FIRST + 1
+
+const FIRST: u32 = SECOND + 1
+const SECOND: u32 = THIRD * 2
+const THIRD: u32 = FIRST - 1
+
+const ALONE: u32 = ALONE + 1
+
+// These are fine.
+const LAST = MIDDLE + 1
+const MIDDLE = START * 2
+const START: u32 = 3
+
+let main () = print "#{LAST} #{OUTSIDE}"

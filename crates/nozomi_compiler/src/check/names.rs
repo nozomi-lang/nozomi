@@ -250,3 +250,23 @@ pub(crate) fn refs_stmt(s: &Stmt, names: &mut Vec<String>, members: &mut Vec<Str
         _ => {}
     }
 }
+
+/// The constants on the way from `from` to one that needs `to`, where `uses` says what each needs.
+pub(crate) fn way(from: &str, to: &str, uses: &dyn Fn(&str) -> Vec<String>) -> Option<Vec<String>> {
+    let mut seen = HashSet::new();
+    let mut ways = std::collections::VecDeque::from([vec![from.to_string()]]);
+
+    while let Some(way) = ways.pop_front() {
+        for used in uses(&way[way.len() - 1]) {
+            if used == to {
+                return Some(way);
+            }
+
+            if seen.insert(used.clone()) {
+                ways.push_back([&way[..], &[used]].concat());
+            }
+        }
+    }
+
+    None
+}

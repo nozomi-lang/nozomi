@@ -2876,6 +2876,10 @@ impl<'a> Checker<'a> {
             return Ty::Error;
         }
 
+        if self.needs_itself(n, span) {
+            return Ty::Error;
+        }
+
         let (message, method) = match n.strip_prefix("Math.") {
             Some(name) => (format!("the module `Math` has no `{name}`"), name),
             None => (format!("`{n}` is not defined"), n),

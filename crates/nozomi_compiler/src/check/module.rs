@@ -449,6 +449,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(super) fn check(&mut self, file: &'a File) {
+        self.written = &file.items;
         self.interfaces = &file.interfaces;
         self.library = &file.library;
         self.other_packages = &file.other_packages;

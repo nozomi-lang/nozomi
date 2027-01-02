@@ -65,7 +65,7 @@ pub(crate) use lets::instead_of_nothing;
 pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub(crate) use module::{few, reads_text, FROM_STR};
-pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt};
+pub(crate) use names::{bound_by, refs_expr, refs_fn, refs_stmt, way};
 pub use names::{names_after, names_in, names_in_fn};
 use nozomi_syntax::parser::{is_made_up, parse_type, CHANGE_IN_CLOSURE, EVENT, SELECT};
 use nozomi_syntax::table::{HashMap, HashSet, New};
@@ -799,6 +799,8 @@ pub struct Checker<'a> {
     /// The constant that is being checked.
     in_constant: Option<constants::InConstant<'a>>,
     constants: Vec<Constant<'a>>,
+    /// What stands in the program outside of everything.
+    written: &'a [Stmt],
     /// Each `const`, for `outside.rs`.
     written_constants: Vec<outside::WrittenConstant<'a>>,
     /// What names stand for, by where they are.
@@ -1302,6 +1304,7 @@ impl<'a> Checker<'a> {
             now: Vec::new(),
             given: waiting::Given::default(),
             in_constant: None,
+            written: &[],
             early_lengths: Some(Vec::new()),
             writes_length: false,
             named_lengths: HashSet::new(),
