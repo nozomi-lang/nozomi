@@ -948,3 +948,25 @@ fn locked_changes_nothing_and_offline_fetches_nothing() {
     let (is_run, out) = nozomi(&app, &["run", "src/main.nz", "--locked"]);
     assert!(!is_run && out.contains("there is no flag `--locked`"), "{out}");
 }
+
+/// Nobody can add a variant to an enum of another package.
+#[test]
+fn an_error_of_a_package_takes_no_other_error() {
+    let app = folder("its-error");
+    write(
+        &app,
+        &[
+            ("package.toml", "[dependencies]\nshop = { path = \"shop\" }\n"),
+            ("shop/package.toml", "[package]\nname = \"shop\"\n"),
+            ("shop/src/lib.nz", "let open () = Ok 1\n"),
+            ("shop/src/lib.nzi", "enum Error\n  | Closed\n\nval open : () -> Result<u32, Error>\n"),
+            (
+                "src/main.nz",
+                "use Shop.{Error, open}\n\nlet count (text: &String) : Result<u32, Error> =\n  let n: u32 = try text.parse\n  \
+                 Ok (n + try open)\n\nlet main () =\n  _ = count \"1\"\n",
+            ),
+        ],
+    );
+    let said = messages(&app, &["check"]);
+    assert!(said[0].contains("`try` can't turn a") && said[1].contains("belongs to another package"), "{said:?}");
+}

@@ -1104,6 +1104,7 @@ impl<'a> Checker<'a> {
                     _ => true,
                 };
                 let is_of_crate = self.is_rust(&t);
+                let is_of_package = matches!(&t, Ty::Con(n, _) if self.is_declared_in(n, self.other_packages));
                 let (fs, ts) = (self.show(&f), self.show(&t));
                 let good = match self.resolve(&good) {
                     Ty::Var(_) | Ty::Error => "…".into(),
@@ -1120,6 +1121,11 @@ impl<'a> Checker<'a> {
                 } else if is_library {
                     format!(
                         "write `: Result<{good}, Error>` on the function so `try` can take errors of different types"
+                    )
+                } else if is_of_package {
+                    format!(
+                        "`{ts}` belongs to another package: return an enum of your own, with a variant \
+                         `| Name {ts} from` and a variant `| Name {fs} from`"
                     )
                 } else {
                     format!("add a variant `| Name {fs} from` to `{ts}`, or name one here: `try … else .Variant`")
