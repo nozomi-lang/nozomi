@@ -408,7 +408,7 @@ impl<'a> Lowerer<'a> {
                 (format!("`{t}` is generic"), format!("write a type without type parameters in `{file}`"))
             }
             Ty::Named(n, _) if is_dyn(n) => (format!("`{t}` is a value of any type"), OWNED.into()),
-            Ty::Named(..) => (format!("`{file}` doesn't show the type `{t}`"), format!("write its fields in `{file}`")),
+            Ty::Named(n, _) => (format!("`{file}` doesn't show the type `{t}`"), to_show(n, file)),
             Ty::Lanes(..) => {
                 let help = "take and give a Vector".to_string();
                 (format!("`{t}` is a SIMD type, which Rust has only in its nightly version"), help)
@@ -426,6 +426,16 @@ impl<'a> Lowerer<'a> {
             t => (format!("a `{t}` can't cross yet"), OWNED.into()),
         };
         Some((why, help))
+    }
+}
+
+/// How Rust gets to see the type `full`.
+pub(crate) fn to_show(full: &str, file: &str) -> String {
+    match full.rsplit_once('.') {
+        Some((module, name)) => format!(
+            "a crate for Rust has only the types that are written in `{file}`: move `{name}` from the module `{module}` to it"
+        ),
+        None => format!("write its fields in `{file}`"),
     }
 }
 
