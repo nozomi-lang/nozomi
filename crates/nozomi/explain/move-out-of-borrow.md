@@ -135,3 +135,26 @@ let main () =
   let name = replace &mut job.name "nothing"
   print "#{copy} #{name}"
 ```
+
+`drop` ends a value, so it needs the value too. A parameter that is borrowed has its owner in
+the caller, and `drop` would do nothing to it. Say that the function takes the value, in the
+type of the parameter and in the `val` line if there is one:
+
+```nozomi
+struct Job
+  name: String
+
+impl Drop for Job
+  let drop &mut self = print "the end of #{self.name}"
+
+let finish (job: Job) =
+  print "#{job.name} is done"
+  drop job
+
+let main () =
+  finish Job { name: "sew" }
+  print "after"
+```
+
+In a loop, `for job in move jobs` takes each of them. In other places, leave out the `drop`: the
+value ends with what owns it.

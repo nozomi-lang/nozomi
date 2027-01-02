@@ -865,6 +865,101 @@ impl<'a> Lowerer<'a> {
         ex(Kind::Move(bx(e)), ty, &span)
     }
 
+    /// What `drop` ends. A borrow has nothing to end, so that is a mistake.
+    pub(super) fn dropped(&mut self, given: &Arg<'a>) -> Expr {
+        // In a function for any type, only a call knows if it is a borrow.
+        let is_any = match given {
+            Arg::Ast(e) => self
+                .types_of
+                .get(&(*e as *const _))
+                .is_none_or(|t| matches!(t, check::Ty::Param(_) | check::Ty::Var(_))),
+            Arg::Core(_) => !self.cx.subst.vars.is_empty() || !self.cx.subst.params.is_empty(),
+        };
+        let x = self.arg(given, None);
+        let is_lent = match &x.kind {
+            Kind::Ref(of) | Kind::RefMut(of) => is_place(of),
+            _ => is_place(&x) && matches!(x.ty, Ty::Ref(_) | Ty::RefMut(_)),
+        };
+
+        if is_lent && !is_any {
+            let (note, help, fix) = self.to_drop_it(&x);
+            let what = match &x.kind {
+                Kind::Local(name) => shown(name),
+                _ => "this value".into(),
+            };
+            let e = self.error(
+                "move-out-of-borrow",
+                &x.span,
+                format!("{what} is only borrowed here, so `drop` does nothing to it"),
+            );
+            e.label = Some("`drop` needs the value itself".into());
+            e.notes.extend(note);
+            e.help = Some(help);
+            e.fix = fix;
+            return x;
+        }
+
+        let before = self.notes.errors.len();
+        let (_, help, _) = self.to_drop_it(&x);
+        let x = self.take(x);
+
+        for e in self.notes.errors[before..].iter_mut().filter(|e| e.code == "move-out-of-borrow") {
+            (e.help, e.fix, e.better) = (Some(help.clone()), None, None);
+        }
+
+        x
+    }
+
+    /// Where the borrow in a `drop` is from, and how to have the value there.
+    fn to_drop_it(&self, x: &Expr) -> (Option<(Span, String)>, String, Option<Fix>) {
+        const NOT_OURS: &str = "leave out this `drop`: a value ends with what owns it";
+
+        if let Kind::Ref(of) | Kind::RefMut(of) = &x.kind {
+            if let Some(sign) = self.and_signs.get(&of.span.start).cloned() {
+                return (
+                    None,
+                    "leave out the `&`, if nothing needs the value after this".into(),
+                    Fix::replace(Applies::Maybe, sign, ""),
+                );
+            }
+        }
+
+        fn is_item(x: &Expr) -> bool {
+            matches!(&x.kind, Kind::Index(..)) || matches!(&x.kind, Kind::Field(of, _) | Kind::Deref(of) if is_item(of))
+        }
+
+        let Some(name) = root(x).filter(|_| !is_item(x)) else { return (None, NOT_OURS.into(), None) };
+        let ty = self.cx.vars.get(name).map_or(&Ty::Unit, |v| v.ty.strip());
+
+        if let Some(from) = self.bound.get(name).and_then(|at| self.lent_from.get(at)) {
+            let note = (from.span.clone(), format!("{} is borrowed from here", shown(name)));
+            let help =
+                format!("take the value with `move` in the {} that borrows it, or leave out this `drop`", from.by);
+            return (Some(note), help, None);
+        }
+
+        if source_name(name) == Some("self") {
+            let help =
+                "to take the value, write `self` without a `&` in the first line of the method, and in its `val` \
+                        line if it has one";
+            return (None, help.into(), None);
+        }
+
+        let Some((at, is_promised)) = self.cx.params.get(name) else { return (None, NOT_OURS.into(), None) };
+        let note = (at.clone(), format!("the caller only lends {}", shown(name)));
+
+        if *is_promised {
+            return (Some(note), NOT_OURS.into(), None);
+        }
+
+        let name = source_name(name).unwrap_or(name);
+        let help = format!(
+            "to take the value, give the parameter its type without a `&`, as in `({name}: {ty})`, also in the `val` line \
+             if there is one"
+        );
+        (Some(note), help, None)
+    }
+
     /// `{ order with count: order.count + 1 }` reads `order` before the rest of it is taken. If a
     /// field goes into another one, or into its own new value, the record gets a place of its own
     /// where that field can be filled again. Gives what comes before the update.

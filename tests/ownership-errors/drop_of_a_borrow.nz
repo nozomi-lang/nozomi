@@ -1,0 +1,71 @@
+struct Bell
+  name: String
+
+impl Drop for Bell
+  let drop &mut self = print "#{self.name} ends"
+
+struct Tower
+  bells: Vector<Bell>
+
+impl Tower
+  let close &self = drop self
+
+  let first &self = drop self.bells[0]
+
+trait Ring
+  val ring : &Bell -> ()
+
+struct Rope
+
+impl Ring for Rope
+  let ring bell = drop bell
+
+// The body says nothing else about `bell`, so this is for any type, and a call can give the value.
+let any bell = drop bell
+
+let any_of<T> (bell: T) = drop bell
+
+let name_of (bell: &Bell) : &String = &bell.name
+
+let untyped bell =
+  print (name_of bell)
+  drop bell
+
+let typed (bell: &Bell) = drop bell
+
+let changed (bell: &mut Bell) =
+  bell.name.push_str "!"
+  drop bell
+
+let part (bell: &Bell) = drop bell.name
+
+// These take the value.
+let taken (bell: Bell) = drop bell
+
+let kept bell (all: &mut Vector<Bell>) =
+  if all.is_empty then all.push bell else drop bell
+
+let main () =
+  let bell = Bell { name: "west" }
+  any bell
+  any_of &bell
+  drop &bell
+  let other = &bell
+  drop other
+  let bells = [Bell { name: "north" }]
+
+  for one in bells
+    drop one
+
+  for one in move bells
+    drop one
+
+  let found = Some bell
+
+  match found with
+    | Some one -> drop one
+    | None -> ()
+
+  let lent = [&found]
+  drop lent
+  drop found

@@ -564,8 +564,7 @@ impl<'a> Lowerer<'a> {
                         ex(Kind::Std(name, vec![x]), Ty::Unit, span)
                     }
                     "drop" if !args.is_empty() => {
-                        let x = self.arg(&args[0].1, None);
-                        let x = self.take(x);
+                        let x = self.dropped(&args[0].1);
                         ex(Kind::Std("drop", vec![x]), Ty::Unit, span)
                     }
                     "replace" if !args.is_empty() => self.replace(&args, span),

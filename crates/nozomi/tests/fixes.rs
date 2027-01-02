@@ -1499,6 +1499,29 @@ fn fix_adds_no_mut_for_a_value_behind_a_shared_borrow() {
     }
 }
 
+/// It says how the value gets there, since a borrow has nothing to end.
+#[test]
+fn a_drop_of_a_borrow_says_how_to_have_the_value() {
+    let program = |bell: &str, line: &str| {
+        format!(
+            "struct Bell\n  n: u32\n\nlet end (bell: {bell}) = drop bell\n\n\
+             let main () =\n  let bells = [Bell {{ n: 1 }}]\n{line}\n  print bells.len\n"
+        )
+    };
+    let param = "to take the value, give the parameter its type without a `&`, as in `(bell: Bell)`, \
+                 also in the `val` line if there is one";
+    assert_shown("drop-borrow", &program("&Bell", "  for b in &bells\n    end b"), &[(param, "")]);
+
+    let from_loop = "take the value with `move` in the `match` or `for` that borrows it, or leave out this `drop`";
+    assert_shown("drop-borrow", &program("Bell", "  for b in bells\n    drop b"), &[(from_loop, "")]);
+
+    let sign = "leave out the `&`, if nothing needs the value after this";
+    let other = program("Bell", "  let other = Bell { n: 2 }\n  drop &other");
+    assert_shown("drop-borrow", &other, &[(sign, "  drop other")]);
+    let item = [("leave out this `drop`: a value ends with what owns it", "")];
+    assert_shown("drop-borrow", &program("Bell", "  drop bells[0]"), &item);
+}
+
 /// Only where the variable owns the value and nothing uses it later.
 #[test]
 fn fix_writes_drop_for_a_value_of_its_own() {
@@ -2491,7 +2514,7 @@ fn a_copy_that_needs_another_type_is_for_someone_to_decide() {
         format!(
             "struct Kept\n  all: Vector<&String>\n\nenum Shown\n  | Words (Vector<&String>)\n  | One {{ word: &String }}\n\n\
              struct Any<T>\n  all: T\n\nlet main () =\n  let mut text = \"a b\"\n  let mut one = \"c\".trim\n  {line}\n  \
-             text.push_str \"c\"\n  print \"#{{one}} #{{(&kept, 1u32).1}}\"\n  drop kept\n"
+             text.push_str \"c\"\n  print \"#{{one}} #{{(&kept, 1u32).1}}\"\n"
         )
     };
 

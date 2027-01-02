@@ -31,5 +31,5 @@ let main () =
 ```
 
 `drop bell` takes the value, so nothing can use it later. It needs the variable
-that owns the value: `drop` of a borrow ends only the borrow. A method called
-`drop` that isn't in an `impl Drop` is a method like any other.
+that owns the value: `drop` of a borrow would end nothing, and is an error. A method
+called `drop` that isn't in an `impl Drop` is a method like any other.
