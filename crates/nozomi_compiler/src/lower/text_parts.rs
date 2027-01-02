@@ -14,8 +14,12 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    fn relation(&self) -> String {
+    /// How a text with the name `of` belongs to it.
+    fn relation(&self, of: Option<&str>) -> String {
         match (&self.name, self.is_part) {
+            // `let text = text.trim`
+            (Some(name), true) if of == Some(name) => format!("only a part of the {name} before it"),
+            (Some(name), false) if of == Some(name) => format!("borrowed from the {name} before it"),
             (Some(name), true) => format!("only a part of {name}"),
             (Some(name), false) => format!("borrowed from {name}"),
             (None, true) => "only a part of a text".into(),
@@ -91,7 +95,7 @@ impl<'a> Lowerer<'a> {
         } else {
             "copy it with `.clone`"
         };
-        let message = format!("{what} is {}, and a text of its own is needed here", whole.relation());
+        let message = format!("{what} is {}, and a text of its own is needed here", whole.relation(Some(&what)));
         let is_field = matches!(&place.kind, Kind::Deref(b) if matches!(b.kind, Kind::Local(_)));
         let is_simple = name.is_some() || is_field || has_no_arguments(place);
         let copy = if is_simple { ".clone" } else { " |> .clone" };
@@ -106,7 +110,7 @@ impl<'a> Lowerer<'a> {
 
         let Some(whole) = self.whole_of(e).filter(|_| has_text_borrow(ty)) else { return false };
         let name = root(e).and_then(source_name).map(|n| format!("`{n}`"));
-        let relation = whole.relation();
+        let relation = whole.relation(name.as_deref());
         let is_one = matches!(ty, Ty::Option(t) if **t == Ty::Str.by_ref());
 
         let message = if is_one {

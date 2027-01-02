@@ -5848,6 +5848,16 @@ fn what_a_type_has_is_what_can_be_called() {
 }
 
 #[test]
+fn a_part_with_the_name_of_its_text_says_which_is_which() {
+    let program = "enum Problem\n  | Wrong String\n\nlet check (text: &String) : Result<(), Problem> =\n  \
+                   let text = text.trim\n  fail .Wrong text if text.is_empty\n  Ok ()\n\n\
+                   let main () = print (check \" \").is_ok\n";
+    let err = shown("same-name", program);
+    let message = "`text` is only a part of the `text` before it, and a text of its own is needed here";
+    assert!(err.contains(message) && err.contains("fail .Wrong text.clone if"), "{err}");
+}
+
+#[test]
 fn the_fmt_of_another_language_shows_what_it_gives_here() {
     let program = "struct Order\n  id: u32\n\nimpl Display for Order\n  let fmt &self f = f.write \"#{self.id}\"\n\n\
                    let main () = print \"#{Order { id: 1 }}\"\n";
