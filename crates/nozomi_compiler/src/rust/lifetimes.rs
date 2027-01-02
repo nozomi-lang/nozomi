@@ -21,11 +21,13 @@ pub(super) struct Lifetimes<'s> {
     /// and those borrows. Rust wants to know exactly how long they last, so the rest
     /// can't be counted as one with them.
     pub behind: &'s str,
+    /// The ones that a `&` leads to, if they may last longer than it. See `has_inner`.
+    pub inner: Option<&'s str>,
 }
 
 impl Lifetimes<'_> {
     pub fn all(lifetime: &str) -> Lifetimes<'_> {
-        Lifetimes { here: lifetime, lent: lifetime, behind: lifetime }
+        Lifetimes { here: lifetime, lent: lifetime, behind: lifetime, inner: None }
     }
     /// The ones of a type that has them all, or all but the first.
     pub fn args(&self, has_here: bool) -> String {
@@ -45,7 +47,7 @@ struct Names {
 impl Printer<'_> {
     /// The lifetimes that the definition of a type has, and uses in its fields.
     pub(super) fn lifetimes_of(&self, t: &Ty) -> (String, Lifetimes<'static>) {
-        let all = Lifetimes { here: "'a", lent: "'m", behind: "'b" };
+        let all = Lifetimes { here: "'a", lent: "'m", behind: "'b", inner: None };
 
         match self.with_behind.get(t) {
             Some(has_here) => (all.args(*has_here), all),
@@ -149,7 +151,7 @@ impl Printer<'_> {
     /// The names that a function declares, and what lasts at least as long as what.
     pub(super) fn lifetimes(&self, f: &Function) -> Vec<String> {
         let lending = &f.lending;
-        let gives_behind = self.gives_behind(f);
+        let (gives_behind, has_inner) = (self.gives_behind(f), self.has_inner(f));
         let mut all: Vec<String> = Vec::new();
 
         for i in 0..f.params.len() {
@@ -209,6 +211,10 @@ impl Printer<'_> {
                     here.insert(lent);
                 }
 
+                if has_inner && inside && (is_returned || lending.returned.contains(&(i, false))) {
+                    here.insert("'inner".into());
+                }
+
                 let name = if inside { &names.here } else { &names.itself };
 
                 if !inside || *name == format!("'in{i}") {
@@ -236,6 +242,10 @@ impl Printer<'_> {
 
         if self.program.holds(&f.ret) {
             all.push("'r".into());
+        }
+
+        if has_inner {
+            all.push("'inner: 'r".into());
         }
 
         if gives_behind {
@@ -267,6 +277,23 @@ impl Printer<'_> {
     fn gives_behind(&self, f: &Function) -> bool {
         !is_borrow(&f.ret) && has_behind(self.program, &f.ret)
     }
+    /// Does it return a `(&Vector<&String>, u8)`, or a `&Vector<&String>` of two parameters? Who
+    /// gets one may keep an item of the Vector longer than the `&Vector`.
+    fn has_inner(&self, f: &Function) -> bool {
+        fn leads_on(p: &Program, t: &Ty) -> bool {
+            match t {
+                Ty::Ref(of) => p.holds(of) && !matches!(**of, Ty::Fn(..)),
+                Ty::Vector(t) | Ty::Option(t) => leads_on(p, t),
+                Ty::Result(a, b) => leads_on(p, a) || leads_on(p, b),
+                Ty::Tuple(ts) => ts.iter().any(|t| leads_on(p, t)),
+                _ => false,
+            }
+        }
+
+        let from: BTreeSet<usize> = f.lending.returned.iter().map(|r| r.0).collect();
+        let is_apart = !is_borrow(&f.ret) || from.len() > 1;
+        is_apart && leads_on(self.program, &f.ret) && !has_behind(self.program, &f.ret)
+    }
     /// How many `&mut` parameters may it return?
     fn returned_mut(&self, f: &Function) -> usize {
         let all = f.lending.returned.iter().filter(|r| !r.1);
@@ -286,7 +313,7 @@ impl Printer<'_> {
         let here = if is_named || names.here != format!("'in{i}") { names.here } else { none() };
         let (lent, behind) = if is_named { (names.lent, names.behind) } else { (none(), none()) };
         let outer = if let Ty::Option(_) = t { &here } else { &itself };
-        let text = self.lasting(t, outer, Lifetimes { here: &here, lent: &lent, behind: &behind });
+        let text = self.lasting(t, outer, Lifetimes { here: &here, lent: &lent, behind: &behind, inner: None });
         let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
         if is_copied {
             text + " + Clone"
@@ -310,10 +337,11 @@ impl Printer<'_> {
             _ => None,
         });
         let behind = behind.unwrap_or("'r".into());
+        let inner = self.has_inner(f).then_some("'inner");
 
         if !is_borrow(&f.ret) {
             let lent = if self.gives_behind(f) { "'m" } else { "'r" };
-            return self.ty_with(&f.ret, Lifetimes { here: "'r", lent, behind: &behind });
+            return self.ty_with(&f.ret, Lifetimes { here: "'r", lent, behind: &behind, inner });
         }
 
         // `&Entry<K, &V>`: the borrows inside are the ones of the parameter.
@@ -330,9 +358,9 @@ impl Printer<'_> {
 
                 let lent = if param_has_behind(self.program, &f.params[i].1) { &names.lent } else { "'r" };
                 let here = self.given_back(f, i).unwrap_or(names.here);
-                self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind })
+                self.lasting(&f.ret, "'r", Lifetimes { here: &here, lent, behind: &behind, inner: None })
             }
-            None => self.lasting(&f.ret, "'r", Lifetimes { here: "'r", lent: "'r", behind: &behind }),
+            None => self.ty_with(&f.ret, Lifetimes { here: "'r", lent: "'r", behind: &behind, inner }),
         }
     }
 

@@ -841,6 +841,9 @@ impl<'a> Printer<'a> {
     }
     fn ty_with(&self, t: &Ty, lifetimes: Lifetimes) -> String {
         let here = lifetimes.here;
+        let inner = |t: &Ty| self.ty_with(t, lifetimes.inner.map_or(lifetimes, Lifetimes::all));
+        let is_apart = matches!(t, Ty::Vector(_) | Ty::Option(_) | Ty::Result(..) | Ty::Tuple(_));
+        let lifetimes = if is_apart { lifetimes } else { Lifetimes { inner: None, ..lifetimes } };
         let ty = |t: &Ty| self.ty_with(t, lifetimes);
         let all = |ts: &[Ty]| ts.iter().map(ty).collect::<Vec<_>>().join(", ");
         let borrow = |lifetime: &str| if lifetime == "'_" { "&".to_string() } else { format!("&{lifetime} ") };
@@ -922,11 +925,11 @@ impl<'a> Printer<'a> {
             Ty::Ref(of) if is_wide(t) && is_pinned(self.program, of) => {
                 wide(lifetimes.lent, of, &|t| self.ty_with(t, Lifetimes::all(lifetimes.behind)))
             }
-            Ty::Ref(of) if is_wide(t) => wide(here, &**of, &ty),
+            Ty::Ref(of) if is_wide(t) => wide(here, of, &inner),
             Ty::Ref(t) if is_pinned(self.program, t) => {
                 format!("{}{}", borrow(lifetimes.lent), self.ty_with(t, Lifetimes::all(lifetimes.behind)))
             }
-            Ty::Ref(t) => format!("{}{}", borrow(here), ty(t)),
+            Ty::Ref(t) => format!("{}{}", borrow(here), inner(t)),
             Ty::RefMut(of) if matches!(**of, Ty::Fn(..)) => {
                 let Ty::Fn(ps, r) = &**of else { unreachable!() };
                 format!("{}mut (dyn {})", borrow(here), self.call_type("FnMut", ps, r, lifetimes))
@@ -1062,7 +1065,7 @@ impl<'a> Printer<'a> {
     fn dyn_type(&mut self, d: &DynType) {
         let Ty::Named(name, _) = &d.ty else { return };
         // The lifetimes of the trait have the names that they have in the type of `self`.
-        let inside = Lifetimes { here: "'in0", lent: "'mu0", behind: "'at0" };
+        let inside = Lifetimes { here: "'in0", lent: "'mu0", behind: "'at0", inner: None };
 
         let args = match self.with_behind.get(&d.ty) {
             Some(has_here) => inside.args(*has_here),
