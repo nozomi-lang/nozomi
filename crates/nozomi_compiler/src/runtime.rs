@@ -3,9 +3,15 @@
 // the interpreter. How it ends and prints is in `program.rs`, or in `library.rs`
 // for a crate that Rust code uses.
 
-use super::{Items, String, Vector};
-use decimals::{digits_of, write_digits, Decimal, Fixed};
+// One in each line: a program only gets those that it needs.
+use super::Items;
+use super::String;
+use super::Vector;
+use decimals::digits_of;
 pub use decimals::nearest;
+use decimals::write_digits;
+use decimals::Decimal;
+use decimals::Fixed;
 use std::cell::Cell;
 use std::cmp::Ordering;
 use std::hash::{BuildHasher, Hash, RandomState};

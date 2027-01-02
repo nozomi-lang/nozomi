@@ -233,6 +233,10 @@ struct Printer<'a> {
     items: Vec<Span>,
     /// Where the library's functions are, in a small program.
     library: Vec<Span>,
+    /// Where the part of the library starts, if what is the program's own comes first.
+    library_at: Option<usize>,
+    /// The same for the types that each program gets.
+    library_types: Vec<Span>,
     /// How another piece declares each function, if it can.
     heads: Vec<Option<String>>,
     /// The crates that the pieces share.
@@ -287,7 +291,7 @@ fn crash() -> String {
 }
 
 /// All that the runtime of a program can have.
-const RUNTIME_SOURCES: [&str; 35] = [
+const RUNTIME_SOURCES: [&str; 37] = [
     RUNTIME,
     PROGRAM,
     LARGE_STACK,
@@ -323,6 +327,8 @@ const RUNTIME_SOURCES: [&str; 35] = [
     SIDES,
     TUPLES,
     BOXES,
+    SIGNALS,
+    SENT_SIGNALS,
 ];
 
 /// Before a function or a table that another crate declares.
@@ -426,6 +432,8 @@ impl<'a> Printer<'a> {
             files: Vec::new(),
             items: Vec::new(),
             library: Vec::new(),
+            library_at: None,
+            library_types: Vec::new(),
             heads: Vec::new(),
             below: Vec::new(),
             parts: Vec::new(),
@@ -475,7 +483,7 @@ impl<'a> Printer<'a> {
         if self.has_parts {
             self.divide(&functions);
         } else {
-            let of_library = |i: &usize| self.sources.locate(&self.program.fns[*i].span).0.starts_with("std/");
+            let of_library = |i: &usize| self.program.fns[*i].written.is_none();
             self.library = (0..functions.len()).filter(of_library).map(|i| functions[i].clone()).collect();
         }
 
@@ -486,19 +494,17 @@ impl<'a> Printer<'a> {
     fn types_and_functions(&mut self) -> (Vec<Span>, bool) {
         let p = self.program;
         self.lent_parts();
+        let mut has_lanes = false;
+        let mut functions = vec![0..0; p.fns.len()];
 
-        for t in p.types.iter() {
-            let mut params = Vec::new();
-            t.ty.params(&mut params);
-            if !params.is_empty() && self.is_shown(&t.ty) {
-                continue;
-            }
-
-            self.item(|w| {
-                w.type_def(t);
-                w.twin(t);
-                w.rust_impls(t);
-            });
+        // People read what is the program's own in a crate, so it is in a file of its own.
+        if self.library_at.is_some() {
+            self.types(|t| !t.of_library);
+            has_lanes = self.functions(&mut functions, |f| f.written.is_some());
+            self.library_at = Some(self.out.len());
+            self.types(|t| t.of_library);
+        } else {
+            self.types(|_| true);
         }
 
         for d in &p.dyns {
@@ -512,20 +518,50 @@ impl<'a> Printer<'a> {
             self.show_rust(t);
         }
 
-        let mut has_lanes = names_lanes(&self.out);
-        let mut functions = Vec::new();
+        has_lanes |= names_lanes(&self.out);
+        let is_in_parts = self.library_at.is_some();
+        has_lanes |= self.functions(&mut functions, |f| !is_in_parts || f.written.is_none());
+        (functions, has_lanes)
+    }
+    fn types(&mut self, which: impl Fn(&TypeDef) -> bool) {
+        for t in self.program.types.iter().filter(|t| which(t)) {
+            let mut params = Vec::new();
+            t.ty.params(&mut params);
+            if !params.is_empty() && self.is_shown(&t.ty) {
+                continue;
+            }
 
-        for f in p.fns.iter() {
+            let start = self.out.len();
+            self.item(|w| {
+                w.type_def(t);
+                w.twin(t);
+                w.rust_impls(t);
+            });
+
+            if !self.has_parts && !self.is_apart && needed::is_core(&self.out[start..]) {
+                self.library_types.push(start..self.out.len());
+            }
+        }
+    }
+    /// Does one of them have lanes?
+    fn functions(&mut self, places: &mut [Span], which: impl Fn(&Function) -> bool) -> bool {
+        let mut has_lanes = false;
+
+        for (f, place) in self.program.fns.iter().zip(places) {
+            if !which(f) {
+                continue;
+            }
+
             let start = self.out.len();
             self.function(f);
-            functions.push(start..self.out.len());
+            *place = start..self.out.len();
 
             // Searches in text have a smaller part of the runtime.
             has_lanes =
                 has_lanes || names_lanes(&self.out[start..]) && self.sources.locate(&f.span).0 != "std/core/string.nz";
         }
 
-        (functions, has_lanes)
+        has_lanes
     }
     fn name_stored_types(&mut self) {
         for (_, _, definition) in self.stored_types.take() {
@@ -713,13 +749,12 @@ impl<'a> Printer<'a> {
 
         self.out.push_str(&lanes);
 
-        // Rust code can use all of a library.
-        if !is_file && parts.contains(&PROGRAM) {
+        if !is_file {
             let runtime = self.out.split_off(start);
-            let library = std::mem::take(&mut self.library);
-            let (stays, runtime) = needed::needed(&self.out, &library, &runtime);
-            let unneeded = library.into_iter().zip(stays).filter(|(_, stays)| !stays);
-            self.leave_out(unneeded.map(|(at, _)| at));
+            let functions = std::mem::take(&mut self.library);
+            let types = std::mem::take(&mut self.library_types);
+            let (unneeded, runtime) = needed::needed(&self.out, &types, &functions, &runtime);
+            self.leave_out(unneeded.into_iter());
             // A crate can give a program numbers whose type it doesn't name.
             let runtime = match self.program.crates.is_used() {
                 true => runtime,

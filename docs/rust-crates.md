@@ -1347,6 +1347,10 @@ has one in a Cargo workspace, next to a Rust program that uses it.
 
 - **Commit the crate** if others build the project. The files are the same each time, and
   have no path of your computer in them. Changes in them are lost, so change the `.nz`.
+- **Read `src/lib.rs` and `src/nozomi.rs`** in a review. The first has what Rust sees, and the
+  second your own functions. `src/runtime.rs` has what they need of Nozomi's library, and mostly
+  changes with a new version of Nozomi. This line in `.gitattributes` makes GitHub fold it:
+  `crates/pricing/src/runtime.rs linguist-generated`.
 - **In CI**, add `--check` to the same command. It writes nothing, and fails when the crate is
   older than the `.nz`. A new version of Nozomi can write other files too, and `--check` says
   so if another one made the crate: make it again after an update.

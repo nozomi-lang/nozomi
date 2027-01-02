@@ -8,3 +8,4 @@ editors/tree-sitter-nozomi/src/tree_sitter/** linguist-generated
 comparisons/search/files/windows.txt -text
 tests/programs/text_loop_steps.out -text
 tests/programs/text_loops.out -text
+examples/shop/crates/pricing/src/runtime.rs linguist-generated

@@ -195,6 +195,8 @@ impl<'a> Lowerer<'a> {
 
             let is_c = self.structs.get(n).is_some_and(|s| s.is_c);
             let collection = self.structs.get(n).and_then(|s| crate::link::collection(s, self.library));
+            let place = self.structs.get(n).map(|s| s.span.start).or(self.enums.get(n).map(|e| e.span.start));
+            let of_library = place.is_some_and(|at| self.library.iter().any(|part| part.contains(&at)));
             let kind = if self.structs.contains_key(n) {
                 TypeKind::Struct(vs.into_iter().next().unwrap().fields)
             } else if self.enums.contains_key(n) {
@@ -218,6 +220,7 @@ impl<'a> Lowerer<'a> {
                 deriving,
                 is_c,
                 collection,
+                of_library,
                 kind,
                 drop,
                 clone,

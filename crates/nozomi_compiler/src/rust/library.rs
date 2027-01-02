@@ -1,7 +1,9 @@
-//! A crate for Rust code, in two files. `lib.rs` has what others see: the
+//! A crate for Rust code, in three files. `lib.rs` has what others see: the
 //! functions and types that the `.nzi` lists, with Rust's own text and lists.
 //! `nozomi.rs` has the translated program, and a function `from_rust::total` for
 //! each `total` of `lib.rs` that converts what goes in and what comes out.
+//! `runtime.rs` has what that needs of the library and the runtime. It is the same
+//! module, so nothing has to be public for it.
 
 use super::*;
 use crate::ast::Receiver;
@@ -134,6 +136,7 @@ pub fn print_crate<'a>(
     });
     let mut w = Printer::new(p, sources, copied);
     w.root = "crate::nozomi";
+    w.library_at = Some(0);
     w.shown_types = types.iter().cloned().collect();
     w.shown_impls = impls.collect();
     w.names.insert(Ty::Error, "Error".into());
@@ -186,6 +189,7 @@ pub fn print_crate<'a>(
     put!(w, "{head}\n{LINTS}\n");
     put!(w, "#[cfg(not(target_pointer_width = \"64\"))]\n");
     put!(w, "compile_error!(\"{BITS}\");\n\n");
+    put!(w, "// What this needs of Nozomi's library and runtime.\ninclude!(\"runtime.rs\");\n\n");
     put!(w, "pub mod from_rust {{\n    use super::*;\n");
 
     for e in exports {
@@ -227,8 +231,9 @@ pub fn print_crate<'a>(
     }
 
     let has_lanes = w.code();
+    let third = w.library_at.expect("`code` sets it");
     w.runtime(&[LIBRARY, PANICS], has_lanes);
-    w.output(vec![("lib.rs".into(), 0), ("nozomi.rs".into(), second)])
+    w.output(vec![("lib.rs".into(), 0), ("nozomi.rs".into(), second), ("runtime.rs".into(), third)])
 }
 
 /// How a parameter comes from Rust.
