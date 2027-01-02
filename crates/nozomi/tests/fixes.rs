@@ -3394,6 +3394,21 @@ let main () = f None
     assert_eq!(&lines[..expected.len()], expected, "{text}");
 }
 
+/// `E::Lost` has no value, so an `else` can name it. The value of `E::Unknown(n)` stays.
+#[test]
+fn the_value_of_an_error_stays_where_ok_or_goes() {
+    let program = "enum Problem deriving Debug\n  | Unknown u64\n  | Lost\n\n\
+                   let find (xs: &Vector<u64>) (n: u64) : Result<u64, Problem> =\n  \
+                   let x = xs.iter().find(|x| **x == n).ok_or(Problem::Unknown(n))?\n  \
+                   let y = xs.iter().find(|x| **x == n).ok_or(Problem::Lost)?\n  Ok (*x + *y)\n\n\
+                   let main () = print \"#{find [1, 2] 3:?}\"\n";
+    let path = file("value-of-an-error", program);
+    let (_, _, err) = nozomi(&["fix", path.to_str().unwrap()]);
+    let now = std::fs::read_to_string(path).unwrap();
+    assert!(now.contains(".Unknown n)") && !now.contains("else .Unknown"), "{err}\n{now}");
+    assert_eq!(output("value-of-an-error", &now), "Err (Unknown 3)\nOk(0)", "{now}");
+}
+
 /// Where it is always there, the type has to change, and nobody knows whether it should.
 #[test]
 fn a_question_for_null_needs_an_option() {
