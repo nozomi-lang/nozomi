@@ -12,7 +12,7 @@
 
 use crate::ast::{BinOp, Span};
 use crate::check::CheckError;
-use crate::lower::source_name;
+use crate::lower::function_name;
 use crate::parallel::Answers;
 use crate::rust_crates::{Crates, RustFn, RustTy};
 use crate::Whole;
@@ -758,7 +758,7 @@ impl Giver {
     /// This function can't do what `to` does with it. The error is at the change, if that
     /// is written in the call.
     pub fn error(&self, code: &'static str, does: &str) -> CheckError {
-        let to = source_name(&self.to).map_or("this".into(), |name| format!("`{name}`"));
+        let to = function_name(&self.to).map_or("this".into(), |name| format!("`{name}`"));
         let (what, changed_at) = &self.changes;
         let is_inside = self.at.start <= changed_at.start && changed_at.end <= self.at.end;
         let message = format!("{to} {does}, so it can't change {what}");

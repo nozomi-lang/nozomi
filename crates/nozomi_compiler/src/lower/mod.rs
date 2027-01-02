@@ -873,6 +873,17 @@ pub fn source_name(core: &str) -> Option<&str> {
     number.parse::<usize>().is_ok().then_some(name)
 }
 
+/// What a message calls a function: `Shop_Prices_total_12` is the `total` of a module.
+pub fn function_name(core: &str) -> Option<&str> {
+    let mut name = source_name(core)?;
+
+    while let Some((_, rest)) = name.split_once('_').filter(|(start, _)| start.starts_with(char::is_uppercase)) {
+        name = rest;
+    }
+
+    Some(name)
+}
+
 /// What a message calls a variable.
 fn shown(core: &str) -> String {
     source_name(core).map_or("this value".into(), |name| format!("`{name}`"))

@@ -219,6 +219,19 @@ fn modules_are_checked_in_their_program() {
     assert!(!is_good && errors.contains("another file has errors"), "{errors}");
 }
 
+/// `each_at_once` of the module `Twice` isn't `Twice_each_at_once`.
+#[test]
+fn a_function_of_a_module_has_its_written_name() {
+    let (code, _, stderr) = check(&["check", &fixture("functions-of-a-module/main.nz")]);
+    let found: Vec<&str> = stderr.lines().filter(|l| l.starts_with("error")).collect();
+    let expected = [
+        "error[data-race]: `each_at_once` calls this function from several threads, so it can't change `sum`",
+        "error[missing-impl]: `copied` needs a lazy chain that can be copied",
+        "error[unsupported]: `deep` calls itself, so it can't take a lazy chain",
+    ];
+    assert_eq!((code, &found[..]), (Some(1), &expected[..]), "{stderr}");
+}
+
 /// The old engine can't run these, so `run` builds those that the new one can't run either. Where it
 /// has to end in another way than the build, a file with `.run.err` says how.
 #[test]

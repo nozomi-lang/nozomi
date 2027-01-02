@@ -1,0 +1,8 @@
+let each_at_once (f: u32 -> ()) =
+  par for i in 0..3u32
+    f i
+
+let deep (chain: Lazy<u32>) (n: u32) : u32 =
+  if n == 0 then chain.sum else deep (chain.map fun x -> x + 1) (n - 1)
+
+let copied (chain: Lazy<u32>) = chain.clone.count + chain.count

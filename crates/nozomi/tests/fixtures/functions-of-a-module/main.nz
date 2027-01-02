@@ -1,0 +1,14 @@
+// The errors name a function of a module as it is written there.
+
+mod Twice
+
+let add_up (numbers: &Vector<u32>) (seen: &mut u32) : Lazy<u32> = numbers.lazy.map move fun n ->
+  seen += 1
+  n
+
+let main () =
+  let mut sum = 0u32
+  Twice.each_at_once fun x ->
+    sum += x
+  print (Twice.deep (0u32..3).lazy 2)
+  print (Twice.copied (add_up [1, 2] &mut sum))
