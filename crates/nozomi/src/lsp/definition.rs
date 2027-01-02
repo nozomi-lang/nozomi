@@ -1,5 +1,6 @@
 //! `textDocument/definition`: jump to local, module, and `std/*.nz` definitions.
 
+use crate::lsp::crates::{location_in_crate, name_there, place_in_crate};
 use crate::lsp::diagnostics::Places;
 use crate::lsp::nav::{find_source_file, resolve_at, Resolved, SymbolIndex};
 use crate::lsp::position::{path_to_uri, LineIndex, LspRange, Position, PositionEncoding};
@@ -27,6 +28,12 @@ pub fn definition(
     if let Resolved::BuiltinMethod { std_def: None, name, of, .. } = &resolved {
         let (path, text, span) = built_in_line(of, name)?;
         return Some(location(&std_cache.resolve_path(&path), LineIndex::new(text).span_to_range(&span, encoding)));
+    }
+
+    if let Some(place) = place_in_crate(analysis, &resolved) {
+        if let Some((file, range)) = location_in_crate(&place, name_there(&resolved), encoding) {
+            return Some(location(&file, range));
+        }
     }
 
     let target_span = resolved.definition(analysis)?;

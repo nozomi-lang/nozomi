@@ -147,6 +147,9 @@ After that, it only does this for what changed. To build a crate also runs its `
 macros, with `check` and in the editor too, so look at a project that you don't trust
 [before you open it](../SECURITY.md).
 
+In an editor, hover shows the first paragraph that a crate's author wrote about a name, and go to
+definition opens the crate's source.
+
 Nozomi builds the crates in `target/nozomi`, next to `package.toml`. It changes nothing
 in the workspace, neither its `Cargo.lock` nor its `target`. So three things are separate:
 

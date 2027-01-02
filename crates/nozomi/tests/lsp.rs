@@ -4922,6 +4922,275 @@ let main () = ()
     assert_eq!(c.shutdown_and_exit(), 0);
 }
 
+/// The file that "Go to definition" opens for a word, and its line from there on.
+fn opened(c: &mut Client, uri: &str, source: &str, line: &str, word: &str) -> Option<(PathBuf, String)> {
+    let at = source.find(line).unwrap() + line.find(word).unwrap();
+    let (line, column) = (source[..at].matches('\n').count(), source[..at].rsplit('\n').next().unwrap().len());
+    let answer = c.call("textDocument/definition", td_pos(uri, line as i64, column as i64));
+    let place = answer.get("result")?;
+    let file = uri_to_path(place.get("uri")?.str()?);
+    let start = place.get("range")?.get("start")?;
+    let text = std::fs::read_to_string(&file).unwrap();
+    let line = text.lines().nth(start.get("line")?.usize()?).unwrap();
+    Some((file, line[start.get("character")?.usize()?..].to_string()))
+}
+
+const CUPS: &str = "\
+//! [![build](https://a.b/c.svg)](https://a.b)
+//!
+//! Cups for a shop.
+
+/// A cup of [`Tea`], see [the book](https://a.b/cups).
+///
+/// It breaks.
+#[derive(Debug, Clone)]
+pub struct Cup {
+    /// How much is in it, in ml.
+    pub level: u32,
+}
+
+pub struct Tea;
+
+impl Cup {
+    /// An empty one.
+    /// ```
+    /// # use cups::Cup;
+    /// let one = Cup::new();
+    /// let two = Cup::new();
+    /// let three = Cup::new();
+    /// let four = Cup::new();
+    /// let five = Cup::new();
+    /// let six = Cup::new();
+    /// ```
+    ///
+    /// Each has a place.
+    #[inline]
+    #[must_use]
+    pub fn new() -> Self {
+        Cup { level: 0 }
+    }
+
+    /// Fills it up to its line.
+    pub fn level(&self) -> u32 {
+        self.level
+    }
+}
+
+/// What can be poured.
+pub trait Pour {
+    /// Pours *all* of it.
+    fn pour(&mut self) -> u32;
+}
+
+impl Pour for Cup {
+    fn pour(&mut self) -> u32 {
+        std::mem::take(&mut self.level)
+    }
+}
+
+#[derive(Debug)]
+pub enum Size {
+    /// For an espresso.
+    Small,
+    Other { ml: u32 },
+}
+
+pub mod shelf {
+    //! Where they stand.
+
+    pub use crate::hidden::stack;
+}
+
+mod hidden {
+    /// Puts one on top of another one.
+    pub fn stack(all: &[super::Cup]) -> usize {
+        all.len()
+    }
+}
+";
+
+#[test]
+fn a_name_of_a_crate_leads_to_its_source_and_shows_its_docs() {
+    // Not in our own `target`: the docs of a crate are read from there again.
+    let dir = for_test("lsp-crate-source");
+    let krate = dir.join("cups");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    let manifest = "[package]\nname = \"cups\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    std::fs::write(krate.join("Cargo.toml"), manifest).unwrap();
+    std::fs::write(krate.join("src/lib.rs"), CUPS).unwrap();
+    std::fs::write(dir.join("package.toml"), "[rust]\ncups = { path = \"cups\" }\n").unwrap();
+    let source = "\
+use Rust.cups.{Cup, Pour, Size}
+use Rust.cups.shelf.stack
+
+let size (size: &Size) : u32 =
+  match size with
+    | .Small -> 30
+    | .Other { ml } -> ml
+
+let main () =
+  let mut cup = Cup.new
+  cup.level = 3
+  print \"#{cup.level} #{stack [cup.clone]}\"
+  print \"#{cup.pour} #{size (Size.Other { ml: 5 })}\"
+";
+    std::fs::write(dir.join("main.nz"), source).unwrap();
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut c = Client::start(&dir.join("std"));
+    c.initialize(true, false);
+    c.did_open(&uri, 1, source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (line, word, there, about) in [
+        ("use Rust.cups.{Cup", "cups", "//! [!", "The Rust crate `cups`.\n\nCups for a shop."),
+        ("use Rust.cups.{Cup", "Cup", "Cup {", "A cup of `Tea`, see [the book](https://a.b/cups)."),
+        ("Cup.new", "Cup", "Cup {", "A cup of `Tea`, see [the book](https://a.b/cups)."),
+        ("Cup.new", "new", "new() -> Self", "An empty one."),
+        ("cup.level = 3", "level", "level: u32", "How much is in it, in ml."),
+        ("cup.pour", "pour", "pour(&mut self) -> u32 {", "Pours *all* of it."),
+        ("use Rust.cups.{Cup, Pour", "Pour", "Pour {", "`Pour` comes from a Rust crate.\n\nWhat can be poured."),
+        ("| .Small", "Small", "Small,", "For an espresso."),
+        ("Other { ml: 5", "ml", "ml: u32 }", ""),
+        ("use Rust.cups.shelf.stack", "shelf", "shelf {", "A module of the Rust crate `cups`.\n\nWhere they stand."),
+        ("stack [cup", "stack", "stack(all", "Puts one on top of another one."),
+    ] {
+        let (file, text) = opened(&mut c, &uri, source, line, word).unwrap_or_else(|| panic!("`{word}` in `{line}`"));
+        assert_eq!(file, krate.join("src/lib.rs"), "`{word}` in `{line}`");
+        assert!(text.starts_with(there), "`{word}` in `{line}`: {text}");
+        let shown = hover_text(&mut c, &uri, source, line, word);
+        let said = shown.split_once("\n```").unwrap().1.trim();
+        assert_eq!(said, about, "`{word}` in `{line}`");
+    }
+
+    // Without the source, the `use` still stands for it.
+    std::fs::remove_file(krate.join("src/lib.rs")).unwrap();
+    let (file, text) = opened(&mut c, &uri, source, "Cup.new", "Cup").unwrap();
+    assert_eq!((file, text.as_str()), (dir.join("main.nz"), "Cup, Pour, Size}"));
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+/// Rust's own library is there if its source is, which Nozomi needs to read it.
+#[test]
+fn a_name_of_rusts_own_library_leads_to_its_source() {
+    let dir = workspace("rust-source");
+    let source = "\
+use Rust.std.rc.Rc
+use Rust.std.collections.VecDeque
+
+let main () =
+  let name = Rc.new \"tea\"
+  let mut all: VecDeque<u32> = VecDeque.new
+  all.push_back 3
+  print \"#{Rc.strong_count &name} #{all.iter.count} #{Rust.std.cmp.max 1u32 2}\"
+";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(true, false);
+    c.did_open(&uri, 1, source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (line, word, file, there, about) in [
+        ("Rc.new", "Rc", "alloc/src/rc.rs", "Rc<", "A single-threaded reference-counting pointer."),
+        ("Rc.new", "new", "alloc/src/rc.rs", "new(value: T)", "Constructs a new `Rc<T>`."),
+        ("all.push_back", "push_back", "alloc/src/collections/vec_deque/mod.rs", "push_back(", "Appends an element"),
+        ("cmp.max", "max", "core/src/cmp.rs", "max<T", "Compares and returns the maximum of two values."),
+    ] {
+        let (opened, text) = opened(&mut c, &uri, source, line, word).unwrap();
+        assert!(opened.ends_with(Path::new("library").join(file)), "{}", opened.display());
+        assert!(text.starts_with(there), "`{word}` in `{line}`: {text}");
+        let shown = hover_text(&mut c, &uri, source, line, word);
+        assert!(shown.contains(about), "`{word}` in `{line}`: {shown}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn a_name_of_a_crate_from_crates_io_leads_to_its_source() {
+    let dir = workspace("crates-io-source");
+    let listed = "[rust]\nregex = \"1\"\ntokio = { version = \"1\", features = [\"sync\"] }\n";
+    std::fs::write(dir.join("package.toml"), listed).unwrap();
+    let source = "\
+use Rust.regex.{Regex, escape}
+use Rust.tokio.sync.mpsc.{UnboundedReceiver, unbounded_channel}
+
+let async first (jobs: &mut UnboundedReceiver<u32>) : u32? = await jobs.recv
+
+let async main () =
+  let word = Regex.new \"[a-z]+\" |> .unwrap
+  print (word.find_iter \"a tea\" |> .count)
+  print (escape \"a.b\")
+  let (sender, mut jobs) = unbounded_channel
+  _ = sender.send 3u32
+  print \"#{await first &mut jobs:?}\"
+";
+    let uri = path_to_uri(&dir.join("main.nz"));
+    let mut c = Client::start(&dir.join("std-cache"));
+    c.initialize(true, false);
+    c.did_open(&uri, 1, source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (line, word, file, there, about) in [
+        ("use Rust.regex.{Regex", "Regex", "src/regex/string.rs", "Regex {", "A compiled regular expression"),
+        ("Regex.new", "new", "src/regex/string.rs", "new(re: &str)", "Compiles a regular expression."),
+        ("word.find_iter", "find_iter", "src/regex/string.rs", "find_iter<", "Returns an iterator that yields"),
+        ("print (escape", "escape", "src/lib.rs", "escape(", "Escapes all regular expression meta characters"),
+        ("jobs: &mut Unb", "Unb", "src/sync/mpsc/unbounded.rs", "UnboundedReceiver<T> {", "Receive values from"),
+        ("jobs.recv", "recv", "src/sync/mpsc/unbounded.rs", "recv(", "Receives the next value for this receiver."),
+        ("= unbounded_channel", "unb", "src/sync/mpsc/unbounded.rs", "unbounded_channel<", "Creates an unbounded"),
+    ] {
+        let (opened, text) = opened(&mut c, &uri, source, line, word).unwrap();
+        assert!(opened.ends_with(file), "{}", opened.display());
+        assert!(text.starts_with(there), "`{word}` in `{line}`: {text}");
+        let shown = hover_text(&mut c, &uri, source, line, word);
+        assert!(shown.contains(about), "`{word}` in `{line}`: {shown}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
+#[test]
+fn a_name_in_the_example_leads_to_its_crate() {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/shop");
+    let shop = for_test("lsp-shop");
+
+    for file in [
+        "Cargo.toml",
+        "crates/orders/Cargo.toml",
+        "crates/orders/src/lib.rs",
+        "report/package.toml",
+        "report/package.lock",
+        "report/src/main.nz",
+    ] {
+        std::fs::create_dir_all(shop.join(file).parent().unwrap()).unwrap();
+        std::fs::copy(from.join(file), shop.join(file)).unwrap();
+    }
+
+    let main = shop.join("report/src/main.nz");
+    let source = std::fs::read_to_string(&main).unwrap().replace("{Status", "{Order, Status");
+    let source = source.replace("order.status == .Open", "is_open order");
+    let source = source + "\nlet is_open (order: &Order) = order.status == .Open\n";
+    let uri = path_to_uri(&main);
+    let mut c = Client::start(&shop.join("std"));
+    c.initialize(true, false);
+    c.did_open(&uri, 1, &source);
+    assert_eq!(c.next_diagnostics_for(&uri), vec![]);
+
+    for (line, word, there) in [
+        ("order: &Order", "Order", "Order {"),
+        ("use Rust.orders.{Order, Status", "Status", "Status {"),
+        ("try read_orders", "read_orders", "read_orders("),
+        ("!order.is_late", "is_late", "is_late(&self)"),
+        ("order.customer", "customer", "customer: String"),
+    ] {
+        let (file, text) = opened(&mut c, &uri, &source, line, word).unwrap();
+        assert_eq!(file, shop.join("crates/orders/src/lib.rs"));
+        assert!(text.starts_with(there), "`{word}` in `{line}`: {text}");
+    }
+
+    assert_eq!(c.shutdown_and_exit(), 0);
+}
+
 #[test]
 fn hover_shows_what_a_rust_function_asks_for() {
     let dir = workspace("rust-bounds");

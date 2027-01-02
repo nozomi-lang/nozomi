@@ -517,8 +517,8 @@ impl Sources {
 pub enum UseTarget {
     Module(Span),
     Item(String),
-    /// A module of a Rust crate, which has no place in the program.
-    RustModule,
+    /// A module or a trait of a Rust crate, which has no place in the program: `Rust.tokio.sync`.
+    RustModule(String),
 }
 
 /// Names imported or declared as submodules in one module.
@@ -3819,7 +3819,7 @@ impl Linker {
                 UseTarget::Module(start..start)
             }
             Target::Item(full, _) => UseTarget::Item(full.clone()),
-            Target::RustModule(_) => UseTarget::RustModule,
+            Target::RustModule(names) => UseTarget::RustModule(format!("Rust.{}", names.join("."))),
         }
     }
 

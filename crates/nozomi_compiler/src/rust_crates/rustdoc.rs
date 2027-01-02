@@ -3,6 +3,7 @@
 
 use super::docs::{id, ids, inner, name, Declared, Id, MAX_DEPTH, SEEN};
 use super::import::{is_any_type, right_of, type_behind};
+use super::places::Note;
 use crate::json::{parse_nested, Json};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::cell::RefCell;
@@ -31,6 +32,10 @@ pub struct Rustdoc {
     paths: Vec<(Id, Shown, String)>,
     /// `pub use clap_builder::*`: a path, and the module of another crate that is seen there.
     whole: Vec<(Id, String)>,
+    /// What only the editor needs.
+    notes: HashMap<Id, Note>,
+    /// The crate itself, as a module.
+    root: Id,
 }
 
 /// The type parameter, the trait and what is in the trait's brackets, for each bound that
@@ -167,6 +172,7 @@ impl Rustdoc {
         let (mut root, mut format, mut items) = (None, 0.0, Vec::new());
         let (mut declared, mut order) = (HashMap::new(), Vec::new());
         let mut left_out = HashSet::new();
+        let mut notes = HashMap::new();
 
         for (key, value) in parse_nested(text, MAX_DEPTH)?.fields() {
             match key.as_str() {
@@ -186,7 +192,13 @@ impl Rustdoc {
                     let (all, of_processors) = without_processors(value.fields());
                     left_out = of_processors;
                     let useful = all.into_iter().filter(|(_, item)| is_useful(item));
-                    items = useful.map(|(id, item)| (id, keep(item))).collect();
+                    items = Vec::new();
+
+                    for (id, item) in useful {
+                        notes.extend(id.parse::<Id>().ok().zip(Note::of(&item)));
+                        items.push((id, keep(item)));
+                    }
+
                     complete_paths(&mut items);
                 }
                 "paths" => {
@@ -205,13 +217,14 @@ impl Rustdoc {
         order.retain(|id| !left_out.contains(id));
         let index = items.into_iter().filter_map(|(k, v)| Some((k.parse::<Id>().ok()?, v))).collect();
         let (paths, whole) = (Vec::new(), Vec::new());
-        let mut docs = Rustdoc { name: name.into(), format, index, declared, order, paths, whole };
+        let (root, name) = (root?, name.to_string());
+        let mut docs = Rustdoc { name, format, index, declared, order, paths, whole, notes, root };
         docs.name_unstable();
         docs.mark_seen();
         // An item gets a path that the crate shows, if it has one.
         let mut shown = HashSet::new();
-        docs.find_paths(root?, false, &mut shown);
-        docs.find_paths(root?, true, &mut shown);
+        docs.find_paths(root, false, &mut shown);
+        docs.find_paths(root, true, &mut shown);
         Some(docs)
     }
 
@@ -227,6 +240,18 @@ impl Rustdoc {
     /// The shortest public path of this item.
     pub fn public(&self, id: Id) -> Option<&str> {
         self.paths.iter().find(|(of, ..)| *of == id).map(|(.., path)| path.as_str())
+    }
+
+    /// The crate, and then all public paths, the shortest one of an item first.
+    pub fn paths(&self) -> impl Iterator<Item = (Id, &str)> {
+        let inside = self.paths.iter().map(|(id, _, path)| (*id, path.as_str()));
+        std::iter::once((self.root, self.name.as_str())).chain(inside)
+    }
+    pub fn whole(&self) -> impl Iterator<Item = (Id, &str)> {
+        self.whole.iter().map(|(id, path)| (*id, path.as_str()))
+    }
+    pub fn note(&self, id: Id) -> Option<&Note> {
+        self.notes.get(&id)
     }
 
     pub fn items(&self) -> impl Iterator<Item = (Id, &Json)> {
