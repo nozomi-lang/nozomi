@@ -338,6 +338,8 @@ impl<'a> Checker<'a> {
                 let error = self.error_of_main(made, &value.span, span);
 
                 match self.resolve(&r) {
+                    // Only the errors differ, so only those are named.
+                    Ty::Con(n, _) if n == "Result" => self.expect(&wanted, &error, &value.span),
                     Ty::Con(n, _) if n != "Result" => self.cant_fail(&r, &error, span),
                     Ty::Tuple(_) | Ty::Fn(..) => self.cant_fail(&r, &error, span),
                     _ => self.expect(&r, &Ty::Con("Result".into(), vec![ok, error]), &value.span),

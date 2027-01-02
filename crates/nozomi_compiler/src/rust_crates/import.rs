@@ -49,9 +49,13 @@ fn has_derive(full: &str) -> Problem {
 /// `use Rust.rusqlite.params`. `name` is the last part of `full`.
 fn is_macro(full: &str, name: &str) -> Problem {
     let instead = match name {
-        "anyhow" | "bail" | "eyre" => "write `fail \"…\"`: a text is enough for an `Error`",
+        "anyhow" | "bail" | "eyre" => {
+            "write `fail \"…\"`, or `fail (Error.msg \"…\")` in a function that returns the `Error` of the crate"
+        },
         "context" | "json" => "use a Map, or a struct with `deriving Rust.serde.Serialize`",
-        "ensure" => "write `fail \"…\" if …`: a text is enough for an `Error`",
+        "ensure" => {
+            "write `fail \"…\" if …`, or `fail (Error.msg \"…\") if …` in a function that returns the `Error` of the crate"
+        },
         "eprintln" | "eprint" => "write `eprint`",
         "format" => "write the values into the text, as in `\"#{name}: #{count}\"`",
         "named_params" => "write pairs in a list that is lent, as in `&[(\":id\", &id), (\":size\", &size)]`",

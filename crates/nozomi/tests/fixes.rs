@@ -5773,6 +5773,15 @@ fn assert_shown(name: &str, program: &str, all: &[(&str, &str)]) {
     assert_eq!(err.matches("\nerror[").count() + 1, all.len(), "{err}");
 }
 
+/// Only the errors differ, so nothing else is in the message.
+#[test]
+fn a_fail_with_another_error_names_only_the_errors() {
+    let program = "enum Problem\n  | Lost u32\n\nlet find (n: u32) : Result<Vector<String>, Problem> =\n  \
+                   fail \"nothing\" if n == 0\n  Ok []\n\nlet main () = print (find 1).is_ok\n";
+    let err = shown("fail-other-error", program);
+    assert!(err.contains("expected `Problem`, found `String`") && err.contains("\n1 error\n"), "{err}");
+}
+
 #[test]
 fn an_assert_of_another_language_keeps_what_it_compares() {
     let program = |lines: &str| format!("let twice (n: u32) = n * 2\n\nlet main () =\n{lines}\n");
