@@ -109,6 +109,11 @@ impl<'p> Maker<'p> {
         };
         self.library_step(Do { form, is_bare, ..of }, given, e)
     }
+    /// What is in a `u8??` is an Option too, so only the type of `given` says how it looks.
+    fn out_of_option(&mut self, run: Native, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+        let is_bare = self.is_bare(given[0].ty.strip());
+        self.library_step(Do { is_bare, ..native(run, []) }, given, e)
+    }
     fn library_step(&mut self, of: Do, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         let given = given.iter().map(|x| self.argument_of_library(x)).collect::<Made<_>>()?;
         Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
@@ -164,9 +169,9 @@ impl<'p> Maker<'p> {
 
             "option.is_some" => (does::option_is_some, Needs::Nothing),
             "option.is_none" => (does::option_is_none, Needs::Nothing),
-            "option.unwrap" => (does::option_unwrap, Needs::Nothing),
-            "option.expect" => (does::option_expect, Needs::Nothing),
-            "option.unwrap_or" => (does::option_unwrap_or, Needs::Nothing),
+            "option.unwrap" => return self.out_of_option(does::option_unwrap, given, e),
+            "option.expect" => return self.out_of_option(does::option_expect, given, e),
+            "option.unwrap_or" => return self.out_of_option(does::option_unwrap_or, given, e),
             "option.lent" => (does::option_lent, Needs::Nothing),
             "result.is_ok" => (does::result_is_ok, Needs::Nothing),
             "result.is_err" => (does::result_is_err, Needs::Nothing),

@@ -1,0 +1,15 @@
+let look (x: String) (n: u8) : String?? =
+  if n == 0 then None
+  else if n == 1 then Some None
+  else Some (Some x)
+
+let main () =
+  for n in 0..3u8
+    print "#{(look "ada" n).unwrap_or None:?}"
+
+  print "#{(look "ada" 1).unwrap:?}"
+  print "#{(look "ada" 2).expect "a name":?}"
+  print (look "ada" 2).unwrap.unwrap
+
+  let small: u8?? = Some (Some 3)
+  print small.unwrap.unwrap
