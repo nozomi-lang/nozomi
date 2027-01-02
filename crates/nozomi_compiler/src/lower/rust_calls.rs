@@ -309,6 +309,17 @@ fn there_in_rust(x: &Expr) -> Option<(Expr, RustTy)> {
 
     Some((ex(Kind::Deref(bx(there)), Ty::hidden(), &x.span), *of))
 }
+/// `x` is looked at through a name for a `&mut` of Rust. What changes in it changes there.
+fn in_its_place(x: &mut Expr) {
+    let Kind::FromRust(RustTy::Ref(is_mut, _), there) = &mut x.kind else { return };
+    let Kind::Ref(place) = &there.kind else { return };
+    let Kind::Deref(name) = &place.kind else { return };
+
+    if let (Kind::Local(_), Ty::RefMut(_)) = (&name.kind, &name.ty) {
+        *is_mut = true;
+        x.ty = Ty::RefMut(bx(x.ty.strip().clone()));
+    }
+}
 /// The variable that leads to this place by itself, such as the guard of a lock.
 pub(super) fn guard_of(place: &Expr) -> Option<&str> {
     let Kind::Rust(f, xs) = &place.kind else { return None };
@@ -2376,7 +2387,8 @@ impl<'a> Lowerer<'a> {
             ExprKind::Field(base, name)
                 if self.crates.is_used() && matches!(self.type_of(base).strip(), Ty::Tuple(_)) =>
             {
-                let x = self.changing(base);
+                let mut x = self.changing(base);
+                in_its_place(&mut x);
                 self.member(x, name, e, vec![], None, e, None)
             }
             ExprKind::Field(base, name) if matches!(self.type_of(base).strip(), Ty::Named(..)) => {
@@ -2387,6 +2399,7 @@ impl<'a> Lowerer<'a> {
                 }
 
                 let mut x = self.changing(base);
+                in_its_place(&mut x);
 
                 while !self.has_own(x.ty.strip(), name) && !matches!(name.as_str(), "clone" | "share") {
                     let Some(target) = self.rust_target(&x, true, &e.span) else { break };
