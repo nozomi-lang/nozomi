@@ -273,10 +273,10 @@ pub fn vector_sort_by(m: &mut Machine, of: &Do) -> Gives {
     let (list, key) = (of.given[0].value(m)?, fun(m, of, 1)?);
     let mut keys = keys_of(m, of, &list, &key)?;
 
-    match keys.first() {
-        Some((_, Value::Int(_))) if m.is_unsigned(of.made) => keys.sort_by_key(|key| key.1.int() as u64),
-        Some((_, Value::Int(_))) => keys.sort_by_key(|key| key.1.int()),
-        _ => keys = sorted(keys, &mut |a, b| in_order(m, of, &a.1, &b.1))?,
+    match m.sorts_unsigned(of.made, keys.first().map(|key| &key.1)) {
+        Some(true) => keys.sort_by_key(|key| key.1.int() as u64),
+        Some(false) => keys.sort_by_key(|key| key.1.int()),
+        None => keys = sorted(keys, &mut |a, b| in_order(m, of, &a.1, &b.1))?,
     }
 
     let places = keys.into_iter().map(|key| key.0.int() as usize).collect();

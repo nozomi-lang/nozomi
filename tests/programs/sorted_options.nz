@@ -1,0 +1,20 @@
+/// Options of numbers, and borrowed numbers of all 64 bits, in order.
+let main () =
+  let mut some = [Some 1i64, None, Some (-5), None]
+  print "#{some.sorted:?} #{some.max:?} #{some.min:?} #{some.top 2:?}"
+  some.sort
+  print "#{some:?}"
+
+  let all = [u64.MAX, 1, u64.MAX - 1, 7]
+  let lent: Vector<&u64> = all.filter fun x -> x != 7
+  print "#{all.sorted:?} #{lent.sorted:?} #{lent.max:?} #{lent.top 1:?}"
+  let mut by_key = all
+  by_key.sort_by fun x -> Some x
+  print "#{by_key:?}"
+  by_key.sort_by fun x -> if x > 7 then None else Some x
+  print "#{by_key:?}"
+
+  let mut words = ["b".clone, "a".clone, "ccc".clone]
+  let sizes: Map<String, u64> = [("a".clone, 2), ("b".clone, u64.MAX)].fold Map.new fun map (k, v) -> map.inserted k v
+  words.sort_by fun word -> sizes.get word
+  print "#{words:?}"

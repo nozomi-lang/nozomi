@@ -212,10 +212,10 @@ pub fn vector_sort(m: &mut Machine, of: &Do) -> Gives {
     // They are outside while they are sorted. Nothing in them can be a borrow of another one.
     let mut items = m.change_part(&list, |items| items.iter_mut().map(std::mem::take).collect::<Vec<_>>());
 
-    match items.first() {
-        Some(Value::Int(_)) if m.is_unsigned(of.form) => items.sort_unstable_by_key(|n| n.int() as u64),
-        Some(Value::Int(_)) => items.sort_unstable_by_key(Value::int),
-        _ => items.sort_by(|a, b| m.order_of(a, b, [of.form; 2]).unwrap_or(Ordering::Equal)),
+    match m.sorts_unsigned(of.form, items.first()) {
+        Some(true) => items.sort_unstable_by_key(|n| n.int() as u64),
+        Some(false) => items.sort_unstable_by_key(Value::int),
+        None => items.sort_by(|a, b| m.order_of(a, b, [of.form; 2]).unwrap_or(Ordering::Equal)),
     }
 
     m.change_part(&list, |places| places.iter_mut().zip(items).for_each(|(place, item)| *place = item));

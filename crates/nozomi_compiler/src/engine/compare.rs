@@ -217,9 +217,15 @@ impl Machine<'_> {
             _ => another_type(),
         }
     }
-    /// Is this the form of a number that needs all 64 bits?
-    pub fn is_unsigned(&self, form: FormId) -> bool {
-        matches!(self.code.forms[form as usize], Form::Int(width) if width.is_unsigned())
+    /// How to sort these by what they are, which is fast: as numbers with a sign, or without one.
+    /// The first of them alone doesn't tell, as a `None` can follow a number.
+    pub fn sorts_unsigned(&self, form: FormId, first: Option<&Value>) -> Option<bool> {
+        let Some(Value::Int(_)) = first else { return None };
+
+        match self.code.forms[self.behind_form(form) as usize] {
+            Form::Int(width) => Some(width.is_unsigned()),
+            _ => None,
+        }
     }
     fn behind_form(&self, form: FormId) -> FormId {
         match self.code.forms[form as usize] {
