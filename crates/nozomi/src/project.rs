@@ -111,17 +111,22 @@ pub fn init_command(args: &[String]) -> ExitCode {
 /// Says what to add to a `Cargo.toml` whose `[workspace]` takes this folder in, since
 /// Cargo fails in a folder with no `Cargo.toml` that a workspace has as a member.
 fn workspace_note(folder: &Path) {
-    let Some((manifest, rel)) = workspace_taking(folder) else { return };
+    let Some((manifest, rel, has_exclude)) = workspace_taking(folder) else { return };
+    let line = if has_exclude {
+        format!("add `\"{rel}\"` to `exclude` there")
+    } else {
+        format!("add `exclude = [\"{rel}\"]` under `[workspace]` there")
+    };
     println!(
-        "`{}` takes `{rel}` in as a member, and Cargo fails without its `Cargo.toml`: add `exclude = [\"{rel}\"]` \
-         under `[workspace]` there. Nozomi doesn't change that file",
+        "`{}` takes `{rel}` in as a member, and Cargo fails without its `Cargo.toml`: {line}. \
+         Nozomi doesn't change that file",
         manifest.display()
     );
 }
 
 /// The `Cargo.toml` of the workspace above this folder, if its `members` take the folder in
-/// and its `exclude` doesn't: and the folder as a path from the workspace.
-fn workspace_taking(folder: &Path) -> Option<(PathBuf, String)> {
+/// and its `exclude` doesn't: the folder as a path from the workspace, and whether it has an `exclude`.
+fn workspace_taking(folder: &Path) -> Option<(PathBuf, String, bool)> {
     let folder = std::path::absolute(folder).ok()?;
     let up = folder.ancestors().skip(1).find(|up| {
         fs::read_to_string(up.join("Cargo.toml")).is_ok_and(|text| text.lines().any(|l| l.trim() == "[workspace]"))
@@ -130,7 +135,7 @@ fn workspace_taking(folder: &Path) -> Option<(PathBuf, String)> {
     let rel = folder.strip_prefix(up).ok()?.to_string_lossy().replace('\\', "/");
     let takes = |list: &str| list_in(&text, list).iter().any(|pattern| matches_path(pattern, &rel));
     let is_taken = takes("members") && !takes("exclude");
-    is_taken.then(|| (up.join("Cargo.toml"), rel))
+    is_taken.then(|| (up.join("Cargo.toml"), rel, !list_in(&text, "exclude").is_empty()))
 }
 
 /// The strings of the array `key = [...]` in a `Cargo.toml`, over as many lines as it takes.

@@ -179,6 +179,10 @@ fn new_in_a_workspace_says_what_to_exclude() {
     fs::write(here.join("Cargo.toml"), &excluded).unwrap();
     let (made, said) = nozomi(&crates, &["new", "tool"]);
     assert!(made && !said.contains("exclude"), "{said}");
+
+    // Cargo takes only one `exclude`.
+    let (made, said) = nozomi(&crates, &["new", "other"]);
+    assert!(made && said.contains("add `\"crates/other\"` to `exclude` there"), "{said}");
 }
 
 #[test]
