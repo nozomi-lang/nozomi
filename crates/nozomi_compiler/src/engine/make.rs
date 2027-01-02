@@ -69,6 +69,8 @@ pub fn make(
         asked: Vec::new(),
         unnamed: Vec::new(),
         lasting: Vec::new(),
+        quiet: HashSet::new(),
+        quiet_types: HashMap::new(),
         slots: 0,
         fixed_slots: 0,
     };
@@ -174,6 +176,10 @@ struct Maker<'p> {
     /// don't.
     unnamed: Vec<u32>,
     lasting: Vec<*const Expr>,
+    /// The expressions in this function in which nothing ends that somebody sees, and what is known of
+    /// the types.
+    quiet: HashSet<*const Expr>,
+    quiet_types: HashMap<Ty, bool>,
     slots: u32,
     /// How many of them the constants need.
     fixed_slots: u32,
@@ -218,13 +224,18 @@ impl<'p> Maker<'p> {
         self.asked.clear();
         self.unnamed.clear();
         self.lasting.clear();
+        self.quiet.clear();
+
+        if self.sees_drops {
+            self.find_quiet(&f.body);
+        }
 
         for (name, ty) in &f.params {
             self.form(ty)?;
             self.name(name);
         }
 
-        let body = self.scope_from(0, |maker| maker.step(&f.body))?;
+        let body = self.scope_from(0, |maker| maker.quietly(&f.body))?;
         let is_inside = self.sees_drops && self.program.types.iter().any(|def| def.drop.as_deref() == Some(name));
         let at = self.at(&f.body.span);
         let (name, parameters) = (Some(f.shown.clone()).filter(|name| !name.is_empty()), f.params.len());
@@ -859,7 +870,7 @@ impl<'p> Maker<'p> {
             Pat::Wild if !self.runs_code(item) => Ok((None, self.scoped(body)?)),
             Pat::Bind(name, _, false) => {
                 let slot = self.name(name);
-                Ok((Some(slot), self.scope_from(slot, |maker| maker.step(body))?))
+                Ok((Some(slot), self.scope_from(slot, |maker| maker.quietly(body))?))
             }
             pat => {
                 let slot = self.slot();

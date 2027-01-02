@@ -143,11 +143,12 @@ types to look up and no names:
 - A type can have its own `==`, order or `clone`. `compare.rs` calls it also where such a value is in
   another one, and it is skipped for types without (`has_own`), which is most of them.
 - A program with an own `drop` can see when each value ends (`ends.rs`). A value with such an end is
-  a `Node`. When it goes, it comes into a list, and the machine goes through that before the next call
-  and after each statement. `make/ends.rs` gives every value a slot, also one without a name, and a
-  `Scope` empties the slots of a block from last to first. What `rust.rs` gives a variable of its own
-  has a slot there too, so look at both when you change one. Programs without a `drop` have none of
-  these steps.
+  a `Node`. When it goes, it comes into a list, and the machine goes through that before the next
+  call and after each statement. `make/ends.rs` gives every value a slot, also one without a name,
+  and a `Scope` empties the slots of a block from last to first. What `rust.rs` gives a variable of
+  its own has a slot there too, so look at both when you change one. Programs without a `drop` have
+  none of these steps. Nor do the parts of a program in which no type has such an end
+  (`find_quiet`).
 - A `&dyn Shape` is a variant (`make/dyns.rs`): its tag says which type the value has, and its field
   is the borrow of the value. A call of its method is a `match` over the tag, written where the call
   is, so an error shows the same calls as in the built program.

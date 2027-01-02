@@ -164,7 +164,7 @@ impl<'p> Maker<'p> {
     /// The body of a `fun`. A `return` in it leaves only that.
     fn body_inside(&mut self, body: &'p Expr) -> Made<Step> {
         let running = std::mem::take(&mut self.running);
-        let step = self.step(body)?;
+        let step = self.quietly(body)?;
         self.running = running;
         Ok(if has_return(body) { Step::Inline(Box::new(step)) } else { step })
     }
