@@ -156,6 +156,26 @@ fn a_list_of_a_fixed_length_is_the_same_in_both() {
     assert!(out.contains("`SIGNS` doesn't match its interface") && out.contains("2 errors"), "{out}");
 }
 
+/// Whoever changes a function can copy its new line.
+#[test]
+fn a_changed_function_shows_its_line_for_the_interface() {
+    let listed = "val load : &str -> String\nval add : u32 -> ~by:u32 -> u32\nval each : Vector<u32> -> u32\n";
+    let source = "let async load (path: &str) : Result<String, Error> = try Fs.read path\n\n\
+                  let add (n: u64) ~by = n + u64.from by\n\nlet each (xs: &[u32]) (f: u32 -> u32) : u32? = xs.iter.map(f).max\n";
+    let file = module("changed_functions", source);
+    std::fs::write(file.with_extension("nzi"), listed).unwrap();
+    let (is_good, out) = nozomi(&["check", &file.to_string_lossy()]);
+    assert!(!is_good && out.contains("3 errors"), "{out}");
+
+    for right in [
+        "val load : &str -> async Result<String, Error>",
+        "val add : u64 -> ~by:u32 -> u32",
+        "val each : &[u32] -> (u32 -> u32) -> u32?",
+    ] {
+        assert!(out.contains(&format!("for this one, write `{right}`")), "{right}\n{out}");
+    }
+}
+
 #[test]
 fn optional_types_keep_their_meaning() {
     let source = "let clear (slot: &mut Option<u32>) =
