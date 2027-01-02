@@ -29,29 +29,94 @@ pub fn find(p: &mut Program) {
     p.sent = found.iter().flat_map(|name| reached(p, name)).collect();
 }
 
-/// A listed function that gives back the future of another one waits for it, since Rust awaits it.
+/// A function that gives back the future of another one waits for it, where Rust awaits it.
 pub fn wait_in_listed(p: &mut Program) {
     for i in 0..p.listed.len() {
         let name = p.listed[i].core.clone();
-        let Some(f) = p.fns.get(&name).filter(|f| p.listed[i].is_async && !f.is_async) else { continue };
-        let Ty::Future(ret) = f.ret.clone() else { continue };
-        let mut f = Function { is_async: true, ret: *ret, ..f.clone() };
-        wait_in_returns(&mut f.body, &f.ret);
-        wait_at_end(&mut f.body, &f.ret);
+        let Some(f) = p.fns.get(&name).filter(|_| p.listed[i].is_async).and_then(waiting) else { continue };
         let is_called = p.fns.iter().any(|f| names(&mut f.body.clone(), &name));
 
-        // The program can keep the future, and then it has both.
-        if is_called {
-            let of = source_name(&name).unwrap_or(&name);
-            let free = (1..).map(|n| format!("{of}_{n:02}")).find(|name| p.fns.get(name).is_none());
-            f.name = free.expect("a name");
-        } else {
+        if !is_called {
             p.fns.remove(&name);
         }
 
-        p.listed[i].core = f.name.clone();
-        p.fns.push(f.name.clone(), f);
+        p.listed[i].core = add_waiting(p, &name, f);
     }
+
+    if !given(p).is_empty() {
+        wait_in_awaited(p);
+    }
+}
+
+/// The same for `await twice n`, if `twice` only hands on a future.
+fn wait_in_awaited(p: &mut Program) {
+    let mut waiting_ones = HashMap::new();
+    let mut left: Vec<String> = p.fns.iter().map(|f| f.name.clone()).collect();
+
+    while let Some(name) = left.pop() {
+        let mut awaited = HashSet::new();
+        let mut body = p.fns.get(&name).expect("a function").body.clone();
+        each_awaited(&mut body, &mut |of| _ = awaited.insert(of.clone()));
+
+        for of in awaited {
+            if waiting_ones.contains_key(&of) {
+                continue;
+            }
+
+            if let Some(f) = p.fns.get(&of).and_then(waiting) {
+                let new = add_waiting(p, &of, f);
+                left.push(new.clone());
+                waiting_ones.insert(of, new);
+            }
+        }
+    }
+
+    if !waiting_ones.is_empty() {
+        for f in p.fns.iter_mut() {
+            each_awaited(&mut f.body, &mut |of| {
+                if let Some(new) = waiting_ones.get(of) {
+                    of.clone_from(new);
+                }
+            });
+        }
+    }
+}
+
+fn each_awaited(e: &mut Expr, f: &mut dyn FnMut(&mut String)) {
+    if let Kind::Await(work) = &mut e.kind {
+        if let Kind::Call(name, _) = &mut work.kind {
+            f(name);
+        }
+    }
+
+    e.parts(&mut |x| each_awaited(x, f));
+}
+
+/// The same function as an `async` one, if it isn't one and gives back a future.
+fn waiting(f: &Function) -> Option<Function> {
+    let Ty::Future(ret) = f.ret.clone() else { return None };
+
+    if f.is_async {
+        return None;
+    }
+
+    let mut f = Function { is_async: true, ret: *ret, ..f.clone() };
+    wait_in_returns(&mut f.body, &f.ret);
+    wait_at_end(&mut f.body, &f.ret);
+    Some(f)
+}
+
+/// The program can keep the future too, and then it has both functions.
+fn add_waiting(p: &mut Program, name: &str, mut f: Function) -> String {
+    if p.fns.get(name).is_some() {
+        let of = source_name(name).unwrap_or(name);
+        let free = (1..).map(|n| format!("{of}_{n:02}")).find(|name| p.fns.get(name).is_none());
+        f.name = free.expect("a name");
+    }
+
+    let name = f.name.clone();
+    p.fns.push(name.clone(), f);
+    name
 }
 
 fn wait_at_end(e: &mut Expr, ret: &Ty) {
@@ -336,7 +401,14 @@ impl Look<'_> {
             // A function that Rust awaits is looked at on its own.
             Kind::Rust(of, xs) => {
                 let own = xs.iter_mut().zip(&of.params).filter(|(_, t)| !is_awaited(t));
-                own.for_each(|(x, _)| self.at(x));
+
+                for (x, _) in own {
+                    if matches!(x.ty, Ty::Future(_)) {
+                        self.stays(x);
+                    }
+
+                    self.for_rust(x);
+                }
             }
             _ if matches!(e.ty, Ty::Future(_)) => self.found.push((A_VALUE.into(), e.span.clone())),
             _ => e.parts(&mut |x| self.at(x)),
@@ -384,9 +456,18 @@ impl Look<'_> {
             _ => Some(A_VALUE.into()),
         };
 
-        match what {
-            Some(what) => self.found.push((what, e.span.clone())),
-            None => e.parts(&mut |x| self.at(x)),
+        match (what, &mut e.kind) {
+            (Some(what), _) => self.found.push((what, e.span.clone())),
+            (None, Kind::Rust(_, xs)) => xs.iter_mut().for_each(|x| self.for_rust(x)),
+            _ => e.parts(&mut |x| self.at(x)),
+        }
+    }
+
+    /// The `slow` in `timeout (secs 1) slow`, which a crate awaits.
+    fn for_rust(&mut self, x: &mut Expr) {
+        match x.ty {
+            Ty::Future(_) => self.future(x),
+            _ => self.at(x),
         }
     }
 
@@ -396,8 +477,13 @@ impl Look<'_> {
             Ty::Future(t) => (&**t, "wait for another one here"),
             t => (t, "be given to an `async` function here"),
         };
+        // The future in `timeout (secs 1) slow` is looked at on its own.
+        let made = match (&x.kind, of) {
+            (Kind::Rust(..), Ty::Named(name, args)) => Ty::Named(name.clone(), args.iter().map(given_back).collect()),
+            _ => of.clone(),
+        };
 
-        if let Some(ty) = stays(self.p, of, Need::Send) {
+        if let Some(ty) = stays(self.p, &made, Need::Send) {
             let message = format!("this can't {what}: a `{ty}` stays on the thread that made it");
             let help = "a Rust crate runs this function, and goes on on another thread after an `await`";
             let e = CheckError::new("data-race", &x.span, message);
@@ -425,6 +511,13 @@ impl Look<'_> {
 
     fn is_library(&self, name: &str) -> bool {
         self.p.fns.get(name).is_some_and(|f| !super::is_own(f, self.library))
+    }
+}
+
+fn given_back(t: &Ty) -> Ty {
+    match t {
+        Ty::Future(t) => (**t).clone(),
+        t => t.clone(),
     }
 }
 

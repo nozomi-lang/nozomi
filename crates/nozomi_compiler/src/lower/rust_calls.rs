@@ -598,7 +598,10 @@ impl<'a> Lowerer<'a> {
                 if let Some((def, _)) =
                     self.t.methods.get(n).into_iter().flatten().find(|(_, tr)| tr.as_deref() == Some("Display"))
                 {
+                    // This comes in the middle of another function.
+                    let cx = std::mem::take(&mut self.cx);
                     let (core, ..) = self.root(Some(n.clone()), def);
+                    self.cx = cx;
                     self.notes.filled.insert(t.clone(), core);
                 }
             }

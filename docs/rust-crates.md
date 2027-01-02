@@ -1022,7 +1022,8 @@ Tokio runs these functions, as in a program in Rust. That is not how your other 
 - What has to stay on its thread, such as an `Rc`, can't be held during an `await`.
 - What stops a program, such as a place outside a list, stops it here too. In Rust only that
   request would fail.
-- They can't call themselves again, and a future has to be awaited right where it is made.
+- They can't call themselves again, and a future has to be awaited right where it is made, or given
+  to a function of a crate there, as in `await timeout (secs 1) (load id)`.
 
 The same goes for a middleware, and for a function that a crate awaits without a trait of its own.
 It can be a `fun` that calls an `async` function of yours. Here `follow` and `count` are two:
@@ -1556,7 +1557,7 @@ It borrows its arguments until it is done, and runs on the threads of the Rust p
 [rules for handlers](#handlers) hold for it and for what it awaits. `nozomi build --crate` says where
 one is broken, and `nozomi check` and `nozomi test` don't, so build early. Besides:
 
-- A limit in time is `within`, not the `timeout` of `tokio`. What runs many futures at once, such as
+- A limit in time is `within`, or the `timeout` of `tokio`. What runs many futures at once, such as
   `join_all`, goes into the Rust program, which can call one function of the crate in many tasks.
 - `Time.sleep` and `within` use the clock of the Tokio that awaits the function. Without one, they
   are a panic that says so. Your `package.toml` needs `tokio = "1"` for them.

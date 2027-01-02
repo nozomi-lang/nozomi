@@ -105,6 +105,20 @@ async fn a_panic_leaves_no_deadline() {
 }
 
 #[tokio::test]
+async fn a_function_that_hands_on_a_future_is_awaited() {
+    assert_eq!(teas::asked("mint").await.unwrap(), 400);
+    assert_eq!(teas::twice("mint").await.unwrap(), 800);
+    assert!(teas::twice("").await.is_err());
+}
+
+#[tokio::test]
+async fn the_timeout_of_tokio_takes_a_future_of_nozomi() {
+    let (short, long) = (Duration::from_millis(5), Duration::from_secs(20));
+    assert!(teas::limited(short, long).await);
+    assert!(!teas::limited(long, short).await);
+}
+
+#[tokio::test]
 async fn a_pause_can_have_an_error() {
     let paused: Result<(), teas::Stopped> = teas::pause(Duration::from_millis(1)).await;
     assert!(paused.is_ok());

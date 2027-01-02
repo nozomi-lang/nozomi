@@ -184,8 +184,8 @@ pub fn print_crate<'a>(
     }
 
     let lib_errors = w.used_lib_errors(exports);
-    for (nozomi_name, rust_name) in &lib_errors {
-        w.shown_lib_error(nozomi_name, rust_name);
+    for (nozomi_name, rust_name, visible) in &lib_errors {
+        w.shown_lib_error(nozomi_name, rust_name, visible);
     }
 
     w.use_tables(start);
@@ -224,7 +224,7 @@ pub fn print_crate<'a>(
         }
     }
 
-    for (nozomi_name, rust_name) in &lib_errors {
+    for (nozomi_name, rust_name, _) in &lib_errors {
         w.display_lib_error(nozomi_name, rust_name);
     }
 
@@ -382,8 +382,9 @@ impl Printer<'_> {
         let mut types = shown.flat_map(|of| &of.rust_impls).flat_map(|i| &i.types);
         types.any(|(_, is)| is.any(&|is| matches!(is, RustTy::Twin(of) if of == t)))
     }
-    /// Which standard library error types appear in the exported API, sorted by Rust name.
-    fn used_lib_errors(&self, exports: &[Export]) -> Vec<(String, String)> {
+    /// The errors of the library that Rust needs, sorted by Rust name, each with its visibility:
+    /// `pub(crate)` for one that only the code inside gives to a function of a crate.
+    fn used_lib_errors(&self, exports: &[Export]) -> Vec<(String, String, &'static str)> {
         let mut found = Vec::new();
         for (nozomi_name, rust_name) in &self.crates.lib_errors {
             let target = Ty::Named(nozomi_name.clone(), vec![]);
@@ -402,14 +403,15 @@ impl Printer<'_> {
                         has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
                     }
                 });
-            if used {
-                found.push((nozomi_name.clone(), rust_name.clone()));
+            if used || self.program.twins.contains(&target) {
+                let visible = if used { "pub" } else { "pub(crate)" };
+                found.push((nozomi_name.clone(), rust_name.clone(), visible));
             }
         }
         found.sort_by(|a, b| a.1.cmp(&b.1));
         found
     }
-    fn shown_lib_error(&mut self, nozomi_name: &str, rust_name: &str) {
+    fn shown_lib_error(&mut self, nozomi_name: &str, rust_name: &str, visible: &str) {
         let ty = Ty::Named(nozomi_name.into(), vec![]);
         let inside = self.ty_for_rust(&ty);
         let derives: Vec<&str> = ["Clone", "Copy", "PartialEq", "Eq"]
@@ -420,7 +422,7 @@ impl Printer<'_> {
         if !derives.is_empty() {
             put!(self, "#[derive({})]\n", derives.join(", "));
         }
-        put!(self, "pub struct {rust_name}(nozomi::{inside});\n\n");
+        put!(self, "{visible} struct {rust_name}(nozomi::{inside});\n\n");
         put!(self, "impl std::fmt::Debug for {rust_name} {{\n");
         put!(self, "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{\n");
         put!(self, "        f.debug_tuple(\"{rust_name}\").field(&self.to_string()).finish()\n");

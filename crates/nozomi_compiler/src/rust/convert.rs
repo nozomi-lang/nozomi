@@ -663,6 +663,15 @@ impl Printer<'_> {
 
     /// One argument, converted.
     pub(super) fn argument(&mut self, x: &Expr, t: &RustTy) {
+        if let (Ty::Future(_), RustTy::Core(Ty::Future(gives)), true) = (&x.ty, t, self.is_sent) {
+            let given = self.give("x", &self.crates.inside(gives));
+            let is_same = self.is_same(t);
+            put!(self, "{}", if is_same { "" } else { "{ let task = " });
+            self.future(x, false);
+            let end = format!("; async move {{ let x = task.await; {given} }} }}");
+            return put!(self, "{}", if is_same { "" } else { &end });
+        }
+
         // `&dyn Fn(u32)` and `Box<dyn Fn(u32)>`
         if let RustTy::Ref(_, f) | RustTy::Box(f) = t {
             if let RustTy::Fn(..) = **f {

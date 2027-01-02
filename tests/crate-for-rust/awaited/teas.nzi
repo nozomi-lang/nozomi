@@ -16,6 +16,11 @@ val order : &Vector<String> -> &mut Vector<String> -> async Result<u64, Error>
 val longest : &Vector<String> -> async &String?
 /// Asks for both prices at once.
 val both : &String -> &String -> async Result<u64, Error>
+/// What gives the price only hands on a future.
+val asked : &String -> async Result<u64, Error>
+val twice : &String -> async Result<u64, Error>
+/// Has tokio's own limit for two futures.
+val limited : Duration -> Duration -> async bool
 /// The price, or an error after a minute.
 val first : &String -> async Result<u64, Error>
 val in_time : Duration -> Duration -> async String

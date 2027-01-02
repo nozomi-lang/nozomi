@@ -1,5 +1,5 @@
 use Rust.tokio.sync.Notify
-use Rust.tokio.time.sleep
+use Rust.tokio.time.{sleep, timeout}
 
 let async price name : Result<u64, Error> =
   _ = await Time.sleep (millis 1)
@@ -18,6 +18,18 @@ let async order names left =
 let async longest names =
   await sleep (millis 1)
   names.max_by .len
+
+/// It only hands on the future of `price`.
+let asked name = price name
+
+let async twice name =
+  let one = try await asked name
+  Ok (one * 2)
+
+let async limited wait most =
+  let first = await timeout most (Time.sleep wait)
+  let second = await timeout most (price "mint")
+  first.is_ok && second.is_ok
 
 let async both a b =
   let (a, b) = try await try_join (price a) (price b)
