@@ -5450,6 +5450,21 @@ fn a_word_as_a_name_is_one_error() {
 }
 
 #[test]
+fn a_member_names_the_types_that_have_it() {
+    let types = "struct Post\n  title: String\n  text: String\n\nstruct Item\n  title: String\n  len: u32\n\n";
+
+    for (line, help) in [
+        ("let show x = print x.text", "`Post` has a `.text`: write the type, as in `(x: &Post)`"),
+        ("let show x = print x.title", "`Item` and `Post` have a `.title`: write which type it is, as in `(x: &Item)`"),
+        // A String has one too.
+        ("let show x = print x.len", "annotate the binding or parameter this value comes from"),
+    ] {
+        let err = shown("member-of", &format!("{types}{line}\n\nlet main () = print 1u32\n"));
+        assert!(err.contains(&format!("= help: {help}\n")), "{err}");
+    }
+}
+
+#[test]
 fn a_variant_with_fields_is_shown_as_it_is_written() {
     let program =
         "enum Shape\n  | Circle { x: u32, y: u32 }\n  | Dot u32\n\nlet main () =\n  match Shape.Dot 1 with\n    \

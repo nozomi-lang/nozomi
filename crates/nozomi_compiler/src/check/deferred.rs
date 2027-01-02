@@ -3,9 +3,30 @@
 use super::module::values;
 use super::rust_types::{is_for_text, is_of_std};
 use super::*;
+use crate::link::shared_names::methods_of_built_in;
 use crate::rust_crates::{trait_of_dyn, IMPLS, SAID};
+use std::collections::BTreeSet;
 
 impl<'a> Checker<'a> {
+    /// The types of the program with this field or method, if they are few and no other type has it.
+    fn owners_of(&self, name: &str) -> Vec<String> {
+        const BUILT_IN: [&str; 8] = ["String", "Vector", "Map", "Set", "Option", "Result", "i64", "f64"];
+        let has_field = self.structs.iter().filter(|(_, s)| s.fields.iter().any(|f| f.0 == name)).map(|(of, _)| of);
+        let has_method = self.methods.iter().filter(|(_, all)| all.iter().any(|m| m.0 == name)).map(|(of, _)| of);
+        let owners: BTreeSet<&String> = has_field.chain(has_method).collect();
+        let is_own = |of: &&String| {
+            let is_library = self.structs.get(*of).is_some_and(|s| s.is_library);
+            !is_library && !["Nozomi.", "Rust."].iter().any(|start| of.starts_with(start))
+        };
+        let is_built_in = BUILT_IN.iter().any(|of| methods_of_built_in(of).any(|m| m == name));
+
+        if owners.len() > 2 || is_built_in || !owners.iter().all(is_own) {
+            return Vec::new();
+        }
+
+        owners.into_iter().map(|of| crate::link::short_name(of).to_string()).collect()
+    }
+
     pub(super) fn solve(&mut self, final_pass: bool) {
         loop {
             let mut progress = false;
@@ -147,6 +168,7 @@ impl<'a> Checker<'a> {
             match d {
                 Deferred::Member { name, span, .. } if self.is_behind_words(&name, &span) => {}
                 Deferred::Member { name, span, .. } => {
+                    let owners = self.owners_of(&name);
                     let e = self.error(
                         "annotation-needed",
                         &span,
@@ -155,7 +177,15 @@ impl<'a> Checker<'a> {
                     e.label = Some("a method call or a field needs the receiver's type".into());
                     e.help = Some(match name.as_str() {
                         "into" => "`T.from x` makes a `T` of `x`: write the type that is needed for the `T`".into(),
-                        _ => "annotate the binding or parameter this value comes from".into(),
+                        _ => match &owners[..] {
+                            [] => "annotate the binding or parameter this value comes from".into(),
+                            [one] => format!("`{one}` has a `.{name}`: write the type, as in `(x: &{one})`"),
+                            [one, ..] => {
+                                let all: Vec<String> = owners.iter().map(|o| format!("`{o}`")).collect();
+                                let all = all.join(" and ");
+                                format!("{all} have a `.{name}`: write which type it is, as in `(x: &{one})`")
+                            }
+                        },
                     });
                 }
                 Deferred::Dyn { result, span, .. } => {
