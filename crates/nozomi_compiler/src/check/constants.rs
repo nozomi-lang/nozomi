@@ -62,7 +62,7 @@ impl<'a> Checker<'a> {
 
         self.note_written(name, value, true);
         let constant = Some(self.note_constant(name, ty, value, span, true));
-        let binding = Binding { scheme: Scheme::mono(t), auto_call: false, constant, of_let: None };
+        let binding = Binding { scheme: Scheme::mono(t), auto_call: false, constant, of_let: None, number: 0 };
         self.scopes.last_mut().unwrap().insert(name.into(), binding);
     }
 

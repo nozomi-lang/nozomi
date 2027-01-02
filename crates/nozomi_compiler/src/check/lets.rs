@@ -56,6 +56,19 @@ pub(crate) fn taken_by_pattern(t: &Ty) -> Option<&'static str> {
     }
 }
 
+impl CheckError {
+    /// The help of this one is for `others` too, which are left out.
+    fn count_others(&mut self, others: usize) {
+        let Some(help) = &mut self.help else { return };
+
+        match others {
+            0 => {}
+            1 => help.push_str("; one other place needs this too"),
+            _ => help.push_str(&format!("; {others} other places need this too")),
+        }
+    }
+}
+
 impl<'a> Checker<'a> {
     pub(super) fn note_let(&mut self, pat: &Pat, ty: &Ty, value: &'a Expr, has_else: bool) {
         let PatKind::Bind { name, mutable } = &pat.kind else { return };
@@ -152,13 +165,17 @@ impl<'a> Checker<'a> {
             e.help = Some(format!("the `else` is for what the pattern leaves out: write `let {case} {name} = …`"));
             e.fix = Fix::insert(Applies::Machine, start, format!("{case} "));
         } else if let Some(word) = word {
-            let why = match whole {
+            let why = match &whole {
                 _ if word == "await" => String::new(),
                 Ty::Con(of, _) if of == "Option" => "it may be `None`: ".into(),
                 _ => "it may be an `Err`: ".into(),
             };
             e.help = Some(format!("{why}write `{word}` where `{name}` gets its value"));
             e.fix = Fix::inside(&at, word);
+
+            if taken_by_pattern(&whole).is_some() {
+                e.count_others(about.len() - 1);
+            }
         }
 
         let mut i = 0;
@@ -166,6 +183,39 @@ impl<'a> Checker<'a> {
             i += 1;
             i - 1 == first || !about.iter().any(|a| a.0 == i - 1)
         });
+    }
+
+    /// Was the error at `i` for `order.total`, where the variable `order` is an Option?
+    pub(super) fn note_used_whole(&mut self, i: usize, name: &str) {
+        let Some(number) = self.lookup(name).map(|b| b.number).filter(|n| *n > 0) else { return };
+        let Some(e) = self.errors.get_mut(i).filter(|e| e.message.contains("has no field or method `")) else { return };
+        let Some(help) = e.help.as_mut().filter(|h| h.starts_with("it may be ")) else { return };
+
+        for (x, in_place) in [("`x.", "`{}."), ("= x then", "= {} then"), ("match x with", "match {} with")] {
+            *help = help.replace(x, &in_place.replace("{}", name));
+        }
+
+        self.used_whole.push((e.span.clone(), number));
+    }
+
+    /// One error for all those of a variable, since it is one mistake.
+    pub(super) fn join_used_whole(&mut self) {
+        let mut used = std::mem::take(&mut self.used_whole);
+        used.sort_by_key(|(at, number)| (*number, at.start));
+
+        for all in used.chunk_by(|(_, a), (_, b)| a == b) {
+            let is_of = |e: &CheckError, at: &Span| {
+                e.span == *at && e.help.as_ref().is_some_and(|h| h.starts_with("it may be ")) && e.fix.is_none()
+            };
+            let mut left = all.iter().filter(|(at, _)| self.errors.iter().any(|e| is_of(e, at)));
+            let Some((first, _)) = left.next() else { continue };
+            let others: Vec<&Span> = left.map(|(at, _)| at).collect();
+            self.errors.retain(|e| !others.iter().any(|at| is_of(e, at)));
+
+            if let Some(e) = self.errors.iter_mut().find(|e| is_of(e, first)) {
+                e.count_others(others.len());
+            }
+        }
     }
 
     /// `let sorted = xs.sort`, and then `sorted[0]`.

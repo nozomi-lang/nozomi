@@ -145,6 +145,10 @@ impl<'a> Checker<'a> {
                 let before = self.errors.len();
                 let t = self.member(&bt, name, span);
 
+                if let ExprKind::Name(n) = &base.kind {
+                    self.note_used_whole(before, n);
+                }
+
                 if let Some(e) = self.errors.get_mut(before).filter(|_| is_of_option(name)) {
                     let is_plain = matches!(&known, Ty::Con(n, _) if n != "Option" && n != "Result");
                     let only_lists =

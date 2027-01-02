@@ -207,6 +207,8 @@ struct Binding {
     constant: Option<usize>,
     /// The place in `Checker::lets` of the `let` that it is from.
     of_let: Option<usize>,
+    /// Which variable it is, where a program has several with its name. 0 is a function or a constant.
+    number: usize,
 }
 
 // ------------------------------------------------------------- errors
@@ -934,6 +936,10 @@ pub struct Checker<'a> {
     used: Vec<lets::Used>,
     /// Where the names from them are used.
     names_of_lets: Vec<(Span, usize)>,
+    /// How many variables there are so far.
+    variables: usize,
+    /// Where a variable that is an Option or a Result is used as what is in it, by its number.
+    used_whole: Vec<(Span, usize)>,
     /// What each `select` waits for.
     events: Vec<&'a Expr>,
     /// How many values the variant about to be checked is given.
@@ -1091,6 +1097,7 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
 
     c.say_both_results(file);
     c.lead_to_lets(&typed);
+    c.join_used_whole();
     c.lead_to_bodies(&file.library, &typed);
     let mut errors = errors_that_stay(file, std::mem::take(&mut c.errors), c.has_near_name);
     // What the library's code says doesn't help.
@@ -1263,6 +1270,8 @@ impl<'a> Checker<'a> {
             lets: Vec::new(),
             used: Vec::new(),
             names_of_lets: Vec::new(),
+            variables: 0,
+            used_whole: Vec::new(),
             events: Vec::new(),
             variant_args: 0,
             jumps: Jumps::OutsideLoops,
