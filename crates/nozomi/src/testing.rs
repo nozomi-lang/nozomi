@@ -13,6 +13,7 @@ use nozomi_compiler::disk::Work;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
+use nozomi_compiler::rust_crates::find_manifest;
 use nozomi_compiler::small_blocks::keep_blocks;
 use nozomi_compiler::world::{self, Output, RtError, World};
 use nozomi_compiler::{engine, eval, miri};
@@ -73,7 +74,7 @@ pub fn command(args: &[String]) -> ExitCode {
     let (mut passed, mut failed, mut broken, mut promote_failed) = (0, 0, Vec::new(), false);
 
     for program in choose(&paths) {
-        match run_in_package(&program, &names, &options) {
+        match run_all(&program, &names, &options) {
             Ok((good, bad, problem)) => {
                 (passed, failed) = (passed + good, failed + bad);
                 promote_failed |= problem;
@@ -155,31 +156,6 @@ fn choose(paths: &[&str]) -> Vec<Chosen> {
     chosen
 }
 
-/// The folder of the package that a program is in, if it has a `package.toml`.
-fn package_folder(main: &Path) -> Option<PathBuf> {
-    let main = main.canonicalize().ok()?;
-    main.ancestors().skip(1).find(|folder| folder.join("package.toml").is_file()).map(Path::to_path_buf)
-}
-
-/// Run the tests of a program in the folder of its package, as `cargo test` does, so that a
-/// test that reads a file next to it finds it from any folder.
-fn run_in_package(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize, bool), ExitCode> {
-    let Some(folder) = package_folder(&program.main) else { return run_all(program, names, options) };
-    let Ok(original) = std::env::current_dir() else { return run_all(program, names, options) };
-    // The paths of the program, from the package's folder.
-    let from_folder = |path: &Path| path.canonicalize().ok()?.strip_prefix(&folder).ok().map(Path::to_path_buf);
-    let Some(main) = from_folder(&program.main) else { return run_all(program, names, options) };
-    let files = program.files.iter().map(|f| from_folder(f).unwrap_or_else(|| f.clone())).collect();
-    let inside = Chosen { main, files };
-
-    if std::env::set_current_dir(&folder).is_err() {
-        return run_all(program, names, options);
-    }
-    let result = run_all(&inside, names, options);
-    _ = std::env::set_current_dir(original);
-    result
-}
-
 /// Run the tests of one program: how many passed, how many failed, and whether `--promote` failed.
 fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize, usize, bool), ExitCode> {
     let path = &*program.main.to_string_lossy();
@@ -199,7 +175,8 @@ fn run_all(program: &Chosen, names: &[&str], options: &Options) -> Result<(usize
             is_here && (names.is_empty() || names.iter().any(|name| test.name.contains(name)))
         };
         let tests: Vec<(usize, &Test)> = tests.iter().enumerate().filter(|(_, t)| is_chosen(t)).collect();
-        let (failed, promote_failed) = run_each(&runner, &tests, &sources, &work.folder, options);
+        let package = find_manifest(&program.main).and_then(|manifest| Some(manifest.parent()?.to_path_buf()));
+        let (failed, promote_failed) = run_each(&runner, &tests, &sources, package, &work.folder, options);
         (tests.len() - failed, failed, promote_failed)
     });
     result
@@ -222,6 +199,7 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
     }
 
     let (program, tests, sources) = build_tests(path, source, work).map_err(build_failed)?;
+    let program = std::path::absolute(&program).unwrap_or(program);
     Ok((Runner::Program(program), tests, sources))
 }
 
@@ -230,6 +208,7 @@ fn run_each(
     runner: &Runner,
     tests: &[(usize, &Test)],
     sources: &Sources,
+    package: Option<PathBuf>,
     work: &Path,
     options: &Options,
 ) -> (usize, bool) {
@@ -276,6 +255,11 @@ fn run_each(
             results.lock().unwrap().push((*number, *test, said, recorded));
         }
     };
+    // Only while the tests run: the paths in what failed are from the folder of the command.
+    let before = package.and_then(|package| {
+        let before = std::env::current_dir().ok()?;
+        std::env::set_current_dir(package).ok().map(|()| before)
+    });
     std::thread::scope(|scope| {
         for _ in 0..cores.min(tests.len()) {
             // The interpreter needs a deep stack for a deep recursion.
@@ -283,6 +267,7 @@ fn run_each(
             thread.spawn_scoped(scope, run).expect("cannot start a thread for the tests");
         }
     });
+    _ = before.map(std::env::set_current_dir);
     let mut results = results.into_inner().unwrap();
     results.sort_by_key(|r| r.0);
     let mut failed = 0;
