@@ -219,7 +219,9 @@ pub fn vector_slice(m: &mut Machine, of: &Do) -> Gives {
     let list = of.given[0].value(m)?;
     let length = m.length(&list);
     let (start, end) = places(m, of, length)?;
-    Ok(Value::many(m.with_items(&list, |items| items[start..end].iter().map(Value::copy).collect())))
+    let copies = m.with_items(&list, |items| items[start..end].iter().map(Value::copy).collect());
+    m.was_room(of.at)?;
+    Ok(Value::many(copies))
 }
 /// `[first, rest.., last]`: without so many items at the start, and so many at the end.
 pub fn rest(m: &mut Machine, of: &Do) -> Gives {
@@ -261,6 +263,7 @@ pub fn vector_sort(m: &mut Machine, of: &Do) -> Gives {
     }
 
     m.change_part(&list, |places| places.iter_mut().zip(items).for_each(|(place, item)| *place = item));
+    m.was_room(of.at)?;
     Ok(Value::Empty)
 }
 /// A type has its own `impl Ord`. It gets borrows of the items, so they stay until the order is known.

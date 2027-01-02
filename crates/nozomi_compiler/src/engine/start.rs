@@ -178,6 +178,7 @@ impl Ready {
                         None => {
                             let mut text = String::new();
                             m.display(&why, error.form, &mut text);
+                            m.was_room(start.at)?;
                             text
                         }
                     };

@@ -25,11 +25,11 @@ pub struct Page {
 }
 
 impl Page {
-    /// Three quarters of what the programs that need the most stack can take
+    /// Seven tenths of what the programs that need the most stack can take
     /// where it is 500 KB, as in a worker in Chrome. The main thread of a page
     /// and Node have twice as much. A worker in Safari has less that is of use
     /// until its engine has compiled the module, so a page should set 30 there.
-    pub const MAX_DEPTH: usize = 130;
+    pub const MAX_DEPTH: usize = 200;
 
     fn world(&self, args: Vec<String>, input: String, out: Output) -> World {
         World {

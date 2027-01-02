@@ -1,8 +1,9 @@
 //! Values as text: what `print` and `#{…}` write, and the formats after a `:`.
 
 use super::place::length;
+use super::room;
 use super::run::{Machine, Out};
-use super::steps::{Do, Step, Width};
+use super::steps::{At, Do, Step, Width};
 use super::times::nanos;
 use super::types::{Form, FormId, Named};
 use super::value::{another_type, Value, SOME};
@@ -45,7 +46,7 @@ impl Machine<'_> {
         match (&forms[form as usize], v) {
             (Form::Lent(of), Value::Lent(_)) => self.behind(v, |v| self.debug(v, *of, out)),
             (Form::Lent(of), v) => self.debug(v, *of, out),
-            (_, Value::Node(node)) => self.debug(&node.borrow(), form, out),
+            (_, Value::Node(node)) => _ = room::inside(|| self.debug(&node.borrow(), form, out)),
             (Form::Unit, _) => out.push_str("()"),
             (Form::Fun, _) => out.push_str("<function>"),
             (Form::Dyn(of), Value::Variant(v)) => self.behind(&v.first, |x| self.debug(x, of[v.tag as usize], out)),
@@ -394,12 +395,14 @@ fn show_hex(v: &Value, width: Width, is_upper: bool, out: &mut String) {
 pub fn format(m: &mut Machine, of: &Format) -> Result<String, Out> {
     let mut out = String::with_capacity(of.room);
     m.write(&of.pieces, &mut out)?;
+    m.was_room(of.at)?;
     Ok(out)
 }
 
 pub struct Format {
     pub pieces: Box<[Piece]>,
     pub room: usize,
+    pub at: At,
 }
 
 /// `print value`
@@ -414,6 +417,7 @@ pub fn print(m: &mut Machine, of: &Do) -> Result<Value, Out> {
     } else {
         let mut text = String::new();
         m.display(&v, of.form, &mut text);
+        m.was_room(of.at)?;
         text.push('\n');
         m.printed.extend_from_slice(text.as_bytes());
     }
@@ -425,6 +429,7 @@ pub fn eprint(m: &mut Machine, of: &Do) -> Result<Value, Out> {
     let v = of.given[0].value(m)?;
     let mut text = String::new();
     m.display(&v, of.form, &mut text);
+    m.was_room(of.at)?;
     text.push('\n');
     m.write_err(&text);
     Ok(Value::Empty)
