@@ -136,7 +136,10 @@ impl<'a> Lowerer<'a> {
                     }
                     None => match self.starts_with(pat, None, value) {
                         Some(ty) => self.tail(value, &ty),
-                        None => self.expr(value, None),
+                        None => {
+                            self.parts_start_with(pat, value);
+                            self.expr(value, None)
+                        }
                     },
                 };
 

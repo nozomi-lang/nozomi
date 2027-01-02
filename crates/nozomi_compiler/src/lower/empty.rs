@@ -20,12 +20,15 @@ pub(super) struct Empty {
     owns: HashMap<Started, Span>,
     /// Names for a value that started in another variable, with the place of that one.
     same: HashMap<String, usize>,
+    /// The `[]` of a `let (mut all, n) = ([], 1u8)` that gets borrows later, with its type.
+    parts: HashMap<usize, Ty>,
 }
 
 impl Empty {
     pub(super) fn start_function(&mut self) {
         self.types.clear();
         self.same.clear();
+        self.parts.clear();
     }
     /// A function that is lowered again gives its names again.
     pub(super) fn forget(&mut self, name: &str) {
@@ -54,6 +57,21 @@ impl<'a> Lowerer<'a> {
         let ty = self.type_of(value);
         self.empty.types.insert(pat.span.start, ty.clone());
         self.empty.lends.get(&(pat.span.start, ty)).cloned()
+    }
+
+    /// The same for each part of `let (mut all, mut rest) = ([], [])`.
+    pub(super) fn parts_start_with(&mut self, pat: &APat, value: E<'a>) {
+        let (PatKind::Tuple(pats), ExprKind::Tuple(values)) = (&pat.kind, &value.kind) else { return };
+
+        for (pat, value) in pats.iter().zip(values) {
+            match self.starts_with(pat, None, value) {
+                Some(ty) => _ = self.empty.parts.insert(value.span.start, ty),
+                None => self.parts_start_with(pat, value),
+            }
+        }
+    }
+    pub(super) fn part_starts_with(&self, value: E<'a>) -> Option<Ty> {
+        self.empty.parts.get(&value.span.start).filter(|_| is_empty(value)).cloned()
     }
 
     /// The same for `words.fold Map.new fun counts word -> …`, where `counts` starts empty.

@@ -210,7 +210,7 @@ impl<'a> Lowerer<'a> {
                     .map(|(i, x)| {
                         let w = match want {
                             Some(Ty::Tuple(ts)) => ts.get(i).cloned(),
-                            _ => None,
+                            _ => self.part_starts_with(x),
                         };
 
                         if let Some(w @ Ty::RefMut(_)) = &w {

@@ -1,0 +1,3 @@
+["a"] ["bc", "def"]
+all: ["bc"]
+Some "def" {"a": 1} ["own"]

@@ -1,0 +1,21 @@
+// What is put into a list later says whether it has borrows, also in a tuple.
+let add (all: &mut Vector<&String>) (word: &String) = all.push word
+
+let main () =
+  let words = ["a", "bc", "def"]
+  let (mut short, mut long) = ([], [])
+
+  for word in words
+    if word.len < 2 then short.push word else long.push word
+
+  print "#{short:?} #{long:?}"
+
+  let (mut all, name) = ([], "all")
+  add &mut all words[1]
+  print "#{name}: #{all:?}"
+
+  let (mut found, (mut ages, mut own)) = (None, (Map.new, []))
+  found = Some &words[2]
+  ages.insert &words[0] 1u8
+  own.push "own"
+  print "#{found:?} #{ages:?} #{own:?}"
