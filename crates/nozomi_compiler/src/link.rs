@@ -286,7 +286,9 @@ fn built_in(of: &str, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = 
 fn gives(of: &str, names: &HashSet<String>) -> bool {
     // A program uses few of them, so the name comes first.
     let is_used = |line: &&str| line.split(['<', ' ']).next().is_some_and(|name| names.contains(name));
-    let mut used = BUILT_IN.iter().flat_map(|t| t.1.lines()).filter_map(after_val).filter(is_used);
+    // Only a program with a Map has use for its `clone`, which most types have.
+    let others = BUILT_IN.iter().filter(|t| t.0 != of);
+    let mut used = others.flat_map(|t| t.1.lines()).filter_map(after_val).filter(is_used);
 
     !names.is_empty()
         && used.any(|line| {
