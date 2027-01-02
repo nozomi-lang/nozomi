@@ -3481,12 +3481,28 @@ impl Linker {
                 }
 
                 let is_std = first.eq_ignore_ascii_case("std");
+
+                // `use Order.total`
+                if !is_std && self.inside(self.root(), first).is_some() {
+                    let right = format!("Crate.{}", path.join("."));
+                    let at = self.sources.text(span).find(&format!(" {first}")).map(|at| span.start + at + 1);
+                    let before = self.errors.len();
+                    let message = format!("`{first}` isn't a place `use` can start from");
+                    self.error("unknown-name", span, message, Some(format!("write `use {right}`")));
+
+                    if let (Some(e), Some(at)) = (self.errors.get_mut(before), at) {
+                        e.fix = Fix::insert(Applies::Machine, at, "Crate.");
+                    }
+
+                    return None;
+                }
+
                 let start = if is_std { "Nozomi" } else { "Crate" };
                 let rest = if is_std { &path[1..] } else { path };
 
                 let help = if first.eq_ignore_ascii_case("http") {
                     HTTP.to_string()
-                } else if is_std || self.inside(self.root(), first).is_some() {
+                } else if is_std {
                     format!("write `use {start}.{}`", rest.join("."))
                 } else if let Some(near) = self.package_like(first) {
                     format!("did you mean the package `{near}`?")

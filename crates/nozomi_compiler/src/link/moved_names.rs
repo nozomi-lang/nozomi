@@ -79,6 +79,18 @@ impl Linker {
 
         let home = self.home_of(name);
 
+        // `use Order.total` has an edit that brings the name.
+        let brings = |e: &CheckError| {
+            let is_use = e.help.as_ref().is_some_and(|help| help.starts_with("write `use Crate."));
+            is_use && self.sources.locate(&e.span).0 == self.sources.locate(span).0 && {
+                self.sources.text(&e.span).ends_with(&format!(".{name}"))
+            }
+        };
+
+        if self.errors.iter().any(brings) {
+            return true;
+        }
+
         let (help, fix) = match home {
             Home::Nowhere => return false,
             Home::One(m) => {

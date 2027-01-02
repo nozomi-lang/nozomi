@@ -971,6 +971,27 @@ fn an_error_of_a_package_takes_no_other_error() {
     assert!(said[0].contains("`try` can't turn a") && said[1].contains("belongs to another package"), "{said:?}");
 }
 
+/// The names that it brings get no errors of their own.
+#[test]
+fn a_use_of_an_own_module_gets_its_crate() {
+    let app = folder("use-without-crate");
+    let main = "mod Order\n\nuse Order.Kind\n\nlet other () : Kind = Kind.Other\n\n\
+                let main () = print \"#{other.name} #{(Kind.parse \"food\").is_some}\"\n";
+    let order = "enum Kind\n  | Food\n  | Other\n\nimpl Kind\n  let parse (text: &String) = if text == \"food\" then Some \
+                 Kind.Food else None\n\n  let name &self =\n    match self with\n      | Food -> \"food\"\n      | Other -> \
+                 \"other\"\n";
+    write(&app, &[("package.toml", ""), ("src/main.nz", main), ("src/order.nz", order)]);
+    assert_eq!(
+        messages(&app, &["check"]),
+        ["error[unknown-name]: `Order` isn't a place `use` can start from", "= help: write `use Crate.Order.Kind`"]
+    );
+    let (is_right, out) = nozomi(&app, &["fix", "--allow-dirty"]);
+    assert!(is_right, "{out}");
+    let now = fs::read_to_string(app.join("src/main.nz")).unwrap();
+    assert_eq!(now, main.replace("use Order", "use Crate.Order"));
+    assert_eq!(nozomi(&app, &["run"]), ok("other true\n"));
+}
+
 #[test]
 fn a_let_in_a_module_can_be_a_const() {
     let app = folder("let-in-module");
