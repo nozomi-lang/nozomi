@@ -5781,6 +5781,11 @@ fn a_fix_adds_what_is_missing() {
     let left = "\n  let rename &mut self a b = ???";
     assert_eq!(repaired(&mut c, &dir, &format!("{named}{written}{end}")), format!("{named}{written}{left}{end}"));
 
+    let start = "let first (xs: &Vector<String>) : usize =\n  let ";
+    let end = "return 0\n  x.len\n\nlet main () = print (first [\"a\"])\n";
+    let asked = format!("{start}x = xs.first\n  if x.is_none then\n    {end}");
+    assert_eq!(repaired(&mut c, &dir, &asked), format!("{start}Some x = xs.first else {end}"));
+
     let errors = "enum StoreError\n  | Lost\n\nenum ApiError\n  | NotFound\n  | Bad String // For a client.";
     let end = "\n\nlet load (n: u32) : Result<u32, StoreError> = if n == 0 then Err .Lost else Ok n\n\n\
                let one (n: u32) : Result<u32, ApiError> = Ok (try load n)\n\nlet main () = print (one 1).is_ok\n";

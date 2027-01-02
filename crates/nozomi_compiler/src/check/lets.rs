@@ -3,7 +3,7 @@
 
 use super::members::{builtin_key, builtin_method};
 use super::*;
-use crate::fix::{Applies, Fix};
+use crate::fix::{Applies, Fix, ELSE};
 
 /// A name that gets a value, and the function around it.
 pub(super) struct Let<'a> {
@@ -15,6 +15,33 @@ pub(super) struct Let<'a> {
     with_else: Option<usize>,
     /// Is it a future of a crate?
     pub(super) waits: bool,
+    asked: Option<Asked>,
+}
+
+/// `if user.is_none then return …` after the `let`. In other languages `user` is its value then.
+#[derive(Clone)]
+struct Asked {
+    end: usize,
+    /// What makes one `let … else` of both.
+    fix: Option<Fix>,
+}
+
+/// The `user` of `user.is_none` and `user == None`.
+fn asks_for_nothing(cond: &Expr) -> Option<&str> {
+    let of = match &cond.kind {
+        ExprKind::Field(of, method) if matches!(method.as_str(), "is_none" | "is_err") => of,
+        ExprKind::Binary(BinOp::Eq, of, none) if matches!(&none.kind, ExprKind::Name(n) if n == "None") => of,
+        ExprKind::Unary(UnOp::Not, of) => match &of.kind {
+            ExprKind::Field(of, method) if matches!(method.as_str(), "is_some" | "is_ok") => of,
+            _ => return None,
+        },
+        _ => return None,
+    };
+
+    match &of.kind {
+        ExprKind::Name(name) => Some(name),
+        _ => None,
+    }
 }
 
 /// Where such a name is used, and the type it has there.
@@ -82,9 +109,67 @@ impl<'a> Checker<'a> {
         let (ty, around) = (ty.clone(), self.ret.last().cloned());
         let waits = self.is_future_of_crate(value);
         let with_else = (has_else && !mutable).then_some(pat.span.start);
-        self.lets.push(Let { name: name.clone(), value, ty, around, with_else, waits });
+        self.lets.push(Let { name: name.clone(), value, ty, around, with_else, waits, asked: None });
         let binding = self.scopes.last_mut().and_then(|scope| scope.get_mut(name));
         binding.expect("it has a value").of_let = Some(self.lets.len() - 1);
+    }
+
+    pub(super) fn note_asked(&mut self, stmts: &[Stmt]) {
+        for (i, stmt) in stmts.iter().enumerate() {
+            let (cond, then) = match stmt {
+                Stmt::Expr(Expr { kind: ExprKind::If { cond, then, else_: None }, .. })
+                    if crate::lint::leaves(then) =>
+                {
+                    (&**cond, Some(then))
+                }
+                Stmt::Return { guard: Some(cond), .. } | Stmt::Fail { guard: Some(cond), .. } => (cond, None),
+                _ => continue,
+            };
+            let Some(asked) = asks_for_nothing(cond) else { continue };
+            let found = stmts[..i].iter().enumerate().rev().find_map(|(j, s)| match s {
+                Stmt::Let { pat, ty, value, .. } => match &pat.kind {
+                    PatKind::Bind { name, mutable } if name == asked => Some((j, pat, value, ty.is_none() && !mutable)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            let Some((j, pat, value, is_plain)) = found else { continue };
+            let Some(of) = self.lets.iter().rposition(|l| std::ptr::eq(l.value, value)) else { continue };
+            let is_one = |then: &Expr| !matches!(&then.kind, ExprKind::Block(all) if all.len() != 1);
+            let is_simple =
+                !matches!(value.kind, ExprKind::If { .. } | ExprKind::IfLet { .. } | ExprKind::Match { .. });
+            let then = then.filter(|then| is_plain && is_simple && j + 1 == i && is_one(then));
+            let case = self.lets[of].ty.clone();
+            let case = taken_by_pattern(&self.resolve(&case));
+            let fix = then.zip(case).and_then(|(then, case)| {
+                let mut fix = Fix::insert(Applies::Maybe, pat.span.start, format!("{case} "))?;
+                fix.edits.extend(Fix::replace(Applies::Maybe, value.span.end..then.span.start, ELSE)?.edits);
+                Some(fix)
+            });
+            self.lets[of].asked = Some(Asked { end: crate::link::stmt_span(stmt).end, fix });
+        }
+    }
+
+    /// Everything after the `if` that wants the value of `name` has the same mistake.
+    fn lead_to_asked(&mut self, used: &[&Used], name: &str, whole: &Ty, asked: Asked) -> bool {
+        let (Some(case), Ty::Con(_, args)) = (taken_by_pattern(whole), whole) else { return false };
+        let inside = self.resolve(&args[0]);
+        let later: Vec<&&Used> = used.iter().filter(|u| u.at.start > asked.end).collect();
+        let errors = 0..self.errors.len();
+        let about: Vec<usize> = errors.filter(|i| later.iter().any(|used| self.is_about(*i, used, &inside))).collect();
+        let Some(&first) = about.iter().min_by_key(|i| self.errors[**i].span.start) else { return false };
+        let e = &mut self.errors[first];
+        e.help = Some(format!(
+            "`{name}` is the same after that `if`. Write `let {case} {name} = … else …` in place of the `let` and \
+             the `if`, and then it is the value itself"
+        ));
+        e.fix = asked.fix;
+        let mut i = 0;
+        self.errors.retain(|_| {
+            i += 1;
+            i - 1 == first || !about.contains(&(i - 1))
+        });
+        true
     }
 
     pub(super) fn note_used(&mut self, of: usize, at: &Span) {
@@ -126,6 +211,12 @@ impl<'a> Checker<'a> {
         if whole == unit() {
             let (help, fix) = instead_of_nothing(&name, value, typed);
             return self.lead_to_nothing(&name, used, (at, help, fix));
+        }
+
+        if let Some(asked) = self.lets[of].asked.clone() {
+            if self.lead_to_asked(used, &name, &whole, asked) {
+                return;
+            }
         }
 
         self.ret.extend(around);

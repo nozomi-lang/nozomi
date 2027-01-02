@@ -1744,6 +1744,7 @@ impl<'a> Checker<'a> {
         }
 
         if let ExprKind::Block(stmts) = &def.body.kind {
+            self.note_asked(stmts);
             self.offer_drop(stmts, &def.params, known);
         }
 

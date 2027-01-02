@@ -43,6 +43,9 @@ pub struct Edit {
     pub after: Option<usize>,
 }
 
+/// For all between the value of a `let` and what an `if` after it does.
+pub const ELSE: &str = " else ";
+
 /// The new text is the values of the tuple that stands there, one after another.
 pub const APART: &str = "(,)";
 
@@ -185,7 +188,9 @@ pub fn write_fixes(errors: &mut Vec<CheckError>, sources: &crate::link::Sources)
     for error in errors.iter_mut() {
         // A change that has several lines would need more than a new line before it.
         let is_long = |e: &Edit| e.new == "\n" && text[e.span.clone()].contains('\n');
-        error.fix.take_if(|f| f.edits.iter().any(is_long));
+        // And the comments between a `let` and an `if` have to stay.
+        let has_lost = |e: &Edit| e.new == ELSE && has_comment(&text[e.span.clone()]);
+        error.fix.take_if(|f| f.edits.iter().any(|e| is_long(e) || has_lost(e)));
     }
 
     missing::write(errors, text);

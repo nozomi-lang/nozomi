@@ -6239,3 +6239,36 @@ fn a_decorator_names_what_there_is_instead() {
     let help = "write it behind the name of the type: `struct Order deriving Debug`";
     assert_shown("at-derive", &program("@derive Debug"), &[(help, "")]);
 }
+
+/// In TypeScript and Kotlin a name has its value after that.
+#[test]
+fn an_option_after_a_question_for_nothing_is_still_one() {
+    let program = |lines: &str| {
+        format!(
+            "struct User\n  name: String\n\nlet find (n: u32) : User? = if n == 1 then Some User {{ name: \"Ann\" }} \
+             else None\n\nlet load (n: u32) : Result<User, String> = if n == 1 then Ok User {{ name: \"Ann\" }} \
+             else Err \"none\"\n\nlet greet (n: u32) : String =\n{lines}\n\nlet main () = print (greet 1)\n"
+        )
+    };
+    let help = |case: &str| {
+        format!(
+            "`user` is the same after that `if`. Write `let {case} user = … else …` in place of the `let` and the \
+             `if`, and then it is the value itself"
+        )
+    };
+    let uses = "  print user.name\n  \"hello #{user.name}\"";
+
+    for (i, (lines, case)) in [
+        ("  let user = find n\n  if user.is_none then return \"nobody\"\n", "Some"),
+        ("  let user = find n\n  if user.is_none then\n    return \"nobody\"\n", "Some"),
+        ("  let user = find n\n  if !user.is_some then return \"nobody\"\n", "Some"),
+        ("  let user = find n\n  return \"nobody\" if user.is_none\n", "Some"),
+        ("  let user = load n\n  if user.is_err then return \"nobody\"\n", "Ok"),
+        ("  let user = find n\n  // There is always one.\n  if user.is_none then return \"nobody\"\n", "Some"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_shown(&format!("still-option-{i}"), &program(&format!("{lines}{uses}")), &[(&help(case), "")]);
+    }
+}

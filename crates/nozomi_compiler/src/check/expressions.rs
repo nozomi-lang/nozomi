@@ -637,6 +637,7 @@ impl<'a> Checker<'a> {
                     self.note_valueless(span, stmts, end);
                 }
 
+                self.note_asked(stmts);
                 self.offer_drop(stmts, &[], known);
                 self.scopes.pop();
                 last
