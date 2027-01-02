@@ -452,14 +452,24 @@ fn with_tools(team: &Path, tools: &[(&str, &str)]) -> Command {
 }
 
 /// What a person sees, who gets the errors on a terminal.
-fn seen(mut command: Command) -> String {
+fn seen(command: Command) -> String {
+    seen_while(command, |_| ())
+}
+
+/// `heard` gets all that was said so far, each time that there is more.
+fn seen_while(mut command: Command, mut heard: impl FnMut(&str)) -> String {
     let (mut person, terminal) = terminal();
     let mut child = command.env("TERM", "xterm").stderr(terminal).stdout(Stdio::null()).spawn().unwrap();
     // The child has the only one left, so reading ends with it.
     drop(command);
-    let mut said = Vec::new();
+    let (mut said, mut part) = (Vec::new(), [0; 1024]);
+
     // Linux ends it with an error.
-    _ = person.read_to_end(&mut said);
+    while let Ok(n @ 1..) = person.read(&mut part) {
+        said.extend(&part[..n]);
+        heard(&String::from_utf8_lossy(&said));
+    }
+
     assert!(child.wait().unwrap().success());
     String::from_utf8(said).unwrap()
 }
@@ -492,14 +502,13 @@ fn a_person_who_waits_sees_what_happens() {
     let other = File::create(nozomi.join("lock")).unwrap();
     other.lock().unwrap();
     fs::remove_dir_all(nozomi.join("docs")).unwrap();
-    let waiting = std::thread::scope(|threads| {
-        threads.spawn(|| {
-            std::thread::sleep(std::time::Duration::from_secs(3));
+    let says_so = |said: &str| said.contains("waiting for another command that builds Rust crates");
+    let waiting = seen_while(check(), |said| {
+        if says_so(said) {
             other.unlock().unwrap();
-        });
-        seen(check())
+        }
     });
-    assert!(waiting.contains("waiting for another command that builds Rust crates"), "{waiting:?}");
+    assert!(says_so(&waiting), "{waiting:?}");
 
     fs::remove_dir_all(nozomi).unwrap();
     let out = check().output().unwrap();
