@@ -64,12 +64,47 @@ impl Printer<'_> {
         // The items of a chain with more steps have exactly the type of the first items.
         let is_given_on = matches!((&f.params[i].1, &f.ret), (Ty::Lazy(_), Ty::Lazy(_)));
         let here = if is_given_on { Some("'r".into()) } else { into(false).filter(|_| is_mut) };
-        Names {
+        let mut names = Names {
             itself: format!("'p{i}"),
             here: here.unwrap_or(format!("'in{i}")),
             lent: format!("'mu{i}"),
             behind: into(true).unwrap_or(format!("'at{i}")),
+        };
+
+        if let Some(first) = self.first_like(f, i) {
+            let mut same = self.names(f, first);
+            let same = self.exact(&f.params[first].1, &mut same).cloned();
+
+            if let (Some(own), Some(same)) = (self.exact(&f.params[i].1, &mut names), same) {
+                *own = same;
+            }
         }
+
+        names
+    }
+
+    /// The name of what Rust can't shorten in a parameter: what a `&mut` leads to, or what goes
+    /// through a `Channel`.
+    fn exact<'n>(&self, t: &Ty, names: &'n mut Names) -> Option<&'n mut String> {
+        match t {
+            t if param_has_behind(self.program, t) => Some(&mut names.behind),
+            Ty::RefMut(of) if self.program.holds(of) => Some(&mut names.here),
+            t if is_pinned(self.program, t.strip()) => Some(&mut names.here),
+            _ => None,
+        }
+    }
+    /// `(x: &mut Vector<&String>) (y: &mut Vector<&String>)`, and it returns one of the two: then
+    /// both have the same name for that. Gives the first one, if this is another.
+    fn first_like(&self, f: &Function, i: usize) -> Option<usize> {
+        let mut none = Names { itself: String::new(), here: String::new(), lent: String::new(), behind: String::new() };
+        let returned = |i: usize| f.lending.returned.iter().any(|r| r.0 == i);
+
+        if !returned(i) || self.exact(&f.ret, &mut none).is_none() || self.exact(&f.params[i].1, &mut none).is_none() {
+            return None;
+        }
+
+        let mut before = (0..i).filter(|&i| returned(i));
+        before.find(|&i| self.exact(&f.params[i].1, &mut none).is_some())
     }
 
     /// Whose name for what a `&mut` leads to does this parameter have, if it goes into that one?

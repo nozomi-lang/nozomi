@@ -1,0 +1,35 @@
+struct Text
+  out: &mut Vector<&String>
+
+struct Office
+  jobs: Channel<&String>
+
+let pick (a: bool) (x: &mut Vector<&String>) (y: &mut Vector<&String>) : &mut Vector<&String> = if a then x else y
+
+let one_of<T> (a: bool) (x: &T) (y: &T) : &T = if a then x else y
+
+let taken<T> (a: bool) (x: T) (y: T) : T = if a then x else y
+
+let listed<T> (x: T) (y: T) : Vector<T> = [x, y]
+
+// Rust can't shorten what is in these lists, so the function gives it the same name in both.
+let main () =
+  let (w, v) = ("w", "v")
+  let (mut a, mut b) = ([&w], [&w, &w])
+  (pick true &mut a &mut b).push &v
+  print "#{a:?} #{b:?}"
+
+  for list in listed &mut a &mut b
+    list.push &v
+
+  print "#{a:?} #{b:?}"
+
+  let (x, y) = (Text { out: &mut a }, Text { out: &mut b })
+  print (one_of true x y).out.len
+  (taken false x y).out.push &w
+  print "#{a:?} #{b:?}"
+
+  let (full, empty) = (Office { jobs: Channel.new 1 }, Office { jobs: Channel.new 1 })
+  _ = (one_of true full empty).jobs.try_send &w
+  print "#{full.jobs.is_empty} #{empty.jobs.is_empty}"
+  print (taken true full empty).jobs.is_empty
