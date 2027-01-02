@@ -111,6 +111,7 @@ fn check_says_what_only_a_build_can_run() {
     };
     let word = |word: &str| Json::Str(word.to_string());
     assert_eq!(needs("let main () = print \"1\""), Json::Null);
+    assert_eq!(needs("let twice (n: u32) = n * 2\n"), Json::Null);
     assert_eq!(needs("use Rust.rand\n\nlet main () = print \"1\"\n"), word("crates"));
     assert_eq!(needs("let main () = print (Rust.regex.escape \"a.b\")"), word("crates"));
     assert_eq!(needs("let main () = print \"#{Rust.std.cmp.max 1 2}\""), word("crates"));

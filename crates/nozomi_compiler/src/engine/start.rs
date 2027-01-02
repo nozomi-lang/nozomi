@@ -85,6 +85,8 @@ impl Ready {
         // Only `main` gets arguments and gives a code. A test does neither.
         let is_main = starts.contains(&program.main);
         let args = if is_main { &*program.args } else { &[] };
+        // A file with functions alone runs nothing.
+        let starts = if is_main && program.main.is_empty() { &[] } else { starts };
         let (code, starts, arguments) = make::make(program, starts, args, sources, library)?;
         let gives_code = is_main && program.gives_code;
         Ok(Ready { code, starts, arguments, about: program.about.clone(), gives_code })
@@ -97,7 +99,8 @@ impl Ready {
 
     /// Gives the code that the program ends with.
     pub fn run(&self, world: World) -> (Result<i32, RtError>, Output) {
-        let (result, out) = self.run_from(&self.starts[0], world);
+        let Some(start) = self.starts.first() else { return (Ok(0), world.out) };
+        let (result, out) = self.run_from(start, world);
         (result.or_else(|error| error.exit_code().map(i32::from).ok_or(error)), out)
     }
 
