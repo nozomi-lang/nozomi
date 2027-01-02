@@ -36,6 +36,8 @@ pub struct Machine<'c> {
     pub calls: usize,
     /// An address in the stack where the program starts.
     stack_start: usize,
+    /// Where the hash of each key starts.
+    pub seed: u64,
     pub world: World,
     pub printed: Vec<u8>,
 }
@@ -51,6 +53,7 @@ impl<'c> Machine<'c> {
             stopped: None,
             calls: 0,
             stack_start: stack_place(),
+            seed: crate::builtins::entropy((world.clock)()).into(),
             world,
             printed: Vec::new(),
         }
@@ -140,7 +143,7 @@ impl<'c> Machine<'c> {
 
 /// Does a loop go on after this round?
 #[inline(always)]
-fn goes_on(round: Result<(), Out>) -> Result<bool, Out> {
+pub fn goes_on(round: Result<(), Out>) -> Result<bool, Out> {
     match round {
         Ok(()) | Err(Out::Continue) => Ok(true),
         Err(Out::Break) => Ok(false),
@@ -280,6 +283,7 @@ impl Step {
             Step::Block(steps) => steps.iter().try_for_each(|step| step.run(m)),
             Step::Count(of) => of.run(m),
             Step::Each(of) => of.run(m),
+            Step::EachEntry(of) => of.run(m),
             Step::Next(of) => of.run(m),
             Step::While(of) => {
                 let [test, body] = &**of;
@@ -384,6 +388,9 @@ impl Step {
                 m.call(of.function, of.at)?
             }
             Step::Do(of) => (of.run)(m, of)?,
+            Step::Entries(of) => of.walk(m)?,
+            Step::NextEntry(of) => of.next(m)?,
+            Step::PartOf(entries, part) => Value::Walk(Box::new(Walk::Part(Walk::of(entries.value(m)?), *part))),
             Step::CallValue(of) => {
                 let fun = of.fun.value(m)?;
 

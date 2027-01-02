@@ -1,0 +1,60 @@
+/// Maps, and what the library makes of them.
+use Nozomi.Heap
+use Nozomi.SortedMap
+
+/// Its clone is another key.
+struct Stamp deriving Copy, Debug, Eq, Hash
+  n: u32
+
+impl Clone for Stamp
+  let clone &self = Stamp { n: self.n + 1 }
+
+struct Word deriving Clone, Debug, Eq, Hash
+  text: String
+
+let main () =
+  let mut stock: Map<String, u32> = Map.new
+  stock["tea"] += 2
+  stock["rice"] = 5
+  print "#{stock:?} #{stock.get "tea":?} #{stock.insert "tea" 7:?} #{stock.remove "salt":?} #{stock.len}"
+  for mut (_, count) in stock
+    count *= 2
+  for (name, count) in stock
+    print "#{name} #{count}"
+
+  // With gaps and a table. The order stays.
+  let mut many: Map<u32, u32> = Map.new
+  for i in 0..1000
+    many[i * 7] = i
+  for i in 0..990
+    assert many.remove (i * 7) == Some i
+  for i in 0..3
+    many[i] = i
+  print "#{many.len} #{many.get 6993:?} #{many.get 7:?} #{many.keys:?}"
+  many.retain fun k _ -> k > 6960
+  print "#{many:?} #{many.top 1:?}"
+
+  let mut other: Map<String, u32> = Map.new
+  other["rice"] = 10
+  other["tea"] = 14
+  let changed = stock.clone.updated "tea" (fun old -> old.unwrap_or 0 + 1)
+  print "#{stock == other} #{changed == other}"
+
+  let mut stamps: Map<Stamp, Vector<u32>> = Map.new
+  stamps[Stamp { n: 1 }].push 1
+  stamps[Stamp { n: 2 }].push 2
+  print "#{stamps.clone:?} #{stamps:?}"
+
+  let mut words: Map<Word, Map<u32, String>> = Map.new
+  words[Word { text: "a" }][1] = "one"
+  words[Word { text: "a" }][2] = "two"
+  if let Some inner = words.get_mut (Word { text: "a" }) then inner[3] = "three"
+  for (word, inner) in move words
+    print "#{word:?} #{inner:?}"
+
+  let mut sorted: SortedMap<u32, String> = SortedMap.new
+  let mut heap: Heap<u32> = Heap.new
+  for (i, word) in ["c", "a", "b"].enumerate
+    sorted[9 - u32.truncate_from i] = word.upper
+    heap.push (u32.truncate_from i * 5 % 7)
+  print "#{sorted:?} #{heap.pop:?} #{heap.pop:?} #{[3u8, 1, 3].to_set:?}"

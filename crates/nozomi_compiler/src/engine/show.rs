@@ -3,8 +3,9 @@
 use super::place::length;
 use super::run::{Machine, Out};
 use super::steps::{Do, Step, Width};
-use super::types::{Form, FormId};
-use super::value::{another_type, Value};
+use super::types::{Form, FormId, Named};
+use super::value::{another_type, Value, SOME};
+use crate::link::Collection;
 use std::fmt::Write;
 
 /// `#{value:spec}`, as `lower::parse_spec` reads it.
@@ -80,6 +81,21 @@ impl Machine<'_> {
                 out.push_str("..");
                 self.debug(&ends[1], *of, out);
             }
+            (Form::Map(key, value), Value::Map(map)) => {
+                out.push('{');
+
+                for (i, place) in map.places().enumerate() {
+                    comma(i, out);
+                    self.debug(map.key(place), *key, out);
+                    out.push_str(": ");
+                    self.debug(map.value(place), *value, out);
+                }
+
+                out.push('}');
+            }
+            (Form::Struct(Named { collection: Some(what), fields, .. }), Value::Many(parts)) => {
+                self.show_collection(*what, fields, parts, out);
+            }
             (Form::Struct(of), Value::Many(items)) => self.record(&of.name, &of.fields, items.iter(), out),
             (Form::Bare(_), Value::Empty) => out.push_str("None"),
             (Form::Bare(of), v) => {
@@ -106,6 +122,94 @@ impl Machine<'_> {
             }
             _ => another_type(),
         }
+    }
+
+    /// A collection of the library is shown as what is in it, as `shown_collection` in `rust.rs`
+    /// does it.
+    fn show_collection(&self, what: Collection, fields: &[(String, FormId)], parts: &[Value], out: &mut String) {
+        let field = |name: &str| match fields.iter().position(|field| field.0 == name) {
+            Some(i) => (&parts[i], fields[i].1),
+            None => another_type(),
+        };
+        // The items of a Vector in it, and their form.
+        let list = |name: &str| match field(name) {
+            (Value::Many(items), form) => match self.code.forms[form as usize] {
+                Form::List(of) => (&items[..], of),
+                _ => another_type(),
+            },
+            _ => another_type(),
+        };
+        let all = |items: &mut dyn Iterator<Item = (&Value, FormId)>, ends: [char; 2], out: &mut String| {
+            out.push(ends[0]);
+
+            for (i, (item, form)) in items.enumerate() {
+                comma(i, out);
+                self.debug(item, form, out);
+            }
+
+            out.push(ends[1]);
+        };
+
+        match what {
+            Collection::Set => {
+                let (Value::Map(items), form) = field("items") else { another_type() };
+                let Form::Map(key, _) = self.code.forms[form as usize] else { another_type() };
+                all(&mut items.places().map(|place| (items.key(place), key)), ['{', '}'], out);
+            }
+            Collection::SortedMap => {
+                let (root, form) = field("root");
+                out.push('{');
+                self.debug(root, form, out);
+                out.push('}');
+            }
+            Collection::SortedNode => {
+                let ((keys, key), (values, value), (nodes, node)) = (list("keys"), list("values"), list("nodes"));
+                let mut parts = Vec::new();
+
+                for i in 0..keys.len().max(nodes.len()) {
+                    parts.extend(nodes.get(i).map(|x| self.shown(x, node)));
+                    let entry = keys.get(i).zip(values.get(i));
+                    parts.extend(entry.map(|(k, v)| format!("{}: {}", self.shown(k, key), self.shown(v, value))));
+                }
+
+                out.push_str(&parts.join(", "));
+            }
+            Collection::Deque => {
+                let ((front, form), (back, _)) = (list("front"), list("back"));
+                all(&mut front.iter().rev().chain(back).map(|item| (item, form)), ['[', ']'], out);
+            }
+            Collection::Heap => {
+                let (items, form) = field("items");
+                self.debug(items, form, out);
+            }
+            Collection::List => {
+                let (nodes, node) = list("nodes");
+                let Form::Struct(of) = &self.code.forms[node as usize] else { another_type() };
+                // Its item, and the places before and after it.
+                let item = of.fields[0].1;
+                let mut at = field("first_place").0.int();
+                // The place after the last one is no place.
+                let next = || {
+                    let Value::Many(node) = nodes.get(usize::try_from(at).ok()?)? else { another_type() };
+                    at = node[2].int();
+                    Some(self.in_some(&node[0], item))
+                };
+                all(&mut std::iter::from_fn(next), ['[', ']'], out);
+            }
+        }
+    }
+    /// What is in a `Some`, and its form.
+    fn in_some<'v>(&self, v: &'v Value, form: FormId) -> (&'v Value, FormId) {
+        match (&self.code.forms[form as usize], v) {
+            (Form::Bare(of), v) => (v, *of),
+            (Form::Enum(cases, _), Value::Variant(some)) => (&some.first, cases[SOME as usize].fields[0].1),
+            _ => another_type(),
+        }
+    }
+    fn shown(&self, v: &Value, form: FormId) -> String {
+        let mut out = String::new();
+        self.debug(v, form, &mut out);
+        out
     }
 
     fn record<'v>(

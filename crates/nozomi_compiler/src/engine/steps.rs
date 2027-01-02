@@ -1,11 +1,13 @@
 //! What a function is made into: a tree of steps, where every name is already a number. `make`
 //! builds it, and `run` goes through it.
 
+use super::entries::{EachEntry, Entries, NextEntry};
 use super::place::Place;
 use super::run::{Machine, Out};
 use super::show::Format;
 use super::types::{Form, FormId};
 use super::value::Value;
+use super::walk::Part;
 use crate::ast::Span;
 
 /// Where a step can stop, as its number in `Code::places`.
@@ -100,6 +102,7 @@ pub enum Step {
 
     Count(Box<Count>),
     Each(Box<Each>),
+    EachEntry(Box<EachEntry>),
     /// A loop over what a method `next` gives.
     Next(Box<Next>),
     While(Box<[Step; 2]>),
@@ -117,6 +120,10 @@ pub enum Step {
     Again(Box<[Step]>),
     /// Something that the library does.
     Do(Box<Do>),
+    /// The entries of a Map, one after the other, and the first one from a place on.
+    Entries(Box<Entries>),
+    NextEntry(Box<NextEntry>),
+    PartOf(Box<Step>, Part),
 
     Many(Box<[Step]>),
     Variant(u32, Box<[Step]>),

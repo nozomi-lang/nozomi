@@ -148,6 +148,7 @@ impl<'p> Maker<'p> {
             Ty::Named(name, _) if name == crate::link::CORE_STRING => Form::Text,
             Ty::Ref(t) | Ty::RefMut(t) => Form::Lent(self.form(t)?),
             Ty::Vector(t) => Form::List(self.form(t)?),
+            Ty::Map(k, v) => Form::Map(self.form(k)?, self.form(v)?),
             Ty::Range(t) => Form::Range(self.form(t)?),
             Ty::Tuple(ts) => Form::Tuple(ts.iter().map(|t| self.form(t)).collect::<Made<_>>()?),
             Ty::Option(t) if self.is_bare(ty) => Form::Bare(self.form(t)?),
@@ -162,7 +163,7 @@ impl<'p> Maker<'p> {
             Ty::Named(..) => self.named(ty)?,
             Ty::Fn(..) | Ty::Stored(_) => Form::Fun,
             Ty::Lazy(t) => self.form(t).map(|_| Form::Walk)?,
-            ty => return Err(format!("the type `{}`", kind_of(ty))),
+            ty => return Err(format!("the type `{ty}`")),
         };
 
         self.forms[id as usize] = form;
@@ -176,7 +177,7 @@ impl<'p> Maker<'p> {
         if def.drop.is_some() {
             return Err(format!("the end of a `{ty}`"));
         }
-        if def.collection.is_some() || crate::link::is_duration(name) {
+        if crate::link::is_duration(name) {
             return Err(format!("the type `{ty}`"));
         }
 
@@ -188,7 +189,8 @@ impl<'p> Maker<'p> {
         Ok(match &def.kind {
             TypeKind::Struct(fields) => {
                 let fields = fields.iter().map(|f| Ok((f.name.clone(), self.form(&f.ty)?)));
-                Form::Struct(Named { name, fields: fields.collect::<Made<_>>()?, own })
+                let fields = fields.collect::<Made<_>>()?;
+                Form::Struct(Named { name, fields, own, collection: def.collection })
             }
             TypeKind::Enum(variants) => {
                 let mut cases = Vec::new();
@@ -211,6 +213,7 @@ impl<'p> Maker<'p> {
         let parts = |form: &Form| -> Vec<FormId> {
             match form {
                 Form::Lent(of) | Form::List(of) | Form::Range(of) | Form::Bare(of) => vec![*of],
+                Form::Map(k, v) => vec![*k, *v],
                 Form::Tuple(of) => of.clone(),
                 Form::Struct(of) => of.fields.iter().map(|f| f.1).collect(),
                 Form::Enum(cases, _) => cases.iter().flat_map(|c| &c.fields).map(|f| f.1).collect(),
@@ -253,11 +256,4 @@ impl<'p> Maker<'p> {
 
 fn case(name: &str, field: Option<FormId>) -> Case {
     Case { name: name.into(), is_record: false, fields: field.into_iter().map(|f| ("0".into(), f)).collect() }
-}
-
-fn kind_of(ty: &Ty) -> String {
-    match ty {
-        Ty::Map(..) => "Map".into(),
-        ty => ty.to_string(),
-    }
 }

@@ -4,6 +4,7 @@
 //! tuple and a Vector look the same here, and a `u64` is an `i64` with the same bits.
 
 use super::functions::Fun;
+use super::map::Map;
 use super::place::Joined;
 use super::walk::Walk;
 use std::cell::RefCell;
@@ -25,6 +26,7 @@ pub enum Value {
     Text(Box<String>),
     /// The items of a Vector, or the fields of a struct or a tuple.
     Many(Box<Vec<Value>>),
+    Map(Box<Map>),
     Variant(Box<Variant>),
     /// A value of a type that contains itself. A borrow of something deep in a tree starts at the
     /// nearest of these, so it stays short.
@@ -209,6 +211,7 @@ impl Value {
             Value::Tag(tag) => Value::Tag(*tag),
             Value::Text(text) => Value::Text(text.clone()),
             Value::Many(items) => Value::many(items.iter().map(Value::copy).collect()),
+            Value::Map(map) => Value::Map(Box::new(map.copy())),
             Value::Variant(of) => Value::Variant(Box::new(Variant {
                 tag: of.tag,
                 first: of.first.copy(),

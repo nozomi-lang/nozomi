@@ -3,7 +3,7 @@
 use super::super::functions::Given;
 use super::super::run::{Machine, Out};
 use super::super::steps::Do;
-use super::super::value::Value;
+use super::super::value::{another_type, Value};
 use super::super::walk::Walk;
 use super::items::walk;
 use super::steps::{fun, look};
@@ -160,6 +160,19 @@ pub fn items_top_by(m: &mut Machine, of: &Do) -> Gives {
     }
 
     Ok(Value::many(best.into_iter().map(|(item, _)| item).collect()))
+}
+/// The pairs with the largest values.
+pub fn items_top_values(m: &mut Machine, of: &Do) -> Gives {
+    let mut walk = walk(m, of)?;
+    let count = of.given[1].int(m)? as usize;
+    let mut best: Vec<(Value, Value)> = Vec::new();
+
+    while let Some(pair) = walk.next(m)? {
+        let Ok([key, value]) = <[Value; 2]>::try_from(pair.into_many()) else { another_type() };
+        add_to_best(m, of, &mut best, (key, value), count)?;
+    }
+
+    Ok(Value::many(best.into_iter().map(|(key, value)| Value::many(vec![key, value])).collect()))
 }
 fn add_to_best(
     m: &mut Machine,

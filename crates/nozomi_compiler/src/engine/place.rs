@@ -253,6 +253,10 @@ fn go<R>(mut at: &Value, mut way: Joined, f: impl FnOnce(&Value) -> R) -> Result
                 Some(item) => item,
                 None => return Err(Missing { turn: way.len(), length: items.len() }),
             },
+            Value::Map(map) => match map.entries.get(number as usize) {
+                Some(part) => part,
+                None => return Err(Missing { turn: way.len(), length: map.entries.len() }),
+            },
             Value::Variant(of) => of.field(number),
             Value::Node(node) => return go_in(node, before, f),
             Value::Text(text) => match text.as_bytes().get(number as usize) {
@@ -286,6 +290,14 @@ fn go_to_change<R>(mut at: &mut Value, mut way: Joined, f: impl FnOnce(&mut Valu
 
                 match items.get_mut(number as usize) {
                     Some(item) => item,
+                    None => return Err(Missing { turn: way.len(), length }),
+                }
+            }
+            Value::Map(map) => {
+                let length = map.entries.len();
+
+                match map.entries.get_mut(number as usize) {
+                    Some(part) => part,
                     None => return Err(Missing { turn: way.len(), length }),
                 }
             }
@@ -405,7 +417,13 @@ impl Machine<'_> {
     /// A borrow of one.
     pub fn lent_item(&self, items: &Value, i: u32) -> Option<Value> {
         if let Value::Lent(Lent::At(n)) = items {
-            if let Value::Many(all) = &self.stack[*n as usize] {
+            let all = match &self.stack[*n as usize] {
+                Value::Many(all) => Some(&**all),
+                Value::Map(map) => Some(&map.entries),
+                _ => None,
+            };
+
+            if let Some(all) = all {
                 return Some(match all.get(i as usize)? {
                     Value::Node(node) => Value::Lent(Lent::In(node.clone())),
                     _ => Value::Lent(Lent::One(*n, [i])),
@@ -582,6 +600,10 @@ fn nearest(mut at: &Value, start: &mut Start, left: &mut Joined) -> Result<(), M
             Value::Many(items) => match items.get(number as usize) {
                 Some(item) => item,
                 None => return Err(Missing { turn: way.len(), length: items.len() }),
+            },
+            Value::Map(map) => match map.entries.get(number as usize) {
+                Some(part) => part,
+                None => return Err(Missing { turn: way.len(), length: map.entries.len() }),
             },
             Value::Variant(of) => of.field(number),
             _ => another_type(),

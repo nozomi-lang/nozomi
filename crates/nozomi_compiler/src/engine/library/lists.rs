@@ -109,6 +109,48 @@ pub fn vector_reverse(m: &mut Machine, of: &Do) -> Gives {
     m.change_part(&list, <[Value]>::reverse);
     Ok(Value::Empty)
 }
+/// Moves an item of a Heap up to where it belongs, as `rise` in `std/core/vector.nz`.
+pub fn vector_rise(m: &mut Machine, of: &Do) -> Gives {
+    let list = of.given[0].value(m)?;
+    let start = of.given[1].int(m)? as usize;
+    rise(m, of, &list, start)
+}
+fn rise(m: &mut Machine, of: &Do, list: &Value, mut i: usize) -> Gives {
+    while i > 0 {
+        let parent = (i - 1) / 2;
+
+        if !is_larger(m, of, list, [i, parent])? {
+            break;
+        }
+
+        m.change_part(list, |items| items.swap(i, parent));
+        i = parent;
+    }
+
+    Ok(Value::Empty)
+}
+/// Moves the first item of a Heap down to where it belongs, as `sink` there does: all the way down
+/// first, and then back up a little.
+pub fn vector_sink(m: &mut Machine, of: &Do) -> Gives {
+    let list = of.given[0].value(m)?;
+    let (mut i, mut child, length) = (0, 1, m.length(&list));
+
+    while child < length {
+        if child + 1 < length && is_larger(m, of, &list, [child + 1, child])? {
+            child += 1;
+        }
+
+        m.change_part(&list, |items| items.swap(i, child));
+        i = child;
+        child = i * 2 + 1;
+    }
+
+    rise(m, of, &list, i)
+}
+fn is_larger(m: &mut Machine, of: &Do, list: &Value, places: [usize; 2]) -> Result<bool, Out> {
+    let [a, b] = places.map(|i| m.part(list, i as u32, of.form));
+    Ok(m.order(&a, &b, [of.form; 2], of.at)? == Some(Ordering::Greater))
+}
 pub fn part_fill(m: &mut Machine, of: &Do) -> Gives {
     let (list, item) = (of.given[0].value(m)?, of.given[1].value(m)?);
 

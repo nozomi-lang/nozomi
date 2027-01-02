@@ -1,5 +1,6 @@
 //! Comparing and cloning, also where a type has its own `impl Eq`, `impl Ord` or `impl Clone`.
 
+use super::map::{key_at, value_at, Map, GAP};
 use super::run::{Machine, Out};
 use super::steps::At;
 use super::types::{Form, FormId, Named, Own, BYTE};
@@ -94,6 +95,10 @@ impl Machine<'_> {
 
                 return Ok(Some(lengths[0].cmp(&lengths[1])));
             }
+            Form::Map(key, value) => {
+                let is_same = self.maps_are_same(a, b, [*key, *value], at)?;
+                return Ok(is_same.then_some(Ordering::Equal));
+            }
             Form::Bare(of) => {
                 let has = [a, b].map(|v| self.behind(v, |v| !v.is_none()));
 
@@ -145,6 +150,32 @@ impl Machine<'_> {
         }
     }
 
+    /// Have both Maps the same keys with the same values, where those have an `impl Eq`?
+    fn maps_are_same(&mut self, a: &Value, b: &Value, [key, value]: [FormId; 2], at: At) -> Result<bool, Out> {
+        let count = |m: &Self, map| m.behind(map, |map| map.map().len());
+
+        if count(self, a) != count(self, b) {
+            return Ok(false);
+        }
+
+        let mut from = 0;
+
+        while let Some(place) = self.behind(a, |map| map.map().next_from(from)) {
+            let hash = self.behind(a, |map| map.map().hash(place));
+            let other = self.place_in(b, &self.part(a, key_at(place), key), hash, key);
+            let Some(other) = other else { return Ok(false) };
+            let values = [self.part(a, value_at(place), value), self.part(b, value_at(other), value)];
+
+            if !self.same(&values[0], &values[1], [value; 2], at)? {
+                return Ok(false);
+            }
+
+            from = place + 1;
+        }
+
+        Ok(true)
+    }
+
     /// The same where no type in it has a function for it. Also good to see if they are the same.
     pub fn order_of(&self, a: &Value, b: &Value, [of, with]: [FormId; 2]) -> Option<Ordering> {
         match (a, b) {
@@ -189,6 +220,10 @@ impl Machine<'_> {
             }
             (Form::Tuple(x), Form::Tuple(y), Value::Many(a), Value::Many(b)) => {
                 each(a, b, &mut x.iter().zip(y).map(|(x, y)| [*x, *y]))
+            }
+            // They only have a `==`.
+            (Form::Map(k, v), Form::Map(k2, v2), Value::Map(a), Value::Map(b)) => {
+                self.same_maps(a, b, [[*k, *k2], [*v, *v2]]).then_some(Ordering::Equal)
             }
             (Form::Range(of), _, Value::Many(a), Value::Many(b)) => each(a, b, &mut std::iter::repeat([*of; 2])),
             (Form::Struct(x), Form::Struct(y), Value::Many(a), Value::Many(b)) => {
@@ -278,6 +313,7 @@ impl Machine<'_> {
                     false => self.clone_of(borrow, *of, at),
                 };
             }
+            Form::Map(key, value) => return self.clone_of_map(borrow, [*key, *value], at),
             Form::List(of) => (None, vec![*of; self.length(borrow)]),
             Form::Tuple(of) => (None, of.clone()),
             Form::Struct(of) => (None, of.fields.iter().map(|f| f.1).collect()),
@@ -304,5 +340,30 @@ impl Machine<'_> {
         } else {
             value
         })
+    }
+    fn clone_of_map(&mut self, map: &Value, [key, value]: [FormId; 2], at: At) -> Result<Value, Out> {
+        let end = self.behind(map, |map| map.map().end());
+        let mut copy = Map::default();
+
+        for place in 0..end {
+            let hash = self.behind(map, |map| map.map().hash(place));
+
+            if hash != GAP {
+                let [old_key, old_value] =
+                    [(key_at(place), key), (value_at(place), value)].map(|(i, form)| self.part(map, i, form));
+                let (key, hash) = self.clone_of_key(&old_key, hash, key, at)?;
+                let value = self.clone_of(&old_value, value, at)?;
+                copy.add(hash, key, value);
+            }
+        }
+
+        Ok(Value::Map(Box::new(copy)))
+    }
+    /// A clone that a program makes itself can be another value, with another hash.
+    pub fn clone_of_key(&mut self, key: &Value, hash: u32, form: FormId, at: At) -> Result<(Value, u32), Out> {
+        let has_own = self.code.has_own[form as usize];
+        let key = self.clone_of(key, form, at)?;
+        let hash = if has_own { self.hash_of(&key, form) } else { hash };
+        Ok((key, hash))
     }
 }

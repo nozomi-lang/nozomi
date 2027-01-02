@@ -1,6 +1,7 @@
 //! What gives items one after the other: the numbers of a range, the items of a Vector, the words
 //! of a text. Each item is only made when somebody asks for it.
 
+use super::entries::Want;
 use super::functions::Given;
 use super::run::{Machine, Out};
 use super::steps::At;
@@ -21,6 +22,16 @@ pub enum Walk {
         end: u32,
         is_copied: bool,
     },
+    /// The entries of this borrowed Map, from one place up to another.
+    Entries {
+        map: Value,
+        at: u32,
+        end: u32,
+        wants: [Want; 2],
+        part: Option<Part>,
+    },
+    /// The entries themselves: a key, its value, the next key and so on.
+    OwnEntries(std::vec::IntoIter<Value>, Option<Part>),
     /// The items themselves.
     Own(std::vec::IntoIter<Value>),
     /// The characters of a borrowed text, from one byte up to another.
@@ -50,6 +61,9 @@ pub enum Walk {
         at: usize,
         from: Option<usize>,
     },
+
+    /// Only the keys of entries, or only the values.
+    Part(Box<Walk>, Part),
 
     // The steps of a chain. `chain.rs` says how they go on.
     Map(Box<Walk>, Given),
@@ -144,6 +158,13 @@ pub enum Walk {
     },
 }
 
+/// Which part of an entry somebody wants. Without one it is both as a pair.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Part {
+    Key,
+    Value,
+}
+
 /// A function that looks at an item which somebody else has.
 pub struct Look {
     pub fun: Given,
@@ -184,6 +205,7 @@ impl Walk {
                 item(m, list, *at - 1, *is_copied)
             }
             Walk::Own(items) => items.next(),
+            Walk::Entries { .. } | Walk::OwnEntries(..) | Walk::Part(..) => return self.next_entry(m),
             Walk::Chars { .. }
             | Walk::Words { .. }
             | Walk::Lines { .. }
@@ -209,6 +231,7 @@ impl Walk {
                 item(m, list, *end, *is_copied)
             }
             Walk::Own(items) => items.next_back(),
+            Walk::Entries { .. } | Walk::OwnEntries(..) | Walk::Part(..) => return self.last_entry(m),
             Walk::Chars { text, at, end } => {
                 let last = m.with_text(text, |text| text[*at..*end].chars().next_back());
 

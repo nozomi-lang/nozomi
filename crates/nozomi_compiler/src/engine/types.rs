@@ -2,6 +2,7 @@
 //! cloning it have to know: a value itself has no type.
 
 use super::steps::Width;
+use crate::link::Collection;
 
 /// The number of a form in `Code::forms`.
 pub type FormId = u32;
@@ -19,6 +20,8 @@ pub enum Form {
     /// A borrow that isn't the value itself.
     Lent(FormId),
     List(FormId),
+    /// Of its keys and of its values.
+    Map(FormId, FormId),
     Tuple(Vec<FormId>),
     Range(FormId),
     Struct(Named),
@@ -35,6 +38,8 @@ pub struct Named {
     pub name: String,
     pub fields: Vec<(String, FormId)>,
     pub own: Own,
+    /// It is shown as what is in it.
+    pub collection: Option<Collection>,
 }
 
 pub struct Case {

@@ -5,9 +5,11 @@
 
 mod chain;
 mod compare;
+mod entries;
 mod functions;
 mod library;
 mod make;
+mod map;
 mod numbers;
 mod place;
 mod run;

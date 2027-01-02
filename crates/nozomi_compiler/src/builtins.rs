@@ -1068,7 +1068,7 @@ const WITH_ARGS: &[&str] = &[
 
 /// 32 bits nobody can predict, for seeding `Random`. Where Rust has no random
 /// numbers, such as in a browser, they come from the clock.
-fn entropy(clock: i64) -> u32 {
+pub fn entropy(clock: i64) -> u32 {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_i64(clock);

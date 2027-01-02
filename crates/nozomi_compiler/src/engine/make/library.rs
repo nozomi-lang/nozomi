@@ -8,7 +8,7 @@ use super::super::value::{ERR, NONE, OK, SOME};
 use super::{block, Made, Maker};
 use crate::core::{is_changed_part, Expr, Kind as Is, Ty};
 
-fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
+pub(super) fn native(run: Native, given: impl Into<Box<[Step]>>) -> Do {
     Do {
         run,
         given: given.into(),
@@ -45,6 +45,11 @@ impl<'p> Maker<'p> {
     /// A function of `std/core`: those of a Vector and a String have no body here, because both
     /// are made in another way.
     pub(super) fn core(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Option<Step>> {
+        // A function of the program has a number at its end, as `string_0895852`.
+        if crate::lower::source_name(name).is_some() {
+            return Ok(None);
+        }
+
         let (run, needs): (Native, Needs) = match name {
             "vector_new" => (does::vector_new, Needs::Nothing),
             "vector_with_capacity" => (does::vector_with_capacity, Needs::Nothing),
@@ -55,6 +60,8 @@ impl<'p> Maker<'p> {
             "vector_last_mut" => (does::vector_last_mut, Needs::Nothing),
             "vector_reverse" => (does::vector_reverse, Needs::Nothing),
             "vector_extend" => (does::vector_extend, Needs::Nothing),
+            "vector_rise" => (does::vector_rise, Needs::Item),
+            "vector_sink" => (does::vector_sink, Needs::Item),
             "vector_contains" => (does::vector_contains, Needs::Item),
             "vector_filled" => {
                 let form = self.form(&given[1].ty)?;
@@ -114,7 +121,7 @@ impl<'p> Maker<'p> {
         let is_bare = self.is_bare(given[0].ty.strip());
         self.library_step(Do { is_bare, ..native(run, []) }, given, e)
     }
-    fn library_step(&mut self, of: Do, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
+    pub(super) fn library_step(&mut self, of: Do, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         let given = given.iter().map(|x| self.argument_of_library(x)).collect::<Made<_>>()?;
         Ok(Step::Do(Box::new(Do { given, at: self.at(&e.span), ..of })))
     }
@@ -150,6 +157,11 @@ impl<'p> Maker<'p> {
             "debug_check" => return Ok(Step::Empty),
             "assert" => return self.assert(&given[0]),
             "default" => return self.default_of(&e.ty),
+            "range.to_vector" => {
+                let range = Do { from: self.width(item_of(&given[0].ty)?)?, ..native(does::items_range, []) };
+                let range = self.library_step(range, given, e)?;
+                return Ok(Step::Do(Box::new(native(does::items_collect, [range]))));
+            }
             "index.inside" => return self.step(&given[0]),
             "index.first" => return self.step(&given[1]),
             "error.new" => (does::error_new, Needs::Nothing),
@@ -343,6 +355,11 @@ impl<'p> Maker<'p> {
     fn items_step(&mut self, name: &str, given: &'p [Expr], e: &'p Expr) -> Made<Step> {
         let gives = match given.last().map(|x| x.ty.strip()) {
             Some(Ty::Fn(_, gives)) => Some(&**gives),
+            // The values of pairs are their own keys.
+            _ if name == "items.top_values" => match item_of(&given[0].ty)? {
+                Ty::Tuple(pair) => pair.get(1),
+                _ => None,
+            },
             _ => None,
         };
 
@@ -354,6 +371,10 @@ impl<'p> Maker<'p> {
             let from = self.width(&ends[0].ty)?;
             let given = [self.step(ends[0])?, self.step(ends[1])?];
             return Ok(Step::Do(Box::new(Do { from, ..native(does::steps_reversed_to, given) })));
+        }
+
+        if let "steps.entries" | "steps.keys" | "steps.values" = name {
+            return self.entries(name, given, e);
         }
 
         let item = item_of(&given[0].ty)?;
@@ -393,6 +414,7 @@ impl<'p> Maker<'p> {
             ("items.reduce", _) => does::items_reduce,
             ("items.max_by" | "items.max_by_copied", _) => does::items_max_by,
             ("items.min_by" | "items.min_by_copied", _) => does::items_min_by,
+            ("items.top_values", _) => does::items_top_values,
             ("items.top_by" | "items.top_by_copied", _) => does::items_top_by,
             ("items.max_by_lent", _) => does::items_max_by_lent,
             ("items.min_by_lent", _) => does::items_min_by_lent,
@@ -514,6 +536,7 @@ impl<'p> Maker<'p> {
             Ty::Float(_) => self.real(ty, 0.0)?,
             Ty::Str => Step::Text("".into()),
             Ty::Vector(_) => Step::Many([].into()),
+            Ty::Map(..) => Step::Do(Box::new(native(does::map_new, []))),
             Ty::Option(_) if self.is_bare(ty) => Step::Empty,
             Ty::Option(_) => Step::Tag(NONE),
             Ty::Tuple(parts) => Step::Many(parts.iter().map(|ty| self.default_of(ty)).collect::<Made<_>>()?),

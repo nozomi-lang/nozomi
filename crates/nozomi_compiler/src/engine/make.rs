@@ -5,6 +5,7 @@
 
 mod functions;
 mod library;
+mod maps;
 mod patterns;
 mod places;
 mod types;
@@ -440,6 +441,9 @@ impl<'p> Maker<'p> {
         if let Some(step) = self.core(name, given, e)? {
             return Ok(step);
         }
+        if let Some(step) = self.map_call(name, given, e)? {
+            return Ok(step);
+        }
 
         if name == self.running && self.last_calls.is_some_and(|calls| calls.contains(&e.span)) {
             return Ok(Step::Again(self.steps(given)?));
@@ -666,6 +670,10 @@ impl<'p> Maker<'p> {
                     let [from, to] = [0, 1].map(|i| Step::Copy(spot.further(i).place()));
                     let (name, body) = self.round(pat, of, body)?;
                     return Ok(Step::Count(Box::new(Count { name, from, to, is_inclusive: false, is_unsigned, body })));
+                }
+
+                if let Ty::Map(..) = x.ty.strip() {
+                    return self.loop_over_map(pat, x, body);
                 }
 
                 let (items, gives, ty) = self.items(x)?;

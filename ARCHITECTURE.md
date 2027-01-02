@@ -124,6 +124,12 @@ types to look up and no names:
   along: a borrow of a variable, or the value. What it takes is what a closure of Rust takes.
 - The steps of a chain are a `Walk` around a `Walk` (`walk.rs`, `chain.rs`), and each is asked for
   its next item. So a chain that stops early does no more than the built program.
+- A Map (`map.rs`) is the only collection that the engine has itself, next to the Vector. It keeps
+  its entries in a row, so a way into it is "turn 7", as in a Vector, and a table finds the place of
+  a key. `entries.rs` goes through them. A Set, a `SortedMap`, a `Heap` and the others run as the
+  library has written them, and only `show.rs` knows that they are collections.
+- A type can have its own `==`, order or `clone`. `compare.rs` calls it also where such a value is in
+  another one, and it is skipped for types without (`has_own`), which is most of them.
 
 `NOZOMI_ENGINE=new` refuses what the engine doesn't know and says what that is, and
 `NOZOMI_ENGINE=old` uses only the interpreter. Both are for tests.

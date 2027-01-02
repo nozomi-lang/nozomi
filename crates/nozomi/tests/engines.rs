@@ -225,12 +225,11 @@ fn a_program_for_the_old_engine_runs_too() {
     let source = for_test("engines-missing").join("main.nz");
     let program = "\
 let main () =
-  let mut stock: Map<String, u32> = Map.new
-  stock[\"tea\"] += 2
-  print stock.len
+  par for x in [7u32]
+    print x
 ";
     std::fs::write(&source, program).unwrap();
-    assert_eq!(run(&source, "", &[]).stdout, b"1\n");
+    assert_eq!(run(&source, "", &[]).stdout, b"7\n");
     let new = run(&source, "new", &[]);
     assert_eq!(new.status.code(), Some(99));
     assert!(String::from_utf8(new.stderr).unwrap().starts_with("the new engine doesn't have "));

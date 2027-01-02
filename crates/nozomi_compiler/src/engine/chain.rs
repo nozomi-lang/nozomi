@@ -347,6 +347,11 @@ impl Walk {
             Walk::Items { list, at, end, is_copied } => {
                 Walk::Items { list: list.copy(), at: *at, end: *end, is_copied: *is_copied }
             }
+            Walk::Entries { map, at, end, wants, part } => {
+                Walk::Entries { map: map.copy(), at: *at, end: *end, wants: *wants, part: *part }
+            }
+            Walk::OwnEntries(entries, part) => Walk::OwnEntries(copies(entries.as_slice()).into_iter(), *part),
+            Walk::Part(of, part) => Walk::Part(boxed(of), *part),
             Walk::Own(items) => Walk::Own(copies(items.as_slice()).into_iter()),
             Walk::Chars { text, at, end } => Walk::Chars { text: text.copy(), at: *at, end: *end },
             Walk::Words { text, at } => Walk::Words { text: text.copy(), at: *at },
