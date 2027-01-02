@@ -64,11 +64,18 @@ pub fn run(command: &mut Command) -> io::Result<ExitStatus> {
 pub fn end_like(status: ExitStatus) {
     let number = std::os::unix::process::ExitStatusExt::signal(&status);
 
-    if let Some(number) = number.filter(|n| *n == HEARD.load(SeqCst)) {
-        // SAFETY: both only take numbers.
-        unsafe {
-            signal(number, AS_BEFORE);
-            raise(number);
+    let Some(number) = number.filter(|n| [CTRL_C, SHOULD_END].contains(n)) else { return };
+
+    // The program can be gone before the signal has come here too.
+    for _ in 0..100 {
+        if HEARD.load(SeqCst) == number {
+            // SAFETY: both only take numbers.
+            unsafe {
+                signal(number, AS_BEFORE);
+                raise(number);
+            }
         }
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
