@@ -282,7 +282,7 @@ impl<'a> Checker<'a> {
             if self.trait_val(&t.name, &f.name).is_none() {
                 let e =
                     self.error("annotation-needed", &f.span, format!("`{}` has no `val` line in its trait", f.name));
-                e.help = Some(format!("write its type above it, as in `default val {} : &self -> String`", f.name));
+                e.help = Some(format!("write its type above it{}", line_for(f)));
             }
         }
     }
@@ -632,4 +632,26 @@ impl<'a> Checker<'a> {
 
         self.expect(&ret, given, &def.span);
     }
+}
+
+/// The line of a trait that a default method needs, as far as its types are written.
+fn line_for(f: &FnDef) -> String {
+    let is_plain = f.generics.is_empty() && !f.is_unsafe && f.params.iter().all(|p| p.label.is_none());
+
+    if !is_plain {
+        return format!(", in a line that starts with `default val {}`", f.name);
+    }
+
+    let receiver = f.receiver.as_ref().map(|receiver| match receiver {
+        Receiver::Ref => "&self",
+        Receiver::RefMut => "&mut self",
+        Receiver::Value => "self",
+    });
+    let nothing = (f.receiver.is_none() && f.params.is_empty()).then_some("()");
+    let written = |ty: &Option<Type>| ty.as_ref().map_or("…".into(), crate::print::ty);
+    let given = receiver.or(nothing).into_iter().map(String::from).chain(f.params.iter().map(|p| written(&p.ty)));
+    let result = format!("{}{}", if f.is_async { "async " } else { "" }, written(&f.ret));
+    let line = given.chain([result]).collect::<Vec<_>>().join(" -> ");
+    let what = if line.contains('…') { ", with a type for each `…`" } else { "" };
+    format!("{what}: `default val {} : {line}`", f.name)
 }

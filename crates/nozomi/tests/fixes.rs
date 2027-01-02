@@ -730,6 +730,38 @@ let main (n: u32) =
     assert!(err.contains("4 +     Ok x\n"), "{err}");
 }
 
+/// The line that a default method needs has its own types, and none that is only a guess.
+#[test]
+fn a_default_method_without_a_line_shows_it() {
+    let shape = |line: &str, head: &str, body: &str| {
+        format!(
+            "trait Shape\n  val area : &self -> f64\n{line}  let {head} = {body}\n\n\
+             struct Square\n  side: f64\n\nimpl Shape for Square\n  let area &self = self.side\n\n\
+             let main () = print Square {{ side: 1.0 }}.area\n"
+        )
+    };
+    let cases = [
+        ("twice &self : f64", "self.area * 2.0", "", "twice : &self -> f64"),
+        ("grow &mut self (by: f64) : ()", "print by", "", "grow : &mut self -> f64 -> ()"),
+        ("by &self (f: f64 -> f64) : f64", "f self.area", "", "by : &self -> (f64 -> f64) -> f64"),
+        ("zero () : f64", "0.0", "", "zero : () -> f64"),
+        ("twice &self", "self.area * 2.0", ", with a type for each `…`", "twice : &self -> …"),
+        ("times &self n : f64", "self.area * n", ", with a type for each `…`", "times : &self -> … -> f64"),
+    ];
+
+    for (head, body, what, line) in cases {
+        let path = file("default-line", &shape("", head, body));
+        let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+        assert!(err.contains(&format!("= help: write its type above it{what}: `default val {line}`\n")), "{err}");
+
+        if what.is_empty() {
+            std::fs::write(&path, shape(&format!("  default val {line}\n"), head, body)).unwrap();
+            let (_, _, err) = nozomi(&["check", path.to_str().unwrap()]);
+            assert_eq!(err, "", "{line}");
+        }
+    }
+}
+
 /// A list of characters is no text, but it makes one.
 #[test]
 fn the_help_joins_characters() {
