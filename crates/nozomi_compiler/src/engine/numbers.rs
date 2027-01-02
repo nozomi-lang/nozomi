@@ -1,7 +1,7 @@
 //! Arithmetic. A whole number of any type is an `i64` here; one of a `u64` has the same bits.
 
 use super::steps::{Kind, Math, Test, Width};
-use super::value::another_type;
+use super::value::{another_type, Value};
 use std::cmp::Ordering;
 
 impl Width {
@@ -192,6 +192,93 @@ where
         Math::Div => a / b,
         Math::Rem => a % b,
         _ => another_type(),
+    }
+}
+
+/// The same number in the type `to`, if that has it. A number with a point loses what is after it.
+pub fn to_whole(v: &Value, from: Width, to: Width) -> Option<i64> {
+    match v {
+        Value::Int(n) => to.fit(from.whole(*n)),
+        Value::Char(c) => to.fit(i128::from(u32::from(*c))),
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::Float(x) => whole_part(*x, to),
+        Value::Single(x) => whole_part(f64::from(*x), to),
+        _ => another_type(),
+    }
+}
+fn whole_part(x: f64, to: Width) -> Option<i64> {
+    if x.is_nan() {
+        return None;
+    }
+
+    // What needs more than 64 bits becomes the nearest number that doesn't.
+    if to.bits() < 64 {
+        return to.fit(i128::from(x as i64));
+    }
+
+    // And more than 128 bits become the nearest of those, which doesn't fit either.
+    to.fit(x as i128)
+}
+/// As an error shows it.
+pub fn shown(v: &Value, from: Width) -> String {
+    match v {
+        Value::Int(n) => from.whole(*n).to_string(),
+        Value::Char(c) => u32::from(*c).to_string(),
+        Value::Bool(b) => u8::from(*b).to_string(),
+        Value::Float(x) => super::show::float(*x),
+        Value::Single(x) => super::show::single(*x),
+        _ => another_type(),
+    }
+}
+/// `T.from n` has no such number.
+pub fn no_room(v: &Value, from: Width, to: Width) -> String {
+    format!("{} doesn't fit in {to}: use `{to}.try_from`", shown(v, from), to = to.name())
+}
+pub fn to_float(v: &Value, from: Width) -> f64 {
+    match v {
+        Value::Int(n) if from.is_unsigned() => *n as u64 as f64,
+        Value::Int(n) => *n as f64,
+        Value::Char(c) => f64::from(u32::from(*c)),
+        Value::Bool(b) => f64::from(u8::from(*b)),
+        v => v.float(),
+    }
+}
+pub fn to_single(v: &Value, from: Width) -> f32 {
+    match v {
+        Value::Int(n) if from.is_unsigned() => *n as u64 as f32,
+        Value::Int(n) => *n as f32,
+        Value::Char(c) => u32::from(*c) as f32,
+        Value::Bool(b) => f32::from(u8::from(*b)),
+        v => v.float() as f32,
+    }
+}
+
+/// A number of 32 bits is worked out with 64, as a built program does it.
+pub fn same_size(like: &Value, x: f64) -> Value {
+    match like {
+        Value::Single(_) => Value::Single(x as f32),
+        _ => Value::Float(x),
+    }
+}
+/// Of two zeros, minus zero is the smaller one.
+pub fn least(x: f64, y: f64) -> f64 {
+    if x == y {
+        f64::from_bits(x.to_bits() | y.to_bits())
+    } else {
+        x.min(y)
+    }
+}
+pub fn most(x: f64, y: f64) -> f64 {
+    if x == y {
+        f64::from_bits(x.to_bits() & y.to_bits())
+    } else {
+        x.max(y)
+    }
+}
+pub fn mul_add(x: &Value, a: &Value, b: &Value) -> Value {
+    match (x, a, b) {
+        (Value::Single(x), Value::Single(a), Value::Single(b)) => Value::Single(x.mul_add(*a, *b)),
+        (x, a, b) => Value::Float(x.float().mul_add(a.float(), b.float())),
     }
 }
 

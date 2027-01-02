@@ -132,6 +132,7 @@ impl<'p> Maker<'p> {
                 "int" | "float" | "char" | "range" => return self.number_step(name, given, e),
                 "items" | "steps" => return self.items_step(name, given, e),
                 "lazy" => return self.kept_chain(given, e),
+                "lanes" => return self.lanes_step(name, given, e),
                 _ => {}
             }
         }
@@ -162,6 +163,18 @@ impl<'p> Maker<'p> {
                 let range = self.library_step(range, given, e)?;
                 return Ok(Step::Do(Box::new(native(does::items_collect, [range]))));
             }
+            // It only says to the compiler that few come here.
+            "rare" => return Ok(Step::Empty),
+            "io.read_all" => (does::read_all, Needs::Nothing),
+            "io.read_line" => (does::read_line, Needs::Nothing),
+            "io.write_bytes" => (does::write_bytes, Needs::Nothing),
+            "time.now" => (does::now, Needs::Nothing),
+            "time.unix_millis" => (does::unix_millis, Needs::Nothing),
+            "entropy" => (does::entropy, Needs::Nothing),
+            "nearest" => (does::nearest, Needs::Nothing),
+            "trailing_zeros" => (does::trailing_zeros, Needs::Nothing),
+            "eight_bytes" => (does::eight_bytes, Needs::Nothing),
+            "cores" => (does::cores, Needs::Nothing),
             "index.inside" => return self.step(&given[0]),
             "index.first" => return self.step(&given[1]),
             "error.new" => (does::error_new, Needs::Nothing),
@@ -210,10 +223,20 @@ impl<'p> Maker<'p> {
             "part.fill" => (does::part_fill, Needs::Item),
 
             "string.part" => (does::string_part, Needs::Nothing),
-            "string.write" if *given[0].ty.strip() == Ty::Str => {
+            "string.part_of" => (does::string_part_of, Needs::Nothing),
+            "string.write" => {
                 let Is::Ref(text) = &given[1].kind else { return Err(format!("`{name}`")) };
-                let given = [self.step(&given[0])?, self.step(text)?];
-                return Ok(Step::Do(Box::new(native(does::string_write, given))));
+                let of = given[0].ty.strip();
+                let steps = [self.step(&given[0])?, self.step(text)?];
+
+                if *of == Ty::Str {
+                    return Ok(Step::Do(Box::new(native(does::string_write, steps))));
+                }
+
+                // The library has a list of texts that are all in one.
+                let [list, text] = steps;
+                let field = Step::Int(self.field(of, "text")?.into());
+                return Ok(Step::Do(Box::new(native(does::string_write_into, [list, text, field]))));
             }
             "string.lower" => (does::string_lower, Needs::Nothing),
             "string.upper" => (does::string_upper, Needs::Nothing),

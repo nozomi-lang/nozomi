@@ -373,6 +373,34 @@ impl Machine<'_> {
         })
     }
 
+    /// So many items of a Vector from this one on, or how many it has if those aren't all there.
+    pub fn with_some<R>(
+        &self,
+        borrow: &Value,
+        at: u64,
+        count: usize,
+        f: impl FnOnce(&[Value]) -> R,
+    ) -> Result<R, usize> {
+        self.with_part(borrow, |v, part| {
+            let (start, end) = part.unwrap_or_else(|| (0, length(v)));
+
+            if at.checked_add(count as u64).is_none_or(|last| last > (end - start) as u64) {
+                return Err(end - start);
+            }
+
+            let start = start + at as usize;
+
+            Ok(match v {
+                Value::Many(items) => f(&items[start..start + count]),
+                Value::Text(text) => {
+                    let bytes = &text.as_bytes()[start..start + count];
+                    f(&bytes.iter().map(|b| Value::Int((*b).into())).collect::<Vec<_>>())
+                }
+                _ => another_type(),
+            })
+        })
+    }
+
     /// The items of a Vector, to change them.
     pub fn change_items<R>(&mut self, borrow: &Value, f: impl FnOnce(&mut Vec<Value>) -> R) -> R {
         self.change_behind(borrow, |v| match v {

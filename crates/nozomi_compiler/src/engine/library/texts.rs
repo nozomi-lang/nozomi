@@ -52,6 +52,17 @@ pub fn string_write(m: &mut Machine, of: &Do) -> Gives {
     m.change_text(&text, |text| text.push_str(&more));
     Ok(Value::Empty)
 }
+/// The same into this field of something, which it gives back.
+pub fn string_write_into(m: &mut Machine, of: &Do) -> Gives {
+    let list = of.given[0].value(m)?;
+    let Value::Text(more) = of.given[1].value(m)? else { another_type() };
+    let field = of.given[2].int(m)? as usize;
+    m.change_items(&list, |fields| match &mut fields[field] {
+        Value::Text(text) => text.push_str(&more),
+        _ => another_type(),
+    });
+    Ok(list)
+}
 pub fn string_clear(m: &mut Machine, of: &Do) -> Gives {
     let text = of.given[0].value(m)?;
     m.change_text(&text, String::clear);
@@ -183,6 +194,13 @@ pub fn string_part(m: &mut Machine, of: &Do) -> Gives {
             Err(m.stop(of.at, out_of_bounds(wrong[0].int() as u64, wrong[1].int() as usize)))
         }
     }
+}
+
+/// The same where the library knows that both ends are right.
+pub fn string_part_of(m: &mut Machine, of: &Do) -> Gives {
+    let text = of.given[0].value(m)?;
+    let (start, end) = (of.given[1].int(m)? as usize, of.given[2].int(m)? as usize);
+    Ok(m.lent_part(&text, start, end))
 }
 
 // ---- looking at one

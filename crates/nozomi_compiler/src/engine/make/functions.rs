@@ -4,7 +4,6 @@ use super::super::place::Place;
 use super::super::steps::{CallValue, Function, Here, NewFun, Step};
 use super::used::{way_to, Finder, Used};
 use super::{block, Made, Maker};
-use crate::constants::is_copy;
 use crate::core::{Expr, Iter, Kind as Is, Stmt, Ty};
 
 /// A `fun` stays with what `pair.first` leads to, also if `pair.first` gets another borrow later.
@@ -135,7 +134,7 @@ impl<'p> Maker<'p> {
         self.form(used.ty)?;
 
         let place = self.place_of(used.name)?;
-        let stays = self.is_small(used.ty) || used.is_only_parts || is_copy(used.ty, self.program);
+        let stays = self.is_small(used.ty) || used.is_only_parts || self.is_copied(used.ty);
         Ok(if stays { Step::Copy(place) } else { Step::Take(place) })
     }
 

@@ -2,6 +2,7 @@
 //! which of these.
 
 mod functions;
+mod input;
 mod items;
 mod lists;
 mod maps;
@@ -12,6 +13,7 @@ mod system;
 mod texts;
 
 pub use functions::*;
+pub use input::*;
 pub use items::*;
 pub use lists::*;
 pub use maps::*;

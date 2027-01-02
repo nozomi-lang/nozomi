@@ -1,6 +1,8 @@
 //! Numbers, characters and ranges.
 
-use super::super::numbers::{self, negate};
+use super::super::numbers::{
+    self, least, most, mul_add, negate, no_room, same_size, shown, to_float, to_single, to_whole,
+};
 use super::super::run::Machine;
 use super::super::steps::{Do, Math, Width};
 use super::super::value::{another_type, Value};
@@ -19,52 +21,13 @@ pub fn after(m: &mut Machine, of: &Do) -> Gives {
     }
 }
 
-/// The same number in the type `to`, if that has it. A number with a point loses what is after it.
-fn to_whole(v: &Value, from: Width, to: Width) -> Option<i64> {
-    match v {
-        Value::Int(n) => to.fit(from.whole(*n)),
-        Value::Char(c) => to.fit(i128::from(u32::from(*c))),
-        Value::Bool(b) => Some(i64::from(*b)),
-        Value::Float(x) => whole_part(*x, to),
-        Value::Single(x) => whole_part(f64::from(*x), to),
-        _ => another_type(),
-    }
-}
-fn whole_part(x: f64, to: Width) -> Option<i64> {
-    if x.is_nan() {
-        return None;
-    }
-
-    // What needs more than 64 bits becomes the nearest number that doesn't.
-    if to.bits() < 64 {
-        return to.fit(i128::from(x as i64));
-    }
-
-    // And more than 128 bits become the nearest of those, which doesn't fit either.
-    to.fit(x as i128)
-}
-/// As an error shows it.
-fn shown(v: &Value, from: Width) -> String {
-    match v {
-        Value::Int(n) => from.whole(*n).to_string(),
-        Value::Char(c) => u32::from(*c).to_string(),
-        Value::Bool(b) => u8::from(*b).to_string(),
-        Value::Float(x) => super::super::show::float(*x),
-        Value::Single(x) => super::super::show::single(*x),
-        _ => another_type(),
-    }
-}
-
 /// `T.from n`
 pub fn int_from(m: &mut Machine, of: &Do) -> Gives {
     let v = of.given[0].value(m)?;
 
     match to_whole(&v, of.from, of.width) {
         Some(n) => Ok(Value::Int(n)),
-        None => {
-            let (shown, name) = (shown(&v, of.from), of.width.name());
-            Err(m.stop(of.at, format!("{shown} doesn't fit in {name}: use `{name}.try_from`")))
-        }
+        None => Err(m.stop(of.at, no_room(&v, of.from, of.width))),
     }
 }
 /// A whole number loses the bits that the type has no room for.
@@ -109,26 +72,10 @@ pub fn char_try_from(m: &mut Machine, of: &Do) -> Gives {
 }
 
 pub fn float_from(m: &mut Machine, of: &Do) -> Gives {
-    Ok(Value::Float(match of.given[0].value(m)? {
-        Value::Int(n) if of.from.is_unsigned() => n as u64 as f64,
-        Value::Int(n) => n as f64,
-        Value::Float(x) => x,
-        Value::Single(x) => f64::from(x),
-        Value::Char(c) => f64::from(u32::from(c)),
-        Value::Bool(b) => f64::from(u8::from(b)),
-        _ => another_type(),
-    }))
+    Ok(Value::Float(to_float(&of.given[0].value(m)?, of.from)))
 }
 pub fn single_from(m: &mut Machine, of: &Do) -> Gives {
-    Ok(Value::Single(match of.given[0].value(m)? {
-        Value::Int(n) if of.from.is_unsigned() => n as u64 as f32,
-        Value::Int(n) => n as f32,
-        Value::Float(x) => x as f32,
-        Value::Single(x) => x,
-        Value::Char(c) => u32::from(c) as f32,
-        Value::Bool(b) => f32::from(u8::from(b)),
-        _ => another_type(),
-    }))
+    Ok(Value::Single(to_single(&of.given[0].value(m)?, of.from)))
 }
 
 // ---- whole numbers
@@ -314,13 +261,6 @@ pub fn int_from_be_bytes(m: &mut Machine, of: &Do) -> Gives {
 
 // ---- numbers with a point
 
-/// A number of 32 bits is worked out with 64, as a built program does it.
-fn same_size(like: &Value, x: f64) -> Value {
-    match like {
-        Value::Single(_) => Value::Single(x as f32),
-        _ => Value::Float(x),
-    }
-}
 macro_rules! floats {
     ($($name:ident $of:ident)*) => { $(
         pub fn $name(m: &mut Machine, of: &Do) -> Gives {
@@ -348,21 +288,6 @@ pairs_of_floats! {
     float_min least;
     float_max most;
 }
-/// Of two zeros, minus zero is the smaller one.
-fn least(x: f64, y: f64) -> f64 {
-    if x == y {
-        f64::from_bits(x.to_bits() | y.to_bits())
-    } else {
-        x.min(y)
-    }
-}
-fn most(x: f64, y: f64) -> f64 {
-    if x == y {
-        f64::from_bits(x.to_bits() & y.to_bits())
-    } else {
-        x.max(y)
-    }
-}
 pub fn float_clamp(m: &mut Machine, of: &Do) -> Gives {
     let [x, low, high] = [of.given[0].value(m)?, of.given[1].value(m)?, of.given[2].value(m)?];
 
@@ -375,12 +300,8 @@ pub fn float_clamp(m: &mut Machine, of: &Do) -> Gives {
     Ok(same_size(&x, clamped))
 }
 pub fn float_mul_add(m: &mut Machine, of: &Do) -> Gives {
-    let all = [of.given[0].value(m)?, of.given[1].value(m)?, of.given[2].value(m)?];
-
-    Ok(match all {
-        [Value::Single(x), Value::Single(a), Value::Single(b)] => Value::Single(x.mul_add(a, b)),
-        [x, a, b] => Value::Float(x.float().mul_add(a.float(), b.float())),
-    })
+    let [x, a, b] = [of.given[0].value(m)?, of.given[1].value(m)?, of.given[2].value(m)?];
+    Ok(mul_add(&x, &a, &b))
 }
 pub fn float_is_nan(m: &mut Machine, of: &Do) -> Gives {
     Ok(Value::Bool(of.given[0].float(m)?.is_nan()))
@@ -473,4 +394,24 @@ pub fn read_int(text: &str, width: Width) -> Option<i64> {
 }
 pub fn read_int_of(text: &str, base: u32, width: Width) -> Option<i64> {
     by_int_type!(width.name(), T => T::from_str_radix(text, base).ok().map(|n| n as i64))
+}
+
+/// The number with these digits, and a point before the last `decimals` of them.
+pub fn nearest(m: &mut Machine, of: &Do) -> Gives {
+    let (digits, decimals) = (of.given[0].int(m)? as u64, of.given[1].int(m)? as u64);
+    let number = format!("{digits}e-{decimals}").parse().ok().map(Value::Float);
+    Ok(Value::option(number, of.is_bare))
+}
+pub fn trailing_zeros(m: &mut Machine, of: &Do) -> Gives {
+    Ok(Value::Int(of.given[0].int(m)?.trailing_zeros().into()))
+}
+/// Eight bytes of a Vector as one number.
+pub fn eight_bytes(m: &mut Machine, of: &Do) -> Gives {
+    let bytes = of.given[0].value(m)?;
+    let at = of.given[1].int(m)? as u64;
+    let eight = m.with_some(&bytes, at, 8, |bytes| bytes.iter().rev().fold(0, |all, b| all << 8 | b.int()));
+    Ok(Value::Int(eight.unwrap_or_else(|_| another_type())))
+}
+pub fn cores(_: &mut Machine, _: &Do) -> Gives {
+    Ok(Value::size(std::thread::available_parallelism().map_or(1, |n| n.get())))
 }

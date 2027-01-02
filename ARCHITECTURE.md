@@ -128,6 +128,8 @@ types to look up and no names:
   its entries in a row, so a way into it is "turn 7", as in a Vector, and a table finds the place of
   a key. `entries.rs` goes through them. A Set, a `SortedMap`, a `Heap` and the others run as the
   library has written them, and only `show.rs` knows that they are collections.
+- A value with several numbers, such as an `f32x8`, is a list of them, and `lanes.rs` goes through
+  that one by one. This needs no registers, and still beats one step for each number.
 - A type can have its own `==`, order or `clone`. `compare.rs` calls it also where such a value is in
   another one, and it is skipped for types without (`has_own`), which is most of them.
 

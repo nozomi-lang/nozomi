@@ -7,6 +7,7 @@ mod chain;
 mod compare;
 mod entries;
 mod functions;
+mod lanes;
 mod library;
 mod make;
 mod map;

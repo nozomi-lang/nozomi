@@ -4,6 +4,7 @@
 //! know, it refuses with a name for it, before the program has done anything.
 
 mod functions;
+mod lanes;
 mod library;
 mod maps;
 mod patterns;
@@ -11,6 +12,7 @@ mod places;
 mod types;
 mod used;
 
+use super::lanes::Does;
 use super::place::{From, Place, Way};
 use super::show::{Format, Piece, Spec};
 use super::start::{Argument, Failure, Kind as Argued};
@@ -260,6 +262,14 @@ impl<'p> Maker<'p> {
                 None => Step::Lend(self.place(x)?),
             },
 
+            Is::Arith(op, a, b, _) if matches!(e.ty, Ty::Lanes(..)) => {
+                let does = Does::Math(math(*op)?);
+                self.lanes(does, [&**a, &**b], e)?
+            }
+            Is::Neg(x) | Is::Not(x) if matches!(e.ty, Ty::Lanes(..)) => {
+                let does = if let Is::Neg(_) = e.kind { Does::Negate } else { Does::Not };
+                self.lanes(does, [&**x], e)?
+            }
             Is::Arith(op, a, b, _) => self.arithmetic(*op, a, b, e)?,
             Is::Neg(x) => match &e.ty {
                 Ty::Float(_) => Step::NegateReal(self.boxed(x)?),
@@ -630,6 +640,12 @@ impl<'p> Maker<'p> {
             }
             Stmt::Update(place, op, value, span, _) => {
                 let math = math(*op)?;
+
+                if let Ty::Lanes(..) = place.ty {
+                    steps.push(self.change_lanes(math, place, value, span)?);
+                    return Ok(());
+                }
+
                 let value = self.step(value)?;
                 let of = Box::new((self.place(place)?, value));
 

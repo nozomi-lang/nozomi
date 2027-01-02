@@ -440,6 +440,7 @@ impl Step {
                 let first = first.value(m)?;
                 Value::Variant(Box::new(Variant { tag: *tag, first, others: values(others, m)? }))
             }
+            Step::Lanes(of) => of.value(m)?,
             Step::Node(x) => Value::Node(std::rc::Rc::new(std::cell::RefCell::new(x.value(m)?))),
             Step::Update(of) => {
                 let (base, fields) = &**of;

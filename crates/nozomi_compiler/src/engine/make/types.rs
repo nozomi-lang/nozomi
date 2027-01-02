@@ -32,6 +32,16 @@ impl<'p> Maker<'p> {
         }
     }
 
+    /// Does the place that a value of this type is taken from still have it?
+    pub(super) fn is_copied(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Lanes(..) => true,
+            Ty::Option(t) => self.is_copied(t),
+            Ty::Tuple(ts) => ts.iter().all(|t| self.is_copied(t)),
+            ty => crate::constants::is_copy(ty, self.program),
+        }
+    }
+
     /// Is a `Some` of this Option only what is in it?
     pub(super) fn is_bare(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Option(t) if !self.can_be_empty(t))
@@ -148,6 +158,7 @@ impl<'p> Maker<'p> {
             Ty::Named(name, _) if name == crate::link::CORE_STRING => Form::Text,
             Ty::Ref(t) | Ty::RefMut(t) => Form::Lent(self.form(t)?),
             Ty::Vector(t) => Form::List(self.form(t)?),
+            Ty::Lanes(of, _) => Form::List(self.form(&super::lanes::type_of(of))?),
             Ty::Map(k, v) => Form::Map(self.form(k)?, self.form(v)?),
             Ty::Range(t) => Form::Range(self.form(t)?),
             Ty::Tuple(ts) => Form::Tuple(ts.iter().map(|t| self.form(t)).collect::<Made<_>>()?),

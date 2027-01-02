@@ -2,6 +2,7 @@
 //! builds it, and `run` goes through it.
 
 use super::entries::{EachEntry, Entries, NextEntry};
+use super::lanes::Lanes;
 use super::place::Place;
 use super::run::{Machine, Out};
 use super::show::Format;
@@ -135,6 +136,7 @@ pub enum Step {
     Stop(Box<str>, At),
     Format(Box<Format>),
     Order(Box<Order>),
+    Lanes(Box<Lanes>),
     Assert(Box<Assert>),
     /// The first test that is true says which step comes.
     Match(Box<[(Step, Step)]>),
