@@ -1,0 +1,7 @@
+use Rust.desk.{FlowExt, each}
+
+let main () =
+  let names = ["green", "black"]
+  let all = each &names |> .changed (fun name -> name.len)
+  let others = names
+  print "#{all.all:?} #{others:?}"

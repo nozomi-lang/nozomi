@@ -1,0 +1,1 @@
+5: error[move-out-of-borrow]: `cups` is borrowed here, so its value can't be moved

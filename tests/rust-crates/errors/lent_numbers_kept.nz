@@ -1,0 +1,5 @@
+use Rust.desk.{FlowExt, each}
+
+let main () =
+  let cups = [1u32, 2]
+  print "#{each &cups |> .changed (fun n -> n * 2) |> .all:?} #{cups:?}"
