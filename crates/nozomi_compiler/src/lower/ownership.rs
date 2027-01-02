@@ -1390,7 +1390,7 @@ fn in_place<'e>(e: &'e Expr, out: &mut Vec<&'e Expr>) {
 }
 
 /// The nearest place under `e` that a `&` leads to.
-fn behind_shared(e: &Expr) -> Option<&Expr> {
+pub(super) fn behind_shared(e: &Expr) -> Option<&Expr> {
     match &e.kind {
         Kind::Field(b, ..) | Kind::Index(b, _) => behind_shared(b),
         Kind::Deref(b) if matches!(b.ty, Ty::Ref(_)) => Some(e),
