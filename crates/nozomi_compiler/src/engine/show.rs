@@ -48,6 +48,7 @@ impl Machine<'_> {
             (_, Value::Node(node)) => self.debug(&node.borrow(), form, out),
             (Form::Unit, _) => out.push_str("()"),
             (Form::Fun, _) => out.push_str("<function>"),
+            (Form::Dyn(of), Value::Variant(v)) => self.behind(&v.first, |x| self.debug(x, of[v.tag as usize], out)),
             (Form::Bool, v) => out.push_str(if v.bool() { "true" } else { "false" }),
             (Form::Int(width), v) => show_int(*width, v, out),
             (Form::Float, v) => show_float(v.float(), out),
@@ -257,6 +258,9 @@ impl Machine<'_> {
         match (&self.code.forms[form as usize], v) {
             (Form::Lent(of), Value::Lent(_)) => self.behind(v, |v| self.needs_parentheses(v, *of)),
             (Form::Lent(of), v) => self.needs_parentheses(v, *of),
+            (Form::Dyn(of), Value::Variant(v)) => {
+                self.behind(&v.first, |x| self.needs_parentheses(x, of[v.tag as usize]))
+            }
             (_, Value::Node(node)) => self.needs_parentheses(&node.borrow(), form),
             (Form::Int(Width::U128), _) => false,
             (Form::Int(width), v) => !width.is_unsigned() && v.wide() < 0,

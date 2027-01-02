@@ -1,4 +1,5 @@
 /// A million calls deep, in ways where the compiler doesn't see that a function calls itself.
+/// `nozomi run` ends at fewer calls, as `deep_recursion.run.err` says.
 struct Step
   run: (&Step, u64) -> u64
 

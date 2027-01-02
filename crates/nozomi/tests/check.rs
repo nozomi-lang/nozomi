@@ -219,13 +219,16 @@ fn modules_are_checked_in_their_program() {
     assert!(!is_good && errors.contains("another file has errors"), "{errors}");
 }
 
-/// The interpreter can't run these, so `run` builds them.
+/// The old engine can't run these, so `run` builds those that the new one can't run either. Where it
+/// has to end in another way than the build, a file with `.run.err` says how.
 #[test]
 fn run_builds_what_it_has_to() {
     side_by_side(&programs("native"), |path| {
         let out = Command::new(env!("CARGO_BIN_EXE_nozomi")).arg("run").arg(path).output().expect("run nozomi");
 
-        if let Ok(error) = std::fs::read_to_string(path.with_extension("err")) {
+        let error = ["run.err", "err"].iter().find_map(|end| std::fs::read_to_string(path.with_extension(end)).ok());
+
+        if let Some(error) = error {
             let errors = String::from_utf8_lossy(&out.stderr);
             assert!(!out.status.success() && errors.contains(error.trim()), "{}: {errors}", path.display());
             return;

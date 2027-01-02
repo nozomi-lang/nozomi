@@ -48,7 +48,7 @@ Most tests are Nozomi programs, and need no Rust:
 | Folder | A test is |
 | --- | --- |
 | `tests/programs` | `x.nz`, and `x.out` with what it prints. It runs in the interpreter and as a built program |
-| `tests/native` | The same, for what the interpreter can't run |
+| `tests/native` | The same, for what the interpreter can't run. Where `nozomi run` ends in another way, a `.run.err` says how |
 | `tests/type-errors` | `x.nz`, and `x.expect` with its errors |
 | `tests/ownership-errors` | The same, for moves and borrows, with line numbers |
 | `tests/lints` | The same, for warnings |

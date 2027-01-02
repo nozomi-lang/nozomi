@@ -1,0 +1,26 @@
+[7, true, Red, Point { x: -3, y: 4 }, Node Leaf 5 Leaf, Shelf { words: ["a", "b"] }]
+Red|7    |Node Leaf 5 Leaf| true  |
+["-7", "-true", "-Red", "--3/4", "-1", "a-b"]
+[4, 1, 0, 2, 1, 2] [Some 7, None, Some 1, Some 3, Some 5, None]
+-7 None Some 10
+2 2 Point { x: -3, y: 4 }
+Some Point { x: -3, y: 4 }
+some --3/4
+(Node Leaf 5 Leaf, 0) 1
+Some 2 {"one": 7, "two": Shelf { words: ["a", "b"] }}
+10
+-7-7
+[14, false, Blue, Point { x: 2, y: 4 }, Node (Node (Node (Node Leaf 5 Leaf) 7 Leaf) 7 Leaf) 7 Leaf, Shelf { words: ["a", "b", "1", "2", "4", "1", "2"] }]
+Blue|14   |Node (Node (Node (Node Leaf 5 Leaf) 7 Leaf) 7 Leaf) 7 Leaf| false |
+["-14", "-false", "-Blue", "-2/4", "-4", "a-b-1-2-4-1-2"]
+[4, 0, 0, 2, 4, 7] [Some 14, None, None, Some 2, Some 5, None]
+a-b-1-2-4-1-2 None Some 16
+2 3 Point { x: 2, y: 4 }
+Some Point { x: 2, y: 4 }
+some -2/4
+(Node (Node (Node (Node Leaf 5 Leaf) 7 Leaf) 7 Leaf) 7 Leaf, 1) 4
+Some 7 {"one": 14, "two": Shelf { words: ["a", "b", "1", "2", "4", "1", "2"] }}
+6
+-false-false
+21 false Red Point { x: 7, y: 4 } Node (Node (Node (Node (Node (Node (Node Leaf 5 Leaf) 7 Leaf) 7 Leaf) 7 Leaf) 7 Leaf) 7 Leaf) 7 Leaf Shelf { words: ["a", "b", "1", "2", "4", "1", "2", "1", "2", "9", "1", "2"] }
+[22, Point { x: 13, y: 4 }] Some 22

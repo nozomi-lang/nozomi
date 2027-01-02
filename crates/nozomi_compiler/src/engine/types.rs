@@ -27,6 +27,9 @@ pub enum Form {
     Struct(Named),
     Enum(Vec<Case>, Own),
     Fun,
+    /// What a borrow of a `dyn` leads to: a variant for each type that becomes one, and in it the
+    /// borrow of the value.
+    Dyn(Vec<FormId>),
     /// A chain that a name keeps.
     Walk,
     /// An Option that is `Empty` for `None`, and else what is in its `Some`.
