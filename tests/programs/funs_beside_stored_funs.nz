@@ -1,0 +1,31 @@
+// A stored function can use what the `fun` around it is called with. That `fun` itself isn't
+// stored, so it can still give a borrow of something else.
+struct Person
+  age: u32
+
+let in_a_list (x: &Person) : u32 =
+  let young = Person { age: 1 }
+  let older = fun (a: &Person) ->
+    let all = [fun (n: u32) -> n + a.age]
+    if all[0] 1 > 37 then a else &young
+  (older x).age
+
+let main () =
+  let (old, young) = (Person { age: 40 }, Person { age: 30 })
+  print "#{in_a_list old} #{in_a_list young}"
+
+  let zed = Person { age: 2 }
+  let mut ages = [0]
+
+  let mut note = move fun (x: &Person) ->
+    let older = fun (a: &Person) ->
+      let same = move fun (_: u8) -> a.age
+      let kept =
+        let moved = same
+        moved
+      if kept 0 > 37 then a else &zed
+    ages.push (older x).age
+    print "#{ages:?}"
+
+  note old
+  note young
