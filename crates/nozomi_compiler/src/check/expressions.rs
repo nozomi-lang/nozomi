@@ -145,7 +145,7 @@ impl<'a> Checker<'a> {
                 self.member(&bt, name, span)
             }
             ExprKind::Call(f, args) => {
-                if let Some(asked) = self.asks_for_null(e).or_else(|| self.word_not(e)) {
+                if let Some(asked) = self.asks_for_null(e).or_else(|| self.word_not(e)).or_else(|| self.word_xor(e)) {
                     return asked;
                 }
 

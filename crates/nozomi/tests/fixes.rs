@@ -5431,6 +5431,14 @@ fn a_mix_of_whole_numbers_and_floats_is_one_error() {
     assert!(err.contains("+   let all = f64.from count * price\n") && err.contains("\n2 errors\n"), "{err}");
 }
 
+#[test]
+fn the_word_xor_is_a_sign() {
+    let program = "let main () =\n  let (a, b) = (true, false)\n  let c = a xor b\n  print c\n";
+    let err = shown("xor", program);
+    assert!(err.contains("+   let c = a ^ b\n") && err.contains("\n1 error\n"), "{err}");
+    assert!(err.contains("write `^`, for two bools and for the bits of two numbers"), "{err}");
+}
+
 /// Each use of the name has the same mistake.
 #[test]
 fn a_word_as_a_name_is_one_error() {

@@ -232,6 +232,30 @@ impl<'a> Checker<'a> {
         Some(con("bool"))
     }
 
+    /// `a xor b`
+    #[inline(never)]
+    pub(super) fn word_xor(&mut self, e: &'a Expr) -> Option<Ty> {
+        let ExprKind::Call(f, args) = &e.kind else { return None };
+        let word = args.iter().position(|arg| arg.label.is_none() && self.is_call_of(&arg.value, "xor"))?;
+
+        if word + 1 == args.len() {
+            return None;
+        }
+
+        let left = self.infer(f);
+        let others = args.iter().enumerate().filter(|(i, _)| *i != word);
+        let types: Vec<Ty> = others.map(|(_, arg)| self.infer(&arg.value)).collect();
+        let at = &args[word].value.span;
+        let e = self.error("unknown-name", at, "`xor` is not defined");
+        e.help = Some("write `^`, for two bools and for the bits of two numbers".into());
+        e.fix = Fix::replace(Applies::Maybe, at.clone(), "^");
+
+        match &types[..] {
+            [_] => Some(left),
+            _ => Some(Ty::Error),
+        }
+    }
+
     /// `xs = append(xs, x)` of Go
     #[inline(never)]
     pub(super) fn append_of_go(&mut self, target: &'a Expr, op: Option<BinOp>, value: &'a Expr) -> bool {
