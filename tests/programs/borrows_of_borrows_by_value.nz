@@ -1,0 +1,37 @@
+struct Bad
+
+let same<T> (x: T) : T = x
+
+let first<T> (x: (T, T)) : T = x.0
+
+let got<T> (x: T?) : T = x.unwrap
+
+let swap<A, B> (x: (A, B)) : (B, A) = (x.1, x.0)
+
+let good<T> (x: T) : Result<T, Bad> = Ok x
+
+// The list goes through a function in a value of its own, and the text in it lasts longer than it.
+let in_option (xs: &Vector<&String>) : &String = (same (Some xs)).unwrap[0]
+let in_result (xs: &Vector<&String>) : &String = (same (good xs)).unwrap[0]
+let in_pair (xs: &Vector<&String>) : &String = (same (xs, 1u8)).0[0]
+let in_list (xs: &Vector<&String>) : &String = (same [xs])[0][0]
+let in_more (xs: &Vector<&String>) : &String = (same (same [Some (xs, 1u8)]))[0].unwrap.0[0]
+let unwrapped (xs: &Vector<&String>) : &String = (got (Some xs))[0]
+let one_of (xs: &Vector<&String>) : &String = (first (xs, xs))[0]
+let swapped (xs: &Vector<&String>) : &String = (swap (xs, 1u8)).1[0]
+
+let main () =
+  let (ada, eve) = ("ada", "eve")
+  let all =
+    let (some, more) = ([&ada], [&eve, &ada])
+    [
+      in_option some,
+      in_result more,
+      in_pair some,
+      in_list more,
+      in_more some,
+      unwrapped more,
+      one_of some,
+      swapped more,
+    ]
+  print (all.join " ")

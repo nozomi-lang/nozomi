@@ -251,7 +251,10 @@ impl Printer<'_> {
                 }
 
                 if has_inner && inside && (is_returned || lending.returned.contains(&(i, false))) {
-                    here.insert("'inner".into());
+                    match self.far(f, i) {
+                        Some(far) => all.push(format!("{far}: 'inner + {}", names.here)),
+                        None => _ = here.insert("'inner".into()),
+                    }
                 }
 
                 let name = if inside { &names.here } else { &names.itself };
@@ -332,21 +335,21 @@ impl Printer<'_> {
     fn gives_behind(&self, f: &Function) -> bool {
         !is_borrow(&f.ret) && has_behind(self.program, &f.ret)
     }
+    /// Is this parameter an Option of a `&Vector<&String>`, or another value with one in it?
+    fn is_deep(&self, f: &Function, i: usize) -> bool {
+        let t = &f.params[i].1;
+        !matches!(t, Ty::Ref(_)) && leads_on(self.program, t) && !has_behind(self.program, t)
+    }
+    /// The name for what such a borrow leads to, if that can be a part of the result.
+    fn far(&self, f: &Function, i: usize) -> Option<String> {
+        let is_returned = f.lending.returned.iter().any(|r| r.0 == i);
+        (is_returned && self.is_deep(f, i) && self.has_inner(f)).then(|| format!("'far{i}"))
+    }
     /// Does it return a `(&Vector<&String>, u8)`, or a `&Vector<&String>` of two parameters? Who
     /// gets one may keep an item of the Vector longer than the `&Vector`.
     fn has_inner(&self, f: &Function) -> bool {
-        fn leads_on(p: &Program, t: &Ty) -> bool {
-            match t {
-                Ty::Ref(of) => p.holds(of) && !matches!(**of, Ty::Fn(..)),
-                Ty::Vector(t) | Ty::Option(t) => leads_on(p, t),
-                Ty::Result(a, b) => leads_on(p, a) || leads_on(p, b),
-                Ty::Tuple(ts) => ts.iter().any(|t| leads_on(p, t)),
-                _ => false,
-            }
-        }
-
         let from: BTreeSet<usize> = f.lending.returned.iter().map(|r| r.0).collect();
-        let is_apart = !is_borrow(&f.ret) || from.len() > 1;
+        let is_apart = !is_borrow(&f.ret) || from.len() > 1 || from.iter().any(|&i| self.is_deep(f, i));
         is_apart && leads_on(self.program, &f.ret) && !has_behind(self.program, &f.ret)
     }
     /// How many `&mut` parameters may it return?
@@ -368,7 +371,9 @@ impl Printer<'_> {
         let here = if is_named || names.here != format!("'in{i}") { names.here } else { none() };
         let (lent, behind) = if is_named { (names.lent, names.behind) } else { (none(), none()) };
         let outer = if let Ty::Option(_) = t { &here } else { &itself };
-        let text = self.lasting(t, outer, Lifetimes { here: &here, lent: &lent, behind: &behind, inner: None });
+        let far = self.far(f, i);
+        let inside = Lifetimes { here: &here, lent: &lent, behind: &behind, inner: far.as_deref() };
+        let text = if far.is_some() { self.ty_with(t, inside) } else { self.lasting(t, outer, inside) };
         let is_copied = self.program.copied_chains.contains(&(f.name.clone(), Some(i)));
         if is_copied {
             text + " + Clone"
@@ -402,7 +407,11 @@ impl Printer<'_> {
         // `&Entry<K, &V>`: the borrows inside are the ones of the parameter.
         let is_one = f.lending.returned.iter().all(|r| r.0 == f.lending.returned.first().unwrap().0);
 
-        match from.first().filter(|_| is_one || has_mut_borrow(&f.ret)).map(|&i| (i, self.names(f, i))) {
+        match from
+            .first()
+            .filter(|_| inner.is_none() && (is_one || has_mut_borrow(&f.ret)))
+            .map(|&i| (i, self.names(f, i)))
+        {
             Some((i, names)) => {
                 // `sink.out`, or `sink.names`?
                 let (of, part) = (without_borrow(&f.params[i].1), without_borrow(&f.ret));
@@ -530,6 +539,17 @@ fn borrowed_function(t: &Ty, lifetime: &str, how: &str, call: impl Fn(&str) -> S
     }
 }
 
+/// Is there a borrow in it that leads to more borrows, and not only in a type with a name? That one
+/// has one lifetime for all of them.
+fn leads_on(p: &Program, t: &Ty) -> bool {
+    match t {
+        Ty::Ref(of) => p.holds(of) && !matches!(**of, Ty::Fn(..)),
+        Ty::Vector(t) | Ty::Option(t) => leads_on(p, t),
+        Ty::Result(a, b) => leads_on(p, a) || leads_on(p, b),
+        Ty::Tuple(ts) => ts.iter().any(|t| leads_on(p, t)),
+        _ => false,
+    }
+}
 /// Is it a borrow, or an Option of one?
 fn is_borrow(t: &Ty) -> bool {
     match t {
