@@ -1,3 +1,4 @@
+use Rust.shapes.lent_maps.Seat
 use Rust.std.cmp.Ord
 use Rust.std.collections.VecDeque
 use Rust.rayon.prelude.*
@@ -10,3 +11,8 @@ let main () =
 
   let sizes = VecDeque.from [1u32, 4, 9]
   print "#{sizes.binary_search_by fun size -> Ord.cmp size &4:?}"
+
+  // A value of a crate has Rust's `cmp` too, and `a.cmp b` is a number for it as for all.
+  let mut seats = [("a", Seat 3), ("b", Seat 5), ("c", Seat 1)]
+  seats.par_sort_by fun a b -> Ord.cmp &b.1 &a.1
+  print "#{seats.map (fun seat -> seat.0.clone):?} #{(Seat 1).cmp (Seat 2)}"

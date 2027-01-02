@@ -5505,8 +5505,9 @@ impl Importer {
         let is_offered = |item: &Json| !has_all_methods(&p.name) || !is_hidden(item);
         let own_items = own.iter().filter(|i| is_offered(i));
         let mut found: Vec<(&Json, Scope)> = own_items.map(|i| (*i, scope.clone())).collect();
-        // `cmp` gives a number, as for every type of Nozomi.
-        found.retain(|(item, _)| !is_order || name(item) != "cmp");
+        // `cmp` gives a number, as for every type of Nozomi. With `use Rust.std.cmp.Ord`, an `Ord.cmp a b`
+        // is Rust's.
+        found.retain(|(item, _)| !is_order || is_named || name(item) != "cmp");
 
         if let Some((docs, id)) = &trait_docs {
             let Some(item) = docs.item(*id) else { return Ok(()) };
@@ -5586,7 +5587,7 @@ impl Importer {
             });
 
             // `FileExt.lock file` calls the one of the trait, also if a `File` has a `lock` itself.
-            let is_behind = is_covered && !again && trait_id.is_some() && is_named;
+            let is_behind = is_covered && !again && trait_id.is_some() && is_named || is_order && n == "cmp";
 
             if is_covered && !again && !is_behind {
                 continue;
