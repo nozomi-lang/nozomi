@@ -1,0 +1,16 @@
+// What a `fun` has of its own is gone when it returns, or panics. So its `drop` can't come after
+// that of a value outside, also if the `fun` was made before that one.
+struct Loud
+  it: &String
+
+impl Drop for Loud
+  let drop &mut self = print "bye #{self.it}"
+
+let main () =
+  let zed = "zed"
+  let longer = fun (a: &String) ->
+    let _loud = Loud { it: a }
+    if a.len > zed.len then a else &zed
+  let more = ["Ada", "Lovelace"]
+  print (longer &more[0])
+  print (longer &more[1])
