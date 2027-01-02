@@ -10,18 +10,19 @@ use nozomi_compiler::ast::{File, Test};
 use nozomi_compiler::build::{build_tests, BuildError};
 use nozomi_compiler::check::Facts;
 use nozomi_compiler::disk::Work;
+use nozomi_compiler::eval::RtError;
 use nozomi_compiler::link::Sources;
 use nozomi_compiler::program::{files_with_tests, main_file, same_file};
 use nozomi_compiler::report::{drawn, stopped_at};
 use nozomi_compiler::small_blocks::keep_blocks;
-use nozomi_compiler::{eval, miri};
+use nozomi_compiler::{engine, eval, miri};
 use smallest::{explained, Seed};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A program, and the files whose tests to run: all of them if there are none.
@@ -32,6 +33,7 @@ struct Chosen {
 
 /// How to run the tests of a program.
 enum Runner {
+    Engine(Arc<engine::Ready>),
     Interpreter(Box<File>, Facts),
     Program(PathBuf),
     Miri(Box<miri::Checked>),
@@ -185,9 +187,13 @@ fn prepare(path: &str, source: &str, work: &Path, in_miri: bool) -> Result<(Runn
         return Ok((Runner::Miri(Box::new(program)), tests, sources));
     }
 
-    if let Ready::Interpret(file, sources, facts) = ready(path, source, true)? {
-        let tests = file.tests.clone();
-        return Ok((Runner::Interpreter(file, facts), tests, sources));
+    match ready(path, source, true)? {
+        Ready::Run(engine, file, sources) => return Ok((Runner::Engine(engine), file.tests, sources)),
+        Ready::Interpret(file, sources, facts) => {
+            let tests = file.tests.clone();
+            return Ok((Runner::Interpreter(file, facts), tests, sources));
+        }
+        Ready::Build => {}
     }
 
     let (program, tests, sources) = build_tests(path, source, work).map_err(build_failed)?;
@@ -293,17 +299,8 @@ impl Runner {
         until: Option<Instant>,
     ) -> Result<String, Failed> {
         match self {
-            Runner::Interpreter(file, facts) => {
-                let (result, mut said) = eval::run_test(file, &test.name, facts.clone());
-
-                match result {
-                    Ok(0) => return Ok(said),
-                    Ok(_) => {}
-                    Err(e) => said.push_str(&stopped_at(sources, &e)),
-                }
-
-                Err(Failed::Itself(said))
-            }
+            Runner::Engine(engine) => ended(engine.run_test(number), sources),
+            Runner::Interpreter(file, facts) => ended(eval::run_test(file, &test.name, facts.clone()), sources),
             Runner::Program(program) => {
                 let (file, out) = output(work, number).map_err(Failed::Itself)?;
                 let error = out.try_clone().map_err(|e| Failed::Itself(e.to_string()))?;
@@ -333,6 +330,16 @@ impl Runner {
             }
         }
     }
+}
+
+fn ended((result, mut said): (Result<i32, RtError>, String), sources: &Sources) -> Result<String, Failed> {
+    match result {
+        Ok(0) => return Ok(said),
+        Ok(_) => {}
+        Err(e) => said.push_str(&stopped_at(sources, &e)),
+    }
+
+    Err(Failed::Itself(said))
 }
 
 fn wait(mut child: Child, until: Option<Instant>) -> std::io::Result<ExitStatus> {

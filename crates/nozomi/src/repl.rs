@@ -5,10 +5,9 @@
 
 use crate::report::{build_failed, show};
 use crate::{ready, refused, unknown_option, write_out, Ready, I64_HERE};
-use nozomi_compiler::ast::File;
 use nozomi_compiler::build::BuildError;
-use nozomi_compiler::check::{printed_as, Facts};
-use nozomi_compiler::eval::{self, Output, RtError};
+use nozomi_compiler::check::printed_as;
+use nozomi_compiler::eval::{self, run_in, Output, RtError, World};
 use nozomi_compiler::link::{link, EVAL};
 use nozomi_compiler::report::stopped_at;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -67,6 +66,9 @@ pub fn command(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// How a program ended, and what it printed.
+type Ran = (Result<i32, RtError>, Output);
+
 /// A line that worked.
 struct Done {
     /// What the lines so far printed, and what of it is new.
@@ -119,16 +121,18 @@ fn try_line(kept: &[String], shown: &str, text: &str) -> Option<Done> {
 
 /// Runs `source` as `path`, giving its exit code and what it printed if no error stopped it.
 fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
-    let (file, sources, facts) = match ready(path, source, false) {
-        Ok(Ready::Interpret(file, sources, facts)) => (file, sources, facts),
-        Ok(_) => {
+    let world = World::new(Vec::new(), Output::Capture(String::new()));
+
+    let (sources, ended) = match ready(path, source, false).ok()? {
+        Ready::Run(engine, _, sources) => (sources, capture(move || engine.run(world))),
+        Ready::Interpret(file, sources, facts) => (sources, capture(move || run_in(world, &file, "main", facts))),
+        Ready::Build => {
             show("error: `nozomi repl` can't run a line that needs `nozomi build`\n");
             return None;
         }
-        Err(_) => return None,
     };
 
-    match capture(*file, facts) {
+    match ended {
         Ok(ended) => Some(ended),
         Err(Some(e)) => {
             show(&stopped_at(&sources, &e));
@@ -141,13 +145,13 @@ fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
     }
 }
 
-/// Runs `file` on a big stack, as `nozomi run` does, and gives its exit code and what it printed.
-fn capture(file: File, facts: Facts) -> Result<(i32, String), Option<RtError>> {
+/// Runs a program on a big stack, as `nozomi run` does, and gives its exit code and what it printed.
+fn capture(run: impl FnOnce() -> Ran + Send + 'static) -> Result<(i32, String), Option<RtError>> {
     let handle = std::thread::Builder::new()
         .stack_size(eval::STACK)
         .spawn(move || {
             nozomi_compiler::small_blocks::keep_blocks();
-            let (result, out) = eval::run_checked(&file, Vec::new(), Output::Capture(String::new()), facts);
+            let (result, out) = run();
             let text = match out {
                 Output::Capture(text) => text,
                 _ => String::new(),

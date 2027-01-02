@@ -18,7 +18,7 @@ use super::ends::Ends;
 use super::lanes::Does;
 use super::place::{From, Place, Way};
 use super::show::{Format, Piece, Spec};
-use super::start::{Argument, Failure, Kind as Argued};
+use super::start::{Argument, Failure, Kind as Argued, Start};
 use super::steps::*;
 use super::types::{Form, FormId};
 use super::wide;
@@ -34,9 +34,13 @@ use patterns::Held;
 /// What is missing in the engine for a program.
 pub type Made<T> = Result<T, String>;
 
-/// The code of a program, what its `main` takes, and the error that it can give.
-pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Code, Vec<Argument>, Option<Failure>)> {
-    let main = program.fns.get(&program.main).ok_or("a program without a `main`")?;
+/// The code of a program, the functions that it can start with, and what its `main` takes.
+pub fn make(
+    program: &Program,
+    starts: &[String],
+    sources: &Sources,
+    library: &[Span],
+) -> Made<(Code, Vec<Start>, Vec<Argument>)> {
     let mut maker = Maker {
         program,
         sources,
@@ -46,8 +50,7 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         here: Vec::new(),
         fixed: Vec::new(),
         texts: HashMap::new(),
-        // Nobody calls `main` the first time, so that is at no place where there can be a call.
-        places: vec![main.body.span.start..main.body.span.start],
+        places: Vec::new(),
         forms: Vec::new(),
         form_ids: HashMap::new(),
         nodes: HashMap::new(),
@@ -69,14 +72,7 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
     };
     maker.byte();
 
-    let error = match &main.ret {
-        Ty::Result(_, error) => {
-            let text = program.error_texts.get(&**error).map(|name| maker.function(name));
-            Some(Failure { form: maker.form(error)?, text })
-        }
-        _ => None,
-    };
-    let main = maker.function(&program.main);
+    let starts = starts.iter().map(|name| maker.start(name)).collect::<Made<_>>()?;
     let mut arguments = Vec::new();
     let mut defaults = Vec::new();
 
@@ -127,10 +123,9 @@ pub fn make(program: &Program, sources: &Sources, library: &[Span]) -> Made<(Cod
         forms: maker.forms,
         has_own,
         is_small,
-        main,
         sees_drops: maker.sees_drops,
     };
-    Ok((code, arguments, error))
+    Ok((code, starts, arguments))
 }
 
 struct Maker<'p> {
@@ -181,6 +176,19 @@ struct Maker<'p> {
 }
 
 impl<'p> Maker<'p> {
+    fn start(&mut self, name: &'p str) -> Made<Start> {
+        let f = self.program.fns.get(name).ok_or("a program without a `main`")?;
+        let error = match &f.ret {
+            Ty::Result(_, error) => {
+                let text = self.program.error_texts.get(&**error).map(|name| self.function(name));
+                Some(Failure { form: self.form(error)?, text })
+            }
+            _ => None,
+        };
+        // Nobody calls it the first time, so that is at no place where there can be a call.
+        let at = self.at(&(f.body.span.start..f.body.span.start));
+        Ok(Start { function: self.function(name), at, error })
+    }
     fn function(&mut self, name: &'p str) -> u32 {
         *self.functions.entry(name).or_insert_with(|| {
             self.left.push(name);

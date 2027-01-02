@@ -13,7 +13,7 @@ use crate::link::{
     link_edited, link_for_build, link_with, link_with_core, link_with_open, Core, Linked, ModuleScope, Names, Sources,
     UseTarget, NOT_THERE,
 };
-use crate::must_build::must_build_without;
+use crate::must_build::{must_build_without, tries_inputs};
 use crate::packages::ForBuild;
 use crate::pieces::{Failed, Pieces};
 use crate::program::{main_file_with, same_file};
@@ -429,7 +429,7 @@ fn check_to_run_with(
     let (mut facts, mut changes_copy) = (Facts::default(), false);
 
     let is_surely_built = |engines| match engines {
-        _ if uses_rust => true,
+        _ if uses_rust || with_examples && tries_inputs(&file) => true,
         Engines::Old => must_build_without(&file, &only_built),
         Engines::Both => false,
     };
@@ -439,10 +439,11 @@ fn check_to_run_with(
     }
 
     let mut engine = Err("what this needs".into());
+    let lower: &Lower = if with_examples { &crate::lower::lower_tests_to_check } else { &crate::lower::lower_to_check };
     let again = Again {
         path: path.into(),
         source: source.into(),
-        lower: &crate::lower::lower_to_check,
+        lower,
         with_examples,
         edited: Vec::new(),
         crates_for: CratesFor::Run,
@@ -456,14 +457,16 @@ fn check_to_run_with(
         (errors, facts, typed, _) = step("check", || check_to_lower(&file));
 
         if errors.is_empty() {
-            match lowered(&file, typed, &crates, (&sources, &names), &crate::lower::lower_to_check, &mut |_| ()) {
+            match lowered(&file, typed, &crates, (&sources, &names), lower, &mut |_| ()) {
                 Ok(program) => {
                     changes_copy = crate::ownership::keeps_mut_borrow(&program, &file.library);
                     facts.last_calls = crate::ownership::last_calls::in_all(&program);
 
                     if !uses_rust && stops_early_for != Some(Engines::Old) {
                         engine = step("engine", || {
-                            crate::engine::Ready::new(&program, &sources, &file.library).map(Into::into)
+                            let starts =
+                                if with_examples { &program.tests } else { std::slice::from_ref(&program.main) };
+                            crate::engine::Ready::new(&program, starts, &sources, &file.library).map(Into::into)
                         });
                     }
 

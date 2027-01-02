@@ -36,7 +36,6 @@ pub struct Code {
     pub has_own: Vec<bool>,
     /// And is a borrow of it the value itself?
     pub is_small: Vec<bool>,
-    pub main: u32,
     /// Can a program see when a value ends? Then `Machine::end` has to run.
     pub sees_drops: bool,
 }

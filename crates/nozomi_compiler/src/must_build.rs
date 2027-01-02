@@ -71,12 +71,7 @@ pub(crate) fn must_build_without(file: &File, left_out: &[Span]) -> bool {
         return true;
     }
 
-    // `nozomi test` starts it once for each input that it tries.
-    if items
-        .iter()
-        .copied()
-        .any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "Test.check")))
-    {
+    if tries_inputs(file) {
         return true;
     }
 
@@ -96,6 +91,12 @@ pub(crate) fn must_build_without(file: &File, left_out: &[Span]) -> bool {
         Stmt::Fns { fns, .. } if fns.first().is_some_and(|f| is_library(&f.span)) => false,
         item => is_beyond(item, &shared),
     })
+}
+
+/// `nozomi test` starts a test with `Test.check` once for each input that it tries, and stops one
+/// that takes too long. So that is a program of its own.
+pub(crate) fn tries_inputs(file: &File) -> bool {
+    file.items.iter().any(|item| matches!(item, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "Test.check")))
 }
 
 fn methods(items: &[Stmt]) -> impl Iterator<Item = (&FnDef, bool)> {
