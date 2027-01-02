@@ -128,7 +128,8 @@ them, as in `items = [Item { name: "tea", price: 300 }]`. To load it each time, 
 `~/.lldbinit`. Three things look different:
 
 - Fields of a variant have no names: `Move 3 4` is `Move { x: 3, y: 4 }`.
-- If two variables with the same name are needed at once, one of them has a number, as in `price_4`.
+- `self` is `self_1`. And if two variables with the same name are needed at once, one of them has a
+  number, as in `price_4`.
 - Functions have a number too, as in `cost_01`.
 
 In VS Code, install the extension
