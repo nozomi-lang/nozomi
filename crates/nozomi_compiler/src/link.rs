@@ -2342,7 +2342,14 @@ impl Linker {
             let file = snake(&name);
             let path = self.modules[at].dir.join(format!("{file}.nz"));
 
-            if self.modules[at].declared.contains_key(&name) || self.modules[at].mods.contains_key(&name) {
+            if self.modules[at].declared.contains_key(&name) {
+                let message = format!("the module `{name}` has the name of something else in this file");
+                let help = format!("give the module another name, and its file `{file}.nz` too");
+                self.error("duplicate-name", &span, message, Some(help));
+                continue;
+            }
+
+            if self.modules[at].mods.contains_key(&name) {
                 self.error("duplicate-name", &span, format!("`{name}` is declared twice in this file"), None);
                 continue;
             }
