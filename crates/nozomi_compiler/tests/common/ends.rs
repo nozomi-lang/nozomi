@@ -149,6 +149,14 @@ let stack (n: i64) (x: Loud) : Stack =
   all.push x
   all
 
+struct Span
+  own: Loud
+  all: Range<i64>
+
+let span (n: i64) : Span = Span { own: make n, all: 0..n % 4 }
+
+let below (x: &Loud) : Range<i64> = 0..x.id % 4
+
 let keeper (x: Loud) = move fun (n: i64) -> x.id + n
 
 let turns (n: i64) (x: Loud) (y: Loud) : i64 =
@@ -430,8 +438,15 @@ impl Function<'_> {
                 self.branches(&test, depth);
             }
             22 | 23 => {
-                let (times, it) = (self.rng.below(4), self.fresh());
-                self.round(&format!("for {it} in 0i64..{times}"), |f| f.statements(depth));
+                let (times, n, it) = (self.rng.below(4), self.number(), self.fresh());
+                let range = match self.rng.below(6) {
+                    0 => format!("(span {n}).all"),
+                    1 => format!("below &(make {n})"),
+                    2 => format!("0i64..(make {n}).id % 4"),
+                    3 => format!("(make {times}).id..=(make {n}).id % 5"),
+                    _ => format!("0i64..{times}"),
+                };
+                self.round(&format!("for {it} in {range}"), |f| f.statements(depth));
             }
             24 | 25 => self.loop_over(depth),
             26 => {
