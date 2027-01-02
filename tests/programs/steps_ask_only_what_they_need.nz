@@ -1,0 +1,21 @@
+// A step that leaves out nothing asks for nothing, and nobody asks again after the end.
+struct Countdown
+  left: u32
+
+impl Iterator for Countdown
+  type Item = u32
+
+  let next &mut self =
+    print "next of #{self.left}"
+    return None if self.left == 0
+    self.left -= 1
+    Some self.left
+
+let down (left: u32) = Countdown { left }
+
+let main () =
+  print "skipped twice: #{(down 1).lazy |> .skip 4 |> .skip 0 |> .first:?}"
+  print "nothing wanted: #{(down 1).lazy |> .skip 4 |> .take 0 |> .count}"
+  print "nothing wanted, then skipped: #{(down 1).lazy |> .skip 4 |> .take 0 |> .skip 2 |> .first:?}"
+  print "one wanted: #{(down 3).lazy |> .skip 1 |> .take 1 |> .skip 0 |> .first:?}"
+  print "the second after the first: #{(down 1).lazy |> .chain (down 2) |> .skip 2 |> .first:?}"

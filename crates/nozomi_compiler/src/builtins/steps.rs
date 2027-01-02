@@ -505,6 +505,11 @@ impl<'a> Steps<'a> {
     /// Goes past so many items, and gives how many are missing for that. A range jumps: it can have
     /// more than anybody can count.
     fn skip(&self, it: &mut Interp<'a>, count: usize) -> R<'a, usize> {
+        // Then nobody asks the steps before for anything, as in Rust.
+        if count == 0 {
+            return Ok(0);
+        }
+
         let most = |start: i128, end: i128| (count as i128).min(end.saturating_sub(start)).max(0);
 
         match &mut *self.step.borrow_mut() {
@@ -520,7 +525,13 @@ impl<'a> Steps<'a> {
             }
             Step::Chain(first, then) => {
                 let missing = first.as_ref().map_or(Ok(count), |first| first.skip(it, count))?;
-                return if missing == 0 { Ok(0) } else { then.skip(it, missing) };
+
+                if missing == 0 {
+                    return Ok(0);
+                }
+
+                *first = None;
+                return then.skip(it, missing);
             }
             Step::Enumerate(before, i) => {
                 let missing = before.skip(it, count)?;
