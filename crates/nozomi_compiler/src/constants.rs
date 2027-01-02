@@ -13,6 +13,7 @@
 
 use crate::core::{has_any_part, Expr, Iter, Kind, Pat, Program, Stmt, Ty, TypeKind};
 use crate::lower::whole;
+use crate::math::int_neg;
 use nozomi_syntax::table::{HashSet, New};
 
 /// A `&Vector` of a list that is in the program itself.
@@ -262,7 +263,11 @@ fn constant(e: &Expr, program: &Program) -> Option<Expr> {
         }
         Kind::Ref(x) if matches!(x.kind, Kind::Str(_)) => e.kind.clone(),
         Kind::Rust(..) if is_of_rust(e) => e.kind.clone(),
-        Kind::Neg(x) if matches!(x.kind, Kind::Int(_) | Kind::Float(_)) => e.kind.clone(),
+        Kind::Neg(x) => match (constant(x, program)?.kind, &e.ty) {
+            (Kind::Int(n), Ty::Int(ty)) => Kind::Int(int_neg(n, ty)?),
+            (Kind::Float(n), _) => Kind::Float(-n),
+            _ => return None,
+        },
         Kind::Arith(op, a, b, _) => Kind::Int(whole(*op, &constant(a, program)?, &constant(b, program)?)?),
         Kind::Vector(xs) => Kind::Vector(all(xs)?),
         Kind::Tuple(xs) => Kind::Tuple(all(xs)?),
