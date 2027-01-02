@@ -359,6 +359,24 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The receiver of a method is known, and with it what the method gives: `await parts.next` is a
+    /// `Bytes?` for a `BoxStream<Bytes>`. What comes after this can need it at once.
+    pub(super) fn settle_new_families(&mut self, before: usize) {
+        loop {
+            let count = self.deferred.len();
+
+            for d in self.deferred.split_off(before.min(count)) {
+                let left = if matches!(d, Deferred::Family { .. }) { self.try_deferred(d) } else { Some(d) };
+                self.deferred.extend(left);
+            }
+
+            // One of them can say what another one is for.
+            if self.deferred.len() >= count {
+                return;
+            }
+        }
+    }
+
     /// `Xlsx<_>` is a `Reader<BufReader<File>>` only if the `_` is a `BufReader<File>`: a
     /// type can be told by the only impl that fits.
     ///

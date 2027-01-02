@@ -1,0 +1,9 @@
+Some (Ok "cup 1")
+5
+Err "empty" Ok None
+cup 2 5
+Ok (Some "cup 1")
+cup 1
+Err "empty"
+Ok 0
+Ok 6

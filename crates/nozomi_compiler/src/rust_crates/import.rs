@@ -2264,7 +2264,7 @@ impl Importer {
                 self.answered(asked_name(public), |s| s.impls_of(&origin, own_id));
             }
 
-            if let (Held::Nameless { .. }, Some(declared)) = (held, origin.declared(own_id)) {
+            if let Some(declared) = origin.declared(own_id) {
                 let params: Vec<RustTy> = generics.iter().map(|g| RustTy::Param(g.clone())).collect();
                 let own = params[..params.len() - names.len()].iter().cloned();
                 let args: Vec<RustTy> = [RustTy::Named(name.clone(), params.clone())].into_iter().chain(own).collect();

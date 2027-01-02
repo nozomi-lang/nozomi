@@ -1,0 +1,34 @@
+// What an `impl Source<Item = T>` and a `Box<dyn Source<Item = T>>` give is known, also for the
+// traits that each `Source` has.
+use Rust.shapes.sources.{BoxSource, Source, SourceExt, TrySourceExt, boxed, parts, plain, weigh}
+
+let drink (mut source: BoxSource<Result<String, String>>) : Result<usize, String> =
+  let mut size = 0
+  while true
+    let Some cup = try source.good else break
+    print cup
+    size += cup.len
+  Ok size
+
+/// What `good` gives is known at once, so `&part` can be a `&Vector<u8>`.
+let weigh_all () : Result<usize, String> =
+  let mut all = parts 4
+  let mut size = 0
+  while true
+    let Some part = try all.good else break
+    size += weigh &part
+  Ok size
+
+let main () =
+  let mut one = plain 2
+  let first = one.first
+  print "#{first:?}"
+  if let Some (Ok text) = first then print text.len
+  print "#{one.good:?} #{one.good:?}"
+
+  let mut two = boxed 3
+  if let Some (Ok text) = two.first then print "#{text} #{text.len}"
+  print "#{two.good:?}"
+  print "#{drink (boxed 2):?}"
+  print "#{drink (boxed 0):?}"
+  print "#{weigh_all:?}"
