@@ -1375,6 +1375,7 @@ fn a_suffix_gives_a_parameter_its_type() {
 #[cfg(unix)]
 unsafe extern "C" {
     /// Tests that a shell runs with `&` ignore Ctrl-C, and so would the programs they start.
+    fn kill(to: i32, number: i32) -> i32;
     fn signal(number: i32, handler: usize) -> usize;
 }
 
@@ -1450,6 +1451,70 @@ let async main () =
     for (name, second, number) in [("again", "-INT", 2), ("other", "-TERM", 15)] {
         let out = signalled(name, source, &[(1, "-INT"), (1, second)], true);
         assert_eq!((said(&out).as_str(), out.status.signal()), ("ready\nfirst", Some(number)), "{name}");
+    }
+}
+
+/// A signal to all comes to `nozomi run` later than to its program, as on a busy computer.
+#[test]
+#[cfg(unix)]
+fn a_signal_can_come_late() {
+    const INT: i32 = 2;
+    const TERM: i32 = 15;
+    let (stop, go_on) = if cfg!(target_os = "linux") { (19, 18) } else { (17, 19) };
+    // SAFETY: it only takes numbers, and both programs haven't been waited for.
+    let send = |to: i32, number: i32| assert_eq!(unsafe { kill(to, number) }, 0);
+
+    let silent = "let async main () =\n  print \"ready\"\n  _ = await Time.sleep (secs 60)\n";
+    let finishes = r#"
+let async say (text: &String) = print text
+
+let async main () =
+  _ = await join Process.asked_to_stop (say "ready")
+  print "asked"
+  _ = await Time.sleep (secs 1)
+  print "over"
+"#;
+
+    let all = [("late-int", silent, INT), ("late-end", silent, TERM), ("late-again", finishes, TERM)];
+
+    for (name, source, number) in all {
+        let folder = Folder::new(name);
+        let file = folder.0.join("main.nz");
+        std::fs::write(&file, source).unwrap();
+        let mut command = Command::new(NOZOMI);
+        command.arg("run").arg(&file).process_group(0).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // SAFETY: `signal` may be called there, and it only takes numbers.
+        unsafe { command.pre_exec(|| Ok(_ = signal(INT, 0))) };
+        let mut run = command.spawn().unwrap();
+        let id = run.id() as i32;
+        let mut out = BufReader::new(run.stdout.take().unwrap()).lines().map(Result::unwrap);
+        assert_eq!(out.next().as_deref(), Some("ready"));
+
+        if name != "late-again" {
+            let found = Command::new("pgrep").args(["-P", &id.to_string()]).output().unwrap();
+            let program = String::from_utf8(found.stdout).unwrap().trim().parse().unwrap();
+            send(program, number);
+
+            // It is there until `nozomi run` has waited for it.
+            // SAFETY: a 0 sends nothing.
+            while unsafe { kill(program, 0) } == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+
+            send(id, number);
+        } else {
+            send(id, stop);
+            send(-id, number);
+            assert_eq!(out.next().as_deref(), Some("asked"));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            send(id, go_on);
+        }
+
+        let rest: Vec<String> = out.collect();
+        let end = run.wait_with_output().unwrap();
+        let got = (rest.join("\n"), said(&end), end.status.signal(), end.status.code());
+        let expected = if name == "late-again" { ("over", None, Some(0)) } else { ("", Some(number), None) };
+        assert_eq!(got, (expected.0.into(), String::new(), expected.1, expected.2), "{name}");
     }
 }
 
