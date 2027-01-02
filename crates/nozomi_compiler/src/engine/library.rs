@@ -37,11 +37,17 @@ use super::value::Value;
 
 pub type Gives = Result<Value, Out>;
 
+/// A place, or a number of items. A web page has 32 bits for those, so there a larger one is the
+/// largest, which is past the end of everything too.
+fn capped(n: i64) -> usize {
+    usize::try_from(n as u64).unwrap_or(usize::MAX)
+}
+
 /// Memory for so many items, if the system has as much.
 fn room_for<T>(m: &mut Machine, count: u64, at: At) -> Result<Vec<T>, Out> {
     let mut items = Vec::new();
 
-    match items.try_reserve_exact(count as usize) {
+    match items.try_reserve_exact(capped(count as i64)) {
         Ok(()) => Ok(items),
         Err(_) => Err(m.stop(at, "this is too much memory")),
     }

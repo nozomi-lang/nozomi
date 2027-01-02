@@ -7,7 +7,7 @@ use super::super::ends::{Ends, Node};
 use super::super::run::Machine;
 use super::super::steps::{At, Do};
 use super::super::value::{another_type, Lent, Value};
-use super::{room_for, Gives};
+use super::{capped, room_for, Gives};
 
 /// A built program looks at these only with `--debug`.
 pub fn debug_check(m: &mut Machine, of: &Do) -> Gives {
@@ -40,13 +40,13 @@ pub fn resize(m: &mut Machine, of: &Do) -> Gives {
     let start = of.given[0].value(m)?;
     let count = of.given[2].int(m)? as u64;
     let more = count.saturating_sub(with_slots(&start, |slots| slots.len() as u64));
-    let is_there = with_slots(&start, |slots| slots.try_reserve_exact(more as usize).is_ok());
+    let is_there = with_slots(&start, |slots| slots.try_reserve_exact(capped(more as i64)).is_ok());
 
     if !is_there {
         return Err(m.stop(of.at, "this is too much memory"));
     }
 
-    let left: Vec<Value> = with_slots(&start, |slots| slots.drain(slots.len().min(count as usize)..).collect());
+    let left: Vec<Value> = with_slots(&start, |slots| slots.drain(slots.len().min(capped(count as i64))..).collect());
     forget(m, left);
     Ok(start)
 }

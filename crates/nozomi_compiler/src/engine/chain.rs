@@ -320,7 +320,7 @@ impl Walk {
     }
 
     /// Goes past so many items, and gives how many are missing for that.
-    pub fn skip(&mut self, m: &mut Machine, count: usize) -> Result<usize, Out> {
+    pub fn skip(&mut self, m: &mut Machine, count: u64) -> Result<u64, Out> {
         // Then nobody asks the steps before for anything, as in Rust.
         if count == 0 {
             return Ok(0);
@@ -329,7 +329,7 @@ impl Walk {
         match self {
             // Nobody sees the ones between.
             Walk::Items { at, end, .. } => {
-                let gone = count.min((*end - *at) as usize);
+                let gone = count.min(u64::from(*end - *at));
                 *at += gone as u32;
                 Ok(count - gone)
             }
@@ -380,10 +380,10 @@ impl Walk {
         }
     }
     /// The same from the end.
-    fn skip_back(&mut self, m: &mut Machine, count: usize) -> Result<usize, Out> {
+    fn skip_back(&mut self, m: &mut Machine, count: u64) -> Result<u64, Out> {
         match self {
             Walk::Items { at, end, .. } => {
-                let gone = count.min((*end - *at) as usize);
+                let gone = count.min(u64::from(*end - *at));
                 *end -= gone as u32;
                 Ok(count - gone)
             }
@@ -473,9 +473,9 @@ impl Walk {
     }
 }
 
-fn numbers_left(at: i64, end: i64, is_unsigned: bool) -> usize {
+fn numbers_left(at: i64, end: i64, is_unsigned: bool) -> u64 {
     if goes(at, end, is_unsigned) {
-        end.wrapping_sub(at) as usize
+        end.wrapping_sub(at) as u64
     } else {
         0
     }
