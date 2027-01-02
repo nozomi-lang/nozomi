@@ -98,6 +98,18 @@ impl<'a> Lowerer<'a> {
                     self.error("missing-impl", span, message).help = Some(help);
                     continue;
                 }
+                Ask::Lent(_, names) => {
+                    let RustTy::Named(name, _) = t else { continue };
+
+                    if !self.crates.types.get(name).is_some_and(|t| names.contains(&t.declared)) {
+                        continue;
+                    }
+
+                    let of = self.shown(t, span);
+                    let message = format!("this Rust function needs a `&{of}`, and this is the `{of}` itself");
+                    self.error("missing-impl", span, message).help = Some("lend it with `&`".into());
+                    continue;
+                }
                 Ask::Io("Write") if is_lent_list(t) => {
                     let t = self.shown(t, span);
                     let message =
@@ -111,7 +123,7 @@ impl<'a> Lowerer<'a> {
                     continue;
                 }
                 // `call_rust` knows if a list is lent.
-                Ask::Io(_) => continue,
+                Ask::Io(_) | Ask::Hidden => continue,
                 Ask::Owned => {
                     let Some(lent) = self.first_with_borrows(t) else { continue };
                     let message = format!("`{lent}` holds borrows, and this Rust function has nothing to lend it");

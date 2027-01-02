@@ -1,0 +1,10 @@
+use Rust.shapes.given_lent.{Dot, Field, mark, weigh}
+
+/// Only the borrow has what these functions need.
+let main () =
+  let dot = Dot 1 2
+  let field = Field (Dot 3 4)
+  print (field.holds dot)
+  print (weigh dot)
+  print (mark dot)
+  print (weigh (Dot 1 2))

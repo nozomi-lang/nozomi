@@ -106,7 +106,7 @@ impl AlreadyRead {
 
 pub struct Importer {
     /// See `only_values`, by crate and trait.
-    only_values: HashMap<(String, Id), Option<Ask>>,
+    only_values: HashMap<(String, Id), Vec<Ask>>,
     /// The file the program starts at.
     program: String,
     /// The folders and the `package.toml` of the packages it uses.
@@ -3440,7 +3440,8 @@ impl Importer {
         let keeps = keeps(&inputs, &scope.lifetimes, &with_items, fixes);
         let of_objects: Vec<_> = objects.iter().map(|(own, b)| (own.clone(), vec![*b])).collect();
         let asks = [open.as_slice(), &of_objects, &bounds_of_others(data)].concat();
-        let asks = self.asks(&asks, &scope);
+        let mut asks = self.asks(&asks, &scope);
+        asks.extend(self.lent_in_traits(data, &scope.docs));
         let to_threads = to_threads(&inputs, &around, &scope.docs);
         let is_value = false;
         let mut f = RustFn {
@@ -3511,32 +3512,33 @@ impl Importer {
                 _ => None,
             };
             out.extend(ask.map(|ask| (own.clone(), ask)));
-            out.extend(self.only_values(&scope.docs, &b, own).map(|ask| (own.clone(), ask)));
+            out.extend(self.only_values(&scope.docs, &b, own).into_iter().map(|ask| (own.clone(), ask)));
         }
 
         out
     }
 
-    /// The types of crates that have what `asked` says, while a borrow of one hasn't. An `impl`
-    /// for the value and one for its borrow are in the same crate.
-    fn only_values(&mut self, docs: &Rc<Docs>, asked: &Bounded, own: &str) -> Option<Ask> {
-        let is_std = STD.contains(&docs.declared(asked.id?)?.path[0].as_str());
+    /// The types of crates that have what `asked` says, while a borrow of one hasn't, and the other
+    /// way around. An `impl` for the value and one for its borrow are in the same crate.
+    fn only_values(&mut self, docs: &Rc<Docs>, asked: &Bounded, own: &str) -> Vec<Ask> {
+        let of = || {
+            let is_std = STD.contains(&docs.declared(asked.id?)?.path[0].as_str());
 
-        let of = if is_std && asked.trait_ == "Into" {
-            let of = only_type_arg(asked.args)?;
-            of.get("resolved_path").filter(|p| !has_types(p.has("args")))?.get("id").and_then(id)?
-        } else if !is_std && !has_type_args(asked, own) {
-            asked.id?
-        } else if !is_std && self.are_types_known(docs, asked) {
-            asked.id?
-        } else {
-            return None;
+            if is_std && asked.trait_ == "Into" {
+                let of = only_type_arg(asked.args)?;
+                let of = of.get("resolved_path").filter(|p| !has_types(p.has("args")))?.get("id").and_then(id)?;
+                return Some((of, true));
+            }
+
+            let is_known = !is_std && (!has_type_args(asked, own) || self.are_types_known(docs, asked));
+            Some((asked.id?, false)).filter(|_| is_known)
         };
+        let Some((of, is_into)) = of() else { return vec![] };
 
         let key = (docs.name.clone(), of);
 
         if !self.only_values.contains_key(&key) {
-            let found = self.find_only_values(docs, of, asked, is_std);
+            let found = self.find_only_values(docs, of, asked, is_into).unwrap_or_default();
             self.only_values.insert(key.clone(), found);
         }
 
@@ -3544,7 +3546,7 @@ impl Importer {
     }
 
     /// `of` is the trait, or the type that is made with an `Into`.
-    fn find_only_values(&mut self, docs: &Rc<Docs>, of: Id, asked: &Bounded, is_into: bool) -> Option<Ask> {
+    fn find_only_values(&mut self, docs: &Rc<Docs>, of: Id, asked: &Bounded, is_into: bool) -> Option<Vec<Ask>> {
         let asker = docs;
         let (docs, of) = self.origin(docs, of).ok()?;
         let mut names = HashSet::new();
@@ -3567,10 +3569,6 @@ impl Importer {
             Box::new(all.filter_map(|imp| inner(docs.item(imp)?).1.get("for")))
         };
 
-        let named = |t: &Json| {
-            let d = docs.declared(t.get("resolved_path").and_then(|p| p.get("id")).and_then(id)?)?;
-            (!STD.contains(&d.path[0].as_str())).then(|| d.path.join("::"))
-        };
         let mut lent = HashSet::new();
 
         for of in all {
@@ -3580,9 +3578,9 @@ impl Importer {
                 ("borrowed_ref", t) if t.get("is_mutable").is_some_and(Json::is_true) => is_for_changes = true,
                 ("borrowed_ref", t) => match t.get("type")? {
                     t if t.get("generic").is_some() => return None,
-                    t => lent.extend(named(t)),
+                    t => lent.extend(declared_path(&docs, t)),
                 },
-                _ => names.extend(named(of)),
+                _ => names.extend(declared_path(&docs, of)),
             }
         }
 
@@ -3593,8 +3591,50 @@ impl Importer {
             lent.extend(has_lent);
         }
 
-        names.retain(|n| !lent.contains(n));
-        (!names.is_empty()).then_some(Ask::Value(short, names, is_for_changes))
+        let only_lent = lent.difference(&names).cloned().collect();
+        names.retain(|n| !lent.contains(n) && !STD.iter().any(|of| n.split("::").next() == Some(of)));
+        let asks = [Ask::Value(short.clone(), names, is_for_changes), Ask::Lent(short, only_lent)];
+        Some(asks.into_iter().filter(|ask| !ask.is_empty()).collect())
+    }
+
+    /// The type parameters of a function that are only in the brackets of another type's trait, as in
+    /// `where Self: Holds<T>`, with the types that are only lent there.
+    fn lent_in_traits(&mut self, data: &Json, docs: &Rc<Docs>) -> Vec<(String, Ask)> {
+        let own = type_params(data);
+        let bounds: Vec<_> = predicates(data).flat_map(|(_, bounds)| bounds).filter_map(bound).collect();
+        let lent = bounds.into_iter().filter_map(|b| {
+            let name = only_type_arg(b.args)?.get("generic")?.str()?;
+            let (home, tr) = self.origin(docs, b.id?).ok().filter(|_| own.iter().any(|p| p.0 == name))?;
+
+            // Another crate can have more of them.
+            if home.name != docs.name {
+                return None;
+            }
+
+            let impls = ids(inner(home.item(tr)?).1.get("implementations"));
+
+            // `rustdoc` leaves them out where the crate has the trait only for itself.
+            if impls.is_empty() {
+                return Some((name.to_string(), Ask::Hidden));
+            }
+
+            let (mut values, mut lent) = (HashSet::new(), HashSet::new());
+
+            for imp in impls {
+                let of = only_type_arg(inner(home.item(imp)?).1.get("trait")?.has("args"))?;
+
+                match of.only()? {
+                    ("generic", _) => return None,
+                    ("borrowed_ref", t) if t.get("type")?.get("generic").is_some() => return None,
+                    ("borrowed_ref", t) => lent.extend(declared_path(&home, t.get("type")?)),
+                    _ => values.extend(declared_path(&home, of)),
+                }
+            }
+
+            lent.retain(|n| !values.contains(n));
+            Some((name.to_string(), Ask::Lent(b.trait_, lent))).filter(|(_, ask)| !ask.is_empty())
+        });
+        lent.collect()
     }
 
     /// Which of `str`, `&str` and `String` have this trait of a crate, if some have it and
@@ -6926,6 +6966,12 @@ fn has_type_args(asked: &Bounded, own: &str) -> bool {
     let args = asked.args.and_then(|a| a.get("angle_bracketed")?.get("args")).map(|a| a.items()).unwrap_or_default();
     let is_own = |a: &Json| a.get("type").and_then(|t| t.get("generic")).and_then(Json::str) == Some(own);
     args.iter().any(|a| a.get("lifetime").is_none() && !is_own(a))
+}
+
+/// Where the type of a crate or of Rust's library is declared.
+fn declared_path(docs: &Docs, t: &Json) -> Option<String> {
+    let declared = docs.declared(t.get("resolved_path")?.get("id").and_then(id)?)?;
+    Some(declared.path.join("::"))
 }
 
 /// The `T` of `Into<T>`, if that is all there is in the brackets.

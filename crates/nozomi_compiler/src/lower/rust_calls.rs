@@ -1931,6 +1931,9 @@ impl<'a> Lowerer<'a> {
             match (own, ty) {
                 (Some(id), Some(ty @ Ty::RefMut(_))) => lent.push((id, ty)),
                 (Some(id), Some(Ty::Ref(t))) if !self.is_copy(&t) && *t != Ty::Str => lent.push((id, t.by_ref())),
+                (Some(id), Some(t)) if self.stays_lent(f, &f.params[i + skipped], t.strip(), a) => {
+                    lent.push((id, t.strip().clone().by_ref()))
+                }
                 _ => {
                     let ty = self.arg_type(a);
                     self.learn(scheme, &ty, &mut values);
@@ -1940,6 +1943,28 @@ impl<'a> Lowerer<'a> {
 
         for (id, ty) in lent.into_iter().filter(|(id, _)| !values.params.contains_key(id)) {
             subst.params.insert(id, ty);
+        }
+    }
+
+    /// Is this borrow of a value that can be copied one in Rust too? It is if only the borrow has what
+    /// the function asks for, or if that can't be known and the program writes a `&`.
+    fn stays_lent(&mut self, f: &RustFn, param: &RustTy, t: &Ty, a: &Arg<'a>) -> bool {
+        let (RustTy::Param(param), Ty::Named(name, _)) = (param, t) else { return false };
+        let Some(about) = self.crates.types.get(name) else { return false };
+        let is_written = matches!(a, Arg::Ast(ast::Expr { kind: ExprKind::Ref { mutable: false, .. }, .. }));
+        let has = |ask: &Ask| match ask {
+            Ask::Lent(_, names) => names.contains(&about.declared),
+            Ask::Hidden => is_written,
+            _ => false,
+        };
+        f.asks.iter().any(|(of, ask)| of == param && has(ask)) && self.is_lent(a)
+    }
+    /// Is it a borrow, also of what can be copied?
+    fn is_lent(&mut self, a: &Arg<'a>) -> bool {
+        match a {
+            Arg::Ast(ast::Expr { kind: ExprKind::Ref { mutable, .. }, .. }) => !mutable,
+            Arg::Ast(e) => self.tried(|l| Some(l.expr(e, None).ty)).is_some_and(|t| matches!(t, Ty::Ref(_))),
+            Arg::Core(x) => matches!(x.ty, Ty::Ref(_)),
         }
     }
 
