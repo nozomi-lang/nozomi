@@ -16,10 +16,10 @@ pub fn print(text: String) {
     print_text(&text)
 }
 pub fn print_text(text: &str) {
-    add_out(text.as_bytes(), b"\n")
+    add_out(text.as_bytes(), true)
 }
 pub fn print_bytes(bytes: &[u8]) {
-    add_out(bytes, b"")
+    add_out(bytes, false)
 }
 pub fn eprint(text: String) {
     flush();
