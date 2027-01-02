@@ -2,6 +2,7 @@
 
 mod actions;
 mod completion;
+mod crates;
 mod definition;
 mod diagnostics;
 mod folding;

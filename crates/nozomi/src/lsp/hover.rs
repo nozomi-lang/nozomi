@@ -1,5 +1,6 @@
 //! `textDocument/hover`: inferred `val` signatures, types, and `///` doc comments.
 
+use crate::lsp::crates::place_in_crate;
 use crate::lsp::nav::{
     doc_above, doc_comment, expr_type, find_source_file, find_variant_span, format_fn_val, head_line, resolve_at,
     Resolved, SymbolIndex, TypeFormatter,
@@ -55,6 +56,16 @@ const ABOUT_CHAINS: &str = "A lazy chain: its steps run once, when something ask
 
 /// The line of code that says what something is, its doc comment, and where it was found.
 pub fn describe(analysis: &Analysis, resolved: Resolved) -> Option<(String, Option<String>, Span)> {
+    let of_crate = place_in_crate(analysis, &resolved).map(|place| place.about).filter(|about| !about.is_empty());
+    let (code, doc, at_span) = describe_own(analysis, resolved)?;
+    let doc = match (doc, of_crate) {
+        (Some(doc), Some(more)) => Some(format!("{doc}\n\n{more}")),
+        (doc, of_crate) => doc.or(of_crate),
+    };
+    Some((code, doc, at_span))
+}
+
+fn describe_own(analysis: &Analysis, resolved: Resolved) -> Option<(String, Option<String>, Span)> {
     Some(match resolved {
         Resolved::Fn { def, owner, at_span } => {
             let sig = format_fn_val(analysis, def, owner);

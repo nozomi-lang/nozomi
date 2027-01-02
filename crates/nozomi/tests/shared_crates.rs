@@ -133,9 +133,11 @@ impl Computer {
         let folder = self.0.join(name);
         let built = said(Command::new(folder.join("target/release/shop")).output().unwrap());
         let docs = files(&folder.join("target/nozomi/docs"));
-        let mut docs: Vec<String> = docs.iter().map(|file| fs::read_to_string(file).unwrap()).collect();
-        assert_eq!(docs.len(), 1, "{name}");
-        let docs = docs.remove(0);
+        // Only the editor reads the places.
+        let (places, docs): (Vec<_>, Vec<_>) =
+            docs.iter().partition(|file| file.extension().is_some_and(|end| end == "places"));
+        assert_eq!((places.len(), docs.len()), (1, 1), "{name}");
+        let docs = fs::read_to_string(docs[0]).unwrap();
         // The last line is about this project.
         [run, built, docs[..docs.rfind('\n').unwrap()].to_string()]
     }
@@ -274,15 +276,19 @@ fn finds_the_crate_and_its_docs(computer: Computer, project: Project, builds: us
     assert_eq!(computer.printed("second", project), first);
     assert_eq!((tea().collect::<Vec<_>>(), times("docs")), (crates, docs));
 
-    // Broken docs are read again, and missing ones too.
-    let docs = files(&computer.shared().join("docs")).remove(0);
-    let whole = fs::read(&docs).unwrap();
-    fs::write(&docs, &whole[..whole.len() / 2]).unwrap();
-    assert_eq!(computer.printed("third", project), first);
-    assert_eq!(fs::read(&docs).unwrap(), whole);
-    fs::remove_file(&docs).unwrap();
-    assert_eq!(computer.printed("fourth", project), first);
-    assert_eq!(fs::read(&docs).unwrap(), whole);
+    // Broken files are made again, and missing ones too.
+    let kept = files(&computer.shared().join("docs"));
+    assert_eq!(kept.len(), 2, "{kept:?}");
+
+    for (i, file) in kept.iter().enumerate() {
+        let whole = fs::read(file).unwrap();
+        fs::write(file, &whole[..whole.len() / 2]).unwrap();
+        assert_eq!(computer.printed(&format!("broken{i}"), project), first);
+        assert!(fs::read(file).unwrap() == whole, "{file:?}");
+        fs::remove_file(file).unwrap();
+        assert_eq!(computer.printed(&format!("missing{i}"), project), first);
+        assert!(fs::read(file).unwrap() == whole, "{file:?}");
+    }
 }
 
 /// It has its own copies, so it needs neither the folder nor anyone who works there.

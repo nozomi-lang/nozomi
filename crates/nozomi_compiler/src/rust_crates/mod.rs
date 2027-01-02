@@ -20,6 +20,8 @@ mod import;
 mod in_folders;
 pub(crate) mod kept;
 mod one_processor;
+mod paragraph;
+mod places;
 mod private_types;
 mod progress;
 mod rustdoc;
@@ -33,6 +35,7 @@ pub use cargo::{
 pub use events::Event;
 pub use import::AlreadyRead;
 pub use import::{has_own_type, written_type, Found, Implemented, Importer, Own, Problem, RustModule};
+pub use places::{place_of, Place};
 pub use same_docs::{keep_docs, leave_docs, with_all_methods_of};
 
 use crate::ast::{Expr, ExprKind, FnDef, TraitMethod};

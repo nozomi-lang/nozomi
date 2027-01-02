@@ -472,6 +472,12 @@ impl<'a> SymbolIndex<'a> {
 
         None
     }
+
+    /// What a `use` brings in. Of a trait of a crate, the program can have only the name.
+    fn resolve_used(&self, full: &str, at_span: Span) -> Option<Resolved<'a>> {
+        let of_crate = || full.starts_with("Rust.").then(|| crate_name(full, at_span.clone()));
+        self.resolve_item(full, at_span.clone()).or_else(of_crate)
+    }
 }
 
 pub fn core_type_for(ty_name: &str) -> Option<&'static str> {
@@ -540,9 +546,9 @@ pub fn resolve_at<'a>(
                     let name = analysis.sources.text(use_span).trim().to_string();
                     Some(Resolved::Module { name, target_span: target_span.clone(), at_span: use_span.clone() })
                 }
-                UseTarget::Item(full) => idx.resolve_item(full, use_span.clone()),
-                UseTarget::RustModule => {
-                    Some(crate_name(word, file_range.start + span.start..file_range.start + span.end))
+                UseTarget::Item(full) => idx.resolve_used(full, use_span.clone()),
+                UseTarget::RustModule(full) => {
+                    Some(crate_name(full, file_range.start + span.start..file_range.start + span.end))
                 }
             };
         }
@@ -2246,8 +2252,8 @@ fn resolve_word_in_scope<'a>(
                 UseTarget::Module(ts) => {
                     Some(Resolved::Module { name: word.to_string(), target_span: ts.clone(), at_span: gspan })
                 }
-                UseTarget::Item(full) => idx.resolve_item(full, gspan),
-                UseTarget::RustModule => Some(crate_name(word, gspan)),
+                UseTarget::Item(full) => idx.resolve_used(full, gspan),
+                UseTarget::RustModule(full) => Some(crate_name(full, gspan)),
             };
         }
 
@@ -2385,8 +2391,9 @@ fn language_name<'a>(words: &Lexed, word_span: &Span, word: &str, at_span: Span)
 
 /// The crate of a name that was brought in from Rust, when nothing more is
 /// known of it than its name.
-fn crate_name<'a>(word: &str, at_span: Span) -> Resolved<'a> {
-    Resolved::Language { code: word.to_string(), doc: format!("`{word}` comes from a Rust crate."), at_span }
+fn crate_name<'a>(full: &str, at_span: Span) -> Resolved<'a> {
+    let doc = format!("`{}` comes from a Rust crate.", short_name(full));
+    Resolved::Language { code: full.to_string(), doc, at_span }
 }
 
 /// The `Rust`, the crate and the modules of a `Rust.std.process.id`, but not
