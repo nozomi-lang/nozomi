@@ -127,6 +127,6 @@ bills_10
 }
 
 fn euros_01(mut cents_1: u64, ) -> String {
-{ let mut whole = string_with_capacity(30); let text = &mut whole; text.push_str("€"); match (&nz::Num::div(cents_1, 100_u64, "pricing.nz:23:25")) { v => nz::Show::display(v, text) } text.push_str("."); match (&nz::Num::rem(cents_1, 100_u64, "pricing.nz:23:40")) { v => { let start = text.len(); nz::Show::display(v, text); nz::pad(text, start, '0', 2) } } whole }
+{ let mut nz_text; nz_text = string_with_capacity(30); nz_text.push_str("€"); nz::Show::display((&nz::Num::div(cents_1, 100_u64, "pricing.nz:23:25")), &mut nz_text); nz_text.push_str("."); nz::pad(nz_text.len(), { nz::Show::display((&nz::Num::rem(cents_1, 100_u64, "pricing.nz:23:40")), &mut nz_text); &mut nz_text }, '0', 2); nz_text }
 }
 
