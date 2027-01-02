@@ -1,0 +1,33 @@
+let found (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> = f xs
+
+let counted (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : (&Vector<&String>, usize) =
+  let it = f xs
+  (it, it.len)
+
+let twice (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> = f (f xs)
+
+let given_on (xs: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String>) : &Vector<&String> = found xs f
+
+let made (f: () -> &Vector<&String>) : (&Vector<&String>)?? = Some (Some (f ()))
+
+let longer (xs: &Vector<&String>) (ys: &Vector<&String>) (f: &Vector<&String> -> &Vector<&String> -> bool)
+    : &Vector<&String> =
+      if f xs ys then xs else ys
+
+// A function that gets the list can give it back. The texts in it last longer.
+let first (xs: &Vector<&String>) : &String = (found xs fun it -> it)[0]
+let second (xs: &Vector<&String>) : &String = (counted xs fun it -> it).0[1]
+let third (xs: &Vector<&String>) : &String = (twice xs fun it -> it)[2]
+let fourth (xs: &Vector<&String>) : &String = (given_on xs fun it -> it)[3]
+let fifth (xs: &Vector<&String>) : &String = (made fun () -> xs).unwrap.unwrap[4]
+let sixth (xs: &Vector<&String>) : &String =
+  let other = xs.clone
+  let it = longer xs other fun a b -> a.len > b.len
+  it[5]
+
+let main () =
+  let (a, b, c, d, e, f) = ("a", "b", "c", "d", "e", "f")
+  let all =
+    let names = [&a, &b, &c, &d, &e, &f]
+    [first names, second names, third names, fourth names, fifth names, sixth names]
+  print (all.join " ")

@@ -162,8 +162,8 @@ impl Printer<'_> {
                 let (mut here, mut lent) = (BTreeSet::new(), BTreeSet::new());
 
                 for g in lending.given.iter().flatten() {
-                    if g.0 != i && (g.1, g.2) == (i, inside) && self.is_named(f, g.0, true) {
-                        here.insert(format!("'in{}", g.0));
+                    if g.0 != i && self.is_given(f, *g, i, inside) && self.is_named(f, g.0, true) {
+                        here.insert(self.lent_to(f, g.0).filter(|_| !inside).unwrap_or(format!("'in{}", g.0)));
                     }
                 }
 
@@ -206,8 +206,12 @@ impl Printer<'_> {
 
                 let list = |all: &BTreeSet<String>| all.iter().cloned().collect::<Vec<_>>().join(" + ");
 
+                let lent_to = self.lent_to(f, i).filter(|_| inside);
+
                 if let Some(lent) = self.lent_back(f, i).filter(|_| inside) {
-                    all.push(format!("{lent}: {}", list(&here)));
+                    let is_given_again = lending.given.iter().flatten().any(|g| (g.0, g.1) == (i, i));
+                    let again = lent_to.iter().filter(|_| is_given_again).cloned();
+                    all.push(format!("{lent}: {}", list(&here.iter().cloned().chain(again).collect())));
                     here.insert(lent);
                 }
 
@@ -218,8 +222,10 @@ impl Printer<'_> {
                 let name = if inside { &names.here } else { &names.itself };
 
                 if !inside || *name == format!("'in{i}") {
-                    all.push(format!("{name}: {}", list(&here)));
+                    all.push(format!("{name}: {}", list(&here.iter().cloned().chain(lent_to.clone()).collect())));
                 }
+
+                all.extend(lent_to);
 
                 if let Some(out) = self.given_back(f, i).filter(|_| inside) {
                     // `all.fold first f` calls `f` with what it gave back.
@@ -272,6 +278,20 @@ impl Printer<'_> {
     fn lent_back(&self, f: &Function, i: usize) -> Option<String> {
         let Ty::Fn(_, ret) = f.params[i].1.strip() else { return None };
         (is_borrow(ret) && self.program.holds(without_borrow(ret))).then(|| format!("'of{i}"))
+    }
+    /// Does this function in a parameter get that borrow? With a list, it gets what is in it too.
+    fn is_given(&self, f: &Function, given: (usize, usize, bool), i: usize, inside: bool) -> bool {
+        given.1 == i && (given.2 == inside || inside && self.lent_to(f, given.0).is_some())
+    }
+    /// How long the borrows last that a function in a parameter gets, if there are more borrows
+    /// behind them: `(f: &Vector<&String> -> &Vector<&String>)`. Those can last longer.
+    fn lent_to(&self, f: &Function, i: usize) -> Option<String> {
+        let Ty::Fn(params, ret) = f.params[i].1.strip() else { return None };
+        let mut with_borrows = params.iter().filter(|t| self.program.holds(t));
+        let is_lent = |t: &Ty| matches!(t, Ty::Ref(of) if !matches!(**of, Ty::Fn(..)) && !has_behind(self.program, t));
+        let leads_on = params.iter().any(|t| matches!(t, Ty::Ref(of) if self.program.holds(of)));
+        let is_plain = !matches!(f.ret, Ty::Lazy(_)) && self.program.holds(ret);
+        (is_plain && leads_on && with_borrows.all(is_lent)).then(|| format!("'arg{i}"))
     }
     /// Does it return a value with a `&mut` that leads to more borrows?
     fn gives_behind(&self, f: &Function) -> bool {
@@ -378,7 +398,7 @@ impl Printer<'_> {
 
         let lending = &f.lending;
         let mut given = lending.given.iter().flatten().filter(|g| self.is_named(f, g.0, true));
-        let is_given = given.any(|g| (g.1, g.2) == (i, inside));
+        let is_given = given.any(|g| self.is_given(f, *g, i, inside));
         let mut kept = lending.kept.iter();
         let is_kept = is_given || kept.any(|k| (k.from, k.inside) == (i, inside) || (k.into, true) == (i, inside));
         // Then the borrows inside may be a part of the returned type.
@@ -420,7 +440,11 @@ impl Printer<'_> {
             let out = self.given_back(f, i).unwrap_or(inside.clone());
             let lent = self.lent_back(f, i).unwrap_or(out.clone());
             return borrowed_function(t, &itself, how, |name| {
-                let params: Vec<_> = params.iter().map(|t| self.ty_with(t, Lifetimes::all(&inside))).collect();
+                let param = |t| match self.lent_to(f, i) {
+                    Some(lent_to) => self.lasting(t, &lent_to, Lifetimes::all(&inside)),
+                    None => self.ty_with(t, Lifetimes::all(&inside)),
+                };
+                let params: Vec<_> = params.iter().map(param).collect();
                 format!("{name}({}) -> {}", params.join(", "), self.lasting(ret, &lent, Lifetimes::all(&out)))
             });
         }
