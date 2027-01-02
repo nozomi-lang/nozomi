@@ -24,8 +24,10 @@ impl AlreadyRead {
         for e in errors {
             let Some(wrong) = e.misspelt.take() else { continue };
 
-            if let Some(Near { name, needs }) = importer.near(&wrong) {
-                e.offer_near(&wrong, &name, needs.as_deref());
+            match importer.near(&wrong) {
+                Some(Near { name, needs }) => e.offer_near(&wrong, &name, needs.as_deref()),
+                None if e.help.is_none() => e.help = importer.what_it_has(&wrong),
+                None => {}
             }
         }
 
@@ -79,6 +81,27 @@ impl Importer {
             let far = distance(&wrong.name, &near.name);
             (far, near.needs.is_some(), has_other_start(&near.name), near.name.clone(), near.needs.clone())
         })
+    }
+
+    /// What the type of a crate has itself, if no name is near.
+    fn what_it_has(&self, wrong: &Misspelt) -> Option<String> {
+        let of = wrong.of.first()?;
+        let Checked::Con(type_name, _) = of else { return None };
+        let (docs, id) = self.homes.get(type_name)?;
+        let mut names: Vec<String> = Vec::new();
+
+        for imp in ids(inner(docs.item(*id)?).1.get("impls")).iter().filter_map(|id| docs.item(*id)) {
+            let imp = inner(imp).1;
+
+            if imp.has("trait").is_none() && self.fits(docs, imp.get("for"), of) {
+                let items = ids(imp.get("items"));
+                let meant = items.iter().filter_map(|id| docs.item(*id)).filter(|item| is_meant(item, wrong));
+                names.extend(meant.map(|item| format!("`{}`", name(item))));
+            }
+        }
+
+        let what = if wrong.is_on_value { "it".into() } else { format!("`{}`", crate::link::short_name(type_name)) };
+        (!names.is_empty()).then(|| format!("{what} has {}", crate::check::few(&names)))
     }
 
     /// What the impls of a crate's type have, its own and those of traits.
