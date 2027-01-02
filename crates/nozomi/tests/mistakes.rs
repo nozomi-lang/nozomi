@@ -1127,3 +1127,47 @@ fn a_wrong_type_leads_to_the_value_in_the_body() {
     ];
     assert_eq!(led.collect::<Vec<_>>(), expected);
 }
+
+#[test]
+fn a_comma_is_missing_between_two_fields() {
+    let program = "\
+enum Fault deriving Debug
+  | Missing { name: String, count: u32 }
+  | Late {
+      name: String,
+      // How long it has taken.
+      days: u32,
+      cost: u32
+    }
+
+struct Tea deriving Debug
+  name: String
+  cups: u32
+
+let days (fault: &Fault) : u32 =
+  match fault with
+    | .Missing { name: _, count } -> count
+    | .Late { days, cost, name: _ } -> days * cost
+
+let main () =
+  let mint = Tea { name: \"mint\", cups: 3 }
+  let more = { mint with name: \"oolong\", cups: 4 }
+  let fault = Fault.Missing { name: more.name.clone, count: 3 }
+  print \"#{more:?} #{days &fault}\"
+  print (days &(.Late { name: \"x\", days: 2, cost: 1 }))
+";
+    assert_taken_out(
+        program,
+        &[
+            ("String, count", "String count"),
+            ("String,\n", "String\n"),
+            ("u32,\n", "u32\n"),
+            ("_, count", "_ count"),
+            ("days, cost", "days cost"),
+            ("\"mint\", cups", "\"mint\" cups"),
+            ("\"oolong\", cups", "\"oolong\" cups"),
+            ("clone, count", "clone count"),
+            ("2, cost", "2 cost"),
+        ],
+    );
+}

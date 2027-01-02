@@ -1,0 +1,31 @@
+enum Fault
+  | Missing { name: String count: u32 }
+  | Late {
+      name: String
+      // Comes after a line of its own.
+      days: u32
+    }
+
+struct Tea
+  name: String
+  cups: u32
+
+let first () = Tea { name: "green" cups: 3 }
+
+let more () = Tea { name: "green", cups: 3 }
+
+let other (tea: Tea) = { tea with name: "mint" cups: 4 }
+
+let lines () =
+  Tea {
+    name: "black"
+    cups: 1
+  }
+
+let days (fault: &Fault) : u32 =
+  match fault with
+    | .Missing { name count } -> count
+    | .Late { name: _ days } -> days
+
+let main () =
+  print (other more)
