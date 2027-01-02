@@ -1574,6 +1574,11 @@ impl Importer {
                     self.crates.families.entry(super::OUTPUT.into()).or_default();
                     Some(RustTy::Assoc(super::OUTPUT.into(), vec![of]))
                 }
+                ("ToOwned", "Owned") => match of {
+                    RustTy::Text(Text::Str) => Some(RustTy::Text(Text::String)),
+                    RustTy::Slice(item) => Some(RustTy::Vec(item)),
+                    _ => None,
+                },
                 // What `await` gives is the same for both.
                 ("IntoFuture", "IntoFuture") => Some(of),
                 // `SubImage<&RgbImage>` has the pixels of what its borrow leads to.

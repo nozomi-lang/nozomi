@@ -1,0 +1,8 @@
+//! `Self.Owned` in an impl of a crate, for a text and for a list.
+use Rust.shapes.own_kinds.{Chanted, Turned}
+
+let main () =
+  let name = "tea"
+  print name.chanted
+  print "#{name.chanted.len} #{"cup".chanted}"
+  print "#{[1i32, 2, 3].turned:?}"
