@@ -277,6 +277,15 @@ impl Printer<'_> {
 
         let path = match &f.path {
             Path::Free(p) => p.clone(),
+            // The one of `ahash` has a hasher of its own.
+            Path::Method(RustTy::Map(k, v), None, name) => {
+                format!(
+                    "<::std::collections::HashMap<{}, {}, _>>::{}",
+                    self.rust_ty(k),
+                    self.rust_ty(v),
+                    rust_word(name)
+                )
+            }
             Path::Method(of, None, name) => format!("<{}>::{}", self.rust_ty(of), rust_word(name)),
             Path::Method(of, Some((tr, args)), name) => {
                 let args: Vec<String> = args.iter().map(|t| self.rust_ty(t)).collect();

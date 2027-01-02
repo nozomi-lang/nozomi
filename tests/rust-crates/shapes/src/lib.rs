@@ -62,6 +62,7 @@ pub mod futures;
 pub mod given_whole;
 pub mod grids;
 mod hidden;
+pub mod hashers;
 pub mod heaps;
 pub mod iterators;
 pub mod kept_lists;

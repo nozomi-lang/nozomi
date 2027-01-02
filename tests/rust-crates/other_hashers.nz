@@ -1,0 +1,13 @@
+//! A crate's map with another hasher than the usual one is a Map too.
+use Rust.shapes.hashers.QuickMap
+
+let main () =
+  let mut teas: QuickMap<String, u32> = QuickMap.new
+  _ = teas.insert "green" 2
+  print "#{teas.insert "green" 3:?} #{teas.len} #{teas.is_empty}"
+  teas["black"] = 5
+  print "#{teas.get "black":?} #{teas.contains_key "mint"} #{teas.remove "green":?}"
+  for (name, count) in &teas
+    print "#{name} #{count}"
+  teas.clear
+  print teas.len
