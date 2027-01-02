@@ -282,14 +282,17 @@ fn built_in(of: &str, is_wanted: impl Fn(&str) -> bool) -> impl Iterator<Item = 
     signatures.filter(move |(_, takes)| is_wanted(takes)).filter_map(|(name, _)| name.split(['<', ' ']).next())
 }
 
-/// Does a method of a built-in type with this name give a Map, or whatever `of` is?
-fn gives(of: &str, name: &str) -> bool {
-    let lines = BUILT_IN.iter().flat_map(|t| t.1.lines());
-    let mut signatures = lines.filter_map(|line| after_val(line)?.split_once(" : "));
-    signatures.any(|(own, takes)| {
-        let result = takes.rsplit("->").next().unwrap_or_default();
-        own.split('<').next() == Some(name) && result.contains(of)
-    })
+/// Does one of these methods of built-in types give a Map, or whatever `of` is?
+fn gives(of: &str, names: &HashSet<String>) -> bool {
+    // A program uses few of them, so the name comes first.
+    let is_used = |line: &&str| line.split(['<', ' ']).next().is_some_and(|name| names.contains(name));
+    let mut used = BUILT_IN.iter().flat_map(|t| t.1.lines()).filter_map(after_val).filter(is_used);
+
+    !names.is_empty()
+        && used.any(|line| {
+            let takes = line.split_once(" : ").map_or("", |parts| parts.1);
+            takes.rsplit("->").next().is_some_and(|result| result.contains(of))
+        })
 }
 
 /// Is this a method of integers or of numbers with a point?
@@ -2693,7 +2696,7 @@ impl Linker {
         // Almost each program has a text, and most methods of others don't make one.
         let is_named = match of {
             "String" => files.any(|file| self.sources.text(&file).contains("String.")),
-            _ => files.any(|file| self.sources.text(&file).contains(of)) || self.members.iter().any(|m| gives(of, m)),
+            _ => files.any(|file| self.sources.text(&file).contains(of)) || gives(of, &self.members),
         };
 
         is_named || of != "Map" && built_in_methods(of).any(|name| self.members.contains(name))
