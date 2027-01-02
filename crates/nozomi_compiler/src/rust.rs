@@ -3862,8 +3862,7 @@ impl{args} Default for {name}{args} {{
     }
 
     fn assert(&mut self, what: &Expr) {
-        let words: Vec<&str> = self.sources.text(&what.span).split_whitespace().collect();
-        let (words, at) = (words.join(" "), self.at(&what.span));
+        let (words, at) = (one_line(self.sources.text(&what.span)), self.at(&what.span));
         let text = without_parens(&words);
         let Kind::Compare(op, a, b) = &what.kind else {
             put!(self, "if !");
@@ -5114,6 +5113,30 @@ fn start(p: &Program, name: &str, args: &str, gives_code: bool) -> String {
     }
 }
 
+/// The code on one line, keeping spaces inside texts and characters as written.
+pub(crate) fn one_line(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_end = None;
+
+    for token in nozomi_syntax::lexer::lex(raw).tokens {
+        if prev_end.is_some_and(|end| token.range.start > end) {
+            out.push(' ');
+        }
+
+        let text = token.text(raw);
+
+        if token.multiline {
+            out.push_str(&text.replace("\r\n", "\\n").replace('\n', "\\n"));
+        } else {
+            out.push_str(text);
+        }
+
+        prev_end = Some(token.range.end);
+    }
+
+    out
+}
+
 /// `(a == b)` without the parentheses, but not `(a).b == (c)`.
 pub(crate) fn without_parens(text: &str) -> &str {
     let inside = text.strip_prefix('(').and_then(|t| t.strip_suffix(')'));
@@ -5151,5 +5174,14 @@ mod tests {
         let e = translate_error(&out, "", "lifetime may not live long enough", &(0..0), &[]);
         assert_eq!(e.code, "backend");
         assert!(!e.message.contains("lifetime") && e.message.contains("how long this borrow lasts"));
+    }
+
+    #[test]
+    fn one_line_keeps_spaces_inside_texts_and_joins_lines() {
+        assert_eq!(one_line("text == \"a  b\""), "text == \"a  b\"");
+        assert_eq!(one_line("text\n    == \"a  b\""), "text == \"a  b\"");
+        assert_eq!(one_line("text == r\"a  \\\""), "text == r\"a  \\\"");
+        assert_eq!(one_line("text == \"a  #{f \"x  y\"}  b\""), "text == \"a  #{f \"x  y\"}  b\"");
+        assert_eq!(one_line("c == ' '\n  && s == \"a  \n  b\""), "c == ' ' && s == \"a  \\n  b\"");
     }
 }
