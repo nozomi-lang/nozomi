@@ -3,6 +3,7 @@
 use super::borrows::lends_mut;
 use super::functions::can_hold;
 use super::library::{collect, is_chain, step};
+use super::ownership::behind_shared;
 use super::types::builtin_name;
 use super::*;
 use crate::link::shared_names::without_traits;
@@ -173,8 +174,22 @@ impl<'a> Lowerer<'a> {
 
         match want {
             Some(w @ Ty::Fn(ps, ret)) if is_place(&x) => self.adapt_fn(x, w, ps, ret),
+            Some(Ty::Fn(..)) => self.check_lent(x),
             _ => x,
         }
+    }
+
+    /// `look &it` can call the function that `it` borrows, and so change what that keeps.
+    fn check_lent(&mut self, f: Expr) -> Expr {
+        if let Kind::Ref(place) = &f.kind {
+            let is_shared = matches!(place.ty, Ty::Ref(_)) || behind_shared(place).is_some();
+
+            if is_place(place) && is_shared && self.is_changing_stored(place.ty.strip()) {
+                self.borrow_mut((**place).clone());
+            }
+        }
+
+        f
     }
 
     /// The function that a call gives, as in `xs.filter (above 1)`: it is made once, and a
