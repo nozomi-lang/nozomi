@@ -5216,3 +5216,30 @@ fn methods_of_other_languages_get_what_to_write() {
     let (_, _, err) = nozomi(&["check", file("from-of-rust", from).to_str().unwrap()]);
     assert!(err.contains("a variant such as `| File Io.Error from` lets `try` do it"), "{err}");
 }
+
+/// What `check` shows for this program.
+fn shown(name: &str, program: &str) -> String {
+    let path = file(name, program);
+    nozomi(&["check", path.to_str().unwrap()]).2
+}
+
+/// `Err .BadLine n`, where the `n` belongs to the variant inside.
+#[test]
+fn a_variant_inside_another_gets_its_parentheses() {
+    let program = |arms: &str| {
+        format!(
+            "enum Problem\n  | BadLine u32\n  | Sides u32 u32\n  | NoFile\n\nlet show (r: &Result<u32, Problem>) =\n  \
+             match r with\n{arms}\n\nlet main () =\n  show (Err .NoFile)\n"
+        )
+    };
+    let arms =
+        "    | Ok n -> print n\n    | Err .BadLine n -> print n\n    | Err .Sides a b -> print \"#{a} #{b}\"\n    \
+                | Err .NoFile -> print \"none\"";
+    let right = arms.replace(".BadLine n", "(.BadLine n)").replace(".Sides a b", "(.Sides a b)");
+    assert_eq!(fixed("variant-inside", &program(arms)), program(&right));
+
+    let fewer = program("    | Err (.Sides a) -> print a\n    | Err (.Sides) -> print 1u32\n    | _ -> ()");
+    let err = shown("variant-fewer", &fewer);
+    assert!(err.contains("+     | Err (.Sides a _) -> print a\n"), "{err}");
+    assert!(err.contains("if you don't need what it holds, write `.Sides { .. }`"), "{err}");
+}

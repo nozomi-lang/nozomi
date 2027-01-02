@@ -123,6 +123,21 @@ impl<'a> Checker<'a> {
                     return;
                 }
 
+                if let Some((inner, parts)) = self.variant_apart(args, &payload) {
+                    let whole = args[0].span.start..args[args.len() - 1].span.end;
+                    let message = format!("`.{name}` holds {}, but the pattern names {}", values(1), args.len());
+                    let e = self.error("type-mismatch", &p.span, message);
+                    let help = format!("put `.{inner}` in parentheses with what it holds: `.{name} (.{inner} …)`");
+                    e.help = Some(help);
+                    e.fix = Fix::around(Applies::Machine, whole);
+
+                    for (a, at) in args[1..].iter().zip(parts) {
+                        self.pat(a, &at, binds);
+                    }
+
+                    return;
+                }
+
                 if args.len() != payload.len() {
                     let holds = match payload.len() {
                         0 => "nothing".to_string(),
@@ -134,6 +149,11 @@ impl<'a> Checker<'a> {
 
                     if payload.is_empty() {
                         e.help = Some(format!("write `.{name}` alone"));
+                    } else if args.is_empty() {
+                        e.help = Some(format!("if you don't need what it holds, write `.{name} {{ .. }}`"));
+                    } else if args.len() < payload.len() {
+                        e.help = Some("write `_` for a value that you don't need".into());
+                        e.fix = Fix::insert(Applies::Maybe, p.span.end, " _".repeat(payload.len() - args.len()));
                     }
 
                     self.broken_pats(args, binds);
@@ -228,6 +248,20 @@ impl<'a> Checker<'a> {
 
     /// Patterns for values that aren't there: their names are still bound, so
     /// that using them isn't a second error.
+    /// `Err .BadLine line` for `Err (.BadLine line)`: the variant inside, and the types of its parts.
+    fn variant_apart(&mut self, args: &[Pat], payload: &[Ty]) -> Option<(String, Vec<Ty>)> {
+        let ([first, behind @ ..], [of]) = (args, payload) else { return None };
+        let PatKind::Variant { path, name, args: inside, record: None } = &first.kind else { return None };
+
+        if !path.is_empty() || !inside.is_empty() || behind.is_empty() {
+            return None;
+        }
+
+        self.enum_with_variant(name, of)?;
+        let (parts, _) = self.variant_payload(name, of, &first.span)?;
+        (parts.len() == behind.len()).then(|| (name.clone(), parts))
+    }
+
     fn broken_pats(&mut self, pats: &'a [Pat], binds: &mut Vec<(String, Ty)>) {
         pats.iter().for_each(|p| self.pat(p, &Ty::Error, binds));
     }
