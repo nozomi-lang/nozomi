@@ -339,7 +339,8 @@ fn kept_behind_pointer(p: &Program, f: &Function) -> Vec<Kept> {
 
     let is_kept = |t: &Ty| p.holds(t) && stored.contains(t);
     let all = f.params.iter().enumerate().skip(1).filter(|(_, (_, t))| is_kept(t));
-    all.map(|(from, (_, t))| Kept { into: 0, behind: false, from, inside: !matches!(t, Ty::Ref(_)) }).collect()
+    all.map(|(from, (_, t))| Kept { into: 0, behind: false, from, inside: !matches!(t, Ty::Ref(_)), through: true })
+        .collect()
 }
 
 /// The parameters with a borrow, and whether it is inside a value.
@@ -393,7 +394,7 @@ fn of_core(p: &Program, f: &Function) -> Lending {
         if p.holds(of) && p.holds(t) && is_kept {
             let is_borrow = matches!(t, Ty::Ref(_)) || matches!(t, Ty::RefMut(_)) && stored.contains(t);
             let inside = !is_borrow || gives_borrow(p, t);
-            lending.kept.insert(Kept { into: 0, behind: false, from, inside });
+            lending.kept.insert(Kept { into: 0, behind: false, from, inside, through: true });
         }
     }
 

@@ -92,7 +92,7 @@ fn called_from_inside(graph: &Graph) -> HashMap<usize, usize> {
     for body in graph.bodies.iter().filter(|b| b.is_closure) {
         for node in &body.nodes {
             match &node.act {
-                Act::Load { to, place } | Act::Borrow { to, place, .. }
+                Act::Load { to, place, .. } | Act::Borrow { to, place, .. }
                     if place.path.is_empty()
                         && place.local < body.locals.start
                         && matches!(graph.locals[place.local].ty.strip(), Ty::Fn(..)) =>
@@ -256,10 +256,13 @@ pub fn lending(graph: &Graph) -> Lending {
         for &(value, into, at) in graph.origins.iter().filter(|o| o.2 != Origin::Inside) {
             let behind = at == Origin::Behind;
 
-            for &(_, from, of) in flow.held_through(state, value).iter().filter_map(origin) {
+            for b in flow.held_through(state, value) {
+                let Some(&(_, from, of)) = origin(&b) else { continue };
+
                 // `self.out.push self.text` is new, and the rest was there.
                 if from != into || behind && of == Origin::Inside {
-                    lending.kept.insert(Kept { into, behind, from, inside: of != Origin::Value });
+                    let through = of == Origin::Behind && flow.borrowed(b).1;
+                    lending.kept.insert(Kept { into, behind, from, inside: of != Origin::Value, through });
                 }
             }
         }
@@ -948,8 +951,13 @@ impl<'a> Flow<'a> {
                 self.record_sources(state, *to, &held);
                 add(&mut state.holds, *to, held);
             }
-            Act::Load { to, place } => {
-                let held = self.borrows_in(state, place.local, &place.path, 0).into_owned();
+            Act::Load { to, place, beside } => {
+                let mut held = self.borrows_in(state, place.local, &place.path, 0).into_owned();
+
+                if let Some(behind) = beside {
+                    held.retain(|&b| !matches!(self.borrowed(b), (of, true) if of.local == *behind));
+                }
+
                 self.record_sources(state, *to, &held);
                 self.give(&mut state.holds, *to, &held);
 
@@ -1762,7 +1770,7 @@ impl<'a> Flow<'a> {
 
         self.for_each_state(states, |i, state| {
             let (from, into) = match &self.nodes[i].act {
-                Act::Load { to, place } => (self.givers(state, place, 0), BTreeSet::from([*to])),
+                Act::Load { to, place, .. } => (self.givers(state, place, 0), BTreeSet::from([*to])),
                 Act::Borrow { to, place, .. } => (self.givers_kept(state, place), BTreeSet::from([*to])),
                 Act::Hold { to, from } => (self.givers_of(state, from), BTreeSet::from([*to])),
                 Act::Store { into, mutable, from, .. } => {

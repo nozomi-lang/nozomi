@@ -1,0 +1,41 @@
+struct Holder
+  text: &String
+  many: &Vector<u8>
+
+struct Pair
+  first: &mut Holder
+  text: &String
+
+// What a `&mut` leads to goes into another value and back. Neither needs the `&mut` later.
+let swap_many (holder: &mut Holder) (pair: &mut Pair) =
+  let had = holder.many
+  holder.many = pair.first.many
+  pair.first.many = had
+
+// The same with what is beside the `&mut`.
+let put_text (holder: &mut Holder) (pair: &mut Pair) =
+  holder.text = pair.text
+  pair.first.text = holder.text
+
+// Two values with a `&mut` each: only what these lead to is one.
+let put_first (one: &mut Pair) (other: &mut Pair) =
+  one.text = other.text
+  other.first.text = one.first.text
+
+let main () =
+  let words = ["a", "bc", "def"]
+  let (few, none) = ([1, 2, 3], [])
+
+  let mut holder = Holder { text: &words[0], many: &few }
+  let mut first = Holder { text: &words[1], many: &none }
+  let mut pair = Pair { first: &mut first, text: &words[2] }
+  swap_many &mut holder &mut pair
+  print "#{pair.first.many:?}"
+  put_text &mut holder &mut pair
+  print "#{first.text} #{first.many:?}"
+
+  let mut second = Holder { text: &words[1], many: &none }
+  let mut one = Pair { first: &mut first, text: &words[0] }
+  let mut other = Pair { first: &mut second, text: &words[1] }
+  put_first &mut one &mut other
+  print second.text

@@ -808,6 +808,9 @@ pub struct Kept {
     pub behind: bool,
     pub from: usize,
     pub inside: bool,
+    /// Does it need the `&mut` that is in `from`? `&pair.first.name` does, and the borrow in
+    /// `pair.first.text` lasts longer.
+    pub through: bool,
 }
 
 /// The closures in a function that do more with a borrowed parameter than look
