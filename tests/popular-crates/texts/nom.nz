@@ -1,5 +1,7 @@
-use Rust.nom.IResult
+use Rust.nom.{IResult, Parser}
+use Rust.nom.bytes.complete.tag
 use Rust.nom.character.complete.{alpha1, space1, u32}
+use Rust.nom.sequence.separated_pair
 
 /// `2 cups`
 let order (text: &str) : IResult<&str, (u32, &str)> =
@@ -8,8 +10,20 @@ let order (text: &str) : IResult<&str, (u32, &str)> =
   let (text, name): (&str, &str) = try alpha1 text
   Ok (text, (count, name))
 
+/// `2 x tea`
+let times (text: &str) : IResult<&str, (u32, &str)> =
+  let (text, count): (&str, u32) = try u32 text
+  let (text, _): (&str, &str) = try (tag " x ") text
+  let (text, name): (&str, &str) = try alpha1 text
+  Ok (text, (count, name))
+
+/// The same with the tools of `nom`.
+let pair (text: &str) : IResult<&str, (u32, &str)> = separated_pair u32 (tag " x ") alpha1 |> .parse text
+
 let show () : Result<(), Error> =
   let (rest, one) = try order "2 cups!"
   print "#{one:?} [#{rest}]"
   print (order "cups").is_err
+  print "#{try times "2 x tea!":?}"
+  print "#{try pair "3 x mint":?} #{(pair "3 mint").is_err}"
   Ok ()
