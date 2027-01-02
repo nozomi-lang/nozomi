@@ -1435,6 +1435,7 @@ fn emit_deps(deps: &str) {
 | `val price : &String -> async Result<u64, Error>`, also as a method | [`pub async fn price(name: &str) -> Result<u64, Error>`](#async-functions-for-rust) |
 | `impl Display for Problem` | `Display`, with the same text. If a function can fail with it, `std::error::Error` too |
 | `impl Eq for Word`, and `Ord` or `Default` | `PartialEq` and `Eq`, `PartialOrd` and `Ord`, or `Default`, which call yours. A struct that shows its fields is copied for each `==`, and one that hides them isn't |
+| `impl Rule for Limit`, where `Rule` is a trait of a Rust crate | The [`impl` of that trait](#a-rust-trait-for-rust), which calls yours |
 | `val largest<T: Ord> : &Vector<T> -> &T?`, or `val pair<A, B> : A -> B -> (A, B)` | `pub fn largest<T: Largest>(xs: &[T]) -> Option<T>`, or `pub fn pair<A: Pair<B>, B>(a: A, b: B) -> (A, B)`. The trait comes with it, and has code for each matching type combination |
 | `val LIMIT : u32`, a constant | `pub const LIMIT: u32`, with text as a `&str` and a Vector as a `&[T]`. One that Rust can't have as a constant, such as a Map, is a function: `ages()` for `AGES` |
 | `type Id = distinct u32` | `pub struct Id(pub u32)` |
@@ -1448,6 +1449,37 @@ Your own structs are copied, one by one, and so is a list of them or of texts, i
 For a long list, one call for all of it is better than a call for each item. A Map or a Set
 is copied each time too, and as Rust's own type it has no order: if the order matters, give
 Rust a `Vector<(K, V)>`, which `to_vector` makes.
+
+### A Rust Trait for Rust
+
+A type of the crate can have a trait of another Rust crate, so a Rust program can take a rule, a
+plugin or a handler that is written in Nozomi:
+
+```fsharp
+use Rust.tally_core.Rule
+
+struct Limit
+  most: i64
+
+impl Limit
+  val new : i64 -> Limit
+
+impl Rule for Limit
+```
+
+```rust
+ledger.add_rule(rules::Limit::new(5));
+```
+
+The code is the same as [in a program](#rust-traits-for-your-types), and so are the traits that work. The
+Rust program and the `package.toml` have to name the same `tally_core`.
+
+- Without its fields in the `.nzi`, as `struct Limit`, Rust has the value that Nozomi works with. With
+  them, each call of a method copies it, and a `&mut self` copies it back. Then a method can't return a
+  borrow, such as a `&String`.
+- If the trait needs another one, such as `Display`, list that `impl` too.
+- A type with type parameters can't be listed with a trait yet.
+- Rust has the `impl` also if the `.nzi` lists only the type.
 
 ### Errors That Stop
 

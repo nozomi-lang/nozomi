@@ -127,6 +127,8 @@ pub struct RustTrait {
     pub family: String,
     /// Its associated types.
     pub types: Vec<String>,
+    /// The traits of Nozomi that each of them needs, as `Display`, and under `Self` the type itself.
+    pub needs: HashMap<String, Vec<String>>,
     /// Its methods. The type it is for is the parameter `Self`, and what the `impl` says
     /// about an associated type is one like `Self.Item`.
     pub fns: HashMap<String, RustFn>,

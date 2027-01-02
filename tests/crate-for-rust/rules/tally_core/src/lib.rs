@@ -13,9 +13,21 @@ pub trait Rule {
     /// An entry is there now.
     fn added(&mut self, _entry: &Entry) {}
 
-    fn label(&self) -> String {
-        "a rule".into()
+    fn label(&self) -> &str {
+        "a rule"
     }
+}
+
+/// What other threads can ask, with a type that the `impl` says.
+pub trait Report: Send + Sync {
+    type Line: std::fmt::Display;
+
+    fn line(&self, entry: &Entry) -> Self::Line;
+}
+
+pub fn lines(report: impl Report + 'static, entries: Vec<Entry>) -> Vec<String> {
+    let work = move || entries.iter().map(|entry| report.line(entry).to_string()).collect();
+    std::thread::spawn(work).join().unwrap()
 }
 
 #[derive(Default)]

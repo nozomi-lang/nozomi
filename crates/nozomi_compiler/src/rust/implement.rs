@@ -51,7 +51,7 @@ impl Printer<'_> {
     fn name_in_impl(&self, ty: &Ty) -> (String, String) {
         let (lifetimes, _) = self.lifetimes_of(ty);
 
-        if self.program.holds(ty) {
+        if self.program.holds(ty) && !self.crates.is_hidden(ty) {
             (lifetimes.clone(), format!("{}{lifetimes}", self.names[ty]))
         } else {
             (String::new(), self.rust_ty(&self.crates.inside(ty)))
@@ -147,6 +147,10 @@ impl Printer<'_> {
         };
 
         match t {
+            // A crate for Rust has Nozomi's own value in it.
+            RustTy::Ref(changes, of) if matches!(&**of, RustTy::Twin(t) if self.crates.is_hidden(t)) => {
+                borrow(format!("(&{}{name}.0)", if *changes { "mut " } else { "" }))
+            }
             RustTy::Ref(true, of) if of.is_unboxed() || self.is_same(of) => borrow(name.into()),
             RustTy::Ref(true, of) => {
                 let value = match &**of {

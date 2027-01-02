@@ -1,0 +1,50 @@
+use Rust.tally_core.{Ledger, Report, Rule}
+
+impl Limit
+  let new most = Limit { most, refused: 0 }
+
+impl Rule for Limit
+  let refuses &self entry sum =
+    let over = sum + entry.amount - self.most
+    if over > 0 then Some "#{entry.name} is #{over} over #{self.most}" else None
+
+struct Once deriving Default
+  title: String
+  names: Set<String>
+
+impl Once
+  let named title = Once { title, names: Set.new }
+
+impl Rule for Once
+  let refuses &self entry sum =
+    if self.names.contains entry.name then Some "#{entry.name} is there, with #{self.names.len} in all" else None
+
+  let added &mut self entry =
+    _ = self.names.insert entry.name.clone
+
+  let label &self = &self.title
+
+struct Check
+  allows: i64 -> bool
+
+impl Rule for Check
+  let refuses &self entry _ =
+    if (self.allows) entry.amount then None else Some "#{entry.amount} isn't right"
+
+let only_even () = Check { allows: fun n -> n % 2 == 0 }
+
+impl Display for Row
+  let fmt &self = "#{self.name}#{self.amount}"
+
+impl Report for Dots
+  type Line = Row
+
+  let line &self entry =
+    let dots = ".".repeat (self.width - entry.name.len)
+    Row { name: "#{entry.name}#{dots}", amount: entry.amount }
+
+let careful most =
+  let mut ledger = Ledger.new
+  ledger.add_rule (Limit.new most)
+  ledger.add_rule (Once.named "careful")
+  ledger

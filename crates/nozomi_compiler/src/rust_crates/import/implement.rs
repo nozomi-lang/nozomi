@@ -188,6 +188,7 @@ impl Importer {
             path: rust_path(&path),
             family: docs.declared(id).map(|d| format!("Rust.<{}>", d.path.join("."))).unwrap_or_default(),
             types: vec![],
+            needs: HashMap::from_iter([("Self".to_string(), supers.clone())]),
             fns: HashMap::new(),
             errors: HashMap::new(),
             shown: HashMap::new(),
@@ -209,10 +210,12 @@ impl Importer {
                     let bounds = about.get("bounds").map(|b| b.items()).unwrap_or_default();
                     let bounds = bounds.iter().filter_map(bound);
                     let bounds = bounds.filter_map(|b| own_trait(&self.trait_path(docs, b.id?)?)).map(String::from);
+                    let bounds: Vec<String> = bounds.collect();
+                    tr.needs.insert(n.clone(), bounds.clone());
                     items.push(Stmt::Type(TypeItem {
                         name: n.clone(),
                         generics: vec![],
-                        bounds: bounds.collect(),
+                        bounds,
                         is_distinct: false,
                         ty: None,
                         span: self.span.clone(),
@@ -491,6 +494,7 @@ pub(super) fn iterator(of: &HashMap<String, Span>) -> RustTrait {
     RustTrait {
         path: "::std::iter::Iterator".into(),
         family: String::new(),
+        needs: HashMap::new(),
         types: vec!["Item".into()],
         fns: HashMap::from_iter([("next".into(), next)]),
         errors: HashMap::new(),

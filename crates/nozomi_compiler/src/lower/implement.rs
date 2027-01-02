@@ -66,7 +66,9 @@ impl<'a> Lowerer<'a> {
             let want = self.given_by_rust(&gives, &def.span);
             let owner = Owner { name: n.into(), ty: Some(ty.clone()) };
             let (core, needs, ret) = self.instance(def, Some(owner), None, given, Some(want.strip()));
-            let is_from_copy = gives.holds_borrow() && matches!(itself, RustTy::Twin(_));
+            // `check_rust_impls` looks at those that only a crate for Rust shows.
+            let has_derive = self.crates.derives.get(n).is_some_and(|d| !d.paths.is_empty());
+            let is_from_copy = gives.holds_borrow() && has_derive;
 
             if ret != want {
                 let (is, needed) = if self.holds(&ret) { ("borrow", "value") } else { ("value", "borrow") };

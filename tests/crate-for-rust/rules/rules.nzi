@@ -1,0 +1,43 @@
+/// Rules for the ledger of `tally_core`.
+
+use Rust.tally_core.{Ledger, Report, Rule}
+
+/// No more than `most` together.
+struct Limit
+  most: i64
+  refused: i64
+
+impl Limit
+  val new : i64 -> Limit
+
+impl Rule for Limit
+
+/// Each name only once.
+struct Once deriving Default
+
+impl Once
+  /// What `label` says.
+  val named : String -> Once
+
+impl Rule for Once
+
+/// It asks a function.
+struct Check
+
+impl Rule for Check
+
+val only_even : () -> Check
+
+struct Row
+  name: String
+  amount: i64
+
+impl Display for Row
+
+struct Dots
+  width: usize
+
+impl Report for Dots
+
+/// A ledger with two rules.
+val careful : i64 -> Ledger

@@ -350,6 +350,15 @@ fn rust_can_wait_for_it() {
     assert!(ok, "{said}");
 }
 
+#[test]
+fn a_type_can_have_a_trait_of_a_crate() {
+    let folder = copy_to(kept_for_test("crate-traits"), "tests/crate-for-rust/rules");
+    make(&folder, "rules");
+    assert_eq!(check(&folder, "rules"), (true, String::new()));
+    let (ok, said) = run("cargo", &folder.join("app"), &["test", "--quiet"]);
+    assert!(ok, "{said}");
+}
+
 /// The interface, the code, where the error is, and what it says.
 const REFUSED: &[(&str, &str, &str, &str)] = &[
     (
@@ -548,14 +557,51 @@ fn it_says_which_traits_a_type_cannot_have_there() {
         said
     };
 
-    let said = says(
-        "use Rust.tally_core.Rule\n\nstruct Limit\n  most: i64\n\nimpl Rule for Limit\n",
-        "use Rust.tally_core.Rule\n\nimpl Rule for Limit\n  let refuses &self entry sum = None\n",
-        "`impl Rule for Limit` can't be in a crate for Rust: that works only for a few traits of Rust's library so far\n \
-         --> a.nzi:6:1",
-    );
-    assert!(said.contains("= help: list a function that gives Rust the value, as `val limit : &mut Ledger -> i64 -> ()` does for a `Ledger`\n"), "{said}");
+    let limit = "struct Limit\n  most: i64\n\n";
+    let refuses = "  let refuses &self entry sum = None\n";
 
+    let said = says(
+        &format!("{limit}impl Rule for Limit\n"),
+        &format!("use Rust.tally_core.Rule\n\nimpl Rule for Limit\n{refuses}  let label &self = \"a limit\"\n"),
+        "`impl Rule for Limit` can't be in a crate for Rust: `label` returns a borrow, and Rust has a copy of the value\n \
+         --> a.nz:5:3",
+    );
+    assert!(
+        said.contains("= help: leave out the fields of `Limit` in `a.nzi`, and Rust has the value itself\n"),
+        "{said}"
+    );
+    assert!(said.ends_with("\n1 error\n"), "{said}");
+
+    says(
+        "use Rust.tally_core.Ledger\n\nstruct Book\n  ledger: Ledger\n\nimpl Rule for Book\n",
+        &format!("use Rust.tally_core.Rule\n\nimpl Rule for Book\n{refuses}"),
+        "`impl Rule for Book` can't be in a crate for Rust: Rust and Nozomi each need their own `Book`, which can't be \
+         copied\n --> a.nz:4:3",
+    );
+
+    let report = |line: &str| {
+        format!("impl Report for Limit\n  type Line = Row\n\n  let line &self entry = Row {{ n: 1 }}\n\n{line}\n")
+    };
+    let row = "impl Display for Row\n  let fmt &self = \"row\"";
+    says(
+        &format!("{limit}impl Report for Limit\n"),
+        &format!("use Rust.tally_core.Report\n\nstruct Row\n  n: u32\n\n{}", report(row)),
+        "`impl Report for Limit` can't be in a crate for Rust: in its type `Line`, `a.nzi` doesn't show the type `Row`\n \
+         --> a.nz:6:1",
+    );
+    let said = says(
+        &format!("struct Row\n  n: u32\n\n{limit}impl Report for Limit\n"),
+        &format!("use Rust.tally_core.Report\n\n{}", report(row)),
+        "`impl Report for Limit` can't be in a crate for Rust: it needs `impl Display for Row`, which `a.nzi` doesn't \
+         list\n --> a.nz:3:1",
+    );
+    assert!(said.contains("= help: list that one too\n"), "{said}");
+
+    says(
+        "val one : () -> u32\n\nimpl Rule for Limit\n",
+        &format!("use Rust.tally_core.Rule\n\n{limit}impl Rule for Limit\n{refuses}\nlet one () = 1\n"),
+        "`impl Rule for Limit` can't be in a crate for Rust: `a.nzi` doesn't show the type `Limit`\n --> a.nzi:3:1",
+    );
     says(
         "struct Grid<T>\n  cells: Vector<T>\n\nimpl Display for Grid<T>\n",
         "impl Display for Grid<T>\n  let fmt &self = \"a grid\"\n",

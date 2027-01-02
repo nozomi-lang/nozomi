@@ -352,27 +352,8 @@ impl Printer<'_> {
     fn shows_error(&self, exports: &[Export]) -> bool {
         let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(Ty::Error));
 
-        exports.iter().any(|e| match e {
-            Export::Type { name, generics, .. } => {
-                let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
-                fields(self.types[&Ty::Named(name.clone(), args)]).any(|f| has_one(&f.ty))
-            }
-            Export::Fn { number, .. }
-            | Export::Const { number, .. }
-            | Export::Impl { number, .. }
-            | Export::Method { number, .. } => {
-                let f = &self.program.listed[*number];
-                has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
-            }
-        })
-    }
-    /// Which standard library error types appear in the exported API, sorted by Rust name.
-    fn used_lib_errors(&self, exports: &[Export]) -> Vec<(String, String)> {
-        let mut found = Vec::new();
-        for (nozomi_name, rust_name) in &self.crates.lib_errors {
-            let target = Ty::Named(nozomi_name.clone(), vec![]);
-            let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(target.clone()));
-            let used = exports.iter().any(|e| match e {
+        self.is_in_impls(&Ty::Error)
+            || exports.iter().any(|e| match e {
                 Export::Type { name, generics, .. } => {
                     let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
                     fields(self.types[&Ty::Named(name.clone(), args)]).any(|f| has_one(&f.ty))
@@ -384,7 +365,34 @@ impl Printer<'_> {
                     let f = &self.program.listed[*number];
                     has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
                 }
-            });
+            })
+    }
+    /// Does an `impl` of a Rust trait have this type as one of its types?
+    fn is_in_impls(&self, t: &Ty) -> bool {
+        let shown = self.program.types.iter().filter(|of| self.is_shown(&of.ty));
+        let mut types = shown.flat_map(|of| &of.rust_impls).flat_map(|i| &i.types);
+        types.any(|(_, is)| is.any(&|is| matches!(is, RustTy::Twin(of) if of == t)))
+    }
+    /// Which standard library error types appear in the exported API, sorted by Rust name.
+    fn used_lib_errors(&self, exports: &[Export]) -> Vec<(String, String)> {
+        let mut found = Vec::new();
+        for (nozomi_name, rust_name) in &self.crates.lib_errors {
+            let target = Ty::Named(nozomi_name.clone(), vec![]);
+            let has_one = |t: &Ty| self.crates.inside(t).any(&|t| *t == RustTy::Twin(target.clone()));
+            let used = self.is_in_impls(&target)
+                || exports.iter().any(|e| match e {
+                    Export::Type { name, generics, .. } => {
+                        let args = generics.iter().map(|g| Ty::Param(g.clone())).collect();
+                        fields(self.types[&Ty::Named(name.clone(), args)]).any(|f| has_one(&f.ty))
+                    }
+                    Export::Fn { number, .. }
+                    | Export::Const { number, .. }
+                    | Export::Impl { number, .. }
+                    | Export::Method { number, .. } => {
+                        let f = &self.program.listed[*number];
+                        has_one(&without_borrows(&f.ret)) || f.params.iter().any(|(_, t)| has_one(t))
+                    }
+                });
             if used {
                 found.push((nozomi_name.clone(), rust_name.clone()));
             }

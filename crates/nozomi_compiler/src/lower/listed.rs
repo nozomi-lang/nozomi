@@ -3,8 +3,9 @@
 
 use super::rust_calls::is_rust;
 use super::*;
-use crate::link::is_duration;
-use crate::rust_crates::{has_unwritable, near};
+use crate::link::shared_names::without_traits;
+use crate::link::{is_duration, short_name};
+use crate::rust_crates::{has_unwritable, near, ITERATOR};
 
 /// The names that an interface lists, and where.
 #[derive(Default)]
@@ -90,6 +91,12 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        for (name, generics, _) in &listed.types {
+            if generics.is_empty() {
+                self.check_rust_impls(name, listed);
+            }
+        }
+
         let (mut out, mut made) = (Vec::new(), Vec::new());
 
         // What is wrong with a type is also wrong with each function that has it.
@@ -131,6 +138,68 @@ impl<'a> Lowerer<'a> {
         }
 
         (out, made)
+    }
+
+    /// What Rust traits ask of a type that the crate shows. Rust has each `impl` of the program, also
+    /// one that isn't listed.
+    fn check_rust_impls(&mut self, name: &String, listed: &Listed) {
+        let crates = self.crates;
+        let ty = self.named(name, vec![]);
+        let mut traits: Vec<_> =
+            crates.traits.iter().filter(|t| t.0 != ITERATOR && t.1.of.contains_key(name)).collect();
+        traits.sort_by_key(|t| t.0);
+
+        for (full, tr) in traits {
+            let shown = format!("impl {} for {}", short_name(full), short_name(name));
+            let span = &tr.of[name];
+
+            for item in &tr.types {
+                let is = self.item_of(&ty, item);
+
+                if let Some((why, help)) = self.not_for_rust(&is, listed) {
+                    self.refuse(&shown, span, &format!("in its type `{item}`, {why}"), &help);
+                }
+            }
+
+            let needed = tr.types.iter().map(|item| (self.item_of(&ty, item), item.as_str()));
+            let needed: Vec<_> = needed.chain([(ty.clone(), "Self")]).collect();
+
+            for (of, item) in needed {
+                if let Some(lacks) = tr.needs[item].iter().find(|tr| self.is_unlisted(&of, tr, listed)) {
+                    let why = format!("it needs `impl {lacks} for {of}`, which `{}` doesn't list", listed.file);
+                    self.refuse(&shown, span, &why, "list that one too");
+                }
+            }
+
+            if crates.is_hidden(&ty) {
+                continue;
+            }
+
+            let not_copied = self.not_copied(&ty).map(|(why, _)| why);
+            let methods = self.t.methods.get(name).into_iter().flatten();
+            let methods = methods.filter(|m| m.1.as_ref() == Some(full)).map(|m| m.0);
+
+            let wrong = methods.filter(|m| m.receiver.is_some_and(|by| by != Receiver::Value)).find_map(|m| {
+                let lends = tr.fns.get(&without_traits(&m.name)).is_some_and(|f| f.ret.holds_borrow());
+                let lends = lends.then(|| format!("`{}` returns a borrow, and Rust has a copy of the value", m.name));
+                Some((lends.or(not_copied.clone())?, &m.span))
+            });
+
+            if let Some((why, span)) = wrong {
+                let help =
+                    format!("leave out the fields of `{ty}` in `{}`, and Rust has the value itself", listed.file);
+                self.refuse(&shown, span, &why, &help);
+            }
+        }
+    }
+    /// Has the type an `impl` of its own of this trait, which Rust doesn't get?
+    fn is_unlisted(&mut self, t: &Ty, tr: &str, listed: &Listed) -> bool {
+        let Ty::Named(n, _) = t else { return false };
+        let is_it = |as_: &ListedAs| matches!(as_, ListedAs::Impl(own) if *own == tr);
+        ["Display", "Eq", "Ord", "Default"].contains(&tr)
+            && listed.types.iter().any(|l| l.0 == *n)
+            && !listed.parts.iter().any(|(of, part, _)| of == n && is_it(part))
+            && self.trait_def(t, tr).is_some()
     }
 
     /// `within` is a function of the language too, so the one of the main file is `Main.within`.

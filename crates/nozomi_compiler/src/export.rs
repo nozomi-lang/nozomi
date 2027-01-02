@@ -487,6 +487,7 @@ fn with_items(
             _ => None,
         })
     };
+    let not_shown = |of: &str| format!("`{}` doesn't show the type `{of}`", interface.file);
     crates.shows_error = !items.iter().any(|item| item.name == "Error");
     crates.lib_errors = std::mem::take(&mut crates.std_errors);
     crates.lib_errors.retain(|_, rust_name| !items.iter().any(|item| item.name == *rust_name));
@@ -500,7 +501,7 @@ fn with_items(
         if let What::Method { of, generics, receiver } = &item.what {
             let file = &listed.file;
             if !items.iter().any(|i| i.name == *of && is_type(i)) {
-                let why = format!("`{file}` doesn't show the type `{of}`");
+                let why = not_shown(of);
                 return Err(vec![refused(
                     &format!("{of}.{name}"),
                     &span,
@@ -539,15 +540,17 @@ fn with_items(
         if let What::OtherImpl(tr) = &item.what {
             let is_it = |full: &str| full.starts_with("Rust.") && short_name(full) == tr;
 
-            let (why, help) = match crates.traits.iter().any(|(full, t)| is_it(full) && t.of.contains_key(&name)) {
-                true => (
-                    "that works only for a few traits of Rust's library so far",
-                    "list a function that gives Rust the value, as `val limit : &mut Ledger -> i64 -> ()` does for a \
-                     `Ledger`",
-                ),
-                false => ("Rust doesn't have this trait", NO_METHODS),
+            let is_for_it = |of: &String| short_name(of) == item.name;
+            let is_of_rust = crates.traits.iter().any(|(full, t)| is_it(full) && t.of.keys().any(is_for_it));
+            let is_shown = items.iter().any(|i| i.name == item.name && is_type(i));
+
+            let (why, help) = match (is_of_rust, is_shown) {
+                // The type that Rust sees gets it with the code of the program.
+                (true, true) => continue,
+                (true, false) => (not_shown(&item.name), format!("write its fields in `{}`", listed.file)),
+                (false, _) => ("Rust doesn't have this trait".into(), NO_METHODS.into()),
             };
-            return Err(vec![refused(&format!("impl {tr} for {}", item.name), &span, why, help)]);
+            return Err(vec![refused(&format!("impl {tr} for {}", item.name), &span, &why, &help)]);
         }
 
         if let What::Part(ListedAs::Impl(tr)) = item.what {
@@ -555,7 +558,7 @@ fn with_items(
             let of = items.iter().find(|i| i.name == item.name && is_type(i)).map(|i| &i.what);
 
             let (why, help) = match (of, tr) {
-                (None, _) => (format!("`{file}` doesn't show the type `{short}`"), "write its fields in"),
+                (None, _) => (not_shown(short), "write its fields in"),
                 // The value in it is Nozomi's own, which does both.
                 (Some(What::Hidden), "Clone" | "Drop") => continue,
                 (_, "Clone") => ("Rust copies the fields that it sees itself".into(), "leave out its fields in"),
