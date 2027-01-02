@@ -4134,6 +4134,18 @@ fn what_needs_a_decision_has_no_edit() {
     }
 }
 
+/// Another file has the one of Rust, so that is meant.
+#[test]
+fn a_type_of_rust_without_a_use_names_the_own_one_too() {
+    let program = "mod Sums\n\nlet main () =\n  let m: BTreeMap<u32, u32> = BTreeMap.new\n  print \"#{m.len} #{Sums.none.len}\"\n";
+    let path = file("own-of-rust", program);
+    let sums = "use Rust.std.collections.BTreeMap\n\nlet none () : BTreeMap<u32, u32> = BTreeMap.new\n";
+    std::fs::write(path.with_file_name("sums.nz"), sums).unwrap();
+    let help = "it is from Rust: add `use Rust.std.collections.BTreeMap`. Nozomi's own is `SortedMap`";
+    let err = nozomi(&["check", path.to_str().unwrap()]).2;
+    assert!(err.contains(&format!("= help: {help}\n")), "{err}");
+}
+
 /// In a function of JavaScript a `const` holds any value.
 #[test]
 fn a_const_of_javascript_becomes_a_let() {

@@ -31,6 +31,11 @@ const OWN: &[(&str, &str, bool)] = &[
     ("process", "Process", false),
 ];
 
+/// `SortedMap` for a `BTreeMap`.
+pub fn own_of_rust(name: &str) -> Option<&'static str> {
+    OWN.iter().find(|own| own.0 == name && own.1 != name).map(|own| own.1)
+}
+
 /// Packages of Go for what the language or its library does here, without a `use`.
 const STANDARD_OF_GO: &[&str] = &["errors", "fmt", "math", "math/rand", "os", "sort", "strconv", "strings", "time"];
 

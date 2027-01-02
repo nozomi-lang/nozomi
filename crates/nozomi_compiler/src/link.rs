@@ -3376,7 +3376,9 @@ impl Linker {
             (line, help)
         } else if let Some(path) = self.rust_name(name).or_else(|| self.name_in_crates(name)) {
             let line = format!("use {path}");
-            let help = format!("it is from Rust: add `{line}`");
+            let own = nozomi_syntax::parser::own_of_rust(name).filter(|_| path.starts_with("Rust.std."));
+            let own = own.map(|own| format!(". Nozomi's own is `{own}`")).unwrap_or_default();
+            let help = format!("it is from Rust: add `{line}`{own}");
             (line, help)
         } else {
             return;
