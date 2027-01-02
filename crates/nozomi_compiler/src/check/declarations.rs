@@ -632,7 +632,12 @@ impl<'a> Checker<'a> {
         let Ty::Fn(params, given) = t else { return };
 
         if params.len() > 1 || def.receiver.is_none() && !params.is_empty() {
-            self.error("type-mismatch", &def.span, format!("`{name}` of `{tr}` takes nothing but `self`"));
+            let e = self.error("type-mismatch", &def.span, format!("`{name}` of `{tr}` takes nothing but `self`"));
+
+            if tr == "Display" {
+                e.help = Some("it gives the text, as in `let fmt &self = \"#{self.name}\"`".into());
+            }
+
             return;
         }
 

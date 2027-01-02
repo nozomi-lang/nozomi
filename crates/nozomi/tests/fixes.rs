@@ -5718,3 +5718,11 @@ fn an_operator_of_an_own_type_is_a_method() {
     let help = "only numbers have operators: write a method, such as `add`, and call it with `a.add b`";
     assert!(err.contains("no trait named `Add`") && err.contains(help), "{err}");
 }
+
+#[test]
+fn the_fmt_of_another_language_shows_what_it_gives_here() {
+    let program = "struct Order\n  id: u32\n\nimpl Display for Order\n  let fmt &self f = f.write \"#{self.id}\"\n\n\
+                   let main () = print \"#{Order { id: 1 }}\"\n";
+    let err = shown("fmt-of-others", program);
+    assert!(err.contains("= help: it gives the text, as in `let fmt &self = \"#{self.name}\"`\n"), "{err}");
+}
