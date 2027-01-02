@@ -5651,6 +5651,18 @@ fn the_named_arguments_and_blocks_of_python_have_help() {
     assert!(err.contains("Nozomi has no `try / except` blocks") && err.ends_with("1 error\n"), "{err}");
 }
 
+/// The help and the edit of each pair, in a program that has nothing else wrong.
+fn assert_shown(name: &str, program: &str, all: &[(&str, &str)]) {
+    let err = shown(name, program);
+
+    for (help, edit) in all {
+        assert!(err.contains(&format!("= help: {help}\n")), "{help}\n{err}");
+        assert!(edit.is_empty() || err.contains(&format!(" + {edit}\n")), "{edit}\n{err}");
+    }
+
+    assert_eq!(err.matches("\nerror[").count() + 1, all.len(), "{err}");
+}
+
 #[test]
 fn an_assert_of_another_language_keeps_what_it_compares() {
     let program = |lines: &str| format!("let twice (n: u32) = n * 2\n\nlet main () =\n{lines}\n");
@@ -5683,4 +5695,26 @@ fn an_else_beside_a_name_takes_nothing_out() {
     assert!(err.contains("= help: the `else` is for what the pattern leaves out: write `let Some x = …`\n"), "{err}");
     assert!(err.contains("\n1 error\n"), "{err}");
     assert_eq!(fixed("else-beside-name", &program("x")), program("Some x"));
+}
+
+#[test]
+fn an_operator_of_an_own_type_is_a_method() {
+    let program = |more: &str, sum: &str| {
+        format!(
+            "struct Money deriving Clone, Copy\n  cents: i64\n{more}\nlet main () =\n  \
+             let a = Money {{ cents: 1 }}\n  print ({sum}).cents\n"
+        )
+    };
+    let plus = "\nimpl Money\n  let plus self (other: Money) = Money { cents: self.cents + other.cents }\n";
+    let none = "only numbers have operators: write a method, and call it with `a.add b`";
+    assert_shown("own-operator", &program("", "a + a"), &[(none, "")]);
+    assert_shown("own-operator", &program(plus, "a + a"), &[("call its method: `a.plus b`", "")]);
+
+    let none = "only numbers have a `-` before them: write a method, and call it with `a.negated`";
+    assert_shown("own-operator", &program("", "-a"), &[(none, "")]);
+
+    let add = plus.replace("impl Money", "impl Add for Money").replace("plus", "add");
+    let err = shown("own-operator", &program(&add, "a.add a"));
+    let help = "only numbers have operators: write a method, such as `add`, and call it with `a.add b`";
+    assert!(err.contains("no trait named `Add`") && err.contains(help), "{err}");
 }

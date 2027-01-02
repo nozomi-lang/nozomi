@@ -273,6 +273,11 @@ pub(super) fn no_trait(name: &str) -> String {
     format!("no trait named `{name}`")
 }
 
+fn is_operator_trait(name: &str) -> bool {
+    let of = name.strip_suffix("Assign").unwrap_or(name);
+    matches!(of, "Add" | "Sub" | "Mul" | "Div" | "Rem" | "Neg" | "Num")
+}
+
 /// The trait that a name of another language stands for, and what it is for.
 fn own_trait(name: &str) -> Option<(&'static str, &'static str)> {
     match name {
@@ -394,6 +399,11 @@ impl<'a> Checker<'a> {
                 if is_name && own == "Display" {
                     e.fix = Fix::replace(Applies::Machine, span.clone(), own);
                 }
+            }
+            None if !is_name && is_operator_trait(name) => {
+                e.help = Some(
+                    "only numbers have operators: write a method, such as `add`, and call it with `a.add b`".into(),
+                );
             }
             None if makes_one => {
                 let help = "a function makes one of another type. For an error, a variant such as \

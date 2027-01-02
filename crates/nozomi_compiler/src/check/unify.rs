@@ -759,13 +759,55 @@ impl<'a> Checker<'a> {
         if !fits {
             let s = self.show(t);
             let help = self.uncalled(t).or_else(|| match self.resolve(t) {
-                Ty::Con(_, args) => self.taken_out(t).filter(|_| self.is_number(&args[0])).map(|held| held.0),
+                Ty::Con(n, args) => match self.taken_out(t) {
+                    Some((help, _)) => self.is_number(&args[0]).then_some(help),
+                    None => self.method_for(what, &n),
+                },
                 _ => None,
             });
             self.error("type-mismatch", span, format!("{what} needs {}, found `{s}`", kind_name(kind))).help = help;
         }
 
         fits
+    }
+
+    /// What to write for `-a` with a value of a struct or an enum of the program.
+    pub(super) fn negated(&self, of: &Ty) -> Option<String> {
+        let Ty::Con(name, _) = self.resolve(of) else { return None };
+        let usual = self.method_for("-", &name)?;
+        let known = self.methods.get(&name).into_iter().flatten().map(|(name, _)| name.as_str());
+        let known = known.into_iter().find(|name| matches!(*name, "neg" | "negate" | "negated" | "negative"));
+
+        Some(match known {
+            Some(name) => format!("call its method: `a.{name}`"),
+            None if usual.starts_with("call") => format!("only numbers have a `-` before them: {usual}"),
+            None => "only numbers have a `-` before them: write a method, and call it with `a.negated`".into(),
+        })
+    }
+
+    /// What to write for `a + b` with two values of a struct or an enum of the program.
+    fn method_for(&self, what: &str, of: &str) -> Option<String> {
+        let names: &[&str] = match what.trim_matches('`').trim_end_matches('=') {
+            "+" => &["add", "plus"],
+            "-" => &["sub", "minus", "subtract"],
+            "*" => &["mul", "times", "multiply"],
+            "/" => &["div", "divide", "divided_by"],
+            "%" => &["rem", "modulo"],
+            _ => return None,
+        };
+        let at = self.structs.get(of).map(|s| s.at).or_else(|| self.enums.get(of).map(|e| e.at))?;
+
+        if of.starts_with("Rust.") || self.is_library(&(at..at)) {
+            return None;
+        }
+
+        let known = self.methods.get(of).into_iter().flatten().map(|(name, _)| name.as_str());
+        let known = known.into_iter().find(|name| names.contains(name));
+
+        Some(match known {
+            Some(name) => format!("call its method: `a.{name} b`"),
+            None => format!("only numbers have operators: write a method, and call it with `a.{} b`", names[0]),
+        })
     }
 
     pub fn show(&self, t: &Ty) -> String {

@@ -271,7 +271,12 @@ impl<'a> Checker<'a> {
                     UnOp::Neg if self.is_operator_of_derive(NEG, &t, span) => return Ty::Error,
                     UnOp::Not if self.is_operator_of_derive(NOT, &t, span) => return Ty::Error,
                     UnOp::Neg => {
+                        let before = self.errors.len();
                         self.require_kind(&t, Kind::Num, span, "`-`");
+
+                        if let Some(help) = self.negated(&t) {
+                            self.errors[before..].iter_mut().for_each(|e| e.help = Some(help.clone()));
+                        }
 
                         // `-128` as an `i8`: the literal fits once negated.
                         if let ExprKind::Int(n, _) = &a.kind {
