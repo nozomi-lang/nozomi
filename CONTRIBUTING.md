@@ -17,9 +17,11 @@ rustup component add rust-src rustfmt clippy
 Then run some tests:
 
 ```sh
-cargo test --test type_errors                  # one file of tests
-cargo test ownership_mistakes                  # those with this in their name
-cargo test                                     # all of them
+cargo test --test type_errors                                 # one file of tests
+cargo test ownership_mistakes                                 # those with this in their name
+NOZOMI_ONLY=name cargo test --test native native_programs     # one program in a folder test
+NOZOMI_ONLY=name cargo test --test programs programs_run      # the same in the interpreter
+cargo test                                                    # all of them
 ```
 
 The first line takes about a minute, because it builds the compiler. All tests take

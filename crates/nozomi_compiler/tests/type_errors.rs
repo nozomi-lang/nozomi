@@ -16,8 +16,9 @@ fn bad_programs_get_the_right_errors() {
     // A program in several files is a folder with a `main.nz`.
     let modules = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/module-errors");
     paths.extend(std::fs::read_dir(modules).unwrap().map(|e| e.unwrap().path().join("main.nz")));
+    let only = nozomi_compiler::disk::filter_only(&mut paths);
     paths.sort();
-    assert!(!paths.is_empty());
+    assert!(!paths.is_empty(), "NOZOMI_ONLY={:?} matched no program in tests/type-errors", only.unwrap_or_default());
     let mut failures = Vec::new();
 
     for p in &paths {

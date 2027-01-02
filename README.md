@@ -333,7 +333,7 @@ all: please [report](https://github.com/nozomi-lang/nozomi/issues/new/choose) th
 ## Taking Part
 
 There is plenty to do, and small changes count. [CONTRIBUTING.md](CONTRIBUTING.md) takes you
-to a first pull request. The compiler, the formatter and the language server are about 100,000
+to a first pull request. The compiler, the formatter and the language server are about 167,000
 lines of Rust, with their unit tests and the runtime, and use no crates at all. The library in
 [`std`](std) is about 4,100 lines of Nozomi, and the best place to learn the language. If you
 have a question, ask it [on Discord](https://discord.gg/AfRNMKqVrQ).

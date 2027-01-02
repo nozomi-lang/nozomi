@@ -8,7 +8,7 @@
 
 use nozomi_compiler::build::{build, build_changes_in, check, to_rust, BuildError};
 use nozomi_compiler::check::check_file_facts;
-use nozomi_compiler::disk::{for_test, run_new, side_by_side};
+use nozomi_compiler::disk::{filter_only, for_test, only_filter, run_new, side_by_side};
 use nozomi_compiler::eval::{run_checked, run_in};
 use nozomi_compiler::link::{link, Linked};
 use nozomi_compiler::world::{Output, World};
@@ -22,8 +22,8 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
 }
 
-/// Run `check` on every `.nz` file in a folder.
-fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String> + Sync) {
+/// Run `check` on every matching `.nz` file in a folder, returning how many ran.
+fn each_matching(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String> + Sync) -> usize {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(root().join(folder))
         .unwrap()
         .map(|e| e.unwrap().path())
@@ -33,8 +33,13 @@ fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String>
     let modules = if folder == "tests/programs" { "tests/modules" } else { folder };
     let folders = std::fs::read_dir(root().join(modules)).unwrap().map(|e| e.unwrap().path().join("main.nz"));
     paths.extend(folders.filter(|p| p.exists()));
+    let only = filter_only(&mut paths);
     paths.sort();
-    assert!(!paths.is_empty());
+    if only.is_none() {
+        assert!(!paths.is_empty(), "no programs in {folder}");
+    } else if paths.is_empty() {
+        return 0;
+    }
     let results = side_by_side(&paths, |p| {
         let name = if p.ends_with("main.nz") { p.parent().unwrap() } else { p.as_path() };
         let name = name.file_stem().unwrap().to_string_lossy();
@@ -45,6 +50,13 @@ fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String>
     });
     let failures: Vec<String> = results.into_iter().filter_map(Result::err).collect();
     assert!(failures.is_empty(), "{} of {} programs failed:\n{}", failures.len(), paths.len(), failures.join("\n"));
+    paths.len()
+}
+
+/// Run `check` on every `.nz` file in a folder (or those matching `NOZOMI_ONLY`).
+fn each_program(folder: &str, check: impl Fn(&Path, &Path) -> Result<(), String> + Sync) {
+    let ran = each_matching(folder, check);
+    assert!(ran > 0, "NOZOMI_ONLY={:?} matched no program in {folder}", only_filter().unwrap_or_default());
 }
 
 fn show(e: BuildError) -> String {
@@ -121,8 +133,9 @@ fn native_programs_print_what_the_interpreter_does() {
 
 #[test]
 fn programs_in_pieces_print_the_same() {
-    each_program("tests/programs", prints_the_same_in_pieces);
-    each_program("tests/native", prints_the_same_in_pieces);
+    let ran = each_matching("tests/programs", prints_the_same_in_pieces)
+        + each_matching("tests/native", prints_the_same_in_pieces);
+    assert!(ran > 0, "NOZOMI_ONLY={:?} matched no program", only_filter().unwrap_or_default());
 }
 
 /// A debug build gives the variables of the Rust code the names that they have in the program. If
@@ -464,7 +477,9 @@ fn all_generated() -> &'static [(PathBuf, String)] {
     static ALL: OnceLock<Vec<(PathBuf, String)>> = OnceLock::new();
     let folders = ["tests/programs", "tests/native", "examples"].map(|f| std::fs::read_dir(root().join(f)).unwrap());
     let paths = folders.into_iter().flatten().map(|e| e.unwrap().path());
-    let programs: Vec<PathBuf> = paths.filter(|p| p.extension().is_some_and(|e| e == "nz")).collect();
+    let mut programs: Vec<PathBuf> = paths.filter(|p| p.extension().is_some_and(|e| e == "nz")).collect();
+    let only = filter_only(&mut programs);
+    assert!(!programs.is_empty(), "NOZOMI_ONLY={:?} matched no program", only.unwrap_or_default());
     let to_rust = |path: &PathBuf| {
         let source = std::fs::read_to_string(path).unwrap();
         let rust = nozomi_compiler::build::to_rust(&path.to_string_lossy(), &source)
@@ -1411,21 +1426,24 @@ fn programs_can_use_rust_crates() {
         copy_some(&programs, &root().join(format!("target/rust-crates-{number}")), is_in_package);
     }
 
-    each_program("target/rust-crates", |path, work| prints_what_it_should(&in_a_copy(path), work));
-    each_program("target/rust-crates", |path, work| prints_the_same_in_pieces(&in_a_copy(path), work));
-    each_program("target/rust-crates/errors", |path, work| fails_as_it_should(&in_a_copy(path), work));
-    each_program("target/rust-crates/errors/build", |path, work| fails_only_in_build(&in_a_copy(path), work));
-    each_program("target/rust-crates/dice/errors", fails_as_it_should);
-    each_program("target/rust-crates/select/errors", fails_as_it_should);
-    each_program("target/rust-crates/same_names/errors", fails_as_it_should);
-    each_program("target/rust-crates/stay_home/errors", fails_as_it_should);
+    let ran = each_matching("target/rust-crates", |path, work| prints_what_it_should(&in_a_copy(path), work))
+        + each_matching("target/rust-crates", |path, work| prints_the_same_in_pieces(&in_a_copy(path), work))
+        + each_matching("target/rust-crates/errors", |path, work| fails_as_it_should(&in_a_copy(path), work))
+        + each_matching("target/rust-crates/errors/build", |path, work| fails_only_in_build(&in_a_copy(path), work))
+        + each_matching("target/rust-crates/dice/errors", fails_as_it_should)
+        + each_matching("target/rust-crates/select/errors", fails_as_it_should)
+        + each_matching("target/rust-crates/same_names/errors", fails_as_it_should)
+        + each_matching("target/rust-crates/stay_home/errors", fails_as_it_should);
+    assert!(ran > 0, "NOZOMI_ONLY={:?} matched no program in tests/rust-crates", only_filter().unwrap_or_default());
 
-    let work = for_test("rust-crates-in-pieces");
-    assert_eq!(prints_what_it_should(&copy.join("screen/widget.nz"), &work), Ok(()));
+    if only_filter().is_none() {
+        let work = for_test("rust-crates-in-pieces");
+        assert_eq!(prints_what_it_should(&copy.join("screen/widget.nz"), &work), Ok(()));
 
-    for name in ["implements", "implements_more", "keeps_functions"] {
-        let path = copy.join(name).with_extension("nz");
-        assert_eq!(prints_the_same_in_pieces(&path, &work), Ok(()), "{name}");
+        for name in ["implements", "implements_more", "keeps_functions"] {
+            let path = copy.join(name).with_extension("nz");
+            assert_eq!(prints_the_same_in_pieces(&path, &work), Ok(()), "{name}");
+        }
     }
 }
 
@@ -1621,10 +1639,11 @@ fn rust_derive_attributes() {
     let dir = "target/derive-attributes";
     copy_folder(&root().join("tests/rust-crates/attributes"), &root().join(dir));
     copy_folder(&root().join("tests/rust-crates/desk"), &root().join("target/desk"));
-    each_program(dir, prints_what_it_should);
-    each_program(dir, prints_the_same_in_pieces);
-    each_program("target/derive-attributes/errors", fails_as_it_should);
-    each_program("target/derive-attributes/errors/build", fails_only_in_build);
+    let ran = each_matching(dir, prints_what_it_should)
+        + each_matching(dir, prints_the_same_in_pieces)
+        + each_matching("target/derive-attributes/errors", fails_as_it_should)
+        + each_matching("target/derive-attributes/errors/build", fails_only_in_build);
+    assert!(ran > 0, "NOZOMI_ONLY={:?} matched no program in {dir}", only_filter().unwrap_or_default());
 }
 
 #[test]

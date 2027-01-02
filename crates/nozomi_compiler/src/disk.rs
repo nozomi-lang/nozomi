@@ -451,6 +451,27 @@ fn names_of(_: &fs::Metadata) -> u64 {
     1
 }
 
+/// The substring from `NOZOMI_ONLY`, if set and non-empty.
+pub fn only_filter() -> Option<String> {
+    std::env::var("NOZOMI_ONLY").ok().filter(|s| !s.is_empty())
+}
+
+/// Keep only the paths whose program name contains `NOZOMI_ONLY`, when set.
+/// A multi-file program's name is the folder that holds its `main.nz`.
+pub fn filter_only(paths: &mut Vec<PathBuf>) -> Option<String> {
+    let only = only_filter()?;
+    filter_paths(paths, &only);
+    Some(only)
+}
+
+fn filter_paths(paths: &mut Vec<PathBuf>, only: &str) {
+    let needle = only.strip_suffix(".nz").unwrap_or(only);
+    paths.retain(|p| {
+        let named = if p.ends_with("main.nz") { p.parent().unwrap_or(p) } else { p.as_path() };
+        named.file_stem().is_some_and(|s| s.to_string_lossy().contains(needle))
+    });
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -697,5 +718,31 @@ pub mod tests {
         let stays = for_test("stays");
         let folders = side_by_side(&[1; 40], |_| for_test("one-of-many"));
         assert!(stays.exists() && folders.iter().all(|folder| !folder.exists()));
+    }
+
+    #[test]
+    fn nozomi_only_filters_by_program_name() {
+        let all = || {
+            vec![
+                PathBuf::from("tests/programs/string_pop.nz"),
+                PathBuf::from("tests/programs/hello.nz"),
+                PathBuf::from("tests/modules/shop/main.nz"),
+            ]
+        };
+        let mut by_stem = all();
+        filter_paths(&mut by_stem, "string_pop");
+        assert_eq!(by_stem, [PathBuf::from("tests/programs/string_pop.nz")]);
+
+        let mut with_ext = all();
+        filter_paths(&mut with_ext, "hello.nz");
+        assert_eq!(with_ext, [PathBuf::from("tests/programs/hello.nz")]);
+
+        let mut module = all();
+        filter_paths(&mut module, "shop");
+        assert_eq!(module, [PathBuf::from("tests/modules/shop/main.nz")]);
+
+        let mut none = all();
+        filter_paths(&mut none, "does_not_exist");
+        assert!(none.is_empty());
     }
 }
