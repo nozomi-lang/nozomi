@@ -167,7 +167,7 @@ impl Printer<'_> {
     /// Rust can't shorten what is in a `Channel<&String>` either. Who gives one back, or puts it
     /// into a list, says that both last exactly as long.
     fn just_as_long(&self, f: &Function) -> Vec<(String, String)> {
-        let is_fixed = |of: &Ty| matches!(of, Ty::Tasks(_)) || is_pinned(self.program, of);
+        let is_fixed = |of: &Ty| is_pinned(self.program, of);
         let mut all = Vec::new();
 
         for (i, (_, t, ..)) in f.params.iter().enumerate() {

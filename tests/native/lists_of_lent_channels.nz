@@ -6,6 +6,9 @@ let deep<T> (x: T??) : Vector<T> = [x.unwrap.unwrap]
 let first<T> (x: (T, u8)) : Vector<T> = [x.0]
 let twice<T> (x: T) : T?? = Some (Some x)
 
+struct Held<T>
+  it: T
+
 let async main () =
   let (ada, bob) = ("Ada", "Bob")
   let one: Channel<&String> = Channel.new 8
@@ -25,3 +28,5 @@ let async main () =
     let it = (twice &tasks).unwrap.unwrap
     print (list &tasks it).len
     print (only (Some &tasks)).len
+    let held = Held { it: &tasks }
+    print (list &held.it &tasks).len
