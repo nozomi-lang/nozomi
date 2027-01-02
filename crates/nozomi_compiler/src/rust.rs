@@ -3026,7 +3026,7 @@ impl{args} Default for {name}{args} {{
     /// `&p` of a String or a Vector.
     fn lend_whole(&mut self, p: &Expr) {
         if let Some(borrow) = behind_wide(p) {
-            if !matches!(borrow.kind, Kind::Local(_) | Kind::Field(..)) {
+            if !matches!(borrow.kind, Kind::Local(_) | Kind::Field(..) | Kind::Deref(_)) {
                 return self.expr(borrow);
             }
 

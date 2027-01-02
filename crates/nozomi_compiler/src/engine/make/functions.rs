@@ -28,16 +28,19 @@ impl<'p> Maker<'p> {
         Finder::of(self, own).used_by(body)
     }
 
-    /// The slot with this borrow, if it is one that the `fun` took out of a field.
+    /// The slot with this borrow, if it is one that the `fun` took out of a field, or from behind
+    /// a `&mut`.
     pub(super) fn taken_borrow(&self, e: &Expr) -> Option<u32> {
-        if self.taken_borrows.is_empty() || !matches!((&e.kind, &e.ty), (Is::Field(..), Ty::Ref(_) | Ty::RefMut(_))) {
+        let can_be = matches!((&e.kind, &e.ty), (Is::Field(..) | Is::Deref(_), Ty::Ref(_) | Ty::RefMut(_)));
+
+        if self.taken_borrows.is_empty() || !can_be {
             return None;
         }
 
         let way = way_to(e)?;
         self.taken_borrows.iter().rev().find(|taken| taken.way == way).map(|taken| taken.slot)
     }
-    /// A slot for a borrow in a field.
+    /// A slot for such a borrow.
     fn take_borrow(&mut self, e: &Expr) {
         let slot = self.slot();
         self.taken_borrows.extend(way_to(e).map(|way| TakenBorrow { way, slot }));

@@ -21,7 +21,7 @@ pub(super) struct Used<'p> {
     pub is_moved: bool,
     /// The fields that it changes or takes, each with the way to it: `pair.first`.
     changes: Vec<String>,
-    /// It is the borrow in this field, and not the variable itself.
+    /// It is the borrow in this field, or behind this `&mut`, and not the variable itself.
     pub borrow: Option<&'p Expr>,
 }
 
@@ -235,7 +235,7 @@ impl<'m, 'p> Finder<'m, 'p> {
     /// What this borrow leads to is used.
     fn behind(&mut self, of: &'p Expr) {
         match (variable(of), &of.kind) {
-            (Some((name, ty)), Is::Field(..)) => self.add(Used {
+            (Some((name, ty)), Is::Field(..) | Is::Deref(_)) => self.add(Used {
                 name,
                 ty,
                 is_changed: false,
@@ -265,6 +265,8 @@ pub(super) fn way_to(e: &Expr) -> Option<String> {
     match &e.kind {
         Is::Local(name) => Some(name.clone()),
         Is::Field(of, name) => Some(format!("{}.{name}", way_to(of)?)),
+        // The borrow behind a `&mut`, and not that itself.
+        Is::Deref(of) if matches!(e.ty, Ty::Ref(_) | Ty::RefMut(_)) => Some(format!("{}.*", way_to(of)?)),
         Is::Deref(of) | Is::Copy(of) => way_to(of),
         _ => None,
     }

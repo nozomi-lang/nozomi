@@ -1,0 +1,52 @@
+struct Town
+  name: String
+
+struct Pair
+  first: &mut &Town
+
+// The `fun` stays with the borrow that was there when it was made.
+let text (found: &mut &String) (other: &String) =
+  let show = fun () -> print found
+  found = other
+  show ()
+  print found
+
+let town (found: &mut &Town) (other: &Town) =
+  let show = fun () -> print found.name
+  found = other
+  show ()
+  print found.name
+
+let in_field (pair: &mut Pair) (other: &Town) =
+  let show = fun () -> print pair.first.name
+  pair.first = other
+  show ()
+  print pair.first.name
+
+let list (all: &mut &Vector<u8>) (none: &Vector<u8>) =
+  let show = fun () -> print "#{all.len} #{all:?}"
+  all = none
+  show ()
+  print "#{all:?}"
+
+let in_loop (found: &mut &String) (words: &Vector<String>) =
+  for word in words
+    let show = fun () -> print found
+    if word.len > found.len then found = word
+    show ()
+  print found
+
+let main () =
+  let (old, new) = ("old", "new")
+  let mut word = &old
+  text &mut word new
+  in_loop &mut word ["to", "three", "a", "thirteen"]
+
+  let (here, there) = (Town { name: "here" }, Town { name: "there" })
+  let mut found = &here
+  town &mut found there
+  in_field &mut Pair { first: &mut found } here
+
+  let (some, none) = ([1, 2], [])
+  let mut all = &some
+  list &mut all none
