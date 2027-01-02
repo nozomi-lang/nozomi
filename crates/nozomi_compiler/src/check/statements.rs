@@ -163,7 +163,7 @@ impl<'a> Checker<'a> {
                 self.bind_all(binds, &pat.span);
 
                 if ty.is_none() {
-                    self.note_let(pat, &vt, value);
+                    self.note_let(pat, &vt, value, else_.is_some());
                 }
             }
             Stmt::Fns { fns, .. } => {

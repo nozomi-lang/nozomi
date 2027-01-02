@@ -1,0 +1,2 @@
+else_never_runs.nz:3:29: warning[unreachable-code]: this never runs: `first` takes any value
+else_never_runs.nz:4:27: warning[unreachable-code]: this never runs: `count` takes any value

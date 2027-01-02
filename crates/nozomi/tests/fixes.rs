@@ -5650,3 +5650,17 @@ fn the_named_arguments_and_blocks_of_python_have_help() {
     );
     assert!(err.contains("Nozomi has no `try / except` blocks") && err.ends_with("1 error\n"), "{err}");
 }
+
+#[test]
+fn an_else_beside_a_name_takes_nothing_out() {
+    let program = |pattern: &str| {
+        format!(
+            "let main () =\n  let xs = [1u32, 2]\n  let {pattern} = xs.get 0 else return\n  print (x + 1)\n  \
+             print (x + 2)\n"
+        )
+    };
+    let err = shown("else-beside-name", &program("x"));
+    assert!(err.contains("= help: the `else` is for what the pattern leaves out: write `let Some x = …`\n"), "{err}");
+    assert!(err.contains("\n1 error\n"), "{err}");
+    assert_eq!(fixed("else-beside-name", &program("x")), program("Some x"));
+}

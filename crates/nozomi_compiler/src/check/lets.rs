@@ -11,6 +11,8 @@ pub(super) struct Let<'a> {
     pub(super) value: &'a Expr,
     ty: Ty,
     around: Option<RetCtx>,
+    /// Where the `x` starts in `let x = … else …`, whose `else` never runs.
+    with_else: Option<usize>,
     /// Is it a future of a crate?
     pub(super) waits: bool,
 }
@@ -45,9 +47,18 @@ pub(crate) fn instead_of_nothing(name: &str, value: &Expr, typed: &Typed) -> (St
     (help, Fix::replace(Applies::Maybe, end - method.len()..end, copy))
 }
 
+/// The pattern that takes the value out of an Option or a Result.
+pub(crate) fn taken_by_pattern(t: &Ty) -> Option<&'static str> {
+    match t {
+        Ty::Con(n, _) if n == "Option" => Some("Some"),
+        Ty::Con(n, _) if n == "Result" => Some("Ok"),
+        _ => None,
+    }
+}
+
 impl<'a> Checker<'a> {
-    pub(super) fn note_let(&mut self, pat: &Pat, ty: &Ty, value: &'a Expr) {
-        let PatKind::Bind { name, .. } = &pat.kind else { return };
+    pub(super) fn note_let(&mut self, pat: &Pat, ty: &Ty, value: &'a Expr, has_else: bool) {
+        let PatKind::Bind { name, mutable } = &pat.kind else { return };
         let made = if let ExprKind::Call(f, _) = &value.kind { f } else { value };
 
         // Someone who writes `Some x` means that, and not what is in it.
@@ -57,7 +68,8 @@ impl<'a> Checker<'a> {
 
         let (ty, around) = (ty.clone(), self.ret.last().cloned());
         let waits = self.is_future_of_crate(value);
-        self.lets.push(Let { name: name.clone(), value, ty, around, waits });
+        let with_else = (has_else && !mutable).then_some(pat.span.start);
+        self.lets.push(Let { name: name.clone(), value, ty, around, with_else, waits });
         let binding = self.scopes.last_mut().and_then(|scope| scope.get_mut(name));
         binding.expect("it has a value").of_let = Some(self.lets.len() - 1);
     }
@@ -94,8 +106,9 @@ impl<'a> Checker<'a> {
     }
 
     fn lead_to(&mut self, of: usize, used: &[&Used], typed: &Typed) {
-        let Let { name, value, ty, around, .. } = &self.lets[of];
+        let Let { name, value, ty, around, with_else, .. } = &self.lets[of];
         let (name, at, whole, around) = (name.clone(), value.span.clone(), self.resolve(ty), around.clone());
+        let with_else = *with_else;
 
         if whole == unit() {
             let (help, fix) = instead_of_nothing(&name, value, typed);
@@ -115,7 +128,10 @@ impl<'a> Checker<'a> {
             about.extend(of.map(|used| (i, used.shown.as_str())));
         }
 
-        if word.is_none() && !matches!(whole, Ty::Fn(..)) {
+        // `let first = xs.first else return`
+        let case = with_else.and_then(|start| Some((start, taken_by_pattern(&whole)?)));
+
+        if word.is_none() && case.is_none() && !matches!(whole, Ty::Fn(..)) {
             // The function gives something else than it seemed to at first.
             for (i, _) in about {
                 let e = &mut self.errors[i];
@@ -132,7 +148,10 @@ impl<'a> Checker<'a> {
         let e = &mut self.errors[first];
         e.notes.push((at.clone(), format!("`{name}` gets a `{shown}` here")));
 
-        if let Some(word) = word {
+        if let Some((start, case)) = case {
+            e.help = Some(format!("the `else` is for what the pattern leaves out: write `let {case} {name} = …`"));
+            e.fix = Fix::insert(Applies::Machine, start, format!("{case} "));
+        } else if let Some(word) = word {
             let why = match whole {
                 _ if word == "await" => String::new(),
                 Ty::Con(of, _) if of == "Option" => "it may be `None`: ".into(),

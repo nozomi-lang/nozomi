@@ -61,7 +61,7 @@ use exhaustive::*;
 use expressions::*;
 pub use hints::{is_written_as_method, nearest};
 use hints::{no_trait, own_word};
-pub(crate) use lets::instead_of_nothing;
+pub(crate) use lets::{instead_of_nothing, taken_by_pattern};
 pub use members::{builtin_members, builtin_signature};
 use module::*;
 pub(crate) use module::{few, reads_text, FROM_STR};

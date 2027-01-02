@@ -1,0 +1,6 @@
+let main () =
+  let xs = [1u32, 2]
+  let first = xs.first else return
+  let count = xs.len else return
+  let Some last = xs.last else return
+  print "#{first.is_some} #{count} #{last}"

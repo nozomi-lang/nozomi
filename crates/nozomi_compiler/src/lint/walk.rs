@@ -567,6 +567,17 @@ impl<S: Fn(&crate::check::Ty) -> String> Walker<'_, S> {
 
                 else_.iter().for_each(|e| self.expr(e));
                 let known = self.typed.exprs.get(&(value as *const Expr));
+
+                if let (PatKind::Bind { name, mutable }, Some(other)) = (&pat.kind, else_) {
+                    let message = format!("this never runs: `{name}` takes any value");
+                    let w = self.warn("unreachable-code", &other.span, message);
+
+                    if let Some(case) = known.and_then(crate::check::taken_by_pattern) {
+                        w.help = Some(format!("write `let {case} {name} = …` to take the value out"));
+                        w.fix = Fix::insert(Applies::Maybe, pat.span.start, format!("{case} ")).filter(|_| !mutable);
+                    }
+                }
+
                 let ty = known.map(|t| (self.show)(t));
 
                 if let (PatKind::Bind { name, .. }, Some(ty)) = (&pat.kind, &ty) {
