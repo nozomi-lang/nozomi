@@ -26,6 +26,10 @@ pub enum Out {
     Stop,
 }
 
+/// How much of the stack each of these takes, compared to the others. See `World::max_nested`.
+const STEP_COST: usize = 1;
+const CALL_COST: usize = 2;
+
 pub struct Machine<'c> {
     pub code: &'c Code,
     pub stack: Vec<Value>,
@@ -38,6 +42,8 @@ pub struct Machine<'c> {
     pub stopped: Option<Box<RtError>>,
     /// How many calls are inside each other.
     pub calls: usize,
+    /// How much of the stack they take, if the world has a limit for that.
+    nested: usize,
     /// An address in the stack where the program starts.
     stack_start: usize,
     /// Where the hash of each key starts.
@@ -61,6 +67,7 @@ impl<'c> Machine<'c> {
             again: Vec::new(),
             stopped: None,
             calls: 0,
+            nested: 0,
             stack_start: stack_place(),
             seed: crate::builtins::entropy((world.clock)()).into(),
             world,
@@ -119,6 +126,12 @@ impl<'c> Machine<'c> {
             return Err(self.stop(at, message));
         }
 
+        let nested = self.nested;
+
+        if self.world.max_nested != usize::MAX {
+            self.goes_in(at)?;
+        }
+
         self.calls += 1;
         let base = self.stack.len() - f.parameters;
         let before = std::mem::replace(&mut self.base, base);
@@ -143,7 +156,21 @@ impl<'c> Machine<'c> {
         self.stack.truncate(base);
         self.base = before;
         self.calls -= 1;
+        self.nested = nested;
         result
+    }
+
+    /// Counts how much of the stack is in use, and stops before its end.
+    #[inline(never)]
+    fn goes_in(&mut self, at: At) -> Result<(), Out> {
+        self.nested += CALL_COST + STEP_COST * usize::from(self.code.depths[at as usize]);
+
+        if self.nested > self.world.max_nested {
+            let message = stack_is_full(self.calls);
+            return Err(self.stop(at, message));
+        }
+
+        Ok(())
     }
 
     /// The error shows which calls led to it.

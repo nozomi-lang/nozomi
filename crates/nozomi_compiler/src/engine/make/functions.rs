@@ -215,6 +215,7 @@ impl<'p> Maker<'p> {
             std::mem::take(&mut self.unnamed),
             std::mem::take(&mut self.slots),
             std::mem::take(&mut self.is_kept),
+            std::mem::take(&mut self.depth),
         );
         let parameters = names.len();
 
@@ -233,7 +234,16 @@ impl<'p> Maker<'p> {
 
         let body = self.scope_from(0, |maker| maker.body_inside(body))?;
         let slots = self.slots as usize;
-        (self.names, self.lent_names, self.taken_borrows, self.asked, self.unnamed, self.slots, self.is_kept) = around;
+        (
+            self.names,
+            self.lent_names,
+            self.taken_borrows,
+            self.asked,
+            self.unnamed,
+            self.slots,
+            self.is_kept,
+            self.depth,
+        ) = around;
 
         self.inside.push(Function { name: None, of_library: false, is_inside: true, at: 0, parameters, slots, body });
         let function = self.inside.len() as u32 - 1;
