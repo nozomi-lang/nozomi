@@ -305,7 +305,8 @@ let main () =
 ```
 
 - A Vector and a Range work too. For a type with only an `iter`, write `.collect`.
-- The function takes the iterator, as `for` does. Write `.clone` if you still need it.
+- The function takes the iterator, as `for` does. `&names` only lends it the items of a Vector.
+  For numbers that the result keeps, as a stream does, write `.clone`.
 - Rust can ask for the items after steps such as `.map` only if it doesn't keep them, and if
   the other arguments are plain values. Otherwise they are all made before the call.
 - Write `.collect` for a function that wants more than the next item, such as a

@@ -2,6 +2,7 @@
 //! asks for the items one by one.
 
 use super::library::{collect, lazy};
+use super::rust_calls::is_written_lent;
 use super::*;
 use crate::rust_crates::{RustTy, Walk};
 
@@ -10,14 +11,16 @@ impl<'a> Lowerer<'a> {
     pub(super) fn walk(&mut self, a: &Arg<'a>, walk: Walk) -> Option<Expr> {
         let of = self.arg_type(a).strip().clone();
 
-        if matches!(of, Ty::Vector(_)) {
+        // `total &sizes` copies each number, and no list. If the result keeps them, its type doesn't say
+        // that `sizes` is still borrowed.
+        if matches!(&of, Ty::Vector(item) if walk.is_kept || !is_written_lent(a) || !self.is_copy(item)) {
             return None;
         }
 
         let x = self.arg(a, None);
 
         let steps = match &of {
-            Ty::Range(item) => collect(self.items(x, item).0),
+            Ty::Range(item) | Ty::Vector(item) => collect(self.items(x, item).0),
             _ => self.as_items(x),
         };
 
@@ -62,7 +65,7 @@ pub(crate) fn asked_iterator(steps: &Expr) -> Option<&Expr> {
 
 /// Are these steps, and not the Vector that they would make?
 pub(crate) fn is_steps(x: &Expr) -> bool {
-    asked_iterator(x).is_some() || matches!(x.kind, Kind::Std("items.range", _))
+    asked_iterator(x).is_some() || matches!(x.kind, Kind::Std("items.range" | "items.copied", _))
 }
 
 /// Can Rust ask for the items of this chain itself, so that it needs no end? Not if anything
