@@ -2754,21 +2754,60 @@ impl<'a> Checker<'a> {
 
         let declared: Vec<String> =
             self.structs.get(&sn).map(|s| s.fields.iter().map(|f| f.0.clone()).collect()).unwrap_or_default();
+        let mut given = Vec::new();
+
         for (f, fe) in fields {
             let ft = self.field_type(&st, f, &fe.span);
             self.wants(fe, &ft);
             let vt = self.field_value(f, fe);
             self.give(&ft, &vt, &fe.span);
             self.misspelt_both(f, fe);
+            given.push(vt);
         }
 
-        // A misspelt field has been told already.
+        // A misspelt field has been told already. One that has its value isn't meant.
         let known = || declared.iter().map(String::as_str);
-        let misspelt = fields.iter().filter(|(f, _)| !declared.contains(f)).filter_map(|(f, _)| nearest(f, known()));
+        let free = || known().filter(|d| !fields.iter().any(|(f, _)| f == d));
+        let misspelt = fields.iter().filter(|(f, _)| !declared.contains(f)).filter_map(|(f, _)| nearest(f, free()));
         let misspelt: Vec<&str> = misspelt.collect();
+
+        for (f, fe) in fields.iter().filter(|(f, _)| !declared.contains(f)) {
+            let (near, no_field) = (nearest(f, free()), format!("has no field `{f}`"));
+            let is_it = |e: &&mut CheckError| e.span == fe.span && e.message.ends_with(&no_field);
+
+            if nearest(f, known()) != near {
+                if let Some(e) = self.errors.iter_mut().rev().find(is_it) {
+                    let quoted: Vec<String> = known().map(|d| format!("`{d}`")).collect();
+                    e.fix = near.and_then(|near| Fix::rename_field(&fe.span, f, near));
+                    e.help = Some(match near {
+                        Some(near) => format!("did you mean `{near}`?"),
+                        None => format!("its fields are {}", super::module::few(&quoted)),
+                    });
+                }
+            }
+        }
 
         let is_given = |d: &&str| misspelt.contains(d) || fields.iter().any(|(f, _)| f == d);
         let missing: Vec<&str> = known().filter(|d| !is_given(d)).collect();
+
+        // `Post { id, t }`, where only the `title` is missing.
+        let mut others =
+            fields.iter().zip(&given).filter(|((f, _), _)| !declared.contains(f) && nearest(f, free()).is_none());
+
+        if let ([only], Some(((f, fe), t)), None) = (&missing[..], others.next(), others.next()) {
+            let wanted = self.field_type(&st, only, &fe.span);
+
+            if self.could_be(&wanted, t) {
+                let no_field = format!("has no field `{f}`");
+                let is_it = |e: &&mut CheckError| e.span == fe.span && e.message.ends_with(&no_field);
+
+                if let Some(e) = self.errors.iter_mut().rev().find(is_it) {
+                    e.help = Some(format!("only its field `{only}` is missing: is this the value for it?"));
+                    e.fix = Fix::rename_field(&fe.span, f, only);
+                    return st;
+                }
+            }
+        }
 
         for (i, d) in missing.iter().enumerate() {
             let e = self.error("type-mismatch", span, format!("the field `{d}` of `{sn}` is missing"));

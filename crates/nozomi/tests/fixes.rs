@@ -5402,6 +5402,27 @@ fn it_says_which_edits_it_did_not_make() {
     assert!(err.ends_with("1 error\n"), "{err}");
 }
 
+/// Of two mistakes in one field, the one that helps is the name.
+#[test]
+fn the_only_missing_field_is_offered_for_an_unknown_one() {
+    let program = |post: &str| {
+        format!(
+            "struct Post\n  id: u32\n  title: String\n\nlet main () =\n  let id = 1u32\n  let t = \"x\"\n  \
+             let p = Post {{ {post} }}\n  print \"#{{p.id}} #{{p.title}} #{{t}}\"\n"
+        )
+    };
+
+    for (wrong, right) in [("id, t", "id, title: t"), ("id, heading: t", "id, title: t")] {
+        let err = shown("only-field", &program(wrong));
+        assert!(err.contains("= help: only its field `title` is missing: is this the value for it?"), "{err}");
+        assert!(err.contains(&format!("+   let p = Post {{ {right} }}\n")) && err.contains("\n1 error\n"), "{err}");
+    }
+
+    // It is no text, so it can't be the title.
+    let err = shown("only-field", &program("id, size: 3u32"));
+    assert!(err.contains("the field `title` of `Post` is missing") && err.contains("has no field `size`"), "{err}");
+}
+
 /// Each use of the name has the same mistake.
 #[test]
 fn a_word_as_a_name_is_one_error() {

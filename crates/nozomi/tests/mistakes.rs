@@ -314,14 +314,33 @@ let main () =
 
 #[test]
 fn a_field_with_another_name() {
-    let program = "struct Order\n  id: u32\n  name: String\n\nlet main () = print (Order { id: 1, title: \"a\" }).id\n";
-    let (errors, _) = errors_of(program).unwrap();
-    let helps: Vec<_> = errors.iter().map(|e| (e.message.as_str(), e.help.as_deref())).collect();
-    let expected = [
-        ("the field `name` of `Order` is missing", Some("add `name: ???`, with a typed hole for its value")),
-        ("`Order` has no field `title`", Some("its fields are `id` and `name`")),
-    ];
-    assert_eq!(helps, expected);
+    let helps = |program: &str| -> Vec<(String, Option<String>)> {
+        errors_of(program).unwrap().0.into_iter().map(|e| (e.message, e.help)).collect()
+    };
+    let given = |given: &str| {
+        format!(
+            "struct Order\n  id: u32\n  name: String\n  town: String\n\nlet main () = print (Order {{ {given} }}).id\n"
+        )
+    };
+    let and = |message: &str, help: &str| (message.to_string(), Some(help.to_string()));
+
+    assert_eq!(
+        helps(&given("id: 1, town: \"b\", title: \"a\"")),
+        [and("`Order` has no field `title`", "only its field `name` is missing: is this the value for it?")]
+    );
+    assert_eq!(
+        helps(&given("id: 1, title: \"a\"")),
+        [
+            and("the field `name` of `Order` is missing", "add the 2 missing fields, with a typed hole for each value"),
+            ("the field `town` of `Order` is missing".to_string(), None),
+            and("`Order` has no field `title`", "its fields are `id`, `name` and `town`"),
+        ]
+    );
+    // It is near to `town`, which has its value.
+    assert_eq!(
+        helps(&given("town: \"b\", name: \"a\", torn: 1u32")),
+        [and("`Order` has no field `torn`", "only its field `id` is missing: is this the value for it?")]
+    );
 }
 
 #[test]
