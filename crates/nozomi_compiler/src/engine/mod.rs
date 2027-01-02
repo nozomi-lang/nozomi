@@ -25,4 +25,6 @@ mod value;
 mod walk;
 mod wide;
 
+pub(crate) use library::sorted;
+pub(crate) use show::duration;
 pub use start::{chosen, Choice, Ready};

@@ -16,8 +16,9 @@ mod common;
 use common::{proofs, setting, Rng};
 use nozomi_compiler::build::{build, check_to_run, BuildError, ToRun};
 use nozomi_compiler::disk::{for_test, run_new};
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::ranges::claims::{set_proofs, Proofs};
+use nozomi_compiler::world::Output;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -140,7 +141,7 @@ fn attack(seed: u64, count: usize, with_all: bool) {
         let said = Output::Capture(String::new());
         let (code, said) = run_checked(&program.file, args.to_vec(), said, program.facts.clone());
         let Output::Capture(said) = said else { unreachable!() };
-        let stopped = |e: nozomi_compiler::eval::RtError| {
+        let stopped = |e: nozomi_compiler::world::RtError| {
             line_of(&format!("error: {}\n --> {}\n", e.msg, program.sources.place(&e.span)))
         };
         (said, code.map_or_else(stopped, |_| String::new()))

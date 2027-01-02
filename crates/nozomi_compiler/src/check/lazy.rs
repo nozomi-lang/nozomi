@@ -2,7 +2,7 @@
 //! asks for the items.
 
 use super::*;
-use crate::builtins::steps::gives_steps;
+use crate::prelude::gives_steps;
 
 /// The expressions that give a lazy chain, and those whose chain has a place to go.
 #[derive(Default)]

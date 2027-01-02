@@ -3,11 +3,12 @@
 
 use super::names::{refs_expr, way};
 use super::*;
+use crate::ast::type_last_name;
 use crate::engine::Ready;
-use crate::eval::{type_last_name, RtError};
 use crate::link::Sources;
 use crate::lower::lower_constants;
 use crate::rust_crates::Crates;
+use crate::world::RtError;
 use std::sync::LazyLock;
 
 pub struct Constant<'a> {

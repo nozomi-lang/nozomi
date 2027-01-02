@@ -46,7 +46,7 @@ fn work_out(m: &mut Machine, kept: &Kept, slot: usize, of: &Do) -> Result<(), Ou
 mod tests {
     use crate::build::check_to_run;
     use crate::engine::run::STEPS;
-    use crate::eval::{Output, World};
+    use crate::world::{Output, World};
 
     /// How many steps the program takes that does this so many times.
     fn steps(constant: &str, used: &str, times: usize) -> usize {

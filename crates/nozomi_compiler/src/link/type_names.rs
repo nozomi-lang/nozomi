@@ -95,7 +95,7 @@ fn needs_default_of(ty: &Type, param: &str) -> bool {
 
 fn has_own_from(items: &[Stmt], of: &str) -> bool {
     let impls = items.iter().filter_map(|i| if let Stmt::Impl(i) = i { Some(i) } else { None });
-    let own = impls.filter(|i| i.trait_name.is_none() && crate::eval::type_last_name(&i.ty).as_deref() == Some(of));
+    let own = impls.filter(|i| i.trait_name.is_none() && crate::ast::type_last_name(&i.ty).as_deref() == Some(of));
     own.flat_map(|i| &i.items).any(|i| matches!(i, Stmt::Fns { fns, .. } if fns.iter().any(|f| f.name == "from")))
 }
 
@@ -120,7 +120,7 @@ pub(super) fn order_includes_equality(items: &mut [Stmt]) {
 
 /// The types that have an `impl` of a trait, and the trait.
 fn impls_of(items: &[Stmt]) -> Vec<(String, String)> {
-    let last = crate::eval::type_last_name;
+    let last = crate::ast::type_last_name;
     let of = |i: &Stmt| if let Stmt::Impl(i) = i { Some((last(&i.ty)?, last(i.trait_name.as_ref()?)?)) } else { None };
     items.iter().filter_map(of).collect()
 }
@@ -208,7 +208,7 @@ impl Linker {
 
         for i in items.iter() {
             let Stmt::Impl(ImplDef { trait_name: Some(tr), ty, bounds, .. }) = i else { continue };
-            let last = crate::eval::type_last_name;
+            let last = crate::ast::type_last_name;
             let (Some("Ord"), Some(name)) = (last(tr).as_deref(), last(ty)) else { continue };
             let derives = |i: &Stmt| match i {
                 Stmt::Struct(s) => s.name == name && (s.is_distinct || s.deriving.iter().any(|d| d == "Eq")),

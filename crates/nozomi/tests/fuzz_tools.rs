@@ -19,9 +19,10 @@ use editor::{
 };
 use nozomi_compiler::build::{check, check_to_run, types, BuildError, ToRun};
 use nozomi_compiler::disk::for_test;
-use nozomi_compiler::eval::{run_checked, Output};
+use nozomi_compiler::eval::run_checked;
 use nozomi_compiler::json::Json;
 use nozomi_compiler::must_build::{must_build, uses_tasks};
+use nozomi_compiler::world::Output;
 use nozomi_syntax::format::format;
 use std::collections::BTreeSet;
 use std::path::Path;

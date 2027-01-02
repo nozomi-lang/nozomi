@@ -8,8 +8,8 @@ use super::super::steps::{Do, Math, Width};
 use super::super::value::{another_type, Value};
 use super::super::wide;
 use super::Gives;
-use crate::builtins::overflow;
 use crate::check::by_int_type;
+use crate::math::overflow;
 
 // ---- from one type to another
 
@@ -25,7 +25,7 @@ pub fn after(m: &mut Machine, of: &Do) -> Gives {
 
     match end {
         Some(end) => Ok(end),
-        None => Err(m.stop(of.at, crate::eval::PAST_ITS_TYPE)),
+        None => Err(m.stop(of.at, crate::world::PAST_ITS_TYPE)),
     }
 }
 

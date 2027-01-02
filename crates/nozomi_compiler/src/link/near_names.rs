@@ -2,8 +2,8 @@
 //! file can write there. Only the linker knows which these are.
 
 use super::*;
-use crate::builtins::{BUILT_IN_TYPES, PRELUDE};
 use crate::check::{nearest, STD_TRAITS};
+use crate::prelude::{BUILT_IN_TYPES, PRELUDE};
 
 impl Linker {
     /// Notes where a type that nothing has is written first, and which one it can stand for.

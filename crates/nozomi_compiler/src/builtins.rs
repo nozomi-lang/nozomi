@@ -4,12 +4,14 @@
 
 use crate::ast::BinOp;
 use crate::check::{by_int_type, int_range, INTS};
+use crate::engine::{duration, sorted};
 use crate::eval::{err, refuse, Interp, R};
 use crate::lanes::lanes;
 use crate::link::Collection;
+use crate::math::{int_neg, int_op, overflow};
 use crate::value::*;
+use crate::world::entropy;
 use crate::Whole;
-use nozomi_syntax::parser::SELECT;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::io::{BufRead, Read};
@@ -37,12 +39,6 @@ pub const STAND_INS: &[&str] = &[
     "f32x8.all f32x8.load f32x8.from; f32x8: store equal less greater min max abs sqrt mul_add sum largest smallest; boolx8: any all count places choose",
 ];
 
-/// What `Time.now` counts, from the first time it is asked.
-pub fn nanos_since_start() -> i64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
-}
-
 /// Minus zero is the smaller of the two zeros, on every processor. Which zero Rust
 /// gives is left open, so it is settled here. If one is NaN, Rust gives the other one.
 fn float_min(x: f64, y: f64) -> f64 {
@@ -62,91 +58,6 @@ fn float_max(x: f64, y: f64) -> f64 {
     }
 }
 
-/// Below zero for a clock that is before 1970.
-pub fn unix_millis() -> i64 {
-    match std::time::UNIX_EPOCH.elapsed() {
-        Ok(time) => time.as_millis() as i64,
-        Err(before) => -(before.duration().as_millis() as i64),
-    }
-}
-
-/// The functions that need no module, and what they take.
-pub const PRELUDE: &[(&str, &str)] = &[
-    ("print", "T -> ()"),
-    ("eprint", "T -> ()"),
-    ("drop", "T -> ()"),
-    ("replace", "T -> T -> T"),
-    ("assert", "bool -> ()"),
-    ("within", "Time.Duration -> async T -> async T"),
-    ("join", "async A -> async B -> async (A, B)"),
-    ("join_all", "Vector<async T> -> async Vector<T>"),
-    ("try_join", "async Result<A, E> -> async Result<B, E> -> async Result<(A, B), E>"),
-    ("race", "async T -> async T -> async T"),
-];
-
-pub fn is_prelude_fn(n: &str) -> bool {
-    PRELUDE.iter().any(|p| p.0 == n)
-}
-
-/// Those that a program can name, without the lanes.
-#[rustfmt::skip]
-pub const BUILT_IN_TYPES: [&str; 24] = [
-    "Vector", "Map", "String", "Atomic", "Ptr", "Task", "Option", "Result", "bool", "char", "f32", "f64",
-    "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize",
-];
-
-pub fn is_builtin_type(n: &str) -> bool {
-    lanes(n).is_some() || BUILT_IN_TYPES.contains(&n) || matches!(n, "Io" | "Intrinsics" | SELECT)
-}
-
-/// `a op b` on numbers of this type, unless it overflows.
-pub fn int_op(op: BinOp, a: Whole, b: Whole, ty: &str) -> Option<Whole> {
-    use BinOp::*;
-    by_int_type!(ty, T => {
-        let shift = u32::try_from(b).ok();
-        let (a, b) = (T::try_from(a).ok()?, T::try_from(b).ok()?);
-
-        match op {
-            Add => a.checked_add(b),
-            Sub => a.checked_sub(b),
-            Mul => a.checked_mul(b),
-            Div => a.checked_div(b),
-            Rem => a.checked_rem(b),
-            WrapAdd => Some(a.wrapping_add(b)),
-            WrapSub => Some(a.wrapping_sub(b)),
-            WrapMul => Some(a.wrapping_mul(b)),
-            // A bit shifted out is an overflow.
-            Shl => shift.and_then(|n| a.checked_shl(n).filter(|r| r >> n == a)),
-            WrapShl => shift.and_then(|n| a.checked_shl(n)),
-            Shr | Compose => shift.and_then(|n| a.checked_shr(n)),
-            Xor => Some(a ^ b),
-            And => Some(a & b),
-            Or => Some(a | b),
-            _ => unreachable!(),
-        }
-        .map(Whole::from)
-    })
-}
-/// What is wrong with the result of `op` on two numbers of this type. `reasons.rs` has the same.
-pub fn overflow(op: &str, ty: &str) -> String {
-    match op {
-        "-" if ty.starts_with('u') => {
-            format!("the result of `-` is below 0, and `{ty}` has no such numbers (`-%` goes on at the largest one)")
-        }
-        "+" | "-" | "*" => {
-            format!("the result of `{op}` doesn't fit in `{ty}` (`{op}%` goes on at the other end of its numbers)")
-        }
-        "<<" => format!("the result of `<<` doesn't fit in `{ty}` (`<<%` lets bits fall out)"),
-        "<<%" | ">>" => format!("`{op}` can't move the bits of `{ty}` this far"),
-        "%" => format!("`%` can't divide the lowest `{ty}` by -1"),
-        _ => format!("the result of `{op}` doesn't fit in `{ty}`"),
-    }
-}
-/// `-a` on a number of this type.
-pub fn int_neg(a: Whole, ty: &str) -> Option<Whole> {
-    let (lo, hi) = int_range(ty);
-    Some(-a).filter(|n| lo <= *n && *n <= hi)
-}
 /// `!a` on a number of this type.
 pub fn int_not(a: Whole, ty: &str) -> Option<Whole> {
     by_int_type!(ty, T => T::try_from(a).ok().map(|a| (!a).into()))
@@ -180,11 +91,6 @@ pub fn display(v: &Value) -> String {
         Value::Char(c) => c.to_string(),
         _ => debug(v),
     }
-}
-
-/// After an error of the type `name` that ends the program, which has no text of its own.
-pub fn no_display(name: &str) -> String {
-    format!("\n  = help: an `impl Display for {name}` says it in your words")
 }
 
 pub fn debug(v: &Value) -> String {
@@ -317,17 +223,6 @@ fn collection(of: Collection, names: &[String], values: &[Value]) -> Option<Stri
 
             Some(format!("[{}]", joined(out)))
         }
-    }
-}
-
-/// The text of the `Display` of a Duration, as in `runtime.rs`.
-pub fn duration(nanos: u64) -> String {
-    let units = [(1_000_000_000, "s"), (1_000_000, "ms"), (1000, "us"), (1, "ns")];
-    let (size, unit) = units.into_iter().find(|unit| nanos >= unit.0).unwrap_or((1, "ns"));
-
-    match nanos % size {
-        0 => format!("{}{unit}", nanos / size),
-        _ => format!("{:.2}{unit}", nanos as f64 / size as f64),
     }
 }
 
@@ -581,26 +476,6 @@ fn sink<'a>(it: &mut Interp<'a>, items: &mut [Value<'a>], span: &Span) -> R<'a, 
     }
 
     rise(it, items, i, span)
-}
-
-/// A merge sort, because the comparison can stop the program.
-pub fn sorted<T, E>(mut left: Vec<T>, compare: &mut impl FnMut(&T, &T) -> Result<Ordering, E>) -> Result<Vec<T>, E> {
-    if left.len() < 2 {
-        return Ok(left);
-    }
-
-    let right = left.split_off(left.len() / 2);
-    let mut all = Vec::with_capacity(left.len() + right.len());
-    let mut left = sorted(left, compare)?.into_iter().peekable();
-    let mut right = sorted(right, compare)?.into_iter().peekable();
-
-    while let (Some(x), Some(y)) = (left.peek(), right.peek()) {
-        let is_right_first = compare(x, y)? == Ordering::Greater;
-        all.extend(if is_right_first { right.next() } else { left.next() });
-    }
-
-    all.extend(left.chain(right));
-    Ok(all)
 }
 
 /// Most values are numbers, and a call for each of them takes time.
@@ -1080,15 +955,6 @@ const WITH_ARGS: &[&str] = &[
     "ptr.add",
     "ptr.copy_from",
 ];
-
-/// 32 bits nobody can predict, for seeding `Random`. Where Rust has no random
-/// numbers, such as in a browser, they come from the clock.
-pub fn entropy(clock: i64) -> u32 {
-    use std::hash::{BuildHasher, Hasher};
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_i64(clock);
-    hasher.finish() as u32
-}
 
 /// `Type.name` for a built-in type, unless it is a method.
 pub fn associated<'a>(it: &mut Interp<'a>, ty: &str, name: &str, span: &Span) -> R<'a, Option<Value<'a>>> {

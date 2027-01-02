@@ -144,7 +144,7 @@ impl<'a> Checker<'a> {
                     // `impl Pair<u32>` has the same methods as `impl<T> Pair<T>`: a call knows only the name.
                     let of = match &i.trait_name {
                         None if !functions(&i.items).any(crate::rust_crates::is_foreign) => {
-                            crate::eval::type_last_name(&i.ty).unwrap_or_default()
+                            crate::ast::type_last_name(&i.ty).unwrap_or_default()
                         }
                         tr => format!("{tr:?} {:?}", i.ty),
                     };
@@ -388,8 +388,8 @@ impl<'a> Checker<'a> {
 
     pub(super) fn check_impls(&mut self) {
         for imp in self.impl_defs.clone() {
-            let Some(tr) = imp.trait_name.as_ref().and_then(crate::eval::type_last_name) else { continue };
-            let Some(of) = crate::eval::type_last_name(&imp.ty) else {
+            let Some(tr) = imp.trait_name.as_ref().and_then(crate::ast::type_last_name) else { continue };
+            let Some(of) = crate::ast::type_last_name(&imp.ty) else {
                 let ty = crate::print::ty(&imp.ty);
                 let message = format!("`{ty}` can't have an `impl`: only a type with a name can");
                 self.error("unsupported", &imp.span, message).help =
@@ -578,7 +578,7 @@ impl<'a> Checker<'a> {
 
     /// Does its `==` come from its `cmp`?
     fn equal_by_order(&self, of: &str) -> bool {
-        let last = |t: &Type| crate::eval::type_last_name(t);
+        let last = |t: &Type| crate::ast::type_last_name(t);
         self.impl_defs.iter().any(|i| {
             let is_eq = i.trait_name.as_ref().and_then(last).is_some_and(|t| t == "Eq");
             is_eq && last(&i.ty).is_some_and(|t| t == of) && self.is_library(&i.span)
@@ -589,7 +589,7 @@ impl<'a> Checker<'a> {
     fn check_items(&mut self, imp: &'a ImplDef, tr: &str) {
         let wanted = self.traits.get(tr).map_or(vec![], |t| t.types.clone());
         let given: Vec<&TypeItem> = type_items(&imp.items).collect();
-        let of = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+        let of = crate::ast::type_last_name(&imp.ty).unwrap_or_default();
 
         for t in &wanted {
             let Some(own) = given.iter().find(|g| g.name == t.name) else {
@@ -676,7 +676,7 @@ impl<'a> Checker<'a> {
         given: &[&FnDef],
         methods: &[(String, Option<Receiver>, bool)],
     ) {
-        let tname = crate::eval::type_last_name(&imp.ty).unwrap_or_default();
+        let tname = crate::ast::type_last_name(&imp.ty).unwrap_or_default();
         let full = tr;
         let in_rust = |name: &str| self.signature_in(full, name).map(as_in_rust);
         let in_rust: HashMap<&String, String> = methods.iter().filter_map(|m| Some((&m.0, in_rust(&m.0)?))).collect();
