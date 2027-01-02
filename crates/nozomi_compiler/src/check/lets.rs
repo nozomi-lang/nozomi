@@ -58,7 +58,7 @@ pub(crate) fn taken_by_pattern(t: &Ty) -> Option<&'static str> {
 
 impl CheckError {
     /// The help of this one is for `others` too, which are left out.
-    fn count_others(&mut self, others: usize) {
+    pub(crate) fn count_others(&mut self, others: usize) {
         let Some(help) = &mut self.help else { return };
 
         match others {

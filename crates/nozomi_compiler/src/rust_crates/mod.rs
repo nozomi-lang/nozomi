@@ -56,6 +56,8 @@ pub const ASKED: &str = "asked ";
 
 /// Asks a type of Nozomi to be an error for Rust. Those of crates know it themselves.
 pub const AN_ERROR: &str = "an error";
+/// The start of the message about a crate that `package.toml` doesn't have.
+pub const UNLISTED: &str = "`package.toml` doesn't list a Rust crate";
 /// The key of `File::rust_traits` for a type of a crate: its name there, and all traits it has.
 /// Beside its crate, only the crate of a trait can write an `impl` of one.
 pub fn traits_of(name: &str) -> String {

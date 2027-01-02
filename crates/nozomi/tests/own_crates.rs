@@ -2140,3 +2140,22 @@ fn cargo_is_asked_when_something_changed_in_a_folder() {
     write(&team, "crates/store/build.rs", "fn main() {}\n");
     assert_eq!([check(), check()], [yes.clone(), yes]);
 }
+
+/// One line in `package.toml` is missing, and not one for each use.
+#[test]
+fn a_crate_that_is_not_listed_is_one_error() {
+    let team = team("not-listed");
+    let tool = team.join("tool");
+    let other = "use Rust.serde.Serialize\n\nstruct Tea deriving Rust.serde.Serialize\n  name: String\n\n\
+                 let of (tea: &Tea) = Rust.serde_json.to_string tea |> .is_ok\n";
+    write(&tool, "src/tea.nz", other);
+    write(
+        &tool,
+        "src/main.nz",
+        "mod Tea\n\nuse Crate.Tea.Tea\nuse Rust.serde_json.Value\n\nlet main () = print (Tea.of Tea { name: \"mint\" })\n",
+    );
+    let (worked, error) = nozomi(&tool, &["check"]);
+    assert!(!worked && error.contains("\n2 errors\n"), "{error}");
+    assert!(error.contains("= help: add it with `nozomi add serde --features derive`; one other place"), "{error}");
+    assert!(error.contains("= help: add it with `nozomi add serde_json`; one other place needs this too\n"), "{error}");
+}

@@ -549,8 +549,8 @@ impl Importer {
 
         if krate != "std" && !self.lists(krate) {
             return Err((
-                format!("`package.toml` doesn't list a Rust crate `{krate}`"),
-                Some(format!("add it under `[rust]`, as in `{krate} = \"1\"`")),
+                format!("{UNLISTED} `{krate}`"),
+                Some(format!("add it with `nozomi add {krate}{}`", features(krate))),
             ));
         }
 
@@ -7370,5 +7370,14 @@ fn written(t: &RustTy, inside: bool) -> Type {
         RustTy::Core(Ty::Named(n, args)) if args.is_empty() => path(n, vec![]),
         RustTy::Assoc(name, args) => path(name, args.iter().map(|t| written(t, inside)).collect()),
         RustTy::Core(_) | RustTy::Twin(_) | RustTy::Kept(_) => Type::Infer,
+    }
+}
+
+/// Without these, the crate has nothing for a program to start with.
+fn features(krate: &str) -> &'static str {
+    match krate {
+        "serde" | "clap" => " --features derive",
+        "tokio" => " --features full",
+        _ => "",
     }
 }

@@ -1428,6 +1428,8 @@ enum Place {
 
 #[derive(Default)]
 struct Linker {
+    /// Where the program uses a crate or a package that it doesn't list, by the message about that.
+    unlisted: HashMap<String, HashSet<usize>>,
     sources: Sources,
     modules: Vec<Module>,
     /// The first module of each name, without those of the library.
@@ -3259,7 +3261,24 @@ impl Linker {
 
     fn rust_error(&mut self, span: &Span, (message, help): Problem) {
         let help = help.or_else(|| self.rust.as_ref()?.newer_docs.clone());
+
+        let is_unlisted = message.starts_with(crate::rust_crates::UNLISTED);
+
+        if is_unlisted && self.is_said(span, &message, help.as_deref()) {
+            return;
+        }
+
         self.error("rust-crate", span, message, help);
+    }
+
+    /// One error is enough for a crate or a package that is missing. Is there one?
+    fn is_said(&mut self, span: &Span, message: &str, help: Option<&str>) -> bool {
+        let places = self.unlisted.entry(message.into()).or_default();
+        places.insert(span.start);
+        let Some(e) = self.errors.iter_mut().find(|e| e.message == message) else { return false };
+        e.help = help.map(String::from);
+        e.count_others(places.len() - 1);
+        true
     }
 
     /// The item of a Rust crate that `regex.Regex.new` starts with.
@@ -3626,8 +3645,14 @@ impl Linker {
 
                 // With two mistakes it is more likely a package, as in `Crafts`.
                 let is_like = |start: &&str| !is_std && crate::arguments::distance(first, start) == 1;
-                let known = ["Nozomi", "Crate", "Rust"].into_iter().filter(is_like).map(String::from).collect();
+                let known: Vec<String> =
+                    ["Nozomi", "Crate", "Rust"].into_iter().filter(is_like).map(String::from).collect();
                 let message = format!("`{first}` isn't a place `use` can start from");
+
+                if !is_std && known.is_empty() && self.is_said(span, &message, Some(&help)) {
+                    return None;
+                }
+
                 self.misspelt_use((path, 0), known, message, help, span);
                 return None;
             }
