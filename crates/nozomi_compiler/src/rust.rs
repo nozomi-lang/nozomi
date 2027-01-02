@@ -3256,6 +3256,12 @@ impl{args} Default for {name}{args} {{
                 self.expr(b);
                 put!(self, "{})", if is_wide(&b.ty) { ".whole()" } else { "" });
             }
+            // Where only a borrow is needed, `&xs` would leave the value in its variable.
+            Kind::Move(p) if self.sees_drops => {
+                put!(self, "({{ ");
+                self.expr(p);
+                put!(self, " }})");
+            }
             Kind::Copy(p) | Kind::Move(p) => self.expr(p),
             // The text of a literal is never freed, so a borrow of it can last.
             Kind::Ref(p) if matches!(p.kind, Kind::Str(_)) => {

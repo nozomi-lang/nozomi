@@ -1,0 +1,30 @@
+// `move` gives a value away, also to a function that only borrows it. So it ends right after.
+struct Cup deriving Debug
+  size: usize
+
+impl Drop for Cup
+  let drop &mut self = print "drop #{self.size}"
+
+let size (c: &Cup) = c.size
+
+let main () =
+  let xs = [Cup { size: 7 }]
+  print (move xs).len
+  let xs = [Cup { size: 8 }]
+  let first = (move xs).first
+  print "#{first:?}"
+  let c = Cup { size: 9 }
+  print (size (move c))
+  let c = Cup { size: 10 }
+  let n = (move c).size
+  print n
+  let c = Cup { size: 11 }
+  match (move c) with
+    | Cup { size } -> print size
+  let xs = [Cup { size: 12 }]
+  for x in &(move xs)
+    print x.size
+  let xs = [Cup { size: 13 }]
+  let f = move fun () -> xs.len
+  print (f ())
+  print "end"
