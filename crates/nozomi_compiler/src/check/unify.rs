@@ -322,6 +322,9 @@ impl<'a> Checker<'a> {
             let (inside_e, inside_f) = (self.wraps(&e), self.wraps(&f));
             let has_items = self.has_items(&f);
             let wrapper = self.wrapper(&e, &f);
+            // `Some (try x)` for an Option is only `x`.
+            let tried = self.tries.get(span).filter(|t| wrapper.is_some() && self.could_be(&e, &t.ty));
+            let tried = tried.map(|t| (t.start, t.steps));
             // `Err "why"`, where a `fail "why"` makes an `Error` of the text.
             let as_fail = self.is_err_of_text(&e, &f).then(|| self.errs.get(span).cloned());
             let missing = match &f {
@@ -439,6 +442,15 @@ impl<'a> Checker<'a> {
                 err.help = Some("`await` it first".into());
             } else if let Some(params) = needs_fun {
                 err.help = Some(format!("a function is needed here: write `(fun {params} -> …)`"));
+            } else if let Some((start, Some(end))) = tried {
+                err.help = Some("the `try` comes before the `|>`: put parentheses around all of it".into());
+                err.fix = Fix::around(Applies::Maybe, start..end);
+            } else if let Some((start, None)) = tried {
+                err.help = Some("it is one before the `try` takes the value out: leave out the `try`".into());
+                // The parentheses of `(try x)` stay.
+                let word = start - "try ".len();
+                let is_all = word == span.start || word == span.start + 1;
+                err.fix = Fix::replace(Applies::Maybe, word..start, "").filter(|_| is_all);
             } else if let Some(at) = as_fail {
                 err.help = Some("`fail \"why\"` makes an `Error` of a text, and returns it".into());
                 err.fix = at.and_then(|at| Fix::replace(Applies::Machine, at, "fail"));

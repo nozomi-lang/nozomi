@@ -770,6 +770,8 @@ pub struct Checker<'a> {
     enums: HashMap<String, EnumInfo>,
     /// The enums that have a variant with this name.
     enums_with: HashMap<String, Vec<String>>,
+    /// Each `try x`, for a place that needs the Option or the Result itself.
+    tries: HashMap<Span, Tried>,
     /// `x.size` of each `x.size 3`, where nothing says yet what `x` is, with the whole call.
     called_late: HashMap<Span, LateCall<'a>>,
     /// Each `Err x`, and what a `fail` would replace: `Err`, or `return Err`.
@@ -1297,6 +1299,7 @@ impl<'a> Checker<'a> {
             free_fns: Vec::new(),
             free_by_name: HashMap::new(),
             enums_with: HashMap::new(),
+            tries: HashMap::new(),
             called_late: HashMap::new(),
             errs: HashMap::new(),
             operators: HashMap::new(),
@@ -1878,6 +1881,15 @@ struct LateCall<'a> {
     f: &'a Expr,
     args: &'a [Arg],
     span: Span,
+}
+
+/// A `try x`.
+struct Tried {
+    /// Where the `x` starts, and what it is.
+    start: usize,
+    ty: Ty,
+    /// The end of `try x |> f`, where the `try` comes first.
+    steps: Option<usize>,
 }
 
 fn kind_name(k: Kind) -> &'static str {

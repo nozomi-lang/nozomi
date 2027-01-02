@@ -5792,6 +5792,30 @@ fn an_else_beside_a_name_takes_nothing_out() {
     assert_eq!(fixed("else-beside-name", &program("x")), program("Some x"));
 }
 
+/// It can't put the value into a `Some`: the Option is there before the `try`.
+#[test]
+fn a_try_where_the_option_is_wanted_goes_away() {
+    let program = "\
+let find (name: &String) : u32? = if name == \"a\" then Some 1 else None
+
+let same (x: u32?) : u32? = x
+
+let both (name: &String) : u32? = same (try find name)
+
+let read (name: &String) : Result<u32, String> =
+  let n = try find name |> Option.ok_or \"none\"
+  Ok n
+
+let main () = print \"#{both \"b\":?} #{try read \"a\"}\"
+";
+    let err = shown("needless-try", program);
+    assert!(err.contains("help: it is one before the `try` takes the value out: leave out the `try`\n"), "{err}");
+    assert!(err.contains(" + let both (name: &String) : u32? = same (find name)\n"), "{err}");
+    assert!(err.contains("help: the `try` comes before the `|>`: put parentheses around all of it\n"), "{err}");
+    assert!(err.contains(" +   let n = try (find name |> Option.ok_or \"none\")\n"), "{err}");
+    assert!(!err.contains("Some (try"), "{err}");
+}
+
 #[test]
 fn an_operator_of_an_own_type_is_a_method() {
     let program = |more: &str, sum: &str| {

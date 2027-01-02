@@ -620,6 +620,10 @@ impl<'a> Checker<'a> {
                     }
                 }
 
+                if label.is_none() {
+                    self.tries.insert(span.clone(), Tried { start: expr.span.start, ty: t.clone(), steps: None });
+                }
+
                 self.try_type(&t, label.as_ref(), span)
             }
             ExprKind::Range { start, end, .. } => {
@@ -1359,6 +1363,10 @@ impl<'a> Checker<'a> {
             let errors = self.errors.len();
             let mut lt = self.infer(a);
             self.try_before_pipe(a, b, span);
+
+            if let Some(tried) = self.tries.get_mut(&a.span) {
+                tried.steps = Some(span.end);
+            }
 
             if self.operator_before_steps(errors, a, span) {
                 lt = Ty::Error;
