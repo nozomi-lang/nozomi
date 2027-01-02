@@ -426,9 +426,12 @@ pub(super) fn labelled_try_removal(source: &str) -> String {
             continue;
         }
 
-        let path_tokens: Vec<u32> =
-            tree.child_ids(inner[0]).iter().copied().filter(|&c| tree.node(c).kind == NodeKind::Token).collect();
-        if path_tokens.is_empty() {
+        let path_tokens: Vec<u32> = (tree.child_ids(inner[0]).iter().copied())
+            .filter(|&c| !matches!(tree.node(c).kind, NodeKind::Trivia(_)))
+            .collect();
+
+        // `E::Lost(id)` has a value of its own, which an `else .Lost` would lose.
+        if path_tokens.is_empty() || path_tokens.iter().any(|&c| tree.node(c).kind != NodeKind::Token) {
             continue;
         }
 
