@@ -5,8 +5,16 @@
 //! takes the memory back. What it returns is the place of its result, which has
 //! `result_len` bytes and stays there until the next call of any function. A
 //! call can make the memory grow, so take `memory.buffer` again after each.
+//!
+//! The page gives the three functions below as `env`, and all of them have to be
+//! there, or the module doesn't start.
+//!
+//! The memory grows up to 1 GB. A program that needs more writes why as an error,
+//! and then the call ends with an exception. After any exception, make a new
+//! instance of the module for the next call.
 
 use crate::{Page, Stream};
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 
 #[link(wasm_import_module = "env")]
@@ -76,6 +84,44 @@ fn send(stream: Stream, text: &str) {
             waiting.last = time;
         }
     });
+}
+
+/// Says so when there is no more memory. Whatever asked for it stops then.
+struct Memory;
+
+const NO_MEMORY: &str = "the program needs too much memory: on a web page, it can have 1 GB\n";
+
+#[global_allocator]
+static MEMORY: Memory = Memory;
+
+fn explained(place: *mut u8) -> *mut u8 {
+    if place.is_null() {
+        // What the program printed comes first, unless this happened while it was printing.
+        let _ = WAITING.try_with(|waiting| waiting.try_borrow_mut().map(|mut waiting| waiting.send()));
+        // SAFETY: the text is always there.
+        unsafe { write(2, NO_MEMORY.as_ptr(), NO_MEMORY.len()) };
+    }
+
+    place
+}
+
+// SAFETY: the allocator of the system does all of it.
+unsafe impl GlobalAlloc for Memory {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        explained(System.alloc(layout))
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        explained(System.alloc_zeroed(layout))
+    }
+
+    unsafe fn realloc(&self, place: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        explained(System.realloc(place, layout, size))
+    }
+
+    unsafe fn dealloc(&self, place: *mut u8, layout: Layout) {
+        System.dealloc(place, layout);
+    }
 }
 
 fn page() -> Page {
