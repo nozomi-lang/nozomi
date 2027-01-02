@@ -487,3 +487,17 @@ let main (which: u32) =
         assert!(ran.status.code() == Some(1) && ran.stdout.is_empty() && is_there, "{which} {text}");
     }
 }
+
+/// Where a list can be anything that a `for` goes through, a range becomes one.
+#[test]
+fn a_range_goes_into_a_vector() {
+    let program = "\
+let main () =
+  let mut all: Vector<u32> = [1]
+  all.extend (20..22)
+  all.extend (7..=7)
+  all.extend (5..5)
+  print \"#{all:?}\"
+";
+    assert_eq!(both("engines-range", program, &[]), (0, "[1, 20, 21, 7]\n".into(), String::new()));
+}
