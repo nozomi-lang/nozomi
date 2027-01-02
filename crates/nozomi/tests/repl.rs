@@ -41,6 +41,14 @@ fn a_value_printed_before_is_not_printed_again() {
 }
 
 #[test]
+fn a_line_that_reads_finds_nothing() {
+    let out = repl("let line = Io.read_line\nline\nIo.read_all.len\n");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.stderr, b"");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "None\n0\n");
+}
+
+#[test]
 fn print_runs_only_for_the_line_that_prints() {
     let out = repl("print \"a\"\nlet x = 1\nx + 1\n");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

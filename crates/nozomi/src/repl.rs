@@ -121,7 +121,8 @@ fn try_line(kept: &[String], shown: &str, text: &str) -> Option<Done> {
 
 /// Runs `source` as `path`, giving its exit code and what it printed if no error stopped it.
 fn run_source(path: &str, source: &str) -> Option<(i32, String)> {
-    let world = World::new(Vec::new(), Output::Capture(String::new()));
+    // The input has the lines to come, so the program finds nothing there.
+    let world = World { input: Some(Default::default()), ..World::new(Vec::new(), Output::Capture(String::new())) };
 
     let (sources, ended) = match ready(path, source, false).ok()? {
         Ready::Run(engine, _, sources) => (sources, capture(move || engine.run(world))),
