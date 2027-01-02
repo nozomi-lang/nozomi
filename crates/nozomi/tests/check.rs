@@ -265,10 +265,11 @@ fn run_keeps_what_it_built() {
     let script = format!("#!/bin/sh\n[ \"$1\" = -vV ] && echo '{}'\n", String::from_utf8_lossy(&version).trim());
     std::fs::write(folder.join("rustc"), script + "exit 0\n").unwrap();
     std::fs::set_permissions(folder.join("rustc"), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let program = folder.join("loud.nz");
+    let program = folder.join("built.nz");
     let write = |last: &str| {
-        let text = "struct Loud\n  name: String\n\nimpl Drop for Loud\n  let drop &mut self = print \"bye\"\n\n";
-        std::fs::write(&program, format!("{text}let main (args: Vector<String>) =\n  let l = Loud {{ name: \"x\" }}\n  print \"#{{l.name}} #{{args.join \"-\"}} {last}\"\n")).unwrap();
+        // A `par for` is always built.
+        let text = "let main (args: Vector<String>) =\n  par for _ in 0u8..1\n    print";
+        std::fs::write(&program, format!("{text} \"#{{args.join \"-\"}} {last}\"\n")).unwrap();
     };
     let run = |can_compile: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_nozomi"));
@@ -283,11 +284,11 @@ fn run_keeps_what_it_built() {
     // No earlier run of this test has made the same programs.
     let (one, two) = (format!("one {}", std::process::id()), format!("two {}", std::process::id()));
     write(&one);
-    assert_eq!(run(true), format!("x a-b {one}\nbye\n"));
-    assert_eq!(run(false), format!("x a-b {one}\nbye\n"));
+    assert_eq!(run(true), format!("a-b {one}\n"));
+    assert_eq!(run(false), format!("a-b {one}\n"));
     write(&two);
     assert_eq!(run(false), "");
-    assert_eq!(run(true), format!("x a-b {two}\nbye\n"));
+    assert_eq!(run(true), format!("a-b {two}\n"));
 }
 
 /// The error is about all of a `match`, and the mistake is in one line of it.
