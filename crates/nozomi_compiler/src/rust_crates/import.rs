@@ -1476,7 +1476,10 @@ impl Importer {
                         let lent = self.keeps_in_impl || bounds.iter().any(is_lent);
 
                         match self.fits_in_box(&bounds, scope) {
-                            true => RustTy::Impl(self.object(&bounds, Held::Boxed { lent }, scope)?.boxed()),
+                            true => {
+                                let object = self.object(&bounds, Held::Boxed { lent }, scope)?;
+                                RustTy::Impl(self.pinned(&bounds, &object, scope).unwrap_or(object).boxed())
+                            }
                             false => self.object(&bounds, Held::Nameless { lent }, scope)?,
                         }
                     }
@@ -2157,6 +2160,26 @@ impl Importer {
         Ok(RustTy::Named(name, args))
     }
 
+    /// A `Pin<Box<dyn Stream>>` for the `Box<dyn Stream>` of an `impl Stream`. What has a method with a
+    /// `self: Pin<&mut Self>` may not move, so only this has the trait too.
+    fn pinned(&mut self, bounds: &[&Json], object: &RustTy, scope: &Scope) -> Option<RustTy> {
+        const INSIDE: &str = "Inside";
+
+        let bounds: Vec<Bounded> = bounds.iter().filter_map(|b| bound(b)).collect();
+        let main = bounds.iter().find(|b| !AUTO.contains(&b.trait_.as_str()))?.id?;
+        let (docs, tr) = self.origin(&scope.docs, main).ok()?;
+        let functions = ids(inner(docs.item(tr)?).1.get("items")).into_iter().filter_map(|id| docs.item(id));
+        let pin = functions.filter_map(pinned_self).next().filter(|_| !bounds.iter().any(|b| b.trait_ == "Unpin"))?;
+
+        let mut pin = pin.clone();
+        let inside = Json::Object(vec![("generic".into(), Json::Str(INSIDE.into()))]);
+        let args = pin.at_mut(&["resolved_path", "args", "angle_bracketed", "args"])?;
+        *args = Json::Array(vec![Json::Object(vec![("type".into(), inside)])]);
+
+        let types = [(INSIDE.to_string(), object.clone())].into_iter().collect();
+        self.ty(&pin, &Scope { docs: docs.clone(), types, ..scope.clone() }).ok()
+    }
+
     /// Can an `impl Trait` be a `Box<dyn Trait>`? Rust asks for each associated type of the trait
     /// there: with only the `Fruit` of `impl Collector<Fruit = u32>` it can't.
     fn fits_in_box(&mut self, bounds: &[&Json], scope: &Scope) -> bool {
@@ -2266,6 +2289,14 @@ impl Importer {
 
             if let Some(declared) = origin.declared(own_id) {
                 let params: Vec<RustTy> = generics.iter().map(|g| RustTy::Param(g.clone())).collect();
+
+                // What a `Pin<Box<dyn Stream>>` leads to.
+                if let Held::Boxed { .. } = held {
+                    let of = RustTy::Named(name.clone(), params.clone());
+                    let family = RustFamily { params: generics.clone(), args: vec![of.clone()], is: of };
+                    self.families_of_nameless.push((super::TARGET.into(), family));
+                }
+
                 let own = params[..params.len() - names.len()].iter().cloned();
                 let args: Vec<RustTy> = [RustTy::Named(name.clone(), params.clone())].into_iter().chain(own).collect();
 
@@ -7075,6 +7106,13 @@ fn called_twice(item: &Json) -> Option<Json> {
 
     *sig.at_mut(&["output"])? = output;
     Some(item)
+}
+
+/// The type of a `self: Pin<&mut Self>`.
+fn pinned_self(function: &Json) -> Option<&Json> {
+    let of_self = inner(function).1.get("sig")?.get("inputs")?.items().first()?.items().get(1)?;
+    let path = of_self.get("resolved_path")?.get("path")?.str()?;
+    path.ends_with("Pin").then_some(of_self)
 }
 
 /// Is there a type in the brackets of this trait, as in `From<T>`? Not if it is `own`.

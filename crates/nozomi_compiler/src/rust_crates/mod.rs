@@ -1019,6 +1019,8 @@ pub const OUTPUT: &str = "Rust.<std.future.Future>.Output";
 /// What a borrow leads to.
 pub const TARGET: &str = "Rust.<std.ops.Deref>.Target";
 
+pub const PIN: &str = "Rust.std.pin.Pin";
+
 /// Rust's `Duration` by its own name: the type is Nozomi's, and this one has the functions, as
 /// in `Duration.from_secs 5`.
 pub const RUST_DURATION: &str = "Rust.std.time.Duration";
