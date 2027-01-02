@@ -206,7 +206,19 @@ impl Parser<'_> {
                 }
 
                 let inner = &s[hole_start..j];
-                let (expr_text, spec) = split_spec(inner);
+                let (expr_text, mut spec) = split_spec(inner);
+
+                // `{:#?}` and `{:#}` of Rust.
+                if let Some(wrong @ ("#?" | "#")) = spec {
+                    let at = start + hole_start + expr_text.len()..start + j;
+                    let message = format!("`{wrong}` is not a format spec");
+                    spec = Some("?").filter(|_| wrong == "#?");
+
+                    match spec {
+                        Some(_) => self.mistake(at.clone(), &message, "write `?`", vec![(at, ":?".to_string())]),
+                        None => self.mistake(at, &message, NO_HASH, vec![]),
+                    }
+                }
 
                 if !text.is_empty() {
                     parts.push(StrPart::Text(std::mem::take(&mut text)));
@@ -255,6 +267,9 @@ impl Parser<'_> {
         e
     }
 }
+
+const NO_HASH: &str =
+    "leave it out. For an `Error` of `anyhow`, `#{why:?}` shows the causes too, and `why.chain` has them";
 
 /// What can be after the `:` in a hole.
 pub fn spec_help() -> &'static str {

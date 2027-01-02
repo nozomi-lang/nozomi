@@ -2008,6 +2008,13 @@ fn fix_adds_a_use_to_a_module() {
     assert!(is_good, "{err}");
 }
 
+#[test]
+fn a_spec_with_a_hash_is_one_of_rust() {
+    let program = |spec: &str| format!("let main () =\n  let xs = [1u32, 2]\n  print \"#{{xs{spec}}}\"\n");
+    assert_eq!(fixed("spec-of-rust", &program(":#?")), program(":?"));
+    assert!(shown("spec-of-rust", &program(":#")).contains("= help: leave it out. For an `Error` of `anyhow`, "));
+}
+
 /// With the main file, all modules are fixed. One that is called `List` comes
 /// before the `List` of the library.
 #[test]
