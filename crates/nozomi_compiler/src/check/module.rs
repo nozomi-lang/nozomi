@@ -618,6 +618,7 @@ impl<'a> Checker<'a> {
                         ret: Ty::Error,
                         is_written: false,
                         is_open_main: false,
+                        is_main: false,
                         awaits: Awaits::Yes,
                     });
                     self.stmt(other);
@@ -1718,8 +1719,8 @@ impl<'a> Checker<'a> {
             false => Awaits::No,
         };
 
-        let (is_written, is_open_main) = (def.ret.is_some(), def.ret.is_none() && self.is_main(def));
-        self.ret.push(RetCtx { ret: ret.clone(), is_written, is_open_main, awaits });
+        let (is_written, is_main) = (def.ret.is_some(), self.is_main(def));
+        self.ret.push(RetCtx { ret: ret.clone(), is_written, is_open_main: is_main && !is_written, is_main, awaits });
         let known = self.errors.len();
 
         if def.ret.is_none() || fallible || self.resolve(ret) == unit() {
@@ -1797,10 +1798,15 @@ impl<'a> Checker<'a> {
             }
 
             // Without a `try`, the Result on the last line says which error it is.
-            for (made, span) in std::mem::take(&mut self.main_errors) {
+            for (made, span, fails) in std::mem::take(&mut self.main_errors) {
                 let error = self.resolve(&args[1]);
 
-                if error == con("Error") || self.unify(&error, &made, &span).is_ok() {
+                if error == con("Error") {
+                    self.plain_errors.extend(self.without_display(&made).map(|name| (fails, name)));
+                    continue;
+                }
+
+                if self.unify(&error, &made, &span).is_ok() {
                     continue;
                 }
 

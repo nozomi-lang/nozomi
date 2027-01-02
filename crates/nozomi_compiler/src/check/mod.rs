@@ -501,6 +501,7 @@ struct RetCtx {
     is_written: bool,
     /// Is it a `main` that nobody wrote a type for? A `try` anywhere makes it one that can fail.
     is_open_main: bool,
+    is_main: bool,
     /// Can it `await`?
     awaits: Awaits,
 }
@@ -531,6 +532,10 @@ pub struct Facts {
     pub variants: HashMap<Span, String>,
     /// The enum and the variant that each `try` wraps its error in, if it does.
     pub wrapped_errors: HashMap<Span, (String, String)>,
+    /// See `Typed::plain_errors`.
+    pub plain_errors: HashMap<Span, String>,
+    /// See `Typed::main_error`.
+    pub main_error: Option<String>,
     /// What each `try` makes of a crate's error with the `impl From` of a crate, if it does.
     pub made_errors: HashMap<Span, Ty>,
     /// The types of `main`'s parameters: what the command line is read as.
@@ -609,6 +614,11 @@ pub struct Typed<'a> {
     pub trait_self: HashMap<String, Ty>,
     /// Type name -> the traits it implements.
     pub impls: HashMap<String, Vec<String>>,
+    /// Each `try` in `main` that ends the program with an error of this package that has no `Display`,
+    /// and the name of its type.
+    pub plain_errors: HashMap<Span, String>,
+    /// The same for an error that `main` has in its type.
+    pub main_error: Option<String>,
     /// What an `impl` of a type and a trait asks of each type argument.
     pub conditions: HashMap<(String, String), Vec<Vec<String>>>,
     /// The name and the bounds of each type parameter.
@@ -681,13 +691,16 @@ pub struct Checker<'a> {
     variant_enums: HashMap<Span, String>,
     /// The patterns such as `Reverse x`, where `Reverse` is a struct of a crate.
     tuple_structs: HashSet<Span>,
+    /// The `try`s in `main`, and the last two of `Typed::plain_errors`.
+    tries_in_main: HashSet<Span>,
+    plain_errors: HashMap<Span, String>,
     /// See `Facts::wrapped_errors`.
     wrapped_errors: HashMap<Span, (String, String)>,
     /// See `Facts::made_errors`.
     made_errors: HashMap<Span, Ty>,
     int_lits: Vec<(Span, Whole, Ty)>,
-    /// What a `main` without a written type fails with.
-    main_errors: Vec<(Ty, Span)>,
+    /// What a `main` without a written type fails with, where that is, and its `fail` or `try`.
+    main_errors: Vec<(Ty, Span, Span)>,
     /// What the ranges go over. It has to stay a whole number.
     counted: Vec<Ty>,
     /// With what each number is as an `f64` and as an `f32`.
@@ -1037,8 +1050,14 @@ fn check_with<'a>(mut c: Checker<'a>, file: &'a File) -> (Vec<CheckError>, Facts
     if let Some((def, Ty::Fn(params, ret))) = main.and_then(|main| Some((main, typed.fns.get(&(main as *const _))?))) {
         facts.main = params.iter().map(|p| p.ty.clone()).collect();
         facts.gives_code = gives_code(def, ret);
+        facts.main_error = match &**ret {
+            Ty::Con(n, args) if n == "Result" => c.without_display(&args[1]),
+            _ => None,
+        };
     }
 
+    typed.main_error = facts.main_error.clone();
+    facts.plain_errors = typed.plain_errors.clone();
     facts.is_parallel = c.is_parallel;
     facts.is_async = c.is_async;
 
@@ -1172,6 +1191,8 @@ impl<'a> Checker<'a> {
             int_ops: Vec::new(),
             variant_enums: HashMap::new(),
             tuple_structs: HashSet::new(),
+            tries_in_main: HashSet::new(),
+            plain_errors: HashMap::new(),
             wrapped_errors: HashMap::new(),
             made_errors: HashMap::new(),
             par_depth: 0,
@@ -1355,6 +1376,7 @@ impl<'a> Checker<'a> {
             trait_self: self.trait_self.clone(),
             writes_length: self.writes_length,
             named_lengths: std::mem::take(&mut self.named_lengths),
+            plain_errors: std::mem::take(&mut self.plain_errors),
             ..Typed::default()
         };
         t.conditions = self.conditions.clone();

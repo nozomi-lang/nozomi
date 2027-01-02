@@ -248,6 +248,7 @@ impl<'a> Checker<'a> {
                         ret: Ty::Error,
                         is_written: false,
                         is_open_main: false,
+                        is_main: false,
                         awaits: Awaits::Yes,
                     });
                 } else {
@@ -333,7 +334,7 @@ impl<'a> Checker<'a> {
                 };
                 let ok = self.fresh(Kind::Any, &value.span);
                 let made = self.made_error(value, &wanted);
-                let error = self.error_of_main(made, &value.span);
+                let error = self.error_of_main(made, &value.span, span);
 
                 match self.resolve(&r) {
                     Ty::Con(n, _) if n != "Result" => self.cant_fail(&r, &error, span),

@@ -21,6 +21,34 @@ fn both(name: &str, program: &str, args: &[&str]) -> (i32, String, String) {
     (old.status.code().unwrap(), text(old.stdout), text(old.stderr))
 }
 
+/// Without a `Display`, the program ends with what `#{…:?}` shows, and says how to get better words.
+#[test]
+fn an_error_without_a_text_says_how_to_get_one() {
+    let start = "enum Problem\n  | NotANumber String\n  | Empty\n\nlet read (t: String) : Result<u32, Problem> =\n  \
+                 t.parse.map_err (fun _ -> .NotANumber t)\n\n";
+    let shown = "error: NotANumber \"x\"\n  = help: an `impl Display for Problem` says it in your words\n";
+    let with_try = "let main () =\n  let n = try read \"x\"\n  print n\n";
+    let with_type = "let main () : Result<(), Problem> =\n  let n = try read \"x\"\n  print n\n";
+
+    // Each way to fail in a `main` that can end with any error.
+    let with_fail = "let main () =\n  let n: u32 = try \"1\".parse\n  fail (Problem.NotANumber \"x\") if n == 1\n";
+    let with_else = "let main () =\n  let _: u32 = try \"1\".parse\n  let n: u32 = try \"x\".parse else Problem.NotANumber \"x\"\n  \
+                     print n\n";
+
+    for main in [with_try, with_type, with_fail, with_else] {
+        let (code, _, err) = both("engines-no-display", &format!("{start}{main}"), &[]);
+        assert_eq!((code, err.as_str()), (1, shown), "{main}");
+        let display = "impl Display for Problem\n  let fmt &self = \"no number\"\n\n";
+        let (code, _, err) = both("engines-display", &format!("{start}{display}{main}"), &[]);
+        assert_eq!((code, err.as_str()), (1, "error: no number\n"), "{main}");
+    }
+
+    // Another function can still do something with it, so it only has the text.
+    let inside = "let all () : Result<u32, Error> = Ok (try read \"x\")\n\nlet main () =\n  print (try all)\n";
+    let (_, _, err) = both("engines-no-display", &format!("{start}{inside}"), &[]);
+    assert_eq!(err, "error: NotANumber \"x\"\n");
+}
+
 #[test]
 fn an_error_shows_its_place_and_the_calls() {
     let program = "\

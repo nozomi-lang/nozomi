@@ -182,6 +182,11 @@ pub fn display(v: &Value) -> String {
     }
 }
 
+/// After an error of the type `name` that ends the program, which has no text of its own.
+pub fn no_display(name: &str) -> String {
+    format!("\n  = help: an `impl Display for {name}` says it in your words")
+}
+
 pub fn debug(v: &Value) -> String {
     match v {
         Value::Unit => "()".into(),

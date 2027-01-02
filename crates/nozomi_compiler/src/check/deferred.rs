@@ -1146,7 +1146,15 @@ impl<'a> Checker<'a> {
                     return Some(Deferred::Convert { from, to, good, is_written, span });
                 }
 
-                if self.unify(&t, &f, &span).is_ok() || matches!(&t, Ty::Con(n, _) if n == "Error") {
+                if self.unify(&t, &f, &span).is_ok() {
+                    return None;
+                }
+
+                if t == con("Error") {
+                    if let Some(name) = self.without_display(&f).filter(|_| self.tries_in_main.contains(&span)) {
+                        self.plain_errors.insert(span, name);
+                    }
+
                     return None;
                 }
 

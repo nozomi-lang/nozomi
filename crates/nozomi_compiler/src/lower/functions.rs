@@ -291,7 +291,8 @@ impl<'a> Lowerer<'a> {
         (self.instance(main, None, None, tys, None).0, args)
     }
 
-    /// A program that fails with an error that has its own `Display` ends with that text.
+    /// A program that fails with an error that has its own `Display` ends with that text. For another
+    /// type of the program, `main` also says how to give it one.
     fn error_text(&mut self, start: &'a FnDef, p: &mut Program) {
         let check::Ty::Fn(_, ret) = self.signature(start) else { return };
         let Ty::Result(_, error) = self.ty(&ret) else { return };
@@ -300,9 +301,17 @@ impl<'a> Lowerer<'a> {
             return;
         }
 
-        let Some(fmt) = self.own_display(&error) else { return };
         let borrowed = Ty::Ref(error.clone());
-        let body = self.shown_by(fmt, ex(Kind::Local("e".into()), borrowed.clone(), &start.span));
+        let e = ex(Kind::Local("e".into()), borrowed.clone(), &start.span);
+
+        let body = match (self.own_display(&error), &self.t.main_error) {
+            (Some(fmt), _) => self.shown_by(fmt, e),
+            (None, Some(name)) if p.tests.is_empty() => {
+                let help = Part::Text(crate::builtins::no_display(name));
+                ex(Kind::Format(vec![Part::Hole(e, Some("?".into())), help]), Ty::Str, &start.span)
+            }
+            _ => return,
+        };
         let name = self.function_name("error_text", "");
         p.error_texts.insert(*error, name.clone());
         p.fns.push(name.clone(), made_function(name, vec![("e".into(), borrowed)], body));
