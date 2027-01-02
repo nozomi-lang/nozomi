@@ -5464,6 +5464,18 @@ fn a_variable_that_is_a_result_has_one_error() {
     );
 }
 
+/// The function says which enum its parameter is.
+#[test]
+fn an_unknown_variant_of_an_argument_is_looked_for_in_its_enum() {
+    let program = "enum State deriving Debug\n  | Food\n  | Health\n\nenum Color deriving Debug\n  | Red\n\n\
+                   let word (s: State) = \"#{s:?}\"\n\nlet main () =\n  print (word .Helth)\n  \
+                   print (word .Nothing)\n  let s: State = .Money 3\n  print \"#{s:?} #{Color.Red:?}\"\n";
+    let has = "it has `Food` and `Health`";
+    let all = [("did you mean `.Health`?", "  print (word .Health)"), (has, ""), (has, "")];
+    assert_shown("variant-of-argument", program, &all);
+    assert!(shown("variant-of-argument", program).contains("`State` has no variant `Nothing`"));
+}
+
 #[test]
 fn a_mix_of_whole_numbers_and_floats_is_one_error() {
     let program = "let main () =\n  let count: u32 = 3\n  let price = 2.5\n  let mut sum: f64 = 0.0\n  \
