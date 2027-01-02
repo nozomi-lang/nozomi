@@ -2,7 +2,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::BuildHasherDefault;
+use std::hash::{BuildHasherDefault, Hash};
 use std::ops::{Deref, DerefMut};
 
 type Inside<K, V> = HashMap<K, V, BuildHasherDefault<DefaultHasher>>;
@@ -50,5 +50,23 @@ impl<T> Deref for QuickSet<T> {
 impl<T> DerefMut for QuickSet<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.0
+    }
+}
+
+impl<T> From<PlainSet<T>> for QuickSet<T> {
+    fn from(all: PlainSet<T>) -> Self {
+        QuickSet(all)
+    }
+}
+
+impl<T: Eq + Hash, const N: usize> From<[T; N]> for QuickSet<T> {
+    fn from(all: [T; N]) -> Self {
+        all.into_iter().collect()
+    }
+}
+
+impl<T: Eq + Hash> FromIterator<T> for QuickSet<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(all: I) -> Self {
+        QuickSet(all.into_iter().collect())
     }
 }

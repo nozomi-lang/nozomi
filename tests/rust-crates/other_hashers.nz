@@ -17,6 +17,10 @@ let main () =
   for name in &seen
     print name
 
+  // It can be made from a list in two ways, and from a set.
+  let listed: QuickSet<String> = QuickSet.from_iter ["mint", "green", "mint"]
+  print listed.len
+
   let mut plain = count_of ["mint", "black", "mint"]
   print "#{plain.remove "mint"} #{plain.len}"
 

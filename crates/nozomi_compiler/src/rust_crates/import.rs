@@ -5784,7 +5784,12 @@ impl Importer {
                 continue;
             }
 
-            let is_clear = only.is_some() || is_from_any(imp) || self.from_lists.contains(&p.name);
+            // The `I` of `fn from_iter<I: IntoIterator<Item = T>>(iter: I)` isn't the `T` of the trait.
+            let takes_it = type_params(data).is_empty();
+            let is_clear = only.is_some()
+                || is_from_any(imp)
+                || self.from_lists.contains(&p.name)
+                || !takes_it && has_trait_once(p, trait_id);
 
             let mut versions = vec![f];
 
@@ -5798,7 +5803,7 @@ impl Importer {
                 // numbers in `Position.from (3, 4)` are.
                 let is_known = is_open || !of.any(&|t| matches!(t, RustTy::Param(_)));
 
-                if let (true, Some(path), Some(tr)) = (is_known, &trait_path, trait_id) {
+                if let (true, Some(path), Some(tr)) = (is_known && takes_it, &trait_path, trait_id) {
                     let family = format!("{IMPLS}{}>.{}", path.join("."), path.last().expect("it has a name"));
                     let items = vec![self.from_impls(family, tr, p, whole.unwrap_or(&of), FROM_PARAM)];
                     def.bounds.push(Bound { param: FROM_PARAM.into(), traits: vec![], places: vec![], items });
@@ -6020,6 +6025,13 @@ fn is_one_of_several_forms(p: &Pending, imp: &Json) -> bool {
             let is_one = other.has("blanket_impl").is_none() && is_from(other) && is_for_the_type(other, p.id);
             is_one && other.get("for") != imp.get("for")
         })
+}
+
+/// Is there just one impl of this trait for the type?
+fn has_trait_once(p: &Pending, tr: Option<Id>) -> bool {
+    let all = ids(p.docs.item(p.id).and_then(|i| inner(i).1.get("impls")));
+    let all = all.iter().filter_map(|id| p.docs.item(*id)).map(|i| inner(i).1);
+    all.filter(|imp| imp.has("trait").and_then(|t| t.get("id")).and_then(id) == tr).count() == 1
 }
 
 /// The `T` of `impl From<T>`.
