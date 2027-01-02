@@ -82,8 +82,12 @@ pub enum Kind {
 impl Ready {
     /// Or what it is missing for that. It starts with one of these functions.
     pub fn new(program: &Program, starts: &[String], sources: &Sources, library: &[Span]) -> Result<Ready, String> {
-        let (code, starts, arguments) = make::make(program, starts, sources, library)?;
-        Ok(Ready { code, starts, arguments, about: program.about.clone(), gives_code: program.gives_code })
+        // Only `main` gets arguments and gives a code. A test does neither.
+        let is_main = starts.contains(&program.main);
+        let args = if is_main { &*program.args } else { &[] };
+        let (code, starts, arguments) = make::make(program, starts, args, sources, library)?;
+        let gives_code = is_main && program.gives_code;
+        Ok(Ready { code, starts, arguments, about: program.about.clone(), gives_code })
     }
 
     /// Gives the code that the program ends with.

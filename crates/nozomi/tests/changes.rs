@@ -241,22 +241,20 @@ fn programs_with_a_crate_share_their_runtime_too() {
     assert_eq!(build(Some("three"), other), is("1\n", 2));
 }
 
-/// `run` has to build a program with lanes, and `test` builds each one. Both use what the other
-/// builds of the program made, and show the calls that led to a crash.
+/// `run` has to build a program with a `par for`, and `test` one with a `Test.check`. Both use what
+/// the other builds of the program made, and show the calls that led to a crash.
 #[test]
 fn run_and_test_compile_only_what_changed() {
     let project = Project::new("run-and-test");
     let write = |body: &str| {
-        let lanes = "  let mut all: Vector<u32> = [1, 2, 3]\n  par for mut n in all\n    n += 1\n  print all.len\n";
-        let tests =
-            "\n#[test]\nlet it_works () =\n  assert f299 8 > 0\n\n#[test]\nlet it_crashes () =\n  assert f299 7 > 0\n";
-        project.write(&(program(300, body).replace("let main () =\n", &format!("let main () =\n{lanes}")) + tests));
+        let parallel = "  let mut all: Vector<u32> = [1, 2, 3]\n  par for mut n in all\n    n += 1\n  print all.len\n";
+        let tests = "\nuse Nozomi.Test\n\n#[test]\nlet it_works () =\n  Test.check fun gen -> assert f299 (8 + gen.u32 % 99) > 0\n\n\
+                     #[test]\nlet it_crashes () =\n  assert f299 7 > 0\n";
+        project.write(&(program(300, body).replace("let main () =\n", &format!("let main () =\n{parallel}")) + tests));
     };
     let nozomi = |command: &str| {
         let out = project.nozomi().arg(command).output().unwrap();
-        // How long a test took is never the same.
-        let shown = text(&out.stdout) + &text(&out.stderr);
-        shown.lines().map(|line| line.split(" (").next().unwrap().to_string() + "\n").collect::<String>()
+        text(&out.stdout) + &text(&out.stderr)
     };
 
     write("  f149 x + 1");

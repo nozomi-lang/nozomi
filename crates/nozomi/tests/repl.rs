@@ -71,3 +71,21 @@ fn a_line_keeps_a_mut_borrow() {
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "[4, 1]\n");
 }
+
+/// It gets no arguments, so one that needs some isn't kept.
+#[test]
+fn a_line_can_be_a_main() {
+    let said = |input: &str| {
+        let out = repl(input);
+        assert!(out.status.success());
+        (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let is = |out: &str, errors: &str| (out.to_string(), errors.to_string());
+    assert_eq!(
+        said("let main (path: String) ~(n: u32 = 2) = print path\n1 + 1\n"),
+        is("2\n", "usage: main PATH [--n VALUE]\n")
+    );
+    assert_eq!(said("let main ~(n: u32 = 2) = print n\nlet twice (n: u32) = n * 2\n"), is("2\n", ""));
+    let must_build = "error: `nozomi repl` can't run a line that needs `nozomi build`\n";
+    assert_eq!(said("let async main () = print 1\n1 + 1\n"), is("2\n", must_build));
+}
