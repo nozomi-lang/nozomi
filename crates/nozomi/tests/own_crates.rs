@@ -2141,6 +2141,32 @@ fn cargo_is_asked_when_something_changed_in_a_folder() {
     assert_eq!([check(), check()], [yes.clone(), yes]);
 }
 
+/// As SQLite, which has an `i64` and no `usize`.
+#[test]
+fn a_number_that_a_crate_does_not_take_names_those_that_it_does() {
+    let team = team("taken-numbers");
+    let tool = team.join("tool");
+    let stored = "pub trait Stored { fn stored(&self) -> i64; }\n\
+                  impl Stored for i64 { fn stored(&self) -> i64 { *self } }\n\
+                  impl Stored for u8 { fn stored(&self) -> i64 { i64::from(*self) } }\n\
+                  pub fn store<T: Stored>(of: T) -> i64 { of.stored() }\n";
+    write(&team, "crates/numbers/src/lib.rs", stored);
+    let said = |number: &str| {
+        write(&tool, "src/main.nz", &format!("use Rust.numbers.store\n\nlet main () = print (store {number})\n"));
+        nozomi(&tool, &["check"])
+    };
+
+    assert_eq!(said("3i64"), ok(""));
+
+    let (worked, error) = said("3u32");
+    let help = "= help: `i64` and `u8` do: `i64.from x` makes a `i64` of it, and `u32.try_from x` goes back";
+    assert!(!worked && error.contains(help), "{error}");
+
+    let (worked, error) = said("\"tea\".len");
+    let help = "= help: `i64` and `u8` do: `i64.try_from x` makes a `i64` of it, and `usize.try_from x` goes back";
+    assert!(!worked && error.contains(help), "{error}");
+}
+
 /// One line in `package.toml` is missing, and not one for each use.
 #[test]
 fn a_crate_that_is_not_listed_is_one_error() {

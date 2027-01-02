@@ -690,6 +690,7 @@ impl<'a> Checker<'a> {
         let is_enum = lacks.as_ref().is_some_and(|name| self.enums.contains_key(name));
         let inside = self.part_without(t, tr).filter(|(_, lacks)| !is_of_std(lacks) && lacks != tr);
         let is_for_serde = matches!(short, "Serialize" | "Deserialize" | "DeserializeOwned");
+        let other_number = self.number_with(t, tr);
         let help = match lacks {
             _ if inside.is_some() => inside.map(|(part, tr)| {
                 let (part, tr) = (self.show(&part), crate::link::short_name(&tr).to_string());
@@ -708,6 +709,7 @@ impl<'a> Checker<'a> {
             Some(name) => Some(format!("add it to `{name}`: `deriving {here}`")),
             None if !takes.is_empty() => Some(format!("it takes {}", few(&takes))),
             None if is_for_serde => self.feature_for_serde(t),
+            None if other_number.is_some() => other_number,
             None if is_for_text(tr) => Some("this writes text: it can write into a `String`".into()),
             None if is_of_std(tr) && short == "Write" => {
                 Some("this writes bytes: it can write into a `Vector<u8>`".into())
@@ -715,6 +717,29 @@ impl<'a> Checker<'a> {
             None => None,
         };
         self.error("missing-impl", span, format!("{lacking}, which this Rust function needs")).help = help;
+    }
+
+    /// The numbers that have the trait, where this one hasn't: SQLite has an `i64`, and no `usize`.
+    fn number_with(&self, t: &Ty, tr: &str) -> Option<String> {
+        let Ty::Con(from, _) = self.resolve(t) else { return None };
+        let is_number = |n: &str| INTS.contains(&n) || FLOATS.contains(&n);
+
+        if !is_number(&from) || is_of_std(tr) {
+            return None;
+        }
+
+        let all = ["i64"].into_iter().chain(INTS.iter().chain(FLOATS).copied().filter(|n| *n != "i64"));
+        let have: Vec<&str> = all.filter(|n| !self.surely_lacks(&con(n), tr)).collect();
+        let to = have.iter().find(|to| always_fits(&from, to)).or(have.first())?;
+        let convert = |from: &str, to: &str| match always_fits(from, to) {
+            true => format!("`{to}.from x`"),
+            false if INTS.contains(&from) && INTS.contains(&to) => format!("`{to}.try_from x`"),
+            false => format!("`{to}.truncate_from x`"),
+        };
+        let shown: Vec<String> = have.iter().map(|n| format!("`{n}`")).collect();
+        let (there, back) = (convert(&from, to), convert(to, &from));
+        let verb = if have.len() == 1 { "does" } else { "do" };
+        Some(format!("{} {verb}: {there} makes a `{to}` of it, and {back} goes back", few(&shown)))
     }
 
     /// A type of the program in this one that has no Rust derive. `tr` is what this one lacks.
