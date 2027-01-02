@@ -1,0 +1,19 @@
+use Rust.shapes.given_lent.{Dot, Field, mark, weigh}
+use Rust.std.net.Ipv4Addr
+
+/// What can be copied stays lent where the crate has something only for its borrow.
+let main () =
+  let field = Field (Dot 3 4)
+  let dots = [Dot 1 2, Dot 2 5]
+  let address = Ipv4Addr.new 10 0 0 2
+  print "#{field.holds &dots[0]} #{field.holds &field} #{field.holds &address}"
+
+  for dot in dots
+    print "#{field.holds &dot} #{weigh &dot} #{mark &dot}"
+
+  print "#{weigh field} #{weigh &field}"
+  print (dots |> .filter (fun dot -> field.holds &dot) |> .count)
+
+  // What nobody can know stays as it is written.
+  let first = dots[0]
+  print "#{field.covers &first} #{field.covers &(Dot 3 1)}"

@@ -17,6 +17,7 @@ Sun, 09 Sep 2001 01:46:40 GMT true
 image/gif gif true
 - ipnet
 192.168.4.3 30 255.255.255.252
+true false
 192.168.4.1
 192.168.4.2
 - mime

@@ -511,6 +511,10 @@ pub enum Ask {
     /// A trait that these types of crates have, by the place where they are declared, and no `&` of
     /// one has. Can a `&mut` have it?
     Value(String, HashSet<String>, bool),
+    /// The same where only the `&` has it. Also the `T` of a `where Self: Holds<T>`.
+    Lent(String, HashSet<String>),
+    /// A trait that nobody outside can see, as the `Contains` of `ipnet`: a `&` stays as it is written.
+    Hidden,
     /// A trait of `std::io`: a `Vec<u8>` has `Write`, and only a `&[u8]` has `Read` and `BufRead`.
     Io(&'static str),
     /// `DeserializeOwned`: a value that borrows nothing from what it is read from.
@@ -521,6 +525,9 @@ impl Ask {
     /// Is it a trait that a `&str` has, and no `String`?
     pub fn is_for_lent_text(&self) -> bool {
         matches!(self, Ask::OfText(_, [_, true, false]))
+    }
+    fn is_empty(&self) -> bool {
+        matches!(self, Ask::Value(_, names, _) | Ask::Lent(_, names) if names.is_empty())
     }
 }
 

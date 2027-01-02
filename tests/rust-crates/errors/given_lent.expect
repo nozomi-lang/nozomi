@@ -1,0 +1,4 @@
+7: error[missing-impl]: this Rust function needs a `&Rust.shapes.given_lent.Dot`, and this is the `Rust.shapes.given_lent.Dot` itself
+8: error[missing-impl]: this Rust function needs a `&Rust.shapes.given_lent.Dot`, and this is the `Rust.shapes.given_lent.Dot` itself
+9: error[missing-impl]: this Rust function needs a `&Rust.shapes.given_lent.Dot`, and this is the `Rust.shapes.given_lent.Dot` itself
+10: error[missing-impl]: this Rust function needs a `&Rust.shapes.given_lent.Dot`, and this is the `Rust.shapes.given_lent.Dot` itself
