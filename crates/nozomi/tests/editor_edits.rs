@@ -428,6 +428,31 @@ fn difference(ours: &str, fresh: &str) -> String {
     only("edited", &a, &b) + &only("fresh ", &b, &a)
 }
 
+/// The answers of both, once both show the same problems: the one sign that is missing is found while
+/// nobody types, and that can be between the two answers.
+fn ask_both(ours: &mut Session, fresh: &mut Session, what: &str, params: &Json) -> Result<(Json, Json), String> {
+    let mut tries = 0;
+
+    loop {
+        let known = (ours.problems(), fresh.problems());
+        let answers = (ours.ask(what, params.clone())?, fresh.ask(what, params.clone())?);
+
+        if answers.0 == answers.1 {
+            return Ok(answers);
+        }
+
+        ours.update().and(fresh.update())?;
+        let now = (ours.problems(), fresh.problems());
+        tries += 1;
+
+        if now == known && now.0 == now.1 || tries == 5 {
+            return Ok(answers);
+        }
+
+        std::thread::sleep(PAUSE);
+    }
+}
+
 fn session(program: &Program, steps: &[Step], seed: u64, waits: bool, std_cache: &Path) -> Option<Fault> {
     let _ = std::fs::remove_dir_all(&program.folder);
     let stops = |e: String| Some(fault(if e.contains("panic") { "panic" } else { "stops" }, e));
@@ -479,10 +504,13 @@ fn session(program: &Program, steps: &[Step], seed: u64, waits: bool, std_cache:
         }
 
         tries += 1;
+        // Only one of them has found the sign that explains all the others.
+        let has_one = |s: &Session| s.problems().values().map(Vec::len).sum::<usize>() == 1;
+        let is_still_found = has_one(&ours) != has_one(&fresh);
 
         if ours.problems() == fresh.problems() {
             break;
-        } else if !waits || tries == 4 {
+        } else if !waits && !is_still_found || tries == 4 {
             let all = |s: &Session| {
                 let all = s
                     .problems()
@@ -524,9 +552,7 @@ fn session(program: &Program, steps: &[Step], seed: u64, waits: bool, std_cache:
         }
 
         for (what, params) in asked {
-            let answers = ours.ask(what, params.clone()).and_then(|a| Ok((a, fresh.ask(what, params.clone())?)));
-
-            match answers {
+            match ask_both(&mut ours, &mut fresh, what, &params) {
                 Ok((a, b))
                     if what == "hover"
                         && !is_readable
