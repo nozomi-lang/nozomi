@@ -212,6 +212,8 @@ pub fn lending(graph: &Graph) -> Lending {
         states = flow.states_for_rust(&replaced);
     }
 
+    states = flow.with_all_grown(states, replaced);
+
     let origin = |b: &usize| {
         let of = flow.borrowed(*b).0.local;
         graph.origins.iter().find(|o| o.0 == of)
@@ -854,6 +856,64 @@ impl<'a> Flow<'a> {
 
             self.ever = ever;
         }
+    }
+
+    /// The same for a variable that only gets more: after `all[0] = mine.text`, `all` also has what
+    /// `mine.many = other` puts there later.
+    fn with_all_grown(&mut self, mut states: BlockStates, mut replaced: BTreeSet<usize>) -> BlockStates {
+        loop {
+            let known = self.ever.clone();
+
+            for (local, held) in self.grown(&states) {
+                replaced.insert(local);
+                self.ever.entry(local).or_default().extend(held);
+            }
+
+            if self.ever == known {
+                return states;
+            }
+
+            states = self.states_for_rust(&replaced);
+        }
+    }
+    /// The variables that get more borrows than they have when something is taken from them, and all that
+    /// they ever have.
+    fn grown(&self, states: &BlockStates) -> BTreeMap<usize, Borrows> {
+        let (mut all, mut taken) = (BTreeMap::<usize, Borrows>::new(), BTreeMap::<usize, Vec<Rc<Borrows>>>::new());
+
+        if !self.nodes.iter().any(|n| matches!(n.act, Act::Store { .. } | Act::StoreAt { .. })) {
+            return all;
+        }
+
+        self.for_each_state(states, |i, state| {
+            let (from, into, held) = match &self.nodes[i].act {
+                Act::Load { place, .. } => (self.givers(state, place, 0), BTreeSet::new(), Borrows::new()),
+                Act::Borrow { place, .. } => (self.givers_kept(state, place), BTreeSet::new(), Borrows::new()),
+                Act::Hold { from, .. } => (self.givers_of(state, from), BTreeSet::new(), Borrows::new()),
+                Act::Store { into, mutable, from, .. } => {
+                    (self.givers_of(state, from), self.led_to(state, *into, *mutable), self.all_from(state, from))
+                }
+                Act::StoreAt { into, from } => {
+                    let leads_on = self.leads_on(state, into);
+                    let places = if leads_on { self.led_to(state, into.local, true) } else { [into.local].into() };
+                    (BTreeSet::from([*from]), places, state.held(*from).clone())
+                }
+                _ => return,
+            };
+
+            for local in from {
+                taken.entry(local).or_default().extend(state.holds.get(&local).cloned());
+            }
+
+            for local in into {
+                let all = all.entry(local).or_default();
+                all.extend(state.held(local));
+                all.extend(&held);
+            }
+        });
+
+        all.retain(|local, held| taken.get(local).is_some_and(|t| t.iter().any(|had| !held.is_subset(had))));
+        all
     }
 
     fn step(&self, i: usize, state: &mut State) {

@@ -1,0 +1,62 @@
+// To Rust, all borrows in a value last equally long, also those that it gets after one was taken out.
+struct Holder
+  text: &String
+  many: &String
+
+let from_a_field (all: &mut Vector<&String>) (word: &String) (other: &String) =
+  let mut mine = Holder { text: word, many: word }
+  all[0] = mine.text
+  mine.many = other
+  print mine.many
+
+let set_many (holder: &mut Holder) (word: &String) =
+  holder.many = word
+
+let through_a_function (all: &mut Vector<&String>) (word: &String) (other: &String) =
+  let mut mine = Holder { text: word, many: word }
+  all.push mine.text
+  set_many &mut mine other
+  print mine.many
+
+let from_a_parameter (all: &mut Vector<&String>) (mut mine: Holder) (other: &String) =
+  all.push mine.text
+  mine.many = other
+  print mine.many
+
+let given_back (word: &String) (other: &String) : &String =
+  let mut mine = [word]
+  let found = mine[0]
+  mine.push other
+  print mine.len
+  found
+
+let in_a_loop (all: &mut Vector<&String>) (words: &Vector<String>) (other: &String) =
+  let mut mine = []
+
+  for word in words
+    mine.push word
+    if mine.len > 1 then all.push mine[0]
+
+  let add = fun () -> mine.push other
+  add ()
+  print mine.len
+
+// The parts of a tuple each have their own.
+let from_a_tuple (all: &mut Vector<&String>) (word: &String) =
+  let mine = "mine"
+  let mut pair = (word, word)
+  all.push pair.0
+  pair.1 = mine
+  print pair.1
+
+let main () =
+  let (a, b, c) = ("a", "b", "c")
+  let words = ["d", "e"]
+  let mut all = [&a]
+  from_a_field &mut all b c
+  through_a_function &mut all c a
+  from_a_parameter &mut all Holder { text: a, many: a } b
+  print (given_back a b)
+  in_a_loop &mut all words c
+  from_a_tuple &mut all a
+  print "#{all:?}"

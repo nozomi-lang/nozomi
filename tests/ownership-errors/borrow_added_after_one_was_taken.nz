@@ -1,0 +1,15 @@
+let fill (all: &mut Vector<&String>) (word: &String) (other: &String) =
+  let mut list = [word]
+  all.push list[0]
+  list.push other
+  print list.len
+
+let test (all: &mut Vector<&String>) (word: &String) =
+  let mine = "mine"
+  fill &mut all word mine
+
+let main () =
+  let a = "a"
+  let mut all = []
+  test &mut all a
+  print "#{all:?}"
