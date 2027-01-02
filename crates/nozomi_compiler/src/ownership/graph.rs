@@ -7,6 +7,7 @@ use crate::constants::{LENT, VALUE};
 use crate::core::*;
 use crate::fix::{Applies, Fix};
 use crate::lower::{asked_iterator, copier, gives_parts, has_no_arguments, has_text_borrow, is_rust, source_name};
+use crate::rust::needs_header;
 use crate::rust_crates::{has_unnamed, Called, Path, RustFn, RustTy};
 use nozomi_syntax::table::{HashMap, HashSet, New};
 use std::ops::Range;
@@ -28,6 +29,8 @@ pub struct Local {
     pub is_rust_copy: bool,
     /// It is what a `dyn` of a Rust crate leads to: the `&str` of a text.
     pub is_for_dyn: bool,
+    /// It is what a `dyn` of a borrowed text or list leads to. See `needs_header`.
+    pub is_header: bool,
     /// Rust lent this text from something longer, and Nozomi copied it.
     pub is_rust_lent: bool,
     /// What Rust lends to a function only as long as that runs.
@@ -150,6 +153,7 @@ impl Local {
             is_part: false,
             is_rust_copy: false,
             is_for_dyn: false,
+            is_header: false,
             is_rust_lent: false,
             is_lent_briefly: false,
             is_out_of_rust: false,
@@ -1658,7 +1662,16 @@ impl Builder<'_> {
             }
             Kind::Dyn(x) => {
                 self.goes_to_threads(None, x.ty.strip(), Need::Sync, Threads::OfDyn, &x.span);
-                self.value(x)
+                let value = self.value(x);
+
+                if !needs_header(x) {
+                    return value;
+                }
+
+                let local = self.temporary(None, x.ty.strip(), span, lasts);
+                self.locals[local].is_header = true;
+                let made = self.borrow_local(local, span);
+                Some(self.held([Some(made), value].into_iter().flatten().map(From::Same).collect(), span))
             }
             Kind::RustDyn(x, t) => {
                 if !t.is_lent_as_copy(Some(x.ty.strip())) {

@@ -2737,6 +2737,11 @@ impl<'a> Flow<'a> {
             e.message = format!("a `dyn` of a Rust crate for a `{}` doesn't live long enough here", local.ty);
             let help = "give it a name first, in the block where it is used: `let name: &dyn Shape = dyn &…`";
             e.help = Some(help.into());
+        } else if local.is_header {
+            e.message = format!("a `dyn` of a borrowed `{}` doesn't live long enough here", local.ty);
+            let help = "make it where the value itself is, as in `dyn &order.name` or `dyn &names[0]`, \
+                        or give it a name first if that lasts long enough: `let name: &dyn Shape = dyn &…`";
+            e.help = Some(help.into());
         } else if local.is_rust_copy {
             e.message =
                 format!("Rust gets a copy of this `{}`, which doesn't live long enough for this borrow", local.ty);

@@ -287,6 +287,9 @@ Field { side: 3.0, name: "north" } 15.0
   `| .Add a b -> .Add (simplify a) (simplify b)` asks for no memory.
 - A trait can have a function without `self`, `val zero : () -> Self`. In
   `<T: Default>` it is called on the type: `T.default`.
+- `dyn &field` lasts as long as `field` does. So does the `dyn &order.name` of a text or a list, but
+  one made from a `&String` or a `&Vector<T>` only lasts as long as its variable, or until the end
+  of the statement.
 - A trait has no type parameters. With the line `type Item` in it, each `impl` says what that is,
   as in `type Item = u32`, and the trait writes it as `Self.Item`: `val first : &self -> Self.Item`.
 - Two traits can give a type a method of the same name. Then `kettle.level` is an error, and

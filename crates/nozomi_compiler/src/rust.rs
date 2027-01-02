@@ -1220,12 +1220,23 @@ impl<'a> Printer<'a> {
 
         put!(self, "}}\n");
 
-        for (of, calls) in &d.impls {
-            let ty = if args.is_empty() { self.ty(of) } else { self.ty_with(of, inside) };
+        let impls = d.impls.iter().flat_map(|(of, calls)| {
+            let print = |t: &Ty| if args.is_empty() { self.ty(t) } else { self.ty_with(t, inside) };
+            let ty = print(of);
+            // What `whole` makes is a plain Vector.
+            let whole = match of {
+                Ty::Vector(item) if ty.starts_with("nz::Borrows") => Some(format!("Vector<{}>", print(item))),
+                _ => None,
+            };
+            [Some(ty), whole].into_iter().flatten().map(move |ty| (ty, calls))
+        });
+
+        for (ty, calls) in impls.collect::<Vec<_>>() {
             put!(self, "impl{args} {name}{args} for {ty} {{\n");
 
             for ((m, head), (call, params)) in d.methods.iter().zip(&heads).zip(calls) {
                 let args = m.params.iter().zip(params).enumerate().map(|(i, (given, needed))| match i {
+                    0 if is_wide(needed) => "nz::lend(self)".to_string(),
                     0 if matches!(needed, Ty::Ref(_) | Ty::RefMut(_)) => "self".to_string(),
                     0 => "*self".to_string(),
                     _ if matches!((given, needed), (Ty::Ref(_), Ty::RefMut(_))) => format!("&mut &*p{i}"),
@@ -3068,6 +3079,13 @@ impl{args} Default for {name}{args} {{
             }
     }
 
+    /// `&p`, which leads to the value itself.
+    fn borrow_itself(&mut self, p: &Expr) {
+        let is_made = self.make_borrowed(p);
+        put!(self, "(&");
+        self.behind_borrow(p, Self::expr);
+        put!(self, "){}", if is_made { " }" } else { "" });
+    }
     /// `&p` of a String or a Vector.
     fn lend_whole(&mut self, p: &Expr) {
         if let Some(borrow) = behind_wide(p) {
@@ -3249,12 +3267,7 @@ impl{args} Default for {name}{args} {{
                 self.expr(p);
                 put!(self, " }})");
             }
-            Kind::Ref(p) => {
-                let is_made = self.make_borrowed(p);
-                put!(self, "(&");
-                self.behind_borrow(p, Self::expr);
-                put!(self, "){}", if is_made { " }" } else { "" });
-            }
+            Kind::Ref(p) => self.borrow_itself(p),
             Kind::RefMut(p) if matches!(p.ty, Ty::Stored(_)) && matches!(e.ty.strip(), Ty::Fn(..)) => {
                 put!(self, "(&mut *(");
                 self.place_mut(p);
@@ -3683,9 +3696,29 @@ impl{args} Default for {name}{args} {{
                 put!(self, ".map(|{v}| {x})");
             }
             Kind::Dyn(x) => {
-                put!(self, "(");
-                self.expr(x);
-                put!(self, " as {})", self.ty(&e.ty));
+                let name = self.unmade.remove(&std::ptr::from_ref(e));
+
+                match &x.kind {
+                    _ if needs_header(x) => {
+                        put!(self, "{}", name.as_ref().map_or("(&*".into(), |name| format!("{{ {name} = ")));
+                        self.expr(x);
+                        put!(self, ".whole()");
+                    }
+                    // The String itself, and not where its text is.
+                    Kind::Ref(p) if is_wide(&x.ty) => {
+                        put!(self, "(");
+                        self.borrow_itself(p);
+                    }
+                    _ => {
+                        put!(self, "(");
+                        self.expr(x);
+                    }
+                }
+
+                match name {
+                    Some(name) => put!(self, "; &*{name} as {} }}", self.ty(&e.ty)),
+                    None => put!(self, " as {})", self.ty(&e.ty)),
+                }
             }
             Kind::RustDyn(x, t) => match self.unmade.remove(&std::ptr::from_ref(e)) {
                 Some(name) => {
@@ -4510,6 +4543,13 @@ fn wide(lifetime: &str, of: &Ty, ty: &dyn Fn(&Ty) -> String) -> String {
         _ => format!("nz::Str<{lifetime}>"),
     }
 }
+/// Is it a borrow of a text or a list that has no String or Vector to lead to, or none that is
+/// known? A `&dyn Shape` of it leads to a header that is made for it.
+pub(crate) fn needs_header(x: &Expr) -> bool {
+    let has_own =
+        |p: &Expr| !matches!(p.kind, Kind::Str(_)) && !is_part(p) && bytes_of(p).is_none() && behind_wide(p).is_none();
+    is_wide(&x.ty) && !matches!(&x.kind, Kind::Ref(p) if has_own(p))
+}
 /// The borrow that this place is behind.
 fn behind_wide(place: &Expr) -> Option<&Expr> {
     match &place.kind {
@@ -4696,6 +4736,11 @@ pub(crate) fn find_borrowed(e: &Expr, is_let: bool, all: &mut Vec<*const Expr>) 
             }
         }
         Kind::RustDyn(x, _) => find_borrowed(x, is_let, all),
+        Kind::Dyn(x) if needs_header(x) => {
+            if !is_let {
+                all.push(e);
+            }
+        }
         Kind::Tuple(xs) => xs.iter().for_each(|x| find_borrowed(x, is_let, all)),
         Kind::Variant(_, xs) => xs.iter().for_each(|x| find_borrowed(x, false, all)),
         Kind::Struct(fields) => fields.iter().for_each(|f| find_borrowed(&f.1, false, all)),

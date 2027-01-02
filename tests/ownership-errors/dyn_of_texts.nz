@@ -1,0 +1,37 @@
+// A `dyn` leads to a String or a list itself, and a borrow of one only says where its text or
+// its items are. So a `dyn` made from a borrow lasts as long as its variable.
+trait Sized
+  val size : &self -> usize
+
+impl Sized for String
+  let size &self = self.len
+
+impl<T> Sized for Vector<T>
+  let size &self = self.len
+
+let given (text: &String) : &dyn Sized = dyn &text
+let lent (list: &Vector<String>) : &dyn Sized = dyn &list
+
+let all (names: &Vector<String>) : usize =
+  let mut all: Vector<&dyn Sized> = []
+
+  for name in names
+    all.push (dyn &name)
+
+  let list: Vector<&dyn Sized> = [dyn &names]
+  all.len + list.len
+
+let out_of_a_block (text: &String) =
+  let mut it: &dyn Sized = dyn &text
+
+  if text.len > 1 then
+    let part: &dyn Sized = dyn &text
+    it = part
+
+  print it.size
+
+let main () =
+  print (given "a").size
+  print (lent ["a"]).size
+  print (all &["a"])
+  out_of_a_block "ab"
