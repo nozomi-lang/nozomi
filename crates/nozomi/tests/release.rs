@@ -309,6 +309,11 @@ fn a_small_program_is_more_than_one_unit() {
     place.write("large.nz", include_str!("../../../comparisons/word_count/main.nz"));
     assert_eq!(place.nozomi(&["build", "large.nz"]), ok(""));
     assert!(!place.calls("nozomi_program")[0].contains("-Ccodegen-units"));
+
+    // Most of this one is in other files than the first.
+    let several = concat!(env!("CARGO_MANIFEST_DIR"), "/../../comparisons/ray_tracer/main.nz");
+    assert_eq!(place.nozomi(&["build", several, "-o", "several"]), ok(""));
+    assert!(!place.calls("nozomi_program")[0].contains("-Ccodegen-units"));
 }
 
 #[test]

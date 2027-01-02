@@ -1941,11 +1941,13 @@ const UNITS: &str = "-Ccodegen-units=3";
 
 /// Lets the program use the compiled part of the runtime, if there can be one: with these options.
 fn link_runtime(rust: &crate::rust::Output, options: &Options, toolchain: &Rust, work: &Path) -> Option<Vec<String>> {
-    let (name, main) = rust.files().swap_remove(0);
+    let mut files = rust.files();
+    let (name, main) = files.swap_remove(0);
+    let others: usize = files.iter().map(|(_, text)| text.len()).sum();
     let main = crate::rust::Output::beside_runtime_crate(&main)?;
     let library = runtime_crate::compiled(toolchain, options, work)?;
     let mut found = vec![format!("--extern={}={}", runtime_crate::CRATE, library.display())];
-    found.extend((main.len() < SMALL).then(|| UNITS.to_string()));
+    found.extend((main.len() + others < SMALL).then(|| UNITS.to_string()));
     std::fs::write(work.join(name), main + &options.after()).ok()?;
     Some(found)
 }
