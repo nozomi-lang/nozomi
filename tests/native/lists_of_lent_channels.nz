@@ -1,0 +1,27 @@
+// What goes through a `Channel<&String>` lasts exactly as long as the channel says, also where only
+// a `&` of the channel goes into a list or a tuple. A `&Tasks` is the same.
+let list<T> (x: T) (y: T) : Vector<T> = [x, y]
+let only<T> (x: T?) : Vector<T> = [x.unwrap]
+let deep<T> (x: T??) : Vector<T> = [x.unwrap.unwrap]
+let first<T> (x: (T, u8)) : Vector<T> = [x.0]
+let twice<T> (x: T) : T?? = Some (Some x)
+
+let async main () =
+  let (ada, bob) = ("Ada", "Bob")
+  let one: Channel<&String> = Channel.new 8
+  let other: Channel<&String> = Channel.new 8
+
+  for it in list &one &other
+    (await (it.send &ada)).unwrap
+  for it in [only (Some &one), deep (Some (Some &one)), first (&other, 1)]
+    (await (it[0].send &bob)).unwrap
+
+  for _ in 0..3u8
+    print "#{await one.recv:?}"
+  for _ in 0..2u8
+    print "#{await other.recv:?}"
+
+  await Task.scope fun tasks ->
+    let it = (twice &tasks).unwrap.unwrap
+    print (list &tasks it).len
+    print (only (Some &tasks)).len
