@@ -199,8 +199,12 @@ let depth (n: u32) : u32 = 1 + depth (if n == 0 then 0 else n - 1)
 let too_deep () = Test.check fun gen -> assert depth gen.u32 > 0
 ";
     let (_, said) = test("stopped", tests, &["--seed", "6"]);
-    assert!(said.contains("\nit was stopped: "), "{said}");
-    assert!(said.contains(")\nto run it again: `nozomi test too_deep --seed 6`\n\n1 test failed"), "{said}");
+    // On such a Mac this is an error like others.
+    let is_an_error = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+    let why =
+        if is_an_error { "\nerror: the call stack is too deep\n --> main.nz:3:32\n" } else { "\nit was stopped: " };
+    assert!(said.contains(why), "{said}");
+    assert!(said.contains("\nto run it again: `nozomi test too_deep --seed 6`\n\n1 test failed"), "{said}");
 }
 
 /// Miri ends the test too, and the seed only means the same there.
