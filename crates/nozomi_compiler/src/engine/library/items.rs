@@ -153,6 +153,7 @@ pub fn items_join(m: &mut Machine, of: &Do) -> Gives {
         }
 
         m.display(&item, of.form, &mut text);
+        m.was_room(of.at)?;
     }
 
     Ok(Value::text(text))

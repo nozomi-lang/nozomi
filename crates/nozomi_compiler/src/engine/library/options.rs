@@ -66,7 +66,7 @@ pub fn result_unwrap(m: &mut Machine, of: &Do) -> Gives {
     of.given[0].value(m)?.into_result().map_err(|error| {
         let mut why = "called `unwrap` on Err".to_string();
         m.payload(&error, of.form, &mut why);
-        m.stop(of.at, why)
+        m.was_room(of.at).err().unwrap_or_else(|| m.stop(of.at, why))
     })
 }
 pub fn result_expect(m: &mut Machine, of: &Do) -> Gives {

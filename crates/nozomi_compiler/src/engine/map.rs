@@ -3,6 +3,7 @@
 //! An entry that is removed leaves a gap, so the others stay where they are. The gaps close when the
 //! Map needs more room.
 
+use super::room;
 use super::run::Machine;
 use super::types::{Form, FormId};
 use super::value::{another_type, Value};
@@ -251,7 +252,7 @@ impl Machine<'_> {
                 items.iter().for_each(|item| self.add_to_hash(item, *of, hash));
             }),
             (_, Value::Lent(_)) => self.behind(v, |v| self.add_to_hash(v, form, hash)),
-            (_, Value::Node(node)) => self.add_to_hash(&node.borrow(), form, hash),
+            (_, Value::Node(node)) => _ = room::inside(|| self.add_to_hash(&node.borrow(), form, hash)),
             (_, Value::Int(n)) => hash.add(*n as u64),
             (_, Value::Wide(n)) => [**n as u64, (**n >> 64) as u64].into_iter().for_each(|half| hash.add(half)),
             (_, Value::Bool(b)) => hash.add((*b).into()),

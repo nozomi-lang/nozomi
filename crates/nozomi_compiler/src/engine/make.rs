@@ -60,6 +60,7 @@ pub fn make(
         places: Vec::new(),
         depths: Vec::new(),
         depth: 0,
+        deepest: 0,
         forms: Vec::new(),
         form_ids: HashMap::new(),
         nodes: HashMap::new(),
@@ -101,6 +102,7 @@ pub fn make(
                     at: 0,
                     parameters: 0,
                     slots,
+                    depth: 0,
                     body,
                 });
                 Some(defaults.len() as u32 - 1)
@@ -176,6 +178,8 @@ struct Maker<'p> {
     // Of the function that it is in.
     /// How many steps are around the one that it makes.
     depth: u16,
+    /// The most of them in this function.
+    deepest: u16,
     running: &'p str,
     last_calls: Option<&'p HashSet<Span>>,
     /// Each name with its slot, the innermost last.
@@ -236,7 +240,8 @@ impl<'p> Maker<'p> {
             return Err(format!("the generic function `{name}`"));
         }
 
-        (self.running, self.last_calls, self.slots, self.depth) = (name, Some(&f.last_calls), 0, 0);
+        (self.running, self.last_calls, self.slots) = (name, Some(&f.last_calls), 0);
+        (self.depth, self.deepest) = (0, 0);
         self.names.clear();
         self.lent_names.clear();
         self.taken_borrows.clear();
@@ -260,7 +265,8 @@ impl<'p> Maker<'p> {
         let at = self.at(&f.body.span);
         let (name, parameters) = (Some(f.shown.clone()).filter(|name| !name.is_empty()), f.params.len());
         let of_library = f.written.is_none();
-        Ok(Function { name, of_library, is_inside, at, parameters, slots: self.slots as usize, body })
+        let (slots, depth) = (self.slots as usize, self.deepest);
+        Ok(Function { name, of_library, is_inside, at, parameters, slots, depth, body })
     }
 
     /// What a parameter of `main` is read as.
@@ -315,6 +321,7 @@ impl<'p> Maker<'p> {
 
     fn step(&mut self, e: &'p Expr) -> Made<Step> {
         self.depth = self.depth.saturating_add(1);
+        self.deepest = self.deepest.max(self.depth);
         let step = self.step_inside(e);
         self.depth = self.depth.saturating_sub(1);
         step
@@ -403,7 +410,7 @@ impl<'p> Maker<'p> {
 
                 Step::Update(Box::new((base, new)))
             }
-            Is::Format(parts) => Step::Format(Box::new(self.format(parts)?)),
+            Is::Format(parts) => Step::Format(Box::new(self.format(parts, &e.span)?)),
 
             Is::If(test, then, other) => {
                 let (test, then) = (self.scoped(test)?, self.scoped(then)?);
@@ -660,7 +667,7 @@ impl<'p> Maker<'p> {
         }
     }
 
-    fn format(&mut self, parts: &'p [Part]) -> Made<Format> {
+    fn format(&mut self, parts: &'p [Part], span: &Span) -> Made<Format> {
         let mut pieces = Vec::with_capacity(parts.len());
         let mut room = 0;
 
@@ -677,7 +684,7 @@ impl<'p> Maker<'p> {
             }
         }
 
-        Ok(Format { pieces: pieces.into(), room })
+        Ok(Format { pieces: pieces.into(), room, at: self.at(span) })
     }
     fn hole(&mut self, x: &'p Expr, spec: Option<&str>, pieces: &mut Vec<Piece>) -> Made<()> {
         let form = self.form(&x.ty)?;
@@ -696,7 +703,7 @@ impl<'p> Maker<'p> {
     fn text_of(&mut self, x: &'p Expr) -> Made<Format> {
         let mut pieces = Vec::new();
         self.hole(x, None, &mut pieces)?;
-        Ok(Format { pieces: pieces.into(), room: 10 })
+        Ok(Format { pieces: pieces.into(), room: 10, at: self.at(&x.span) })
     }
     fn spec(&self, spec: &str, ty: &Ty) -> Made<Box<Spec>> {
         let spec = crate::lower::parse_spec(spec).ok_or("this format")?;

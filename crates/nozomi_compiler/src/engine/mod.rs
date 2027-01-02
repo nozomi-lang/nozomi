@@ -14,6 +14,7 @@ mod make;
 mod map;
 mod numbers;
 mod place;
+mod room;
 mod run;
 mod show;
 mod start;

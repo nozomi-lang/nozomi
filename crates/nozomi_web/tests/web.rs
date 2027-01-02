@@ -117,7 +117,7 @@ fn check_says_what_only_a_build_can_run() {
     assert_eq!(needs("// Rust.regex\nlet main () = print \"Rust.regex\""), Json::Null);
     let sleeps = "let async main () =\n  let done = await Time.sleep (millis 1)\n  print \"#{done:?}\"\n";
     assert_eq!(needs(sleeps), word("async"));
-    assert_eq!(needs("let main () =\n  let c: Channel<u32> = Channel.new 3\n  print \"#{c.len}\""), word("async"));
+    assert_eq!(needs("let main () =\n  let c: Channel<u32> = Channel.new 3\n  print \"#{c.len}\""), Json::Null);
     assert_eq!(needs("let main () =\n  let l = try Net.listen \"127.0.0.1:0\"\n  print l.address"), word("async"));
     assert_eq!(needs("let main () = print \"#{Time.now.elapsed} #{millis 2}\""), Json::Null);
     assert_eq!(needs("let main () = print \"#{Task.cores > 0}\""), Json::Null);
@@ -144,12 +144,23 @@ let main () = print \"#{Task.new.net_total} #{Time.now.elapsed.as_secs > 0.0}\"
     assert_eq!(run(chain).1, "[2, 3] 11\n");
     let mutex =
         "let main () =\n  let m: Mutex<u32> = Mutex.new 1\n  *m.lock.value += 1\n  print \"#{*m.lock.value}\"\n";
-    assert_eq!(needs(mutex), word("other"));
+    assert_eq!(needs(mutex), Json::Null);
+    assert_eq!(run(mutex).1, "2\n");
+    let c = "extern \"c\" as LibC\n  val abs : i32 -> i32\n\nlet main () =\n  unsafe\n    print \"#{LibC.abs (-3)}\"\n";
+    assert_eq!(needs(c), word("other"));
 
-    for (source, why) in [("use Rust.rand\nlet main () = print 1", "crates"), (sleeps, "async"), (mutex, "other")] {
+    for (source, why) in [("use Rust.rand\nlet main () = print 1", "crates"), (sleeps, "async"), (c, "other")] {
         assert_eq!(run(source).0, Json::Object(vec![("needs_build".into(), word(why))]));
-        assert_eq!(json(&nozomi_web::test(source, &page(9))).get("needs_build"), Some(&word(why)));
     }
+
+    // For its tests, only they count.
+    let needs = |tests: &str| json(&nozomi_web::test(tests, &page(9))).get("needs_build").cloned();
+    assert_eq!(needs("use Rust.rand\n\n#[test]\nlet adds () = assert (1u32 == 1)\n"), Some(word("crates")));
+    assert_eq!(needs(&format!("{sleeps}\n#[test]\nlet adds () = assert (1u32 == 1)\n")), None);
+    assert_eq!(needs("#[test]\nlet async sleeps () = await Time.sleep (millis 1)\n"), Some(word("async")));
+    let inputs = "use Nozomi.Test\n\n#[test]\nlet same () =\n  Test.check fun gen ->\n    let n = gen.u32\n    \
+                  assert (n == n)\n";
+    assert_eq!(needs(inputs), Some(word("other")));
 
     assert_eq!(run(parallel).1, "0\n1\n2\n");
 }
@@ -250,6 +261,28 @@ let main (n: u32) = print \"#{down n}\"
     let calls = |n: usize| run_with(inside, &format!("[\"{n}\"]"), "", 160).0;
     assert_eq!(calls(50), json(r#"{"exit": 0}"#));
     assert!(calls(150).get("stopped").is_some());
+
+    // And a `drop` that runs inside other steps.
+    let ends = "\
+struct Part
+  name: u32
+
+impl Drop for Part
+  let drop &mut self =
+    for i in 0u32..1
+      if self.name > i then
+        for k in 0u32..1
+          if self.name > k then
+            let text = \"#{(1 + (1 + (1 + (Part { name: self.name - 1 }).name)))}\"
+            print text.len
+
+let main (n: u32) =
+  let part = Part { name: n }
+  print \"built #{part.name}\"
+";
+    let calls = |n: usize| run_with(ends, &format!("[\"{n}\"]"), "", 160).0;
+    assert_eq!(calls(20), json(r#"{"exit": 0}"#));
+    assert!(calls(100).get("stopped").is_some());
 }
 
 #[test]
@@ -423,5 +456,63 @@ fn a_program_that_does_not_parse_has_tokens() {
     for (i, _) in source.char_indices().step_by(7) {
         tokens(&source[..i]);
         tokens(&source[i..]);
+    }
+}
+
+/// A value can have a very long way to its last part. Nobody can look at the stack of a page, and
+/// one that is full ends the page.
+#[test]
+fn a_value_in_a_value_in_a_value_is_no_crash() {
+    let list = |use_it: &str| {
+        format!(
+            "\
+enum List deriving Eq, Hash
+  | End
+  | Item u32 List
+
+let main (n: u32) =
+  let mut list = List.End
+  for i in 0..n
+    list = List.Item i list
+{use_it}
+  print \"done\"
+"
+        )
+    };
+    let run = |source: &str, n: usize| {
+        let (result, out, _) = run_with(source, &format!("[\"{n}\"]"), "", 130);
+        (result.get("stopped").map(|stopped| string(stopped, "message").to_string()), out)
+    };
+
+    // Freeing it, also where the program sees the end of each part, takes no more than a short one.
+    assert_eq!(run(&list(""), 300_000), (None, "done\n".into()));
+    let parts = "\
+struct Part
+  name: u32
+  next: Option<Part>
+
+impl Drop for Part
+  let drop &mut self = if self.name < 2 then print \"end of #{self.name}\"
+
+let main (n: u32) =
+  let mut part = Part { name: 0, next: None }
+  for i in 1..n
+    part = Part { name: i, next: Some part }
+  print \"built\"
+";
+    assert_eq!(run(parts, 300_000), (None, "built\nend of 1\nend of 0\n".into()));
+
+    for use_it in [
+        "  let text = \"#{list:?}\"",
+        "  let other = list.clone",
+        "  assert (list == &list)",
+        "  let mut all = Map.new\n  all.insert list 1u32",
+    ] {
+        let source = list(use_it);
+        assert_eq!(run(&source, 50), (None, "done\n".into()), "{use_it}");
+        let (message, out) = run(&source, 100_000);
+        let message = message.expect(use_it);
+        assert!(message.starts_with("the call stack is too deep (this value"), "{use_it}: {message}");
+        assert_eq!(out, "");
     }
 }
