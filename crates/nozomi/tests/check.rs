@@ -395,6 +395,7 @@ let main (which: u32) =
     | 4 -> print (shape.side 2)
     | 5 -> print (xs.replaced 5 1).len
     | 6 -> print ([1usize, 2].map fun i -> ([7u32].replaced i 1).len).sum
+    | 7 -> print (\"ab\".repeat 5000000000000000000)
     | _ -> print (half 3)
 ";
     // Rust's own library stops this one.
@@ -415,9 +416,10 @@ let main () = print (wait (-1.0)).as_millis
     let nozomi = |args: &[&str]| errors(Command::new(env!("CARGO_BIN_EXE_nozomi")).args(args));
     assert_eq!(nozomi(&["build", "crash.nz", "-o", "crash"]), "");
 
-    for which in ["0", "1", "2", "3", "4", "5", "6", "7"] {
+    for which in ["0", "1", "2", "3", "4", "5", "6", "7", "8"] {
         let shown = errors(Command::new(folder.join("crash")).arg(which));
-        assert!(shown.contains("\n  in `"), "{which}: {shown}");
+        // What asks for too much memory has the call itself as its place.
+        assert!(shown.contains("\n  in `") || which == "7", "{which}: {shown}");
         // `run` shows the line of code, so its first line leaves out the condition.
         let shown = shown.replace(": `n % 2 == 0`", "");
         let ran = nozomi(&["run", "crash.nz", which]);

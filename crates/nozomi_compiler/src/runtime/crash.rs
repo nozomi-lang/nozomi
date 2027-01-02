@@ -17,10 +17,13 @@ pub struct Tables {
     pub from_rust: &'static [[u32; 7]],
 }
 
+/// Where something asked for more memory than there is: the call that led there says it.
+const MEMORY: &str = "std/core";
+
 /// `more` is what a Rust crate adds, before the calls. `note` is what a test says about its input.
 pub fn show_error(message: &str, at: &str, more: &str, note: &str, tables: &Tables) {
-    let place = if at.is_empty() { String::new() } else { format!("\n --> {at}") };
-    let calls = show(&lines(), at.starts_with("std/"), tables);
+    let place = if matches!(at, "" | MEMORY) { String::new() } else { format!("\n --> {at}") };
+    let calls = show(&lines(), at, tables);
     // A panic here would come back to this.
     _ = write!(std::io::stderr(), "error: {message}{place}{more}{calls}\n{note}");
 }
@@ -100,7 +103,9 @@ fn last_number(text: &mut &[u8]) -> Option<u32> {
 }
 
 /// If it stopped in the library, the call that led there from the program counts too.
-fn show(lines: &[(u32, u32)], mut is_in_library: bool, tables: &Tables) -> String {
+fn show(lines: &[(u32, u32)], at: &str, tables: &Tables) -> String {
+    let mut text = String::new();
+    let (mut is_in_library, is_memory) = (at.starts_with("std/"), at == MEMORY);
     let mut found: Vec<([u32; 4], usize)> = Vec::new();
     let mut more = 0;
     let mut picked = None;
@@ -112,6 +117,13 @@ fn show(lines: &[(u32, u32)], mut is_in_library: bool, tables: &Tables) -> Strin
 
         if name >= OF_LIBRARY {
             if !is_in_library {
+                continue;
+            }
+
+            if is_memory {
+                is_in_library = false;
+                text += "\n --> ";
+                add_place(&mut text, tables.files[file as usize], line, column);
                 continue;
             }
 
@@ -135,8 +147,6 @@ fn show(lines: &[(u32, u32)], mut is_in_library: bool, tables: &Tables) -> Strin
             _ => found.push((call, 1)),
         }
     }
-
-    let mut text = String::new();
 
     for ([name, file, line, column], count) in &found {
         text += "\n  in `";

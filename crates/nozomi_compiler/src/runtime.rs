@@ -2467,11 +2467,14 @@ pub fn debug_check(ok: bool, at: &str) {
     if !ok { trap("an unsafe operation was used outside its rules", at) }
 }
 
+/// The place of an error about memory. `crash.rs` shows the call that led there instead.
+const MEMORY: &str = "std/core";
+
 pub fn alloc<T>(count: usize) -> *mut T {
-    let layout = std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| trap("this is too much memory", "alloc"));
+    let layout = std::alloc::Layout::array::<T>(count).unwrap_or_else(|_| trap("this is too much memory", MEMORY));
     if layout.size() == 0 { return std::ptr::dangling_mut() }
     let p = unsafe { std::alloc::alloc(layout) };
-    if p.is_null() { trap("this is too much memory", "alloc") }
+    if p.is_null() { trap("this is too much memory", MEMORY) }
     p.cast()
 }
 /// Do so many of an item fill a page of memory, without anything to drop? Then `alloc_filled`
@@ -2487,7 +2490,7 @@ pub fn alloc_filled<T: Clone>(count: usize, item: T) -> *mut T {
     // `vec!` ends the program with a message of Rust if the system refuses the memory. Asking
     // twice takes no time next to filling a gigabyte.
     let is_large = count.saturating_mul(size_of::<T>()) >> 30 > 0;
-    if is_large && Vec::<T>::new().try_reserve_exact(count).is_err() { trap("this is too much memory", "alloc") }
+    if is_large && Vec::<T>::new().try_reserve_exact(count).is_err() { trap("this is too much memory", MEMORY) }
     // `vec!` promises room for exactly `count` items, so `free` gives back all of it.
     std::mem::ManuallyDrop::new(vec![item; count]).as_mut_ptr()
 }
@@ -2505,7 +2508,7 @@ pub fn free<T>(p: *mut T, count: usize) {
 /// Moves the first items to memory for `count` of them, or gives the same memory
 /// another size.
 pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
-    let layout = |n| std::alloc::Layout::array::<T>(n).unwrap_or_else(|_| trap("this is too much memory", "resize"));
+    let layout = |n| std::alloc::Layout::array::<T>(n).unwrap_or_else(|_| trap("this is too much memory", MEMORY));
     let (before, after) = (layout(old), layout(count));
     if before.size() == 0 { return alloc(count) }
 
@@ -2516,7 +2519,7 @@ pub fn resize<T>(p: *mut T, old: usize, count: usize) -> *mut T {
 
     // SAFETY: the caller got `p` from `alloc` with `old`, and neither size is 0.
     let p = unsafe { std::alloc::realloc(p.cast(), before, after.size()) };
-    if p.is_null() { trap("this is too much memory", "resize") }
+    if p.is_null() { trap("this is too much memory", MEMORY) }
     p.cast()
 }
 pub trait Pointer: Copy { type To; fn at(self) -> *const Self::To; fn add(self, n: usize) -> Self; }
