@@ -91,9 +91,7 @@ impl<'a> Checker<'a> {
                 let t = self.fresh(Kind::Any, span);
 
                 // The orders of an `Atomic` are in no list, so they count as one more enum.
-                let others = self.enums_with.get(name).map_or(0, |enums| enums.len());
-
-                if others > 1 || is_ordering(name) {
+                if self.needs_its_type(name) || is_ordering(name) {
                     let payload: Vec<Ty> = (0..given).map(|_| self.fresh(Kind::Any, span)).collect();
                     self.deferred.push(Deferred::Variant {
                         name: name.clone(),
@@ -2844,7 +2842,7 @@ impl<'a> Checker<'a> {
             };
             let given: Vec<GivenField> =
                 fields.iter().map(|(f, fe)| (f.clone(), self.field_value(f, fe), fe.span.clone())).collect();
-            let is_unclear = name.len() == 1 && self.enums_with.get(vname).is_some_and(|enums| enums.len() > 1);
+            let is_unclear = name.len() == 1 && self.needs_its_type(vname);
 
             if is_unclear {
                 let (name, ty, span) = (vname.to_string(), t.clone(), span.clone());
