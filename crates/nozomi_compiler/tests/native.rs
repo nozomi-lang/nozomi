@@ -790,7 +790,9 @@ fn a_program_has_only_what_its_arguments_need() {
         let program = work.join(name).join("program");
         build("main.nz", source, &work.join(name), &program, true).map_err(show).unwrap();
         let bytes = std::fs::read(&program).unwrap();
-        ["usage: ", "did you mean"].map(|text| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
+        // The linker of Linux can keep a text of a function that it leaves out, so this is the name of one.
+        let of_flags = if cfg!(target_os = "linux") { "9arguments8distance" } else { "did you mean" };
+        ["usage: ", of_flags].map(|text| bytes.windows(text.len()).any(|part| part == text.as_bytes()))
     };
     let none = has("none", "let main () = print \"hello\"\n");
     let word = has("word", "let main (name: String) = print name\n");
