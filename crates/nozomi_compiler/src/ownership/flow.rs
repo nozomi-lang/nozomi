@@ -1917,6 +1917,8 @@ impl<'a> Flow<'a> {
     /// The borrows that something can still use after this step.
     fn used_later(&self, i: usize, state: &State) -> Borrows {
         let new = match &self.nodes[i].act {
+            // The `fun` is new too, but it already has what it took along before this.
+            Act::Borrow { .. } if self.nodes[i].is_capture => None,
             Act::Borrow { to, .. } => Some(*to),
             act => starts_over(act),
         };
@@ -2979,6 +2981,8 @@ impl<'a> Flow<'a> {
                 help
             } else if borrow == i {
                 "the last round of the loop still has it, so only one round can use it".into()
+            } else if is_here && self.nodes[i].is_capture {
+                "the `fun` also takes along what has this borrow: let it use only one of the two, or a copy".into()
             } else if is_here {
                 "both are needed at once: work out one of them first, in a `let` of its own, or copy what you need with \
                  `.clone`"

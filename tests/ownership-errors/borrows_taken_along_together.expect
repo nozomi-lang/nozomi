@@ -1,0 +1,3 @@
+16: error[borrow-conflict]: `count` is still borrowed, so it can't be changed or moved here
+25: error[borrow-conflict]: `word` is still borrowed, so it can't be changed or moved here
+34: error[borrow-conflict]: `word` is still borrowed, so it can't be changed or moved here

@@ -1,0 +1,53 @@
+struct Counter
+  n: &mut u32
+  name: u8
+
+struct Named
+  text: &String
+  name: u8
+
+// Each `fun` takes along what still has the borrow, and changes the same value.
+let through_mut () =
+  let mut count: u32 = 1
+  let mut counter = Counter { n: &mut count, name: 1 }
+  let kept = &mut counter
+  let change = fun () ->
+    kept.name = 2
+    count = 2
+  change ()
+
+let through_look () =
+  let mut word = "a"
+  let named = Named { text: &word, name: 1 }
+  let kept = &named
+  let change = fun () ->
+    print kept.name
+    word = "b"
+  change ()
+
+let in_list () =
+  let mut word = "a"
+  let words = [&word]
+  let kept = &words
+  let change = fun () ->
+    print "#{kept:?}"
+    word.push 'b'
+  change ()
+
+// Two fields of one value, and a borrow of something else, are right.
+let apart () =
+  let mut counted = (1u8, "a")
+  let other = "b"
+  let kept = [&other]
+  let lent = &kept
+  let change = fun () ->
+    counted.0 += 1
+    counted.1.push_str lent[0]
+  change ()
+  print "#{counted:?}"
+
+let main () =
+  through_mut
+  through_look
+  in_list
+  apart
