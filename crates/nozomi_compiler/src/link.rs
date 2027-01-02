@@ -601,6 +601,13 @@ pub fn core_files() -> impl Iterator<Item = &'static str> {
     CORE.iter().map(|c| c.0)
 }
 
+/// `let size = 3` outside of all functions becomes `const size = 3`.
+fn as_const(s: &Stmt) -> Option<Edit> {
+    let Stmt::Let { pat, else_: None, span, .. } = s else { return None };
+    let is_name = matches!(&pat.kind, PatKind::Bind { mutable: false, .. });
+    is_name.then(|| Edit { span: span.start..span.start + "let".len(), new: "const".into(), from: None, after: None })
+}
+
 pub fn syntax_error(e: nozomi_syntax::tree::ParseError) -> CheckError {
     let edits: Vec<Edit> = e.edits.into_iter().map(|(span, new)| Edit { span, new, from: None, after: None }).collect();
     let applies = if edits.iter().any(|e| e.new == "||") { Applies::Maybe } else { Applies::Machine };
@@ -2648,6 +2655,12 @@ impl Linker {
                 "this file has a `main`, so nothing runs outside its functions".into(),
                 Some("put this in `main`, or make it a `const`".into()),
             );
+            let edits = statements.iter().map(as_const).collect::<Option<Vec<Edit>>>();
+
+            if let Some(e) = self.errors.last_mut().filter(|e| e.code == "statement-beside-main") {
+                e.fix = edits.map(|edits| Fix { applies: Applies::Maybe, edits });
+            }
+
             return;
         }
 
@@ -3882,12 +3895,19 @@ impl Linker {
             other => {
                 if at != 0 {
                     let span = stmt_span(other);
+                    let edit = as_const(other);
+                    let or_const = if edit.is_some() { ", or make it a `const`" } else { "" };
+                    let before = self.errors.len();
                     self.error(
                         "statement-in-module",
                         &span,
                         "a module holds only declarations; statements run in the main file".into(),
-                        Some("put it in a function".into()),
+                        Some(format!("put it in a function{or_const}")),
                     );
+
+                    if let Some(e) = self.errors.get_mut(before) {
+                        e.fix = edit.map(|edit| Fix { applies: Applies::Maybe, edits: vec![edit] });
+                    }
                 }
 
                 if self.locals.is_empty() {

@@ -970,3 +970,19 @@ fn an_error_of_a_package_takes_no_other_error() {
     let said = messages(&app, &["check"]);
     assert!(said[0].contains("`try` can't turn a") && said[1].contains("belongs to another package"), "{said:?}");
 }
+
+#[test]
+fn a_let_in_a_module_can_be_a_const() {
+    let app = folder("let-in-module");
+    let names = "let words = [\"a\", \"b\"]\n\nlet now = Fs.read \"x\"\n\nlet count () = words.len\n";
+    let main = "mod Names\n\nlet main () = print Names.count\n";
+    write(&app, &[("package.toml", ""), ("src/main.nz", main), ("src/names.nz", names)]);
+    let message = "error[statement-in-module]: a module holds only declarations; statements run in the main file";
+    let help = "= help: put it in a function, or make it a `const`";
+    assert_eq!(messages(&app, &["check"]), [message, help, message, help]);
+
+    let (_, out) = nozomi(&app, &["fix", "--allow-dirty"]);
+    assert!(out.contains("\n1 error\n"), "{out}");
+    let now = fs::read_to_string(app.join("src/names.nz")).unwrap();
+    assert_eq!(now, names.replace("let words", "const words"));
+}

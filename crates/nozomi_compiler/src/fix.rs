@@ -1,6 +1,5 @@
 //! Edits that solve an error.
 
-pub(crate) mod bars;
 mod changeable;
 pub(crate) mod constants;
 mod missing;
@@ -9,6 +8,7 @@ mod results;
 mod slashes;
 pub(crate) mod slip;
 pub(crate) mod tried;
+pub(crate) mod unsure;
 mod values;
 
 pub use changeable::{Changed, GivenTo, Held};

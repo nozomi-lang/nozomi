@@ -5449,6 +5449,36 @@ fn a_word_as_a_name_is_one_error() {
     assert!(err.contains("\n1 error\n"), "{err}");
 }
 
+/// What can't be there before the program runs gets no edit.
+#[test]
+fn a_let_beside_main_can_be_a_const() {
+    let main = "\nlet main () = print \"a\"\n";
+
+    for (line, right) in [
+        ("let lines = [\"a\", \"b\"]", "const lines = [\"a\", \"b\"]"),
+        ("let size = 3", "const size = 3"),
+        ("let size = 3u32\nlet price = 2.5", "const size = 3u32"),
+    ] {
+        let err = shown("let-beside-main", &format!("{line}\n{main}"));
+        assert!(err.contains(&format!("\n1 + {right}\n")), "{err}");
+    }
+
+    for line in ["let text = Fs.read \"x\"", "let mut count = 0u32", "let (a, b) = (1u32, 2u32)", "print 3u32"] {
+        let err = shown("let-beside-main", &format!("{line}\n{main}"));
+        assert!(err.contains("put this in `main`, or make it a `const`") && !err.contains(" + "), "{err}");
+    }
+
+    // What is wrong elsewhere says nothing about it.
+    let usage = "let usage = \"a\nb\"\n\nlet main () = print (usage + 1)\n";
+    let err = shown("let-beside-main", usage);
+    assert!(err.contains("\n1 + const usage = \"a\n"), "{err}");
+
+    let program = "let words = [\"a\", \"b\"]\n\nlet main () = print words.len\n";
+    assert_eq!(fixed("let-beside-main", program), program.replace("let words", "const words"));
+    let program = "let size = 3\n\nlet main () = print (size + 1u32)\n";
+    assert_eq!(fixed("let-beside-main", program), program.replace("let size", "const size"));
+}
+
 #[test]
 fn a_member_names_the_types_that_have_it() {
     let types = "struct Post\n  title: String\n  text: String\n\nstruct Item\n  title: String\n  len: u32\n\n";

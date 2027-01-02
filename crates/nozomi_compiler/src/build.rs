@@ -3,10 +3,10 @@
 use crate::ast::{Expr, ExprKind, File, FnDef, Pat, PatKind, Span, Stmt, StrPart, Test, TryLabel, Type};
 use crate::check::{check_file_typed, check_for_editor, check_to_lower, CheckError, Facts, Ty, Typed};
 use crate::core::{MethodFields, Program};
-use crate::fix::bars::settle_bars;
 use crate::fix::slip::one_slip;
 use crate::fix::tried;
 pub use crate::fix::tried::Step;
+use crate::fix::unsure::settle;
 use crate::kept;
 use crate::last_build::LastBuild;
 use crate::link::{
@@ -670,7 +670,9 @@ impl Again<'_> {
     /// The same for the errors beside so many wrong types.
     fn with_helps_beside(&self, mut found: tried::Found, sources: &Sources, wrong_types: usize) -> Vec<CheckError> {
         found.errors.iter_mut().for_each(CheckError::with_written_names);
-        tried::keep_what_helps(&mut found, sources, &|edited| self.check_moved(edited, sources, wrong_types));
+        tried::keep_what_helps(&mut found, sources, &|edited| {
+            self.check_moved(edited, sources, &|| true, wrong_types).expect("nobody stops it")
+        });
         found.errors
     }
 
@@ -700,7 +702,7 @@ impl Again<'_> {
     }
 
     fn with_one_slip(&self, mut errors: Vec<CheckError>, sources: &Sources) -> Vec<CheckError> {
-        settle_bars(&mut errors, sources, &|edited| Some(self.check(edited)));
+        settle(&mut errors, sources, &|edited| self.check_moved(edited, sources, &|| true, 0));
         let slip = one_slip(&errors, sources, &|edited| Some(self.check(edited)));
         slip.map_or(errors, |slip| vec![slip])
     }
@@ -711,9 +713,14 @@ impl Again<'_> {
 
     /// The same, with the places that the errors have if the files stay in the order of `sources`.
     /// The first check can have left out a part of the library, which comes before the modules.
-    fn check_moved(&self, edited: tried::Edited, sources: &Sources, wrong_types: usize) -> tried::Found {
-        let checked = self.check_with_sources(edited.clone(), &|| true, wrong_types);
-        let (mut found, after) = checked.expect("nobody stops it");
+    fn check_moved(
+        &self,
+        edited: tried::Edited,
+        sources: &Sources,
+        goes_on: &dyn Fn() -> bool,
+        wrong_types: usize,
+    ) -> Option<tried::Found> {
+        let (mut found, after) = self.check_with_sources(edited.clone(), goes_on, wrong_types)?;
         let of_file = |path: &str| sources.files().find(|f| same_file(f.0, path));
         let grown = |before: usize| -> isize {
             let all = edited.iter().filter_map(|(path, new)| Some((of_file(path)?, new)));
@@ -739,7 +746,7 @@ impl Again<'_> {
             e.notes.iter_mut().for_each(|(at, _)| moved(at));
         }
 
-        found
+        Some(found)
     }
 
     /// `None` once `goes_on` says no.
@@ -1045,7 +1052,8 @@ impl Analysis {
             return true;
         }
 
-        settle_bars(&mut self.errors, &self.sources, &|edited| again.check_while(edited, goes_on))
+        let sources = &self.sources;
+        settle(&mut self.errors, sources, &|edited| again.check_moved(edited, sources, goes_on, 0))
     }
 
     /// Does an interface hide this method, or this field, from the code at `at`?
