@@ -152,6 +152,15 @@ impl<'p> Maker<'p> {
             }
         }
 
+        let makes_text = name == "eprint" || name == "print" && *given[0].ty.strip() != Ty::Str;
+
+        if makes_text && self.sees_drops {
+            let text = Step::Format(Box::new(self.text_of(&given[0])?));
+            let run = if name == "print" { show::print } else { show::eprint };
+            let form = self.form(&Ty::Str)?;
+            return Ok(Step::Do(Box::new(Do { form, at: self.at(&e.span), ..native(run, [text]) })));
+        }
+
         let (run, needs): (Native, Needs) = match name {
             "print" => (show::print, Needs::Form),
             "eprint" => (show::eprint, Needs::Form),
