@@ -35,7 +35,8 @@ impl Linker {
     pub(super) fn note_unknown_name(&mut self, names: &[&str], span: &Span) {
         let name = names[0];
 
-        if self.is_local(name) || self.near_names.contains_key(name) {
+        // The library has no mistakes, and most of its names here are of variants.
+        if self.modules[self.at].std() || self.is_local(name) || self.near_names.contains_key(name) {
             return;
         }
 
@@ -47,7 +48,7 @@ impl Linker {
             all.extend(self.modules_here());
         }
 
-        let is_open = |l: &Self| l.modules[l.at].std() || name == "Self" || l.is_left_out(name);
+        let is_open = |l: &Self| name == "Self" || l.is_left_out(name);
         let is_wrong = self.left_out_crates && !is_open(self) && !all.iter().any(|known| known == name);
 
         if is_wrong {
